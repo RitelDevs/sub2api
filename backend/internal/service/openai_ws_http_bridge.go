@@ -545,6 +545,18 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		return nil, errors.New("client websocket writer is nil")
 	}
 	ctx = withOpenAITransportMode(ctx, "http_bridge")
+	if account.IsOpenAI() {
+		var denied error
+		model := extractOpenAICodexTicketModel(payload)
+		if turn == 1 {
+			ctx, denied = s.beginPriorityLatencyTurn(ctx, c, account, model)
+		} else {
+			ctx, denied = s.nextPriorityLatencyWSTurn(ctx, c, account, model)
+		}
+		if denied != nil {
+			return nil, denied
+		}
+	}
 	responseModelObserver := &upstreamResponseModelObserver{}
 
 	strictSession := smartProtocolStrict(ctx)
@@ -741,6 +753,12 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 
 	turnStart := requesttiming.Now(ctx)
 	var forwardStart time.Time
+	sharedTextBridge := account.IsOpenAI() &&
+		s.OpenAIWebSocketTextIngressTransport() == OpenAIUpstreamTransportResponsesSharedIngress &&
+		!IsExplicitImageGenerationIntent("/v1/responses", originalModel, body)
+	writeDeliveryUnknown := func(responseID string) {
+		writeOpenAIWSDeliveryUnknown(c, writeClientMessage, responseID, originalModel)
+	}
 	rejectedFieldRetryState := newOpenAIResponsesRejectedFieldRetryState(body)
 	var resp *http.Response
 	earlyCancellation := func() (*OpenAIForwardResult, error) {
@@ -791,6 +809,9 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if errors.Is(context.Cause(upstreamCtx), errOpenAIWSTurnCanceled) {
 			return earlyCancellation()
 		}
+		if err := openAIWSIngressDrainError(ctx); err != nil {
+			return nil, err
+		}
 		// Only crossing the physical send boundary makes this turn ineligible
 		// for unsent recovery, including any later rejected-field attempt.
 		if forwardStart.IsZero() {
@@ -806,17 +827,25 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				appendOpsUpstreamError(c, OpsUpstreamErrorEvent{Platform: account.Platform, AccountID: account.ID,
 					UpstreamStatusCode: http.StatusGatewayTimeout, Kind: phaseTimeout.phase, Message: phaseTimeout.Error()})
 				setOpsUpstreamError(c, http.StatusGatewayTimeout, phaseTimeout.Error(), "")
+				if sharedTextBridge {
+					writeDeliveryUnknown("")
+					return nil, err
+				}
 				clientError := buildOpenAIWSHTTPBridgeErrorEvent(http.StatusGatewayTimeout, phaseTimeout.Error())
 				if writeErr := writeClientMessage(clientError); writeErr == nil {
 					markOpenAIWSClientVisibleFailure(c, "error", clientError)
 				}
 				return nil, err
 			}
-			if IsOpenAIRPMError(err) {
+			if IsOpenAIRPMError(err) || errors.Is(err, ErrPriorityLatencyUnavailable) {
 				return nil, err
 			}
 			if upstreamCtx.Err() != nil {
 				return nil, context.Cause(upstreamCtx)
+			}
+			if sharedTextBridge {
+				writeDeliveryUnknown("")
+				return nil, fmt.Errorf("upstream http bridge request failed: %w", err)
 			}
 			if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, "", err, writeClientMessage); handled {
 				return nil, resetErr
@@ -880,6 +909,10 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		}
 		if account.Platform != PlatformGrok && (shouldFailover || shouldCooldownOpenAITransientUpstreamError(resp.StatusCode, respBody)) {
 			s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, actualModel)
+		}
+		if sharedTextBridge && resp.StatusCode >= http.StatusInternalServerError {
+			writeDeliveryUnknown("")
+			return nil, fmt.Errorf("upstream http bridge error: status=%d", resp.StatusCode)
 		}
 		clientError := buildOpenAIWSHTTPBridgeErrorEvent(resp.StatusCode, upstreamMsg)
 		_, _, safeOwnerLimit := OpenAIUpstreamRecoveryRateLimit(resp.StatusCode, respBody)
@@ -1346,6 +1379,10 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			return resultWithUsage(), context.Cause(upstreamCtx)
 		}
 		if !clientDisconnected {
+			if sharedTextBridge {
+				writeDeliveryUnknown(responseID)
+				return resultWithUsage(), streamErr
+			}
 			if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, resp.Header.Get("x-request-id"), err, writeClientMessage); handled {
 				upstreamTerminalEvent = "response.failed"
 				return resultWithUsage(), resetErr
@@ -1362,6 +1399,9 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	if account.Platform != PlatformOpenAI && !strictSession && turn == 1 && !clientDisconnected && !wroteDownstream {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, terminalErr, true)
+	}
+	if sharedTextBridge && !clientDisconnected {
+		writeDeliveryUnknown(responseID)
 	}
 	return resultWithUsage(), terminalErr
 }

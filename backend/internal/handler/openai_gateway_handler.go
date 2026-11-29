@@ -214,8 +214,8 @@ func shouldReportOpenAIWSProxyAccountFailure(err error) bool {
 // Three error shapes describe that same benign outcome and only the first was
 // recognised:
 //
-//   - *service.OpenAIWSClientCloseError carrying 1000 — the gateway closing the
-//     socket on its own terms, e.g. the inter-turn idle timeout.
+//   - *service.OpenAIWSClientCloseError carrying 1000 or 1012 — the gateway
+//     closing an idle socket or asking the client to reconnect during shutdown.
 //   - a bare coderws.CloseError{Code: 1000} — what coder/websocket returns when
 //     the client closes cleanly. ReadOpenAIWSClientMessage hands conn.Read's
 //     error back verbatim, so nothing ever wraps it into the type above and an
@@ -247,7 +247,7 @@ func openAIWSIngressEndedByClient(err error) bool {
 		return true
 	}
 	var closeErr *service.OpenAIWSClientCloseError
-	if errors.As(err, &closeErr) && closeErr.StatusCode() == coderws.StatusNormalClosure {
+	if errors.As(err, &closeErr) && (closeErr.StatusCode() == coderws.StatusNormalClosure || closeErr.StatusCode() == coderws.StatusServiceRestart) {
 		return true
 	}
 	if errors.Is(err, context.Canceled) {

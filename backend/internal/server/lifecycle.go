@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ type Lifecycle struct {
 	draining     bool
 	active       int
 	idle         chan struct{}
+	drain        chan struct{}
 	checks       []func(context.Context) error
 	probeMu      sync.Mutex
 	probe        *readinessProbe
@@ -38,7 +40,7 @@ func newLifecycleWithTimeout(timeout time.Duration, checks ...func(context.Conte
 	if timeout <= 0 {
 		timeout = time.Second
 	}
-	return &Lifecycle{idle: make(chan struct{}), checks: checks, probeTimeout: timeout}
+	return &Lifecycle{idle: make(chan struct{}), drain: make(chan struct{}), checks: checks, probeTimeout: timeout}
 }
 
 func ProvideLifecycle(cfg *config.Config, db *sql.DB, cache *redis.Client, scheduler *service.SchedulerSnapshotService) *Lifecycle {
@@ -75,6 +77,7 @@ func (l *Lifecycle) BeginDrain() {
 		return
 	}
 	l.draining = true
+	close(l.drain)
 	if l.active == 0 {
 		close(l.idle)
 	}
@@ -128,6 +131,9 @@ func (l *Lifecycle) Wrap(next http.Handler) http.Handler {
 				close(l.idle)
 			}
 		}()
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			r = r.WithContext(service.WithOpenAIWSIngressDrain(r.Context(), l.drain))
+		}
 		next.ServeHTTP(w, r)
 	})
 }

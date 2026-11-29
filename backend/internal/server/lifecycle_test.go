@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	coderws "github.com/coder/websocket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -159,6 +161,71 @@ func TestLifecycleTracksHijackedHandlers(t *testing.T) {
 	close(release)
 	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
+	require.NoError(t, lifecycle.Wait(ctx))
+}
+
+func TestLifecycleDrainsIdleWebSocketAndPreservesActiveTurn(t *testing.T) {
+	lifecycle := NewLifecycle()
+	active := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	finish := func() { releaseOnce.Do(func() { close(release) }) }
+	server := httptest.NewServer(lifecycle.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := coderws.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		ctx := r.Context()
+		for {
+			_, payload, err := service.ReadOpenAIWSClientMessage(ctx, conn, time.Minute, coderws.StatusPolicyViolation, "missing response.create")
+			if err != nil {
+				return
+			}
+			if string(payload) == "hold" {
+				close(active)
+				<-release
+				if err := conn.Write(ctx, coderws.MessageText, []byte("completed")); err != nil {
+					return
+				}
+			}
+		}
+	})))
+	defer server.Close()
+	defer finish()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	uri := "ws" + strings.TrimPrefix(server.URL, "http")
+	idle, _, err := coderws.Dial(ctx, uri, nil)
+	require.NoError(t, err)
+	defer idle.CloseNow()
+	running, _, err := coderws.Dial(ctx, uri, nil)
+	require.NoError(t, err)
+	defer running.CloseNow()
+	require.NoError(t, running.Write(ctx, coderws.MessageText, []byte("hold")))
+	select {
+	case <-active:
+	case <-ctx.Done():
+		t.Fatal("turn never dispatched")
+	}
+
+	lifecycle.BeginDrain()
+	_, _, err = idle.Read(ctx)
+	require.Equal(t, coderws.StatusServiceRestart, coderws.CloseStatus(err))
+	wait, stopWait := context.WithTimeout(ctx, 20*time.Millisecond)
+	require.ErrorIs(t, lifecycle.Wait(wait), context.DeadlineExceeded)
+	stopWait()
+	_, rejected, err := coderws.Dial(ctx, uri, nil)
+	require.Error(t, err)
+	require.NotNil(t, rejected)
+	require.Equal(t, http.StatusServiceUnavailable, rejected.StatusCode)
+
+	finish()
+	_, terminal, err := running.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "completed", string(terminal))
+	_, _, err = running.Read(ctx)
+	require.Equal(t, coderws.StatusServiceRestart, coderws.CloseStatus(err))
 	require.NoError(t, lifecycle.Wait(ctx))
 }
 

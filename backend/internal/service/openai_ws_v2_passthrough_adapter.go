@@ -617,6 +617,13 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 			}
 		}()
 		for {
+			var drain <-chan struct{}
+			if c.waitingForNextTurn.Load() {
+				if err := openAIWSIngressDrainError(c.controlCtx); err != nil {
+					return 0, nil, err
+				}
+				drain = openAIWSIngressDrain(c.controlCtx)
+			}
 			// Frames preserved while a key wait held this consumer keep their
 			// original order ahead of anything still in the channel.
 			if frame, ok := c.reader.popWaitFrame(); ok {
@@ -627,6 +634,8 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 				timeout = timer.C
 			}
 			select {
+			case <-drain:
+				return 0, nil, openAIWSIngressDrainError(c.controlCtx)
 			case <-ctx.Done():
 				return 0, nil, ctx.Err()
 			case <-c.reader.done:
@@ -1436,6 +1445,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		cancelFirstWrite()
 		return openAIWSUnsentAgentTurn(err, pendingAgentSource, gjson.GetBytes(firstClientMessage, "model").String(), 1)
 	}
+	if err := openAIWSIngressDrainError(ctx); err != nil {
+		cancelFirstWrite()
+		return err
+	}
 	firstWriteErr := relayUpstreamFrameConn.WriteFrame(firstWriteCtx, coderws.MessageText, firstClientMessage)
 	cancelFirstWrite()
 	if firstWriteErr != nil {
@@ -1509,7 +1522,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				if err := agentRecovery.beginSocket(latest, pendingAgentSource, payload, wsURL, headers, "passthrough"); err != nil {
 					return openAIWSUnsentAgentTurn(err, pendingAgentSource, usageMeta.requestModelForFrame(pendingAgentSource), max(2, int(completedTurns.Load())+1))
 				}
-				return nil
+				return openAIWSIngressDrainError(ctx)
 			},
 			FirstTurnStartedAt: firstTurnStartedAt,
 			IsFirstTokenEvent:  openAIWSFirstTokenEventFunc(s.openAITTFTMode(ctx)),

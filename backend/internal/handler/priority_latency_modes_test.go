@@ -43,7 +43,7 @@ func (r penaltyModeUsage) ReadPrioritySchedulingSignals(_ context.Context, q ser
 	average := 16000.0
 	out := map[int64]service.PrioritySchedulingSignal{}
 	for _, id := range q.AccountIDs {
-		out[id] = service.PrioritySchedulingSignal{Performance: &service.AccountPerformance{AvgTTFTMs: &average, TTFTSamples: 20}}
+		out[id] = service.PrioritySchedulingSignal{ScopedPerformance: &service.AccountPerformance{AvgTTFTMs: &average, TTFTSamples: 20}}
 	}
 	return out, nil
 }
@@ -116,6 +116,8 @@ func TestPriorityLatencyModesHandlerWaitAndAcquiredBoundary(t *testing.T) {
 			settings := service.NewSettingService(&penaltyModeSettings{value: string(raw)}, nil)
 			require.NoError(t, settings.SavePrioritySchedulingConfig(context.Background(), cfg))
 			appCfg := &config.Config{RunMode: config.RunModeSimple}
+			appCfg.Gateway.Scheduling.FallbackWaitTimeout = time.Second
+			appCfg.Gateway.Scheduling.FallbackMaxWaiting = 1
 			schedulingCache := &penaltySlotCache{full: path != "already acquired"}
 			schedulingSlots := service.NewConcurrencyService(schedulingCache)
 			account := service.Account{ID: 901, Name: "synthetic", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 2, GroupIDs: []int64{11}}
@@ -137,6 +139,12 @@ func TestPriorityLatencyModesHandlerWaitAndAcquiredBoundary(t *testing.T) {
 			selected, _, err = gateway.SelectAccountWithSchedulerForCapability(ctx, &group, "", "", "gpt-test", nil, service.OpenAIUpstreamTransportAny, service.OpenAIEndpointCapabilityChatCompletions, false, false, true, service.PlatformOpenAI)
 			require.NoError(t, err)
 			require.NotNil(t, selected)
+			if path == "already acquired" {
+				require.True(t, selected.Acquired)
+			} else {
+				require.False(t, selected.Acquired)
+				require.NotNil(t, selected.WaitPlan)
+			}
 			harden := func() {
 				hard := cfg
 				hard.LatencyPenaltyMode = service.PriorityLatencyStop
@@ -160,6 +168,11 @@ func TestPriorityLatencyModesHandlerWaitAndAcquiredBoundary(t *testing.T) {
 			if path == "already acquired" {
 				require.Equal(t, 2, schedulingCache.releases)
 			} else {
+				wantCalls := 1
+				if path == "queued slot" {
+					wantCalls = 2
+				}
+				require.Equal(t, wantCalls, cache.calls)
 				require.Equal(t, 1, cache.releases)
 			}
 		})

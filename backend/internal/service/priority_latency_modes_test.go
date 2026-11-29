@@ -496,3 +496,90 @@ func TestPriorityLatencyModesPassthroughNewTurnAndOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestPriorityLatencyModesSharedWSHTTPBridge(t *testing.T) {
+	for _, initialStop := range []bool{true, false} {
+		t.Run(map[bool]string{true: "first turn", false: "follow-up turn"}[initialStop], func(t *testing.T) {
+			ctx := WithPrioritySchedulingObservation(context.Background(), nil, "public-model", "/v1/responses")
+			ctx = WithOpenAIForwardModel(ctx, "gpt-5.1", false)
+			config := passthroughLifecycleConfig()
+			config.Gateway.OpenAIWS.SharedResponsesAccountPool = true
+			config.Gateway.OpenAIWS.HTTPBridgeEnabled = true
+			config.Gateway.OpenAIWS.IngressInterTurnIdleTimeoutSeconds = 3
+			svc := newPassthroughLifecycleService(config, nil)
+			account := passthroughLifecycleAccount()
+			account.Extra["openai_apikey_responses_websockets_v2_mode"] = OpenAIWSIngressModeOff
+			upstream := &httpUpstreamRecorder{resp: priorityMockResponse(200, `data: {"type":"response.completed","response":{"id":"resp_mode_bridge","status":"completed","model":"gpt-5.1","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n", true)}
+			svc.httpUpstream = upstream
+
+			cfg := DefaultPrioritySchedulingConfig()
+			cfg.Enabled = true
+			cfg.LatencyPenaltyMode = PriorityLatencyStop
+			svc.settingService = priorityGateway(cfg, &priorityReaderStub{}).settingService
+			svc.usageLogRepo = &latencyModeReader{noSamples: true}
+			req := OpenAIAccountScheduleRequest{Platform: PlatformOpenAI, RequestedModel: "gpt-5.1", HistoryModel: "public-model", InboundEndpoint: "/v1/responses", UseUpstreamTokenCost: true}
+			require.Eventually(t, func() bool {
+				return svc.priorityHistory(req, cfg, []openAIAccountCandidateScore{{account: account}}).ready()
+			}, time.Second, time.Millisecond)
+			stop := func() {
+				setModeSignal(svc, req, account.ID, func(signal *PrioritySchedulingSignal) {
+					bad := time.Now()
+					*signal = withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 20, P90TTFTMs: 16000, LatestBadLatencyAt: &bad})
+				})
+			}
+			if initialStop {
+				stop()
+			}
+
+			server, done := startPassthroughHookRecordingServer(t, ctx, svc, account, nil)
+			defer server.Close()
+			client := dialPassthroughLifecycleClientWithPayload(t, server, `{"type":"response.create","model":"gpt-5.1","input":"mock"}`)
+			defer func() { _ = client.CloseNow() }()
+			wantSends := 0
+			if !initialStop {
+				event, err := readPassthroughLifecycleFrame(t, client, time.Second)
+				require.NoError(t, err)
+				require.Contains(t, string(event), `"type":"response.completed"`)
+				wantSends = 1
+				stop()
+				writeCtx, cancelWrite := context.WithTimeout(ctx, time.Second)
+				defer cancelWrite()
+				require.NoError(t, client.Write(writeCtx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","input":"mock follow-up"}`)))
+			}
+			select {
+			case err := <-done:
+				require.ErrorIs(t, err, ErrPriorityLatencyUnavailable)
+				_, _, _, reselect := OpenAIWSUnsentTurnPayload(err)
+				require.False(t, reselect, "latency penalties must keep the existing session ownership")
+			case <-time.After(3 * time.Second):
+				t.Fatal("stopped HTTP bridge turn did not exit")
+			}
+			require.Len(t, upstream.requests, wantSends)
+			if wantSends > 0 {
+				admission, ok := upstream.requests[0].Context().Value(priorityLatencyTurnKey{}).(*priorityLatencyTurn)
+				require.True(t, ok)
+				require.True(t, admission.started, "actual HTTP send must recheck the admission")
+			}
+		})
+	}
+}
+
+func TestPriorityLatencyModesSelectedEffortScopeSurvivesAdmission(t *testing.T) {
+	for _, effort := range []string{"", "high"} {
+		t.Run("effort="+effort, func(t *testing.T) {
+			svc, scheduler, req, pool, _ := latencyModeFixture(t, PriorityLatencyStop)
+			req.ObservationEffort = effort
+			req.ObservationEffortScoped = true
+			cfg := svc.prioritySchedulingRuntimeConfig()
+			require.Eventually(t, func() bool { return svc.priorityHistory(req, cfg, pool).ready() }, 2*time.Second, time.Millisecond)
+			selected, err := modeSelect(t, scheduler, req)
+			require.NoError(t, err)
+			require.NotNil(t, selected)
+			ctx := ContextWithSelectionPriorityRequest(context.Background(), selected)
+			require.NoError(t, svc.CheckPriorityLatencySelection(ctx, selected))
+			ctx, err = svc.beginPriorityLatencyTurn(ctx, nil, selected.Account, req.RequestedModel)
+			require.NoError(t, err)
+			require.NoError(t, svc.priorityLatencyBeforeSend(ctx, selected.Account))
+		})
+	}
+}

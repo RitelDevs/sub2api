@@ -275,6 +275,9 @@ func WaitOpenAIWSKeyAdmission(
 	}()
 
 	controlErr := func() error {
+		if err := openAIWSIngressDrainError(ctx); err != nil {
+			return err
+		}
 		if ctx.Err() == nil {
 			return nil
 		}
@@ -325,6 +328,8 @@ func WaitOpenAIWSKeyAdmission(
 			return settleCancel(err)
 		}
 		select {
+		case <-openAIWSIngressDrain(ctx):
+			return settleCancel(openAIWSIngressDrainError(ctx))
 		case <-ctx.Done():
 			return settleCancel(controlErr())
 		case <-reader.done:
@@ -507,6 +512,9 @@ func (r *openAIWSIngressReader) takeCapturedFrame(ctx context.Context, frame ope
 
 func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, []byte, error) {
 	for {
+		if err := openAIWSIngressDrainError(ctx); err != nil {
+			return 0, nil, err
+		}
 		// Frames preserved during a key wait keep their original order.
 		if frame, ok := r.popWaitFrame(); ok {
 			return r.takeCapturedFrame(ctx, frame)
@@ -517,6 +525,8 @@ func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, 
 		default:
 		}
 		select {
+		case <-openAIWSIngressDrain(ctx):
+			return 0, nil, openAIWSIngressDrainError(ctx)
 		case <-ctx.Done():
 			return 0, nil, ctx.Err()
 		case <-r.done:
@@ -2151,8 +2161,14 @@ forwardHTTPBridge:
 				}, writeOpenAIWSLocalCancellation(writeClientMessage, "", originalModel)
 			}
 		}
+		if err := openAIWSIngressDrainError(ctx); err != nil {
+			return nil, err
+		}
 		latencyGenerationStartedTurn = turn
 		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(payload), s.openAIWSWriteTimeout()); err != nil {
+			if sharedResponsesIngress {
+				writeOpenAIWSDeliveryUnknown(c, writeClientMessage, "", originalModel)
+			}
 			return nil, wrapOpenAIWSIngressTurnError(
 				"write_upstream",
 				fmt.Errorf("write upstream websocket request: %w", err),
@@ -2234,6 +2250,9 @@ forwardHTTPBridge:
 				}
 				if errors.Is(readErr, context.Canceled) && errors.Is(context.Cause(ctx), errOpenAIWSUsageDrainExpired) {
 					return nil, errOpenAIWSUsageDrainExpired
+				}
+				if sharedResponsesIngress && !clientDisconnected {
+					writeOpenAIWSDeliveryUnknown(c, writeClientMessage, responseID, originalModel)
 				}
 				return nil, wrapOpenAIWSIngressTurnError(
 					"read_upstream",

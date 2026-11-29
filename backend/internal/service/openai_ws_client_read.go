@@ -11,6 +11,33 @@ import (
 	coderws "github.com/coder/websocket"
 )
 
+type openAIWSIngressDrainKey struct{}
+
+const openAIWSIngressDrainReason = "server restarting; please reconnect"
+
+// WithOpenAIWSIngressDrain passes shutdown admission to the WS handler without
+// canceling a turn that has already been dispatched to its provider.
+func WithOpenAIWSIngressDrain(ctx context.Context, drain <-chan struct{}) context.Context {
+	return context.WithValue(ctx, openAIWSIngressDrainKey{}, drain)
+}
+
+func openAIWSIngressDrain(ctx context.Context) <-chan struct{} {
+	if ctx == nil {
+		return nil
+	}
+	drain, _ := ctx.Value(openAIWSIngressDrainKey{}).(<-chan struct{})
+	return drain
+}
+
+func openAIWSIngressDrainError(ctx context.Context) error {
+	select {
+	case <-openAIWSIngressDrain(ctx):
+		return NewOpenAIWSClientCloseError(coderws.StatusServiceRestart, openAIWSIngressDrainReason, nil)
+	default:
+		return nil
+	}
+}
+
 type openAIWSClientReadResult struct {
 	receivedAt  time.Time
 	messageType coderws.MessageType
@@ -112,7 +139,13 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 	}
 
 	for {
+		var drain <-chan struct{}
+		if timeoutActive == nil || timeoutActive() {
+			drain = openAIWSIngressDrain(controlCtx)
+		}
 		select {
+		case <-drain:
+			return closeAndJoin(coderws.StatusServiceRestart, openAIWSIngressDrainReason, nil)
 		case result := <-readDone:
 			if errors.Is(result.err, pkghttputil.ErrRequestBodyMemoryBudget) {
 				_ = conn.Close(coderws.StatusTryAgainLater, "request memory capacity exhausted")

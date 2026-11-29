@@ -25,8 +25,10 @@ func TestOpenAISharedWSAccountPool(t *testing.T) {
 		webSocketStatus int
 		wantDials       int32
 		wantPosts       int32
+		truncate        bool
 	}{
 		{name: "HTTP-only account", mode: service.OpenAIWSIngressModeOff, wantPosts: 1},
+		{name: "accepted HTTP bridge without terminal", mode: service.OpenAIWSIngressModeOff, wantPosts: 1, truncate: true},
 		{name: "native handshake rejected", mode: service.OpenAIWSIngressModeCtxPool, webSocketStatus: http.StatusUpgradeRequired, wantDials: 1, wantPosts: 1},
 		{name: "native handshake authentication failure", mode: service.OpenAIWSIngressModeCtxPool, webSocketStatus: http.StatusUnauthorized, wantDials: 1},
 	} {
@@ -40,6 +42,10 @@ func TestOpenAISharedWSAccountPool(t *testing.T) {
 				}
 				posts.Add(1)
 				w.Header().Set("Content-Type", "text/event-stream")
+				if test.truncate {
+					_, _ = io.WriteString(w, "data: [DONE]\n\n")
+					return
+				}
 				_, _ = io.WriteString(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_shared_pool\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}}\n\n")
 			}))
 			defer upstream.Close()
@@ -56,9 +62,16 @@ func TestOpenAISharedWSAccountPool(t *testing.T) {
 			if test.wantPosts > 0 {
 				_, raw, err := h.clientConn.Read(ctx)
 				require.NoError(t, err)
-				require.Equal(t, "response.completed", gjson.GetBytes(raw, "type").String())
-				require.Equal(t, "resp_shared_pool", gjson.GetBytes(raw, "response.id").String())
-				require.NoError(t, h.clientConn.Close(ws.StatusNormalClosure, ""))
+				if test.truncate {
+					require.Equal(t, "response.incomplete", gjson.GetBytes(raw, "type").String())
+					require.Equal(t, "upstream_delivery_unknown", gjson.GetBytes(raw, "response.incomplete_details.reason").String())
+					_, _, err = h.clientConn.Read(ctx)
+					require.NotEqual(t, ws.StatusCode(-1), ws.CloseStatus(err))
+				} else {
+					require.Equal(t, "response.completed", gjson.GetBytes(raw, "type").String())
+					require.Equal(t, "resp_shared_pool", gjson.GetBytes(raw, "response.id").String())
+					require.NoError(t, h.clientConn.Close(ws.StatusNormalClosure, ""))
+				}
 			} else {
 				_, _, err := h.clientConn.Read(ctx)
 				require.NotEqual(t, ws.StatusCode(-1), ws.CloseStatus(err))
@@ -70,7 +83,11 @@ func TestOpenAISharedWSAccountPool(t *testing.T) {
 			}
 			require.Equal(t, test.wantDials, dials.Load())
 			require.Equal(t, test.wantPosts, posts.Load())
-			require.Len(t, h.usageLogs, int(test.wantPosts))
+			if test.truncate {
+				require.Empty(t, h.usageLogs)
+			} else {
+				require.Len(t, h.usageLogs, int(test.wantPosts))
+			}
 		})
 	}
 }

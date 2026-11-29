@@ -3287,6 +3287,13 @@ func (s *OpenAIGatewayService) isOpenAIAccountTransportCompatible(account *Accou
 	if len(requestedModels) > 0 && account.IsPrismBrowserEnabledForModel(requestedModels[0]) {
 		return false
 	}
+	if requiredTransport == OpenAIUpstreamTransportResponsesSharedIngress {
+		model := ""
+		if len(requestedModels) > 0 {
+			model = requestedModels[0]
+		}
+		return isOpenAISharedResponsesIngressAccount(account, model)
+	}
 	if requiredTransport == OpenAIUpstreamTransportResponsesWebsocketV2Ingress {
 		if s.cfg == nil || !s.cfg.Gateway.OpenAIWS.ModeRouterV2Enabled {
 			return s.getOpenAIWSProtocolResolver().Resolve(account).Transport == OpenAIUpstreamTransportResponsesWebsocketV2

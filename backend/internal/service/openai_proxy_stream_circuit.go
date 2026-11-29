@@ -305,7 +305,8 @@ type openAIProxyQuarantineNativeTransportKey struct{}
 
 // HTTP egress fallback is not a reconnect/replay implementation for native WS.
 func withOpenAIProxyQuarantineTransport(ctx context.Context, transport OpenAIUpstreamTransport) context.Context {
-	if transport == OpenAIUpstreamTransportAny || transport == OpenAIUpstreamTransportHTTPSSE {
+	if transport == OpenAIUpstreamTransportAny || transport == OpenAIUpstreamTransportHTTPSSE ||
+		transport == OpenAIUpstreamTransportResponsesSharedIngress {
 		return ctx
 	}
 	return context.WithValue(ctx, openAIProxyQuarantineNativeTransportKey{}, true)

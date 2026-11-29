@@ -121,3 +121,49 @@ func runHTTPBridgeWarmupToolContinuation(t *testing.T, priorTools bool) {
 	require.False(t, gjson.GetBytes(secondBody, "previous_response_id").Exists())
 	require.Eventually(t, func() bool { return len(h.usageLogs) == 2 }, time.Second, 5*time.Millisecond, "only actual generations may be billed")
 }
+
+func TestOAuthHTTPBridgeWarmupWithHistoryDoesNotGenerate(t *testing.T) {
+	var calls atomic.Int32
+	bodies := make(chan []byte, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		bodies <- raw
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_oauth_generation\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}}\n\n")
+	}))
+	defer upstream.Close()
+	h := issue999OAuthHarness(t, upstream.URL, http.Header{"Session-Id": {"oauth-warmup"}}, false, 128)
+	defer h.clientConn.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, h.clientConn.Write(ctx, ws.MessageText, []byte(`{"type":"response.create","generate":false,"model":"gpt-6.1-sol","store":false,"instructions":"keep restored history","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"restored context"}]}]}`)))
+	_, created, err := h.clientConn.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "response.created", gjson.GetBytes(created, "type").String())
+	_, completed, err := h.clientConn.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "response.completed", gjson.GetBytes(completed, "type").String())
+	alias := gjson.GetBytes(completed, "response.id").String()
+	require.True(t, service.IsOpenAIWSHTTPWarmupResponseID(alias))
+	require.Zero(t, calls.Load())
+	require.Empty(t, h.usageLogs)
+	owner, err := service.NewOpenAIWSStateStore(h.gatewayCache).GetResponseAccount(ctx, *h.apiKey.GroupID, alias)
+	require.NoError(t, err)
+	require.Zero(t, owner)
+	delta := fmt.Sprintf(`{"type":"response.create","previous_response_id":%q,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"next message"}]}]}`, alias)
+	require.NoError(t, h.clientConn.Write(ctx, ws.MessageText, []byte(delta)))
+	issue999ReadCompleted(t, ctx, h.clientConn, "resp_oauth_generation")
+	require.EqualValues(t, 1, calls.Load())
+	body := <-bodies
+	require.Len(t, gjson.GetBytes(body, "input").Array(), 2)
+	require.Equal(t, "restored context", gjson.GetBytes(body, "input.0.content.0.text").String())
+	require.Equal(t, "next message", gjson.GetBytes(body, "input.1.content.0.text").String())
+	require.False(t, gjson.GetBytes(body, "previous_response_id").Exists())
+	require.False(t, gjson.GetBytes(body, "generate").Exists())
+	require.Eventually(t, func() bool { return len(h.usageLogs) == 1 }, time.Second, 5*time.Millisecond)
+}

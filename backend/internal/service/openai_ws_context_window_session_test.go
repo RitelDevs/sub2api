@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,12 +32,16 @@ func TestOpenAIWSContextWindowSession_UsesFrameWindowBeforeHandshakeNormalizatio
 		{name: "direct frame window", header: "window-a", first: "window-a", second: "window-b", third: "window-b", direct: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			runOpenAIWSContextWindowSession(t, tc.header, tc.first, tc.second, tc.third, tc.direct, tc.keepPrevious)
+			runOpenAIWSContextWindowSession(t, tc.header, tc.first, tc.second, tc.third, tc.direct, tc.keepPrevious, false)
 		})
 	}
 }
 
-func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third string, direct, keepPrevious bool) {
+func TestOpenAIWSContextWindowSession_HTTPBridgeDiscardsPreviousWindow(t *testing.T) {
+	runOpenAIWSContextWindowSession(t, "window-a", "", "window-b", "", true, false, true)
+}
+
+func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third string, direct, keepPrevious, bridge bool) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
@@ -54,6 +59,10 @@ func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third 
 	cfg.Gateway.OpenAIWS.DialTimeoutSeconds = 3
 	cfg.Gateway.OpenAIWS.ReadTimeoutSeconds = 3
 	cfg.Gateway.OpenAIWS.WriteTimeoutSeconds = 3
+	if bridge {
+		cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true
+		cfg.Gateway.OpenAIWS.IngressModeDefault = OpenAIWSIngressModeHTTPBridge
+	}
 
 	captureConn := &openAIWSCaptureConn{
 		events: [][]byte{
@@ -66,10 +75,22 @@ func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third 
 	pool := newOpenAIWSConnPool(cfg)
 	defer pool.Close()
 	pool.setClientDialerForTest(captureDialer)
+	httpUpstream := &httpUpstreamRecorder{}
+	if bridge {
+		for i, event := range captureConn.events {
+			headers := http.Header{"Content-Type": {"text/event-stream"}}
+			headers.Set(openAIWSTurnStateHeader, fmt.Sprintf("state-%d", i+1))
+			httpUpstream.responses = append(httpUpstream.responses, &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     headers,
+				Body:       io.NopCloser(strings.NewReader("data: " + string(event) + "\n\n")),
+			})
+		}
+	}
 
 	svc := &OpenAIGatewayService{
 		cfg:              cfg,
-		httpUpstream:     &httpUpstreamRecorder{},
+		httpUpstream:     httpUpstream,
 		cache:            &stubGatewayCache{},
 		openaiWSResolver: NewOpenAIWSProtocolResolver(cfg),
 		toolCorrector:    NewCodexToolCorrector(),
@@ -90,6 +111,11 @@ func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third 
 		Extra: map[string]any{
 			"responses_websockets_v2_enabled": true,
 		},
+	}
+	if bridge {
+		account.Type = AccountTypeOAuth
+		account.Credentials = map[string]any{"access_token": "fixture-token"}
+		account.Extra = nil
 	}
 
 	serverErrCh := make(chan error, 1)
@@ -162,8 +188,8 @@ func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third 
 		return message
 	}
 
-	makePayload := func(window, previous string) string {
-		payload := map[string]any{"type": "response.create", "model": "gpt-5.1", "store": true, "input": "new context"}
+	makePayload := func(window, previous, input string) string {
+		payload := map[string]any{"type": "response.create", "model": "gpt-5.1", "store": true, "input": input}
 		if previous != "" {
 			payload["previous_response_id"] = previous
 		}
@@ -180,19 +206,19 @@ func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third 
 		require.NoError(t, err)
 		return string(encoded)
 	}
-	writeMessage(makePayload(first, ""))
+	writeMessage(makePayload(first, "", "old context"))
 	firstTurnEvent := readMessage()
 	require.Equal(t, "response.completed", gjson.GetBytes(firstTurnEvent, "type").String())
 	require.Equal(t, "resp_ingress_turn_1", gjson.GetBytes(firstTurnEvent, "response.id").String())
 
-	writeMessage(makePayload(second, "resp_ingress_turn_1"))
+	writeMessage(makePayload(second, "resp_ingress_turn_1", "new context"))
 	secondTurnEvent := readMessage()
 	require.Equal(t, "response.completed", gjson.GetBytes(secondTurnEvent, "type").String())
 	require.Equal(t, "resp_ingress_turn_2", gjson.GetBytes(secondTurnEvent, "response.id").String())
 	require.Equal(t, "response.completed", <-turnTerminalCh, "首轮 turn 应保留成功终态")
 	require.Equal(t, "response.completed", <-turnTerminalCh, "第二轮 turn 应保留成功终态")
 
-	writeMessage(makePayload(third, "resp_ingress_turn_2"))
+	writeMessage(makePayload(third, "resp_ingress_turn_2", "follow-up"))
 	thirdEvent := readMessage()
 	require.Equal(t, "resp_ingress_turn_3", gjson.GetBytes(thirdEvent, "response.id").String())
 	require.Equal(t, "response.completed", <-turnTerminalCh)
@@ -203,6 +229,20 @@ func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third 
 		require.NoError(t, serverErr)
 	case <-time.After(5 * time.Second):
 		t.Fatal("等待 ingress websocket 结束超时")
+	}
+
+	if bridge {
+		require.Len(t, httpUpstream.bodies, 3)
+		require.Zero(t, captureDialer.DialCount())
+		secondBody := httpUpstream.bodies[1]
+		require.False(t, gjson.GetBytes(secondBody, "previous_response_id").Exists())
+		require.Equal(t, "new context", gjson.GetBytes(secondBody, "input").String())
+		require.Empty(t, httpUpstream.requests[1].Header.Get(openAIWSTurnStateHeader))
+		thirdBody := httpUpstream.bodies[2]
+		require.False(t, gjson.GetBytes(thirdBody, "previous_response_id").Exists())
+		require.JSONEq(t, `["new context","follow-up"]`, gjson.GetBytes(thirdBody, "input").Raw)
+		require.Equal(t, "state-2", httpUpstream.requests[2].Header.Get(openAIWSTurnStateHeader))
+		return
 	}
 
 	metrics := svc.SnapshotOpenAIWSPoolMetrics()

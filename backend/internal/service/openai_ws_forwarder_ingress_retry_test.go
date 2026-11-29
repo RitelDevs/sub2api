@@ -162,9 +162,8 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_PreflightPingTol
 	require.Equal(t, 1, dialer.DialCount(), "预检 ping 慢于 2 秒不应换连")
 }
 
-// 场景：池内两条空闲连接同批陈旧（首读即失败）。首轮拿到其一失败后重试，
-// 重试必须新建连接，而不是再从池里拿另一条同样陈旧的连接。
-func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesFreshConn(t *testing.T) {
+// An upstream may accept a request and disconnect before the first event.
+func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_DoesNotReplayAfterWrite(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	cfg := &config.Config{}
@@ -188,7 +187,6 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 			[]byte(`{"type":"response.completed","response":{"id":"resp_retry_first","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`),
 		},
 	}
-	staleB := &openAIWSCaptureConn{}
 	fresh := &openAIWSCaptureConn{
 		events: [][]byte{
 			[]byte(`{"type":"response.completed","response":{"id":"resp_retry_fresh","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`),
@@ -278,15 +276,22 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 		readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
 		msgType, event, readErr := clientConn.Read(readCtx)
 		cancelRead()
-		require.NoError(t, readErr)
-		require.Equal(t, coderws.MessageText, msgType)
-		require.Equal(t, expectedResponseID, gjson.GetBytes(event, "response.id").String())
-
-		require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
+		if expectedResponseID == "" {
+			require.Error(t, readErr)
+		} else {
+			require.NoError(t, readErr)
+			require.Equal(t, coderws.MessageText, msgType)
+			require.Equal(t, expectedResponseID, gjson.GetBytes(event, "response.id").String())
+			require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
+		}
 
 		select {
 		case serverErr := <-serverErrCh:
-			require.NoError(t, serverErr)
+			if expectedResponseID == "" {
+				require.ErrorContains(t, serverErr, "read upstream websocket event")
+			} else {
+				require.NoError(t, serverErr)
+			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("等待 ingress websocket 结束超时")
 		}
@@ -295,27 +300,15 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 	runSingleTurnSession("resp_retry_first")
 	require.Equal(t, 1, dialer.DialCount())
 
-	// 用首会话的真实 acquire 参数构造第二条空闲连接，保证握手兼容键与后续请求一致。
-	ap := pool.getOrCreateAccountPool(account.ID)
-	ap.mu.Lock()
-	lastAcquire := ap.lastAcquire
-	ap.mu.Unlock()
-	require.NotNil(t, lastAcquire)
-	require.Equal(t, openAIAccountProxyURL(account), lastAcquire.ProxyURL)
-	staleConnB := newOpenAIWSConn(pool.nextConnID(account.ID), account.ID, staleB, nil)
-	staleConnB.handshakeCompatibility = openAIWSAcquireCompatibility(*lastAcquire)
-	staleConnB.routingAffinity = normalizeOpenAIWSRoutingAffinity(lastAcquire.Headers)
-	ap.mu.Lock()
-	ap.conns[staleConnB.id] = staleConnB
-	idleConns := len(ap.conns)
-	ap.mu.Unlock()
-	require.Equal(t, 2, idleConns, "第二会话开始前池内应有两条空闲连接")
+	runSingleTurnSession("")
 
-	runSingleTurnSession("resp_retry_fresh")
-
-	require.Equal(t, 2, dialer.DialCount(), "首读失败后的重试应新建连接")
+	require.Equal(t, 1, dialer.DialCount())
+	staleA.mu.Lock()
+	acceptedWrites := len(staleA.writes)
+	staleA.mu.Unlock()
+	require.Equal(t, 2, acceptedWrites, "each client turn sends once")
 	fresh.mu.Lock()
 	freshWrites := len(fresh.writes)
 	fresh.mu.Unlock()
-	require.Equal(t, 1, freshWrites)
+	require.Zero(t, freshWrites, "the gateway must not dispatch a second generation after EOF")
 }

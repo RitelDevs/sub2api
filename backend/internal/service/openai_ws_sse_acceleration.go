@@ -52,6 +52,10 @@ func canFallbackOpenAIWSSSEHandshake(ctx context.Context, c *gin.Context, err er
 	if err == nil || ctx.Err() != nil || c == nil || c.Writer == nil || c.Writer.Written() {
 		return false
 	}
+	return isOpenAIWSHTTPFallbackDialError(err)
+}
+
+func isOpenAIWSHTTPFallbackDialError(err error) bool {
 	var dialErr *openAIWSDialError
 	if !errors.As(err, &dialErr) {
 		return false

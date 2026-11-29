@@ -940,7 +940,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnTransportErrorFailoverSafety(t *testing.T) {
 		wantFailover bool
 		wantWrites   int
 	}{
-		{name: "first_turn_fails_over_before_downstream_event", turn: 1, wantFailover: true},
+		{name: "first_turn_post_eof_does_not_fail_over", turn: 1, wantWrites: 1},
 		{name: "later_turn_does_not_replay_completed_turns", turn: 2, wantWrites: 1},
 	}
 	for _, tt := range tests {
@@ -1006,7 +1006,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnHTTPStatusFailoverSafety(t *testing.T) {
 	}{
 		{name: "first_turn_401", turn: 1, status: http.StatusUnauthorized, wantFailover: true},
 		{name: "first_turn_429", turn: 1, status: http.StatusTooManyRequests, wantFailover: true},
-		{name: "first_turn_500", turn: 1, status: http.StatusInternalServerError, wantFailover: true},
+		{name: "first_turn_500_may_follow_delivery", turn: 1, status: http.StatusInternalServerError, wantWrites: 1},
 		{name: "later_turn_500_does_not_replay", turn: 2, status: http.StatusInternalServerError, wantWrites: 1},
 	}
 	for _, tt := range tests {
@@ -1584,7 +1584,6 @@ func TestProxyOpenAIWSHTTPBridgeTurnKeepaliveWriteFailure(t *testing.T) {
 				require.ErrorAs(t, err, &turnErr)
 				require.Equal(t, "write_client", turnErr.stage)
 				require.False(t, turnErr.wroteDownstream)
-				require.False(t, isOpenAIWSIngressTurnRetryable(err))
 			}
 		})
 	}
@@ -1668,17 +1667,15 @@ func TestProxyOpenAIWSHTTPBridgeTurnRequiresTerminalEvent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	tests := []struct {
-		name         string
-		body         string
-		wantFailover bool
-		wantWrites   int
+		name string
+		body string
 	}{
-		{name: "done_without_events_fails_over", body: "data: [DONE]\n\n", wantFailover: true},
+		{name: "eof_without_events", body: ""},
+		{name: "done_without_events", body: "data: [DONE]\n\n"},
 		{
-			name: "created_then_done_fails_over_before_semantic_output",
+			name: "created_then_done_before_semantic_output",
 			body: "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_truncated\"}}\n\n" +
 				"data: [DONE]\n\n",
-			wantFailover: true,
 		},
 	}
 	for _, tt := range tests {
@@ -1709,15 +1706,13 @@ func TestProxyOpenAIWSHTTPBridgeTurnRequiresTerminalEvent(t *testing.T) {
 			)
 
 			var failoverErr *UpstreamFailoverError
-			if tt.wantFailover {
-				require.Nil(t, result)
-				require.ErrorAs(t, err, &failoverErr)
-			} else {
-				require.NotNil(t, result)
-				require.Error(t, err)
-				require.False(t, errors.As(err, &failoverErr))
-			}
-			require.Len(t, writes, tt.wantWrites)
+			require.Error(t, err)
+			require.False(t, errors.As(err, &failoverErr))
+			require.NotNil(t, result)
+			require.True(t, result.UsageUnavailable)
+			require.True(t, result.streamReadIncomplete)
+			require.Len(t, upstream.requests, 1)
+			require.Empty(t, writes)
 		})
 	}
 }

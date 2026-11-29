@@ -13,7 +13,27 @@ const (
 	// OpenAIUpstreamTransportResponsesWebsocketV2Ingress 用于 WS ingress 入口选账号：
 	// mode_router_v2 开启时允许 ctx_pool/passthrough/http_bridge，拒绝 off。
 	OpenAIUpstreamTransportResponsesWebsocketV2Ingress OpenAIUpstreamTransport = "responses_websockets_v2_ingress"
+	// OpenAIUpstreamTransportResponsesSharedIngress defers transport until after text account selection.
+	OpenAIUpstreamTransportResponsesSharedIngress OpenAIUpstreamTransport = "responses_shared_ingress"
 )
+
+// OpenAIWebSocketTextIngressTransport applies to ordinary OpenAI Responses text.
+func (s *OpenAIGatewayService) OpenAIWebSocketTextIngressTransport() OpenAIUpstreamTransport {
+	if s != nil && s.cfg != nil {
+		ws := s.cfg.Gateway.OpenAIWS
+		if ws.SharedResponsesAccountPool && ws.Enabled && ws.HTTPBridgeEnabled && !s.wsNodeOwnerEnabled() {
+			return OpenAIUpstreamTransportResponsesSharedIngress
+		}
+	}
+	return OpenAIUpstreamTransportResponsesWebsocketV2Ingress
+}
+
+func isOpenAISharedResponsesIngressAccount(account *Account, model string) bool {
+	return account != nil && account.IsOpenAI() &&
+		(account.IsOpenAIOAuthLike() || account.IsOpenAIApiKey()) &&
+		!account.HasManagedOpenAIConnections() && !account.OpenAIRequestProxyEnabled() && !account.IsSIWCEnabled() &&
+		resolveUpstreamProtocol(account, APIProtocolResponses, account.GetMappedModel(model), nil) == APIProtocolResponses
+}
 
 // OpenAIWSProtocolDecision 表示协议决策结果。
 type OpenAIWSProtocolDecision struct {

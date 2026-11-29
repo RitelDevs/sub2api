@@ -43,7 +43,6 @@ func TestOpenAIWSCloseLoggingPreservesTypedRoutingCause(t *testing.T) {
 				var got coderws.CloseError
 				require.True(t, errors.As(err, &got))
 				require.Equal(t, original, got)
-				require.True(t, isOpenAIWSIngressTurnRetryable(err), "logging must not alter typed routing decisions")
 				c, _ := gin.CreateTestContext(httptest.NewRecorder())
 				SetOpenAIClientTransport(c, OpenAIClientTransportWS)
 				BeginOpsStreamTurn(c, 2)

@@ -699,7 +699,10 @@ func (r *mcpGrantRevokerStub) RevokeAllGrants(_ context.Context, userID int64) e
 
 func TestRevokeAllUserTokensAlsoRevokesMCPGrants(t *testing.T) {
 	revoker := &mcpGrantRevokerStub{}
-	auth := &AuthService{userRepo: &mcpOAuthUserRepo{user: &User{ID: 7, Status: StatusActive}}}
+	auth := &AuthService{
+		userRepo:       &mcpOAuthUserRepo{user: &User{ID: 7, Status: StatusActive}},
+		settingService: NewSettingService(&epochSettingsRepo{values: make(map[string]string)}, nil),
+	}
 	auth.SetMCPGrantRevoker(revoker)
 	require.NoError(t, auth.RevokeAllUserTokens(context.Background(), 7))
 	require.Equal(t, []int64{7}, revoker.userIDs)

@@ -142,6 +142,7 @@ func TestHandleCCStreamingFromAnthropic_RestoresToolNameSplitAcrossTextDeltas(t 
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")),
 		tnSSEEvent(`{"type":"content_block_stop","index":0}`),
+		tnSSEEvent(`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}`),
 		tnSSEEvent(`{"type":"message_stop"}`),
 	}, "")
 	resp := &http.Response{Header: http.Header{}, Body: io.NopCloser(strings.NewReader(stream))}
@@ -162,6 +163,7 @@ func TestHandleResponsesStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")),
 		tnSSEEvent(`{"type":"content_block_stop","index":0}`),
+		tnSSEEvent(`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}`),
 		tnSSEEvent(`{"type":"message_stop"}`),
 	}, "")
 	resp := &http.Response{Header: http.Header{}, Body: io.NopCloser(strings.NewReader(stream))}

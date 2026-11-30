@@ -16,7 +16,7 @@ import {
 import { consoleRouteTitle } from '@/utils/consoleShell'
 import { resolveRouteMetaKeys } from '@/router/title'
 import {
-  OpsMonitoringIcon, SmartOpsIcon, QualityOpsIcon, AccountOpsIcon,
+  MCPIcon, OpsMonitoringIcon, SmartOpsIcon, QualityOpsIcon, AccountOpsIcon,
   CredentialOpsIcon, SupportTicketIcon, SupportTicketInboxIcon,
   DashboardIcon, KeyIcon, BatchImageIcon, ChartIcon, GiftIcon, UserIcon, UsersIcon, FolderIcon,
   ChannelIcon, CreditCardIcon, RechargeSubscriptionIcon, GlobeIcon, ServerIcon,
@@ -75,6 +75,7 @@ export function provideConsoleNav() {
   const isAdmin = computed(() => authStore.isAdmin)
   const navText = computed(() => consoleNavigationText(locale?.value ?? 'en'))
 
+  const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
   const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
   const flagPublicPayment = makeSidebarFlag(FeatureFlags.payment)
   const flagPayment = () => flagPublicPayment() || merchantTestPaymentAccess.value
@@ -123,6 +124,7 @@ export function provideConsoleNav() {
       { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
       { path: '/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketIcon, featureFlag: flagUserSupportTickets, badge: () => supportTicketStore.userUnread },
       { path: '/security-records', label: t('securityRecords.title'), icon: ShieldIcon },
+      { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
       { path: '/profile', label: centralAccountEnabled ? (t('consoleFields.businessNotifications')) : t('nav.profile'), icon: UserIcon },
       ...customMenuItemsForUser.value.map((item): NavItem => ({
         path: `/custom/${item.id}`,
@@ -234,6 +236,7 @@ export function provideConsoleNav() {
 
     return [
       ...filterSmartOpsSidebar(finalizeNav(baseItems), adminSettingsStore.smartOpsHiddenMenuItems),
+      ...(authStore.isSimpleMode && flagMCP() ? [{ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon }] : []),
       { path: '/admin/settings', label: t('nav.settings'), icon: CogIcon },
       ...customMenuItemsForAdmin.value.map((item): NavItem => ({
         path: `/custom/${item.id}`,

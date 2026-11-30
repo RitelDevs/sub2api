@@ -174,6 +174,9 @@ func (s *GeminiMessagesCompatService) ForwardListModels(ctx context.Context, acc
 // ForwardListModelsPage forwards an opaque AI Studio continuation token. Vertex
 // already consumes its publisher pages internally and returns no continuation.
 func (s *GeminiMessagesCompatService) ForwardListModelsPage(ctx context.Context, account *Account, pageToken string) (*UpstreamHTTPResult, error) {
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil, ErrAPIKeyPrimaryGroupRequired
+	}
 	if account == nil {
 		return nil, errors.New("account is nil")
 	}
@@ -205,6 +208,9 @@ func (s *GeminiMessagesCompatService) ForwardListModelsPage(ctx context.Context,
 // Vertex 服务账号在该模型生成请求所用区域的模型列表中查找，找不到时返回 404；该区域为多区域（us/eu）时
 // 查 global 列表，多区域可用性以 vertexModelLocations 为准。Vertex API Key 账号返回内置信息。
 func (s *GeminiMessagesCompatService) ForwardGetModel(ctx context.Context, account *Account, model string) (*UpstreamHTTPResult, error) {
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil, ErrAPIKeyPrimaryGroupRequired
+	}
 	if account == nil {
 		return nil, errors.New("account is nil")
 	}

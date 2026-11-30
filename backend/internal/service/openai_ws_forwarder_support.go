@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -558,6 +557,9 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	if s == nil {
 		return nil, nil
 	}
+	if err := s.checkPrimaryOnlyPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
+		return nil, err
+	}
 	if !excelBPSPreviousResponseCanMove(ctx) {
 		if err := s.checkOpenAIExcelBPSResponseOwner(ctx, groupID, previousResponseID, requestedModel); err != nil {
 			return nil, err
@@ -568,12 +570,15 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 		return nil, resolveErr
 	}
 	if accountID <= 0 || account == nil || store == nil {
+		if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && strings.TrimSpace(previousResponseID) != "" {
+			return nil, denyOpenAITurn("group_membership_changed")
+		}
 		return nil, nil
 	}
 	if groupID != nil && strings.TrimSpace(requestedModel) != "" && !account.IsExcelBPSEnabledForModel(requestedModel) {
 		// Response ownership bypasses the ordinary candidate loop. Recheck the
 		// common group BPS gate before retaining a native owner.
-		if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+		if simpleModeAccountScope(ctx, s.cfg) {
 			// Simple mode deliberately ignores account group membership. Read the
 			// platform pool to detect a protected request group without treating
 			// a valid cross-group owner as absent from a group snapshot.
@@ -689,15 +694,21 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		return 0, nil, "", nil, nil
 	}
 	canMove := excelBPSPreviousResponseCanMove(ctx)
+	_, primaryRestricted := primaryOnlyGroupFromContext(ctx)
 	// Every rejection of a known required owner must stop selection. Its history
 	// cannot be reconstructed on another account, including after a failed read.
 	defer func() {
-		if !canMove && resolvedAccountID == 0 && resolveErr == nil {
-			resolveErr = errOpenAIRequiredResponseOwnerUnavailable
+		if resolvedAccountID == 0 && resolveErr == nil {
+			switch {
+			case primaryRestricted:
+				resolveErr = denyOpenAITurn("group_membership_changed")
+			case !canMove:
+				resolveErr = errOpenAIRequiredResponseOwnerUnavailable
+			}
 		}
 	}()
 	deleteBinding := func() {
-		if canMove {
+		if canMove && !primaryRestricted {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
 		}
 	}
@@ -710,6 +721,9 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	account, err := s.getSchedulableAccount(ctx, accountID)
 	if err != nil || account == nil || account.ID != accountID {
 		deleteBinding()
+		return 0, nil, "", nil, nil
+	}
+	if primaryRestricted && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
 		return 0, nil, "", nil, nil
 	}
 	if s.isOpenAIExcelBPSCooldownBlocked(ctx, account, requestedModel) {
@@ -768,7 +782,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 			deleteBinding()
 			return 0, nil, "", nil, nil
 		}
-		if !s.openAIAccountMatchesSchedulingGroup(latest, groupID) {
+		if !s.openAIAccountMatchesRequestGroup(ctx, latest, groupID) {
 			return 0, nil, "", nil, nil
 		}
 		if s.openAIGroupRequiresPrivacySet(ctx, groupID) && !latest.IsPrivacySet() {

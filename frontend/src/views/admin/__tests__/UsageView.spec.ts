@@ -54,6 +54,8 @@ const messages: Record<string, string> = {
   'admin.dashboard.day': 'Day',
   'admin.dashboard.hour': 'Hour',
   'admin.usage.failedToLoadUser': 'Failed to load user',
+  'admin.usage.user': 'User',
+  'admin.usage.username': 'Username',
 	'admin.usage.requestId': 'Request ID',
 	'admin.usage.upstreamRequestId': 'Upstream ID',
 	'latencyObservability.reasoning_first_ms': 'First reasoning event',
@@ -911,11 +913,16 @@ describe('admin UsageView column preferences', () => {
 
     const usageTable = wrapper.findComponent(UsageTableStub)
     expect(usageTable.props('columns').map((column: { key: string }) => column.key)).toEqual([
-      'created_at', 'user', 'api_key', 'account', 'model', 'tokens', 'cost', 'latency',
+      'created_at', 'user', 'username', 'api_key', 'account', 'model', 'tokens', 'cost', 'latency',
       'content_reasoning_first_ms', 'content_visible_text_first_ms', 'content_response_byte_first_ms',
       'group', 'reasoning_effort', 'endpoint', 'stream', 'billing_mode', 'ip_address',
       'request_id', 'upstream_request_id', 'user_agent',
     ])
+    const usernameColumn = () => usageTable.props('columns').find((column: { key: string }) => column.key === 'username')
+    expect(usernameColumn()).toMatchObject({ label: 'Username', primary: true })
+    wrapper.findComponent(ColumnSettings).vm.$emit('toggle', 'username')
+    await wrapper.vm.$nextTick()
+    expect(usernameColumn().primary).toBe(false)
     const requestIdColumn = () => usageTable.props('columns').find((column: { key: string }) => column.key === 'request_id')
     expect(requestIdColumn().primary).toBe(false)
     wrapper.findComponent(ColumnSettings).vm.$emit('toggle', 'request_id')
@@ -924,7 +931,7 @@ describe('admin UsageView column preferences', () => {
     wrapper.findComponent(ColumnSettings).vm.$emit('toggle', 'request_id')
     await wrapper.vm.$nextTick()
     expect(requestIdColumn().primary).toBe(false)
-    expect(usageTable.props('columns')).toHaveLength(20)
+    expect(usageTable.props('columns')).toHaveLength(21)
     expect(localStorage.setItem).toHaveBeenCalledWith('table-columns:admin-usage:v1', expect.any(String))
   })
 
@@ -1138,7 +1145,7 @@ describe('admin UsageView ranking tab', () => {
     expect(wrapper.find('[data-test="ranking"]').exists()).toBe(false)
 
     const tabs = wrapper.findAll('[data-testid="usage-detail-tab"]')
-    expect(tabs).toHaveLength(5)
+    expect(tabs).toHaveLength(4)
     expect(wrapper.find('[data-test="connection-tab"]').exists()).toBe(false)
     await tabs[2].trigger('click')
     await flushPromises()
@@ -1169,6 +1176,7 @@ describe('admin UsageView model audit export', () => {
 			items: [{
 				id: 1,
 				created_at: '2026-08-04T00:00:00Z',
+				user: { id: 7, email: 'alice@test.com', username: '  Alice  ' },
 				model: 'gpt-5.6-sol',
 				upstream_model: 'gpt-5.5',
 				upstream_response_model: 'gpt-5.4',
@@ -1214,14 +1222,16 @@ describe('admin UsageView model audit export', () => {
 		)
 
 		const headers = aoaToSheet.mock.calls[0][0][0]
-		expect(headers.slice(4, 8)).toEqual([
+		expect(headers.slice(1, 3)).toEqual(['User', 'Username'])
+		expect(headers.slice(5, 9)).toEqual([
 			'Requested model',
 			'Sent upstream model',
 			'Upstream response model',
 			'Upstream model mismatch',
 		])
 		const row = sheetAddAoa.mock.calls[0][1][0]
-		expect(row.slice(4, 8)).toEqual(['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'Yes'])
+		expect(row.slice(1, 3)).toEqual(['alice@test.com', 'Alice'])
+		expect(row.slice(5, 9)).toEqual(['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'Yes'])
 		const cacheRateIndex = headers.indexOf('usage.latencyCacheRate')
 		expect(cacheRateIndex).toBe(headers.indexOf('admin.usage.cacheCreationTokens') + 1)
 		expect(row[cacheRateIndex]).toBe('0%')

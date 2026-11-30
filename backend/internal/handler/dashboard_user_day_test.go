@@ -30,7 +30,7 @@ func (r *userOverviewDayRepo) GetUserDashboardStats(ctx context.Context, uid int
 func TestUserOverviewHTTPPropagatesUserDay(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &userOverviewDayRepo{}
-	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil)
+	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 42})

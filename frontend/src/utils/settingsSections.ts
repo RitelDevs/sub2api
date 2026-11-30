@@ -227,6 +227,7 @@ export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = {
     "login_agreement_documents"
   ],
   "features": [
+    "api_key_multi_group_enabled",
     "smart_ops_hidden_menu_items",
     "excel_bps_enabled",
     "prism_browser_enabled",
@@ -325,6 +326,9 @@ export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = {
     "balance_forecast_threshold_hours",
     "balance_forecast_max_notifications",
     "email_verify_enabled",
+    "email_provider",
+    "resend_api_key",
+    "resend_api_key_configured",
     "smtp_host",
     "smtp_port",
     "smtp_username",

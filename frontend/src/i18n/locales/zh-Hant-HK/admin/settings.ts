@@ -244,6 +244,11 @@ export default {
             clearHint: '留空提交將清除所選用戶的專屬比例。',
           },
         },
+        "apiKeyMultiGroup": {
+                  title: 'API Key 多分組',
+                  description: '預設開啟。關閉後，新建和編輯 Key 只選擇主分組，網關只使用主分組。已有額外綁定會保留，重新開啟後恢復；歷史用量不變。',
+                  enabled: '允許 API Key 同時使用多個分組',
+                },
       },
       emailTabDisabledTitle: '電郵驗證未啟用',
       emailTabDisabledHint: '請在「安全與認證」選項卡中啟用電郵驗證後，再配置 SMTP 設定。',
@@ -1151,8 +1156,8 @@ export default {
         enabledHint: '開啟後，系統會在訂閱到期前 7 天、3 天、1 天各發送一次提醒。'
       },
       smtp: {
-        title: 'SMTP 設定',
-        description: '配置用於發送驗證碼的電郵服務',
+        title: "郵件發送設置",
+        description: "配置用于發送帳戶郵件和通知郵件的服務",
         testConnection: '測試連接',
         testing: '測試中...',
         host: 'SMTP 主機',
@@ -1171,7 +1176,15 @@ export default {
         fromName: '發件人名稱',
         fromNamePlaceholder: 'Sub2API',
         useTls: '使用 TLS',
-        useTlsHint: '為 SMTP 連接啟用 TLS 加密'
+        useTlsHint: '為 SMTP 連接啟用 TLS 加密',
+        "provider": '郵件服務商',
+        "smtpHint": '使用現有 SMTP 伺服器。預設服務商仍為 SMTP。',
+        "resendHint": '使用 Resend 發送郵件。請先建立 API Key 並在 Resend 驗證發件域名。',
+        "resendAPIKey": 'Resend API Key',
+        "resendKeyPlaceholder": 're_…',
+        "resendKeyConfiguredPlaceholder": '********',
+        "resendKeyHint": '密鑰在服務端加密保存，API 不會返回密鑰內容。',
+        "resendKeyConfiguredHint": 'API Key 已配置。留空即可保留現有密鑰。',
       },
       testEmail: {
         title: '發送測試電郵',

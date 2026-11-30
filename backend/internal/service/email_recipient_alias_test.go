@@ -50,7 +50,7 @@ func TestRewriteSMTPRecipientDomainExactBoundary(t *testing.T) {
 func TestEmailDeliveryAliasesReachSMTPEnvelopeAndMIME(t *testing.T) {
 	srv, port := startFakeSMTPServer(t, true, false)
 	cfg := &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"ritelt.com=ritel.si"}}}
-	svc, err := ProvideEmailService(nil, nil, cfg)
+	svc, err := ProvideEmailService(nil, nil, cfg, nil)
 	require.NoError(t, err)
 	body := `<p>Account User@ritelt.com</p><a href="https://dash.ritel.si/reset-password?email=User%40ritelt.com&amp;token=original">Reset</a>`
 	require.NoError(t, svc.SendEmailWithConfig(smtpTestConfig(port, true), "Display <User@ritelt.com>", "Subject", body))
@@ -105,7 +105,7 @@ func TestEmailDeliveryAliasesPreserveVerificationAndResetIdentity(t *testing.T) 
 	srv := startNotificationEmailTestSMTPServer(t)
 	repo := &notificationEmailMemorySettingRepo{values: srv.settings()}
 	cache := &aliasIdentityCache{}
-	svc, err := ProvideEmailService(repo, cache, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"ritelt.com=ritel.si"}}})
+	svc, err := ProvideEmailService(repo, cache, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"ritelt.com=ritel.si"}}}, nil)
 	require.NoError(t, err)
 	identity := "legacy-user@ritelt.com"
 	require.NoError(t, svc.SendVerifyCode(context.Background(), identity, "Ritel SI"))
@@ -124,7 +124,7 @@ func TestEmailDeliveryAliasesPreserveVerificationAndResetIdentity(t *testing.T) 
 }
 
 func TestProvideEmailServiceRejectsInvalidAliases(t *testing.T) {
-	_, err := ProvideEmailService(nil, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"*.ritelt.com=ritel.si"}}})
+	_, err := ProvideEmailService(nil, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"*.ritelt.com=ritel.si"}}}, nil)
 	require.Error(t, err)
 }
 
@@ -133,7 +133,7 @@ func TestEmailDeliveryAliasesPreserveNotificationDedupIdentity(t *testing.T) {
 	server := startNotificationEmailTestSMTPServer(t)
 	repo := newNotificationEmailMemorySettingRepo()
 	require.NoError(t, repo.SetMultiple(ctx, server.settings()))
-	email, err := ProvideEmailService(repo, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"ritelt.com=ritel.si"}}})
+	email, err := ProvideEmailService(repo, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"ritelt.com=ritel.si"}}}, nil)
 	require.NoError(t, err)
 	service := NewNotificationEmailService(repo, email)
 	input := NotificationEmailSendInput{Event: NotificationEmailEventSubscriptionExpiryReminder, RecipientEmail: "legacy-user@ritelt.com", RecipientName: "User", UserID: 42, SourceType: "user_subscription", SourceID: "1234567890", ReminderKey: "7d", Variables: map[string]string{"subscription_group": "Codex", "expiry_time": "2026-05-27 12:00", "days_remaining": "7"}}
@@ -166,7 +166,7 @@ func TestEmailDeliveryAliasesKeepExternalAndDisabledSMTPRecipients(t *testing.T)
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, port := startFakeSMTPServer(t, true, false)
-			svc, err := ProvideEmailService(nil, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: tt.aliases}})
+			svc, err := ProvideEmailService(nil, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: tt.aliases}}, nil)
 			require.NoError(t, err)
 			require.NoError(t, svc.SendEmailWithConfig(smtpTestConfig(port, true), tt.to, "Subject", "body"))
 			srv.mu.Lock()

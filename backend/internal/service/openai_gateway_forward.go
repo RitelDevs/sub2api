@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
@@ -38,7 +39,7 @@ func normalizeOpenAIResponsesNamespaces(c *gin.Context, account *Account, body [
 		keepToolCallNamespaces := shouldKeepOpenAIResponsesToolCallNamespaces(
 			account, transport, passthroughEnabled, compactPath, body,
 		)
-		body, err = stripOpenAIResponsesInputNamespaces(body, keepToolCallNamespaces)
+		body, err = stripOpenAIResponsesInputNamespacesForEndpoint(body, keepToolCallNamespaces, compactPath)
 		if err != nil {
 			setOpsUpstreamError(c, http.StatusBadRequest, err.Error(), "")
 			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
@@ -91,6 +92,16 @@ func prismBrowserResponsesURL(baseURL string) string {
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (result *OpenAIForwardResult, resultErr error) {
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
+	}
+	portable := OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
+		codexWSAnchorFromContext(ctx) == nil && openAIWSHandshakePayloadPortable(body)
+	if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(bool); ok {
+		portable = portable && original
+	}
+	ctx = context.WithValue(ctx, openAIWSHandshakeReplayKey{}, portable)
+
 	memoryCtx, releaseMemory, memoryErr := beginOpenAIRequestMemory(ctx, body, shouldForwardOpenAIResponsesViaChatCompletions(account, body))
 	if memoryErr != nil {
 		return nil, memoryErr
@@ -106,7 +117,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		account = view
 	}
 	ctx = s.withOAuth429Routing(ctx, gjson.GetBytes(body, "model").String(), IsOpenAIResponsesCompactPath(c))
-	preparedCtx, preparedBody, prepareErr := s.prepareOpenAIAgentOAuthReplay(ctx, account, body)
+	preparedCtx, preparedBody, prepareErr := s.prepareOpenAIAgentOAuthReplayForTransport(ctx, account, body, GetOpenAIClientTransport(c) != OpenAIClientTransportWS)
 	if prepareErr != nil {
 		return nil, prepareErr
 	}
@@ -317,6 +328,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// The SDK adapter owns Lite declarations, custom tools, replay item IDs,
 	// namespaces and compaction. Do not lower them to generic OpenAI API shapes.
 	if account.IsCopilotSDKEnabled() {
+		body, _ = apicompat.ApplyCodexLegacyContext(ctx, body)
 		view := newOpenAIRequestView(body)
 		SetActualOpenAIUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
 		return s.forwardOpenAIPassthrough(ctx, c, account, body, body, view.Model, false,
@@ -795,7 +807,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			return nil, decodeErr
 		}
 		readableReplay := false
-		if recovery := openAIAgentRecoveryFromContext(ctx); recovery != nil && recovery.omittedHistory {
+		if recovery != nil && recovery.omittedHistory {
 			if err := prepareOpenAI409OAuthReplay(ctx, c, decoded); err != nil {
 				return nil, err
 			}
@@ -808,30 +820,24 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			strings.TrimSpace(gjson.GetBytes(body, "text.format.type").String()),
 			"json_object",
 		)
-		codexResult := codexTransformResult{}
+		options := codexOAuthTransformOptions{
+			IsCodexCLI:                          isCodexCLI,
+			IsCompact:                           isCompactRequest,
+			SkipDefaultInstructions:             compatMessagesBridge || readableReplay,
+			PreserveToolCallIDs:                 compatMessagesBridge,
+			OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
+			ResponsesLite:                       responsesLite,
+		}
+		recovery.configureCodexHistory(&options, GetOpenAIClientTransport(c) != OpenAIClientTransportWS)
+		codexResult := applyCodexOAuthTransformWithOptions(decoded, options)
 		if compatMessagesBridge {
-			codexResult = applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{
-				IsCodexCLI:                          isCodexCLI,
-				IsCompact:                           isCompactRequest,
-				SkipDefaultInstructions:             true,
-				PreserveToolCallIDs:                 true,
-				PreserveReadableReplay:              readableReplay || openAIAgentRecoveryPreservesHistory(ctx),
-				OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
-				ResponsesLite:                       responsesLite,
-			})
 			ensureCodexOAuthInstructionsField(decoded)
 			markDecodedModified()
-		} else {
-			codexResult = applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{
-				IsCodexCLI:                          isCodexCLI,
-				IsCompact:                           isCompactRequest,
-				SkipDefaultInstructions:             readableReplay,
-				PreserveReadableReplay:              readableReplay || openAIAgentRecoveryPreservesHistory(ctx),
-				OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
-				ResponsesLite:                       responsesLite,
-			})
 		}
 		if codexResult.Error != nil {
+			if codexResult.Error == errCodexHistoryInputChanged {
+				return nil, openAIAgentRecoveryRefusal(ctx, "input_integrity")
+			}
 			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": codexResult.Error.Error()}})
 			return nil, codexResult.Error
 		}
@@ -1275,7 +1281,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			var capacityFailover *UpstreamFailoverError
 			if errors.As(wsErr, &capacityFailover) && !c.Writer.Written() {
-				return nil, capacityFailover
+				if capacityFailover.Reason != OpenAIWSSSEQuotaRejectedReason {
+					return nil, wsErr
+				}
+				if wsResult != nil {
+					wsResult.UpstreamModel = upstreamModel
+					wsResult.BillingModel = billingModel
+				}
+				return wsResult, wsErr
 			}
 			if IsOpenAITurnAdmissionError(wsErr) {
 				return nil, wsErr

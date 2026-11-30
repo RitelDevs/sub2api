@@ -1,4 +1,5 @@
 <template>
+  <div :aria-busy="loading || activeQueryLoading">
   <div ref="rootRef" v-if="showUsageWindows" :aria-busy="loading || activeQueryLoading" :class="{ 'account-usage-compact': compact }">
     <ExcelBPSCredentialStatus :state="account.excel_bps_credential_state" />
     <!-- Anthropic OAuth and Setup Token accounts: fetch real usage data -->
@@ -264,6 +265,15 @@
 
     <!-- Antigravity OAuth accounts: fetch usage from API -->
     <template v-else-if="account.platform === 'antigravity' && account.type === 'oauth'">
+      <div v-if="!compact && todayStats" class="mb-1 text-2xs text-gray-500 dark:text-gray-400">
+        {{ formatKeyRequests }} req · {{ formatKeyTokens }} ·
+        <ApiEquivalentCost
+          :cost="todayStats.api_equivalent_cost"
+          :unpriced-requests="todayStats.api_equivalent_unpriced_requests"
+          :internal-priced-requests="todayStats.api_equivalent_internal_priced_requests"
+        />
+        <span v-if="todayStats.user_cost != null" :title="t('usage.userBilled')"> · U ${{ formatKeyUserCost }}</span>
+      </div>
       <!-- 账户类型徽章 -->
       <div v-if="antigravityTierLabel" class="mb-1 flex items-center gap-1">
         <span
@@ -376,6 +386,7 @@
           v-if="antigravity3ProUsageFromAPI !== null"
           :label="t('admin.accounts.usageWindow.gemini3Pro')"
           :utilization="antigravity3ProUsageFromAPI.utilization"
+          precise-percent
           :resets-at="antigravity3ProUsageFromAPI.resetTime"
           color="indigo"
         />
@@ -385,6 +396,7 @@
           v-if="antigravity3FlashUsageFromAPI !== null"
           :label="t('admin.accounts.usageWindow.gemini3Flash')"
           :utilization="antigravity3FlashUsageFromAPI.utilization"
+          precise-percent
           :resets-at="antigravity3FlashUsageFromAPI.resetTime"
           color="emerald"
         />
@@ -394,6 +406,7 @@
           v-if="antigravity3ImageUsageFromAPI !== null"
           :label="t('admin.accounts.usageWindow.gemini3Image')"
           :utilization="antigravity3ImageUsageFromAPI.utilization"
+          precise-percent
           :resets-at="antigravity3ImageUsageFromAPI.resetTime"
           color="purple"
         />
@@ -403,6 +416,7 @@
           v-if="antigravityClaudeUsageFromAPI !== null"
           :label="t('admin.accounts.usageWindow.claude')"
           :utilization="antigravityClaudeUsageFromAPI.utilization"
+          precise-percent
           :resets-at="antigravityClaudeUsageFromAPI.resetTime"
           color="amber"
         />
@@ -744,6 +758,11 @@
         :account="account"
         @updated="handleOpenCodeGoUsageUpdated"
       />
+      <!-- Keep PR1070's local usage row; restore a single supported balance cell. -->
+      <CNProviderBalanceCell
+        v-if="account.platform === 'deepseek' && cnBalanceCellVisible && !account.ollama_cloud_usage?.eligible && !account.opencode_go_usage?.eligible"
+        :account="account"
+      />
       <!-- Today stats row (requests, tokens, cost, user_cost) -->
       <div
         v-if="!compact && todayStats"
@@ -805,10 +824,12 @@
 
       <!-- No data at all -->
       <div
-        v-if="(compact || (!todayStats && !todayStatsLoading)) && !hasApiKeyQuota && !account.ollama_cloud_usage?.eligible && !account.opencode_go_usage?.eligible"
+        v-if="(compact || (!todayStats && !todayStatsLoading)) && !hasApiKeyQuota && !(account.platform === 'deepseek' && cnBalanceCellVisible) && !account.ollama_cloud_usage?.eligible && !account.opencode_go_usage?.eligible"
         class="text-xs text-gray-400"
       >-</div>
     </div>
+  </div>
+  <AccountStatsReadStatus v-if="!compact" :stats="todayStats" :error="todayStatsError" :loading="todayStatsLoading" @retry="emit('retry-stats')" />
   </div>
 </template>
 
@@ -818,6 +839,7 @@ import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDispla
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
+import AccountStatsReadStatus from './AccountStatsReadStatus.vue'
 import ExcelBPSCredentialStatus from './ExcelBPSCredentialStatus.vue'
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
@@ -856,6 +878,7 @@ const props = withDefaults(
     compact?: boolean
     noticeUserId?: number | null
     todayStats?: WindowStats | null
+    todayStatsError?: string | null
     todayStatsLoading?: boolean
     manualRefreshToken?: number
     batchedUsage?: AccountUsageInfo | null
@@ -877,6 +900,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  'retry-stats': []
   'account-updated': [account: Account]
   'usage-loaded': [usage: AccountUsageInfo]
 }>()

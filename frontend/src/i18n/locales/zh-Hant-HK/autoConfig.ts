@@ -133,9 +133,9 @@ export default {
   "independentSamples": "最少業務請求樣本（20–200）",
   "independentHint": "啟用後，業務 429 達到閾值會對原帳號和模型發起復測。只有同一輪復測連續 5 次收到上游 HTTP 429，才執行降智後處置。超時、空答、截斷和正文里的數字 429 都不能計入連續 429。",
   "independentEnable": "達到 429 閾值後自動複測",
-  "candyRetest": "即時複核糖果題，兩次均明確答錯才處置",
+  "candyRetest": "即時復核兩次糖果題，每次答錯或答題限流（HTTP 429）均計入處置條件",
   "probeEvent": "降智 {percent}% ≥ {threshold}% · {samples} 個明確輪次",
-  "candyEvent": "{model} 糖果複核 · {wrong}/2 次明確答錯",
+  "candyEvent": "{model} 糖果復核 · 答錯 {wrong} 次，答題限流 {rateLimited} 次",
 },
   selection: {
     "accountHint": "此帳號保留首次模型範圍（空範圍表示禁用全部）。普通保存和重新授權會保留；更改模型映射會轉為手動配置。",

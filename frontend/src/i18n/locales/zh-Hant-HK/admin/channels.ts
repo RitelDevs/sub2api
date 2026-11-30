@@ -276,7 +276,9 @@ export default {
         syncingModels: '同步中...',
         syncModelsSuccess: '已同步 {count} 個新模型',
         syncModelsAlreadyUpToDate: '模型列表已是最新',
-        syncModelsError: '同步模型失敗'
+        syncModelsError: '同步模型失敗',
+        "exposeResponseModel": '向用戶顯示實際模型',
+        "exposeResponseModelHint": '開啟後，用戶可在使用記錄中看到請求模型與實際響應模型（不包含中間映射鏈）。',
       }
     },
 
@@ -648,6 +650,7 @@ export default {
         keywordBlock: '關鍵詞攔截',
         cyberPolicy: '網絡安全策略',
         error: '異常',
+        "imageSafety": '生圖安全拒絕',
       },
     },
 

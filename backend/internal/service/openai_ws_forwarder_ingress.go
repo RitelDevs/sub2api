@@ -1475,6 +1475,7 @@ forwardHTTPBridge:
 		bridgeReplayInputExists := false
 		var bridgeAccountFailoverInput []json.RawMessage
 		bridgeAccountFailoverInputExists := false
+		var bridgeAccountFailoverTools json.RawMessage
 		plaintextBridge := openAIWSPlaintextBridgeAccount(account)
 		preserveOAuthOutput := account.IsOpenAIOAuth() && plaintextBridge && !smartStateful
 		bridgeResponseID := ""
@@ -1544,6 +1545,7 @@ forwardHTTPBridge:
 					bridgeReplayInput, bridgeAccountFailoverInput = nil, nil
 					bridgeReplayInputExists, bridgeAccountFailoverInputExists = false, false
 					bridgeResponseID, turnState = "", ""
+					bridgeAccountFailoverTools = nil
 					bridgeIdentity = identity
 				} else {
 					if identity.thread != "" {
@@ -1570,6 +1572,7 @@ forwardHTTPBridge:
 					bridgeReplayInput, bridgeAccountFailoverInput = nil, nil
 					bridgeReplayInputExists, bridgeAccountFailoverInputExists = false, false
 					bridgeResponseID, turnState = "", ""
+					bridgeAccountFailoverTools = nil
 					c.Request.Header.Del(openAIWSTurnStateHeader)
 				}
 				if boundary.WindowID != "" {
@@ -1716,11 +1719,29 @@ forwardHTTPBridge:
 				}
 				var failoverErr *UpstreamFailoverError
 				if turn > 1 && errors.As(bridgeErr, &failoverErr) && failoverErr != nil {
-					if err := ensureOpenAIWSReplayProcessingMemory(ctx, currentBridgePayload.accountIdentitySourceRaw, turnAccountFailoverInput, retainedMemoryBytes); err != nil {
+					retrySource := currentBridgePayload.accountIdentitySourceRaw
+					// An omitted tools field cannot erase resource bindings from
+					// the delivered conversation. Preserve client declarations,
+					// before account lowering, when certifying a replacement.
+					tools := gjson.GetBytes(currentBridgePayload.clientPayloadRaw, "tools")
+					if !tools.Exists() && len(bridgeAccountFailoverTools) > 0 {
+						tools = gjson.ParseBytes(bridgeAccountFailoverTools)
+					}
+					if !openAIWSReplayToolsPortable(tools) {
+						return newOpenAIWSCurrentTurnFailoverError(bridgeErr, nil)
+					}
+					if err := ensureOpenAIWSReplayProcessingMemory(ctx, retrySource, turnAccountFailoverInput, retainedMemoryBytes+int64(len(tools.Raw))); err != nil {
 						return err
 					}
+					if tools.Exists() {
+						var sourceErr error
+						retrySource, sourceErr = sjson.SetRawBytes(retrySource, "tools", []byte(tools.Raw))
+						if sourceErr != nil {
+							return fmt.Errorf("restore websocket retry tool declarations: %w", sourceErr)
+						}
+					}
 					retryPayload, retrySafe, retryPayloadErr := buildOpenAIWSCurrentTurnRetryPayload(
-						currentBridgePayload.accountIdentitySourceRaw,
+						retrySource,
 						turnAccountFailoverInput,
 						turnAccountFailoverInputExists,
 						currentBridgePayload.originalModel,
@@ -1742,8 +1763,11 @@ forwardHTTPBridge:
 				// Prefill is private to the warmup alias. A following independent root
 				// must not inherit it as delivered upstream history.
 				if warmupHandled {
+					bridgeAccountFailoverTools = nil
 					turnReplayInput, turnAccountFailoverInput = nil, nil
 					turnReplayInputExists, turnAccountFailoverInputExists = false, false
+				} else if tools := gjson.GetBytes(currentBridgePayload.clientPayloadRaw, "tools"); tools.Exists() {
+					bridgeAccountFailoverTools = append(bridgeAccountFailoverTools[:0], tools.Raw...)
 				}
 				// turnReplayInput/turnAccountFailoverInput 可能共享同一头数组（转移自
 				// bridgeCurrentItems），保存历史必须经 combine 新建头，禁止就地 append。
@@ -1769,6 +1793,7 @@ forwardHTTPBridge:
 					} else {
 						bridgeReplayInput, bridgeAccountFailoverInput = nil, nil
 						bridgeReplayInputExists, bridgeAccountFailoverInputExists = false, false
+						bridgeAccountFailoverTools = nil
 					}
 				}
 				if bridgeTurnState := strings.TrimSpace(result.ResponseHeaders.Get(openAIWSTurnStateHeader)); bridgeTurnState != "" {
@@ -1785,7 +1810,7 @@ forwardHTTPBridge:
 					logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, stateStore.BindResponseAccount(ctx, groupID, responseID, account.ID, ttl))
 				}
 			}
-			retainedMemoryBytes = int64(len(firstClientMessage))*2 + replayMemory.measure([][]json.RawMessage{bridgeReplayInput, bridgeAccountFailoverInput}, currentBridgePayload.payloadRaw)
+			retainedMemoryBytes = int64(len(firstClientMessage))*2 + replayMemory.measure([][]json.RawMessage{bridgeReplayInput, bridgeAccountFailoverInput}, currentBridgePayload.payloadRaw) + int64(cap(bridgeAccountFailoverTools))
 			if err := resizeOpenAIWSProcessingMemory(ctx, currentBridgePayload.payloadRaw, retainedMemoryBytes); err != nil {
 				return err
 			}

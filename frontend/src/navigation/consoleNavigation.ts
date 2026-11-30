@@ -108,6 +108,7 @@ const personalTable: Record<string, SectionKey> = {
   '/support-tickets': 'support',
   '/monitor': 'support',
   '/profile': 'account',
+  '/settings/mcp': 'access',
   '/security-records': 'support',
 }
 
@@ -148,6 +149,7 @@ const managementTable: Record<string, SectionKey> = {
   '/admin/announcements': 'support',
   '/admin/settings': 'system',
   '/admin/plugins': 'system',
+  '/settings/mcp': 'system',
   '/admin/audit-logs': 'system',
 }
 

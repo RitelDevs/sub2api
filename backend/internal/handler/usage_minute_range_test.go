@@ -12,7 +12,7 @@ import (
 func TestMinuteRangeUserMetadataAndValidation(t *testing.T) {
 	repo := &userUsageRepoCapture{}
 	router := newUserUsageRequestTypeTestRouter(repo)
-	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil)
+	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil, nil)
 	router.GET("/usage/dashboard/trend", h.DashboardTrend)
 	for _, route := range []string{"/usage/stats", "/usage/dashboard/trend", "/usage/dashboard/models", "/usage/dashboard/snapshot-v2"} {
 		for _, tc := range []struct{ query, start, end, date string }{

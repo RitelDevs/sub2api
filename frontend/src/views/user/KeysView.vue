@@ -142,8 +142,8 @@
 
           <template #cell-group="{ row }">
             <div class="group/dropdown">
-              <button :ref="el => setGroupButtonRef(row.id, el)" class="keys-group-button" :disabled="busyKeyIds.has(row.id)" :title="`${row.group?.name || t('keys.noGroup')} · ${t('keys.clickToChangeGroup')}`" @click.stop="(row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)">
-                <span>{{ row.group?.name || t('keys.noGroup') }}</span><span v-if="(row.group_ids?.length ?? 0) > 1">+{{ (row.group_ids?.length ?? 0) - 1 }}</span><Icon name="chevronDown" size="xs" />
+              <button :ref="el => setGroupButtonRef(row.id, el)" class="keys-group-button" :disabled="busyKeyIds.has(row.id)" :title="`${row.group?.name || t('keys.noGroup')} · ${t('keys.clickToChangeGroup')}`" @click.stop="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)">
+                <span>{{ row.group?.name || t('keys.noGroup') }}</span><span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1">+{{ (row.group_ids?.length ?? 0) - 1 }}</span><Icon name="chevronDown" size="xs" />
               </button>
             </div>
           </template>
@@ -461,7 +461,7 @@
               />
             </template>
           </Select>
-          <fieldset class="mt-3 space-y-2" data-testid="key-additional-groups">
+          <fieldset v-if="!publicSettingsLoading && multiGroupEnabled" class="mt-3 space-y-2" data-testid="key-additional-groups">
             <legend class="input-label">{{ t('keys.additionalGroups') }}</legend>
             <p class="input-hint">{{ t('keys.multiGroupHint') }}</p>
             <div class="max-h-48 space-y-2 overflow-y-auto">
@@ -474,6 +474,7 @@
               </label>
             </div>
           </fieldset>
+          <p v-if="!multiGroupEnabled" class="input-hint" data-testid="key-single-group-hint">{{ t('keys.singleGroupHint') }}</p>
         </div>
 
         <div v-if="canForceOpenAIFast" class="flex items-center justify-between gap-4">
@@ -1412,6 +1413,8 @@ const copiedKeyId = ref<number | null>(null)
 let copiedKeyTimer: ReturnType<typeof setTimeout> | undefined
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
+const multiGroupEnabled = computed(() => publicSettings.value?.api_key_multi_group_enabled !== false)
+const publicSettingsLoading = ref(true)
 const dropdownRef = ref<HTMLElement | null>(null)
 const dropdownPosition = ref<FloatingPanelPosition | null>(null)
 const groupButtonRefs = ref<Map<number, HTMLElement>>(new Map())
@@ -1691,6 +1694,8 @@ const loadPublicSettings = async () => {
     publicSettings.value = await authAPI.getPublicSettings()
   } catch (error) {
     console.error('Failed to load public settings:', error)
+  } finally {
+    publicSettingsLoading.value = false
   }
 }
 
@@ -1811,8 +1816,8 @@ const selectedFormGroupIDs = (): number[] => [...new Set([
 ])]
 
 const canForceOpenAIFast = computed(() => {
-  const ids = selectedFormGroupIDs()
-  return groups.value.some(group => ids.includes(group.id) && group.platform === 'openai')
+  const groupIds = multiGroupEnabled.value ? selectedFormGroupIDs() : [formData.value.group_id]
+  return groups.value.some(group => groupIds.includes(group.id) && group.platform === 'openai')
 })
 
 const editKey = (key: ApiKey) => {
@@ -1894,7 +1899,7 @@ const changeGroup = async (key: ApiKey, newGroupId: number | null) => {
   if ((key.group_ids?.length ?? 0) > 1) { editKey(key); return }
   setKeyBusy(key.id, true)
   try {
-    await keysAPI.update(key.id, { group_id: newGroupId, group_ids: newGroupId === null ? [] : [newGroupId] })
+    await keysAPI.update(key.id, { group_id: newGroupId, ...(multiGroupEnabled.value ? { group_ids: newGroupId === null ? [] : [newGroupId] } : {}) })
     appStore.showSuccess(t('keys.groupChangedSuccess'))
     await loadApiKeys()
   } catch {
@@ -1986,7 +1991,7 @@ const handleSubmit = async () => {
         name: formData.value.name,
         concurrency_limit: concurrencyLimit,
         group_id: formData.value.group_id,
-        group_ids: selectedFormGroupIDs(),
+        ...(multiGroupEnabled.value ? { group_ids: selectedFormGroupIDs() } : {}),
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
         quota: quota,
@@ -2015,7 +2020,7 @@ const handleSubmit = async () => {
         expiresInDays,
         rateLimitData,
         concurrencyLimit,
-        selectedFormGroupIDs(),
+        multiGroupEnabled.value ? selectedFormGroupIDs() : undefined,
         canForceOpenAIFast.value && formData.value.force_openai_fast ? true : undefined
       )
       // Use only the returned persisted object; keep its real group capability metadata.

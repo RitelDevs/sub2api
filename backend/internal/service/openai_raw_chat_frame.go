@@ -278,7 +278,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(c *gin.Context, resp *ht
 					break
 				}
 				refusal.ObserveSSELine(out)
-				out = applyOllamaCloudRawChatCompletionsSSELine(account, out)
+				out = applyRawChatCompletionsReasoningCompatSSELine(account, out)
 				out = stripEmptyChatToolCallIdentityFromSSELine(out)
 				out = s.replaceModelInSSELine(out, upstreamModel, originalModel)
 			}

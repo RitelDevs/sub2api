@@ -103,6 +103,7 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 }
 
 type UsageLog struct {
+	SLAExcluded             bool `json:"sla_excluded,omitempty"`
 	ProcurementCostSnapshot *ProcurementCostSnapshot
 	CustomerCostDetails     *CustomerCostDetails
 	// Platform snapshots the concrete upstream provider at request time. Gateway

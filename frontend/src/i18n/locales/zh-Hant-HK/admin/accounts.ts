@@ -513,6 +513,7 @@ export default {
           exceeded: '配額已用完，帳戶暫停調度',
           normal: '配額正常'
         },
+        "concurrencyUnavailable": '當前並發占用暫不可用，請刷新重試',
       },
       clearRateLimit: '清除速率限制',
       resetQuota: '重置配額',
@@ -630,6 +631,8 @@ export default {
         balanceProbeTooltip: '請求供應商餘額端點，查詢帳戶餘額',
         balanceLow: '餘額不足',
         noBalanceEndpoint: '該平台暫無餘額查詢接口',
+        "balanceSnapshot": '餘額快照',
+        "balanceSnapshotTooltip": '已保存的餘額快照，可能過期或來自之前的端點；未確認支持餘額接口的自定義端點不提供查詢。',
       },
       opencodeGo: {
         accountMode: {
@@ -2359,7 +2362,9 @@ export default {
         todayTokens: '今日 Token',
         todayCost: '今日計費',
         usageTrend: '30天費用與請求趨勢',
-        noData: '該帳戶暫無使用數據'
+        noData: '該帳戶暫無使用數據',
+        "upstreamErrors": '上游錯誤',
+        "totalUpstreamErrors": '30天上游錯誤',
       },
       "refreshTokenHint": "系統已在後台自動刷新令牌，頻繁手動刷新可能與自動刷新相互衝突，導致令牌失效、帳號被暫停",
       "refreshTokenFrequentWarning": "距離上次手動刷新不足一分鐘：頻繁刷新可能與後台自動刷新衝突，導致令牌失效。如無必要請稍候再試。",
@@ -2372,6 +2377,7 @@ export default {
         "invalid": "請輸入 0 到 1000 之間、最多 8 位小數的金額；啓用時必須大於 0。",
         "adjustment": "探針懲罰補差"
       },
+      "statsRead": {"failed": "用量加載失敗，請重試", "missing": "部分帳號用量未返回，請重試", "retry": "重試", "updated": "更新於 {time}", "stale": "顯示上次數據，尚未更新", "lifetimePending": "累計用量更新中", "lifetimeStale": "累計用量已過期", "lifetimeUnknown": "累計用量暫不可用"},
     },
 
     // Scheduled Tests

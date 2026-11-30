@@ -648,12 +648,12 @@
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
-        <div v-if="createForm.platform === 'openai'" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
+        <div v-if="['openai', 'anthropic'].includes(createForm.platform)" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
           <div class="flex flex-wrap items-center gap-2">
             <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ t("admin.groups.antiDistillation.title") }}</h4>
             <NewFeatureBadge
               v-if="authStore.user?.id != null"
-              :notice-id="NEW_FEATURE_NOTICES.groupAntiDistillation"
+              :notice-id="NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation"
               :user-id="authStore.user?.id"
             />
           </div>
@@ -2325,7 +2325,7 @@
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
         <GroupAntiDistillationSettings
-          v-if="editForm.platform === 'openai'"
+          v-if="['openai', 'anthropic'].includes(editForm.platform)"
           :group-id="editingGroup.id"
           :user-id="authStore.user?.id"
           :active="showEditModal"
@@ -4388,6 +4388,7 @@ import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import Toggle from "@/components/common/Toggle.vue";
+import HelpTooltip from "@/components/common/HelpTooltip.vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -4395,7 +4396,6 @@ import Select from "@/components/common/Select.vue";
 import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
-import HelpTooltip from "@/components/common/HelpTooltip.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";

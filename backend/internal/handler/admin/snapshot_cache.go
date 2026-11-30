@@ -53,6 +53,17 @@ func newSnapshotCache(ttl time.Duration) *snapshotCache {
 	}
 }
 
+// Bounded caches also discard expired keys on writes, including keys which
+// will never be read again (for example yesterday's date-prefixed snapshots).
+func newBoundedSnapshotCache(ttl time.Duration, maxEntries int) *snapshotCache {
+	c := newSnapshotCache(ttl)
+	if maxEntries < 1 {
+		maxEntries = 256
+	}
+	c.maxEntries = maxEntries
+	return c
+}
+
 func (c *snapshotCache) Get(key string) (snapshotCacheEntry, bool) {
 	if c == nil || key == "" {
 		return snapshotCacheEntry{}, false

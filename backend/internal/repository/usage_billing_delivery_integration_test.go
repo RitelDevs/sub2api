@@ -36,6 +36,7 @@ func TestUsageBillingDeliveryCrashBeforeExecutionAndTwoWriters(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, _ := durableBillingFixture(t)
 	db := repo.db
+	usage.SLAExcluded = true
 	require.NoError(t, repo.StageUsageBilling(ctx, &cmd, &usage))
 	// No execution in the first process. Only the staged event survives.
 	var payload string
@@ -59,12 +60,14 @@ func TestUsageBillingDeliveryCrashBeforeExecutionAndTwoWriters(t *testing.T) {
 	}
 	var balance, quota string
 	var logs int
+	var excluded bool
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", cmd.UserID).Scan(&balance))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", cmd.APIKeyID).Scan(&quota))
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM usage_logs WHERE request_id=$1 AND api_key_id=$2", cmd.RequestID, cmd.APIKeyID).Scan(&logs))
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*), bool_and(sla_excluded) FROM usage_logs WHERE request_id=$1 AND api_key_id=$2", cmd.RequestID, cmd.APIKeyID).Scan(&logs, &excluded))
 	require.Equal(t, "99.00000000", balance)
 	require.Equal(t, "1.00000000", quota)
 	require.Equal(t, 1, logs)
+	require.True(t, excluded, "the staged usage snapshot must preserve SLA exclusion across restart")
 	// A restart between cache invalidation and acknowledgement repeats only
 	// invalidation, not the amount. Different command ownership is rejected.
 	wrong := cmd

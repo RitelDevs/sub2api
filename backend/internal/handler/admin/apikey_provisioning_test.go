@@ -109,7 +109,7 @@ func newProvisioningFixture(t *testing.T) *provisioningFixture {
 	keys := &provisioningKeyRepo{}
 	svc := service.NewAPIKeyService(keys, users, groups, subs, nil, nil, &config.Config{})
 	f := &provisioningFixture{
-		handler: NewAdminAPIKeyHandler(&provisioningAdminService{users: users}, svc),
+		handler: NewAdminAPIKeyHandler(&provisioningAdminService{users: users}, svc, nil),
 		users:   users, groups: groups, subs: subs, keys: keys,
 	}
 	idemCfg := service.DefaultIdempotencyConfig()

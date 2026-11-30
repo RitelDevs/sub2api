@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
+	"github.com/stretchr/testify/require"
 )
 
 type todayStatsWindowRepoStub struct {
@@ -44,6 +45,13 @@ func (r *todayStatsWindowRepoStub) GetAccountWindowStatsBatch(_ context.Context,
 	return out, nil
 }
 
+func (r *todayStatsWindowRepoStub) GetAccountListStatsBatch(ctx context.Context, ids []int64, from, until time.Time) (map[int64]*usagestats.AccountStats, error) {
+	if from.Equal(time.Unix(0, 0)) {
+		from = time.Time{}
+	}
+	return r.GetAccountWindowStatsBatch(ctx, ids, from)
+}
+
 func TestGetTodayStatsIncludesLifetimeTotals(t *testing.T) {
 	todayEquivalent, lifetimeEquivalent := 2.5, 2345.67
 	t.Parallel()
@@ -57,10 +65,12 @@ func TestGetTodayStatsIncludesLifetimeTotals(t *testing.T) {
 	}
 	svc := &AccountUsageService{usageLogRepo: repo}
 
-	got, err := svc.GetTodayStats(context.Background(), 3)
-	if err != nil {
-		t.Fatalf("GetTodayStats: %v", err)
-	}
+	var got *WindowStats
+	require.Eventually(t, func() bool {
+		var err error
+		got, err = svc.GetTodayStats(context.Background(), 3)
+		return err == nil && got.LifetimeStatus == "ready"
+	}, time.Second, time.Millisecond)
 	if got.Tokens != 1000 || got.Cost != 1.25 {
 		t.Fatalf("today stats = tokens %d cost %v, want 1000 / 1.25", got.Tokens, got.Cost)
 	}
@@ -87,10 +97,12 @@ func TestGetTodayStatsBatchIncludesLifetimeTotals(t *testing.T) {
 	}
 	svc := &AccountUsageService{usageLogRepo: repo}
 
-	got, err := svc.GetTodayStatsBatch(context.Background(), []int64{3, 8, 3})
-	if err != nil {
-		t.Fatalf("GetTodayStatsBatch: %v", err)
-	}
+	var got map[int64]*WindowStats
+	require.Eventually(t, func() bool {
+		var err error
+		got, err = svc.GetTodayStatsBatch(context.Background(), []int64{3, 8, 3})
+		return err == nil && got[3].LifetimeStatus == "ready" && got[8].LifetimeStatus == "ready"
+	}, time.Second, time.Millisecond)
 	if len(got) != 2 {
 		t.Fatalf("got %d accounts, want 2", len(got))
 	}

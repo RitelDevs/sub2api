@@ -22,7 +22,7 @@ interface AuthState {
 let authState: AuthState
 let navigation: ConsoleNavSource | undefined
 let appState: {
-  cachedPublicSettings: { lottery_enabled?: boolean; payment_enabled?: boolean; subscription_enabled?: boolean; payment_balance_disabled?: boolean; custom_menu_items?: CustomMenuItem[] }
+  cachedPublicSettings: { mcp_enabled?: boolean; lottery_enabled?: boolean; payment_enabled?: boolean; subscription_enabled?: boolean; payment_balance_disabled?: boolean; custom_menu_items?: CustomMenuItem[] }
   siteName: string
   mobileOpen: boolean
   backendModeEnabled: boolean
@@ -127,6 +127,23 @@ describe('AppSidebar configured title', () => {
   it('uses the family brand when no site name is configured', () => {
     appState.siteName = ''
     expect(mountSidebar().get('.sidebar-brand-title').text()).toBe('Ritel.SI')
+  })
+})
+
+describe('AppSidebar MCP navigation', () => {
+  it('shows the opt-in route in the appropriate workspace, including simple admin mode', async () => {
+    route.path = '/keys'
+    const view = mountSidebar()
+    expect(hasLink('/settings/mcp')).toBe(false)
+    expect(view.find('a[href="/settings/mcp"]').exists()).toBe(false)
+    appState.cachedPublicSettings.mcp_enabled = true
+    await nextTick()
+    expect(hasLink('/settings/mcp')).toBe(true)
+    expect(view.find('a[href="/settings/mcp"]').exists()).toBe(true)
+    authState.isSimpleMode = true
+    await nextTick()
+    expect(tree('adminNavItems').some(item => item.path === '/settings/mcp')).toBe(true)
+    expect(view.find('a[href="/settings/mcp"]').exists()).toBe(true)
   })
 })
 

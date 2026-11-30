@@ -16,7 +16,7 @@ import (
 func TestAdminUserKeyProvisioningRoutesUseRealAdminAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	handlers := &handler.Handlers{Admin: &handler.AdminHandlers{APIKey: adminhandler.NewAdminAPIKeyHandler(nil, nil)}}
+	handlers := &handler.Handlers{Admin: &handler.AdminHandlers{APIKey: adminhandler.NewAdminAPIKeyHandler(nil, nil, nil)}}
 	adminAuth := middleware.NewAdminAuthMiddleware(nil, nil, nil, nil)
 	audit := middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() })
 	stepUp := middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() })

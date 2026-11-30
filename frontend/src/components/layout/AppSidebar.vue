@@ -98,6 +98,7 @@ const {
 
 const tabNotices: Record<string, string> = {
   '/admin/settings': NEW_FEATURE_NOTICES.protocolFeatureSwitches,
+  '/settings/mcp': NEW_FEATURE_NOTICES.managementMCP,
   '/admin/ai-ops': NEW_FEATURE_NOTICES.aiOpsCodex,
   '/admin/auto-config': NEW_FEATURE_NOTICES.oauthInitialModelSelection,
   '/admin/account-quality': NEW_FEATURE_NOTICES.qualityRetestRest,
@@ -108,7 +109,7 @@ const tabNotices: Record<string, string> = {
 
 function tabNoticeIds(tab: ConsoleTab): string[] {
   return (tab.children ?? [tab]).flatMap(item => {
-    const noticeId = tabNotices[item.path]
+    const noticeId = item.path === '/settings/mcp' && !isAdmin.value ? undefined : tabNotices[item.path]
     return noticeId ? [noticeId] : []
   })
 }

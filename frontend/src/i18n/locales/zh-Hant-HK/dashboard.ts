@@ -390,6 +390,7 @@ export default {
     },
     "forceOpenAIFast": "強制 Fast（OpenAI）",
     "forceOpenAIFastHint": "Fast 可能增加費用，仍受管理員策略限制。",
+    "singleGroupHint": '站點已關閉多分組，只使用主分組。已有額外綁定會保留，重新開啟後恢復。',
   },
 
   // Usage
@@ -583,6 +584,7 @@ export default {
       },
     },
     "exportRateLimitedWait": "查詢太頻繁，{seconds} 秒後自動繼續...",
+    "responseModel": '實際響應模型',
   },
 
   // Shared keys for channel monitor (admin + user views)

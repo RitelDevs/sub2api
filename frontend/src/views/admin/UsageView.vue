@@ -44,6 +44,11 @@
         </template>
         <template #after-reset>
           <div ref="tableToolbarTarget" />
+          <NewFeatureBadge
+            v-if="!props.observerMode && authStore.isAdmin && usagePage === 'records' && activeTab === 'usage'"
+            :notice-id="NEW_FEATURE_NOTICES.usageUsernameColumn"
+            :user-id="authStore.user?.id"
+          />
           <ColumnSettings
             v-if="usagePage === 'records' && (activeTab === 'usage' || activeTab === 'errors')"
             :columns="activeTab === 'errors' ? errOrderedColumns : orderedColumns"
@@ -228,6 +233,8 @@ import ConsoleObjectLinks from '@/components/admin/ConsoleObjectLinks.vue'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { useTableColumns } from '@/composables/useTableColumns'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { formatReasoningEffort } from '@/utils/format'
 import { formatUsageCacheRate, showUsageCacheRate } from '@/utils/usageCacheRate'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
@@ -696,7 +703,7 @@ const exportToExcel = async () => {
     let p = 1; let total = logList.total.value ?? 0; let exportedCount = 0
     const XLSX = await import('xlsx')
     const headers = [
-      t('usage.time'), t('admin.usage.user'), t('usage.apiKeyFilter'),
+      t('usage.time'), t('admin.usage.user'), t('admin.usage.username'), t('usage.apiKeyFilter'),
       t('admin.usage.account'), t('usage.requestedModel'), t('usage.sentUpstreamModel'), t('usage.upstreamResponseModel'), t('usage.upstreamModelMismatch'), t('usage.requestedReasoningEffort'), t('usage.reasoningEffort'), t('admin.usage.group'),
       t('usage.inboundEndpoint'), t('usage.upstreamEndpoint'),
       t('usage.type'),
@@ -717,7 +724,7 @@ const exportToExcel = async () => {
       )
       if (c.signal.aborted) break; if (p === 1) { total = res.total; exportProgress.total = total }
       const rows = (res.items || []).map((log: AdminUsageLog) => [
-        log.created_at, log.user?.email || '', log.api_key?.name || '', log.account?.name || '', log.model,
+        log.created_at, log.user?.email || '', log.user?.username?.trim() || '', log.api_key?.name || '', log.account?.name || '', log.model,
         log.upstream_model || log.model, log.upstream_response_model || '', log.upstream_model_mismatch == null ? '' : t(log.upstream_model_mismatch ? 'common.yes' : 'common.no'), formatReasoningEffort(log.reasoning_effort), formatReasoningEffort(log.upstream_reasoning_effort || log.reasoning_effort), log.group?.name || '',
         log.inbound_endpoint || '', log.upstream_endpoint || '', getRequestTypeLabel(log),
         log.input_tokens, log.output_tokens, log.cache_read_tokens, log.cache_creation_tokens,
@@ -753,6 +760,7 @@ const ERR_ALWAYS_VISIBLE = ['user', 'status', 'created_at', 'actions']
 const allColumns = computed(() => [
   { key: 'created_at', label: t('usage.time'), sortable: true },
   { key: 'user', label: t('admin.usage.user'), sortable: false },
+  { key: 'username', label: t('admin.usage.username'), sortable: false },
   { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
   { key: 'account', label: t('admin.usage.account'), sortable: false },
   { key: 'model', label: t('usage.model'), sortable: true },
@@ -780,7 +788,7 @@ const {
   toggleColumn,
   setColumnOrder,
   resetColumns,
-} = useTableColumns('table-columns:admin-usage:v1', allColumns, { required: ALWAYS_VISIBLE })
+} = useTableColumns('table-columns:admin-usage:v1', allColumns, { required: ALWAYS_VISIBLE, primary: ['created_at', 'user', 'username', 'model', 'cost', 'group'] })
 
 const errAllColumns = computed(() => [
   { key: 'created_at', label: t('admin.ops.errorLog.time') },

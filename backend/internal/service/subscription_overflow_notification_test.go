@@ -159,7 +159,7 @@ func TestSubscriptionOverflowEmailUsesConfiguredDeliveryAlias(t *testing.T) {
 	server := startNotificationEmailTestSMTPServer(t)
 	settings := newNotificationEmailMemorySettingRepo()
 	require.NoError(t, settings.SetMultiple(ctx, server.settings()))
-	email, err := ProvideEmailService(settings, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"legacy.invalid=delivery.invalid"}}})
+	email, err := ProvideEmailService(settings, nil, &config.Config{EmailDelivery: config.EmailDeliveryConfig{RecipientDomainAliases: []string{"legacy.invalid=delivery.invalid"}}}, nil)
 	require.NoError(t, err)
 	job := overflowTestJob()
 	job.Payload.RecipientEmail = "user@legacy.invalid"

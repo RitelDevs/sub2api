@@ -241,6 +241,9 @@ export default {
       fallbackProxy: '指定備用代理',
       fallbackDirect: '回退直連',
       backupProxy: '備用代理',
+      "selectorAccountCount": '{count} 個帳號',
+      "selectorAccountCountTitle": '當前綁定此代理的帳號數',
+      "lastCheckedAt": '檢測於 {time}',
     },
 
     // Redeem Codes Management
@@ -626,7 +629,8 @@ export default {
         }
       ,
         "calendarRangeRequired": "滾動或精確時間範圍不可直接清理。請先選擇自然日；清理將刪除所選日期的整日記錄。",
-      }
+      },
+      "username": '用戶名',
     },
 
     // Ops Monitoring

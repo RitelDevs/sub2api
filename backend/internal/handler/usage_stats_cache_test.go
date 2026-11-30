@@ -55,7 +55,7 @@ func (r *historicalKeysRepo) GetByID(_ context.Context, id int64) (*service.APIK
 }
 func historicalRouter(repo *historicalStatsRepo, keys *historicalKeysRepo) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), service.NewAPIKeyService(keys, nil, nil, nil, nil, nil, nil), nil, nil)
+	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), service.NewAPIKeyService(keys, nil, nil, nil, nil, nil, nil), nil, nil, nil)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		if id, _ := strconv.ParseInt(c.GetHeader("test-user"), 10, 64); id > 0 {

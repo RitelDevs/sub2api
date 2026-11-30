@@ -266,17 +266,27 @@ func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 	portable := make([]json.RawMessage, 0, len(items))
 	independent := make([]json.RawMessage, 0, len(items))
 	removed := false
+	hasStandaloneNamespace := false
 	for _, item := range items {
-		if item.Get("type").String() != "agent_message" {
+		kind := item.Get("type").String()
+		hasStandaloneNamespace = hasStandaloneNamespace || (kind == "function_call_output" && item.Get("namespace").Str == "agent")
+		if kind != "agent_message" {
 			independent = append(independent, json.RawMessage(item.Raw))
 		}
-		if item.Get("type").String() == "agent_message" &&
+		if kind == "agent_message" &&
 			openAIReadableShadowAgentTextEmpty(item.Get("content")) &&
 			openAIReadableShadowAgentTextEmpty(item.Get("summary")) {
 			removed = true
 			continue
 		}
 		portable = append(portable, json.RawMessage(item.Raw))
+	}
+	if hasStandaloneNamespace {
+		// Check the original tool history before orphan-output projection removes
+		// call IDs. Standalone context cannot complete or repair an invocation.
+		if _, reason := inspectOpenAIWSCompletedTools(clean); reason != "" {
+			return nil
+		}
 	}
 	if removed {
 		encoded, err := json.Marshal(portable)

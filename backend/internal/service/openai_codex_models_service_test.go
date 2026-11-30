@@ -978,7 +978,8 @@ func TestBuildCodexModelsManifestForGroupUsesDeepSeekVisionCapabilities(t *testi
 func TestBuildCodexModelsManifestForGroupUsesDeclaredImageInputModels(t *testing.T) {
 	t.Parallel()
 
-	const model = "deepseek-v4.1-flash"
+	// Use an ID outside the built-in image-capable model fallbacks.
+	const model = "self-hosted-mm-fixture"
 	newAccount := func(id int64, declared []any, syncedModalities []string) Account {
 		account := Account{
 			ID: id, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
@@ -1015,7 +1016,7 @@ func TestBuildCodexModelsManifestForGroupUsesDeclaredImageInputModels(t *testing
 		},
 		{
 			name:       "declaration ignores case",
-			accounts:   []Account{newAccount(1, []any{"DeepSeek-V4.1-Flash"}, nil)},
+			accounts:   []Account{newAccount(1, []any{strings.ToUpper(model)}, nil)},
 			modalities: []any{"text", "image"},
 		},
 		{

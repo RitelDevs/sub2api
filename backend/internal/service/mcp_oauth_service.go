@@ -367,6 +367,11 @@ func containsMCPString(values []string, want string) bool {
 	return false
 }
 
+// MCPOAuthIssuer returns the authorization server origin for a validated MCP resource URL.
+func MCPOAuthIssuer(resource string) string {
+	return strings.TrimSuffix(resource, "/api/v1/mcp")
+}
+
 func validMCPOAuthScope(scope string) bool {
 	fields := strings.Fields(scope)
 	return len(fields) == 0 || (len(fields) == 1 && fields[0] == MCPOAuthScope)
@@ -429,6 +434,7 @@ func (s *MCPOAuthService) Decide(ctx context.Context, userID int64, input MCPOAu
 	query.Del("error")
 	query.Del("error_description")
 	query.Del("state")
+	query.Set("iss", MCPOAuthIssuer(resource))
 	if input.Authorization.State != "" {
 		query.Set("state", input.Authorization.State)
 	}

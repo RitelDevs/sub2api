@@ -236,6 +236,33 @@ func requireMCPOAuthError(t *testing.T, err error, code string) {
 	require.Equal(t, code, oauthErr.Code)
 }
 
+func TestMCPOAuthConsentResponseIssuer(t *testing.T) {
+	f := newMCPOAuthFixture(t)
+	ctx := context.Background()
+	const resource = "https://issuer.example:8443/api/v1/mcp"
+	client, err := f.s.Register(ctx, MCPOAuthRegisterInput{ClientName: "Issuer test", RedirectURIs: []string{"https://app.example/callback?existing=1&iss=old&iss=duplicate"}})
+	require.NoError(t, err)
+	auth := f.authorize
+	auth.ClientID, auth.RedirectURI, auth.Resource = client.ClientID, client.RedirectURIs[0], resource
+	for _, approved := range []bool{true, false} {
+		location, err := f.s.Decide(ctx, 7, MCPOAuthConsentInput{Authorization: auth, Approved: approved}, resource)
+		require.NoError(t, err)
+		destination, err := url.Parse(location)
+		require.NoError(t, err)
+		query := destination.Query()
+		require.Equal(t, []string{"https://issuer.example:8443"}, query["iss"])
+		require.Equal(t, auth.State, query.Get("state"))
+		require.Equal(t, "1", query.Get("existing"))
+		if approved {
+			require.NotEmpty(t, query.Get("code"))
+			require.False(t, query.Has("error"))
+		} else {
+			require.Equal(t, "access_denied", query.Get("error"))
+			require.False(t, query.Has("code"))
+		}
+	}
+}
+
 func TestMCPOAuthRegistrationValidatesRedirectsAndPublicClientMetadata(t *testing.T) {
 	f := newMCPOAuthFixture(t)
 	require.Equal(t, "none", f.client.TokenEndpointAuthMethod)

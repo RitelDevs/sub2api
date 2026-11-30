@@ -178,6 +178,7 @@ func TestMCPOAuthHandlerMetadataRawAndHostIndependent(t *testing.T) {
 		require.Equal(t, []any{"mcp"}, body["scopes_supported"])
 		if auth {
 			require.Equal(t, "https://api.example.com", body["issuer"])
+			require.Equal(t, true, body["authorization_response_iss_parameter_supported"])
 			require.Equal(t, "https://platform.example.com/oauth/mcp/authorize", body["authorization_endpoint"])
 			require.Equal(t, "https://api.example.com/api/v1/mcp/oauth/token", body["token_endpoint"])
 			require.Equal(t, "https://api.example.com/api/v1/mcp/oauth/register", body["registration_endpoint"])

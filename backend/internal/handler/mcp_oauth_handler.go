@@ -61,8 +61,7 @@ func (h *MCPOAuthHandler) ResourceMetadata(c *gin.Context) {
 	if !ok {
 		return
 	}
-	u, _ := url.Parse(resource)
-	issuer := u.Scheme + "://" + u.Host
+	issuer := service.MCPOAuthIssuer(resource)
 	c.JSON(http.StatusOK, oauthex.ProtectedResourceMetadata{
 		Resource: resource, AuthorizationServers: []string{issuer},
 		ScopesSupported: []string{service.MCPOAuthScope}, BearerMethodsSupported: []string{"header"},
@@ -75,8 +74,7 @@ func (h *MCPOAuthHandler) AuthorizationMetadata(c *gin.Context) {
 	if !ok {
 		return
 	}
-	u, _ := url.Parse(resource)
-	issuer := u.Scheme + "://" + u.Host
+	issuer := service.MCPOAuthIssuer(resource)
 	frontend := h.frontendURL(c.Request.Context())
 	if frontend == "" {
 		frontend = issuer
@@ -89,6 +87,7 @@ func (h *MCPOAuthHandler) AuthorizationMetadata(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"issuer": issuer, "authorization_endpoint": authorization,
+		"authorization_response_iss_parameter_supported": true,
 		"token_endpoint":           issuer + "/api/v1/mcp/oauth/token",
 		"registration_endpoint":    issuer + "/api/v1/mcp/oauth/register",
 		"revocation_endpoint":      issuer + "/api/v1/mcp/oauth/revoke",

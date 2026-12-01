@@ -3328,6 +3328,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	service.SetOpenAIWSRecoveryPrincipal(c, subject.UserID, apiKey.ID)
 	shadowSession := h.gatewayService.GenerateSessionHashWithFallback(c, firstMessage,
 		openAIWSIngressFallbackSessionSeed(subject.UserID, apiKey.ID, apiKey.GroupID))
+	ctx = service.WithOpenAIWSHandshakeClientSource(ctx, firstMessage)
 	ctx, firstMessage = h.gatewayService.RestoreOpenAIReadableShadow(ctx, c, firstMessage, shadowSession)
 	c.Request = c.Request.WithContext(ctx)
 	if err := h.gatewayService.CheckAPIKeyLongContext(c.Request.Context(), apiKey, firstMessage, reqModel, service.MapAPIKeyModel(apiKey, reqModel)); err != nil {

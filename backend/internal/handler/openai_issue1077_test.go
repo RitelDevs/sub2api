@@ -86,6 +86,7 @@ type issue1077HTTPCase struct {
 	turnState                                                                        string
 	handshakeState, noEligible, followup                                             bool
 	knownUsage                                                                       bool
+	requestLocal                                                                     bool
 	before                                                                           []string
 	status, switches                                                                 int
 	prewarm, metered, cancelFail, cancelClient, committed, failB, wantB, streamQuota bool
@@ -95,6 +96,7 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 	runIssue1077HandlerSamePOST(t, []issue1077HTTPCase{
 		{name: "stream_quota", switches: 1, streamQuota: true},
 		{name: "credential", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, wantB: true},
+		{name: "expired", status: 401, refusal: `{"error":{"code":"token_expired"}}`, switches: 1, wantB: true},
 		{name: "quota", status: 429, refusal: `{"error":{"type":"usage_limit_reached"}}`, switches: 1, wantB: true},
 		{name: "function", status: 401, refusal: `{"error":{"code":"token_revoked"}}`, extra: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]`, switches: 1, wantB: true},
 		{name: "prewarm", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, prewarm: true, wantB: true},
@@ -104,8 +106,11 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 		{name: "B_rejected", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, failB: true, wantB: true},
 		{name: "client_cancel", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, cancelClient: true},
 		{name: "committed", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, committed: true},
-		{name: "relay", status: 401, refusal: `{"error":{"type":"authentication_error"}}`, switches: 1},
-		{name: "bare", status: 401, refusal: `Unauthorized`, switches: 1},
+		{name: "relay", status: 401, refusal: `{"error":{"type":"authentication_error"}}`, switches: 1, wantB: true, requestLocal: true},
+		{name: "bare", status: 401, refusal: `Unauthorized`, switches: 1, wantB: true, requestLocal: true},
+		{name: "bare_metered", status: 401, refusal: `Unauthorized`, switches: 1, wantB: true, metered: true, requestLocal: true},
+		{name: "bare_budget_zero", status: 401, refusal: `Unauthorized`, requestLocal: true},
+		{name: "bare_bound", status: 401, refusal: `Unauthorized`, extra: `,"conversation":"conv_A"`, switches: 1, requestLocal: true},
 		{name: "proxy", status: 401, refusal: `{"error":{"code":"proxy_authentication_required","type":"authentication_error"}}`, switches: 1},
 		{name: "quota_conflict", status: 429, refusal: `{"error":{"code":"rate_limit_exceeded","type":"usage_limit_reached"}}`, switches: 1},
 		{name: "bound_vector_store", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, extra: `,"tools":[{"type":"file_search","vector_store_ids":["vs_A"]}]`, switches: 1},
@@ -344,6 +349,12 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			} else {
 				require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
 			}
+			if tc.requestLocal || tc.name == "proxy" {
+				require.Empty(t, repo.stateWrites, "unattributed refusal must not mutate selected credential state")
+			}
+			if tc.name == "bare_budget_zero" {
+				require.Equal(t, http.StatusBadGateway, rec.Code)
+			}
 			if !tc.wantB {
 				if tc.streamFailure != "" {
 					require.Zero(t, bGenerations.Load(), "unsafe or exhausted POST cannot submit B")
@@ -358,9 +369,6 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 							require.Empty(t, rec.Header().Get("X-Accel-Buffering"), "JSON failures must not retain prepared streaming headers")
 						}
 					}
-				}
-				if tc.name == "relay" || tc.name == "bare" || tc.name == "proxy" {
-					require.Empty(t, repo.stateWrites, "relay/proxy refusal must not mutate selected credential state")
 				}
 				if tc.metered && tc.streamFailure != "" {
 					require.Len(t, meterLedger.reserved, 1)
@@ -380,7 +388,7 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				return
 			}
 			require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST ISSUE1099_SAME_POST: B must be reached in the original POST")
-			if tc.status == 401 {
+			if tc.status == 401 && !tc.requestLocal {
 				require.Contains(t, repo.stateWrites, int64(1), "explicit credential rejection applies the existing account policy")
 			}
 			if tc.failB {

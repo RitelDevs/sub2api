@@ -20,12 +20,21 @@ func TestIssue1077HandshakeAccountRejection(t *testing.T) {
 		headers      http.Header
 	}{
 		{"credential", `{"error":{"code":"invalid_api_key","type":"authentication_error"}}`, 401, true, nil},
+		{"expired_token", `{"error":{"code":"token_expired"}}`, 401, true, nil},
+		{"expired_access_token", `{"error":{"code":"access_token_expired"}}`, 401, true, nil},
 		{"quota", `{"error":{"type":"usage_limit_reached"}}`, 429, true, nil},
 		{"proxy", `{"error":{"code":"proxy_authentication_required","type":"authentication_error"}}`, 401, false, nil},
-		{"bare_401", `Unauthorized`, 401, false, nil},
-		{"generic_auth", `{"error":{"type":"authentication_error","message":"relay rejected"}}`, 401, false, nil},
-		{"unknown_auth", `{"error":{"code":"relay_rejected","type":"authentication_error"}}`, 401, false, nil},
+		{"proxy_text", `Proxy Authentication Required`, 401, false, nil},
+		{"empty_401", ``, 401, true, nil},
+		{"bare_401", `Unauthorized`, 401, true, nil},
+		{"generic_auth", `{"error":{"type":"authentication_error","message":"relay rejected"}}`, 401, true, nil},
+		{"unknown_auth", `{"error":{"code":"relay_rejected","type":"authentication_error"}}`, 401, true, nil},
 		{"proxy_header", `{"error":{"code":"invalid_api_key"}}`, 401, false, http.Header{"Proxy-Authenticate": {"fixture"}}},
+		{"ip_policy", `{"error":{"code":"invalid_token","message":"Your IP is not authorized to make this request."}}`, 401, false, nil},
+		{"session_policy", `{"error":{"code":"session_blocked_by_cyber_policy"}}`, 401, false, nil},
+		{"content_policy", `{"error":{"code":"cyber_policy"}}`, 401, false, nil},
+		{"content_policy_violation", `{"error":{"code":"content_policy_violation"}}`, 401, false, nil},
+		{"wrapped_concurrency", `{"error":{"message":"authentication failed (status=503): too many concurrent requests"}}`, 401, false, nil},
 		{"conflict_quota", `{"error":{"code":"rate_limit_exceeded","type":"usage_limit_reached"}}`, 429, false, nil},
 		{"proxy_quota", `{"error":{"code":"proxy_authentication_required","type":"usage_limit_reached"}}`, 429, false, nil},
 		{"duplicate", `{"error":{"code":"usage_limit_reached","code":"rate_limit_exceeded"}}`, 429, false, nil},
@@ -53,6 +62,9 @@ func TestIssue1077HandshakeAccountRejection(t *testing.T) {
 				require.Equal(t, tc.status, failover.StatusCode)
 				require.False(t, failover.RetryableOnSameAccount)
 				require.False(t, c.Writer.Written(), "handler must own the same-POST retry")
+				if tc.name == "empty_401" || tc.name == "bare_401" || tc.name == "generic_auth" || tc.name == "unknown_auth" {
+					require.False(t, failover.ShouldReportAccountScheduleFailure())
+				}
 			}
 			require.Empty(t, h.requests, "account rejection must not fall back to the same account over HTTP")
 			require.EqualValues(t, 1, d.calls.Load())

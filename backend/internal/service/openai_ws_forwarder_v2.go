@@ -406,20 +406,23 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		)
 		var dialErr *openAIWSDialError
 		// Acquire failed before either prewarm or response.create. Reuse the
-		// ordinary HTTP account policy and handler budgets only for a fresh,
-		// portable accelerated POST with explicit account rejection evidence.
+		// ordinary handler budget for a fresh, portable accelerated POST. A
+		// request-local 401 can switch without changing the account's state.
 		if accelerateHTTPSSE && reqStream && ctx.Err() == nil && c != nil && c.Writer != nil &&
 			!c.Writer.Written() && !IsResponseCommitted(c) && turnState == "" &&
 			ctx.Value(openAIWSHandshakeReplayKey{}) == true &&
 			OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil &&
 			openAIWSHandshakePayloadPortable(payloadAsJSONBytes(payload)) &&
-			errors.As(err, &dialErr) && dialErr != nil &&
-			(isOpenAIExplicitAccountCredential401(dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody) ||
-				isOpenAIExplicitQuota429(dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody)) {
-			rejection := s.handleFailoverErrorResponsePassthrough(ctx,
-				&http.Response{StatusCode: dialErr.StatusCode, Header: dialErr.ResponseHeaders},
-				c, account, payloadAsJSONBytes(payload), dialErr.ResponseBody)
-			return nil, &openAIWSHandshakeAccountFailover{cause: rejection, meter: regionalMeterAttemptFrom(ctx)}
+			errors.As(err, &dialErr) && dialErr != nil {
+			status, headers, body := dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody
+			if rejection := s.openAIWSHandshakeAuthFailover(ctx, c, account, payloadAsJSONBytes(payload), err); rejection != nil {
+				return nil, &openAIWSHandshakeAccountFailover{cause: rejection, meter: regionalMeterAttemptFrom(ctx)}
+			}
+			if isOpenAIExplicitQuota429(status, headers, body) {
+				rejection := s.handleFailoverErrorResponsePassthrough(ctx,
+					&http.Response{StatusCode: status, Header: headers}, c, account, payloadAsJSONBytes(payload), body)
+				return nil, &openAIWSHandshakeAccountFailover{cause: rejection, meter: regionalMeterAttemptFrom(ctx)}
+			}
 		}
 		if errors.As(err, &dialErr) && dialErr != nil && dialErr.StatusCode == http.StatusTooManyRequests {
 			s.persistOpenAIWSRateLimitSignal(ctx, account, dialErr.ResponseHeaders, nil, "rate_limit_exceeded", "rate_limit_error", strings.TrimSpace(err.Error()), mappedModel)

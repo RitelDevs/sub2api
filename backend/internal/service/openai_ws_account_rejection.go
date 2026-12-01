@@ -2,16 +2,75 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
 
-// An HTTP 401 alone is not evidence about the selected account: proxies and
-// capacity relays also return it. Only structured credential evidence may open
-// a new cross-account retry window on a stateful transport.
+// A rejected upgrade precedes generation. A generic 401 can exclude this
+// candidate for the current portable request without attributing the failure
+// to its credential. Preserve explicit proxy and request policy rejections.
+func isOpenAIWSHandshakeUnauthorized(account *Account, status int, headers http.Header, body []byte) bool {
+	if status != http.StatusUnauthorized || headers.Get("Proxy-Authenticate") != "" ||
+		isOpenAIIPUnauthorizedResponse(status, body) || isOpenAIUpstreamSessionBlocked(body) ||
+		isOpenAIWrappedConcurrency401(account, status, body) {
+		return false
+	}
+	if strings.Contains(strings.ToLower(string(body)), "proxy authentication required") {
+		return false
+	}
+	fields := gjson.GetBytes(body, "error")
+	for _, key := range []string{"code", "type"} {
+		switch strings.ToLower(strings.TrimSpace(fields.Get(key).String())) {
+		case "proxy_authentication_required", "content_policy_violation":
+			return false
+		}
+	}
+	policyHit, _, _ := detectOpenAICyberPolicy(body)
+	return !policyHit
+}
+
+func (s *OpenAIGatewayService) openAIWSHandshakeAuthFailover(ctx context.Context, c *gin.Context, account *Account, payload []byte, err error) error {
+	var dialErr *openAIWSDialError
+	if !errors.As(err, &dialErr) || dialErr == nil || !isOpenAIWSHandshakeUnauthorized(account, dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody) {
+		return nil
+	}
+	status, headers, body := dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody
+	if !isOpenAIExplicitAccountCredential401(status, headers, body) {
+		return openAIWSHandshakeUnauthorizedFailover(c, account, headers)
+	}
+	rejection := s.handleFailoverErrorResponsePassthrough(ctx, &http.Response{StatusCode: status, Header: headers}, c, account, payload, body)
+	var failover *UpstreamFailoverError
+	if errors.As(rejection, &failover) {
+		failover.RetryableOnSameAccount = false
+	}
+	return rejection
+}
+
+func (s *OpenAIGatewayService) openAIWSIngressHandshakeAuthFailover(ctx context.Context, c *gin.Context, account *Account, headers http.Header, payload []byte, err error) error {
+	if smartProtocolStrict(ctx) || headers.Get(openAIWSTurnStateHeader) != "" ||
+		!OpenAIWSIngressCanFailover(ctx, c) || openAIWSIngressDrainError(ctx) != nil ||
+		!OpenAIWSAgentRecoveryCanRetry(ctx) || OpenAIAgentRecoveryNoReplay(ctx) || codexWSAnchorFromContext(ctx) != nil ||
+		ctx.Value(openAIWSHandshakeClientSourceKey{}) != true || !openAIWSHandshakePayloadPortable(payload) {
+		return nil
+	}
+	rejection := s.openAIWSHandshakeAuthFailover(ctx, c, account, payload, err)
+	if rejection == nil {
+		return nil
+	}
+	// A cancellation can arrive while the dial is in progress. Reuse the
+	// connection's frame reader so other frames stay in their original order.
+	if cancel := openAIWSIngressReaderFromContext(c).startTurnCancel(ctx, func(string) {}); cancel.finish() {
+		return NewOpenAIWSClientCloseError(coderws.StatusNormalClosure, "pending response canceled", errOpenAIWSTurnCanceled)
+	}
+	return &openAIWSHandshakeAccountFailover{cause: rejection, meter: regionalMeterAttemptFrom(ctx)}
+}
+
+// Updating account health or credentials requires explicit account evidence.
 func isOpenAIExplicitAccountCredential401(status int, headers http.Header, body []byte) bool {
 	if status != http.StatusUnauthorized || headers.Get("Proxy-Authenticate") != "" ||
 		!openAIEncryptedJSONUnambiguous(body) {
@@ -28,13 +87,38 @@ func isOpenAIExplicitAccountCredential401(status int, headers http.Header, body 
 	// A type such as authentication_error is also emitted by relays and policy
 	// gateways. Only an explicit, allowlisted account code is sufficient.
 	switch strings.ToLower(code) {
-	case "invalid_api_key", "api_key_disabled", "invalid_token", "access_token_invalid",
+	case "invalid_api_key", "api_key_disabled", "invalid_token", "access_token_invalid", "token_expired", "access_token_expired",
 		"token_revoked", "token_invalidated", "invalid_credentials", "credential_invalid",
 		"account_disabled", "account_deactivated", "account_suspended", "deactivated_workspace",
 		"workspace_disabled", "workspace_suspended", "organization_disabled", "organization_suspended":
 		return true
 	default:
 		return false
+	}
+}
+
+const openAIWSHandshakeUnauthorizedReason GatewayFailureReason = "openai_ws_handshake_unauthorized"
+
+func openAIWSHandshakeUnauthorizedFailover(c *gin.Context, account *Account, headers http.Header) *UpstreamFailoverError {
+	const message = "Upstream WebSocket handshake returned 401"
+	setOpsUpstreamError(c, http.StatusUnauthorized, message, "")
+	proxyID, proxyName := opsUpstreamWSProxyAttribution(account)
+	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		ProxyID:            proxyID,
+		ProxyName:          proxyName,
+		Platform:           account.Platform,
+		AccountID:          account.ID,
+		AccountName:        account.Name,
+		UpstreamStatusCode: http.StatusUnauthorized,
+		UpstreamRequestID:  headers.Get("x-request-id"),
+		Kind:               "failover",
+		Message:            message,
+	})
+	return &UpstreamFailoverError{
+		StatusCode:        http.StatusUnauthorized,
+		Scope:             GatewayFailureScopeRequest,
+		Reason:            openAIWSHandshakeUnauthorizedReason,
+		NextAccountAction: NextAccountRetry,
 	}
 }
 
@@ -120,9 +204,14 @@ type openAIWSHandshakeClientSourceKey struct{}
 // No request body is retained in Gin or placed in a public header.
 func PreserveOpenAIWSHandshakeClientSource(c *gin.Context, raw []byte) {
 	if c != nil && c.Request != nil {
-		ctx := c.Request.Context()
-		c.Request = c.Request.WithContext(context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, openAIWSHandshakePayloadPortable(raw)))
+		c.Request = c.Request.WithContext(WithOpenAIWSHandshakeClientSource(c.Request.Context(), raw))
 	}
+}
+
+// WithOpenAIWSHandshakeClientSource preserves the same proof for an ingress
+// WebSocket, whose forwarding context follows the upgraded connection.
+func WithOpenAIWSHandshakeClientSource(ctx context.Context, raw []byte) context.Context {
+	return context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, openAIWSHandshakePayloadPortable(raw))
 }
 
 // Capture this before any account projection or history normalization. Both

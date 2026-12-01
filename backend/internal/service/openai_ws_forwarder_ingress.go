@@ -662,7 +662,14 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	if meterErr != nil {
 		return meterErr
 	}
-	defer meterCleanup()
+	defer func() {
+		meterCleanup()
+		var handshake *openAIWSHandshakeAccountFailover
+		if errors.As(returnErr, &handshake) && handshake.meter != nil &&
+			(!handshake.meter.canceledBeforeStart.Load() || handshake.meter.sent.Load()) {
+			returnErr = errors.New("regional metered request unresolved; automatic retry refused")
+		}
+	}()
 	latest, admissionErr := s.latestOpenAITurnAccount(ctx, c, account)
 	if admissionErr != nil {
 		s.invalidateOpenAIWSTurnStateAfterAdmissionFailureForRequest(
@@ -3058,6 +3065,11 @@ forwardHTTPBridge:
 			nativeAcquireAttempted = true
 			acquiredLease, acquireErr := acquireTurnLease(turn, preferredConnID, forcePreferredConn, false)
 			if acquireErr != nil {
+				if turn == 1 && firstNativeAcquire && !forcePreferredConn {
+					if rejection := s.openAIWSIngressHandshakeAuthFailover(ctx, c, account, baseAcquireReq.Headers, currentPayload, acquireErr); rejection != nil {
+						return rejection
+					}
+				}
 				if sharedResponsesIngress && !smartStrict && turn == 1 && firstNativeAcquire &&
 					firstPayload.previousResponseID == "" && currentPreviousResponseID == "" &&
 					OpenAIWSIngressCanFailover(ctx, c) && isOpenAIWSHTTPFallbackDialError(acquireErr) {

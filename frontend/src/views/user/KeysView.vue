@@ -867,6 +867,8 @@
               <input :aria-labelledby="'field-' + fieldLabelScope + '-10'"
                 v-model="formData.expiration_date"
                 type="datetime-local"
+                :required="!showEditModal"
+                @input="formData.expiration_preset = 'custom'"
                 class="input"
               />
               <p class="input-hint">{{ t('keys.expirationDateHint') }}</p>
@@ -1164,13 +1166,7 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import { isCodexQuickConfigPlatform } from '@/utils/codexQuickConfig'
-
-// Helper to format date for datetime-local input
-const formatDateTimeLocal = (isoDate: string): string => {
-  const date = new Date(isoDate)
-  const pad = (n: number) => n.toString().padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
+import { formatLocalMinute, parseLocalMinute } from '@/utils/dateRange'
 
 interface GroupOption {
   value: number
@@ -1454,7 +1450,7 @@ const formData = ref({
   rate_limit_1d: null as number | null,
   rate_limit_7d: null as number | null,
   enable_expiration: false,
-  expiration_preset: '30' as '7' | '30' | '90' | 'custom',
+  expiration_preset: 'custom' as '7' | '30' | '90' | 'custom',
   expiration_date: ''
 })
 
@@ -1844,7 +1840,7 @@ const editKey = (key: ApiKey) => {
     rate_limit_7d: key.rate_limit_7d || null,
     enable_expiration: hasExpiration,
     expiration_preset: 'custom',
-    expiration_date: key.expires_at ? formatDateTimeLocal(key.expires_at) : ''
+    expiration_date: key.expires_at ? formatLocalMinute(new Date(key.expires_at)) : ''
   }
   showEditModal.value = true
 }
@@ -1958,23 +1954,17 @@ const handleSubmit = async () => {
   // Calculate quota value (null/empty/0 = unlimited, stored as 0)
   const quota = formData.value.quota && formData.value.quota > 0 ? formData.value.quota : 0
 
-  // Calculate expiration
-  let expiresInDays: number | undefined
-  let expiresAt: string | null | undefined
-  if (formData.value.enable_expiration && formData.value.expiration_date) {
-    if (!showEditModal.value) {
-      // Create mode: calculate days from date
-      const expDate = new Date(formData.value.expiration_date)
-      const now = new Date()
-      const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
-      expiresInDays = diffDays > 0 ? diffDays : 1
-    } else {
-      // Edit mode: use custom date directly
-      expiresAt = new Date(formData.value.expiration_date).toISOString()
+  let expiresAt: string | undefined
+  const localTime = formData.value.enable_expiration ? formData.value.expiration_date : ''
+  if (showEditModal.value) {
+    if (localTime) expiresAt = new Date(localTime).toISOString()
+  } else if (formData.value.enable_expiration) {
+    const expiration = parseLocalMinute(localTime)
+    if (!expiration || expiration.getTime() <= Date.now()) {
+      appStore.showError(t('keys.expirationMustBeFuture'))
+      return
     }
-  } else if (showEditModal.value) {
-    // Edit mode: if expiration disabled or date cleared, send empty string to clear
-    expiresAt = ''
+    expiresAt = expiration.toISOString()
   }
 
   // Calculate rate limit values (send 0 when toggle is off)
@@ -1995,7 +1985,7 @@ const handleSubmit = async () => {
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
         quota: quota,
-        expires_at: expiresAt,
+        expires_at: expiresAt ?? '',
         rate_limit_5h: rateLimitData.rate_limit_5h,
         rate_limit_1d: rateLimitData.rate_limit_1d,
         rate_limit_7d: rateLimitData.rate_limit_7d,
@@ -2017,7 +2007,7 @@ const handleSubmit = async () => {
         ipWhitelist,
         ipBlacklist,
         quota,
-        expiresInDays,
+        expiresAt,
         rateLimitData,
         concurrencyLimit,
         multiGroupEnabled.value ? selectedFormGroupIDs() : undefined,
@@ -2091,7 +2081,7 @@ const closeModals = () => {
     rate_limit_1d: null,
     rate_limit_7d: null,
     enable_expiration: false,
-    expiration_preset: '30',
+    expiration_preset: 'custom',
     expiration_date: ''
   }
 }
@@ -2106,7 +2096,7 @@ const setExpirationDays = (days: number) => {
   formData.value.expiration_preset = days.toString() as '7' | '30' | '90'
   const expDate = new Date()
   expDate.setDate(expDate.getDate() + days)
-  formData.value.expiration_date = formatDateTimeLocal(expDate.toISOString())
+  formData.value.expiration_date = formatLocalMinute(expDate)
 }
 
 // Reset quota used for an API key

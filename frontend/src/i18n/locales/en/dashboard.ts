@@ -377,6 +377,7 @@ export default {
     customDate: 'Custom',
     expirationDate: 'Expiration Date',
     expirationDateHint: 'Select when this API key should expire.',
+    expirationMustBeFuture: 'Choose a valid future date and time for this key to expire.',
     currentExpiration: 'Current expiration',
     expiresAt: 'Expires',
     noExpiration: 'Never',

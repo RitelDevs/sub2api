@@ -382,6 +382,7 @@ export default {
     customDate: '自定义',
     expirationDate: '过期时间',
     expirationDateHint: '选择此 API 密钥的过期时间。',
+    expirationMustBeFuture: '请选择有效的未来日期和时间作为密钥的过期时间。',
     currentExpiration: '当前过期时间',
     expiresAt: '过期时间',
     noExpiration: '永久有效',

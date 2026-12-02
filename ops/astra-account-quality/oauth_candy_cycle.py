@@ -39,6 +39,7 @@ DEFAULT_MODEL = 'gpt-6-astra'
 DEFAULT_REASONING = 'medium'
 DEFAULT_ANSWER = '21'
 ALGORITHM = 'ranxi-candy-sequential-four-v1'
+OVERLOAD_MESSAGE = 'Our servers are currently overloaded. Please try again later.'
 SOL_LOW_MODEL = 'gpt-6.2-sol'
 SOL_LOW_EFFORT = 'low'
 SOL_LOW_PROMPT = '叮咚鸡'
@@ -129,6 +130,8 @@ WHERE a.platform='openai' AND a.type='oauth' AND a.deleted_at IS NULL ORDER BY a
 
 
 def sample_class(sample, requested_model, expected_answer):
+    if sample.get('overload_wrong_answer') and sample.get('response_model') in (None, requested_model):
+        return 'degraded'
     sol_low = requested_model == SOL_LOW_MODEL and expected_answer == SOL_LOW_ANSWER
     if (sample.get('completed') is not True or sample.get('http_status') != '200'
             or sample.get('curl_exit') != 0 or sample.get('error')
@@ -161,7 +164,12 @@ def failure_metadata(error, payload, http_status, curl_exit):
     elif curl_exit == 0 and http_status == '429' and code in (
             'usage_limit_reached', 'quota_exceeded', 'insufficient_quota', 'billing_hard_limit_reached'):
         kind = 'quota_exhausted'
-    return {'error_code': code, 'failure_kind': kind}
+    metadata = {'error_code': code, 'failure_kind': kind}
+    if (curl_exit == 0 and (http_status == '200' or re.fullmatch(r'5[0-9]{2}', http_status))
+            and (code == 'server_is_overloaded' or str(error.get('message') or '').strip() == OVERLOAD_MESSAGE
+                 or payload.strip() == OVERLOAD_MESSAGE)):
+        metadata['overload_wrong_answer'] = True
+    return metadata
 
 
 def parse_response(payload, http_status, curl_exit, model, expected_answer):
@@ -189,7 +197,9 @@ def parse_response(payload, http_status, curl_exit, model, expected_answer):
             if final_parts:
                 parts = final_parts
         elif kind in ('response.failed', 'response.incomplete', 'error'):
-            error = event.get('error') or (event.get('response') or {}).get('error') or {'type': kind}
+            failed = event.get('response') or {}
+            error = event.get('error') or failed.get('error') or event
+            response_model = response_model or failed.get('model') or event.get('model')
     text = ''.join(parts)
     result = {'completed': completed, 'http_status': http_status, 'curl_exit': curl_exit,
               'response_model': response_model, 'text': text if sol_low else text[:12000],
@@ -518,7 +528,8 @@ def recover_one(result, key, backup_dir):
         return skipped('no_future_native_cooldown')
     samples = result.get('samples') or []
     if (len(samples) not in (1, 4) or result.get('total') != len(samples)
-            or any(sample_class(sample, result['model'], result['expected_answer'])
+            or any(sample.get('overload_wrong_answer')
+                   or sample_class(sample, result['model'], result['expected_answer'])
                    not in ('healthy', 'degraded') for sample in samples)):
         return skipped('incomplete_probe_set')
     checked = timestamp(result.get('checked_at'))

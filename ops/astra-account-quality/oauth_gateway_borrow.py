@@ -269,7 +269,7 @@ def desired_borrow(account, results):
     for result in results:
         if (result.get('model') not in (*DETECTION_MODELS, candy.SOL_LOW_MODEL)
                 or result['state'] not in ('healthy', 'degraded')
-                or not (complete_native(result) or result.get('action') == 'reuse_classification')):
+                or not (complete_native(result, allow_overload=True) or result.get('action') == 'reuse_classification')):
             continue
         # A completed probe controls all models covered by the account policy.
         return list(BORROW_MODELS) if result['state'] == 'degraded' else []
@@ -291,7 +291,7 @@ def apply_account(account, results, key, backup_dir):
     if current.get('status') != 'active' or current.get('schedulable') is not True:
         return {'id': account_id, 'applied': False, 'skipped': 'paused_or_inactive'}
     completed = [r for r in results if r.get('model') in (*DETECTION_MODELS, candy.SOL_LOW_MODEL)
-                 and r['state'] in ('healthy', 'degraded') and complete_native(r)]
+                 and r['state'] in ('healthy', 'degraded') and complete_native(r, allow_overload=True)]
     reused = [r for r in results if r.get('model') in DETECTION_MODELS
               and r.get('action') == 'reuse_classification']
     if not completed and not reused:
@@ -354,10 +354,11 @@ def apply_account(account, results, key, backup_dir):
     return {'id': account_id, 'applied': True, 'change': ['gateway_borrow_policy'], 'reason': outcome.get('reason')}
 
 
-def complete_native(result):
+def complete_native(result, *, allow_overload=False):
     samples = result.get('samples') or []
     return len(samples) in (1, 4) and result['total'] == len(samples) and all(
-        candy.sample_class(sample, result['model'], result['expected_answer']) in ('healthy', 'degraded')
+        (allow_overload or not sample.get('overload_wrong_answer'))
+        and candy.sample_class(sample, result['model'], result['expected_answer']) in ('healthy', 'degraded')
         for sample in samples)
 
 

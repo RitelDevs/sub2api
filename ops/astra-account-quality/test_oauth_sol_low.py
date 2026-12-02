@@ -23,16 +23,51 @@ class SolLowTest(unittest.TestCase):
                 'run_id': '20261125T200000Z-baseline', 'checked_at': at, 'latest_probe_at': at,
                 'latest_probe_proxy_id': None,
                 'latest_probe_credential_sha256': worker.identity(account)['credential_sha256']}}
-        for answers, expected in ((['大狗'], 'healthy'), (['鸡', '大狗', '大狗', '大狗'], 'healthy'),
+        overload = candy.parse_response(
+            'data: {"type":"error","code":"server_is_overloaded"}', '200', 0, model, '\u5927\u72d7')
+        for answers, expected in ((['\u5927\u72d7'], 'healthy'),
+                                  ([overload, '\u5927\u72d7', '\u5927\u72d7', '\u5927\u72d7'], 'healthy'),
+                                  ([overload, '\u5927\u72d7', overload, '\u5927\u72d7'], 'degraded'),
+                                  ([overload] * 4, 'degraded'), (['鸡', '大狗', '大狗', '大狗'], 'healthy'),
                                   (['鸡', '大狗', '大狗', '鸡'], 'degraded')):
             with self.subTest(answers=answers):
                 remaining = iter(answers)
                 def probe(*_):
+                    answer = next(remaining)
+                    if isinstance(answer, dict):
+                        return answer.copy()
                     return {'completed': True, 'http_status': '200', 'curl_exit': 0,
-                            'response_model': model, 'text': next(remaining)}
+                            'response_model': model, 'text': answer}
                 result = worker.assess_model(account, model, initial=False, reasoning='low',
                     expected_answer='大狗', run_id='20261125T200000Z-test', probe_fn=probe)
                 self.assertEqual((result['total'], result['state']), (len(answers), expected))
+
+                if overload in answers:
+                    self.assertTrue(worker.complete_native(result, allow_overload=True))
+                    self.assertFalse(worker.complete_native(result))
+
+    def test_only_identified_overload_counts_as_wrong(self):
+        candy = worker.candy
+        message = 'Our servers are currently overloaded. Please try again later.'
+        for model, expected in ((candy.SOL_LOW_MODEL, candy.SOL_LOW_ANSWER),
+                                (candy.DEFAULT_MODEL, candy.DEFAULT_ANSWER)):
+            sse = 'data: ' + json.dumps({'type': 'response.failed', 'response': {
+                'model': model, 'error': {'message': message}}})
+            json_error = json.dumps({'error': {'code': 'server_is_overloaded'}})
+            for payload, status, exit_code, state in (
+                    (sse, '200', 0, 'degraded'),
+                    (json_error, '503', 0, 'degraded'),
+                    (message, '503', 0, 'degraded'),
+                    ('upstream unavailable', '503', 0, 'inconclusive'),
+                    (json_error, '401', 0, 'inconclusive'),
+                    (json_error, '429', 0, 'inconclusive'),
+                    (sse, '200', 28, 'inconclusive'),
+                    (sse.replace(model, 'another-model'), '200', 0, 'inconclusive')):
+                with self.subTest(model=model, payload=payload, status=status, exit_code=exit_code):
+                    sample = candy.parse_response(payload, status, exit_code, model, expected)
+                    self.assertFalse(sample['completed'])
+                    self.assertTrue(sample['error'])
+                    self.assertEqual(sample['class'], state)
 
     def test_curl_transmits_exact_message(self):
         received = []

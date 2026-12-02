@@ -296,7 +296,7 @@ func (s *GeminiMessagesCompatService) forwardGeminiOpenAICompat(
 	var responseErr error
 	if clientStream {
 		streamRes, err := s.handleGeminiOpenAIStreamingResponse(c, resp, startTime, originalModel, account.Type == AccountTypeOAuth, includeUsage, responses)
-		if err != nil && (responses == nil || streamRes == nil) {
+		if err != nil && streamRes == nil {
 			return nil, err
 		}
 		responseErr = err
@@ -342,8 +342,8 @@ func (s *GeminiMessagesCompatService) forwardGeminiOpenAICompat(
 	if isImageGenerationModel(originalModel) {
 		imageCount = 1
 	}
-	// 客户端在收到结束分片前断开时只计已送达的图片：Chat 流不向客户端转发图片。
-	if clientDisconnect && !streamFinished {
+	// A partial Chat stream has delivered no image. Keep only observed token usage.
+	if (clientDisconnect || responseErr != nil && responses == nil) && !streamFinished {
 		imageCount = 0
 	}
 
@@ -737,12 +737,17 @@ func (s *GeminiMessagesCompatService) handleGeminiOpenAIStreamingResponse(
 		defer func() { _ = resp.Body.Close() }()
 		readLine = func() (string, error) { return pump.nextOrClientGone(c.Request.Context().Done()) }
 	}
-	failResponses := func(err error, code, message string) (*geminiStreamResult, error) {
+	failStream := func(err error, code, message string) (*geminiStreamResult, error) {
 		if c.Request.Context().Err() != nil {
 			clientDisconnect = true
 			return streamResult(), c.Request.Context().Err()
 		}
-		writeAnthropicCompatResponsesStreamFailure(c, anthState, restorer, &anthropicCompatStreamFailure{err: err, errType: code, message: message})
+		failure := &anthropicCompatStreamFailure{err: err, errType: code, message: message}
+		if responses != nil {
+			writeAnthropicCompatResponsesStreamFailure(c, anthState, restorer, failure)
+		} else {
+			writeAnthropicCompatCCStreamFailure(c, failure)
+		}
 		return streamResult(), err
 	}
 	for {
@@ -762,7 +767,7 @@ func (s *GeminiMessagesCompatService) handleGeminiOpenAIStreamingResponse(
 					var geminiResp map[string]any
 					parseErr := json.Unmarshal(rawBytes, &geminiResp)
 					if responses != nil && (parseErr != nil || geminiResp["error"] != nil) {
-						return failResponses(errors.New("invalid Gemini stream event"), "upstream_error", "Invalid upstream stream event")
+						return failStream(errors.New("invalid Gemini stream event"), "upstream_error", "Invalid upstream stream event")
 					}
 					if parseErr == nil {
 						if firstChunk {
@@ -916,7 +921,7 @@ func (s *GeminiMessagesCompatService) handleGeminiOpenAIStreamingResponse(
 				if errors.Is(err, errAnthropicNativeStreamIdle) {
 					code = "stream_timeout"
 				}
-				return failResponses(err, code, "Failed to read upstream stream")
+				return failStream(err, code, "Failed to read upstream stream")
 			}
 			if geminiStreamAbortedWithBillableOutput(c, err, &usage) {
 				logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] Client disconnected during chat completions stream, billing collected usage: %v", err)
@@ -927,15 +932,13 @@ func (s *GeminiMessagesCompatService) handleGeminiOpenAIStreamingResponse(
 		}
 	}
 
-	if responses != nil {
-		if c.Request.Context().Err() != nil {
-			clientDisconnect = true
-			return streamResult(), c.Request.Context().Err()
-		}
-		if finishReason == "" {
-			err := errors.New("gemini stream ended before finishReason")
-			return failResponses(err, "incomplete_stream", err.Error())
-		}
+	if finishReason == "" {
+		err := errors.New("gemini stream ended before finishReason")
+		return failStream(err, "incomplete_stream", err.Error())
+	}
+	if responses != nil && c.Request.Context().Err() != nil {
+		clientDisconnect = true
+		return streamResult(), c.Request.Context().Err()
 	}
 
 	if closeOpenBlock() {

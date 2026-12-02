@@ -1051,7 +1051,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			statusCode,
 			truncateOpenAIWSLogValue(err.Error(), openAIWSLogValueMaxLen),
 		)
-		s.handleOpenAIWSDialTransientFailure(ctx, account, capturedSessionModel, dialErr)
+		s.observeOpenAIWSDialFailure(ctx, account, capturedSessionModel, dialErr)
 		if rejection := s.openAIWSIngressHandshakeAuthFailover(ctx, c, account, headers, firstClientMessage, dialErr, agentTaskRecoveryTried); rejection != nil {
 			if hooks != nil && hooks.AfterTurn != nil {
 				hooks.AfterTurn(1, nil, rejection)

@@ -441,19 +441,24 @@ func (s *OpenAIGatewayService) handleOpenAIWSFailureAccountSideEffects(ctx conte
 
 func (s *OpenAIGatewayService) handleOpenAIWSDialTransientFailure(ctx context.Context, account *Account, canonicalModel string, err error) {
 	var dialErr *openAIWSDialError
-	if errors.As(err, &dialErr) && dialErr != nil {
-		s.rateLimitService.observeQualityStatus(ctx, account, dialErr.StatusCode)
+	if errors.As(err, &dialErr) && dialErr != nil && isOpenAIWSHandshakeUnauthorized(account, dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody) && isOpenAIExplicitAccountCredential401(dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody) {
+		ctx = withOpenAIRejectedTokenFingerprint(ctx, dialErr.rejectedTokenFingerprint)
+		s.handleOpenAIAccountUpstreamError(ctx, account, dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody, canonicalModel)
 	}
+	s.observeOpenAIWSDialFailure(ctx, account, canonicalModel, err)
+}
+
+// The first-dial auth handler owns credential state and recovery for its
+// attempt. The common observer handles quality and other transient failures.
+func (s *OpenAIGatewayService) observeOpenAIWSDialFailure(ctx context.Context, account *Account, canonicalModel string, err error) {
+	var dialErr *openAIWSDialError
 	if !errors.As(err, &dialErr) || dialErr == nil {
 		return
 	}
-	// Credential health is independent of whether this turn can be handed to
-	// another account. A bare/proxy/policy 401 is not credential evidence.
-	if !isOpenAIExplicitAccountCredential401(dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody) &&
-		!shouldCooldownOpenAITransientUpstreamError(dialErr.StatusCode, dialErr.ResponseBody) {
-		return
+	s.rateLimitService.observeQualityStatus(ctx, account, dialErr.StatusCode)
+	if shouldCooldownOpenAITransientUpstreamError(dialErr.StatusCode, dialErr.ResponseBody) {
+		s.handleOpenAIAccountUpstreamError(ctx, account, dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody, canonicalModel)
 	}
-	s.handleOpenAIAccountUpstreamError(ctx, account, dialErr.StatusCode, dialErr.ResponseHeaders, dialErr.ResponseBody, canonicalModel)
 }
 
 func isOpenAIWSTokenEvent(eventType string) bool {

@@ -439,10 +439,8 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 				return nil, &openAIWSHandshakeAccountFailover{cause: rejection, meter: regionalMeterAttemptFrom(ctx)}
 			}
 		}
-		// The failover handler above owns account state when it returns a retry.
-		// Every other handshake still records trustworthy credential failures,
-		// including nonportable history and a client cancelled after the refusal.
-		s.handleOpenAIWSDialTransientFailure(ctx, account, mappedModel, err)
+		// The auth handler above also handles credentials on terminal refusals.
+		s.observeOpenAIWSDialFailure(ctx, account, mappedModel, err)
 		if errors.As(err, &dialErr) && dialErr != nil && dialErr.StatusCode == http.StatusTooManyRequests {
 			s.persistOpenAIWSRateLimitSignal(ctx, account, dialErr.ResponseHeaders, nil, "rate_limit_exceeded", "rate_limit_error", strings.TrimSpace(err.Error()), mappedModel)
 		}

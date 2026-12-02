@@ -195,6 +195,7 @@ export default {
       title: 'Configure Codex Automatically',
       warning: 'This script contains the current API key. Run it only on your own computer and never share or commit it.',
       description: 'Download and run the script to generate the Codex configuration and replace the existing file. Windows / macOS show the result in a system dialog; if unavailable, check the terminal output.',
+      openaiDescription: 'Download and run the script to update your Codex configuration. WebSocket is the default. The script keeps an existing HTTPS preference. Windows and macOS show the result in a system dialog or the terminal.',
       macLinux: 'macOS / Linux',
       windows: 'Windows',
       importCatalog: 'Include the model catalog for this API key',

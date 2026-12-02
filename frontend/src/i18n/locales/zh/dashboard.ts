@@ -195,6 +195,7 @@ export default {
       title: 'Codex 一键配置',
       warning: '脚本内含当前 API 密钥，请仅在本人电脑上运行，不要分享或提交到代码仓库。',
       description: '下载并运行脚本后，会自动生成 Codex 配置文件并覆盖同名旧配置。Windows / macOS 使用系统组件弹窗反馈结果；弹窗不可用时请查看终端提示。',
+      openaiDescription: '下载并运行脚本以更新 Codex 配置。默认使用 WebSocket，已有的 HTTPS 选择会保留。Windows 和 macOS 会在系统弹窗或终端显示结果。',
       macLinux: 'macOS / Linux',
       windows: 'Windows',
       importCatalog: '同时导入当前 API Key 的模型目录',

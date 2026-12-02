@@ -2046,7 +2046,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   it('preserves Antigravity account options for every refresh token imported', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Antigravity')
-    await wrapper.get('[data-tour="account-form-name"]').setValue('Antigravity import')
+    await wrapper.get('[data-testid="account-form-name"]').setValue('Antigravity import')
     for (const option of ['mixedScheduling', 'allowOverages']) {
       const label = wrapper.findAll('label').find(label => label.text() === `admin.accounts.${option}`)
       if (!label) throw new Error(`Missing ${option} checkbox`)

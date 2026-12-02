@@ -37,12 +37,14 @@ type CreateAPIKeyRequest struct {
 	ConcurrencyLimit int      `json:"concurrency_limit" binding:"gte=0"`
 	Name             string   `json:"name" binding:"required"`
 	GroupIDs         []int64  `json:"group_ids"`
-	GroupID          *int64   `json:"group_id"`        // nullable
-	CustomKey        *string  `json:"custom_key"`      // 可选的自定义key
-	IPWhitelist      []string `json:"ip_whitelist"`    // IP 白名单
-	IPBlacklist      []string `json:"ip_blacklist"`    // IP 黑名单
-	Quota            *float64 `json:"quota"`           // 配额限制 (USD)
-	ExpiresInDays    *int     `json:"expires_in_days"` // 过期天数
+	GroupID          *int64   `json:"group_id"`     // nullable
+	CustomKey        *string  `json:"custom_key"`   // 可选的自定义key
+	IPWhitelist      []string `json:"ip_whitelist"` // IP 白名单
+	IPBlacklist      []string `json:"ip_blacklist"` // IP 黑名单
+	Quota            *float64 `json:"quota"`        // 配额限制 (USD)
+
+	ExpiresInDays *int                  `json:"expires_in_days"`     // 过期天数
+	ExpiresAt     dto.NullableTimeField `json:"expires_at,omitzero"` // RFC 3339, mutually exclusive with expires_in_days
 
 	// Rate limit fields (0 = unlimited)
 	RateLimit5h *float64 `json:"rate_limit_5h"`
@@ -206,6 +208,10 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
+	if req.ExpiresAt.Set && req.ExpiresAt.Value == nil {
+		response.BadRequest(c, "expires_at must be an RFC 3339 timestamp")
+		return
+	}
 	if err := validateAPIKeyCreateRequest(req); err != nil {
 		response.BadRequest(c, "Invalid request: numeric limits must be finite and non-negative, and expires_in_days must be greater than zero")
 		return
@@ -221,6 +227,7 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 		IPWhitelist:      req.IPWhitelist,
 		IPBlacklist:      req.IPBlacklist,
 		ExpiresInDays:    req.ExpiresInDays,
+		ExpiresAt:        req.ExpiresAt.Value,
 	}
 	if req.Quota != nil {
 		svcReq.Quota = *req.Quota

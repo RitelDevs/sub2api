@@ -517,6 +517,49 @@ describe('user KeysView column settings', () => {
     expect(showError).toHaveBeenCalled()
   })
 
+  describe('new key expiration', () => {
+    beforeEach(() => { vi.stubEnv('TZ', 'America/Los_Angeles') })
+    afterEach(() => { vi.unstubAllEnvs() })
+
+    const openExpiration = async (now: string) => {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse(now))
+      const wrapper = await mountView()
+      await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
+      await wrapper.get('[data-testid="key-form-name"]').setValue('Temporary')
+      await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
+      await wrapper.get('[aria-label="Expires"]').trigger('click')
+      return wrapper
+    }
+
+    it.each([
+      ['ten minutes', '2026-12-02T18:00:00Z', '2026-12-02T10:10', '2026-12-02T18:10:00.000Z'],
+      ['across midnight', '2026-12-03T07:55:00Z', '2026-12-03T00:05', '2026-12-03T08:05:00.000Z'],
+      ['across the DST jump', '2026-03-08T09:55:00Z', '2026-03-08T03:05', '2026-03-08T10:05:00.000Z'],
+      ['the first occurrence during the DST fold', '2026-11-01T07:55:00Z', '2026-11-01T01:05', '2026-11-01T08:05:00.000Z'],
+    ])('submits the selected local minute in UTC for %s', async (_, now, input, expected) => {
+      const wrapper = await openExpiration(now)
+      await wrapper.get('input[type="datetime-local"]').setValue(input)
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(createKey).toHaveBeenCalledOnce()
+      expect(createKey.mock.calls[0][6]).toBe(expected)
+    })
+
+    it.each([
+      ['past minute', '2026-12-02T18:00:00Z', '2026-12-02T09:59'],
+      ['current minute', '2026-12-02T18:00:00Z', '2026-12-02T10:00'],
+      ['enabled but empty', '2026-12-02T18:00:00Z', ''],
+      ['nonexistent local minute', '2026-03-08T09:55:00Z', '2026-03-08T02:05'],
+    ])('keeps the form open for %s', async (_, now, input) => {
+      const wrapper = await openExpiration(now)
+      await wrapper.get('input[type="datetime-local"]').setValue(input)
+      await wrapper.get('#key-form').trigger('submit')
+      expect(createKey).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledWith('keys.expirationMustBeFuture')
+      expect(wrapper.find('#key-form').exists()).toBe(true)
+    })
+  })
+
   it('leaves edits in the existing list and passes key context into request records', async () => {
     setKeys({ ...createApiKey(), group_id: 42 })
     const wrapper = await mountView()

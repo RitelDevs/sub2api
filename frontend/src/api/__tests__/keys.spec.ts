@@ -27,6 +27,15 @@ describe('API key concurrency payloads', () => {
     expect(apiClient.post).toHaveBeenCalledWith('/keys', { name: 'test-key', concurrency_limit: 0 })
   })
 
+  it.each([
+    ['2026-12-03T08:10:00.000Z', { expires_at: '2026-12-03T08:10:00.000Z' }],
+    [7, { expires_in_days: 7 }],
+  ] as const)('serializes only the selected expiry field for %s', async (expiration, field) => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: {} })
+    await create('temp-key', 42, undefined, undefined, undefined, undefined, expiration)
+    expect(apiClient.post).toHaveBeenCalledWith('/keys', { name: 'temp-key', group_id: 42, concurrency_limit: 0, ...field })
+  })
+
   it('preserves server validation errors', async () => {
     const error = { response: { data: { detail: 'Concurrency limit rejected' } } }
     vi.mocked(apiClient.put).mockRejectedValue(error)

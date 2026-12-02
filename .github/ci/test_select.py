@@ -1,5 +1,4 @@
 import importlib.util
-import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -159,18 +158,6 @@ class SelectionTests(unittest.TestCase):
                 return {'backend'}
         self.assertTrue(self.select(head, Evidence())['backend'][0])
 
-    def test_official_sdk_fixture_change_selects_backend_integration(self):
-        actual = json.loads((REPO / '.github/ci/scopes.json').read_text())
-        self.scopes['backend'] = actual['backend-ci.yml']['integration-test']
-        for path in ('.github/scripts/anthropic_integrity_sdk.py',
-                     '.github/scripts/anthropic_integrity_sdk_requirements.txt'):
-            with self.subTest(path=path):
-                self.write(path, 'changed SDK fixture\n')
-                head = self.save()
-                result = self.select(head)
-                self.assertTrue(result['backend'][0])
-                self.assertFalse(result['frontend'][0])
-
     def test_other_pr_and_other_repository_results_are_not_candidates(self):
         evidence = ci.Evidence('fixture/repo', 'unused')
         common = {'head_sha': 'a' * 40, 'head_repository': {'full_name': 'fixture/repo'}, 'pull_requests': [{'number': 7}]}
@@ -181,21 +168,44 @@ class SelectionTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
-    def test_workflow_outputs_scopes_and_conditions_are_consistent(self):
-        config = json.loads((REPO / '.github/ci/scopes.json').read_text())
-        for filename, scopes in config.items():
+    def test_native_path_filters_route_changes_to_their_own_suites(self):
+        fixtures = {
+            'backend-ci.yml': ('test', 'backend/internal/service/billing.go', 'frontend/src/App.vue'),
+            'frontend-ci.yml': ('frontend', 'frontend/src/App.vue', 'backend/internal/service/billing.go'),
+            'security-scan.yml': ('backend-security', 'backend/go.sum', 'frontend/pnpm-lock.yaml'),
+            'frontend-security.yml': ('frontend-security', 'frontend/pnpm-lock.yaml', 'backend/go.sum'),
+            'deploy-ci.yml': ('release-helpers', 'deploy/upgrade-k3s.sh', 'frontend/src/App.vue'),
+            'prism-ci.yml': ('prism-adapter', 'prism-adapter/requirements.txt', 'frontend/src/App.vue'),
+            'multihost-caddy.yml': ('real-proxy-responses', 'deploy/traffic/Caddyfile', 'backend/go.mod'),
+            'multihost-fullapp.yml': ('isolated-real-applications', 'backend/go.mod', 'frontend/src/App.vue'),
+            'ci-selection.yml': ('selection', 'backend/Makefile', 'backend/internal/service/billing.go'),
+        }
+        for filename, (job, relevant, unrelated) in fixtures.items():
             workflow = yaml.safe_load((REPO / '.github/workflows' / filename).read_text())
-            self.assertEqual(set(workflow['jobs']['changes']['outputs']), set(scopes), filename)
-            for job in scopes:
-                self.assertEqual(workflow['jobs'][job]['needs'], 'changes')
-                self.assertEqual(workflow['jobs'][job]['if'], f"needs.changes.outputs['{job}'] == 'true'")
-        for p in (REPO / '.github/workflows').glob('*.yml'):
-            self.assertTrue(yaml.safe_load(p.read_text()).get('jobs'), p.name)
+            self.assertIn(job, workflow['jobs'], filename)
+            events = workflow.get('on', workflow.get(True))
+            for event in ('push', 'pull_request'):
+                with self.subTest(workflow=filename, event=event):
+                    paths = events[event]['paths']
+                    for path in (relevant, '.github/workflows/' + filename):
+                        self.assertTrue(ci.matches(path, paths), path)
+                    self.assertFalse(ci.matches(unrelated, paths), unrelated)
+
+    def test_official_sdk_fixture_changes_trigger_anthropic_integrity(self):
+        workflow = yaml.safe_load((REPO / '.github/workflows/anthropic-stream-integrity.yml').read_text())
+        events = workflow.get('on', workflow.get(True))
+        paths = events['pull_request']['paths']
+        self.assertIn('regression', workflow['jobs'])
+        for path in ('.github/scripts/anthropic_integrity_sdk.py',
+                     '.github/scripts/anthropic_integrity_sdk_requirements.txt'):
+            with self.subTest(path=path):
+                self.assertTrue(ci.matches(path, paths))
 
     def test_feature_workflow_jobs_unchanged_by_trigger_cleanup(self):
         # Broad inputs must not sneak back through shared UI metadata.
         for p in (REPO / '.github/workflows').glob('*.yml'):
             workflow = yaml.safe_load(p.read_text())
+            self.assertTrue(workflow.get('jobs'), p.name)
             events = workflow.get('on', workflow.get(True, {}))
             paths = (events.get('pull_request') or {}).get('paths', [])
             self.assertNotIn('frontend/src/constants/newFeatureNotices.ts', paths, p.name)

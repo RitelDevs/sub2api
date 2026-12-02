@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -77,33 +78,53 @@ class GoTestRunnerTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 runner.main()
 
-    def test_both_suites_provision_native_redis_before_tests(self):
-        # authcache integration tests spawn an isolated process; a Redis service
-        # container alone cannot satisfy their exec.LookPath("redis-server").
-        workflow = yaml.safe_load((runner.ROOT / '.github/workflows/backend-ci.yml').read_text())
-        for job in ('unit-test', 'integration-test'):
-            commands = [step.get('run', '') for step in workflow['jobs'][job]['steps']]
-            install = next(i for i, command in enumerate(commands) if 'redis-server --version' in command)
-            execute = next(i for i, command in enumerate(commands) if 'python3 .github/ci/go_tests.py' in command)
-            self.assertLess(install, execute)
-            self.assertIn('apt-get install -y --no-install-recommends redis-server', commands[install])
 
-    def test_gate_rejects_failed_cancelled_or_missing_selected_suites(self):
+class BackendWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
         workflow = yaml.safe_load((runner.ROOT / '.github/workflows/backend-ci.yml').read_text())
-        gate_job = workflow['jobs']['test']
-        self.assertEqual(gate_job['if'], '${{ !cancelled() }}')
-        gate = gate_job['steps'][0]['run']
-        base = {'CHANGES_RESULT': 'success', 'UNIT_SELECTED': 'true', 'UNIT_RESULT': 'success',
-                'INTEGRATION_SELECTED': 'true', 'INTEGRATION_RESULT': 'success'}
-        def run(updates):
-            return subprocess.run(['bash', '-e', '-c', gate], env=base | updates, capture_output=True).returncode
-        self.assertEqual(run({}), 0)
-        self.assertEqual(run({'UNIT_SELECTED': 'false', 'UNIT_RESULT': 'skipped'}), 0)
-        for result in ['failure', 'cancelled', 'skipped', '']:
-            self.assertNotEqual(run({'UNIT_RESULT': result}), 0)
-            self.assertNotEqual(run({'INTEGRATION_RESULT': result}), 0)
-        self.assertNotEqual(run({'CHANGES_RESULT': 'failure'}), 0)
-        self.assertNotEqual(run({'UNIT_SELECTED': ''}), 0)
+        cls.job = workflow['jobs']['test']
+        cls.steps = cls.job['steps']
+        cls.test_step, = [step for step in cls.steps if step.get('run', '').strip() == 'make test-all']
+
+    def test_native_redis_is_provisioned_before_combined_tests(self):
+        # Authcache starts an isolated process in addition to the Redis service.
+        commands = [step.get('run', '') for step in self.steps[:self.steps.index(self.test_step)]]
+        self.assertTrue(any('apt-get install' in command and 'redis-server --version' in command
+                            for command in commands))
+        self.assertIn('redis', self.job['services'])
+        self.assertIn('postgres', self.job['services'])
+
+    def test_combined_gate_propagates_nested_and_application_failures(self):
+        self.assertNotIn('if', self.job)
+        self.assertFalse(self.job.get('continue-on-error'))
+        self.assertFalse(self.test_step.get('continue-on-error'))
+        self.assertNotIn('if', self.test_step)
+        self.assertEqual(self.test_step['working-directory'], 'backend')
+        # Exercise the real Makefile using a synthetic Go command. A dropped
+        # prerequisite, missing tag, duplicate run or swallowed failure is visible.
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_go = Path(tmp) / 'go'
+            fake_go.write_text('#!/bin/sh\n'
+                               'case "$*" in\n'
+                               '  "test "*github.com/v03413/bepusdt/*) suite=collection ;;\n'
+                               '  "test -tags=unit,integration ./...") suite=application ;;\n'
+                               '  *) exit 99 ;;\n'
+                               'esac\n'
+                               'echo "$suite" >> "$CALL_LOG"\n'
+                               'test "$suite" != "$FAIL_SUITE"\n')
+            fake_go.chmod(0o755)
+            log = Path(tmp) / 'calls'
+            for fail, expected in [('', ['collection', 'application']), ('collection', ['collection']),
+                                   ('application', ['collection', 'application'])]:
+                with self.subTest(fail=fail):
+                    log.write_text('')
+                    env = dict(os.environ, PATH=tmp + os.pathsep + os.environ['PATH'],
+                               CALL_LOG=str(log), FAIL_SUITE=fail)
+                    result = subprocess.run(['make', 'test-all'], cwd=runner.ROOT / 'backend', env=env,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, fail == '', result.stderr)
+                    self.assertEqual(log.read_text().splitlines(), expected)
 
 
 if __name__ == '__main__':

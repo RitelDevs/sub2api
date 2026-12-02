@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS atlas_schema_revisions (
 const migrationsAdvisoryLockID int64 = 694208311321144027
 const migrationsLockRetryInterval = 500 * time.Millisecond
 const nonTransactionalMigrationSuffix = "_notx.sql"
+const accountGroupSchedulerMigration = "150_account_group_scheduler_indexes_notx.sql"
+const accountGroupSchedulerRepair = "403z_repair_account_group_scheduler_indexes_notx.sql"
 const paymentOrdersOutTradeNoUniqueMigration = "120_enforce_payment_orders_out_trade_no_unique_notx.sql"
 const paymentOrdersOutTradeNoUniqueIndex = "paymentorder_out_trade_no_unique"
 const schedulerOutboxPendingDedupKeyMigration = "153_scheduler_outbox_pending_dedup_key_index_notx.sql"
@@ -253,6 +255,11 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 					return fmt.Errorf("apply migration %s (non-tx statement %d): %w", name, i+1, err)
 				}
 			}
+			if name == accountGroupSchedulerMigration || name == accountGroupSchedulerRepair {
+				if err := checkSchedulerIndexes(ctx, lockConn, false); err != nil {
+					return fmt.Errorf("verify migration %s: %w", name, err)
+				}
+			}
 			if _, err := lockConn.ExecContext(ctx, "INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)", name, checksum); err != nil {
 				return fmt.Errorf("record migration %s (non-tx): %w", name, err)
 			}
@@ -296,6 +303,8 @@ type migrationConnection interface {
 
 func prepareNonTransactionalMigration(ctx context.Context, db migrationConnection, name string) error {
 	switch name {
+	case accountGroupSchedulerMigration, accountGroupSchedulerRepair:
+		return checkSchedulerIndexes(ctx, db, true)
 	case paymentOrdersOutTradeNoUniqueMigration:
 		return preparePaymentOrdersOutTradeNoUniqueMigration(ctx, db)
 	case schedulerOutboxPendingDedupKeyMigration:
@@ -320,6 +329,57 @@ func prepareNonTransactionalMigration(ctx context.Context, db migrationConnectio
 	default:
 		return nil
 	}
+}
+
+// CREATE INDEX CONCURRENTLY can leave an invalid index after interruption.
+// IF NOT EXISTS also skips unrelated objects with the same name. Only remove
+// an interrupted build of our exact index, in the target table's schema.
+func checkSchedulerIndexes(ctx context.Context, db migrationConnection, beforeCreate bool) error {
+	const inspect = `
+		SELECT format('%I.%I', ns.nspname, idx.relname),
+		       COALESCE(i.indrelid = tbl.oid AND am.amname = 'btree'
+		           AND NOT i.indisunique AND NOT i.indisexclusion
+		           AND i.indpred IS NULL AND i.indexprs IS NULL
+		           AND i.indnatts = 3 AND i.indnkeyatts = 3
+		           AND 0 = ALL(i.indoption)
+		           AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass) c(oid)
+		                           JOIN pg_opclass op ON op.oid = c.oid WHERE NOT op.opcdefault)
+		           AND ARRAY(SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY k(num,pos)
+		                     JOIN pg_attribute a ON a.attrelid = tbl.oid AND a.attnum = k.num
+		                     ORDER BY k.pos) = string_to_array($2, ','), false),
+		       COALESCE(i.indisvalid AND i.indisready AND i.indislive, false)
+		FROM pg_class tbl JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
+		JOIN pg_class idx ON idx.relnamespace = ns.oid AND idx.relname = $1
+		LEFT JOIN pg_index i ON i.indexrelid = idx.oid
+		LEFT JOIN pg_am am ON am.oid = idx.relam
+		WHERE tbl.oid = 'account_groups'::regclass`
+	for _, index := range []struct{ name, columns string }{
+		{"idx_account_groups_group_priority_account", "group_id,priority,account_id"},
+		{"idx_account_groups_account_priority_group", "account_id,priority,group_id"},
+	} {
+		var qualifiedName string
+		var matches, valid bool
+		err := db.QueryRowContext(ctx, inspect, index.name, index.columns).Scan(&qualifiedName, &matches, &valid)
+		if beforeCreate && errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("inspect scheduler index %s: %w", index.name, err)
+		}
+		if !matches {
+			return fmt.Errorf("object %s conflicts with expected index on account_groups (%s)", qualifiedName, index.columns)
+		}
+		if valid {
+			continue
+		}
+		if !beforeCreate {
+			return fmt.Errorf("scheduler index %s is not valid and ready", qualifiedName)
+		}
+		if _, err := db.ExecContext(ctx, "DROP INDEX CONCURRENTLY "+qualifiedName); err != nil {
+			return fmt.Errorf("drop interrupted scheduler index %s: %w", qualifiedName, err)
+		}
+	}
+	return nil
 }
 
 func preparePaymentOrdersOutTradeNoUniqueMigration(ctx context.Context, db migrationConnection) error {

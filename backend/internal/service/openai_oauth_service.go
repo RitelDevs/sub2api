@@ -403,6 +403,17 @@ func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *A
 		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_INVALID_ACCOUNT_TYPE", "account is not an OAuth account")
 	}
 
+	if !OpenAIRefreshOutcomeGuarded(ctx) {
+		// Direct account refresh (including admin and the legacy scanner) must
+		// leave a rejected version to the owner of the durable rotation intent.
+		if openAIRefreshAttemptPending(account) {
+			return nil, ErrOpenAIRefreshOutcomeUnknown
+		}
+		if hasOpenAIRejectedAccessToken(account) {
+			return nil, errOpenAIRejectedTokenPending
+		}
+	}
+
 	var proxyURL string
 	_, hasRequestRoute := openAIRequestProxyFromContext(ctx, account.ID)
 	if account.OpenAIRequestProxyEnabled() || hasRequestRoute {

@@ -148,3 +148,17 @@ func TestOpenAIRefreshEntitlementManualReauthorizationPinsAuthError(t *testing.T
 	repo := &openAIEntitlementTestRepo{config: &OpenAIAccountDefaultsConfig{Enabled: true, Templates: map[string]OAuthAccountTemplate{"free": {ModelMappings: []OAuthModelMappingRule{{From: "gpt-6-luna", To: "gpt-6-luna"}}}}}}
 	require.Equal(t, openAIRefreshModelsHold, prepareOpenAIRefresh(ctx, repo, a, creds, info).quarantine)
 }
+
+func TestOpenAIRefreshManualReauthorizationOwnsUnknownRotation(t *testing.T) {
+	a, _, creds := entitlementTestRotation()
+	a.Status = StatusError
+	a.ErrorMessage = "OpenAI OAuth rotation outcome unknown; verify stored credentials before retrying"
+	intent := OpenAIReauthorizationRefresh(a, creds, nil)
+	require.NotNil(t, intent)
+	ctx := context.WithValue(t.Context(), openAIReauthRefreshKey{}, intent)
+	require.True(t, OpenAIRefreshCanRestoreAuthError(ctx, a))
+	require.False(t, OpenAIRefreshCanRestoreAuthError(t.Context(), a), "a background refresh cannot restore a held account")
+	later := *a
+	later.ErrorMessage = "manual isolation"
+	require.False(t, OpenAIRefreshCanRestoreAuthError(ctx, &later), "a subsequent operator decision must survive reauthorization")
+}

@@ -300,10 +300,33 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	if ctxErr := refreshContextErr(ctx); ctxErr != nil {
 		return nil, ctxErr
 	}
+	attemptedAccount := snapshotOAuthRefreshAccount(freshAccount)
 	if rejected {
+		if openAIRefreshAttemptPending(attemptedAccount) {
+			// A prior process may have died after the provider consumed this grant.
+			// The locked primary read above is the recovery check; never replay it.
+			return api.recordRejectedTokenFailure(ctx, attemptedAccount, ErrOpenAIRefreshOutcomeUnknown)
+		}
+		repo, ok := api.accountRepo.(openAIRejectedTokenRepository)
+		if !ok {
+			return nil, &providerConfigurationRefreshError{err: errors.New("OpenAI rejected token repository unavailable")}
+		}
+		generation := openAIRefreshGeneration(attemptedAccount)
+		claimed, err := repo.BeginOpenAIRejectedTokenRefresh(ctx, attemptedAccount, generation)
+		if err != nil {
+			return nil, &providerCycleContainmentRefreshError{err: fmt.Errorf("record OpenAI refresh intent: %w", err)}
+		}
+		if !claimed {
+			latest, err := api.accountRepo.GetByID(ctx, attemptedAccount.ID)
+			if err != nil || latest == nil {
+				return nil, &providerCycleContainmentRefreshError{err: errOAuthRefreshAccountRereadFailed}
+			}
+			return &OAuthRefreshResult{Account: latest}, nil
+		}
+		attemptedAccount.Extra = shallowCopyMap(freshAccount.Extra)
+		attemptedAccount.Extra[OpenAIRejectedTokenAttemptKey] = generation
 		ctx = WithOpenAIRefreshOutcomeGuard(ctx)
 	}
-	attemptedAccount := snapshotOAuthRefreshAccount(freshAccount)
 	newCredentials, freshInfo, refreshErr := refreshWithOpenAIEvidence(ctx, executor, freshAccount)
 	if refreshErr == nil && hasOpenAIRefreshCredentials(attemptedAccount, newCredentials) {
 		// The upstream rotation is irreversible. Cancellation of optional
@@ -325,7 +348,10 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 		}
 		return result, nil
 	}
-	if rejected && refreshErr != nil {
+	if rejected {
+		if refreshErr == nil {
+			refreshErr = ErrOpenAIRefreshOutcomeUnknown
+		}
 		return api.recordRejectedTokenFailure(ctx, attemptedAccount, refreshErr)
 	}
 	if ctxErr := refreshContextErr(ctx); ctxErr != nil {

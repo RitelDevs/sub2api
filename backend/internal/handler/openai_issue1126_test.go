@@ -19,14 +19,20 @@ const issue1126CombinedWire = `[{"role":"user","content":"synthetic text"},{"rol
 // input, account identity, one terminal, generations, slots and usage rows.
 func TestIssue1126HandlerFullHistorySamePOST(t *testing.T) {
 	var cases []issue1077HTTPCase
-	for _, shape := range []struct{ name, input, wire string }{
-		{"assistant", issue1126Assistant, issue1126Assistant}, {"tools", issue1126Tools, issue1126Tools},
-		{"encrypted", issue1126Encrypted, issue1126EncryptedWire}, {"combined", issue1126Combined, issue1126CombinedWire},
+	for _, shape := range []struct {
+		name, input, wire string
+		portableFirstDial bool
+	}{
+		{"assistant", issue1126Assistant, issue1126Assistant, true}, {"tools", issue1126Tools, issue1126Tools, true},
+		{"encrypted", issue1126Encrypted, issue1126EncryptedWire, false}, {"combined", issue1126Combined, issue1126CombinedWire, false},
 	} {
-		for _, rejection := range []string{"credential", "quota", "direct_error", "buffered_error", "buffered_failed"} {
-			tc := issue1077HTTPCase{name: shape.name + "_" + rejection, input: shape.input, wantInput: shape.wire, switches: 1, wantB: true}
+		for _, rejection := range []string{"expired_credential", "invalidated_credential", "quota", "direct_error", "buffered_error", "buffered_failed"} {
+			tc := issue1077HTTPCase{name: shape.name + "_" + rejection, input: shape.input, wantInput: shape.wire, switches: 1}
 			switch rejection {
-			case "credential":
+			case "expired_credential":
+				tc.status, tc.refusal = 401, `{"error":{"code":"token_expired"}}`
+				tc.wantB = shape.portableFirstDial
+			case "invalidated_credential":
 				tc.status, tc.refusal = 401, `{"error":{"code":"token_invalidated"}}`
 			case "quota":
 				tc.status, tc.refusal = 429, `{"error":{"code":"usage_limit_reached"}}`
@@ -41,8 +47,8 @@ func TestIssue1126HandlerFullHistorySamePOST(t *testing.T) {
 		}
 	}
 	cases = append(cases,
-		issue1077HTTPCase{name: "owner_optout_and_legacy", input: issue1126Combined, wantInput: issue1126CombinedWire, disableOwnerBinding: true, switches: 1, status: 401, refusal: `{"error":{"code":"token_revoked"}}`, wantB: true},
-		issue1077HTTPCase{name: "known_usage", input: issue1126Combined, wantInput: issue1126CombinedWire, switches: 1, wantB: true, knownUsage: true, streamFailure: `{"type":"response.failed","response":{"id":"resp_A_used","error":{"code":"usage_limit_reached"},"usage":{"input_tokens":3,"output_tokens":1}}}`},
+		issue1077HTTPCase{name: "owner_optout_and_legacy", input: issue1126Combined, wantInput: issue1126CombinedWire, disableOwnerBinding: true, switches: 1, status: 401, refusal: `{"error":{"code":"token_revoked"}}`},
+		issue1077HTTPCase{name: "known_usage", input: issue1126Combined, wantInput: issue1126CombinedWire, switches: 1, knownUsage: true, streamFailure: `{"type":"response.failed","response":{"id":"resp_A_used","error":{"code":"usage_limit_reached"},"usage":{"input_tokens":3,"output_tokens":1}}}`},
 		issue1077HTTPCase{name: "budget_zero", input: issue1126Combined, streamFailure: issue1099Quota},
 		issue1077HTTPCase{name: "no_eligible", input: issue1126Combined, switches: 1, noEligible: true, streamFailure: issue1099Quota},
 		issue1077HTTPCase{name: "cancel", input: issue1126Combined, switches: 1, cancelClient: true, streamFailure: issue1099Quota},

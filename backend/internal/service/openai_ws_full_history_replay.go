@@ -17,6 +17,17 @@ func (s *OpenAIGatewayService) openAIWSAccountReplayPayloadPortable(raw []byte) 
 	return openAIWSPayloadPortability(raw) == openAIWSQuotaPortable
 }
 
+// Accelerated POSTs distinguish a refusal before any bytes were sent from a
+// confirmed quota rejection after dispatch. The legacy full-history check can
+// corroborate quota replay but cannot promote a first-dial-only payload.
+func (s *OpenAIGatewayService) openAIWSHTTPReplayPortability(raw []byte) openAIWSPortability {
+	scope := openAIWSPayloadPortability(raw)
+	if scope == openAIWSQuotaPortable && s.openAILegacyCompatibility() && !s.openAIWSAccountReplayPayloadPortable(raw) {
+		return openAIWSFirstDialPortable
+	}
+	return scope
+}
+
 // This is a lossless admission check; it never decrypts, strips or rewrites
 // history. Only a certified refusal before delivery may use it for failover.
 func openAIWSFullHistoryPayloadPortable(raw []byte) bool {

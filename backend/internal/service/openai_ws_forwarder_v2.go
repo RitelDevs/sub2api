@@ -428,7 +428,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			var payloadBytes []byte
 			if canFailover {
 				payloadBytes = payloadAsJSONBytes(payload)
-				canFailover = openAIWSPayloadPortability(payloadBytes) >= required
+				canFailover = s.openAIWSHTTPReplayPortability(payloadBytes) >= required
 			}
 			if rejection := s.openAIWSHandshakeAuthFailover(ctx, c, account, payloadBytes, mappedModel, dialErr, required, canFailover, canRecover && attempt == 1); rejection != nil {
 				return nil, &openAIWSHandshakeAccountFailover{cause: rejection, meter: regionalMeterAttemptFrom(ctx)}
@@ -1059,7 +1059,7 @@ readLoop:
 				ctx.Value(openAIWSHandshakeReplayKey{}) == openAIWSQuotaPortable &&
 				OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
 				codexWSAnchorFromContext(ctx) == nil && regionalMeterAttemptFrom(ctx) == nil &&
-				openAIWSStreamQuotaReplayStatus(message) && openAIWSPayloadPortability(payloadAsJSONBytes(payload)) == openAIWSQuotaPortable {
+				openAIWSStreamQuotaReplayStatus(message) && s.openAIWSHTTPReplayPortability(payloadAsJSONBytes(payload)) == openAIWSQuotaPortable {
 				// Do not publish A's buffered control frames or handshake state to
 				// B. Known usage stays attached to A; absence of usage stays unknown.
 				// The handler now owns the final wire format, including JSON if

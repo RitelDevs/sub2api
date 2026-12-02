@@ -422,6 +422,17 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				}
 				require.Zero(t, bHandshakes.Load(), "unsafe/budget-limited request must not reach B")
 				require.Zero(t, bGenerations.Load())
+				if tc.knownUsage {
+					select {
+					case log := <-usage.created:
+						require.Equal(t, a.ID, log.AccountID)
+						require.Equal(t, 3, log.InputTokens)
+						require.Equal(t, 1, log.OutputTokens)
+					case <-time.After(3 * time.Second):
+						t.Fatal("missing usage for the failed A response")
+					}
+					require.Empty(t, usage.created, "terminal A usage must settle exactly once")
+				}
 				return
 			}
 			require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST ISSUE1099_SAME_POST: B must be reached in the original POST")

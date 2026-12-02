@@ -368,7 +368,12 @@ func openAIWSPayloadPortability(raw []byte) openAIWSPortability {
 	for _, item := range input.Array() {
 		switch item.Get("type").String() {
 		case "function_call":
-			if !openAIWSOnlyFields(item, "type", "name", "call_id", "arguments", "status") ||
+			// A complete call can echo its local call ID as an item ID. A distinct
+			// item ID is still a reference whose origin has not been established.
+			if id := item.Get("id"); id.Exists() && (id.Type != gjson.String || id.String() != item.Get("call_id").String()) {
+				return openAIWSAccountBound
+			}
+			if !openAIWSOnlyFields(item, "type", "id", "name", "call_id", "arguments", "status") ||
 				item.Get("name").Type != gjson.String || strings.TrimSpace(item.Get("name").String()) == "" || item.Get("arguments").Type != gjson.String {
 				return openAIWSAccountBound
 			}
@@ -486,7 +491,7 @@ func openAIWSHandshakeHasOpaqueResource(value gjson.Result, depth int) bool {
 	bound := false
 	value.ForEach(func(key, child gjson.Result) bool {
 		switch key.String() {
-		case "encrypted_content", "file_id", "vector_store_ids", "container":
+		case "encrypted_content", "file_id", "vector_store_ids", "container", "computer", "environment":
 			bound = true
 		default:
 			bound = openAIWSHandshakeHasOpaqueResource(child, depth+1)

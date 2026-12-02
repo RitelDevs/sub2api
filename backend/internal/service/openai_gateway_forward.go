@@ -97,7 +97,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	portable := openAIWSAccountBound
 	if OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil {
-		portable = openAIWSPayloadPortability(body)
+		portable = s.openAIWSHTTPReplayPortability(body)
 		if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(openAIWSPortability); ok {
 			portable = min(portable, original)
 		}

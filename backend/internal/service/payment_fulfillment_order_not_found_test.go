@@ -69,6 +69,13 @@ func TestHandlePaymentNotification_UnknownOrder_ReturnsSentinel(t *testing.T) {
 	require.Contains(t, err.Error(), notification.OrderID)
 }
 
+func TestHandlePaymentNotification_MissingLegacyInternalIDReturnsSentinel(t *testing.T) {
+	svc := &PaymentService{entClient: newOrderNotFoundTestClient(t)}
+	notification := &payment.PaymentNotification{OrderID: "sub2_42", Status: payment.NotificationStatusSuccess}
+	err := svc.HandlePaymentNotification(context.Background(), notification, payment.TypeAlipay)
+	require.ErrorIs(t, err, ErrOrderNotFound)
+}
+
 // TestHandlePaymentNotification_NonSuccessStatus_Skips documents the
 // short-circuit that precedes the DB lookup: when the notification is not a
 // success event (e.g. Stripe non-payment events that reach us via the webhook

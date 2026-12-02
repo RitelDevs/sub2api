@@ -18,6 +18,7 @@ import (
 
 type boundHandshakeAccountRepo struct {
 	stubOpenAIAccountRepo
+	OpenAIRecoverableAuthRepository
 	parked []int64
 }
 
@@ -65,7 +66,11 @@ func TestIssue1077BoundHandshakeCredentialDisposition(t *testing.T) {
 				svc := wsSSETestService(t, dialer, fallback)
 				account := wsSSETestAccount()
 				account.Credentials["refresh_token"] = "fixture"
-				repo := &boundHandshakeAccountRepo{stubOpenAIAccountRepo: stubOpenAIAccountRepo{accounts: []Account{*account}}}
+				recovery := &issue1126AuthRepo{row: snapshotOAuthRefreshAccount(account)}
+				repo := &boundHandshakeAccountRepo{
+					stubOpenAIAccountRepo:           stubOpenAIAccountRepo{accounts: []Account{*account}},
+					OpenAIRecoverableAuthRepository: recovery,
+				}
 				tokens := &recoverTokenInvalidatorStub{}
 				svc.rateLimitService = NewRateLimitService(repo, nil, svc.cfg, nil, nil)
 				svc.rateLimitService.tokenCacheInvalidator = tokens
@@ -97,11 +102,24 @@ func TestIssue1077BoundHandshakeCredentialDisposition(t *testing.T) {
 				writes := len(captured.writes)
 				captured.mu.Unlock()
 				require.Zero(t, writes)
-				require.Len(t, repo.parked, tc.wantDispositions)
 				require.Len(t, tokens.accounts, tc.wantDispositions)
 				if tc.wantDispositions > 0 {
-					require.Equal(t, account.ID, repo.parked[0])
 					require.Equal(t, account.ID, tokens.accounts[0].ID)
+				}
+				if tc.name == "projected_file_tool" {
+					require.Empty(t, repo.parked)
+					require.Equal(t, 1, recovery.setErrorCalls)
+					require.Equal(t, account.ID, recovery.row.ID)
+					failure := openAIRecoverableAuthFailure(recovery.row)
+					require.NotNil(t, failure)
+					require.Equal(t, "invalid_token", failure.Code)
+					require.NotEmpty(t, failure.EventID)
+				} else {
+					require.Zero(t, recovery.setErrorCalls)
+					require.Len(t, repo.parked, tc.wantDispositions)
+					if tc.wantDispositions > 0 {
+						require.Equal(t, account.ID, repo.parked[0])
+					}
 				}
 			})
 		}

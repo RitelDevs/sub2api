@@ -36,6 +36,17 @@ func (r *rejectedTokenTestStore) MarkOpenAIRejectedAccessToken(_ context.Context
 	r.marks++
 	return true, nil
 }
+func (r *rejectedTokenTestStore) BeginOpenAIRejectedTokenRefresh(_ context.Context, account *Account, generation string) (bool, error) {
+	if r.account.ID != account.ID || openAIRefreshGeneration(r.account) != generation || openAIRefreshAttemptPending(r.account) {
+		return false, nil
+	}
+	row := *r.account
+	row.Extra = shallowCopyMap(row.Extra)
+	row.Extra[OpenAIRejectedTokenAttemptKey] = generation
+	r.account = &row
+	return true, nil
+}
+
 func (r *rejectedTokenTestStore) RecordOpenAIRejectedTokenRefreshFailure(_ context.Context, id int64, token, marker, expectedRefreshToken, expectedVersion string, retry time.Time, holdReason string) (bool, error) {
 	if r.account.ID != id || r.account.GetOpenAIAccessToken() != token || r.account.GetExtraString(OpenAIRejectedTokenMarkerKey) != marker || r.account.GetOpenAIRefreshToken() != expectedRefreshToken || r.account.GetCredential("_token_version") != expectedVersion {
 		return false, nil
@@ -46,6 +57,8 @@ func (r *rejectedTokenTestStore) RecordOpenAIRejectedTokenRefreshFailure(_ conte
 	if holdReason != "" {
 		row.ErrorMessage = holdReason
 		row.Status = StatusError
+	} else {
+		delete(row.Extra, OpenAIRejectedTokenAttemptKey)
 	}
 	r.account = &row
 	r.failures++
@@ -62,6 +75,7 @@ func (r *rejectedTokenTestStore) CommitOpenAIOAuthRefresh(_ context.Context, exp
 	row.Credentials = creds
 	row.Extra = shallowCopyMap(row.Extra)
 	delete(row.Extra, OpenAIRejectedTokenMarkerKey)
+	delete(row.Extra, OpenAIRejectedTokenAttemptKey)
 	row.TempUnschedulableUntil = nil
 	row.TempUnschedulableReason = ""
 	if quarantine != "" {

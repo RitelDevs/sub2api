@@ -88,6 +88,88 @@ func TestOpenAIRefreshPublishesFreeMappingWithCooldownRelease(t *testing.T) {
 	require.Equal(t, 3, events)
 }
 
+// Only the rejected credential generation can start a refresh. A known
+// transient rejection may release that attempt while preserving the 401 hold.
+func TestOpenAIRejectedRefreshAttemptCAS(t *testing.T) {
+	ctx := t.Context()
+	tx := testEntTx(t)
+	repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+	account := mustCreateAccount(t, tx.Client(), &service.Account{Name: "refresh-attempt-cas", Platform: service.PlatformOpenAI, Credentials: map[string]any{"access_token": "access", "refresh_token": "refresh", "_token_version": "1"}})
+	const marker = "fixture-rejected-access"
+	until := time.Now().Add(10 * time.Minute)
+	ok, err := repo.MarkOpenAIRejectedAccessToken(ctx, account.ID, "access", until, marker)
+	require.NoError(t, err)
+	require.True(t, ok)
+	snapshot, err := repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	for _, key := range []string{"access_token", "refresh_token", "_token_version"} {
+		stale := *snapshot
+		stale.Credentials = maps.Clone(snapshot.Credentials)
+		stale.Credentials[key] = "obsolete"
+		applied, err := repo.BeginOpenAIRejectedTokenRefresh(ctx, &stale, "stale-attempt")
+		require.NoError(t, err)
+		require.False(t, applied, key)
+	}
+	const attempt = "fixture-generation-1"
+	applied, err := repo.BeginOpenAIRejectedTokenRefresh(ctx, snapshot, attempt)
+	require.NoError(t, err)
+	require.True(t, applied)
+	applied, err = repo.BeginOpenAIRejectedTokenRefresh(ctx, snapshot, attempt)
+	require.NoError(t, err)
+	require.False(t, applied)
+	applied, err = repo.RecordOpenAIRejectedTokenRefreshFailure(ctx, account.ID, "access", marker, "refresh", "0", until, "")
+	require.NoError(t, err)
+	require.False(t, applied)
+	current, err := repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	require.Equal(t, attempt, current.GetExtraString(service.OpenAIRejectedTokenAttemptKey))
+	applied, err = repo.RecordOpenAIRejectedTokenRefreshFailure(ctx, account.ID, "access", marker, "refresh", "1", until, "")
+	require.NoError(t, err)
+	require.True(t, applied)
+	current, err = repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	require.NotContains(t, current.Extra, service.OpenAIRejectedTokenAttemptKey)
+	require.Contains(t, current.Extra, service.OpenAIRejectedTokenRetryAfterKey)
+	require.Equal(t, marker, current.TempUnschedulableReason)
+	require.False(t, current.IsSchedulable())
+}
+
+func TestOpenAIRefreshLateVerifiedResultAfterUnknown(t *testing.T) {
+	for _, operatorHold := range []string{"", "manual account investigation"} {
+		t.Run("operator_hold="+operatorHold, func(t *testing.T) {
+			ctx := t.Context()
+			tx := testEntTx(t)
+			repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+			a := mustCreateAccount(t, tx.Client(), &service.Account{Name: "late-rotation", Platform: service.PlatformOpenAI, Credentials: map[string]any{"access_token": "old", "refresh_token": "old-rt"}})
+			until := time.Now().Add(time.Hour)
+			ok, err := repo.MarkOpenAIRejectedAccessToken(ctx, a.ID, "old", until, "rejected")
+			require.NoError(t, err)
+			require.True(t, ok)
+			snapshot, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			ok, err = repo.BeginOpenAIRejectedTokenRefresh(ctx, snapshot, service.OpenAIRefreshAttemptFingerprint("old", "old-rt", ""))
+			require.NoError(t, err)
+			require.True(t, ok)
+			attempt, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			ok, err = repo.RecordOpenAIRejectedTokenRefreshFailure(ctx, a.ID, "old", "rejected", "old-rt", "", until, service.OpenAIRefreshOutcomeUnknownReason)
+			require.NoError(t, err)
+			require.True(t, ok)
+			if operatorHold != "" {
+				require.NoError(t, repo.SetError(ctx, a.ID, operatorHold))
+			}
+			ok, err = repo.CommitOpenAIOAuthRefresh(ctx, attempt, map[string]any{"access_token": "new", "refresh_token": "new-rt"}, "", nil)
+			require.NoError(t, err)
+			require.True(t, ok)
+			current, err := repo.GetByID(ctx, a.ID)
+			require.NoError(t, err)
+			require.Equal(t, "new", current.GetOpenAIAccessToken())
+			require.Equal(t, operatorHold, current.ErrorMessage)
+			require.Equal(t, operatorHold == "", current.IsSchedulable())
+		})
+	}
+}
+
 func TestOpenAIRefreshPreservesConcurrentPolicyAndQuarantine(t *testing.T) {
 	ctx := t.Context()
 	tx := testEntTx(t)

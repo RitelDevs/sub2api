@@ -1368,7 +1368,7 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 		UPDATE accounts AS a
 		SET credentials = $1::jsonb,
 			extra = CASE WHEN $16 <> '' THEN a.extra
-				ELSE (COALESCE(a.extra, '{}'::jsonb) || $2::jsonb) - $17::text - $20::text END,
+				ELSE (COALESCE(a.extra, '{}'::jsonb) || $2::jsonb) - $17::text - $20::text[] END,
 			expires_at = COALESCE($14::timestamptz, a.expires_at),
 			status = $5,
 			error_message = $16,
@@ -1410,7 +1410,7 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 		service.SchedulerOutboxEventAccountChanged, taskID, workerID,
 		service.OpenAIOAuthReauthStatusCallbackProcessing,
 		taskStatus, taskStage, subscriptionExpiresAt, expectedExtra, quarantine, service.OpenAIRejectedTokenMarkerKey,
-		revision, service.SettingKeyOAuthAutoConfig, service.OpenAIRejectedTokenRetryAfterKey, pq.Array(openAIRefreshPolicyExtraKeys), expectedStatus, expectedError)
+		revision, service.SettingKeyOAuthAutoConfig, pq.Array([]string{service.OpenAIRejectedTokenRetryAfterKey, service.OpenAIRejectedTokenAttemptKey}), pq.Array(openAIRefreshPolicyExtraKeys), expectedStatus, expectedError)
 	if err != nil {
 		return false, err
 	}

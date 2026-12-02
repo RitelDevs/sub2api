@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,14 +14,17 @@ import (
 )
 
 const (
-	OpenAIRejectedTokenMarkerKey     = "openai_oauth_rejected_token"
-	OpenAIRejectedTokenRetryAfterKey = "openai_oauth_rejected_token_retry_after"
-	openAIRejectedTokenPrefix        = "OpenAI OAuth rejected access token: "
+	OpenAIRejectedTokenMarkerKey      = "openai_oauth_rejected_token"
+	OpenAIRejectedTokenAttemptKey     = "openai_oauth_refresh_attempt"
+	OpenAIRefreshOutcomeUnknownReason = "OpenAI OAuth rotation outcome unknown; verify stored credentials before retrying"
+	OpenAIRejectedTokenRetryAfterKey  = "openai_oauth_rejected_token_retry_after"
+	openAIRejectedTokenPrefix         = "OpenAI OAuth rejected access token: "
 )
 
 var errOpenAIRejectedTokenPending = errors.New("OpenAI OAuth credential refresh pending")
 
 type openAIRejectedTokenRepository interface {
+	BeginOpenAIRejectedTokenRefresh(context.Context, *Account, string) (bool, error)
 	MarkOpenAIRejectedAccessToken(ctx context.Context, id int64, accessToken string, until time.Time, reason string) (bool, error)
 	RecordOpenAIRejectedTokenRefreshFailure(ctx context.Context, id int64, accessToken, marker, expectedRefreshToken, expectedVersion string, retryAfter time.Time, holdReason string) (bool, error)
 }
@@ -49,6 +53,22 @@ func openAIRejectedTokenFingerprint(token string) string {
 	}
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// OpenAIRefreshAttemptFingerprint binds the intent to one version of a grant.
+// Only the digest is stored alongside the account's rejection marker.
+func OpenAIRefreshAttemptFingerprint(accessToken, refreshToken, version string) string {
+	generation, _ := json.Marshal([3]string{accessToken, refreshToken, version})
+	return openAIRejectedTokenFingerprint(string(generation))
+}
+
+func openAIRefreshGeneration(account *Account) string {
+	return OpenAIRefreshAttemptFingerprint(account.GetOpenAIAccessToken(), account.GetOpenAIRefreshToken(), account.GetCredential("_token_version"))
+}
+
+func openAIRefreshAttemptPending(account *Account) bool {
+	attempt := account.GetExtraString(OpenAIRejectedTokenAttemptKey)
+	return attempt != "" && attempt == openAIRefreshGeneration(account)
 }
 
 func withOpenAIRejectedAccessToken(ctx context.Context, token string) context.Context {
@@ -201,7 +221,7 @@ func (api *OAuthRefreshAPI) recordRejectedTokenFailure(parent context.Context, a
 	holdReason := ""
 	switch {
 	case errors.Is(cause, ErrOpenAIRefreshOutcomeUnknown):
-		holdReason = "OpenAI OAuth rotation outcome unknown; verify stored credentials before retrying"
+		holdReason = OpenAIRefreshOutcomeUnknownReason
 	case isNonRetryableRefreshError(cause) && !isSharedProviderRefreshError(cause):
 		holdReason = "OpenAI OAuth credential refresh requires reauthorization"
 	}

@@ -47,7 +47,7 @@ func OpenAIReauthorizationRefresh(a *Account, credentials, extra map[string]any)
 }
 
 func isOpenAIRefreshReviewMessage(reason string) bool {
-	return reason == openAIRefreshPlanHold || reason == openAIRefreshModelsHold || reason == openAIRefreshIdentityHold
+	return reason == OpenAIRefreshOutcomeUnknownReason || reason == openAIRefreshPlanHold || reason == openAIRefreshModelsHold || reason == openAIRefreshIdentityHold
 }
 
 // A deliberate reauthorization owns only the error that it observed before

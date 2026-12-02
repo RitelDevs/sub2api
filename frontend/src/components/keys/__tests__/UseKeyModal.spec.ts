@@ -276,6 +276,8 @@ describe('UseKeyModal model roles and manual output', () => {
   it.each(['legacy', 'api-key'])('uses custom/OpenAI, Fast off, verified high and 1M in all Codex transports/OS (%s auth)', async mode => {
     const wrapper = render()
     await flushPromises()
+    expect(toml(wrapper)).toContain('supports_websockets = true')
+    expect(toml(wrapper)).not.toContain('responses_websockets_v2')
     await wrapper.get(`[data-testid="codex-auth-mode-${mode}"]`).trigger('click')
     for (const transport of ['HTTPS', 'keys.useKeyModal.cliTabs.codexCliWs']) {
       await wrapper.findAll('button').find(button => button.text().trim() === transport)!.trigger('click')
@@ -291,6 +293,7 @@ describe('UseKeyModal model roles and manual output', () => {
         expect(config).toContain('model_catalog_url = "https://example.com/v1/models"')
         expect(config).toContain('api_key_model_discovery = true')
         expect(config).toContain(`supports_websockets = ${transport !== 'HTTPS'}`)
+        expect(config).not.toContain('responses_websockets_v2')
         expect(config).toContain(`requires_openai_auth = ${mode === 'legacy'}`)
         if (mode === 'api-key') {
           expect(config).toContain('env_key = "RITEL_API_KEY"')
@@ -302,6 +305,15 @@ describe('UseKeyModal model roles and manual output', () => {
     expect(wrapper.get('[data-testid="codex-fast-notice"]').text()).toContain('cannot clear')
   })
 
+  it('keeps an explicit HTTPS selection when changing application tabs', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text().trim() === 'HTTPS')!.trigger('click')
+    await chooseApp(wrapper, 'opencode')
+    await chooseApp(wrapper, 'codex')
+    expect(toml(wrapper)).toContain('supports_websockets = false')
+  })
+
   it.each(['anthropic', 'gemini', 'antigravity', 'grok', 'deepseek', 'minimax', 'composite'])('retains env auth and custom/OpenAI for %s Codex manual configuration', async platform => {
     const wrapper = render(platform)
     await flushPromises()
@@ -309,6 +321,7 @@ describe('UseKeyModal model roles and manual output', () => {
     expect(toml(wrapper)).toContain('[model_providers.custom]\nname = "OpenAI"')
     expect(toml(wrapper)).toContain('env_key = "RITEL_API_KEY"')
     expect(toml(wrapper)).toContain('requires_openai_auth = false')
+    expect(toml(wrapper)).toContain('supports_websockets = false')
     expect(toml(wrapper)).toContain('service_tier = "default"')
   })
 

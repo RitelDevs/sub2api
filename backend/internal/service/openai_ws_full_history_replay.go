@@ -28,6 +28,16 @@ func (s *OpenAIGatewayService) openAIWSHTTPReplayPortability(raw []byte) openAIW
 	return scope
 }
 
+// Buffering controls and rebuilding a later turn must not expand the original
+// native relay's first-turn ownership exception to opaque history.
+func openAIWSReadableRetryPayload(rebuilt, original []byte) []byte {
+	if len(rebuilt) == 0 || openAIWSHasOpaqueField(gjson.GetBytes(rebuilt, "input"), 0) ||
+		openAIWSHasOpaqueField(gjson.GetBytes(original, "input"), 0) {
+		return nil
+	}
+	return rebuilt
+}
+
 // This is a lossless admission check; it never decrypts, strips or rewrites
 // history. Only a certified refusal before delivery may use it for failover.
 func openAIWSFullHistoryPayloadPortable(raw []byte) bool {

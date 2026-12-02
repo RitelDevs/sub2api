@@ -2268,6 +2268,7 @@ forwardHTTPBridge:
 	// that admission; a new turn must recheck after all lease/handshake waits.
 	latencyGenerationStartedTurn := 0
 	priorityLatencyCtx := ctx
+	var quotaRequiresReadableHistory bool
 	sendAndRelay := func(turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string, clientPayload []byte) (forwardResult *OpenAIForwardResult, forwardErr error) {
 		responseModelObserver := &upstreamResponseModelObserver{}
 		if lease == nil {
@@ -2533,6 +2534,8 @@ forwardHTTPBridge:
 				lease.MarkBroken()
 				failure := s.newOpenAIWSRateLimitFailoverError(account, lease.HandshakeHeaders(), upstreamMessage, message)
 				failure.openaiWSExplicitAccountRejection = true
+				quotaRequiresReadableHistory = len(bufferedControlEvents) > 0 || eventType != "error" ||
+					!isOpenAIWSRateLimitError(parseOpenAIWSErrorEventFields(upstreamMessage))
 				return openAIWSQuotaRejectionUsageResult(upstreamMessage, originalModel, mappedModel, lease.HandshakeHeaders(), turnStart), failure
 			}
 			modelUnavailable := false
@@ -2916,6 +2919,9 @@ forwardHTTPBridge:
 					currentTurnReplayInputExists && currentTurnReplayInputComplete, ingressSessionOriginalModel)
 				if err == nil && safe {
 					retry = rebuilt
+					if turn > 1 || quotaRequiresReadableHistory {
+						retry = openAIWSReadableRetryPayload(retry, currentClientPayload)
+					}
 				}
 			}
 			returnErr = newOpenAIWSCurrentTurnFailoverError(returnErr, retry)

@@ -1583,6 +1583,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	}
 	failureAccountSideEffectsApplied := false
 	var modelUnavailable atomic.Bool
+	var sawRateLimits bool                       // Owned by the upstream read loop.
 	var quotaRejectedResult *OpenAIForwardResult // Read only after Relay joins both directions.
 	relayResult, relayExit := openaiwsv2.RunEntry(openaiwsv2.EntryInput{
 		Ctx:                ctx,
@@ -1768,6 +1769,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				}
 				eventType, _, _ := parseOpenAIWSEventEnvelope(payload)
 				if s.openAILegacyCompatibility() {
+					if eventType == "codex.rate_limits" {
+						sawRateLimits = true
+					}
 					if (eventType == "error" || eventType == "response.failed") &&
 						isOpenAIExplicitStreamQuota(payload) && openAIWSStreamQuotaReplayStatus(payload) &&
 						!wroteDownstream && ctx.Err() == nil && !clientFrameConn.reader.disconnected() &&
@@ -1783,7 +1787,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 						code, typ, message := parseOpenAIWSErrorEventFields(quotaBody)
 						s.persistOpenAIWSRateLimitSignal(ctx, account, handshakeHeaders, quotaBody, code, typ, message, *activePolicyModel.Load())
 						failure := s.newOpenAIWSRateLimitFailoverError(account, handshakeHeaders, payload, message)
-						return newOpenAIWSCurrentTurnFailoverError(failure, replayHistory.retryPayload())
+						retry := replayHistory.retryPayload()
+						if completedTurns.Load() > 0 || sawRateLimits || eventType != "error" ||
+							!isOpenAIWSRateLimitError(parseOpenAIWSErrorEventFields(payload)) {
+							retry = openAIWSReadableRetryPayload(retry, nil)
+						}
+						return newOpenAIWSCurrentTurnFailoverError(failure, retry)
 					}
 					replayHistory.observe(eventType, restoreCodexToolNamesFromContext(c, payload))
 				}

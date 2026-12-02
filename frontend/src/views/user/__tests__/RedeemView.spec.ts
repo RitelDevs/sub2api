@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import RedeemView from '../RedeemView.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 const { refreshLottery } = vi.hoisted(() => ({ refreshLottery: vi.fn() }))
+vi.mock('@/components/user/UserAutoCredit.vue', () => ({ default: { template: '<div data-testid="auto-credit-stub" />' } }))
+
 vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ enabled: true, pools: [], refresh: refreshLottery }) }))
 
 const { redeem, getHistory, refreshUser, fetchActiveSubscriptions, showError, showWarning, showSuccess } = vi.hoisted(() => ({

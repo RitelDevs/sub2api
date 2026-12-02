@@ -1246,7 +1246,9 @@ export default {
         searchEmpty: '未找到匹配帳戶',
         fallback: '選定帳戶全部不可用時回退調度器',
         fallbackHint: '關閉時返回 503 / 上游錯誤；開啟時回退到現有調度器選帳路徑。',
-        selectAtLeastOne: '開啟固定帳戶後至少選擇一個帳戶'
+        selectAtLeastOne: '開啟固定帳戶後至少選擇一個帳戶',
+        keepHiddenAutoModes: '保留上游隱藏的 Codex 自動模式',
+        keepHiddenAutoModesHint: '保留 codex-auto-review 等上游已在模型選擇器中隱藏的自動模式，不再移除。Codex 將使用專用審查模型完成自動審批；上游清單沒有其他改動時可沿用上游 ETag。預設關閉。'
       },
       compositeRoutes: {
         action: '路由',
@@ -1340,7 +1342,7 @@ export default {
       },
       openaiFast: {
         forceUltrafast: "強制使用 Ultra Fast（ultrafast）",
-        ultrafastHint: "對支持的模型強制使用 Ultra Fast（service_tier=ultrafast）。GPT-6.2 訂閲檔位按套餐補全：Pro 200 支持 Sol，Pro 500 支持 Sol 和 Astra；其他帳號使用其目錄明確提供的檔位。不可用時，若同時開啓強制 Fast 則使用 Fast，否則跟隨客户端。6.2 Sol 和 Astra 在2027-03-01 00:00（太平洋時間）前按標準價 3 倍計費，之後恢復 6 倍。GPT-6 Astra 和 GPT-6.1 Sol 為 6 倍。渠道可單獨設置 Ultra Fast 倍率。免費 Fast 不包含 Ultra Fast，免費 UltraFast 由獨立開關控制。",
+        ultrafastHint: "對支持的模型強制使用 Ultra Fast（service_tier=ultrafast）。GPT-6.2 訂閱檔位按套餐補全：Pro 200 支持 Sol，Pro 500 支持 Sol 和 Astra；其他帳號使用其目錄明確提供的檔位。不可用時，若同時開啟強制 Fast 則使用 Fast，否則跟隨客戶端。6.2 Sol 和 Astra 在2027-03-01 00:00（太平洋時間）前按標準價 3 倍計費，之後恢復 6 倍。GPT-6 Astra 和 GPT-6.1 Sol 為 6 倍。渠道可單獨設置 Ultra Fast 倍率。免費 Fast 不包含 Ultra Fast，免費 UltraFast 由獨立開關控制。",
         freeUltrafast: "免費 UltraFast",
         freeUltrafastHint: "開啟後，最終按 ultrafast 檔位結算的請求向用戶按 Standard 價格計費（含緩存讀寫）。獨立於免費 Fast；不強制上游使用 UltraFast，帳號成本統計仍保留實際檔位。",
         title: 'OpenAI Fast 模式',
@@ -1404,6 +1406,18 @@ export default {
         geminiText: 'Gemini Text',
         geminiImage: 'Gemini Image',
         hint: '至少選擇一個模型系列'
+      },
+      deepseekToolPricing: {
+        title: 'DeepSeek 工具價格',
+        hint: '工具與模型使用相同的餘額計價單位, 基準均為 USD 刊例價 (如 deepseek-flash 低谷未命中快取的輸入價為 $0.15/百萬 token). 工具費與 token 費均乘以分組有效倍率. 留空沿用渠道價, 無渠道價時使用官方 USD 價. 填 0 表示免費. 每餘額單位按 ¥1 銷售的站點可參考 CNY 刊例價設定倍率.',
+        search: '聯網搜索 (USD/1,000 次成功調用)',
+        fetch: '網頁抓取 (USD/1,000 次成功調用)',
+        ocr: '文字識別 OCR (USD/1,000 頁)',
+        tts: '語音合成 TTS (USD/10,000 計費字符)',
+        asr: '語音識別 ASR (USD/小時)',
+        reference: '官方刊例價 USD {usd} / CNY {cny}',
+        managedByRule: '由分組逐模型定價中的 {rule} 管理.',
+        conflict: '{rule} 與專用工具價格重疊. 請在 DeepSeek 工具價格中修改, 或縮小模型規則範圍.'
       }
     },
 

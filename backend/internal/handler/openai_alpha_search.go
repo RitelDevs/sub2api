@@ -246,6 +246,9 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			failedAccountIDs[account.ID] = struct{}{}
 			continue
 		}
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
+			return
+		}
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 		accountRelease, slotResult := h.acquireResponsesAccountSlot(c, schedulingGroupID, sessionHash, selection, false, &streamStarted, reqLog)
 		if slotResult == openAISlotAcquireProfitVetoed {
@@ -318,7 +321,9 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			return
 		}
 
-		h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestedModel, false, result), false, nil, err)
+		if failoverErr.Reason != service.OpenAIAlphaSearchRejectedReason {
+			h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestedModel, false, result), false, nil, err)
+		}
 		if c.Writer.Size() != writerSizeBeforeForward {
 			h.handleAlphaSearchFailoverExhausted(c, failoverErr, true, bridge)
 			return

@@ -103,7 +103,7 @@ export default {
   "title": "降智後處置",
   "hint": "普通探針分支保留原確認流程。HTTP 429 壓力只觸發下方獨立測試，不代表答案錯誤，也不直接降低帳號併發。",
   "conditions": "判斷條件（滿足任一項）",
-  "conditionsRequired": "請勾選 429 條件或啓用糖果題複核。",
+  "conditionsRequired": "請勾選 429 條件或啟用糖果題複核。",
   "upstream429": "429 錯誤率過高",
   "upstreamErrorThreshold": "上游錯誤率閾值（%）",
   "upstream429ShareThreshold": "429 佔錯誤響應閾值（%）",
@@ -357,5 +357,6 @@ export default {
     },
     "modeHint": "兩種方式互斥；切換會重新填入模型和選項，關閉當前開關即關閉 BPS。",
     "adminOnly": "預設模板僅管理員可用，仍可使用初始配置並手動調整。"
-  }
+  },
+  rpm: { label: 'RPM 限制', hint: 'OpenAI OAuth 首次設定時寫入帳號，預設 200；0 表示關閉。僅在啟用首次設定後應用於新建或導入帳號，不修改已有帳號。', invalid: 'RPM 限制須為 0–10000 的整數' }
 }

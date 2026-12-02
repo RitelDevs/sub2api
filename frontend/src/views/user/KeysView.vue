@@ -163,8 +163,8 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <span v-if="pendingUsageIds.has(row.id) && !usageStats[row.id]" data-test="usage-pending" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
-            <span v-else :title="`${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}`">{{ t('keys.today') }} <span class="keys-quota-used" data-testid="key-today-usage">{{ usageStats[row.id] ? '$' + formatDisplayAmount(usageStats[row.id].today_actual_cost, 2) : '—' }}</span></span>
+            <span v-if="pendingUsageIds.has(row.id)" data-test="usage-pending" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
+            <span v-else :title="usageStats[row.id] ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">{{ t('keys.today') }} <span class="keys-quota-used" data-testid="key-today-usage">{{ usageStats[row.id] ? '$' + formatDisplayAmount(usageStats[row.id].today_actual_cost, 2) : '—' }}</span></span>
           </template>
 
           <template #cell-rate_limit="{ row }">
@@ -1616,7 +1616,10 @@ const {
     }, { signal })
     if (response.items.length && !signal.aborted) {
       const keyIds = response.items.map(key => key.id)
-      for (const id of keyIds) pendingUsageIds.value.add(id)
+      for (const id of keyIds) {
+        pendingUsageIds.value.add(id)
+        delete usageStats.value[id]
+      }
       void usageAPI.getDashboardApiKeysUsage(keyIds, {
         signal, ...range
       }).then(stats => {

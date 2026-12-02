@@ -392,10 +392,11 @@ func TestSubscriptionOverflowSnapshotsNegotiatedRateAndRejectsInvalidRates(t *te
 			require.Equal(t, tc.rate, openai.ResolveUserGroupRateMultiplier(ctx, effective.UserID, *effective.GroupID, 0.6))
 			multiplier, _, _ := gateway.recordUsageMultipliers(context.Background(), effective, effective.User, time.Now())
 			require.Equal(t, tc.rate, multiplier, "detached workers must retain the accepted price")
-			text, image := (inflightEstimateDeps{userGroupRate: func(context.Context, int64, int64, float64) float64 {
+			estimate := inflightEstimateDeps{userGroupRate: func(context.Context, int64, int64, float64) float64 {
 				t.Fatal("overflow estimate must not reload negotiated rate")
 				return 0.6
-			}}).rates(context.Background(), effective)
+			}}
+			text, image := computePeakAwareMultipliers(effective, estimate.baseRate(context.Background(), effective), time.Now())
 			require.Equal(t, tc.rate, text)
 			require.Equal(t, tc.rate, image)
 			accountMultiplier := 2.0

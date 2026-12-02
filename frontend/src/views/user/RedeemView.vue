@@ -2,6 +2,7 @@
   <AppLayout :show-page-title="false">
     <div class="open-page redeem-workspace">
       <BillingNavigation current="redeem" :settings="appStore.cachedPublicSettings" :simple-mode="authStore.isSimpleMode" />
+      <UserAutoCredit v-if="user" :key="user.id" show-history />
       <LotteryRechargeNotice source="redeem" />
       <div class="redeem-entry">
         <aside class="redeem-account">
@@ -354,6 +355,7 @@ import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
+import UserAutoCredit from '@/components/user/UserAutoCredit.vue'
 import BillingNavigation from '@/components/user/BillingNavigation.vue'
 import LotteryRechargeNotice from '@/components/lottery/LotteryRechargeNotice.vue'
 import Icon from '@/components/icons/Icon.vue'

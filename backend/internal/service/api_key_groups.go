@@ -372,6 +372,8 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 			}
 		}
 		switch kind {
+		case DeepseekToolsGroupKind:
+			// Standalone tools settle against the base multiplier, without a peak factor.
 		case "image":
 			rate = resolveImageRateMultiplier(billingCandidate, rate)
 		case "video":

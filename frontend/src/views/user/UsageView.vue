@@ -101,7 +101,10 @@
         </div>
       </div>
 
-      <UsageStatsCards v-if="usageView === 'analysis'" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      <UsageStatsCards v-if="usageView === 'analysis' && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      <p v-else-if="usageView === 'analysis'" class="card p-4 text-sm text-gray-500" role="status">
+        {{ analyticsErrors.has('stats') ? t('usage.statsUnavailable') : t('common.loading') }}
+      </p>
 
       <div v-if="usageView === 'analysis'" class="space-y-4">
         <section v-if="usageView === 'analysis'" class="usage-trend">
@@ -452,6 +455,7 @@ watch(logsError, error => { if (error) appStore.showError(t('usage.failedToLoad'
 
 const loadStats = async () => {
   const seq = ++statsReqSeq
+  usageStats.value = null
   analyticsErrors.delete('stats')
   try {
     const stats = await usageAPI.getStats(normalizedFilters.value)

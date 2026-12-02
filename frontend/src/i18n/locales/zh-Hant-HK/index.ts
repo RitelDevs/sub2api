@@ -1,3 +1,5 @@
+import aiOpsFoundation from './aiOpsFoundation'
+import errorInsights from './errorInsights'
 import consoleExperience from './consoleExperience'
 import consoleUi from './consoleUi'
 import consoleFields from './consoleFields'
@@ -106,4 +108,6 @@ export default {
   ...batchImage,
   admin,
   ...misc,
+  errorInsights,
+  aiOpsFoundation,
 }

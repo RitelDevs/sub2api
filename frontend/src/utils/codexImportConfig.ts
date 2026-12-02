@@ -6,6 +6,8 @@ import {
 
 export interface CodexImportConfigInput {
   apiKey: string
+  /** CC Switch authenticates this provider with the selected site key. */
+  useProviderBearerToken?: boolean
   /** Already resolved Responses base URL; this builder does not append /v1. */
   endpoint: string
   model: string
@@ -105,8 +107,11 @@ export function buildCodexImportConfig(input: CodexImportConfigInput): CodexImpo
     'name = "OpenAI"',
     `base_url = "${escapeTomlBasicString(endpoint)}"`,
     'wire_api = "responses"',
-    'requires_openai_auth = true'
+    `requires_openai_auth = ${!input.useProviderBearerToken}`
   )
+  if (input.useProviderBearerToken) {
+    lines.push(`experimental_bearer_token = "${escapeTomlBasicString(input.apiKey)}"`)
+  }
   if (catalogUrl) {
     lines.push(
       `model_catalog_url = "${escapeTomlBasicString(catalogUrl)}"`,

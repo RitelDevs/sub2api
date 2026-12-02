@@ -80,5 +80,6 @@ export default {
   evidenceStatus: { ok: '可用', unavailable: '不可用', truncated: '已截斷' },
   severity: { info: '提示', warning: '警告', critical: '嚴重' },
   category: { availability: '可用性', capacity: '容量', upstream: '上游', data_quality: '數據質量' },
-  action: { none: '保持現狀', set_concurrency: '調整併發', set_load_factor: '調整負載因子', pause_account: '暫停帳號', resume_account: '恢復帳號' },
+  action: { none: '保持現狀', set_concurrency: '調整併發', set_load_factor: '調整負載因子', pause_account: '暫停帳號', resume_account: '恢復帳號',
+    activate_emergency_backup: '建議開啟應急備用（按兜底策略執行）' },
 }

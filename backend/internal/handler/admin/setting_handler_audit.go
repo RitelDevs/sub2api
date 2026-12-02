@@ -36,6 +36,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if !reflect.DeepEqual(before.CCSImportConfig, after.CCSImportConfig) {
 		changed = append(changed, service.SettingKeyCCSImportConfig)
 	}
+	if before.ErrorRequestsBalanceMode != after.ErrorRequestsBalanceMode {
+		changed = append(changed, service.SettingKeyErrorRequestsBalanceMode)
+	}
 	if !reflect.DeepEqual(before.SmartOpsHiddenMenuItems, after.SmartOpsHiddenMenuItems) {
 		changed = append(changed, "smart_ops_hidden_menu_items")
 	}

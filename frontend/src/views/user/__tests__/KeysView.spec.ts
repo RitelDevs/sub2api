@@ -2062,7 +2062,23 @@ describe('user KeysView column settings', () => {
       const wrapper = await mountView()
 
       expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
-      expect(wrapper.get('[data-test="key-details"]').text()).toContain('—')
+      const today = () => wrapper.get('[data-testid="key-today-usage"]').text()
+      const total = () => wrapper.get('[data-testid="key-total-usage"]').text()
+      expect(today()).toBe('—')
+      expect(total()).toBe('—')
+
+      getDashboardApiKeysUsage.mockResolvedValueOnce({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 12 } },
+      })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(today()).toBe('$0.00')
+      expect(total()).toBe('$12.0000')
+
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(today()).toBe('—')
+      expect(total()).toBe('—')
       consoleError.mockRestore()
     })
   })

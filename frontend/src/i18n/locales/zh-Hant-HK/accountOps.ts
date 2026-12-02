@@ -149,7 +149,7 @@ export default {
   "addChannel": "新增通知通道",
   "addEmail": "新增電郵通道",
   "channelAlreadyAdded": "已添加",
-  "emailChannelHint": "發送到指定收件電郵",
+  "emailChannelHint": "新增收件電郵，現有地址會保留；最多 10 個。",
   "robotChannelHint": "自動適配機器人或發送到自定義接收端",
   "robotLimitReached": "已達到 5 個 Webhook 通道的數量上限。",
   "settingsSaved": "已儲存",
@@ -255,4 +255,7 @@ export default {
   ,"selectVisibleGroups": "全選當前可見帳戶組",
   "accountBalanceNotification": "請求餘額不足通知",
   "accountBalanceNotificationHint": "僅控制此帳號請求返回餘額不足時的郵件和機器人提醒；餘額閾值規則獨立設置。全局開關關閉時不會發送。",
+  "addRecipients": "添加收件電郵",
+  "existingRecipients": "已有收件電郵（保留）",
+  "emailLimitReached": "最多添加 10 個收件電郵。",
 }

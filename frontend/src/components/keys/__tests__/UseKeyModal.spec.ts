@@ -284,6 +284,11 @@ describe('UseKeyModal model roles and manual output', () => {
       for (const os of ['macOS / Linux', 'Windows']) {
         await wrapper.findAll('button').find(button => button.text().trim() === os)!.trigger('click')
         const config = toml(wrapper)
+        const root = config.split('\n[')[0]
+        expect(root).toMatch(/^review_model = /m)
+        expect(root).not.toMatch(/^network_access = /m)
+        expect(config).toContain('[sandbox_workspace_write]\nnetwork_access = true')
+        expect(config).not.toMatch(/^(disable_response_storage|windows_wsl_setup_acknowledged) =/m)
         expect(config).toContain('[model_providers.custom]\nname = "OpenAI"')
         expect(config).not.toContain('model_providers.ritel')
         expect(config).toContain('service_tier = "default"')

@@ -1070,7 +1070,7 @@ function generateCodexFiles(baseUrl: string, apiKey: string): FileConfig[] {
     reasoningEffort: activeProfile.value?.reasoningEffort ?? null,
     modelCatalogUrl: codexModelCatalogMode.value === 'remote' ? buildCodexModelCatalogUrl(baseUrl) : undefined
   }).config
-  config = config.replace('\n[model_providers.custom]', `\nreview_model = "${escapeTomlBasicString(model)}"\n${codexLocalCatalogToml.value}\n[model_providers.custom]`)
+  config = config.replace('\n[model_providers.custom]', `\nreview_model = "${escapeTomlBasicString(model)}"\n${codexLocalCatalogToml.value}\n[sandbox_workspace_write]\nnetwork_access = true\n\n[model_providers.custom]`)
   const auth = useApiKey ? generateCodexProviderAuthConfig() : 'requires_openai_auth = true'
   config = config.replace('requires_openai_auth = true', `supports_websockets = ${websocket}\n${auth}`)
   if (props.platform === 'openai') {

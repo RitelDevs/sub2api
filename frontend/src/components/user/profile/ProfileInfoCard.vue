@@ -69,6 +69,7 @@
                 <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
                   {{ formatCurrency(user?.balance || 0) }}
                 </p>
+                <UserAutoCredit v-if="user" :key="user.id" />
               </div>
               <div
                 data-testid="profile-overview-metric-concurrency"
@@ -190,6 +191,7 @@ import { formatMoney as displayMoney } from '@/utils/consoleDisplay'
 import { accountPageURL, centralAccountEnabled } from '@/utils/accountConfig'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
+import UserAutoCredit from '@/components/user/UserAutoCredit.vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ProfileAvatarCard from '@/components/user/profile/ProfileAvatarCard.vue'

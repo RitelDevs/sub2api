@@ -8,10 +8,10 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 func isMultiGroupBillingInfoRequest(c *gin.Context, key *service.APIKey) bool {
@@ -31,8 +31,28 @@ func IsGatewayUsagePath(path string) bool {
 
 const modelListingRefreshKey = "api_key.model_listing_refresh"
 const modelListingClientPolicyKey = "api_key.model_listing_client_policy"
+const groupClientPolicySettingsKey = "api_key.group_client_policy_settings"
 
 type modelListingRefresh func(context.Context) ([]*service.APIKey, error)
+
+// ModelListingClientPolicy supplies configured Codex policy during candidate
+// selection for the model directory and all standalone tool/file requests.
+// Supplying settings does not read an upload body before admission.
+func ModelListingClientPolicy(settings *service.SettingService, auth APIKeyAuthMiddleware) APIKeyAuthMiddleware {
+	return APIKeyAuthMiddleware(func(c *gin.Context) {
+		listing := c.Request.Method == http.MethodGet &&
+			(c.Request.URL.Path == "/v1/models" || c.Request.URL.Path == "/models") &&
+			!c.Request.URL.Query().Has("model") && c.Query("client_version") == ""
+		if settings != nil && (listing || service.IsDeepseekToolsRoute(c.FullPath())) {
+			c.Set(groupClientPolicySettingsKey, settings)
+		}
+		auth(c)
+	})
+}
+
+func isDeepseekJSONToolRequest(c *gin.Context) bool {
+	return c.Request.Method == http.MethodPost && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch" || c.FullPath() == "/v1/tools/tts")
+}
 
 func GetModelListingGroups(c *gin.Context) ([]*service.APIKey, bool) {
 	return GetAPIKeyModelDiscoveryGroups(c)
@@ -71,12 +91,13 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if len(key.ConfiguredGroupIDs()) < 2 || isMultiGroupBillingInfoRequest(c, key) || IsGatewayUsagePath(c.Request.URL.Path) || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) {
 		return key, nil
 	}
+	toolsRoute := service.IsDeepseekToolsRoute(c.FullPath())
 	var models []string
 	var body []byte
 	if model := groupModelAllowlistModelFromParams(c); model != "" {
 		models = []string{model}
 	}
-	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
+	if !toolsRoute && (c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch) {
 		var ok bool
 		body, ok = readAdmissionRequestBody(c)
 		if !ok {
@@ -86,13 +107,17 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 			models = requestmodel.FromBodyCandidates(c.FullPath(), c.GetHeader("Content-Type"), body)
 		}
 	}
-	if len(models) == 0 && c.Query("model") != "" {
+	if !toolsRoute && len(models) == 0 && c.Query("model") != "" {
 		models = []string{c.Query("model")}
 	}
-	if service.IsAPIKeyModelPolicyPath(c.Request.URL.Path) {
+	if !toolsRoute && service.IsAPIKeyModelPolicyPath(c.Request.URL.Path) {
 		models = service.APIKeyModelCandidates(key, models)
 	}
 	kind := "token"
+	if toolsRoute {
+		kind = service.DeepseekToolsGroupKind
+		models = nil
+	}
 	path := c.Request.URL.Path
 	if strings.Contains(path, "/images/") {
 		kind = "image"
@@ -113,9 +138,10 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		}
 	}
 	balanceDenied := false
+	readToolPolicyBody := isDeepseekJSONToolRequest(c)
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
-		if (path == "/v1/tools/search" || path == "/v1/tools/fetch") && group.Platform != service.PlatformDeepseek {
+		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
 			return false
 		}
 		// Binding the restricted target must not make the normal cheapest-group
@@ -141,11 +167,23 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 				return false
 			}
 		}
+		if readToolPolicyBody && (group.BlockSubagents || group.CodexCLIOnly) {
+			// Only these bounded JSON routes can be read before upload admission.
+			readToolPolicyBody = false
+			var ok bool
+			body, ok = readAdmissionRequestBody(c)
+			if !ok {
+				return false
+			}
+		}
 		if !isAPIKeyModelDiscoveryRequest(c) && group.BlockSubagents && service.IsCodexSubagentRequest(c, body) {
 			return false
 		}
 		if group.CodexCLIOnly {
-			policy := service.CodexRestrictionPolicy{EngineFingerprintSignals: openai.DefaultEngineFingerprintSignals}
+			value, _ := c.Get(groupClientPolicySettingsKey)
+			settings, _ := value.(*service.SettingService)
+			headersOnly := c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead || c.Request.Method == http.MethodDelete
+			policy := groupCodexClientPolicy(c, settings, headersOnly)
 			checkClient := !isAPIKeyModelDiscoveryRequest(c)
 			if value, exists := c.Get(modelListingClientPolicyKey); exists {
 				if loadPolicy, ok := value.(func() service.CodexRestrictionPolicy); ok {
@@ -153,7 +191,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 					checkClient = true
 				}
 			}
-			if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+			if headersOnly {
 				policy.EngineFingerprintSignals = nil
 			}
 			if checkClient && !service.DetectCodexGroupClient(c, group, policy, body).Matched {
@@ -169,6 +207,22 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return true
 	}
 	ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, key.UserID)
+	if cfg.Gateway.DeepSeekTools.Enabled && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch") {
+		requireContent := true
+		if c.FullPath() == "/v1/tools/search" {
+			var ok bool
+			body, ok = readAdmissionRequestBody(c)
+			if !ok {
+				return nil, nil
+			}
+			readToolPolicyBody = false
+			requireContent = gjson.GetBytes(body, "need_content").Type == gjson.True
+		}
+		ctx = service.WithDeepseekSearchBridge(ctx, requireContent)
+	}
+	if toolsRoute && (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") {
+		ctx = service.WithDeepseekGroupFile(ctx, c.Param("file_id"))
+	}
 	var selected *service.APIKey
 	if isAPIKeyModelDiscoveryRequest(c) {
 		var groups []*service.APIKey
@@ -198,6 +252,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	} else {
 		selected, err = keys.SelectRequestGroup(ctx, key, models, kind, subscriptions, accepts, checkBilling)
 	}
+	if c.IsAborted() {
+		return nil, nil
+	}
 	if err != nil {
 		if balanceDenied && infraerrors.Reason(err) == "NO_ELIGIBLE_API_KEY_GROUP" {
 			err = infraerrors.Forbidden("INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)
@@ -207,7 +264,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		if status >= 500 {
 			message = "No selected group is currently available for this request"
 		}
-		if google {
+		if toolsRoute && strings.HasPrefix(path, "/v1/files") && service.IsDeepseekFilesAnthropicRequest(c) {
+			c.AbortWithStatusJSON(status, gin.H{"type": "error", "error": gin.H{"type": reason, "message": message}})
+		} else if google {
 			abortWithGoogleError(c, status, message)
 		} else {
 			AbortWithError(c, status, reason, message)

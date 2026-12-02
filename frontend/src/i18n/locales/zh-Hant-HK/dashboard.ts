@@ -587,6 +587,7 @@ export default {
     },
     "exportRateLimitedWait": "查詢太頻繁，{seconds} 秒後自動繼續...",
     "responseModel": '實際響應模型',
+    statsUnavailable: '用量統計暫不可用',
   },
 
   // Shared keys for channel monitor (admin + user views)
@@ -858,7 +859,7 @@ export default {
       timePricingRowHintPeak: '；本行價格未含高峯倍率，與高峯時段 {window} 重疊的部分實付再乘 ×{multiplier}',
       timePricingWeekdays: '工作日',
       timePricingRateHint: '生效倍率 {rate} × 時段倍率 {multiplier}',
-      paidPrice: "客户參考價（折後）",
+      paidPrice: "客戶參考價（折後）",
       officialPrice: '官方價格',
       rate: '折扣倍率',
       unitPerMillion: "/ 1M token",
@@ -875,11 +876,11 @@ export default {
       backToDashboard: '回到後台'
     },
     "currency": {
-      "customerLabel": "客户參考價：{currency}（折後）",
+      "customerLabel": "客戶參考價：{currency}（折後）",
       "credits": "站內額度",
       "reference": "展示參考匯率：1 USD = {rate} CNY",
-      "explanation": "站內額度參考價值：1 額度 = {value} {currency}。客户價與官方參考價的幣種由站點設置，官方價可按平台／模型不同；以金額符號和列標題為準。參考換算不改變實際扣費，也不代表充值優惠後的成本。",
-      "unavailable": "暫未取得換算配置：客户價顯示站內額度，官方參考價顯示美元。",
+      "explanation": "站內額度參考價值：1 額度 = {value} {currency}。客戶價與官方參考價的幣種由站點設置，官方價可按平台／模型不同；以金額符號和列標題為準。參考換算不改變實際扣費，也不代表充值優惠後的成本。",
+      "unavailable": "暫未取得換算配置：客戶價顯示站內額度，官方參考價顯示美元。",
       "minimumCharge": "單次最低 {amount}"
     },
   },

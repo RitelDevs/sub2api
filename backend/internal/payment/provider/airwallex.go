@@ -11,11 +11,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -274,7 +276,7 @@ func (a *Airwallex) Refund(ctx context.Context, req payment.RefundRequest) (*pay
 	}
 
 	payload := airwallexCreateRefundRequest{
-		RequestID:       airwallexDeterministicRequestID("refund", intentID, req.Amount),
+		RequestID:       airwallexRefundRequestID(req.AttemptID, intentID, req.Amount),
 		PaymentIntentID: intentID,
 		Amount:          newAirwallexRequestAmount(amount),
 		Reason:          strings.TrimSpace(req.Reason),
@@ -287,14 +289,11 @@ func (a *Airwallex) Refund(ctx context.Context, req payment.RefundRequest) (*pay
 	if err := a.doJSON(ctx, http.MethodPost, "/pa/refunds/create", token, payload, &resp); err != nil {
 		return nil, fmt.Errorf("airwallex refund: %w", err)
 	}
-	if strings.TrimSpace(resp.ID) == "" {
-		return nil, fmt.Errorf("airwallex refund: missing refund id")
+	refundResp, err := a.checkRefund(resp, req.AttemptID, intentID, req.Amount, "")
+	if err != nil {
+		return nil, err
 	}
-	refundResp := &payment.RefundResponse{
-		RefundID: resp.ID,
-		Status:   airwallexRefundProviderStatus(resp.Status),
-	}
-	if refundResp.Status != payment.ProviderStatusSuccess {
+	if req.AttemptID == "" && refundResp.Status != payment.ProviderStatusSuccess {
 		return refundResp, fmt.Errorf("airwallex refund not settled: status %s", strings.ToUpper(strings.TrimSpace(resp.Status)))
 	}
 	return refundResp, nil
@@ -302,21 +301,90 @@ func (a *Airwallex) Refund(ctx context.Context, req payment.RefundRequest) (*pay
 
 func (a *Airwallex) QueryRefund(ctx context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
 	refundID := strings.TrimSpace(req.RefundID)
-	if refundID == "" {
-		return nil, fmt.Errorf("airwallex query refund: missing refund id")
+	if req.TradeNo == "" || (refundID == "" && req.AttemptID == "") {
+		return nil, infraerrors.BadRequest("REFUND_QUERY_UNSUPPORTED", "Airwallex refund has no original lookup identity; please verify manually")
 	}
 	token, err := a.accessToken(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("airwallex auth: %w", err)
 	}
+	if refundID == "" {
+		return a.findRefundByRequestID(ctx, token, req)
+	}
 	var resp airwallexRefund
 	if err := a.doJSON(ctx, http.MethodGet, "/pa/refunds/"+url.PathEscape(refundID), token, nil, &resp); err != nil {
 		return nil, fmt.Errorf("airwallex query refund: %w", err)
 	}
-	if strings.TrimSpace(resp.ID) == "" {
-		resp.ID = refundID
+	return a.checkRefund(resp, req.AttemptID, req.TradeNo, req.Amount, refundID)
+}
+
+func airwallexRefundRequestID(attemptID, intentID, amount string) string {
+	if attemptID != "" {
+		return airwallexDeterministicRequestID("refund-attempt", attemptID)
 	}
-	return &payment.RefundResponse{RefundID: resp.ID, Status: airwallexRefundProviderStatus(resp.Status)}, nil
+	return airwallexDeterministicRequestID("refund", intentID, amount)
+}
+
+func (a *Airwallex) checkRefund(resp airwallexRefund, attemptID, intentID, amount, refundID string) (*payment.RefundResponse, error) {
+	expectedAmount, err := decimal.NewFromString(amount)
+	if err != nil || !expectedAmount.IsPositive() || !resp.Amount.Equal(expectedAmount) ||
+		resp.ID == "" || (refundID != "" && resp.ID != refundID) || resp.PaymentIntentID != intentID ||
+		!strings.EqualFold(resp.Currency, a.currency()) ||
+		(attemptID != "" && resp.RequestID != airwallexRefundRequestID(attemptID, intentID, amount)) {
+		return nil, infraerrors.BadRequest("REFUND_QUERY_UNSUPPORTED", "Airwallex refund details do not match the original request; please verify manually")
+	}
+	status := airwallexRefundProviderStatus(resp.Status)
+	if status == "" {
+		return nil, fmt.Errorf("airwallex refund returned an unknown status %q", resp.Status)
+	}
+	return &payment.RefundResponse{RefundID: resp.ID, Status: status}, nil
+}
+
+// Airwallex can list refunds for one payment intent after a lost create response.
+// Match the original merchant request_id across every page, including equal-amount refunds.
+func (a *Airwallex) findRefundByRequestID(ctx context.Context, token string, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	want := airwallexRefundRequestID(req.AttemptID, req.TradeNo, req.Amount)
+	var match *payment.RefundResponse
+	var previousFirst string
+	for page := 0; ; page++ {
+		params := url.Values{"payment_intent_id": {req.TradeNo}, "page_size": {"100"}, "page_num": {strconv.Itoa(page)}}
+		var data struct {
+			HasMore *bool             `json:"has_more"`
+			Items   []airwallexRefund `json:"items"`
+		}
+		if err := a.doJSON(ctx, http.MethodGet, "/pa/refunds?"+params.Encode(), token, nil, &data); err != nil {
+			return nil, fmt.Errorf("airwallex list refunds: %w", err)
+		}
+		if data.HasMore == nil || data.Items == nil || (*data.HasMore && len(data.Items) == 0) {
+			return nil, fmt.Errorf("airwallex list refunds: incomplete page")
+		}
+		if len(data.Items) > 0 {
+			if page > 0 && previousFirst == data.Items[0].ID {
+				return nil, fmt.Errorf("airwallex list refunds: repeated page")
+			}
+			previousFirst = data.Items[0].ID
+		}
+		for _, item := range data.Items {
+			if item.RequestID != want {
+				continue
+			}
+			if match != nil {
+				return nil, infraerrors.BadRequest("REFUND_QUERY_UNSUPPORTED", "Airwallex returned multiple refunds for the original request; please verify manually")
+			}
+			result, err := a.checkRefund(item, req.AttemptID, req.TradeNo, req.Amount, "")
+			if err != nil {
+				return nil, err
+			}
+			match = result
+		}
+		if !*data.HasMore {
+			break
+		}
+	}
+	if match == nil {
+		return nil, fmt.Errorf("airwallex refund with original request id not found")
+	}
+	return match, nil
 }
 
 func (a *Airwallex) CancelPayment(ctx context.Context, tradeNo string) error {
@@ -490,7 +558,7 @@ func airwallexRefundProviderStatus(status string) string {
 	case airwallexRefundStatusReceived, airwallexRefundStatusAccepted:
 		return payment.ProviderStatusPending
 	default:
-		return payment.ProviderStatusPending
+		return ""
 	}
 }
 

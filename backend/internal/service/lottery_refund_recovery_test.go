@@ -13,26 +13,38 @@ import (
 )
 
 func TestLotteryRefundAccountingFailurePreservesPendingState(t *testing.T) {
-	ctx := context.Background()
-	client := newPaymentConfigServiceTestClient(t)
-	order := createCompletedRefundableOrderForTest(t, ctx, client, "lottery-recovery")
-	client.User.Intercept(dbent.InterceptFunc(func(next dbent.Querier) dbent.Querier {
-		return dbent.QuerierFunc(func(context.Context, dbent.Query) (dbent.Value, error) {
-			return nil, errors.New("injected lottery accounting failure")
+	ctx := t.Context()
+	f := newRestartRefundFixture(t)
+	svc := f.service()
+	svc.lottery = &LotteryService{client: f.wallet.client}
+	// Prepare the plan before the accounting read is faulted.
+	plan := f.plan(t)
+	f.wallet.client.User.Intercept(dbent.InterceptFunc(func(next dbent.Querier) dbent.Querier {
+		return dbent.QuerierFunc(func(ctx context.Context, q dbent.Query) (dbent.Value, error) {
+			if f.wallet.debits.Load() > 0 {
+				return nil, errors.New("injected lottery accounting failure")
+			}
+			return next.Query(ctx, q)
 		})
 	}))
-	svc := &PaymentService{entClient: client, lottery: &LotteryService{client: client}}
-	plan := &RefundPlan{OrderID: order.ID, Order: order, RefundAmount: order.Amount, BalanceToDeduct: order.Amount, DeductionType: payment.DeductionTypeBalance}
-	result, err := svc.finishRefund(ctx, plan, &payment.RefundResponse{Status: payment.ProviderStatusSuccess, RefundID: "local-qa-refund"})
-	require.NoError(t, err)
-	require.False(t, result.Success)
-	require.Contains(t, result.Warning, "pending reconciliation")
-	reloaded, err := client.PaymentOrder.Get(ctx, order.ID)
-	require.NoError(t, err)
+	calls := 0
+	prov := &restartRefundProvider{refund: func(payment.RefundRequest) (*payment.RefundResponse, error) {
+		calls++
+		return &payment.RefundResponse{Status: payment.ProviderStatusSuccess, RefundID: "local-qa-refund"}, nil
+	}}
+	t.Cleanup(replacePaymentProviderFactoryForTest(t, prov))
+	_, err := svc.ExecuteRefund(ctx, plan)
+	require.Error(t, err)
+	reloaded := f.wallet.client.PaymentOrder.GetX(ctx, f.order.ID)
 	require.Equal(t, OrderStatusRefundPending, reloaded.Status)
-	detail, err := svc.latestRefundPendingDetail(ctx, order.ID)
+	attempt, err := loadRefundAttempt(ctx, f.wallet.client, reloaded)
 	require.NoError(t, err)
-	require.True(t, detail.DeductionHeld)
-	require.Equal(t, order.Amount, detail.BalanceDeducted)
-	require.Equal(t, "local-qa-refund", detail.RefundID)
+	require.Equal(t, refundAccepted, attempt.Phase)
+	require.Equal(t, plan.RefundAmount, attempt.Receipt.BalanceDeducted)
+	require.Equal(t, "local-qa-refund", attempt.RefundID)
+	// A second local accounting attempt preserves the receipt even when it
+	// fails again. Neither a new refund nor a provider lookup is needed.
+	_, err = svc.QueryAndFinalizeRefund(ctx, f.order.ID)
+	require.Error(t, err)
+	require.Equal(t, 1, calls)
 }

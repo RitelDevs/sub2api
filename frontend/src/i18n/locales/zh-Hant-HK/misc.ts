@@ -467,6 +467,7 @@ export default {
       confirmRefund: '確認退款',
       refundSuccess: '退款成功',
       refundPending: '退款處理中，待網關確認',
+      resumeRefund: '繼續處理退款',
       queryRefundStatus: '查詢退款狀態',
       refundInfo: '退款資訊',
       refundEnabled: '允許退款',

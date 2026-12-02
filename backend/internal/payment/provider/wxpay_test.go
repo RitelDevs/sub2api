@@ -7,14 +7,18 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/wechatpay-apiv3/wechatpay-go/core"
+	"github.com/wechatpay-apiv3/wechatpay-go/core/option"
 	"github.com/wechatpay-apiv3/wechatpay-go/services/payments"
 	"github.com/wechatpay-apiv3/wechatpay-go/services/payments/h5"
 	"github.com/wechatpay-apiv3/wechatpay-go/services/payments/jsapi"
@@ -705,5 +709,86 @@ func TestCreatePaymentMobileH5ReturnsNoAuthErrorWithoutNativeFallback(t *testing
 	}
 	if !strings.Contains(err.Error(), "NO_AUTH") {
 		t.Fatalf("error = %v, want NO_AUTH", err)
+	}
+}
+
+type wxpayRefundTransport func(*http.Request) (*http.Response, error)
+
+func (f wxpayRefundTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestWxpayRefundRecoveryQueriesOriginalAttempt(t *testing.T) {
+	const attemptID = "00112233445566778899aabbccddeeff"
+	var creates, queries int
+	status, reference, orderID, transaction, currency := "SUCCESS", attemptID, "merchant", "wxtrade", "CNY"
+	refundFen := 125
+	transport := wxpayRefundTransport(func(req *http.Request) (*http.Response, error) {
+		var body []byte
+		switch {
+		case req.Method == http.MethodGet && strings.HasPrefix(req.URL.Path, "/v3/pay/transactions/out-trade-no/"):
+			body = []byte(`{"amount":{"total":1000}}`)
+		case req.Method == http.MethodPost && req.URL.Path == "/v3/refund/domestic/refunds":
+			creates++
+			var request struct {
+				OutRefundNo string `json:"out_refund_no"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&request); err != nil || request.OutRefundNo != attemptID {
+				t.Fatalf("submitted refund number %q, err %v", request.OutRefundNo, err)
+			}
+			return nil, errors.New("receipt lost")
+		case req.Method == http.MethodGet && req.URL.Path == "/v3/refund/domestic/refunds/"+attemptID:
+			queries++
+			body, _ = json.Marshal(map[string]any{"refund_id": "wxrefund", "out_refund_no": reference, "out_trade_no": orderID, "transaction_id": transaction, "status": status, "amount": map[string]any{"refund": refundFen, "currency": currency}})
+		default:
+			t.Fatalf("unexpected request %s %s", req.Method, req.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+	})
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	client, err := core.NewClient(ctx, option.WithMerchantCredential("test", "serial", key), option.WithoutValidator(), option.WithHTTPClient(&http.Client{Transport: transport}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Wxpay{coreClient: client, config: map[string]string{"mchId": "test"}}
+	if _, err := p.Refund(ctx, payment.RefundRequest{AttemptID: attemptID, OrderID: "merchant", TradeNo: "wxtrade", Amount: "1.25"}); err == nil || creates != 1 {
+		t.Fatalf("lost create response: creates=%d err=%v", creates, err)
+	}
+	q := payment.RefundQueryRequest{AttemptID: attemptID, OrderID: "merchant", TradeNo: "wxtrade", Amount: "1.25"}
+	for _, tc := range []struct {
+		name, state, ref, order, trade, cur string
+		amount                              int
+		want                                string
+	}{
+		{"confirmed", "SUCCESS", attemptID, "merchant", "wxtrade", "CNY", 125, payment.ProviderStatusSuccess},
+		{"closed", "CLOSED", attemptID, "merchant", "wxtrade", "CNY", 125, payment.ProviderStatusFailed},
+		{"in progress", "PROCESSING", attemptID, "merchant", "wxtrade", "CNY", 125, payment.ProviderStatusPending},
+		{"abnormal", "ABNORMAL", attemptID, "merchant", "wxtrade", "CNY", 125, ""},
+		{"foreign refund", "SUCCESS", "other", "merchant", "wxtrade", "CNY", 125, ""},
+		{"foreign order", "SUCCESS", attemptID, "other", "wxtrade", "CNY", 125, ""},
+		{"wrong amount", "SUCCESS", attemptID, "merchant", "wxtrade", "CNY", 120, ""},
+		{"wrong currency", "SUCCESS", attemptID, "merchant", "wxtrade", "USD", 125, ""},
+		{"foreign trade", "SUCCESS", attemptID, "merchant", "other", "CNY", 125, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, reference, orderID, transaction, currency, refundFen = tc.state, tc.ref, tc.order, tc.trade, tc.cur, tc.amount
+			res, err := p.QueryRefund(ctx, q)
+			if tc.want == "" {
+				if err == nil || res != nil {
+					t.Fatalf("unverified refund result %+v err %v", res, err)
+				}
+				return
+			}
+			if err != nil || res.RefundID != attemptID || res.Status != tc.want {
+				t.Fatalf("refund=%+v err=%v want=%s", res, err, tc.want)
+			}
+		})
+	}
+	q.RefundID = "wrong"
+	priorQueries := queries
+	if _, err := p.QueryRefund(ctx, q); err == nil || queries != priorQueries || creates != 1 {
+		t.Fatalf("conflicting reference err=%v creates=%d queries=%d", err, creates, queries)
 	}
 }

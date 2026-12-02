@@ -190,19 +190,23 @@ type PaymentNotification struct {
 
 // RefundRequest contains the parameters for requesting a refund.
 type RefundRequest struct {
-	TradeNo string
-	OrderID string
-	Amount  string // Refund amount formatted to 2 decimal places
-	Reason  string
+	AttemptID string // Persisted merchant reference, reused only within this refund attempt.
+	TradeNo   string
+	OrderID   string
+	Amount    string // Gateway amount formatted for the order currency
+	Currency  string // Order currency when the refund attempt was prepared
+	Reason    string
 }
 
 // RefundQueryRequest contains identifiers needed to query a previously
 // requested refund.
 type RefundQueryRequest struct {
-	TradeNo  string
-	OrderID  string
-	RefundID string
-	Amount   string
+	AttemptID string // Original reference supplied when the refund was submitted.
+	TradeNo   string
+	OrderID   string
+	RefundID  string
+	Amount    string
+	Currency  string
 	// RequestedAt 为退款进入 pending 的时间；零值表示未知。
 	RequestedAt time.Time
 }
@@ -211,6 +215,16 @@ type RefundQueryRequest struct {
 type RefundResponse struct {
 	RefundID string
 	Status   string // "success", "pending", "failed"
+}
+
+// CanSubmitRefund reports whether the provider accepts refund submissions here.
+func CanSubmitRefund(providerKey string) bool {
+	switch providerKey {
+	case TypeBEpusdt, TypeGelv, TypeSquarespace:
+		return false
+	default:
+		return true
+	}
 }
 
 // InstanceSelection holds the selected provider instance and its decrypted config.

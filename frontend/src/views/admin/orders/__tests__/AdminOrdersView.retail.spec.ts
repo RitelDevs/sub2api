@@ -7,10 +7,10 @@ import { gelvOrder, order21Logs } from '@/components/admin/payment/__tests__/ord
 const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 vi.mock('vue-router', () => ({ useRoute: () => routeState }))
 vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { template: '<nav />' } }))
-const { getOrders, getOrder, refundOrder, showError, showSuccess } = vi.hoisted(() => ({
-  getOrders: vi.fn(), getOrder: vi.fn(), refundOrder: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
+const { getOrders, getOrder, refundOrder, queryRefund, showError, showSuccess } = vi.hoisted(() => ({
+  getOrders: vi.fn(), getOrder: vi.fn(), refundOrder: vi.fn(), queryRefund: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
 }))
-vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getOrders, getOrder, refundOrder }, default: { getOrders, getOrder } }))
+vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getOrders, getOrder, refundOrder, queryRefund }, default: { getOrders, getOrder } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
@@ -51,6 +51,7 @@ describe('real admin orders route retail snapshots', () => {
     getOrders.mockResolvedValue({ data: { items: [order], total: 1 } })
     getOrder.mockResolvedValue({ data: { order, audit_logs: [] } })
     refundOrder.mockReset()
+    queryRefund.mockReset()
     showError.mockReset()
     showSuccess.mockReset()
   })
@@ -86,19 +87,38 @@ describe('real admin orders route retail snapshots', () => {
       { ...order, id: 3, status: 'REFUND_REQUESTED' },
       { ...order, id: 4, status: 'REFUND_PENDING' },
       { ...order, id: 5, status: 'REFUND_FAILED' },
-    ], total: 5 } })
+      { ...order, id: 6, status: 'REFUNDING' },
+    ], total: 6 } })
     const wrapper = mountView()
     await flushPromises()
-    for (const id of [1, 3, 4, 5]) {
+    for (const id of [1, 3, 4, 5, 6]) {
       const actions = wrapper.get('[data-order="' + id + '"]').text()
       expect(actions).not.toContain('payment.admin.refund')
       expect(actions).not.toContain('payment.admin.approveRefund')
       expect(actions).not.toContain('payment.admin.retryRefund')
       expect(actions).not.toContain('payment.admin.queryRefundStatus')
+      expect(actions).not.toContain('payment.admin.resumeRefund')
     }
     expect(wrapper.get('[data-order="2"]').text()).toContain('payment.admin.refund')
     wrapper.unmount()
   })
+  it('resumes an interrupted refund by order ID with a single request', async () => {
+    getOrders.mockResolvedValueOnce({ data: { items: [{ ...order, id: 42, status: 'REFUNDING', payment_type: 'stripe' }], total: 1 } })
+    let finish!: (value: unknown) => void
+    queryRefund.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    const resume = wrapper.get('[data-order="42"]').findAll('button').find(button => button.text() === 'payment.admin.resumeRefund')!
+    await Promise.all([resume.trigger('click'), resume.trigger('click')])
+    expect(queryRefund).toHaveBeenCalledTimes(1)
+    expect(queryRefund).toHaveBeenCalledWith(42)
+    expect(refundOrder).not.toHaveBeenCalled()
+    finish({ data: { success: true } })
+    await flushPromises()
+    expect(showSuccess).toHaveBeenCalledWith('payment.admin.refundSuccess')
+    wrapper.unmount()
+  })
+
   it('appends server pages and retries a failed append without dropping loaded orders', async () => {
     getOrders.mockReset()
     getOrders.mockResolvedValueOnce({ data: { items: [order], total: 2 } })

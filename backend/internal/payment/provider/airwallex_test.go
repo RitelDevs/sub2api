@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -235,6 +236,100 @@ func TestAirwallexRefundRejectsUnsettledStatus(t *testing.T) {
 			} else {
 				require.Equal(t, payment.ProviderStatusPending, resp.Status)
 			}
+		})
+	}
+}
+
+func TestAirwallexRefundRecoveryFindsOriginalAttempt(t *testing.T) {
+	const attemptID = "000000000000000000000000000000ab"
+	const trade = "int_123"
+	const amount = "12.34"
+	original := airwallexRefund{ID: "ref_original", PaymentIntentID: trade, Amount: decimal.RequireFromString(amount), Currency: "CNY", Status: "SETTLED"}
+	var posts, pages, byID int
+	var ambiguous bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/authentication/login":
+			_, _ = w.Write([]byte(`{"token":"token-1","expires_at":"2099-01-01T00:00:00Z"}`))
+		case "/api/v1/pa/refunds/create":
+			posts++
+			var sent airwallexCreateRefundRequest
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+			require.Equal(t, trade, sent.PaymentIntentID)
+			original.RequestID = sent.RequestID
+			require.NotEmpty(t, original.RequestID)
+			w.WriteHeader(http.StatusBadGateway) // Refund accepted, reply lost.
+		case "/api/v1/pa/refunds":
+			pages++
+			require.Equal(t, http.MethodGet, r.Method)
+			require.Equal(t, trade, r.URL.Query().Get("payment_intent_id"))
+			item := original
+			first := r.URL.Query().Get("page_num") == "0"
+			if first {
+				item.ID = "ref_other"
+				if !ambiguous {
+					item.RequestID = "other_attempt"
+				}
+			} else {
+				require.Equal(t, "1", r.URL.Query().Get("page_num"))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"has_more": first, "items": []airwallexRefund{item}})
+		case "/api/v1/pa/refunds/ref_original":
+			byID++
+			require.Equal(t, http.MethodGet, r.Method)
+			_ = json.NewEncoder(w).Encode(original)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	p := mustTestAirwallexProvider(t, server)
+	_, err := p.Refund(context.Background(), payment.RefundRequest{AttemptID: attemptID, TradeNo: trade, Amount: amount})
+	require.Error(t, err)
+	require.NotEqual(t, original.RequestID, airwallexRefundRequestID("other_attempt", trade, amount))
+	query := payment.RefundQueryRequest{AttemptID: attemptID, TradeNo: trade, Amount: amount}
+	for _, id := range []string{"", "ref_original"} {
+		query.RefundID = id
+		resp, err := p.QueryRefund(context.Background(), query)
+		require.NoError(t, err)
+		require.Equal(t, &payment.RefundResponse{RefundID: "ref_original", Status: payment.ProviderStatusSuccess}, resp)
+	}
+	require.Equal(t, 1, posts)
+	require.Equal(t, 2, pages)
+	require.Equal(t, 1, byID)
+	query.RefundID = ""
+	ambiguous = true
+	resp, err := p.QueryRefund(context.Background(), query)
+	require.Nil(t, resp)
+	require.ErrorContains(t, err, "multiple refunds")
+	query.AttemptID = "000000000000000000000000000000ac"
+	resp, err = p.QueryRefund(context.Background(), query)
+	require.Nil(t, resp)
+	require.ErrorContains(t, err, "not found")
+	require.Equal(t, 1, posts)
+}
+
+func TestAirwallexRefundRecoveryRejectsUnboundResults(t *testing.T) {
+	const attemptID = "000000000000000000000000000000ab"
+	q := payment.RefundQueryRequest{AttemptID: attemptID, TradeNo: "pi_1", Amount: "1.23", RefundID: "ref_1"}
+	for name, alter := range map[string]func(*airwallexRefund){
+		"refund id": func(r *airwallexRefund) { r.ID = "ref_other" },
+		"attempt":   func(r *airwallexRefund) { r.RequestID = "other_attempt" },
+		"order":     func(r *airwallexRefund) { r.PaymentIntentID = "other_intent" },
+		"amount":    func(r *airwallexRefund) { r.Amount = r.Amount.Add(decimal.NewFromInt(1)) },
+		"currency":  func(r *airwallexRefund) { r.Currency = "USD" },
+		"status":    func(r *airwallexRefund) { r.Status = "UNKNOWN" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := airwallexRefund{ID: q.RefundID, RequestID: airwallexRefundRequestID(attemptID, q.TradeNo, q.Amount), PaymentIntentID: q.TradeNo, Amount: decimal.RequireFromString(q.Amount), Currency: "CNY", Status: "FAILED"}
+			p := &Airwallex{}
+			bound, err := p.checkRefund(item, q.AttemptID, q.TradeNo, q.Amount, q.RefundID)
+			require.NoError(t, err)
+			require.Equal(t, payment.ProviderStatusFailed, bound.Status)
+			alter(&item)
+			resp, err := p.checkRefund(item, q.AttemptID, q.TradeNo, q.Amount, q.RefundID)
+			require.Nil(t, resp)
+			require.Error(t, err)
 		})
 	}
 }

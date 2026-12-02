@@ -497,24 +497,36 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 		}
 		if !clientDisconnected {
 			code, message := failure.errType, failure.message
+			wireCode := code
 			resultErr := failure.err
 			if status.upstreamErrPayload != "" {
 				code, message = "stream_failed", "native Anthropic upstream returned an error event"
+				wireCode = code
+				// Keep recognized Anthropic error types without forwarding upstream diagnostics.
+				if anthropicStreamErrorStatus([]byte(status.upstreamErrPayload)) != 0 {
+					wireCode = failure.errType
+				} else if isAnthropicCompatSafetyRejection([]byte(status.upstreamErrPayload)) {
+					wireCode = "safety_error"
+				}
 				resultErr = errors.New(message)
 			} else if code == "stream_read_error" {
 				message = "native Anthropic upstream stream read error"
 				resultErr = errors.New(message)
 			}
-			if !headersWritten {
+			// A malformed tool stream has an ambiguous generation outcome, even
+			// when the first frame was held. Send one terminal error and never replay it.
+			guardedProtocolFailure := toolMarkupGuard != nil && code == "stream_protocol_error" && status.protocolFailure != ""
+			if !headersWritten && !guardedProtocolFailure {
 				if code == "stream_incomplete" || code == "stream_protocol_error" {
 					code = "invalid_stream_response"
 				}
 				return result(), s.nativeAnthropicStreamFailure(ctx, c, account, resp, upstreamModel, code, message, true)
 			}
 			_ = s.nativeAnthropicStreamFailure(ctx, c, account, resp, upstreamModel, code, message, false)
-			if status.semanticContent {
+			if status.semanticContent || guardedProtocolFailure {
+				writeHeaders()
 				MarkResponseCommitted(c)
-				payload, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": code, "message": message}})
+				payload, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": wireCode, "message": message}})
 				_, deliveryErr := fmt.Fprintf(w, "event: error\ndata: %s\n\n", payload)
 				if deliveryErr == nil {
 					deliveryErr = FlushGatewayResponse(w)

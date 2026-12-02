@@ -1315,6 +1315,7 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 	workerID string,
 	accountID int64,
 	expectedCredentials, credentials, extra map[string]any,
+	guard ...service.OpenAIReauthEntitlementGuard,
 ) (bool, error) {
 	expectedJSON, err := json.Marshal(normalizeJSONMap(expectedCredentials))
 	if err != nil {
@@ -1337,8 +1338,25 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 			subscriptionExpiresAt = &parsed
 		}
 	}
+	var expectedExtra, revision *string
+	var quarantine, expectedStatus, expectedError string
+	if len(guard) > 0 {
+		encoded, err := json.Marshal(normalizeJSONMap(guard[0].ExpectedExtra))
+		if err != nil {
+			return false, err
+		}
+		value := string(encoded)
+		expectedExtra, revision, quarantine = &value, guard[0].PolicyRevision, guard[0].Quarantine
+		expectedStatus, expectedError = guard[0].ExpectedStatus, guard[0].ExpectedError
+	}
+	status, taskStatus, taskStage := service.StatusActive, service.OpenAIOAuthReauthStatusSucceeded, service.OpenAIOAuthReauthStageSucceeded
+	if quarantine != "" {
+		status, taskStatus, taskStage = service.StatusError, service.OpenAIOAuthReauthStatusFailed, service.OpenAIOAuthReauthStageFailed
+	}
 	result, err := r.sql.ExecContext(ctx, `
-		WITH locked_task AS (
+		WITH policy AS (
+			SELECT value::jsonb->>'revision' AS revision FROM settings WHERE key=$19 AND $18::text IS NOT NULL FOR SHARE
+		), locked_task AS (
 		SELECT task.id, task.account_id
 		FROM openai_oauth_reauth_tasks AS task
 		WHERE task.id = $9
@@ -1349,18 +1367,16 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 		), updated_account AS (
 		UPDATE accounts AS a
 		SET credentials = $1::jsonb,
-			extra = CASE
-				WHEN $2::jsonb = '{}'::jsonb THEN a.extra
-				ELSE COALESCE(a.extra, '{}'::jsonb) || $2::jsonb
-			END,
+			extra = CASE WHEN $16 <> '' THEN a.extra
+				ELSE (COALESCE(a.extra, '{}'::jsonb) || $2::jsonb) - $17::text - $20::text END,
 			expires_at = COALESCE($14::timestamptz, a.expires_at),
 			status = $5,
-			error_message = '',
-			rate_limited_at = NULL,
-			rate_limit_reset_at = NULL,
-			overload_until = NULL,
-			temp_unschedulable_until = NULL,
-			temp_unschedulable_reason = NULL,
+			error_message = $16,
+			rate_limited_at = CASE WHEN $15::jsonb IS NULL THEN NULL ELSE a.rate_limited_at END,
+			rate_limit_reset_at = CASE WHEN $15::jsonb IS NULL THEN NULL ELSE a.rate_limit_reset_at END,
+			overload_until = CASE WHEN $15::jsonb IS NULL THEN NULL ELSE a.overload_until END,
+			temp_unschedulable_until = CASE WHEN $16 = '' AND ($15::jsonb IS NULL OR a.temp_unschedulable_reason = a.extra->>$17::text) THEN NULL ELSE a.temp_unschedulable_until END,
+			temp_unschedulable_reason = CASE WHEN $16 = '' AND ($15::jsonb IS NULL OR a.temp_unschedulable_reason = a.extra->>$17::text) THEN NULL ELSE a.temp_unschedulable_reason END,
 			updated_at = NOW()
 		FROM locked_task
 		WHERE a.id = $3
@@ -1369,12 +1385,15 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 			AND platform = $6
 			AND type = $7
 			AND a.credentials = $4::jsonb
+			AND ($15::jsonb IS NULL OR (a.status = $22 AND COALESCE(a.error_message,'') = $23))
+			AND ($15::jsonb IS NULL OR NOT EXISTS (SELECT FROM unnest($21::text[]) AS k WHERE a.extra->k IS DISTINCT FROM $15::jsonb->k))
+			AND ($18::text IS NULL OR EXISTS (SELECT FROM policy WHERE COALESCE(revision,'')=$18))
 		RETURNING a.id
 		), completed_task AS (
 		UPDATE openai_oauth_reauth_tasks AS task
 		SET status = $12,
 			stage = $13,
-			error_message = NULL,
+			error_message = NULLIF($16,''),
 			finished_at = NOW(),
 			updated_at = NOW()
 		FROM updated_account
@@ -1387,11 +1406,11 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
 		SELECT $8, completed_task.account_id, NULL, NULL FROM completed_task
 	`, string(credentialsJSON), string(extraJSON), accountID, string(expectedJSON),
-		service.StatusActive, service.PlatformOpenAI, service.AccountTypeOAuth,
+		status, service.PlatformOpenAI, service.AccountTypeOAuth,
 		service.SchedulerOutboxEventAccountChanged, taskID, workerID,
 		service.OpenAIOAuthReauthStatusCallbackProcessing,
-		service.OpenAIOAuthReauthStatusSucceeded, service.OpenAIOAuthReauthStageSucceeded,
-		subscriptionExpiresAt)
+		taskStatus, taskStage, subscriptionExpiresAt, expectedExtra, quarantine, service.OpenAIRejectedTokenMarkerKey,
+		revision, service.SettingKeyOAuthAutoConfig, service.OpenAIRejectedTokenRetryAfterKey, pq.Array(openAIRefreshPolicyExtraKeys), expectedStatus, expectedError)
 	if err != nil {
 		return false, err
 	}

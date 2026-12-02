@@ -93,7 +93,7 @@ func (o *OpenAIWSOperationObserver) End(accountID int64, result *OpenAIForwardRe
 	if err != nil {
 		requesttiming.OperationAttemptFailed(o.ctx, "ws_turn_error")
 		var failover *UpstreamFailoverError
-		if errors.As(err, &failover) {
+		if errors.As(err, &failover) && failover.ShouldRetryNextAccount() {
 			o.retry = true
 			return
 		}

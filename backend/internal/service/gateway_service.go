@@ -823,6 +823,8 @@ type GatewayFailureReason string
 // trigger account failover. Additive metadata keeps existing composite literals
 // source-compatible and preserves their legacy retry-next-account behavior.
 type UpstreamFailoverError struct {
+	// recoveredRoute pins a validated OAuth rotation to the same routing identity.
+	recoveredRoute *openAIRecoveredHandshake
 	// QuotaRejectedBeforeExecution is set after any provisional tool receipts are restored.
 	QuotaRejectedBeforeExecution bool
 	StatusCode                   int

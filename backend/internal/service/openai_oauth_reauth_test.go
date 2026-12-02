@@ -211,7 +211,7 @@ func (b *reauthTestRuntimeBlocker) ClearAccountSchedulingBlock(accountID int64) 
 	b.clearedAccountID = accountID
 }
 
-func (u *reauthTestUpdater) ApplyOpenAIOAuthReauth(_ context.Context, taskID int64, workerID string, accountID int64, _ map[string]any, credentials, _ map[string]any) (bool, error) {
+func (u *reauthTestUpdater) ApplyOpenAIOAuthReauth(_ context.Context, taskID int64, workerID string, accountID int64, _ map[string]any, credentials, _ map[string]any, _ ...OpenAIReauthEntitlementGuard) (bool, error) {
 	if u.repo.task == nil || u.repo.task.ID != taskID || u.repo.task.AccountID != accountID || u.repo.task.WorkerID != workerID || u.repo.task.Status != OpenAIOAuthReauthStatusCallbackProcessing {
 		return false, nil
 	}

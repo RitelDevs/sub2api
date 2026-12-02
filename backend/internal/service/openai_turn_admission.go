@@ -295,8 +295,14 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 		}
 		authoritativeRead = true
 	} else {
-		if ttl := s.openAITurnAdmissionCacheTTL(); ttl > 0 && !gatewayView {
-			if cached, cachedParent, ok := s.openAITurnAdmissionCache.load(selected.ID, ttl); ok {
+		cacheTTL := s.openAITurnAdmissionCacheTTL()
+		// A rotation can narrow model access in the same transaction. Recheck
+		// these accounts even on an established connection with an old bearer.
+		if selected.IsOpenAIOAuth() && selected.GetOpenAIRefreshToken() != "" && !selected.IsOpenAIPersonalAccessToken() && !selected.IsOpenAIAgentIdentity() {
+			cacheTTL = 0
+		}
+		if cacheTTL > 0 && !gatewayView {
+			if cached, cachedParent, ok := s.openAITurnAdmissionCache.load(selected.ID, cacheTTL); ok {
 				latest, parent, authoritativeRead = cached, cachedParent, true
 			}
 		}
@@ -322,7 +328,7 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 				if err != nil || latest == nil || latest.ID != selected.ID {
 					return nil, denyOpenAITurn("latest_state_unavailable")
 				}
-				if s.openAITurnAdmissionCacheTTL() > 0 && !gatewayView {
+				if cacheTTL > 0 && !gatewayView {
 					s.openAITurnAdmissionCache.store(latest, parent)
 				}
 			}
@@ -333,6 +339,10 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 		}
 	}
 	if latest.Platform != selected.Platform || (latest.Type != selected.Type && selected.AuthConnectionID == "") {
+		return nil, denyOpenAITurn("account_binding_changed")
+	}
+	if retry := openAISameAccountRetryFromContext(ctx); retry.recoveredRoute != nil &&
+		(retry.accountID != latest.ID || retry.recoveredRoute.route != openAITurnRouteFingerprint(latest)) {
 		return nil, denyOpenAITurn("account_binding_changed")
 	}
 	// Independent AI pauses must be checked at the final send boundary as well

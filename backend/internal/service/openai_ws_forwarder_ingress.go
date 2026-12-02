@@ -648,6 +648,27 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	if account == nil {
 		return errors.New("account is nil")
 	}
+	// Meter cleanup and agent recovery below can veto a handshake retry. Deliver
+	// that attempt's callback last, with the same error the handler will receive.
+	if hooks != nil && hooks.AfterTurn != nil {
+		afterTurn := hooks.AfterTurn
+		pendingHandshake := false
+		wrapped := *hooks
+		wrapped.AfterTurn = func(turn int, result *OpenAIForwardResult, err error) {
+			var handshake *openAIWSHandshakeAccountFailover
+			if turn == 1 && result == nil && errors.As(err, &handshake) {
+				pendingHandshake = true
+				return
+			}
+			afterTurn(turn, result, err)
+		}
+		hooks = &wrapped
+		defer func() {
+			if pendingHandshake {
+				afterTurn(1, nil, returnErr)
+			}
+		}()
+	}
 	agentRecovery := newOpenAIWSAgentRecovery(s, ctx, c)
 	ctx = context.WithValue(ctx, openAIWSAgentRecoveryKey{}, agentRecovery)
 	defer agentRecovery.abort()
@@ -904,7 +925,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		hooks = &wrapped
 		defer func() {
 			if activeTurn != 0 && originalHooks.AfterTurn != nil {
-				originalHooks.AfterTurn(activeTurn, nil, errors.New("websocket turn ended before terminal event"))
+				err := errors.New("websocket turn ended before terminal event")
+				var dialErr *openAIWSDialError
+				if errors.As(returnErr, &dialErr) && dialErr.StatusCode == http.StatusUnauthorized {
+					err = returnErr
+				}
+				originalHooks.AfterTurn(activeTurn, nil, err)
 			}
 		}()
 	}
@@ -2000,6 +2026,15 @@ forwardHTTPBridge:
 		// dedicated 模式下每次获取均新建连接，避免跨会话复用残留上下文；
 		// 显式更换会话状态时可请求新建连接。
 		req.ForceNewConn = dedicatedMode || forceNewConn
+		if turn == 1 && openAIRecoveredHandshakePinned(ctx) {
+			if forcePreferredConn {
+				return nil, denyOpenAITurn("original_connection_required")
+			}
+			if err := checkOpenAIRecoveredHandshake(ctx, c, account.ID, token); err != nil {
+				return nil, err
+			}
+			req.ForceNewConn = true
+		}
 		acquireCtx, acquireCancel := context.WithTimeout(ctx, acquireTimeout)
 		proxyURL, releaseHarvest, pinErr := s.pinCodexTicketWSAcquire(acquireCtx, req.Headers, account)
 		if pinErr != nil {
@@ -3065,8 +3100,11 @@ forwardHTTPBridge:
 			nativeAcquireAttempted = true
 			acquiredLease, acquireErr := acquireTurnLease(turn, preferredConnID, forcePreferredConn, false)
 			if acquireErr != nil {
-				if turn == 1 && firstNativeAcquire && !forcePreferredConn {
-					if rejection := s.openAIWSIngressHandshakeAuthFailover(ctx, c, account, baseAcquireReq.Headers, currentPayload, acquireErr); rejection != nil {
+				if turn == 1 && firstNativeAcquire {
+					if rejection := s.openAIWSIngressHandshakeAuthFailover(ctx, c, account, baseAcquireReq.Headers, currentPayload, acquireErr, forcePreferredConn || agentTaskRecoveryTried); rejection != nil {
+						if hooks != nil && hooks.AfterTurn != nil {
+							hooks.AfterTurn(turn, nil, rejection)
+						}
 						return rejection
 					}
 				}

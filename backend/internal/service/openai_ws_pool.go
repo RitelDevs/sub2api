@@ -46,10 +46,11 @@ var (
 )
 
 type openAIWSDialError struct {
-	StatusCode      int
-	ResponseHeaders http.Header
-	ResponseBody    []byte
-	Err             error
+	rejectedTokenFingerprint string
+	StatusCode               int
+	ResponseHeaders          http.Header
+	ResponseBody             []byte
+	Err                      error
 }
 
 func (e *openAIWSDialError) Error() string {
@@ -2206,10 +2207,11 @@ func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequ
 		}
 		captureOpenAIWSHandshakeBody(ctx, responseBody, handshakeHeaders)
 		return nil, &openAIWSDialError{
-			StatusCode:      status,
-			ResponseHeaders: cloneHeader(handshakeHeaders),
-			ResponseBody:    responseBody,
-			Err:             err,
+			rejectedTokenFingerprint: openAIRejectedBearerFingerprint(status, headers),
+			StatusCode:               status,
+			ResponseHeaders:          cloneHeader(handshakeHeaders),
+			ResponseBody:             responseBody,
+			Err:                      err,
 		}
 	}
 	if conn == nil {

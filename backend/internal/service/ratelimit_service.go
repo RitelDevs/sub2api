@@ -20,6 +20,7 @@ import (
 
 // RateLimitService 处理限流和过载状态管理
 type RateLimitService struct {
+	rejectedTokenWake         chan int64
 	accountOps                *AccountOpsService
 	openAITOTP429Rotator      openAITOTP429Rotator
 	qualityTrigger            *quality5xxTrigger
@@ -110,6 +111,7 @@ const (
 // NewRateLimitService 创建RateLimitService实例
 func NewRateLimitService(accountRepo AccountRepository, usageRepo UsageLogRepository, cfg *config.Config, geminiQuotaService *GeminiQuotaService, tempUnschedCache TempUnschedCache) *RateLimitService {
 	return &RateLimitService{
+		rejectedTokenWake:  make(chan int64, 128),
 		accountRepo:        accountRepo,
 		usageRepo:          usageRepo,
 		cfg:                cfg,
@@ -582,6 +584,13 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 		}
 		// OAuth 账号在 401 错误时临时不可调度（给 token 刷新窗口）；非 OAuth 账号保持原有 SetError 行为。
 		if authAccount.Type == AccountTypeOAuth {
+			if authAccount.IsOpenAIOAuth() && !authAccount.IsOpenAIPersonalAccessToken() && !authAccount.IsOpenAIAgentIdentity() && !authAccount.IsCredentialShadow() && authAccount.GetOpenAIRefreshToken() != "" && isOpenAIRecoverableToken401(statusCode, headers, responseBody) {
+				if digest := openAIRejectedTokenFingerprintFromContext(ctx); digest != "" {
+					if repo, ok := s.accountRepo.(openAIRejectedTokenRepository); ok {
+						return s.markOpenAIRejectedAccessToken(ctx, repo, authAccount, digest)
+					}
+				}
+			}
 			// 1. 失效缓存
 			if s.tokenCacheInvalidator != nil {
 				if err := s.tokenCacheInvalidator.InvalidateToken(ctx, authAccount); err != nil {
@@ -2193,6 +2202,11 @@ func persistOpenAI429PlanType(ctx context.Context, repo AccountRepository, accou
 
 	current := strings.TrimSpace(account.GetCredential("plan_type"))
 	if strings.EqualFold(current, planType) {
+		return
+	}
+
+	if account.IsOpenAIOAuth() && !account.IsOpenAIPersonalAccessToken() && !account.IsOpenAIAgentIdentity() && !account.IsSIWCEnabled() {
+		requestOpenAIPlanVerification(ctx, repo, account, planType, time.Now())
 		return
 	}
 

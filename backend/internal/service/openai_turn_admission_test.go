@@ -27,6 +27,45 @@ func (r *turnAdmissionRepo) GetOpenAITurnAdmission(context.Context, int64) (*Acc
 	return r.account, r.parent, r.err
 }
 
+func TestOpenAITurnAdmissionRechecksPaidToFreeBeforeHTTPAndWS(t *testing.T) {
+	paid := ticketTestAccount(907)
+	paid.Credentials["refresh_token"] = "fixture-refresh"
+	paid.Credentials["plan_type"] = "pro"
+	free := cloneOpenAITurnAdmissionAccount(paid)
+	free.Credentials["access_token"] = "fixture-rotated"
+	free.Credentials["plan_type"] = "free"
+	free.Credentials["model_mapping"] = map[string]any{"gpt-6-luna": "gpt-6-luna"}
+	free.Credentials[OpenAIModelMappingModeKey] = "whitelist"
+	repo := &turnAdmissionRepo{account: free}
+	cfg := &config.Config{}
+	cfg.Gateway.Scheduling.OpenAITurnAdmissionCacheTTLSeconds = 300
+	svc := &OpenAIGatewayService{accountRepo: repo, cfg: cfg}
+	svc.openAITurnAdmissionCache.store(paid, nil)
+	for _, model := range []string{"gpt-6-astra", "gpt-6-sol"} {
+		req := httptest.NewRequest(http.MethodPost, "/responses", nil)
+		req = req.WithContext(withOpenAIFinalSendScope(req.Context(), nil, []byte(`{"model":"`+model+`"}`)))
+		_, httpErr := svc.admitOpenAIHTTPRequest(req, paid)
+		require.EqualError(t, httpErr, "request admission denied: account_binding_changed")
+		_, wsErr := svc.admitOpenAITurn(context.Background(), nil, paid, model)
+		require.EqualError(t, wsErr, "request admission denied: account_binding_changed")
+	}
+	_, err := svc.admitOpenAITurn(context.Background(), nil, free, "gpt-6-luna")
+	require.NoError(t, err)
+	require.Equal(t, 5, repo.reads)
+}
+
+func TestOpenAIHTTPRejectedBearerUsesAttemptedRequest(t *testing.T) {
+	account := ticketTestAccount(907)
+	req := httptest.NewRequest(http.MethodPost, "/responses", nil)
+	req.Header.Set("Authorization", "Bearer attempted-access-token")
+	rejected := &http.Response{StatusCode: http.StatusUnauthorized, Request: req}
+	ctx := withOpenAIRejectedAccessToken(context.Background(), account.GetOpenAIAccessToken())
+	got := withOpenAIHTTPRejectedBearer(ctx, account, rejected)
+	require.Equal(t, openAIRejectedTokenFingerprint("attempted-access-token"), openAIRejectedTokenFingerprintFromContext(got))
+	rejected.Request = nil
+	require.Empty(t, openAIRejectedTokenFingerprintFromContext(withOpenAIHTTPRejectedBearer(got, account, rejected)))
+}
+
 func TestOpenAITurnAdmissionLatestState(t *testing.T) {
 	for _, change := range []string{"disabled", "paused", "expired", "removed_group", "deleted", "db_error", "binding", "credentials", "credential_route", "platform", "cooldown", "model_block", "persisted_model_limit", "quality_isolation", "fingerprint", "ws_mode", "proxy_endpoint"} {
 		t.Run(change, func(t *testing.T) {

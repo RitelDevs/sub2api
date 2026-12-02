@@ -445,6 +445,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
 		}
 		if resp.StatusCode >= 400 {
+			ctx = withOpenAIHTTPRejectedBearer(ctx, account, resp)
 			// Peek only to identify an invalid task. Restore the body so the existing
 			// passthrough error handling sees the same response after recovery fails.
 			probeBody := s.readUpstreamErrorBody(resp)
@@ -1113,7 +1114,26 @@ func (s *OpenAIGatewayService) handleFailoverErrorResponsePassthrough(
 	if isSIWCEligibilityRejection(account, resp.StatusCode, responseBody) {
 		return writeSIWCEligibilityRejection(c, account, resp)
 	}
+	model, _, _ := extractOpenAIRequestMetaFromBody(requestBody)
+	return s.handlePassthroughAccountRejection(ctx, resp, c, account, requestBody, responseBody, model, true)
+}
+
+// A credential rejection still applies to the account when the current request must stay on it.
+func (s *OpenAIGatewayService) handlePassthroughAccountRejection(
+	ctx context.Context,
+	resp *http.Response,
+	c *gin.Context,
+	account *Account,
+	requestBody, responseBody []byte,
+	requestModel string,
+	canFailover bool,
+) error {
 	body := s.redactAgentIdentitySensitiveBody(ctx, account, responseBody)
+	canonicalModel := canonicalOpenAIAccountSchedulingModel(account, requestModel)
+	shouldDisable := s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, body, canonicalModel)
+	if !canFailover {
+		return nil
+	}
 
 	upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(body))
 	upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
@@ -1127,9 +1147,6 @@ func (s *OpenAIGatewayService) handleFailoverErrorResponsePassthrough(
 	}
 	setOpsUpstreamError(c, resp.StatusCode, upstreamMsg, upstreamDetail)
 	logOpenAIInstructionsRequiredDebug(ctx, c, account, resp.StatusCode, upstreamMsg, requestBody, body)
-	reqModel, _, _ := extractOpenAIRequestMetaFromBody(requestBody)
-	canonicalModel := canonicalOpenAIAccountSchedulingModel(account, reqModel)
-	shouldDisable := s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, body, canonicalModel)
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 		ProxyID:              opsUpstreamProxyID(account),
 		ProxyName:            opsUpstreamProxyName(account),

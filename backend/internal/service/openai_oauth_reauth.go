@@ -179,7 +179,7 @@ type OpenAIOAuthReauthTaskRecord struct {
 // in production. It performs the credential swap with an expected-value guard
 // so a concurrent admin edit cannot be overwritten by a stale re-auth task.
 type OpenAIOAuthReauthCredentialUpdater interface {
-	ApplyOpenAIOAuthReauth(ctx context.Context, taskID int64, workerID string, accountID int64, expectedCredentials, credentials, extra map[string]any) (bool, error)
+	ApplyOpenAIOAuthReauth(ctx context.Context, taskID int64, workerID string, accountID int64, expectedCredentials, credentials, extra map[string]any, guard ...OpenAIReauthEntitlementGuard) (bool, error)
 }
 
 type OpenAIOAuthReauthAccountReader interface {
@@ -1197,18 +1197,25 @@ func (s *OpenAIOAuthReauthService) applyReauthTokenInfo(ctx context.Context, rec
 	if err := s.repo.UpdateStage(ctx, taskID, record.WorkerID, OpenAIOAuthReauthStageApplyingCredentials); err != nil {
 		return s.failCallback(ctx, taskID, "re-login task state changed unexpectedly", err)
 	}
-	taskFinalized, err := s.applyCredentials(ctx, taskID, record.WorkerID, account, account.Credentials, newCredentials, extra)
+	admissionRepo, _ := s.credentialUpdater.(OpenAIRefreshEntitlementRepository)
+	decision := prepareOpenAIRefresh(ctx, admissionRepo, account, newCredentials, tokenInfo)
+	guard := OpenAIReauthEntitlementGuard{ExpectedExtra: account.Extra, ExpectedStatus: account.Status, ExpectedError: account.ErrorMessage, Quarantine: decision.quarantine, PolicyRevision: decision.revision}
+	taskFinalized, err := s.applyCredentials(ctx, taskID, record.WorkerID, account, account.Credentials, decision.credentials, extra, guard)
 	if err != nil {
 		return s.failCallback(ctx, taskID, "failed to apply new OAuth credentials", err)
 	}
 	if s.tokenCacheInvalidator != nil {
 		updatedAccount := *account
-		updatedAccount.Credentials = newCredentials
+		updatedAccount.Credentials = decision.credentials
 		if err := s.tokenCacheInvalidator.InvalidateToken(ctx, &updatedAccount); err != nil {
 			// Credentials are already durable; cache invalidation is retried by the
 			// normal token path and must not make a successful login look failed.
 			slog.Warn("openai_oauth_reauth_token_cache_invalidation_failed", "account_id", account.ID, "task_id", taskID)
 		}
+	}
+	if decision.quarantine != "" {
+		slog.Warn("openai_oauth_reauth_quarantined", "account_id", account.ID, "reason", decision.quarantine)
+		return nil, infraerrors.Conflict("OPENAI_OAUTH_REAUTH_ENTITLEMENT_REVIEW", decision.quarantine)
 	}
 	if s.runtimeBlocker != nil {
 		s.runtimeBlocker.ClearAccountSchedulingBlock(account.ID)
@@ -1250,8 +1257,8 @@ func (s *OpenAIOAuthReauthService) FailTask(ctx context.Context, taskID int64, w
 	return nil
 }
 
-func (s *OpenAIOAuthReauthService) applyCredentials(ctx context.Context, taskID int64, workerID string, account *Account, expectedCredentials, credentials, extra map[string]any) (bool, error) {
-	changed, err := s.credentialUpdater.ApplyOpenAIOAuthReauth(ctx, taskID, workerID, account.ID, expectedCredentials, credentials, extra)
+func (s *OpenAIOAuthReauthService) applyCredentials(ctx context.Context, taskID int64, workerID string, account *Account, expectedCredentials, credentials, extra map[string]any, guard ...OpenAIReauthEntitlementGuard) (bool, error) {
+	changed, err := s.credentialUpdater.ApplyOpenAIOAuthReauth(ctx, taskID, workerID, account.ID, expectedCredentials, credentials, extra, guard...)
 	if err != nil {
 		return false, err
 	}

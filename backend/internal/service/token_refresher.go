@@ -107,6 +107,12 @@ func (r *OpenAITokenRefresher) NeedsRefresh(account *Account, refreshWindow time
 	if strings.TrimSpace(account.GetOpenAIRefreshToken()) == "" {
 		return false
 	}
+	if hasOpenAIRejectedAccessToken(account) {
+		return !openAIRejectedTokenInBackoff(account)
+	}
+	if openAIPlanVerificationDue(account, time.Now()) {
+		return true
+	}
 	expiresAt := account.GetCredentialAsTime("expires_at")
 	if expiresAt == nil {
 		return account.IsRateLimited()
@@ -118,9 +124,14 @@ func (r *OpenAITokenRefresher) NeedsRefresh(account *Account, refreshWindow time
 // Refresh 执行token刷新
 // 保留原有credentials中的所有字段，只更新token相关字段
 func (r *OpenAITokenRefresher) Refresh(ctx context.Context, account *Account) (map[string]any, error) {
+	credentials, _, err := r.refreshWithEvidence(ctx, account)
+	return credentials, err
+}
+
+func (r *OpenAITokenRefresher) refreshWithEvidence(ctx context.Context, account *Account) (map[string]any, *OpenAITokenInfo, error) {
 	tokenInfo, err := r.openaiOAuthService.RefreshAccountToken(ctx, account)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// 使用服务提供的方法构建新凭证，并保留原有字段
@@ -128,5 +139,5 @@ func (r *OpenAITokenRefresher) Refresh(ctx context.Context, account *Account) (m
 	newCredentials = MergeCredentials(account.Credentials, newCredentials)
 	newCredentials = NormalizeOpenAIPersonalAccessTokenCredentials(account, tokenInfo, newCredentials)
 
-	return newCredentials, nil
+	return newCredentials, tokenInfo, nil
 }

@@ -299,8 +299,13 @@ func (h *OpenAIOAuthHandler) RefreshAccountToken(c *gin.Context) {
 	}
 	newCredentials = service.NormalizeOpenAIPersonalAccessTokenCredentials(account, tokenInfo, newCredentials)
 
+	var openAIRefresh *service.OpenAIAdminRefresh
+	if account.IsOpenAIOAuth() && !account.IsOpenAIPersonalAccessToken() && account.GetOpenAIRefreshToken() != "" {
+		openAIRefresh = &service.OpenAIAdminRefresh{Expected: account, Token: tokenInfo}
+	}
 	updatedAccount, err := h.adminService.UpdateAccount(c.Request.Context(), accountID, &service.UpdateAccountInput{
-		Credentials: newCredentials,
+		OpenAIRefresh: openAIRefresh,
+		Credentials:   newCredentials,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)

@@ -1688,6 +1688,7 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 	}
 
 	var newCredentials map[string]any
+	var openAIRefresh *service.OpenAIAdminRefresh
 
 	if account.IsOpenAI() {
 		tokenInfo, err := h.openaiOAuthService.RefreshAccountToken(ctx, account)
@@ -1699,6 +1700,9 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 			return nil, "", err
 		}
 
+		if account.IsOpenAIOAuth() && !account.IsOpenAIPersonalAccessToken() && account.GetOpenAIRefreshToken() != "" {
+			openAIRefresh = &service.OpenAIAdminRefresh{Expected: account, Token: tokenInfo}
+		}
 		newCredentials = h.openaiOAuthService.BuildAccountCredentials(tokenInfo)
 		for k, v := range account.Credentials {
 			if _, exists := newCredentials[k]; !exists {
@@ -1800,7 +1804,8 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 	}
 
 	updatedAccount, err := h.adminService.UpdateAccount(ctx, account.ID, &service.UpdateAccountInput{
-		Credentials: newCredentials,
+		OpenAIRefresh: openAIRefresh,
+		Credentials:   newCredentials,
 	})
 	if err != nil {
 		return nil, "", err
@@ -1918,13 +1923,18 @@ func (h *AccountHandler) ApplyOAuthCredentials(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	var guardedReauth *service.OpenAIAdminRefresh
+	if req.Type == service.AccountTypeOAuth {
+		guardedReauth = service.OpenAIReauthorizationRefresh(existing, req.Credentials, req.Extra)
+	}
 	req.Credentials = service.MergeCredentials(existing.Credentials, req.Credentials)
 	// Drop SSO/password residue; re-auth must leave only OAuth tokens on disk.
 	req.Credentials = service.SanitizeStoredCredentials(existing.Platform, req.Credentials)
 
 	updatedAccount, err := h.adminService.UpdateAccount(ctx, accountID, &service.UpdateAccountInput{
-		Type:        req.Type,
-		Credentials: req.Credentials,
+		OpenAIRefresh: guardedReauth,
+		Type:          req.Type,
+		Credentials:   req.Credentials,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -1963,13 +1973,15 @@ func (h *AccountHandler) ApplyOAuthCredentials(c *gin.Context) {
 		}
 	}
 
-	if cleared, clearErr := h.adminService.ClearAccountError(ctx, accountID); clearErr != nil {
-		slog.Warn("apply_oauth_credentials.clear_error_failed",
-			"account_id", accountID,
-			"err", clearErr,
-		)
-	} else if cleared != nil {
-		updatedAccount = cleared
+	if guardedReauth == nil {
+		if cleared, clearErr := h.adminService.ClearAccountError(ctx, accountID); clearErr != nil {
+			slog.Warn("apply_oauth_credentials.clear_error_failed",
+				"account_id", accountID,
+				"err", clearErr,
+			)
+		} else if cleared != nil {
+			updatedAccount = cleared
+		}
 	}
 
 	if h.tokenCacheInvalidator != nil && updatedAccount.IsOAuth() {

@@ -634,6 +634,9 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		}
 		decision.Layer = openAIAccountScheduleLayerSessionSticky
 		decision.StickySessionHit = true
+		// The previous-response owner was verified above. Preserve that pointer
+		// when the handler rebuilds the same-account credential attempt.
+		decision.StickyPreviousHit = decision.StickyPreviousHit || (retry.recoveredRoute != nil && strings.TrimSpace(req.PreviousResponseID) != "")
 		decision.SelectedAccountID = selection.Account.ID
 		decision.SelectedAccountType = selection.Account.Type
 		return selection, decision, nil

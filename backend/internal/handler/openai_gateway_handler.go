@@ -1348,7 +1348,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					accountReleaseFunc()
 				}
 			}()
-			return h.gatewayService.Forward(rpmAdmission.forwardContext(c.Request.Context(), account), c, account, attemptBody)
+			attemptCtx := rpmAdmission.forwardContext(c.Request.Context(), account)
+			attemptCtx = service.WithOpenAIHandshakeRefreshSelection(attemptCtx, scheduleDecision, forwardModel, switchCount == 0 && sameAccountRetryCount[account.ID] == 0)
+			return h.gatewayService.Forward(attemptCtx, c, account, attemptBody)
 		}()
 		if h.rejectOpenAIProcessingMemory(c, result, err, streamStarted, false) {
 			return
@@ -4393,6 +4395,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			hooks.InitialFrameArrivedAt = firstFrameArrivedAt
 			initialDispatchStarted = true
 			forwardCtx := service.WithOpenAIForwardModel(ctx, wsForwardModel, false)
+			forwardCtx = service.WithOpenAIHandshakeRefreshSelection(forwardCtx, scheduleDecision, wsForwardModel, switchCount == 0 && sameAccountRetryCount[account.ID] == 0)
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(forwardCtx, c, wsConn, account, token, wsFirstMessage, hooks)
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
@@ -4533,6 +4536,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			if service.IsOpenAITurnAdmissionError(err) {
 				releaseTurnSlots()
 				reason := "account eligibility changed; reconnect with complete context"
+				if errors.Is(err, service.ErrOpenAIWSModelUnavailable) && service.IsOpenAIModelCapabilityRejection(err) {
+					closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "requested model is unavailable on this account")
+					return
+				}
 				if errors.Is(err, service.ErrPriorityLatencyUnavailable) {
 					reason = "latency scheduling temporarily unavailable; retry after 5 seconds"
 				}
@@ -4560,6 +4567,22 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						zap.Int("upstream_status", failoverErr.StatusCode),
 						zap.Int("retry_payload_bytes", len(retryPayload)),
 					)
+				}
+				if service.IsRecoveredOpenAIHandshake(failoverErr) {
+					releaseAccountSlot()
+					if !sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], 1) {
+						closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
+						return
+					}
+					if !ensureUserSlotHeld() {
+						return
+					}
+					sameAccountRetryCount[account.ID]++
+					ctx = service.WithOpenAISameAccountRetry(ctx, account.ID, failoverErr)
+					c.Request = c.Request.WithContext(ctx)
+					// Re-enter selection and credential acquisition with the original
+					// owner pinned. The inner loop still holds the rejected bearer.
+					break
 				}
 				if waitForWSSameAccountRetry(account, failoverErr) {
 					if failoverErr.ShouldReportAccountScheduleFailure() {
@@ -5429,9 +5452,8 @@ func closeOpenAIWSFailoverExhausted(c *gin.Context, conn *coderws.Conn, failover
 			closeStatus = coderws.StatusTryAgainLater
 			writeErrorFrame = true
 		} else if failoverErr.Stage == service.GatewayFailureStageAccountAuth {
-			intendedStatus = http.StatusServiceUnavailable
+			intendedStatus, message = credentialFailoverClientResponse(failoverErr)
 			errorType = "api_error"
-			message = service.GrokCredentialUnavailableClientMessage
 			closeStatus = coderws.StatusTryAgainLater
 		} else {
 			switch failoverErr.StatusCode {

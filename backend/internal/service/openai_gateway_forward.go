@@ -95,10 +95,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
 	}
-	portable := OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
-		codexWSAnchorFromContext(ctx) == nil && openAIWSHandshakePayloadPortable(body)
-	if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(bool); ok {
-		portable = portable && original
+	portable := openAIWSAccountBound
+	if OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil {
+		portable = openAIWSPayloadPortability(body)
+		if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(openAIWSPortability); ok {
+			portable = min(portable, original)
+		}
 	}
 	ctx = context.WithValue(ctx, openAIWSHandshakeReplayKey{}, portable)
 
@@ -1611,6 +1613,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 		// Handle error response
 		if resp.StatusCode >= 400 {
+			ctx = withOpenAIHTTPRejectedBearer(ctx, account, resp)
 			respBody, errorBodyComplete := s.readUpstreamErrorBodyWithIntegrity(resp)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))

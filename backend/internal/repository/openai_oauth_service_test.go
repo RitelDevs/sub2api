@@ -359,3 +359,44 @@ func TestNewOpenAIOAuthClient_DefaultTokenURL(t *testing.T) {
 func TestOpenAIOAuthServiceSuite(t *testing.T) {
 	suite.Run(t, new(OpenAIOAuthServiceSuite))
 }
+
+func TestOpenAIRejectedTokenRefreshTransport(t *testing.T) {
+	ctx := service.WithOpenAIRefreshOutcomeGuard(context.Background())
+	t.Run("response lost after provider receives form", func(t *testing.T) {
+		received := make(chan bool, 1)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			received <- r.FormValue("refresh_token") == "loopback-refresh"
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+		}))
+		defer srv.Close()
+		_, err := (&openaiOAuthService{tokenURL: srv.URL}).RefreshToken(ctx, "loopback-refresh", "")
+		require.ErrorIs(t, err, service.ErrOpenAIRefreshOutcomeUnknown)
+		require.True(t, <-received)
+	})
+	t.Run("connection refused before writing", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		srv.Close()
+		_, err := (&openaiOAuthService{tokenURL: srv.URL}).RefreshToken(ctx, "loopback-refresh", "")
+		require.Error(t, err)
+		require.NotErrorIs(t, err, service.ErrOpenAIRefreshOutcomeUnknown)
+	})
+	t.Run("explicit retryable response", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }))
+		defer srv.Close()
+		_, err := (&openaiOAuthService{tokenURL: srv.URL}).RefreshToken(ctx, "loopback-refresh", "")
+		require.Error(t, err)
+		require.NotErrorIs(t, err, service.ErrOpenAIRefreshOutcomeUnknown)
+	})
+	t.Run("successful response without rotated bearer", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		}))
+		defer srv.Close()
+		_, err := (&openaiOAuthService{tokenURL: srv.URL}).RefreshToken(ctx, "loopback-refresh", "")
+		require.ErrorIs(t, err, service.ErrOpenAIRefreshOutcomeUnknown)
+	})
+}

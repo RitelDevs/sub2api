@@ -955,12 +955,25 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		return denied
 	}
 	ctx = latencyCtx
+	var firstArrival time.Time
+	if hooks != nil {
+		firstArrival = hooks.InitialFrameArrivedAt
+		if firstArrival.IsZero() {
+			firstArrival = hooks.InitialTurnStartedAt
+		}
+		if hooks.ObserveOperationStarted != nil {
+			hooks.ObserveOperationStarted(1, firstArrival)
+		}
+	}
 	agentTaskRecoveryTried := false
 	var upstreamConn openAIWSClientConn
 	statusCode := 0
 	var handshakeHeaders http.Header
 	for {
 		latest, admissionErr := s.admitOpenAITurn(ctx, c, account, gjson.GetBytes(firstClientMessage, "model").String(), firstClientMessage)
+		if admissionErr == nil {
+			admissionErr = checkOpenAIRecoveredHandshake(ctx, c, account.ID, token)
+		}
 		if admissionErr != nil {
 			return admissionErr
 		}
@@ -991,7 +1004,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			responseBody = handshakeErr.Body
 		}
 		captureOpenAIWSHandshakeBody(ctx, responseBody, handshakeHeaders)
-		dialErr := &openAIWSDialError{StatusCode: statusCode, ResponseHeaders: cloneHeader(handshakeHeaders), ResponseBody: responseBody, Err: err}
+		dialErr := &openAIWSDialError{rejectedTokenFingerprint: openAIRejectedBearerFingerprint(statusCode, headers), StatusCode: statusCode, ResponseHeaders: cloneHeader(handshakeHeaders), ResponseBody: responseBody, Err: err}
 		if s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidWSDialError(dialErr) && !agentTaskRecoveryTried {
 			agentTaskRecoveryTried = true
 			if recoveryErr := s.recoverAgentIdentityTask(ctx, account, account.GetCredential("task_id")); recoveryErr != nil {
@@ -1006,14 +1019,21 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			truncateOpenAIWSLogValue(err.Error(), openAIWSLogValueMaxLen),
 		)
 		s.handleOpenAIWSDialTransientFailure(ctx, account, capturedSessionModel, dialErr)
-		if rejection := s.openAIWSIngressHandshakeAuthFailover(ctx, c, account, headers, firstClientMessage, dialErr); rejection != nil {
+		if rejection := s.openAIWSIngressHandshakeAuthFailover(ctx, c, account, headers, firstClientMessage, dialErr, agentTaskRecoveryTried); rejection != nil {
+			if hooks != nil && hooks.AfterTurn != nil {
+				hooks.AfterTurn(1, nil, rejection)
+			}
 			return rejection
 		}
 		if statusCode == http.StatusTooManyRequests {
 			s.persistOpenAIWSRateLimitSignal(ctx, account, handshakeHeaders, nil, "rate_limit_exceeded", "rate_limit_error", strings.TrimSpace(err.Error()), capturedSessionModel)
 			return s.newOpenAIWSRateLimitFailoverError(account, handshakeHeaders, nil, err.Error())
 		}
-		return s.mapOpenAIWSPassthroughDialError(err, statusCode, handshakeHeaders)
+		terminalErr := s.mapOpenAIWSPassthroughDialError(err, statusCode, handshakeHeaders)
+		if statusCode == http.StatusUnauthorized && hooks != nil && hooks.AfterTurn != nil {
+			hooks.AfterTurn(1, nil, terminalErr)
+		}
+		return terminalErr
 	}
 	defer func() {
 		_ = upstreamConn.Close()
@@ -1403,6 +1423,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		},
 	}
 	// Recheck after handshake/slot waits, before the first generation write.
+	if err := checkOpenAIRecoveredHandshake(ctx, c, account.ID, token); err != nil {
+		return err
+	}
 
 	upstreamFirstMessageSent := false
 	latest, admissionErr := s.admitOpenAITurn(ctx, c, account, gjson.GetBytes(firstClientMessage, "model").String(), firstClientMessage)
@@ -1435,14 +1458,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	firstForwardAt := requesttiming.Now(ctx)
 	acceptedTurnForwardAt.Store(&firstForwardAt)
 	if hooks != nil {
-		arrival := hooks.InitialFrameArrivedAt
-		if arrival.IsZero() {
-			arrival = hooks.InitialTurnStartedAt
-		}
-		acceptedQueueArrival.Store(&arrival)
-		if hooks.ObserveOperationStarted != nil {
-			hooks.ObserveOperationStarted(1, arrival)
-		}
+		acceptedQueueArrival.Store(&firstArrival)
 	}
 	if err := agentRecovery.beginSocket(latest, pendingAgentSource, firstClientMessage, wsURL, headers, "passthrough"); err != nil {
 		cancelFirstWrite()

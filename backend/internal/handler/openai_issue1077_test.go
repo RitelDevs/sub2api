@@ -33,8 +33,15 @@ type issue1077Repo struct {
 	stateWrites []int64
 }
 
-func (r *issue1077Repo) SetError(_ context.Context, id int64, _ string) error {
+func (r *issue1077Repo) SetError(_ context.Context, id int64, message string) error {
 	r.stateWrites = append(r.stateWrites, id)
+	for i := range r.accounts {
+		if r.accounts[i].ID == id {
+			r.accounts[i].Status = service.StatusError
+			r.accounts[i].ErrorMessage = message
+			break
+		}
+	}
 	return nil
 }
 func (r *issue1077Repo) SetTempUnschedulable(_ context.Context, id int64, _ time.Time, _ string) error {
@@ -98,7 +105,8 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 		{name: "credential", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, wantB: true},
 		{name: "expired", status: 401, refusal: `{"error":{"code":"token_expired"}}`, switches: 1, wantB: true},
 		{name: "quota", status: 429, refusal: `{"error":{"type":"usage_limit_reached"}}`, switches: 1, wantB: true},
-		{name: "function", status: 401, refusal: `{"error":{"code":"token_revoked"}}`, extra: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]`, switches: 1, wantB: true},
+		{name: "function", status: 401, refusal: `{"error":{"code":"token_expired"}}`, extra: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]`, switches: 1, wantB: true},
+		{name: "function_revoked", status: 401, refusal: `{"error":{"code":"token_revoked"}}`, extra: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]`, switches: 1},
 		{name: "prewarm", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, prewarm: true, wantB: true},
 		{name: "metered", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, metered: true, wantB: true},
 		{name: "cancel_hold_unknown", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, metered: true, cancelFail: true},
@@ -351,6 +359,14 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			}
 			if tc.requestLocal || tc.name == "proxy" {
 				require.Empty(t, repo.stateWrites, "unattributed refusal must not mutate selected credential state")
+			}
+			if tc.name == "function_revoked" {
+				require.Equal(t, []int64{a.ID}, repo.stateWrites, "permanent rejection updates A exactly once")
+				require.Equal(t, service.StatusError, repo.accounts[0].Status)
+				require.Contains(t, repo.accounts[0].ErrorMessage, "Token revoked")
+				require.Equal(t, service.StatusActive, repo.accounts[1].Status)
+				require.Zero(t, bHandshakes.Load())
+				require.Zero(t, bGenerations.Load())
 			}
 			if tc.name == "bare_budget_zero" {
 				require.Equal(t, http.StatusBadGateway, rec.Code)

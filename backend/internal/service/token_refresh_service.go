@@ -72,16 +72,17 @@ type TokenRefreshService struct {
 	privacyClientFactory PrivacyClientFactory
 	proxyRepo            ProxyRepository
 
-	stopCh        chan struct{}
-	stopOnce      sync.Once
-	wg            sync.WaitGroup
-	runCtx        context.Context
-	runCancel     context.CancelFunc
-	candidateMu   sync.Mutex
-	afterID       int64
-	providerMu    sync.Mutex
-	providerGates map[string]*tokenRefreshRateGate
-	providerPools map[string]*tokenRefreshConcurrencyGate
+	rejectedTokenWake <-chan int64
+	stopCh            chan struct{}
+	stopOnce          sync.Once
+	wg                sync.WaitGroup
+	runCtx            context.Context
+	runCancel         context.CancelFunc
+	candidateMu       sync.Mutex
+	afterID           int64
+	providerMu        sync.Mutex
+	providerGates     map[string]*tokenRefreshRateGate
+	providerPools     map[string]*tokenRefreshConcurrencyGate
 
 	// Test-only duration seam; production uses TokenRefreshConfig seconds.
 	attemptTimeoutOverride time.Duration
@@ -255,6 +256,8 @@ func (s *TokenRefreshService) refreshLoop() {
 		select {
 		case <-ticker.C:
 			s.processRefreshContext(ctx)
+		case id := <-s.rejectedTokenWake:
+			s.refreshRejectedToken(ctx, id)
 		case <-ctx.Done():
 			return
 		case <-s.stopCh:
@@ -308,22 +311,27 @@ type rateLimitedOAuthRefreshExecutor struct {
 }
 
 func (e *rateLimitedOAuthRefreshExecutor) Refresh(ctx context.Context, account *Account) (map[string]any, error) {
+	credentials, _, err := e.refreshWithEvidence(ctx, account)
+	return credentials, err
+}
+
+func (e *rateLimitedOAuthRefreshExecutor) refreshWithEvidence(ctx context.Context, account *Account) (map[string]any, *OpenAITokenInfo, error) {
 	if e == nil || e.OAuthRefreshExecutor == nil {
-		return nil, errors.New("OAuth refresh executor is not configured")
+		return nil, nil, errors.New("OAuth refresh executor is not configured")
 	}
 	release := func() {}
 	if e.acquireRate != nil {
 		var err error
 		release, err = e.acquireRate(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	defer release()
 	if err := refreshContextErr(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return e.OAuthRefreshExecutor.Refresh(ctx, account)
+	return refreshWithOpenAIEvidence(ctx, e.OAuthRefreshExecutor, account)
 }
 
 func newTokenRefreshRateGate(qps int) *tokenRefreshRateGate {
@@ -910,8 +918,9 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 			if err == nil {
 				err = refreshContextErr(attemptCtx)
 			}
+			var freshInfo *OpenAITokenInfo
 			if err == nil {
-				newCredentials, err = refresher.Refresh(attemptCtx, account)
+				newCredentials, freshInfo, err = refreshWithOpenAIEvidence(attemptCtx, refresher, account)
 			}
 			if releaseRate != nil {
 				releaseRate()
@@ -919,7 +928,7 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 			attemptTimedOut := errors.Is(refreshContextErr(attemptCtx), context.DeadlineExceeded) && refreshContextErr(ctx) == nil
 			if err == nil && hasOpenAIRefreshCredentials(attemptedAccount, newCredentials) {
 				var durableAccount *Account
-				durableAccount, credentialsPersisted, err = persistOpenAIRefreshCredentials(attemptCtx, s.accountRepo, attemptedAccount, newCredentials)
+				durableAccount, credentialsPersisted, err = persistOpenAIRefreshCredentials(attemptCtx, s.accountRepo, attemptedAccount, newCredentials, freshInfo)
 				if err == nil {
 					account = durableAccount
 					if !credentialsPersisted {
@@ -957,7 +966,7 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 				s.postRefreshStateSyncWithCleanup(ctx, account)
 			}
 		}
-		if shortCircuit {
+		if shortCircuit || errors.Is(err, errOpenAIRejectedTokenPending) {
 			return err
 		}
 
@@ -1238,6 +1247,11 @@ func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *A
 
 func (s *TokenRefreshService) grokRefreshClearsTempUnschedulable(ctx context.Context, account *Account) bool {
 	if account == nil || account.TempUnschedulableUntil == nil || !time.Now().Before(*account.TempUnschedulableUntil) {
+		return false
+	}
+	// The OpenAI credential CAS releases only its own rejection marker after
+	// entitlement checks. A later manual or quality cooldown belongs to its writer.
+	if account.IsOpenAIOAuth() && !account.IsOpenAIPersonalAccessToken() && !account.IsOpenAIAgentIdentity() && !account.IsCredentialShadow() {
 		return false
 	}
 	if account.Platform != PlatformGrok {

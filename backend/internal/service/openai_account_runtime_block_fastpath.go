@@ -279,11 +279,17 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 	if s.rateLimitService == nil {
 		return false
 	}
+	// The version-checked credential hold is released in the rotation CAS.
+	// A second runtime hold here could be written after that release.
+	var versionedCredentialHold bool
+	if statusCode == http.StatusUnauthorized {
+		stateCtx = context.WithValue(stateCtx, openAIRejectedTokenDispositionKey{}, &versionedCredentialHold)
+	}
 	shouldDisable = s.rateLimitService.handleUpstreamErrorAfterStreakReset(stateCtx, account, statusCode, headers, responseBody)
 	tempModel := tempUnschedulableModel(stateCtx, nil)
 	modelTempMatched := tempModel != "" && tempUnschedRulesApply(account, statusCode, responseBody, tempModel) &&
 		len(matchTempUnschedulableRules(account, statusCode, responseBody)) > 0
-	if shouldDisable && !modelTempMatched {
+	if shouldDisable && !modelTempMatched && !versionedCredentialHold {
 		s.BlockAccountScheduling(account, time.Time{}, "upstream_disable")
 	}
 	// Pool-mode retryable upstream errors are already bounded by the request-local

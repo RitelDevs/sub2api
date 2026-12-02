@@ -48,7 +48,8 @@
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retry') }}
             </button>
-<MoreActions v-if="row.payment_type !== 'squarespace' && ['REFUND_REQUESTED', 'REFUND_FAILED', 'REFUND_PENDING', 'COMPLETED', 'PARTIALLY_REFUNDED'].includes(row.status)">            <template v-if="row.payment_type !== 'squarespace' && row.status === 'REFUND_REQUESTED'">
+            <MoreActions v-if="row.payment_type !== 'squarespace' && ['REFUND_REQUESTED', 'REFUND_FAILED', 'REFUNDING', 'REFUND_PENDING', 'COMPLETED', 'PARTIALLY_REFUNDED'].includes(row.status)">
+            <template v-if="row.payment_type !== 'squarespace' && row.status === 'REFUND_REQUESTED'">
               <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ creditedAmountSymbol }}{{ formatDisplayAmount(row.refund_amount, 2) }}</span>
               <button @click="openRefundDialog(row)" class="theme-action-button inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium">
                 <Icon name="check" size="sm" />
@@ -59,9 +60,9 @@
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retryRefund') }}
             </button>
-            <button v-else-if="row.payment_type !== 'squarespace' && row.status === 'REFUND_PENDING'" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)" class="theme-action-button inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-60">
+            <button v-else-if="row.status === 'REFUNDING' || row.status === 'REFUND_PENDING'" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)" class="theme-action-button inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-60">
               <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
-              {{ t('payment.admin.queryRefundStatus') }}
+              {{ t(row.status === 'REFUNDING' ? 'payment.admin.resumeRefund' : 'payment.admin.queryRefundStatus') }}
             </button>
             <button v-else-if="row.payment_type !== 'squarespace' && row.payment_type !== 'balance' && (row.status === 'COMPLETED' || row.status === 'PARTIALLY_REFUNDED')" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
               <Icon name="dollar" size="sm" />
@@ -237,6 +238,7 @@ const statusFilterOptions = computed(() => [
   { value: 'FAILED', label: t('payment.status.failed') },
   { value: 'REFUNDED', label: t('payment.status.refunded') },
   { value: 'REFUND_REQUESTED', label: t('payment.status.refund_requested') },
+  { value: 'REFUNDING', label: t('payment.status.refunding') },
   { value: 'REFUND_PENDING', label: t('payment.status.refund_pending') },
   { value: 'REFUND_FAILED', label: t('payment.status.refund_failed') },
 ])
@@ -332,6 +334,7 @@ function handleRefund(data: { amount: number; reason: string; deduct_balance: bo
 }
 
 async function handleQueryRefund(order: PaymentOrder) {
+  if (refundQueryingIds.value.has(order.id)) return
   refundQueryingIds.value = new Set(refundQueryingIds.value).add(order.id)
   try {
     const res = await adminPaymentAPI.queryRefund(order.id)

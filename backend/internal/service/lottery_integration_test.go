@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"sync"
@@ -28,6 +30,15 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
+
+type lotteryRefundConfig struct {
+	payment.LoadBalancer
+	endpoint string
+}
+
+func (c lotteryRefundConfig) GetInstanceConfig(context.Context, int64) (map[string]string, error) {
+	return map[string]string{"pid": "fixture", "pkey": "fixture", "apiBase": c.endpoint, "notifyUrl": "http://localhost/notify", "returnUrl": "http://localhost/return"}, nil
+}
 
 type lotteryFixture struct {
 	c     *dbent.Client
@@ -497,8 +508,17 @@ func TestLotteryPostgres(t *testing.T) {
 		require.NoError(t, e)
 		_, e = admin.UpdateUserBalance(opctx, f.uid, 100, "set", "")
 		require.NoError(t, e)
-		payments := service.ProvidePaymentService(c, payment.NewRegistry(), nil, redeem, f.subs, nil, f.users, nil, nil, nil, nil, nil, f.s)
-		order, e := c.PaymentOrder.Create().SetUserID(f.uid).SetUserEmail("lottery@test.invalid").SetUserName("Test").SetAmount(150).SetPayAmount(100).SetRechargeCode(fmt.Sprintf("lottery-pay-%d", f.uid)).SetOutTradeNo(fmt.Sprintf("lottery-order-%d", f.uid)).SetPaymentType("alipay").SetPaymentTradeNo("").SetStatus(service.OrderStatusPaid).SetOrderType(payment.OrderTypeBalance).SetClientIP("127.0.0.1").SetSrcHost("localhost").SetExpiresAt(time.Now().Add(time.Hour)).Save(ctx)
+		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("act") != "refund" {
+				http.Error(w, "unexpected route", http.StatusBadRequest)
+				return
+			}
+			fmt.Fprint(w, `{"code":1}`)
+		}))
+		defer gateway.Close()
+		inst := c.PaymentProviderInstance.Create().SetName("lottery-test-refund").SetProviderKey(payment.TypeEasyPay).SetConfig("{}").SetSupportedTypes("alipay").SetEnabled(true).SetRefundEnabled(true).SaveX(ctx)
+		payments := service.ProvidePaymentService(c, payment.NewRegistry(), lotteryRefundConfig{endpoint: gateway.URL}, redeem, f.subs, nil, f.users, nil, nil, nil, nil, nil, f.s)
+		order, e := c.PaymentOrder.Create().SetUserID(f.uid).SetUserEmail("lottery@test.invalid").SetUserName("Test").SetAmount(150).SetPayAmount(100).SetRechargeCode(fmt.Sprintf("lottery-pay-%d", f.uid)).SetOutTradeNo(fmt.Sprintf("lottery-order-%d", f.uid)).SetPaymentType("alipay").SetProviderInstanceID(strconv.FormatInt(inst.ID, 10)).SetPaymentTradeNo("lottery-trade").SetStatus(service.OrderStatusPaid).SetOrderType(payment.OrderTypeBalance).SetClientIP("127.0.0.1").SetSrcHost("localhost").SetExpiresAt(time.Now().Add(time.Hour)).Save(ctx)
 		require.NoError(t, e)
 		require.NoError(t, payments.ExecuteBalanceFulfillment(ctx, order.ID))
 		require.NoError(t, payments.ExecuteBalanceFulfillment(ctx, order.ID))
@@ -518,14 +538,14 @@ func TestLotteryPostgres(t *testing.T) {
 		require.EqualValues(t, 3, f.view(t, p.ID).Available)
 		completed, e := c.PaymentOrder.Get(ctx, order.ID)
 		require.NoError(t, e)
-		refund, e := payments.ExecuteRefund(ctx, &service.RefundPlan{OrderID: order.ID, Order: completed, RefundAmount: 100, BalanceToDeduct: 100, DeductionType: payment.DeductionTypeBalance})
+		refund, e := payments.ExecuteRefund(ctx, &service.RefundPlan{OrderID: order.ID, Order: completed, RefundAmount: 100, GatewayAmount: 66.67, BalanceToDeduct: 100, DeductionType: payment.DeductionTypeBalance})
 		require.NoError(t, e)
 		require.True(t, refund.Success)
 		require.EqualValues(t, 2, f.view(t, p.ID).Available)
 		u, e = c.User.Get(ctx, f.uid)
 		require.NoError(t, e)
 		require.Equal(t, float64(190), u.Balance)
-		_, e = payments.ExecuteRefund(ctx, &service.RefundPlan{OrderID: order.ID, Order: completed, RefundAmount: 100, BalanceToDeduct: 100, DeductionType: payment.DeductionTypeBalance})
+		_, e = payments.ExecuteRefund(ctx, &service.RefundPlan{OrderID: order.ID, Order: completed, RefundAmount: 100, GatewayAmount: 66.67, BalanceToDeduct: 100, DeductionType: payment.DeductionTypeBalance})
 		require.Error(t, e)
 		require.EqualValues(t, 2, f.view(t, p.ID).Available)
 	})

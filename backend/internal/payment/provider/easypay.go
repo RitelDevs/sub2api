@@ -530,8 +530,14 @@ func (e *EasyPay) Refund(ctx context.Context, req payment.RefundRequest) (*payme
 			if firstErr == nil {
 				firstErr = err
 			}
-			if i+1 < len(attempts) && isEasyPayRefundOrderNotFound(err) {
+			// A fallback identifier is safe only after the gateway explicitly
+			// rejects the first identifier. Transport and parse errors are ambiguous.
+			var rejection *easyPayRefundRejection
+			if errors.As(err, &rejection) && i+1 < len(attempts) && isEasyPayRefundOrderNotFound(rejection) {
 				continue
+			}
+			if req.AttemptID != "" && rejection != nil {
+				return &payment.RefundResponse{Status: payment.ProviderStatusFailed}, nil
 			}
 			return nil, err
 		}
@@ -571,16 +577,21 @@ func cloneStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-func isEasyPayRefundOrderNotFound(err error) bool {
-	if err == nil {
-		return false
+type easyPayRefundRejection struct {
+	message string
+	status  int
+}
+
+func (e *easyPayRefundRejection) Error() string {
+	return fmt.Sprintf("easypay refund failed (HTTP %d): %s", e.status, e.message)
+}
+
+func isEasyPayRefundOrderNotFound(err *easyPayRefundRejection) bool {
+	switch strings.ToLower(strings.TrimRight(err.message, ".!。！")) {
+	case "订单编号不存在", "订单不存在", "order not found", "order does not exist":
+		return true
 	}
-	msg := err.Error()
-	lower := strings.ToLower(msg)
-	return strings.Contains(msg, "订单编号不存在") ||
-		strings.Contains(msg, "订单不存在") ||
-		strings.Contains(lower, "order not found") ||
-		strings.Contains(lower, "not exist")
+	return false
 }
 
 func parseEasyPayRefundResponse(status int, body []byte, successCode int) error {
@@ -611,6 +622,9 @@ func parseEasyPayRefundResponse(status int, body []byte, successCode int) error 
 		msg := strings.TrimSpace(resp.Msg)
 		if msg == "" {
 			msg = summary
+		}
+		if easyPayResponseCodeIsSuccess(resp.Code, -1) || easyPayResponseCodeIsSuccess(resp.Code, 1-successCode) {
+			return &easyPayRefundRejection{message: msg, status: status}
 		}
 		return fmt.Errorf("easypay refund failed (HTTP %d): %s", status, msg)
 	}

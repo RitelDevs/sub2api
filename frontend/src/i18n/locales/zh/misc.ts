@@ -467,6 +467,7 @@ export default {
       confirmRefund: '确认退款',
       refundSuccess: '退款成功',
       refundPending: '退款处理中，待网关确认',
+      resumeRefund: '继续处理退款',
       queryRefundStatus: '查询退款状态',
       refundInfo: '退款信息',
       refundEnabled: '允许退款',

@@ -180,6 +180,20 @@ func TestEasyPayRefundResponseErrors(t *testing.T) {
 	}
 }
 
+func TestEasyPayTrackedRefundDoesNotResubmitOnAmbiguousResponse(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		http.Error(w, "upstream order not found", http.StatusBadGateway)
+	}))
+	defer server.Close()
+	provider := newTestEasyPay(t, server.URL)
+	_, err := provider.Refund(context.Background(), payment.RefundRequest{AttemptID: "ff4d329c37744be3bf8966841fd34559", OrderID: "order-1", TradeNo: "trade-1", Amount: "1.50"})
+	if err == nil || requests != 1 {
+		t.Fatalf("expected one failed submission, got %d request(s), error %v", requests, err)
+	}
+}
+
 func TestEasyPayRefundSuccessCode(t *testing.T) {
 	t.Parallel()
 

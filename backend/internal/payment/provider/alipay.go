@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -27,8 +26,6 @@ const (
 	alipayErrTradeNotExist = "ACQ.TRADE_NOT_EXIST"
 	alipayRefundStatusSucc = "REFUND_SUCCESS"
 	alipayRefundRequestSep = "-refund-"
-	// 支付宝提示退款发起后过早查询可能查不到、之后又处理成功；超过该时长仍无记录才判定失败。
-	alipayRefundQueryNotFoundGrace = 10 * time.Minute
 )
 
 var (
@@ -348,7 +345,10 @@ func (a *Alipay) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 		return nil, err
 	}
 
-	outRequestNo := fmt.Sprintf("%s%s%s", req.OrderID, alipayRefundRequestSep, alipayRefundRequestNoSuffix(req.Amount))
+	outRequestNo := req.AttemptID
+	if outRequestNo == "" {
+		outRequestNo = req.OrderID + alipayRefundRequestSep + alipayRefundRequestNoSuffix(req.Amount)
+	}
 	result, err := alipayTradeRefund(ctx, client, alipay.TradeRefund{
 		OutTradeNo:   req.OrderID,
 		RefundAmount: req.Amount,
@@ -362,8 +362,16 @@ func (a *Alipay) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 		return nil, fmt.Errorf("alipay TradeRefund: empty response")
 	}
 
+	if result.IsFailure() {
+		return nil, fmt.Errorf("alipay TradeRefund: %w", result.Error)
+	}
+	if result.OutTradeNo != req.OrderID || !alipayRefundTradeMatches(req.OrderID, req.TradeNo, result.TradeNo) {
+		return nil, fmt.Errorf("alipay refund: order mismatch")
+	}
 	refundStatus := payment.ProviderStatusPending
-	if result.FundChange == alipayFundChangeYes {
+	// refund_fee can include earlier refunds. Query the original out_request_no
+	// when the synchronous receipt does not prove this amount.
+	if alipayRefundAmountMatches(req.Amount, result.RefundFee) && result.FundChange == alipayFundChangeYes {
 		refundStatus = payment.ProviderStatusSuccess
 	}
 
@@ -386,13 +394,29 @@ func alipayRefundRequestNoSuffix(amount string) string {
 	return normalized
 }
 
-// QueryRefund 通过 alipay.trade.fastpay.refund.query 查询退款终态。refund_status 为 REFUND_SUCCESS
-// 表示成功；退款发起超过宽限期仍查不到记录表示支付宝未受理或退款失败；其余情况视为仍在处理中。
+func alipayRefundTradeMatches(orderID, tradeNo, returned string) bool {
+	// Some orders only have the merchant order number until notification.
+	return tradeNo == "" || tradeNo == orderID || tradeNo == returned
+}
+
+func alipayRefundAmountMatches(expected, returned string) bool {
+	expectedFen, err := payment.YuanToFen(expected)
+	returnedFen, returnErr := payment.YuanToFen(returned)
+	return err == nil && returnErr == nil && expectedFen > 0 && expectedFen == returnedFen
+}
+
+// QueryRefund looks up the merchant refund reference submitted for this attempt.
 func (a *Alipay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
 	orderID := strings.TrimSpace(req.OrderID)
 	outRequestNo := strings.TrimSpace(req.RefundID)
 	// 旧版本把支付宝交易号记为 RefundID，无法据此查询退款请求，只能人工核实。
-	if orderID == "" || !strings.HasPrefix(outRequestNo, orderID+alipayRefundRequestSep) {
+	if req.AttemptID != "" {
+		if outRequestNo != "" && outRequestNo != req.AttemptID {
+			return nil, fmt.Errorf("alipay query refund: refund reference mismatch")
+		}
+		outRequestNo = req.AttemptID
+	}
+	if orderID == "" || (req.AttemptID == "" && !strings.HasPrefix(outRequestNo, orderID+alipayRefundRequestSep)) {
 		return nil, infraerrors.BadRequest("REFUND_QUERY_UNSUPPORTED", "this refund was issued without a queryable refund request number; please verify manually")
 	}
 	client, err := a.getClient()
@@ -415,19 +439,14 @@ func (a *Alipay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest
 		return nil, fmt.Errorf("alipay query refund: %w", result.Error)
 	}
 
+	if result.OutRequestNo != outRequestNo || result.OutTradeNo != orderID || !alipayRefundTradeMatches(orderID, req.TradeNo, result.TradeNo) || !alipayRefundAmountMatches(req.Amount, result.RefundAmount) {
+		return nil, fmt.Errorf("alipay query refund: missing or mismatched refund record")
+	}
 	status := payment.ProviderStatusPending
-	switch {
-	case strings.TrimSpace(result.RefundStatus) == alipayRefundStatusSucc:
+	if result.RefundStatus == alipayRefundStatusSucc {
 		status = payment.ProviderStatusSuccess
-	case strings.TrimSpace(result.OutRequestNo) == "" && strings.TrimSpace(result.RefundAmount) == "" &&
-		alipayRefundAbsenceIsFinal(req.RequestedAt, time.Now()):
-		status = payment.ProviderStatusFailed
 	}
 	return &payment.RefundResponse{RefundID: outRequestNo, Status: status}, nil
-}
-
-func alipayRefundAbsenceIsFinal(requestedAt, now time.Time) bool {
-	return !requestedAt.IsZero() && now.Sub(requestedAt) >= alipayRefundQueryNotFoundGrace
 }
 
 // CancelPayment closes a pending trade on Alipay.

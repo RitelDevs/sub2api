@@ -115,13 +115,13 @@ func (s *RateLimitService) UpdateGatewayBorrowPolicyFromProbe(ctx context.Contex
 	}
 	for model, r := range o.ModelResults {
 		_, off := r.CheckedAt.Zone()
-		solLow := accountMode && model == gatewayBorrowSolLowModel
-		if !solLow && accountMode && (model != "gpt-6-astra" || r.ReasoningEffort != "medium") {
+		lowProbe := accountMode && gatewayBorrowLowProbeModel(model)
+		if !lowProbe && accountMode && (model != "gpt-6-astra" || r.ReasoningEffort != "medium") {
 			return result, invalidGatewayBorrowPolicy()
 		}
 		validProbe := gatewayBorrowCanonicalModel(model) && r.Algorithm == GatewayBorrowCandyAlgorithm && r.PromptSHA256 == GatewayBorrowCandyPromptSHA256 && r.ExpectedAnswer == "21" && slices.Contains([]string{"low", "medium", "high", "xhigh"}, r.ReasoningEffort)
-		if solLow {
-			validProbe = validGatewayBorrowSolLowResult(r)
+		if lowProbe {
+			validProbe = validGatewayBorrowLowProbeResult(r)
 		}
 		if !validProbe || r.Model != model || !gatewayBorrowRunPattern.MatchString(r.RunID) || r.CheckedAt.IsZero() || off != 0 || r.CheckedAt.After(now.Add(30*time.Second)) || r.Total < 1 || r.Total > 4 || r.Correct < 0 || r.Correct > r.Total {
 			return result, invalidGatewayBorrowPolicy()

@@ -92,6 +92,56 @@ func TestGatewayBorrowSolLowConfirmation(t *testing.T) {
 	require.Equal(t, "healthy", q.State)
 }
 
+func TestGatewayBorrowAstraCandyMigratesAndRefreshes(t *testing.T) {
+	now := time.Now().UTC()
+	a, old := accountQualityFixture(now.Add(-time.Minute), "healthy")
+	old["model"] = gatewayBorrowSolLowModel
+	old["reasoning_effort"] = "low"
+	old["expected_answer"] = "\u5927\u72d7"
+	old["algorithm"] = gatewayBorrowSolLowAlgorithm
+	old["prompt_sha256"] = gatewayBorrowSolLowPromptSHA256
+	r := GatewayBorrowModelResult{
+		Model: gatewayBorrowAstraCandyModel, ReasoningEffort: "low", ExpectedAnswer: "21",
+		Algorithm: GatewayBorrowCandyAlgorithm, PromptSHA256: GatewayBorrowCandyPromptSHA256,
+		State: "healthy", Total: 4, Correct: 3, CheckedAt: now, RunID: "20261205T200000Z-test",
+	}
+	o := GatewayBorrowPolicyObservation{PolicyMode: GatewayBorrowAccountQualityMode, ObservedAt: now,
+		CredentialSHA256: GatewayBorrowCredentialSHA256(a.Credentials), ExpectedPolicy: GatewayBorrowPolicyProjection(a.Extra),
+		BorrowModels: []string{}, ModelResults: map[string]GatewayBorrowModelResult{r.Model: r}}
+	repo := &borrowPolicyServiceRepo{}
+	svc := &RateLimitService{accountRepo: repo}
+	_, err := svc.UpdateGatewayBorrowPolicyFromProbe(context.Background(), 1, o)
+	require.NoError(t, err)
+	require.Equal(t, 1, repo.calls)
+	bad := r
+	bad.PromptSHA256 = gatewayBorrowSolLowPromptSHA256
+	o.ModelResults[r.Model] = bad
+	_, err = svc.UpdateGatewayBorrowPolicyFromProbe(context.Background(), 1, o)
+	require.Error(t, err)
+	single := r
+	single.Total, single.Correct = 1, 1
+	o.ModelResults[r.Model] = single
+	_, reason, err := BuildGatewayBorrowPolicyUpdates(a.Extra, o)
+	require.NoError(t, err)
+	require.Equal(t, "single_probe_requires_matching_classification", reason)
+	o.ModelResults[r.Model] = r
+	updates, reason, err := BuildGatewayBorrowPolicyUpdates(a.Extra, o)
+	require.NoError(t, err)
+	require.Equal(t, "account_quality_applied", reason)
+	for key, value := range updates {
+		a.Extra[key] = value
+	}
+	q, ok := GatewayBorrowAccountQuality(a, now, time.Hour)
+	require.True(t, ok)
+	require.Equal(t, 4, q.Total)
+	single.CheckedAt = now.Add(time.Second)
+	o.ModelResults[r.Model] = single
+	updates, reason, err = BuildGatewayBorrowPolicyUpdates(a.Extra, o)
+	require.NoError(t, err)
+	require.Equal(t, "account_quality_applied", reason)
+	require.Equal(t, float64(4), updates["quality_candy"].(map[string]any)["total"])
+}
+
 func accountQualityFixture(now time.Time, state string) (*Account, map[string]any) {
 	correct := 1
 	if state == "healthy" {

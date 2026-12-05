@@ -91,7 +91,12 @@ def sampling_classification(account, model, reasoning, answer):
     """Historical confirmation selects 1+3 sampling; it never admits a source."""
     extra = account.get('extra') or {}
     account_mode = extra.get('openai_gateway_borrow_quality_mode') == QUALITY_MODE
-    prior = previous_record(account, model, fresh=not account_mode)
+    if model in (candy.SOL_LOW_MODEL, candy.ASTRA_CANDY_MODEL):
+        if not account_mode:
+            return None
+        prior = extra.get('quality_candy')
+    else:
+        prior = previous_record(account, model, fresh=not account_mode)
     if not matching_classification(account, prior, model, reasoning, answer, fresh=not account_mode):
         return None
     if account_mode:
@@ -130,10 +135,13 @@ def reusable_classification(account, reasoning, answer, run_id):
 
 
 def classified(prior, model, reasoning, answer):
+    sol_low = model == candy.SOL_LOW_MODEL
+    algorithm = candy.SOL_LOW_ALGORITHM if sol_low else candy.ALGORITHM
+    prompt_sha = candy.SOL_LOW_PROMPT_SHA256 if sol_low else candy.PROMPT_SHA256
     return bool(isinstance(prior, dict) and type(prior.get('version')) is int and prior['version'] == 1
         and re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-[-_a-zA-Z0-9]{1,64}', str(prior.get('run_id') or ''))
-        and prior.get('algorithm') == candy.ALGORITHM
-        and prior.get('prompt_sha256') == candy.PROMPT_SHA256 and prior.get('model') == model
+        and prior.get('algorithm') == algorithm
+        and prior.get('prompt_sha256') == prompt_sha and prior.get('model') == model
         and prior.get('reasoning_effort') == reasoning and prior.get('expected_answer') == answer
         and type(prior.get('total')) is int and prior['total'] == 4 and type(prior.get('correct')) is int
         and 0 <= prior['correct'] <= 4
@@ -192,7 +200,7 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
         result.update(state='inconclusive', action='preserve', total=0, correct=0,
                       checked_at=candy.utcnow(), skipped=skip_reason)
         return result
-    if model not in DETECTION_MODELS or not model_supported(account, model):
+    if model not in (*DETECTION_MODELS, candy.SOL_LOW_MODEL, candy.ASTRA_CANDY_MODEL) or not model_supported(account, model):
         result.update(state='inconclusive', action='preserve', total=0, correct=0,
                       checked_at=candy.utcnow(), skipped='unsupported_model')
         return result
@@ -222,7 +230,7 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
             # Remaining attempts cannot establish a classification, so stop.
             result['stopped'] = 'incomplete_native_sample'
             break
-        if target == 1 and sample['class'] in ('healthy', 'degraded') and sample['class'] != previous:
+        if target == 1 and sample['class'] != previous:
             target = 4
     complete = all(s['class'] != 'inconclusive' for s in result['samples'])
     result.update(total=len(result['samples']), correct=sum(s['class'] == 'healthy' for s in result['samples']),
@@ -234,9 +242,11 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
 
 
 def evidence(result):
+    sol_low = result['model'] == candy.SOL_LOW_MODEL
     return {key: result[key] for key in ('state', 'model', 'reasoning_effort', 'expected_answer',
                                        'correct', 'total', 'checked_at', 'run_id')} | {
-        'algorithm': candy.ALGORITHM, 'prompt_sha256': candy.PROMPT_SHA256}
+        'algorithm': candy.SOL_LOW_ALGORITHM if sol_low else candy.ALGORITHM,
+        'prompt_sha256': candy.SOL_LOW_PROMPT_SHA256 if sol_low else candy.PROMPT_SHA256}
 
 
 def legacy_borrow_seed(account):
@@ -257,13 +267,20 @@ def legacy_borrow_seed(account):
 def desired_borrow(account, results):
     models = set((account.get('extra') or {}).get('openai_gateway_borrow_models') or legacy_borrow_seed(account))
     for result in results:
-        if (result.get('model') not in DETECTION_MODELS
+        if (result.get('model') not in (*DETECTION_MODELS, candy.SOL_LOW_MODEL, candy.ASTRA_CANDY_MODEL)
                 or result['state'] not in ('healthy', 'degraded')
-                or not (complete_native(result) or result.get('action') == 'reuse_classification')):
+                or not (complete_native(result, allow_overload=True) or result.get('action') == 'reuse_classification')):
             continue
-        # Account quality is controlled by Astra, including the legacy Sol alias.
+        # A completed probe controls all models covered by the account policy.
         return list(BORROW_MODELS) if result['state'] == 'degraded' else []
     return sorted(models)
+
+
+def initial_configuration(account):
+    # The existing initial-ready API compares these persisted fields atomically.
+    return {field: account.get(field) for field in ('concurrency', 'load_factor', 'priority')} | {
+        'group_ids': sorted(set(account.get('group_ids') or [])),
+        'model_mapping': (account.get('credentials') or {}).get('model_mapping')}
 
 
 def apply_account(account, results, key, backup_dir):
@@ -273,13 +290,44 @@ def apply_account(account, results, key, backup_dir):
         return {'id': account_id, 'applied': False, 'skipped': 'concurrent_policy_change'}
     if current.get('status') != 'active' or current.get('schedulable') is not True:
         return {'id': account_id, 'applied': False, 'skipped': 'paused_or_inactive'}
-    completed = [r for r in results if r.get('model') in DETECTION_MODELS
-                 and r['state'] in ('healthy', 'degraded') and complete_native(r)]
+    completed = [r for r in results if r.get('model') in (*DETECTION_MODELS, candy.SOL_LOW_MODEL, candy.ASTRA_CANDY_MODEL)
+                 and r['state'] in ('healthy', 'degraded') and complete_native(r, allow_overload=True)]
     reused = [r for r in results if r.get('model') in DETECTION_MODELS
               and r.get('action') == 'reuse_classification']
     if not completed and not reused:
         return {'id': account_id, 'applied': False, 'skipped': 'incomplete_probe_set'}
+    extra = account.get('extra') or {}
+    pending = (extra.get('openai_gateway_borrow_quality_mode') == QUALITY_MODE
+               and extra.get('openai_gateway_borrow_quality_pending') is True)
+    if pending and extra.get('openai_gateway_borrow_initial_ready') is not True:
+        return {'id': account_id, 'applied': False, 'skipped': 'initial_defaults_pending'}
+    if pending and initial_configuration(current) != initial_configuration(account):
+        return {'id': account_id, 'applied': False, 'skipped': 'initial_configuration_changed_during_probe'}
     candy.legacy.save_private(backup_dir / f'account-{account_id}.borrow-before.json', current)
+    if pending:
+        # Ready is a completed defaults barrier, not a permanent freeze on user
+        # edits. Re-observe the SAME configuration used for this fresh sample
+        # round; the API retains its row-lock, identity and configuration CAS.
+        ready_body = {'observed_at': candy.utcnow(), 'expected_proxy_id': account.get('proxy_id'),
+            'credential_sha256': identity(account)['credential_sha256'],
+            'expected_policy': owned_policy(account), 'expected_config': initial_configuration(account)}
+        ready = candy.legacy.admin('POST', f'/admin/accounts/{account_id}/gateway-borrow-initial-ready', key, ready_body)
+        if ready.get('id') != account_id:
+            raise RuntimeError('initial readiness response identity mismatch')
+        if not ready.get('applied') and ready.get('reason') != 'unchanged':
+            return {'id': account_id, 'applied': False, 'skipped': ready.get('reason', 'initial_readiness_not_confirmed')}
+        after = candy.legacy.admin('GET', f'/admin/accounts/{account_id}', key)
+        expected_policy = owned_policy(account)
+        expected_policy['openai_gateway_borrow_initial_ready_fingerprint'] = (after.get('extra') or {}).get('openai_gateway_borrow_initial_ready_fingerprint')
+        if (not expected_policy['openai_gateway_borrow_initial_ready_fingerprint']
+                or owned_policy(after) != expected_policy or after.get('proxy_id') != account.get('proxy_id')
+                or initial_configuration(after) != initial_configuration(account)
+                or after.get('status') != 'active' or after.get('schedulable') is not True):
+            raise RuntimeError('initial readiness readback changed')
+        # Admin GET intentionally redacts tokens. Keep the sampled credential
+        # identity for both server-side CAS operations; refresh only the policy.
+        account = dict(account, extra=after.get('extra'))
+        current = after
     payload = {'policy_mode': QUALITY_MODE,
         'observed_at': min(r['checked_at'] for r in completed) if completed else candy.utcnow(),
         'expected_proxy_id': account.get('proxy_id'),
@@ -306,10 +354,11 @@ def apply_account(account, results, key, backup_dir):
     return {'id': account_id, 'applied': True, 'change': ['gateway_borrow_policy'], 'reason': outcome.get('reason')}
 
 
-def complete_native(result):
+def complete_native(result, *, allow_overload=False):
     samples = result.get('samples') or []
     return len(samples) in (1, 4) and result['total'] == len(samples) and all(
-        candy.sample_class(sample, result['model'], result['expected_answer']) in ('healthy', 'degraded')
+        (allow_overload or not sample.get('overload_wrong_answer'))
+        and candy.sample_class(sample, result['model'], result['expected_answer']) in ('healthy', 'degraded')
         for sample in samples)
 
 
@@ -482,11 +531,12 @@ def update_routing(accounts, results, key, backup_dir, *, pending_only=False, pa
 
 def compact(summary):
     results = summary['results']
+    models = sorted({r['model'] for r in results})
     output = {'run_id': summary['run_id'], 'route_mode': 'borrow',
         'accounts': len({r['id'] for r in results}), 'probes': sum(r['total'] for r in results),
         'quality_mode': QUALITY_MODE,
         'models': {model: {state: sum(r['model'] == model and r['state'] == state for r in results)
-            for state in ('healthy', 'degraded', 'inconclusive')} for model in DETECTION_MODELS},
+            for state in ('healthy', 'degraded', 'inconclusive')} for model in models},
         'changed': sum(bool(c.get('applied')) for c in summary.get('changes', [])),
         'apply_errors': [c['id'] for c in summary.get('changes', []) if c.get('error')],
         'skipped_concurrent': [c['id'] for c in summary.get('changes', []) if c.get('skipped') in (
@@ -505,11 +555,22 @@ def compact(summary):
 
 def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoning='medium',
                expected_answer='21', apply_record=None, max_age_minutes=180, workers=4,
-               pending_only=False, isolation=False):
+               pending_only=False, isolation=False, sol_low=False, astra_candy=False):
     if workers not in range(1, 5) or not re.fullmatch(r'\d+', expected_answer):
         raise ValueError('invalid candy run arguments')
     if reasoning != 'medium' or expected_answer != '21':
         raise ValueError('account-quality mode requires Astra medium and answer 21')
+    detection_models = DETECTION_MODELS
+    algorithm, prompt_sha256 = candy.ALGORITHM, candy.PROMPT_SHA256
+    if (sol_low and astra_candy) or ((sol_low or astra_candy) and not isolation):
+        raise ValueError('Select one low quality probe in isolation mode')
+    if astra_candy:
+        detection_models = (candy.ASTRA_CANDY_MODEL,)
+        reasoning = candy.ASTRA_CANDY_EFFORT
+    elif sol_low:
+        detection_models = (candy.SOL_LOW_MODEL,)
+        reasoning, expected_answer = candy.SOL_LOW_EFFORT, candy.SOL_LOW_ANSWER
+        algorithm, prompt_sha256 = candy.SOL_LOW_ALGORITHM, candy.SOL_LOW_PROMPT_SHA256
     if apply_record:
         raise ValueError('borrow mode requires fresh native probes; replay is disabled')
     os.umask(0o077)
@@ -540,7 +601,7 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                 if (a.get('extra') or {}).get('openai_gateway_borrow_quality_pending') is True
                 and (a.get('extra') or {}).get('openai_gateway_borrow_initial_ready') is True
                 and a.get('status') == 'active' and a.get('schedulable') is True
-                and model_supported(a, DETECTION_MODELS[0])]
+                and model_supported(a, detection_models[0])]
             ready_count = len(selected)
             selected = [a for a in selected if not pending_retry_active(a, pending_retries.get(str(a['id'])))]
         if not selected:
@@ -554,17 +615,17 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
         run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
         run_dir = state_dir / 'candy-runs' / run_id
         run_dir.mkdir(mode=0o700, parents=True)
-        summary = {'at': candy.utcnow(), 'run_id': run_id, 'algorithm': candy.ALGORITHM,
-                   'prompt_sha256': candy.PROMPT_SHA256, 'route_mode': 'isolate' if isolation else 'borrow', 'results': [],
+        summary = {'at': candy.utcnow(), 'run_id': run_id, 'algorithm': algorithm,
+                   'prompt_sha256': prompt_sha256, 'route_mode': 'isolate' if isolation else 'borrow', 'results': [],
                    'quality_mode': QUALITY_MODE, 'pending_only': pending_only,
                    'isolation': isolation,
                    'changes': [], 'recoveries': [], 'quota_updates': [], 'applied': apply}
         def task(account):
             out = []
             stop_reason = None
-            for model in DETECTION_MODELS:
+            for model in detection_models:
                 path = run_dir / f"account-{account['id']}-{model}.json"
-                result = None if initial else reusable_classification(account, reasoning, expected_answer, run_id)
+                result = None if initial or sol_low or astra_candy else reusable_classification(account, reasoning, expected_answer, run_id)
                 if result is None:
                     result = assess_model(account, model, initial=initial or pending_only, reasoning=reasoning,
                         expected_answer=expected_answer, run_id=run_id, skip_reason=stop_reason,

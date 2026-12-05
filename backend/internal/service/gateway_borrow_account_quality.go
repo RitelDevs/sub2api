@@ -11,12 +11,13 @@ const GatewayBorrowAccountQualityModeKey = "openai_gateway_borrow_quality_mode"
 const GatewayBorrowAccountQualityMode = "astra_controls_sol_v2"
 const GatewayBorrowAccountQualityPendingKey = "openai_gateway_borrow_quality_pending"
 const gatewayBorrowAccountQualityReuseAge = 24 * time.Hour
+const gatewayBorrowAstraCandyModel = "gpt-6.2-astra"
 const gatewayBorrowSolLowModel = "gpt-6.2-sol"
 const gatewayBorrowSolLowAlgorithm = "sol-low-substring-v1"
 const gatewayBorrowSolLowPromptSHA256 = "99dae2e046ab629c7f6396794bd8c97bf8be80f377baa96f7358f22f8dab2396"
 
 // GatewayBorrowAccountQualityClassification carries the account-wide verdict
-// from Sol low or an earlier Astra confirmation.
+// from the configured probe method.
 type GatewayBorrowAccountQualityClassification struct {
 	State         string
 	CheckedAt     time.Time
@@ -87,28 +88,40 @@ func gatewayBorrowAccountQualityBaselineRecord(record map[string]any, credential
 	return GatewayBorrowAccountQualityClassification{State: stringField(normalized, "state"), CheckedAt: checked, LatestProbeAt: latest, Correct: int(correct), Total: int(normalized["total"].(float64))}, true
 }
 
-func validGatewayBorrowSolLowResult(r GatewayBorrowModelResult) bool {
+func gatewayBorrowLowProbeModel(model string) bool {
+	return model == gatewayBorrowSolLowModel || model == gatewayBorrowAstraCandyModel
+}
+
+func validGatewayBorrowLowProbeResult(r GatewayBorrowModelResult) bool {
+	var algorithm, prompt, answer string
+	switch r.Model {
+	case gatewayBorrowSolLowModel:
+		algorithm, prompt, answer = gatewayBorrowSolLowAlgorithm, gatewayBorrowSolLowPromptSHA256, "大狗"
+	case gatewayBorrowAstraCandyModel:
+		algorithm, prompt, answer = GatewayBorrowCandyAlgorithm, GatewayBorrowCandyPromptSHA256, "21"
+	default:
+		return false
+	}
 	minimum := 1
 	if r.Total == 4 {
 		minimum = 3
 	}
-	return r.Model == gatewayBorrowSolLowModel && r.Algorithm == gatewayBorrowSolLowAlgorithm &&
-		r.PromptSHA256 == gatewayBorrowSolLowPromptSHA256 && r.ReasoningEffort == "low" &&
-		r.ExpectedAnswer == "大狗" && (r.Total == 1 || r.Total == 4) &&
+	return r.Algorithm == algorithm && r.PromptSHA256 == prompt && r.ReasoningEffort == "low" &&
+		r.ExpectedAnswer == answer && (r.Total == 1 || r.Total == 4) &&
 		r.Correct >= 0 && r.Correct <= r.Total &&
 		((r.Correct >= minimum && r.State == "healthy") || (r.Correct < minimum && r.State == "degraded"))
 }
 
 func validGatewayBorrowAccountQualityRecord(record map[string]any) bool {
-	if record["model"] == gatewayBorrowSolLowModel {
+	if model := stringField(record, "model"); gatewayBorrowLowProbeModel(model) {
 		correct, ok := record["correct"].(float64)
 		total, totalOK := record["total"].(float64)
 		if !ok || !totalOK || correct < 0 || correct > total || correct != float64(int(correct)) ||
 			(total != 1 && total != 4) || record["version"] != float64(1) {
 			return false
 		}
-		return validGatewayBorrowSolLowResult(GatewayBorrowModelResult{
-			Model: gatewayBorrowSolLowModel, Algorithm: stringField(record, "algorithm"),
+		return validGatewayBorrowLowProbeResult(GatewayBorrowModelResult{
+			Model: model, Algorithm: stringField(record, "algorithm"),
 			PromptSHA256: stringField(record, "prompt_sha256"), ReasoningEffort: stringField(record, "reasoning_effort"),
 			ExpectedAnswer: stringField(record, "expected_answer"), State: stringField(record, "state"),
 			Total: int(total), Correct: int(correct),
@@ -192,24 +205,26 @@ func buildGatewayBorrowAccountQualityUpdates(extra map[string]any, o GatewayBorr
 	now := time.Now().UTC()
 	previous, hasPrevious := gatewayBorrowReusableAstraRecord(current, o.CredentialSHA256, o.ExpectedProxyID, now)
 	r, provided := o.ModelResults["gpt-6-astra"]
-	solLow, solLowProvided := o.ModelResults[gatewayBorrowSolLowModel]
-	if solLowProvided {
-		r, provided = solLow, true
+	lowProbeProvided := false
+	for model, result := range o.ModelResults {
+		if gatewayBorrowLowProbeModel(model) {
+			r, provided, lowProbeProvided = result, true, true
+		}
 	}
 	if len(o.ModelResults) > 1 || (len(o.ModelResults) == 1 && !provided) ||
-		(solLowProvided && !validGatewayBorrowSolLowResult(r)) ||
-		(!solLowProvided && provided && (r.Model != "gpt-6-astra" || r.ReasoningEffort != "medium")) {
+		(lowProbeProvided && !validGatewayBorrowLowProbeResult(r)) ||
+		(!lowProbeProvided && provided && (r.Model != "gpt-6-astra" || r.ReasoningEffort != "medium")) {
 		return nil, "invalid_account_quality_evidence", nil
 	}
 	currentRecord, _ := current["quality_candy"].(map[string]any)
-	if currentRecord["model"] == gatewayBorrowSolLowModel && !solLowProvided {
+	if gatewayBorrowLowProbeModel(stringField(currentRecord, "model")) && !lowProbeProvided {
 		return nil, "account_quality_method_changed", nil
 	}
 	var record map[string]any
 	if provided && r.State == "inconclusive" {
 		return nil, "inconclusive_account_quality", nil
 	}
-	if provided && !solLowProvided && r.Total == 1 && current[GatewayBorrowAccountQualityModeKey] == GatewayBorrowAccountQualityMode {
+	if provided && !lowProbeProvided && r.Total == 1 && current[GatewayBorrowAccountQualityModeKey] == GatewayBorrowAccountQualityMode {
 		// A real matching sample renews evidence, not the original confirmation.
 		// Historical evidence alone still cannot migrate or admit a source.
 		baseline, _ := current["quality_candy"].(map[string]any)
@@ -225,7 +240,7 @@ func buildGatewayBorrowAccountQualityUpdates(extra map[string]any, o GatewayBorr
 		}
 		record = previous
 	} else {
-		if currentRecord["model"] == gatewayBorrowSolLowModel {
+		if gatewayBorrowLowProbeModel(stringField(currentRecord, "model")) {
 			last, err := time.Parse(time.RFC3339Nano, stringField(currentRecord, "latest_probe_at"))
 			if err == nil && !r.CheckedAt.After(last) {
 				return nil, "stale_model_result", nil
@@ -237,14 +252,14 @@ func buildGatewayBorrowAccountQualityUpdates(extra map[string]any, o GatewayBorr
 			}
 		}
 		switch {
-		case r.Total == 1 && solLowProvided:
+		case r.Total == 1 && lowProbeProvided:
 			prior, valid := gatewayBorrowAccountQualityBaselineRecord(currentRecord, o.CredentialSHA256, o.ExpectedProxyID, now)
-			if !valid || currentRecord["model"] != gatewayBorrowSolLowModel || prior.Total != 4 ||
+			if !valid || currentRecord["model"] != r.Model || prior.Total != 4 ||
 				prior.State != r.State || !gatewayBorrowSamplingPolicyMatches(current, r.State) {
 				return nil, "single_probe_requires_matching_classification", nil
 			}
 			record = currentRecord
-		case r.Total == 1 && !solLowProvided:
+		case r.Total == 1 && !lowProbeProvided:
 			if !hasPrevious || previous["state"] != r.State {
 				return nil, "single_probe_requires_matching_classification", nil
 			}

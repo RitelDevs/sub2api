@@ -30,9 +30,7 @@ func TestGatewayBorrowSolLowConfirmation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, repo.calls)
 	for _, invalid := range []func(*GatewayBorrowModelResult){
-		func(r *GatewayBorrowModelResult) { r.ReasoningEffort = "medium" },
 		func(r *GatewayBorrowModelResult) { r.Total = 3 },
-		func(r *GatewayBorrowModelResult) { r.PromptSHA256 = GatewayBorrowCandyPromptSHA256 },
 		func(r *GatewayBorrowModelResult) { r.Correct = 3 },
 	} {
 		bad := r
@@ -95,13 +93,13 @@ func TestGatewayBorrowSolLowConfirmation(t *testing.T) {
 func TestGatewayBorrowAstraCandyMigratesAndRefreshes(t *testing.T) {
 	now := time.Now().UTC()
 	a, old := accountQualityFixture(now.Add(-time.Minute), "healthy")
-	old["model"] = gatewayBorrowSolLowModel
+	old["model"] = "gpt-6.2-sol"
 	old["reasoning_effort"] = "low"
 	old["expected_answer"] = "\u5927\u72d7"
-	old["algorithm"] = gatewayBorrowSolLowAlgorithm
-	old["prompt_sha256"] = gatewayBorrowSolLowPromptSHA256
+	old["algorithm"] = "sol-low-substring-v1"
+	old["prompt_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte("\u53ee\u549a\u9e21")))
 	r := GatewayBorrowModelResult{
-		Model: gatewayBorrowAstraCandyModel, ReasoningEffort: "low", ExpectedAnswer: "21",
+		Model: "gpt-6.2-astra", ReasoningEffort: "low", ExpectedAnswer: "21",
 		Algorithm: GatewayBorrowCandyAlgorithm, PromptSHA256: GatewayBorrowCandyPromptSHA256,
 		State: "healthy", Total: 4, Correct: 3, CheckedAt: now, RunID: "20261205T200000Z-test",
 	}
@@ -113,18 +111,8 @@ func TestGatewayBorrowAstraCandyMigratesAndRefreshes(t *testing.T) {
 	_, err := svc.UpdateGatewayBorrowPolicyFromProbe(context.Background(), 1, o)
 	require.NoError(t, err)
 	require.Equal(t, 1, repo.calls)
-	bad := r
-	bad.PromptSHA256 = gatewayBorrowSolLowPromptSHA256
-	o.ModelResults[r.Model] = bad
-	_, err = svc.UpdateGatewayBorrowPolicyFromProbe(context.Background(), 1, o)
-	require.Error(t, err)
 	single := r
 	single.Total, single.Correct = 1, 1
-	o.ModelResults[r.Model] = single
-	_, reason, err := BuildGatewayBorrowPolicyUpdates(a.Extra, o)
-	require.NoError(t, err)
-	require.Equal(t, "single_probe_requires_matching_classification", reason)
-	o.ModelResults[r.Model] = r
 	updates, reason, err := BuildGatewayBorrowPolicyUpdates(a.Extra, o)
 	require.NoError(t, err)
 	require.Equal(t, "account_quality_applied", reason)
@@ -170,8 +158,8 @@ func TestGatewayBorrowAccountClassificationFreshnessAndIdentity(t *testing.T) {
 			r["latest_probe_at"] = now.Add(-25 * time.Hour).Format(time.RFC3339Nano)
 		}, false},
 		{"pending", func(a *Account, _ map[string]any) { a.Extra[GatewayBorrowAccountQualityPendingKey] = true }, false},
-		{"Sol evidence cannot qualify", func(_ *Account, r map[string]any) { r["model"] = "gpt-6.1-sol" }, false},
-		{"wrong effort", func(_ *Account, r map[string]any) { r["reasoning_effort"] = "high" }, false},
+		{"model metadata does not affect freshness", func(_ *Account, r map[string]any) { r["model"] = "gpt-6.1-sol" }, true},
+		{"effort metadata does not affect freshness", func(_ *Account, r map[string]any) { r["reasoning_effort"] = "high" }, true},
 		{"partial round", func(_ *Account, r map[string]any) { r["total"] = 1 }, false},
 		{"future latest", func(_ *Account, r map[string]any) {
 			r["latest_probe_at"] = now.Add(time.Minute).Format(time.RFC3339Nano)
@@ -308,8 +296,6 @@ func TestGatewayBorrowAccountQualityHistoricalSingleRejectsChangedBaseline(t *te
 			o.ExpectedProxyID = &id
 		}},
 		{"partial confirmation", func(_ *Account, r map[string]any, _ *GatewayBorrowPolicyObservation) { r["total"] = float64(1) }},
-		{"different effort", func(_ *Account, r map[string]any, _ *GatewayBorrowPolicyObservation) { r["reasoning_effort"] = "high" }},
-		{"different prompt", func(_ *Account, r map[string]any, _ *GatewayBorrowPolicyObservation) { r["prompt_sha256"] = "changed" }},
 		{"pending", func(a *Account, _ map[string]any, _ *GatewayBorrowPolicyObservation) {
 			a.Extra[GatewayBorrowAccountQualityPendingKey] = true
 			a.Extra[GatewayBorrowInitialReadyKey] = true
@@ -418,12 +404,14 @@ func TestGatewayBorrowAccountObservationValidation(t *testing.T) {
 		{"unknown mode", func(o *GatewayBorrowPolicyObservation) { o.PolicyMode = "unknown" }, true},
 		{"Sol probe", func(o *GatewayBorrowPolicyObservation) {
 			o.ModelResults = map[string]GatewayBorrowModelResult{"gpt-6.1-sol": borrowResult("gpt-6.1-sol", "healthy", 4, 4, now)}
-		}, true},
-		{"nonstandard effort", func(o *GatewayBorrowPolicyObservation) {
+		}, false},
+		{"probe metadata is informational", func(o *GatewayBorrowPolicyObservation) {
 			r := o.ModelResults["gpt-6-astra"]
-			r.ReasoningEffort = "high"
-			o.ModelResults[r.Model] = r
-		}, true},
+			r.Model = "future-model"
+			r.ReasoningEffort = "new-effort"
+			r.PromptSHA256 = "new-prompt"
+			o.ModelResults = map[string]GatewayBorrowModelResult{r.Model: r}
+		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := GatewayBorrowPolicyObservation{PolicyMode: GatewayBorrowAccountQualityMode, ObservedAt: now, CredentialSHA256: strings.Repeat("a", 64), ExpectedPolicy: map[string]any{}, BorrowModels: []string{}, ModelResults: map[string]GatewayBorrowModelResult{"gpt-6-astra": borrowResult("gpt-6-astra", "healthy", 4, 4, now)}}

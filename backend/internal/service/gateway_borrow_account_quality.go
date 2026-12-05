@@ -11,10 +11,6 @@ const GatewayBorrowAccountQualityModeKey = "openai_gateway_borrow_quality_mode"
 const GatewayBorrowAccountQualityMode = "astra_controls_sol_v2"
 const GatewayBorrowAccountQualityPendingKey = "openai_gateway_borrow_quality_pending"
 const gatewayBorrowAccountQualityReuseAge = 24 * time.Hour
-const gatewayBorrowAstraCandyModel = "gpt-6.2-astra"
-const gatewayBorrowSolLowModel = "gpt-6.2-sol"
-const gatewayBorrowSolLowAlgorithm = "sol-low-substring-v1"
-const gatewayBorrowSolLowPromptSHA256 = "99dae2e046ab629c7f6396794bd8c97bf8be80f377baa96f7358f22f8dab2396"
 
 // GatewayBorrowAccountQualityClassification carries the account-wide verdict
 // from the configured probe method.
@@ -88,46 +84,26 @@ func gatewayBorrowAccountQualityBaselineRecord(record map[string]any, credential
 	return GatewayBorrowAccountQualityClassification{State: stringField(normalized, "state"), CheckedAt: checked, LatestProbeAt: latest, Correct: int(correct), Total: int(normalized["total"].(float64))}, true
 }
 
-func gatewayBorrowLowProbeModel(model string) bool {
-	return model == gatewayBorrowSolLowModel || model == gatewayBorrowAstraCandyModel
-}
-
-func validGatewayBorrowLowProbeResult(r GatewayBorrowModelResult) bool {
-	var algorithm, prompt, answer string
-	switch r.Model {
-	case gatewayBorrowSolLowModel:
-		algorithm, prompt, answer = gatewayBorrowSolLowAlgorithm, gatewayBorrowSolLowPromptSHA256, "大狗"
-	case gatewayBorrowAstraCandyModel:
-		algorithm, prompt, answer = GatewayBorrowCandyAlgorithm, GatewayBorrowCandyPromptSHA256, "21"
-	default:
+func validGatewayBorrowAccountQualityScore(state string, total, correct int) bool {
+	if (total != 1 && total != 4) || correct < 0 || correct > total {
 		return false
 	}
 	minimum := 1
-	if r.Total == 4 {
+	if total == 4 {
 		minimum = 3
 	}
-	return r.Algorithm == algorithm && r.PromptSHA256 == prompt && r.ReasoningEffort == "low" &&
-		r.ExpectedAnswer == answer && (r.Total == 1 || r.Total == 4) &&
-		r.Correct >= 0 && r.Correct <= r.Total &&
-		((r.Correct >= minimum && r.State == "healthy") || (r.Correct < minimum && r.State == "degraded"))
+	if correct >= minimum {
+		return state == "healthy"
+	}
+	return state == "degraded"
 }
 
 func validGatewayBorrowAccountQualityRecord(record map[string]any) bool {
-	if model := stringField(record, "model"); gatewayBorrowLowProbeModel(model) {
-		correct, ok := record["correct"].(float64)
-		total, totalOK := record["total"].(float64)
-		if !ok || !totalOK || correct < 0 || correct > total || correct != float64(int(correct)) ||
-			(total != 1 && total != 4) || record["version"] != float64(1) {
-			return false
-		}
-		return validGatewayBorrowLowProbeResult(GatewayBorrowModelResult{
-			Model: model, Algorithm: stringField(record, "algorithm"),
-			PromptSHA256: stringField(record, "prompt_sha256"), ReasoningEffort: stringField(record, "reasoning_effort"),
-			ExpectedAnswer: stringField(record, "expected_answer"), State: stringField(record, "state"),
-			Total: int(total), Correct: int(correct),
-		})
-	}
-	return validGatewayBorrowStoredClassification(record, "gpt-6-astra") && record["reasoning_effort"] == "medium"
+	correct, correctOK := record["correct"].(float64)
+	total, totalOK := record["total"].(float64)
+	return record["version"] == float64(1) && correctOK && totalOK &&
+		correct == float64(int(correct)) && total == float64(int(total)) &&
+		validGatewayBorrowAccountQualityScore(stringField(record, "state"), int(total), int(correct))
 }
 
 func gatewayBorrowSamplingPolicyMatches(extra map[string]any, state string) bool {
@@ -179,7 +155,7 @@ func gatewayBorrowReusableAstraRecord(extra map[string]any, hash string, proxy *
 	var newestAt time.Time
 	var newestProbeAt time.Time
 	for _, r := range candidates {
-		if r["model"] != "gpt-6-astra" {
+		if !validGatewayBorrowStoredClassification(r, "gpt-6-astra") || r["reasoning_effort"] != "medium" {
 			continue
 		}
 		classification, ok := gatewayBorrowAccountQualityRecord(r, hash, proxy, now, gatewayBorrowAccountQualityReuseAge)
@@ -203,73 +179,39 @@ func buildGatewayBorrowAccountQualityUpdates(extra map[string]any, o GatewayBorr
 		return nil, "", err
 	}
 	now := time.Now().UTC()
-	previous, hasPrevious := gatewayBorrowReusableAstraRecord(current, o.CredentialSHA256, o.ExpectedProxyID, now)
-	r, provided := o.ModelResults["gpt-6-astra"]
-	lowProbeProvided := false
-	for model, result := range o.ModelResults {
-		if gatewayBorrowLowProbeModel(model) {
-			r, provided, lowProbeProvided = result, true, true
-		}
-	}
-	if len(o.ModelResults) > 1 || (len(o.ModelResults) == 1 && !provided) ||
-		(lowProbeProvided && !validGatewayBorrowLowProbeResult(r)) ||
-		(!lowProbeProvided && provided && (r.Model != "gpt-6-astra" || r.ReasoningEffort != "medium")) {
+	if len(o.ModelResults) > 1 {
 		return nil, "invalid_account_quality_evidence", nil
 	}
 	currentRecord, _ := current["quality_candy"].(map[string]any)
-	if gatewayBorrowLowProbeModel(stringField(currentRecord, "model")) && !lowProbeProvided {
-		return nil, "account_quality_method_changed", nil
-	}
 	var record map[string]any
-	if provided && r.State == "inconclusive" {
-		return nil, "inconclusive_account_quality", nil
-	}
-	if provided && !lowProbeProvided && r.Total == 1 && current[GatewayBorrowAccountQualityModeKey] == GatewayBorrowAccountQualityMode {
-		// A real matching sample renews evidence, not the original confirmation.
-		// Historical evidence alone still cannot migrate or admit a source.
-		baseline, _ := current["quality_candy"].(map[string]any)
-		classification, valid := gatewayBorrowAccountQualityBaselineRecord(baseline, o.CredentialSHA256, o.ExpectedProxyID, now)
-		hasPrevious = valid && gatewayBorrowSamplingPolicyMatches(current, classification.State)
-		if hasPrevious {
-			previous = baseline
-		}
-	}
-	if !provided {
-		if !hasPrevious {
+	if len(o.ModelResults) == 0 {
+		// Only the legacy migration path can carry forward a verdict without a probe.
+		var ok bool
+		record, ok = gatewayBorrowReusableAstraRecord(current, o.CredentialSHA256, o.ExpectedProxyID, now)
+		if !ok {
 			return nil, "account_classification_required", nil
 		}
-		record = previous
-	} else {
-		if gatewayBorrowLowProbeModel(stringField(currentRecord, "model")) {
-			last, err := time.Parse(time.RFC3339Nano, stringField(currentRecord, "latest_probe_at"))
-			if err == nil && !r.CheckedAt.After(last) {
-				return nil, "stale_model_result", nil
-			}
-		} else if hasPrevious {
-			prior, _ := gatewayBorrowAccountQualityBaselineRecord(previous, o.CredentialSHA256, o.ExpectedProxyID, now)
-			if !r.CheckedAt.After(prior.LatestProbeAt) {
-				return nil, "stale_model_result", nil
-			}
+	}
+	for _, r := range o.ModelResults {
+		if r.State == "inconclusive" {
+			return nil, "inconclusive_account_quality", nil
 		}
-		switch {
-		case r.Total == 1 && lowProbeProvided:
+		if !validGatewayBorrowAccountQualityScore(r.State, r.Total, r.Correct) {
+			return nil, "invalid_account_quality_evidence", nil
+		}
+		if last, err := time.Parse(time.RFC3339Nano, stringField(currentRecord, "latest_probe_at")); err == nil && !r.CheckedAt.After(last) {
+			return nil, "stale_model_result", nil
+		}
+		if r.Total == 1 {
 			prior, valid := gatewayBorrowAccountQualityBaselineRecord(currentRecord, o.CredentialSHA256, o.ExpectedProxyID, now)
-			if !valid || currentRecord["model"] != r.Model || prior.Total != 4 ||
-				prior.State != r.State || !gatewayBorrowSamplingPolicyMatches(current, r.State) {
+			if !valid || prior.Total != 4 || prior.State != r.State || !gatewayBorrowSamplingPolicyMatches(current, r.State) {
 				return nil, "single_probe_requires_matching_classification", nil
 			}
 			record = currentRecord
-		case r.Total == 1 && !lowProbeProvided:
-			if !hasPrevious || previous["state"] != r.State {
-				return nil, "single_probe_requires_matching_classification", nil
-			}
-			record = previous
-		case r.Total == 4:
+		} else {
 			raw, _ := json.Marshal(r)
 			_ = json.Unmarshal(raw, &record)
 			record["version"] = float64(1)
-		default:
-			return nil, "account_classification_required", nil
 		}
 		record["latest_probe_at"] = r.CheckedAt.UTC().Format(time.RFC3339Nano)
 		record["latest_probe_credential_sha256"] = o.CredentialSHA256

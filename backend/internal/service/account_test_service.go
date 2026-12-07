@@ -418,6 +418,13 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 			return s.sendErrorAndEnd(c, "Independent test target route is unavailable")
 		}
 	}
+	if execution := modelPrismExecutionFrom(ctx); execution != nil {
+		actual, routeErr := modelPrismRoute(account, modelID)
+		if routeErr != nil || account.ID != accountID || actual != execution.target {
+			execution.stop = "route_changed"
+			return s.sendErrorAndEnd(c, "ModelPrism account route changed")
+		}
+	}
 	bindAccountTestPlatform(c, account)
 	if account.gatewayProtocolsPending() {
 		return s.testGatewayAccountConnection(c, account, modelID, prompt, mode, testOpts)
@@ -1113,6 +1120,10 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		payload["tools"] = []any{}
 	}
 	applyModelTracePayload(ctx, payload)
+	execution := modelPrismExecutionFrom(ctx)
+	if execution != nil {
+		execution.applyPayload(payload, isOAuth)
+	}
 	payloadBytes, _ := json.Marshal(payload)
 
 	// Send test_start event once. A task-invalid Agent Identity response may
@@ -1179,6 +1190,14 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		return s.sendErrorAndEnd(c, fmt.Sprintf("Request failed: %s", err.Error()))
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if execution != nil {
+		if resp.StatusCode != http.StatusOK {
+			execution.stop = fmt.Sprintf("upstream_http_%d", resp.StatusCode)
+			return s.sendHTTPErrorAndEnd(c, resp.StatusCode, execution.stop)
+		}
+		return s.processOpenAIStream(accountTestResponseContext(c, resp), io.LimitReader(resp.Body, 256<<10))
+	}
 
 	if isOAuth && s.accountRepo != nil && !IsAstraSourceAcquisition(ctx) && !isCialloRequest(ctx) && !isOAuth429Execution(ctx) {
 		if updates, err := extractOpenAICodexProbeUpdates(resp); err == nil && len(updates) > 0 {
@@ -3479,6 +3498,16 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 		}
 
 		eventType, _ := data["type"].(string)
+		if modelPrismExecutionFrom(c.Request.Context()) != nil {
+			switch eventType {
+			case "response.refusal.delta", "response.refusal.done", "response.incomplete", "response.failed", "error":
+				return s.sendErrorAndEnd(c, "ModelPrism generation did not finish normally")
+			case "response.completed", "response.done":
+				if !modelPrismTerminalCompleted(data) {
+					return s.sendErrorAndEnd(c, "ModelPrism generation did not finish normally")
+				}
+			}
+		}
 
 		switch eventType {
 		case "response.output_text.delta":

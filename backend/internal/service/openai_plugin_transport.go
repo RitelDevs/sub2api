@@ -168,6 +168,14 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	if err := gateway.rejectRetiredGatewayRoute(request, account, s.httpUpstream); err != nil {
 		return nil, err
 	}
+	if modelPrismExecutionFrom(request.Context()) != nil {
+		// This prototype supports the native route. In a configured gateway a
+		// plugin or ticket may own the egress, so require a fixture transport.
+		if s.pluginManager != nil || gateway != nil {
+			return nil, fmt.Errorf("ModelPrism prototype requires an isolated upstream")
+		}
+		return timedAccountTestUpstream(s.httpUpstream).DoWithTLS(request, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+	}
 	if account.OpenAIRequestProxyEnabled() {
 		if account.AuthConnectionID != "" {
 			return nil, errOpenAIRequestProxyUnavailable

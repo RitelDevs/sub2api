@@ -504,6 +504,17 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	case APIProtocolChatCompletions:
 		return s.forwardResponsesViaRawChatCompletions(ctx, c, account, body, startTime)
 	}
+	// Some compatible HTTP servers require a call ID on every function result.
+	// Project only verified standalone Codex context, preserving real tool pairs.
+	if account.Extra["openai_responses_http_text_context"] == true && account.IsOpenAIApiKey() &&
+		wsDecision.Transport == OpenAIUpstreamTransportHTTPSSE && !passthroughEnabled &&
+		!compactPath && !responsesLite && !isOpenAINativeCompactionV2(c) && !openAIAgentRecoveryBound(ctx) &&
+		!isOfficialOpenAIModelsBaseURL(account.GetOpenAIBaseURL()) {
+		if projected, changed := apicompat.ApplyCodexLegacyContext(ctx, body); changed {
+			body, originalBody = projected, projected
+			requestView = newOpenAIRequestView(projected)
+		}
+	}
 	SetActualOpenAIUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
 	if account.IsOpenAI() && (account.IsOpenAIApiKey() || account.IsOpenAIOAuthLike()) {
 		normalizedReasoningBody, reasoningChanged, reasoningErr := normalizeOpenAIResponsesReasoningContentReplayProtected(body, s.preserveOpenAIAgentHistory(body))

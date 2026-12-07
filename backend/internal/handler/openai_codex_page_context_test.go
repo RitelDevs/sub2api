@@ -276,3 +276,81 @@ func TestNormalizeCodexPageContextCoexistsWithBootstrapMessages(t *testing.T) {
 		require.False(t, gjson.GetBytes(got, `input.#(type=="function_call_output")`).Exists())
 	}
 }
+
+type strictResponsesContextUpstream struct {
+	codexPageContextUpstream
+}
+
+func (u *strictResponsesContextUpstream) Do(req *http.Request, proxyURL string, accountID int64, concurrency int) (*http.Response, error) {
+	response, err := u.codexPageContextUpstream.Do(req, proxyURL, accountID, concurrency)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range gjson.GetBytes(u.body, "input").Array() {
+		if item.Get("type").String() == "function_call_output" && strings.TrimSpace(item.Get("call_id").String()) == "" {
+			_ = response.Body.Close()
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","message":"function_call_output requires call_id on HTTP requests; continuation via previous_response_id is only supported on Responses WebSocket v2"}}`)),
+			}, nil
+		}
+	}
+	return response, nil
+}
+
+func TestStrictAPIKeyHTTPResponsesStandaloneContext(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const call = `{"type":"function_call","name":"lookup","call_id":"call_fixture","arguments":"{}"}`
+	const output = `{"type":"function_call_output","call_id":"call_fixture","output":"done"}`
+	const ideContext = `{"type":"function_call_output","namespace":"agent","name":"ide_context","output":"Active file: example.go"}`
+	const callIDError = "function_call_output requires call_id on HTTP requests"
+	const customURL = "https://responses.test/v1"
+	for _, tt := range []struct {
+		name    string
+		baseURL string
+		extra   map[string]any
+		stream  bool
+		adapted bool
+	}{
+		{name: "default", baseURL: customURL},
+		{name: "official", baseURL: "https://api.openai.com/v1", extra: map[string]any{"openai_responses_http_text_context": true}},
+		{name: "json", baseURL: customURL, extra: map[string]any{"openai_responses_http_text_context": true}, adapted: true},
+		{name: "stream", baseURL: customURL, extra: map[string]any{"openai_responses_http_text_context": true}, stream: true, adapted: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := &strictResponsesContextUpstream{}
+			h := newOpenAIResponsesFailoverTestHandler(t, upstream, service.Account{
+				ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Status: service.StatusActive, Schedulable: true, Extra: tt.extra,
+				Credentials: map[string]any{"api_key": "synthetic", "base_url": tt.baseURL},
+			})
+			c, rec := newOpenAIResponsesFailoverTestContext(t, nil)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(
+				fmt.Sprintf(`{"model":"gpt-5.5","stream":%t,"input":[%s,%s,%s,%s,{"role":"user","content":"hello"}]}`, tt.stream, codexPageContextInput, ideContext, call, output)))
+			c.Request.Header.Set("Content-Type", "application/json")
+			h.Responses(c)
+			require.Equal(t, 1, upstream.sends)
+			if !tt.adapted {
+				require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+				require.Contains(t, rec.Body.String(), callIDError)
+				items := gjson.GetBytes(upstream.body, "input").Array()
+				require.Len(t, items, 6)
+				require.JSONEq(t, "["+codexPageContextInput+","+ideContext+"]", "["+items[0].Raw+","+items[1].Raw+","+items[2].Raw+"]")
+				return
+			}
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "resp_page_context")
+			items := gjson.GetBytes(upstream.body, "input").Array()
+			require.Len(t, items, 6)
+			for i, example := range []string{`{"page_id":null}`, "Companion Page snapshot part 1 of 1:", "Active file: example.go"} {
+				require.Equal(t, "message", items[i].Get("type").String())
+				require.Equal(t, "user", items[i].Get("role").String())
+				require.Contains(t, items[i].Get("content.0.text").String(), example)
+			}
+			require.JSONEq(t, call, items[3].Raw)
+			require.JSONEq(t, output, items[4].Raw)
+			require.JSONEq(t, `{"role":"user","content":"hello"}`, items[5].Raw)
+		})
+	}
+}

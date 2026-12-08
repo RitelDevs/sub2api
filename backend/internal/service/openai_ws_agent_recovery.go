@@ -39,6 +39,19 @@ func OpenAIWSAgentRecoveryCanRetry(ctx context.Context) bool {
 	return !openAIAgentRecoveryBound(ctx) && (blocked == nil || !blocked.Load())
 }
 
+// A first upgrade that returned 401 sent no response frame. A continuation
+// can retry on its original account only while its delivery fence and owner
+// evidence still permit that identity. Cross-account admission remains separate.
+func openAIWSCanRefreshUnsentHandshake(ctx context.Context, account *Account) bool {
+	blocked, _ := ctx.Value(openAIWSAgentRecoveryRetryKey{}).(*atomic.Bool)
+	if (blocked != nil && blocked.Load()) || OpenAIAgentRecoveryNoReplay(ctx) {
+		return false
+	}
+	r := openAIAgentRecoveryFromContext(ctx)
+	return r == nil || (!r.conflict && !r.mixedOwners && r.lookupErr == nil &&
+		(r.owner == nil || (account != nil && r.owner.accountID == account.ID && !r.owner.failed && !r.owner.conflicted && r.owner.pending == "")))
+}
+
 func OpenAIWSAgentRecoveryBound(ctx context.Context) bool { return openAIAgentRecoveryBound(ctx) }
 
 // One manager per forwarding attempt serializes an immediate next create with

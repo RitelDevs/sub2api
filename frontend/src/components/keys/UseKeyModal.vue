@@ -59,7 +59,7 @@
               @click="activeClientTab = tab.id"
               :class="[
                 'whitespace-nowrap py-2.5 px-1 border-b-2 font-medium text-sm transition-colors',
-                (activeClientTab === tab.id || (tab.id === 'codex' && activeClientTab === 'codex-ws'))
+                activeClientTab === tab.id
                   ? 'border-primary-500 text-primary-600 dark:text-primary-400'
                   : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300'
               ]"
@@ -148,10 +148,10 @@
         <details v-else-if="hasManualConfiguration" class="connection-advanced" data-testid="advanced-configuration" :open="advancedOpen" @toggle="advancedOpen = ($event.target as HTMLDetailsElement).open">
           <summary class="cursor-pointer py-3 text-sm font-medium">{{ kc.advancedConfiguration }}</summary>
           <div class="space-y-4 pt-2">
-        <fieldset v-if="platform === 'openai' && (activeClientTab === 'codex' || activeClientTab === 'codex-ws')" class="space-y-2" data-testid="codex-transport">
+        <fieldset v-if="platform === 'openai' && activeClientTab === 'codex'" class="space-y-2" data-testid="codex-transport">
           <legend class="input-label">{{ kc.connectionMethod }}</legend>
           <div class="flex flex-wrap gap-2">
-            <button v-for="transport in ['codex', 'codex-ws']" :key="transport" type="button" :aria-pressed="activeClientTab === transport" :class="activeClientTab === transport ? 'btn btn-primary' : 'btn btn-secondary'" @click="activeClientTab = transport">{{ transport === 'codex' ? 'HTTPS' : t('keys.useKeyModal.cliTabs.codexCliWs') }}</button>
+            <button v-for="websocket in [true, false]" :key="String(websocket)" type="button" :aria-pressed="codexWebSocket === websocket" :class="codexWebSocket === websocket ? 'btn btn-primary' : 'btn btn-secondary'" @click="codexWebSocket = websocket">{{ websocket ? t('keys.useKeyModal.cliTabs.codexCliWs') : 'HTTPS' }}</button>
           </div>
         </fieldset>
 
@@ -453,7 +453,7 @@ function importMagpie() {
 }
 const selectedModels = ref<Record<string, string>>({})
 const availableModels = ref<CcsModelInfo[]>([])
-const activeApplication = computed(() => activeClientTab.value === 'codex-ws' ? 'codex' : activeClientTab.value)
+const activeApplication = computed(() => activeClientTab.value)
 const importContext = computed<CcSwitchImportContext>(() => ({
   models: availableModels.value,
   selectedModel: selectedModels.value[activeApplication.value],
@@ -530,7 +530,7 @@ const connectionUrls = computed(() => {
     ]
     return [{ url: `${root}/v1`, label: '' }]
   }
-  if (client === 'codex' || client === 'codex-ws' || client === 'grok') return [{ url: `${root}/v1`, label: '' }]
+  if (client === 'codex' || client === 'grok') return [{ url: `${root}/v1`, label: '' }]
   if (props.platform === 'antigravity') return [{ url: antigravityRoot, label: '' }]
   if (props.platform === 'typesafe') return [{ url: `${root}/v1/systemone`, label: '' }]
   return [{ url: root, label: '' }]
@@ -551,6 +551,7 @@ watch(() => [props.show, props.keyRecord?.id], () => { ccsImportFailed.value = f
 const copiedIndex = ref<number | null>(null)
 const activeTab = ref<string>('unix')
 const activeClientTab = ref<string>('claude')
+const codexWebSocket = ref(true)
 type CodexAuthMode = 'legacy' | 'api-key'
 const codexAuthMode = ref<CodexAuthMode>('api-key')
 type CodexModelManifestState = 'idle' | 'loading' | 'ready' | 'error'
@@ -568,9 +569,7 @@ let codexModelManifestController: AbortController | null = null
 let codexModelManifestRequestID = 0
 
 const showCodexModelCatalog = computed(() =>
-  props.show &&
-  (activeClientTab.value === 'codex' ||
-    (props.platform === 'openai' && activeClientTab.value === 'codex-ws'))
+  props.show && activeClientTab.value === 'codex'
 )
 
 const codexModelCatalogPath = computed(() => {
@@ -689,7 +688,6 @@ const clientTabs = computed((): TabConfig[] => {
     case 'openai': {
       const tabs: TabConfig[] = [
         { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: 'codex' },
-        { id: 'codex-ws', label: t('keys.useKeyModal.cliTabs.codexCliWs'), icon: 'codex-ws' },
       ]
       if (props.allowMessagesDispatch) {
         tabs.push({ id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: 'claude' })
@@ -784,12 +782,12 @@ const showShellTabs = computed(() => activeClientTab.value !== 'opencode')
 
 const showCodexAuthMode = computed(() =>
   props.platform === 'openai' &&
-  (activeClientTab.value === 'codex' || activeClientTab.value === 'codex-ws')
+  activeClientTab.value === 'codex'
 )
 
 const currentTabs = computed(() => {
   if (!showShellTabs.value) return []
-  if (activeClientTab.value === 'codex' || activeClientTab.value === 'codex-ws' || activeClientTab.value === 'grok') {
+  if (activeClientTab.value === 'codex' || activeClientTab.value === 'grok') {
     return openaiTabs
   }
   return shellTabs
@@ -1065,19 +1063,18 @@ function generateCodexFiles(baseUrl: string, apiKey: string): FileConfig[] {
   const configDir = isWindows ? '%userprofile%\\.codex' : '~/.codex'
   const model = selectedModel.value
   const useApiKey = props.platform !== 'openai' || codexAuthMode.value === 'api-key'
-  const websocket = activeClientTab.value === 'codex-ws'
+  const websocket = props.platform === 'openai' && codexWebSocket.value
   let config = buildCodexImportConfig({
     apiKey, endpoint: baseUrl, model,
     contextWindow: activeProfile.value?.contextWindow,
     reasoningEffort: activeProfile.value?.reasoningEffort ?? null,
     modelCatalogUrl: codexModelCatalogMode.value === 'remote' ? buildCodexModelCatalogUrl(baseUrl) : undefined
   }).config
-  config = config.replace('\n[model_providers.custom]', `\nreview_model = "${escapeTomlBasicString(model)}"\n${codexLocalCatalogToml.value}\n[model_providers.custom]`)
+  config = config.replace('\n[model_providers.custom]', `\nreview_model = "${escapeTomlBasicString(model)}"\n${codexLocalCatalogToml.value}\n[sandbox_workspace_write]\nnetwork_access = true\n\n[model_providers.custom]`)
   const auth = useApiKey ? generateCodexProviderAuthConfig() : 'requires_openai_auth = true'
   config = config.replace('requires_openai_auth = true', `supports_websockets = ${websocket}\n${auth}`)
   if (props.platform === 'openai') {
     if (!config.includes('[features]')) config += '\n[features]\n'
-    if (websocket) config += 'responses_websockets_v2 = true\n'
     config += 'goals = true\n'
   }
   const files: FileConfig[] = [{

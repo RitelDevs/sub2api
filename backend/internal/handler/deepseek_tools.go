@@ -22,6 +22,24 @@ type deepSeekToolsBridge struct {
 func (h *OpenAIGatewayHandler) DeepSeekSearch(c *gin.Context) { h.deepSeekTools(c, "search") }
 func (h *OpenAIGatewayHandler) DeepSeekFetch(c *gin.Context)  { h.deepSeekTools(c, "fetch") }
 
+// DeepSeek groups can select the configured Alpha Search adapter. Other tool
+// requests use the native route and its normal capability checks.
+func (h *OpenAIGatewayHandler) DeepseekSearchOrBridge(c *gin.Context) {
+	h.deepseekSearchOrBridge(c, "search")
+}
+func (h *OpenAIGatewayHandler) DeepseekFetchOrBridge(c *gin.Context) {
+	h.deepseekSearchOrBridge(c, "fetch")
+}
+
+func (h *OpenAIGatewayHandler) deepseekSearchOrBridge(c *gin.Context, operation string) {
+	key, ok := middleware2.GetAPIKeyFromContext(c)
+	if ok && key.Group != nil && key.Group.Platform == service.PlatformDeepseek && h.cfg != nil && h.cfg.Gateway.DeepSeekTools.Enabled {
+		h.deepSeekTools(c, operation)
+		return
+	}
+	h.DeepseekTools(c, operation)
+}
+
 func (h *OpenAIGatewayHandler) deepSeekTools(c *gin.Context, operation string) {
 	key, ok := middleware2.GetAPIKeyFromContext(c)
 	if !ok || key.Group == nil {

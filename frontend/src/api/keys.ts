@@ -56,7 +56,7 @@ export async function getById(id: number): Promise<ApiKey> {
  * @param ipWhitelist - Optional IP whitelist
  * @param ipBlacklist - Optional IP blacklist
  * @param quota - Optional quota limit in USD (0 = unlimited)
- * @param expiresInDays - Optional days until expiry (undefined = never expires)
+ * @param expiration - Absolute RFC3339 timestamp or legacy number of days until expiry
  * @param rateLimitData - Optional rate limit fields
  * @param concurrencyLimit - Concurrent request limit (0 = no additional key limit)
  * @returns Created API key
@@ -68,7 +68,7 @@ export async function create(
   ipWhitelist?: string[],
   ipBlacklist?: string[],
   quota?: number,
-  expiresInDays?: number,
+  expiration?: string | number,
   rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
   concurrencyLimit: number = 0,
   groupIds?: number[],
@@ -92,8 +92,10 @@ export async function create(
   if (quota !== undefined && quota > 0) {
     payload.quota = quota
   }
-  if (expiresInDays !== undefined && expiresInDays > 0) {
-    payload.expires_in_days = expiresInDays
+  if (typeof expiration === 'string') {
+    payload.expires_at = expiration
+  } else if (expiration !== undefined && expiration > 0) {
+    payload.expires_in_days = expiration
   }
   if (rateLimitData?.rate_limit_5h && rateLimitData.rate_limit_5h > 0) {
     payload.rate_limit_5h = rateLimitData.rate_limit_5h

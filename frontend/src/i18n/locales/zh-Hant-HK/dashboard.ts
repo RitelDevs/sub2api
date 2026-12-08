@@ -194,6 +194,7 @@ export default {
       title: 'Codex 一鍵配置',
       warning: '腳本內含當前 API 密鑰，請僅在本人電腦上運行，不要分享或提交到代碼倉庫。',
       description: '下載並運行腳本後，會自動生成 Codex 配置文件並覆蓋同名舊配置。Windows / macOS 使用系統組件彈窗反饋結果；彈窗不可用時請查看終端提示。',
+      openaiDescription: '下載並執行腳本以更新 Codex 設定。預設使用 WebSocket，已有的 HTTPS 選擇會保留。Windows 和 macOS 會在系統對話框或終端機顯示結果。',
       macLinux: 'macOS / Linux',
       windows: 'Windows',
       importCatalog: '同時導入當前 API Key 的模型目錄',
@@ -379,6 +380,7 @@ export default {
     customDate: '自定義',
     expirationDate: '過期時間',
     expirationDateHint: '選擇此 API 密鑰的過期時間。',
+    expirationMustBeFuture: '請選擇有效的未來日期和時間作為密鑰的過期時間。',
     currentExpiration: '當前過期時間',
     expiresAt: '過期時間',
     noExpiration: '永久有效',
@@ -585,6 +587,7 @@ export default {
     },
     "exportRateLimitedWait": "查詢太頻繁，{seconds} 秒後自動繼續...",
     "responseModel": '實際響應模型',
+    statsUnavailable: '用量統計暫不可用',
   },
 
   // Shared keys for channel monitor (admin + user views)
@@ -856,7 +859,7 @@ export default {
       timePricingRowHintPeak: '；本行價格未含高峯倍率，與高峯時段 {window} 重疊的部分實付再乘 ×{multiplier}',
       timePricingWeekdays: '工作日',
       timePricingRateHint: '生效倍率 {rate} × 時段倍率 {multiplier}',
-      paidPrice: "客户參考價（折後）",
+      paidPrice: "客戶參考價（折後）",
       officialPrice: '官方價格',
       rate: '折扣倍率',
       unitPerMillion: "/ 1M token",
@@ -873,11 +876,11 @@ export default {
       backToDashboard: '回到後台'
     },
     "currency": {
-      "customerLabel": "客户參考價：{currency}（折後）",
+      "customerLabel": "客戶參考價：{currency}（折後）",
       "credits": "站內額度",
       "reference": "展示參考匯率：1 USD = {rate} CNY",
-      "explanation": "站內額度參考價值：1 額度 = {value} {currency}。客户價與官方參考價的幣種由站點設置，官方價可按平台／模型不同；以金額符號和列標題為準。參考換算不改變實際扣費，也不代表充值優惠後的成本。",
-      "unavailable": "暫未取得換算配置：客户價顯示站內額度，官方參考價顯示美元。",
+      "explanation": "站內額度參考價值：1 額度 = {value} {currency}。客戶價與官方參考價的幣種由站點設置，官方價可按平台／模型不同；以金額符號和列標題為準。參考換算不改變實際扣費，也不代表充值優惠後的成本。",
+      "unavailable": "暫未取得換算配置：客戶價顯示站內額度，官方參考價顯示美元。",
       "minimumCharge": "單次最低 {amount}"
     },
   },

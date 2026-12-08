@@ -26,6 +26,7 @@
           <Icon :name="tab.icon" size="sm" />
           {{ tab.label }}
         </button>
+        <NewFeatureBadge v-if="authStore.isAdmin && !props.observerMode && usagePage === 'records'" :notice-id="NEW_FEATURE_NOTICES.errorRequestInsights" :user-id="authStore.user?.id" />
       </div>
       <UsageFilters v-model="filters" ref="usageFiltersRef" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" :show-record-actions="usagePage === 'records'" flat :mode="activeTab === 'analysis' ? 'usage' : activeTab" class="admin-usage-filters" data-testid="admin-usage-filters" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
         <template #before-filters>
@@ -143,6 +144,11 @@
           <InfiniteListSentinel :loading="logList.loading.value || logList.loadingMore.value" :error="logList.error.value" :has-more="logList.hasMore.value" @load-more="logList.loadMore" @retry="logList.retry" />
         </div>
         <div v-if="activeTab === 'errors'" class="min-w-0">
+          <ErrorRequestInsights v-if="!props.observerMode" :data="errInsights" :loading="errLoading" :failed="Boolean(errorList.error.value)" />
+          <div v-if="errInsights?.balance_mode && !errLoading" class="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 text-xs text-gray-500 dark:border-dark-700 dark:text-gray-400">
+            <span>{{ t(errInsights.balance_mode === 'hide' ? 'errorInsights.hiddenHint' : 'errorInsights.collapsedHint') }}</span>
+            <button type="button" class="text-primary-600 dark:text-primary-400" @click="showBalanceErrors">{{ t('errorInsights.show403') }}</button>
+          </div>
           <OpsErrorLogTable
             :toolbar-target="activeTab === 'errors' ? tableToolbarTarget : null"
             flat
@@ -247,10 +253,11 @@ import LatencyObservabilityPanel from '@/components/admin/usage/LatencyObservabi
 import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
+import ErrorRequestInsights from '@/components/admin/usage/ErrorRequestInsights.vue'
 import OpsErrorLogTable from '@/views/admin/ops/components/OpsErrorLogTable.vue'
 import OpsErrorDetailModal from '@/views/admin/ops/components/OpsErrorDetailModal.vue'
 import { listErrorLogs } from '@/api/admin/ops'
-import type { OpsErrorLog } from '@/api/admin/ops'
+import type { OpsErrorLog, OpsErrorInsights } from '@/api/admin/ops'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -711,6 +718,7 @@ const exportToExcel = async () => {
       t('admin.usage.cacheReadTokens'), t('admin.usage.cacheCreationTokens'),
       ...(showUsageCacheRate(appStore.cachedPublicSettings, props.observerMode ? 'user' : 'admin') ? [t('usage.latencyCacheRate')] : []),
       t('admin.usage.inputCost'), t('admin.usage.outputCost'),
+      t('usage.imageInputCost'), t('usage.imageOutputCost'),
       t('admin.usage.cacheReadCost'), t('admin.usage.cacheCreationCost'),
       t('usage.rate'), t('usage.accountMultiplier'), t('usage.original'), t('usage.userBilled'), t('usage.accountBilled'),
       t('usage.firstToken'), t('usage.duration'),
@@ -729,8 +737,9 @@ const exportToExcel = async () => {
         log.inbound_endpoint || '', log.upstream_endpoint || '', getRequestTypeLabel(log),
         log.input_tokens, log.output_tokens, log.cache_read_tokens, log.cache_creation_tokens,
         ...(showUsageCacheRate(appStore.cachedPublicSettings, props.observerMode ? 'user' : 'admin') ? [formatUsageCacheRate(log) ?? ''] : []),
-        formatDisplayAmount(log.input_cost, 2) || '0.000000', formatDisplayAmount(log.output_cost, 2) || '0.000000',
-        formatDisplayAmount(log.cache_read_cost, 2) || '0.000000', formatDisplayAmount(log.cache_creation_cost, 2) || '0.000000',
+        log.input_cost ?? 0, log.output_cost ?? 0,
+        log.image_input_cost ?? 0, log.image_output_cost ?? 0,
+        log.cache_read_cost ?? 0, log.cache_creation_cost ?? 0,
         log.rate_multiplier?.toPrecision(4) || '1.00', (log.account_rate_multiplier ?? 1).toPrecision(4),
         formatDisplayAmount(log.total_cost, 2) || '0.000000', formatDisplayAmount(log.actual_cost, 2) || '0.000000',
         ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
@@ -861,6 +870,8 @@ const switchTab = (tab: UsageDetailTab) => {
 }
 
 // Error tab state
+const errInsights = ref<OpsErrorInsights | null>(null)
+const showBalanceErrors = () => { filters.value.status_code = 403; applyFilters() }
 const errSortBy = ref('created_at')
 const errSortOrder = ref<'asc' | 'desc'>('desc')
 const showErrorModal = ref(false)
@@ -872,13 +883,15 @@ const toRFC3339 = (d: string | undefined, endOfDay = false): string | undefined 
 
 const errorList = useInfiniteList<OpsErrorLog>({
   keyOf: row => row.id, pageSize: 50,
-  fetchPage: async page => {
+  fetchPage: async (page, signal) => {
     if (!canViewErrors.value) return { items: [], total: 0 }
-    return (props.observerMode ? observerUsageAPI.listErrors : listErrorLogs)({
+    if (page === 1) errInsights.value = null
+    const resp = await (props.observerMode ? observerUsageAPI.listErrors : listErrorLogs)({
       ...(props.observerMode ? { start_date: filters.value.start_date, end_date: filters.value.end_date, status_code: filters.value.status_code } : {}),
       page,
       page_size: 50,
       view: 'all',
+      usage_insights: props.observerMode || page !== 1 ? undefined : true,
       start_time: toRFC3339(filters.value.start_date),
       end_time: toRFC3339(filters.value.end_date, true),
       user_id: filters.value.user_id ?? undefined,
@@ -893,6 +906,10 @@ const errorList = useInfiniteList<OpsErrorLog>({
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })
+    if (page === 1 && !signal.aborted && 'insights' in resp) {
+      errInsights.value = (resp.insights as OpsErrorInsights | undefined) ?? null
+    }
+    return resp
   },
 })
 const { items: errRows, loading: errLoading } = errorList

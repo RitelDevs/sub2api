@@ -395,12 +395,12 @@ export default {
           saveIncomplete: "部分帳戶未能完成驗證，配置尚未確認儲存，請檢查匹配結果後重試。",
           "convertedDeclaration": "聲明倍率換算：{rate} × 7 = {value}x",
           "costConversion": "採購成本倍率換算",
-          "costConversionHint": "默認應用美元匯率：CN 平台 ×1，非 CN 平台 ×7。取消勾選則按上游倍率 ×1 作為採購成本，不改變客户售價。",
+          "costConversionHint": "默認應用美元匯率：CN 平台 ×1，非 CN 平台 ×7。取消勾選則按上游倍率 ×1 作為採購成本，不改變客戶售價。",
           "applyUSDRate": "應用美元匯率",
           "requestPlatformFactor": "按每次請求的目標平台換算採購成本",
           "costPlatformFactor": "平台自動換算 ×{factor}",
           "costPreview": "採購成本倍率：{rate} × {scale} = {cost}",
-          "costSyncPaused": "此帳號已關閉採購成本自動同步，保留手動成本；可在編輯帳號中開啓。",
+          "costSyncPaused": "此帳號已關閉採購成本自動同步，保留手動成本；可在編輯帳號中開啟。",
           "costUnavailable": "未取得固定分組倍率，保持已有采購成本。",
           "costManagedHint": "New API 按平台自動換算採購成本；是否應用美元匯率在「上游渠道聲明」配置中管理。",
         },
@@ -633,6 +633,7 @@ export default {
         noBalanceEndpoint: '該平台暫無餘額查詢接口',
         "balanceSnapshot": '餘額快照',
         "balanceSnapshotTooltip": '已保存的餘額快照，可能過期或來自之前的端點；未確認支持餘額接口的自定義端點不提供查詢。',
+        schedulingThresholdCreateHint: '可選：為該帳號覆蓋平台級自動停調閾值（按上游原生窗口百分比）。不勾選則跟隨系統設定。',
       },
       opencodeGo: {
         accountMode: {
@@ -1635,6 +1636,9 @@ export default {
           umqModeOff: '關閉',
           umqModeThrottle: '軟性限速',
           umqModeSerialize: '串行隊列',
+          strictBaseRpmHint: '每分鐘最大請求數，留空使用 200；關閉開關可取消限制。',
+          invalidLimit: 'RPM 限制須為 0–10000 的整數',
+          editOpenaiHint: '單帳號每分鐘請求上限，未設定時預設 0（關閉）。儲存後生效；達到上限暫停調度，下一分鐘自動恢復。',
         },
         tlsFingerprint: {
           label: 'TLS 指紋模擬',
@@ -2374,7 +2378,7 @@ export default {
         "hint": "對經此 Claude 帳號完成的按量請求設置最低扣費；正常短請求也適用。默認關閉。",
         "minimum": "請求最低扣費（$ 站內額度）",
         "downstream": "低於門檻時補差，並向下遊返回計費等效 Token，原始用量另行保留。下游按自己的價卡收費；相同價卡和倍率下僅有不足一個輸出 Token 單價的取整差額。",
-        "invalid": "請輸入 0 到 1000 之間、最多 8 位小數的金額；啓用時必須大於 0。",
+        "invalid": "請輸入 0 到 1000 之間、最多 8 位小數的金額；啟用時必須大於 0。",
         "adjustment": "探針懲罰補差"
       },
       "statsRead": {"failed": "用量加載失敗，請重試", "missing": "部分帳號用量未返回，請重試", "retry": "重試", "updated": "更新於 {time}", "stale": "顯示上次數據，尚未更新", "lifetimePending": "累計用量更新中", "lifetimeStale": "累計用量已過期", "lifetimeUnknown": "累計用量暫不可用"},

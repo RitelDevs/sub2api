@@ -715,6 +715,25 @@ func (s *adminServiceImpl) createAccount(ctx context.Context, input *CreateAccou
 }
 
 func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *UpdateAccountInput) (*Account, error) {
+	if refresh := input.OpenAIRefresh; refresh != nil {
+		if refresh.Expected == nil || refresh.Expected.ID != id {
+			return nil, ErrAccountUpdateConflict
+		}
+		if refresh.reauthorization {
+			ctx = context.WithValue(ctx, openAIReauthRefreshKey{}, refresh)
+		}
+		current, applied, err := persistOpenAIRefreshCredentials(ctx, s.accountRepo, refresh.Expected, input.Credentials, refresh.Token)
+		// Return the durable error account so a scoped admin transaction commits
+		// its isolation and the caller can see the review reason in the account.
+		if applied && errors.Is(err, errOpenAIRefreshReview) {
+			return current, nil
+		}
+		if err == nil && !applied {
+			return nil, ErrAccountUpdateConflict
+		}
+		return current, err
+	}
+
 	if input.Platform != "" && input.Platform != PlatformGateway && s.entClient != nil && dbent.TxFromContext(ctx) == nil {
 		return s.scopedAdminTransaction(ctx, id, false, func(txctx context.Context) (*Account, error) {
 			return s.UpdateAccount(txctx, id, input)

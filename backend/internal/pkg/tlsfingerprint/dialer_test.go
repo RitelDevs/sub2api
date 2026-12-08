@@ -10,8 +10,11 @@ package tlsfingerprint
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -181,6 +184,54 @@ func TestDialerWithProfile(t *testing.T) {
 	// Profile with GREASE should have more extensions
 	if len(spec2.Extensions) <= len(spec1.Extensions) {
 		t.Error("expected GREASE profile to have more extensions")
+	}
+}
+
+func TestHTTPProxyAndSOCKSDialTimeoutStage(t *testing.T) {
+	for _, scheme := range []string{"http", "socks5"} {
+		for _, stage := range []string{"dial", "handshake"} {
+			t.Run(scheme+"/"+stage, func(t *testing.T) {
+				proxyURL := &url.URL{Scheme: scheme, Host: "proxy.example:8080"}
+				dial := func(_ context.Context, network, addr string) (net.Conn, error) {
+					if addr != proxyURL.Host || network != "tcp" {
+						t.Fatalf("unexpected dial %s %s", network, addr)
+					}
+					if stage == "dial" {
+						resolved := &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 8080}
+						return nil, &net.OpError{Op: "dial", Net: network, Addr: resolved, Err: context.DeadlineExceeded}
+					}
+					client, peer := net.Pipe()
+					t.Cleanup(func() { _ = peer.Close() })
+					go func() {
+						_, _ = peer.Read(make([]byte, 4096)) // Accept the first handshake write.
+						_ = client.SetReadDeadline(time.Now())
+						_, _ = io.Copy(io.Discard, peer)
+					}()
+					return client, nil
+				}
+				httpDialer := NewHTTPProxyDialer(&Profile{}, proxyURL)
+				httpDialer.dialTCP = dial
+				connect := httpDialer.DialTLSContext
+				if scheme == "socks5" {
+					socksDialer := NewSOCKS5ProxyDialer(&Profile{}, proxyURL)
+					socksDialer.dialTCP = dial
+					connect = socksDialer.DialTLSContext
+				}
+				_, err := connect(t.Context(), "tcp", "models.example:443")
+				var timedOut, tagged bool
+				for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+					if e, ok := cause.(net.Error); ok && e.Timeout() {
+						timedOut = true
+					}
+					if op, ok := cause.(*net.OpError); ok && op.Op == "proxyconnect" {
+						tagged = true
+					}
+				}
+				if t.Context().Err() != nil || !timedOut || tagged != (stage == "dial") {
+					t.Fatalf("stage=%s caller=%v timeout=%t proxyconnect=%t error=%v", stage, t.Context().Err(), timedOut, tagged, err)
+				}
+			})
+		}
 	}
 }
 

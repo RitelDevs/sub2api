@@ -470,7 +470,10 @@ func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment
 	}
 	rs := refunddomestic.RefundsApiService{Client: c}
 	cur := wxpayCurrency
-	outRefundNo := wxpayRefundID(req.OrderID, req.Amount)
+	outRefundNo := req.AttemptID
+	if outRefundNo == "" {
+		outRefundNo = wxpayRefundID(req.OrderID, req.Amount)
+	}
 	res, _, err := rs.Create(ctx, refunddomestic.CreateRequest{
 		OutTradeNo:  core.String(req.OrderID),
 		OutRefundNo: core.String(outRefundNo),
@@ -480,11 +483,7 @@ func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment
 	if err != nil {
 		return nil, fmt.Errorf("wxpay refund: %w", err)
 	}
-	st := payment.ProviderStatusPending
-	if res.Status != nil && *res.Status == refunddomestic.STATUS_SUCCESS {
-		st = payment.ProviderStatusSuccess
-	}
-	return &payment.RefundResponse{RefundID: outRefundNo, Status: st}, nil
+	return wxpayRefundResponse(res, outRefundNo, req.OrderID, req.TradeNo, rf)
 }
 
 func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
@@ -493,11 +492,18 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 		return nil, err
 	}
 	outRefundNo := strings.TrimSpace(req.RefundID)
-	if outRefundNo == "" {
-		outRefundNo = wxpayRefundID(req.OrderID, req.Amount)
+	if req.AttemptID != "" {
+		if outRefundNo != "" && outRefundNo != req.AttemptID {
+			return nil, fmt.Errorf("wxpay query refund: refund reference mismatch")
+		}
+		outRefundNo = req.AttemptID
 	}
 	if outRefundNo == "" {
 		return nil, fmt.Errorf("wxpay query refund: missing refund id")
+	}
+	rf, err := payment.YuanToFen(req.Amount)
+	if err != nil {
+		return nil, fmt.Errorf("wxpay query refund amount: %w", err)
 	}
 	rs := refunddomestic.RefundsApiService{Client: c}
 	res, _, err := rs.QueryByOutRefundNo(ctx, refunddomestic.QueryByOutRefundNoRequest{
@@ -506,18 +512,32 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 	if err != nil {
 		return nil, fmt.Errorf("wxpay query refund: %w", err)
 	}
-	status := payment.ProviderStatusPending
-	if res != nil && res.Status != nil {
-		switch *res.Status {
-		case refunddomestic.STATUS_SUCCESS:
-			status = payment.ProviderStatusSuccess
-		case refunddomestic.STATUS_CLOSED, refunddomestic.STATUS_ABNORMAL:
-			status = payment.ProviderStatusFailed
-		default:
-			status = payment.ProviderStatusPending
-		}
+	return wxpayRefundResponse(res, outRefundNo, req.OrderID, req.TradeNo, rf)
+}
+
+func wxpayRefundResponse(res *refunddomestic.Refund, refundNo, orderID, tradeNo string, refundFen int64) (*payment.RefundResponse, error) {
+	if res == nil || res.Status == nil || refundNo == "" || wxSV(res.OutRefundNo) != refundNo || orderID == "" || wxSV(res.OutTradeNo) != orderID {
+		return nil, fmt.Errorf("wxpay refund: missing or mismatched refund record")
 	}
-	return &payment.RefundResponse{RefundID: outRefundNo, Status: status}, nil
+	if tradeNo != "" && tradeNo != orderID && wxSV(res.TransactionId) != tradeNo {
+		return nil, fmt.Errorf("wxpay refund: transaction mismatch")
+	}
+	if res.Amount == nil || res.Amount.Refund == nil || refundFen <= 0 || *res.Amount.Refund != refundFen || wxSV(res.Amount.Currency) != wxpayCurrency {
+		return nil, fmt.Errorf("wxpay refund: amount or currency mismatch")
+	}
+	var status string
+	switch *res.Status {
+	case refunddomestic.STATUS_SUCCESS:
+		status = payment.ProviderStatusSuccess
+	case refunddomestic.STATUS_CLOSED:
+		status = payment.ProviderStatusFailed
+	case refunddomestic.STATUS_PROCESSING:
+		status = payment.ProviderStatusPending
+	default:
+		// ABNORMAL may still be resolved or rerouted by the merchant.
+		return nil, fmt.Errorf("wxpay refund requires verification: %s", *res.Status)
+	}
+	return &payment.RefundResponse{RefundID: refundNo, Status: status}, nil
 }
 
 func wxpayRefundID(orderID, amount string) string {

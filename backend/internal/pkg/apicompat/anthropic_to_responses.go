@@ -23,6 +23,7 @@ func AnthropicToResponsesWithMinOutputTokens(req *AnthropicRequest, minOutputTok
 }
 
 type AnthropicToResponsesOptions struct {
+	PreserveFileIDs                bool
 	MinOutputTokens                int
 	DeferReasoningEffortValidation bool
 	// OpenAIEncryptedReasoning accepts the OpenAI ciphertext format instead of
@@ -42,7 +43,7 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, opts AnthropicToResp
 			return nil, err
 		}
 	}
-	input, err := convertAnthropicToResponsesInput(req.System, req.Messages, opts.OpenAIEncryptedReasoning)
+	input, err := convertAnthropicToResponsesInput(req.System, req.Messages, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +54,11 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, opts AnthropicToResp
 	}
 
 	out := &ResponsesRequest{
-		Model:   req.Model,
-		Input:   inputJSON,
-		Stream:  req.Stream,
-		Include: []string{"reasoning.encrypted_content"},
+		DeepSeekRequestFields: req.objects(),
+		Model:                 req.Model,
+		Input:                 inputJSON,
+		Stream:                req.Stream,
+		Include:               []string{"reasoning.encrypted_content"},
 	}
 
 	// Reasoning models (gpt-5.x) served via the Responses API do not accept
@@ -145,7 +147,7 @@ func convertAnthropicToolChoiceToResponses(raw json.RawMessage) (json.RawMessage
 
 // convertAnthropicToResponsesInput builds the Responses API input items array
 // from the Anthropic system field and message list.
-func convertAnthropicToResponsesInput(system json.RawMessage, msgs []AnthropicMessage, openAIReasoning bool) ([]ResponsesInputItem, error) {
+func convertAnthropicToResponsesInput(system json.RawMessage, msgs []AnthropicMessage, opts AnthropicToResponsesOptions) ([]ResponsesInputItem, error) {
 	var out []ResponsesInputItem
 
 	// System prompt → developer role input item. ChatGPT Codex SSE behaves like
@@ -167,7 +169,7 @@ func convertAnthropicToResponsesInput(system json.RawMessage, msgs []AnthropicMe
 	}
 
 	for _, m := range msgs {
-		items, err := anthropicMsgToResponsesItems(m, openAIReasoning)
+		items, err := anthropicMsgToResponsesItems(m, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -206,16 +208,16 @@ func isAnthropicBillingHeaderText(text string) bool {
 
 // anthropicMsgToResponsesItems converts a single Anthropic message into one
 // or more Responses API input items.
-func anthropicMsgToResponsesItems(m AnthropicMessage, openAIReasoning bool) ([]ResponsesInputItem, error) {
+func anthropicMsgToResponsesItems(m AnthropicMessage, opts AnthropicToResponsesOptions) ([]ResponsesInputItem, error) {
 	switch m.Role {
 	case "user":
-		return anthropicUserToResponses(m.Content)
+		return anthropicUserToResponses(m.Content, opts.PreserveFileIDs)
 	case "assistant":
-		return anthropicAssistantToResponses(m.Content, openAIReasoning)
+		return anthropicAssistantToResponses(m.Content, opts.OpenAIEncryptedReasoning)
 	case "system":
 		// Mid-conversation system turns (e.g. hook output) keep system-level
 		// authority: Responses uses developer for them, not user.
-		items, err := anthropicUserToResponses(m.Content)
+		items, err := anthropicUserToResponses(m.Content, opts.PreserveFileIDs)
 		for i := range items {
 			if items[i].Role == "user" {
 				items[i].Role = "developer"
@@ -223,14 +225,14 @@ func anthropicMsgToResponsesItems(m AnthropicMessage, openAIReasoning bool) ([]R
 		}
 		return items, err
 	default:
-		return anthropicUserToResponses(m.Content)
+		return anthropicUserToResponses(m.Content, opts.PreserveFileIDs)
 	}
 }
 
 // anthropicUserToResponses handles an Anthropic user message. Content can be a
 // plain string or an array of blocks. tool_result blocks are extracted into
 // function_call_output items. Image blocks are converted to input_image parts.
-func anthropicUserToResponses(raw json.RawMessage) ([]ResponsesInputItem, error) {
+func anthropicUserToResponses(raw json.RawMessage, preserveFiles bool) ([]ResponsesInputItem, error) {
 	// Try plain string.
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
@@ -257,7 +259,7 @@ func anthropicUserToResponses(raw json.RawMessage) ([]ResponsesInputItem, error)
 		if b.Type != "tool_result" {
 			continue
 		}
-		outputText, imageParts := convertToolResultOutput(b)
+		outputText, imageParts := convertToolResultOutput(b, preserveFiles)
 		out = append(out, ResponsesInputItem{
 			Type:   "function_call_output",
 			CallID: toResponsesCallID(b.ToolUseID),
@@ -275,9 +277,9 @@ func anthropicUserToResponses(raw json.RawMessage) ([]ResponsesInputItem, error)
 			if b.Text != "" {
 				parts = append(parts, ResponsesContentPart{Type: "input_text", Text: b.Text})
 			}
-		case "image":
-			if uri := anthropicImageToDataURI(b.Source); uri != "" {
-				parts = append(parts, ResponsesContentPart{Type: "input_image", ImageURL: uri})
+		case "image", "document":
+			if part, ok := anthropicMediaToResponsesPart(b, preserveFiles); ok {
+				parts = append(parts, part)
 			}
 		}
 	}
@@ -416,7 +418,7 @@ func anthropicImageToDataURI(src *AnthropicImageSource) string {
 // block. Returns the text as a string for the function_call_output Output
 // field, plus any image parts that must be sent in a separate user message
 // (the Responses API output field only accepts strings).
-func convertToolResultOutput(b AnthropicContentBlock) (string, []ResponsesContentPart) {
+func convertToolResultOutput(b AnthropicContentBlock, preserveFiles bool) (string, []ResponsesContentPart) {
 	if len(b.Content) == 0 {
 		return "(empty)", nil
 	}
@@ -445,9 +447,9 @@ func convertToolResultOutput(b AnthropicContentBlock) (string, []ResponsesConten
 			if ib.Text != "" {
 				textParts = append(textParts, ib.Text)
 			}
-		case "image":
-			if uri := anthropicImageToDataURI(ib.Source); uri != "" {
-				imageParts = append(imageParts, ResponsesContentPart{Type: "input_image", ImageURL: uri})
+		case "image", "document":
+			if part, ok := anthropicMediaToResponsesPart(ib, preserveFiles); ok {
+				imageParts = append(imageParts, part)
 			}
 		}
 	}
@@ -500,6 +502,10 @@ func mapAnthropicEffortToResponses(effort string) string {
 func convertAnthropicToolsToResponses(tools []AnthropicTool) []ResponsesTool {
 	var out []ResponsesTool
 	for _, t := range tools {
+		if IsDeepSeekWebTool(t.Type) {
+			out = append(out, ResponsesTool{Type: t.Type, Name: t.Name, deepSeekDeclaration: t.deepSeekDeclaration})
+			continue
+		}
 		// Anthropic server tools like "web_search_20250305" → OpenAI {"type":"web_search"}
 		if strings.HasPrefix(t.Type, "web_search") {
 			out = append(out, ResponsesTool{Type: "web_search"})

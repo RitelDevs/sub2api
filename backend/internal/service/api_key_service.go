@@ -235,8 +235,9 @@ type CreateAPIKeyRequest struct {
 	IPBlacklist      []string `json:"ip_blacklist"` // IP 黑名单
 
 	// Quota fields
-	Quota         float64 `json:"quota"`           // Quota limit in USD (0 = unlimited)
-	ExpiresInDays *int    `json:"expires_in_days"` // Days until expiry (nil = never expires)
+	Quota         float64    `json:"quota"`                // Quota limit in USD (0 = unlimited)
+	ExpiresInDays *int       `json:"expires_in_days"`      // Legacy calendar-day duration
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"` // Absolute expiration, mutually exclusive with ExpiresInDays
 
 	// Rate limit fields (0 = unlimited)
 	RateLimit5h float64 `json:"rate_limit_5h"`
@@ -283,6 +284,14 @@ func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
 	}
 	if req.ExpiresInDays != nil && *req.ExpiresInDays <= 0 {
 		return infraerrors.BadRequest("API_KEY_EXPIRY_INVALID", "expires_in_days must be greater than zero")
+	}
+	if req.ExpiresAt != nil {
+		if req.ExpiresInDays != nil {
+			return infraerrors.BadRequest("API_KEY_EXPIRY_INVALID", "specify only one of expires_at and expires_in_days")
+		}
+		if !req.ExpiresAt.After(time.Now()) {
+			return infraerrors.BadRequest("API_KEY_EXPIRY_INVALID", "expires_at must be in the future")
+		}
 	}
 	return nil
 }
@@ -625,7 +634,10 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	}
 
 	// Set expiration time if specified
-	if req.ExpiresInDays != nil && *req.ExpiresInDays > 0 {
+	if req.ExpiresAt != nil {
+		expiresAt := req.ExpiresAt.UTC()
+		apiKey.ExpiresAt = &expiresAt
+	} else if req.ExpiresInDays != nil {
 		expiresAt := time.Now().AddDate(0, 0, *req.ExpiresInDays)
 		apiKey.ExpiresAt = &expiresAt
 	}

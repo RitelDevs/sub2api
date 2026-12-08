@@ -33,8 +33,15 @@ type issue1077Repo struct {
 	stateWrites []int64
 }
 
-func (r *issue1077Repo) SetError(_ context.Context, id int64, _ string) error {
+func (r *issue1077Repo) SetError(_ context.Context, id int64, message string) error {
 	r.stateWrites = append(r.stateWrites, id)
+	for i := range r.accounts {
+		if r.accounts[i].ID == id {
+			r.accounts[i].Status = service.StatusError
+			r.accounts[i].ErrorMessage = message
+			break
+		}
+	}
 	return nil
 }
 func (r *issue1077Repo) SetTempUnschedulable(_ context.Context, id int64, _ time.Time, _ string) error {
@@ -82,10 +89,15 @@ func (l *issue1077Ledger) Complete(_ context.Context, e ledger.Event) error {
 }
 
 type issue1077HTTPCase struct {
+	wantInput                                                                        string
+	rejectBeforeSelection                                                            bool
+	input                                                                            string
+	disableLegacy, disableOwnerBinding                                               bool
 	name, refusal, extra, streamFailure                                              string
 	turnState                                                                        string
 	handshakeState, noEligible, followup                                             bool
 	knownUsage                                                                       bool
+	requestLocal                                                                     bool
 	before                                                                           []string
 	status, switches                                                                 int
 	prewarm, metered, cancelFail, cancelClient, committed, failB, wantB, streamQuota bool
@@ -95,8 +107,10 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 	runIssue1077HandlerSamePOST(t, []issue1077HTTPCase{
 		{name: "stream_quota", switches: 1, streamQuota: true},
 		{name: "credential", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, wantB: true},
+		{name: "expired", status: 401, refusal: `{"error":{"code":"token_expired"}}`, switches: 1, wantB: true},
 		{name: "quota", status: 429, refusal: `{"error":{"type":"usage_limit_reached"}}`, switches: 1, wantB: true},
-		{name: "function", status: 401, refusal: `{"error":{"code":"token_revoked"}}`, extra: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]`, switches: 1, wantB: true},
+		{name: "function", status: 401, refusal: `{"error":{"code":"token_expired"}}`, extra: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]`, switches: 1, wantB: true},
+		{name: "function_revoked", status: 401, refusal: `{"error":{"code":"token_revoked"}}`, extra: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]`, switches: 1},
 		{name: "prewarm", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, prewarm: true, wantB: true},
 		{name: "metered", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, metered: true, wantB: true},
 		{name: "cancel_hold_unknown", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, metered: true, cancelFail: true},
@@ -104,8 +118,11 @@ func TestIssue1077HandlerSamePOST(t *testing.T) {
 		{name: "B_rejected", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, failB: true, wantB: true},
 		{name: "client_cancel", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, cancelClient: true},
 		{name: "committed", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, switches: 1, committed: true},
-		{name: "relay", status: 401, refusal: `{"error":{"type":"authentication_error"}}`, switches: 1},
-		{name: "bare", status: 401, refusal: `Unauthorized`, switches: 1},
+		{name: "relay", status: 401, refusal: `{"error":{"type":"authentication_error"}}`, switches: 1, wantB: true, requestLocal: true},
+		{name: "bare", status: 401, refusal: `Unauthorized`, switches: 1, wantB: true, requestLocal: true},
+		{name: "bare_metered", status: 401, refusal: `Unauthorized`, switches: 1, wantB: true, metered: true, requestLocal: true},
+		{name: "bare_budget_zero", status: 401, refusal: `Unauthorized`, requestLocal: true},
+		{name: "bare_bound", status: 401, refusal: `Unauthorized`, extra: `,"conversation":"conv_A"`, switches: 1, requestLocal: true},
 		{name: "proxy", status: 401, refusal: `{"error":{"code":"proxy_authentication_required","type":"authentication_error"}}`, switches: 1},
 		{name: "quota_conflict", status: 429, refusal: `{"error":{"code":"rate_limit_exceeded","type":"usage_limit_reached"}}`, switches: 1},
 		{name: "bound_vector_store", status: 401, refusal: `{"error":{"code":"invalid_api_key"}}`, extra: `,"tools":[{"type":"file_search","vector_store_ids":["vs_A"]}]`, switches: 1},
@@ -234,6 +251,10 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			cfg.Runtime.Role = config.RuntimeRoleGateway
 			cfg.Default.RateMultiplier = 1
 			cfg.Gateway.OpenAILegacyCompatibilityMode = true
+			if tc.disableLegacy {
+				cfg.Gateway.OpenAILegacyCompatibilityMode = false
+			}
+			cfg.Gateway.DisableEncryptedAgentOwnerBinding = tc.disableOwnerBinding
 			cfg.Gateway.OpenAIWS.Enabled, cfg.Gateway.OpenAIWS.OAuthEnabled = true, true
 			cfg.Gateway.OpenAIWS.ResponsesWebsocketsV2, cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true, true
 			cfg.Gateway.OpenAIWS.PrewarmGenerateEnabled = tc.prewarm
@@ -291,6 +312,9 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			})
 			router.POST("/v1/responses", func(c *gin.Context) { posts.Add(1); h.Responses(c) })
 			body := `{"model":"gpt-5.4","prompt_cache_key":"fixture1099-cache","input":[{"role":"user","content":"synthetic text"}],"max_output_tokens":10,"stream":true` + tc.extra + `}`
+			if tc.input != "" {
+				body = `{"model":"gpt-5.4","prompt_cache_key":"fixture1099-cache","input":` + tc.input + `,"max_output_tokens":10,"stream":true` + tc.extra + `}`
+			}
 			if tc.metered {
 				body = `{"model":"gpt-5.4","input":"synthetic text","max_output_tokens":10,"stream":true}`
 			}
@@ -307,6 +331,16 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			slots.mu.Unlock()
 			require.EqualValues(t, 1, posts.Load())
 			t.Logf("fixture wire result: status=%d A=%d B=%d body=%s", rec.Code, aHandshakes.Load(), bHandshakes.Load(), rec.Body.String())
+			if tc.rejectBeforeSelection {
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+				require.Contains(t, rec.Body.String(), "previous_response_id is not available for this user")
+				require.Zero(t, aHandshakes.Load())
+				require.Zero(t, bHandshakes.Load())
+				require.Zero(t, aGenerations.Load())
+				require.Zero(t, bGenerations.Load())
+				require.Empty(t, usage.created)
+				return
+			}
 			if tc.name == "bound_vector_store" || tc.name == "bound_container" {
 				require.Zero(t, bHandshakes.Load())
 				require.Zero(t, bGenerations.Load())
@@ -344,6 +378,20 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			} else {
 				require.Zero(t, aGenerations.Load(), "A handshake refusal receives zero generation/prewarm frames")
 			}
+			if tc.requestLocal || tc.name == "proxy" {
+				require.Empty(t, repo.stateWrites, "unattributed refusal must not mutate selected credential state")
+			}
+			if tc.name == "function_revoked" {
+				require.Equal(t, []int64{a.ID}, repo.stateWrites, "permanent rejection updates A exactly once")
+				require.Equal(t, service.StatusError, repo.accounts[0].Status)
+				require.Contains(t, repo.accounts[0].ErrorMessage, "Token revoked")
+				require.Equal(t, service.StatusActive, repo.accounts[1].Status)
+				require.Zero(t, bHandshakes.Load())
+				require.Zero(t, bGenerations.Load())
+			}
+			if tc.name == "bare_budget_zero" {
+				require.Equal(t, http.StatusBadGateway, rec.Code)
+			}
 			if !tc.wantB {
 				if tc.streamFailure != "" {
 					require.Zero(t, bGenerations.Load(), "unsafe or exhausted POST cannot submit B")
@@ -358,9 +406,6 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 							require.Empty(t, rec.Header().Get("X-Accel-Buffering"), "JSON failures must not retain prepared streaming headers")
 						}
 					}
-				}
-				if tc.name == "relay" || tc.name == "bare" || tc.name == "proxy" {
-					require.Empty(t, repo.stateWrites, "relay/proxy refusal must not mutate selected credential state")
 				}
 				if tc.metered && tc.streamFailure != "" {
 					require.Len(t, meterLedger.reserved, 1)
@@ -377,10 +422,21 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 				}
 				require.Zero(t, bHandshakes.Load(), "unsafe/budget-limited request must not reach B")
 				require.Zero(t, bGenerations.Load())
+				if tc.knownUsage {
+					select {
+					case log := <-usage.created:
+						require.Equal(t, a.ID, log.AccountID)
+						require.Equal(t, 3, log.InputTokens)
+						require.Equal(t, 1, log.OutputTokens)
+					case <-time.After(3 * time.Second):
+						t.Fatal("missing usage for the failed A response")
+					}
+					require.Empty(t, usage.created, "terminal A usage must settle exactly once")
+				}
 				return
 			}
 			require.EqualValues(t, 1, bHandshakes.Load(), "ISSUE1077_HANDLER_SAME_POST ISSUE1099_SAME_POST: B must be reached in the original POST")
-			if tc.status == 401 {
+			if tc.status == 401 && !tc.requestLocal {
 				require.Contains(t, repo.stateWrites, int64(1), "explicit credential rejection applies the existing account policy")
 			}
 			if tc.failB {
@@ -408,7 +464,11 @@ func runIssue1077HandlerSamePOST(t *testing.T, cases []issue1077HTTPCase) {
 			if tc.metered {
 				require.Equal(t, "synthetic text", gjson.GetBytes(bWire[0], "input.0.content").String())
 			} else {
-				require.JSONEq(t, gjson.Get(body, "input").Raw, gjson.GetBytes(bWire[0], "input").Raw)
+				wantInput := gjson.Get(body, "input").Raw
+				if tc.wantInput != "" {
+					wantInput = tc.wantInput
+				}
+				require.JSONEq(t, wantInput, gjson.GetBytes(bWire[0], "input").Raw)
 			}
 			if tc.extra != "" {
 				if instructions := gjson.Get(body, "instructions"); instructions.Exists() {
@@ -637,6 +697,9 @@ func TestIssue1077HandlerBridgeLater401(t *testing.T) {
 					}
 				}
 				issue600Finish(t, h, headers)
+				if control == "cancel" {
+					require.Zero(t, h.requestLogs.FilterMessage("openai.websocket_current_turn_failover_retry").Len(), "departed client must not prepare a current-turn retry")
+				}
 				up.mu.Lock()
 				defer up.mu.Unlock()
 				if control != "success" {

@@ -28,8 +28,8 @@ func (p *pendingRefundProviderTestDouble) Refund(context.Context, payment.Refund
 	return &payment.RefundResponse{RefundID: "rf_hold", Status: payment.ProviderStatusPending}, nil
 }
 
-func (p *pendingRefundProviderTestDouble) QueryRefund(context.Context, payment.RefundQueryRequest) (*payment.RefundResponse, error) {
-	return &payment.RefundResponse{RefundID: "rf_hold", Status: p.queryStatus}, nil
+func (p *pendingRefundProviderTestDouble) QueryRefund(_ context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	return &payment.RefundResponse{RefundID: req.RefundID, Status: p.queryStatus}, nil
 }
 
 // refundHoldWallet 模拟用户余额：DeductAvailableBalance 只能扣到当前余额。
@@ -162,16 +162,6 @@ func TestQueryAndFinalizeRefundHeldDeductionWithoutBalanceDeduction(t *testing.T
 	require.Equal(t, 100.0, wallet.balance)
 }
 
-type successRefundProviderTestDouble struct {
-	refundProviderTestDouble
-	refundCalls int
-}
-
-func (p *successRefundProviderTestDouble) Refund(context.Context, payment.RefundRequest) (*payment.RefundResponse, error) {
-	p.refundCalls++
-	return &payment.RefundResponse{RefundID: "rf_retry", Status: payment.ProviderStatusSuccess}, nil
-}
-
 func countRefundAuditsForTest(t *testing.T, ctx context.Context, client *dbent.Client, orderID int64, action string) int {
 	t.Helper()
 	n, err := client.PaymentAuditLog.Query().
@@ -181,7 +171,7 @@ func countRefundAuditsForTest(t *testing.T, ctx context.Context, client *dbent.C
 	return n
 }
 
-func TestFinalizeRefundFailedRecordsRollbackFailureWhenHeldDeductionCannotBeReturned(t *testing.T) {
+func TestFinalizeRefundFailedRetriesTemporaryCompensationFailure(t *testing.T) {
 	ctx := context.Background()
 	client := newPaymentConfigServiceTestClient(t)
 	order := createPendingRefundOrderWithDetailForTest(t, ctx, client, "hold-return-fails",
@@ -198,31 +188,25 @@ func TestFinalizeRefundFailedRecordsRollbackFailureWhenHeldDeductionCannotBeRetu
 	svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}, userRepo: repo}
 
 	result, err := svc.QueryAndFinalizeRefund(ctx, order.ID)
-	require.NoError(t, err)
-	require.False(t, result.Success)
-	require.Contains(t, result.Warning, "refund deduction rollback failed")
+	require.ErrorContains(t, err, "db unavailable")
+	require.Nil(t, result)
 	require.Equal(t, 1, wallet.restoreCalls)
 	require.Equal(t, 40.0, wallet.balance)
-
-	reloaded, err := client.PaymentOrder.Get(ctx, order.ID)
+	require.Equal(t, OrderStatusRefundPending, client.PaymentOrder.GetX(ctx, order.ID).Status)
+	require.Zero(t, countRefundAuditsForTest(t, ctx, client, order.ID, "REFUND_FAILED"))
+	repo.updateBalanceFn = wallet.repo(order.UserID).updateBalanceFn
+	result, err = svc.QueryAndFinalizeRefund(ctx, order.ID)
 	require.NoError(t, err)
-	require.Equal(t, OrderStatusRefundFailed, reloaded.Status)
-	require.Equal(t, 1, countRefundAuditsForTest(t, ctx, client, order.ID, "REFUND_ROLLBACK_FAILED"))
+	require.False(t, result.Success)
+	require.Equal(t, 2, wallet.restoreCalls)
+	require.Equal(t, 100.0, wallet.balance)
+	require.Equal(t, OrderStatusRefundFailed, client.PaymentOrder.GetX(ctx, order.ID).Status)
 	require.Equal(t, 1, countRefundAuditsForTest(t, ctx, client, order.ID, "REFUND_FAILED"))
-
-	// 扣减仍被保留：重试退款必须跳过扣减，否则同一笔退款会扣两次。
-	retryProvider := &successRefundProviderTestDouble{}
-	restoreRetry := replacePaymentProviderFactoryForTest(t, retryProvider)
-	defer restoreRetry()
-	plan, early, err := svc.PrepareRefund(ctx, order.ID, 0, "retry", true, true)
-	require.NoError(t, err)
-	require.Nil(t, early)
-	retried, err := svc.ExecuteRefund(ctx, plan)
-	require.NoError(t, err)
-	require.True(t, retried.Success)
+	// The historical failure marker alone cannot authorize a new submission.
+	plan, _, err := svc.PrepareRefund(ctx, order.ID, 0, "retry", true, true)
+	require.Nil(t, plan)
+	require.Equal(t, "REFUND_RECONCILIATION_REQUIRED", infraerrors.Reason(err))
 	require.Zero(t, wallet.deductCalls)
-	require.Equal(t, 40.0, wallet.balance)
-	require.Equal(t, 1, retryProvider.refundCalls)
 }
 
 func TestFinalizeRefundFailedReturnsHeldDeductionAtomically(t *testing.T) {
@@ -309,4 +293,29 @@ func createCompletedRefundableOrderForTest(t *testing.T, ctx context.Context, cl
 		Save(ctx)
 	require.NoError(t, err)
 	return order
+}
+
+func TestHistoricalFailedRefundMarkerDoesNotAuthorizeAnotherSubmission(t *testing.T) {
+	ctx := t.Context()
+	f := newRestartRefundFixture(t)
+	order := f.wallet.client.PaymentOrder.UpdateOneID(f.order.ID).SetStatus(OrderStatusRefundFailed).SaveX(ctx)
+	require.NoError(t, createPaymentAuditLogTx(ctx, f.wallet.client, order.ID, "REFUND_FAILED", map[string]any{"detail": "payment refund failed: status failed"}))
+	plan, _, err := f.service().PrepareRefund(ctx, order.ID, 25, "retry", true, true)
+	require.Nil(t, plan)
+	require.Equal(t, "REFUND_RECONCILIATION_REQUIRED", infraerrors.Reason(err))
+	f.assertState(t, 150, 0, 0, OrderStatusRefundFailed)
+}
+
+func TestLegacyPendingRefundRequiresEvidenceOfOriginalHold(t *testing.T) {
+	ctx := t.Context()
+	client := newPaymentConfigServiceTestClient(t)
+	order := createPendingRefundOrderForTest(t, ctx, client, "missing-legacy-receipt")
+	client.PaymentAuditLog.Delete().Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("REFUND_PENDING")).ExecX(ctx)
+	svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}}
+	prov := &restartRefundProvider{} // No send or lookup without the original reference.
+	t.Cleanup(replacePaymentProviderFactoryForTest(t, prov))
+	result, err := svc.QueryAndFinalizeRefund(ctx, order.ID)
+	require.Nil(t, result)
+	require.Equal(t, "REFUND_RECONCILIATION_REQUIRED", infraerrors.Reason(err))
+	require.Equal(t, OrderStatusRefundPending, client.PaymentOrder.GetX(ctx, order.ID).Status)
 }

@@ -361,11 +361,12 @@ func TestPersistOpenAI429PlanType_SkipsShadow(t *testing.T) {
 		require.Empty(t, shadow.Credentials, "影子不可被写入 plan_type 凭据")
 	})
 
-	t.Run("normal_account_writes", func(t *testing.T) {
-		repo := newSparkShadowRepoStub()
-		normal := &Account{ID: 9, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{}}
+	t.Run("ordinary_refreshable_account_queues_verification", func(t *testing.T) {
+		repo := &updateExtraSpyRepo{sparkShadowRepoStub: newSparkShadowRepoStub()}
+		normal := &Account{ID: 9, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"refresh_token": "test-refresh", "access_token": "test-access"}}
 		persistOpenAI429PlanType(ctx, repo, normal, body)
-		require.Equal(t, "pro", normal.Credentials["plan_type"], "普通账号应写入 plan_type(反向对照,证明 body 有效、写路径通)")
+		require.True(t, repo.updateExtraCalled)
+		require.NotContains(t, normal.Credentials, "plan_type")
 	})
 }
 
@@ -395,7 +396,7 @@ func TestPersistOpenAICodexSnapshot_SkipsShadow(t *testing.T) {
 		require.False(t, spy.updateExtraCalled, "影子不应写 codex_* 头快照")
 	})
 
-	t.Run("normal_account_writes", func(t *testing.T) {
+	t.Run("ordinary_refreshable_account_queues_verification", func(t *testing.T) {
 		spy := &updateExtraSpyRepo{sparkShadowRepoStub: newSparkShadowRepoStub()}
 		s := &RateLimitService{accountRepo: spy}
 		normal := &Account{ID: 9, Platform: PlatformOpenAI, Type: AccountTypeOAuth}

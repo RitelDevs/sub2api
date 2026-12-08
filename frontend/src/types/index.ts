@@ -725,6 +725,8 @@ export interface CodexModelsManifestConfig {
   enabled: boolean
   account_ids: number[]
   fallback_to_scheduler: boolean
+  // Keep upstream-hidden Codex automatic modes (codex-auto-*) in the manifest.
+  keep_hidden_auto_modes?: boolean
 }
 
 export type CompositeRouteMatchType = 'exact' | 'prefix'
@@ -844,7 +846,8 @@ export interface CreateApiKeyRequest {
   ip_whitelist?: string[]
   ip_blacklist?: string[]
   quota?: number // Quota limit in USD (0 = unlimited)
-  expires_in_days?: number // Days until expiry (null = never expires)
+  expires_at?: string // Absolute RFC3339 timestamp, mutually exclusive with expires_in_days
+  expires_in_days?: number // Legacy days until expiry
   rate_limit_5h?: number
   rate_limit_1d?: number
   rate_limit_7d?: number

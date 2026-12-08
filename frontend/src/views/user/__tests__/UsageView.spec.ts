@@ -195,7 +195,7 @@ function mountUsageView(router?: Router, realSelect = false) {
         Select: !realSelect,
         DateRangePicker: true,
         Icon: true,
-        UsageStatsCards: chartStub,
+        UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
         UsageTable: { ...chartStub, props: ['columns', 'data', 'loading', 'expandRowKey'] },
         UserErrorRequestsTable: true,
         UsageApiGuide: true,
@@ -672,6 +672,68 @@ describe('user UsageView', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('invalidates the summary when the key changes and recovers on refresh', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=analysis')
+    await router.isReady()
+    const wrapper = mountUsageView(router)
+    await flushPromises()
+    const cards = () => wrapper.findComponent({ name: 'UsageStatsCards' })
+    expect(cards().props('stats').total_actual_cost).toBe(0.08)
+
+    let rejectStats!: (error: Error) => void
+    getStats.mockReturnValueOnce(new Promise((_, reject) => { rejectStats = reject }))
+    const select = wrapper.findAllComponents(Select).find((item) =>
+      item.props('options').some((option: SelectOption) => option.label === 'All API Keys')
+    )!
+    select.vm.$emit('update:modelValue', 1)
+    select.vm.$emit('change', 1)
+    await flushPromises()
+    expect(cards().exists()).toBe(false)
+
+    rejectStats(new Error('timeout'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('usage.statsUnavailable')
+    getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
+    await wrapper.findAll('button').find((button) => button.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    expect(cards().props('stats').total_actual_cost).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('only accepts the current error page response and loading state', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    let resolveFirst!: (result: unknown) => void
+    let rejectSecond!: (error: Error) => void
+    let resolveLatest!: (result: unknown) => void
+    listMyErrorRequests
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
+      .mockReturnValueOnce(new Promise((_, reject) => { rejectSecond = reject }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveLatest = resolve }))
+    await wrapper.findAll('button').find((button) => button.text() === 'Error records')!.trigger('click')
+    const table = wrapper.getComponent({ name: 'UserErrorRequestsTable' })
+    const keySelect = wrapper.findAllComponents(Select).find((item) =>
+      item.props('options').some((option: SelectOption) => option.label === 'All API Keys')
+    )!
+    for (const key of [1, 2]) {
+      keySelect.vm.$emit('update:modelValue', key)
+      keySelect.vm.$emit('change', key)
+      await flushPromises()
+    }
+    rejectSecond(new Error('obsolete request'))
+    await flushPromises()
+    expect(table.props('loading')).toBe(true)
+    expect(showError).not.toHaveBeenCalled()
+
+    resolveLatest({ items: [{ id: 3 }], total: 55 })
+    await flushPromises()
+    resolveFirst({ items: [{ id: 1 }], total: 10 })
+    await flushPromises()
+    expect(table.props()).toMatchObject({ rows: [{ id: 3 }], hasMore: true, loading: false })
+    wrapper.unmount()
   })
 
   it('loads logs, stats, model stats, and snapshot on first render', async () => {

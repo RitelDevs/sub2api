@@ -140,6 +140,7 @@ docs/*
 !docs/backup-integrity.md
 !docs/security-scan-remediation.md
 !docs/balance-notification-delivery.md
+!docs/claude-text-tool-guard.md
 !docs/account-platform-edit.md
 !docs/openai-totp-factor-recovery.md
 !docs/ai-ops-codex.md

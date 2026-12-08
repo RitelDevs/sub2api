@@ -3,6 +3,10 @@ package service
 import (
 	"context"
 	"math"
+	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 )
 
 // ProbeAPIKeyGroup checks scheduler eligibility without reserving slots,
@@ -12,29 +16,70 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		return APIKeyGroupAvailability{}, nil
 	}
 	ctx = s.withGroupContext(ctx, group)
-	platform, forced, err := s.resolvePlatform(ctx, &group.ID, group, model)
-	if err != nil {
+	platform, forced := PlatformDeepseek, true
+	if group == nil {
 		return APIKeyGroupAvailability{}, nil
 	}
-	if group.Platform == PlatformComposite {
-		decision, ok, err := s.resolveCompositeRouteDecision(ctx, group, model, CompositeRouteEndpointAny)
-		if err != nil {
-			return APIKeyGroupAvailability{}, err
-		}
-		if !ok {
+	schedulingGroup := group
+	capability := OpenAIEndpointCapabilityDeepseekTools
+	requireContent, bridgeRoute := ctx.Value(deepseekSearchBridgeKey{}).(bool)
+	var fileOwner int64
+	if kind == DeepseekToolsGroupKind {
+		if group.Platform != PlatformDeepseek && group.Platform != PlatformComposite {
 			return APIKeyGroupAvailability{}, nil
 		}
-		model = decision.UpstreamModel
-		ctx = WithCompositeRouteDecision(ctx, decision)
+		if bridgeRoute && group.Platform == PlatformDeepseek && s.cfg != nil && s.cfg.Gateway.DeepSeekTools.Enabled {
+			bridge := s.cfg.Gateway.DeepSeekTools
+			if s.cfg.RunMode == config.RunModeSimple || bridge.SearchGroupID <= 0 || strings.TrimSpace(bridge.SearchModel) == "" || s.groupRepo == nil {
+				return APIKeyGroupAvailability{}, nil
+			}
+			pool, err := s.groupRepo.GetByIDLite(ctx, bridge.SearchGroupID)
+			if err != nil {
+				return APIKeyGroupAvailability{}, err
+			}
+			if pool == nil || pool.Platform != PlatformOpenAI || pool.Status != StatusActive {
+				return APIKeyGroupAvailability{}, nil
+			}
+			schedulingGroup, platform, model, capability = pool, PlatformOpenAI, bridge.SearchModel, OpenAIEndpointCapabilityAlphaSearch
+			mapping := s.ResolveChannelMapping(ctx, pool.ID, model)
+			if mapping.Mapped {
+				ctx = WithOpenAIAlphaSearchForwardModel(ctx, mapping.MappedModel)
+			}
+		}
+		if fileID, ok := ctx.Value(deepseekGroupFileKey{}).(string); ok {
+			userID, _ := ctx.Value(ctxkey.UserID).(int64)
+			binding, err := lookupDeepseekFileBinding(ctx, s.cache, userID, []string{fileID})
+			if err != nil {
+				return APIKeyGroupAvailability{}, err
+			}
+			fileOwner = binding.accountID
+		}
+	} else {
+		var err error
+		platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
+		if err != nil {
+			return APIKeyGroupAvailability{}, nil
+		}
+		if group.Platform == PlatformComposite {
+			decision, ok, err := s.resolveCompositeRouteDecision(ctx, group, model, CompositeRouteEndpointAny)
+			if err != nil {
+				return APIKeyGroupAvailability{}, err
+			}
+			if !ok {
+				return APIKeyGroupAvailability{}, nil
+			}
+			model = decision.UpstreamModel
+			ctx = WithCompositeRouteDecision(ctx, decision)
+		}
 	}
 	if kind == "token" {
 		ctx, _ = WithGatewayTokenRequestPricing(ctx)
 		ctx = s.withGatewayProfitControlGate(ctx, &group.ID)
 	}
-	if s.checkChannelPricingRestriction(ctx, &group.ID, model) {
+	if s.checkChannelPricingRestriction(ctx, &schedulingGroup.ID, model) {
 		return APIKeyGroupAvailability{}, nil
 	}
-	accounts, _, err := s.listSchedulableAccounts(ctx, &group.ID, platform, forced)
+	accounts, _, err := s.listSchedulableAccounts(ctx, &schedulingGroup.ID, platform, forced)
 	if err != nil {
 		return APIKeyGroupAvailability{}, err
 	}
@@ -43,14 +88,21 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	eligible := make([]AccountWithConcurrency, 0, len(accounts))
 	for i := range accounts {
 		account := &accounts[i]
+		if capability == OpenAIEndpointCapabilityAlphaSearch && requireContent && account.IsOpenAIPersonalAccessToken() {
+			continue
+		}
+		if kind == DeepseekToolsGroupKind && (!accountSupportsOpenAICapabilitiesForRequestContext(ctx, account, model, capability, "") ||
+			!openAIStickyAccountMatchesGroup(account, &schedulingGroup.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
+			continue
+		}
 		if !s.isAccountSchedulableForSelection(account) || !s.isGatewayAccountProfitEligible(ctx, account) ||
-			(group.RequirePrivacySet && !account.IsPrivacySet()) ||
-			(model != "" && !s.isModelSupportedByAccountInGroup(ctx, account, &group.ID, model)) ||
+			(schedulingGroup.RequirePrivacySet && !account.IsPrivacySet()) ||
+			(model != "" && !s.isModelSupportedByAccountInGroup(ctx, account, &schedulingGroup.ID, model)) ||
 			!s.isAccountSchedulableForModelSelection(ctx, account, model) ||
 			!s.isAccountSchedulableForQuota(account) ||
 			!s.isAccountSchedulableForWindowCost(ctx, account, false) ||
 			!s.isAccountSchedulableForRPM(ctx, account, false) ||
-			s.isUpstreamModelRestrictedByChannel(ctx, group.ID, account, model) {
+			s.isUpstreamModelRestrictedByChannel(ctx, schedulingGroup.ID, account, model) {
 			continue
 		}
 		eligible = append(eligible, AccountWithConcurrency{ID: account.ID, MaxConcurrency: account.Concurrency})

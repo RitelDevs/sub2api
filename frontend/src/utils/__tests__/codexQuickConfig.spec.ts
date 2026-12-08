@@ -65,6 +65,8 @@ function psRunner(codeHome?: string, useCmd = false, environment: NodeJS.Process
     dir,
     configDir,
     run: (script: string) => {
+      // Isolate the production installer's user-scoped environment write.
+      script = script.replace("[Environment]::SetEnvironmentVariable('RITEL_API_KEY', $env:RITEL_API_KEY, 'User')", '')
       if (useCmd) {
         const file = join(dir, '中文 空格 & (setup) !.cmd')
         // Keep the generated bootstrap intact; only suppress its blocking dialog.
@@ -91,6 +93,65 @@ afterEach(() => {
 })
 
 describe('codexQuickConfig', () => {
+  it('defaults both OpenAI scripts to the supported WebSocket provider field', () => {
+    const unix = buildMacLinuxCodexQuickConfigScript(input).match(/PAYLOAD='([^']+)'/)?.[1]
+    const windows = buildWindowsCmdCodexQuickConfigScript(input).match(/\$configPayload = @\(\s*'([^']+)'/)?.[1]
+    for (const payload of [unix, windows]) {
+      const config = decodeBase64Utf8(payload!)
+      expect(config).toContain('wire_api = "responses"')
+      expect(config).toContain('supports_websockets = true')
+      expect(config).not.toContain('responses_websockets_v2')
+    }
+    expect(buildCodexQuickConfigToml({ ...input, platform: 'composite' })).toContain('supports_websockets = false')
+  })
+
+  const existingPreferences = `model_provider = "ritel"
+model_context_window = 256000
+
+[model_providers . 'ritel']
+base_url = 'https://old.example.com/v1'
+supports_websockets = false # intentional HTTPS
+request_max_retries = 9
+
+[model_providers.ritel.http_headers]
+custom = "preserve"
+
+[model_providers.other]
+name = "Unrelated"
+supports_websockets = true
+
+[features]
+responses_websockets_v2 = true
+goals = false
+`
+
+  function checkExistingPreferences(run: () => ReturnType<ReturnType<typeof unixRunner>['run']>, configDir: string) {
+    mkdirSync(configDir)
+    const path = join(configDir, 'config.toml')
+    writeFileSync(path, existingPreferences)
+    const result = run()
+    expect(result.status, result.stderr).toBe(0)
+    const config = readFileSync(path, 'utf8')
+    expect(config).toContain('base_url = "https://example.com/v1"')
+    for (const retained of ['model_context_window = 256000', 'supports_websockets = false # intentional HTTPS', 'request_max_retries = 9', 'custom = "preserve"', '[model_providers.other]', 'goals = false']) {
+      expect(config).toContain(retained)
+    }
+    expect(config).not.toContain('responses_websockets_v2')
+    expect(config).not.toMatch(/^http_headers =/m)
+    expect(run().status).toBe(0)
+    expect(readFileSync(path, 'utf8')).toBe(config)
+  }
+
+  it.runIf(nativeUnix)('retains explicit HTTPS and provider settings when the Unix script reruns', () => {
+    const runner = unixRunner()
+    checkExistingPreferences(() => runner.run(buildMacLinuxCodexQuickConfigScript(input)), join(runner.dir, '.codex'))
+  })
+
+  it.runIf(Boolean(powershell))('retains explicit HTTPS and provider settings when the Windows script reruns', () => {
+    const runner = psRunner(undefined, process.platform === 'win32')
+    checkExistingPreferences(() => runner.run(buildWindowsCmdCodexQuickConfigScript(input)), runner.configDir)
+  })
+
   it('only accepts platforms served through a Codex-compatible API', () => {
     expect(isCodexQuickConfigPlatform('openai')).toBe(true)
     expect(isCodexQuickConfigPlatform('composite')).toBe(true)

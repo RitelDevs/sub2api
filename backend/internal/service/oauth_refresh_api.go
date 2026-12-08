@@ -210,10 +210,12 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	}
 	defer localMu.Unlock()
 
+	lockDegraded := false
 	// 1. 获取分布式锁
 	if api.tokenCache != nil {
 		acquired, lockErr := api.tokenCache.AcquireRefreshLock(ctx, cacheKey, api.lockTTL)
 		if lockErr != nil {
+			lockDegraded = true
 			// Redis 错误，降级为无锁刷新（进程内互斥锁仍生效）
 			slog.Warn("oauth_refresh_lock_failed_degraded",
 				"account_id", account.ID,
@@ -256,7 +258,12 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	if freshAccount.ID != account.ID {
 		return nil, fmt.Errorf("%w: account identity mismatch", errOAuthRefreshAccountRereadFailed)
 	}
-	if !freshAccount.IsActive() {
+	// Error accounts are refreshable only for this exact structured event on
+	// the background path. Request-path refresh cannot reopen failed accounts.
+	recoverable := !requestPath && openAIRecoverableAuthFailure(account) != nil &&
+		reflect.DeepEqual(openAIRecoverableAuthFailure(account), openAIRecoverableAuthFailure(freshAccount)) &&
+		account.ErrorMessage == freshAccount.ErrorMessage
+	if !freshAccount.IsActive() && !recoverable {
 		if requestPath {
 			return nil, fmt.Errorf("%w: account is not active", errOAuthRefreshAccountStateChanged)
 		}
@@ -278,7 +285,17 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	}
 
 	// 3. 二次检查是否仍需刷新（另一条路径可能已刷新）
-	if !executor.NeedsRefresh(freshAccount, refreshWindow) {
+	rejected := hasOpenAIRejectedAccessToken(freshAccount)
+	if digest, _ := ctx.Value(openAIRejectedTokenSyncKey{}).(string); digest != "" && (!rejected || openAIRejectedTokenFingerprint(freshAccount.GetOpenAIAccessToken()) != digest) {
+		return &OAuthRefreshResult{Account: freshAccount}, nil
+	}
+	if rejected && lockDegraded {
+		return nil, &providerCycleContainmentRefreshError{err: errors.New("OpenAI rejected credential refresh lock unavailable")}
+	}
+	if rejected && openAIRejectedTokenInBackoff(freshAccount) {
+		return &OAuthRefreshResult{Account: freshAccount}, nil
+	}
+	if !rejected && !executor.NeedsRefresh(freshAccount, refreshWindow) {
 		return &OAuthRefreshResult{
 			Account: freshAccount,
 		}, nil
@@ -289,11 +306,37 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 		return nil, ctxErr
 	}
 	attemptedAccount := snapshotOAuthRefreshAccount(freshAccount)
-	newCredentials, refreshErr := executor.Refresh(ctx, freshAccount)
+	if rejected {
+		if openAIRefreshAttemptPending(attemptedAccount) {
+			// A prior process may have died after the provider consumed this grant.
+			// The locked primary read above is the recovery check; never replay it.
+			return api.recordRejectedTokenFailure(ctx, attemptedAccount, ErrOpenAIRefreshOutcomeUnknown)
+		}
+		repo, ok := api.accountRepo.(openAIRejectedTokenRepository)
+		if !ok {
+			return nil, &providerConfigurationRefreshError{err: errors.New("OpenAI rejected token repository unavailable")}
+		}
+		generation := openAIRefreshGeneration(attemptedAccount)
+		claimed, err := repo.BeginOpenAIRejectedTokenRefresh(ctx, attemptedAccount, generation)
+		if err != nil {
+			return nil, &providerCycleContainmentRefreshError{err: fmt.Errorf("record OpenAI refresh intent: %w", err)}
+		}
+		if !claimed {
+			latest, err := api.accountRepo.GetByID(ctx, attemptedAccount.ID)
+			if err != nil || latest == nil {
+				return nil, &providerCycleContainmentRefreshError{err: errOAuthRefreshAccountRereadFailed}
+			}
+			return &OAuthRefreshResult{Account: latest}, nil
+		}
+		attemptedAccount.Extra = shallowCopyMap(freshAccount.Extra)
+		attemptedAccount.Extra[OpenAIRejectedTokenAttemptKey] = generation
+		ctx = WithOpenAIRefreshOutcomeGuard(ctx)
+	}
+	newCredentials, freshInfo, refreshErr := refreshWithOpenAIEvidence(ctx, executor, freshAccount)
 	if refreshErr == nil && hasOpenAIRefreshCredentials(attemptedAccount, newCredentials) {
 		// The upstream rotation is irreversible. Cancellation of optional
 		// enrichment must not discard its result or cause an old-token retry.
-		durableAccount, applied, persistErr := persistOpenAIRefreshCredentials(ctx, api.accountRepo, attemptedAccount, newCredentials)
+		durableAccount, applied, persistErr := persistOpenAIRefreshCredentials(ctx, api.accountRepo, attemptedAccount, newCredentials, freshInfo)
 		if applied && api.tokenCache != nil {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultRefreshPostPersistCleanupTimeout)
 			defer cancel()
@@ -309,6 +352,12 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 			result.NewCredentials = shallowCopyMap(durableAccount.Credentials)
 		}
 		return result, nil
+	}
+	if rejected {
+		if refreshErr == nil {
+			refreshErr = ErrOpenAIRefreshOutcomeUnknown
+		}
+		return api.recordRejectedTokenFailure(ctx, attemptedAccount, refreshErr)
 	}
 	if ctxErr := refreshContextErr(ctx); ctxErr != nil {
 		// A provider implementation may ignore cancellation and return late
@@ -444,9 +493,10 @@ func hasOpenAIRefreshCredentials(account *Account, credentials map[string]any) b
 	return strings.TrimSpace(accessToken) != "" && strings.TrimSpace(refreshToken) != ""
 }
 
-func persistOpenAIRefreshCredentials(parent context.Context, repo AccountRepository, attempted *Account, credentials map[string]any) (*Account, bool, error) {
-	conditionalRepo, ok := repo.(OpenAIOAuthRefreshSuccessRepository)
-	if !ok {
+func persistOpenAIRefreshCredentials(parent context.Context, repo AccountRepository, attempted *Account, credentials map[string]any, fresh *OpenAITokenInfo) (*Account, bool, error) {
+	conditionalRepo, legacy := repo.(OpenAIOAuthRefreshSuccessRepository)
+	admissionRepo, guarded := repo.(OpenAIRefreshEntitlementRepository)
+	if !guarded && !legacy {
 		return nil, false, &providerConfigurationRefreshError{err: errors.New("OpenAI OAuth refresh success CAS repository is not configured")}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), defaultOpenAIRefreshPersistTimeout)
@@ -455,7 +505,16 @@ func persistOpenAIRefreshCredentials(parent context.Context, repo AccountReposit
 	expected := attempted
 	replacement := credentials
 	for saveAttempt := 0; saveAttempt < 3; saveAttempt++ {
-		applied, err := conditionalRepo.UpdateOpenAIOAuthCredentialsIfUnchanged(ctx, attempted.ID, expected.Credentials, expected.ProxyID, replacement)
+		decision := prepareOpenAIRefresh(ctx, admissionRepo, expected, replacement, fresh)
+		var applied bool
+		var err error
+		if guarded {
+			applied, err = admissionRepo.CommitOpenAIOAuthRefresh(ctx, expected, decision.credentials, decision.quarantine, decision.revision)
+		} else if decision.quarantine != "" || hasOpenAIRejectedAccessToken(expected) {
+			return nil, false, &providerConfigurationRefreshError{err: errors.New("OpenAI OAuth entitlement CAS is unavailable")}
+		} else {
+			applied, err = conditionalRepo.UpdateOpenAIOAuthCredentialsIfUnchanged(ctx, attempted.ID, expected.Credentials, expected.ProxyID, replacement)
+		}
 		if err != nil {
 			return nil, false, &providerCycleContainmentRefreshError{err: fmt.Errorf("%w: %v", errOAuthRefreshCredentialPersist, err)}
 		}
@@ -466,7 +525,10 @@ func persistOpenAIRefreshCredentials(parent context.Context, repo AccountReposit
 			return nil, applied, &providerCycleContainmentRefreshError{err: fmt.Errorf("%w: durable account unavailable after OpenAI refresh", errOAuthRefreshCredentialPersist)}
 		}
 		if applied {
-			return current, true, nil
+			if decision.quarantine != "" {
+				slog.Warn("openai_oauth_refresh_quarantined", "account_id", attempted.ID, "reason", decision.quarantine)
+			}
+			return current, true, decision.holdError()
 		}
 		if current.Platform != PlatformOpenAI || current.Type != AccountTypeOAuth ||
 			current.IsCredentialShadow() || current.IsOpenAIPersonalAccessToken() ||

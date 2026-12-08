@@ -17,6 +17,7 @@ import (
 // UserHandler handles user-related requests
 type UserHandler struct {
 	qq                    *service.QQNotificationService
+	autoCredit            service.AutoCreditRepository
 	userService           *service.UserService
 	authService           *service.AuthService
 	emailService          *service.EmailService

@@ -463,7 +463,7 @@ func TestAlipayRefundRecordsOutRequestNoAsRefundID(t *testing.T) {
 				t.Fatalf("unexpected refund param: %+v", param)
 			}
 			gotOutRequestNo = param.OutRequestNo
-			return &alipay.TradeRefundRsp{TradeNo: "2026101522001", FundChange: tc.fundChange}, nil
+			return &alipay.TradeRefundRsp{Error: alipay.Error{Code: alipay.CodeSuccess}, TradeNo: "2026101522001", OutTradeNo: param.OutTradeNo, RefundFee: param.RefundAmount, FundChange: tc.fundChange}, nil
 		}
 
 		provider := &Alipay{client: &alipay.Client{}}
@@ -489,7 +489,7 @@ func TestAlipayRefundOutRequestNoIsStableAcrossRetries(t *testing.T) {
 	var outRequestNos []string
 	alipayTradeRefund = func(_ context.Context, _ *alipay.Client, param alipay.TradeRefund) (*alipay.TradeRefundRsp, error) {
 		outRequestNos = append(outRequestNos, param.OutRequestNo)
-		return &alipay.TradeRefundRsp{TradeNo: "2026101522001", FundChange: alipayFundChangeYes}, nil
+		return &alipay.TradeRefundRsp{Error: alipay.Error{Code: alipay.CodeSuccess}, TradeNo: "2026101522001", OutTradeNo: param.OutTradeNo, RefundFee: param.RefundAmount, FundChange: alipayFundChangeYes}, nil
 	}
 
 	provider := &Alipay{client: &alipay.Client{}}
@@ -525,7 +525,7 @@ func TestAlipayRefundRetryDoesNotDoubleRefund(t *testing.T) {
 			seen[param.OutRequestNo] = struct{}{}
 			refundedCents += refundCents
 		}
-		return &alipay.TradeRefundRsp{TradeNo: "2026101522001", FundChange: alipayFundChangeYes}, nil
+		return &alipay.TradeRefundRsp{Error: alipay.Error{Code: alipay.CodeSuccess}, TradeNo: "2026101522001", OutTradeNo: param.OutTradeNo, RefundFee: param.RefundAmount, FundChange: alipayFundChangeYes}, nil
 	}
 
 	provider := &Alipay{client: &alipay.Client{}}
@@ -547,35 +547,70 @@ func TestAlipayQueryRefundMapsStatus(t *testing.T) {
 
 	const outRequestNo = "sub2_7-refund-1760500000000000000"
 	ok := alipay.Error{Code: alipay.CodeSuccess, Msg: "Success"}
-	settled := time.Now().Add(-alipayRefundQueryNotFoundGrace - time.Minute)
 	for _, tc := range []struct {
-		name        string
-		rsp         *alipay.TradeFastPayRefundQueryRsp
-		requestedAt time.Time
-		wantStatus  string
+		name, status, reference, orderID, tradeNo, amount, wantStatus string
 	}{
-		{name: "success", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok, OutRequestNo: outRequestNo, RefundAmount: "12.50", RefundStatus: alipayRefundStatusSucc}, requestedAt: settled, wantStatus: payment.ProviderStatusSuccess},
-		{name: "record without final status", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok, OutRequestNo: outRequestNo, RefundAmount: "12.50"}, requestedAt: settled, wantStatus: payment.ProviderStatusPending},
-		{name: "no refund record after grace", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok}, requestedAt: settled, wantStatus: payment.ProviderStatusFailed},
-		{name: "no refund record within grace", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok}, requestedAt: time.Now().Add(-time.Minute), wantStatus: payment.ProviderStatusPending},
-		{name: "no refund record with unknown request time", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok}, wantStatus: payment.ProviderStatusPending},
+		{"success", alipayRefundStatusSucc, outRequestNo, "sub2_7", "trade-1", "12.50", payment.ProviderStatusSuccess},
+		{"record without final status", "", outRequestNo, "sub2_7", "trade-1", "12.50", payment.ProviderStatusPending},
+		{"no refund record even after a day", "", "", "", "", "", ""},
+		{"different refund", alipayRefundStatusSucc, "another", "sub2_7", "trade-1", "12.50", ""},
+		{"different order", alipayRefundStatusSucc, outRequestNo, "other-order", "trade-1", "12.50", ""},
+		{"different trade", alipayRefundStatusSucc, outRequestNo, "sub2_7", "trade-2", "12.50", ""},
+		{"different amount", alipayRefundStatusSucc, outRequestNo, "sub2_7", "trade-1", "13.50", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			alipayTradeFastPayRefundQuery = func(_ context.Context, _ *alipay.Client, param alipay.TradeFastPayRefundQuery) (*alipay.TradeFastPayRefundQueryRsp, error) {
 				if param.OutTradeNo != "sub2_7" || param.OutRequestNo != outRequestNo {
 					t.Fatalf("unexpected query param: %+v", param)
 				}
-				return tc.rsp, nil
+				return &alipay.TradeFastPayRefundQueryRsp{Error: ok, RefundStatus: tc.status, OutRequestNo: tc.reference, OutTradeNo: tc.orderID, TradeNo: tc.tradeNo, RefundAmount: tc.amount}, nil
 			}
 			provider := &Alipay{client: &alipay.Client{}}
-			resp, err := provider.QueryRefund(context.Background(), payment.RefundQueryRequest{OrderID: "sub2_7", RefundID: outRequestNo, RequestedAt: tc.requestedAt})
-			if err != nil {
-				t.Fatalf("QueryRefund() error = %v", err)
+			resp, err := provider.QueryRefund(context.Background(), payment.RefundQueryRequest{OrderID: "sub2_7", RefundID: outRequestNo, TradeNo: "trade-1", Amount: "12.5", RequestedAt: time.Now().Add(-24 * time.Hour)})
+			if tc.wantStatus == "" {
+				if resp != nil || err == nil {
+					t.Fatalf("unbound receipt = %+v, err = %v", resp, err)
+				}
+				return
 			}
-			if resp.Status != tc.wantStatus || resp.RefundID != outRequestNo {
-				t.Fatalf("QueryRefund() = %+v, want status %q", resp, tc.wantStatus)
+			if err != nil || resp.Status != tc.wantStatus || resp.RefundID != outRequestNo {
+				t.Fatalf("refund = %+v, err = %v, want status %q", resp, err, tc.wantStatus)
 			}
 		})
+	}
+}
+
+func TestAlipayRefundRecoveryQueriesOriginalAttempt(t *testing.T) {
+	origRefund, origQuery := alipayTradeRefund, alipayTradeFastPayRefundQuery
+	t.Cleanup(func() { alipayTradeRefund, alipayTradeFastPayRefundQuery = origRefund, origQuery })
+	const attemptID = "00112233445566778899aabbccddeeff"
+	var creates, reads int
+	alipayTradeRefund = func(_ context.Context, _ *alipay.Client, param alipay.TradeRefund) (*alipay.TradeRefundRsp, error) {
+		creates++
+		if param.OutRequestNo != attemptID {
+			t.Fatalf("submitted refund number %q", param.OutRequestNo)
+		}
+		return nil, errors.New("receipt lost")
+	}
+	alipayTradeFastPayRefundQuery = func(_ context.Context, _ *alipay.Client, param alipay.TradeFastPayRefundQuery) (*alipay.TradeFastPayRefundQueryRsp, error) {
+		reads++
+		if param.OutRequestNo != attemptID || param.OutTradeNo != "order" {
+			t.Fatalf("unexpected refund query: %+v", param)
+		}
+		return &alipay.TradeFastPayRefundQueryRsp{Error: alipay.Error{Code: alipay.CodeSuccess}, RefundStatus: alipayRefundStatusSucc, OutRequestNo: attemptID, OutTradeNo: "order", RefundAmount: "1.00"}, nil
+	}
+	p := &Alipay{client: &alipay.Client{}}
+	if _, err := p.Refund(context.Background(), payment.RefundRequest{AttemptID: attemptID, OrderID: "order", Amount: "1.00"}); err == nil {
+		t.Fatal("lost receipt must return error")
+	}
+	q := payment.RefundQueryRequest{AttemptID: attemptID, OrderID: "order", Amount: "1.00"}
+	got, err := p.QueryRefund(context.Background(), q)
+	if err != nil || got.Status != payment.ProviderStatusSuccess || got.RefundID != attemptID {
+		t.Fatalf("recovered refund = %+v, err = %v", got, err)
+	}
+	q.RefundID = "different"
+	if _, err := p.QueryRefund(context.Background(), q); err == nil || creates != 1 || reads != 1 {
+		t.Fatalf("conflicting saved refund id: err=%v creates=%d queries=%d", err, creates, reads)
 	}
 }
 

@@ -21,6 +21,20 @@ func testBEpusdtConfig(base string) map[string]string {
 		"notifyUrl": "https://merchant.example/api/v1/payment/webhook/bepusdt", "returnUrl": "https://merchant.example/payment/result"}
 }
 
+func TestManualRefundProviderCapabilities(t *testing.T) {
+	for _, provider := range []payment.Provider{&BEpusdt{}, &Gelv{}, &Squarespace{}} {
+		t.Run(provider.ProviderKey(), func(t *testing.T) {
+			if payment.CanSubmitRefund(provider.ProviderKey()) {
+				t.Fatal("manual channel advertised refund submission")
+			}
+			resp, err := provider.Refund(context.Background(), payment.RefundRequest{})
+			if err == nil || resp != nil {
+				t.Fatalf("manual refund channel returned %v, %v", resp, err)
+			}
+		})
+	}
+}
+
 func TestBEpusdtNativeCreateAllNetworksQueryAndCancel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)

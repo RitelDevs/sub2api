@@ -14,7 +14,7 @@
       </div>
 
       <p class="text-sm text-gray-600 dark:text-gray-400">
-        {{ t('keys.quickConfigureModal.description') }}
+        {{ t(isOpenAI ? 'keys.quickConfigureModal.openaiDescription' : 'keys.quickConfigureModal.description') }}
       </p>
 
       <div class="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-700" role="tablist">

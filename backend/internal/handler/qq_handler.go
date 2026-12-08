@@ -142,8 +142,8 @@ func (h *UserHandler) QQAccess(c *gin.Context) {
 	response.Success(c, map[string]bool{"bound": bound})
 }
 
-func ProvideUserHandlerWithQQ(user *service.UserService, auth *service.AuthService, email *service.EmailService, cache service.EmailCache, aff *service.AffiliateService, quotas service.UserPlatformQuotaRepository, qq *service.QQNotificationService) *UserHandler {
-	h := NewUserHandler(user, auth, email, cache, aff, quotas)
+func ProvideUserHandlerWithQQ(user *service.UserService, auth *service.AuthService, email *service.EmailService, cache service.EmailCache, aff *service.AffiliateService, quotas service.UserPlatformQuotaRepository, qq *service.QQNotificationService, autoCredit service.AutoCreditRepository) *UserHandler {
+	h := ProvideUserHandler(user, auth, email, cache, aff, quotas, autoCredit)
 	h.qq = qq
 	return h
 }

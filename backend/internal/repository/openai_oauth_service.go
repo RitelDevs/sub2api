@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -114,6 +116,16 @@ func (s *openaiOAuthService) refreshTokenWithClientID(ctx context.Context, refre
 		formData.Set("scope", openai.RefreshScopes)
 	}
 
+	// A write failure may follow a partial write. Any observed write is
+	// ambiguous until a usable response or an explicit rejection arrives.
+	guarded := service.OpenAIRefreshOutcomeGuarded(ctx)
+	var wrote atomic.Bool
+	if guarded {
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			WroteHeaders: func() { wrote.Store(true) },
+			WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) },
+		})
+	}
 	var tokenResp openai.TokenResponse
 
 	request := client.R().
@@ -127,6 +139,12 @@ func (s *openaiOAuthService) refreshTokenWithClientID(ctx context.Context, refre
 	resp, err := request.Post(s.tokenURLForClient(clientID))
 
 	if err != nil {
+		if guarded && wrote.Load() {
+			if resp != nil && resp.Response != nil && resp.StatusCode >= 400 {
+				return nil, service.NewCredentialOperationRefreshError(resp.StatusCode, nil)
+			}
+			return nil, service.ErrOpenAIRefreshOutcomeUnknown
+		}
 		if shouldReturnOpenAINoProxyHint(ctx, proxyURL, err) {
 			return nil, newOpenAINoProxyHintError(err)
 		}
@@ -137,6 +155,9 @@ func (s *openaiOAuthService) refreshTokenWithClientID(ctx context.Context, refre
 		return nil, service.NewCredentialOperationRefreshError(resp.StatusCode, []byte(resp.String()))
 	}
 
+	if guarded && strings.TrimSpace(tokenResp.AccessToken) == "" {
+		return nil, service.ErrOpenAIRefreshOutcomeUnknown
+	}
 	return &tokenResp, nil
 }
 

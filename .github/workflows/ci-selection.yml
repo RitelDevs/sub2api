@@ -2,11 +2,13 @@ name: CI selection rules
 on:
   pull_request:
     paths:
+      - 'backend/Makefile'
       - '.github/ci/**'
       - '.github/workflows/**'
   push:
     branches: [production]
     paths:
+      - 'backend/Makefile'
       - '.github/ci/**'
       - '.github/workflows/**'
   workflow_dispatch:

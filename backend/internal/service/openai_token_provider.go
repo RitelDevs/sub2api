@@ -142,13 +142,16 @@ func (p *OpenAITokenProvider) GetAccessToken(ctx context.Context, account *Accou
 		return "", errors.New("not an openai oauth account")
 	}
 
+	if hasOpenAIRejectedAccessToken(account) {
+		return "", errOpenAIRejectedTokenPending
+	}
 	cacheKey := OpenAITokenCacheKey(account)
 
 	// 1) Try cache first.
 	if p.tokenCache != nil {
 		if token, err := p.tokenCache.GetAccessToken(ctx, cacheKey); err == nil && strings.TrimSpace(token) != "" {
 			slog.Debug("openai_token_cache_hit", "account_id", account.ID)
-			return token, nil
+			return p.checkedCachedAccessToken(ctx, account, token)
 		} else if err != nil && !errors.Is(err, ErrTokenCacheMiss) {
 			slog.Warn("openai_token_cache_get_failed", "account_id", account.ID, "error", err)
 		}
@@ -198,7 +201,7 @@ func (p *OpenAITokenProvider) GetAccessToken(ctx context.Context, account *Accou
 				}
 				if strings.TrimSpace(token) != "" {
 					slog.Debug("openai_token_cache_hit_after_wait", "account_id", account.ID)
-					return token, nil
+					return p.checkedCachedAccessToken(ctx, account, token)
 				}
 			}
 		} else if result.Refreshed {
@@ -229,11 +232,14 @@ func (p *OpenAITokenProvider) GetAccessToken(ctx context.Context, account *Accou
 			}
 			if strings.TrimSpace(token) != "" {
 				slog.Debug("openai_token_cache_hit_after_wait", "account_id", account.ID)
-				return token, nil
+				return p.checkedCachedAccessToken(ctx, account, token)
 			}
 		}
 	}
 
+	if hasOpenAIRejectedAccessToken(account) {
+		return "", errOpenAIRejectedTokenPending
+	}
 	accessToken := account.GetCredential("access_token")
 	if strings.TrimSpace(accessToken) == "" {
 		return "", errors.New("access_token not found in credentials")
@@ -242,6 +248,9 @@ func (p *OpenAITokenProvider) GetAccessToken(ctx context.Context, account *Accou
 	// 3) Populate cache with TTL.
 	if p.tokenCache != nil {
 		latestAccount, isStale := CheckTokenVersion(ctx, account, p.accountRepo)
+		if hasOpenAIRejectedAccessToken(latestAccount) {
+			return "", errOpenAIRejectedTokenPending
+		}
 		if isStale && latestAccount != nil {
 			slog.Debug("openai_token_version_stale_use_latest", "account_id", account.ID)
 			accessToken = latestAccount.GetOpenAIAccessToken()
@@ -372,4 +381,20 @@ func jitterLockWait(base time.Duration) time.Duration {
 	maxFactor := 1 + openAILockJitterRatio
 	factor := minFactor + rand.Float64()*(maxFactor-minFactor)
 	return time.Duration(float64(base) * factor)
+}
+
+// A delayed writer may reinsert an old bearer after rotation and cache eviction.
+// Resolve a cache/account disagreement at the repository before using either.
+func (p *OpenAITokenProvider) checkedCachedAccessToken(ctx context.Context, account *Account, token string) (string, error) {
+	if p.accountRepo == nil || account.GetOpenAIAccessToken() == token {
+		return token, nil
+	}
+	current, err := p.accountRepo.GetByID(ctx, account.ID)
+	if err != nil {
+		return "", err
+	}
+	if current == nil || current.ID != account.ID || !current.IsOpenAIOAuth() || !current.IsActive() || hasOpenAIRejectedAccessToken(current) || current.GetOpenAIAccessToken() == "" {
+		return "", errOpenAIRejectedTokenPending
+	}
+	return current.GetOpenAIAccessToken(), nil
 }

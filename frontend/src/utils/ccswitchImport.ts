@@ -404,6 +404,7 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     const endpoint = result.get('endpoint')!
     const config = buildCodexImportConfig({
       apiKey: input.apiKey, endpoint, model: String(parameters.model),
+      useProviderBearerToken: true,
       contextWindow: profile.contextWindow,
       modelCatalogUrl: `${endpoint.replace(/\/+$/, '')}/models`,
       reasoningEffort: profile.reasoningEffort

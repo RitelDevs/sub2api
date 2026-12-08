@@ -8,8 +8,9 @@ import (
 type openAISameAccountRetryKey struct{}
 
 type openAISameAccountRetry struct {
-	accountID int64
-	deadline  time.Time
+	accountID      int64
+	deadline       time.Time
+	recoveredRoute *openAIRecoveredHandshake
 }
 
 // WithOpenAISameAccountRetry pins the actual sender for a same-account retry.
@@ -19,6 +20,7 @@ func WithOpenAISameAccountRetry(ctx context.Context, accountID int64, failure *U
 	if failure != nil && failure.RetryableOnSameAccount {
 		retry.accountID = accountID
 		retry.deadline = failure.SameAccountRetryDeadline
+		retry.recoveredRoute = failure.recoveredRoute
 	}
 	return context.WithValue(ctx, openAISameAccountRetryKey{}, retry)
 }

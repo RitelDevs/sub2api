@@ -291,7 +291,7 @@ func (a *Account) IsSchedulable() bool {
 	if a.IsGateway() || a.Platform == PlatformGateway {
 		return false
 	}
-	if !a.IsActive() || !a.Schedulable || a.PerformancePaused {
+	if !a.IsActive() || !a.Schedulable || a.PerformancePaused || hasOpenAIRejectedAccessToken(a) {
 		return false
 	}
 	now := time.Now()
@@ -326,7 +326,7 @@ func (a *Account) IsSchedulable() bool {
 // 手动 Schedulable 开关:spark 影子拥有独立 spark 配额窗口,母账号 global 429(走 RateLimitResetAt)
 // 不应连坐 spark(否则重新耦合影子架构本应解耦的两条 429 道)。nil receiver 返回 false。
 func (a *Account) IsCredentialUsableForShadow() bool {
-	if a == nil || !a.IsActive() {
+	if a == nil || !a.IsActive() || hasOpenAIRejectedAccessToken(a) {
 		return false
 	}
 	now := time.Now()
@@ -2234,6 +2234,10 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			return false
 		}
 		capability = OpenAIEndpointCapabilityChatCompletions
+	case OpenAIEndpointCapabilityDeepseekTools:
+		// 支持状态由 accounts.extra 的探测标记 / 强制覆盖决定，未探测时按
+		// base_url host 兜底（官方支持、第三方默认不支持）。
+		return a.supportsDeepseekTools()
 	case OpenAIEndpointCapabilityAlphaSearch:
 		// alpha/search 的转发按账号类型分流：OAuth/PAT 走
 		// chatgpt.com/backend-api/codex/alpha/search，API key 走

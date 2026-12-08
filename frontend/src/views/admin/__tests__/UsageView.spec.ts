@@ -1081,6 +1081,7 @@ describe('admin UsageView errors tab filter forwarding', () => {
 
     expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
       view: 'all',
+      usage_insights: true,
       model: 'gpt-5.3-codex',
       account_id: 7,
       group_id: 3,
@@ -1100,6 +1101,21 @@ describe('admin UsageView errors tab filter forwarding', () => {
     expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({
       start_time: '2026-09-10T05:37:00.000Z', end_time: '2026-09-10T06:42:00.000Z',
     }))
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(true)
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+    expect(wrapper.findComponent(TokenUsageTrend).exists()).toBe(false)
+    const usageCalls = list.mock.calls.length
+    const chartCalls = getSnapshotV2.mock.calls.length
+    vm.filters.status_code = 403
+    await vm.refreshData()
+    await flushPromises()
+    expect(listErrorLogs.mock.lastCall?.[0].status_codes).toBe('403')
+    expect(list.mock.calls.length).toBe(usageCalls)
+    expect(getSnapshotV2.mock.calls.length).toBe(chartCalls)
+    await showAnalysis(wrapper)
+    expect(getSnapshotV2.mock.calls.length).toBeGreaterThan(chartCalls)
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(false)
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(true)
     wrapper.unmount()
   })
 })
@@ -1168,7 +1184,7 @@ describe('admin UsageView ranking tab', () => {
   })
 })
 
-describe('admin UsageView model audit export', () => {
+describe('admin UsageView Excel export', () => {
 	beforeEach(() => {
 		vi.useFakeTimers()
 		list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
@@ -1236,6 +1252,29 @@ describe('admin UsageView model audit export', () => {
 		expect(cacheRateIndex).toBe(headers.indexOf('admin.usage.cacheCreationTokens') + 1)
 		expect(row[cacheRateIndex]).toBe('0%')
 		expect(saveAs).toHaveBeenCalledTimes(1)
+	})
+
+	it('exports numeric cost components for image and text-only requests', async () => {
+		exportList.mockResolvedValueOnce({
+			items: [
+				{ input_cost: 0.001, image_input_cost: 0.020, image_output_cost: 0.120, total_cost: 0.141 },
+				{ output_cost: 0.003, cache_read_cost: 0.002, cache_creation_cost: 0.004, total_cost: 0.009 },
+			],
+			total: 2,
+		})
+		const wrapper = mountRouteFilteredUsageView()
+		await (wrapper.vm as any).exportToExcel()
+
+		const headers = aoaToSheet.mock.calls[0][0][0]
+		const rows = sheetAddAoa.mock.calls[0][1]
+		const costColumns = [
+			'admin.usage.inputCost', 'admin.usage.outputCost', 'usage.imageInputCost',
+			'usage.imageOutputCost', 'admin.usage.cacheReadCost', 'admin.usage.cacheCreationCost',
+		].map(header => headers.indexOf(header))
+		expect(rows.map(row => costColumns.map(column => row[column]))).toEqual([
+			[0.001, 0, 0.020, 0.120, 0, 0],
+			[0, 0.003, 0, 0, 0.002, 0.004],
+		])
 	})
 })
 

@@ -18,6 +18,12 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	if err := s.rejectRetiredGatewayRoute(request, account, s.httpUpstream); err != nil {
 		return nil, err
 	}
+	if err := verifyDeepseekFileDestination(request.Context(), s.cache, account, request.URL); err != nil {
+		return nil, &deepseekDestinationError{err}
+	}
+	if _, ok := request.Context().Value(deepseekReferencesKey{}).(deepseekReferences); ok && (account.Platform == PlatformDeepseek || isDeepseekOfficialHost(request.URL.String())) {
+		request = request.WithContext(WithHTTPUpstreamRedirectsDisabled(request.Context()))
+	}
 	route, scoped := openAIRequestProxyFromContext(request.Context(), account.ID)
 	// A fresh admission snapshot may disable request routing after acquisition.
 	// Reject before send rather than bypassing the scope's cancellation/body fence.
@@ -34,7 +40,10 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 			return nil, bindErr
 		}
 		proxyURL = route.proxy
-		defer func() { route.track(result) }()
+		callerCtx := request.Context()
+		defer func() {
+			route.complete(callerCtx, result, resultErr, nil)
+		}()
 		if s.codexTicketPinsEgress(request, account) || account.AuthConnectionID != "" {
 			return nil, errOpenAIRequestProxyUnavailable
 		}
@@ -190,12 +199,7 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 		}
 		proxyURL = route.proxy
 		defer func() {
-			if resultErr != nil || result == nil || result.Body == nil {
-				release()
-				return
-			}
-			route.track(result)
-			result.Body = &openAIRequestProxyOwnedBody{ReadCloser: result.Body, finish: release}
+			route.complete(request.Context(), result, resultErr, release)
 		}()
 	}
 	model := extractOpenAICodexTicketModel(body)

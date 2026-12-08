@@ -227,6 +227,7 @@ export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = {
     "login_agreement_documents"
   ],
   "features": [
+    "error_requests_balance_mode",
     "api_key_multi_group_enabled",
     "smart_ops_hidden_menu_items",
     "excel_bps_enabled",

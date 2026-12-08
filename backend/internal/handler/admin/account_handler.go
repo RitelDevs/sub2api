@@ -1398,14 +1398,25 @@ func (h *AccountHandler) Update(c *gin.Context) {
 // 当前请求。探测错误仅记录日志，不向上下文传播：探测失败时标记保持缺失，
 // 网关会按"现状即证据"默认走 Responses。
 func (h *AccountHandler) scheduleOpenAIResponsesProbe(account *service.Account) {
-	if account == nil || account.Type != service.AccountTypeAPIKey ||
-		(account.Platform != service.PlatformOpenAI && !account.RoutesProtocolByInbound()) {
-		return
-	}
-	if h.accountTestService == nil {
+	if account == nil || account.Type != service.AccountTypeAPIKey || h.accountTestService == nil {
 		return
 	}
 	accountID := account.ID
+	// DeepSeek 独立工具接口能力探测（/v1/tools/*、/v1/files*）：官方与第三方
+	// 中转的支持情况不同，探测结果写入 extra 供调度过滤使用。
+	if account.Platform == service.PlatformDeepseek {
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					slog.Error("deepseek_tools_probe_panic", "account_id", accountID, "recover", r)
+				}
+			}()
+			h.accountTestService.ProbeDeepseekToolsSupport(context.Background(), accountID)
+		}()
+	}
+	if account.Platform != service.PlatformOpenAI && !account.RoutesProtocolByInbound() {
+		return
+	}
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -1688,6 +1699,7 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 	}
 
 	var newCredentials map[string]any
+	var openAIRefresh *service.OpenAIAdminRefresh
 
 	if account.IsOpenAI() {
 		tokenInfo, err := h.openaiOAuthService.RefreshAccountToken(ctx, account)
@@ -1699,6 +1711,9 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 			return nil, "", err
 		}
 
+		if account.IsOpenAIOAuth() && !account.IsOpenAIPersonalAccessToken() && account.GetOpenAIRefreshToken() != "" {
+			openAIRefresh = &service.OpenAIAdminRefresh{Expected: account, Token: tokenInfo}
+		}
 		newCredentials = h.openaiOAuthService.BuildAccountCredentials(tokenInfo)
 		for k, v := range account.Credentials {
 			if _, exists := newCredentials[k]; !exists {
@@ -1800,7 +1815,8 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 	}
 
 	updatedAccount, err := h.adminService.UpdateAccount(ctx, account.ID, &service.UpdateAccountInput{
-		Credentials: newCredentials,
+		OpenAIRefresh: openAIRefresh,
+		Credentials:   newCredentials,
 	})
 	if err != nil {
 		return nil, "", err
@@ -1918,13 +1934,18 @@ func (h *AccountHandler) ApplyOAuthCredentials(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	var guardedReauth *service.OpenAIAdminRefresh
+	if req.Type == service.AccountTypeOAuth {
+		guardedReauth = service.OpenAIReauthorizationRefresh(existing, req.Credentials, req.Extra)
+	}
 	req.Credentials = service.MergeCredentials(existing.Credentials, req.Credentials)
 	// Drop SSO/password residue; re-auth must leave only OAuth tokens on disk.
 	req.Credentials = service.SanitizeStoredCredentials(existing.Platform, req.Credentials)
 
 	updatedAccount, err := h.adminService.UpdateAccount(ctx, accountID, &service.UpdateAccountInput{
-		Type:        req.Type,
-		Credentials: req.Credentials,
+		OpenAIRefresh: guardedReauth,
+		Type:          req.Type,
+		Credentials:   req.Credentials,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -1963,13 +1984,15 @@ func (h *AccountHandler) ApplyOAuthCredentials(c *gin.Context) {
 		}
 	}
 
-	if cleared, clearErr := h.adminService.ClearAccountError(ctx, accountID); clearErr != nil {
-		slog.Warn("apply_oauth_credentials.clear_error_failed",
-			"account_id", accountID,
-			"err", clearErr,
-		)
-	} else if cleared != nil {
-		updatedAccount = cleared
+	if guardedReauth == nil {
+		if cleared, clearErr := h.adminService.ClearAccountError(ctx, accountID); clearErr != nil {
+			slog.Warn("apply_oauth_credentials.clear_error_failed",
+				"account_id", accountID,
+				"err", clearErr,
+			)
+		} else if cleared != nil {
+			updatedAccount = cleared
+		}
 	}
 
 	if h.tokenCacheInvalidator != nil && updatedAccount.IsOAuth() {

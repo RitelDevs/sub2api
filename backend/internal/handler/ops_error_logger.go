@@ -24,6 +24,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/serverless"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 const (
@@ -1342,6 +1343,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		if status := c.GetInt(service.OpsContextRejectionStatusKey); status > 0 {
 			entry.UpstreamStatusCode = &status
 		}
+		applyOpsContextRejectionDetail(c, entry)
 
 		if apiKey != nil {
 			entry.APIKeyID = &apiKey.ID
@@ -1745,6 +1747,7 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	if streamErr.RequestScoped && streamErr.Code == "context_length_exceeded" && streamErr.UpstreamStatus > 0 {
 		status := streamErr.UpstreamStatus
 		entry.UpstreamStatusCode = &status
+		applyOpsContextRejectionDetail(c, entry)
 	}
 
 	if apiKey != nil {
@@ -1952,6 +1955,17 @@ func applyOpsUpstreamErrorEvents(entry *service.OpsInsertErrorLogInput, events [
 	}
 	if detail := strings.TrimSpace(last.Detail); detail != "" {
 		entry.UpstreamErrorDetail = &detail
+	}
+}
+
+func applyOpsContextRejectionDetail(c *gin.Context, entry *service.OpsInsertErrorLogInput) {
+	if c.GetInt(service.OpsContextRejectionStatusKey) <= 0 {
+		return
+	}
+	if detail := c.GetString(service.OpsContextRejectionDetailKey); detail != "" {
+		entry.UpstreamErrorDetail = &detail
+		message := gjson.Get(detail, "error.message").String()
+		entry.UpstreamErrorMessage = &message
 	}
 }
 
@@ -2447,6 +2461,11 @@ func classifyOpsSeverity(errType string, status int) string {
 func classifyOpsErrorLog(c *gin.Context, errType, message, code string, status int) (phase string, isBusinessLimited bool, errorOwner string, errorSource string) {
 	phase = classifyOpsPhase(errType, message, code)
 	if service.IsOpsRequestScopedError(c) {
+		if c.GetInt(service.OpsContextRejectionStatusKey) > 0 {
+			// A display rule may preserve an upstream 502 or custom wording.
+			// The interceptor already established the request-level rejection.
+			return "request", true, "client", "client_request"
+		}
 		// 失败由请求内容决定：只按错误类型分类，上游错误上下文不参与归因。
 		isBusinessLimited = classifyOpsIsBusinessLimited(errType, phase, code, status, message)
 		return phase, isBusinessLimited, classifyOpsErrorOwner(phase, message), classifyOpsErrorSource(phase, message)

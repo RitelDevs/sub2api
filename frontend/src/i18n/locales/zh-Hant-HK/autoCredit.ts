@@ -29,4 +29,11 @@ export default {
   restricted: '僅管理員可操作',
   invalid: '請輸入大於零、最多 8 位小數的金額，上限必須覆蓋固定單筆金額。',
   conflict: '配置已變更，請重新加載後保存。',
+  customerOutstanding: '待付款',
+  customerHistory: '墊付充值記錄',
+  customerPending: '墊付充值（待付）',
+  customerSettled: '墊付充值（已付）',
+  customerEmpty: '暫無墊付充值記錄',
+  customerHelp: '墊付款已計入帳戶餘額，付款後由管理員登記結清。',
+  customerLoadError: '待付款資訊載入失敗，請重試。',
 }

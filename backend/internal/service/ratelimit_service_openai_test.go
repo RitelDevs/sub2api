@@ -263,22 +263,26 @@ func TestHandle429_OpenAIAPIKeyDoesNotSyncUpstreamPlanType(t *testing.T) {
 	}
 }
 
-func TestHandle429_OpenAISyncsObservedPlanType(t *testing.T) {
+func TestHandle429_OpenAIVerifiesObservedPlanWithoutChangingAdmission(t *testing.T) {
 	repo := &openAI429SnapshotRepo{}
 	svc := NewRateLimitService(repo, nil, nil, nil, nil)
 	account := &Account{
 		ID:          124,
 		Platform:    PlatformOpenAI,
 		Type:        AccountTypeOAuth,
-		Credentials: map[string]any{"plan_type": "plus"},
+		Credentials: map[string]any{"access_token": "test-token", "refresh_token": "fixture", "plan_type": "plus", "expires_at": time.Now().Add(48 * time.Hour).Format(time.RFC3339)},
 	}
 	body := []byte(`{"error":{"type":"usage_limit_reached","message":"limit reached","plan_type":"free","resets_at":1777283883}}`)
 
 	svc.handle429(context.Background(), account, http.Header{}, body)
 
-	require.Equal(t, []int64{account.ID}, repo.bulkUpdatedIDs)
-	require.Equal(t, "free", repo.bulkUpdatedPayload.Credentials["plan_type"])
-	require.Equal(t, "free", account.Credentials["plan_type"])
+	require.Empty(t, repo.bulkUpdatedIDs)
+	require.Equal(t, "plus", account.GetCredential("plan_type"))
+	require.Contains(t, repo.updatedExtra, openAIPlanVerificationKey)
+	account.Extra = repo.updatedExtra
+	require.True(t, (&OpenAITokenRefresher{}).NeedsRefresh(account, 30*time.Minute))
+	account.Credentials["_token_version"] = int64(2)
+	require.False(t, (&OpenAITokenRefresher{}).NeedsRefresh(account, 30*time.Minute))
 	require.Equal(t, account.ID, repo.rateLimitedID)
 }
 

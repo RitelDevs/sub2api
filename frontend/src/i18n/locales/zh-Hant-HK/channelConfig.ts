@@ -11,7 +11,7 @@ export default {
   "title": "渠道配置",
   "description": "查看渠道利潤、錢包餘額和官方帳號配額。",
   "currentChannel": "當前渠道 ID（0 為全部）",
-  "identityHelp": "名稱、URL 和帳號歸屬用於分類；模型與定價單獨配置。修改歸屬不會自動啓用錢包成本，同域名也不代表共享錢包或告警。",
+  "identityHelp": "名稱、URL 和帳號歸屬用於分類；模型與定價單獨配置。修改歸屬不會自動啟用錢包成本，同域名也不代表共享錢包或告警。",
   "connections": "供應商連接與成本來源",
   "costMode": "利潤成本來源",
   "estimate": "倍率估算",

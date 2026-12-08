@@ -163,34 +163,13 @@ func TestPrepDeductBalanceRequiresForceWhenBalanceIsInsufficient(t *testing.T) {
 func TestExecuteRefundUsesActualAvailableBalanceDeduction(t *testing.T) {
 	ctx := context.Background()
 	client := newPaymentConfigServiceTestClient(t)
-	user, err := client.User.Create().
-		SetEmail("refund-execute-clamp@example.com").
-		SetPasswordHash("hash").
-		SetUsername("refund-execute-clamp").
-		Save(ctx)
-	require.NoError(t, err)
-	order, err := client.PaymentOrder.Create().
-		SetUserID(user.ID).
-		SetUserEmail(user.Email).
-		SetUserName(user.Username).
-		SetAmount(100).
-		SetPayAmount(100).
-		SetFeeRate(0).
-		SetRechargeCode("REFUND-EXECUTE-CLAMP").
-		SetOutTradeNo("refund_execute_clamp").
-		SetPaymentType(payment.TypeStripe).
-		SetPaymentTradeNo("").
-		SetOrderType(payment.OrderTypeBalance).
-		SetStatus(OrderStatusCompleted).
-		SetExpiresAt(time.Now().Add(time.Hour)).
-		SetPaidAt(time.Now()).
-		SetClientIP("127.0.0.1").
-		SetSrcHost("api.example.com").
-		Save(ctx)
-	require.NoError(t, err)
-
+	order := createCompletedRefundableOrderForTest(t, ctx, client, "refund-execute-clamp")
+	prov := &restartRefundProvider{refund: func(payment.RefundRequest) (*payment.RefundResponse, error) {
+		return &payment.RefundResponse{Status: payment.ProviderStatusSuccess}, nil
+	}}
+	t.Cleanup(replacePaymentProviderFactoryForTest(t, prov))
 	repo := &mockUserRepo{deductAvailableBalanceFn: func(_ context.Context, id int64, amount float64) (float64, error) {
-		require.Equal(t, user.ID, id)
+		require.Equal(t, order.UserID, id)
 		require.Equal(t, 100.0, amount)
 		return 25, nil
 	}}
@@ -199,7 +178,7 @@ func TestExecuteRefundUsesActualAvailableBalanceDeduction(t *testing.T) {
 		Reason: "concurrent spend", Force: true, DeductionType: payment.DeductionTypeBalance, BalanceToDeduct: 100,
 	}
 
-	result, err := (&PaymentService{entClient: client, userRepo: repo}).ExecuteRefund(ctx, plan)
+	result, err := (&PaymentService{entClient: client, userRepo: repo, loadBalancer: &captureLoadBalancer{}}).ExecuteRefund(ctx, plan)
 	require.NoError(t, err)
 	require.True(t, result.Success)
 	require.Equal(t, 25.0, plan.BalanceToDeduct)
@@ -209,6 +188,15 @@ func TestExecuteRefundUsesActualAvailableBalanceDeduction(t *testing.T) {
 		Only(ctx)
 	require.NoError(t, err)
 	require.Contains(t, audit.Detail, `"balanceDeducted":25`)
+}
+
+func TestExecuteRefundRejectsMissingTradeReferenceBeforeDeduction(t *testing.T) {
+	f := newRestartRefundFixture(t)
+	plan := f.plan(t)
+	plan.Order = f.wallet.client.PaymentOrder.UpdateOneID(plan.Order.ID).SetPaymentTradeNo("").SaveX(t.Context())
+	_, err := f.service().ExecuteRefund(t.Context(), plan)
+	require.Equal(t, "REFUND_RECONCILIATION_REQUIRED", infraerrors.Reason(err))
+	f.assertState(t, 150, 0, 0, OrderStatusCompleted)
 }
 
 func TestExecuteEasyPayRefundSuccessCode(t *testing.T) {
@@ -378,13 +366,18 @@ func TestGwRefundRejectsAlipayMerchantIdentitySnapshotMismatch(t *testing.T) {
 		loadBalancer: newWebhookProviderTestLoadBalancer(client),
 	}
 
-	_, err = svc.gwRefund(ctx, &RefundPlan{
+	_, err = svc.ExecuteRefund(ctx, &RefundPlan{
 		OrderID:       order.ID,
 		Order:         order,
 		RefundAmount:  order.Amount,
 		GatewayAmount: order.Amount,
 		Reason:        "snapshot mismatch",
 	})
+	require.ErrorContains(t, err, "alipay app_id mismatch")
+	// A historically pending order must resolve the same merchant before
+	// querying its old refund ID. The synthetic provider has no valid credentials.
+	order = client.PaymentOrder.UpdateOneID(order.ID).SetStatus(OrderStatusRefundPending).SaveX(ctx)
+	_, err = svc.QueryAndFinalizeRefund(ctx, order.ID)
 	require.ErrorContains(t, err, "alipay app_id mismatch")
 }
 
@@ -404,164 +397,33 @@ func TestFormatGatewayRefundAmountUsesOrderCurrency(t *testing.T) {
 	require.Equal(t, "12.345", formatGatewayRefundAmount(12.345, order))
 }
 
-func TestValidateRefundProviderResponseAcceptsPending(t *testing.T) {
-	require.NoError(t, validateRefundProviderResponse(&payment.RefundResponse{Status: payment.ProviderStatusPending}))
-	require.NoError(t, validateRefundProviderResponse(&payment.RefundResponse{Status: payment.ProviderStatusSuccess}))
-	require.Error(t, validateRefundProviderResponse(&payment.RefundResponse{Status: payment.ProviderStatusFailed}))
-	require.Error(t, validateRefundProviderResponse(nil))
-}
-
-func TestFinishRefundPendingMarksOrderPendingAndHoldsDeduction(t *testing.T) {
-	ctx := context.Background()
-	client := newPaymentConfigServiceTestClient(t)
-
-	user, err := client.User.Create().
-		SetEmail("refund-pending@example.com").
-		SetPasswordHash("hash").
-		SetUsername("refund-pending-user").
-		Save(ctx)
-	require.NoError(t, err)
-
-	order, err := client.PaymentOrder.Create().
-		SetUserID(user.ID).
-		SetUserEmail(user.Email).
-		SetUserName(user.Username).
-		SetAmount(100).
-		SetPayAmount(100).
-		SetFeeRate(0).
-		SetRechargeCode("REFUND-PENDING-ORDER").
-		SetOutTradeNo("sub2_refund_pending_order").
-		SetPaymentType(payment.TypeStripe).
-		SetPaymentTradeNo("pi_refund_pending").
-		SetOrderType(payment.OrderTypeBalance).
-		SetStatus(OrderStatusRefunding).
-		SetExpiresAt(time.Now().Add(time.Hour)).
-		SetPaidAt(time.Now()).
-		SetClientIP("127.0.0.1").
-		SetSrcHost("api.example.com").
-		Save(ctx)
-	require.NoError(t, err)
-
-	var rolledBack float64
-	userRepo := &mockUserRepo{}
-	userRepo.updateBalanceFn = func(ctx context.Context, id int64, amount float64) error {
-		require.Equal(t, user.ID, id)
-		rolledBack += amount
-		return nil
-	}
-	svc := &PaymentService{
-		entClient: client,
-		userRepo:  userRepo,
-	}
-	plan := &RefundPlan{
-		OrderID:         order.ID,
-		Order:           order,
-		RefundAmount:    40,
-		GatewayAmount:   40,
-		Reason:          "gateway accepted but not final",
-		Force:           true,
-		DeductionType:   payment.DeductionTypeBalance,
-		BalanceToDeduct: 40,
-	}
-
-	result, err := svc.finishRefund(ctx, plan, &payment.RefundResponse{Status: payment.ProviderStatusPending})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.False(t, result.Success)
-	require.Contains(t, result.Warning, "pending confirmation")
-	require.Zero(t, rolledBack, "deduction must stay held while the gateway refund is pending")
-	require.Equal(t, 40.0, plan.BalanceToDeduct)
-
-	reloaded, err := client.PaymentOrder.Get(ctx, order.ID)
-	require.NoError(t, err)
-	require.Equal(t, OrderStatusRefundPending, reloaded.Status)
-	require.Equal(t, 40.0, reloaded.RefundAmount)
-	require.NotNil(t, reloaded.RefundReason)
-	require.Equal(t, "gateway accepted but not final", *reloaded.RefundReason)
-	require.Nil(t, reloaded.RefundAt)
-
-	pendingAudits, err := client.PaymentAuditLog.Query().
-		Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("REFUND_PENDING")).
-		Count(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 1, pendingAudits)
-	detail, err := svc.latestRefundPendingDetail(ctx, order.ID)
-	require.NoError(t, err)
-	require.True(t, detail.DeductionHeld)
-	require.Equal(t, payment.DeductionTypeBalance, detail.DeductionType)
-	require.Equal(t, 40.0, detail.BalanceDeducted)
-	successAudits, err := client.PaymentAuditLog.Query().
-		Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("REFUND_SUCCESS")).
-		Count(ctx)
-	require.NoError(t, err)
-	require.Zero(t, successAudits)
-}
-
-func TestFinishRefundSuccessStatusesFinalize(t *testing.T) {
-	for _, status := range []string{payment.ProviderStatusSuccess, payment.ProviderStatusRefunded} {
-		t.Run(status, func(t *testing.T) {
-			ctx := context.Background()
-			client := newPaymentConfigServiceTestClient(t)
-
-			user, err := client.User.Create().
-				SetEmail("refund-success-" + status + "@example.com").
-				SetPasswordHash("hash").
-				SetUsername("refund-success-" + status).
-				Save(ctx)
+func TestExecuteRefundProviderStatuses(t *testing.T) {
+	for _, tc := range []struct{ status, phase, orderStatus string }{
+		{payment.ProviderStatusPending, refundSubmitted, OrderStatusRefundPending},
+		{payment.ProviderStatusSuccess, refundSettled, OrderStatusPartiallyRefunded},
+		{payment.ProviderStatusRefunded, refundSettled, OrderStatusPartiallyRefunded},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			f := newRestartRefundFixture(t)
+			prov := &restartRefundProvider{refund: func(req payment.RefundRequest) (*payment.RefundResponse, error) {
+				return &payment.RefundResponse{RefundID: "rf_test", Status: tc.status}, nil
+			}}
+			t.Cleanup(replacePaymentProviderFactoryForTest(t, prov))
+			plan := f.plan(t)
+			r, err := f.service().ExecuteRefund(t.Context(), plan)
 			require.NoError(t, err)
-
-			order, err := client.PaymentOrder.Create().
-				SetUserID(user.ID).
-				SetUserEmail(user.Email).
-				SetUserName(user.Username).
-				SetAmount(100).
-				SetPayAmount(100).
-				SetFeeRate(0).
-				SetRechargeCode("REFUND-SUCCESS-" + status).
-				SetOutTradeNo("sub2_refund_success_" + status).
-				SetPaymentType(payment.TypeStripe).
-				SetPaymentTradeNo("pi_refund_success_" + status).
-				SetOrderType(payment.OrderTypeBalance).
-				SetStatus(OrderStatusRefunding).
-				SetExpiresAt(time.Now().Add(time.Hour)).
-				SetPaidAt(time.Now()).
-				SetClientIP("127.0.0.1").
-				SetSrcHost("api.example.com").
-				Save(ctx)
+			require.Equal(t, tc.phase == refundSettled, r.Success)
+			order := f.wallet.client.PaymentOrder.GetX(t.Context(), f.order.ID)
+			require.Equal(t, tc.orderStatus, order.Status)
+			require.Equal(t, plan.RefundAmount, order.RefundAmount)
+			require.Equal(t, plan.Reason, *order.RefundReason)
+			require.Equal(t, tc.phase == refundSettled, order.RefundAt != nil)
+			attempt, err := loadRefundAttempt(t.Context(), f.wallet.client, order)
 			require.NoError(t, err)
-
-			svc := &PaymentService{entClient: client}
-			plan := &RefundPlan{
-				OrderID:         order.ID,
-				Order:           order,
-				RefundAmount:    100,
-				GatewayAmount:   100,
-				Reason:          "final success",
-				DeductionType:   payment.DeductionTypeBalance,
-				BalanceToDeduct: 100,
-			}
-
-			result, err := svc.finishRefund(ctx, plan, &payment.RefundResponse{Status: status})
-			require.NoError(t, err)
-			require.NotNil(t, result)
-			require.True(t, result.Success)
-			require.Equal(t, 100.0, result.BalanceDeducted)
-
-			reloaded, err := client.PaymentOrder.Get(ctx, order.ID)
-			require.NoError(t, err)
-			require.Equal(t, OrderStatusRefunded, reloaded.Status)
-			require.NotNil(t, reloaded.RefundAt)
-
-			successAudits, err := client.PaymentAuditLog.Query().
-				Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("REFUND_SUCCESS")).
-				Count(ctx)
-			require.NoError(t, err)
-			require.Equal(t, 1, successAudits)
-			pendingAudits, err := client.PaymentAuditLog.Query().
-				Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("REFUND_PENDING")).
-				Count(ctx)
-			require.NoError(t, err)
-			require.Zero(t, pendingAudits)
+			require.Equal(t, tc.phase, attempt.Phase)
+			require.Equal(t, "rf_test", attempt.RefundID)
+			require.Equal(t, plan.RefundAmount, attempt.Receipt.BalanceDeducted)
+			f.assertState(t, 112.5, 1, 0, tc.orderStatus)
 		})
 	}
 }
@@ -723,7 +585,7 @@ func TestQueryAndFinalizeRefundUnsupportedProviderReturnsClearError(t *testing.T
 
 func createPendingRefundOrderForTest(t *testing.T, ctx context.Context, client *dbent.Client, suffix string) *dbent.PaymentOrder {
 	t.Helper()
-	return createPendingRefundOrderWithDetailForTest(t, ctx, client, suffix, `{"refundID":"rf_test","deductionRollbackOK":true}`)
+	return createPendingRefundOrderWithDetailForTest(t, ctx, client, suffix, `{"refundID":"rf_test","deductionRollbackOK":true,"balanceRolledBack":100,"subDaysRolledBack":0}`)
 }
 
 func createPendingRefundOrderWithDetailForTest(t *testing.T, ctx context.Context, client *dbent.Client, suffix, pendingDetail string) *dbent.PaymentOrder {

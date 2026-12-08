@@ -23,7 +23,7 @@ import (
 )
 
 // ErrOrderNotFound is returned by HandlePaymentNotification when the webhook
-// references an out_trade_no that does not exist in our DB. Callers (webhook
+// references an order that does not exist in our DB. Callers (webhook
 // handlers) should treat this as a terminal, non-retryable condition and still
 // respond with a 2xx success to the provider — otherwise the provider will keep
 // retrying forever (e.g. when a foreign environment's webhook endpoint is
@@ -129,8 +129,10 @@ func parseLegacyPaymentOrderID(orderID string, lookupErr error) (int64, bool) {
 func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo string, paid float64, pk string, metadata map[string]string) error {
 	o, err := s.entClient.PaymentOrder.Get(ctx, oid)
 	if err != nil {
-		slog.Error("order not found", "orderID", oid)
-		return nil
+		if dbent.IsNotFound(err) {
+			return fmt.Errorf("%w: id=%d", ErrOrderNotFound, oid)
+		}
+		return fmt.Errorf("load payment order %d for confirmation: %w", oid, err)
 	}
 	if err := s.requirePaymentOrderActive(ctx, o); err != nil {
 		return err

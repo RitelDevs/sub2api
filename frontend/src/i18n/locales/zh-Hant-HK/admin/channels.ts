@@ -652,6 +652,21 @@ export default {
         error: '異常',
         "imageSafety": '生圖安全拒絕',
       },
+      excludedAccounts: {
+        title: '排除帳戶',
+        hint: '按上方所選審計分組範圍搜索並添加上游帳戶（含 OAuth 與 API Key 接入），命中這些帳戶的請求將全局最優先跳過內容審計。',
+        searchPlaceholder: '輸入帳戶名稱或 #ID 模糊搜索可選帳戶...',
+        selectGroupFirst: '請先在上方勾選至少一個審計分組後再搜索帳戶',
+        scopeAllHint: '當前在全部分組範圍內搜索上游帳戶',
+        scopeSelectedHint: '當前在已勾選的 {count} 個審計分組範圍內搜索上游帳戶',
+        summaryNone: '未排除帳戶',
+        summaryCount: '已排除 {count} 個帳戶',
+        selectedCount: '已添加 {count} 個排除帳戶',
+        clearAll: '清空全部',
+        alreadyAdded: '已添加',
+        noSearchResults: '未找到符合當前分組範圍的帳戶',
+        searchFailed: '搜索候選帳戶失敗',
+      },
     },
 
     // Channel Monitor

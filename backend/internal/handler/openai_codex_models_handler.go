@@ -56,5 +56,15 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		h.errorResponse(c, infraerrors.Code(err), errorType, infraerrors.Message(err))
 		return
 	}
+	h.writeCodexModelsResponse(c, apiKey.Group, manifest)
+}
+
+// writeCodexModelsResponse records only the unfiltered group representation.
+// User-filtered catalogs have no ETag and must not replace or clear a mapping
+// used by unrestricted clients in the same group.
+func (h *OpenAIGatewayHandler) writeCodexModelsResponse(c *gin.Context, group *service.Group, manifest *service.OpenAIModelsResponse) {
+	if group != nil && h.gatewayService != nil && len(deniedModelsForRequest(c)) == 0 {
+		h.gatewayService.RecordCodexModelsManifestETag(group.ID, manifest)
+	}
 	writeOpenAIModelsResponse(c, manifest)
 }

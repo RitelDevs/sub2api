@@ -63,7 +63,7 @@ describe('BaseDialog keyboard navigation', () => {
     const search = document.querySelector<HTMLInputElement>('.select-search-input')!
     expect(document.activeElement).toBe(search)
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
-    expect(document.activeElement).toBe(trigger)
+    expect(document.activeElement?.textContent).toBe('Next control')
     await nextTick()
     trigger.click()
     await nextTick()

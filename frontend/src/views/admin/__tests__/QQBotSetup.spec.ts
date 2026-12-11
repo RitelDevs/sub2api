@@ -73,7 +73,7 @@ describe('QQ quick setup', () => {
   await w.get('[data-testid="site-group"]').setValue('2')
   await w.get('[data-testid="setup-chat-model"] button').trigger('click'); await flushPromises()
   await w.get('[role="option"]').trigger('click'); await flushPromises()
-  await w.get('[aria-label="Clear selection"]').trigger('click'); await next(w)
+  await w.get('.select-clear').trigger('click'); await next(w)
   expect(w.get('[role="alert"]').text()).toContain('1～200')
   expect(w.find('[data-testid="site-group"]').exists()).toBe(true)
   expect(api.saveSetup).toHaveBeenCalledTimes(1)

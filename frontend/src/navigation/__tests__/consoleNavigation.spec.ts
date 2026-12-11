@@ -20,6 +20,17 @@ describe('console navigation organization', () => {
     expect(entries.map(entry => entry.path).sort()).toEqual(['/admin/dashboard', '/admin/accounts', '/admin/account-ops', '/admin/token-guard-v2', '/admin/orders', '/admin/orders/plans', '/keys', '/admin/settings', '/custom/custom-1'].sort())
     expect(entries.find(entry => entry.path === '/admin/account-ops')?.group).toBe('Operations / Smart ops')
   })
+  it('places mergeTabs groups using mapped parent or sibling routes when the first child is unmapped', () => {
+    const smartOpsWithUnmappedLead = {
+      ...item('/admin/smart-ops', 'Smart ops'),
+      expandOnly: true,
+      mergeTabs: true,
+      children: [item('/admin/lottery'), item('/admin/account-ops')],
+    }
+    const sections = arrangeConsoleSections([smartOpsWithUnmappedLead], 'management', consoleNavigationText('en'))
+    expect(sections.map(section => section.key)).toEqual(['operations'])
+    expect(sections[0]!.tabs[0]).toMatchObject({ path: '/admin/lottery', matches: ['/admin/lottery', '/admin/account-ops'] })
+  })
   it('groups the personal workspace, resolves the active tab and searches multilingual aliases', () => {
     const source = ['/profile', '/usage?view=records', '/keys', '/purchase', '/dashboard', '/usage?view=analysis', '/model-plaza?embedded=1', '/redeem'].map(path => item(path))
     const sections = arrangeConsoleSections(source, 'personal', consoleNavigationText('zh'))

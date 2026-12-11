@@ -88,7 +88,7 @@
           v-if="showBalance && workspace === 'personal' && subscriptionFeatureEnabled"
         />
         <router-link
-          v-if="showBalance && workspace === 'personal'"
+          v-if="showBalance && workspace === 'personal' && canPurchase"
           to="/purchase"
           class="console-balance"
           :title="t('nav.recharge')"
@@ -97,6 +97,13 @@
           <span class="console-balance-amount" :aria-label="`${shellCopy.available}: ${formatMoney(availableBalance)}`">{{ formatMoney(availableBalance) }}</span>
           <span v-if="frozenBalance > 0" class="console-balance-frozen">{{ shellCopy.frozen }} {{ formatMoney(frozenBalance) }}</span>
         </router-link>
+        <div
+          v-else-if="showBalance && workspace === 'personal'"
+          class="console-balance"
+        >
+          <span class="console-balance-amount" :aria-label="`${shellCopy.available}: ${formatMoney(availableBalance)}`">{{ formatMoney(availableBalance) }}</span>
+          <span v-if="frozenBalance > 0" class="console-balance-frozen">{{ shellCopy.frozen }} {{ formatMoney(frozenBalance) }}</span>
+        </div>
         <div v-if="user" class="relative" ref="dropdownRef">
           <button
             type="button"
@@ -179,7 +186,7 @@ const authStore = useAuthStore()
 
 const {
   navText, sections, activeLocation, workspaceOptions, workspace,
-  searchItems, homePath, switchWorkspace, handleNavigate,
+  searchItems, homePath, canPurchase, switchWorkspace, handleNavigate,
 } = useConsoleNav()
 
 const siteName = computed(() => appStore.siteName || BRAND_NAME)

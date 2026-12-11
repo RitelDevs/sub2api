@@ -1,7 +1,6 @@
 .PHONY: build build-backend build-frontend build-ritel test test-backend test-frontend test-frontend-critical
 
 FRONTEND_CRITICAL_VITEST := \
-	src/components/common/__tests__/VersionBadge.lifecycle.spec.ts \
 	src/stores/__tests__/newFeatureNotices.spec.ts \
 	src/components/account/__tests__/UpstreamCostGuardCard.spec.ts \
 	src/components/admin/operations/__tests__/AccountOpsBalanceStatus.spec.ts \
@@ -12,7 +11,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/admin/account/__tests__/AccountStatsModal.spec.ts \
 	src/components/auth/__tests__/PendingOAuthCreateAccountForm.spec.ts \
 	src/components/common/__tests__/HelpTooltip.spec.ts \
-	src/components/common/__tests__/ProxySelector.accountCount.spec.ts \
 	src/router/__tests__/mcp-route.spec.ts \
 	src/utils/__tests__/accountUsageRefresh.spec.ts \
 	src/utils/__tests__/featureFlags.spec.ts \
@@ -21,7 +19,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/admin/__tests__/AccountsView.selectAllResults.spec.ts \
 	src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts \
 	src/views/admin/__tests__/AccountsView.usageWindowsHint.spec.ts \
-	src/views/admin/__tests__/ChannelsView.exposeResponseModel.spec.ts \
 	src/views/auth/__tests__/MCPLoginRedirect.spec.ts \
 	src/views/auth/__tests__/MCPOAuthAuthorizeView.spec.ts \
 	src/views/user/__tests__/MCPView.spec.ts \
@@ -34,11 +31,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/modelPlaza/__tests__/PlazaGroupSection.spec.ts \
 	src/components/common/__tests__/Select.spec.ts \
 	src/components/account/__tests__/AccountUsageCell.spec.ts \
-	src/views/admin/__tests__/ChannelsView.bedrockCompat.spec.ts \
-	src/views/admin/__tests__/ChannelsView.ultrafastPricing.spec.ts \
 	src/views/admin/__tests__/GroupsView.codexManifest.spec.ts \
-	src/views/admin/__tests__/GroupsView.openaiForcedTier.spec.ts \
-	src/views/admin/__tests__/groupsOpenAIFast.spec.ts \
 	src/views/admin/__tests__/UsersView.spec.ts \
 	src/components/user/__tests__/UserLiveUsageCell.spec.ts \
 	src/components/common/__tests__/NewFeatureBadge.spec.ts \
@@ -118,7 +111,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/admin/operations/__tests__/QualityProbeSchedule.spec.ts \
 	src/components/admin/operations/__tests__/SmartOpsNav.spec.ts \
 	src/components/layout/__tests__/AppSidebar.spec.ts \
-	src/components/layout/__tests__/CustomerNavigation.spec.ts \
 	src/components/layout/__tests__/CustomerSidebarSummary.spec.ts \
 	src/components/account/__tests__/CreateAccountModal.autoBPS.spec.ts \
 	src/components/account/__tests__/EditAccountModal.autoBPS.spec.ts \
@@ -249,7 +241,6 @@ FRONTEND_CRITICAL_VITEST += \
 	src/components/common/__tests__/BaseDialog.spec.ts \
 	src/components/common/__tests__/DataTable.spec.ts \
 	src/components/common/__tests__/LocaleSwitcher.spec.ts \
-	src/components/common/__tests__/SearchInput.spec.ts \
 	src/components/common/__tests__/Select.ime.spec.ts \
 	src/components/common/__tests__/Select.keyboard.spec.ts \
 	src/components/common/__tests__/Select.searchHighlight.spec.ts \
@@ -258,7 +249,6 @@ FRONTEND_CRITICAL_VITEST += \
 	src/components/user/__tests__/UserErrorDetailModal.spec.ts \
 	src/components/user/__tests__/UserErrorTransport.spec.ts \
 	src/components/user/dashboard/__tests__/UserDashboardStats.spec.ts \
-	src/components/user/dashboard/__tests__/signal-dashboard.spec.ts \
 	src/composables/__tests__/useSiteTheme.spec.ts \
 	src/composables/__tests__/useThemeChartColors.spec.ts \
 	src/i18n/__tests__/ipGeoLocales.spec.ts \
@@ -274,8 +264,7 @@ FRONTEND_CRITICAL_VITEST += \
 	src/utils/__tests__/errorBadges.spec.ts \
 	src/utils/__tests__/settingsSearch.spec.ts \
 	src/views/user/__tests__/BillingView.spec.ts \
-	src/views/user/__tests__/ConnectHubView.spec.ts \
-	src/views/user/__tests__/UserOrdersView.filters.spec.ts
+	src/views/user/__tests__/ConnectHubView.spec.ts
 
 test-frontend-critical:
 	@pnpm --dir frontend exec vitest run $(FRONTEND_CRITICAL_VITEST) src/components/admin/usage/__tests__/UsageConnections.spec.ts

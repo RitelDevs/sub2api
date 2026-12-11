@@ -97,7 +97,7 @@ describe('QQ bot site model selection', () => {
     expect(model.chat_model).toBe('private-vision-model')
     expect(wrapper.get('[data-testid="setup-chat-model"] button').text()).toContain('private-vision-model')
 
-    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
+    await wrapper.get('.select-clear').trigger('click')
     expect(model.chat_model).toBe('')
   })
 

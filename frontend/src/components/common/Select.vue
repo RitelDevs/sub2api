@@ -166,6 +166,8 @@ interface Props {
   creatablePrefix?: string
   clearable?: boolean
   multiple?: boolean
+  /** Keep form dropdowns aligned with their trigger instead of sizing to long option content. */
+  matchTriggerWidth?: boolean
   id?: string
   ariaLabel?: string
   ariaDescribedby?: string
@@ -190,6 +192,7 @@ const props = withDefaults(defineProps<Props>(), {
   creatablePrefix: '',
   clearable: false,
   multiple: false,
+  matchTriggerWidth: false,
   valueKey: 'value',
   labelKey: 'label',
   remote: false,
@@ -199,7 +202,7 @@ const props = withDefaults(defineProps<Props>(), {
 const attrs = useAttrs()
 const generatedId = useId()
 const fieldId = computed(() => props.id || `select-${generatedId}`)
-const layoutKeys = new Set(['class', 'style', 'data-field-role', 'data-field-density'])
+const layoutKeys = new Set(['class', 'style', 'data-testid', 'data-field-role', 'data-field-density'])
 const wrapperAttrs = () => Object.fromEntries(Object.entries(attrs).filter(([key]) => layoutKeys.has(key)))
 const fieldAttrs = () => Object.fromEntries(Object.entries(attrs).filter(([key]) => !layoutKeys.has(key)))
 const ariaInvalid = () => props.error ? true : attrs['aria-invalid'] as HTMLAttributes['aria-invalid']
@@ -239,12 +242,33 @@ const isSearchable = computed(() => {
   return props.searchable
 })
 
+const dropdownViewportPadding = 8
+const dropdownMinimumWidth = 200
+
 // Computed style for teleported dropdown
 const dropdownStyle = computed(() => {
   if (!triggerRect.value) return {}
 
+  const rect = triggerRect.value
+  const layout = popoverLayout(rect, { width: window.innerWidth, height: window.innerHeight }, dropdownMinimumWidth, isSearchable.value ? 372 : 320)
+  if (!props.matchTriggerWidth) {
+    return {
+      ...layout,
+      zIndex: '100000020'
+    }
+  }
+
+  const viewportRight = Math.max(dropdownViewportPadding, window.innerWidth - dropdownViewportPadding)
+  const left = Math.min(Math.max(dropdownViewportPadding, rect.left), viewportRight)
+  const availableWidth = Math.max(0, viewportRight - left)
+  const minWidth = Math.min(rect.width, availableWidth)
+
   return {
-    ...popoverLayout(triggerRect.value, { width: window.innerWidth, height: window.innerHeight }, 200, isSearchable.value ? 372 : 320),
+    ...layout,
+    left: `${left}px`,
+    width: `${minWidth}px`,
+    minWidth: `${minWidth}px`,
+    maxWidth: `${availableWidth}px`,
     zIndex: '100000020'
   }
 })

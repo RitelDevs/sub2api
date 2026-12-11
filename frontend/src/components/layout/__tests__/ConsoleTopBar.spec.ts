@@ -12,7 +12,7 @@ const section = { key: 'support', label: 'Support', path: '/support-tickets', ta
 const nav = {
   navText: computed(() => consoleNavigationText(locale.value)), sections: ref([section]), activeLocation: ref(undefined),
   workspaceOptions: ref([]), workspace: ref('personal'), searchItems: ref([]), homePath: ref('/dashboard'),
-  switchWorkspace: vi.fn(), handleNavigate: vi.fn(),
+  canPurchase: ref(true), switchWorkspace: vi.fn(), handleNavigate: vi.fn(),
 }
 vi.mock('@/stores', () => ({ useAppStore: () => app, useAuthStore: () => auth }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale }) }))
@@ -26,7 +26,7 @@ vi.mock('@/components/common/AnnouncementBell.vue', () => ({ default: { template
 vi.mock('../FeatureSearch.vue', () => ({ default: { name: 'FeatureSearch', template: '<span />' } }))
 
 let wrapper: VueWrapper
-beforeEach(() => { app.siteName = 'Ritel.SI API'; app.mobileOpen = false; app.toggleMobileSidebar.mockClear(); auth.logout.mockClear(); locale.value = 'en'; auth.isObserver = false; app.backendModeEnabled = false; auth.user.frozen_balance = 5; section.badge = () => 3 })
+beforeEach(() => { app.siteName = 'Ritel.SI API'; app.mobileOpen = false; app.toggleMobileSidebar.mockClear(); auth.logout.mockClear(); locale.value = 'en'; auth.isObserver = false; app.backendModeEnabled = false; auth.user.frozen_balance = 5; nav.canPurchase.value = true; section.badge = () => 3 })
 afterEach(() => { wrapper?.unmount() })
 function mountBar(guard?: () => Promise<boolean>) {
   wrapper = shallowMount(ConsoleTopBar, { attachTo: document.body, global: { provide: guard ? { [SETTINGS_LEAVE_GUARD as symbol]: guard } : {}, stubs: { transition: false, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
@@ -81,6 +81,13 @@ describe('console utility access and balance semantics', () => {
     await view.find('.console-avatar-btn').trigger('click')
     expect(view.get('.console-balance').attributes('href')).toBe('/purchase')
     expect(view.get('.console-balance-amount').attributes('aria-label')).toBe('Available balance: $20.00')
+    expect(view.get('.console-balance-frozen').text()).toBe('Frozen balance $5.00')
+  })
+  it('renders balance without a purchase link when purchase is unavailable', () => {
+    nav.canPurchase.value = false
+    const view = mountBar()
+    expect(view.get('.console-balance').attributes('href')).toBeUndefined()
+    expect(view.get('.console-balance-amount').text()).toBe('$20.00')
     expect(view.get('.console-balance-frozen').text()).toBe('Frozen balance $5.00')
   })
   it.each(['observer', 'backend'])('omits financial details in %s mode', async mode => {

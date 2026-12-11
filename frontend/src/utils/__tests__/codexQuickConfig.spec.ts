@@ -181,11 +181,12 @@ goals = false
     for (const platform of ['anthropic', 'grok', 'composite'] as const) {
       const routed = buildCodexQuickConfigToml({ ...input, platform })
       expect(routed).not.toContain('service_tier')
-      expect(routed).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged) =/m)
+      expect(routed).toContain('disable_response_storage = true')
+      expect(routed).toContain('supports_websockets = false')
     }
   })
 
-  it('writes the current OpenAI defaults and remote catalog in both scripts', () => {
+  it('writes the current Ritel OpenAI defaults and remote catalog flag in both scripts', () => {
     const options = {
       ...input,
       siteName: ' 示例 "站" ',
@@ -196,23 +197,24 @@ goals = false
     for (const payload of [unixPayload, windowsPayload]) {
       expect(payload).toBeDefined()
       const config = decodeBase64Utf8(payload!)
-      expect(config).toMatch(/^model = "gpt-6-astra"$/m)
-      expect(config).toMatch(/^review_model = "gpt-6-astra"$/m)
-      expect(config).toContain('[model_providers.OpenAI]\nname = "示例 \\"站\\""')
-      expect(config).toContain('base_url = "https://example.com/v1"\nmodel_catalog_url = "https://example.com/v1/models"')
-      expect(config).toContain('[features]\napi_key_model_discovery = true')
-      expect(config).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged|model_catalog_json) =/m)
+      expect(config).toMatch(/^model = "gpt-5\.5"$/m)
+      expect(config).toMatch(/^review_model = "gpt-5\.5"$/m)
+      expect(config).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
+      expect(config).toContain('base_url = "https://example.com/v1"\nwire_api = "responses"')
+      expect(config).toContain('env_key = "RITEL_API_KEY"')
+      expect(config).toContain('supports_websockets = true')
+      expect(config).toContain('[features]\ngoals = true')
     }
   })
 
-  it('uses the site name for every provider table', () => {
+  it('uses the Ritel provider table for every platform', () => {
     for (const platform of ['openai', 'composite', 'anthropic'] as const) {
       const config = buildCodexQuickConfigToml({
         ...input,
         platform,
         siteName: 'Ambi-Sub'
       })
-      expect(config).toContain('name = "Ambi-Sub"')
+      expect(config).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
     }
   })
 
@@ -227,7 +229,7 @@ goals = false
     })
     expect(config).toContain('model_catalog_json = "~/.codex/codex-models.json"')
     expect(config).not.toContain('model_catalog_url')
-    expect(config).toMatch(/^model = "gpt-test"$/m)
+    expect(config).toMatch(/^model = "gpt-5\.5"$/m)
 
     const script = buildMacLinuxCodexQuickConfigScript({
       apiKey: 'sk-catalog',
@@ -446,7 +448,7 @@ goals = false
   it.runIf(process.platform === 'win32')('runs the downloaded CMD against existing config and catalog files', () => {
     const runner = psRunner(undefined, true)
     mkdirSync(runner.configDir, { recursive: true })
-    writeFileSync(join(runner.configDir, 'config.toml'), 'original config')
+    writeFileSync(join(runner.configDir, 'config.toml'), 'model = "old"\n')
     writeFileSync(join(runner.configDir, 'codex-models.json'), '{"models":[]}')
     const catalog = JSON.stringify({ models: Array.from({ length: 2000 }, (_, i) => ({ slug: `中文-${i}` })) })
     const script = buildWindowsCmdCodexQuickConfigScript({ ...input, modelCatalogContent: catalog })
@@ -454,7 +456,7 @@ goals = false
       const result = runner.run(script)
       expect(result.error).toBeUndefined()
       expect(result.status, result.stdout + result.stderr).toBe(0)
-      expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('experimental_bearer_token = "sk-secret-value"')
+      expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('env_key = "RITEL_API_KEY"')
       expect(readFileSync(join(runner.configDir, 'codex-models.json'), 'utf8')).toBe(catalog)
       expect(readdirSync(runner.configDir).sort()).toEqual(['codex-models.json', 'config.toml'])
     }
@@ -465,7 +467,7 @@ goals = false
     const result = runner.run(buildWindowsCmdCodexQuickConfigScript(input))
     expect(result.error).toBeUndefined()
     expect(result.status, result.stdout + result.stderr).toBe(0)
-    expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('experimental_bearer_token = "sk-secret-value"')
+    expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('env_key = "RITEL_API_KEY"')
     expect(readdirSync(runner.configDir)).toEqual(['config.toml'])
   }, 30000)
 

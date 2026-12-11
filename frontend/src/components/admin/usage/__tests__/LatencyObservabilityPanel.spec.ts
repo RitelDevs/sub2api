@@ -30,7 +30,7 @@ function renderPanel(props: Partial<InstanceType<typeof LatencyObservabilityPane
 }
 
 async function selectFilter(wrapper: ReturnType<typeof renderPanel>, key: string, label: string) {
-  await wrapper.get(`[data-testid="latency-filter-${key}"]`).trigger('click')
+  await wrapper.get(`[data-testid="latency-filter-${key}"] button`).trigger('click')
   const option = wrapper.findAll('[role="option"]').find(item => item.text() === label)
   expect(option, `filter ${key} should offer ${label}`).toBeDefined()
   await option!.trigger('click')

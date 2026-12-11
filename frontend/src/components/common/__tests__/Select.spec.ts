@@ -75,9 +75,8 @@ describe('Select dropdown viewport constraints', () => {
 
     expect(dropdown).not.toBeNull()
     expect(dropdown?.style.left).toBe('20px')
-    expect(dropdown?.style.minWidth).toBe('200px')
-    expect(dropdown?.style.maxWidth).toBe('996px')
-    expect(dropdown?.style.width).toBe('')
+    expect(dropdown?.style.width).toBe('200px')
+    expect(dropdown?.style.maxWidth).toBe('1008px')
   })
 
   it.each([

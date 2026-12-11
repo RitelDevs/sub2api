@@ -171,11 +171,15 @@ function lookup(table: Record<string, SectionKey>, path: string): [SectionKey, n
   return undefined
 }
 
-function classify(path: string, workspace: ConsoleWorkspace): [SectionKey, number] {
-  if (path.startsWith('/custom/')) return ['extensions', 0]
+function classifyKnown(path: string, workspace: ConsoleWorkspace): [SectionKey, number] | undefined {
+  if (path.startsWith('/custom/')) return undefined
   const own = workspace === 'personal' ? personalTable : managementTable
   const other = workspace === 'personal' ? managementTable : personalTable
-  return lookup(own, path) ?? lookup(other, path) ?? ['extensions', 0]
+  return lookup(own, path) ?? lookup(other, path)
+}
+
+function classify(path: string, workspace: ConsoleWorkspace): [SectionKey, number] {
+  return classifyKnown(path, workspace) ?? ['extensions', 0]
 }
 
 function itemBadge(item: ConsoleNavItem): number {
@@ -196,7 +200,9 @@ export function arrangeConsoleSections(
     for (const item of items) {
       if (item.mergeTabs && item.children?.length) {
         const children = item.children.map(child => withKeywords(child, [...parents, item.label]))
-        const [key, index] = classify(children[0]!.path, workspace)
+        const [key, index] = classifyKnown(item.path, workspace)
+          ?? children.map(child => classifyKnown(child.path, workspace)).find((entry): entry is [SectionKey, number] => Boolean(entry))
+          ?? classify(children[0]!.path, workspace)
         placed.push({ key, index, order: placed.length, tab: { item, path: children[0]!.path, label: item.label, matches: children.map(child => child.path), children } })
         continue
       }

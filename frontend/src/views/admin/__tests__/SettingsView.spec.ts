@@ -898,7 +898,7 @@ describe("admin SettingsView Resend provider", () => {
 
 describe("admin SettingsView payment visible method controls", () => {
   it.each(['web-search', 'affiliate', 'affiliate-batch'])('keeps %s open while busy and closes with Escape after completion', async (kind) => {
-    const wrapper = mountView();
+    const wrapper = mountView(false, false, { teleport: false });
     await flushPromises();
     const vm = wrapper.vm as any;
     const change = (open: boolean, busy: boolean) => {
@@ -2127,10 +2127,11 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
 
     expect(wrapper.findComponent(ThemeCustomizer).exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false);
     const save = wrapper
       .findAll('button[type="submit"]')
       .find((node) => node.text().includes("admin.settings.saveSettings"));
-    expect(save?.isVisible()).toBe(false);
+    expect(save).toBeUndefined();
     wrapper.unmount();
   });
 
@@ -3728,8 +3729,7 @@ describe("admin SettingsView platform quota matrix", () => {
     await flushPromises();
     await openUsersTab(wrapper);
 
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
+    await submitTab(wrapper, "users");
 
     const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
     const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;

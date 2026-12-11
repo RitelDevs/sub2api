@@ -740,7 +740,6 @@ const allColumns = computed(() => [
   { key: 'request_id', label: t('admin.usage.requestId'), sortable: false },
   { key: 'ip_address', label: 'IP', sortable: false },
   { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
-  { key: 'request_id', label: t('usage.troubleshooting.requestId'), sortable: false },
 ])
 
 const {

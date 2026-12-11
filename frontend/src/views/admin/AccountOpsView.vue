@@ -94,7 +94,7 @@
       </section>
       <section v-if="activeTab === 'settings' && remote" id="ops-panel-settings" role="tabpanel" aria-labelledby="ops-tab-settings"
         class="space-y-5">
-        <AccountOpsRuleList ref="ruleList" :channel-view="embedded" :scoped="!!channelId || !!accountId" :user-id="auth.user?.id" :accounts="scopedAccounts" :groups="accountGroups" :config="remote.config" :loading="thresholdLoading"
+        <AccountOpsRuleList ref="ruleList" :channel-view="embedded" :scoped="!!channelId || !!targetAccountId" :user-id="auth.user?.id" :accounts="scopedAccounts" :groups="accountGroups" :config="remote.config" :loading="thresholdLoading"
           :ready="thresholdReady" :error="thresholdError" :busy="mutating"
           @batch-edit="batchAccounts = $event" @edit-group="showGroupDialog = true" @toggle="toggleGroup" @refresh="loadAccounts()" @saved="acceptConfig">
           <template #actions><button type="button" class="btn btn-secondary text-sm" :disabled="thresholdLoading || mutating" data-testid="edit-account-groups" @click="showGroupDialog = true">{{ t('accountOps.manageGroups') }}</button></template>
@@ -160,6 +160,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { useAccountOpsStore } from '@/stores/accountOps'
@@ -183,10 +184,10 @@ import { readProfitChannelAccountIDs } from '@/api/admin/profitOperations'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { accountOpsRecipients, MAX_ACCOUNT_OPS_RECIPIENTS } from '@/utils/accountOpsRecipients'
 const props = withDefaults(defineProps<{ embedded?: boolean; active?: boolean; channelId?: number; accountId?: number }>(), {active:true})
-const { t } = useI18n(), auth = useAuthStore(), app = useAppStore()
+const { t } = useI18n(), route = useRoute(), auth = useAuthStore(), app = useAppStore()
 const { remote, events, hasMore } = storeToRefs(useAccountOpsStore())
 const tabs = ['settings','records'] as const, activeTab = ref<'records'|'settings'>('settings')
-const loading = ref(false), loadingMore = ref(false), mutating = ref(false)
+const loading = ref(false), loadingMore = ref(false), mutating = ref(false), listError = ref('')
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
 const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
 const enabledDraft = ref(false), globalSaving = ref(false), showAddChannel = ref(false)
@@ -211,8 +212,14 @@ watch([() => props.channelId, thresholdAccounts], async () => {
  if(sequence===membershipVersion)memberIds.value=new Set(ids)
  }catch(e){if(sequence===membershipVersion)app.showError(message(e))}
 }, {immediate:true})
-const inScope=(id:number)=>props.accountId ? id===props.accountId : (!props.channelId||memberIds.value.has(id))
+const routeAccountId = computed(() => {
+  const raw = Number(Array.isArray(route.query.account_id) ? route.query.account_id[0] : route.query.account_id)
+  return Number.isInteger(raw) && raw > 0 ? raw : undefined
+})
+const targetAccountId = computed(() => props.accountId ?? routeAccountId.value)
+const inScope=(id:number)=>targetAccountId.value ? id===targetAccountId.value : (!props.channelId||memberIds.value.has(id))
 const scopedAccounts=computed(()=>thresholdAccounts.value.filter(a=>inScope(a.account_id)))
+const scopedThresholdAccounts = scopedAccounts
 const query = ref(''), kind = ref('all'), phase = ref('all'), alertKinds = ['balance_threshold','quota_threshold','balance_low','weekly_quota']
 const editingHook = ref<AccountOpsWebhook|null>(null), showWebhook = ref(false), showEmail = ref(false), testingId = ref<string|null>(null)
 let version = 0, accountsVersion = 0, testSequence = 0, mutationSequence = 0, paginationSequence = 0, alive = true, timer: ReturnType<typeof setInterval>|null = null
@@ -221,12 +228,28 @@ const eventKey = (e: AccountOpsEvent) => e.id ?? `${e.account_id}:${e.kind}:${e.
 const filteredEvents = computed(()=>events.value.filter(e=>inScope(e.account_id)&&(kind.value==='all'||kind.value===e.kind)&&(phase.value==='all'||phase.value===(e.phase??'alert'))&&`${e.account_name} ${e.account_id}`.toLowerCase().includes(query.value.toLowerCase().trim())))
 const date = (value: string) => { const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString():'-' }
 const message = (e: unknown) => extractApiErrorMessage(e,t('accountOps.saveFailed'))
+async function loadEventsRange(previousCount: number, current: number) {
+  const first = await getAccountOpsEvents(0)
+  if (!alive || current !== version) return
+  let merged = new Map(first.items.map(item => [eventKey(item), item]))
+  let moreAvailable = first.has_more
+  while (moreAvailable && merged.size < previousCount) {
+    const next = await getAccountOpsEvents(merged.size)
+    if (!alive || current !== version) return
+    if (!next.items.length) { moreAvailable = next.has_more; break }
+    for (const item of next.items) merged.set(eventKey(item), item)
+    moreAvailable = next.has_more
+  }
+  events.value = [...merged.values()]
+  hasMore.value = moreAvailable
+  listError.value = ''
+}
 async function load() {
   if (!auth.user || mutating.value || globalSaving.value) return
-  const current=++version;loading.value=true
+  const current=++version, previousCount=events.value.length;loading.value=true
   await Promise.allSettled([
     getAccountOpsSettings().then(s=>{if(alive&&current===version)remote.value={...s,config:normalize(s.config)}}).catch(e=>{if(alive&&current===version)app.showError(message(e))}),
-    getAccountOpsEvents().then(p=>{if(alive&&current===version){events.value=p.items;hasMore.value=p.has_more}}).catch(e=>{if(alive&&current===version)app.showError(message(e))})
+    loadEventsRange(previousCount, current).catch(e=>{if(alive&&current===version){listError.value=message(e);app.showError(listError.value)}})
   ])
   if(alive&&current===version)loading.value=false
 }
@@ -311,8 +334,9 @@ async function toggleGroup(_group:AccountOpsGroup, accounts:AccountOpsThresholdA
 }
 async function removeWebhook(id:string){await mutate(()=>deleteAccountOpsWebhook(id))}
 async function testWebhook(id:string){if(testingId.value)return;const current=++testSequence;testingId.value=id;try{await testAccountOpsWebhook(id);if(alive&&current===testSequence)app.showSuccess(t('accountOps.testSuccess'))}catch(e){if(alive&&current===testSequence)app.showError(message(e))}finally{if(alive&&current===testSequence)testingId.value=null}}
-async function more(){if(loadingMore.value||loading.value)return;const current=version, sequence=++paginationSequence;loadingMore.value=true;try{const p=await getAccountOpsEvents(events.value.length);if(alive&&current===version){const merged=new Map([...events.value,...p.items].map(e=>[eventKey(e),e]));events.value=[...merged.values()];hasMore.value=p.has_more}}catch(e){if(alive&&current===version)app.showError(message(e))}finally{if(alive&&sequence===paginationSequence)loadingMore.value=false}}
-watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;thresholdAccounts.value=[];accountGroups.value=[];thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
+async function more(){if(loadingMore.value||loading.value)return;const current=version, sequence=++paginationSequence;loadingMore.value=true;listError.value='';try{const p=await getAccountOpsEvents(events.value.length);if(alive&&current===version){const merged=new Map([...events.value,...p.items].map(e=>[eventKey(e),e]));events.value=[...merged.values()];hasMore.value=p.has_more}}catch(e){if(alive&&current===version){listError.value=message(e);app.showError(listError.value)}}finally{if(alive&&sequence===paginationSequence)loadingMore.value=false}}
+watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;listError.value='';thresholdAccounts.value=[];accountGroups.value=[];thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
 onMounted(()=>{void load();void loadAccounts();timer=setInterval(()=>{if(props.active!==false&&document.visibilityState==='visible'&&!loadingMore.value&&!mutating.value&&!globalSaving.value){void load();if(activeTab.value==='settings')void loadAccounts(true)}},30000)})
 onBeforeUnmount(()=>{alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
+defineExpose({ filteredEvents, scopedThresholdAccounts, listError, events, hasMore, loadingMore, load, more, acceptConfig, remote })
 </script>

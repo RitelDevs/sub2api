@@ -6,6 +6,7 @@ type Modal = {
   opener: HTMLElement | null
   escape: () => void
   canEscape: () => boolean
+  zIndex?: () => number
 }
 type Popover = {
   owner: symbol | null
@@ -31,7 +32,18 @@ export function focusableElements(root: HTMLElement | null | undefined): HTMLEle
     return true
   })
 }
-function topModal() { return modals[modals.length - 1] }
+function topModal() {
+  let top: Modal | undefined
+  let highest = -Infinity
+  for (const modal of modals) {
+    const z = modal.zIndex?.() ?? 50
+    if (z >= highest) {
+      highest = z
+      top = modal
+    }
+  }
+  return top
+}
 function modalElements(modal: Modal) {
   const elements = focusableElements(modal.root())
   // A portal belongs at its trigger's position in the keyboard order, not at body end.
@@ -136,6 +148,9 @@ export function useOwnedPopover(open: Ref<boolean>, options: Omit<Popover, 'owne
       // containing their trigger, even when setup injection cannot cross that sibling.
       const trigger = options.trigger()
       const resolvedOwner = [...modals].reverse().find(modal => trigger && modal.root()?.contains(trigger))?.id ?? owner
+      for (const other of [...popovers].filter(item => item.owner === resolvedOwner || item.owner === null)) {
+        other.close()
+      }
       registration = { ...options, owner: resolvedOwner }
       popovers.push(registration)
       updateListeners()

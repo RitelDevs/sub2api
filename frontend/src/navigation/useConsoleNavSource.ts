@@ -55,6 +55,7 @@ export interface ConsoleNavSource {
   searchItems: ComputedRef<ConsoleNavItem[]>
   homePath: ComputedRef<string>
   pageTitle: ComputedRef<string>
+  canPurchase: ComputedRef<boolean>
   switchWorkspace: (value: string) => void
   handleNavigate: (path: string) => void
 }
@@ -79,6 +80,7 @@ export function provideConsoleNav() {
   const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
   const flagPublicPayment = makeSidebarFlag(FeatureFlags.payment)
   const flagPayment = () => flagPublicPayment() || merchantTestPaymentAccess.value
+  const canPurchase = computed(() => flagPayment() !== false && !authStore.isSimpleMode)
   const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
   const flagPelicanShowcase = makeSidebarFlag(FeatureFlags.pelicanShowcase)
   const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
@@ -278,8 +280,7 @@ export function provideConsoleNav() {
     if (appStore.backendModeEnabled && !isAdmin.value) return []
     return userNavItems.value
   })
-  const sections = computed(() => arrangeConsoleSections(visibleNavItems.value, workspace.value, navText.value)
-    .filter(section => workspace.value !== 'personal' || section.key !== 'extensions'))
+  const sections = computed(() => arrangeConsoleSections(visibleNavItems.value, workspace.value, navText.value))
   const activeLocation = computed(() => resolveConsoleLocation(sections.value, route.path, route.query ?? {}))
   const searchItems = computed(() => consoleSearchTree(sections.value))
   const homePath = computed(() => (
@@ -353,7 +354,7 @@ export function provideConsoleNav() {
 
   const source: ConsoleNavSource = {
     navText, userNavItems, adminNavItems, workspace, workspaceOptions, sections, activeLocation,
-    searchItems, homePath, pageTitle, switchWorkspace, handleNavigate,
+    searchItems, homePath, pageTitle, canPurchase, switchWorkspace, handleNavigate,
   }
   provide(ConsoleNavSourceKey, source)
   return source

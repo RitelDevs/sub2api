@@ -39,8 +39,10 @@ export function useTableColumns(
   }
 
   const orderedColumns = computed(() => {
-    const sourceColumns = toValue(source)
-    const defaults = [...sourceColumns.filter(column => column.key !== 'actions'), ...sourceColumns.filter(column => column.key === 'actions')]
+    const rawColumns = toValue(source)
+    const seen = new Set<string>()
+    const deduped = rawColumns.filter(column => !seen.has(column.key) && (seen.add(column.key), true))
+    const defaults = [...deduped.filter(column => column.key !== 'actions'), ...deduped.filter(column => column.key === 'actions')]
     const byKey = new Map(defaults.map(column => [column.key, column]))
     const keys = [...new Set([...order.value, ...defaults.map(column => column.key)])]
     const movable = keys.filter(key => byKey.has(key) && !fixed.has(key))

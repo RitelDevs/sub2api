@@ -143,7 +143,8 @@ const handleClose = () => {
 const lifecycle = useModalLifecycle({
   root: () => dialogRef.value,
   escape: () => emit('close'),
-  canEscape: () => props.closeOnEscape
+  canEscape: () => props.closeOnEscape,
+  zIndex: () => props.zIndex
 })
 watch(() => props.show, async isOpen => {
   if (isOpen) {

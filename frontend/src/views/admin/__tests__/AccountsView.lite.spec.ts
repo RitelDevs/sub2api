@@ -244,7 +244,7 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
     expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
       .toEqual(['compact row', 'second row'])
-    expect(getBatchTodayStats).toHaveBeenLastCalledWith([42, 43])
+    expect(getBatchTodayStats).toHaveBeenLastCalledWith([42, 43], { signal: expect.any(AbortSignal) })
 
     let rejectSecond!: (reason: Error) => void
     listWithEtag

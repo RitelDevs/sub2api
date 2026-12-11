@@ -144,16 +144,11 @@ func TestExcelBPSIsolationStickyAndPreviousOwners(t *testing.T) {
 					require.NoError(t, svc.getOpenAIWSStateStore().BindResponseAccount(ctx, group, previous, accounts[0].ID, time.Hour))
 				}
 				selection, _, err := svc.SelectAccountWithSchedulerForCapability(ctx, &group, previous, session, "gpt-6-astra", nil, OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityResponses, false, kind == "movable_owner", false)
-				if kind == "required_owner" {
-					require.ErrorIs(t, err, ErrNoAvailableAccounts)
-					require.Nil(t, selection)
-				} else {
-					require.NoError(t, err)
-					require.NotNil(t, selection)
-					require.Equal(t, accounts[1].ID, selection.Account.ID)
-					if selection.ReleaseFunc != nil {
-						selection.ReleaseFunc()
-					}
+				require.NoError(t, err)
+				require.NotNil(t, selection)
+				require.Equal(t, accounts[1].ID, selection.Account.ID)
+				if selection.ReleaseFunc != nil {
+					selection.ReleaseFunc()
 				}
 				require.NotContains(t, acquired, accounts[0].ID)
 				require.ElementsMatch(t, acquired, released)

@@ -60,13 +60,10 @@ func TestAgentConsumptionBillingIndependentOfRechargeRebateAndIdempotent(t *test
 	cmd := &service.UsageBillingCommand{UserID: customer.ID, APIKeyID: key.ID, AccountID: account.ID, RequestID: requestID,
 		BalanceCost: 7.2, APIKeyQuotaCost: 7.2, QuotedActualCost: agentTestFloat(7.2), AgentPricing: usage.AgentPricing}
 	repo := &usageBillingRepository{db: db}
-	eventKey := service.UsageBillingEventKey{RequestID: cmd.RequestID, APIKeyID: cmd.APIKeyID}
-	require.NoError(t, repo.StageUsageBilling(ctx, cmd, usage))
-	first, err := repo.ApplyStagedUsageBilling(ctx, eventKey)
+	first, err := repo.ApplyUsage(ctx, cmd, usage)
 	require.NoError(t, err)
 	require.True(t, first.Result.Applied)
-	require.NoError(t, repo.StageUsageBilling(ctx, cmd, usage))
-	replay, err := repo.ApplyStagedUsageBilling(ctx, eventKey)
+	replay, err := repo.ApplyUsage(ctx, cmd, usage)
 	require.NoError(t, err)
 	require.False(t, replay.Result.Applied)
 	var balance float64

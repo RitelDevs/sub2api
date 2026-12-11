@@ -196,6 +196,7 @@ func (e *excelBPSWriteEvidence) request(req *http.Request) *http.Request {
 	}
 	return req
 }
+func (e *excelBPSWriteEvidence) unsent() bool { return e.DefinitelyUnsent() }
 
 type excelBPSTrackedBody struct {
 	io.ReadCloser
@@ -209,7 +210,9 @@ func (b *excelBPSTrackedBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-// The caller owns the selected exit through response closure.
+// At most one extra model attempt, on another healthy managed exit, and only
+// before HTTP could have written anything. The caller owns the returned lease
+// through response closure. Static account proxies retain their old behavior.
 func (s *OpenAIGatewayService) doExcelBPSRequest(ctx context.Context, c *gin.Context, account *Account, scope string, body []byte, token, accountID string, acquire excelBPSAcquire, guards ...func(context.Context) error) (*http.Response, excelBPSLease, string, error) {
 	build := func(ctx context.Context) (*http.Request, error) {
 		return newExcelBPSRequest(ctx, body, token, accountID)
@@ -222,79 +225,87 @@ func (s *OpenAIGatewayService) doExcelBPSRequest(ctx context.Context, c *gin.Con
 }
 
 // doExcelBPSRequestTo applies the same exit and no-replay rules to another BPS
-// endpoint. A transport failure never triggers a second acquisition or send.
+// endpoint; build must return a fresh request for each attempt.
 func (s *OpenAIGatewayService) doExcelBPSRequestTo(ctx context.Context, c *gin.Context, account *Account, scope, upstreamURL string, build func(context.Context) (*http.Request, error), acquire excelBPSAcquire, guards ...func(context.Context) error) (*http.Response, excelBPSLease, string, error) {
 	managed := account.IsExcelBPSMihomoEnabled() || account.ExcelBPSRequestProxyEnabled()
+	var excluded []string
 	proxy := ""
 	if account.Proxy != nil {
 		proxy = account.Proxy.URL()
 	}
-	const attempt = 1
-	if err := ctx.Err(); err != nil {
-		return nil, nil, proxy, err
-	}
-	var lease excelBPSLease
-	if managed {
-		var err error
-		proxy, lease, err = acquire(ctx, scope)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, nil, proxy, ctx.Err()
-			}
-			err = &excelBPSAcquisitionFailure{cause: err}
-			recordExcelBPSTransportFailureAt(ctx, c, account, upstreamURL, scope, proxy, err, "proxy_acquisition", attempt, false)
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := ctx.Err(); err != nil {
 			return nil, nil, proxy, err
 		}
-	}
-	// Acquisition may queue. Recheck admission before sending.
-	for _, guard := range guards {
-		if guard != nil {
-			if err := guard(ctx); err != nil {
-				if lease != nil {
-					lease.Release()
+		var lease excelBPSLease
+		if managed {
+			var err error
+			proxy, lease, err = acquire(ctx, scope, excluded...)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, nil, proxy, ctx.Err()
 				}
+				err = &excelBPSAcquisitionFailure{cause: err}
+				recordExcelBPSTransportFailureAt(ctx, c, account, upstreamURL, scope, proxy, err, "proxy_acquisition", attempt, false)
 				return nil, nil, proxy, err
 			}
 		}
-	}
-	req, err := build(ctx)
-	if err != nil {
-		if lease != nil {
-			lease.Release()
+		// Acquisition may queue. Recheck admission before sending.
+		for _, guard := range guards {
+			if guard != nil {
+				if err := guard(ctx); err != nil {
+					if lease != nil {
+						lease.Release()
+					}
+					return nil, nil, proxy, err
+				}
+			}
 		}
-		return nil, nil, proxy, err
-	}
-	c.Set("excel_bps_upstream_attempt", attempt)
-	if err := controlledSubmission(ctx, "bps"); err != nil {
-		if lease != nil {
-			lease.Release()
-		}
-		return nil, nil, proxy, err
-	}
-	evidence := &excelBPSWriteEvidence{}
-	resp, err := s.doPriorityObservedHTTP(evidence.request(req), proxy, account)
-	controlledHTTPResponse(ctx, resp)
-	s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err)
-	if err == nil {
-		if rejection := rejectOpenAITransportChallenge(resp); rejection != nil {
+		req, err := build(ctx)
+		if err != nil {
 			if lease != nil {
 				lease.Release()
 			}
-			return nil, nil, proxy, rejection
+			return nil, nil, proxy, err
 		}
-		return resp, lease, proxy, nil
-	}
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
-	if lease != nil {
-		if ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			lease.ReportFailure()
+		c.Set("excel_bps_upstream_attempt", attempt)
+		if err := controlledSubmission(ctx, "bps"); err != nil {
+			if lease != nil {
+				lease.Release()
+			}
+			return nil, nil, proxy, err
 		}
-		lease.Release()
+		evidence := &excelBPSWriteEvidence{}
+		resp, err := s.doPriorityObservedHTTP(evidence.request(req), proxy, account)
+		controlledHTTPResponse(ctx, resp)
+		s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err)
+		if err == nil {
+			if rejection := rejectOpenAITransportChallenge(resp); rejection != nil {
+				if lease != nil {
+					lease.Release()
+				}
+				return nil, nil, proxy, rejection
+			}
+			return resp, lease, proxy, nil
+		}
+		// Even an unusual response+error result makes replay unsafe.
+		retry := !isControlledExperiment(ctx) && managed && attempt == 1 && resp == nil && evidence.unsent() && ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if lease != nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				lease.ReportFailure()
+			}
+			lease.Release()
+		}
+		recordExcelBPSTransportFailureAt(ctx, c, account, upstreamURL, scope, proxy, err, "transport", attempt, retry, evidence)
+		if !retry {
+			return nil, nil, proxy, err
+		}
+		excluded = append(excluded, proxy)
 	}
-	recordExcelBPSTransportFailureAt(ctx, c, account, upstreamURL, scope, proxy, err, "transport", attempt, false, evidence)
-	return nil, nil, proxy, err
+	return nil, nil, proxy, errExcelBPSProxyUnavailable
 }
 
 // Only inspect error bodies. Successful SSE and image payloads must stay streaming.

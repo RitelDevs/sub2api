@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -14,8 +13,6 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
-
-var errOpenAIRequiredResponseOwnerUnavailable = fmt.Errorf("%w: required response owner unavailable", ErrNoAvailableAccounts)
 
 func (s *OpenAIGatewayService) isOpenAIWSGeneratePrewarmEnabled() bool {
 	return s != nil && s.cfg != nil && s.cfg.Gateway.OpenAIWS.PrewarmGenerateEnabled
@@ -594,16 +591,13 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 			// platform pool to detect a protected request group without treating
 			// a valid cross-group owner as absent from a group snapshot.
 			if s.accountRepo == nil {
-				return nil, errOpenAIRequiredResponseOwnerUnavailable
+				return nil, nil
 			}
 			accounts, listErr := s.accountRepo.ListSchedulableByPlatform(ctx, PlatformOpenAI)
 			if listErr != nil {
 				return nil, listErr
 			}
 			if excelBPSGroupRequiresProtocol(accounts, groupID, requestedModel) {
-				if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
-					return nil, errOpenAIRequiredResponseOwnerUnavailable
-				}
 				return nil, nil
 			}
 		} else {
@@ -619,9 +613,6 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 				}
 			}
 			if !inPool {
-				if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
-					return nil, errOpenAIRequiredResponseOwnerUnavailable
-				}
 				return nil, nil
 			}
 		}
@@ -653,9 +644,6 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 				MaxWaiting:     cfg.StickySessionMaxWaiting,
 			},
 		}), nil
-	}
-	if !excelBPSPreviousResponseCanMove(ctx) {
-		return nil, errOpenAIRequiredResponseOwnerUnavailable
 	}
 	return nil, nil
 }
@@ -711,30 +699,19 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 
 	accountID, err := store.GetResponseAccount(ctx, derefGroupID(groupID), responseID)
 	if err != nil {
-		if !excelBPSPreviousResponseCanMove(ctx) {
-			return 0, nil, "", nil, errOpenAIRequiredResponseOwnerUnavailable
-		}
 		return 0, nil, "", nil, nil
 	}
 	if accountID <= 0 {
 		return 0, nil, "", nil, nil
 	}
-	canMove := excelBPSPreviousResponseCanMove(ctx)
 	_, primaryRestricted := primaryOnlyGroupFromContext(ctx)
-	// Every rejection of a known required owner must stop selection. Its history
-	// cannot be reconstructed on another account, including after a failed read.
 	defer func() {
-		if resolvedAccountID == 0 && resolveErr == nil {
-			switch {
-			case primaryRestricted:
-				resolveErr = denyOpenAITurn("group_membership_changed")
-			case !canMove && !openAICompositePoolActive(ctx):
-				resolveErr = errOpenAIRequiredResponseOwnerUnavailable
-			}
+		if resolvedAccountID == 0 && resolveErr == nil && primaryRestricted {
+			resolveErr = denyOpenAITurn("group_membership_changed")
 		}
 	}()
 	deleteBinding := func() {
-		if canMove && !primaryRestricted {
+		if !primaryRestricted {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
 		}
 	}
@@ -756,18 +733,15 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	}
 	account, err := s.getSchedulableAccount(ctx, accountID)
 	if errors.Is(err, ErrAccountNotFound) {
-		if !primaryRestricted {
-			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		}
+		deleteBinding()
 		return 0, nil, "", nil, nil
 	}
-	if err != nil || account == nil || account.ID != accountID {
-		if !keepOnTransient {
-			deleteBinding()
-		}
-		if account == nil && !primaryRestricted && err == nil {
-			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		}
+	if err != nil {
+		dropTransient()
+		return 0, nil, "", nil, nil
+	}
+	if account == nil || account.ID != accountID {
+		deleteBinding()
 		return 0, nil, "", nil, nil
 	}
 	if primaryRestricted && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
@@ -828,18 +802,15 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	if s.schedulerSnapshot != nil && s.accountRepo != nil {
 		latest, latestErr := s.accountRepo.GetByID(ctx, account.ID)
 		if errors.Is(latestErr, ErrAccountNotFound) {
-			if !primaryRestricted {
-				_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-			}
+			deleteBinding()
 			return 0, nil, "", nil, nil
 		}
-		if latestErr != nil || latest == nil || latest.ID != accountID {
-			if !keepOnTransient {
-				deleteBinding()
-			}
-			if latest == nil && !primaryRestricted && latestErr == nil {
-				_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-			}
+		if latestErr != nil {
+			dropTransient()
+			return 0, nil, "", nil, nil
+		}
+		if latest == nil || latest.ID != accountID {
+			deleteBinding()
 			return 0, nil, "", nil, nil
 		}
 		if s.isOpenAIExcelBPSCooldownBlocked(ctx, latest, requestedModel) {

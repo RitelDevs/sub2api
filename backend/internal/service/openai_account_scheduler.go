@@ -812,9 +812,6 @@ func (s *defaultOpenAIAccountScheduler) Select(
 				if selection.ReleaseFunc != nil {
 					selection.ReleaseFunc()
 				}
-				if !req.PreviousResponseCanMove && !openAICompositePoolActive(ctx) {
-					return nil, decision, errOpenAIRequiredResponseOwnerUnavailable
-				}
 				selection = nil
 			}
 		}
@@ -3118,9 +3115,6 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 		}
 		if _, restricted := primaryOnlyGroupFromContext(ctx); restricted {
 			return nil, false, denyOpenAITurn("group_membership_changed")
-		}
-		if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
-			return nil, false, errOpenAIRequiredResponseOwnerUnavailable
 		}
 		return nil, false, nil
 	}

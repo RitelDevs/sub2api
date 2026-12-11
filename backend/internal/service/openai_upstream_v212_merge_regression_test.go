@@ -60,12 +60,12 @@ func TestUpstreamV212MergeRetiredCompactOwnerDoesNotMove(t *testing.T) {
 			store := svc.getOpenAIWSStateStore()
 			require.NoError(t, store.BindResponseAccount(ctx, 0, responseID, account.ID, time.Hour))
 			id, selected, _, _, err := svc.resolveAccountByPreviousResponseIDForCapability(ctx, nil, responseID, "gpt-6-astra", nil, OpenAIEndpointCapabilityResponses, true)
-			require.ErrorIs(t, err, errOpenAIRequiredResponseOwnerUnavailable)
+			require.NoError(t, err)
 			require.Zero(t, id)
 			require.Nil(t, selected)
 			owner, err := store.GetResponseAccount(ctx, 0, responseID)
 			require.NoError(t, err)
-			require.Equal(t, account.ID, owner, "a required continuation binding survives the retirement veto")
+			require.Equal(t, account.ID, owner, "retired compact owner skips reuse without deleting binding")
 		})
 	}
 }

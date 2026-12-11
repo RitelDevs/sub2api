@@ -309,10 +309,8 @@ func TestEncryptedStickyAPIKeyProfitVetoKeepsRequiredBinding(t *testing.T) {
 	require.NoError(t, store.BindResponseAccount(ctx, groupID, "resp_profit", expensive.ID, time.Hour))
 
 	selection, err := svc.SelectAccountByPreviousResponseID(ctx, &groupID, "resp_profit", "gpt-5.1", nil, false)
-	// A known, required response owner may be unavailable, but its encrypted
-	// continuation must not silently fall through to a different account.
-	require.ErrorIs(t, err, errOpenAIRequiredResponseOwnerUnavailable)
-	require.Nil(t, selection, "上游倍率 0.8 超过阈值 0.5 的 API-key 账号不应继续命中 previous_response_id 粘连")
+	require.NoError(t, err)
+	require.Nil(t, selection, "上游倍率 0.8 超过阈值 0.5 的账号不应继续命中 previous_response_id 粘连")
 
 	// 利润不合格与 quota auto-pause 同为暂时状态：绑定必须保留。
 	boundAccountID, getErr := store.GetResponseAccount(ctx, groupID, "resp_profit")

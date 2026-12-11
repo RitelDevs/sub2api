@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import {isSub2APIPrivateCommand} from './openclaw-sub-command-reservation.mjs';
 const base={post_type:'message',message_type:'private',user_id:123,self_id:456,message_id:789,time:1,sender:{}};
@@ -9,7 +13,16 @@ for (const text of ['/subscribe','/submarine','/SUB','hello /sub','please /sub b
 assert.equal(isSub2APIPrivateCommand(ev('/sub bind SECRET',{message_type:'group',group_id:999})),false);
 assert.equal(isSub2APIPrivateCommand({...base,raw_message:'/sub balance'}),true);
 assert.equal(isSub2APIPrivateCommand({...base,message:[{type:'text',data:{text:'/s'}},{type:'image',data:{file:'x'}},{type:'text',data:{text:'ub bind SECRET'}}]}),true);
-const source=fs.readFileSync(new URL('./openclaw-gateway.candidate.js',import.meta.url),'utf8');
+const tmpDir=fs.mkdtempSync(path.join(os.tmpdir(),'openclaw-cand-'));
+const tmpCand=path.join(tmpDir,'openclaw-gateway.candidate.js');
+const builderPath=fileURLToPath(new URL('./openclaw-build-candidate.py',import.meta.url));
+let source;
+try {
+    execFileSync(process.env.PYTHON || 'python3', [builderPath, '--output', tmpCand], { stdio: 'pipe' });
+    source=fs.readFileSync(tmpCand,'utf8');
+} finally {
+    fs.rmSync(tmpDir,{recursive:true,force:true});
+}
 const normalizer=source.slice(source.indexOf('export function normalizeMessageEvent'),source.indexOf('// Private /sub commands')).replace('export function','function');
 const buffer=source.slice(source.indexOf('            const bufferMessage ='),source.indexOf('            ws.on("open"'));
 let observations=0;

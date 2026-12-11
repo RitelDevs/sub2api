@@ -12,7 +12,7 @@ Host verified `home-mini` at the requested private SSH address. Actual installed
 
 `bufferMessage` first normalizes inbound events; the new guard immediately drops private commands matching case-sensitive `/^\/sub(?:\s|$)/` after leading whitespace removal. This precedes allowFrom, history lookup, batch state, reactions, and model dispatch. Normal private messages and all group messages follow existing routing. Text segments concatenate; mixed-media reserved commands remain excluded even when the bridge rejects their payload. Credentials and binding codes are never passed to an LLM by this route.
 
-Reproduce with `python3 deploy/qq/openclaw-build-candidate.py`, `node --check deploy/qq/openclaw-gateway.candidate.js`, and `node deploy/qq/openclaw-sub-command-reservation.test.mjs`. Passed 14 prefix/segment cases plus the actual extracted buffer function: four reserved private cases stop before processing; three normal/group cases enter the existing pipeline.
+Reproduce with `python3 deploy/qq/openclaw-build-candidate.py`, `node --check deploy/qq/openclaw-gateway.candidate.js`, and `node deploy/qq/openclaw-sub-command-reservation.test.mjs` (the generated candidate is gitignored and built on demand). Passed 14 prefix/segment cases plus the actual extracted buffer function: four reserved private cases stop before processing; three normal/group cases enter the existing pipeline.
 
 Deploy later by fresh source SHA CAS; back up file bytes, owner/mode and hash before replacing only this file. Recheck actual installed plugin/runtime mounts and concurrent writers. The included patch is not a general installer or permission to replay historical deployment scripts. A later restart/channel check and real authorized user binding remain required.
 

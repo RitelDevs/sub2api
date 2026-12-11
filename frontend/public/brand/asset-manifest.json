@@ -1,10 +1,6 @@
 {
   "schema": 1,
   "files": {
-    "apple-touch-icon.png": {
-      "sha256": "507e1efe58f6ff121ab8d78f32281bbe66f6d53c7f41a60af0b04bf8b30df4fb",
-      "bytes": 3951
-    },
     "assets/apple-touch-icon.png": {
       "sha256": "507e1efe58f6ff121ab8d78f32281bbe66f6d53c7f41a60af0b04bf8b30df4fb",
       "bytes": 3951
@@ -40,14 +36,6 @@
     "brand.css": {
       "sha256": "841f3a52c8c1a4f61a2302b204feca47dcd3130be9e659027abe06e9c1c64b49",
       "bytes": 5280
-    },
-    "favicon-16.png": {
-      "sha256": "ec3115dc513b50fa91cdd69678d3470db51a4b17a78bfb31ab3a174bd63132d1",
-      "bytes": 408
-    },
-    "favicon-32.png": {
-      "sha256": "8f2b597dcb45f4c3220ef89111bdc86df88e2cdd57621038d279ddfea758d559",
-      "bytes": 847
     },
     "font-preloads.json": {
       "sha256": "980626ee13a566ca2a19837ae18ad9535945c5930f835c4b5751a5966ee023ad",
@@ -2024,26 +2012,6 @@
     "priority-codepoints.json": {
       "sha256": "2482dd94d2ef425034710036e9a82b39431c602e79d13c4124eb20048ec222d2",
       "bytes": 2004
-    },
-    "ritel-favicon.svg": {
-      "sha256": "4e2cb820c5c5fb56a1cf48c8150e067258eead84eccda80bd49c5aeb90be7078",
-      "bytes": 2418
-    },
-    "ritel-r-dark.svg": {
-      "sha256": "df8b911a8999b7d9407cb7db954390bab14aec32bb620ff58326eb5487808224",
-      "bytes": 2321
-    },
-    "ritel-r.svg": {
-      "sha256": "a30d461122ebfa067aea1cd7097e92b18342e9ea4e903a5b910bb8a92a3f2d16",
-      "bytes": 2416
-    },
-    "ritel-si.svg": {
-      "sha256": "92744e6eb58e457833c1a93a1eb61219f89e0793dcd4633cdbc283b99755ed70",
-      "bytes": 6836
-    },
-    "ritel-wordmark-cinzel.svg": {
-      "sha256": "4c8debb42adef355ee5a20da6f966bf31b8deba8e1e4702757b9a177fef7f4b7",
-      "bytes": 4503
     },
     "typography.css": {
       "sha256": "5350fea93722f0f7b8ec5187a9c30418d6a45c84c26599970cd7e63a3dabe887",

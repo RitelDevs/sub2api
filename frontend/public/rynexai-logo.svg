@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
-  <title id="title">RynexAI</title>
-  <rect width="256" height="256" rx="44" fill="#F5EFE6"/>
-  <g fill="#1E1E1C">
-    <path d="M42 45h35l69 166h-35z"/>
-    <path d="M103 45h48c39 0 64 23 64 56 0 25-13 43-35 52l28 58h-39l-41-87h23c19 0 29-8 29-23 0-14-10-23-29-23h-35z"/>
-  </g>
-</svg>

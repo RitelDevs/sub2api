@@ -81,13 +81,6 @@ pending: this focused evidence does not establish overall acceptance or
 acceptance of the archive commit. Scope remains Refs #1032; historical recovery,
 manual-compensation handling and the original incident remain unresolved.
 
-## 2.27.0 上游验收记录
-
-以下五份定义来自上游 `e51db71ff`。查阅或重跑时，按各文件记录的提交、夹具和工具版本重建当时的验收环境。
-
-- [Claude 恢复终态](claude-recovery-terminal-acceptance.yml)、[Issue 1093 余额阈值](issue1093-threshold-evidence.yml)、[Issue 1126 WebSocket 历史与认证恢复](issue1126-ws-history-auth.yml) 和[恢复通知展示](recovery-notice-display.yml) 使用各自固定的历史基线。
-- [v0.2.27 前端截图](upstream-v0227-ui.yml) 记录该次上游合并的渲染步骤。
-
 ## Issue #1177 客户体验专属验收收尾
 
 本批归档只移动九个临时取证入口，并从 `group-quality-routing.yml` 拆出一次性 `actual-component` UI job；其 `routing-regression` 的 runner、命令、race、benchmark、超时和 artifact 原样保留在活动工作流。去掉该活动工作流的 UI 路径触发，仍覆盖全部 `backend/**`、工作流自身修改和手动执行。

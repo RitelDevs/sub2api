@@ -1,7 +1,7 @@
 <template>
-  <AppLayout :show-page-title="false">
+  <component :is="embedded ? 'section' : AppLayout" v-bind="embedded ? {} : { showPageTitle: false }">
     <div class="open-page">
-      <BillingNavigation current="orders" :settings="appStore.cachedPublicSettings" />
+      <BillingNavigation v-if="!embedded" current="orders" :settings="appStore.cachedPublicSettings" />
       <!-- Filters -->
       <div class="open-section p-4">
         <div class="open-filter-toolbar flex flex-wrap items-center gap-3">
@@ -14,16 +14,23 @@
             <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
               <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
-            <button class="btn btn-primary" @click="router.push('/purchase')">{{ bt('billing.purchase') }}</button>
+            <button v-if="!embedded" class="btn btn-primary" @click="router.push('/purchase')">{{ bt('billing.purchase') }}</button>
           </div>
         </div>
       </div>
 
+      <div v-if="loadError" role="alert" class="rounded-xl border border-red-300 p-4 text-sm text-red-700 dark:text-red-300">
+        {{ loadError }}
+        <button class="btn btn-secondary ml-2" :disabled="loading" @click="fetchOrders">{{ t('common.tryAgain') }}</button>
+      </div>
+
       <!-- Table -->
-      <OrderTable :orders="orders" :loading="loading">
+      <OrderTable v-if="orders.length || !loadError" :orders="orders" :loading="loading">
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
             <button v-if="row.payment_type === 'squarespace' && (row.retail_quote?.payment_claim_mode || row.payment_claim_mode) === 'receipt_otp'" data-test="open-square-order" class="btn btn-secondary btn-sm" @click="router.push({ path: '/payment/result', query: { order_id: String(row.id) } })">{{ t(['PENDING', 'EXPIRED'].includes(row.status) ? 'paymentRetail.claim.openOrder' : 'paymentRetail.claim.viewResult') }}</button>
+            <RouterLink v-else-if="row.payment_type === 'binance_pay'" :to="{ path: '/payment/binance', query: { order_id: String(row.id) } }" class="text-xs text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.openOrder') }}</RouterLink>
+            <RouterLink v-else-if="row.payment_type === 'okx_pay'" :to="{ path: '/payment/okx', query: { order_id: String(row.id) } }" class="text-xs text-primary-600 dark:text-primary-400">{{ t('payment.okxPay.openOrder') }}</RouterLink>
             <button v-else type="button" data-test="view-original-order" class="btn btn-secondary btn-sm" @click="router.push({ path: '/payment/result', query: { order_id: String(row.id) } })">{{ t('paymentRetail.claim.viewResult') }}</button>
             <router-link v-if="canContactSupport" class="text-sm underline" :to="{ path: '/support-tickets', query: { order_id: String(row.id) } }">{{ bt('billing.support') }}</router-link>
             <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
@@ -77,7 +84,7 @@
         </div>
       </template>
     </BaseDialog>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -107,6 +114,7 @@ import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
 
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const { t } = useI18n()
 const tableToolbarTarget = ref<HTMLElement | null>(null)
 provide('tableToolbarTarget', tableToolbarTarget)
@@ -116,6 +124,7 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const canContactSupport = computed(() => authStore.user?.role === 'user' && resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.supportTickets))
 
+const loadError = ref('')
 const actionLoading = ref(false)
 const refundEligibleProviders = ref<Set<string>>(new Set())
 const currentFilter = ref('')

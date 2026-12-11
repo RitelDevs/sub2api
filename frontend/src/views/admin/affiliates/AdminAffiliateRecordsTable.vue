@@ -15,15 +15,7 @@
           <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
           </button>
-          <button
-            v-if="props.type === 'transfers'"
-            type="button"
-            class="btn btn-primary ml-auto"
-            data-test="affiliate-withdraw-open"
-            @click="withdrawDialog = true"
-          >
-            {{ t('admin.affiliates.withdraw.button') }}
-          </button>
+
         </div>
       </template>
 
@@ -135,12 +127,7 @@
       </template>
     </TablePageLayout>
 
-    <AffiliateOfflineWithdrawDialog
-      v-if="props.type === 'transfers'"
-      :show="withdrawDialog"
-      @close="withdrawDialog = false"
-      @success="handleWithdrawSuccess"
-    />
+
 
     <BaseDialog
       :show="overviewDialog"
@@ -182,7 +169,6 @@ import { useInfiniteList } from '@/composables/useInfiniteList'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
-import AffiliateOfflineWithdrawDialog from './AffiliateOfflineWithdrawDialog.vue'
 import type { Column } from '@/components/common/types'
 import { useAppStore } from '@/stores/app'
 import { affiliatesAPI, type AffiliateInviteRecord, type AffiliateRebateRecord, type AffiliateTransferRecord, type AffiliateUserOverview, type ListAffiliateRecordsParams } from '@/api/admin/affiliates'
@@ -204,7 +190,6 @@ const appliedSearch = ref('')
 const overviewDialog = ref(false)
 const overviewLoading = ref(false)
 const selectedOverview = ref<AffiliateUserOverview | null>(null)
-const withdrawDialog = ref(false)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 const columns = computed<Column[]>(() => {
@@ -322,10 +307,7 @@ function handleSort(key: string, order: 'asc' | 'desc') {
   void reloadFromFirstPage()
 }
 
-function handleWithdrawSuccess() {
-  withdrawDialog.value = false
-  reloadFromFirstPage()
-}
+
 
 function outflowTypeLabel(action: string | null | undefined): string {
   return action === 'withdraw'

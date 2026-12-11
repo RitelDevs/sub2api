@@ -345,5 +345,6 @@ export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = {
     "account_quota_notify_enabled",
     "account_quota_notify_emails"
   ],
-  "backup": []
+  "backup": [],
+  "appearance": []
 }

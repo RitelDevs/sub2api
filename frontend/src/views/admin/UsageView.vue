@@ -257,7 +257,8 @@ import ErrorRequestInsights from '@/components/admin/usage/ErrorRequestInsights.
 import OpsErrorLogTable from '@/views/admin/ops/components/OpsErrorLogTable.vue'
 import OpsErrorDetailModal from '@/views/admin/ops/components/OpsErrorDetailModal.vue'
 import { listErrorLogs } from '@/api/admin/ops'
-import type { OpsErrorLog, OpsErrorInsights } from '@/api/admin/ops'
+import type { OpsErrorLog, OpsErrorInsights, OpsErrorListQueryParams } from '@/api/admin/ops'
+import { readOpsErrorReportLink } from './ops/utils/opsErrorReportLink'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -370,7 +371,10 @@ const sortState = reactive({
   sort_order: 'desc' as 'asc' | 'desc'
 })
 
+const reportLinkFilters = ref<OpsErrorListQueryParams>({})
 const applyRouteQueryFilters = () => {
+  const report = props.observerMode ? null : readOpsErrorReportLink(route.query)
+  reportLinkFilters.value = report ?? {}
   const state = parseAdminUsageLocation(route.query, defaultRange, props.observerMode)
   usagePage.value = state.page
   activeTab.value = state.tab === 'errors' && !canViewErrors.value ? 'usage' : state.tab
@@ -639,6 +643,7 @@ const reloadActiveView = (force = false) => {
   if (activeTab.value === 'errors') void loadAdminErrors()
 }
 const applyFilters = () => {
+  reportLinkFilters.value = {}
   refreshRollingRange()
   invalidateActiveRequests()
   invalidateModelStatsCache()
@@ -903,6 +908,7 @@ const errorList = useInfiniteList<OpsErrorLog>({
       phase: filters.value.error_phase || undefined,
       category: filters.value.error_category || undefined,
       status_codes: filters.value.status_code != null ? String(filters.value.status_code) : undefined,
+      ...(!props.observerMode ? reportLinkFilters.value : {}),
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })

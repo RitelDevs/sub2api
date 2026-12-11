@@ -23,9 +23,11 @@ func openAIModelSupportsUltrafast(model string) bool {
 //
 // Resolve the group and key settings as Ultrafast > Fast > client:
 //   - ForceOpenAIUltrafast applies only to models that support Ultrafast
-//     (openAIModelSupportsUltrafast) and yields "ultrafast".
-//   - Otherwise the group's Fast setting or an OpenAI group's key-level Fast
-//     setting yields "priority".
+//     (openAIModelSupportsUltrafast) and yields "ultrafast". When
+//     ForceOpenAIUltrafastOAuthOnly is set, only type=oauth accounts qualify.
+//   - Otherwise ForceOpenAIFast (subject to its independent
+//     ForceOpenAIFastOAuthOnly scope) or an OpenAI group's key-level Fast
+//     setting yields "priority", for every model.
 //
 // So a group with only ForceOpenAIUltrafast leaves unsupported models to the
 // client, and a group with both flags falls back to Fast for them.
@@ -37,7 +39,9 @@ func openAIGroupForcedServiceTier(ctx context.Context, account *Account, model s
 	if !IsGroupContextValid(group) || !groupSupportsOpenAIFast(group.Platform) {
 		return ""
 	}
-	if group.ForceOpenAIUltrafast && openAIModelSupportsUltrafast(model) {
+	if group.ForceOpenAIUltrafast &&
+		(!group.ForceOpenAIUltrafastOAuthOnly || account.IsOpenAIOAuth()) &&
+		openAIModelSupportsUltrafast(model) {
 		// Resolve the published Pro entitlement first, then account-specific grants.
 		if base := openai.GPT62ModelID(model); base != "" && account.IsOpenAIOAuthLike() {
 			if gpt62PlanIncludesUltrafast(account, base) {
@@ -52,7 +56,8 @@ func openAIGroupForcedServiceTier(ctx context.Context, account *Account, model s
 		}
 	}
 	keyForceFast, _ := ctx.Value(ctxkey.APIKeyForceOpenAIFast).(bool)
-	if group.ForceOpenAIFast || (group.Platform == PlatformOpenAI && keyForceFast) {
+	if (group.ForceOpenAIFast && (!group.ForceOpenAIFastOAuthOnly || account.IsOpenAIOAuth())) ||
+		(group.Platform == PlatformOpenAI && keyForceFast) {
 		return OpenAIFastTierPriority
 	}
 	return ""

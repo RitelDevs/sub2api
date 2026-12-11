@@ -88,12 +88,12 @@ describe('PlazaModelPricingTable', () => {
     model.pricing!.intervals = [{ min_tokens: 0, max_tokens: null, input_price: 4e-6, output_price: 8e-6, cache_write_price: null, cache_read_price: null, per_request_price: null }]
     const before = JSON.stringify(model)
     const wrapper = mountTable([model], 0.5, 0.25, { priceDisplay: { usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_currency: 'CNY', wallet_unit_value: 0.5, customer_currency: 'CNY', official_currency: 'CNY' } } })
-    const rows = wrapper.findAll('tbody tr')
+    const rows = wrapper.findAll('tbody tr.pricing-main-row')
     expect(rows[0].findAll('td')[1].text()).toContain('¥0.50')
     expect(rows[1].findAll('td')[1].text()).toContain('¥1.00')
-    expect(rows[0].findAll('td')[4].text()).toContain('¥21.00')
+    expect(wrapper.findAll('[data-reference-field="input"]')[0].text()).toContain('¥21.00')
     await wrapper.setProps({ priceDisplay: { usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_currency: 'CNY', wallet_unit_value: 0.5 } } })
-    expect(wrapper.findAll('tbody tr')[0].findAll('td')[4].text()).toContain('$3.00')
+    expect(wrapper.findAll('[data-reference-field="input"]')[0].text()).toContain('$3.00')
     expect(JSON.stringify(model)).toBe(before)
     wrapper.unmount()
   })
@@ -280,7 +280,7 @@ describe('PlazaModelPricingTable', () => {
     const noOfficial = tokenModel({ name: 'model-no-official', official_pricing: null })
 
     const wrapper = mountTable([cheap, noOfficial, expensive], 1)
-    const names = wrapper.findAll('tbody tr.pricing-main-row').map((tr) => tr.find('td').text())
+    const names = wrapper.findAll('tbody tr.pricing-main-row').map((tr) => tr.get('[data-model-name]').text())
     expect(names).toEqual(['model-expensive', 'model-cheap', 'model-no-official'])
   })
 
@@ -289,7 +289,7 @@ describe('PlazaModelPricingTable', () => {
     const newer = tokenModel({ name: 'gpt-5.6-sol' })
 
     const wrapper = mountTable([older, newer], 1)
-    const names = wrapper.findAll('tbody tr.pricing-main-row').map((tr) => tr.find('td').text())
+    const names = wrapper.findAll('tbody tr.pricing-main-row').map((tr) => tr.get('[data-model-name]').text())
     expect(names).toEqual(['gpt-5.6-sol', 'gpt-5.5'])
   })
 
@@ -338,10 +338,10 @@ describe('PlazaModelPricingTable', () => {
     })
 
     const wrapper = mountTable([pricier, image, cheaper], 1)
-    const names = wrapper.findAll('tbody tr.pricing-main-row').map((tr) => tr.find('td').text())
+    const names = wrapper.findAll('tbody tr.pricing-main-row').map((tr) => tr.get('[data-model-name]').text())
     expect(names[0]).toBe('gpt-5.6-terra')
     expect(names[1]).toBe('gpt-5.6-luna')
-    // 首列含「按图片计费」徽章文本,只断言模型名
+    // 从模型名称节点读取，价格和计费模式标签不影响排序断言
     expect(names[2]).toContain('gpt-image-2')
   })
 
@@ -792,7 +792,7 @@ describe('PlazaModelPricingTable 分时计价', () => {
     expect(nightCells[0].text()).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone)
     expect(nightCells[0].text()).toMatch(/\d{4}-\d{2}-\d{2}/)
     // 时区只放在 tooltip 里(i18n mock 不做插值,这里只断言挂了说明)
-    expect(nightCells[0].find('[title]').attributes('title')).toContain('00:30–08:30:00, 18:00–22:00 (Asia/Shanghai)')
+    expect(nightCells[0].get('span[title]').attributes('title')).toContain('00:30–08:30:00, 18:00–22:00 (Asia/Shanghai)')
     expect(nightCells[1].text()).toContain('$1.20')
     expect(nightCells[2].text()).toContain('$6.00')
     expect(nightCells[3].text()).toContain('$1.50')
@@ -851,5 +851,42 @@ describe('PlazaModelPricingTable 分时计价', () => {
     const wrapper = mountTable([tokenModel()], 1)
     expect(wrapper.findAll('tbody tr.pricing-main-row')).toHaveLength(1)
     expect(wrapper.find('[title*="modelPlaza.table.timePricingRowHint"]').exists()).toBe(false)
+  })
+})
+
+
+describe('per-model base price tags', () => {
+  it('shows separate multiples while leaving CNY discounted cells and personal rates intact', async () => {
+    const model = tokenModel({ name: 'example-low-price', platform: 'openai' })
+    model.pricing!.input_price = 0.5e-6
+    model.pricing!.output_price = 3e-6
+    model.pricing!.cache_read_price = 0.06e-6
+    model.pricing!.cache_write_price = null
+    model.official_pricing = { input_price: 0.1e-6, output_price: 0.5e-6,
+      cache_read_price: 0.01e-6, cache_write_price: null }
+    const wrapper = mountTable([model], 0.15, null, { priceDisplay: { usdToCny: 7,
+      settings: { ...defaultPlazaCurrencySettings(), wallet_currency: 'CNY', customer_currency: 'CNY' } } })
+    const tags = wrapper.get('[data-base-price-multipliers]')
+    expect(tags.get('[data-price-field="input_price"]').text()).toContain('5×')
+    expect(tags.get('[data-price-field="output_price"]').text()).toContain('6×')
+    expect(wrapper.findAll('tbody td')[2].text()).toContain('¥0.45')
+    await wrapper.setProps({ userRateMultiplier: 0.1 })
+    expect(wrapper.findAll('tbody td')[2].text()).toContain('¥0.30')
+    expect(tags.get('[data-price-field="input_price"]').text()).toContain('5×')
+    wrapper.unmount()
+  })
+
+  it('does not round a positive small multiple into a free-price tag', () => {
+    const model = tokenModel()
+    model.pricing!.input_price = 3e-11
+    const wrapper = mountTable([model], 0.15)
+    expect(wrapper.get('[data-price-field="input_price"]').text()).toContain('0.00001×')
+    wrapper.unmount()
+  })
+
+  it('does not add a tag for unchanged default model pricing', () => {
+    const wrapper = mountTable([tokenModel()], 0.15)
+    expect(wrapper.find('[data-base-price-multipliers]').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

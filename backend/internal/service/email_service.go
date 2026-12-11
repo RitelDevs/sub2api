@@ -272,6 +272,11 @@ func (s *EmailService) CheckConfigured(ctx context.Context) error {
 
 // SendEmail 发送邮件（使用数据库中保存的配置）
 func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) error {
+	return s.SendEmailAlternative(ctx, to, subject, body, "")
+}
+
+// SendEmailAlternative preserves both bodies through the selected real provider.
+func (s *EmailService) SendEmailAlternative(ctx context.Context, to, subject, body, plain string) error {
 	if s == nil || s.settingRepo == nil {
 		return emailDefinitelyNotSent(ErrEmailNotConfigured)
 	}
@@ -288,13 +293,13 @@ func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) 
 		if err != nil {
 			return emailDefinitelyNotSent(err)
 		}
-		return s.SendEmailWithResendConfig(ctx, config, to, subject, body)
+		return s.sendEmailWithResendAlternative(ctx, config, to, subject, body, plain)
 	}
 	config, err := s.GetSMTPConfig(ctx)
 	if err != nil {
 		return emailDefinitelyNotSent(err)
 	}
-	return s.SendEmailWithConfig(config, to, subject, body)
+	return s.sendEmailWithSMTPAlternative(config, to, subject, body, plain)
 }
 
 const (
@@ -307,9 +312,14 @@ type resendSendEmailRequest struct {
 	To      []string `json:"to"`
 	Subject string   `json:"subject"`
 	HTML    string   `json:"html"`
+	Text    string   `json:"text,omitempty"`
 }
 
 func (s *EmailService) SendEmailWithResendConfig(ctx context.Context, config *ResendConfig, to, subject, body string) error {
+	return s.sendEmailWithResendAlternative(ctx, config, to, subject, body, "")
+}
+
+func (s *EmailService) sendEmailWithResendAlternative(ctx context.Context, config *ResendConfig, to, subject, body, plain string) error {
 	if config == nil || strings.TrimSpace(config.APIKey) == "" {
 		return ErrEmailNotConfigured
 	}
@@ -326,7 +336,7 @@ func (s *EmailService) SendEmailWithResendConfig(ctx context.Context, config *Re
 		fromName = from.Name
 	}
 	fromHeader := (&mail.Address{Name: fromName, Address: from.Address}).String()
-	payload, err := json.Marshal(resendSendEmailRequest{From: fromHeader, To: []string{recipient.Address}, Subject: sanitizeEmailHeader(subject), HTML: body})
+	payload, err := json.Marshal(resendSendEmailRequest{From: fromHeader, To: []string{recipient.Address}, Subject: sanitizeEmailHeader(subject), HTML: body, Text: plain})
 	if err != nil {
 		return errors.New("could not prepare Resend email")
 	}
@@ -382,11 +392,20 @@ const smtpIOTimeout = 20 * time.Second
 
 // SendEmailWithConfig 使用指定配置发送邮件
 func (s *EmailService) SendEmailWithConfig(config *SMTPConfig, to, subject, body string) error {
+	return s.sendEmailWithSMTPAlternative(config, to, subject, body, "")
+}
+
+func (s *EmailService) sendEmailWithSMTPAlternative(config *SMTPConfig, to, subject, body, plain string) error {
 	deliveryRecipient, err := rewriteSMTPRecipientDomain(to, s.recipientDomainAliases)
 	if err != nil {
 		return emailDefinitelyNotSent(err)
 	}
-	message, err := buildSMTPMessage(config, deliveryRecipient, subject, body)
+	var message smtpMessage
+	if plain == "" {
+		message, err = buildSMTPMessage(config, deliveryRecipient, subject, body)
+	} else {
+		message, err = buildSMTPMessageAlternative(config, deliveryRecipient, subject, body, plain)
+	}
 	if err != nil {
 		return emailDefinitelyNotSent(err)
 	}

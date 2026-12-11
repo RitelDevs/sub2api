@@ -20,12 +20,12 @@ func TestForkReviewGeminiStreamEOF(t *testing.T) {
 	for _, tc := range []struct {
 		name, path       string
 		upstreamFinished bool
-		responses        *geminiResponsesOptions
+		protocol         geminiOpenAIProtocol
 	}{
-		{"chat-eof", "/v1/chat/completions", false, nil},
-		{"responses-eof", "/v1/responses", false, &geminiResponsesOptions{}},
-		{"chat-stop", "/v1/chat/completions", true, nil},
-		{"responses-stop", "/v1/responses", true, &geminiResponsesOptions{}},
+		{"chat-eof", "/v1/chat/completions", false, geminiOpenAIProtocolChatCompletions},
+		{"responses-eof", "/v1/responses", false, geminiOpenAIProtocolResponses},
+		{"chat-stop", "/v1/chat/completions", true, geminiOpenAIProtocolChatCompletions},
+		{"responses-stop", "/v1/responses", true, geminiOpenAIProtocolResponses},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
@@ -37,7 +37,7 @@ func TestForkReviewGeminiStreamEOF(t *testing.T) {
 			}
 			resp := &http.Response{Header: http.Header{}, StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(source))}
 			svc := &GeminiMessagesCompatService{}
-			res, err := svc.handleGeminiOpenAIStreamingResponse(c, resp, time.Now(), "fixture-model", false, false, tc.responses)
+			res, err := svc.handleOpenAIStreamingResponseFromGemini(c.Request.Context(), c, resp, time.Now(), "fixture-model", false, geminiOpenAIForwardOptions{protocol: tc.protocol})
 			wire := rec.Body.String()
 			require.Contains(t, wire, "part one")
 			require.NotNil(t, res)
@@ -48,7 +48,7 @@ func TestForkReviewGeminiStreamEOF(t *testing.T) {
 				require.ErrorContains(t, err, "before finishReason")
 				require.True(t, IsResponseCommitted(c))
 			}
-			if tc.responses != nil {
+			if tc.protocol == geminiOpenAIProtocolResponses {
 				require.Equal(t, tc.upstreamFinished, strings.Contains(wire, "event: response.completed"))
 				require.Equal(t, !tc.upstreamFinished, strings.Contains(wire, "event: response.failed"))
 				return

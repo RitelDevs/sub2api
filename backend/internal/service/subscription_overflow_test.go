@@ -286,7 +286,7 @@ func TestSubscriptionOverflowBillingRecheckDoesNotConsumeRPMButStillGuardsBalanc
 }
 
 func TestSubscriptionOverflowResolverUsesFreshSourceCancellationAndAuthorization(t *testing.T) {
-	t.Run("cancelled fallback preserves legacy exact allowance", func(t *testing.T) {
+	t.Run("cancelled fallback stops overflow at exact limit", func(t *testing.T) {
 		svc, key, sub, groups, repo := overflowFixture(t)
 		latest := *key
 		group := *key.Group
@@ -294,7 +294,7 @@ func TestSubscriptionOverflowResolverUsesFreshSourceCancellationAndAuthorization
 		latest.Group = &group
 		svc.apiKeyRepo = &overflowKeyRepo{key: &latest}
 		effective, active, err := svc.ResolveSubscriptionBilling(context.Background(), key, &SubscriptionService{userSubRepo: repo, now: time.Now})
-		require.NoError(t, err)
+		require.ErrorIs(t, err, ErrDailyLimitExceeded)
 		require.NotNil(t, active)
 		require.Nil(t, effective.SubscriptionOverflow)
 		require.Equal(t, int64(10), *effective.GroupID)
@@ -346,7 +346,7 @@ func TestSubscriptionOverflowExactQuotaBoundaryForEveryWindow(t *testing.T) {
 					}
 					maintenance, err := svc.ValidateAndCheckLimits(sub, group)
 					require.False(t, maintenance)
-					if usage > limit || overflow && usage == limit {
+					if usage >= limit {
 						require.ErrorIs(t, err, expected)
 					} else {
 						require.NoError(t, err)

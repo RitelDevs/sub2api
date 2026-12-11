@@ -28,6 +28,9 @@ export default {
     },
     page: {
       refresh: '刷新狀態',
+      sortLabel: '分組排序',
+      sortDefault: '預設順序',
+      sortAvailability: '可用率從高到低',
       availabilityValue: '{value} 可用率',
       availabilityRange: {
         r24h: '近 24 小時可用率',

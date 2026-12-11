@@ -159,6 +159,23 @@ func gatewayBorrowCookie(headers http.Header) string {
 	return ""
 }
 
+type AstraRouteStatus struct {
+	AccountID int64      `json:"account_id"`
+	Model     string     `json:"model"`
+	State     string     `json:"state"`
+	Reason    string     `json:"reason"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+type AstraGatewayRuntime struct {
+	Revision string             `json:"revision"`
+	Targets  []AstraRouteStatus `json:"targets"`
+}
+
+type AstraGatewayRuntimeProvider interface {
+	AstraGatewaySnapshot(context.Context) AstraGatewayRuntime
+}
+
 func (s *OpenAIGatewayService) gatewayBorrowBindingExpiry(ctx context.Context, a *Account, model string) time.Time {
 	if s == nil || s.cfg == nil {
 		return time.Time{}

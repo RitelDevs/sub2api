@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
@@ -60,7 +61,7 @@ describe('UseKeyModal authorized model discovery', () => {
     fetchMock.mockReturnValueOnce(pending.promise)
     const wrapper = render('anthropic')
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0][0]).toBe('https://example.com/v1/models?client_version=0.158.0')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://example.com/v1/models?format=codex')
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer sk-fixture' }, cache: 'no-store' })
     expect(importButton(wrapper).attributes('disabled')).toBeDefined()
     expect(code(wrapper)).toEqual([])
@@ -553,5 +554,22 @@ describe('UseKeyModal Magpie import', () => {
     const wrapper = render('openai', { keyRecord: null })
     await flushPromises()
     expect(wrapper.find('[data-testid="connection-magpie"]').exists()).toBe(false)
+  })
+})
+
+describe('connection hub requested client', () => {
+  it('opens a supported Gemini tab and refuses an unsupported requested tab', async () => {
+    const wrapper = mount(UseKeyModal, {
+      props: { show: true, apiKey: 'fixture-only-key', baseUrl: 'https://gateway.example.invalid', platform: 'antigravity', initialClient: 'gemini' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+    })
+    await flushPromises()
+    expect(wrapper.findAll('pre').map(node => node.text()).join('\n')).toContain('GEMINI_API_KEY')
+    await wrapper.setProps({ platform: 'openai', initialClient: 'gemini' })
+    await flushPromises()
+    const config = wrapper.findAll('pre').map(node => node.text()).join('\n')
+    expect(config).not.toContain('GEMINI_API_KEY')
+    expect(config).toContain('wire_api = "responses"')
+    wrapper.unmount()
   })
 })

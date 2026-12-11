@@ -224,6 +224,13 @@ func (s *OpenAIOAuthService) ExchangeCode(ctx context.Context, input *OpenAIExch
 	}
 
 	// Exchange code for token
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	tokenResp, err := s.oauthClient.ExchangeCode(ctx, input.Code, session.CodeVerifier, redirectURI, proxyURL, clientID)
 	if err != nil {
 		return nil, err
@@ -272,6 +279,13 @@ func (s *OpenAIOAuthService) RefreshToken(ctx context.Context, refreshToken stri
 
 // RefreshTokenWithClientID refreshes an OpenAI OAuth token with optional client_id.
 func (s *OpenAIOAuthService) RefreshTokenWithClientID(ctx context.Context, refreshToken string, proxyURL string, clientID string) (*OpenAITokenInfo, error) {
+	{
+		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		proxyURL = reserved
+	}
 	tokenResp, err := s.oauthClient.RefreshTokenWithClientID(ctx, refreshToken, proxyURL, clientID)
 	if err != nil {
 		return nil, err
@@ -316,6 +330,11 @@ func (s *OpenAIOAuthService) RefreshTokenWithClientID(ctx context.Context, refre
 // 从 accounts/check 获取最新 plan_type、subscription_expires_at、email，
 // 然后尝试关闭训练数据共享。适用于所有获取/刷新 token 的路径。
 func (s *OpenAIOAuthService) enrichTokenInfo(ctx context.Context, tokenInfo *OpenAITokenInfo, proxyURL string) {
+	reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
+	if routeErr != nil {
+		return
+	}
+	proxyURL = reserved
 	if tokenInfo.AccessToken == "" || s.privacyClientFactory == nil {
 		return
 	}
@@ -414,9 +433,20 @@ func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *A
 		}
 	}
 
-	var proxyURL string
+	proxyURL, requiredProxy, proxyPolicyErr := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo)
+	if proxyPolicyErr != nil {
+		return nil, proxyPolicyErr
+	}
 	_, hasRequestRoute := openAIRequestProxyFromContext(ctx, account.ID)
-	if account.OpenAIRequestProxyEnabled() || hasRequestRoute {
+	if requiredProxy {
+		// The repository verified a persisted binding before refresh/enrichment.
+	} else if account.RequireInitialProxy() {
+		var proxyErr error
+		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+	} else if account.OpenAIRequestProxyEnabled() || hasRequestRoute {
 		var err error
 		proxyURL, err = resolveOpenAIMaintenanceProxy(ctx, account, s.proxyRepo)
 		if err != nil {

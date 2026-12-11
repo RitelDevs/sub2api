@@ -34,7 +34,7 @@ func (s *BalanceNotifyService) CheckBalanceOnRejection(user *User, balance float
 	})
 }
 
-func (s *BalanceNotifyService) sendResolvedBalanceEmail(ctx context.Context, user *User, balance, threshold float64, rechargeURL string) {
+func (s *BalanceNotifyService) sendResolvedBalanceEmail(ctx context.Context, user *User, balance, threshold float64, rechargeURL string, deductionKeys ...string) {
 	if s.notificationEmailService != nil && s.notificationEmailService.qq != nil {
 		email, err := s.notificationEmailService.qq.Route(ctx, NotificationEmailSendInput{Event: NotificationEmailEventBalanceLow, UserID: user.ID, SourceType: "balance_low", SourceID: fmt.Sprint(user.ID), ReminderKey: time.Now().UTC().Format("2006-01-02"), Variables: map[string]string{"current_balance": fmt.Sprintf("%.2f", balance), "threshold": fmt.Sprintf("%.2f", threshold)}})
 		if err != nil {
@@ -48,7 +48,11 @@ func (s *BalanceNotifyService) sendResolvedBalanceEmail(ctx context.Context, use
 	if len(recipients) == 0 {
 		return
 	}
-	s.sendBalanceLowEmails(recipients, user.ID, user.Username, user.Email, balance, threshold, s.getSiteName(ctx), rechargeURL)
+	deductionKey := ""
+	if len(deductionKeys) > 0 {
+		deductionKey = deductionKeys[0]
+	}
+	s.sendBalanceLowEmails(ctx, recipients, user.ID, user.Username, user.Email, balance, threshold, s.getSiteName(ctx), rechargeURL, deductionKey)
 }
 
 func (s *BalanceNotifyService) beginBalanceEmail(userID int64, now time.Time) bool {

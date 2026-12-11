@@ -36,7 +36,7 @@ func geminiDiscoveryModelAllowed(key *service.APIKey, model string) bool {
 // loadGeminiModels acquires one group's native catalog without writing an HTTP
 // response. Single-group calls retain upstream metadata, envelopes and headers.
 // Complete discovery also propagates account-catalog query failures.
-func (h *GatewayHandler) loadGeminiModels(ctx context.Context, key *service.APIKey, forcePlatform string, complete bool) (*service.UpstreamHTTPResult, *geminiModelsFailure) {
+func (h *GatewayHandler) loadGeminiModels(ctx context.Context, key *service.APIKey, forcePlatform string, complete bool, listQuery service.GeminiListModelsQuery) (*service.UpstreamHTTPResult, *geminiModelsFailure) {
 	if forcePlatform == "" && key.Group != nil && service.PlatformAcceptsGeminiInboundBridge(key.Group.Platform) {
 		ids, err := h.gatewayService.GetGroupModelCatalog(ctx, key.Group.ID, key.Group.Platform)
 		if err != nil {
@@ -111,7 +111,7 @@ func (h *GatewayHandler) loadGeminiModels(ctx context.Context, key *service.APIK
 		return nil, &geminiModelsFailure{status: status, message: message}
 	}
 	defer release()
-	res, err := h.geminiCompatService.ForwardListModels(ctx, account)
+	res, err := h.geminiCompatService.ForwardListModelsWithQuery(ctx, account, listQuery)
 	if err != nil {
 		return nil, &geminiModelsFailure{status: http.StatusBadGateway, message: err.Error()}
 	}
@@ -126,7 +126,8 @@ func (h *GatewayHandler) loadGeminiModels(ctx context.Context, key *service.APIK
 		// Continuation-page errors propagate without a partial success or fallback.
 		res = completeRes
 	}
-	if res.StatusCode == http.StatusOK && len(agModels) > 0 {
+	// Only attach Antigravity models on the first page to avoid duplicating them across pages.
+	if res.StatusCode == http.StatusOK && len(agModels) > 0 && listQuery.PageToken == "" {
 		if merged, ok := appendUpstreamGeminiModels(res.Body, agModels); ok {
 			res.Body = merged
 		}
@@ -239,7 +240,7 @@ func (h *GatewayHandler) multiGroupGeminiModels(c *gin.Context, groups []*servic
 			continue
 		}
 		compatible = true
-		res, failure := h.loadGeminiModels(c.Request.Context(), key, forcePlatform, true)
+		res, failure := h.loadGeminiModels(c.Request.Context(), key, forcePlatform, true, service.GeminiListModelsQuery{})
 		if failure != nil {
 			failure.write(c)
 			return

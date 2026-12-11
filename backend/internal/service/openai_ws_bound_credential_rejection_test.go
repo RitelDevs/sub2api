@@ -19,11 +19,17 @@ import (
 type boundHandshakeAccountRepo struct {
 	stubOpenAIAccountRepo
 	OpenAIRecoverableAuthRepository
-	parked []int64
+	parked  []int64
+	errored []int64
 }
 
 func (r *boundHandshakeAccountRepo) SetTempUnschedulable(_ context.Context, id int64, _ time.Time, _ string) error {
 	r.parked = append(r.parked, id)
+	return nil
+}
+
+func (r *boundHandshakeAccountRepo) SetError(_ context.Context, id int64, _ string) error {
+	r.errored = append(r.errored, id)
 	return nil
 }
 
@@ -108,13 +114,19 @@ func TestIssue1077BoundHandshakeCredentialDisposition(t *testing.T) {
 				}
 				if tc.name == "projected_file_tool" {
 					require.Empty(t, repo.parked)
+					require.Empty(t, repo.errored)
 					require.Equal(t, 1, recovery.setErrorCalls)
 					require.Equal(t, account.ID, recovery.row.ID)
 					failure := openAIRecoverableAuthFailure(recovery.row)
 					require.NotNil(t, failure)
 					require.Equal(t, "invalid_token", failure.Code)
 					require.NotEmpty(t, failure.EventID)
+				} else if tc.name == "bound_invalid_key" {
+					require.Empty(t, repo.parked)
+					require.Zero(t, recovery.setErrorCalls)
+					require.Equal(t, []int64{account.ID}, repo.errored)
 				} else {
+					require.Empty(t, repo.errored)
 					require.Zero(t, recovery.setErrorCalls)
 					require.Len(t, repo.parked, tc.wantDispositions)
 					if tc.wantDispositions > 0 {

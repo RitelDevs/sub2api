@@ -56,7 +56,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		}
 	} else {
 		var err error
-		platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
+		ctx, platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
 		if err != nil {
 			return APIKeyGroupAvailability{}, nil
 		}
@@ -68,7 +68,10 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 			if !ok {
 				return APIKeyGroupAvailability{}, nil
 			}
-			model = decision.UpstreamModel
+			// Pools retain the public model; each candidate applies its own mapping.
+			if !isCompositePoolDecision(decision) {
+				model = decision.UpstreamModel
+			}
 			ctx = WithCompositeRouteDecision(ctx, decision)
 		}
 	}
@@ -97,7 +100,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		}
 		if !s.isAccountSchedulableForSelection(account) || !s.isGatewayAccountProfitEligible(ctx, account) ||
 			(schedulingGroup.RequirePrivacySet && !account.IsPrivacySet()) ||
-			(model != "" && !s.isModelSupportedByAccountInGroup(ctx, account, &schedulingGroup.ID, model)) ||
+			(model != "" && !s.gatewaySchedulingModelSupported(ctx, account, model, &schedulingGroup.ID)) ||
 			!s.isAccountSchedulableForModelSelection(ctx, account, model) ||
 			!s.isAccountSchedulableForQuota(account) ||
 			!s.isAccountSchedulableForWindowCost(ctx, account, false) ||
@@ -135,4 +138,24 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		return APIKeyGroupAvailability{}, nil
 	}
 	return APIKeyGroupAvailability{Available: true, Busy: minLoad >= 1, Load: minLoad}, nil
+}
+
+func openAIStickyAccountMatchesGroup(account *Account, groupID *int64) bool {
+	if account == nil {
+		return false
+	}
+	if groupID == nil {
+		return len(account.AccountGroups) == 0 && len(account.GroupIDs) == 0
+	}
+	for _, accountGroupID := range account.GroupIDs {
+		if accountGroupID == *groupID {
+			return true
+		}
+	}
+	for _, accountGroup := range account.AccountGroups {
+		if accountGroup.GroupID == *groupID {
+			return true
+		}
+	}
+	return false
 }

@@ -93,7 +93,7 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	// InitialQualityPlan / SchedulerCredentialSHA256 = internal admission state,
 	// not readable plugin metadata.
 	stripped := map[string]struct{}{
-		"Credentials": {}, "Groups": {}, "AccountGroups": {}, "InitialQualityPlan": {}, "SchedulerCredentialSHA256": {}, "InitialAdmissionPlan": {}, "InitialAPIKeyDisposition": {},
+		"Credentials": {}, "Groups": {}, "AccountGroups": {}, "InitialQualityPlan": {}, "SchedulerCredentialSHA256": {}, "InitialAdmissionPlan": {}, "InitialAPIKeyDisposition": {}, "InitialProxyIDs": {},
 	}
 	// Fields intentionally exposed as readable metadata (incl. Extra and Proxy —
 	// the proxy password is already handed out via ResolveOutboundIdentity's URL).
@@ -129,9 +129,10 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	// The raw Credentials blob must never serialize; Extra and the proxy ARE released.
 	acct := &Account{
 		ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
-		InitialAPIKeyDisposition:  &OAuthAPIKeyDispositionConfig{AccountIDs: []int64{71}},
+		InitialProxyIDs:           []int64{73, 74},
 		PerformancePaused:         true,
 		SchedulerCredentialSHA256: "PRIVATE-SCHEDULER-CREDENTIAL-HASH",
+		InitialAPIKeyDisposition:  &OAuthAPIKeyDispositionConfig{AccountIDs: []int64{71}},
 		InitialQualityPlan:        &ScheduledTestPlan{PelicanConfig: &PelicanTestConfig{Prompt: "PRIVATE-INITIAL-QUALITY-PROMPT"}},
 		Credentials:               map[string]any{"access_token": "AT", "refresh_token": "LEAK-REFRESH"},
 		Extra:                     map[string]any{"opaque": "extra-released", "codex_turn_ticket:gpt-6-astra": map[string]any{"state": "private-ticket-state"}},
@@ -144,6 +145,8 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	assert.Equal(t, true, m["PerformancePaused"])
 	assert.NotContains(t, string(snap), "LEAK-REFRESH", "raw Credentials must never appear in metadata")
 	assert.NotContains(t, string(snap), "private-ticket-state")
+	assert.NotContains(t, m, "InitialProxyIDs")
+	require.Equal(t, []int64{73, 74}, acct.InitialProxyIDs, "snapshot must not mutate creation-only proxy pool")
 	assert.NotContains(t, m, "InitialAPIKeyDisposition")
 	require.Equal(t, []int64{71}, acct.InitialAPIKeyDisposition.AccountIDs, "snapshot must not mutate creation-only policy")
 	assert.NotContains(t, m, "InitialQualityPlan")

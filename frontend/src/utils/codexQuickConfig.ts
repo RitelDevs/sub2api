@@ -49,6 +49,10 @@ const preferredModels: Record<CodexQuickConfigPlatform, string> = {
 }
 
 
+export function resolveSiteProviderName(siteName?: string): string {
+  return siteName?.trim() || 'Sub2API'
+}
+
 export function escapeTomlBasicString(value: string): string {
   return value
     .replace(/\\/g, '\\\\')

@@ -63,7 +63,7 @@ func TestPriorityRequiredBorrowUsesVerifiedRouteAndRejectsMissingRoute(t *testin
 	a.Extra[GatewayBorrowAccountQualityModeKey] = GatewayBorrowAccountQualityMode
 	a.Extra["quality_candy"] = native.Extra["quality_candy"]
 	// The raw native record belongs to another identity and fails helper
-	// validation: only the revision-bound route proof can qualify this account.
+	// validation; retired gateway_borrow routes no longer qualify accounts.
 	item := openAIAccountCandidateScore{account: a, loadKnown: true, loadInfo: &AccountLoadInfo{AccountID: a.ID}}
 	signal := withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 20, P90TTFTMs: 500, QualityPassed: 0, QualitySamples: 20})
 	cfg := DefaultPrioritySchedulingConfig()
@@ -73,18 +73,11 @@ func TestPriorityRequiredBorrowUsesVerifiedRouteAndRejectsMissingRoute(t *testin
 		candidate := item
 		svc.capturePriorityOAuthQuality(OpenAIAccountScheduleRequest{RequestedModel: model}, &candidate, now, 24*time.Hour)
 		score := applyPriorityCandidate(cfg, &candidate, signal, now)
-		require.NotNil(t, score.LatestQualityPassed)
-		require.True(t, *score.LatestQualityPassed)
-		require.NotContains(t, score.Reasons, "quality_below_target")
-		require.False(t, candidate.priorityUnhealthy)
-		provider.snapshot.Targets[0].State = "blocked"
-		svc.capturePriorityOAuthQuality(OpenAIAccountScheduleRequest{RequestedModel: model}, &candidate, now, 24*time.Hour)
-		score = applyPriorityCandidate(cfg, &candidate, signal, now)
 		require.Nil(t, score.LatestQualityPassed)
 		scheduler := &defaultOpenAIAccountScheduler{service: svc}
 		allowed, reason := scheduler.isAccountRequestCompatibleReason(context.Background(), a, OpenAIAccountScheduleRequest{RequestedModel: model})
 		require.False(t, allowed)
-		require.Equal(t, "gateway_borrow_route_not_ready", reason)
+		require.Equal(t, "gateway_borrow_retired", reason)
 	}
 }
 

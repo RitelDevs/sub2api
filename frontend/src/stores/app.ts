@@ -368,6 +368,7 @@ export const useAppStore = defineStore('app', () => {
         affiliate_signup_bonus: 0,
         affiliate_first_recharge_bonus: 0,
         affiliate_first_recharge_min_amount: 0,
+        agent_reseller_enabled: false,
         allow_user_view_error_requests: false,
         usage_show_long_context_badge: true,
         usage_show_cache_rate: true,

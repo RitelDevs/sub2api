@@ -30,7 +30,7 @@ func TestMergedOAuthSignupPreservesRegistrationIPLimit(t *testing.T) {
 	})
 	t.Run("verified email OAuth", func(t *testing.T) {
 		svc := newService()
-		user, err := svc.createEmailOAuthUser(
+		user, _, err := svc.createEmailOAuthUser(
 			context.Background(), "quota@example.com", "new user", "github", "", "",
 		)
 		require.ErrorIs(t, err, ErrRegistrationIPLimit)

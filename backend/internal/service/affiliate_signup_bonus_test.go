@@ -165,7 +165,7 @@ func TestAuthService_SignupBonus_VerifiedEmailAndPendingFinalization(t *testing.
 	for _, provider := range []string{"github", "google", "oidc"} {
 		t.Run(provider, func(t *testing.T) {
 			svc, _, repo := newSignupBonusAuthTestService()
-			user, err := svc.createEmailOAuthUser(context.Background(), "oauth@example.com", "name", provider, "", "VALID123")
+			user, _, err := svc.createEmailOAuthUser(context.Background(), "oauth@example.com", "name", provider, "", "VALID123")
 			require.NoError(t, err)
 			require.Equal(t, 5.0, user.Balance)
 			require.Equal(t, 1, repo.bonusCalls)

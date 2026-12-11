@@ -112,7 +112,7 @@ func newGatewayGeminiEnvelopeFixture(t *testing.T, stream, batch bool) *gatewayG
 	upstream := repository.NewHTTPUpstream(cfg)
 	gw := service.NewGatewayService(
 		schedulerRepo, &fakeGroupRepo{group: group}, f.usage, f.billing, nil, nil, nil, &stickyWritebackCache{}, cfg,
-		snapshot, concurrency, service.NewBillingService(cfg, nil), nil, nil, nil, upstream,
+		snapshot, concurrency, newTestGeminiPricingBillingService(t, cfg), nil, nil, nil, upstream,
 		&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	f.handler = &GatewayHandler{gatewayService: gw, billingCacheService: billingCache, cfg: cfg, maxAccountSwitchesGemini: 1,

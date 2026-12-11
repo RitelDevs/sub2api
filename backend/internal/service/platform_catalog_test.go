@@ -10,6 +10,34 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestBuildPlatformCatalogMirrorsPlatformListAndProfiles(t *testing.T) {
+	catalog := BuildPlatformCatalog()
+	require.Equal(t, domain.CompositePrecedencePlatformIDs(), catalog.CompositePrecedence)
+	require.Len(t, catalog.Platforms, len(domain.ConcretePlatformIDs()))
+
+	for i, entry := range catalog.Platforms {
+		require.Equal(t, domain.ConcretePlatformIDs()[i], entry.ID)
+		profile := LookupProviderProfile(entry.ID)
+		if profile == nil {
+			require.Nil(t, entry.MultiProtocol, entry.ID)
+			continue
+		}
+		require.NotNil(t, entry.MultiProtocol, entry.ID)
+		require.Equal(t, profile.DefaultMode, entry.MultiProtocol.DefaultMode, entry.ID)
+		require.Equal(t, profile.DefaultAPIProtocol, entry.MultiProtocol.DefaultAPIProtocol, entry.ID)
+		require.Equal(t, profile.DefaultMode, entry.MultiProtocol.Modes[0].Mode, entry.ID)
+		require.Equal(t, profile.ResponsesPath, entry.MultiProtocol.ResponsesPath, entry.ID)
+		require.Len(t, entry.MultiProtocol.Modes, len(profile.Modes), entry.ID)
+		for _, mode := range entry.MultiProtocol.Modes {
+			endpoints := profile.Modes[mode.Mode]
+			require.Equal(t, endpoints.BaseURLs, mode.BaseURLs, "%s/%s", entry.ID, mode.Mode)
+			require.Equal(t, len(endpoints.ProtocolRules), len(mode.ProtocolRules), "%s/%s", entry.ID, mode.Mode)
+			for j, rule := range endpoints.ProtocolRules {
+				require.Equal(t, rule, mode.ProtocolRules[j])
+			}
+		}
+	}
+}
 func TestBuildPlatformCatalogJSONShape(t *testing.T) {
 	raw, err := json.Marshal(BuildPlatformCatalog())
 	require.NoError(t, err)

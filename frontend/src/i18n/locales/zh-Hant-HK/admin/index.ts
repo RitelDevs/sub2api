@@ -12,8 +12,9 @@ import audit from './audit'
 import promptAudit from './promptAudit'
 import safetyPromptAudit from './safetyPromptAudit'
 import plugins from './plugins'
+import siteTheme from '../siteTheme'
 
-export default {
+const messages = {
   ...groupCacheTest,
   ...requestCapture,
   ...astraGateway,
@@ -27,6 +28,7 @@ export default {
   ...promptAudit,
   ...safetyPromptAudit,
   ...plugins,
-
   ...moderationUsers,
 }
+
+export default { ...messages, settings: { ...messages.settings, siteTheme } }

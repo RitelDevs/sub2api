@@ -10,6 +10,9 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
 
+const connectNavigation = vi.hoisted(() => ({ query: {} as Record<string, string>, push: vi.fn() }))
+vi.mock('vue-router', async (original) => ({ ...await original<typeof import('vue-router')>(), useRoute: () => connectNavigation, useRouter: () => ({ push: connectNavigation.push }) }))
+
 enableAutoUnmount(afterEach)
 
 const {
@@ -360,6 +363,8 @@ describe('user KeysView column settings', () => {
   })
 
   beforeEach(() => {
+    connectNavigation.query = {}
+    connectNavigation.push.mockReset()
     auth.isAdmin = false
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
@@ -2136,4 +2141,22 @@ describe('Issue1081 multi-group site policy', () => {
     expect(enabled.get<HTMLInputElement>('[data-testid="key-additional-groups"] input[value="43"]').element.checked).toBe(true)
     enabled.unmount()
   })
+  it('saves hidden extra bindings after filtering and sorting the edit dialog', async () => {
+    getPublicSettings.mockResolvedValue({ api_key_multi_group_enabled: true })
+    getAvailableGroups.mockResolvedValue([
+      { id: 42, name: 'Primary', platform: 'openai', rate_multiplier: 1 },
+      { id: 43, name: 'Existing Claude', platform: 'anthropic', rate_multiplier: 1.3 },
+      { id: 44, name: 'Extra GPT', platform: 'openai', rate_multiplier: 0.1 },
+    ])
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get('[data-testid="group-platform-filter"]').setValue('openai')
+    await wrapper.get('[data-testid="group-rate-sort"]').setValue('asc')
+    expect(wrapper.find('[data-testid="key-additional-groups"] input[value="43"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="key-additional-groups"] input[value="44"]').setValue(true)
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey.mock.calls[0]?.[1].group_ids).toEqual([42, 43, 44])
+  })
+
 })

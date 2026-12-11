@@ -19,6 +19,16 @@ export default {
 
   // Version Badge
   version: {
+    checkingStatus: '正在核對安裝狀態…',
+    checkStatus: '核對狀態',
+    pendingRestart: '服務待重啟',
+    outcomeUnknown: '安裝結果未知',
+    unknownHint: '請求可能仍在執行，請先核對狀態。若伺服器端無法確認結果，請管理員核查伺務後再操作。',
+    restartAccepted: '重啟請求已受理，尚未確認服務重啟成功。請重新整理頁面核對。',
+    restartUnknown: '重啟結果未知，請先核查伺務，勿重複發送重啟請求。',
+    restartFailed: '重啟請求失敗：',
+    reloadPage: '重新整理頁面',
+
     currentVersion: '當前版本',
     latestVersion: '最新版本',
     upToDate: '已是最新版本',
@@ -139,6 +149,80 @@ export default {
 
   // Payment System
   payment: {
+    uidTransferHelp: {
+      open: '檢視{method}儲值說明',
+      prepare: '在對應交易所 App 註冊或登錄，按平台要求完成帳戶驗證，並確保有足夠的可用 USDT。',
+      order: '先在本站選擇儲值金額和對應的 UID 轉帳方式，提交訂單後查看付款頁的收款 UID、完整 USDT 金額及付款截止時間。',
+      confirm: '在訂單有效期內支付完整金額（包括小數），不要直接按充值的美元額度轉帳。付款後返回付款頁等待自動確認，也可點擊“檢查到帳”；未到帳時請勿重複付款。',
+      download: '交易所 App 下載 / 註冊',
+      close: '我知道了',
+      binance: {
+        title: '如何使用幣安 UID 轉帳儲值',
+        transfer: '打開幣安 App → Pay / 支付 → 傳送，輸入付款頁顯示的 Binance UID，選擇 USDT。若付款頁提供收款碼，也可用幣安 App 掃碼；建議填寫頁面提供的轉帳備註。',
+        download: '幣安下載 / 註冊',
+      },
+      okx: {
+        title: '如何使用 OKX UID 轉帳儲值',
+        transfer: '打開 OKX App → 提幣 → 內部轉帳，選擇 UID，輸入付款頁顯示的 OKX UID，並選擇 USDT。請使用 OKX 內部轉帳。',
+        download: 'OKX 下載 / 註冊',
+      },
+    },
+    binancePay: {
+      backToDashboard: '返回主頁',
+      paidHelp: '已付款但未到帳', claimHint: '如果付款未自動確認，可填寫幣安轉帳詳情中的訂單號。無需重複付款。', receiptId: '幣安訂單號', claim: '核驗這筆付款',
+
+      reference: '轉帳備註（可選，推薦填寫）',
+      title: '幣安 USDT 儲值', receiver: '收款人 Binance UID', amount: '請支付完整金額', credited: '到帳額度',
+      instructions: '打開幣安 App → Pay / 支付 → 傳送，使用下方 UID 向收款人支付 USDT。',
+      amountNote: '請核對 USDT 金額和收款人。同金額訂單重疊時，填寫備註可幫助自動確認。請勿使用鏈上提現。',
+      quoteNotice: '請以下單後頁面顯示的完整 USDT 金額付款；同金額訂單可能調整少量分幣用於區分。',
+      waiting: '等待收款確認', success: '已到帳', expired: '訂單已過期，請勿繼續付款。如已付款，請檢查到帳狀態。',
+      error: '暫時無法查詢，請稍後重試。', invalid: '找不到可支付的幣安訂單。',
+      check: '檢查到帳', copy: '複製', copied: '已複制', copyError: '無法複製，請手動選擇並複制。', back: '返回儲值', expires: '付款截止時間',
+
+      scan: '使用幣安 App 掃碼付款', openApp: '打開幣安付款',
+      openOrder: '檢視付款資訊',
+    },
+    okxPay: {
+      manualCheck: '如已轉帳，可手動檢查到帳；請勿重複付款',
+      orderType: '訂單類型',
+      subscription: '訂閱購買',
+      footerHint: '付款前請核對收款人及 USDT 金額',
+      closedHint: '此訂單已結束，請勿繼續轉帳。如已付款，可檢查到帳狀態。',
+      successHint: '付款已確認，訂單已完成。',
+      processingHint: '已確設收款，正在完成訂單。請勿重複付款。',
+      processing: '正在入帳',
+      expiredTitle: '訂單已過期',
+      checking: '正在核對付款…',
+      autoCheck: '每 10 秒自動檢查，已付款請勿重複轉帳',
+      transferHint: '選擇 UID，粘貼收款人，再填寫訂單顯示的完整金額。',
+      transferPath: '資產 → 提幣 → 提取數字貨幣 → USDT → 歐易用戶',
+      transferTitle: '在 OKX 中完成轉帳',
+      deadlineHint: '請在倒計時結束前完成轉帳',
+      timeLeft: '剩餘付款時間',
+      copyUid: '複製 UID',
+      copyRecipient: '複製收款人',
+      transferMethod: 'OKX UID 內部轉帳',
+      method: '付款方式',
+      copyAmount: '複製金額',
+      orderAmount: '訂單支付金額',
+      orderSummary: '訂單詳情',
+      orderNumber: '訂單 #{id}',
+      navigation: '付款導覽',
+      subtitle: 'USDT · 交易所內部轉帳',
+
+      title: '使用 OKX 付款', receiver: '收款人 OKX UID', amount: '請支付完整金額', credited: '到帳額度',
+      instructions: '打開 OKX App → 提幣 → 內部轉帳，選擇 UID，向下方收款人發送準確的 USDT 金額。',
+      amountNote: '僅支持交易所內部轉帳。請勿使用 OKX Pay 或鏈上提現，金額需包含全部小數位。',
+      quoteNotice: '請以下單後頁面顯示的完整 USDT 金額付款；同金額訂單可能調整少量分幣用於區分。',
+      waiting: '等待付款', success: '已到帳', expired: '訂單已過期，請勿繼續付款。如已付款，請檢查到帳狀態。',
+      error: '暫時無法查詢，請稍後重試。', invalid: '找不到可支付的 OKX 訂單。',
+      check: '我已轉帳，檢查到帳', copy: '複製', copied: '已複制', copyError: '無法複製，請手動選擇並複制。', back: '返回儲值', expires: '付款截止時間',
+
+      home: '返回主頁',
+      openOrder: '檢視付款資訊',
+    },
+
     cryptoCheckout: {
       networkDelayed: '收款確認暫有延遲',
       networkDelayHint: '當前收款網絡異常，系統正在自動重試和核對歷史轉帳。請暫勿轉帳；如果已經付款，請勿重複付款，確認到帳後訂單會自動更新。',
@@ -174,6 +258,8 @@ export default {
     createOrder: '確認支付',
     methods: {
       balance: '本站餘額',
+      binance_pay: '幣安 UID 轉帳',
+      okx_pay: 'OKX UID 轉帳',
       bepusdt: 'BEpusdt 加密貨幣',
       usdt: {
         trc20: 'USDT (TRC20)', erc20: 'USDT (ERC20)', bep20: 'USDT (BEP20)',
@@ -483,6 +569,7 @@ export default {
       orderCancelled: '訂單已取消',
       retry: '重試',
       retrySuccess: '重試成功',
+      paymentReviewConfirm: '訂單建立或處理失敗後已收到付款。請先核對上游支付記錄，再明確批准到帳。確認繼續？本次決定將保留審計記錄。',
       approveRefund: '批准退款',
       retryRefund: '重試退款',
       refundRequestInfo: '退款申請資訊',

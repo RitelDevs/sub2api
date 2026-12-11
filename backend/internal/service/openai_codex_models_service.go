@@ -269,6 +269,9 @@ func loadCodexGroupCatalogAccounts(ctx context.Context, repo AccountRepository, 
 			PlatformZhipu,
 			PlatformDeepseek,
 			PlatformMiniMax,
+			PlatformOllamaCloud,
+			// PlatformOpenCodeGo 是方案标注的同类历史漏点：同为转售型平台，
+			// 不进目录则 Codex 客户端同样看不到其映射模型，随本行一并补上。
 			PlatformOpenCodeGo,
 			PlatformMistral, PlatformQwen,
 			PlatformCommandCode,
@@ -1244,7 +1247,7 @@ func groupCodexModelSupportsImageInput(
 		}
 	}
 	switch platform {
-	case PlatformOpenAI, PlatformGrok, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformMistral, PlatformQwen:
+	case PlatformOpenAI, PlatformGrok, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformMistral, PlatformQwen, PlatformOllamaCloud:
 	default:
 		return false
 	}
@@ -1407,7 +1410,7 @@ func accountCodexModelSupportsImageInput(account *Account, upstreamModel string)
 		return false
 	}
 	switch account.Platform {
-	case PlatformOpenAI, PlatformDeepseek, PlatformOpenCodeGo, PlatformMistral, PlatformQwen, PlatformCommandCode:
+	case PlatformOpenAI, PlatformDeepseek, PlatformOpenCodeGo, PlatformMistral, PlatformQwen, PlatformCommandCode, PlatformOllamaCloud:
 		if accountDeclaresImageInputModel(account, upstreamModel) {
 			return true
 		}
@@ -1864,6 +1867,12 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 	if account.isInactiveDegradedOpenAI() {
 		return nil, infraerrors.Conflict("OPENAI_ACCOUNT_RESTING", "Inactive degraded account is resting; model discovery is disabled")
 	}
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, err
+	}
+	if _, _, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo); err != nil {
+		return nil, err
+	}
 	if account != nil && account.IsExcelBPSEnabled() {
 		return s.fetchExcelBPSCodexManifest(ctx, account, ifNoneMatch)
 	}
@@ -1875,6 +1884,9 @@ func (s *OpenAIGatewayService) fetchNativeCodexModelsManifest(ctx context.Contex
 }
 
 func (s *OpenAIGatewayService) fetchNativeCodexModelsManifestWithPolicy(ctx context.Context, account *Account, clientVersion, ifNoneMatch string, policy openAIModelsReadPolicy) (*OpenAIModelsResponse, error) {
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, err
+	}
 	useCache := policy != openAIModelsReadWhitelist && !isFreshOpenAICredentialProbe(ctx)
 	if account == nil {
 		return nil, infraerrors.New(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_ACCOUNT_REQUIRED", "account is required")
@@ -1884,6 +1896,10 @@ func (s *OpenAIGatewayService) fetchNativeCodexModelsManifestWithPolicy(ctx cont
 		return nil, infraerrors.Newf(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_CREDENTIALS_FAILED", "resolve credential account: %v", err)
 	}
 
+	requiredProxyURL, requiredProxy, proxyPolicyErr := requiredOAuthMaintenanceProxy(ctx, credAccount, s.proxyRepo)
+	if proxyPolicyErr != nil {
+		return nil, proxyPolicyErr
+	}
 	if credAccount.IsExcelOAuth() {
 		return nil, errExcelOAuthRouteUnavailable
 	}
@@ -1967,10 +1983,10 @@ func (s *OpenAIGatewayService) fetchNativeCodexModelsManifestWithPolicy(ctx cont
 	}
 	headers.Set("Version", headerVersion)
 
-	proxyURL := ""
-	requestProxy := account.OpenAIRequestProxyEnabled()
+	proxyURL := requiredProxyURL
+	requestProxy := account.OpenAIRequestProxyEnabled() && !requiredProxy
 	route, bound := openAIRequestProxyFromContext(ctx, account.ID)
-	if route != nil && (!bound || !requestProxy) {
+	if route != nil && (!bound || !account.OpenAIRequestProxyEnabled()) {
 		return nil, errOpenAIRequestProxyUnavailable
 	}
 	if requestProxy {
@@ -1978,7 +1994,7 @@ func (s *OpenAIGatewayService) fetchNativeCodexModelsManifestWithPolicy(ctx cont
 		if err != nil {
 			return nil, err
 		}
-	} else if account.ProxyID != nil && account.Proxy != nil {
+	} else if !requiredProxy && account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
 
@@ -2182,6 +2198,14 @@ func (s *OpenAIGatewayService) fetchCodexModelsManifestUpstreamForRequest(reques
 }
 
 func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, request openAIModelsRequest, ifNoneMatch string) (*OpenAIModelsResponse, error) {
+	// Cached background closures may outlive template/proxy edits. Recheck at
+	// the actual transport boundary before acquiring another route or tokens.
+	if savedProxy, required, err := requiredOAuthMaintenanceProxy(ctx, request.credentialAccount, s.proxyRepo); err != nil {
+		return nil, err
+	} else if required {
+		request.proxyURL = savedProxy
+		request.requestProxy = false
+	}
 	if request.requestProxy {
 		var release func()
 		var err error

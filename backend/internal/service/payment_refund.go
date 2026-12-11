@@ -382,13 +382,14 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 	if err != nil {
 		return nil, err
 	}
+	gatewayRefundAmount := calculateGatewayRefundAmount(o.Amount, o.PayAmount, o.RefundAmount, PaymentOrderCurrency(o))
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	resp, err := queryProvider.QueryRefund(ctx, payment.RefundQueryRequest{
 		TradeNo:     o.PaymentTradeNo,
 		OrderID:     o.OutTradeNo,
 		RefundID:    pendingDetail.RefundID,
 		Currency:    PaymentOrderCurrency(o),
-		Amount:      formatGatewayRefundAmount(calculateGatewayRefundAmount(o.Amount, o.PayAmount, o.RefundAmount, PaymentOrderCurrency(o)), o),
+		Amount:      formatGatewayRefundAmount(gatewayRefundAmount, o),
 		RequestedAt: pendingDetail.requestedAt,
 	})
 	finishProviderCall()
@@ -495,6 +496,7 @@ func (s *PaymentService) applyRefundFinalDeduction(ctx context.Context, p *Refun
 				if revokeErr := s.subscriptionSvc.RevokeSubscription(ctx, p.SubscriptionID); revokeErr != nil {
 					return fmt.Errorf("revoke subscription: %w", revokeErr)
 				}
+				p.subscriptionRevoked = true
 			} else {
 				return fmt.Errorf("deduct subscription days: %w", err)
 			}
@@ -542,9 +544,15 @@ func (s *PaymentService) returnHeldRefundDeduction(ctx context.Context, p *Refun
 			return fmt.Errorf("return held balance deduction: %w", err)
 		}
 	}
-	if p.DeductionType == payment.DeductionTypeSubscription && p.SubDaysToDeduct > 0 && p.SubscriptionID > 0 {
-		if _, err := s.subscriptionSvc.ExtendSubscription(ctx, p.SubscriptionID, p.SubDaysToDeduct); err != nil {
-			return fmt.Errorf("return held subscription deduction: %w", err)
+	if p.DeductionType == payment.DeductionTypeSubscription && p.SubscriptionID > 0 {
+		if p.subscriptionRevoked {
+			if _, err := s.subscriptionSvc.RestoreSubscription(ctx, p.SubscriptionID); err != nil {
+				return fmt.Errorf("restore held revoked subscription: %w", err)
+			}
+		} else if p.SubDaysToDeduct > 0 {
+			if _, err := s.subscriptionSvc.ExtendSubscription(ctx, p.SubscriptionID, p.SubDaysToDeduct); err != nil {
+				return fmt.Errorf("return held subscription deduction: %w", err)
+			}
 		}
 	}
 	return nil
@@ -581,6 +589,7 @@ type refundPendingAuditDetail struct {
 	BalanceDeducted     float64  `json:"balanceDeducted"`
 	SubDaysDeducted     int      `json:"subDaysDeducted"`
 	SubscriptionID      int64    `json:"subscriptionID,omitempty"`
+	SubscriptionRevoked bool     `json:"subscriptionRevoked,omitempty"`
 	// requestedAt 取自审计记录的创建时间，不参与序列化。
 	requestedAt time.Time
 }
@@ -594,6 +603,7 @@ func (d refundPendingAuditDetail) applyTo(p *RefundPlan) {
 	p.BalanceToDeduct = d.BalanceDeducted
 	p.SubDaysToDeduct = d.SubDaysDeducted
 	p.SubscriptionID = d.SubscriptionID
+	p.subscriptionRevoked = d.SubscriptionRevoked
 }
 
 // Before the held-deduction format, REFUND_PENDING could be persisted after
@@ -637,11 +647,11 @@ func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Clien
 		fs = OrderStatusPartiallyRefunded
 	}
 	now := time.Now()
-	_, err := client.PaymentOrder.UpdateOneID(p.OrderID).SetStatus(fs).SetRefundAmount(p.RefundAmount).SetRefundReason(p.Reason).SetRefundAt(now).SetForceRefund(p.Force).Save(ctx)
+	_, err := client.PaymentOrder.UpdateOneID(p.OrderID).SetStatus(fs).SetRefundAmount(p.RefundAmount).SetRefundReason(p.Reason).SetRefundAt(now).SetForceRefund(p.Force).ClearFailedAt().ClearFailedReason().Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mark refund: %w", err)
 	}
-	if p.Order.OrderType == payment.OrderTypeBalance {
+	if s.lottery != nil && p.Order.OrderType == payment.OrderTypeBalance {
 		if err := s.lottery.RefundPaymentTx(ctx, p.Order.UserID, p.OrderID, p.RefundAmount); err != nil {
 			return nil, err
 		}

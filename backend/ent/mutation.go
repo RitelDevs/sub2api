@@ -15187,6 +15187,7 @@ type ChannelMonitorMutation struct {
 	account_id              *int64
 	addaccount_id           *int64
 	api_mode                *string
+	stream                  *bool
 	endpoint                *string
 	api_key_encrypted       *string
 	primary_model           *string
@@ -15600,6 +15601,42 @@ func (m *ChannelMonitorMutation) OldAPIMode(ctx context.Context) (v string, err 
 // ResetAPIMode resets all changes to the "api_mode" field.
 func (m *ChannelMonitorMutation) ResetAPIMode() {
 	m.api_mode = nil
+}
+
+// SetStream sets the "stream" field.
+func (m *ChannelMonitorMutation) SetStream(b bool) {
+	m.stream = &b
+}
+
+// Stream returns the value of the "stream" field in the mutation.
+func (m *ChannelMonitorMutation) Stream() (r bool, exists bool) {
+	v := m.stream
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStream returns the old "stream" field's value of the ChannelMonitor entity.
+// If the ChannelMonitor object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChannelMonitorMutation) OldStream(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStream is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStream requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStream: %w", err)
+	}
+	return oldValue.Stream, nil
+}
+
+// ResetStream resets all changes to the "stream" field.
+func (m *ChannelMonitorMutation) ResetStream() {
+	m.stream = nil
 }
 
 // SetEndpoint sets the "endpoint" field.
@@ -16415,7 +16452,7 @@ func (m *ChannelMonitorMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChannelMonitorMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 22)
 	if m.created_at != nil {
 		fields = append(fields, channelmonitor.FieldCreatedAt)
 	}
@@ -16436,6 +16473,9 @@ func (m *ChannelMonitorMutation) Fields() []string {
 	}
 	if m.api_mode != nil {
 		fields = append(fields, channelmonitor.FieldAPIMode)
+	}
+	if m.stream != nil {
+		fields = append(fields, channelmonitor.FieldStream)
 	}
 	if m.endpoint != nil {
 		fields = append(fields, channelmonitor.FieldEndpoint)
@@ -16501,6 +16541,8 @@ func (m *ChannelMonitorMutation) Field(name string) (ent.Value, bool) {
 		return m.AccountID()
 	case channelmonitor.FieldAPIMode:
 		return m.APIMode()
+	case channelmonitor.FieldStream:
+		return m.Stream()
 	case channelmonitor.FieldEndpoint:
 		return m.Endpoint()
 	case channelmonitor.FieldAPIKeyEncrypted:
@@ -16552,6 +16594,8 @@ func (m *ChannelMonitorMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldAccountID(ctx)
 	case channelmonitor.FieldAPIMode:
 		return m.OldAPIMode(ctx)
+	case channelmonitor.FieldStream:
+		return m.OldStream(ctx)
 	case channelmonitor.FieldEndpoint:
 		return m.OldEndpoint(ctx)
 	case channelmonitor.FieldAPIKeyEncrypted:
@@ -16637,6 +16681,13 @@ func (m *ChannelMonitorMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAPIMode(v)
+		return nil
+	case channelmonitor.FieldStream:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStream(v)
 		return nil
 	case channelmonitor.FieldEndpoint:
 		v, ok := value.(string)
@@ -16889,6 +16940,9 @@ func (m *ChannelMonitorMutation) ResetField(name string) error {
 		return nil
 	case channelmonitor.FieldAPIMode:
 		m.ResetAPIMode()
+		return nil
+	case channelmonitor.FieldStream:
+		m.ResetStream()
 		return nil
 	case channelmonitor.FieldEndpoint:
 		m.ResetEndpoint()
@@ -22742,6 +22796,8 @@ type GroupMutation struct {
 	allow_live                              *bool
 	force_openai_fast                       *bool
 	force_openai_ultrafast                  *bool
+	force_openai_fast_oauth_only            *bool
+	force_openai_ultrafast_oauth_only       *bool
 	free_openai_fast                        *bool
 	free_openai_ultrafast                   *bool
 	require_oauth_only                      *bool
@@ -25854,6 +25910,78 @@ func (m *GroupMutation) ResetForceOpenaiUltrafast() {
 	m.force_openai_ultrafast = nil
 }
 
+// SetForceOpenaiFastOauthOnly sets the "force_openai_fast_oauth_only" field.
+func (m *GroupMutation) SetForceOpenaiFastOauthOnly(b bool) {
+	m.force_openai_fast_oauth_only = &b
+}
+
+// ForceOpenaiFastOauthOnly returns the value of the "force_openai_fast_oauth_only" field in the mutation.
+func (m *GroupMutation) ForceOpenaiFastOauthOnly() (r bool, exists bool) {
+	v := m.force_openai_fast_oauth_only
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldForceOpenaiFastOauthOnly returns the old "force_openai_fast_oauth_only" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldForceOpenaiFastOauthOnly(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldForceOpenaiFastOauthOnly is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldForceOpenaiFastOauthOnly requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldForceOpenaiFastOauthOnly: %w", err)
+	}
+	return oldValue.ForceOpenaiFastOauthOnly, nil
+}
+
+// ResetForceOpenaiFastOauthOnly resets all changes to the "force_openai_fast_oauth_only" field.
+func (m *GroupMutation) ResetForceOpenaiFastOauthOnly() {
+	m.force_openai_fast_oauth_only = nil
+}
+
+// SetForceOpenaiUltrafastOauthOnly sets the "force_openai_ultrafast_oauth_only" field.
+func (m *GroupMutation) SetForceOpenaiUltrafastOauthOnly(b bool) {
+	m.force_openai_ultrafast_oauth_only = &b
+}
+
+// ForceOpenaiUltrafastOauthOnly returns the value of the "force_openai_ultrafast_oauth_only" field in the mutation.
+func (m *GroupMutation) ForceOpenaiUltrafastOauthOnly() (r bool, exists bool) {
+	v := m.force_openai_ultrafast_oauth_only
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldForceOpenaiUltrafastOauthOnly returns the old "force_openai_ultrafast_oauth_only" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldForceOpenaiUltrafastOauthOnly(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldForceOpenaiUltrafastOauthOnly is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldForceOpenaiUltrafastOauthOnly requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldForceOpenaiUltrafastOauthOnly: %w", err)
+	}
+	return oldValue.ForceOpenaiUltrafastOauthOnly, nil
+}
+
+// ResetForceOpenaiUltrafastOauthOnly resets all changes to the "force_openai_ultrafast_oauth_only" field.
+func (m *GroupMutation) ResetForceOpenaiUltrafastOauthOnly() {
+	m.force_openai_ultrafast_oauth_only = nil
+}
+
 // SetFreeOpenaiFast sets the "free_openai_fast" field.
 func (m *GroupMutation) SetFreeOpenaiFast(b bool) {
 	m.free_openai_fast = &b
@@ -26827,7 +26955,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 74)
+	fields := make([]string, 0, 76)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -27005,6 +27133,12 @@ func (m *GroupMutation) Fields() []string {
 	if m.force_openai_ultrafast != nil {
 		fields = append(fields, group.FieldForceOpenaiUltrafast)
 	}
+	if m.force_openai_fast_oauth_only != nil {
+		fields = append(fields, group.FieldForceOpenaiFastOauthOnly)
+	}
+	if m.force_openai_ultrafast_oauth_only != nil {
+		fields = append(fields, group.FieldForceOpenaiUltrafastOauthOnly)
+	}
 	if m.free_openai_fast != nil {
 		fields = append(fields, group.FieldFreeOpenaiFast)
 	}
@@ -27176,6 +27310,10 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ForceOpenaiFast()
 	case group.FieldForceOpenaiUltrafast:
 		return m.ForceOpenaiUltrafast()
+	case group.FieldForceOpenaiFastOauthOnly:
+		return m.ForceOpenaiFastOauthOnly()
+	case group.FieldForceOpenaiUltrafastOauthOnly:
+		return m.ForceOpenaiUltrafastOauthOnly()
 	case group.FieldFreeOpenaiFast:
 		return m.FreeOpenaiFast()
 	case group.FieldFreeOpenaiUltrafast:
@@ -27333,6 +27471,10 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldForceOpenaiFast(ctx)
 	case group.FieldForceOpenaiUltrafast:
 		return m.OldForceOpenaiUltrafast(ctx)
+	case group.FieldForceOpenaiFastOauthOnly:
+		return m.OldForceOpenaiFastOauthOnly(ctx)
+	case group.FieldForceOpenaiUltrafastOauthOnly:
+		return m.OldForceOpenaiUltrafastOauthOnly(ctx)
 	case group.FieldFreeOpenaiFast:
 		return m.OldFreeOpenaiFast(ctx)
 	case group.FieldFreeOpenaiUltrafast:
@@ -27784,6 +27926,20 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetForceOpenaiUltrafast(v)
+		return nil
+	case group.FieldForceOpenaiFastOauthOnly:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetForceOpenaiFastOauthOnly(v)
+		return nil
+	case group.FieldForceOpenaiUltrafastOauthOnly:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetForceOpenaiUltrafastOauthOnly(v)
 		return nil
 	case group.FieldFreeOpenaiFast:
 		v, ok := value.(bool)
@@ -28595,6 +28751,12 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldForceOpenaiUltrafast:
 		m.ResetForceOpenaiUltrafast()
+		return nil
+	case group.FieldForceOpenaiFastOauthOnly:
+		m.ResetForceOpenaiFastOauthOnly()
+		return nil
+	case group.FieldForceOpenaiUltrafastOauthOnly:
+		m.ResetForceOpenaiUltrafastOauthOnly()
 		return nil
 	case group.FieldFreeOpenaiFast:
 		m.ResetFreeOpenaiFast()

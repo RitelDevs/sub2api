@@ -496,7 +496,7 @@ export default {
 
     // Users Management
     users: {
-      liveUsageHint: "每分鐘重新整理當前頁。併發為當前佔用／上限；RPM 為現有用戶級限流計數／上限，每個自然分鐘重置，可能包含被限流請求。上限為 0 表示不限額（∞），仍記錄使用量；不包含在分組檢查階段被拒絕的請求。",
+      liveUsageHint: '展示快取快照，後台按需採樣；有效期 15 秒，超過 60 秒不再展示。懸停狀態文字查看採樣時間。併發為佔用／上限；RPM 為用戶級限流計數／上限，按自然分鐘重置，可能包含被限流請求；不包含在分組檢查階段被拒絕的請求。上限 0 表示不限額（∞）。',
       liveConcurrency: "併發",
       liveUsageUnavailable: "暫不可用",
       title: '用戶管理',
@@ -570,6 +570,9 @@ export default {
       passwordCopied: '密碼已複製',
       creating: '建立中...',
       updating: '更新中...',
+      liveUsagePending: '待更新',
+      liveUsageCached: '已快取',
+      liveUsageStale: '舊快照 · 待更新',
       columns: {
         liveUsage: "併發 / RPM",
         user: '用戶',
@@ -598,6 +601,7 @@ export default {
       total: '近30天',
       sortBy: '排序方式',
       sortCurrentPageOnly: '僅排序已載入的資料',
+      sortAllMatchingUsers: '對全部符合篩選條件的用戶排序',
       noSubscription: '暫無訂閱',
       publicGroupCount: '+{count} 公開',
       exclusiveLabel: '專屬',
@@ -626,6 +630,7 @@ export default {
       userEnabled: '用戶已啟用',
       userDisabled: '用戶已禁用',
       failedToLoad: '載入用戶列表失敗',
+      refreshingList: '正在重新整理，當前顯示上次加載的用戶，餘額和操作結果會在重新整理後更新。',
       failedToCreate: '建立用戶失敗',
       failedToUpdate: '更新用戶失敗',
       failedToDelete: '刪除用戶失敗',
@@ -702,7 +707,7 @@ export default {
       allowedGroupsUpdated: '允許分組更新成功',
       failedToLoadGroups: '載入分組列表失敗',
       failedToUpdateAllowedGroups: '更新允許分組失敗',
-      // 用户分组配置
+      // 用戶分组配置
       groupConfig: '用戶分組配置',
       groupConfigHint: '為用戶 {email} 配置專屬分組倍率（覆蓋分組預設倍率）',
       exclusiveGroups: '專屬分組',
@@ -742,7 +747,7 @@ export default {
       failedToDeposit: '充值失敗',
       failedToWithdraw: '退款失敗',
       useDepositWithdrawButtons: '請使用充值/退款按鈕調整餘額',
-      // 余额变动记录
+      // 余额变动记錄
       balanceHistory: '充值記錄',
       balanceHistoryTip: '點擊查看充值記錄',
       columnAlwaysVisible: '該列固定顯示，不可隱藏',
@@ -1028,6 +1033,7 @@ export default {
         minimax: 'MiniMax',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
+        ollama_cloud: 'Ollama Cloud',
         composite: 'Composite',
       },
       saving: '儲存中...',
@@ -1177,6 +1183,18 @@ export default {
         searchPricePer1k: '搜索每千次價格（USD）',
         pricePlaceholder: '可選'
       },
+      deepseekToolPricing: {
+        title: 'DeepSeek 工具價格',
+        hint: '工具與模型使用相同的餘額計價單位, 基準均為 USD 刊例價 (如 deepseek-flash 低谷未命中快取的輸入價為 $0.15/百萬 token). 工具費與 token 費均乘以分組有效倍率. 留空沿用渠道價, 無渠道價時使用官方 USD 價. 填 0 表示免費. 每餘額單位按 ¥1 銷售的站點可參考 CNY 刊例價設定倍率.',
+        search: '聯網搜尋 (USD/1,000 次成功調用)',
+        fetch: '網頁抓取 (USD/1,000 次成功調用)',
+        ocr: '文字識別 OCR (USD/1,000 頁)',
+        tts: '語音合成 TTS (USD/10,000 計費字符)',
+        asr: '語音識別 ASR (USD/小時)',
+        reference: '官方刊例價 USD {usd} / CNY {cny}',
+        managedByRule: '由分組逐模型定價中的 {rule} 管理.',
+        conflict: '{rule} 與專用工具價格重疊. 請在 DeepSeek 工具價格中修改, 或縮小模型規則範圍.'
+      },
       modelPricing: {
         title: '分組逐模型定價',
         description: '匹配模型後覆蓋渠道和內置價格。長上下文階梯沿用官方/預設價卡，無需再手填區間。音頻可用按次層級配置 realtime、tts、stt。',
@@ -1265,6 +1283,7 @@ export default {
         matchType: '匹配方式',
         endpoint: '端點',
         targetPlatform: '目標平台',
+        candidatePlatforms: '候選平台',
         upstreamModel: '上游模型',
         upstreamModelHint: '留空表示透傳原始請求模型：前綴匹配下每個命中模型各自原樣轉發（如 deepseek-v4-flash、deepseek-v4-pro 分別轉發）；填寫則所有命中請求都固定轉發該模型。',
         notes: '備註',
@@ -1297,6 +1316,8 @@ export default {
         },
         sources: {
           route: '路由',
+          accountModel: '帳號映射',
+          accountPool: '跨平台帳號池',
           detector: '內置識別'
         }
       },
@@ -1349,6 +1370,10 @@ export default {
         force: '強制使用 Fast（priority）',
         hint: '開啟後，此分組的 OpenAI 請求會強制寫入 service_tier=priority；全局 Fast/Flex 策略仍可過濾或攔截。儲存後新請求立即生效，已建立的 WebSocket 會話需重連。',
         free: '免費 Fast',
+        fastOAuthOnly: '僅對 OAuth 帳號生效',
+        fastOAuthOnlyHint: '僅在開啟強制 Fast 時生效，只對 OAuth 帳號強制；API Key、Setup Token 等其他帳號不受此強制影響。強制 Ultra Fast 和全局策略仍獨立生效，客戶端也可自行請求 Fast。',
+        ultrafastOAuthOnly: '僅對 OAuth 帳號生效',
+        ultrafastOAuthOnlyHint: '僅在開啟強制 Ultra Fast 時生效，只對 OAuth 帳號強制；API Key、Setup Token 等其他帳號不受此強制影響。強制 Fast 和全局策略仍獨立生效，客戶端也可自行請求 Ultra Fast。',
         freeHint: '該分組的 Fast 請求仍使用 priority 檔位，但客戶實際費用按同一請求的 Standard 價格計算。'
       },
       invalidRequestFallback: {
@@ -1407,18 +1432,6 @@ export default {
         geminiImage: 'Gemini Image',
         hint: '至少選擇一個模型系列'
       },
-      deepseekToolPricing: {
-        title: 'DeepSeek 工具價格',
-        hint: '工具與模型使用相同的餘額計價單位, 基準均為 USD 刊例價 (如 deepseek-flash 低谷未命中快取的輸入價為 $0.15/百萬 token). 工具費與 token 費均乘以分組有效倍率. 留空沿用渠道價, 無渠道價時使用官方 USD 價. 填 0 表示免費. 每餘額單位按 ¥1 銷售的站點可參考 CNY 刊例價設定倍率.',
-        search: '聯網搜索 (USD/1,000 次成功調用)',
-        fetch: '網頁抓取 (USD/1,000 次成功調用)',
-        ocr: '文字識別 OCR (USD/1,000 頁)',
-        tts: '語音合成 TTS (USD/10,000 計費字符)',
-        asr: '語音識別 ASR (USD/小時)',
-        reference: '官方刊例價 USD {usd} / CNY {cny}',
-        managedByRule: '由分組逐模型定價中的 {rule} 管理.',
-        conflict: '{rule} 與專用工具價格重疊. 請在 DeepSeek 工具價格中修改, 或縮小模型規則範圍.'
-      }
     },
 
     // Available Channels (aggregated read-only view)

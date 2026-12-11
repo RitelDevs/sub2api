@@ -571,7 +571,7 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	if err := s.checkPrimaryOnlyPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
 		return nil, err
 	}
-	if !excelBPSPreviousResponseCanMove(ctx) {
+	if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
 		if err := s.checkOpenAIExcelBPSResponseOwner(ctx, groupID, previousResponseID, requestedModel); err != nil {
 			return nil, err
 		}
@@ -586,7 +586,7 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 		}
 		return nil, nil
 	}
-	if groupID != nil && strings.TrimSpace(requestedModel) != "" && !account.IsExcelBPSEnabledForModel(requestedModel) {
+	if groupID != nil && !openAICompositePoolActive(ctx) && strings.TrimSpace(requestedModel) != "" && !account.IsExcelBPSEnabledForModel(requestedModel) {
 		// Response ownership bypasses the ordinary candidate loop. Recheck the
 		// common group BPS gate before retaining a native owner.
 		if simpleModeAccountScope(ctx, s.cfg) {
@@ -601,7 +601,7 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 				return nil, listErr
 			}
 			if excelBPSGroupRequiresProtocol(accounts, groupID, requestedModel) {
-				if !excelBPSPreviousResponseCanMove(ctx) {
+				if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
 					return nil, errOpenAIRequiredResponseOwnerUnavailable
 				}
 				return nil, nil
@@ -619,7 +619,7 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 				}
 			}
 			if !inPool {
-				if !excelBPSPreviousResponseCanMove(ctx) {
+				if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
 					return nil, errOpenAIRequiredResponseOwnerUnavailable
 				}
 				return nil, nil
@@ -673,6 +673,21 @@ func (s *OpenAIGatewayService) ResolveAccountIDByPreviousResponseIDForScheduler(
 	return accountID
 }
 
+// openAICompositePoolHTTPResponsesOwner 报告账号是否可作为 composite account_pool
+// 请求的 native HTTP Responses previous_response_id 归属账号。判定口径（已核对
+// 实际方法而非名称推论）：池上下文 + OpenAI 兼容族（IsOpenAICompatible = 7 族
+// 全集 openai/grok/kimi/zhipu/deepseek/minimax/opencode_go，含 grok——
+// IsMultiProtocolAPIKeyProvider 不含 grok，不可用）+ APIKey 类型。
+// 这些平台的 HTTP Responses 归属本就经 bindHTTPResponseAccount 写入同一 store；
+// 本次请求池外成员与 OpenAI 平台同权——resolve 放行、由 scheduler.Select 的池
+// 成员/claims/组复检拒绝并保留绑定，避免绑定仅因非 OpenAI 被误删。
+// OAuth/SetupToken 续链状态属 WSv2 session，不在此列；WS 入口不写 active pool
+// ctx、单平台无池，范围天然受限。required capability 等门在后续原位校验。
+func openAICompositePoolHTTPResponsesOwner(ctx context.Context, account *Account) bool {
+	return openAICompositePoolActive(ctx) && account != nil &&
+		account.Type == AccountTypeAPIKey && account.IsOpenAICompatible()
+}
+
 func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	ctx context.Context,
 	groupID *int64,
@@ -713,7 +728,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 			switch {
 			case primaryRestricted:
 				resolveErr = denyOpenAITurn("group_membership_changed")
-			case !canMove:
+			case !canMove && !openAICompositePoolActive(ctx):
 				resolveErr = errOpenAIRequiredResponseOwnerUnavailable
 			}
 		}
@@ -729,9 +744,30 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		}
 	}
 
+	// composite 账号池要求续链必须命中归属账号（handler 池守卫），删除绑定即永久断链：
+	// 池上下文中只在归属账号永久不可用时删除（previousResponseOwnerPermanentlyUnusable），
+	// 限流、过载、临时不可调度、运行时熔断、调度阈值门等瞬态与配额暂停、利润否决同语义，
+	// 只跳过本次复用、保留绑定。非池请求保持原语义：瞬态即删除，会话改锚到新账号。
+	keepOnTransient := openAICompositePoolActive(ctx)
+	dropTransient := func() {
+		if _, restricted := primaryOnlyGroupFromContext(ctx); !keepOnTransient && !restricted {
+			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+		}
+	}
 	account, err := s.getSchedulableAccount(ctx, accountID)
+	if errors.Is(err, ErrAccountNotFound) {
+		if !primaryRestricted {
+			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+		}
+		return 0, nil, "", nil, nil
+	}
 	if err != nil || account == nil || account.ID != accountID {
-		deleteBinding()
+		if !keepOnTransient {
+			deleteBinding()
+		}
+		if account == nil && !primaryRestricted && err == nil {
+			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+		}
 		return 0, nil, "", nil, nil
 	}
 	if primaryRestricted && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
@@ -743,22 +779,34 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		}
 		return 0, nil, "", nil, nil
 	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID) {
+		return 0, nil, "", nil, nil
+	}
 	// OAuth/SetupToken continuation state lives on the WSv2 session and cannot
 	// survive an HTTP fallback. Official API-key Responses HTTP requests are
 	// different: previous_response_id is supported by the provider and scoped to
 	// the selected key/project, so the response-id binding must retain that key.
-	if !account.IsOpenAIApiKey() && s.getOpenAIWSProtocolResolver().Resolve(account).Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
+	// composite account_pool 例外：池上下文中的 CN/OpenCode APIKey 账号经
+	// bindHTTPResponseAccount 持有同 key 的真实 HTTP 归属，与 OpenAI APIKey 同权。
+	if !openAICompositePoolHTTPResponsesOwner(ctx, account) && !account.IsOpenAIApiKey() &&
+		s.getOpenAIWSProtocolResolver().Resolve(account).Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
 		return 0, nil, "", nil, nil
 	}
-	if shouldClearStickySession(account, requestedModel) || !account.IsOpenAI() || !account.IsSchedulable() {
-		deleteBinding()
+	if previousResponseOwnerPermanentlyUnusable(ctx, account) {
+		if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted {
+			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+		}
+		return 0, nil, "", nil, nil
+	}
+	if shouldClearStickySession(account, requestedModel) {
+		dropTransient()
 		return 0, nil, "", nil, nil
 	}
 	if !parentHealthyForShadow(account, s.parentAccountLookup(ctx)) {
 		deleteBinding()
 		return 0, nil, "", nil, nil
 	}
-	if requestedModel != "" && (!supportsOpenAIRequestModel(account, requestedModel, requireCompact) || !account.IsModelAllowedInGroup(groupID, requestedModel)) {
+	if requestedModel != "" && (!openAISchedulingModelSupported(ctx, account, requestedModel, requireCompact) || !account.IsModelAllowedInGroup(groupID, requestedModel)) {
 		return 0, nil, "", nil, nil
 	}
 	if !account.SupportsOpenAIEndpointCapability(requiredCapability) {
@@ -779,18 +827,33 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	}
 	if s.schedulerSnapshot != nil && s.accountRepo != nil {
 		latest, latestErr := s.accountRepo.GetByID(ctx, account.ID)
+		if errors.Is(latestErr, ErrAccountNotFound) {
+			if !primaryRestricted {
+				_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+			}
+			return 0, nil, "", nil, nil
+		}
 		if latestErr != nil || latest == nil || latest.ID != accountID {
-			deleteBinding()
+			if !keepOnTransient {
+				deleteBinding()
+			}
+			if latest == nil && !primaryRestricted && latestErr == nil {
+				_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+			}
 			return 0, nil, "", nil, nil
 		}
 		if s.isOpenAIExcelBPSCooldownBlocked(ctx, latest, requestedModel) {
-			if !excelBPSPreviousResponseCanMove(ctx) {
+			if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
 				return 0, nil, "", nil, excelBPSRequiredResponseOwnerCooldownError()
 			}
 			return 0, nil, "", nil, nil
 		}
-		if shouldClearStickySession(latest, requestedModel) || !latest.IsOpenAI() || !latest.IsSchedulable() {
-			deleteBinding()
+		if previousResponseOwnerPermanentlyUnusable(ctx, latest) {
+			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+			return 0, nil, "", nil, nil
+		}
+		if shouldClearStickySession(latest, requestedModel) {
+			dropTransient()
 			return 0, nil, "", nil, nil
 		}
 		if !s.openAIAccountMatchesRequestGroup(ctx, latest, groupID) {
@@ -803,7 +866,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 			deleteBinding()
 			return 0, nil, "", nil, nil
 		}
-		if requestedModel != "" && (!supportsOpenAIRequestModel(latest, requestedModel, requireCompact) || !latest.IsModelAllowedInGroup(groupID, requestedModel)) {
+		if requestedModel != "" && (!openAISchedulingModelSupported(ctx, latest, requestedModel, requireCompact) || !latest.IsModelAllowedInGroup(groupID, requestedModel)) {
 			return 0, nil, "", nil, nil
 		}
 		if !latest.SupportsOpenAIEndpointCapability(requiredCapability) {
@@ -817,7 +880,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 			return 0, nil, "", nil, nil
 		}
 		if s.isOpenAIAccountRequestRuntimeBlocked(latest, requestedModel, requireCompact) {
-			deleteBinding()
+			dropTransient()
 			return 0, nil, "", nil, nil
 		}
 		account = latest
@@ -828,6 +891,21 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	}
 	return accountID, account, responseID, store, nil
 }
+
+// previousResponseOwnerPermanentlyUnusable 报告续链归属账号是否已永久不能继续该响应链
+// （停用、关闭调度、已过期、平台不符），此时删除绑定；其余不可用状态均为瞬态。
+func previousResponseOwnerPermanentlyUnusable(ctx context.Context, account *Account) bool {
+	if account == nil || !account.IsActive() || !account.Schedulable {
+		return true
+	}
+	if account.AutoPauseOnExpired && account.ExpiresAt != nil && !time.Now().Before(*account.ExpiresAt) {
+		return true
+	}
+	return !account.IsOpenAI() && !openAICompositePoolHTTPResponsesOwner(ctx, account)
+}
+
+// HasPreviousResponseBinding 报告 previous_response_id 是否仍绑定到某个账号（不校验
+// 账号当前是否可用）。供 composite 池守卫区分「归属账号暂时不可用」与「无归属」。
 
 func classifyOpenAIWSAcquireError(err error) string {
 	if err == nil {

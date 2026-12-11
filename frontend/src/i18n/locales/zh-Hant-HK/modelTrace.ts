@@ -16,7 +16,8 @@ export default {
   prediction: '指紋傾向：',
   families: '模型家族：',
   disagreement: '單題歸因存在分歧，可能受採樣波動或路由差異影響；請查看各題結果，不能據此直接認定混用模型。',
-  partialHint: '不足三份有效回答，當前歸因僅供初步參考。失敗、截斷和數字不足的回答未計入。',
+  notModelHint: '數字序欄未通過形態檢查，本輪不給出型號排名或置信度；這不證明回答來自哪種程式或模型。',
+  partialHint: '不足三份有效回答，只提供初步排名，不顯示置信度。失敗、截斷和數字不足的回答未計入。',
   bank: '指紋庫版本與候選模型',
   sample: '樣本 {index}',
   accepted: '有效',
@@ -35,7 +36,7 @@ export default {
   saveFailed: '瀏覽器未能儲存歷史；當前結果仍可查看。',
   requestFailed: '測試請求失敗或連線提前結束，本輪未寫入歷史。',
   httpError: '請求失敗（HTTP {status}）。請檢查帳戶類型、通道及是否已有測試正在運行。',
-  status: { complete: '三題歸因結果', partial: '樣本不足：初步歸因', insufficient: '無有效樣本，無法歸因' },
+  status: { not_model: '序欄形態異常', complete: '三題歸因結果', partial: '樣本不足：初步歸因', insufficient: '無有效樣本，無法歸因' },
   errors: {
     account_unavailable: '帳戶不可用',
     unsupported: '不支持此通道',

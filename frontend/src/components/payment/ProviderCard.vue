@@ -34,6 +34,18 @@
         </span>
         <NewFeatureBadge v-if="supportsProviderFees(provider.provider_key) && userId != null" :notice-id="NEW_FEATURE_NOTICES.paymentProviderFees" :user-id="userId" class="pointer-events-auto" />
         <NewFeatureBadge
+          v-if="provider.provider_key === 'binance_pay' && userId != null"
+          :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment"
+          :user-id="userId"
+          class="pointer-events-auto"
+        />
+        <NewFeatureBadge
+          v-if="provider.provider_key === 'okx_pay' && userId != null"
+          :notice-id="NEW_FEATURE_NOTICES.okxUIDPayment"
+          :user-id="userId"
+          class="pointer-events-auto"
+        />
+        <NewFeatureBadge
           v-if="provider.provider_key === 'bepusdt' && userId != null"
           :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
           :user-id="userId"
@@ -60,8 +72,8 @@
       <!-- Right: toggles + actions -->
       <div class="flex max-w-full flex-wrap items-center gap-4">
         <ToggleSwitch :label="t('common.enabled')" :checked="provider.enabled" @toggle="emit('toggleField', 'enabled')" />
-        <ToggleSwitch v-if="!['squarespace', 'gelv', 'bepusdt'].includes(provider.provider_key)" :label="t('admin.settings.payment.refundEnabled')" :checked="provider.refund_enabled" @toggle="emit('toggleField', 'refund_enabled')" />
-        <ToggleSwitch v-if="!['squarespace', 'gelv', 'bepusdt'].includes(provider.provider_key) && provider.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="provider.allow_user_refund" @toggle="emit('toggleField', 'allow_user_refund')" />
+        <ToggleSwitch v-if="!['squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay'].includes(provider.provider_key)" :label="t('admin.settings.payment.refundEnabled')" :checked="provider.refund_enabled" @toggle="emit('toggleField', 'refund_enabled')" />
+        <ToggleSwitch v-if="!['squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay'].includes(provider.provider_key) && provider.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="provider.allow_user_refund" @toggle="emit('toggleField', 'allow_user_refund')" />
         <div class="flex items-center gap-2 border-l border-gray-200 pl-3 dark:border-dark-600">
           <button type="button" @click="emit('edit')" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 theme-action-button transition-colors">
             <Icon name="edit" size="sm" />

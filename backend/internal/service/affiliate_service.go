@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"math"
 	"strconv"
@@ -99,6 +97,7 @@ type AffiliateDetail struct {
 	EffectiveRebateRatePercent float64            `json:"effective_rebate_rate_percent"`
 	FirstRechargeBonus         float64            `json:"first_recharge_bonus"`
 	FirstRechargeMinAmount     float64            `json:"first_recharge_min_amount"`
+	IsAgent                    bool               `json:"is_agent"`
 	Invitees                   []AffiliateInvitee `json:"invitees"`
 }
 
@@ -293,6 +292,10 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 		firstRechargeBonus = s.settingService.GetAffiliateFirstRechargeBonus(ctx)
 		firstRechargeMinAmount = s.settingService.GetAffiliateFirstRechargeMinAmount(ctx)
 	}
+	isAgent, err := s.IsAgent(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	return &AffiliateDetail{
 		UserID:                     summary.UserID,
 		AffCode:                    summary.AffCode,
@@ -304,6 +307,7 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 		EffectiveRebateRatePercent: s.resolveRebateRatePercent(ctx, summary),
 		FirstRechargeBonus:         firstRechargeBonus,
 		FirstRechargeMinAmount:     firstRechargeMinAmount,
+		IsAgent:                    isAgent,
 		Invitees:                   invitees,
 	}, nil
 }
@@ -319,11 +323,13 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 	// Read the signup policy once and fail on storage errors. Treating a
 	// temporary read failure as a zero bonus would permanently bind an invitee
 	// without the gift that was promised at registration.
+	// Recharge rebates and agent consumption commissions are independent.
 	enabled, bonus, err := s.signupBonusPolicy(ctx)
 	if err != nil {
 		return err
 	}
-	if !enabled {
+	agentEnabled := s.settingService != nil && s.settingService.IsAgentResellerEnabled(ctx)
+	if !enabled && !agentEnabled {
 		return nil
 	}
 	if !isValidAffiliateCodeFormat(code) {
@@ -349,8 +355,18 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 		return ErrAffiliateCodeInvalid
 	}
 
+	if !enabled {
+		isAgent, err := s.IsAgent(ctx, inviterSummary.UserID)
+		if err != nil {
+			return err
+		}
+		if !isAgent {
+			return nil
+		}
+	}
+
 	var bound bool
-	if bonus > 0 {
+	if enabled && bonus > 0 {
 		if binder, ok := s.repo.(AffiliateSignupBonusBinder); ok {
 			bound, err = binder.BindInviterWithSignupBonus(ctx, userID, inviterSummary.UserID, bonus)
 		} else {
@@ -638,12 +654,8 @@ func (s *AffiliateService) AdminBatchSetUserRebateRate(ctx context.Context, user
 	return s.repo.BatchSetUserRebateRate(ctx, cleaned, ratePercent)
 }
 
-// AdminWithdrawQuota 登记一笔已在站外打款的线下提现：从用户可提取返利额度
-// 中扣除 amount，并写入 action=withdraw 的流水。冻结期内的额度不可扣除。
-// 金额按返利流水精度保留 8 位小数，舍入后必须为正。
-//
-// idempotencyKey 标识一次登记且必填：同一个键只扣减一次，重复请求在用户与金额
-// 一致时返回首次登记的结果，不一致时返回 ErrIdempotencyKeyConflict。
+// AdminWithdrawQuota retains validation for legacy clients but no longer permits
+// recharge rebates to be withdrawn offline. Historical ledger rows remain readable.
 func (s *AffiliateService) AdminWithdrawQuota(ctx context.Context, userID int64, amount float64, idempotencyKey string) (*AffiliateWithdrawResult, error) {
 	if userID <= 0 {
 		return nil, infraerrors.BadRequest("INVALID_USER", "invalid user")
@@ -665,14 +677,7 @@ func (s *AffiliateService) AdminWithdrawQuota(ctx context.Context, userID int64,
 	if amount <= 0 || math.IsInf(amount, 0) {
 		return nil, ErrAffiliateWithdrawAmountInvalid
 	}
-	return s.repo.WithdrawQuota(ctx, userID, amount, affiliateWithdrawOperationID(key))
-}
-
-// affiliateWithdrawOperationID 把线下提现登记的幂等键映射为流水的 operation_id，
-// 同一个键始终得到同一个值。
-func affiliateWithdrawOperationID(idempotencyKey string) string {
-	sum := sha256.Sum256([]byte("admin.affiliates.withdraw\x00" + idempotencyKey))
-	return hex.EncodeToString(sum[:])
+	return nil, infraerrors.Forbidden("AFFILIATE_BALANCE_TRANSFER_ONLY", "Recharge rebates can only be transferred to the site balance; offline settlement is available for agent consumption commissions")
 }
 
 // AdminListCustomUsers 列出有专属配置的用户。

@@ -27,7 +27,7 @@ func TestOpsErrorLogClientStatusIsDistinctFromEffectiveUpstreamStatus(t *testing
 			defer func() { _ = db.Close() }()
 			repo := NewOpsRepository(db)
 			now := time.Now()
-			list := []driver.Value{int64(1), now, "upstream", "upstream_error", "provider", "upstream_http", "error", int64(402), client, "anthropic", "test-model", false, nil, nil, "", "client-rid", "rid", "safe-message", nil, "", nil, int64(194), "account", int64(18), "group", nil, "/v1/messages", false, "", "", "test-model", "test-model", "", nil, "", nil}
+			list := []driver.Value{int64(1), int64(1), now, "upstream", "upstream_error", "provider", "upstream_http", "error", int64(402), client, "anthropic", "test-model", false, nil, nil, "", "client-rid", "rid", "safe-message", nil, "", nil, int64(194), "account", int64(18), "group", nil, "/v1/messages", false, "", "", "test-model", "test-model", "", nil, "", nil}
 			m.ExpectQuery("SELECT COUNT").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 			m.ExpectQuery("(?s)SELECT.*e.status_code,.*FROM ops_error_logs").WithArgs(20, 0).WillReturnRows(clientStatusRows(list))
 			got, err := repo.ListErrorLogs(context.Background(), &service.OpsErrorLogFilter{View: "all"})

@@ -105,7 +105,7 @@ func TestOpenAIQuotaMaintenanceRequestProxyUsesSelectedGroup(t *testing.T) {
 	proxies := &quotaMaintenanceProxyRepo{proxies: map[int64]*Proxy{11: disabled, 22: expired, 33: active, 99: legacy}}
 	account := &Account{
 		ID: 100, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
-		Credentials: map[string]any{"chatgpt_account_id": "quota-test-account"},
+		Credentials: map[string]any{"access_token": "fake-token", "chatgpt_account_id": "quota-test-account"},
 		ProxyID:     &legacy.ID, Proxy: legacy,
 		Extra: map[string]any{"openai_proxy_mode": "request", "openai_proxy_ids": []int64{11, 22, 33}},
 	}
@@ -222,8 +222,8 @@ func TestOpenAIQuotaMaintenanceSinglePreservesExistingProxyResolution(t *testing
 			defer single.Close()
 			proxy := quotaMaintenanceProxy(t, 99, single.URL)
 			account := &Account{
-				ID: 100, Platform: PlatformOpenAI, Type: AccountTypeOAuth, ProxyID: &proxy.ID,
-				Credentials: map[string]any{"chatgpt_account_id": "quota-test-account"},
+				ID: 100, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, ProxyID: &proxy.ID,
+				Credentials: map[string]any{"access_token": "fake-token", "chatgpt_account_id": "quota-test-account"},
 				Extra: map[string]any{"openai_proxy_mode": "single", "openai_proxy_ids": []int64{404},
 					"openai_excel_bps": true, ExcelBPSProxyModeKey: ExcelBPSProxyModeRequest, ExcelBPSProxyIDsKey: []int64{404}},
 			}
@@ -253,8 +253,8 @@ func TestOpenAIQuotaMaintenanceShadowUsesParentRequestProxy(t *testing.T) {
 	}))
 	defer selected.Close()
 	proxy := quotaMaintenanceProxy(t, 33, selected.URL)
-	parent := &Account{ID: 100, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
-		Credentials: map[string]any{"chatgpt_account_id": "parent-workspace"},
+	parent := &Account{ID: 100, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
+		Credentials: map[string]any{"access_token": "parent-token", "chatgpt_account_id": "parent-workspace"},
 		Extra:       map[string]any{"openai_proxy_mode": "request", "openai_proxy_ids": []int64{33}}}
 	shadow := &Account{ID: 200, ParentAccountID: &parent.ID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, QuotaDimension: QuotaDimensionSpark}
 	accounts := &stubQuotaAccountRepo{accounts: map[int64]*Account{parent.ID: parent, shadow.ID: shadow}}

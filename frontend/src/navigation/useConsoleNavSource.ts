@@ -95,6 +95,8 @@ export function provideConsoleNav() {
     }
   })
   const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
+  const flagAgentReseller = makeSidebarFlag(FeatureFlags.agentReseller)
+  const flagAffiliateOrAgent = () => flagAffiliate() || flagAgentReseller()
   const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
   const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
   const flagSupportTickets = makeSidebarFlag(FeatureFlags.supportTickets)
@@ -121,7 +123,7 @@ export function provideConsoleNav() {
       { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
       { path: '/lottery', label: t('lottery.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: makeSidebarFlag(FeatureFlags.lottery) },
       { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
-      { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
+      { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliateOrAgent },
       { path: '/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketIcon, featureFlag: flagUserSupportTickets, badge: () => supportTicketStore.userUnread },
       { path: '/security-records', label: t('securityRecords.title'), icon: ShieldIcon },
       { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
@@ -210,11 +212,12 @@ export function provideConsoleNav() {
         icon: UsersIcon,
         hideInSimpleMode: true,
         expandOnly: true,
-        featureFlag: flagAffiliate,
+        featureFlag: flagAffiliateOrAgent,
         children: [
-          { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon },
-          { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon },
-          { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
+          { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon, featureFlag: flagAffiliate },
+          { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon, featureFlag: flagAffiliate },
+          { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon, featureFlag: flagAffiliate },
+          { path: '/admin/affiliates/agents', label: t('nav.agentReseller'), icon: UsersIcon, featureFlag: flagAgentReseller },
         ],
       },
       {

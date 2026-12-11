@@ -22,6 +22,8 @@ const AutoConfigConcurrencyExtraKey = "auto_config_concurrency"
 
 // Initial account fields, BPS defaults, model billing and concurrency upgrades are independent.
 type OAuthAutoConfig struct {
+	AutoProxyEnabled                               bool                         `json:"auto_proxy_enabled"`
+	StaticProxyIDs                                 []int64                      `json:"static_proxy_ids"`
 	JSONImportAutoSchedule                         map[string]bool              `json:"json_import_auto_schedule,omitempty"`
 	TwoFALoginAutoSchedule                         map[string]bool              `json:"two_fa_login_auto_schedule,omitempty"`
 	APIKeyDisposition                              OAuthAPIKeyDispositionConfig `json:"apikey_disposition"`
@@ -78,6 +80,9 @@ func DefaultOAuthAutoConfig() OAuthAutoConfig {
 }
 func ValidateOAuthAutoConfig(c OAuthAutoConfig) error {
 	if err := validateOpenAIAccountDefaults(c.OpenAIAccountDefaults); err != nil {
+		return err
+	}
+	if err := validateInitialProxyPool(c); err != nil {
 		return err
 	}
 	if err := c.APIKeyDisposition.Validate(); err != nil {
@@ -225,6 +230,7 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 	if input == nil {
 		return ErrAccountNilInput
 	}
+	input.InitialProxyIDs = nil
 	input.InitialAPIKeyDisposition = nil
 	input.InitialQualityPlan = nil
 	input.InitialAdmissionPlan = nil
@@ -236,6 +242,7 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 	delete(input.Extra, "auto_config_initial_revision")
 	delete(input.Extra, "openai_account_defaults_revision")
 	delete(input.Extra, nativeOAuthAccountDefaultsIdentityKey)
+	delete(input.Extra, OAuthInitialProxyRequiredExtraKey)
 	delete(input.Extra, OpenAITwoFAAdmissionExtraKey)
 	delete(input.Extra, OAuthDegradationActionExtraKey)
 	// Global initialization is an administrator policy. Observers explicitly
@@ -289,6 +296,15 @@ func (s *adminServiceImpl) ApplyOAuthAutoConfig(ctx context.Context, input *Crea
 		policy.AccountIDs = slices.Clone(policy.AccountIDs)
 		policy.GroupIDs = slices.Clone(policy.GroupIDs)
 		input.InitialAPIKeyDisposition = &policy
+	}
+	if c.AutoProxyEnabled {
+		input.InitialProxyIDs = slices.Clone(c.StaticProxyIDs)
+		// Discard imported routing: only the administrator-selected pool may own this exit.
+		input.ProxyID = nil
+		delete(input.Extra, "openai_proxy_mode")
+		delete(input.Extra, "openai_proxy_ids")
+		delete(input.Extra, ExcelBPSProxyModeKey)
+		delete(input.Extra, ExcelBPSProxyIDsKey)
 	}
 	input.initialAutoSchedule = c.importScheduling(input)
 	input.InitialQualityPlan = plan
@@ -347,6 +363,17 @@ func (s *AccountOpsService) SaveOAuthAutoConfig(ctx context.Context, c OAuthAuto
 	}
 	if err := ValidateOAuthAutoConfig(c); err != nil {
 		return c, err
+	}
+	if c.AutoProxyEnabled {
+		validator, ok := s.accounts.(interface {
+			ValidateInitialStaticProxyPool(context.Context, []int64) error
+		})
+		if !ok {
+			return c, errors.New("static proxy pool validation unavailable")
+		}
+		if err := validator.ValidateInitialStaticProxyPool(ctx, c.StaticProxyIDs); err != nil {
+			return c, infraerrors.BadRequest("OAUTH_INITIAL_PROXY_POOL_INVALID", err.Error())
+		}
 	}
 	if err := s.validateOpenAIAPIKeyFallbackAccounts(ctx, c.OpenAIAPIKeyFallback); err != nil {
 		return c, err

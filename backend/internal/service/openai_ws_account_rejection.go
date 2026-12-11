@@ -71,7 +71,7 @@ func (s *OpenAIGatewayService) openAIWSHandshakeAuthFailover(ctx context.Context
 
 func (s *OpenAIGatewayService) openAIWSIngressHandshakeAuthFailover(ctx context.Context, c *gin.Context, account *Account, headers http.Header, payload []byte, err error, forcePreferredConn bool) error {
 	canRecover := ctx.Err() == nil && OpenAIWSIngressCanFailover(ctx, c) && openAIWSIngressDrainError(ctx) == nil && openAIWSCanRefreshUnsentHandshake(ctx, account)
-	original, _ := ctx.Value(openAIWSHandshakeClientSourceKey{}).(openAIWSPortability)
+	original, _ := ctx.Value(openAIWSPortabilityClientSourceKey{}).(openAIWSPortability)
 	var dial *openAIWSDialError
 	if !errors.As(err, &dial) || dial == nil || dial.StatusCode != http.StatusUnauthorized {
 		return nil
@@ -240,6 +240,8 @@ const OpenAIWSSSEQuotaRejectedReason GatewayFailureReason = "openai_http_ws_quot
 
 type openAIWSHandshakeReplayKey struct{}
 type openAIWSHandshakeClientSourceKey struct{}
+type openAIWSFullHistoryClientSourceKey struct{}
+type openAIWSPortabilityClientSourceKey struct{}
 
 // PreserveOpenAIWSHandshakeClientSource freezes the portability decision before
 // the HTTP handler can omit, recover, normalize or project any client history.
@@ -253,7 +255,11 @@ func PreserveOpenAIWSHandshakeClientSource(c *gin.Context, raw []byte) {
 // WithOpenAIWSHandshakeClientSource preserves the same proof for an ingress
 // WebSocket, whose forwarding context follows the upgraded connection.
 func WithOpenAIWSHandshakeClientSource(ctx context.Context, raw []byte) context.Context {
-	return context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, openAIWSPayloadPortability(raw))
+	handshake, fullHistory := openAIWSClientSourcePortability(raw)
+	portability := openAIWSPayloadPortability(raw)
+	ctx = context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, handshake)
+	ctx = context.WithValue(ctx, openAIWSFullHistoryClientSourceKey{}, fullHistory)
+	return context.WithValue(ctx, openAIWSPortabilityClientSourceKey{}, portability)
 }
 
 // Freeze both boundaries before any account projection or history normalization.
@@ -308,7 +314,110 @@ func openAIWSPayloadPortability(raw []byte) openAIWSPortability {
 	if !openAIEncryptedJSONUnambiguous(raw) {
 		return openAIWSAccountBound
 	}
+	return openAIWSPortabilityFromRoot(raw, gjson.ParseBytes(raw))
+}
+
+// Share only validation and the parsed root of this unchanged client body.
+// Nothing is cached across calls or retained in context except the two bools.
+// Any rewritten body must enter the byte predicates again, including at send.
+func openAIWSClientSourcePortability(raw []byte) (handshake, fullHistory bool) {
+	if !openAIEncryptedJSONUnambiguous(raw) {
+		return false, false
+	}
 	root := gjson.ParseBytes(raw)
+	return openAIWSHandshakeRootPortable(root), openAIWSFullHistoryRootPortable(root)
+}
+
+// Capture this before any account projection or history normalization. Both
+// the immutable client request and the exact outgoing payload must be portable.
+// This predicate examines only payload bytes. Recovery/owner/anchor policy stays
+// at the live forwarding boundary, which owns those context APIs.
+func openAIWSHandshakePayloadPortable(raw []byte) bool {
+	if !openAIEncryptedJSONUnambiguous(raw) {
+		return false
+	}
+	return openAIWSHandshakeRootPortable(gjson.ParseBytes(raw))
+}
+
+// The caller must validate the exact, unchanged body before sharing its root.
+func openAIWSHandshakeRootPortable(root gjson.Result) bool {
+	if !root.IsObject() || openAIWSHandshakeHasOpaqueResource(root, 0) {
+		return false
+	}
+	for _, key := range []string{"previous_response_id", "conversation", "conversation_id"} {
+		if v := root.Get(key); v.Exists() && v.Type != gjson.Null && v.String() != "" {
+			return false
+		}
+	}
+	input := root.Get("input")
+	if input.Type != gjson.String && !input.IsArray() {
+		return false
+	}
+	if !openAIWSReplayToolsPortable(root.Get("tools")) {
+		return false
+	}
+	choice := root.Get("tool_choice")
+	if choice.Exists() && choice.Type != gjson.Null && choice.Type != gjson.String &&
+		(!choice.IsObject() || choice.Get("type").String() != "function" || choice.Get("name").Type != gjson.String) {
+		return false
+	}
+	var items []gjson.Result
+	if input.IsArray() {
+		items = input.Array()
+	}
+	for _, item := range items {
+		if !item.IsObject() || (item.Get("type").String() != "" && item.Get("type").String() != "message") {
+			return false
+		}
+		switch item.Get("role").String() {
+		case "user", "system", "developer":
+		default:
+			return false
+		}
+		content := item.Get("content")
+		if content.Type != gjson.String && !content.IsArray() {
+			return false
+		}
+		known := true
+		item.ForEach(func(key, _ gjson.Result) bool {
+			known = key.String() == "type" || key.String() == "role" || key.String() == "content"
+			return known
+		})
+		if !known {
+			return false
+		}
+		if content.Type == gjson.String {
+			continue
+		}
+		for _, part := range content.Array() {
+			if !part.IsObject() || part.Get("text").Type != gjson.String || (part.Get("type").String() != "text" && part.Get("type").String() != "input_text") {
+				return false
+			}
+			part.ForEach(func(key, _ gjson.Result) bool {
+				known = key.String() == "type" || key.String() == "text"
+				return known
+			})
+			if !known {
+				return false
+			}
+		}
+	}
+	allowed := map[string]bool{"type": true, "model": true, "input": true, "instructions": true,
+		"stream": true, "store": true, "tools": true, "tool_choice": true, "parallel_tool_calls": true,
+		"max_output_tokens": true, "temperature": true, "top_p": true, "reasoning": true,
+		"text": true, "include": true, "truncation": true, "metadata": true,
+		"prompt_cache_key": true, "prompt_cache_retention": true, "service_tier": true,
+		"client_metadata": true, "safety_identifier": true}
+	portable := true
+	root.ForEach(func(key, value gjson.Result) bool {
+		portable = allowed[key.String()] || ((key.String() == "previous_response_id" || key.String() == "conversation" || key.String() == "conversation_id") && (value.Type == gjson.Null || value.String() == ""))
+		return portable
+	})
+	return portable
+}
+
+// The caller must validate the exact, unchanged body before sharing its root.
+func openAIWSPortabilityFromRoot(raw []byte, root gjson.Result) openAIWSPortability {
 	if !root.IsObject() || openAIWSHandshakeHasOpaqueResource(root, 0) {
 		return openAIWSAccountBound
 	}

@@ -33,7 +33,7 @@ func TestRetiredGatewaySendBoundaries(t *testing.T) {
 		account *Account
 	}{
 		{"explicit scope survives account policy removal", WithGatewayBorrowRequiredModel(ctx, "gpt-6-astra"), &Account{ID: 1}},
-		{"source child", WithAstraSourceAcquisitionForAccount(ctx, 1), &Account{ID: 1}},
+		{"source child", WithAstraSourceAcquisition(ctx), &Account{ID: 1}},
 		{"protected wire model", ctx, &Account{ID: 1, Extra: map[string]any{GatewayBorrowModelsKey: []string{"gpt-6-astra"}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -85,6 +85,7 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		TablePageSizeOptions:                settings.TablePageSizeOptions,
 		CustomMenuItems:                     dto.ParseUserVisibleMenuItems(settings.CustomMenuItems),
 		CustomEndpoints:                     dto.ParseCustomEndpoints(settings.CustomEndpoints),
+		QQOAuthEnabled:                      settings.QQOAuthEnabled,
 		DingTalkOAuthEnabled:                settings.DingTalkOAuthEnabled,
 		LinuxDoOAuthEnabled:                 settings.LinuxDoOAuthEnabled,
 		WeChatOAuthEnabled:                  settings.WeChatOAuthEnabled,
@@ -133,6 +134,7 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		AffiliateSignupBonus:            settings.AffiliateSignupBonus,
 		AffiliateFirstRechargeBonus:     settings.AffiliateFirstRechargeBonus,
 		AffiliateFirstRechargeMinAmount: settings.AffiliateFirstRechargeMinAmount,
+		AgentResellerEnabled:            settings.AgentResellerEnabled,
 
 		RiskControlEnabled: settings.RiskControlEnabled,
 
@@ -141,6 +143,11 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		UsageShowCacheRate:                    settings.UsageShowCacheRate,
 		UsageShowCacheRateToUsers:             settings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: settings.UsageShowUpstreamResponseModelToUsers,
+		ThemePrimary:                          settings.SiteTheme.Primary,
+		ThemeNeutral:                          settings.SiteTheme.Neutral,
+		ThemeRadius:                           settings.SiteTheme.Radius,
+		ThemeFont:                             settings.SiteTheme.Font,
+		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
 	})
 }
 

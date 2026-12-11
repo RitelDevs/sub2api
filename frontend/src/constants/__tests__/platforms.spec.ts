@@ -25,7 +25,8 @@ const concretePlatforms = [
   'opencode_go',
   'typesafe',
   'command_code',
-  'cline', 'mistral', 'qwen'
+  'cline', 'mistral', 'qwen', 'mimo', 'doubao', 'hunyuan',
+  'ollama_cloud'
 ]
 
 describe('platform option catalogs', () => {

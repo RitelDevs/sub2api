@@ -98,7 +98,9 @@
               />
               <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
             </div>
-            <RechargeCouponPicker v-if="!retailPricingEnabled" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+            <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
+            <p v-if="selectedMethod === 'okx_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.okxPay.quoteNotice') }}</p>
+            <RechargeCouponPicker v-if="!retailPricingEnabled && !['binance_pay', 'okx_pay'].includes(selectedMethod)" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
             <div v-if="retailPricingEnabled && validAmount > 0" class="open-section purchase-summary space-y-4">
               <p v-if="quoteLoading" class="text-sm text-gray-500">{{ t('paymentRetail.loading') }}</p>
               <template v-else-if="retailQuote">
@@ -833,7 +835,7 @@ const localeCode = computed(() => {
 })
 
 function currencyFractionDigits(currency: string): number {
-  return paymentCurrencyFractionDigits(currency)
+  return currency === 'USDT' ? 2 : paymentCurrencyFractionDigits(currency)
 }
 
 function roundPaymentAmount(value: number, currency: string): number {
@@ -862,9 +864,10 @@ function formatSelectedSubscriptionPaymentAmount(value: number): string {
 const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, validAmount.value, {
   multiplier: balanceRechargeMultiplier.value,
   mode: rechargeBonusMode.value,
-  currencyDigits: currencyFractionDigits(selectedCurrency.value),
+  currencyDigits: selectedCurrency.value === 'USDT' ? 2 : currencyFractionDigits(selectedCurrency.value),
 }))
 const selectedCouponId = ref(0), couponPending = ref(false), couponQuote = ref<CouponQuote | null>(null)
+watch([selectedCurrency, selectedMethod], () => { selectedCouponId.value = 0; couponPending.value = false; couponQuote.value = null })
 function onCouponChange(id: number, quote: CouponQuote | null, pending: boolean) { selectedCouponId.value=id;couponQuote.value=quote;couponPending.value=pending }
 watch(retailPricingEnabled, enabled => { if (enabled) onCouponChange(0, null, false) })
 const payBaseAmount = computed(() => couponQuote.value?.pay_base ?? bonusQuote.value.payBase)
@@ -914,7 +917,7 @@ const amountError = computed(() => {
     }
     return ''
   }
-	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value)) {
+	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)) {
 		return t('payment.amountPrecision', {
 			currency: selectedCurrency.value,
 			digits: currencyFractionDigits(selectedCurrency.value),
@@ -937,15 +940,15 @@ const stripeSubtypeReady = computed(() => selectedMethod.value !== 'stripe'
   || !selectedLimit.value?.sub_methods
   || Object.prototype.hasOwnProperty.call(stripeSubMethods.value, selectedSubtype.value))
 
-const canSubmit = computed(() => retailPricingEnabled.value
+const canSubmit = computed(() => (retailPricingEnabled.value
   ? !!retailQuote.value && quoteConfirmed.value && !quoteExpired.value && !quoteLoading.value && !amountError.value
     && amountFitsMethod(retailQuote.value.pay_amount, selectedMethod.value) && selectedLimit.value?.available !== false
   : (!selectedCouponId.value || (!couponPending.value && couponQuote.value !== null)) && validAmount.value > 0
-    && hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value)
+    && hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)
     && stripeSubtypeReady.value
     && amountFitsMethod(payBaseAmount.value, selectedMethod.value)
     && selectedLimit.value?.available !== false
-)
+))
 
 const subPaymentAmount = computed(() => {
   const price = selectedPlan.value?.price ?? 0
@@ -1203,6 +1206,14 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       || result.retail_quote.expected_service_name !== confirmedQuote.expected_service_name
       || result.retail_quote.purpose !== confirmedQuote.purpose)) {
       throw new Error(t('paymentRetail.unavailable'))
+    }
+    if (requestType === 'binance_pay') {
+      await router.push({ path: '/payment/binance', query: { order_id: String(result.order_id) } })
+      return
+    }
+    if (requestType === 'okx_pay') {
+      await router.push({ path: '/payment/okx', query: { order_id: String(result.order_id) } })
+      return
     }
     const openWindow = (url: string) => {
       const win = window.open(url, 'paymentPopup', getPaymentPopupFeatures())

@@ -48,6 +48,10 @@ type anthropicCompatStream struct {
 	contentBytes      int
 	semanticContent   bool
 	generated         bool
+	// signedThinking 记录上游给出了非空思考签名。思考显示为 omitted 且 max_tokens
+	// 被思考耗尽时，官方流只有空文字的 thinking 块和签名（stop_reason=max_tokens），
+	// 这是完整的合法回答；它只参与收尾判定，不影响首字时间。
+	signedThinking    bool
 	stopReason        string
 	finalOutputSeen   bool
 	finalOutputTokens int
@@ -216,6 +220,7 @@ func (st *anthropicCompatStream) observe(event *apicompat.AnthropicStreamEvent, 
 		st.contentBytes += n
 		st.semanticContent = st.semanticContent || n > 0
 		st.generated = st.generated || event.Delta.Signature != "" || event.Delta.PartialJSON != ""
+		st.signedThinking = st.signedThinking || (event.Delta.Type == "signature_delta" && event.Delta.Signature != "")
 	}
 
 	switch event.Type {
@@ -263,6 +268,7 @@ func (st *anthropicCompatStream) observeContent(block apicompat.AnthropicContent
 	st.semanticContent = st.semanticContent || n > 0 ||
 		((block.Type == "tool_use" || block.Type == "server_tool_use") && block.ID != "" && block.Name != "")
 	st.generated = st.generated || block.Signature != ""
+	st.signedThinking = st.signedThinking || (block.Type == "thinking" && block.Signature != "")
 }
 
 // The initial output counter is provisional. The Messages protocol completes
@@ -330,7 +336,7 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 			errType: "stream_incomplete",
 			message: "upstream stream ended without a terminal event",
 		}
-	case !st.sawMessageStart || (!st.semanticContent && st.stopReason != "end_turn"):
+	case !st.sawMessageStart || (!st.semanticContent && !st.signedThinking && st.stopReason != "end_turn"):
 		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing semantic content"), errType: "stream_protocol_error", message: "upstream stream ended without semantic content"}
 	case !st.inputUsageSeen || !st.outputUsageSeen:
 		return &anthropicCompatStreamFailure{err: errors.New("stream usage incomplete: missing usage fields"), errType: "usage_incomplete", message: "upstream stream ended without complete usage"}
@@ -346,7 +352,7 @@ func (st *anthropicCompatStream) finishFailure(c *gin.Context, writerSizeBeforeS
 	isSSEError := errors.As(failure.err, &sseErr)
 	clientDisconnected := result.ClientDisconnect
 	wroteFailure := false
-	if !clientDisconnected && (!isSSEError || c.Writer.Size() != writerSizeBeforeStream || st.usageSeen || st.generated || st.semanticContent) {
+	if !clientDisconnected && (!isSSEError || c.Writer.Size() != writerSizeBeforeStream || st.usageSeen || st.generated || st.semanticContent || st.signedThinking) {
 		writeFailure()
 		wroteFailure = true
 	}
@@ -378,11 +384,12 @@ func (st *anthropicCompatStream) finishBuffered(c *gin.Context, failure *anthrop
 			render(c, http.StatusForbidden, "permission_error", failure.message)
 			return result, fmt.Errorf("upstream safety rejection: %s", failure.message)
 		}
-		if !st.usageSeen && !st.generated && !st.semanticContent {
+		if !st.usageSeen && !st.generated && !st.semanticContent && !st.signedThinking {
 			return nil, rejected
 		}
 	}
-	render(c, http.StatusBadGateway, failure.errType, failure.message)
+	errType, message := clientFacingUpstreamErrorPayload(failure.errType, failure.message, extractCompatFailurePayload(failure.err))
+	render(c, http.StatusBadGateway, errType, message)
 	return result, failure.err
 }
 
@@ -425,10 +432,11 @@ func anthropicBufferedWriteFailure(c *gin.Context, stream *anthropicCompatStream
 // writeAnthropicCompatCCStreamFailure 向 Chat Completions 流写出终止错误帧，
 // 并标记响应已提交，handler 不再追加兜底错误。
 func writeAnthropicCompatCCStreamFailure(c *gin.Context, failure *anthropicCompatStreamFailure) {
+	errType, message := clientFacingUpstreamErrorPayload(failure.errType, failure.message, extractCompatFailurePayload(failure.err))
 	payload, _ := json.Marshal(map[string]any{
 		"error": map[string]string{
-			"type":    failure.errType,
-			"message": failure.message,
+			"type":    errType,
+			"message": message,
 		},
 	})
 	commitAnthropicCompatStreamFailure(c, failure, "data: "+string(payload)+"\n\n")
@@ -442,6 +450,7 @@ func writeAnthropicCompatResponsesStreamFailure(c *gin.Context, state *apicompat
 	if responseID == "" {
 		responseID = "resp_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	}
+	errType, message := clientFacingUpstreamErrorPayload(failure.errType, failure.message, extractCompatFailurePayload(failure.err))
 	evt := apicompat.ResponsesStreamEvent{
 		Type:           "response.failed",
 		SequenceNumber: state.SequenceNumber,
@@ -452,7 +461,7 @@ func writeAnthropicCompatResponsesStreamFailure(c *gin.Context, state *apicompat
 			Model:     state.Model,
 			Status:    "failed",
 			Output:    []apicompat.ResponsesOutput{},
-			Error:     &apicompat.ResponsesError{Code: failure.errType, Message: failure.message},
+			Error:     &apicompat.ResponsesError{Code: errType, Message: message},
 		},
 	}
 	state.SequenceNumber++

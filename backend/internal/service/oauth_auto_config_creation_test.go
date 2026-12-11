@@ -193,7 +193,7 @@ func TestNativeDefaultsManagedMarkersOnOrdinaryEdits(t *testing.T) {
 func TestGenericAccountCreateCannotImportNativeDefaultsOwnership(t *testing.T) {
 	repo := &longContextBillingRepoStub{}
 	extra := map[string]any{"openai_account_defaults_revision": "forged", nativeOAuthAccountDefaultsIdentityKey: "forged", "custom": true}
-	a, err := NewAccountService(repo, nil).Create(context.Background(), CreateAccountRequest{Name: "generic", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "fixture"}, Extra: extra})
+	a, err := NewAccountService(repo, nil, nil).Create(context.Background(), CreateAccountRequest{Name: "generic", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "fixture"}, Extra: extra})
 	require.NoError(t, err)
 	require.NotContains(t, a.Extra, "openai_account_defaults_revision")
 	require.NotContains(t, a.Extra, nativeOAuthAccountDefaultsIdentityKey)

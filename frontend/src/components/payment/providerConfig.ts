@@ -66,6 +66,8 @@ export const BEPUSDT_TRADE_TYPES: TypeOption[] = [
 
 /** Maps provider key → available payment types. */
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
+  binance_pay: ['binance_pay'],
+  okx_pay: ['okx_pay'],
   bepusdt: BEPUSDT_TRADE_TYPES.map(method => method.value),
   easypay: ['alipay', 'wxpay'],
   alipay: ['alipay'],
@@ -80,7 +82,7 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
 export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
 
 /** Fixed display order for user-facing payment methods */
-export const METHOD_ORDER = ['alipay', 'alipay_direct', 'gelv_alipay', 'wxpay', 'wxpay_direct', 'gelv', 'squarespace', 'stripe', 'airwallex', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
+export const METHOD_ORDER = ['alipay', 'alipay_direct', 'gelv_alipay', 'wxpay', 'wxpay_direct', 'gelv', 'squarespace', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 
 // These providers settle the signed retail quote, which already includes its fees.
 export function supportsProviderFees(providerKey: string): boolean {
@@ -173,6 +175,24 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'partnerId', label: 'Partner ID', sensitive: false },
     { key: 'partnerSecret', label: 'Partner Secret', sensitive: true },
     { key: 'productIds', label: '', labelKey: 'gelv.productIds', hintKey: 'gelv.sharedProducts', sensitive: false },
+  ],
+  okx_pay: [
+    { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.okxTimeoutHint' },
+    { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
+    { key: 'apiKey', label: 'API Key', sensitive: true },
+    { key: 'secretKey', label: 'API Secret', sensitive: true },
+    { key: 'passphrase', label: 'API Passphrase', sensitive: true },
+    { key: 'receiverId', label: 'OKX UID', sensitive: false },
+    { key: 'proxyUrl', label: '', sensitive: true, optional: true, clearable: true, hintKey: 'admin.settings.payment.okxProxyHint' },
+  ],
+  binance_pay: [
+    { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.binanceTimeoutHint' },
+    { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
+    { key: 'apiKey', label: 'API Key', sensitive: true },
+    { key: 'secretKey', label: 'API Secret', sensitive: true },
+    { key: 'proxyUrl', label: '', sensitive: true, optional: true, clearable: true, hintKey: 'admin.settings.payment.binanceProxyHint' },
+    { key: 'receiverId', label: 'Binance UID', sensitive: false },
+    { key: 'receiveLink', label: '', sensitive: false, optional: true, hintKey: 'admin.settings.payment.binanceReceiveHint' },
   ],
   bepusdt: [
     { key: 'mode', label: '', sensitive: false, defaultValue: 'embedded' },

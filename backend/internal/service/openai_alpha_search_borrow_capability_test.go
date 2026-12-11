@@ -93,12 +93,8 @@ func TestAlphaSearchBorrowCapabilityUsesActualChannelAndAccountMapping(t *testin
 
 func TestAlphaSearchBorrowFixKeepsResponsesAndNativeEndpointCapabilities(t *testing.T) {
 	svc, account, group := alphaBorrowSchedulerFixture(t, false, true)
-	selection, _, err := svc.SelectAccountWithSchedulerForCapability(t.Context(), &group, "", "alpha-sticky", "gpt-6-astra", nil, OpenAIUpstreamTransportHTTPSSE, OpenAIEndpointCapabilityResponses, false, false, false)
-	require.NoError(t, err)
-	require.Equal(t, account.ID, selection.Account.ID)
-	if selection.ReleaseFunc != nil {
-		selection.ReleaseFunc()
-	}
+	_, _, err := svc.SelectAccountWithSchedulerForCapability(t.Context(), &group, "", "alpha-sticky", "gpt-6-astra", nil, OpenAIUpstreamTransportHTTPSSE, OpenAIEndpointCapabilityResponses, false, false, false)
+	require.ErrorIs(t, err, ErrNoAvailableAccounts)
 	for _, kind := range []string{AccountTypeOAuth, AccountTypeAPIKey} {
 		native := &Account{Platform: PlatformOpenAI, Type: kind}
 		require.True(t, accountSupportsOpenAICapabilitiesForRequest(native, "gpt-6-astra", OpenAIEndpointCapabilityAlphaSearch, ""))
@@ -114,7 +110,7 @@ func TestAlphaSearchBorrowFixKeepsResponsesAndNativeEndpointCapabilities(t *test
 	request, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, chatgptCodexAlphaSearchURL, strings.NewReader(`{"model":"gpt-6-astra"}`))
 	request.Header.Set("Authorization", "Bearer "+account.GetOpenAIAccessToken())
 	_, err = svc.admitOpenAIHTTPRequest(request, account)
-	require.ErrorContains(t, err, "gateway_borrow_endpoint_unavailable")
+	require.ErrorContains(t, err, "gateway_borrow_retired")
 }
 
 func TestAlphaSearchMappedForwardModelControlsStickyEligibility(t *testing.T) {

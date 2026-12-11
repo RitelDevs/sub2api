@@ -1,5 +1,17 @@
 export default {
   dashboard: {
+    unknownServerTimezone: '伺服器端統計時區（未知）',
+    retryLoad: '重試',
+    summaryPeriod: "今日摘要：{timezone} 的自然日（非滾動 24 小時）",
+    rangePeriod: "趨勢與最近記錄：所選日期的自然日 · {timezone}",
+    snapshotUpdated: "摘要更新於 {time}",
+    snapshotPending: "摘要尚未載入",
+    summaryLoadError: "摘要載入失敗，請重試。",
+    retainedSnapshot: "目前保留上次成功的數據。",
+    quotaLoadError: "平台額度載入失敗，請重試。",
+    chartsLoadError: "趨勢和模型統計載入失敗，請重試。",
+    recentLoadError: "最近記錄載入失敗，請重試。",
+
     title: '儀表盤',
     welcomeMessage: '歡迎回來！這是您帳戶的概覽。',
     balance: '餘額',
@@ -143,8 +155,16 @@ export default {
     nameLabel: '名稱',
     namePlaceholder: '我的 API 密鑰',
     groupLabel: '分組',
+    singleGroupHint: '站點已關閉多分組，只使用主分組。已有額外綁定會保留，重新開啟後恢復。',
     additionalGroups: '同時使用其他分組',
-    multiGroupHint: '每次請求自動選擇可用且倍率較低的分組，並按實際使用分組計費。最多選擇 20 個分組。',
+    groupPlatformFilter: '平台篩選',
+    allGroupPlatforms: '全部平台',
+    groupRateSort: '倍率排序',
+    groupDefaultOrder: '預設排序',
+    groupRateAscending: '倍率從低到高',
+    groupRateDescending: '倍率從高到低',
+    groupSelectionSummary: '顯示 {visible} 個分組 · 已選 {selected}/{max}（含主分組）',
+    multiGroupHint: '每次請求按站點策略選擇可用分組，並按實際使用分組的目前價格計費；各組倍率可能不同。最多選擇 20 個分組。',
     multiGroupCount: '自動分配 · {count} 個分組',
     providerLabel: '廠商',
     providers: {
@@ -198,6 +218,7 @@ export default {
       macLinux: 'macOS / Linux',
       windows: 'Windows',
       importCatalog: '同時導入當前 API Key 的模型目錄',
+      noCatalog: '不使用自定義目錄',
       importCatalogHint: '預設關閉。開啟後會獲取當前 Key 可用模型，並一併生成 codex-models.json。',
       importCatalogLoading: '正在獲取模型目錄…',
       importCatalogReady: '模型目錄已準備好，共 {count} 個模型。',
@@ -209,8 +230,7 @@ export default {
       downloadSuccessMessage: '腳本已下載，請運行腳本完成 Codex 配置；看到配置成功提示後重啟 Codex。',
       errorMessage: '操作未完成，請重試或檢查瀏覽器的剪貼板和下載權限。',
       runTitle: '運行方式',
-      windowsRun: '下載 .cmd 文件後雙擊運行，無需安裝額外包。確認系統彈窗或終端結果後按任意鍵關閉窗口；配置成功後完全退出並重啟 Codex。',
-      "noCatalog": "不使用自定義目錄",
+      windowsRun: '下載 .cmd 檔案後雙擊運行，無需安裝額外包。確認系統彈窗或終端機結果後按任意鍵關閉視窗；設定成功後完全退出並重啟 Codex。',
     },
     useKeyModal: {
       title: '使用 API 密鑰',
@@ -331,6 +351,8 @@ export default {
     customKeyInvalidChars: '自定義密鑰只能包含字母、數字、下劃線和連字符',
     customKeyRequired: '請輸入自定義密鑰',
     ipRestriction: 'IP 限制',
+    forceOpenAIFast: '強制 Fast（OpenAI）',
+    forceOpenAIFastHint: 'Fast 可能增加費用，仍受管理員策略限制。',
     ipWhitelist: 'IP 白名單',
     ipWhitelistPlaceholder: '192.168.1.100\n10.0.0.0/8',
     ipWhitelistHint: '每行一個 IP 或 CIDR，設定後僅允許這些 IP 使用此密鑰',
@@ -343,6 +365,11 @@ export default {
     ccsClientSelect: {
       title: '選擇用戶端',
       description: '請選擇您要導入到 CC-Switch 的用戶端類型：',
+      transportTitle: '選擇 Codex 傳輸方式',
+      codexHttp: 'Codex CLI (HTTP)',
+      codexHttpDesc: '使用 HTTP 流式傳輸',
+      codexWebSocket: 'Codex CLI (WebSocket)',
+      codexWebSocketDesc: '需要網關及所用反向代理支援 WebSocket',
       claudeCode: 'Claude Code',
       claudeCodeDesc: '導入為 Claude Code 配置',
       geminiCli: 'Gemini CLI',
@@ -390,16 +417,38 @@ export default {
       quota_exhausted: '額度耗盡',
       expired: '已過期'
     },
-    "forceOpenAIFast": "強制 Fast（OpenAI）",
-    "forceOpenAIFastHint": "Fast 可能增加費用，仍受管理員策略限制。",
-    "singleGroupHint": '站點已關閉多分組，只使用主分組。已有額外綁定會保留，重新開啟後恢復。',
   },
 
   // Usage
   usage: {
+    troubleshooting: {
+      retry: '重試',
+      title: '用量與自助排障',
+      billing: '實際費用是本次請求按實際分組、倍率和計費方式結算的費用；標準費用用於參考，不等於現金儲值金額。TTFT 為首 Token 延遲，TPS 為輸出速度。',
+      hint: '在用量明細中複製請求 ID；異常時打開「錯誤請求」的詳情，查看解釋、複製排障摘要或聯絡支持。',
+      nextSteps: '下一步排查',
+      requestId: '請求 ID',
+      gatewayRequestId: '網關請求 ID',
+      noRequestId: '未記錄，可提供錯誤記錄編號和時間',
+      copySummary: '複製排障摘要',
+      createTicket: '填寫支援工單',
+      ticketTitle: '請求異常排查',
+      summaryHint: '摘要僅包含記錄編號、請求 ID、時間、模型、分組、狀態碼和分類。請核對後分享，勿附密鑰或對話正文。',
+      errorBilling: '錯誤記錄不能單獨證明扣費情況，斷流前可能已有用量。網關請求 ID 供支援關聯鏈路，可能與用量記錄 ID 不同；請結合時間、模型和分組核對實際費用。',
+      disconnected: '499 表示請求連接提前結束，可能涉及主動取消、用戶端逾時或網絡/代理中斷。僅憑狀態碼無法確定責任；請核對用戶端取消記錄和逾時設定。重試前先確認上次請求是否已產生結果或費用。',
+      transport: '連接在傳輸期間中斷；即使 HTTP 為 200，也不代表流式請求成功完成。請保留用戶端最後事件與發生時間，通過請求 ID 聯絡支援核對鏈路。',
+      quota: '記錄分類為額度問題。請檢查餘額、Key 限額及分組訂閱；若額度仍可用，附摘要聯絡支援核對。',
+      auth: '記錄分類為鑑權問題。請檢查 Key 是否有效、用戶端位址和權限；不要在工單中粘貼完整 Key。',
+      invalid: '記錄分類為請求參數問題。請檢查模型名稱、介面協定和參數；如仍失敗，提供不含對話正文的最小複現條件。',
+      rateLimit: '請求受到頻率或並行限制。請檢查用戶端並行與重試策略，按返回的等待提示降低頻率；不要立即並行重放請求。',
+      unknown: '保留記錄中的分類、狀態和錯誤資息。僅憑狀態碼無法確認故障歸屬；請提供請求 ID 與時間，由支援人員關聯上游、本站和用戶端證據。'
+    },
+
     title: '使用記錄',
     description: '查看和分析您的 API 使用歷史',
     costDetails: '費用明細',
+    imageSafetyRejected: '生成失敗 · 安全審核拒絕',
+    imageGenerationFailed: '生成失敗',
     tokenDetails: 'Token 明細',
     cacheTtlOverriddenHint: '快取 TTL Override 已啟用',
     cacheTtlOverriddenLabel: 'TTL 替換',
@@ -440,11 +489,13 @@ export default {
     estimatedTime: '預計剩餘時間：{time}',
     cancelExport: '取消導出',
     exportCancelled: '導出已取消',
+    exportRateLimitedWait: '查詢太頻繁，{seconds} 秒後自動繼續...',
     exporting: '導出中...',
     preparingExport: '正在準備導出...',
     model: '模型',
     requestedModel: '請求',
     upstreamModel: '上游',
+    responseModel: '實際回應模型',
 	  sentUpstreamModel: '發往上游',
 	  upstreamResponseModel: '上游響應',
 	  upstreamModelMismatch: '上游響應模型不一致',
@@ -534,6 +585,7 @@ export default {
     original: '原始',
     billed: '計費',
     noRecords: '未找到使用記錄，請嘗試調整篩選條件。',
+    statsUnavailable: '用量統計暫不可用',
     failedToLoad: '載入使用記錄失敗',
     noDataToExport: '沒有可導出的數據',
     exportSuccess: '使用數據導出成功',
@@ -559,6 +611,8 @@ export default {
     },
     tabs: { usage: '用量明細', errors: '錯誤請求', ranking: '用戶排行' },
     errors: {
+      status499Badge: '499 · 連接提前結束',
+      status499Label: '連接提前結束，請結合取消、逾時及鏈路記錄排查。',
       peerReset: '上游連接被對端重置（{protocol}）。內容可能不完整，請勿自動重試同一請求。',
       http200StreamFailure: '200 — 響應頭發送後流失敗',
 
@@ -585,9 +639,6 @@ export default {
         loadFailed: '載入詳情失敗，請稍後重試',
       },
     },
-    "exportRateLimitedWait": "查詢太頻繁，{seconds} 秒後自動繼續...",
-    "responseModel": '實際響應模型',
-    statsUnavailable: '用量統計暫不可用',
   },
 
   // Shared keys for channel monitor (admin + user views)
@@ -609,7 +660,8 @@ export default {
       zhipu: '智譜 GLM',
       deepseek: 'DeepSeek',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode'
+      opencode_go: 'OpenCode',
+      ollama_cloud: 'Ollama Cloud'
     },
     // 检查模式（监控条目的工作方式）
     checkMode: {
@@ -617,7 +669,7 @@ export default {
       quota: '配額',
       quota_probe: '探活 + 配額'
     },
-    // 配额快照展示（MonitorQuotaView，管理端与用户端共用）
+    // 配额快照展示（MonitorQuotaView，管理端与用戶端共用）
     quota: {
       unavailable: '配額資訊不可用',
       windows: {
@@ -821,6 +873,13 @@ export default {
     loadFailed: '載入模型廣場失敗',
     noSearchResult: '沒有匹配的模型',
     anonymousHint: '登入後可查看你的專屬分組與專屬倍率',
+    currency: {
+      customerLabel: '客戶參考價：{currency}（折後）', credits: '站內額度',
+      reference: '展示參考匯率：1 USD = {rate} CNY',
+      explanation: '站內額度參考價值：1 額度 = {value} {currency}。用戶價與官方參考價的幣種由站點設定，官方價可按平台／模型不同；以金額符號和欄標題為準。參考換算不改變實際扣費，也不代表儲值優惠後的成本。',
+      unavailable: '暫未取得換算設定：客戶價顯示站內額度，官方參考價顯示美元。',
+      minimumCharge: '單次最低 {amount}',
+    },
     filters: {
       platformLabel: '平台',
       groupLabel: '分組',
@@ -841,6 +900,7 @@ export default {
     },
     table: {
       model: '模型',
+      copyModelId: '複製模型 ID {model}',
       input: '輸入',
       output: '輸出',
       cache: '快取',
@@ -859,29 +919,31 @@ export default {
       timePricingRowHintPeak: '；本行價格未含高峯倍率，與高峯時段 {window} 重疊的部分實付再乘 ×{multiplier}',
       timePricingWeekdays: '工作日',
       timePricingRateHint: '生效倍率 {rate} × 時段倍率 {multiplier}',
+      separatePricing: '單獨定價',
+      basePriceMultiplierBasis: '相對預設基價 · 已計入折後價',
+      basePriceMultiplierHint: '標籤為本站模型基價 ÷ 模型預設計費基價（幣種換算前），不是分組倍率或相對人民幣官方價的倍數。輸入、輸出和快取分別計算；範圍表示不同上下文檔位。客戶參考價已包含對應基價及分組/專屬、分時倍率，無需再次相乘。服務檔位與推理強度另按對應規則計費。',
+      basePriceFields: {
+        input_price: '輸入',
+        output_price: '輸出',
+        cache_read_price: '快取讀',
+        cache_write_price: '快取寫',
+        cache_write_1h_price: '快取寫 1h',
+        cache_write_12h_price: '快取寫 12h'
+      },
       paidPrice: "客戶參考價（折後）",
       officialPrice: '官方價格',
       rate: '折扣倍率',
-      unitPerMillion: "/ 1M token",
+      unitPerMillion: '/ 1M token',
       perUnitSecond: '/ 秒',
       perSecond: '按秒計費',
       perUnitRequest: '/ 次',
       perUnitImage: '/ 張',
       perRequest: '按次計費',
       perImage: '按圖片計費',
-      "copyModelId": "複製模型 ID {model}",
     },
     nav: {
       login: '登入',
       backToDashboard: '回到後台'
-    },
-    "currency": {
-      "customerLabel": "客戶參考價：{currency}（折後）",
-      "credits": "站內額度",
-      "reference": "展示參考匯率：1 USD = {rate} CNY",
-      "explanation": "站內額度參考價值：1 額度 = {value} {currency}。客戶價與官方參考價的幣種由站點設置，官方價可按平台／模型不同；以金額符號和列標題為準。參考換算不改變實際扣費，也不代表充值優惠後的成本。",
-      "unavailable": "暫未取得換算配置：客戶價顯示站內額度，官方參考價顯示美元。",
-      "minimumCharge": "單次最低 {amount}"
     },
   },
 
@@ -936,6 +998,26 @@ export default {
       line3: '返利額度可隨時轉入帳戶餘額。',
       line4: '新產生的返利需要經過凍結期後才能提現。'
     }
+  },
+
+  agentReseller: {
+    loadMore: '載入更早流水',
+    admin: {
+      confirmSettle: '請先完成站外結算，再登記本週期的待結算流水；同週期重試只回讀原登記。此操作不會自動打款。',
+      title: '代理商與訊費分潤', description: '管理代理商、每組進貨倍率、餘額消費分潤和線下結算。', search: '搜尋用戶電郵或名稱', agent: '代理商', customer: '普通用戶', empty: '沒有匹配用戶', selectAgent: '選擇用戶以管理代理設定', agentEnabled: '代理商身份',
+      groupsTitle: '授權分組價格', groupsHint: '只授權標準餘額分組。進貨倍率由平台設定，賣出倍率由代理商編輯。', chooseGroup: '選擇標準分組', purchaseMultiplier: '進貨倍率', sellMultiplier: '賣出倍率', assignGroup: '授權分組', group: '分組', status: '狀態', enabled: '啟用', disabled: '停用', enable: '啟用', disable: '停用', noGroups: '尚未授權分組',
+      ledgerTitle: '消費分潤流水', totals: '累計 {commission} · 待結算 {pending} · 已結算 {settled}', from: '開始時間', to: '結束時間', settle: '登記線下結算', settledResult: '已登記結算 {amount}，共 {count} 條', time: '時間', customerCharge: '客戶扣費', purchaseAmount: '進貨額', commission: '分潤', pending: '待結算', settled: '已結算', reversal: '衝銷', reverse: '登記衝銷', reversed: '已衝銷', confirmReverse: '確認登記這筆消費分潤衝銷？這不會自動退款給客戶。', noLedger: '尚無消費流水'
+    },
+    title: '代理商消費分潤',
+    description: '為邀請客戶設定已有分組的賣出倍率，查看餘額消費分潤。',
+    total: '累計分潤',
+    pending: '待結算',
+    settled: '已結算',
+    group: '分組', purchase: '進貨倍率', sell: '賣出倍率', customerCharge: '客戶扣費', profit: '分潤',
+    time: '時間', customer: '客戶', status: '狀態', reversal: '衝銷',
+    noGroups: '暫無可調價分組', noLedger: '暫無消費流水',
+    formula: '客戶扣費 = 原分組費用 × 賣出倍率；代理商分潤 = 客戶扣費 − 原分組費用 × 進貨倍率。',
+    saved: '賣出倍率已儲存', loadFailed: '載入代理商資料失敗', saveFailed: '儲存賣出倍率失敗'
   },
 
   // Redeem
@@ -1161,6 +1243,7 @@ export default {
       providers: {
         email: '電郵',
         linuxdo: 'LinuxDo',
+        qq: 'QQ 登入',
         dingtalk: '釘釘',
         oidc: '{providerName}',
         wechat: '微信',

@@ -91,7 +91,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if len(key.ConfiguredGroupIDs()) < 2 || isMultiGroupBillingInfoRequest(c, key) || IsGatewayUsagePath(c.Request.URL.Path) || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) {
 		return key, nil
 	}
-	toolsRoute := service.IsDeepseekToolsRoute(c.FullPath())
+	toolsRoute := service.IsDeepseekToolsRoute(c.FullPath()) || service.IsDeepseekToolsRoute(c.Request.URL.Path)
 	var models []string
 	var body []byte
 	if model := groupModelAllowlistModelFromParams(c); model != "" {
@@ -141,6 +141,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	readToolPolicyBody := isDeepseekJSONToolRequest(c)
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
+		if (path == "/v1/tools/search" || path == "/v1/tools/fetch") && group.Platform != service.PlatformDeepseek {
+			return false
+		}
 		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
 			return false
 		}
@@ -250,7 +253,15 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 			}
 		}
 	} else {
+		// Group routing uses explicit identities, independently of account sticky keys.
+		var routeRequest *service.GroupRouteRequest
+		ctx, routeRequest = service.WithGroupRouteRequest(ctx, service.ExtractOpenAIClientSessionID(c, body), c.FullPath()+":"+c.Request.Method+":"+gjson.GetBytes(body, "service_tier").String())
+		routeRequest.PreserveOwner = gjson.GetBytes(body, "previous_response_id").String() != "" || strings.HasPrefix(path, "/v1/files")
 		selected, err = keys.SelectRequestGroup(ctx, key, models, kind, subscriptions, accepts, checkBilling)
+		if err == nil {
+			c.Set("api_key.group_route_request", routeRequest)
+			c.Request = c.Request.WithContext(ctx)
+		}
 	}
 	if c.IsAborted() {
 		return nil, nil

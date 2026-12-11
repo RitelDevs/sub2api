@@ -44,20 +44,23 @@ func TestExcelBPSCooldownAfterProxyAcquisitionPreventsSend(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
 			resp, lease, _, err := svc.doExcelBPSRequest(context.Background(), c, account, "test", body, "synthetic", "synthetic", acquire, guard)
-			var cooldown *ExcelBPSCooldownError
-			require.ErrorAs(t, err, &cooldown)
 			require.Nil(t, resp)
 			require.Nil(t, lease)
-			wantCalls := 0
 			if retry {
-				wantCalls = 1
+				var opErr *net.OpError
+				require.ErrorAs(t, err, &opErr, "transport failures must fail loudly without re-acquiring or replaying")
+				require.Equal(t, 1, calls)
+				require.Equal(t, 1, acquired)
+				require.Equal(t, 1, leases[0].releases)
+				require.Equal(t, 1, leases[0].failures)
+			} else {
+				var cooldown *ExcelBPSCooldownError
+				require.ErrorAs(t, err, &cooldown)
+				require.Zero(t, calls)
+				require.Equal(t, 1, acquired)
+				require.Equal(t, 1, leases[0].releases)
+				require.Zero(t, leases[0].failures, "a local quota guard must not penalize the proxy")
 			}
-			require.Equal(t, wantCalls, calls)
-			require.Equal(t, wantCalls+1, acquired)
-			for _, lease := range leases {
-				require.Equal(t, 1, lease.releases)
-			}
-			require.Zero(t, leases[len(leases)-1].failures, "a local quota guard must not penalize the proxy")
 		})
 	}
 }

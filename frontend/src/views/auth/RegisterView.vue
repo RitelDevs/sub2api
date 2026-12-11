@@ -592,7 +592,7 @@ onMounted(async () => {
     emailVerifyEnabled.value = settings.email_verify_enabled
     promoCodeEnabled.value = settings.promo_code_enabled
     invitationCodeEnabled.value = settings.invitation_code_enabled
-    affiliateEnabled.value = settings.affiliate_enabled
+    affiliateEnabled.value = settings.affiliate_enabled || settings.agent_reseller_enabled === true
     affiliateSignupBonus.value = settings.affiliate_signup_bonus || 0
     turnstileEnabled.value = settings.turnstile_enabled
     turnstileSiteKey.value = settings.turnstile_site_key || ''

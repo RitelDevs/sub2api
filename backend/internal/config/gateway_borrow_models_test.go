@@ -10,16 +10,17 @@ func TestGatewayBorrowAutomaticScopesAndLegacyDefaults(t *testing.T) {
 	require.NoError(t, legacy.Validate())
 	require.True(t, legacy.TargetRequiresModel(2, "gpt-6-astra"))
 	require.False(t, legacy.TargetRequiresModel(2, "gpt-6.1-sol"))
-	auto := AstraRoutingSettings{AutoQuality: true, CookiePool: CodexGatewayPinConfig{Enabled: true, Models: []string{"gpt-6-astra", "gpt-6.1-sol"}, TargetAccountIDs: []int64{2}, TargetModels: map[string][]string{"2": {"gpt-6.1-sol"}}}}
+	auto := AstraRoutingSettings{AutoQuality: true, CookiePool: CodexGatewayPinConfig{Enabled: true, Models: []string{"gpt-6-astra", "gpt-6.1-sol"}, TargetAccountIDs: []int64{2}, TargetModels: map[string][]string{"2": {"gpt-6.1-sol"}}}, SchedulingGroupIDs: []int64{10}, WSSession: CodexWSAnchorConfig{AccountIDs: []int64{2}}}
 	resolved, err := ResolveAstraDependencies(auto)
-	require.NoError(t, err, "empty healthy-source pool is valid configuration but failclosed at dispatch")
-	require.True(t, resolved.CookiePool.TargetRequiresModel(2, "gpt-6-sol"))
-	require.False(t, resolved.CookiePool.TargetRequiresModel(2, "gpt-6-astra"))
-	auto.CookiePool.TargetModels["2"][0] = "gpt-6-astra"
-	require.Equal(t, []string{"gpt-6.1-sol"}, resolved.CookiePool.TargetModels["2"], "detached configuration cannot inherit caller slice mutations")
-	resolved.CookiePool.Models = []string{"gpt-6-luna"}
-	require.Error(t, resolved.Validate())
-	resolved.CookiePool.Models = []string{"gpt-6-astra", "gpt-6.1-sol"}
-	resolved.CookiePool.SourceAccountIDs = []int64{2}
-	require.Error(t, resolved.Validate(), "empty-source compatibility must not allow overlapping donor/target IDs")
+	require.NoError(t, err)
+	require.Empty(t, resolved.CookiePool.TargetAccountIDs, "retired cross-account cookie pool settings are cleared")
+	auto.SchedulingGroupIDs[0] = 99
+	auto.WSSession.AccountIDs[0] = 99
+	require.Equal(t, []int64{10}, resolved.SchedulingGroupIDs, "detached configuration cannot inherit caller slice mutations")
+	require.Equal(t, []int64{2}, resolved.WSSession.AccountIDs, "detached configuration cannot inherit caller slice mutations")
+	legacy.Models = []string{"gpt-6-luna"}
+	require.Error(t, legacy.Validate())
+	legacy.Models = []string{"gpt-6-astra", "gpt-6.1-sol"}
+	legacy.SourceAccountIDs = []int64{2}
+	require.Error(t, legacy.Validate(), "empty-source compatibility must not allow overlapping donor/target IDs")
 }

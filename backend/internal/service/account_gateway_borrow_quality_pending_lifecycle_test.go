@@ -27,7 +27,7 @@ func TestInitialQualityAdminCreationAndReauthorization(t *testing.T) {
 
 func TestInitialQualityAccountServiceCreationAndUpdate(t *testing.T) {
 	repo := &longContextBillingRepoStub{}
-	svc := NewAccountService(repo, nil)
+	svc := NewAccountService(repo, nil, nil)
 	a, err := svc.Create(context.Background(), CreateAccountRequest{Name: "pending", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "test"}})
 	require.NoError(t, err)
 	require.Equal(t, true, a.Extra[GatewayBorrowAccountQualityPendingKey])

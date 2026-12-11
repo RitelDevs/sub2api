@@ -38,7 +38,7 @@ func TestOAuthImage26NativeOptionsAndIdentity(t *testing.T) {
 			require.NotContains(t, rec.Body.String(), `"model":"gpt-image-2.6`)
 		})
 	}
-	require.False(t, usesCodexDirectImages("gpt-image-2.6"))
+	require.False(t, usesCodexDirectImages("gpt-image-2.9"))
 	require.Equal(t, "image/svg+xml", openAIImageOutputMIMEType("svg"))
 	require.Equal(t, "image/gif", openAIImageOutputMIMEType("gif"))
 }
@@ -87,10 +87,7 @@ func TestImage26MultipartAndCapabilities(t *testing.T) {
 	require.Equal(t, "medium", parsed.Complexity)
 	require.Equal(t, 3, *parsed.FrameCount)
 	require.True(t, parsed.HasMarkup)
-	err = ValidateOpenAIImagesRequestCapabilities(directImagesTestAccount(), parsed, "")
-	var invalid *OpenAIImagesRequestValidationError
-	require.ErrorAs(t, err, &invalid)
-	require.Equal(t, "markup", invalid.Param)
+	require.NoError(t, ValidateOpenAIImagesRequestCapabilities(directImagesTestAccount(), parsed, ""))
 	api := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
 	require.NoError(t, ValidateOpenAIImagesRequestCapabilities(api, parsed, ""))
 	for _, options := range []string{`"complexity":"max"`, `"output_format":"svg","stream":true`, `"output_format":"svg","n":2`, `"output_format":"gif","frame_count":17`, `"frame_count":2`, `"output_format":"gif","prompt_rewriter":false`} {
@@ -101,7 +98,7 @@ func TestImage26MultipartAndCapabilities(t *testing.T) {
 }
 
 func TestOAuthImage26RejectsMarkupBeforeNetwork(t *testing.T) {
-	body := []byte(`{"model":"gpt-image-2.6-flare","prompt":"edit","images":[{"image_url":"https://example.com/input.png"}],"markup":{"image_url":"https://example.com/markup.png"}}`)
+	body := []byte(`{"model":"gpt-image-2.6-flare","prompt":"edit","images":[{"image_url":"https://example.com/input.png"}],"prompt_rewriter":false}`)
 	c, _ := newOpenAIImagesTestContext(t, body)
 	c.Request.URL.Path = openAIImagesEditsEndpoint
 	calls := 0
@@ -115,7 +112,7 @@ func TestOAuthImage26RejectsMarkupBeforeNetwork(t *testing.T) {
 	_, err = svc.ForwardImages(context.Background(), c, directImagesTestAccount(), body, parsed, "")
 	var invalid *OpenAIImagesRequestValidationError
 	require.ErrorAs(t, err, &invalid)
-	require.Equal(t, "markup", invalid.Param)
+	require.Equal(t, "prompt_rewriter", invalid.Param)
 	require.Zero(t, calls)
 }
 

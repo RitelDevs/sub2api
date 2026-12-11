@@ -61,7 +61,7 @@ func TestBalanceNotifyAttempt_CrossInstanceSingleWinner(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			svc.sendBalanceLowEmails([]string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "")
+			svc.sendBalanceLowEmails(context.Background(), []string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "", "")
 		}()
 	}
 	close(start)
@@ -89,7 +89,7 @@ func TestBalanceNotifyAttempt_UnknownOutcomeOrMarkerFailureNeverResends(t *testi
 				// A new service has no in-memory cooldown/dedup state: only the durable
 				// claim can keep a restart or another process from resending.
 				svc := &BalanceNotifyService{settingRepo: repo, emailService: mail}
-				svc.sendBalanceLowEmails([]string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "")
+				svc.sendBalanceLowEmails(context.Background(), []string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "", "")
 			}
 			require.Equal(t, int32(1), mail.calls.Load())
 			key, attempt := balanceClaimKeys("user@example.invalid")
@@ -106,13 +106,13 @@ func TestBalanceNotifyAttempt_OnlyCertifiedUnsentMayRetry(t *testing.T) {
 	repo := newNotificationEmailMemorySettingRepo()
 	mail := &balanceClaimMail{err: emailDefinitelyNotSent(errors.New("failed before DATA"))}
 	svc := &BalanceNotifyService{settingRepo: repo, emailService: mail}
-	svc.sendBalanceLowEmails([]string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "")
+	svc.sendBalanceLowEmails(context.Background(), []string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "", "")
 	_, attempt := balanceClaimKeys("user@example.invalid")
 	_, err := repo.GetValue(context.Background(), attempt)
 	require.ErrorIs(t, err, ErrSettingNotFound)
 	mail.err = nil
 	svc = &BalanceNotifyService{settingRepo: repo, emailService: mail}
-	svc.sendBalanceLowEmails([]string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "")
+	svc.sendBalanceLowEmails(context.Background(), []string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "", "")
 	require.Equal(t, int32(2), mail.calls.Load())
 }
 
@@ -126,7 +126,7 @@ func TestBalanceNotifyAttempt_UnavailableStoreFailsClosed(t *testing.T) {
 			}
 			mail := &balanceClaimMail{}
 			svc := &BalanceNotifyService{settingRepo: repo, emailService: mail}
-			svc.sendBalanceLowEmails([]string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "")
+			svc.sendBalanceLowEmails(context.Background(), []string{"user@example.invalid"}, 71, "User", "", 0, 10, "site", "", "")
 			require.Zero(t, mail.calls.Load())
 		})
 	}

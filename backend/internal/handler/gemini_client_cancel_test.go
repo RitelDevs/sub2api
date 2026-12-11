@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -42,11 +44,26 @@ type geminiClientCancelFixture struct {
 	ctx            context.Context
 }
 
+func newTestGeminiPricingBillingService(t *testing.T, cfg *config.Config) *service.BillingService {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "model_pricing.json"), []byte(`{
+		"gemini-2.5-flash":{"litellm_provider":"gemini","mode":"chat","input_cost_per_token":0.0000003,"output_cost_per_token":0.0000025},
+		"wire-gemini":{"litellm_provider":"gemini","mode":"chat","input_cost_per_token":0.0000003,"output_cost_per_token":0.0000025}
+	}`), 0o644))
+	pricingCfg := *cfg
+	pricingCfg.Pricing.DataDir = dir
+	pricingCfg.Pricing.UpdateIntervalHours = 100000
+	pricing := service.NewPricingService(&pricingCfg, nil)
+	require.NoError(t, pricing.Initialize())
+	return service.NewBillingService(cfg, pricing)
+}
+
 func newGeminiClientCancelFixture(t *testing.T) *geminiClientCancelFixture {
 	t.Helper()
 	groupID := int64(9200)
 	accountID := int64(9201)
-	group := &service.Group{ID: groupID, Hydrated: true, Platform: service.PlatformGemini, Status: service.StatusActive}
+	group := &service.Group{ID: groupID, Hydrated: true, Platform: service.PlatformGemini, Status: service.StatusActive, RateMultiplier: 1}
 	account := &service.Account{
 		ID:            accountID,
 		Platform:      service.PlatformGemini,
@@ -59,8 +76,31 @@ func newGeminiClientCancelFixture(t *testing.T) *geminiClientCancelFixture {
 		AccountGroups: []service.AccountGroup{{AccountID: accountID, GroupID: groupID}},
 	}
 	schedulerCache := &bucketRecordingSchedulerCache{fakeSchedulerCache: &fakeSchedulerCache{accounts: []*service.Account{account}}}
-	h, cleanup := newTestGatewayHandlerWithSchedulerCache(t, group, schedulerCache)
-	t.Cleanup(cleanup)
+	schedulerSnapshot := service.NewSchedulerSnapshotService(schedulerCache, nil, nil, nil, nil)
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	billing := newTestGeminiPricingBillingService(t, cfg)
+	gwSvc := service.NewGatewayService(
+		nil,
+		&fakeGroupRepo{group: group},
+		nil, nil, nil, nil, nil, nil,
+		cfg,
+		schedulerSnapshot,
+		nil,
+		billing,
+		nil, nil, nil, nil,
+		&service.DeferredService{},
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	billingCacheSvc := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billingCacheSvc.Stop)
+	concurrencySvc := service.NewConcurrencyService(&fakeConcurrencyCache{})
+	h := &GatewayHandler{
+		gatewayService:           gwSvc,
+		billingCacheService:      billingCacheSvc,
+		concurrencyHelper:        NewConcurrencyHelper(concurrencySvc, SSEPingFormatClaude, 0),
+		maxAccountSwitches:       1,
+		maxAccountSwitchesGemini: 1,
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

@@ -77,7 +77,11 @@ func normalizeOpenAIResponsesOrphanToolOutputs(reqBody map[string]any, input []a
 		// named function outputs without a preceding function call. Preserve
 		// their native type, namespace and output instead of silently dropping
 		// the request that started the turn.
-		if callID == "" && itemType == "function_call_output" && firstNonEmptyString(item["name"]) != "" {
+		if isStandaloneNamedFunctionCallOutput(
+			firstNonEmptyString(item["type"]),
+			callID,
+			firstNonEmptyString(item["name"]),
+		) {
 			continue
 		}
 		if _, matched := contextIDs[callID]; matched {

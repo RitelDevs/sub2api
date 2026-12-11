@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-	"go.uber.org/zap"
 	"reflect"
 	"slices"
 	"time"
+	"go.uber.org/zap"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -33,25 +33,7 @@ func (s *AccountTestService) startAstraAccountScheduling() func() {
 	return func() { cancel(); <-done }
 }
 
-func astraAccountSchedulingReady(settings config.AstraRoutingSettings, snapshot AstraGatewayRuntime, id int64, now time.Time) bool {
-	if !settings.CookiePool.Enabled || snapshot.Revision != settings.Revision {
-		return false
-	}
-	if !slices.Contains(settings.CookiePool.TargetAccountIDs, id) {
-		return false
-	}
-	strict := settings.AutoQuality || settings.AccountScheduling || settings.QualityMode == config.GatewayBorrowAccountQualityMode
-	if !strict && snapshot.RouteExpiresAt != nil && now.Before(*snapshot.RouteExpiresAt) {
-		return true
-	}
-	for _, row := range snapshot.Targets {
-		if row.AccountID == id && row.State == "ready" && (!strict || row.Reason == "target_probe_passed") && row.ExpiresAt != nil && now.Before(*row.ExpiresAt) {
-			return true
-		}
-	}
-	return false
-}
-
+// Self-harvesting publishes into the per-account ticket store.
 func (s *AccountTestService) syncAstraAccountScheduling(ctx context.Context) {
 	settings := s.cfg.AstraRouting(ctx)
 	poolScheduling := settings.TicketPoolScheduling && s.openaiGatewayService != nil && s.openaiGatewayService.openAICodexTicketEnabledContext(ctx)
@@ -120,64 +102,7 @@ func (s *AccountTestService) syncAstraAccountScheduling(ctx context.Context) {
 	}
 }
 
-// Only explicit non-secret fields: no account credentials, cookies, proxy URLs
-// or upstream errors. unchanged states never call this logger.
-func astraSchedulingLogFields(settings config.AstraRoutingSettings, snapshot AstraGatewayRuntime, account *Account, ready bool, now time.Time) []zap.Field {
-	reason := "source_route_unavailable"
-	gateway := ""
-	expiry := snapshot.RouteExpiresAt
-	strict := settings.AutoQuality || settings.AccountScheduling || settings.QualityMode == config.GatewayBorrowAccountQualityMode
-	if strict {
-		expiry = nil
-	}
-	for _, row := range snapshot.Targets {
-		if row.AccountID == account.ID {
-			if expiry == nil {
-				expiry = row.ExpiresAt
-			}
-			if row.Gateway != "" {
-				gateway = row.Gateway
-			}
-			if row.Reason != "" {
-				reason = row.Reason
-			}
-			break
-		}
-	}
-	for _, row := range snapshot.Sources {
-		if row.Active {
-			gateway = row.Gateway
-			break
-		}
-	}
-	if ready {
-		if strict {
-			reason = "target_probe_passed"
-		}
-		if reason == "source_route_unavailable" {
-			reason = "source_route_available"
-		}
-	} else if !settings.CookiePool.Enabled {
-		reason = "cookie_pool_disabled"
-	} else if snapshot.Revision != settings.Revision {
-		reason = "configuration_changed"
-	} else if !account.IsOpenAIOAuthLike() || account.Status != StatusActive || account.ParentAccountID != nil || (account.ExpiresAt != nil && !now.Before(*account.ExpiresAt)) {
-		reason = "account_ineligible"
-	} else if expiry != nil && !now.Before(*expiry) {
-		reason = "route_expired"
-	}
-	remaining := int64(0)
-	fields := []zap.Field{zap.Int64("account_id", account.ID), zap.Bool("previous_schedulable", account.Schedulable), zap.Bool("schedulable", ready), zap.String("reason", reason), zap.String("gateway", gateway), zap.String("revision", settings.Revision), zap.String("trigger", "astra_state_sync")}
-	if expiry != nil {
-		fields = append(fields, zap.Time("route_expires_at", *expiry))
-		if now.Before(*expiry) {
-			remaining = int64(expiry.Sub(now).Seconds())
-		}
-	}
-	return append(fields, zap.Int64("route_remaining_seconds", remaining))
-}
-
-// Both acquisition paths publish into the same per-account ticket store.
+// Self-harvesting publishes into the per-account ticket store.
 // Scheduling only reads admission state; it never probes or borrows a ticket.
 func (s *OpenAIGatewayService) ticketPoolSchedulingIncludes(ctx context.Context, account *Account) bool {
 	if s == nil || account == nil || account.gatewayBorrowPolicyActive() || !isOpenAICodexTicketAccount(account) || openAICodexSkipHarvest(account) {
@@ -191,7 +116,7 @@ func (s *OpenAIGatewayService) ticketPoolSchedulingIncludes(ctx context.Context,
 	return err == nil && scope.includes(account)
 }
 func (s *OpenAIGatewayService) ticketPoolSchedulingReady(account *Account, settings config.AstraRoutingSettings) bool {
-	if account == nil || account.gatewayBorrowPolicyActive() ||
+	if account == nil || account.gatewayBorrowPolicyActive() || account.RequireInitialProxy() ||
 		((settings.AutoQuality || settings.AccountScheduling || settings.QualityMode == config.GatewayBorrowAccountQualityMode) && slices.Contains(settings.CookiePool.TargetAccountIDs, account.ID)) {
 		return false
 	}

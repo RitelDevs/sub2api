@@ -337,6 +337,7 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 
 import {
   Chart as ChartJS,
@@ -406,14 +407,17 @@ const granularityOptions = computed(() => [
   { value: 'hour', label: t('admin.dashboard.hour') }
 ])
 
-// Chart colors
-const chartColors = chartTheme
+const chartColors = useThemeChartColors()
 
 // Line chart options (for user trend chart)
 const compactCharts = useMediaQuery('(max-width: 640px)')
 const lineOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  elements: {
+    line: { borderWidth: 2 },
+    point: { radius: 1.5, hoverRadius: 4, hitRadius: 8 }
+  },
   interaction: {
     intersect: false,
     mode: 'index' as const
@@ -425,6 +429,8 @@ const lineOptions = computed(() => ({
         color: chartColors.value.text,
         usePointStyle: true,
         pointStyle: 'circle',
+        boxWidth: 7,
+        boxHeight: 7,
         padding: 15,
         font: {
           size: 12
@@ -508,25 +514,13 @@ const userTrendChartData = computed(() => {
   })
 
   const sortedDates = Array.from(allDates).sort()
-  const colors = [
-    '#3b82f6',
-    '#10b981',
-    '#f59e0b',
-    '#ef4444',
-    '#8b5cf6',
-    '#ec4899',
-    '#14b8a6',
-    '#f97316',
-    '#6366f1',
-    '#84cc16',
-    '#06b6d4',
-    '#a855f7'
-  ]
+  const colors = chartColors.value.series
 
   const datasets = Array.from(userGroups.values()).map((group, idx) => ({
     label: group.name,
     data: sortedDates.map((date) => group.data.get(date) || 0),
     borderColor: colors[idx % colors.length],
+    pointBackgroundColor: colors[idx % colors.length],
     backgroundColor: `${colors[idx % colors.length]}20`,
     fill: false,
     tension: 0.3

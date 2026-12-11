@@ -29,9 +29,9 @@ func TestGemini4ModelsChargeTokens(t *testing.T) {
 			model               string
 			input, output, read float64
 		}{
-			{"gemini-4-carbon", 2, 10, .1},
-			{"gemini-4-carbon-high", 2, 10, .1},
-			{"models/gemini-4-carbon-low", 2, 10, .1},
+			{"gemini-4-carbon", 4, 20, .2},
+			{"gemini-4-carbon-high", 4, 20, .2},
+			{"models/gemini-4-carbon-low", 4, 20, .2},
 			{"gemini-4-hydrogen", 1.5, 7.5, .075},
 			{"gemini-4-hydrogen-xhigh", 1.5, 7.5, .075},
 		} {
@@ -48,7 +48,7 @@ func TestGemini4ModelsChargeTokens(t *testing.T) {
 				require.InDelta(t, (tc.input+tc.output+tc.read)*.6, cost.ActualCost, 1e-12)
 			})
 		}
-		for _, model := range []string{"kimi-k3.1-pro", "hy3", "hy4", "hy4-preview", "mimo-v2.6-pro", "mimo-v2.6-flash"} {
+		for _, model := range []string{"kimi-k30", "hy4-unknown", "kimi-k3.1-unknown", "mimo-v2.6-unknown", "gemini-4-carbon-unknown"} {
 			_, err := svc.CalculateCost(model, UsageTokens{InputTokens: 100}, 1)
 			require.ErrorIs(t, err, ErrModelPricingUnavailable, model)
 		}

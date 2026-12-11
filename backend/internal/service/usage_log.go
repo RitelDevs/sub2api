@@ -103,7 +103,12 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 }
 
 type UsageLog struct {
-	SLAExcluded             bool `json:"sla_excluded,omitempty"`
+	// ImageFailureReason is read-time, allowlisted evidence from a matching
+	// terminal error. Empty means unknown; zero cost alone is not failure.
+	ImageFailureReason string
+	// Internal billing evidence; public DTOs exclude agent purchase terms.
+	AgentPricing            *AgentBillingSnapshot `json:"AgentPricing,omitempty"`
+	SLAExcluded             bool                  `json:"sla_excluded,omitempty"`
 	ProcurementCostSnapshot *ProcurementCostSnapshot
 	CustomerCostDetails     *CustomerCostDetails
 	// Platform snapshots the concrete upstream provider at request time. Gateway

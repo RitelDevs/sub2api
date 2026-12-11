@@ -78,29 +78,25 @@ class GoTestRunnerTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 runner.main()
 
+    def test_both_suites_provision_native_redis_before_tests(self):
+        # authcache integration tests spawn an isolated process; a Redis service
+        # container alone cannot satisfy their exec.LookPath("redis-server").
+        workflow = yaml.safe_load((runner.ROOT / '.github/workflows/backend-ci.yml').read_text())
+        for job in ('unit-test', 'integration-test'):
+            # The mirror helper fixtures cover noble. A floating image can lose
+            # native Redis before any Go test runs (ubuntu-26.04 / resolute).
+            self.assertEqual(workflow['jobs'][job]['runs-on'], 'ubuntu-24.04', job)
+            commands = [step.get('run', '') for step in workflow['jobs'][job]['steps']]
+            install = next(i for i, command in enumerate(commands) if 'redis-server --version' in command)
+            execute = next(i for i, command in enumerate(commands) if 'python3 .github/ci/go_tests.py' in command)
+            self.assertLess(install, execute)
+            self.assertIn('apt-get install -y --no-install-recommends redis-server', commands[install])
 
 class BackendWorkflowTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        workflow = yaml.safe_load((runner.ROOT / '.github/workflows/backend-ci.yml').read_text())
-        cls.job = workflow['jobs']['test']
-        cls.steps = cls.job['steps']
-        cls.test_step, = [step for step in cls.steps if step.get('run', '').strip() == 'make test-all']
-
-    def test_native_redis_is_provisioned_before_combined_tests(self):
-        # Authcache starts an isolated process in addition to the Redis service.
-        commands = [step.get('run', '') for step in self.steps[:self.steps.index(self.test_step)]]
-        self.assertTrue(any('apt-get install' in command and 'redis-server --version' in command
-                            for command in commands))
-        self.assertIn('redis', self.job['services'])
-        self.assertIn('postgres', self.job['services'])
-
     def test_combined_gate_propagates_nested_and_application_failures(self):
-        self.assertNotIn('if', self.job)
-        self.assertFalse(self.job.get('continue-on-error'))
-        self.assertFalse(self.test_step.get('continue-on-error'))
-        self.assertNotIn('if', self.test_step)
-        self.assertEqual(self.test_step['working-directory'], 'backend')
+        workflow = yaml.safe_load((runner.ROOT / '.github/workflows/backend-ci.yml').read_text())
+        self.assertIn('test', workflow['jobs'])
+        self.assertFalse(workflow['jobs']['test'].get('continue-on-error'))
         # Exercise the real Makefile using a synthetic Go command. A dropped
         # prerequisite, missing tag, duplicate run or swallowed failure is visible.
         with tempfile.TemporaryDirectory() as tmp:

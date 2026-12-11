@@ -12,6 +12,7 @@ export default {
     moveColumn: '移動{column}欄',
     columnKeyboard: '使用上下方向鍵移動此欄，Home 及 End 移至首尾。',
 
+    nativeCNPlatformsHint: 'MiMo、Doubao、Hunyuan 支援 API Key 和自定義 Chat Completions 位址。舊帳號可在編輯中切換平台，保留模型映射；請核對目標分組。',
     qwenPlatformHint: 'Qwen 使用 OpenAI 兼容接口，按獨立平台統計。已有 OpenAI 帳號和分組不會自動遷移。',
     qwenCache: {
       title: 'Qwen 緩存與會話',
@@ -208,6 +209,25 @@ export default {
 
   // Navigation
   nav: {
+    customerSummary: {
+      knownDayBoundary: '自然日 · {timezone} {offset}',
+      title: '帳戶摘要',
+      balance: '餘額',
+      today: '今日已用',
+      usage: '用量',
+      dayBoundary: '伺服器端統計時區自然日（具體時區未返回）',
+      updated: '摘要更新於 {time}',
+      notLoaded: '摘要尚未載入',
+      refresh: '重新整理消費摘要',
+      stale: '保留上次成功結果，待重新整理。',
+    },
+    customerWorkspace: '工作台',
+    customerTools: '接入與工具',
+    customerAccount: '儲值與帳單',
+    customerSupport: '帳戶與支援',
+    customerConnect: '接入中心',
+    customerBilling: '帳單',
+
     dashboard: '儀表盤',
     announcements: '公告',
     apiKeys: 'API 密鑰',
@@ -216,6 +236,7 @@ export default {
     redeem: '兌換',
     affiliate: '邀請返利',
     affiliateManagement: '邀請返利',
+    agentReseller: '代理商分潤',
     affiliateInviteRecords: '邀請記錄',
     affiliateRebateRecords: '返利記錄',
     affiliateTransferRecords: '提取記錄',
@@ -372,6 +393,13 @@ export default {
       completing: '正在完成註冊...',
       completeRegistrationFailed: '註冊失敗，請檢查邀請碼後重試。'
     },
+    qq: {
+      signIn: '使用 QQ 登入',
+      callbackTitle: '正在完成 QQ 登入',
+      callbackProcessing: '正在驗證 QQ 登入資訊，請稍候…',
+      callbackHint: '如果頁面未自動跳轉，請返回登入頁重試。',
+      callbackMissingToken: '登入憑證缺失，請重新使用 QQ 登入。',
+    },
     dingtalk: {
       signIn: '釘釘登入',
       callbackTitle: '正在完成釘釘登入',
@@ -447,6 +475,7 @@ export default {
       wechatNotConfigured: '微信登入尚未配置。'
     },
     linuxdoCallbackPageTitle: 'LinuxDo 登入回調',
+    qqCallbackPageTitle: 'QQ 登入回調',
     dingtalkCallbackPageTitle: '釘釘登入回調',
     dingtalkProviderName: '釘釘',
     oidcCallbackPageTitle: 'OIDC 登入回調',

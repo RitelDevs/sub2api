@@ -37,7 +37,7 @@ export function getCcSwitchDefaultModel(platform: GroupPlatform, app?: CcsImport
   return models[platform] || ''
 }
 
-export type CcSwitchClientType = 'claude' | 'gemini'
+export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
 
 export interface CcSwitchImportConfig {
   app: string

@@ -1133,16 +1133,17 @@ func (s *SubscriptionService) ValidateAndCheckLimits(sub *UserSubscription, grou
 		needsMaintenance = true
 	}
 
-	// Configured overflow starts at exhaustion, including an exact positive
-	// limit. Unconfigured subscriptions retain the legacy inclusive allowance.
-	useOverflow := group != nil && group.SubscriptionFallbackGroupID != nil
-	if !sub.CheckDailyLimit(group, 0) || useOverflow && group.HasDailyLimit() && sub.DailyUsageUSD >= *group.DailyLimitUSD {
+	// Exhaustion at or above 100% of a positive limit rejects pre-checks
+	// uniformly (aligned with upstream TLA+ 100% quota fix), allowing
+	// configured overflow fallback to activate at exact exhaustion while
+	// unconfigured subscriptions stop without overage.
+	if !sub.CheckDailyLimit(group, 0) {
 		return needsMaintenance, ErrDailyLimitExceeded
 	}
-	if !sub.CheckWeeklyLimit(group, 0) || useOverflow && group.HasWeeklyLimit() && sub.WeeklyUsageUSD >= *group.WeeklyLimitUSD {
+	if !sub.CheckWeeklyLimit(group, 0) {
 		return needsMaintenance, ErrWeeklyLimitExceeded
 	}
-	if !sub.CheckMonthlyLimit(group, 0) || useOverflow && group.HasMonthlyLimit() && sub.MonthlyUsageUSD >= *group.MonthlyLimitUSD {
+	if !sub.CheckMonthlyLimit(group, 0) {
 		return needsMaintenance, ErrMonthlyLimitExceeded
 	}
 

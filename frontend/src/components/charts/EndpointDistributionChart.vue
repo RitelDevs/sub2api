@@ -153,6 +153,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import DocumentRows from '@/components/common/DocumentRows.vue'
 import { useChartTheme } from '@/utils/chartTheme'
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
@@ -252,20 +253,7 @@ const toggleBreakdown = async (endpoint: string) => {
   }
 }
 
-const chartColors = [
-  '#3b82f6',
-  '#10b981',
-  '#f59e0b',
-  '#ef4444',
-  '#8b5cf6',
-  '#ec4899',
-  '#14b8a6',
-  '#f97316',
-  '#6366f1',
-  '#84cc16',
-  '#06b6d4',
-  '#a855f7'
-]
+const themeColors = useThemeChartColors()
 
 const displayEndpointStats = computed(() => {
   const sourceStats = props.source === 'upstream'
@@ -289,7 +277,7 @@ const chartData = computed(() => {
         data: displayEndpointStats.value.map((item) =>
           props.metric === 'actual_cost' ? item.actual_cost : item.total_tokens
         ),
-        backgroundColor: chartColors.slice(0, displayEndpointStats.value.length),
+        backgroundColor: themeColors.value.series.slice(0, displayEndpointStats.value.length),
         borderWidth: 0
       }
     ]

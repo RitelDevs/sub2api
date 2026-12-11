@@ -141,8 +141,9 @@ export default defineConfig(({ mode }) => {
             if (id.includes('/vue-draggable-plus/')) return 'vendor-draggable'
             if (id.includes('/qrcode/') || id.includes('/dijkstrajs/')) return 'vendor-qrcode'
 
-            // 其他小型第三方库合并
-            return 'vendor-misc'
+            // Leave route-only dependencies with their importing routes. A catch-all
+            // vendor chunk would preload QR/export/editor code on public pages.
+            return undefined
           }
 
           // 应用代码：按入口点自动分包，不手动干预

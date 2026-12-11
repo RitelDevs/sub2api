@@ -117,7 +117,9 @@ export default {
       urlCopied: '代理 URL 已複製',
       allProtocols: '全部協議',
       allStatus: '全部狀態',
-      searchProxies: '搜索代理...',
+      searchProxies: '搜尋代理名稱或 IP...',
+      selectorAccountCount: '{count} 個帳號',
+      selectorAccountCountTitle: '目前綁定此代理的帳戶數',
       protocols: {
         http: 'HTTP',
         https: 'HTTPS',
@@ -146,6 +148,7 @@ export default {
       batchTest: '批量測試',
       testFailed: '失敗',
       latencyFailed: '連結失敗',
+      lastCheckedAt: '檢測於 {time}',
       batchTestEmpty: '暫無可測試的代理',
       batchTestDone: '批量測試完成，共測試 {count} 個代理',
       batchTestFailed: '批量測試失敗',
@@ -241,9 +244,6 @@ export default {
       fallbackProxy: '指定備用代理',
       fallbackDirect: '回退直連',
       backupProxy: '備用代理',
-      "selectorAccountCount": '{count} 個帳號',
-      "selectorAccountCountTitle": '當前綁定此代理的帳號數',
-      "lastCheckedAt": '檢測於 {time}',
     },
 
     // Redeem Codes Management
@@ -541,6 +541,7 @@ export default {
       searchAccountPlaceholder: '按名稱搜索帳戶...',
       selectedUser: '已選擇',
       user: '用戶',
+      username: '用戶名',
       account: '帳戶',
       group: '分組',
       requestId: '請求ID',
@@ -600,6 +601,7 @@ export default {
         button: '清理',
         title: '清理使用記錄',
         warning: '清理不可恢復，且會影響歷史統計回看。',
+        calendarRangeRequired: '滾動或精確時間範圍不可直接清理。請先選擇自然日；清理將刪除所選日期的整日記錄。',
         submit: '提交清理',
         submitting: '提交中...',
         confirmTitle: '確認清理',
@@ -627,10 +629,7 @@ export default {
           failed: '失敗',
           canceled: '已取消'
         }
-      ,
-        "calendarRangeRequired": "滾動或精確時間範圍不可直接清理。請先選擇自然日；清理將刪除所選日期的整日記錄。",
-      },
-      "username": '用戶名',
+      }
     },
 
     // Ops Monitoring

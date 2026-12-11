@@ -99,6 +99,7 @@ func (r *issue578Repo) UpdateExtra(ctx context.Context, id int64, updates map[st
 
 func issue578Account() *Account {
 	a := excelAccount()
+	a.Credentials["access_token"] = "synthetic-oauth-token"
 	a.Extra["codex_5h_used_percent"] = 89.0
 	a.Extra["codex_7d_used_percent"] = 20.0
 	a.Extra["codex_5h_reset_at"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)

@@ -39,10 +39,9 @@ func TestBorrowHTTPAndWSKeepOnlyExactMigratedRevisionProof(t *testing.T) {
 	cookie, err := s.gatewayBorrowHTTPContinuation(ctx, account, "gpt-6-astra", "exact-old-response", 7, 9)
 	require.NoError(t, err, "only an exact migrated proof authorizes the previous revision")
 	require.Equal(t, provider.cookie, cookie)
-	require.NoError(t, s.checkOpenAIWSBinding(account, "gpt-6-astra", binding))
 	require.Equal(t, "before", binding.borrowRevision)
+	require.ErrorContains(t, s.checkOpenAIWSBinding(account, "gpt-6-astra", binding), "gateway_borrow_retired")
 	provider.compatible = false
 	_, err = s.gatewayBorrowHTTPContinuation(ctx, account, "gpt-6-astra", "exact-old-response", 7, 9)
 	require.Error(t, err, "unknown old revisions cannot be generally accepted")
-	require.Error(t, s.checkOpenAIWSBinding(account, "gpt-6-astra", binding))
 }

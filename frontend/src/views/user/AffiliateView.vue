@@ -9,7 +9,7 @@
       </div>
 
       <template v-else-if="detail">
-        <div class="open-metric-strip">
+        <div v-if="showRechargeRebate" class="open-metric-strip">
           <div class="py-4">
             <p class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-dark-400">
               <Icon name="dollar" size="sm" class="text-primary-500" />
@@ -45,9 +45,9 @@
           </div>
         </div>
 
-        <div class="open-section p-6">
-          <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('affiliate.title') }}</AppHeading>
-          <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.description') }}</p>
+        <div v-if="showRechargeRebate || showAgentPanel" class="open-section p-6">
+          <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t(showAgentPanel ? 'agentReseller.title' : 'affiliate.title') }}</AppHeading>
+          <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t(showAgentPanel ? 'agentReseller.description' : 'affiliate.description') }}</p>
 
           <div
             v-if="firstRechargeBonus > 0"
@@ -93,7 +93,7 @@
             </div>
           </div>
 
-          <div class="mt-5 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-900/40 dark:bg-primary-900/20">
+          <div v-if="showRechargeRebate" class="mt-5 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-900/40 dark:bg-primary-900/20">
             <p class="text-sm font-medium text-primary-800 dark:text-primary-200">{{ t('affiliate.tips.title') }}</p>
             <ul class="mt-2 space-y-1 text-sm text-primary-700 dark:text-primary-300">
               <li>1. {{ t('affiliate.tips.line1') }}</li>
@@ -104,7 +104,7 @@
           </div>
         </div>
 
-        <div class="open-section p-6">
+        <div v-if="showRechargeRebate || (detail.aff_quota ?? 0) > 0 || (detail.aff_frozen_quota ?? 0) > 0" class="open-section p-6">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('affiliate.transfer.title') }}</AppHeading>
@@ -139,6 +139,19 @@
             </DataTable>
           </div>
         </div>
+
+        <section v-if="showAgentPanel" class="card space-y-5 p-6">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div><h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('agentReseller.title') }}</h3><p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('agentReseller.description') }}</p></div>
+            <div class="flex flex-wrap gap-4 text-sm"><span>{{ t('agentReseller.total') }} <b>{{ formatCurrency(agentTotals.commission) }}</b></span><span>{{ t('agentReseller.pending') }} <b>{{ formatCurrency(agentTotals.pending) }}</b></span><span>{{ t('agentReseller.settled') }} <b>{{ formatCurrency(agentTotals.settled) }}</b></span></div>
+          </div>
+          <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-dark-700">
+            <table class="min-w-[690px] w-full text-sm"><thead><tr class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800"><th class="p-3">{{ t('agentReseller.group') }}</th><th class="p-3">{{ t('agentReseller.purchase') }}</th><th class="p-3">{{ t('agentReseller.sell') }}</th><th class="p-3">{{ t('agentReseller.customerCharge') }}</th><th class="p-3">{{ t('agentReseller.profit') }}</th><th class="p-3"></th></tr></thead><tbody><tr v-for="rate in agentRates" :key="rate.group_id" class="border-t border-gray-100 dark:border-dark-700"><td class="p-3">{{ rate.group_name }}</td><td class="p-3">{{ rate.purchase_multiplier }}</td><td class="p-3"><input v-model.number="sellDrafts[rate.group_id]" class="input w-32" type="number" min="0" max="100" step="0.000001" /></td><td class="p-3">{{ Number(sellDrafts[rate.group_id] ?? rate.sell_multiplier) }} × B</td><td class="p-3 text-emerald-600">{{ Number((Number(sellDrafts[rate.group_id] ?? rate.sell_multiplier)-rate.purchase_multiplier).toFixed(6)) }} × B</td><td class="p-3"><button class="btn btn-secondary btn-sm" :disabled="savingAgent || !rate.enabled || !agentEditingEnabled" @click="saveAgentRate(rate.group_id)">{{ savingAgent ? t('common.saving') : t('common.save') }}</button></td></tr><tr v-if="agentRates.length===0"><td colspan="6" class="p-6 text-center text-gray-400">{{ t('agentReseller.noGroups') }}</td></tr></tbody></table>
+          </div>
+          <p class="text-xs text-gray-500">{{ t('agentReseller.formula') }}</p>
+          <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-dark-700"><table class="min-w-[720px] w-full text-sm"><thead><tr class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800"><th class="p-3">{{ t('agentReseller.time') }}</th><th class="p-3">{{ t('agentReseller.customer') }}</th><th class="p-3">{{ t('agentReseller.group') }}</th><th class="p-3">{{ t('agentReseller.customerCharge') }}</th><th class="p-3">{{ t('agentReseller.profit') }}</th><th class="p-3">{{ t('agentReseller.status') }}</th></tr></thead><tbody><tr v-for="entry in agentLedger" :key="entry.id" class="border-t border-gray-100 dark:border-dark-700"><td class="p-3 whitespace-nowrap">{{ formatDateTime(entry.created_at) }}</td><td class="p-3">{{ entry.user_email || `#${entry.user_id}` }}</td><td class="p-3">{{ entry.group_name }}</td><td class="p-3">{{ formatCurrency(entry.actual_cost) }}</td><td class="p-3" :class="entry.commission_amount<0?'text-red-600':'text-emerald-600'">{{ formatCurrency(entry.commission_amount) }}</td><td class="p-3">{{ entry.kind==='refund'?t('agentReseller.reversal'):entry.settlement_status==='settled'?t('agentReseller.settled'):t('agentReseller.pending') }}</td></tr><tr v-if="agentLedger.length===0"><td colspan="6" class="p-6 text-center text-gray-400">{{ t('agentReseller.noLedger') }}</td></tr></tbody></table></div>
+          <button class="btn btn-secondary" :disabled="savingAgent || !agentLedger.length" @click="loadMoreLedger">{{ t('agentReseller.loadMore') }}</button>
+        </section>
       </template>
     </div>
   </AppLayout>
@@ -147,7 +160,7 @@
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BillingNavigation from '@/components/user/BillingNavigation.vue'
@@ -157,8 +170,10 @@ import type { UserAffiliateDetail } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
-import { formatCurrency, formatDateTime } from '@/utils/format'
+import { formatDateTime } from '@/utils/format'
+const formatCurrency = (value: number) => `$${Number(value ?? 0).toFixed(8)}`
 import { extractApiErrorMessage } from '@/utils/apiError'
+import type { AgentGroupRate, AgentUsageSettlement } from '@/api/user'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -168,10 +183,18 @@ const { copyToClipboard } = useClipboard()
 const loading = ref(true)
 const transferring = ref(false)
 const detail = ref<UserAffiliateDetail | null>(null)
+const showRechargeRebate = computed(() => appStore.cachedPublicSettings?.affiliate_enabled !== false)
+const showAgentPanel = computed(() => detail.value?.is_agent === true)
+const agentEditingEnabled = computed(() => appStore.cachedPublicSettings?.agent_reseller_enabled === true)
+const agentRates = ref<AgentGroupRate[]>([])
+const agentLedger = ref<AgentUsageSettlement[]>([])
+const agentTotals = ref({ commission: 0, pending: 0, settled: 0 })
+const sellDrafts = reactive<Record<number, number>>({})
+const savingAgent = ref(false)
 const inviteeColumns = computed(() => [
   { key: 'email', label: t('affiliate.invitees.columns.email'), primary: true },
   { key: 'username', label: t('affiliate.invitees.columns.username'), primary: true },
-  { key: 'total_rebate', label: t('affiliate.invitees.columns.rebate'), primary: true, class: 'text-right' },
+  ...(showRechargeRebate.value ? [{ key: 'total_rebate', label: t('affiliate.invitees.columns.rebate'), primary: true, class: 'text-right' }] : []),
   { key: 'created_at', label: t('affiliate.invitees.columns.joinedAt'), primary: true }
 ])
 const firstRechargeBonus = computed(() => detail.value?.first_recharge_bonus ?? 0)
@@ -201,6 +224,7 @@ async function loadAffiliateDetail(silent = false): Promise<void> {
   }
   try {
     detail.value = await userAPI.getAffiliateDetail()
+    if (detail.value.is_agent) await loadAgentData()
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, t('affiliate.loadFailed')))
   } finally {
@@ -208,6 +232,28 @@ async function loadAffiliateDetail(silent = false): Promise<void> {
       loading.value = false
     }
   }
+}
+
+async function loadAgentData(): Promise<void> {
+  try {
+    const [rates,ledger,totals]=await Promise.all([userAPI.getMyAgentGroupRates(),userAPI.getMyAgentSettlements(),userAPI.getMyAgentTotals()])
+    agentRates.value=rates;agentLedger.value=ledger;agentTotals.value=totals
+    for(const rate of rates) sellDrafts[rate.group_id]=rate.sell_multiplier
+  } catch(error) { appStore.showError(extractApiErrorMessage(error,t('agentReseller.loadFailed'))) }
+}
+
+async function loadMoreLedger():Promise<void>{
+ const last=agentLedger.value.at(-1);if(!last||savingAgent.value)return
+ savingAgent.value=true
+ try{agentLedger.value.push(...await userAPI.getMyAgentSettlements(100,last.id))}
+ catch(error){appStore.showError(extractApiErrorMessage(error,t('agentReseller.loadFailed')))}finally{savingAgent.value=false}
+}
+async function saveAgentRate(groupId:number):Promise<void>{
+  if(savingAgent.value)return
+  savingAgent.value=true
+  try { await userAPI.updateMyAgentSellMultiplier(groupId,Number(sellDrafts[groupId])); appStore.showSuccess(t('agentReseller.saved')); await loadAgentData() }
+  catch(error){appStore.showError(extractApiErrorMessage(error,t('agentReseller.saveFailed')))}
+  finally{savingAgent.value=false}
 }
 
 async function copyCode(): Promise<void> {

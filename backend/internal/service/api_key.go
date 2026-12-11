@@ -30,6 +30,8 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 type APIKey struct {
 	// SubscriptionOverflow is request-local routing evidence; never persisted or auth-cached.
 	SubscriptionOverflow *SubscriptionOverflowEvidence `json:"-"`
+	// Request-local agent terms; excluded from shared auth caches and public DTOs.
+	AgentPricing *AgentBillingSnapshot `json:"-"`
 
 	ID          int64
 	UserID      int64

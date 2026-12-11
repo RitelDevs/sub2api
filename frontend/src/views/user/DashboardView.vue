@@ -36,12 +36,11 @@
       </section>
 
       <UserDashboardQuickActions v-if="authStore.user" :recent-keys="recentKeys" :groups="groups" :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading" :groups-error="states.groups.error" @retry="loadKeys" @retry-groups="loadGroups" @created="onKeyCreated" />
-      <router-link v-if="!authStore.isSimpleMode && appStore.cachedPublicSettings?.affiliate_enabled" to="/affiliate" class="dashboard-referral" data-test="referral-entry">
+      <router-link v-if="!authStore.isSimpleMode && (appStore.cachedPublicSettings?.affiliate_enabled || appStore.cachedPublicSettings?.agent_reseller_enabled)" to="/affiliate" class="dashboard-referral" data-test="referral-entry">
         <div><AppHeading variant="section" as="h2">{{ referralTitle }}</AppHeading><p>{{ referralHint }}</p></div>
         <span class="dashboard-referral-action">{{ copy.inviteAction }} <Icon name="arrowRight" size="sm" /></span>
       </router-link>
       <UserDashboardRecentUsage :data="recentUsage" :errors="recentErrors" :loading="states.recent.loading" :error="states.recent.error" @retry="loadRecent" />
-
     </div>
   </AppLayout>
 </template>

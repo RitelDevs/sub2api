@@ -93,6 +93,7 @@ func TestExcelBPSIsolationSchedulersHonorChannelMapping(t *testing.T) {
 
 func TestExcelBPSIsolationCompositeOwnershipDoesNotOverrideGroupPolicy(t *testing.T) {
 	account := isolatedExcelAccount()
+	account.Extra["openai_passthrough_model_filter"] = true
 	account.Credentials["model_mapping"] = map[string]any{"public-sol": "gpt-6.1-sol"}
 	ctx := WithCompositeRouteDecision(context.Background(), CompositeRouteDecision{
 		Matched: true, Source: CompositeRouteSourceAccount,

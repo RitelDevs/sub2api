@@ -4,6 +4,7 @@ import { shallowMount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ProxiesView from '../ProxiesView.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
+vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn().mockResolvedValue({ static_proxy_ids: [], revision: 'test' }), saveOAuthProxyPool: vi.fn() }))
 const { route, replace, list, getById, getProxyAccounts } = vi.hoisted(() => ({ route: { hash: '', query: {} as Record<string, string> }, replace: vi.fn(), list: vi.fn(), getById: vi.fn(), getProxyAccounts: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }))
 vi.mock('@/api/admin', () => ({ adminAPI: { proxies: { list, getById, getProxyAccounts, getAllWithCount: vi.fn().mockResolvedValue([]) } } }))
@@ -30,6 +31,11 @@ describe('IP management navigation', () => {
     expect(list.mock.calls[0][2]).not.toHaveProperty('account_id')
   })
 
+  it('exposes daily OAuth usage as a separate IP management column', async () => {
+    wrapper = mountView(); await flushPromises()
+    const columns = wrapper.findComponent({ name: 'DataTable' }).props('columns')
+    expect(columns).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'oauth_usage_today', label: 'autoConfig.staticProxy.todayCount' })]))
+  })
   it('opens harvest exit settings in IP management', async () => {
     route.hash = '#harvest'; wrapper = mountView(); await flushPromises()
     expect(wrapper.findComponent({ name: 'HarvestProxySettings' }).exists()).toBe(true)

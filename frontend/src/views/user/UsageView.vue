@@ -264,7 +264,7 @@ import type {
   UsageStatsResponse,
   UserErrorRequest,
 } from '@/types'
-import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
+import { COMMON_ERROR_STATUS_CODES, formatErrorStatusLabel } from '@/utils/errorBadges'
 
 const { t, locale } = useI18n()
 const sortToolbarTarget = ref<HTMLElement | null>(null)
@@ -330,7 +330,7 @@ const errorCategoryOptions = computed<SelectOption[]>(() => [
 const errorStatusOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('usage.errors.allStatuses') },
   { value: 200, label: t('usage.errors.http200StreamFailure') },
-  ...COMMON_ERROR_STATUS_CODES.map((c) => ({ value: c, label: String(c) })),
+  ...COMMON_ERROR_STATUS_CODES.map((c) => ({ value: c, label: formatErrorStatusLabel(c, t) })),
 ])
 
 const applyErrorFilters = () => {
@@ -740,6 +740,7 @@ const allColumns = computed(() => [
   { key: 'request_id', label: t('admin.usage.requestId'), sortable: false },
   { key: 'ip_address', label: 'IP', sortable: false },
   { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
+  { key: 'request_id', label: t('usage.troubleshooting.requestId'), sortable: false },
 ])
 
 const {

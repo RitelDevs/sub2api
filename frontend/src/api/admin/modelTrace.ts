@@ -9,6 +9,8 @@ export interface ModelTraceChallenge {
 }
 
 export interface ModelTraceBank {
+  source_repository?: string
+  detector_sha256?: string
   source_commit: string
   sha256: string
   built_at: string
@@ -19,12 +21,14 @@ export interface ModelTraceBank {
 export interface ModelTraceCandidate {
   model: string
   family: string
-  probability: number
+  probability: number | null
 }
 
 export interface ModelTraceAnalysis {
+  decision?: string
+  probability_status?: string
   prediction: string
-  probability: number
+  probability: number | null
   used_outputs: number
   candidates: ModelTraceCandidate[]
   families: ModelTraceCandidate[]
@@ -50,7 +54,7 @@ export interface ModelTraceResult {
   bank: ModelTraceBank
   samples: ModelTraceSample[]
   analysis?: ModelTraceAnalysis
-  status: 'complete' | 'partial' | 'insufficient'
+  status: 'complete' | 'partial' | 'insufficient' | 'not_model'
   disagreement: boolean
   created_at: string
 }

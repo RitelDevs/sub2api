@@ -1,5 +1,6 @@
 import { createI18n } from 'vue-i18n'
 import { BRAND_NAME } from '@/utils/branding'
+import { createLocaleScopeLoader, type LocaleScope } from './scopes'
 
 type LocaleCode = 'en' | 'zh' | 'zh-Hant-HK'
 
@@ -8,10 +9,10 @@ type LocaleMessages = Record<string, any>
 const LOCALE_KEY = 'sub2api_locale'
 const DEFAULT_LOCALE: LocaleCode = 'en'
 
-const localeLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
-  en: () => import('./locales/en'),
-  zh: () => import('./locales/zh'),
-  'zh-Hant-HK': () => import('./locales/zh-Hant-HK')
+const scopeLoaders: Record<LocaleScope, Record<LocaleCode, () => Promise<{ default: LocaleMessages }>>> = {
+  core: { en: () => import('./locales/en/core'), zh: () => import('./locales/zh/core'), 'zh-Hant-HK': () => import('./locales/zh-Hant-HK/core') },
+  console: { en: () => import('./locales/en/console'), zh: () => import('./locales/zh/console'), 'zh-Hant-HK': () => import('./locales/zh-Hant-HK/console') },
+  admin: { en: () => import('./locales/en/adminLazy'), zh: () => import('./locales/zh/adminLazy'), 'zh-Hant-HK': () => import('./locales/zh-Hant-HK/adminLazy') }
 }
 
 function isLocaleCode(value: string): value is LocaleCode {
@@ -53,22 +54,25 @@ export const i18n = createI18n({
   warnHtmlMessage: false
 })
 
-const loadedLocales = new Set<LocaleCode>()
+const scopeLoader = createLocaleScopeLoader(async (locale, scope) => {
+  const module = await scopeLoaders[scope][locale]()
+  i18n.global.mergeLocaleMessage(locale, module.default as LocaleMessages)
+})
 
-export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
-  if (loadedLocales.has(locale)) {
-    return
-  }
-
-  const loader = localeLoaders[locale]
-  const module = await loader()
-  i18n.global.setLocaleMessage(locale, module.default)
-  loadedLocales.add(locale)
+export async function loadLocaleScopes(scopes: LocaleScope[], locale = getLocale()): Promise<void> {
+  await scopeLoader.ensure(locale, scopes)
 }
 
-export async function initI18n(): Promise<void> {
+// Preserve the full-catalogue API for isolated components and existing integrations.
+export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
+  await loadLocaleScopes(['core', 'console', 'admin'], locale)
+}
+
+let localeSelection = 0
+
+export async function initI18n(scopes: LocaleScope[] = ['core', 'console', 'admin']): Promise<void> {
   const current = getLocale()
-  await loadLocaleMessages(current)
+  await loadLocaleScopes(scopes, current)
   document.documentElement.setAttribute('lang', current)
 }
 
@@ -77,7 +81,9 @@ export async function setLocale(locale: string): Promise<void> {
     return
   }
 
-  await loadLocaleMessages(locale)
+  const selection = ++localeSelection
+  await scopeLoader.ensureActive(locale)
+  if (selection !== localeSelection) return
   i18n.global.locale.value = locale
   try { localStorage.setItem(LOCALE_KEY, locale) } catch { /* Keep the choice for this visit. */ }
   document.documentElement.setAttribute('lang', locale)

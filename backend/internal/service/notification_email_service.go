@@ -109,6 +109,7 @@ type NotificationEmailTemplate struct {
 type NotificationEmailPreview struct {
 	Subject string `json:"subject"`
 	HTML    string `json:"html"`
+	Text    string `json:"text,omitempty"`
 }
 
 type NotificationEmailPreviewInput struct {
@@ -447,7 +448,7 @@ func (s *NotificationEmailService) Send(ctx context.Context, input NotificationE
 			return err
 		}
 	}
-	if err := s.emailService.SendEmail(ctx, recipient, rendered.Subject, rendered.HTML); err != nil {
+	if err := s.emailService.SendEmailAlternative(ctx, recipient, rendered.Subject, rendered.HTML, rendered.Text); err != nil {
 		return notificationEmailDeliveryErr(err)
 	}
 	if deliveryKey != "" {
@@ -781,7 +782,11 @@ func renderNotificationEmail(event, subject, htmlBody string, variables map[stri
 	if err != nil {
 		return NotificationEmailPreview{}, err
 	}
-	return NotificationEmailPreview{Subject: sanitizeEmailHeader(renderedSubject), HTML: renderedHTML}, nil
+	preview := NotificationEmailPreview{Subject: sanitizeEmailHeader(renderedSubject), HTML: renderedHTML}
+	if event == NotificationEmailEventOpsAlert {
+		preview.Text = notificationEmailPlainText(renderedHTML)
+	}
+	return preview, nil
 }
 
 func renderNotificationEmailString(event, raw string, variables map[string]string, rawHTMLVariables map[string]string, escapeHTML bool) (string, error) {

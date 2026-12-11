@@ -1,7 +1,7 @@
 <template>
-  <AppLayout :show-page-title="false">
+  <component :is="embedded ? 'section' : AppLayout" v-bind="embedded ? {} : { showPageTitle: false }">
     <div class="open-page redeem-workspace">
-      <BillingNavigation current="redeem" :settings="appStore.cachedPublicSettings" :simple-mode="authStore.isSimpleMode" />
+      <BillingNavigation v-if="!embedded" current="redeem" :settings="appStore.cachedPublicSettings" :simple-mode="authStore.isSimpleMode" />
       <UserAutoCredit v-if="user" :key="user.id" show-history />
       <LotteryRechargeNotice source="redeem" />
       <div class="redeem-entry">
@@ -200,6 +200,10 @@
           </AppHeading>
         </div>
         <div class="p-6">
+          <div v-if="historyError" class="mb-4 rounded-xl border border-red-300 p-4 text-sm text-red-700 dark:text-red-300" role="alert">
+            {{ t('redeem.historyLoadFailed') }}
+            <button class="btn btn-secondary ml-2" :disabled="loadingHistory" @click="retryHistory()">{{ t('common.tryAgain') }}</button>
+          </div>
           <!-- Loading State -->
           <div v-if="loadingHistory" class="flex items-center justify-center py-8">
             <svg role="status" :aria-label="t('common.loading')" class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
@@ -317,7 +321,7 @@
           </DocumentRows>
 
           <!-- Empty State -->
-          <div v-else class="empty-state py-8">
+          <div v-else-if="!historyError" class="empty-state py-8">
             <div
               class="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
             >
@@ -337,7 +341,7 @@
         </div>
       </div>
     </div>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -361,6 +365,7 @@ import LotteryRechargeNotice from '@/components/lottery/LotteryRechargeNotice.vu
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'
 
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const { t } = useI18n()
 const authStore = useAuthStore()
 const appStore = useAppStore()

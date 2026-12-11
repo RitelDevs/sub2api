@@ -31,9 +31,11 @@ func (c *Config) AstraRouting(ctx context.Context) AstraRoutingSettings {
 		return AstraRoutingSettings{}
 	}
 	if loader := c.astraRoutingLoader.Load(); loader != nil {
-		return loader.load(ctx)
+		settings := loader.load(ctx)
+		settings.CookiePool = CodexGatewayPinConfig{}
+		return settings
 	}
-	return AstraRoutingSettings{QualityMode: c.Gateway.CodexGatewayPin.QualityMode, CookiePool: c.Gateway.CodexGatewayPin, WSSession: c.Gateway.CodexWSAnchor}
+	return AstraRoutingSettings{WSSession: c.Gateway.CodexWSAnchor}
 }
 func (s AstraRoutingSettings) Validate() error {
 	if s.QualityMode != "" && s.QualityMode != GatewayBorrowAccountQualityMode {

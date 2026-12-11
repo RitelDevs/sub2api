@@ -132,6 +132,21 @@
       </div>
 
 
+      <div v-if="form.provider_key === 'binance_pay'" class="space-y-2 rounded-lg bg-amber-50 p-4 dark:bg-amber-950">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-medium">{{ t('admin.settings.payment.providerBinancePay') }}</span>
+          <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment" :user-id="userId" />
+        </div>
+        <p class="text-sm leading-relaxed">{{ t('admin.settings.payment.binancePayHint') }}</p>
+      </div>
+      <div v-if="form.provider_key === 'okx_pay'" class="space-y-2 rounded-lg bg-amber-50 p-4 dark:bg-amber-950">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-medium">{{ t('admin.settings.payment.providerOKXPay') }}</span>
+          <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.okxUIDPayment" :user-id="userId" />
+        </div>
+        <p class="text-sm leading-relaxed">{{ t('admin.settings.payment.okxPayHint') }}</p>
+      </div>
+
       <!-- Config fields -->
       <div class="border-t border-gray-200 pt-4 dark:border-dark-700">
         <div class="mb-3 flex items-center gap-2">
@@ -175,6 +190,7 @@
             <label :id="'field-' + fieldLabelScope + '-6' + '-' + fieldIndex0" class="input-label">
               {{ field.label }}
               <NewFeatureBadge v-if="field.key === 'refundSuccessCode' && userId != null" :notice-id="NEW_FEATURE_NOTICES.easyPayRefundSuccessCode" :user-id="userId" />
+              <NewFeatureBadge v-if="field.key === 'proxyUrl' && userId != null" :notice-id="NEW_FEATURE_NOTICES.binanceUIDPaymentProxy" :user-id="userId" />
               <span v-if="field.optional" class="text-xs text-gray-400">({{ t('common.optional') }})</span>
               <span v-else class="text-red-500"> *</span>
             </label>
@@ -196,11 +212,13 @@
                 v-model="config[field.key]"
                 class="input pr-10"
                 autocomplete="new-password"
+                :aria-label="field.label"
                 data-1p-ignore
                 data-lpignore="true"
                 data-bwignore="true"
                 spellcheck="false"
                 :placeholder="editing ? t('admin.accounts.leaveEmptyToKeep') : (field.defaultValue || '')"
+                @input="clearedConfigFields[field.key] = false"
               />
               <button :aria-label="visibleFields[field.key] ? t('consoleFields.hidePassword') : t('consoleFields.showPassword')"
                 type="button"
@@ -227,6 +245,10 @@
             <p v-if="field.hintKey" class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
               {{ t(field.hintKey) }}
             </p>
+            <label v-if="field.clearable && field.sensitive && editing" class="mt-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <input v-model="clearedConfigFields[field.key]" type="checkbox" :data-testid="`clear-${field.key}`" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+              {{ t('admin.settings.payment.clearSavedProxy') }}
+            </label>
           </div>
         </div>
 
@@ -469,6 +491,7 @@ const form = reactive({
   allow_user_refund: false,
 })
 const config = reactive<Record<string, string>>({})
+const clearedConfigFields = reactive<Record<string, boolean>>({})
 const limits = reactive<Record<string, Record<string, number>>>({})
 const notifyBaseUrl = ref('')
 const returnBaseUrl = ref('')
@@ -534,7 +557,7 @@ const providerWebhookHint = computed(() =>
 const callbackPaths = computed(() => PROVIDER_CALLBACK_PATHS[form.provider_key] || null)
 
 const supportsPaymentMode = computed(() => providerSupportsPaymentMode(form.provider_key))
-const supportsRefund = computed(() => !['squarespace', 'gelv', 'bepusdt'].includes(form.provider_key))
+const supportsRefund = computed(() => !['squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay'].includes(form.provider_key))
 
 const paymentModeOptions = computed(() => {
   if (form.provider_key === 'alipay') {
@@ -704,7 +727,7 @@ function removeEasyPayCustomMethod(index: number) {
 }
 
 function onKeyChange() {
-  if (form.provider_key === 'bepusdt') {
+  if (['bepusdt', 'binance_pay', 'okx_pay'].includes(form.provider_key)) {
     form.refund_enabled = false
     form.allow_user_refund = false
   }
@@ -720,6 +743,7 @@ function onKeyChange() {
 
 function clearConfig() {
   Object.keys(config).forEach(k => delete config[k])
+  Object.keys(clearedConfigFields).forEach(k => delete clearedConfigFields[k])
   Object.keys(limits).forEach(k => delete limits[k])
   Object.keys(visibleFields).forEach(k => delete visibleFields[k])
   notifyBaseUrl.value = ''
@@ -874,12 +898,15 @@ function handleSave() {
     if (form.provider_key === 'squarespace' && !publicSquarespaceKeys.has(k)) continue
     if (form.provider_key === 'bepusdt' && config.mode === 'embedded' && ['apiBase', 'apiToken'].includes(k)) continue
     if (!v || !v.trim()) {
-      if (clearableConfigKeys.has(k)) {
+      if (clearableConfigKeys.has(k) && !(PROVIDER_CONFIG_FIELDS[form.provider_key] || []).some(field => field.key === k && field.sensitive)) {
         filteredConfig[k] = ''
       }
       continue
     }
     filteredConfig[k] = form.provider_key === 'squarespace' ? v.trim() : v
+  }
+  for (const field of PROVIDER_CONFIG_FIELDS[form.provider_key] || []) {
+    if (field.clearable && clearedConfigFields[field.key]) filteredConfig[field.key] = ''
   }
   if (form.provider_key === 'easypay') {
     filteredConfig.customMethods = serializeEasyPayCustomMethods(normalizedEasyPayCustomMethods())

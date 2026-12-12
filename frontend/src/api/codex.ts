@@ -1,3 +1,5 @@
+import { normalizeV1BaseUrl } from '@/utils/url'
+
 export interface CodexModelsManifestResult {
   content: string
   modelCount: number
@@ -5,13 +7,6 @@ export interface CodexModelsManifestResult {
 }
 
 export const OPENAI_CODEX_CATALOG_CLIENT_VERSION = '0.177.3'
-
-function normalizeCodexBaseUrl(baseUrl: string): string {
-  const fallback = typeof window !== 'undefined' ? window.location.origin : ''
-  const value = (baseUrl.trim() || fallback).replace(/\/+$/, '')
-  if (!value) return '/v1'
-  return /\/v1$/i.test(value) ? value : `${value}/v1`
-}
 
 export function buildCodexModelsManifestUrl(
   baseUrl: string,
@@ -26,7 +21,8 @@ export function buildCodexModelsManifestUrl(
 }
 
 export function buildCodexModelCatalogUrl(baseUrl: string): string {
-  return `${normalizeCodexBaseUrl(baseUrl)}/models`
+  const fallback = typeof window !== 'undefined' ? window.location.origin : ''
+  return `${normalizeV1BaseUrl(baseUrl.trim() || fallback) || '/v1'}/models`
 }
 
 function isCodexModelsManifest(value: unknown): value is { models: unknown[] } {

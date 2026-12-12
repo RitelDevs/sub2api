@@ -1,3 +1,9 @@
+export function normalizeV1BaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, '')
+  if (!trimmed) return ''
+  return /\/v1$/i.test(trimmed) ? trimmed : `${trimmed}/v1`
+}
+
 /**
  * 验证并规范化 URL
  * 默认只接受绝对 URL（以 http:// 或 https:// 开头），可按需允许相对路径

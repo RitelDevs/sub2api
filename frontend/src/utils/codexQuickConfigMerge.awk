@@ -154,7 +154,8 @@ function acceptRecord(group, key, first, last, value,    managed, managedCatalog
             if ((existingWebSocket != "true" && existingWebSocket != "false") || part[1] != existingWebSocket)
                 fail("ritel supports_websockets must be a TOML boolean")
         }
-        managed = providerOwned[key] && ((group SUBSEP key) in generated)
+        # Local and disabled catalog modes omit the URL. Drop the old provider endpoint.
+        managed = providerOwned[key] && (key == "model_catalog_url" || ((group SUBSEP key) in generated))
     } else if (group == custom) {
         if (key == "base_url") customBase = simpleValue(value)
         if (key == "wire_api") customWire = simpleValue(value)

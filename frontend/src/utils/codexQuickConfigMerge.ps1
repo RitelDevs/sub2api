@@ -197,6 +197,11 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
                 Merge-Error 'ritel supports_websockets must be a TOML boolean'
             }
             $replace = $tracked -and [Array]::IndexOf($ownedProvider, $record.Key) -ge 0
+            # Local and disabled catalog modes omit the URL. Drop the old provider endpoint.
+            if (!$tracked -and $record.Key.Equals('model_catalog_url', [StringComparison]::Ordinal)) {
+                $tracked = $true
+                $changes[$index] = ''
+            }
         } elseif ($record.Group.Equals($custom, [StringComparison]::Ordinal) -and $parts.Length -eq 1) {
             switch -CaseSensitive ($record.Key) {
                 'base_url' { $customBase = Read-SimpleString $record.Value }

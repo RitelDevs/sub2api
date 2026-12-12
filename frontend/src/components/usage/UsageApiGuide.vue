@@ -50,13 +50,13 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
-import { normalizeCodexBaseUrl } from '@/utils/codexQuickConfig'
+import { normalizeV1BaseUrl } from '@/utils/url'
 import pythonExample from './usage_records.py?raw'
 
 const { t } = useI18n()
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
-const endpoint = computed(() => normalizeCodexBaseUrl(appStore.cachedPublicSettings?.api_base_url?.trim() || window.location.origin) + '/usage/records')
+const endpoint = computed(() => normalizeV1BaseUrl(appStore.cachedPublicSettings?.api_base_url?.trim() || window.location.origin) + '/usage/records')
 const parameters = ['start_time', 'end_time', 'limit', 'cursor', 'format'] as const
 const notes = ['availability', 'regional', 'delays', 'overlap', 'settlement', 'retention'] as const
 const end = new Date()

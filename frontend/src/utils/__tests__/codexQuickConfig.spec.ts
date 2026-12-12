@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,7 @@ import {
   buildCodexQuickConfigToml,
   buildMacLinuxCodexQuickConfigScript,
   buildWindowsCmdCodexQuickConfigScript,
+  type CodexQuickConfigInput,
   encodeUtf8Base64,
   isCodexQuickConfigPlatform,
   normalizeCodexBaseUrl
@@ -152,6 +153,44 @@ goals = false
     checkExistingPreferences(() => runner.run(buildWindowsCmdCodexQuickConfigScript(input)), runner.configDir)
   })
 
+  function checkCatalogSwitch(configDir: string, run: (options: CodexQuickConfigInput) => SpawnSyncReturns<string>) {
+    const file = join(configDir, 'config.toml')
+    const remote = { ...input, modelCatalogUrl: 'https://example.com/v1/models' }
+    const changedSite = { ...input, baseUrl: 'https://new.example.com' }
+    const otherCatalog = 'model_catalog_url = "https://other.example.com/catalog"'
+    mkdirSync(configDir)
+    writeFileSync(file, existingPreferences.replace('name = "Unrelated"', `name = "Unrelated"\n${otherCatalog}`))
+    function install(options: CodexQuickConfigInput) {
+      const result = run(options)
+      expect(result.status, result.stderr).toBe(0)
+      const config = readFileSync(file, 'utf8')
+      expect(config).toContain(otherCatalog)
+      expect(config).toContain('request_max_retries = 9')
+      expect(config).toContain('api_key_model_discovery = true')
+      expect(config).toContain('goals = false')
+      return config
+    }
+    expect(install(remote)).toContain(remote.modelCatalogUrl)
+    const local = install({ ...changedSite, modelCatalogContent: '{"models":[]}' })
+    expect(local).toContain('model_catalog_json = ')
+    expect(local).not.toContain(remote.modelCatalogUrl)
+    expect(install(remote)).not.toContain('model_catalog_json')
+    const disabled = install(changedSite)
+    expect(disabled).toContain('base_url = "https://new.example.com/v1"')
+    expect(disabled).not.toContain(remote.modelCatalogUrl)
+    expect(install(changedSite)).toBe(disabled)
+  }
+
+  it.runIf(nativeUnix)('removes the previous Ritel catalog when switching to local or no catalog on Unix', () => {
+    const runner = unixRunner()
+    checkCatalogSwitch(join(runner.dir, '.codex'), options => runner.run(buildMacLinuxCodexQuickConfigScript(options)))
+  }, 30000)
+
+  it.runIf(Boolean(powershell))('removes the previous Ritel catalog when switching to local or no catalog on Windows', () => {
+    const runner = psRunner()
+    checkCatalogSwitch(runner.configDir, options => runner.run(buildWindowsCmdCodexQuickConfigScript(options)))
+  }, 30000)
+
   it('only accepts platforms served through a Codex-compatible API', () => {
     expect(isCodexQuickConfigPlatform('openai')).toBe(true)
     expect(isCodexQuickConfigPlatform('composite')).toBe(true)
@@ -162,6 +201,8 @@ goals = false
   it('normalizes the API base and escapes TOML values', () => {
     expect(normalizeCodexBaseUrl(' https://example.com/// ')).toBe('https://example.com/v1')
     expect(normalizeCodexBaseUrl('https://example.com/v1')).toBe('https://example.com/v1')
+    expect(normalizeCodexBaseUrl('  ')).toBe('')
+    expect(normalizeCodexBaseUrl('///')).toBe('')
 
     const config = buildCodexQuickConfigToml({
       apiKey: 'sk-quick-"test"',

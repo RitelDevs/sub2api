@@ -1,4 +1,5 @@
 import type { GroupPlatform } from '@/types'
+import { normalizeV1BaseUrl } from './url'
 import mergeCodexConfigAwk from './codexQuickConfigMerge.awk?raw'
 import mergeCodexConfigPowerShell from './codexQuickConfigMerge.ps1?raw'
 
@@ -63,11 +64,7 @@ export function escapeTomlBasicString(value: string): string {
     .replace(/[\x00-\x1f\x7f]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
-export function normalizeCodexBaseUrl(baseUrl: string): string {
-  const trimmed = baseUrl.trim().replace(/\/+$/, '')
-  if (!trimmed) return ''
-  return /\/v1$/i.test(trimmed) ? trimmed : `${trimmed}/v1`
-}
+export { normalizeV1BaseUrl as normalizeCodexBaseUrl }
 
 export function encodeUtf8Base64(value: string): string {
   const bytes = new TextEncoder().encode(value)
@@ -108,7 +105,7 @@ windows_wsl_setup_acknowledged = true
 ${catalogLine}
 [model_providers.${provider}]
 name = "${escapeTomlBasicString(providerName)}"
-base_url = "${escapeTomlBasicString(normalizeCodexBaseUrl(input.baseUrl))}"
+base_url = "${escapeTomlBasicString(normalizeV1BaseUrl(input.baseUrl))}"
 ${remoteCatalogUrl ? `model_catalog_url = "${escapeTomlBasicString(remoteCatalogUrl)}"\n` : ''}wire_api = "responses"
 requires_openai_auth = false
 env_key = "RITEL_API_KEY"

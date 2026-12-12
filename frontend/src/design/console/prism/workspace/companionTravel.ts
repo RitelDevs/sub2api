@@ -217,7 +217,8 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     if (paused || signal.aborted) return
     width = document.documentElement.clientWidth
     height = window.innerHeight
-    ledges = collectCompanionLedges()
+    // The stage resize observer also wakes a hidden rig when its surface returns.
+    ledges = stage.clientWidth ? collectCompanionLedges() : []
     lastLayout = performance.now()
     const hero = ledges.find(e => e.priority === 100 && e.right - e.left >= 258)
     const booked: Actor[] = []

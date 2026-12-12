@@ -326,6 +326,7 @@ onMounted(async () => {
 
 <style>
 .app-viewport { isolation: isolate; }
+.app-viewport:has(.empty-state[role="alert"]) > .companion-world { display: none; }
 .app-sky { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .app-viewport:has(.spectrum-shell) > .app-sky { display: block; }
 .app-viewport:has(.app-sky .prism-skyline) .spectrum-shell.prism-shell.console-frame { background: transparent; }

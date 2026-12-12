@@ -6,8 +6,12 @@ export interface InfinitePage<T> {
   pages?: number
 }
 
+type ListOperation = 'reset' | 'append' | 'refresh'
+
 export interface InfiniteListOptions<T> {
   fetchPage: (page: number, signal: AbortSignal) => Promise<InfinitePage<T>>
+  /** Called once after a successful load, with the appended page or the full replacement. */
+  onLoaded?: (rows: T[], operation: ListOperation) => void
   /** Omit only for APIs whose records have no stable unique identity. */
   keyOf?: (item: T) => string | number
   pageSize?: number
@@ -28,7 +32,7 @@ export function useInfiniteList<T>(options: InfiniteListOptions<T>) {
   let generation = 0
   let controller: AbortController | undefined
   let pending: Promise<void> | undefined
-  let failedOperation: 'reset' | 'append' | 'refresh' = 'reset'
+  let failedOperation: ListOperation = 'reset'
 
   function merge(previous: T[], next: T[]) {
     const keyOf = options.keyOf
@@ -53,7 +57,7 @@ export function useInfiniteList<T>(options: InfiniteListOptions<T>) {
     return result.items.length < pageSize
   }
 
-  function run(operation: 'reset' | 'append' | 'refresh'): Promise<void> {
+  function run(operation: ListOperation): Promise<void> {
     if (operation === 'append' && pending) return pending
     if (operation === 'append' && (exhausted.value || error.value)) return Promise.resolve()
     controller?.abort()
@@ -95,6 +99,7 @@ export function useInfiniteList<T>(options: InfiniteListOptions<T>) {
         page.value = lastPage
         total.value = lastResult.total
         exhausted.value = reachedEnd
+        options.onLoaded?.(operation === 'append' ? lastResult.items : nextItems, operation)
       } catch (cause) {
         if (requestGeneration === generation && !signal.aborted) error.value = cause
       } finally {

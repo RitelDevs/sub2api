@@ -1651,6 +1651,7 @@ const isAbortError = (error: unknown) => {
 }
 
 const keyPageSize = 50
+const usageBatchSize = 100 // Maximum IDs accepted by dashboard/api-keys-usage.
 const usageRange = () => ({ start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: usageTimezone })
 
 async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRange>) {
@@ -1679,13 +1680,13 @@ async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRang
   }
 }
 
-function retryUsage() {
-  const ids = Array.from(failedUsage.value)
+function loadUsageBatches(ids: number[]) {
   const range = usageRange()
-  for (let offset = 0; offset < ids.length; offset += keyPageSize) {
-    void loadKeyUsage(ids.slice(offset, offset + keyPageSize), range)
+  for (let offset = 0; offset < ids.length; offset += usageBatchSize) {
+    void loadKeyUsage(ids.slice(offset, offset + usageBatchSize), range)
   }
 }
+const retryUsage = () => loadUsageBatches(Array.from(failedUsage.value))
 
 const {
   items: apiKeys, loading, loadingMore, refreshing, error: listError, hasMore: hasMoreKeys,
@@ -1693,26 +1694,26 @@ const {
 } = useInfiniteList<ApiKey>({
   pageSize: keyPageSize,
   keyOf: key => key.id,
-  fetchPage: async (page, listSignal) => {
+  fetchPage: (page, listSignal) => {
     if (page === 1) {
       usageController.abort()
       usageController = new AbortController()
       pendingUsage.value.clear()
       failedUsage.value.clear()
     }
-    const range = usageRange()
-    const response = await keysAPI.list(page, keyPageSize, {
+    return keysAPI.list(page, keyPageSize, {
       search: appliedSearch || undefined,
       status: filterStatus.value || undefined,
       group_id: filterGroupId.value === '' ? undefined : filterGroupId.value,
       sort_by: sortState.value.sort_by,
       sort_order: sortState.value.sort_order,
-      ...(sortState.value.sort_by === 'usage' ? range : {}),
+      ...(sortState.value.sort_by === 'usage' ? usageRange() : {}),
     }, { signal: listSignal })
-    if (response.items.length && !listSignal.aborted) {
-      void loadKeyUsage(response.items.map(key => key.id), range)
-    }
-    return response
+  },
+  onLoaded(keys, operation) {
+    // A failed multi-page refresh keeps the previous rows and their amounts together.
+    if (operation === 'refresh') usageStats.value = {}
+    loadUsageBatches(keys.map(key => key.id))
   },
 })
 

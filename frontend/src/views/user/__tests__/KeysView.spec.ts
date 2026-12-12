@@ -2413,22 +2413,55 @@ describe('user KeysView column settings', () => {
       expect(wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())).toEqual(['$0.50', '$0.00'])
     })
 
+    it('preserves the published amounts if a later refresh page fails and only requests the committed keys', async () => {
+      const first = createApiKey()
+      const second = { ...first, id: 2, name: 'second-key' }
+      const added = { ...first, id: 3, name: 'new-key' }
+      const pages = { pages: 2, total: 2 }
+      listKeys.mockResolvedValueOnce({ ...pages, items: [first] }).mockResolvedValueOnce({ ...pages, items: [second] })
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: { 1: { today_actual_cost: 1 } } })
+        .mockResolvedValueOnce({ stats: { 2: { today_actual_cost: 0 } } })
+      const wrapper = await mountView()
+      await wrapper.get('[data-test="load-more"]').trigger('click')
+      await flushPromises()
+      const amounts = () => wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())
+      expect(amounts()).toEqual(['$1.00', '$0.00'])
+
+      listKeys.mockResolvedValueOnce({ ...pages, items: [added, first] }).mockRejectedValueOnce(new Error('Page two unavailable'))
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(amounts()).toEqual(['$1.00', '$0.00'])
+      expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
+
+      listKeys.mockResolvedValueOnce({ pages: 2, total: 3, items: [added, first] })
+        .mockResolvedValueOnce({ pages: 2, total: 3, items: [first, second] })
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        1: { today_actual_cost: 1.5 }, 2: { today_actual_cost: 0 }, 3: { today_actual_cost: 2 },
+      } })
+      await wrapper.get('[data-test="retry-page"]').trigger('click')
+      await flushPromises()
+      expect(getDashboardApiKeysUsage.mock.calls.map(call => call[0])).toEqual([[1], [2], [3, 1, 2]])
+      expect(amounts()).toEqual(['$2.00', '$1.50', '$0.00'])
+    })
+
     it.each(['before', 'after'])('ignores stale usage errors %s the retried refresh returns', async timing => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const firstPage = { items: [createApiKey()], pages: 2, total: 2 }
       const second = { ...createApiKey(), id: 2, name: 'second-key' }
       listKeys.mockResolvedValueOnce(firstPage).mockResolvedValueOnce({ items: [second], pages: 2, total: 2 })
       const wrapper = await mountView()
-      await wrapper.get('[data-test="load-more"]').trigger('click')
-      await flushPromises()
-
       const oldUsage = deferred<{ stats: Record<string, unknown> }>()
       getDashboardApiKeysUsage.mockReturnValueOnce(oldUsage.promise)
+      await wrapper.get('[data-test="load-more"]').trigger('click')
+      await flushPromises()
+      const oldSignal = getDashboardApiKeysUsage.mock.lastCall?.[1].signal as AbortSignal
+
       listKeys.mockResolvedValueOnce(firstPage).mockRejectedValueOnce(new Error('Page two unavailable'))
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
       expect(showError).toHaveBeenCalledWith('keys.failedToLoad')
-      const oldSignal = getDashboardApiKeysUsage.mock.lastCall?.[1].signal as AbortSignal
+      expect(oldSignal.aborted).toBe(true)
 
       const retry = deferred<{ items: ApiKey[]; pages: number; total: number }>()
       listKeys.mockReturnValueOnce(retry.promise)
@@ -2445,7 +2478,6 @@ describe('user KeysView column settings', () => {
       if (timing === 'after') oldUsage.reject(new Error('Stale usage'))
       await flushPromises()
       expect(showError).not.toHaveBeenCalledWith('keys.failedToLoadUsage')
-      expect(oldSignal.aborted).toBe(true)
       expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('$0.50')
     })
 

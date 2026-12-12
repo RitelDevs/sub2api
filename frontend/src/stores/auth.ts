@@ -83,11 +83,6 @@ export const useAuthStore = defineStore('auth', () => {
   // ==================== State ====================
 
   const user = ref<User | null>(null)
-  watch(() => user.value?.id, id => {
-    keyAccessRevision.value++
-    useTeamsStore().clear()
-    setViewCacheScope(`${id ?? 'anonymous'}:${typeof location === 'undefined' ? '' : location.origin}`)
-  }, { flush: 'sync' })
   const token = ref<string | null>(null)
   const centralSessionAuthenticated = ref(false)
   const sessionRevision = ref(0)
@@ -103,6 +98,17 @@ export const useAuthStore = defineStore('auth', () => {
   let refreshIntervalId: ReturnType<typeof setInterval> | null = null
   let tokenRefreshTimeoutId: ReturnType<typeof setTimeout> | null = null
   let authSessionGeneration = 0
+  let profileRequest = 0
+  let appliedProfileRequest = 0
+
+  // Invalidate outstanding reads even if the same account returns in one tick.
+  watch([sessionIdentity, () => user.value?.id], ([, id], [, previousId]) => {
+    authSessionGeneration++
+    if (id === previousId) return
+    keyAccessRevision.value++
+    useTeamsStore().clear()
+    setViewCacheScope(`${id ?? 'anonymous'}:${typeof location === 'undefined' ? '' : location.origin}`)
+  }, { flush: 'sync' })
 
   // ==================== Computed ====================
 
@@ -453,6 +459,7 @@ export const useAuthStore = defineStore('auth', () => {
       tokenExpiresAt.value = parseInt(savedExpiresAt, 10)
     }
 
+    const generation = authSessionGeneration
     try {
       const userData = await refreshUser()
       startAutoRefresh()
@@ -466,7 +473,7 @@ export const useAuthStore = defineStore('auth', () => {
       clearPendingAuthSession()
       return userData
     } catch (error) {
-      clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+      if (generation === authSessionGeneration) clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
       throw error
     }
   }
@@ -522,55 +529,44 @@ export const useAuthStore = defineStore('auth', () => {
     if (centralAccountEnabled ? !centralSessionAuthenticated.value : !token.value) {
       throw new Error('Not authenticated')
     }
+    const profile = await readProfile()
+    if (!profile) throw new Error('Account changed during profile refresh')
+    return profile
+  }
 
+  async function refreshUserIfCurrent(expectedUserId: number): Promise<User | null> {
+    if (!sessionIdentity.value || user.value?.id !== expectedUserId) return null
+    return readProfile(expectedUserId)
+  }
+
+  // A post-purchase read must be fresh. If it finishes first, an older read
+  // must not roll back the profile or invalidate the newly confirmed session.
+  async function readProfile(expectedUserId?: number): Promise<User | null> {
+    const generation = authSessionGeneration
+    const request = ++profileRequest
     try {
-      const expectedIdentity = sessionIdentity.value
       const response = await authAPI.getCurrentUser()
-      if (centralAccountEnabled && (expectedIdentity !== sessionIdentity.value || centralSessionUID() !== `sub2api:${response.data.id}`)) {
+      if (generation !== authSessionGeneration) return null
+      if (request < appliedProfileRequest) return user.value
+      if (expectedUserId !== undefined && response.data.id !== expectedUserId) return null
+      if (centralAccountEnabled && centralSessionUID() !== `sub2api:${response.data.id}`) {
         markCentralUnavailable('业务用户与中央会话不一致，请重新检查。')
         throw Object.assign(new Error('Business user does not match the central session'), {retryable: false})
       }
-      if (response.data.run_mode) {
-        runMode.value = response.data.run_mode
-      }
-      const { run_mode: _run_mode, ...userData } = response.data
-      user.value = userData
-
-      // Update localStorage
-      if (!centralAccountEnabled) localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
-
-      return userData
-    } catch (error) {
-      // If refresh fails with 401, clear auth state
-      if ((error as { status?: number }).status === 401) {
-        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
-      }
-      throw error
-    }
-  }
-
-  // Used by balance purchases: a late response must never replace another
-  // account's state, even when identity changes away and back during the request.
-  async function refreshUserIfCurrent(expectedUserId: number): Promise<User | null> {
-    const expectedToken = sessionIdentity.value
-    if (!expectedToken || user.value?.id !== expectedUserId) return null
-    let stale = false
-    const stop = watch([() => sessionIdentity.value, () => user.value?.id], () => { stale = true }, { flush: 'sync' })
-    const isCurrent = () => !stale && sessionIdentity.value === expectedToken && user.value?.id === expectedUserId
-    try {
-      const response = await authAPI.getCurrentUser()
-      if (!isCurrent() || response.data.id !== expectedUserId) return null
+      appliedProfileRequest = request
       if (response.data.run_mode) runMode.value = response.data.run_mode
       const { run_mode: _run_mode, ...userData } = response.data
       user.value = userData
       if (!centralAccountEnabled) localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
       return userData
     } catch (error) {
-      if (isCurrent() && (error as { status?: number }).status === 401) {
+      if (generation !== authSessionGeneration) throw error
+      if (request < appliedProfileRequest) return user.value
+      if (request === profileRequest && (error as { status?: number }).status === 401) {
         clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
       }
       throw error
-    } finally { stop() }
+    }
   }
 
   /**

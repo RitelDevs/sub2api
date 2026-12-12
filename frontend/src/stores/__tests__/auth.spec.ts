@@ -502,6 +502,60 @@ describe('useAuthStore', () => {
       expect(store.user).toEqual(fakeAdminUser)
       expect(store.token).toBe('other-token')
     })
+
+    it.each(['regular', 'conditional'])('keeps a newer profile when the older %s read arrives last', async origin => {
+      const store = await authenticated()
+      let resolve!: (value: unknown) => void
+      mockGetCurrentUser.mockReturnValueOnce(new Promise(r => { resolve = r }))
+      const earlier = origin === 'regular' ? store.refreshUser() : store.refreshUserIfCurrent(1)
+      const updated = { ...fakeUser, balance: 0 }
+      mockGetCurrentUser.mockResolvedValueOnce({ data: { ...updated, run_mode: 'simple' } })
+      if (origin === 'regular') await store.refreshUserIfCurrent(1)
+      else await store.refreshUser()
+      resolve({ data: { ...fakeUser, balance: 77, run_mode: 'standard' } })
+      expect(await earlier).toEqual(updated)
+      expect(store.user).toEqual(updated)
+      expect(store.isSimpleMode).toBe(true)
+      expect(JSON.parse(localStorage.getItem('auth_user')!)).toEqual(updated)
+    })
+
+    it('keeps a newly confirmed profile when an older request returns 401', async () => {
+      const store = await authenticated()
+      let reject!: (error: unknown) => void
+      mockGetCurrentUser.mockReturnValueOnce(new Promise((_, r) => { reject = r }))
+      const earlier = store.refreshUser()
+      mockGetCurrentUser.mockResolvedValueOnce({ data: { ...fakeUser, balance: 42 } })
+      await store.refreshUserIfCurrent(1)
+      reject({ status: 401 })
+      expect((await earlier).balance).toBe(42)
+      expect(store.isAuthenticated).toBe(true)
+      expect(store.user?.balance).toBe(42)
+    })
+
+    it('rejects a regular refresh after changing accounts, even if the original token returns', async () => {
+      const store = await authenticated()
+      let resolve!: (value: unknown) => void
+      mockGetCurrentUser.mockReturnValueOnce(new Promise(r => { resolve = r }))
+      const earlier = store.refreshUser()
+      store.token = 'other'
+      store.token = fakeAuthResponse.access_token
+      resolve({ data: { ...fakeUser, balance: 99 } })
+      await expect(earlier).rejects.toThrow()
+      expect(store.user).toEqual(fakeUser)
+    })
+
+    it('keeps the latest sign-in when a superseded callback finishes late', async () => {
+      const store = useAuthStore()
+      let resolve!: (value: unknown) => void
+      mockGetCurrentUser.mockReturnValueOnce(new Promise(r => { resolve = r }))
+      const earlier = store.setToken('first')
+      mockGetCurrentUser.mockResolvedValueOnce({ data: fakeAdminUser })
+      await store.setToken('second')
+      resolve({ data: fakeUser })
+      await expect(earlier).rejects.toThrow('Account changed')
+      expect(store.user).toEqual(fakeAdminUser)
+      expect(localStorage.getItem('auth_token')).toBe('second')
+    })
   })
 
   // --- isSimpleMode ---

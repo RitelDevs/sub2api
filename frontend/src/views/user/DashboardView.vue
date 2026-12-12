@@ -130,7 +130,7 @@ const referralHint = computed(() => {
   return details.join(' ') || copy.value.inviteHint
 })
 const stats = ref<OverviewStats | null>(null)
-const balance = ref<number | null>(null)
+const balance = computed(() => authStore.user?.balance ?? null)
 const recentKeys = ref<ApiKey[]>([])
 const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
   id: key.id, name: key.name, status: key.status, expires_at: key.expires_at,
@@ -184,7 +184,7 @@ function cancelRequests() {
   requests.clear()
 }
 
-async function load<T>(section: Section, fetch: (signal: AbortSignal) => Promise<T>, accept: (data: T) => void) {
+async function load<T>(section: Section, fetch: (signal: AbortSignal) => Promise<T>, accept?: (data: T) => void) {
   const state = states[section]
   requests.get(section)?.abort()
   const controller = new AbortController()
@@ -196,7 +196,7 @@ async function load<T>(section: Section, fetch: (signal: AbortSignal) => Promise
   const current = () => alive && !controller.signal.aborted && owner === ownerGeneration && generation === state.generation
   try {
     const data = await fetch(controller.signal)
-    if (current()) accept(data)
+    if (current()) accept?.(data)
   } catch {
     if (current()) state.error = true
   } finally {
@@ -221,9 +221,8 @@ function loadStats() {
 }
 const loadBalance = () => load('balance', async () => {
   const data = await authStore.refreshUserIfCurrent(authStore.user!.id)
-  if (!data) throw new Error('User refresh did not complete')
-  return data.balance
-}, data => { balance.value = data })
+  if (!Number.isFinite(data?.balance)) throw new Error('User refresh did not complete')
+})
 function retrySummary() {
   if (summaryError.value) void loadStats()
   if (!hideWallet.value && states.balance.error) void loadBalance()
@@ -360,11 +359,8 @@ function refreshAll(initialProfileLoaded = false) {
   refreshReadings()
   if (isPrism.value) states.groups.loading = false
   else void loadGroups()
-  if (hideWallet.value) states.balance.loading = false
-  else if (initialProfileLoaded && Number.isFinite(authStore.user.balance)) {
-    balance.value = authStore.user.balance
-    states.balance.loading = false
-  } else void loadBalance()
+  if (hideWallet.value || (initialProfileLoaded && Number.isFinite(balance.value))) states.balance.loading = false
+  else void loadBalance()
 }
 const refreshing = computed(() => sectionNames.some(name => states[name].loading))
 const money = (value: number, decimals = 4) => new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value)
@@ -376,11 +372,15 @@ watch([() => authStore.user?.id, () => authStore.sessionIdentity, hideWallet, is
     cancelSummaryFallback()
     return
   }
-  stats.value = null; balance.value = null; recentKeys.value = []; groups.value = []; recentUsage.value = []; recentErrors.value = []; trend.value = null
+  stats.value = null; recentKeys.value = []; groups.value = []; recentUsage.value = []; recentErrors.value = []; trend.value = null
   for (const section of sectionNames) { states[section].loading = true; states[section].error = false }
   refreshAll()
 }, { flush: 'sync' })
 watch(canViewErrors, loadErrors, { flush: 'sync' })
+// A successful session recovery can also resolve a failed wallet refresh.
+watch(() => authStore.user, profile => {
+  if (Number.isFinite(profile?.balance)) states.balance.error = false
+})
 
 // Wake at the next visible boundary, including local midnight on 23/25-hour days.
 let clockTimer: ReturnType<typeof setTimeout> | undefined

@@ -8,7 +8,7 @@ import { formatLocalDate } from '@/utils/dateRange'
 import { calendarDays, overviewDates, quotaReading } from '@/design/console/prism/workspace/overview'
 
 const api = vi.hoisted(() => ({ stats: vi.fn(), trend: vi.fn(), listKeys: vi.fn(), createKey: vi.fn(), groups: vi.fn(), recent: vi.fn(), errors: vi.fn(), subscriptions: vi.fn(), user: vi.fn() }))
-const auth = reactive({ user: { id: 1 }, token: 'first', isSimpleMode: false, refreshUserIfCurrent: api.user })
+const auth = reactive({ user: { id: 1, balance: 25 } as { id: number; balance?: number }, token: 'first', isSimpleMode: false, refreshUserIfCurrent: api.user })
 const app = reactive({ cachedPublicSettings: { subscription_enabled: true, payment_enabled: true, allow_user_view_error_requests: true } as Partial<PublicSettings> })
 const locale = ref('en')
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
@@ -37,7 +37,7 @@ async function render(url = '/dashboard?appearance=classic') {
 }
 beforeEach(() => {
   vi.resetAllMocks()
-  auth.user = { id: 1 }; auth.token = 'first'; auth.isSimpleMode = false
+  auth.user = { id: 1, balance: 25 }; auth.token = 'first'; auth.isSimpleMode = false
   app.cachedPublicSettings = { subscription_enabled: true, payment_enabled: true, allow_user_view_error_requests: true }; locale.value = 'en'
   api.stats.mockResolvedValue(statistics)
   api.user.mockResolvedValue({ id: 1, balance: 25 })
@@ -827,11 +827,22 @@ describe('overview quick workflow', () => {
     api.listKeys.mockReturnValueOnce(old.promise); api.user.mockReturnValueOnce(oldBalance.promise)
     const wrapper = await render()
     api.listKeys.mockResolvedValue({ total: 0, items: [] }); api.user.mockResolvedValue({ id: 2, balance: 19 })
-    auth.user = { id: 2 }; auth.token = 'second'; await flushPromises()
+    auth.user = { id: 2, balance: 19 }; auth.token = 'second'; await flushPromises()
     old.resolve({ total: 1, items: [key({ name: 'Other account secret' })] }); oldBalance.resolve({ id: 1, balance: 987654 }); await flushPromises()
     expect(wrapper.text()).not.toContain('Other account secret')
     expect(wrapper.text()).not.toContain('987,654')
     expect(wrapper.find('[data-test="balance"]').text()).toContain('$19.00')
+  })
+  it.each(['classic', 'prism'])('reflects a same-user wallet update without reloading the %s dashboard', async appearance => {
+    api.trend.mockResolvedValue({ trend: [] })
+    const wrapper = await render(`/dashboard?appearance=${appearance}`)
+    const wallet = appearance === 'classic' ? '.dashboard-balance-value' : '[data-summary=wallet] strong'
+    expect(wrapper.get(wallet).text()).toBe('$25.00')
+    auth.user = { id: 1, balance: 0 }
+    await flushPromises()
+    expect(wrapper.get(wallet).text()).toBe('$0.00')
+    expect(api.user).toHaveBeenCalledOnce()
+    expect(api.listKeys).toHaveBeenCalledOnce()
   })
   it('refreshes on explicit request with no timer polling', async () => {
     vi.useFakeTimers()
@@ -843,6 +854,15 @@ describe('overview quick workflow', () => {
       expect(api.recent).toHaveBeenCalledTimes(2)
       expect(api.listKeys).toHaveBeenCalledTimes(2)
     } finally { vi.useRealTimers() }
+  })
+  it('clears a failed wallet read after the session recovers with the same balance', async () => {
+    api.user.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await render()
+    expect(wrapper.find('.dashboard-balance [role="alert"]').exists()).toBe(true)
+    auth.user = { id: 1, balance: 25 }
+    await flushPromises()
+    expect(wrapper.get('.dashboard-balance-value').text()).toBe('$25.00')
+    expect(api.user).toHaveBeenCalledOnce()
   })
   it('uses both Chinese variants without changing destinations', async () => {
     locale.value = 'zh-Hant-HK'

@@ -1,7 +1,7 @@
 <template>
   <AppLayout :show-page-title="false" :appearance="direction ?? undefined">
     <PrismOverview v-if="isPrism" :name="authStore.user?.username" :locale="locale" :days="days" :end-date="endDate" :now="now"
-      :trend="trend" :stats="states.stats.error ? null : stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
+      :trend="displayTrend" :stats="states.stats.error ? null : stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
       :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
       @range="changeRange" @refresh="refreshAll()" @retry-summary="retrySummary" @retry-trend="loadTrend" @retry-keys="loadKeys">
@@ -158,6 +158,23 @@ const recentError = computed(() => states.recent.error || states.errors.error)
 const summaryError = computed(() => states.stats.error || (!states.stats.loading && (
   !Number.isFinite(stats.value?.today_actual_cost) || !Number.isFinite(stats.value?.today_tokens) || !Number.isFinite(stats.value?.today_requests)
 )))
+// The independent today read may finish before a slower series, or fill a
+// missing day. Use the accepted reading consistently in both charts.
+const displayTrend = computed(() => {
+  const rows = trend.value
+  const current = stats.value
+  if (!rows || !current || states.stats.loading || summaryError.value) return rows
+  const date = endDate.value
+  const point = rows.find(row => row.date === date)
+  if (point) {
+    if (point.requests === current.today_requests && point.total_tokens === current.today_tokens && point.actual_cost === current.today_actual_cost) return rows
+    // Explicitly incomplete buckets keep their per-chart error and retry state.
+    if (!dailySummary(rows, date)) return rows
+  }
+  return [...rows.filter(row => row.date !== date), {
+    date, requests: current.today_requests, total_tokens: current.today_tokens, actual_cost: current.today_actual_cost,
+  }]
+})
 const latestFailure = computed(() => {
   if (!canViewErrors.value || recentLoading.value || recentError.value) return null
   const latest = recentOverviewRequests(recentUsage.value, recentErrors.value)[0]

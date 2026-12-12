@@ -227,6 +227,9 @@ const quotaWindows = computed(() => [
   { id: '7d', label: copy.value.week },
   { id: 'total', label: copy.value.total },
 ])
+watch(quotaWindows, choices => {
+  if (!choices.some(choice => choice.id === quotaWindow.value)) quotaWindow.value = '5h'
+})
 const readings = computed(() => (props.keys ?? []).slice(0, 3).map(key => {
   const issue = keyAccessIssue(key, props.now)
   const reading = issue === 'inactive' || issue === 'expired' || (issue === 'total' && quotaWindow.value !== 'total')

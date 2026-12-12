@@ -9,10 +9,10 @@
       :selected-ids="selectedIds" :has-filters="hasWorkbenchFilters" :loading="loading" :loading-more="loadingMore || refreshing"
       :has-more="hasMoreKeys" :load-error="Boolean(listError)" :advanced="fullManagement"
       :usage-error="failedUsage.size > 0" @retry-usage="retryUsage"
-      @update:search="updateWorkbenchSearch" @toggle-selection="toggleWorkbenchSelection"
+      @update:search="updateWorkbenchSearch" @submit-search="applyPendingSearch" @toggle-selection="toggleWorkbenchSelection"
       @connect="onWorkbenchAction('connect', $event)" @edit="onWorkbenchAction('edit', $event)" @usage="onWorkbenchAction('usage', $event)"
       @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @load-more="loadMoreKeys"
-      @create="showCreateModal = true" @toggle-advanced="fullManagement = !fullManagement">
+      @create="showCreateModal = true" @toggle-advanced="toggleManagement">
       <template #notices><UserKeyRiskNotices :hide-when-empty="!fullManagement" /></template>
     </KeyWorkbench>
     <TablePageLayout v-if="!appearance || fullManagement" open>
@@ -24,7 +24,7 @@
               v-model="filterSearch"
               :placeholder="t('keys.searchPlaceholder')"
               class="keys-search w-full sm:w-80"
-              @search="onFilterChange"
+              @search="applyPendingSearch"
             />
             <label data-field-role="filter" class="block min-w-0 w-40">
               <span class="sr-only">{{ t('keys.group') }}</span>
@@ -1421,6 +1421,7 @@ const sortState = ref({
 
 // Filter state
 const filterSearch = ref('')
+let appliedSearch = ''
 const filterStatus = ref('')
 const filterGroupId = ref<string | number>('')
 
@@ -1701,7 +1702,7 @@ const {
     }
     const range = usageRange()
     const response = await keysAPI.list(page, keyPageSize, {
-      search: filterSearch.value || undefined,
+      search: appliedSearch || undefined,
       status: filterStatus.value || undefined,
       group_id: filterGroupId.value === '' ? undefined : filterGroupId.value,
       sort_by: sortState.value.sort_by,
@@ -1716,6 +1717,16 @@ const {
 })
 
 async function updateKeyList(load: () => Promise<void>) {
+  // A draft typed during the debounce belongs to a new window, never to page N of the old one.
+  if (filterSearch.value !== appliedSearch) {
+    appliedSearch = filterSearch.value
+    selectedIds.value = []
+    load = resetKeys
+  }
+  if (load === resetKeys) {
+    pendingUsage.value.clear()
+    usageStats.value = {}
+  }
   concurrencyPageReady = false
   stopConcurrencyRefresh()
   await load()
@@ -1749,11 +1760,7 @@ function handleVisibilityChange() {
   handleConcurrencyVisibility()
 }
 
-const resetApiKeys = () => {
-  pendingUsage.value.clear()
-  usageStats.value = {}
-  return updateKeyList(resetKeys)
-}
+const resetApiKeys = () => updateKeyList(resetKeys)
 const loadMoreKeys = () => updateKeyList(appendKeys)
 const retryKeys = () => updateKeyList(retryKeyPage)
 watch(listError, error => { if (error) appStore.showError(t('keys.failedToLoad')) })
@@ -1801,8 +1808,15 @@ const activityDetail = computed(() => {
   return workbenchCopy.value.activeCount(workbenchRows.value.filter(key => key.active).length)
 })
 
+function applyPendingSearch() {
+  if (filterSearch.value !== appliedSearch) onFilterChange()
+}
+function toggleManagement() {
+  applyPendingSearch()
+  fullManagement.value = !fullManagement.value
+}
 const applyWorkbenchSearch = useDebounceFn((value: string) => {
-  if (!disposed && filterSearch.value === value) onFilterChange()
+  if (!disposed && filterSearch.value === value) applyPendingSearch()
 }, 300)
 function updateWorkbenchSearch(value: string) {
   filterSearch.value = value

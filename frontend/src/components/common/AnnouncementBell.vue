@@ -84,6 +84,7 @@ const bellLabel = computed(() => lottery.available > 0
   ? t('lottery.notificationsWithDraws', { count: lottery.available })
   : t('lottery.notifications'))
 let lotteryTimer: ReturnType<typeof setInterval> | undefined
+let lotteryRefreshPending = false
 
 // Configure marked
 marked.setOptions({
@@ -112,9 +113,16 @@ function openModal() {
   void lottery.refresh(true)
 }
 
-function refreshLottery() {
-  if (document.visibilityState === 'hidden') return
-  void appStore.fetchPublicSettings(true).then(() => lottery.refresh(true)).catch(() => {})
+async function refreshLottery() {
+  // Restoring one tab can fire both visibilitychange and focus.
+  if (document.hidden || lotteryRefreshPending) return
+  lotteryRefreshPending = true
+  try {
+    await appStore.fetchPublicSettings(true)
+    if (lotteryTimer !== undefined && !document.hidden) await lottery.refresh()
+  } finally {
+    lotteryRefreshPending = false
+  }
 }
 
 function closeModal() {
@@ -170,6 +178,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshLottery)
   document.removeEventListener('visibilitychange', refreshLottery)
   clearInterval(lotteryTimer)
+  lotteryTimer = undefined
 })
 
 </script>

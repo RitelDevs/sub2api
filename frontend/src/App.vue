@@ -98,6 +98,9 @@ const removeAfterEach = router.afterEach((to, from, failure) => {
 watch(() => authStore.sessionIdentity, () => transition?.skipTransition(), { flush: 'sync' })
 const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
+// The store's session watcher lives for the whole app. Creating it in a
+// route's notification bell would retain the first page after navigation.
+const lotteryStore = useLotteryStore()
 const adminComplianceStore = useAdminComplianceStore()
 const supportTicketStore = useSupportTicketStore()
 const adminSettingsStore = useAdminSettingsStore()
@@ -109,7 +112,7 @@ async function claimLotteryInvitation() {
     claimingLotteryInvitation = true
     await lotteryAPI.claimInvitation()
     localStorage.removeItem('lottery_invitation_pending')
-    await useLotteryStore().refresh(true)
+    await lotteryStore.refresh(true)
   } catch {
     // Keep the receipt marker for the next login or foreground retry.
   } finally { claimingLotteryInvitation = false }

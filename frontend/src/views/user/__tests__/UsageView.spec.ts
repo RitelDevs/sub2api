@@ -385,6 +385,87 @@ describe('user UsageView', () => {
     }
   })
 
+  it('restores the selected period after refreshing an unchanged URL and going back then forward', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=analysis&appearance=prism&api_key_id=2')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const ranges = wrapper.findAll('.pa-range button')
+      await ranges[2].trigger('click')
+      await flushPromises()
+      const thirtyDays = router.currentRoute.value.query.start_date
+      expect(router.currentRoute.value.query.range).toBe('30days')
+      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledTimes(3)
+      router.back()
+      await flushPromises()
+      expect(ranges[1].attributes('aria-pressed')).toBe('true')
+      router.forward()
+      await flushPromises()
+      expect(router.currentRoute.value.query.range).toBe('30days')
+      expect(ranges[2].attributes('aria-pressed')).toBe('true')
+      for (const section of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
+        expect(section.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: thirtyDays, api_key_id: 2 })
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('leaves active aggregates running when the current Spectrum date range is selected again', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=analysis&appearance=prism')
+    const models = pendingPage()
+    getDashboardModels.mockReturnValueOnce(models.promise)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      await wrapper.get('.pa-range button[aria-pressed="true"]').trigger('click')
+      await flushPromises()
+      expect(getDashboardModels.mock.calls[0][1].signal.aborted).toBe(false)
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(getStats).toHaveBeenCalledOnce()
+      expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
+    } finally {
+      models.resolve({ items: [], total: 0 })
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps model choices only within the active date and group scope, including while a new query is slow', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    const path = '/usage?view=analysis&appearance=prism&api_key_id=2&start_date=2026-12-01&end_date=2026-12-12'
+    await router.push(path)
+    getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'model-a' }, { model: 'model-b' }] })
+    const wrapper = mountUsageView(router)
+    const values = () => wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Model')!
+      .props('options').map((item: SelectOption) => item.value)
+    try {
+      await flushPromises()
+      expect(values()).toEqual([null, 'model-a', 'model-b'])
+      getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'model-a' }] })
+      await router.push(path + '&model=model-a')
+      await flushPromises()
+      expect(values()).toEqual([null, 'model-a', 'model-b'])
+      let resolve!: (value: unknown) => void
+      getDashboardModels.mockReturnValueOnce(new Promise(done => { resolve = done }))
+      await router.push(path + '&group_id=9&model=model-a')
+      await flushPromises()
+      expect(values()).toEqual([null, 'model-a'])
+      resolve({ models: [{ model: 'model-c' }] })
+      await flushPromises()
+      expect(values()).toEqual([null, 'model-a', 'model-c'])
+      getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'model-d' }] })
+      await router.push(path.replace('2026-12-01', '2026-12-10') + '&group_id=9')
+      await flushPromises()
+      expect(values()).toEqual([null, 'model-d'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('keeps the active error key and model in the summary, guide and browser history', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
     await router.push('/usage?view=records&appearance=prism&api_key_id=1&group_id=1')

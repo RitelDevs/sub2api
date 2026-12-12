@@ -476,6 +476,49 @@ describe('user KeysView column settings', () => {
     expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
   })
 
+  it('commits the management search before its input unmounts and drops the old expanded detail', async () => {
+    routeState.query = { appearance: 'prism' }
+    const wrapper = await mountView()
+    await wrapper.get('.kw-identity').trigger('click')
+    await wrapper.get('.kw-mode').trigger('click')
+    await wrapper.getComponent({ name: 'SearchInput' }).vm.$emit('update:modelValue', 'mobile')
+    setKeys({ ...createApiKey(), id: 2, name: 'mobile' })
+    await wrapper.get('.kw-mode').trigger('click')
+    await flushPromises()
+    expect(listKeys.mock.calls.map(call => [call[0], call[2].search])).toEqual([[1, undefined], [1, 'mobile']])
+    expect(wrapper.get('.kw-credential-name').text()).toBe('mobile')
+    expect(wrapper.find('.kw-return').exists()).toBe(false)
+  })
+
+  it.each(['append', 'enter', 'mode'])('starts page one exactly once if %s precedes the directory debounce', async action => {
+    routeState.query = { appearance: 'prism' }
+    setKeys(createApiKey())
+    const wrapper = await mountView()
+    const input = wrapper.get('.kw-search input')
+    await input.setValue('target')
+    await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    expect(listKeys).toHaveBeenCalledTimes(1)
+    setKeys({ ...createApiKey(), id: 2, name: 'target' })
+    if (action === 'enter') await input.trigger('keydown', { key: 'Enter' })
+    else await wrapper.get(action === 'mode' ? '.kw-mode' : '.kw-list-foot button').trigger('click')
+    await flushPromises()
+    expect(listKeys.mock.calls.map(call => [call[0], call[2].search])).toEqual([[1, undefined], [1, 'target']])
+    await vi.advanceTimersByTimeAsync(350)
+    expect(listKeys).toHaveBeenCalledTimes(2)
+    expect(getDashboardApiKeysUsage.mock.calls.map(call => call[0])).toEqual([[1], [2]])
+  })
+
+  it('ignores a delayed management search already applied by another filter', async () => {
+    const wrapper = await mountView()
+    const input = wrapper.getComponent({ name: 'SearchInput' })
+    input.vm.$emit('update:modelValue', 'test')
+    wrapper.getComponent({ name: 'DataTable' }).vm.$emit('sort', 'created_at', 'desc')
+    await flushPromises()
+    input.vm.$emit('search', 'test')
+    await flushPromises()
+    expect(listKeys.mock.calls.map(call => call[2].search)).toEqual([undefined, 'test'])
+  })
+
   it('opens the real create form from the overview link and removes only its action query', async () => {
     routeState.query = { create: '1', preserved: 'yes' }
     const wrapper = await mountView()
@@ -1077,8 +1120,9 @@ describe('user KeysView column settings', () => {
     table.vm.$emit('update:selectedKeys', [1])
     await nextTick()
     if (change === 'filter') {
-      wrapper.findComponent({ name: 'SearchInput' }).vm.$emit('search')
-
+      const input = wrapper.getComponent({ name: 'SearchInput' })
+      input.vm.$emit('update:modelValue', 'test')
+      input.vm.$emit('search', 'test')
     } else {
       table.vm.$emit('sort', 'created_at', 'asc')
     }

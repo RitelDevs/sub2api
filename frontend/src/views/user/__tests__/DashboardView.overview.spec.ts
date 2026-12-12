@@ -363,7 +363,7 @@ describe('overview quick workflow', () => {
     expect(wrapper.findAll('[data-date]')).toHaveLength(0)
     expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('4')
   })
-  it('falls back once for a slow daily series and ignores a late summary', async () => {
+  it('keeps the newer summary, spending and activity in sync when a slow series arrives', async () => {
     const pending = deferred<{ trend: { date: string; requests: number; total_tokens: number; actual_cost: number }[] }>()
     api.trend.mockReturnValueOnce(pending.promise)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -376,8 +376,29 @@ describe('overview quick workflow', () => {
       pending.resolve({ trend: [{ date: formatLocalDate(new Date()), requests: 99, total_tokens: 10, actual_cost: 9 }] })
       await flushPromises()
       expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('4')
+      expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.25')
+      expect(wrapper.get('.ag-v2-hero-num').attributes('title')).toBe('4')
+      expect(wrapper.get(`[data-date="${formatLocalDate(new Date())}"]`).attributes('aria-label')).toContain('1,800')
       expect(api.stats).toHaveBeenCalledOnce()
     } finally { vi.useRealTimers() }
+  })
+  it('fills the current day from a successful fallback without replacing other days', async () => {
+    const [yesterday, today] = overviewDates(formatLocalDate(new Date()), 7).slice(-2)
+    api.trend.mockResolvedValue({ trend: [{ date: yesterday, requests: 11, total_tokens: 90, actual_cost: 2 }] })
+    const wrapper = await render('/dashboard')
+    expect(wrapper.get('.po-spending-head strong').text()).toBe('$2.25')
+    expect(wrapper.get('.ag-v2-hero-num').attributes('title')).toBe('15')
+    expect(wrapper.get(`[data-date="${today}"]`).attributes('aria-label')).toContain('1,800')
+    expect(api.stats).toHaveBeenCalledOnce()
+    expect(api.trend).toHaveBeenCalledOnce()
+  })
+  it('resets the quota selector when a refreshed key list drops its daily window', async () => {
+    api.listKeys.mockResolvedValueOnce({ items: [key({ rate_limit_1d: 10, usage_1d: 5 })] })
+    const wrapper = await renderPrism()
+    await wrapper.get('.po-quota-window').setValue('1d')
+    await wrapper.get('.po-meta button').trigger('click')
+    await flushPromises()
+    expect((wrapper.get('.po-quota-window').element as HTMLSelectElement).value).toBe('5h')
   })
   it('recovers today from a valid late trend when the independent summary fails', async () => {
     const date = formatLocalDate(new Date())
@@ -566,6 +587,7 @@ describe('overview quick workflow', () => {
   it('distinguishes trend failure from an empty range and keeps simple-mode balance private', async () => {
     auth.isSimpleMode = true
     try {
+      api.stats.mockResolvedValueOnce({ today_requests: 0, today_tokens: 0, today_actual_cost: 0 })
       api.trend.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ trend: [] })
       const wrapper = await render('/dashboard?appearance=prism')
       await vi.waitFor(() => expect(wrapper.find('.po-activity [role="alert"]').exists()).toBe(true))

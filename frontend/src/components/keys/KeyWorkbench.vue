@@ -32,7 +32,7 @@
           <label class="kw-search">
             <Icon name="search" size="sm" aria-hidden="true" />
             <span class="sr-only">{{ copy.search }}</span>
-            <input ref="searchInput" v-model="keyword" type="search" :placeholder="copy.search" autocomplete="off" />
+            <input ref="searchInput" v-model="keyword" type="search" :placeholder="copy.search" autocomplete="off" @keydown.enter="submitSearch" />
           </label>
         </div>
         <div v-if="usageError" class="kw-filter-summary kw-usage-retry" role="status">
@@ -83,8 +83,10 @@
           </DocumentRows>
           <div v-if="loadError || loadingMore || hasMore" class="kw-list-foot">
             <span v-if="loadError || loadingMore" :role="loadError ? 'alert' : 'status'">{{ loadError ? copy.partialError : copy.loading }}</span>
-            <button v-if="loadError" type="button" class="kw-text-action" @click="emit('retry')">{{ copy.retry }}</button>
-            <button v-else-if="hasMore" type="button" class="kw-text-action" :disabled="loading || loadingMore" @click="emit('load-more')">{{ copy.more }}<Icon name="chevronDown" size="sm" aria-hidden="true" /></button>
+            <button v-if="loadError || hasMore" type="button" class="kw-text-action" :aria-disabled="loading || loadingMore || undefined"
+              @click="requestPage" @blur="keyboardAppend = null">
+              {{ loadError ? copy.retry : copy.more }}<Icon v-if="!loadError" name="chevronDown" size="sm" aria-hidden="true" />
+            </button>
           </div>
         </template>
         <div v-else-if="loadingPrism" class="kw-loading-rows" aria-hidden="true"><i /><i /><i /></div>
@@ -147,7 +149,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DocumentRows from '@/components/common/DocumentRows.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -174,6 +176,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   'update:search': [value: string]
+  'submit-search': []
   'toggle-selection': [id: number]
   inspect: [id: number]
   connect: [id: number]
@@ -204,6 +207,50 @@ const prismScene = computed(() => props.direction === 'prism' ? usePrismPreferen
 const activeCount = computed(() => props.rows.filter(row => row.active).length)
 const filtered = computed(() => props.hasFilters || Boolean(props.search.trim()))
 const keyword = computed({ get: () => props.search, set: value => emit('update:search', value) })
+
+function submitSearch(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  emit('submit-search')
+}
+
+watch(() => props.rows, rows => {
+  if (inspectedId.value !== null && !rows.some(row => row.id === inspectedId.value)) {
+    inspectedId.value = null
+    detailRequested.value = false
+  }
+})
+
+let keyboardAppend: { button: HTMLButtonElement; count: number } | null = null
+function requestPage(event: MouseEvent) {
+  if (props.loading || props.loadingMore) return
+  const button = event.currentTarget as HTMLButtonElement
+  keyboardAppend = event.detail === 0 && document.activeElement === button ? { button, count: props.rows.length } : null
+  if (props.loadError) emit('retry')
+  else emit('load-more')
+}
+
+watch(() => props.loadingMore, async loading => {
+  if (loading || !keyboardAppend) return
+  const { button, count } = keyboardAppend
+  keyboardAppend = null
+  const firstNew = props.rows[count]
+  if (!firstNew || document.activeElement !== button) return
+  await nextTick()
+  // Completing the last page removes the button and leaves focus on the body.
+  const stillCurrent = () => props.rows[count]?.id === firstNew.id &&
+    (document.activeElement === button || (!button.isConnected && document.activeElement === document.body))
+  if (!stillCurrent()) return
+  const findRow = () => workbench.value?.querySelector<HTMLButtonElement>(`.kw-identity[data-key-id="${firstNew.id}"]`)
+  const list = workbench.value?.querySelector('.kw-list')
+  if (!findRow() && list) {
+    // Crossing the virtualization threshold can replace the entire visible window.
+    const top = window.scrollY + list.getBoundingClientRect().top + count * rowHeight.value - window.innerHeight / 2
+    window.scrollTo({ top, behavior: 'instant' })
+    await new Promise(requestAnimationFrame)
+  }
+  if (stillCurrent()) findRow()?.focus()
+})
 
 async function manageSelected() {
   emit('toggle-advanced')
@@ -326,7 +373,7 @@ async function inspect(id: number) {
 .kw-connect { width: 100%; justify-content: flex-start; color: var(--console-accent-ink); background: var(--console-selected); border-color: transparent; }
 .kw-connect svg:last-child { margin-inline-start: auto; }
 .kw-return { display: inline-flex; justify-self: start; }
-.key-workbench button:disabled { opacity: .5; cursor: not-allowed; }
+.key-workbench button:is(:disabled, [aria-disabled='true']) { opacity: .5; cursor: not-allowed; }
 .key-workbench :is(button, input[type='checkbox'], .kw-credential-name):focus-visible { outline: 2px solid var(--console-accent-ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .kw-row { transition: background-color var(--console-fast) var(--console-ease); }

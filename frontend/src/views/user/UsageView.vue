@@ -617,7 +617,12 @@ const loadStats = () => {
   })
 }
 
-watch(() => filters.value.api_key_id, () => {
+// Narrowing to one model should preserve its siblings, but only in the same query scope.
+watch([
+  startDate, endDate, () => filters.value.api_key_id, () => filters.value.group_id,
+  () => filters.value.request_type, () => filters.value.native_compaction_v2,
+  () => filters.value.billing_type, () => filters.value.billing_mode,
+], () => {
   cancelAnalytics()
   modelOptionValues.value = []
   requestedModelStats.value = []
@@ -660,7 +665,7 @@ function retryAnalytics(section?: AnalyticsSection) {
 
 const refreshModelOptions = (models: ModelStat[]) => {
   const current = filters.value.model
-  const set = new Set(modelOptionValues.value)
+  const set = new Set(current ? modelOptionValues.value : [])
   models.forEach((item) => {
     if (item.model) set.add(item.model)
   })
@@ -738,7 +743,8 @@ const onDateRangeChange = (range: { startDate: string; endDate: string; preset: 
 
 function choosePrismRange(preset: PrismUsagePreset) {
   const range = getDatePresetRange(preset)
-  if (range) onDateRangeChange({startDate:range.start,endDate:range.end,preset})
+  if (!range || (preset === selectedPreset.value && startDate.value === range.start && endDate.value === range.end)) return
+  onDateRangeChange({ startDate: range.start, endDate: range.end, preset })
 }
 
 function openPrismRecords(filter: PrismRecordFilter) {
@@ -1099,7 +1105,9 @@ const syncLocation = () => {
   }
   if (route?.query.appearance === 'classic' || route?.query.appearance === 'prism') query.appearance = route.query.appearance
   const location = { path: '/usage', query, hash: route?.hash }
-  pendingQuery = JSON.stringify(router.resolve(location).query)
+  const target = router.resolve(location)
+  if (target.fullPath === route?.fullPath) return
+  pendingQuery = JSON.stringify(target.query)
   void router.push(location)
 }
 let detailReqSeq = 0
@@ -1160,7 +1168,9 @@ const switchToUsage = () => {
 }
 watch(() => route?.query, () => {
   const current = JSON.stringify(route?.query ?? {})
-  if (current === pendingQuery) { pendingQuery = ''; return }
+  const ownChange = current === pendingQuery
+  pendingQuery = ''
+  if (ownChange) return
   restoreLocation()
   reloadCurrentData()
 })

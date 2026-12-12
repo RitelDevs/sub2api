@@ -28,6 +28,19 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); document.body.style.overflow = '' })
 
 describe('announcement read confirmation', () => {
+  it('shares a foreground refresh and stops follow-up reads when the bell unmounts', async () => {
+    const wrapper = mount(AnnouncementBell, { global: { stubs: { RouterLink: true, Teleport: true, Transition: true, Icon: true } } })
+    const lottery = useLotteryStore()
+    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(lottery.refresh).toHaveBeenCalledOnce()
+    window.dispatchEvent(new Event('focus'))
+    wrapper.unmount()
+    await flushPromises()
+    expect(lottery.refresh).toHaveBeenCalledOnce()
+  })
+
   it('shows available draws in the bell and links each pool without marking tickets read', async () => {
     const lottery = useLotteryStore()
     lottery.available = 3

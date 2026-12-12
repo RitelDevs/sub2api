@@ -93,7 +93,7 @@
           </div>
           <div ref="sortToolbarTarget" class="inline-table-tools" />
           <div class="usage-filter-actions flex flex-wrap items-center gap-3">
-            <button type="button" @click="refreshData('manual')" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary">
+            <button type="button" @click="refreshData('manual')" :disabled="refreshPending" class="btn btn-secondary">
               {{ t('common.refresh') }}
             </button>
             <button type="button" @click="resetFilters" class="btn btn-secondary">
@@ -121,13 +121,13 @@
         {{ analyticsErrors.has('stats') ? t('usage.statsUnavailable') : t('common.loading') }}
       </p>
 
-      <details v-if="prismAnalysis && usageStats && !statsLoading" class="usage-prism-groups" :open="prismDetailsOpen" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
+      <details v-if="prismAnalysis && usageStats" class="usage-prism-groups" :open="prismDetailsOpen" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
         <template v-if="prismDetailsOpen"><UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
           <p v-if="analyticsErrors.has('groups')" class="usage-chart-status" role="alert">
-            {{ t('admin.groups.failedToLoad') }} <button type="button" @click="retryAnalytics('groups')">{{ t('common.retry') }}</button>
+            {{ groupStats?.length ? consoleUiMessages(locale || 'en').refreshFailed : t('admin.groups.failedToLoad') }} <button type="button" @click="retryAnalytics('groups')">{{ t('common.retry') }}</button>
           </p>
-          <p v-else-if="analyticsRequests.has('groups')" class="usage-chart-status" role="status">{{ t('common.loading') }}</p>
-          <component :is="charts.GroupDistributionChart" v-else-if="charts && groupStats?.length" v-model:metric="groupDistributionMetric" :group-stats="groupStats" :show-metric-toggle="true" :enable-breakdown="false" :show-account-cost="false" :start-date="startDate" :end-date="endDate" />
+          <p v-else-if="analyticsRequests.has('groups') && !groupStats?.length" class="usage-chart-status" role="status">{{ t('common.loading') }}</p>
+          <component :is="charts.GroupDistributionChart" v-if="charts && groupStats?.length" v-model:metric="groupDistributionMetric" :group-stats="groupStats" :show-metric-toggle="true" :enable-breakdown="false" :show-account-cost="false" :start-date="startDate" :end-date="endDate" />
         </template>
       </details>
       <div v-if="needsCharts && !charts" class="usage-chart-status flex items-center gap-3 py-5">
@@ -349,7 +349,6 @@ type AnalyticsSection = keyof PrismAnalyticsSections | 'groups'
 const analyticsErrors = reactive(new Set<AnalyticsSection>())
 const analyticsRequests = shallowReactive(new Map<AnalyticsSection, AbortController>())
 const chartsLoading = computed(() => analyticsRequests.has('trend'))
-const statsLoading = computed(() => analyticsRequests.has('stats'))
 const modelStatsLoading = computed(() => analyticsRequests.has('models'))
 // Spectrum draws the main chart itself. Chart.js is only needed for classic analysis or an expanded group chart.
 const charts = shallowRef<typeof import('./usageCharts')>()
@@ -586,12 +585,14 @@ function cancelAnalytics() {
   for (const controller of analyticsRequests.values()) controller.abort()
   analyticsRequests.clear()
   analyticsErrors.clear()
+  usageStats.value = null
+  requestedModelStats.value = []
+  trendData.value = []
   groupStats.value = undefined
   modelOptionsLoaded = false
 }
 
 const loadStats = () => {
-  usageStats.value = null
   return loadSection('stats', signal => usageAPI.getStats(normalizedFilters.value, undefined, { signal }), stats => {
     usageStats.value = stats
   })
@@ -609,7 +610,6 @@ watch([
 
 const loadModelStats = () => {
   modelOptionsLoaded = false
-  requestedModelStats.value = []
   return loadSection('models', signal => usageAPI.getDashboardModels({
     ...normalizedFilters.value,
     model_source: 'requested',
@@ -624,8 +624,6 @@ const loadModelStats = () => {
 const loadChartData = (section: 'trend' | 'groups' = 'trend') => {
   const includeTrend = section === 'trend'
   const includeGroups = !isPrism.value || section === 'groups'
-  if (includeTrend) trendData.value = []
-  if (includeGroups) groupStats.value = undefined
   return loadSection(section, signal => usageAPI.getDashboardSnapshotV2({
     ...normalizedFilters.value,
     granularity: granularity.value,
@@ -655,13 +653,16 @@ const refreshModelOptions = (models: ModelStat[]) => {
   modelOptionValues.value = Array.from(set).sort()
 }
 
-function loadUsageAnalytics() {
-  cancelAnalytics()
+function loadUsageAnalytics(keepReadings = false) {
+  if (!keepReadings) cancelAnalytics()
   if (isPrism.value && !prismAnalysis.value && !recordFiltersOpen) return
   void loadModelStats()
   if (usageView.value !== 'analysis') return
   void loadStats()
   void loadChartData()
+  // An already open breakdown stays mounted during a refresh, so its visibility watcher won't fire.
+  if (showGroupDetails.value) void loadChartData('groups')
+  else groupStats.value = undefined
 }
 
 const applyFilters = () => {
@@ -670,7 +671,18 @@ const applyFilters = () => {
   reloadCurrentData()
 }
 
-const onGranularityChange = () => { syncLocation(); void loadChartData() }
+const onGranularityChange = () => {
+  trendData.value = []
+  if (!isPrism.value) groupStats.value = undefined
+  syncLocation()
+  void loadChartData()
+}
+
+const refreshPending = computed(() => {
+  if (usageView.value === 'analysis') return analyticsRequests.size > 0
+  if (activeTab.value === 'errors') return errorLoading.value || errorsRefreshing.value
+  return loading.value || logsRefreshing.value
+})
 
 function refreshData(source: 'manual' | 'resume') {
   const range = selectedPreset.value ? getDatePresetRange(selectedPreset.value) : null
@@ -697,7 +709,7 @@ function refreshData(source: 'manual' | 'resume') {
     return
   }
   if (usageView.value === 'records') void refreshLogs()
-  loadUsageAnalytics()
+  loadUsageAnalytics(prismAnalysis.value && !rangeChanged)
 }
 
 function resumeUsage() {

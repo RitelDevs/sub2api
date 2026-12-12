@@ -32,19 +32,15 @@
           type="button"
           :aria-pressed="metric === item"
           :data-metric="item"
-          :aria-label="
-            stats && status('stats') === 'ready' ? `${text[item]} · ${format(total(item), item)}` : text[item]
-          "
+          :aria-label="stats ? `${text[item]} · ${format(total(item), item)}` : text[item]"
           @click="metric = item"
         >
           <span class="pa-metric-label"><i aria-hidden="true" />{{ text[item] }}</span>
-          <strong :title="stats && status('stats') === 'ready' ? format(total(item), item) : undefined">{{
-            stats && status('stats') === 'ready' ? format(total(item), item, true) : '—'
-          }}</strong>
+          <strong :title="stats ? format(total(item), item) : undefined">{{ format(total(item), item, true) }}</strong>
         </button>
       </div>
       <p v-if="status('stats') === 'error'" class="pa-status" role="alert">
-        {{ text.failed }} <button type="button" @click="emit('retry', 'stats')">{{ text.retry }}</button>
+        {{ stats ? refreshFailed : text.failed }} <button type="button" @click="emit('retry', 'stats')">{{ text.retry }}</button>
       </p>
       <div class="pa-body">
         <section class="pa-trend" :aria-labelledby="`${uid}-trend`" :aria-busy="status('trend') === 'loading'">
@@ -54,12 +50,12 @@
               >{{ text[granularity] }}<template v-if="timezone"> · {{ timezone }}</template></span
             >
           </div>
-          <p v-if="status('trend') === 'loading'" class="pa-message" role="status">{{ text.loading }}</p>
-          <p v-else-if="status('trend') === 'error'" class="pa-message" role="alert">
-            {{ text.failed }} <button type="button" @click="emit('retry', 'trend')">{{ text.retry }}</button>
+          <p v-if="status('trend') === 'error'" :class="points.length ? 'pa-status' : 'pa-message'" role="alert">
+            {{ points.length ? refreshFailed : text.failed }} <button type="button" @click="emit('retry', 'trend')">{{ text.retry }}</button>
           </p>
+          <p v-else-if="!points.length && status('trend') === 'loading'" class="pa-message" role="status">{{ text.loading }}</p>
           <p v-else-if="!points.length" class="pa-message">{{ text.empty }}</p>
-          <template v-else>
+          <template v-if="points.length">
             <div class="pa-chart">
               <div class="pa-scale" aria-hidden="true">
                 <i v-for="tick in ticks" :key="tick">{{ format(tick, metric, true) }}</i
@@ -163,14 +159,14 @@
         <section class="pa-models" :aria-labelledby="`${uid}-models`" :aria-busy="status('models') === 'loading'">
           <div class="pa-section-title">
             <h2 :id="`${uid}-models`">{{ text.ranking }}</h2>
-            <span v-if="status('models') === 'ready' && ranked.length">{{ ranked.length }}</span>
+            <span v-if="ranked.length">{{ ranked.length }}</span>
           </div>
-          <p v-if="status('models') === 'loading'" class="pa-message" role="status">{{ text.loading }}</p>
-          <p v-else-if="status('models') === 'error'" class="pa-message" role="alert">
-            {{ text.failed }} <button type="button" @click="emit('retry', 'models')">{{ text.retry }}</button>
+          <p v-if="status('models') === 'error'" :class="ranked.length ? 'pa-status' : 'pa-message'" role="alert">
+            {{ ranked.length ? refreshFailed : text.failed }} <button type="button" @click="emit('retry', 'models')">{{ text.retry }}</button>
           </p>
+          <p v-else-if="!ranked.length && status('models') === 'loading'" class="pa-message" role="status">{{ text.loading }}</p>
           <p v-else-if="!ranked.length" class="pa-message">{{ text.noModels }}</p>
-          <ol v-else class="pa-ranking">
+          <ol v-if="ranked.length" class="pa-ranking">
             <li v-for="entry in shown" :key="entry.model">
               <button
                 type="button"
@@ -192,7 +188,7 @@
             </li>
           </ol>
           <button
-            v-if="status('models') === 'ready' && ranked.length > 6"
+            v-if="ranked.length > 6"
             type="button"
             class="pa-disclose"
             :aria-expanded="allModels"
@@ -203,7 +199,7 @@
         </section>
       </div>
       <details
-        v-if="points.length && status('trend') === 'ready'"
+        v-if="points.length"
         class="pa-table"
         @toggle="showTable = ($event.target as HTMLDetailsElement).open"
       >
@@ -236,6 +232,8 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { usageCharge } from '@/components/user/dashboard/overviewRequests'
+import { consoleUiMessages } from '@/i18n/consoleCopy'
 import {
   chartCeiling,
   prismUsageText,
@@ -279,6 +277,7 @@ const uid = `pa-${useId()}`
 const { locale } = useI18n()
 const language = computed(() => locale?.value || 'en')
 const text = computed(() => prismUsageText(language.value))
+const refreshFailed = computed(() => consoleUiMessages(language.value).refreshFailed)
 const metric = ref<PrismUsageMetric>('total_tokens'),
   selectedDate = ref(''),
   allModels = ref(false)
@@ -291,6 +290,7 @@ const peak = computed(() => points.value.reduce((max, p) => Math.max(max, p.row[
 const ceiling = computed(() => chartCeiling(peak.value, metric.value))
 const ticks = computed(() => {
   const y = ceiling.value
+  if (metric.value === 'actual_cost' && y < 4e-8) return [0, y]
   if (metric.value !== 'actual_cost' && y < 4) return Array.from({ length: y + 1 }, (_, i) => i)
   return [0, y / 4, y / 2, (y * 3) / 4, y].map((v) => (metric.value === 'actual_cost' ? v : Math.round(v)))
 })
@@ -361,8 +361,9 @@ const percent = computed(
 )
 function format(value: number, field: PrismUsageMetric, compact = false) {
   if (!Number.isFinite(value)) return '—'
-  if (field === 'actual_cost')
-    return compact && value >= 1000 ? `$${compactNumber.value.format(value)}` : currency.value.format(value)
+  if (field === 'actual_cost') {
+    return compact && value >= 1000 ? `$${compactNumber.value.format(value)}` : usageCharge(value, currency.value)
+  }
   return (compact && value >= 10000 ? compactNumber.value : fullNumber.value).format(value)
 }
 function total(field: PrismUsageMetric) {

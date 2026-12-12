@@ -1,7 +1,8 @@
 <template>
   <AppLayout :show-page-title="false" :appearance="direction ?? undefined">
     <PrismOverview v-if="isPrism" :name="authStore.user?.username" :locale="locale" :days="days" :end-date="endDate" :now="now"
-      :trend="displayTrend" :stats="states.stats.error ? null : stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
+      :trend="displayTrend" :stats="stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
+      :refreshing="refreshing" :stale-summary="staleSummary"
       :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
       @range="changeRange" @refresh="refreshAll()" @retry-summary="retrySummary" @retry-trend="loadTrend" @retry-keys="loadKeys">
@@ -33,24 +34,24 @@
         <h2 id="overview-summary-title" class="sr-only">{{ copy.overview }}</h2>
         <div v-if="!authStore.isSimpleMode" class="dashboard-balance" data-test="balance">
           <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.balance }}</AppHeading>
-          <p v-if="states.balance.loading" class="dashboard-metric-state" role="status">{{ copy.loading }}</p>
-          <div v-else-if="states.balance.error" class="dashboard-metric-state" role="alert"><p>{{ copy.loadFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadBalance">{{ copy.retry }}</button></div>
-          <p v-else-if="balance !== null" class="ritel-number-display dashboard-balance-value">${{ money(balance, 2) }}</p>
+          <p v-if="states.balance.loading && balance === null" class="dashboard-metric-state" role="status">{{ copy.loading }}</p>
+          <div v-else-if="states.balance.error" class="dashboard-metric-state" role="alert"><p>{{ balance === null ? copy.loadFailed : refreshFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadBalance">{{ copy.retry }}</button></div>
+          <p v-if="balance !== null" class="ritel-number-display dashboard-balance-value">${{ money(balance, 2) }}</p>
         </div>
         <div class="dashboard-spending" data-test="spending">
           <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.cost }}</AppHeading>
           <p v-if="states.stats.loading && !stats" class="dashboard-metric-state" role="status">{{ copy.loading }}</p>
-          <div v-else-if="summaryError" class="dashboard-metric-state" role="alert"><p>{{ copy.loadFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadStats">{{ copy.retry }}</button></div>
-          <p v-if="!states.stats.error && stats && Number.isFinite(stats.today_actual_cost)" class="ritel-number-display dashboard-spending-value">${{ money(stats.today_actual_cost) }}</p>
+          <div v-else-if="summaryError" class="dashboard-metric-state" role="alert"><p>{{ states.stats.error && stats ? refreshFailed : copy.loadFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadStats">{{ copy.retry }}</button></div>
+          <p v-if="stats && Number.isFinite(stats.today_actual_cost)" class="ritel-number-display dashboard-spending-value">${{ money(stats.today_actual_cost) }}</p>
         </div>
         <div class="dashboard-activity">
           <div data-test="requests">
             <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.requests }}</AppHeading>
-            <p class="ritel-number-display dashboard-activity-value">{{ !states.stats.error && stats && Number.isFinite(stats.today_requests) ? stats.today_requests.toLocaleString() : '—' }}</p>
+            <p class="ritel-number-display dashboard-activity-value">{{ stats && Number.isFinite(stats.today_requests) ? stats.today_requests.toLocaleString() : '—' }}</p>
           </div>
           <div data-test="tokens">
             <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.tokens }}</AppHeading>
-            <p class="ritel-number-display dashboard-activity-value">{{ !states.stats.error && stats && Number.isFinite(stats.today_tokens) ? stats.today_tokens.toLocaleString() : '—' }}</p>
+            <p class="ritel-number-display dashboard-activity-value">{{ stats && Number.isFinite(stats.today_tokens) ? stats.today_tokens.toLocaleString() : '—' }}</p>
           </div>
         </div>
       </section>
@@ -73,6 +74,7 @@ import { useEventListener } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import { useConsoleDirection } from '@/design/console/appearance'
 import { useI18n } from 'vue-i18n'
+import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { formatLocalDate } from '@/utils/dateRange'
 import { dailySummary, overviewDates, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
@@ -108,6 +110,7 @@ const trend = ref<OverviewTrend[] | null>(null)
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled !== false)
 const hideWallet = computed(() => authStore.isSimpleMode || (isPrism.value && (authStore.isObserver || appStore.backendModeEnabled)))
 const copy = useOverviewCopy()
+const refreshFailed = computed(() => consoleUiMessages(locale.value).refreshFailed)
 const showReferral = computed(() => {
   const settings = appStore.cachedPublicSettings
   return !authStore.isSimpleMode && (settings?.affiliate_enabled || settings?.agent_reseller_enabled)
@@ -130,7 +133,10 @@ const referralHint = computed(() => {
   return details.join(' ') || copy.value.inviteHint
 })
 const stats = ref<OverviewStats | null>(null)
-const balance = computed(() => authStore.user?.balance ?? null)
+const balance = computed(() => {
+  const value = authStore.user?.balance
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+})
 const recentKeys = ref<ApiKey[]>([])
 const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
   id: key.id, name: key.name, status: key.status, expires_at: key.expires_at,
@@ -148,15 +154,18 @@ type Section = typeof sectionNames[number]
 const states = reactive(Object.fromEntries(sectionNames.map(name => [name, { loading: true, error: false, generation: 0 }])) as Record<Section, { loading: boolean; error: boolean; generation: number }>)
 const recentLoading = computed(() => states.recent.loading || states.errors.loading)
 const recentError = computed(() => states.recent.error || states.errors.error)
-const summaryError = computed(() => states.stats.error || (!states.stats.loading && (
-  !Number.isFinite(stats.value?.today_actual_cost) || !Number.isFinite(stats.value?.today_tokens) || !Number.isFinite(stats.value?.today_requests)
-)))
+const completeSummary = computed(() => Number.isFinite(stats.value?.today_actual_cost) &&
+  Number.isFinite(stats.value?.today_tokens) && Number.isFinite(stats.value?.today_requests))
+const summaryError = computed(() => states.stats.error || (!states.stats.loading && !completeSummary.value))
+const staleTrend = computed(() => states.trend.error && loadedDays.value >= requestedDays)
+const staleSummary = computed(() => staleTrend.value || (states.stats.error && !!stats.value) ||
+  (states.balance.error && balance.value !== null && !hideWallet.value))
 // The independent today read may finish before a slower series, or fill a
 // missing day. Use the accepted reading consistently in both charts.
 const displayTrend = computed(() => {
   const rows = trend.value
   const current = stats.value
-  if (!rows || !current || states.stats.loading || summaryError.value) return rows
+  if (!rows || !current || !completeSummary.value) return rows
   const date = endDate.value
   const point = rows.find(row => row.date === date)
   if (point) {
@@ -224,7 +233,8 @@ const loadBalance = () => load('balance', async () => {
   if (!Number.isFinite(data?.balance)) throw new Error('User refresh did not complete')
 })
 function retrySummary() {
-  if (summaryError.value) void loadStats()
+  if (staleTrend.value) refreshReadings()
+  else if (summaryError.value) void loadStats()
   if (!hideWallet.value && states.balance.error) void loadBalance()
 }
 const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
@@ -286,6 +296,7 @@ function ensureTrendRange() {
     return
   }
   if (needed <= loadedDays.value) {
+    if (needed <= requestedDays && requestedDays <= loadedDays.value) return
     requests.get('trend')?.abort()
     states.trend.loading = false
     states.trend.error = false
@@ -341,7 +352,8 @@ function refreshReadings() {
     states.stats.error = false
     requests.get('stats')?.abort()
     summaryFallback = setTimeout(loadStats, 350)
-    loadedDays.value = 0
+    // Same-day refreshes keep the covered range. Owner and date changes clear the series.
+    if (!trend.value) loadedDays.value = 0
     void loadTrend()
   } else {
     void loadStats()
@@ -359,7 +371,7 @@ function refreshAll(initialProfileLoaded = false) {
   refreshReadings()
   if (isPrism.value) states.groups.loading = false
   else void loadGroups()
-  if (hideWallet.value || (initialProfileLoaded && Number.isFinite(balance.value))) states.balance.loading = false
+  if (hideWallet.value || (initialProfileLoaded && balance.value !== null)) states.balance.loading = false
   else void loadBalance()
 }
 const refreshing = computed(() => sectionNames.some(name => states[name].loading))

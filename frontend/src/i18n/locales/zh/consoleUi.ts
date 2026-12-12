@@ -1,5 +1,6 @@
 // Console interface copy; all locales share this schema.
 export default {
+  "refreshFailed": "刷新失败，显示上次数据。",
   "dashboard": {
     "invite": "推荐好友，共享奖励",
     "inviteHint": "分享 Ritel.SI，通过符合条件的推荐获得奖励。",

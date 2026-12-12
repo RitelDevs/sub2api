@@ -21,7 +21,9 @@
               <strong v-else class="ritel-number-display" :style="{ '--digits': metric.value.length }"><template v-if="metric.id === 'wallet' && metric.value.startsWith('$')"><i>$</i>{{ metric.value.slice(1) }}</template><template v-else>{{ metric.value }}</template></strong>
             </component>
           </div>
-          <div v-if="statsError || balanceError" class="po-retry" role="alert">{{ copy.error }} <button type="button" @click="retrySummary">{{ copy.retry }}</button></div>
+          <div v-if="staleSummary || states?.stats === 'error' || (!simple && states?.balance === 'error')" class="po-retry" role="alert">
+            {{ staleSummary ? refreshFailed : copy.error }} <button type="button" @click="retrySummary">{{ copy.retry }}</button>
+          </div>
           <div class="po-spending" :aria-busy="trendState === 'loading'">
             <header class="po-spending-head">
               <h2><a :href="analysisHref">{{ copy.spending }} <strong v-if="spending && trendState === 'ready'" :key="period">{{ money(spending.total) }}</strong><Icon name="chevronRight" size="xs" /></a></h2>
@@ -47,11 +49,11 @@
               <option v-for="choice in quotaWindows" :key="choice.id" :value="choice.id">{{ choice.label }}</option>
             </select>
           </header>
-          <p v-if="keyState !== 'ready' || !readings.length" class="po-notice" :class="{ 'po-keys-loading': keyState === 'loading' }" :role="keyState === 'error' ? 'alert' : 'status'">
-            {{ keyState === 'ready' ? copy.noKeys : stateText(keyState) }}
+          <p v-if="keyState === 'error' || !readings.length" class="po-notice" :class="{ 'po-keys-loading': keyState === 'loading' }" :role="keyState === 'error' ? 'alert' : 'status'">
+            {{ readings.length ? refreshFailed : keyState === 'ready' ? copy.noKeys : stateText(keyState) }}
             <button v-if="keyState === 'error'" type="button" @click="$slots.connection ? emit('retry-keys') : emit('refresh')">{{ copy.retry }}</button>
           </p>
-          <ul v-else class="po-quota-list">
+          <ul v-if="readings.length" class="po-quota-list" :aria-busy="keyState === 'loading'">
             <li v-for="{ key, reading } in readings" :key="key.id">
               <a :href="oneKeyLink(key.id)" :data-key="key.id" class="po-key-link">
                 <span class="po-key-row">
@@ -92,7 +94,7 @@
       </section>
       <div class="po-meta">
         <time :datetime="end">{{ dateFormat.format(localDay(end)) }}</time>
-        <button type="button" @click="emit('refresh')"><Icon name="refresh" size="xs"/>{{ copy.refresh }}</button>
+        <button type="button" :disabled="refreshing" :aria-busy="refreshing" @click="emit('refresh')"><Icon name="refresh" size="xs"/>{{ copy.refresh }}</button>
       </div>
       <slot name="supplement" />
       <slot name="composer"><PrismCommandDock v-if="!$slots.connection" /></slot>
@@ -110,11 +112,13 @@ import SpectrumSwitch from './SpectrumSwitch.vue'
 import { usePrismPreferences } from '../preferences'
 import Icon from '@/components/icons/Icon.vue'
 import { formatLocalDate } from '@/utils/dateRange'
+import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { calendarDays, keyAccessIssue, overviewDates, overviewWords, quotaReading, spendingRanges, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type QuotaWindow, type SpendingRange } from './overview'
 
 const props = withDefaults(defineProps<{
   name?: string; locale?: string; now?: number; days?: OverviewRange; endDate?: string; trend?: OverviewTrend[] | null; keys?: OverviewKey[] | null
   stats?: OverviewStats | null; balance?: number | null; simple?: boolean; states?: OverviewStates; spendingDays?: SpendingRange
+  refreshing?: boolean; staleSummary?: boolean
   recordsHref?: string; keysHref?: string; walletHref?: string; usageHref?: (date: string) => string; keyHref?: (id: number) => string
 }>(), { name: '', locale: 'en', days: 90, recordsHref: '/usage?appearance=prism&view=records', keysHref: '/keys?appearance=prism' })
 const emit = defineEmits<{ range: [days: OverviewRange]; 'spending-range': [days: SpendingRange]; 'retry-trend': []; 'retry-keys': []; 'retry-summary': []; refresh: [] }>()
@@ -155,8 +159,7 @@ function money(value: number | null | undefined) {
 const trendState = computed(() => props.states?.trend ?? (Array.isArray(props.trend) ? 'ready' : 'unknown'))
 const activityState = computed(() => props.states?.activity ?? trendState.value)
 const keyState = computed(() => props.states?.keys ?? (Array.isArray(props.keys) ? 'ready' : 'unknown'))
-const statsError = computed(() => props.states?.stats === 'error')
-const balanceError = computed(() => !props.simple && props.states?.balance === 'error')
+const refreshFailed = computed(() => consoleUiMessages(props.locale).refreshFailed)
 const stateText = (s: string) => s === 'error' ? copy.value.error : s === 'loading' ? copy.value.loading : copy.value.unknown
 const calendar = computed(() => calendarDays(end.value, props.days, props.trend ?? []))
 const localPeriod = ref<SpendingRange>(7)
@@ -248,7 +251,7 @@ const metrics = computed(() => {
   return [
     ...(!props.simple ? [{
       id: 'wallet', label: props.walletHref ? `${copy.value.balance} · ${copy.value.topUp}` : copy.value.balance,
-      value: balanceError.value ? '—' : money(props.balance), href: props.walletHref, loading: props.states?.balance === 'loading',
+      value: money(props.balance), href: props.walletHref, loading: props.states?.balance === 'loading',
     }] : []),
     { id: 'cost', label: today + copy.value.cost, value: money(s?.today_actual_cost), href: todayHref, loading },
     { id: 'calls', label: today + copy.value.request, value: Number.isFinite(s?.today_requests) ? fullNumber.value.format(s!.today_requests) : '—', href: todayHref, loading },
@@ -334,6 +337,7 @@ const metrics = computed(() => {
 .po-meta, .po-meta button { display: flex; align-items: center; gap: 6px; }
 .po-meta { justify-content: flex-end; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
 .po-meta button { border: 0; background: transparent; color: var(--secondary-foreground); padding: 4px 0; min-height: 36px; cursor: pointer; }
+.po-meta button:disabled { color: var(--muted-foreground); cursor: progress; }
 .po-priorities { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .po-priorities .spectrum-pane { margin-top: 36px; }
 .po-priorities .spectrum-pane[data-motion='true'] { margin-top: 56px; }

@@ -1,5 +1,6 @@
 // Console interface copy; all locales share this schema.
 export default {
+  "refreshFailed": "Refresh failed. Showing the last available data.",
   "dashboard": {
     "invite": "Invite friends. Share the rewards.",
     "inviteHint": "Recommend Ritel.SI and earn rewards from qualifying referrals.",

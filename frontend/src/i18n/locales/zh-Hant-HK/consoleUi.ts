@@ -1,5 +1,6 @@
 // Console interface copy; all locales share this schema.
 export default {
+  "refreshFailed": "重新整理失敗，顯示上次的資料。",
   "dashboard": {
     "invite": "推薦好友，共享獎勵",
     "inviteHint": "分享 Ritel.SI，透過符合條件的推薦獲得獎勵。",

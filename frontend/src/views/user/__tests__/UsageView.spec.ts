@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import {createRouter, createMemoryHistory, type Router} from 'vue-router'
 import UsageView from '../UsageView.vue'
 import { switchConsole } from '@/design/console/appearance'
+import { consoleUiMessages } from '@/i18n/consoleCopy'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import { apiClient } from '@/api/client'
 import { listMyErrorRequests as requestUserErrors } from '@/api/usage'
@@ -887,6 +888,76 @@ describe('user UsageView', () => {
       previous.reject(new Error('old key'))
       await flushPromises()
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('retains Spectrum readings and open disclosures during a same-query refresh and retries only the failed section', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&api_key_id=2&start_date=2026-03-01&end_date=2026-03-08')
+    const point = { date: '2026-03-08', requests: 1, total_tokens: 30, actual_cost: 0.08 }
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [point] }).mockResolvedValueOnce({ groups: [{ group_id: 1 }] })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      for (const selector of ['.pa-table', '.usage-prism-groups']) {
+        const panel = wrapper.get(selector)
+        panel.element.setAttribute('open', '')
+        await panel.trigger('toggle')
+      }
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      const trend = wrapper.get('.pa-plot').element
+      const group = wrapper.get('.usage-prism-groups').element
+      const table = wrapper.get('.pa-table[open] tbody').element
+      const pending = pendingPage()
+      for (const request of [getDashboardModels, getStats, getDashboardSnapshotV2]) request.mockReturnValueOnce(pending.promise)
+      getDashboardSnapshotV2.mockReturnValueOnce(pending.promise)
+      const refresh = wrapper.get('.usage-filter-actions button')
+      await refresh.trigger('click')
+      await flushPromises()
+      expect(refresh.attributes('disabled')).toBeDefined()
+      expect(wrapper.get('.pa-plot').element).toBe(trend)
+      expect(wrapper.get('.pa-table[open] tbody').element).toBe(table)
+      expect(wrapper.get('.usage-prism-groups[open]').element).toBe(group)
+      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
+      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.08')
+      pending.reject(new Error('slow refresh failed'))
+      await flushPromises()
+      expect(wrapper.get('.pa-plot').element).toBe(trend)
+      expect(wrapper.get('.pa-table[open] tbody').element).toBe(table)
+      expect(wrapper.get('.usage-prism-groups[open]').element).toBe(group)
+      const failed = wrapper.findAll('[role="alert"]')
+      expect(failed).toHaveLength(4)
+      for (const notice of failed) expect(notice.text()).toContain(consoleUiMessages('en').refreshFailed)
+      getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
+      await wrapper.get('.pa-metrics + [role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
+      expect(getStats).toHaveBeenCalledTimes(3)
+      expect(getDashboardModels).toHaveBeenCalledTimes(2)
+      expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(4)
+      await wrapper.get('.pa-range button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.pa-plot').exists()).toBe(false)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps a tiny positive debit distinct from zero across analysis readings', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&appearance=prism')
+    const point = { date: '2026-03-08', requests: 1, total_tokens: 1, actual_cost: 1e-9 }
+    getStats.mockResolvedValueOnce({ total_actual_cost: point.actual_cost })
+    getDashboardModels.mockResolvedValueOnce({ models: [{ ...point, model: 'tiny' }] })
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [point] })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      await wrapper.get('.pa-metrics [data-metric="actual_cost"]').trigger('click')
+      for (const selector of ['.pa-metrics [data-metric="actual_cost"] strong', '.pa-readout b', '.pa-ranking small']) {
+        expect(wrapper.get(selector).text()).toBe('<$0.00000001')
+      }
     } finally { wrapper.unmount() }
   })
 

@@ -201,6 +201,9 @@
 .pa-trend .pa-message {
   grid-row: 2 / -1;
 }
+.pa-trend .pa-status {
+  grid-row: 5;
+}
 .pa-models {
   border-inline-start: 1px solid var(--console-line);
   background: color-mix(in srgb, var(--prism-side) 24%, var(--console-panel-solid));
@@ -502,6 +505,10 @@
 .pa-status {
   min-height: 46px;
   flex-direction: row;
+  padding-inline: 8px;
+}
+.pa-status button {
+  flex-shrink: 0;
 }
 .pa-table {
   border-top: 1px solid var(--console-line);

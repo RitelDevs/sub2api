@@ -766,6 +766,7 @@ describe('user KeysView column settings', () => {
     })
     const wrapper = await mountView(true)
     await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
     await flushPromises()
     await wrapper.get('[data-testid="connection-ccs-my-claude"]').trigger('click')
     expect(open).toHaveBeenCalledOnce()
@@ -789,6 +790,7 @@ describe('user KeysView column settings', () => {
     })
     const wrapper = await mountView(true)
     await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
     expect(open).not.toHaveBeenCalled()
     expect(wrapper.findAll('[data-app-tab]').map(tab => tab.attributes('data-app-tab'))).toEqual([
       'codex', 'claude', 'claude-desktop', 'opencode', 'openclaw', 'gemini', 'agy', 'grok', 'hermes', 'pi', 'mcode', 'kimi', 'dsh', 'omp'

@@ -177,9 +177,10 @@
                 :aria-label="`${entry.model} · ${format(entry[metric], metric)} · ${text.records}`"
                 @click="emit('records', { model: entry.model })"
               >
-                <span class="pa-rank-name"
-                  ><i :style="{ '--swatch': modelColor(entry.model) }" />{{ entry.model }}</span
-                ><span class="pa-share">{{ share(entry[metric]) }}</span>
+                <span class="pa-rank-head">
+                  <span class="pa-rank-name"><i :style="{ '--swatch': modelColor(entry.model) }" />{{ entry.model }}</span>
+                  <span class="pa-share">{{ share(entry[metric]) }}</span>
+                </span>
                 <span class="pa-track" aria-hidden="true"
                   ><i
                     :style="{
@@ -226,6 +227,7 @@
           </table>
         </div>
       </details>
+      <div v-else-if="status('trend') !== 'ready'" class="pa-table pa-table-pending" aria-hidden="true" />
     </div>
   </section>
 </template>

@@ -8,7 +8,7 @@ const { copyToClipboardMock, saveAsMock } = vi.hoisted(() => ({
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copyToClipboardMock }) }))
 vi.mock('file-saver', () => ({ saveAs: saveAsMock }))
-import UseKeyModal from '../UseKeyModal.vue'
+import KeyConnectionPanel from '../KeyConnectionPanel.vue'
 
 enableAutoUnmount(afterEach)
 const approved = [
@@ -34,9 +34,9 @@ function deferred<T>() {
 }
 const record = { id: 8, name: 'Test key', user_id: 42, key: 'sk-fixture', group: { platform: 'openai' } } as ApiKey
 function render(platform: GroupPlatform = 'openai', extra: Record<string, unknown> = {}) {
-  return mount(UseKeyModal, {
+  return mount(KeyConnectionPanel, {
     props: { show: true, apiKey: record.key, baseUrl: 'https://example.com/v1/', platform, keyRecord: record, allowMessagesDispatch: true, ...extra },
-    global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }, Icon: true } }
+    global: { stubs: { Icon: true } }
   })
 }
 type Wrapper = ReturnType<typeof render>
@@ -574,9 +574,9 @@ describe('UseKeyModal Magpie import', () => {
 
 describe('connection hub requested client', () => {
   it('opens a supported Gemini tab and refuses an unsupported requested tab', async () => {
-    const wrapper = mount(UseKeyModal, {
+    const wrapper = mount(KeyConnectionPanel, {
       props: { show: true, apiKey: 'fixture-only-key', baseUrl: 'https://gateway.example.invalid', platform: 'antigravity', initialClient: 'gemini' },
-      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+      global: { stubs: { Icon: true } }
     })
     await flushPromises()
     expect(wrapper.findAll('pre').map(node => node.text()).join('\n')).toContain('GEMINI_API_KEY')

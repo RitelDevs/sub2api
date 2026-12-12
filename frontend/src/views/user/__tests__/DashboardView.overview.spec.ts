@@ -153,7 +153,10 @@ describe('overview quick workflow', () => {
   it('respects failure visibility and lets the latest failure open the matching model, date and status', async () => {
     api.errors.mockResolvedValue({ items: [{ id: 7, status_code: 429, model: 'test-model', created_at: '2026-11-01T13:00:00Z' }] })
     const wrapper = await renderPrism()
-    expect(wrapper.get('.dashboard-failure').attributes('href')).toContain('tab=errors&status_code=429&model=test-model')
+    const failure = wrapper.get('[data-request="error:7"] .dashboard-failure')
+    expect(failure.attributes('href')).toContain('tab=errors&status_code=429&model=test-model')
+    expect(failure.text()).toContain('Latest request failed')
+    expect(wrapper.findAll('a[href*="tab=errors"]')).toHaveLength(1)
     app.cachedPublicSettings.allow_user_view_error_requests = false
     await flushPromises()
     expect(wrapper.find('.dashboard-failure').exists()).toBe(false)

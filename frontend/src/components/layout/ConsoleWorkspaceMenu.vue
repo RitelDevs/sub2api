@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, ref, useId, watch } from 'vue'
+import { computed, inject, nextTick, ref, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
@@ -9,13 +9,14 @@ import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/components/common/ThemeSwitcher.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { ConsoleDirection } from '@/design/console/appearance'
+import { skipUnavailableEffect } from '@/design/console/prism/optionalEffect'
 import { authorizedPrismPages, supportsPrismPath, usePrismLabels } from '@/design/console/prism/workspace/navigation'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
 import { consoleProductLinks, isConsoleLocationActive, prepareConsoleMenuKey, sectionBadge } from '@/navigation/consoleNavigation'
 import { useAppStore, useAuthStore } from '@/stores'
 import { consoleShellCopy, formatNavBadge } from '@/utils/consoleShellUi'
 import { sanitizeUrl } from '@/utils/url'
-import { sanitizeSvg } from '@/utils/sanitize'
+import { createSvgSanitizer } from '@/utils/svgSanitizer'
 import { usageViewForQuery } from '@/views/user/usageLocation'
 
 const props = defineProps<{ direction?: ConsoleDirection }>()
@@ -48,6 +49,12 @@ const groups = computed(() => {
     ...section,
     links: section.tabs.flatMap(tab => tab.children ?? [tab.item]).filter(item => !shortcuts.has(item.path)),
   })).filter(group => group.links.length)
+})
+const sanitizeSvg = shallowRef<ReturnType<typeof createSvgSanitizer>>()
+watch(() => open.value && groups.value.some(group => group.links.some(item => item.iconSvg)), async needed => {
+  if (!needed || sanitizeSvg.value) return
+  const purifier = await import('dompurify').catch(skipUnavailableEffect)
+  if (purifier) sanitizeSvg.value = createSvgSanitizer(purifier.default)
 })
 const notices: Record<string, string> = {
   '/admin/settings': NEW_FEATURE_NOTICES.protocolFeatureSwitches,
@@ -156,7 +163,7 @@ watch(open, (visible, _, cleanup) => {
           <h2>{{ group.label }}</h2>
           <div v-for="item in group.links" :key="item.path" class="workspace-item">
             <router-link :to="destination(item.path)" :aria-current="activePath === item.path ? 'page' : undefined" @click="navigate(item.path)">
-              <span v-if="item.iconSvg" class="workspace-glyph" aria-hidden="true" v-html="sanitizeSvg(item.iconSvg)" />
+              <span v-if="item.iconSvg" class="workspace-glyph" aria-hidden="true" v-html="sanitizeSvg?.(item.iconSvg) ?? ''" />
               <component v-else-if="item.icon" :is="item.icon" class="workspace-glyph" aria-hidden="true" />
               <span>{{ item.label }}</span>
               <span v-if="item.badge?.()" class="console-nav-badge" :aria-label="copy.unread(item.badge())">{{ formatNavBadge(item.badge()) }}</span>

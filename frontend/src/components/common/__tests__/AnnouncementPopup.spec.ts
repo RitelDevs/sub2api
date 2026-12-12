@@ -55,7 +55,7 @@ describe('AnnouncementPopup', () => {
     }
 
     const wrapper = mount(AnnouncementPopup)
-    await wrapper.vm.$nextTick()
+    await vi.waitFor(() => expect(document.body.querySelector('.markdown-body h2')).not.toBeNull())
 
     const content = document.body.querySelector('.markdown-body')
     expect(content?.querySelector('h2')?.textContent).toBe('Markdown heading')
@@ -78,7 +78,7 @@ describe('AnnouncementPopup', () => {
     })
 
     expect(document.body.textContent).toContain('Preview announcement')
-    expect(document.body.querySelector('.markdown-body h2')?.textContent).toBe('Preview heading')
+    await vi.waitFor(() => expect(document.body.querySelector('.markdown-body h2')?.textContent).toBe('Preview heading'))
     expect(document.body.querySelector('.markdown-body script')).toBeNull()
     expect(document.body.textContent).toContain('common.close')
 

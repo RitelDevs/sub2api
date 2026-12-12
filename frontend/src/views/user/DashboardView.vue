@@ -5,12 +5,6 @@
       :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
       @range="changeRange" @refresh="refreshAll()" @retry-summary="retrySummary" @retry-trend="loadTrend" @retry-keys="loadKeys">
-      <template v-if="latestFailure" #alert>
-        <router-link class="dashboard-failure" :to="latestFailure.to">
-          <span>{{ overviewWords(locale).lastFailed }} · {{ latestFailure.label }}</span>
-          <span>{{ copy.viewErrors }} <Icon name="arrowRight" size="xs" /></span>
-        </router-link>
-      </template>
       <template #connection>
         <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="recentKeys" :groups="groups" :now="now"
           :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading"
@@ -81,7 +75,7 @@ import { useConsoleDirection } from '@/design/console/appearance'
 import { useI18n } from 'vue-i18n'
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { formatLocalDate } from '@/utils/dateRange'
-import { dailySummary, overviewDates, overviewWords, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
+import { dailySummary, overviewDates, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { usageAPI } from '@/api/usage'
@@ -91,7 +85,6 @@ import ConsoleAppearanceEntry from '@/components/layout/ConsoleAppearanceEntry.v
 import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
 import { useOverviewCopy } from '@/components/user/dashboard/overviewCopy'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
-import { recentOverviewRequests, requestLink } from '@/components/user/dashboard/overviewRequests'
 import { userGroupsAPI } from '@/api/groups'
 import PrismOverview from '@/design/console/prism/workspace/PrismOverview.vue'
 import type { ApiKey, Group, UsageLog, UserErrorRequest } from '@/types'
@@ -101,7 +94,7 @@ const appStore = useAppStore()
 const direction = useConsoleDirection()
 const route = useRoute()
 const dashboardRecord = route.matched.at(-1)
-const { locale, t } = useI18n()
+const { locale } = useI18n()
 const isPrism = computed(() => direction.value === 'prism')
 const days = ref<OverviewRange>(7)
 const spendingDays = ref<SpendingRange>(7)
@@ -174,13 +167,6 @@ const displayTrend = computed(() => {
   return [...rows.filter(row => row.date !== date), {
     date, requests: current.today_requests, total_tokens: current.today_tokens, actual_cost: current.today_actual_cost,
   }]
-})
-const latestFailure = computed(() => {
-  if (!canViewErrors.value || recentLoading.value || recentError.value) return null
-  const latest = recentOverviewRequests(recentUsage.value, recentErrors.value)[0]
-  if (latest?.kind !== 'error') return null
-  const status = latest.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : latest.record.status_code
-  return { to: requestLink(latest), label: [latest.record.model, status].filter(Boolean).join(' · ') || `#${latest.record.id}` }
 })
 const prismStates = computed<OverviewStates>(() => {
   const phase = (section: Section) => states[section].error ? 'error' : states[section].loading ? 'loading' : 'ready'
@@ -443,10 +429,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.dashboard-failure { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; padding: 11px 14px; border-radius: 8px; background: var(--warning-soft); color: var(--foreground); font-size: 13px; text-decoration: none; }
-.dashboard-failure span:first-child { overflow-wrap: anywhere; }
-.dashboard-failure span:last-child { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.dashboard-failure:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
 .dashboard-prism-links{display:flex;flex-wrap:wrap;gap:18px;margin-top:18px;font-size:.85rem;color:var(--console-muted);text-underline-offset:3px}.dashboard-prism-links a:hover{text-decoration:underline}
 .dashboard-page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;max-width:100%}
 .dashboard-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr);align-items:stretch;gap:2rem;padding:2rem 0 1rem}

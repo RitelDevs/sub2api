@@ -46,7 +46,7 @@
     <BaseDialog :show="detailModalOpen && !!selectedAnnouncement" :title="selectedAnnouncement?.title || t('announcements.title')" width="wide" :z-index="110" :close-on-click-outside="true" @close="closeDetail">
       <template v-if="selectedAnnouncement">
         <div class="mb-4 flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400"><time>{{ formatRelativeWithDateTime(selectedAnnouncement.created_at) }}</time><span>{{ selectedAnnouncement.read_at ? t('announcements.read') : t('announcements.unread') }}</span></div>
-        <div class="markdown-body prose prose-sm max-w-none dark:prose-invert" v-html="renderMarkdown(selectedAnnouncement.content)"></div>
+        <DialogMarkdown class="markdown-body prose prose-sm max-w-none dark:prose-invert" :content="selectedAnnouncement.content" />
       </template>
       <template #footer>
         <div v-if="selectedAnnouncement" class="flex w-full flex-wrap items-center justify-between gap-3">
@@ -66,8 +66,7 @@ import EmptyState from './EmptyState.vue'
 import LoadingSpinner from './LoadingSpinner.vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import DialogMarkdown from './DialogMarkdown.vue'
 import { useAppStore } from '@/stores/app'
 import { useAnnouncementStore } from '@/stores/announcements'
 import { useLotteryStore } from '@/stores/lottery'
@@ -86,12 +85,6 @@ const bellLabel = computed(() => lottery.available > 0
 let lotteryTimer: ReturnType<typeof setInterval> | undefined
 let lotteryRefreshPending = false
 
-// Configure marked
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
-
 // Use store state (storeToRefs for reactivity)
 const { announcements, loading } = storeToRefs(announcementStore)
 const unreadCount = computed(() => announcementStore.unreadCount)
@@ -102,12 +95,6 @@ const detailModalOpen = ref(false)
 const selectedAnnouncement = ref<UserAnnouncement | null>(null)
 
 // Methods
-function renderMarkdown(content: string): string {
-  if (!content) return ''
-  const html = marked.parse(content) as string
-  return DOMPurify.sanitize(html)
-}
-
 function openModal() {
   isModalOpen.value = true
   void lottery.refresh(true)

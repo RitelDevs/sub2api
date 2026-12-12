@@ -22,7 +22,7 @@
 
       <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
         <section class="min-h-[320px] max-h-[46vh] overflow-y-auto rounded-lg border border-gray-200 bg-white p-5 dark:border-dark-700 dark:bg-dark-900">
-          <div class="legal-document-content" v-html="renderedDocument"></div>
+          <DialogMarkdown class="legal-document-content" :content="currentDocument" />
         </section>
 
         <aside class="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm dark:border-dark-700 dark:bg-dark-900/60">
@@ -98,10 +98,9 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import DialogMarkdown from '@/components/common/DialogMarkdown.vue'
 import Input from '@/components/common/Input.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAdminComplianceStore, useAppStore, useAuthStore } from '@/stores'
@@ -115,11 +114,6 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 const typedPhrase = ref('')
 const attemptedSubmit = ref(false)
-
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
 
 const visible = computed(() => authStore.isAuthenticated && authStore.isAdmin && complianceStore.shouldShow)
 const expectedPhrase = computed(() => complianceStore.expectedPhrase)
@@ -136,10 +130,6 @@ const inputError = computed(() => {
     return ''
   }
   return t('adminCompliance.inputMismatch')
-})
-const renderedDocument = computed(() => {
-  const html = marked.parse(currentDocument.value) as string
-  return DOMPurify.sanitize(html)
 })
 
 watch(expectedPhrase, () => {

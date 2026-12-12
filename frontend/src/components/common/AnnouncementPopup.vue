@@ -11,7 +11,7 @@
         <span v-if="!preview">{{ t('announcements.unread') }}</span>
         <time>{{ formatRelativeWithDateTime(displayedAnnouncement.created_at) }}</time>
       </div>
-      <div class="markdown-body prose prose-sm max-w-none dark:prose-invert" v-html="renderedContent"></div>
+      <DialogMarkdown class="markdown-body prose prose-sm max-w-none dark:prose-invert" :content="displayedAnnouncement.content" />
     </template>
     <template #footer>
       <button type="button" @click="handleDismiss" data-testid="announcement-popup-dismiss" class="btn btn-primary">
@@ -25,8 +25,7 @@
 import { computed } from 'vue'
 import BaseDialog from './BaseDialog.vue'
 import { useI18n } from 'vue-i18n'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import DialogMarkdown from './DialogMarkdown.vue'
 import { useAnnouncementStore } from '@/stores/announcements'
 import { formatRelativeWithDateTime } from '@/utils/format'
 import type { Announcement, UserAnnouncement } from '@/types'
@@ -51,18 +50,6 @@ const announcementStore = useAnnouncementStore()
 const displayedAnnouncement = computed(() => (
   props.preview ? props.announcement : announcementStore.currentPopup
 ))
-
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
-
-const renderedContent = computed(() => {
-  const content = displayedAnnouncement.value?.content
-  if (!content) return ''
-  const html = marked.parse(content) as string
-  return DOMPurify.sanitize(html)
-})
 
 function handleDismiss() {
   if (props.preview) {

@@ -115,7 +115,7 @@ const searchActive = computed(() => searchQuery.value.trim() !== '')
 const descriptionHtml = computed(() => {
   const md = props.response?.description?.trim()
   if (!md) return ''
-  return DOMPurify.sanitize(marked.parse(md) as string)
+  return DOMPurify.sanitize(marked.parse(md, { async: false, gfm: true, breaks: true }))
 })
 
 /** 生效倍率 = 用户专属倍率 ?? 分组默认倍率。 */

@@ -127,6 +127,14 @@ export default defineConfig(({ mode }) => {
   build: {
     outDir: accountOrigin ? 'dist' : '../backend/internal/web/dist',
     emptyOutDir: true,
+    modulePreload: {
+      resolveDependencies(_filename, dependencies, { hostId }) {
+        // Let import() own the connection panel's downloads. WebKit caches a
+        // failed modulepreload even after the user explicitly retries.
+        if (/\/UseKeyModal[.-]/.test(hostId)) return []
+        return dependencies
+      },
+    },
     rollupOptions: {
       output: {
         /**
@@ -134,6 +142,8 @@ export default defineConfig(({ mode }) => {
          * 分离第三方库并按功能合并应用代码，避免循环依赖
          */
         manualChunks(id: string) {
+          // Keep the CommonJS interop used by FileSaver out of the QR encoder.
+          if (id === '\0commonjsHelpers.js') return 'vendor-vue'
           if (id.includes('node_modules')) {
             // Vue 核心库
             if (

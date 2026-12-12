@@ -2,10 +2,9 @@
   <section class="po-home" :aria-labelledby="titleId" :data-motion="scene === 'full'" @click="navigate">
     <div class="ag-v2-studio-stack po-stack">
       <header class="ag-v2-greeting-row">
-        <h1 :id="titleId" data-testid="home-greeting">{{ greeting }}<template v-if="name">{{ chinese ? '，' : ', ' }}<span>{{ name }}</span></template></h1>
+        <h1 :id="titleId" data-testid="home-greeting">{{ greeting }}<template v-if="name">{{ chinese ? '，' : ', ' }}<span :title="name">{{ name }}</span></template></h1>
         <slot name="connection" />
       </header>
-      <slot name="alert" />
       <div class="po-priorities">
         <SpectrumPane :motion="scene === 'full'" :palette="palette">
           <div class="po-metrics" :class="{ 'po-simple': simple }">
@@ -15,7 +14,6 @@
               :key="metric.id"
               :data-summary="metric.id"
               :aria-busy="metric.loading"
-              :class="{ 'po-long': metric.value.length > 9 }"
               :href="metric.href"
             >
               <span>{{ metric.label }} <small v-if="metric.id === 'wallet'">USD</small><Icon v-if="metric.href" name="chevronRight" size="xs" /></span>
@@ -49,7 +47,7 @@
               <option v-for="choice in quotaWindows" :key="choice.id" :value="choice.id">{{ choice.label }}</option>
             </select>
           </header>
-          <p v-if="keyState !== 'ready' || !readings.length" class="po-notice" :role="keyState === 'error' ? 'alert' : 'status'">
+          <p v-if="keyState !== 'ready' || !readings.length" class="po-notice" :class="{ 'po-keys-loading': keyState === 'loading' }" :role="keyState === 'error' ? 'alert' : 'status'">
             {{ keyState === 'ready' ? copy.noKeys : stateText(keyState) }}
             <button v-if="keyState === 'error'" type="button" @click="$slots.connection ? emit('retry-keys') : emit('refresh')">{{ copy.retry }}</button>
           </p>
@@ -282,12 +280,13 @@ const metrics = computed(() => {
 .po-home .ag-v2-greeting-row h1 {
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font: 400 38px/1.25 var(--ritel-display, Georgia, serif);
   letter-spacing: 0;
 }
-.po-home h1 span { display: inline-block; max-width: 100%; vertical-align: baseline; font-size: 1.13em; }
-.po-home .ag-v2-greeting-row + :not(.po-priorities) { margin-top: 18px; }
+.po-home h1 span { font-size: 1.13em; }
 .po-home h2, .po-home p, .po-home ul { margin: 0; }
 .po-home h2 { font: 550 17px/1.4 var(--po-sans); }
 .po-home .ag-v2-bento-head { flex-wrap: wrap; }
@@ -308,7 +307,7 @@ const metrics = computed(() => {
 .po-activity { align-items: center; border-top: 1px solid var(--console-line); padding-top: 24px; }
 .po-activity .ag-v2-bento-heat-zone, .po-activity .ag-v2-bento-scale-zone { padding: 0; border: 0; }
 .po-quota-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 44px; margin-bottom: 5px; }
-.po-quota-window { max-width: 100%; min-height: 32px; border: 0; padding: 2px; color: var(--secondary-foreground); background: transparent; font: 500 12px var(--po-sans); cursor: pointer; }
+.po-quota-window { min-width: 64px; max-width: 100%; min-height: 32px; border: 0; padding: 2px; color: var(--secondary-foreground); background: transparent; font: 500 12px var(--po-sans); cursor: pointer; }
 .po-quota-window option { background: var(--surface-1); }
 .po-quota-list { padding: 0; list-style: none; }
 .po-quota-list li { --bar: #9ab8e4; }
@@ -329,6 +328,7 @@ const metrics = computed(() => {
 .po-quotas > .po-link { margin-top: 9px; }
 .po-notice, .po-retry, .po-meta { color: var(--muted-foreground); font-size: 12px; }
 .po-notice { min-height: 50px; padding-block: 8px; }
+.po-keys-loading { min-height: calc(3 * (1.5 * 13px + 23px + 11px + 4px)); }
 .po-notice button, .po-retry button, .po-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .po-link { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; color: var(--secondary-foreground); width: fit-content; text-decoration: none; font: 500 12px/1.4 var(--po-sans); }
 .po-meta, .po-meta button { display: flex; align-items: center; gap: 6px; }
@@ -370,15 +370,15 @@ const metrics = computed(() => {
 .po-metrics small { font: 11px var(--po-numbers); color: var(--muted-foreground); }
 .po-metrics strong {
   white-space: nowrap;
-  font: 500 min(var(--metric-size), calc(156cqi / var(--digits))) / 1.12 var(--ritel-display, Georgia, serif);
+  font: 500 min(var(--metric-size), calc(156cqi / var(--digits))) / calc(var(--metric-size) * 1.12) var(--ritel-display, Georgia, serif);
   font-variant-numeric: lining-nums proportional-nums;
   letter-spacing: 0;
 }
-.po-metrics [data-summary='wallet'] strong { line-height: 1; }
-.po-metrics .po-placeholder { font-size: var(--metric-size); }
+.po-metrics [data-summary='wallet'] strong { line-height: var(--metric-size); }
+.po-metrics .po-placeholder { --digits: 1; display: flex; align-items: center; height: 1lh; }
 .po-placeholder::before {
   content: '';
-  display: inline-block;
+  display: block;
   width: min(68%, 4em);
   height: .6em;
   border-radius: 4px;
@@ -424,19 +424,20 @@ const metrics = computed(() => {
   .po-metrics [data-summary='wallet'] { grid-column: 1 / -1; --metric-size: 46px; gap: 6px; }
   .po-metrics [data-summary]:not([data-summary='wallet']) span { font-size: 11px; }
   .po-metrics [data-summary]:not([data-summary='wallet']) svg, .po-spending-head svg { display: none; }
-  .po-spending-head { padding-inline: 16px; gap: 5px; }
+  .po-spending-head { padding-inline: 16px; gap: 5px; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .po-spending-head a, .po-spending-head strong { font-size: 12px; gap: 6px; }
 }
 @container overview (max-width: 440px) {
   .po-priorities :deep(.spectrum-body) { --spectrum-height: 142px; }
   .po-metrics span { font-size: 11px; gap: 3px; }
-  .po-metrics:has(.po-long:not([data-summary='wallet'])) { grid-template-columns: 1fr 1fr; }
-  .po-metrics:has(.po-long:not([data-summary='wallet'])) [data-summary='cost'] { grid-column: 1 / -1; }
+  .po-metrics, .po-metrics.po-simple { grid-template-columns: 1.18fr .89fr 1.05fr; }
 }
 @container overview (max-width: 340px) {
-  .po-home .ag-v2-greeting-row h1 { font-size: 22px; text-wrap: balance; }
+  .po-home .ag-v2-greeting-row h1 { font-size: 22px; }
   .po-priorities :deep(.spectrum-body) { --po-inset: 13px; }
   .po-metrics > * { --metric-size: 16px; }
+  .po-metrics, .po-metrics.po-simple { grid-template-columns: 1fr 1fr; }
+  .po-metrics [data-summary='cost'] { grid-column: 1 / -1; }
   .po-metrics [data-summary='wallet'] { --metric-size: 40px; }
   .po-spending-head { padding-inline: 12px; }
   .po-spending-head a { display: grid; gap: 2px; }

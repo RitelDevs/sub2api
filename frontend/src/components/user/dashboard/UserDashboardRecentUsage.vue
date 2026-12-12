@@ -1,5 +1,5 @@
 <template>
-  <section :class="prism ? 'spectrum-recent' : 'open-section'" aria-labelledby="recent-title">
+  <section :class="[prism ? 'spectrum-recent' : 'open-section', { 'recent-loading': loading }]" aria-labelledby="recent-title">
     <header class="flex flex-wrap items-center justify-between gap-3" :class="{ 'pb-4': !prism }">
       <AppHeading as="h2" variant="section" id="recent-title">{{ copy.recent }}</AppHeading>
       <router-link :to="prism ? '/usage?appearance=prism&view=records' : '/usage?view=records'" class="inline-flex min-h-[44px] items-center gap-2 no-underline">{{ copy.allRequests }}<Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
@@ -30,11 +30,13 @@
           :aria-label="`${requestDetails.details} · ${row.record.model} · #${row.record.id}`" :title="requestDetails.details">
           <Icon name="chevronRight" size="xs" aria-hidden="true" />
         </router-link>
-        <router-link v-else class="recent-error" :to="requestLink(row)">
+        <router-link v-else class="recent-error" :class="{ 'dashboard-failure': row === latestFailure }" :to="requestLink(row)" :title="copy.viewErrors">
           <span class="request-grid">
             <span class="model-name"><ModelIcon :model="row.record.model || ''" size="17px" />{{ row.record.model || `#${row.record.id}` }}</span>
             <time :datetime="row.record.created_at">{{ formatDateTime(row.record.created_at) || '—' }}</time>
-            <strong :title="row.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : undefined">{{ failureLabel(row.record) }}</strong>
+            <strong :title="row.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : undefined">
+              <small v-if="row === latestFailure">{{ overviewWords(locale).lastFailed }}</small>{{ failureLabel(row.record) }}
+            </strong>
           </span>
           <Icon name="chevronRight" size="xs" aria-hidden="true" />
         </router-link>
@@ -84,6 +86,7 @@ import { imageFailureLabel } from '@/utils/imageUsage'
 import { userVisibleUpstreamResponseModel } from '@/utils/upstreamResponseModel'
 import type { UsageLog, UserErrorRequest } from '@/types'
 import { useOverviewCopy } from './overviewCopy'
+import { overviewWords } from '@/design/console/prism/workspace/overview'
 import { overviewDuration, overviewTokenTotal, recentOverviewRequests, requestLink, usageCharge } from './overviewRequests'
 const props = defineProps<{ data: UsageLog[]; errors?: UserErrorRequest[]; loading: boolean; error?: boolean; prism?: boolean }>()
 defineEmits<{ retry: [] }>()
@@ -91,6 +94,7 @@ const copy = useOverviewCopy()
 const { t, locale } = useI18n()
 const appStore = useAppStore()
 const rows = computed(() => recentOverviewRequests(props.data, props.errors))
+const latestFailure = computed(() => !props.loading && !props.error && rows.value[0]?.kind === 'error' ? rows.value[0] : null)
 const requestCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').requestStatus)
 function failureLabel(record: UserErrorRequest) {
   if (record.status_code === 200) return requestCopy.value.streamFailed
@@ -106,6 +110,7 @@ const emptyImageRecord = (row: UsageLog) => !row.image_count && (
 </script>
 <style scoped>
 .spectrum-recent { container: recent / inline-size; min-width: 0; margin: 0; padding: 0; }
+.spectrum-recent.recent-loading { min-height: calc(49px + 2 * 63px); }
 .spectrum-recent header { margin-bottom: 5px; }
 .spectrum-recent #recent-title { font: 600 16px/1.4 var(--console-font); letter-spacing: 0; }
 .spectrum-recent header a { color: var(--console-muted); font-size: 13px; }
@@ -118,6 +123,8 @@ const emptyImageRecord = (row: UsageLog) => !row.image_count && (
 .recent-detail-link, .recent-error > svg { place-self: center; }
 .recent-detail-link { display: grid; place-items: center; width: 100%; min-height: 44px; }
 .recent-error { grid-column: 1 / -1; }
+.dashboard-failure { background: var(--warning-soft); border-radius: 8px; }
+.dashboard-failure small { display: block; font-size: 11px; }
 .request-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 123px 65px minmax(90px, max-content);

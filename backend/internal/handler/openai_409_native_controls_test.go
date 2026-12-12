@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -65,6 +66,47 @@ func TestOpenAI409NativeControlsOAuthToolHistory(t *testing.T) {
 		// fixture asserts one B send and no subsequent generation or retry.
 		runHTTPRebuildFixture(t, service.AccountTypeOAuth, false, "previous", "rejected", "issue854_auth", "", option)
 	})
+}
+
+func TestOpenAI409NativeControlsMixedSearchHistory(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, scenario := range []struct{ name, search, outcome string }{
+			{"completed_search", `{"type":"web_search_call","id":"ws_history","status":"completed","action":{"type":"search","query":"recorded-query","sources":[{"type":"url","url":"https://source.invalid/example"}]}}`, "completed"},
+			{"missing_pattern", `{"type":"web_search_call","id":"ws_history","status":"completed","action":{"type":"find_in_page","url":"https://source.invalid/example"}}`, "rejected"},
+			{"unknown_action", `{"type":"web_search_call","id":"ws_history","status":"completed","action":{"type":"future_action","details":{"value":"preserve-me"}}}`, "rejected"},
+		} {
+			t.Run(fmt.Sprintf("%s/stream=%t", scenario.name, stream), func(t *testing.T) {
+				option := httpRebuildFixtureOptions{
+					request: func(body map[string]any, _ bool) {
+						if body["previous_response_id"] != "resp_rebuild_A" {
+							return
+						}
+						var input []json.RawMessage
+						require.NoError(t, json.Unmarshal(body["input"].(json.RawMessage), &input))
+						body["input"] = append([]json.RawMessage{json.RawMessage(scenario.search)}, input...)
+						body["tool_choice"] = "auto"
+					},
+					provider: func(t *testing.T, body []byte, _ http.Header, attempt int) {
+						if attempt != 2 {
+							return
+						}
+						assert.True(t, httpRebuildToolsAvailable(body))
+						assert.Equal(t, "auto", gjson.GetBytes(body, "tool_choice").String())
+						assert.False(t, gjson.GetBytes(body, `input.#(type=="additional_tools")`).Exists())
+						record := gjson.GetBytes(body, "input.0")
+						if scenario.outcome == "rejected" {
+							assert.JSONEq(t, scenario.search, record.Raw)
+							return
+						}
+						assert.False(t, gjson.GetBytes(body, `input.#(type=="web_search_call")`).Exists())
+						assert.Contains(t, record.Get("content").Raw, "recorded-query")
+						assert.Contains(t, record.Get("content").Raw, "https://source.invalid/example")
+					},
+				}
+				runHTTPRebuildFixture(t, service.AccountTypeOAuth, stream, "previous", scenario.outcome, "issue854_auth", "", option)
+			})
+		}
+	}
 }
 
 // Real authentication, scheduler, native builders, Redis delivery fences and

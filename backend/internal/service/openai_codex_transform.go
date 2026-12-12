@@ -121,6 +121,7 @@ type codexOAuthTransformOptions struct {
 	PreserveToolCallIDs                 bool
 	OmitPromotedSystemMessagesFromInput bool
 	PreserveReadableReplay              bool // explicitly prepared and digest-protected HTTP replay
+	searchHistoryPrepared               bool
 	protectedHistory                    *codexHTTPHistory
 	// ResponsesLite selects where an injected hosted tool is declared.
 	ResponsesLite bool
@@ -364,7 +365,7 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 
 	// Runs after input filtering so it sees the final replayed history. The
 	// compact endpoint has its own wire shape and is left untouched.
-	if !opts.IsCompact && ensureOpenAIOAuthWebSearchToolForHistory(reqBody, opts.ResponsesLite) {
+	if !opts.IsCompact && !opts.searchHistoryPrepared && ensureOpenAIOAuthWebSearchToolForHistory(reqBody, opts.ResponsesLite) {
 		result.Modified = true
 	}
 
@@ -410,7 +411,7 @@ func normalizeCodexToolChoice(reqBody map[string]any) bool {
 			delete(choiceMap, "function")
 			modified = true
 		}
-		if !codexToolsContainFunctionName(reqBody["tools"], name) {
+		if !codexToolsContainFunctionName(reqBody["tools"], name) && !codexInputAdditionalToolsContainFunctionName(reqBody["input"], name) {
 			reqBody["tool_choice"] = "auto"
 			return true
 		}
@@ -421,6 +422,17 @@ func normalizeCodexToolChoice(reqBody map[string]any) bool {
 	}
 	reqBody["tool_choice"] = "auto"
 	return true
+}
+
+func codexInputAdditionalToolsContainFunctionName(rawInput any, name string) bool {
+	input, _ := rawInput.([]any)
+	for _, rawItem := range input {
+		item, _ := rawItem.(map[string]any)
+		if item["type"] == openAIAdditionalToolsItemType && codexToolsContainFunctionName(item["tools"], name) {
+			return true
+		}
+	}
+	return false
 }
 
 func codexInputAdditionalToolsContainType(rawInput any, toolType string) bool {

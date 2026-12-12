@@ -97,6 +97,45 @@ func TestAgentQuotaFailoverRetainsOtherReplayRestrictions(t *testing.T) {
 	}
 }
 
+func TestAgentQuotaFailoverRebuiltHistory(test *testing.T) {
+	quota := []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":120}}`)
+	base := openAIAgentRecoveryRequest{
+		omittedHistory:      true,
+		omittedSource:       &openAIAgentRecoveryRequest{},
+		oauthReplayPrepared: true,
+		delivery:            &openAIAgentRecoveryDelivery{},
+	}
+	ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, &base)
+	require.True(test, openAIAgentQuotaFailoverAllowed(ctx, 429, quota))
+	require.False(test, openAIAgentQuotaFailoverAllowed(context.WithValue(ctx, openAIWSAgentRecoveryRetryKey{}, true), 429, quota))
+	for _, reply := range []string{
+		`{"error":{"type":"usage_limit_reached"}`,
+		`{"error":{"type":"usage_limit_reached"},"error":{"type":"server_error"}}`,
+		`{"response":{"error":{"type":"usage_limit_reached"}}}`,
+		`{"error":{"type":"usage_limit_reached"},"response":{"output":[{"type":"message"}]}}`,
+	} {
+		require.False(test, openAIAgentQuotaFailoverAllowed(ctx, 429, []byte(reply)), reply)
+	}
+	for name, change := range map[string]func(*openAIAgentRecoveryRequest){
+		"unverified_source": func(request *openAIAgentRecoveryRequest) { request.omittedSource = nil },
+		"unprepared":        func(request *openAIAgentRecoveryRequest) { request.oauthReplayPrepared = false },
+		"no_delivery":       func(request *openAIAgentRecoveryRequest) { request.delivery = nil },
+		"rejected_400":      func(request *openAIAgentRecoveryRequest) { request.omitted400History = true },
+		"native_compact":    func(request *openAIAgentRecoveryRequest) { request.nativeCompaction = true },
+		"owner":             func(request *openAIAgentRecoveryRequest) { request.owner = &openAIAgentRecoveryBinding{} },
+		"opaque":            func(request *openAIAgentRecoveryRequest) { request.items = [][32]byte{{1}} },
+		"output":            func(request *openAIAgentRecoveryRequest) { request.outputs = [][32]byte{{1}} },
+		"pointer":           func(request *openAIAgentRecoveryRequest) { request.previousResponseID = "resp_owned" },
+	} {
+		test.Run(name, func(test *testing.T) {
+			request := base
+			change(&request)
+			ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, &request)
+			require.False(test, openAIAgentQuotaFailoverAllowed(ctx, 429, quota))
+		})
+	}
+}
+
 func TestAgentQuotaRejectionReleasesOnlyItsDiscoveryReceipt(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "own_receipt", true: "concurrent_receipt"}[changed], func(t *testing.T) {

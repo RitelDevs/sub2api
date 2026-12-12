@@ -129,7 +129,7 @@ func (s *defaultOpenAIAccountScheduler) checkOpenAIAgentRecoveryCooldown(ctx con
 		return err
 	}
 	refusal := &OpenAIAgentRecoveryError{Reason: reason, RetryAt: retryAt}
-	if req.RequiredTransport == OpenAIUpstreamTransportResponsesWebsocketV2Ingress {
+	if req.RequiredTransport == OpenAIUpstreamTransportResponsesWebsocketV2Ingress || req.RequiredTransport == OpenAIUpstreamTransportResponsesSharedIngress {
 		return &openAIInitialOwnerUnavailableError{cause: refusal}
 	}
 	return refusal

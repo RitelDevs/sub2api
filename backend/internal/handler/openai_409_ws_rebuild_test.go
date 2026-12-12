@@ -189,15 +189,45 @@ func TestOpenAI409WSInitialWithoutPointer(t *testing.T) {
 	}
 }
 
+func TestOpenAI409WSSharedPoolInitialCooldown(t *testing.T) {
+	for _, mode := range readableWSModes {
+		for _, state := range []string{"rate_limited", "overloaded"} {
+			t.Run(mode+"/"+state, func(t *testing.T) {
+				runReadableWSFixture(t, mode, "initial_no_pointer_"+state, readableWSOptions{sharedPool: true})
+			})
+		}
+	}
+	t.Run("recovery_disabled", func(t *testing.T) {
+		runReadableWSFixture(t, service.OpenAIWSIngressModeCtxPool, "initial_no_pointer_rate_limited", readableWSOptions{sharedPool: true, recoveryDisabled: true})
+	})
+	for _, state := range []string{"rate_limited", "overloaded"} {
+		t.Run("no_alternative_"+state, func(t *testing.T) {
+			runReadableWSFixture(t, service.OpenAIWSIngressModeCtxPool, "initial_no_pointer_"+state, readableWSOptions{sharedPool: true, noAlternative: true})
+		})
+	}
+}
+
+type readableWSOptions struct {
+	httpRebuildFixtureOptions
+	sharedPool       bool
+	recoveryDisabled bool
+	noAlternative    bool
+}
+
 func runReadableWSContinuation(t *testing.T, mode, scenario string, persistent ...service.OpsRepository) {
 	runReadableWSContinuationWithOptions(t, mode, scenario, httpRebuildFixtureOptions{}, persistent...)
 }
 
 func runReadableWSContinuationWithOptions(t *testing.T, mode, scenario string, option httpRebuildFixtureOptions, persistent ...service.OpsRepository) {
 	t.Helper()
+	runReadableWSFixture(t, mode, scenario, readableWSOptions{httpRebuildFixtureOptions: option}, persistent...)
+}
+
+func runReadableWSFixture(t *testing.T, mode, scenario string, option readableWSOptions, persistent ...service.OpsRepository) {
+	t.Helper()
 	clients := issue805Redis(t)
 	probe := clients()
-	oracle := &readableWSOracle{scenario: scenario, option: option, t: t}
+	oracle := &readableWSOracle{scenario: scenario, option: option.httpRebuildFixtureOptions, t: t}
 	provider := oracle.server(t)
 	defer provider.Close()
 	headers := http.Header{"Session_id": {"fixture-readable-ws-session"}, "Thread-Id": {"fixture-readable-ws-thread"}}
@@ -206,7 +236,7 @@ func runReadableWSContinuationWithOptions(t *testing.T, mode, scenario string, o
 	r1Case := strings.TrimPrefix(scenario, "issue854_r1_")
 	r1Reject := r1 && r1Case != "disabled" && r1Case != "cooldown"
 	issue854 := strings.HasPrefix(scenario, "issue854_")
-	if r1Case == "off" {
+	if r1Case == "off" || option.recoveryDisabled {
 		settings[service.SettingKeyOpenAI409OmitEncryptedHistoryEnabled] = "false"
 	}
 	issue854Failure := scenario == "issue854_guard_refusal" || scenario == "issue854_fresh_refusal"
@@ -271,6 +301,12 @@ func runReadableWSContinuationWithOptions(t *testing.T, mode, scenario string, o
 			a.Extra["openai_apikey_responses_websockets_v2_mode"] = mode
 			a.Extra["codex_fingerprint_mode"] = "off"
 			cfg.Gateway.OpenAIWS.IngressInterTurnIdleTimeoutSeconds = 15
+			if initialNoPointer && scenario != "initial_no_pointer_paused" {
+				cfg.Gateway.OpenAIWS.Enabled = true
+				cfg.Gateway.OpenAIWS.HTTPBridgeEnabled = true
+				cfg.Gateway.OpenAIWS.SharedResponsesAccountPool = option.sharedPool
+				cfg.Runtime.WSNodeOwner.Enabled = false
+			}
 			cfg.Gateway.MaxAccountSwitches = 2
 			cfg.Gateway.Scheduling.OpenAITurnAdmissionCacheTTLSeconds = 0
 			if smartMode != "" {
@@ -493,7 +529,7 @@ func runReadableWSContinuationWithOptions(t *testing.T, mode, scenario string, o
 			history = history[:len(history)-1]
 		}
 	}
-	if scenario == "b_disabled" {
+	if scenario == "b_disabled" || option.noAlternative {
 		accounts.disable(2)
 	}
 	if scenario == "no_intent" {
@@ -565,6 +601,24 @@ func runReadableWSContinuationWithOptions(t *testing.T, mode, scenario string, o
 	oracle.mu.Lock()
 	sends := len(oracle.frames)
 	oracle.mu.Unlock()
+	if option.recoveryDisabled || option.noAlternative {
+		status, code := http.StatusTooManyRequests, "encrypted_agent_recovery_owner_rate_limited"
+		if scenario == "initial_no_pointer_overloaded" {
+			status, code = http.StatusServiceUnavailable, "encrypted_agent_recovery_owner_overloaded"
+		}
+		require.NoError(t, readErr)
+		require.Equal(t, "error", gjson.GetBytes(secondRaw, "type").String())
+		require.EqualValues(t, status, gjson.GetBytes(secondRaw, "status").Int())
+		require.Equal(t, code, gjson.GetBytes(secondRaw, "error.code").String())
+		require.Contains(t, gjson.GetBytes(secondRaw, "error.message").String(), initialUnavailableUntil.UTC().Format(time.RFC3339))
+		_, closeErr := readTerminal()
+		require.Equal(t, coderws.StatusTryAgainLater, coderws.CloseStatus(closeErr))
+		require.Equal(t, 1, sends, "a retained cooldown must not dispatch another generation")
+		require.Equal(t, owners, issue805Owners(t, probe))
+		require.Equal(t, 1, tools.patches)
+		require.Zero(t, tools.verifications)
+		return
+	}
 	if option.wsRefuseTurn == 2 {
 		require.NotErrorIs(t, readErr, context.DeadlineExceeded)
 		require.NotContains(t, string(secondRaw), "response.completed", "DISCOVERY_FORGED_PAIR_ACCEPTED")

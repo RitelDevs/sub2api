@@ -1975,6 +1975,25 @@ type openAISelectionFilterStats struct {
 	modelRateLimitReasons map[string]int
 }
 
+type openAISharedPoolEmptyError struct {
+	openAINoAvailableSelectionError
+}
+
+func IsOpenAISharedPoolEmpty(err error) bool {
+	var empty openAISharedPoolEmptyError
+	return errors.As(err, &empty)
+}
+
+func (stats openAISelectionFilterStats) noEligibleAccounts(req OpenAIAccountScheduleRequest) error {
+	err := noAvailableOpenAISelectionError(req.RequestedModel, false, stats.summary(""))
+	if req.RequiredTransport == OpenAIUpstreamTransportResponsesSharedIngress && stats.reasons["not_schedulable"] == stats.pool {
+		if unavailable, ok := err.(openAINoAvailableSelectionError); ok {
+			return openAISharedPoolEmptyError{unavailable}
+		}
+	}
+	return err
+}
+
 func (s *openAISelectionFilterStats) exclude(reason string) {
 	if s.reasons == nil {
 		s.reasons = make(map[string]int, 4)
@@ -2041,7 +2060,7 @@ func (s *defaultOpenAIAccountScheduler) loadOpenAIEligibleAccounts(ctx context.C
 		return ctx, nil, nil, openAISelectionFilterStats{}, err
 	}
 	if len(accounts) == 0 {
-		return ctx, nil, nil, openAISelectionFilterStats{}, noAvailableOpenAISelectionError(req.RequestedModel, false, openAISelectionFilterStats{}.summary(""))
+		return ctx, nil, nil, openAISelectionFilterStats{}, openAISelectionFilterStats{}.noEligibleAccounts(req)
 	}
 	// Local free-tier soft gate on the Grok scheduling path only (not admin probe).
 	accounts = s.filterGrokFreeQuotaAccounts(ctx, accounts)
@@ -2150,7 +2169,7 @@ func (s *defaultOpenAIAccountScheduler) loadOpenAIEligibleAccounts(ctx context.C
 		if rpmEligible > 0 && filterStats.reasons["oauth_rpm_exhausted"] == rpmEligible {
 			return ctx, nil, nil, openAISelectionFilterStats{}, fmt.Errorf("%w: %s", ErrOpenAIRPMExhausted, filterStats.summary("all eligible OAuth accounts are at their per-minute limit"))
 		}
-		return ctx, nil, nil, openAISelectionFilterStats{}, noAvailableOpenAISelectionError(req.RequestedModel, false, filterStats.summary(""))
+		return ctx, nil, nil, openAISelectionFilterStats{}, filterStats.noEligibleAccounts(req)
 	}
 	// Keep native candidates available until BPS capacity has been checked.
 

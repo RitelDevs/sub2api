@@ -765,7 +765,7 @@ func prepareOpenAI409OAuthReplay(ctx context.Context, c *gin.Context, body map[s
 			}
 		}
 		if !isOpenAIResponsesCompactPath(c) {
-			declareOpenAIWebSearchHistoryTool(body, responsesLite, true)
+			declareOpenAIWebSearchHistoryTool(body, responsesLite, r)
 		}
 	}
 	prepared, err := json.Marshal(body)

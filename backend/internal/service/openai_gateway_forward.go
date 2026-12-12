@@ -1722,6 +1722,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 			}
 			quotaRejected := errorBodyComplete && openAIAgentQuotaFailoverAllowed(ctx, resp.StatusCode, respBody)
+			if quotaRejected && openAIAgentRecoveryFromContext(ctx).omittedHistory {
+				quotaRejected = account.IsOpenAIOAuth() && GetOpenAIClientTransport(c) != OpenAIClientTransportWS &&
+					nativeHTTPAttempts == 1 && !openAIStreamClientOutputStarted(c, false) && !isControlledExperiment(ctx)
+			}
 			if openAIAgentRecoveryPreservesHistory(ctx) && !quotaRejected {
 				return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 			}
@@ -1753,6 +1757,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				continue
 			}
 			if s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody) {
+				if quotaRejected {
+					if recovery := openAIAgentRecoveryFromContext(ctx); recovery.delivery != nil {
+						if err := recovery.delivery.rejectBeforeExecution(); err != nil {
+							if recovery.omittedHistory {
+								return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
+							}
+							return nil, err
+						}
+					}
+				}
 				upstreamDetail := ""
 				if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
 					maxBytes := s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes
@@ -1774,13 +1788,6 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					Detail:             upstreamDetail,
 				})
 
-				if quotaRejected {
-					if recovery := openAIAgentRecoveryFromContext(ctx); recovery.delivery != nil {
-						if err := recovery.delivery.rejectBeforeExecution(); err != nil {
-							return nil, err
-						}
-					}
-				}
 				shouldDisable := s.handleFailoverSideEffects(ctx, resp, account, respBody, upstreamModel)
 				failover := s.newOpenAIHTTPAccountFailoverError(
 					account,

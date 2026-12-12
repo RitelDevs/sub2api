@@ -51,7 +51,7 @@ type openAIAgentRecoveryRequest struct {
 	codexHTTPHistory
 	omitted400History    bool // one authorized, same-route HTTP 400 history replacement
 	retry400Route        *openAIAgentRecoveryBinding
-	omittedHistory       bool // explicit Beta sanitization; preserve the resulting input and prohibit replay
+	omittedHistory       bool
 	disableOwnerBinding  bool
 	previousResponseID   string
 	inputDigest          [32]byte
@@ -253,6 +253,7 @@ func (r *openAIAgentRecoveryRequest) preservesHistory() bool {
 
 func (r *openAIAgentRecoveryRequest) configureCodexHistory(opts *codexOAuthTransformOptions, httpTransport bool) {
 	opts.PreserveReadableReplay = r.preservesHistory()
+	opts.searchHistoryPrepared = httpTransport && r != nil && r.omittedHistory && r.oauthReplayPrepared
 	if httpTransport && r != nil && r.nativeReplayPrepared && !r.omittedHistory && !r.omitted400History && !r.disallowLearning {
 		opts.protectedHistory = &r.codexHTTPHistory
 	}
@@ -741,12 +742,42 @@ func OpenAIAgentToolResultContinuation(ctx context.Context) bool {
 // Account-owned response pointers and ambiguous failures retain their guards.
 func openAIAgentQuotaFailoverAllowed(ctx context.Context, status int, body []byte) bool {
 	request := openAIAgentRecoveryFromContext(ctx)
-	if request == nil || !request.disableOwnerBinding || request.previousResponseID != "" ||
-		openAI409HasProviderState(request.replaySource) || request.nativeCompaction ||
-		request.omittedHistory || request.omitted400History || status != http.StatusTooManyRequests {
+	if request == nil || status != http.StatusTooManyRequests || request.omitted400History || request.nativeCompaction ||
+		request.previousResponseID != "" || openAI409HasProviderState(request.replaySource) {
 		return false
 	}
-	return isOpenAIQuotaExhaustedResponse(body)
+	if !request.omittedHistory {
+		return request.disableOwnerBinding && isOpenAIQuotaExhaustedResponse(body)
+	}
+	return request.omittedSource != nil && request.oauthReplayPrepared && request.delivery != nil &&
+		request.owner == nil && len(request.items) == 0 && len(request.outputs) == 0 &&
+		ctx.Value(openAIWSAgentRecoveryRetryKey{}) == nil && openAIRebuiltQuotaRejection(body)
+}
+
+func openAIRebuiltQuotaRejection(body []byte) bool {
+	if !openAIEncryptedJSONUnambiguous(body) {
+		return false
+	}
+	reply := gjson.ParseBytes(body)
+	detail := reply.Get("error")
+	if len(reply.Map()) != 1 || detail.Get("type").String() != "usage_limit_reached" {
+		return false
+	}
+	for field, value := range detail.Map() {
+		switch field {
+		case "type", "code":
+			if value.String() != "usage_limit_reached" {
+				return false
+			}
+		case "message", "plan_type", "limit_window_minutes", "resets_at", "resets_in_seconds", "eligible_promo":
+			if value.IsObject() || value.IsArray() {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func OpenAIAgentRecoveryNoReplay(ctx context.Context) bool {

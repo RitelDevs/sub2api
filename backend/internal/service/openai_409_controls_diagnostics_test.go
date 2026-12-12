@@ -81,7 +81,8 @@ func TestOpenAI409OAuthReplayToolPolicies(t *testing.T) {
 		{name: "missing_forced_function", fields: `"functions":[],"function_call":{"name":"lookup"}`, refuse: true},
 		{name: "search_lite", fields: `"tools":[]`, lite: true},
 		{name: "search_compact", fields: `"tools":[]`, path: "/v1/responses/compact"},
-		{name: "search_with_other_tools", fields: `"tools":[{"type":"function","name":"lookup"}],"tool_choice":"auto"`, refuse: true},
+		{name: "search_with_other_tools", fields: `"tools":[{"type":"function","name":"lookup"}],"tool_choice":"auto"`},
+		{name: "search_with_additional_tools", fields: `"tools":[],"tool_choice":"required"`, lite: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := newTurnStateTestContext(t, 715, "fixture-session")
@@ -95,8 +96,12 @@ func TestOpenAI409OAuthReplayToolPolicies(t *testing.T) {
 			if tc.name == "search_lite" || tc.name == "search_compact" || tc.name == "search_with_other_tools" {
 				input = `[{"type":"web_search_call","id":"ws_1"}]`
 			}
+			if tc.name == "search_with_additional_tools" {
+				input = `[{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"lookup"}]},{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"open_page","url":"https://source.invalid"}},{"role":"user","content":"continue"}]`
+			}
 			body := []byte(`{"model":"gpt-6-astra","input":` + input + `,` + tc.fields + `}`)
 			r := &openAIAgentRecoveryRequest{omittedHistory: true, keyID: 715, session: "fixture-session", model: "gpt-6-astra", inputDigest: openAIAgentRecoveryInputDigest(body), replayControlsDigest: openAI409ControlsDigest(body)}
+			r.shadowReadableIntent = true
 			ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, r)
 			var decoded map[string]any
 			require.NoError(t, decodeOpenAIJSONUseNumber(body, &decoded))
@@ -104,12 +109,14 @@ func TestOpenAI409OAuthReplayToolPolicies(t *testing.T) {
 				decoded["functions"] = []any{map[string]any{"name": "other"}}
 			}
 			err := prepareOpenAI409OAuthReplay(ctx, c, decoded)
-			if tc.refuse && tc.name != "search_with_other_tools" {
+			if tc.refuse {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-			result := applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{ResponsesLite: tc.lite, IsCompact: tc.path != "", PreserveReadableReplay: true, SkipDefaultInstructions: true})
+			options := codexOAuthTransformOptions{ResponsesLite: tc.lite, IsCompact: tc.path != "", SkipDefaultInstructions: true}
+			r.configureCodexHistory(&options, true)
+			result := applyCodexOAuthTransformWithOptions(decoded, options)
 			require.NoError(t, result.Error)
 			wire, err := json.Marshal(decoded)
 			require.NoError(t, err)
@@ -117,13 +124,21 @@ func TestOpenAI409OAuthReplayToolPolicies(t *testing.T) {
 			require.NoError(t, err)
 			svc := &OpenAIGatewayService{cfg: &config.Config{}}
 			finish, err := svc.prepareOpenAIAgentRecoveryAttempt(ctx, &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth}, req)
-			if tc.refuse {
-				require.Error(t, err)
-				return
-			}
 			require.NoError(t, err)
 			finish(false)
 			switch tc.name {
+			case "search_with_other_tools":
+				require.JSONEq(t, input, gjson.GetBytes(wire, "input").Raw)
+				require.JSONEq(t, `[{"type":"function","name":"lookup"}]`, gjson.GetBytes(wire, "tools").Raw)
+				require.Equal(t, "auto", decoded["tool_choice"])
+			case "search_with_additional_tools":
+				require.Empty(t, decoded["tools"])
+				require.Equal(t, "required", decoded["tool_choice"])
+				require.JSONEq(t, gjson.Get(input, "0").Raw, gjson.GetBytes(wire, "input.0").Raw)
+				require.Equal(t, "assistant", gjson.GetBytes(wire, "input.1.role").String())
+				require.Contains(t, gjson.GetBytes(wire, "input.1.content.0.text").String(), "https://source.invalid")
+				require.JSONEq(t, gjson.Get(input, "2").Raw, gjson.GetBytes(wire, "input.2").Raw)
+				require.False(t, r.shadowReadableIntent)
 			case "legacy":
 				require.Equal(t, "lookup", gjson.GetBytes(wire, "tool_choice.name").String())
 				require.Equal(t, "lookup", gjson.GetBytes(wire, "tools.0.name").String())

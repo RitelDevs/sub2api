@@ -1523,7 +1523,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			attemptChannelBody = openAIModelMappedBody(poolPolicyBody, attemptPolicy.Mapping.Mapped, attemptPolicy.Mapping.MappedModel, h.gatewayService.ReplaceModelInBody)
 		}
 		attemptBody := h.deriveOpenAIForwardAttemptBody(reqLog, attemptChannelBody, account, &passthroughFailoverState)
-		if h.cfg != nil && h.cfg.Gateway.DisableEncryptedAgentOwnerBinding {
+		if omittedEncryptedHistory || (h.cfg != nil && h.cfg.Gateway.DisableEncryptedAgentOwnerBinding) {
 			// Account-specific builders/retries never own the frozen source slice.
 			attemptBody = append([]byte(nil), attemptBody...)
 		}
@@ -4044,6 +4044,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	wsAttemptMessage := append([]byte(nil), firstMessage...)
 	initialDispatchStarted := false
+	var sharedPoolCooldown *service.OpenAIAgentRecoveryError
 	wsSameAccountRetryExpired := false
 	waitForWSSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
 		wsSameAccountRetryExpired = false
@@ -4177,6 +4178,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
+		if sharedPoolCooldown != nil {
+			if !initialDispatchStarted && (selection == nil || selection.Account == nil) && (err == nil || service.IsOpenAISharedPoolEmpty(err)) {
+				h.handleOpenAIWSAgentRecoveryError(ctx, wsConn, sharedPoolCooldown, c)
+				return
+			}
+			sharedPoolCooldown = nil
+		}
 		if err != nil {
 			if !initialDispatchStarted && requestPlatform == service.PlatformOpenAI &&
 				switchCount < maxAccountSwitches && service.OpenAIWSInitialOwnerCanRebuild(err) {
@@ -4214,6 +4222,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					c.Request = c.Request.WithContext(ctx)
 					wsAttemptMessage, previousResponseID, previousResponseCanMove = clean, "", true
 					firstTurnQueuePermissions = permissions
+					var cooldown *service.OpenAIAgentRecoveryError
+					if requiredTransport == service.OpenAIUpstreamTransportResponsesSharedIngress && errors.As(err, &cooldown) && !cooldown.RetryAt.IsZero() {
+						sharedPoolCooldown = cooldown
+					}
 					switchCount++
 					continue
 				}

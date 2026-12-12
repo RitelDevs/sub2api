@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -78,10 +79,10 @@ func openAIAdditionalToolsInsertIndex(itemTypes []string) int {
 // ensureOpenAIOAuthWebSearchToolForHistory is the map variant used by the
 // Codex OAuth transform.
 func ensureOpenAIOAuthWebSearchToolForHistory(reqBody map[string]any, responsesLite bool) bool {
-	return declareOpenAIWebSearchHistoryTool(reqBody, responsesLite, false)
+	return declareOpenAIWebSearchHistoryTool(reqBody, responsesLite, nil)
 }
 
-func declareOpenAIWebSearchHistoryTool(reqBody map[string]any, responsesLite, requireDisabled bool) bool {
+func declareOpenAIWebSearchHistoryTool(reqBody map[string]any, responsesLite bool, replay *openAIAgentRecoveryRequest) bool {
 	if reqBody == nil {
 		return false
 	}
@@ -121,7 +122,11 @@ func declareOpenAIWebSearchHistoryTool(reqBody map[string]any, responsesLite, re
 	callerDeclaredTools = callerDeclaredTools || len(tools) > 0
 	// A replay may add a historical declaration only when the resulting
 	// choice prohibits calling it. Keep the caller's other tools available.
-	if requireDisabled && reqBody["tool_choice"] != "none" && (callerDeclaredTools || !shouldPinOpenAIWebSearchHistoryToolChoice(reqBody["tool_choice"])) {
+	if replay != nil && reqBody["tool_choice"] != "none" && (callerDeclaredTools || !shouldPinOpenAIWebSearchHistoryToolChoice(reqBody["tool_choice"])) {
+		if callerDeclaredTools && preserveCompletedWebSearchHistory(input) {
+			replay.shadowReadableIntent = false
+			return true
+		}
 		return false
 	}
 
@@ -150,6 +155,45 @@ func declareOpenAIWebSearchHistoryTool(reqBody map[string]any, responsesLite, re
 		}
 	}
 	return true
+}
+
+func preserveCompletedWebSearchHistory(input []any) bool {
+	changed := false
+	for index, raw := range input {
+		item, _ := raw.(map[string]any)
+		if item["type"] != openAIWebSearchCallItemType || item["status"] != "completed" {
+			continue
+		}
+		encoded, err := json.Marshal(item)
+		if err != nil {
+			continue
+		}
+		var record struct {
+			Type, ID, Status string
+			Action           struct {
+				Type, Query, URL, Pattern string
+				Queries                   []string
+				Sources                   []struct{ Type, URL string }
+			}
+		}
+		decoder := json.NewDecoder(bytes.NewReader(encoded))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&record) != nil {
+			continue
+		}
+		if record.Action.Type == "find_in_page" && strings.TrimSpace(record.Action.Pattern) == "" {
+			continue
+		}
+		switch record.Action.Type {
+		case "search", "open_page", "find_in_page":
+			input[index] = map[string]any{
+				"type": "message", "role": "assistant",
+				"content": []any{map[string]any{"type": "output_text", "text": "Historical web search (reference only; do not repeat): " + string(encoded)}},
+			}
+			changed = true
+		}
+	}
+	return changed
 }
 
 // ensureOpenAIOAuthWebSearchToolForHistoryBody is the raw-body variant used by

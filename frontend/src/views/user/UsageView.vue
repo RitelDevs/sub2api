@@ -196,6 +196,7 @@
           :expand-row-key="selectedRequest?.id"
           :support-enabled="supportEnabled"
           :loading="loading"
+          :error="logsError"
           :columns="visibleColumns"
           @column-reorder="setColumnOrder"
           :server-side-sort="true"
@@ -272,10 +273,10 @@ const fieldLabelScope = useFieldLabelId()
 import AppHeading from '@/components/common/AppHeading.vue'
 import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange, parseDateBoundary } from '@/utils/dateRange'
 import { browserTimezone } from '@/utils/consoleDisplay'
-import { useEventListener } from '@vueuse/core'
+import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleResume'
 import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
-import { prismUsageText, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
+import { prismUsageText, usageMetrics, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
 import { useI18n } from 'vue-i18n'
 import { routeLocationKey, routerKey } from 'vue-router'
@@ -365,7 +366,7 @@ const showGroupDetails = computed(() => prismAnalysis.value && prismDetailsOpen.
 const needsCharts = computed(() => usageView.value === 'analysis' && (!isPrism.value || (showGroupDetails.value && !!groupStats.value?.length)))
 watch(showGroupDetails, visible => {
   if (!visible) cancelSection('groups')
-  else if (!groupStats.value && !analyticsRequests.has('groups') && !analyticsErrors.has('groups')) void loadChartData('groups')
+  else if ((!groupStats.value || analyticsErrors.has('groups')) && !analyticsRequests.has('groups')) void loadChartData('groups')
 })
 watch(needsCharts, visible => {
   if (visible && !chartsFailed.value) void loadCharts()
@@ -562,7 +563,8 @@ const {
 const displayUsageLogs = computed(() => selectedRequest.value && !usageLogs.value.some(row => row.id === selectedRequest.value?.id)
   ? [selectedRequest.value, ...usageLogs.value]
   : usageLogs.value)
-watch(logsError, error => { if (error) appStore.showError(t('usage.failedToLoad')) })
+// An empty table already announces the failure next to its retry button.
+watch(logsError, error => { if (error && displayUsageLogs.value.length) appStore.showError(t('usage.failedToLoad')) })
 
 async function loadSection<T>(
   section: AnalyticsSection,
@@ -604,8 +606,18 @@ function cancelAnalytics() {
 
 const loadStats = () => {
   return loadSection('stats', signal => usageAPI.getStats(normalizedFilters.value, undefined, { signal }), stats => {
+    if (![stats?.total_requests, stats?.total_tokens, stats?.total_actual_cost].every(Number.isFinite)) {
+      throw new Error('Incomplete usage totals')
+    }
     usageStats.value = stats
   })
+}
+
+function requireUsageRows<T extends TrendDataPoint | GroupStat | ModelStat>(rows: T[] | undefined, hasKey: (row: T) => boolean): T[] {
+  const needsMetrics = usageView.value === 'analysis'
+  const valid = (row: T) => hasKey(row) && (!needsMetrics || usageMetrics.every(metric => Number.isFinite(row[metric])))
+  if (!Array.isArray(rows) || !rows.every(valid)) throw new Error('Incomplete usage series')
+  return rows
 }
 
 // Narrowing to one model should preserve its siblings, but only in the same query scope.
@@ -624,7 +636,7 @@ const loadModelStats = () => {
     ...normalizedFilters.value,
     model_source: 'requested',
   }, { signal }), response => {
-    requestedModelStats.value = response.models || []
+    requestedModelStats.value = requireUsageRows(response.models, row => typeof row?.model === 'string')
     refreshModelOptions(requestedModelStats.value)
     modelOptionsLoaded = true
   })
@@ -641,14 +653,18 @@ const loadChartData = (section: 'trend' | 'groups' = 'trend') => {
     include_model_stats: false,
     include_group_stats: includeGroups,
   }, { signal }), snapshot => {
-    if (includeTrend) trendData.value = snapshot.trend || []
-    if (includeGroups) groupStats.value = snapshot.groups || []
+    // Classic requests both series together. Validate both before replacing either chart.
+    const trend = includeTrend ? requireUsageRows(snapshot.trend, row => typeof row?.date === 'string' && row.date.length > 0) : undefined
+    const groups = includeGroups ? requireUsageRows(snapshot.groups, row => Number.isFinite(row?.group_id)) : undefined
+    if (trend) trendData.value = trend
+    if (groups) groupStats.value = groups
   })
 }
 
 function retryAnalytics(section?: AnalyticsSection) {
   const loaders = { stats: loadStats, models: loadModelStats, trend: loadChartData, groups: () => loadChartData('groups') }
   for (const failed of analyticsErrors) {
+    if (failed === 'groups' && !showGroupDetails.value) continue
     if (!section || section === failed) void loaders[failed]()
   }
 }
@@ -706,12 +722,24 @@ const refreshPending = computed(() => {
   return loading.value || logsRefreshing.value
 })
 
-function refreshData(source: 'manual' | 'resume') {
+function refreshData(source: 'manual' | ConsoleResume) {
   const range = selectedPreset.value ? getDatePresetRange(selectedPreset.value) : null
   const timezone = browserTimezone()
   const zoneChanged = timezone !== viewerTimezone.value
   const rangeChanged = range && (range.start !== startDate.value || range.end !== endDate.value)
-  if (source === 'resume' && !rangeChanged && !zoneChanged) return
+  if (!rangeChanged && !zoneChanged) {
+    if (source === 'resume') return
+    // Fixed dates never roll forward, but a failed read still needs recovery.
+    if (source === 'online' || (source === 'stale' && !range)) {
+      if (activeTab.value === 'api') return
+      if (logsError.value) void retryLogs()
+      if (errorsError.value) void retryErrors()
+      if (usageView.value === 'analysis') retryAnalytics()
+      if (!isPrism.value || filtersOpen) retryFilterOptions()
+      return
+    }
+    if (source === 'stale' && (refreshPending.value || logsLoadingMore.value || errorsLoadingMore.value)) return
+  }
 
   // Keep the loaded pages during a rolling refresh, never under a different day or zone.
   const disjoint = rangeChanged && (
@@ -731,14 +759,10 @@ function refreshData(source: 'manual' | 'resume') {
     return
   }
   if (usageView.value === 'records') void refreshLogs()
-  loadUsageAnalytics(prismAnalysis.value && !rangeChanged)
+  loadUsageAnalytics(usageView.value === 'analysis' && !rangeChanged)
 }
 
-function resumeUsage() {
-  if (!document.hidden) refreshData('resume')
-}
-useEventListener(document, 'visibilitychange', resumeUsage)
-useEventListener(window, ['focus', 'pageshow'], resumeUsage)
+useConsoleResume(refreshData)
 
 const resetFilters = () => {
   selectedPreset.value = 'last24Hours'
@@ -1102,7 +1126,7 @@ const {
     sort_order: errorSortOrder.value,
   }, { signal }),
 })
-watch(errorsError, error => { if (error) appStore.showError(t('usage.errors.failedToLoad')) })
+watch(errorsError, error => { if (error && errorRows.value.length) appStore.showError(t('usage.errors.failedToLoad')) })
 const onErrorSort = (sortBy: string, sortOrder: 'asc' | 'desc') => {
   errorSortBy.value = sortBy
   errorSortOrder.value = sortOrder

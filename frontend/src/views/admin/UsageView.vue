@@ -131,6 +131,7 @@
             flat
             :data="usageLogs"
             :loading="loading"
+            :error="logList.error.value"
             :columns="visibleColumns"
             @column-reorder="setColumnOrder"
             :server-side-sort="true"

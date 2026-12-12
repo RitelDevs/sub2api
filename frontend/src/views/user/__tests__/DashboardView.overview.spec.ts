@@ -244,7 +244,9 @@ describe('overview quick workflow', () => {
     const first = overviewDates(today, 30)[0]
     const middle = overviewDates(today, 14)[0]
     const point = { requests: 8, total_tokens: 123, total_cost: 900, actual_cost: .123456 }
-    api.trend.mockResolvedValue({ trend: [first, middle, today].map(date => ({ ...point, date })) })
+    api.trend.mockImplementation(async ({ start_date }) => ({
+      trend: [first, middle, today].filter(date => date >= start_date).map(date => ({ ...point, date })),
+    }))
     const wrapper = await render('/dashboard?appearance=prism')
     await vi.waitFor(() => expect(wrapper.findAll('.positions button')).toHaveLength(7))
     const canvas = wrapper.get('canvas.trace').element
@@ -294,6 +296,37 @@ describe('overview quick workflow', () => {
     expect(wrapper.get('[data-summary="tokens"] strong').text()).toBe('125')
     expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('5')
     expect(api.stats).not.toHaveBeenCalled()
+  })
+  it('refreshes once after a long absence but skips brief switches and events after unmount', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const returnAfter = (minutes: number) => {
+      hidden.mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.setSystemTime(Date.now() + minutes * 60_000)
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('pageshow'))
+    }
+    try {
+      vi.setSystemTime(new Date(2026, 11, 12, 8))
+      api.trend.mockImplementation(async ({ end_date }) => ({ trend: [{ date: end_date, requests: 2, total_tokens: 45, actual_cost: .12 }] }))
+      const wrapper = await render('/dashboard')
+      returnAfter(1)
+      await flushPromises()
+      expect(api.trend).toHaveBeenCalledOnce()
+      returnAfter(10)
+      await flushPromises()
+      wrapper.unmount()
+      returnAfter(10)
+      await flushPromises()
+      for (const request of [api.user, api.recent, api.errors, api.trend, api.listKeys]) expect(request).toHaveBeenCalledTimes(2)
+      expect(api.stats).not.toHaveBeenCalled()
+    } finally {
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
   })
   it.each(['prism', 'classic'])('revalidates today only once on return across midnight in %s', async appearance => {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -357,6 +390,21 @@ describe('overview quick workflow', () => {
     expect(wrapper.get('[data-summary="tokens"] strong').text()).toBe('1,800')
     expect(api.stats).toHaveBeenCalledTimes(2)
     expect(api.trend).toHaveBeenCalledOnce()
+  })
+  it.each(['duplicate', 'out of range', 'missing count'])('rejects a %s daily bucket and recovers only the series', async issue => {
+    const date = formatLocalDate(new Date())
+    const point = { date, requests: 2, total_tokens: 12, actual_cost: .5 }
+    const invalid = issue === 'duplicate' ? [point, point] : issue === 'out of range'
+      ? [{ ...point, date: overviewDates(date, 30)[0] }] : [{ ...point, requests: undefined }]
+    api.trend.mockResolvedValueOnce({ trend: invalid }).mockResolvedValueOnce({ trend: [point] })
+    const wrapper = await render('/dashboard')
+    expect(wrapper.findAll('[data-date]')).toHaveLength(0)
+    await wrapper.get('.po-activity [role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.50')
+    expect(api.trend).toHaveBeenCalledTimes(2)
+    expect(api.stats).toHaveBeenCalledOnce()
+    expect(api.listKeys).toHaveBeenCalledOnce()
   })
   it('rejects a truncated response instead of displaying an unrequested week as zero spend', async () => {
     const date = formatLocalDate(new Date())

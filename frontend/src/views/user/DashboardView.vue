@@ -70,14 +70,15 @@
 import Icon from '@/components/icons/Icon.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useEventListener } from '@vueuse/core'
+import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleResume'
+import { centralChecking } from '@/utils/centralAccount'
 import { useRoute } from 'vue-router'
 import { useConsoleDirection } from '@/design/console/appearance'
 import { useI18n } from 'vue-i18n'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { formatLocalDate } from '@/utils/dateRange'
-import { dailySummary, overviewDates, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
+import { dailySummary, overviewDates, validDailyActivity, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
 import { useAuthStore } from '@/stores/auth'
 import { readProfileBalance } from '@/composables/useProfileBalance'
 import { useAppStore } from '@/stores/app'
@@ -173,7 +174,7 @@ const displayTrend = computed(() => {
   if (point) {
     if (point.requests === current.today_requests && point.total_tokens === current.today_tokens && point.actual_cost === current.today_actual_cost) return rows
     // Explicitly incomplete buckets keep their per-chart error and retry state.
-    if (!dailySummary(rows, date)) return rows
+    if (!dailySummary(point)) return rows
   }
   return [...rows.filter(row => row.date !== date), {
     date, requests: current.today_requests, total_tokens: current.today_tokens, actual_cost: current.today_actual_cost,
@@ -234,9 +235,10 @@ function loadStats() {
 const loadBalance = (initialProfile?: typeof route.meta.initialProfile) =>
   load('balance', () => readProfileBalance(authStore, initialProfile))
 function retrySummary() {
-  if (staleTrend.value) refreshReadings()
+  if (states.trend.error && summaryError.value) refreshReadings()
+  else if (states.trend.error) void loadTrend()
   else if (summaryError.value) void loadStats()
-  if (!hideWallet.value && states.balance.error) void loadBalance()
+  if (!hideWallet.value && states.balance.error && !centralChecking.value) void loadBalance()
 }
 const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
   recentKeys.value = data.items.slice(0, 3)
@@ -267,7 +269,7 @@ function loadTrend() {
         (result.start_time != null && Date.parse(result.start_time) !== new Date(`${dates[0]}T00:00:00`).getTime()) ||
         (result.end_time != null && Date.parse(result.end_time) !== endExclusive) ||
         (result.end_date != null && result.end_date !== today) || (result.granularity != null && result.granularity !== 'day') ||
-        !Array.isArray(result.trend) || result.trend.some(row => !row || typeof row.date !== 'string')) {
+        !validDailyActivity(result.trend, dates)) {
       throw new Error('Invalid daily usage series')
     }
     return result.trend
@@ -277,7 +279,7 @@ function loadTrend() {
     // A newer independent read takes priority over the older trend request.
     const newerSummary = summaryGeneration !== states.stats.generation
     if (newerSummary && !states.stats.loading && !summaryError.value) return
-    const summary = dailySummary(points, today)
+    const summary = dailySummary(points.find(row => row.date === today))
     if (!summary) {
       if (summaryFallback !== undefined) void loadStats()
       return
@@ -401,19 +403,31 @@ watch(() => authStore.user, profile => {
 
 // Wake at the next visible boundary, including local midnight on 23/25-hour days.
 let clockTimer: ReturnType<typeof setTimeout> | undefined
-function syncClock() {
+function syncClock(reason?: ConsoleResume) {
   clearTimeout(clockTimer)
   if (document.hidden || !authStore.user || route.matched.at(-1) !== dashboardRecord) return
   const current = new Date()
   now.value = current.getTime()
   const today = formatLocalDate(current)
   const timezone = browserTimezone()
-  if (today !== endDate.value || timezone !== trendTimezone) {
+  const dayChanged = today !== endDate.value || timezone !== trendTimezone
+  if (dayChanged) {
     endDate.value = today
     trendTimezone = timezone
     stats.value = null
     trend.value = null
-    refreshReadings()
+  }
+  if (reason === 'stale' && !refreshing.value) {
+    // Central session revalidation already refreshes the profile on return.
+    refreshAll(centralChecking.value ? 'loaded' : undefined)
+  } else {
+    if (dayChanged) refreshReadings()
+    if (reason === 'online' || reason === 'stale') {
+      retrySummary()
+      if (states.keys.error) void loadKeys()
+      else if (states.groups.error && (!isPrism.value || !recentKeys.value.length)) void loadGroups()
+      retryRecent()
+    }
   }
   const hour = current.getHours()
   const nextHour = isPrism.value && hour < 12 ? 12 : isPrism.value && hour < 18 ? 18 : 24
@@ -429,9 +443,8 @@ function syncClock() {
   }
   clockTimer = setTimeout(syncClock, next - now.value)
 }
-watch(recentKeys, syncClock)
-useEventListener(document, 'visibilitychange', syncClock)
-useEventListener(window, ['focus', 'pageshow'], syncClock)
+watch(recentKeys, () => syncClock())
+useConsoleResume(syncClock, () => clearTimeout(clockTimer))
 onMounted(() => {
   refreshAll(route.meta.initialProfile)
   syncClock()

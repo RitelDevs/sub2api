@@ -2243,7 +2243,8 @@ describe('user KeysView column settings', () => {
       expect(listKeys).toHaveBeenCalledTimes(2)
     })
 
-    it('refreshes today after returning to a hidden tab without moving a custom range', async () => {
+    it('recovers an interrupted midnight amount without moving a custom range or reloading the list again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
       vi.useRealTimers()
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
       vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 30))
@@ -2254,10 +2255,19 @@ describe('user KeysView column settings', () => {
       document.dispatchEvent(new Event('visibilitychange'))
       await vi.advanceTimersByTimeAsync(120000)
       expect(listKeys).toHaveBeenCalledTimes(2)
+      getDashboardApiKeysUsage.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 2.5 } },
+      })
       hidden.mockReturnValue(false)
       document.dispatchEvent(new Event('visibilitychange'))
       await flushPromises()
       expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(3)
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      expect(listKeys).toHaveBeenCalledTimes(3)
+      expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(4)
+      expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('$0.00')
+      expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('$2.5000')
       expect(getDashboardApiKeysUsage.mock.lastCall?.[1]).toMatchObject({ start_date: '2026-10-01', end_date: '2026-10-15' })
     })
 
@@ -2275,6 +2285,9 @@ describe('user KeysView column settings', () => {
       expect(listKeys).toHaveBeenCalledTimes(2)
       expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(true)
       expect(wrapper.get('[data-testid="key-total-usage"]').attributes('aria-busy')).toBe('true')
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 0 },
+      } })
       wrapper.getComponent(DateRangePicker).vm.$emit('change', { ...range, endDate: '2026-10-06' })
       await flushPromises()
       expect(retryOptions.signal.aborted).toBe(true)
@@ -2284,21 +2297,38 @@ describe('user KeysView column settings', () => {
       expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
     })
 
-    it('handles partial spending fields independently in Spectrum and full management', async () => {
+    it('shows available spending fields and retries only incomplete rows in Spectrum and full management', async () => {
       routeState.query = {}
-      setKeys(createApiKey(), { ...createApiKey(), id: 2, name: 'second-key' })
+      setKeys(...[1, 2, 3, 4].map(id => ({ ...createApiKey(), id, name: `key-${id}` })))
       getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
         1: { api_key_id: 1, total_actual_cost: 8.25 },
         2: { api_key_id: 2, today_actual_cost: 0.25 },
+        3: { api_key_id: 3, today_actual_cost: 0, total_actual_cost: 0 },
       } })
       const wrapper = await mountView()
       expect(wrapper.findAll('.kw-row-spend')[0].text()).toContain('—')
       expect(wrapper.get('.kw-amount').text()).toBe('—')
+      expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(true)
       await wrapper.get('.kw-identity[data-key-id="2"]').trigger('click')
       expect(wrapper.get('.kw-amount').text()).toBe('$0.2500')
       await wrapper.get('.kw-mode').trigger('click')
-      expect(wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())).toEqual(['—', '$0.25'])
-      expect(wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())).toEqual(['$8.2500', '—'])
+      const today = () => wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())
+      const total = () => wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())
+      expect(today()).toEqual(['—', '$0.25', '$0.00', '—'])
+      expect(total()).toEqual(['$8.2500', '—', '$0.0000', '—'])
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 8.25 },
+        2: { api_key_id: 2, today_actual_cost: 0.25, total_actual_cost: 4 },
+        4: { api_key_id: 4, today_actual_cost: 0.75, total_actual_cost: 2 },
+      } })
+      await wrapper.get('[data-test="retry-key-usage"]').trigger('click')
+      await flushPromises()
+      expect(getDashboardApiKeysUsage.mock.calls.map(call => call[0])).toEqual([[1, 2, 3, 4], [1, 2, 4]])
+      expect(listKeys).toHaveBeenCalledTimes(1)
+      expect(today()).toEqual(['$0.00', '$0.25', '$0.00', '$0.75'])
+      expect(total()).toEqual(['$8.2500', '$4.0000', '$0.0000', '$2.0000'])
+      expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
+      expect(showError).not.toHaveBeenCalled()
     })
 
     it('rejects invalid amounts while preserving sub-cent charges in the classic table', async () => {

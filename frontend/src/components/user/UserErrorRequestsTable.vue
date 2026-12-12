@@ -112,7 +112,9 @@
           <button type="button" class="btn btn-secondary" data-testid="error-open-detail" @click.stop="openDetail(row.id)">{{ t('usage.errors.detail.title') }}</button>
         </template>
 
-        <template #empty><EmptyState :message="t('usage.errors.empty')" /></template>
+        <template #empty>
+          <EmptyState :role="error ? 'alert' : undefined" :message="error ? t('usage.errors.failedToLoad') : t('usage.errors.empty')" />
+        </template>
       </DataTable>
     </div>
 

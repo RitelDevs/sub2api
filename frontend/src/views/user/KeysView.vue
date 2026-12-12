@@ -1164,6 +1164,7 @@ import { useDebounceFn } from '@vueuse/core'
 	import { useAppStore } from '@/stores/app'
 	import { useClipboard } from '@/composables/useClipboard'
 import { useInfiniteList } from '@/composables/useInfiniteList'
+import { useConsoleResume } from '@/composables/useConsoleResume'
 import { useTableColumns } from '@/composables/useTableColumns'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 
@@ -1667,7 +1668,12 @@ async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRang
   try {
     const { stats } = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal, ...range })
     for (const id of keyIds) {
-      if (isCurrent(id) && stats[id]) usageStats.value[id] = stats[id]
+      if (!isCurrent(id)) continue
+      const row = stats?.[id]
+      if (row) usageStats.value[id] = row
+      if (!Number.isFinite(row?.today_actual_cost) || !Number.isFinite(row?.total_actual_cost)) {
+        failedUsage.value.add(id)
+      }
     }
   } catch (error) {
     if (isAbortError(error)) return
@@ -1740,8 +1746,8 @@ async function updateKeyList(load: () => Promise<void>) {
 const loadApiKeys = () => updateKeyList(refreshKeys)
 
 function refreshUsageCalendar() {
-  now.value = new Date()
   if (document.hidden) return
+  now.value = new Date()
   const today = formatDateLocalInput(now.value)
   const timezone = getBrowserTimeZone()
   if (today === usageDay && timezone === usageTimezone) return
@@ -1755,12 +1761,21 @@ function refreshUsageCalendar() {
   // Even a fixed historical range includes a separate spending-today field.
   usageStats.value = {}
   void loadApiKeys()
+  return true
 }
 
-function handleVisibilityChange() {
-  refreshUsageCalendar()
-  handleConcurrencyVisibility()
-}
+useConsoleResume(reason => {
+  if (refreshUsageCalendar()) return
+  if (reason === 'stale' && !loading.value && !loadingMore.value && !refreshing.value && !pendingUsage.value.size) {
+    void loadApiKeys()
+    return
+  }
+  if (reason === 'online') {
+    if (listError.value) void retryKeys()
+    if (failedUsage.value.size) retryUsage()
+  }
+  if (!concurrencyTimer) void refreshConcurrency()
+}, stopConcurrencyRefresh)
 
 const resetApiKeys = () => updateKeyList(resetKeys)
 const loadMoreKeys = () => updateKeyList(appendKeys)
@@ -2375,7 +2390,6 @@ onMounted(() => {
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
   window.addEventListener('resize', updateGroupDropdownPosition)
-  document.addEventListener('visibilitychange', handleVisibilityChange)
   resetTimer = setInterval(refreshUsageCalendar, 60000)
 })
 
@@ -2385,7 +2399,6 @@ onUnmounted(() => {
   ++connectionRouteRequest
   connectionList.cancel()
   stopConcurrencyRefresh()
-  document.removeEventListener('visibilitychange', handleVisibilityChange)
   document.removeEventListener('click', closeGroupSelector)
   window.removeEventListener('resize', updateGroupDropdownPosition)
   if (resetTimer) clearInterval(resetTimer)

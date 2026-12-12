@@ -148,8 +148,7 @@ const simpleStub = { template: '<div><slot /></div>' }
 const chartStub = { template: '<div />' }
 const signalConfig = { signal: expect.any(AbortSignal) }
 
-function pendingPage() {
-  type Page = { items: { id: number }[]; total: number }
+function pendingPage<Page = { items: { id: number }[]; total: number }>() {
   let resolve!: (page: Page) => void
   let reject!: (error: Error) => void
   const promise = new Promise<Page>((res, rej) => {
@@ -202,7 +201,7 @@ function mountUsageView(router?: Router, realSelect = false) {
         DateRangePicker: true,
         Icon: true,
         UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
-        UsageTable: { ...chartStub, props: ['columns', 'data', 'loading', 'expandRowKey'] },
+        UsageTable: { ...chartStub, props: ['columns', 'data', 'loading', 'expandRowKey', 'error'] },
         UserErrorRequestsTable: true,
         UsageApiGuide: true,
         NewFeatureBadge: true,
@@ -474,6 +473,39 @@ describe('user UsageView', () => {
     }
   })
 
+  it('recovers only failed fixed-date readings after the connection returns in a hidden tab', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&start_date=2026-11-08&end_date=2026-11-08')
+    getStats.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ total_actual_cost: 0, total_requests: 0, total_tokens: 0 })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      hidden.mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.setSystemTime(Date.now() + 9 * 60 * 60_000)
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledOnce()
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledTimes(2)
+      expect(getStats.mock.calls[1][0]).toMatchObject({ start_date: '2026-11-08', end_date: '2026-11-08' })
+      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('restores relative calendar presets but keeps a fixed drill-down on browser back', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 11, 13, 9))
@@ -554,14 +586,15 @@ describe('user UsageView', () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
     const path = '/usage?view=analysis&appearance=prism&api_key_id=2&start_date=2026-12-01&end_date=2026-12-12'
     await router.push(path)
-    getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'model-a' }, { model: 'model-b' }] })
+    const row = (model: string) => ({ model, requests: 1, total_tokens: 30, actual_cost: 0.08 })
+    getDashboardModels.mockResolvedValueOnce({ models: [row('model-a'), row('model-b')] })
     const wrapper = mountUsageView(router)
     const values = () => wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Model')!
       .props('options').map((item: SelectOption) => item.value)
     try {
       await flushPromises()
       expect(values()).toEqual([null, 'model-a', 'model-b'])
-      getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'model-a' }] })
+      getDashboardModels.mockResolvedValueOnce({ models: [row('model-a')] })
       await router.push(path + '&model=model-a')
       await flushPromises()
       expect(values()).toEqual([null, 'model-a', 'model-b'])
@@ -570,10 +603,10 @@ describe('user UsageView', () => {
       await router.push(path + '&group_id=9&model=model-a')
       await flushPromises()
       expect(values()).toEqual([null, 'model-a'])
-      resolve({ models: [{ model: 'model-c' }] })
+      resolve({ models: [row('model-c')] })
       await flushPromises()
       expect(values()).toEqual([null, 'model-a', 'model-c'])
-      getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'model-d' }] })
+      getDashboardModels.mockResolvedValueOnce({ models: [row('model-d')] })
       await router.push(path.replace('2026-12-01', '2026-12-10') + '&group_id=9')
       await flushPromises()
       expect(values()).toEqual([null, 'model-d'])
@@ -675,9 +708,7 @@ describe('user UsageView', () => {
       list.mockResolvedValueOnce({ items: [{ id: 1, name: 'renamed' }, { id: 2, name: 'other' }], pages: 1 })
       const panel = wrapper.get('details.usage-filters')
       panel.element.setAttribute('open', '')
-      await panel.trigger('toggle')
-      await flushPromises()
-      expect(panel.get('summary small').text()).toBe('renamed')
+      await vi.waitFor(() => expect(panel.get('summary small').text()).toBe('renamed'))
       expect(wrapper.findAllComponents(Select)[0].props('options')).toHaveLength(3)
       expect(list).toHaveBeenCalledOnce()
       expect(getKey).toHaveBeenCalledTimes(2)
@@ -1017,12 +1048,12 @@ describe('user UsageView', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('retains Spectrum readings and open disclosures during a same-query refresh and retries only the failed section', async () => {
+  it.each(['unavailable', 'incomplete', 'actual_cost', 'requests', 'total_tokens'])('retains Spectrum readings and disclosures on refresh failure (%s) and retries only the failed section', async failure => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
     await router.push('/usage?view=analysis&api_key_id=2&start_date=2026-03-01&end_date=2026-03-08')
     const point = { date: '2026-03-08', requests: 1, total_tokens: 30, actual_cost: 0.08 }
-    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [point] }).mockResolvedValueOnce({ groups: [{ group_id: 1 }] })
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [point] }).mockResolvedValueOnce({ groups: [{ ...point, group_id: 1 }] })
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
@@ -1036,7 +1067,7 @@ describe('user UsageView', () => {
       const trend = wrapper.get('.pa-plot').element
       const group = wrapper.get('.usage-prism-groups').element
       const table = wrapper.get('.pa-table[open] tbody').element
-      const pending = pendingPage()
+      const pending = pendingPage<unknown>()
       for (const request of [getDashboardModels, getStats, getDashboardSnapshotV2]) request.mockReturnValueOnce(pending.promise)
       getDashboardSnapshotV2.mockReturnValueOnce(pending.promise)
       const refresh = wrapper.get('.usage-filter-actions button')
@@ -1048,15 +1079,22 @@ describe('user UsageView', () => {
       expect(wrapper.get('.usage-prism-groups[open]').element).toBe(group)
       expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
       expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.08')
-      pending.reject(new Error('slow refresh failed'))
+      if (failure === 'unavailable') pending.reject(new Error('slow refresh failed'))
+      else if (failure === 'incomplete') pending.resolve({ total_requests: 1, total_tokens: 30, groups: null })
+      else {
+        const partial = { ...point, [failure]: undefined }
+        pending.resolve({ trend: [partial], groups: [{ ...partial, group_id: 1 }], models: [{ ...partial, model: 'gpt-5.4' }] })
+      }
       await flushPromises()
       expect(wrapper.get('.pa-plot').element).toBe(trend)
       expect(wrapper.get('.pa-table[open] tbody').element).toBe(table)
       expect(wrapper.get('.usage-prism-groups[open]').element).toBe(group)
+      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
+      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.08')
       const failed = wrapper.findAll('[role="alert"]')
       expect(failed).toHaveLength(4)
       for (const notice of failed) expect(notice.text()).toContain(consoleUiMessages('en').refreshFailed)
-      getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
+      getStats.mockResolvedValueOnce({ total_requests: 0, total_tokens: 0, total_actual_cost: 0 })
       await wrapper.get('.pa-metrics + [role="alert"] button').trigger('click')
       await flushPromises()
       expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
@@ -1074,7 +1112,7 @@ describe('user UsageView', () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
     await router.push('/usage?view=analysis&appearance=prism')
     const point = { date: '2026-03-08', requests: 1, total_tokens: 1, actual_cost: 1e-9 }
-    getStats.mockResolvedValueOnce({ total_actual_cost: point.actual_cost })
+    getStats.mockResolvedValueOnce({ total_requests: point.requests, total_tokens: point.total_tokens, total_actual_cost: point.actual_cost })
     getDashboardModels.mockResolvedValueOnce({ models: [{ ...point, model: 'tiny' }] })
     getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [point] })
     const wrapper = mountUsageView(router)
@@ -1084,6 +1122,23 @@ describe('user UsageView', () => {
       for (const selector of ['.pa-metrics [data-metric="actual_cost"] strong', '.pa-readout b', '.pa-ranking small']) {
         expect(wrapper.get(selector).text()).toBe('<$0.00000001')
       }
+    } finally { wrapper.unmount() }
+  })
+
+  it.each(['total_requests', 'total_tokens', 'total_actual_cost'])('hides the classic summary and offers retry when %s is missing', async field => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    getStats.mockResolvedValueOnce({ total_requests: 1, total_tokens: 30, total_actual_cost: 0.08, [field]: undefined })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?appearance=classic&view=analysis')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(wrapper.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(false)
+      await wrapper.get('[role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'UsageStatsCards' }).props('stats').total_actual_cost).toBe(0.08)
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
     } finally { wrapper.unmount() }
   })
 
@@ -1315,8 +1370,8 @@ describe('user UsageView', () => {
         reload.reject(new Error('usage unavailable'))
         await flushPromises()
         expect(wrapper.getComponent(InfiniteListSentinel).props('error')).toEqual(new Error('usage unavailable'))
-        expect(table().props()).toMatchObject({ data: [], loading: false })
-        expect(showError.mock.calls).toEqual([['Failed to load']])
+        expect(table().props()).toMatchObject({ data: [], loading: false, error: new Error('usage unavailable') })
+        expect(showError).not.toHaveBeenCalled()
       }
     } finally {
       wrapper.unmount()
@@ -1461,7 +1516,7 @@ describe('user UsageView', () => {
     rejectStats(new Error('timeout'))
     await flushPromises()
     expect(wrapper.text()).toContain('usage.statsUnavailable')
-    getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
+    getStats.mockResolvedValueOnce({ total_requests: 0, total_tokens: 0, total_actual_cost: 0 })
     await wrapper.findAll('button').find((button) => button.text() === 'Refresh')!.trigger('click')
     await flushPromises()
     expect(cards().props('stats').total_actual_cost).toBe(0)
@@ -1493,7 +1548,7 @@ describe('user UsageView', () => {
       fail(new Error('timeout'))
       await flushPromises()
       expect(amount()).toBe('—')
-      getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
+      getStats.mockResolvedValueOnce({ total_requests: 0, total_tokens: 0, total_actual_cost: 0 })
       await wrapper.get('.pa-status [type="button"]').trigger('click')
       await flushPromises()
       expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 1 }), undefined, signalConfig)

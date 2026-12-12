@@ -172,7 +172,9 @@
           </button>
         </template>
 
-        <template #empty><EmptyState :message="t('admin.ops.errorLog.noErrors')" /></template>
+        <template #empty>
+          <EmptyState :role="error ? 'alert' : undefined" :message="error ? t('usage.errors.failedToLoad') : t('admin.ops.errorLog.noErrors')" />
+        </template>
       </DataTable>
     </div>
 

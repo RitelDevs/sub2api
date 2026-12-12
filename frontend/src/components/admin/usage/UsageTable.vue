@@ -386,7 +386,9 @@
         <template #row-details="{ row, columns: detailColumns, renderCell }">
           <UsageRowDetails :row="row" :columns="detailColumns" :render-cell="renderCell" :support-enabled="supportEnabled" />
         </template>
-        <template #empty><EmptyState :message="t('usage.noRecords')" /></template>
+        <template #empty>
+          <EmptyState :role="error ? 'alert' : undefined" :message="error ? t('usage.failedToLoad') : t('usage.noRecords')" />
+        </template>
       </DataTable>
     </div>
   </div>
@@ -696,6 +698,7 @@ interface Props {
   supportEnabled?: boolean
   data: AdminUsageLog[]
   loading?: boolean
+  error?: unknown
   columns: Column[]
   serverSideSort?: boolean
   defaultSortKey?: string

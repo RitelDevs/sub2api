@@ -13,13 +13,18 @@ export type OverviewKey = Pick<ApiKey, 'id' | 'name' | 'quota' | 'quota_used'> &
 export type OverviewStates = Partial<Record<'trend' | 'activity' | 'stats' | 'balance' | 'keys', 'ready' | 'error' | 'loading'>>
 export type QuotaWindow = '5h' | '1d' | '7d' | 'total'
 
-// Only a real daily bucket can supply the summary. Calendar gaps are display-only.
-export function dailySummary(rows: OverviewTrend[], date: string): OverviewStats | null {
-  const matches = rows.filter(row => row?.date === date)
-  if (matches.length !== 1) return null
-  const { requests, total_tokens, actual_cost } = matches[0]
-  if (!Number.isSafeInteger(requests) || requests < 0 || !Number.isSafeInteger(total_tokens) || total_tokens < 0 ||
-      !Number.isFinite(actual_cost) || actual_cost < 0) return null
+// The API omits idle days. Each reported day must belong to the window exactly once.
+export function validDailyActivity(rows: OverviewTrend[], dates: string[]) {
+  const remaining = new Set(dates)
+  return Array.isArray(rows) && rows.every(row => remaining.delete(row?.date) &&
+    Number.isSafeInteger(row.requests) && row.requests >= 0 &&
+    Number.isSafeInteger(row.total_tokens) && row.total_tokens >= 0)
+}
+
+// A missing charge leaves activity usable, but cannot supply the summary.
+export function dailySummary(point?: OverviewTrend): OverviewStats | null {
+  if (!point || !Number.isFinite(point.actual_cost) || point.actual_cost < 0) return null
+  const { requests, total_tokens, actual_cost } = point
   return { today_requests: requests, today_tokens: total_tokens, today_actual_cost: actual_cost }
 }
 

@@ -167,6 +167,15 @@ func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *bill
 
 	cost := p.Cost
 
+	if p.APIKey != nil && p.APIKey.TeamID != nil {
+		if p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
+			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		}
+		if deps.deferredService != nil && p.Account != nil {
+			deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		}
+		return
+	}
 	if p.IsSubscriptionBill {
 		// Subscription usage tracked by ActualCost so group rate multiplier
 		// consumes the quota at the expected speed.
@@ -311,6 +320,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	}
 
 	cmd := &UsageBillingCommand{
+		TeamID:             p.APIKey.TeamID,
 		RequestID:          requestID,
 		APIKeyID:           p.APIKey.ID,
 		UserID:             p.User.ID,
@@ -370,7 +380,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		cmd.AccountQuotaHasDailyLimit = p.Account.GetQuotaDailyLimit() > 0
 		cmd.AccountQuotaHasWeeklyLimit = p.Account.GetQuotaWeeklyLimit() > 0
 	}
-	if !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 {
+	if p.APIKey.TeamID == nil && !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 {
 		cmd.PlatformQuotaPlatform = p.Platform
 		cmd.PlatformQuotaCost = p.Cost.ActualCost
 		cmd.PlatformUsageAt = time.Now().UTC()
@@ -397,7 +407,12 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	return cmd
 }
 
-func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog, p *postUsageBillingParams, deps *billingDeps, repo UsageBillingRepository) (bool, error) {
+func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog, p *postUsageBillingParams, deps *billingDeps, repo UsageBillingRepository) (applied bool, billingErr error) {
+	defer func() {
+		if billingErr != nil {
+			TeamRequestFromContext(ctx).Hold()
+		}
+	}()
 	if p == nil || deps == nil {
 		return false, nil
 	}
@@ -412,6 +427,12 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, err
 	}
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
+	if cmd != nil && p.APIKey != nil {
+		cmd.FundingLeaseID = p.APIKey.FundingLeaseID
+	}
+	if cmd != nil && cmd.FundingLeaseID == "" {
+		cmd.FundingLeaseID = TeamRequestFromContext(ctx).LeaseID()
+	}
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 	}
@@ -436,6 +457,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		// The legacy path cannot provide that contract, so it must fail closed.
 		if p.APIKey != nil && p.APIKey.SubscriptionOverflow != nil {
 			return false, ErrBillingServiceUnavailable
+		}
+		if p.APIKey != nil && p.APIKey.TeamID != nil {
+			return false, ErrServiceUnavailable
 		}
 		if p.SimpleModeKeyRateLimitOnly {
 			return false, ErrSimpleModeKeyRateLimitBillingUnavailable
@@ -492,6 +516,16 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 			}
 		}
 		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		return
+	}
+
+	if p.APIKey != nil && p.APIKey.TeamID != nil {
+		if p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
+			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		}
+		if deps.deferredService != nil && p.Account != nil {
+			deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		}
 		return
 	}
 
@@ -688,6 +722,9 @@ func detachStreamUpstreamContext(ctx context.Context, stream bool) (context.Cont
 func detachUpstreamContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if ctx == nil {
 		return context.Background(), func() {}
+	}
+	if panel, _ := ctx.Value(videoTaskReadContextKey{}).(bool); panel {
+		return ctx, func() {}
 	}
 	return detachAPIKeyUpstreamContext(ctx)
 }

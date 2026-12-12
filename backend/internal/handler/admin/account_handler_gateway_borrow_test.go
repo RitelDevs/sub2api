@@ -91,10 +91,12 @@ func TestSuccessfulBorrowAccountTestDoesNotClearOtherModelLimits(t *testing.T) {
 			req := httptest.NewRequest("POST", "/accounts/901/test", strings.NewReader(`{"model_id":"gpt-6-astra"}`))
 			req.Header.Set("Content-Type", "application/json")
 			router.ServeHTTP(rec, req)
-			require.Contains(t, rec.Body.String(), `"success":true`)
 			if borrowed {
-				require.Zero(t, repo.clearCalls, "borrowed Astra success does not prove Sol or native cooldown recovery")
+				require.Contains(t, rec.Body.String(), `"code":"gateway_borrow_retired"`)
+				require.NotContains(t, rec.Body.String(), `"success":true`)
+				require.Zero(t, repo.clearCalls, "retired gateway_borrow must fail closed without clearing other limits")
 			} else {
+				require.Contains(t, rec.Body.String(), `"success":true`)
 				require.Greater(t, repo.clearCalls, 0, "ordinary native tests preserve established recovery behavior")
 			}
 		})

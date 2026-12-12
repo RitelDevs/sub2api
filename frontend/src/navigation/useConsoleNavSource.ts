@@ -113,6 +113,9 @@ export function provideConsoleNav() {
     return [
       { path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
+      { path: '/my-sites', label: t('companySites.title'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.subsites_enabled === true && !appStore.cachedPublicSettings?.subsite_id },
+      { path: '/teams', label: t('teams.title'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.teams_enabled === true },
+      { path: '/video-tasks', label: t('videoTasks.title'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: () => !authStore.isAdmin && !authStore.isObserver && (typeof router.getRoutes !== 'function' || router.getRoutes().some(record => record.path === '/video-tasks')) },
       { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
       { path: '/model-plaza?embedded=1', label: navText.value.models, icon: GalleryIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
       { path: '/usage?view=analysis', label: navText.value.analysis, icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
@@ -163,7 +166,9 @@ export function provideConsoleNav() {
     const baseItems: NavItem[] = [
       { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
+      { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon },
       { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
+      { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, hideInSimpleMode: true },
       { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
       {
         path: '/admin/channels',

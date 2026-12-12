@@ -1451,6 +1451,9 @@ func (s *AuthService) GenerateToken(ctx context.Context, user *User) (string, er
 }
 
 func (s *AuthService) generateTokenForEpoch(ctx context.Context, user *User, epoch string) (string, error) {
+	if err := CheckSubsiteUser(ctx, user); err != nil {
+		return "", err
+	}
 	sessionID, err := randomHexString(8)
 	if err != nil {
 		return "", fmt.Errorf("generate session id: %w", err)
@@ -1762,6 +1765,9 @@ func (s *AuthService) GenerateTokenPair(ctx context.Context, user *User, familyI
 // A refresh retains the generation it validated. Re-reading a newer epoch here
 // would let a refresh racing revoke-all resurrect the revoked session.
 func (s *AuthService) generateTokenPairForEpoch(ctx context.Context, user *User, familyID, epoch string) (*TokenPair, error) {
+	if err := CheckSubsiteUser(ctx, user); err != nil {
+		return nil, err
+	}
 	// 检查 refreshTokenCache 是否可用
 	if s.refreshTokenCache == nil {
 		return nil, errors.New("refresh token cache not configured")

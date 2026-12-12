@@ -94,7 +94,7 @@ func TestOpenAIHTTP2BodyFeedbackCompletionAndBoundaries(t *testing.T) {
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.test", nil)
 			require.NoError(t, err)
 			resp := &http.Response{ProtoMajor: tc.proto, Body: tc.body()}
-			svc.wrapOpenAIHTTP2Feedback(req, resp, tc.profile, &upstreamClientEntry{protocolMode: tc.mode, proxyKey: tc.proxy})
+			svc.trackOpenAIHTTP2ReadFailures(resp, req, tc.profile, &upstreamClientEntry{protocolMode: tc.mode, proxyKey: tc.proxy})
 			state.mu.Lock()
 			headerCount := state.errorCount
 			state.mu.Unlock()

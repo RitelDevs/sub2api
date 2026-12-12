@@ -430,6 +430,8 @@ export default {
           applyToPeers: "應用到同站點的其他帳戶",
           currentAccount: "當前帳戶",
           boundUser: "已配置用戶 {id}",
+          savedAuthorization: "複用同站點已儲存的授權",
+          chooseAuthorization: "選擇已配置用戶，或在下方填寫新授權",
           preview: "預覽",
           save: "驗證並儲存",
           wallet: "錢包餘額：{amount}",
@@ -2103,6 +2105,7 @@ export default {
       },
       // Gemini specific (platform-wide)
       gemini: {
+        upstreamProtocol: { title: '上游協議', hint: '保留 Gemini 平台歸屬，按上游實際介面轉換請求和響應。非原生協議不支援顯式快取、Google 託管工具和生成音視訊。', adaptiveHint: '僅填寫上游實際支援的協議位址。優先匹配入站協議，否則依次使用 Chat Completions、Responses、Messages、Gemini。留空表示不支援；countTokens 在轉換路徑上為本地估算。' },
         helpButton: '使用幫助',
         helpDialog: {
           title: 'Gemini 使用指南',

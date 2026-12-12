@@ -235,6 +235,9 @@ export interface LoginAgreementDocument {
 }
 
 export interface PublicSettings {
+ teams_enabled?:boolean
+ subsites_enabled?:boolean
+ subsite_id?:number|null
   theme_primary?: string
   theme_neutral?: string
   theme_radius?: number

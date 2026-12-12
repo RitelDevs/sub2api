@@ -7,6 +7,8 @@ import { centralAccountEnabled } from '@/utils/accountConfig'
 import { initializeCentralAccount, centralSessionUID, logoutCentralAccount, markCentralUnavailable, type CentralSession } from '@/utils/centralAccount'
 import { defineStore } from 'pinia'
 import { ref, computed, readonly, watch } from 'vue'
+import { setViewCacheScope } from '@/utils/viewCache'
+import { useTeamsStore } from '@/stores/teams'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
   User,
@@ -80,6 +82,7 @@ export const useAuthStore = defineStore('auth', () => {
   // ==================== State ====================
 
   const user = ref<User | null>(null)
+ watch(()=>user.value?.id,id=>{useTeamsStore().clear();setViewCacheScope(`${id??'anonymous'}:${typeof location==='undefined'?'':location.origin}`)},{flush:'sync'})
   const token = ref<string | null>(null)
   const centralSessionAuthenticated = ref(false)
   const sessionRevision = ref(0)

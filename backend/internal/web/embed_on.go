@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -154,7 +155,11 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 	nonce := middleware.GetNonceFromContext(c)
 
 	// Check cache first
+	_, tenantRequest := service.SubsiteTenantFromContext(c.Request.Context())
 	cached := s.cache.Get()
+	if tenantRequest {
+		cached = nil
+	}
 	if cached != nil {
 		// A matching ETag is only enough for 304 when the response has no
 		// per-request nonce. Otherwise the browser would reuse HTML carrying a
@@ -192,9 +197,13 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 	}
 
 	rendered := s.injectSettings(settingsJSON)
-	s.cache.Set(rendered, settingsJSON)
+	if !tenantRequest {
+		s.cache.Set(rendered, settingsJSON)
+	}
 
-	cached = s.cache.Get()
+	if !tenantRequest {
+		cached = s.cache.Get()
+	}
 	if cached != nil {
 		c.Header("ETag", cached.ETag)
 	}

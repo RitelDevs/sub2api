@@ -226,7 +226,7 @@ export default {
     customerAccount: '儲值與帳單',
     customerSupport: '帳戶與支援',
     customerConnect: '接入中心',
-    customerBilling: '帳單',
+    customerBilling: '帳單與兌換',
 
     dashboard: '儀表盤',
     announcements: '公告',
@@ -517,6 +517,7 @@ export default {
     newPasswordPlaceholder: '輸入新密碼',
     confirmPassword: '確認密碼',
     confirmPasswordPlaceholder: '再次輸入新密碼',
+    confirmRegisterPasswordPlaceholder: '再次輸入密碼',
     confirmPasswordRequired: '請確認您的密碼',
     passwordsDoNotMatch: '兩次輸入的密碼不一致',
     resetPassword: '重置密碼',

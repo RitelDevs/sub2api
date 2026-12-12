@@ -28,7 +28,7 @@ func geminiFinish(reason string) (string, error) {
 	}
 }
 
-func geminiToolPart(id, name, args, reason string) (map[string]any, error) {
+func geminiToolPart(id, name, args, reason, signature string) (map[string]any, error) {
 	args = strings.TrimSpace(args)
 	if args == "" && reason != "length" {
 		args = "{}"
@@ -43,7 +43,11 @@ func geminiToolPart(id, name, args, reason string) (map[string]any, error) {
 	if id != "" {
 		call["id"] = id
 	}
-	return map[string]any{"functionCall": call}, nil
+	part := map[string]any{"functionCall": call}
+	if signature != "" {
+		part["thoughtSignature"] = signature
+	}
+	return part, nil
 }
 
 func geminiTextParts(thought, text, refusal string) []any {
@@ -85,7 +89,7 @@ func ChatCompletionsJSONToGemini(body []byte, fallbackModel string, expected ...
 		}
 		parts := geminiTextParts(ch.Message.reasoningText(), chatMessageText(ch.Message), ch.Message.Refusal)
 		for _, call := range ch.Message.ToolCalls {
-			part, err := geminiToolPart(call.ID, call.Function.Name, call.Function.Arguments, ch.FinishReason)
+			part, err := geminiToolPart(call.ID, call.Function.Name, call.Function.Arguments, ch.FinishReason, geminiChatToolSignature(call.ExtraContent))
 			if err != nil {
 				return nil, err
 			}
@@ -95,7 +99,7 @@ func ChatCompletionsJSONToGemini(body []byte, fallbackModel string, expected ...
 		}
 		if ch.Message.FunctionCall != nil {
 			fn := ch.Message.FunctionCall
-			part, err := geminiToolPart("", fn.Name, fn.Arguments, ch.FinishReason)
+			part, err := geminiToolPart("", fn.Name, fn.Arguments, ch.FinishReason, "")
 			if err != nil {
 				return nil, err
 			}
@@ -131,34 +135,49 @@ func hasChatError(raw json.RawMessage) bool { return len(raw) > 0 && !bytes.Equa
 // Missing counters and counters explicitly reported as zero differ. Keep the
 // three Chat usage totals wire-compatible and preserve optional cached tokens.
 type geminiChatUsage struct {
-	Prompt     *int64 `json:"prompt_tokens"`
-	Completion *int64 `json:"completion_tokens"`
-	Total      *int64 `json:"total_tokens"`
-	Details    struct {
+	Prompt            *int64 `json:"prompt_tokens"`
+	Completion        *int64 `json:"completion_tokens"`
+	Total             *int64 `json:"total_tokens"`
+	Details           struct {
 		Cached *int64 `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
+	CompletionDetails struct {
+		Reasoning *int64 `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
 }
 
 func (u *geminiChatUsage) metadata() (map[string]int64, error) {
-	counts := make(map[string]int64, 4)
-	for _, item := range []struct {
-		name  string
-		value *int64
-	}{{"promptTokenCount", u.Prompt}, {"candidatesTokenCount", u.Completion}, {"totalTokenCount", u.Total}, {"cachedContentTokenCount", u.Details.Cached}} {
-		if item.value == nil {
-			continue
-		}
-		if *item.value < 0 {
+	for _, check := range []*int64{u.Prompt, u.Completion, u.Total, u.Details.Cached, u.CompletionDetails.Reasoning} {
+		if check != nil && *check < 0 {
 			return nil, fmt.Errorf("%w: negative usage counter", ErrGeminiResponseConversion)
 		}
-		counts[item.name] = *item.value
+	}
+	counts := make(map[string]int64, 5)
+	if u.Prompt != nil {
+		counts["promptTokenCount"] = *u.Prompt
+	}
+	if u.Completion != nil {
+		completion := *u.Completion
+		if u.CompletionDetails.Reasoning != nil {
+			completion = max(0, completion-*u.CompletionDetails.Reasoning)
+		}
+		counts["candidatesTokenCount"] = completion
+	}
+	if u.Total != nil {
+		counts["totalTokenCount"] = *u.Total
+	}
+	if u.Details.Cached != nil {
+		counts["cachedContentTokenCount"] = *u.Details.Cached
+	}
+	if u.CompletionDetails.Reasoning != nil {
+		counts["thoughtsTokenCount"] = *u.CompletionDetails.Reasoning
 	}
 	return counts, nil
 }
 
 type geminiCall struct {
-	id, name string
-	args     strings.Builder
+	id, name, signature string
+	args                strings.Builder
 }
 type geminiChoiceState struct {
 	finished bool
@@ -338,6 +357,9 @@ func (t *GeminiSSETranslator) readChoice(c geminiStreamChoice, out *bytes.Buffer
 			}
 			acc.name = name
 		}
+		if sig := geminiChatToolSignature(call.ExtraContent); sig != "" {
+			acc.signature = sig
+		}
 		if len(call.Function.Arguments) > t.toolLimit-t.toolBytes {
 			return sse.ErrFrameTooLarge
 		}
@@ -358,7 +380,7 @@ func (t *GeminiSSETranslator) readChoice(c geminiStreamChoice, out *bytes.Buffer
 		sort.Ints(indexes)
 		for _, idx := range indexes {
 			a := st.tools[idx]
-			p, err := geminiToolPart(a.id, a.name, a.args.String(), reason)
+			p, err := geminiToolPart(a.id, a.name, a.args.String(), reason, a.signature)
 			if err != nil {
 				return err
 			}

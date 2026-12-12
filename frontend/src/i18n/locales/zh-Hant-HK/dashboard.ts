@@ -921,6 +921,7 @@ export default {
       timePricingRateHint: '生效倍率 {rate} × 時段倍率 {multiplier}',
       separatePricing: '單獨定價',
       basePriceMultiplierBasis: '相對預設基價 · 已計入折後價',
+      basePriceMultiplierBasisByRate: '相對預設基價 · 已計入分組倍率價',
       basePriceMultiplierHint: '標籤為本站模型基價 ÷ 模型預設計費基價（幣種換算前），不是分組倍率或相對人民幣官方價的倍數。輸入、輸出和快取分別計算；範圍表示不同上下文檔位。客戶參考價已包含對應基價及分組/專屬、分時倍率，無需再次相乘。服務檔位與推理強度另按對應規則計費。',
       basePriceFields: {
         input_price: '輸入',
@@ -931,6 +932,7 @@ export default {
         cache_write_12h_price: '快取寫 12h'
       },
       paidPrice: "客戶參考價（折後）",
+      paidPriceByRate: '客戶參考價（含分組倍率）',
       officialPrice: '官方價格',
       rate: '折扣倍率',
       unitPerMillion: '/ 1M token',

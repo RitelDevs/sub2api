@@ -196,14 +196,22 @@ func geminiContentToChatMessages(role string, parts gjson.Result, pending *gemin
 			if raw := strings.TrimSpace(call.Get("args").Raw); raw != "" && raw != "null" {
 				args = raw
 			}
-			toolCalls = append(toolCalls, map[string]any{
+			toolCall := map[string]any{
 				"id":   id,
 				"type": "function",
 				"function": map[string]any{
 					"name":      name,
 					"arguments": args,
 				},
-			})
+			}
+			signature := part.Get("thoughtSignature").String()
+			if signature == "" {
+				signature = part.Get("thought_signature").String()
+			}
+			if signature != "" {
+				toolCall["extra_content"] = map[string]any{"google": map[string]any{"thought_signature": signature}}
+			}
+			toolCalls = append(toolCalls, toolCall)
 		}
 		if resp := geminiObject(part, "functionResponse", "function_response"); resp.Exists() {
 			if len(textParts) > 0 || len(mixedParts) > 0 {
@@ -927,4 +935,8 @@ func firstJSONString(body []byte, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func geminiChatToolSignature(extra json.RawMessage) string {
+	return gjson.GetBytes(extra, "google.thought_signature").String()
 }

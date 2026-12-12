@@ -7,7 +7,7 @@ export default {
   todayCost: '今日已用',
   period: '今日按伺服器時區 {timezone} 的自然日統計。',
   unknownTimezone: '未知（等待伺服器時區資訊）',
-  title: '帳單',
+  title: '帳單與兌換',
   description: '用於 API 請求的預付餘額。',
   balance: '餘額',
   balanceHint: '餘額為帳戶額度；訂單實付金額保留原支付幣種，消費扣費請查看用量明細。',

@@ -53,7 +53,7 @@ describe('locale scope loading', () => {
       ]) {
         expect(labels[key], key).toBeTruthy()
       }
-      for (const key of ['subsiteAdmin', 'qqbot', 'consoleInline', 'batchImage', 'admin.proxies', 'admin.users.roles', 'ipAudit.sources']) {
+      for (const key of ['subsiteAdmin', 'qqbot', 'consoleInline', 'batchImage', 'admin.proxies', 'admin.users.roles', 'ipAudit.sources', 'payment', 'siwc']) {
         expect(full).toHaveProperty(key)
         expect(personal).not.toHaveProperty(key)
       }
@@ -66,6 +66,14 @@ describe('locale scope loading', () => {
       expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin)])).toEqual(complete)
       for (const [key, value] of leaves(core)) expect(complete[key], key).toEqual(value)
       expect(core).not.toHaveProperty('admin')
+      expect(core).not.toHaveProperty('payment')
+      expect(core).not.toHaveProperty('siwc')
+      for (const key of [
+        'auth.signIn', 'auth.wechatPayment.callbackTitle', 'nav.recharge', 'subscriptionProgress.viewDetails',
+        'version.currentVersion', 'purchase.rechargeDescription', 'customPage.title', 'announcements.markRead', 'userSubscriptions.title',
+      ]) {
+        expect(core).toHaveProperty(key, complete[key])
+      }
       expect(consoleMessages).not.toHaveProperty('admin.accounts')
       for (const key of ['admin.users.roles.user', 'admin.usage.group', 'admin.dashboard.timeRange']) {
         expect(Object.fromEntries(leaves(consoleMessages))[key], key).toEqual(complete[key])

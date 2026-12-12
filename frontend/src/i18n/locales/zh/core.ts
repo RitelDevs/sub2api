@@ -1,6 +1,5 @@
 import common from './common'
 import landing from './landing'
-import misc from './misc'
-import siwc from './siwc'
+import sharedMisc from './sharedMisc'
 
-export default { ...common, ...landing, ...misc, siwc }
+export default { ...common, ...landing, ...sharedMisc }

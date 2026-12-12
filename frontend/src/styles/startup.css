@@ -3,7 +3,8 @@
   min-height: 100svh;
   background: var(--ritel-bg);
   color: var(--ritel-fg);
-  font-family: var(--ritel-ui);
+  /* The connection notice appears before any page needs the UI font. */
+  font-family: system-ui, sans-serif;
 }
 
 .ritel-startup-main {

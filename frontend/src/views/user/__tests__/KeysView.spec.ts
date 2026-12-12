@@ -2143,6 +2143,42 @@ describe('user KeysView column settings', () => {
       expect(wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())).toEqual(['$0.50', '$0.00'])
     })
 
+    it.each(['before', 'after'])('ignores stale usage errors %s the retried refresh returns', async timing => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const firstPage = { items: [createApiKey()], pages: 2, total: 2 }
+      const second = { ...createApiKey(), id: 2, name: 'second-key' }
+      listKeys.mockResolvedValueOnce(firstPage).mockResolvedValueOnce({ items: [second], pages: 2, total: 2 })
+      const wrapper = await mountView()
+      await wrapper.get('[data-test="load-more"]').trigger('click')
+      await flushPromises()
+
+      const oldUsage = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(oldUsage.promise)
+      listKeys.mockResolvedValueOnce(firstPage).mockRejectedValueOnce(new Error('Page two unavailable'))
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(showError).toHaveBeenCalledWith('keys.failedToLoad')
+      const oldSignal = getDashboardApiKeysUsage.mock.lastCall?.[1].signal as AbortSignal
+
+      const retry = deferred<{ items: ApiKey[]; pages: number; total: number }>()
+      listKeys.mockReturnValueOnce(retry.promise)
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        2: { api_key_id: 2, today_actual_cost: 0.5, total_actual_cost: 12 },
+      } })
+      await wrapper.get('[data-test="retry-page"]').trigger('click')
+      await flushPromises()
+      expect(listKeys.mock.calls.map(call => call[0])).toEqual([1, 2, 1, 2, 1])
+      if (timing === 'before') oldUsage.reject(new Error('Stale usage'))
+      await flushPromises()
+      retry.resolve({ items: [second], pages: 1, total: 1 })
+      await flushPromises()
+      if (timing === 'after') oldUsage.reject(new Error('Stale usage'))
+      await flushPromises()
+      expect(showError).not.toHaveBeenCalledWith('keys.failedToLoadUsage')
+      expect(oldSignal.aborted).toBe(true)
+      expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('$0.50')
+    })
+
     it('keeps outstanding amounts during append retry and cancels them on refresh and unmount', async () => {
       setKeys(createApiKey())
       const first = deferred<{ stats: Record<string, unknown> }>()

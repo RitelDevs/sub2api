@@ -1632,6 +1632,11 @@ const {
   pageSize: 50,
   keyOf: key => key.id,
   fetchPage: async (page, listSignal) => {
+    if (page === 1) {
+      usageController.abort()
+      usageController = new AbortController()
+      pendingUsage.value.clear()
+    }
     const range = { start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: getBrowserTimeZone() }
     const response = await keysAPI.list(page, 50, {
       search: filterSearch.value || undefined,
@@ -1678,16 +1683,11 @@ async function updateKeyList(load: () => Promise<void>) {
   concurrencyPageReady = true
   void refreshConcurrency()
 }
-const reloadKeyList = (load: () => Promise<void>) => {
-  usageController.abort()
-  usageController = new AbortController()
-  pendingUsage.value.clear()
-  return updateKeyList(load)
-}
-const loadApiKeys = () => reloadKeyList(refreshKeys)
+const loadApiKeys = () => updateKeyList(refreshKeys)
 const resetApiKeys = () => {
+  pendingUsage.value.clear()
   usageStats.value = {}
-  return reloadKeyList(resetKeys)
+  return updateKeyList(resetKeys)
 }
 const loadMoreKeys = () => updateKeyList(appendKeys)
 const retryKeys = () => updateKeyList(retryKeyPage)

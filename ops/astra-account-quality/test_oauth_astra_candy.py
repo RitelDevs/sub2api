@@ -11,7 +11,7 @@ import oauth_gateway_borrow as worker
 class AstraCandyTest(unittest.TestCase):
     def test_isolation_cycle_probes_only_astra_low_with_original_prompt(self):
         candy = worker.candy
-        model = 'gpt-6.2-astra'
+        model = 'gpt-6.3-astra'
         account = {'id': 1, 'status': 'active', 'schedulable': True, 'credentials': {
             'access_token': 'fixture', 'model_mapping': {model: model, candy.SOL_LOW_MODEL: candy.SOL_LOW_MODEL}}}
         final = {'type': 'response.completed', 'response': {'model': model, 'output': [

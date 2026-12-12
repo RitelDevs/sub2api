@@ -57,7 +57,11 @@
                   <code>{{ item.maskedKey }}</code>
                 </button>
                 <span class="kw-row-group"><span class="sr-only">{{ copy.group }} </span>{{ item.groupName }}</span>
-                <span class="kw-row-spend"><span class="sr-only">{{ copy.spend }} </span>{{ item.usageLabel ?? '—' }}</span>
+                <span class="kw-row-spend" :aria-busy="item.usagePending || undefined">
+                  <span class="sr-only">{{ copy.spend }} </span>
+                  <span v-if="item.usagePending" class="kw-spend-placeholder"><span class="sr-only">{{ t('common.loading') }}</span></span>
+                  <template v-else>{{ item.usageLabel ?? '—' }}</template>
+                </span>
                 <span class="kw-state" :data-active="item.active"><i aria-hidden="true" />{{ item.statusLabel }}</span>
                 <button type="button" class="kw-row-connect" :disabled="!item.active || item.busy"
                   :aria-label="`${copy.connect} · ${item.name}`" :title="item.active ? copy.connect : item.statusLabel" @click="emit('connect', item.id)">
@@ -103,7 +107,13 @@
         <dl class="kw-metadata">
           <div><dt>{{ copy.group }}</dt><dd>{{ focused.groupName }}</dd></div>
           <div><dt>{{ copy.status }}</dt><dd class="kw-state" :data-active="focused.active"><i aria-hidden="true" />{{ focused.statusLabel }}</dd></div>
-          <div v-if="focused.usageLabel !== undefined"><dt>{{ copy.spend }}</dt><dd class="kw-amount">{{ focused.usageLabel }}</dd></div>
+          <div v-if="focused.usageLabel !== undefined">
+            <dt>{{ copy.spend }}</dt>
+            <dd class="kw-amount" :aria-busy="focused.usagePending || undefined">
+              <span v-if="focused.usagePending" class="kw-spend-placeholder"><span class="sr-only">{{ t('common.loading') }}</span></span>
+              <template v-else>{{ focused.usageLabel }}</template>
+            </dd>
+          </div>
           <div v-if="focused.expiryLabel !== undefined"><dt>{{ copy.expires }}</dt><dd>{{ focused.expiryLabel }}</dd></div>
         </dl>
         <div class="kw-detail-actions">
@@ -158,7 +168,7 @@ const emit = defineEmits<{
   'toggle-advanced': []
 }>()
 
-const { locale } = useI18n()
+const { locale, t } = useI18n()
 const copy = computed(() => keyWorkbenchText(locale.value))
 const uid = useId()
 const workbench = ref<HTMLElement | null>(null)
@@ -245,6 +255,7 @@ async function inspect(id: number) {
 .kw-row-group, .kw-row-spend { min-width: 0; overflow-wrap: anywhere; font-size: .83rem; }
 .kw-row-group { color: var(--console-muted); }
 .kw-row-spend { font-variant-numeric: tabular-nums; }
+.kw-spend-placeholder { display: inline-block; width: 6ch; max-width: 100%; height: .7em; border-radius: 3px; background: currentColor; opacity: .16; }
 .kw-current { background: var(--console-selected); }
 .kw-select { display: grid; place-items: center; min-height: 44px; cursor: pointer; }
 .kw-select input { accent-color: var(--console-accent-ink); height: 16px; width: 16px; cursor: pointer; }

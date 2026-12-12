@@ -4,11 +4,13 @@
       <AppHeading as="h2" variant="section" id="recent-title">{{ copy.recent }}</AppHeading>
       <router-link :to="prism ? '/usage?appearance=prism&view=records' : '/usage?view=records'" class="inline-flex min-h-[44px] items-center gap-2 no-underline">{{ copy.allRequests }}<Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
     </header>
-    <div v-if="loading" class="py-6" role="status">{{ copy.loading }}</div>
-    <div v-else-if="error" class="flex flex-wrap items-center gap-3 py-6" role="alert">
-      <span>{{ copy.loadFailed }}</span><button type="button" class="btn btn-secondary" @click="$emit('retry')">{{ copy.retry }}</button>
+    <div v-if="error" class="flex flex-wrap items-center gap-3" :class="rows.length ? 'py-2 text-sm' : 'py-6'" role="alert">
+      <span>{{ rows.length ? copy.partialRequests : copy.loadFailed }}</span><button type="button" class="btn btn-secondary" @click="$emit('retry')">{{ copy.retry }}</button>
     </div>
-    <p v-else-if="!rows.length" class="py-6 text-gray-500 dark:text-gray-400">{{ copy.noRequests }}</p>
+    <div v-else-if="loading && !rows.length" class="py-6" role="status">{{ copy.loading }}</div>
+    <template v-if="!rows.length">
+      <p v-if="!loading && !error" class="py-6 text-gray-500 dark:text-gray-400">{{ copy.noRequests }}</p>
+    </template>
     <ul v-else-if="prism" class="request-rows">
       <li v-for="row in rows" :key="row.key" :data-request="row.key">
         <button v-if="row.kind === 'usage'" type="button" class="request-grid" :data-usage-receipt="row.record.id"

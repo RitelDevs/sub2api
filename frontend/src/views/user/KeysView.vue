@@ -179,7 +179,9 @@
 
           <template #cell-usage="{ row }">
             <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
-            <span v-else :title="usageStats[row.id] ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">{{ t('keys.today') }} <span class="keys-quota-used" data-testid="key-today-usage">{{ usageStats[row.id] ? '$' + formatDisplayAmount(usageStats[row.id].today_actual_cost, 2) : '—' }}</span></span>
+            <span v-else :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
+              {{ t('keys.today') }} <span class="keys-quota-used" data-testid="key-today-usage">{{ formatUsageCost(row.id, 'today_actual_cost', 2) }}</span>
+            </span>
           </template>
 
           <template #cell-rate_limit="{ row }">
@@ -332,7 +334,7 @@
                 /><div v-if="(row.group_ids?.length ?? 0) > 1" class="keys-extra-groups">{{ (row.group_ids ?? []).map((id: number) => groups.find(group => group.id === id)?.name || '#' + id).join(' · ') }}</div></section>
               <section><AppHeading variant="subsection" as="h3">{{ t('keys.usage') }}</AppHeading>
                 <dl class="keys-usage-details">
-                  <div><dt>{{ usagePreset === '30days' ? kw.recordedTotal : t('keys.selectedPeriod') }}</dt><dd data-testid="key-total-usage">{{ formatUsageCost(row.id, 'total_actual_cost') }}</dd></div>
+                  <div><dt>{{ usagePreset === '30days' ? t('keys.total') : t('keys.selectedPeriod') }}</dt><dd data-testid="key-total-usage">{{ formatUsageCost(row.id, 'total_actual_cost') }}</dd></div>
                   <div><dt>{{ t('keys.quota') }}</dt><dd class="key-quota-values flex flex-wrap gap-x-1"><span class="key-usage-amount break-all">${{ (row.quota_used ?? 0).toFixed(4) }}</span><span>/</span><span class="key-usage-amount break-all">{{ row.quota > 0 ? '$' + row.quota.toFixed(2) : kw.unlimited }}</span></dd></div>
                 </dl>
               </section>
@@ -1126,6 +1128,7 @@
 <script setup lang="ts">
 import { getFloatingPanelPosition, type FloatingPanelPosition } from '@/utils/floatingPanel'
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
+import { usageCharge } from '@/components/user/dashboard/overviewRequests'
 import { useId as useFieldLabelId } from 'vue'
 const fieldLabelScope = useFieldLabelId()
 
@@ -1287,9 +1290,12 @@ defaultUsageStart.setDate(defaultUsageStart.getDate() - 29)
 const usageEndDate = ref(formatDateLocalInput(defaultUsageEnd))
 const usageStartDate = ref(formatDateLocalInput(defaultUsageStart))
 const usagePreset = ref<string | null>('30days')
-const formatUsageCost = (keyID: number, field: 'today_actual_cost' | 'total_actual_cost') => {
-  if (!usageStats.value[keyID]) return '—'
-  return '$' + formatDisplayAmount(usageStats.value[keyID][field], 4)
+const formatUsageCost = (keyID: number, field: 'today_actual_cost' | 'total_actual_cost', digits = 4) => {
+  const value = usageStats.value[keyID]?.[field]
+  if (value == null || !Number.isFinite(value)) return '—'
+  // Use receipt precision only when the normal display would round a charge to zero.
+  if (value > 0 && value < 0.5 / 10 ** digits) return value < 1e-8 ? '<$0.00000001' : usageCharge(value)
+  return '$' + formatDisplayAmount(value, digits)
 }
 const onUsageDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
   if (!range.startDate || !range.endDate || range.startDate > range.endDate) {
@@ -1703,6 +1709,7 @@ const workbenchRows = computed<KeyWorkbenchRow[]>(() => apiKeys.value.map(key =>
   statusLabel: t(`keys.status.${key.status}`),
   active: key.status === 'active',
   busy: busyKeyIds.value.has(key.id),
+  usagePending: pendingUsage.value.has(key.id),
   usageLabel: formatUsageCost(key.id, 'today_actual_cost'),
   expiryLabel: key.expires_at ? formatDateTime(key.expires_at) : t('keys.noExpiration'),
 })))

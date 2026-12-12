@@ -26,6 +26,7 @@ export default {
     "recent": "最近請求",
     "allRequests": "查看全部請求",
     "noRequests": "暫無請求",
+    "partialRequests": "部分請求記錄載入失敗。",
     "model": "模型",
     "time": "時間",
     "actual": "實際扣款",

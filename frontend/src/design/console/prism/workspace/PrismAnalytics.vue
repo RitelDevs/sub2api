@@ -44,7 +44,7 @@
         </button>
       </div>
       <p v-if="status('stats') === 'error'" class="pa-status" role="alert">
-        {{ text.failed }} <button type="button" @click="emit('retry')">{{ text.retry }}</button>
+        {{ text.failed }} <button type="button" @click="emit('retry', 'stats')">{{ text.retry }}</button>
       </p>
       <div class="pa-body">
         <section class="pa-trend" :aria-labelledby="`${uid}-trend`" :aria-busy="status('trend') === 'loading'">
@@ -56,7 +56,7 @@
           </div>
           <p v-if="status('trend') === 'loading'" class="pa-message" role="status">{{ text.loading }}</p>
           <p v-else-if="status('trend') === 'error'" class="pa-message" role="alert">
-            {{ text.failed }} <button type="button" @click="emit('retry')">{{ text.retry }}</button>
+            {{ text.failed }} <button type="button" @click="emit('retry', 'trend')">{{ text.retry }}</button>
           </p>
           <p v-else-if="!points.length" class="pa-message">{{ text.empty }}</p>
           <template v-else>
@@ -167,7 +167,7 @@
           </div>
           <p v-if="status('models') === 'loading'" class="pa-message" role="status">{{ text.loading }}</p>
           <p v-else-if="status('models') === 'error'" class="pa-message" role="alert">
-            {{ text.failed }} <button type="button" @click="emit('retry')">{{ text.retry }}</button>
+            {{ text.failed }} <button type="button" @click="emit('retry', 'models')">{{ text.retry }}</button>
           </p>
           <p v-else-if="!ranked.length" class="pa-message">{{ text.noModels }}</p>
           <ol v-else class="pa-ranking">
@@ -268,7 +268,11 @@ const props = withDefaults(
   }>(),
   { granularity: 'day', bucketRecords: true }
 )
-const emit = defineEmits<{ range: [preset: PrismUsagePreset]; records: [filter: PrismRecordFilter]; retry: [] }>()
+const emit = defineEmits<{
+  range: [preset: PrismUsagePreset]
+  records: [filter: PrismRecordFilter]
+  retry: [section: keyof PrismAnalyticsSections]
+}>()
 const uid = `pa-${useId()}`
 const { locale } = useI18n()
 const language = computed(() => locale?.value || 'en')

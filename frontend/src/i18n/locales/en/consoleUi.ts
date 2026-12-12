@@ -26,6 +26,7 @@ export default {
     "recent": "Recent requests",
     "allRequests": "View all requests",
     "noRequests": "No requests yet",
+    "partialRequests": "Some requests could not be loaded.",
     "model": "Model",
     "time": "Time",
     "actual": "Charged",

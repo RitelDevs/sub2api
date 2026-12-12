@@ -10,7 +10,7 @@ export type OverviewStats = Pick<UserDashboardStats, 'today_requests' | 'today_t
 export type OverviewKey = Pick<ApiKey, 'id' | 'name' | 'quota' | 'quota_used'> & Partial<Pick<ApiKey,
   'status' | 'expires_at' | 'rate_limit_5h' | 'usage_5h' | 'rate_limit_1d' | 'usage_1d' |
   'rate_limit_7d' | 'usage_7d' | 'reset_5h_at' | 'reset_1d_at' | 'reset_7d_at'>>
-export type OverviewStates = Partial<Record<'trend' | 'stats' | 'balance' | 'keys', 'ready' | 'error' | 'loading'>>
+export type OverviewStates = Partial<Record<'trend' | 'activity' | 'stats' | 'balance' | 'keys', 'ready' | 'error' | 'loading'>>
 export type QuotaWindow = '5h' | '1d' | '7d' | 'total'
 
 // Only a real daily bucket can supply the summary. Calendar gaps are display-only.

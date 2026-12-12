@@ -26,6 +26,7 @@ export default {
     "recent": "最近请求",
     "allRequests": "查看全部请求",
     "noRequests": "暂无请求",
+    "partialRequests": "部分请求记录加载失败。",
     "model": "模型",
     "time": "时间",
     "actual": "实际扣款",

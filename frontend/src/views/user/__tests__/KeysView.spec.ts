@@ -839,7 +839,7 @@ describe('user KeysView column settings', () => {
     if (multiple) expect(groupField.text()).toContain('+1')
     const usage = wrapper.get('[data-test="key-details"]').text().replace(/\s+/g, '')
     expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('$1.23')
-    expect(usage).toContain('Recordedtotal$31.5678')
+    expect(usage).toContain('Last30days$31.5678')
     expect(usage).toContain('Quota$42.0000/$100.00')
     expect(wrapper.get('.key-quota-values').findAll('.key-usage-amount').map(amount => amount.text())).toEqual(['$42.0000', '$100.00'])
     expect(getDashboardApiKeysUsage).toHaveBeenCalledWith([key.id], expect.objectContaining({ signal: expect.any(AbortSignal) }))
@@ -2099,12 +2099,94 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
+    it('handles partial spending fields independently in Spectrum and full management', async () => {
+      routeState.query = {}
+      setKeys(createApiKey(), { ...createApiKey(), id: 2, name: 'second-key' })
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        1: { api_key_id: 1, total_actual_cost: 8.25 },
+        2: { api_key_id: 2, today_actual_cost: 0.25 },
+      } })
+      const wrapper = await mountView()
+      expect(wrapper.findAll('.kw-row-spend')[0].text()).toContain('—')
+      expect(wrapper.get('.kw-amount').text()).toBe('—')
+      await wrapper.get('.kw-identity[data-key-id="2"]').trigger('click')
+      expect(wrapper.get('.kw-amount').text()).toBe('$0.2500')
+      await wrapper.get('.kw-mode').trigger('click')
+      expect(wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())).toEqual(['—', '$0.25'])
+      expect(wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())).toEqual(['$8.2500', '—'])
+    })
+
+    it('rejects invalid amounts while preserving sub-cent charges in the classic table', async () => {
+      setKeys(createApiKey(), { ...createApiKey(), id: 2 }, { ...createApiKey(), id: 3 })
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        1: { api_key_id: 1, today_actual_cost: null, total_actual_cost: Infinity },
+        2: { api_key_id: 2, today_actual_cost: 0.001, total_actual_cost: 0.00000001 },
+        3: { api_key_id: 3, today_actual_cost: 0.000000001, total_actual_cost: '0' },
+      } })
+      const wrapper = await mountView()
+      expect(wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())).toEqual(['—', '$0.001', '<$0.00000001'])
+      expect(wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())).toEqual(['—', '$0.00000001', '—'])
+    })
+
+    it('distinguishes zero from missing spending in the Spectrum list, detail and management table', async () => {
+      routeState.query = {}
+      setKeys(createApiKey(), { ...createApiKey(), id: 2, name: 'second-key', quota_used: 42 })
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 0 },
+      } })
+      const wrapper = await mountView()
+      const amounts = wrapper.findAll('.kw-row-spend').map(cell => cell.text())
+      expect(amounts[0]).toContain('$0.0000')
+      expect(amounts[1]).toContain('—')
+      expect(wrapper.get('.kw-amount').text()).toBe('$0.0000')
+      await wrapper.get('.kw-identity[data-key-id="2"]').trigger('click')
+      expect(wrapper.get('.kw-amount').text()).toBe('—')
+
+      await wrapper.get('.kw-mode').trigger('click')
+      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
+      expect(wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())).toEqual(['$0.00', '—'])
+      expect(wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())).toEqual(['$0.0000', '—'])
+      expect(getDashboardApiKeysUsage.mock.calls.map(call => call[0])).toEqual([[1, 2]])
+    })
+
+    it('ignores an old spending error while the new date range is still loading its keys', async () => {
+      const oldUsage = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(oldUsage.promise)
+      const wrapper = await mountView()
+      const oldSignal = getDashboardApiKeysUsage.mock.calls[0][1].signal as AbortSignal
+      const filtered = deferred<{ items: ApiKey[]; pages: number; total: number }>()
+      listKeys.mockReturnValueOnce(filtered.promise)
+      wrapper.findComponent(DateRangePicker).vm.$emit('change', {
+        startDate: '2026-10-01', endDate: '2026-10-31', preset: null,
+      })
+      await flushPromises()
+      expect(listKeys).toHaveBeenCalledTimes(2)
+      expect(oldSignal.aborted).toBe(true)
+      oldUsage.reject(new Error('Old range failed'))
+      await flushPromises()
+      expect(showError).not.toHaveBeenCalledWith('keys.failedToLoadUsage')
+      expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(1)
+
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 12.25 },
+      } })
+      filtered.resolve({ items: [createApiKey()], pages: 1, total: 1 })
+      await flushPromises()
+      expect(getDashboardApiKeysUsage).toHaveBeenLastCalledWith([1], expect.objectContaining({
+        start_date: '2026-10-01', end_date: '2026-10-31',
+      }))
+      expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('$12.2500')
+    })
+
     it('keeps first-page spending visible when it arrives after a Spectrum append', async () => {
       routeState.query = {}
       setKeys(createApiKey())
       const first = deferred<{ stats: Record<string, unknown> }>()
       getDashboardApiKeysUsage.mockReturnValueOnce(first.promise)
       const wrapper = await mountView()
+      expect(wrapper.get('.kw-row-spend').attributes('aria-busy')).toBe('true')
+      expect(wrapper.get('.kw-amount').attributes('aria-busy')).toBe('true')
+      expect(wrapper.findAll('.kw-spend-placeholder')).toHaveLength(2)
       setKeys({ ...createApiKey(), id: 2, name: 'second-key' })
       getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
         2: { api_key_id: 2, today_actual_cost: 0, total_actual_cost: 0 },
@@ -2113,9 +2195,12 @@ describe('user KeysView column settings', () => {
       await flushPromises()
       const amounts = () => wrapper.findAll('.kw-row-spend').map(cell => cell.text())
       expect(amounts()[1]).toContain('$0.0000')
+      expect(wrapper.findAll('.kw-row-spend[aria-busy="true"]')).toHaveLength(1)
 
       first.resolve({ stats: { 1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 12.25 } } })
       await flushPromises()
+      expect(wrapper.find('.kw-spend-placeholder').exists()).toBe(false)
+      expect(wrapper.find('.kw-amount[aria-busy="true"], .kw-row-spend[aria-busy="true"]').exists()).toBe(false)
       expect(amounts()[0]).toContain('$0.5000')
       expect(amounts()[1]).toContain('$0.0000')
       await wrapper.get('.kw-mode').trigger('click')

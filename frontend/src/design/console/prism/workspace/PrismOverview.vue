@@ -14,14 +14,16 @@
               v-for="metric in metrics"
               :key="metric.id"
               :data-summary="metric.id"
+              :aria-busy="metric.loading"
               :class="{ 'po-long': metric.value.length > 9 }"
               :href="metric.href"
             >
               <span>{{ metric.label }} <small v-if="metric.id === 'wallet'">USD</small><Icon v-if="metric.href" name="chevronRight" size="xs" /></span>
-              <strong class="ritel-number-display" :style="{ '--digits': metric.value.length }"><template v-if="metric.id === 'wallet' && metric.value.startsWith('$')"><i>$</i>{{ metric.value.slice(1) }}</template><template v-else>{{ metric.value }}</template></strong>
+              <strong v-if="metric.loading && metric.value === '—'" class="po-placeholder" :aria-label="copy.loading"></strong>
+              <strong v-else class="ritel-number-display" :style="{ '--digits': metric.value.length }"><template v-if="metric.id === 'wallet' && metric.value.startsWith('$')"><i>$</i>{{ metric.value.slice(1) }}</template><template v-else>{{ metric.value }}</template></strong>
             </component>
           </div>
-          <div v-if="statsError || balanceError" class="po-retry" role="alert">{{ copy.error }} <button type="button" @click="emit('refresh')">{{ copy.retry }}</button></div>
+          <div v-if="statsError || balanceError" class="po-retry" role="alert">{{ copy.error }} <button type="button" @click="retrySummary">{{ copy.retry }}</button></div>
           <div class="po-spending" :aria-busy="trendState === 'loading'">
             <header class="po-spending-head">
               <h2><a :href="analysisHref">{{ copy.spending }} <strong v-if="spending && trendState === 'ready'" :key="period">{{ money(spending.total) }}</strong><Icon name="chevronRight" size="xs" /></a></h2>
@@ -75,7 +77,7 @@
                   <button v-for="value in ranges" :key="value" type="button" class="ag-v2-seg-btn" :data-active="days === value" :aria-pressed="days === value" @click="emit('range', value)"><span>{{ value }}{{ chinese ? '' : ' ' }}{{ copy.days }}</span></button>
                 </div>
               </header>
-              <p v-if="trendState !== 'ready'" class="po-notice" :role="trendState === 'error' ? 'alert' : 'status'">{{ stateText(trendState) }} <button v-if="trendState === 'error'" type="button" @click="retryTrend">{{ copy.retry }}</button></p>
+              <p v-if="activityState !== 'ready'" class="po-notice" :role="activityState === 'error' ? 'alert' : 'status'">{{ stateText(activityState) }} <button v-if="activityState === 'error'" type="button" @click="retryTrend">{{ copy.retry }}</button></p>
               <div v-else class="ag-v2-heat-wrap">
                 <div class="ag-v2-heat-grid" :data-days="days" :aria-label="copy.activity" @mouseleave="hovered = ''">
                   <span v-for="n in leadingCells" :key="`before-${n}`" class="ag-v2-heat-cell po-outside" aria-hidden="true" />
@@ -84,7 +86,7 @@
                 </div>
               </div>
             </div>
-            <div v-if="trendState === 'ready'" class="ag-v2-bento-scale-zone">
+            <div v-if="activityState === 'ready'" class="ag-v2-bento-scale-zone">
               <p class="ag-v2-hero-metric"><span class="ag-v2-hero-num" :title="fullNumber.format(totals.requests)">{{ compact.format(totals.requests) }}</span> {{ copy.requestUnit }} <span class="ag-v2-scale-note">{{ compact.format(totals.tokens) }} {{ copy.tokens }}</span></p>
               <p class="ag-v2-scale-sub po-caption">{{ hoverPoint ? dayLabel(hoverPoint) : totals.active ? `${calendar[0].date} — ${end} · ${copy.activeDays} ${totals.active}` : copy.noRequests }}</p>
               <div class="po-day-jump"><input type="date" v-model="touchDay" :min="calendar[0].date" :max="end" :aria-label="copy.pickDay" /><a v-if="touchDay >= calendar[0].date && touchDay <= end" :href="dateLink(touchDay)">{{ copy.dayRecords }} ↗</a></div>
@@ -117,7 +119,7 @@ const props = withDefaults(defineProps<{
   stats?: OverviewStats | null; balance?: number | null; simple?: boolean; states?: OverviewStates; spendingDays?: SpendingRange
   recordsHref?: string; keysHref?: string; walletHref?: string; usageHref?: (date: string) => string; keyHref?: (id: number) => string
 }>(), { name: '', locale: 'en', days: 90, recordsHref: '/usage?appearance=prism&view=records', keysHref: '/keys?appearance=prism' })
-const emit = defineEmits<{ range: [days: OverviewRange]; 'spending-range': [days: SpendingRange]; 'retry-trend': []; 'retry-keys': []; refresh: [] }>()
+const emit = defineEmits<{ range: [days: OverviewRange]; 'spending-range': [days: SpendingRange]; 'retry-trend': []; 'retry-keys': []; 'retry-summary': []; refresh: [] }>()
 const { palette, scene } = usePrismPreferences()
 const titleId = useId()
 const router = inject(routerKey, null)
@@ -151,6 +153,7 @@ function money(value: number | null | undefined) {
   return formatter.format(value)
 }
 const trendState = computed(() => props.states?.trend ?? (Array.isArray(props.trend) ? 'ready' : 'unknown'))
+const activityState = computed(() => props.states?.activity ?? trendState.value)
 const keyState = computed(() => props.states?.keys ?? (Array.isArray(props.keys) ? 'ready' : 'unknown'))
 const statsError = computed(() => props.states?.stats === 'error')
 const balanceError = computed(() => !props.simple && props.states?.balance === 'error')
@@ -174,6 +177,10 @@ function changePeriod(value: number) {
 function retryTrend() {
   if (props.spendingDays === undefined) emit('refresh')
   else emit('retry-trend')
+}
+function retrySummary() {
+  if (props.spendingDays === undefined) emit('refresh')
+  else emit('retry-summary')
 }
 type SpendingSeries = { points: { date: string; cost: number }[]; total: number }
 const spending = computed<SpendingSeries | undefined>(previous => {
@@ -231,18 +238,18 @@ function readingLabel(reading: typeof readings.value[number]['reading']) {
   return reading.kind === 'unlimited' ? copy.value.noLimit : copy.value.unknown
 }
 const metrics = computed(() => {
-  const s = props.states?.stats === 'loading' || statsError.value ? null : props.stats
+  const s = statsError.value ? null : props.stats
+  const loading = props.states?.stats === 'loading'
   const today = chinese.value ? copy.value.today : `${copy.value.today} · `
-  const balanceVisible = props.states?.balance !== 'loading' && !balanceError.value
   const todayHref = dateLink(end.value)
   return [
     ...(!props.simple ? [{
       id: 'wallet', label: props.walletHref ? `${copy.value.balance} · ${copy.value.topUp}` : copy.value.balance,
-      value: balanceVisible ? money(props.balance) : '—', href: props.walletHref,
+      value: balanceError.value ? '—' : money(props.balance), href: props.walletHref, loading: props.states?.balance === 'loading',
     }] : []),
-    { id: 'cost', label: today + copy.value.cost, value: money(s?.today_actual_cost), href: todayHref },
-    { id: 'calls', label: today + copy.value.request, value: Number.isFinite(s?.today_requests) ? fullNumber.value.format(s!.today_requests) : '—', href: todayHref },
-    { id: 'tokens', label: today + (chinese.value ? ' ' : '') + copy.value.tokens, value: Number.isFinite(s?.today_tokens) ? fullNumber.value.format(s!.today_tokens) : '—', href: todayHref },
+    { id: 'cost', label: today + copy.value.cost, value: money(s?.today_actual_cost), href: todayHref, loading },
+    { id: 'calls', label: today + copy.value.request, value: Number.isFinite(s?.today_requests) ? fullNumber.value.format(s!.today_requests) : '—', href: todayHref, loading },
+    { id: 'tokens', label: today + (chinese.value ? ' ' : '') + copy.value.tokens, value: Number.isFinite(s?.today_tokens) ? fullNumber.value.format(s!.today_tokens) : '—', href: todayHref, loading },
   ]
 })
 </script>
@@ -363,6 +370,15 @@ const metrics = computed(() => {
   letter-spacing: 0;
 }
 .po-metrics [data-summary='wallet'] strong { line-height: 1; }
+.po-metrics .po-placeholder { font-size: var(--metric-size); }
+.po-placeholder::before {
+  content: '';
+  display: inline-block;
+  width: min(68%, 4em);
+  height: .6em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--console-text) 10%, transparent);
+}
 .po-metrics i { font-style: normal; font-size: .65em; vertical-align: 13%; margin-inline-end: 4px; color: var(--secondary-foreground); }
 .po-retry { padding: 0 var(--po-inset) 12px; }
 .po-spending-head, .po-spending-head a { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }

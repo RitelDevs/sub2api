@@ -1,7 +1,7 @@
 import { filterSmartOpsSidebar } from '@/utils/smartOpsSidebar'
 import { getCustomMenuLabel } from '@/utils/customMenu'
 import { centralAccountEnabled } from '@/utils/accountConfig'
-import { computed, inject, onMounted, provide, watch, type ComputedRef, type InjectionKey } from 'vue'
+import { computed, inject, provide, watch, type ComputedRef, type InjectionKey } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useSupportTicketStore } from '@/stores'
@@ -355,7 +355,9 @@ export function provideConsoleNav() {
   })
 
   watch(isAdmin, (v) => { if (v) adminSettingsStore.fetch() }, { immediate: true })
-  onMounted(() => { void refreshBatchImageAccess() })
+  watch([() => authStore.user?.id, () => authStore.isAuthenticated, () => authStore.isSimpleMode], () => {
+    void refreshBatchImageAccess()
+  }, { immediate: true })
 
   const source: ConsoleNavSource = {
     navText, userNavItems, adminNavItems, workspace, workspaceOptions, sections, activeLocation,

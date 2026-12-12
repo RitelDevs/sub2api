@@ -2,11 +2,11 @@
   <AppLayout :show-page-title="false" :appearance="isPrism ? 'prism' : undefined" :wide="isPrism">
     <div class="open-page" :class="{ 'usage-records': usageView === 'records', 'usage-prism': isPrism }">
       <component :is="prismAnalysis ? PrismAnalytics : 'div'" v-bind="prismAnalysis ? analyticsProps : {}" :class="{ 'usage-classic-top': !prismAnalysis }"
-        @range="choosePrismRange" @records="openPrismRecords" @retry="refreshData">
+        @range="choosePrismRange" @records="openPrismRecords" @retry="retryAnalytics">
       <header v-if="!prismAnalysis" class="usage-top-heading"><AppHeading variant="page" as="h1">{{ consoleCopy[usageView] }}</AppHeading>
         <button v-if="isPrism" type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
       </header>
-      <div v-if="!isPrism && usageView === 'analysis' && analyticsErrors.size" role="alert" class="flex items-center justify-between gap-4 border border-red-500 p-4"><span>{{ t('usage.failedToLoad') }}</span><button type="button" class="btn btn-secondary" @click="refreshData">{{ t('common.refresh') }}</button></div>
+      <div v-if="!isPrism && usageView === 'analysis' && analyticsErrors.size" role="alert" class="flex items-center justify-between gap-4 border border-red-500 p-4"><span>{{ t('usage.failedToLoad') }}</span><button type="button" class="btn btn-secondary" @click="retryAnalytics()">{{ t('common.refresh') }}</button></div>
       <component :is="isPrism ? 'details' : 'div'" v-if="showUsageControls" class="usage-filters" @toggle="onFilterToggle">
         <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div class="filter-controls usage-filter-controls">
@@ -245,7 +245,7 @@ const fieldLabelScope = useFieldLabelId()
 
 import AppHeading from '@/components/common/AppHeading.vue'
 import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange } from '@/utils/dateRange'
-import { computed, onMounted, onUnmounted, reactive, ref, watch, inject } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { prismUsageText, usagePresets, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
@@ -326,10 +326,12 @@ const trendData = ref<TrendDataPoint[]>([])
 const requestedModelStats = ref<ModelStat[]>([])
 const groupStats = ref<GroupStat[]>([])
 
-const analyticsErrors = reactive(new Set<string>())
-const chartsLoading = ref(false)
-const statsLoading = ref(false)
-const modelStatsLoading = ref(false)
+type AnalyticsSection = keyof PrismAnalyticsSections
+const analyticsErrors = reactive(new Set<AnalyticsSection>())
+const analyticsRequests = shallowReactive(new Map<AnalyticsSection, AbortController>())
+const chartsLoading = computed(() => analyticsRequests.has('trend'))
+const statsLoading = computed(() => analyticsRequests.has('stats'))
+const modelStatsLoading = computed(() => analyticsRequests.has('models'))
 const exporting = ref(false)
 const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, notice: '' })
 let exportAbortController: AbortController | null = null
@@ -378,12 +380,6 @@ const applyErrorFilters = () => {
   syncLocation()
   void loadErrors()
 }
-
-let chartReqSeq = 0
-let statsReqSeq = 0
-let modelStatsReqSeq = 0
-
-
 
 const selectedPreset = ref<string | null>('last24Hours')
 const defaultRange = getLast24HoursRangeDates()
@@ -480,8 +476,8 @@ const recordRangeForBucket = computed(() => {
   }
 })
 const analyticsProps = computed(() => {
-  const state = (source:string, loading:boolean) => loading ? 'loading' : analyticsErrors.has(source) ? 'error' : 'ready'
-  const sections: PrismAnalyticsSections = {stats:state('stats',statsLoading.value), trend:state('chart',chartsLoading.value), models:state('model',modelStatsLoading.value)}
+  const state = (section: AnalyticsSection) => analyticsRequests.has(section) ? 'loading' : analyticsErrors.has(section) ? 'error' : 'ready'
+  const sections: PrismAnalyticsSections = { stats: state('stats'), trend: state('trend'), models: state('models') }
   return {trend:trendData.value, models:requestedModelStats.value, stats:usageStats.value,
     start:startDate.value, end:endDate.value, preset:selectedPreset.value, granularity:granularity.value, sections,
     timezone:appStore.cachedPublicSettings?.server_timezone ?? appStore.cachedPublicSettings?.server_utc_offset,
@@ -521,80 +517,80 @@ const displayUsageLogs = computed(() => selectedRequest.value && !usageLogs.valu
   : usageLogs.value)
 watch(logsError, error => { if (error) appStore.showError(t('usage.failedToLoad')) })
 
-const loadStats = async () => {
-  const seq = ++statsReqSeq
-  usageStats.value = null
-  analyticsErrors.delete('stats')
-  statsLoading.value = true
+async function loadSection<T>(
+  section: AnalyticsSection,
+  request: (signal: AbortSignal) => Promise<T>,
+  apply: (data: T) => void,
+) {
+  analyticsRequests.get(section)?.abort()
+  const controller = new AbortController()
+  analyticsRequests.set(section, controller)
+  analyticsErrors.delete(section)
   try {
-    const stats = await usageAPI.getStats(normalizedFilters.value)
-    if (seq !== statsReqSeq) return
-    usageStats.value = stats
+    const data = await request(controller.signal)
+    if (!controller.signal.aborted) apply(data)
   } catch (error) {
-    if (seq !== statsReqSeq) return
-    usageStats.value = null
-    analyticsErrors.add('stats')
-    console.error('Failed to load usage stats:', error)
+    if (controller.signal.aborted) return
+    analyticsErrors.add(section)
+    console.error(`Failed to load usage ${section}:`, error)
   } finally {
-    if (seq === statsReqSeq) statsLoading.value = false
+    if (analyticsRequests.get(section) === controller) analyticsRequests.delete(section)
   }
 }
 
-let modelOptionsRequested = false
+let modelOptionsLoaded = false
+function cancelAnalytics() {
+  for (const controller of analyticsRequests.values()) controller.abort()
+  analyticsRequests.clear()
+  analyticsErrors.clear()
+  modelOptionsLoaded = false
+}
+
+const loadStats = () => {
+  usageStats.value = null
+  return loadSection('stats', signal => usageAPI.getStats(normalizedFilters.value, undefined, { signal }), stats => {
+    usageStats.value = stats
+  })
+}
+
 watch(() => filters.value.api_key_id, () => {
-  ++modelStatsReqSeq
-  modelOptionsRequested = false
+  cancelAnalytics()
   modelOptionValues.value = []
   requestedModelStats.value = []
 }, { flush: 'sync' })
 
-const loadModelStats = async () => {
-  const seq = ++modelStatsReqSeq
-  modelOptionsRequested = true
-  analyticsErrors.delete('model')
-  modelStatsLoading.value = true
-  try {
-    const response = await usageAPI.getDashboardModels({
-      ...normalizedFilters.value,
-      model_source: 'requested',
-    })
-    if (seq !== modelStatsReqSeq) return
+const loadModelStats = () => {
+  modelOptionsLoaded = false
+  requestedModelStats.value = []
+  return loadSection('models', signal => usageAPI.getDashboardModels({
+    ...normalizedFilters.value,
+    model_source: 'requested',
+  }, { signal }), response => {
     requestedModelStats.value = response.models || []
-    refreshModelOptions(response.models || [])
-  } catch (error) {
-    if (seq !== modelStatsReqSeq) return
-    modelOptionsRequested = false
-    analyticsErrors.add('model')
-    console.error('Failed to load model stats:', error)
-    requestedModelStats.value = []
-  } finally {
-    if (seq === modelStatsReqSeq) modelStatsLoading.value = false
-  }
+    refreshModelOptions(requestedModelStats.value)
+    modelOptionsLoaded = true
+  })
 }
 
-const loadChartData = async () => {
-  const seq = ++chartReqSeq
-  analyticsErrors.delete('chart')
-  chartsLoading.value = true
-  try {
-    const snapshot = await usageAPI.getDashboardSnapshotV2({
-      ...normalizedFilters.value,
-      granularity: granularity.value,
-      include_trend: true,
-      include_model_stats: false,
-      include_group_stats: true,
-    })
-    if (seq !== chartReqSeq) return
+const loadChartData = () => {
+  trendData.value = []
+  groupStats.value = []
+  return loadSection('trend', signal => usageAPI.getDashboardSnapshotV2({
+    ...normalizedFilters.value,
+    granularity: granularity.value,
+    include_trend: true,
+    include_model_stats: false,
+    include_group_stats: true,
+  }, { signal }), snapshot => {
     trendData.value = snapshot.trend || []
     groupStats.value = snapshot.groups || []
-  } catch (error) {
-    if (seq !== chartReqSeq) return
-    analyticsErrors.add('chart')
-    console.error('Failed to load chart data:', error)
-    trendData.value = []
-    groupStats.value = []
-  } finally {
-    if (seq === chartReqSeq) chartsLoading.value = false
+  })
+}
+
+function retryAnalytics(section?: AnalyticsSection) {
+  const loaders = { stats: loadStats, models: loadModelStats, trend: loadChartData }
+  for (const failed of analyticsErrors) {
+    if (!section || section === failed) void loaders[failed]()
   }
 }
 
@@ -611,8 +607,7 @@ const refreshModelOptions = (models: ModelStat[]) => {
 function loadUsageAnalytics() {
   // The record list needs model aggregates only for its expanded filter menu.
   if (isPrism.value && !prismAnalysis.value && !recordFiltersOpen) {
-    ++modelStatsReqSeq
-    modelOptionsRequested = false
+    cancelAnalytics()
     return
   }
   void loadModelStats()
@@ -644,7 +639,7 @@ const refreshData = () => {
     void refreshErrors()
     return
   }
-  if (!prismAnalysis.value) void refreshLogs()
+  if (usageView.value === 'records') void refreshLogs()
   loadUsageAnalytics()
 }
 
@@ -951,7 +946,7 @@ function onFilterToggle(event: Event) {
   recordFiltersOpen = panel.open && usageView.value === 'records'
   if (!panel.open) return
   void loadFilterOptions()
-  if (recordFiltersOpen && activeTab.value === 'usage' && !modelOptionsRequested) void loadModelStats()
+  if (recordFiltersOpen && activeTab.value === 'usage' && !modelOptionsLoaded && !modelStatsLoading.value) void loadModelStats()
 }
 
 const {
@@ -986,10 +981,16 @@ const switchToApi = () => {
   selectedRequest.value = null
   syncLocation()
 }
+
+// The router reuses this component when switching between analysis and records.
+watch([usageView, activeTab, isPrism], () => {
+  cancelAnalytics()
+  if (usageView.value !== 'records' || activeTab.value !== 'usage') clearLogs()
+}, { flush: 'sync' })
+
 watch(activeTab, (tab, previous) => {
   if (tab === 'api') {
     filterController?.abort()
-    clearLogs()
     clearErrors()
     tabBar.value?.scrollIntoView?.({ block: 'nearest' })
   } else {
@@ -1065,12 +1066,11 @@ const reloadCurrentData = () => {
   // Keep the selected key/group name visible even when the filters are closed.
   if (!isPrism.value || filters.value.api_key_id || filters.value.group_id) void loadFilterOptions()
   if (activeTab.value === 'errors') {
-    clearLogs()
     void loadErrors()
     return
   }
   clearErrors()
-  if (!prismAnalysis.value) void loadLogs()
+  if (usageView.value === 'records') void loadLogs()
   loadUsageAnalytics()
 }
 const switchToUsage = () => {
@@ -1109,9 +1109,7 @@ onUnmounted(() => {
   filterController?.abort()
   exportAbortController?.abort()
   ++detailReqSeq
-  ++chartReqSeq
-  ++statsReqSeq
-  ++modelStatsReqSeq
+  cancelAnalytics()
 })
 
 </script>

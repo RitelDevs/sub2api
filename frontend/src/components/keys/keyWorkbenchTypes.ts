@@ -7,6 +7,7 @@ export interface KeyWorkbenchRow {
   statusLabel: string
   active: boolean
   busy?: boolean
+  usagePending?: boolean
   usageLabel?: string
   quotaUsed?: number | null
   quotaLimit?: number | null

@@ -4,7 +4,7 @@
       :trend="trend" :stats="stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
       :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
-      @range="changeRange" @refresh="refreshAll" @retry-trend="loadTrend" @retry-keys="loadKeys">
+      @range="changeRange" @refresh="refreshAll" @retry-summary="retrySummary" @retry-trend="loadTrend" @retry-keys="loadKeys">
       <template v-if="latestFailure" #alert>
         <router-link class="dashboard-failure" :to="latestFailure.to">
           <span>{{ overviewWords(locale).lastFailed }} · {{ latestFailure.label }}</span>
@@ -17,7 +17,7 @@
           :groups-error="states.groups.error" @retry="loadKeys" @retry-groups="loadGroups" @created="onKeyCreated" />
       </template>
       <template #recent>
-        <UserDashboardRecentUsage prism :data="recentUsage" :errors="recentErrors" :loading="states.recent.loading" :error="states.recent.error" @retry="loadRecent" />
+        <UserDashboardRecentUsage prism :data="recentUsage" :errors="recentErrors" :loading="recentLoading" :error="recentError" @retry="retryRecent" />
       </template>
       <template v-if="showReferral" #supplement>
         <div class="dashboard-prism-links">
@@ -66,7 +66,7 @@
         <div><AppHeading variant="section" as="h2">{{ referralTitle }}</AppHeading><p>{{ referralHint }}</p></div>
         <span class="dashboard-referral-action">{{ copy.inviteAction }} <Icon name="arrowRight" size="sm" /></span>
       </router-link>
-      <UserDashboardRecentUsage :data="recentUsage" :errors="recentErrors" :loading="states.recent.loading" :error="states.recent.error" @retry="loadRecent" />
+      <UserDashboardRecentUsage :data="recentUsage" :errors="recentErrors" :loading="recentLoading" :error="recentError" @retry="retryRecent" />
     </div>
   </AppLayout>
 </template>
@@ -107,6 +107,8 @@ const isPrism = computed(() => direction.value === 'prism')
 const days = ref<OverviewRange>(7)
 const spendingDays = ref<SpendingRange>(7)
 let requestedDays: OverviewRange = 7
+const loadedDays = ref(0)
+let trendTimezone = browserTimezone()
 const endDate = ref(formatLocalDate(new Date()))
 const trend = ref<OverviewTrend[] | null>(null)
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled !== false)
@@ -147,18 +149,24 @@ const groups = ref<Group[]>([])
 const recentUsage = ref<UsageLog[]>([])
 const recentErrors = ref<UserErrorRequest[]>([])
 const canViewErrors = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests === true)
-const sectionNames = ['stats', 'balance', 'keys', 'groups', 'recent', 'trend'] as const
+const sectionNames = ['stats', 'balance', 'keys', 'groups', 'recent', 'errors', 'trend'] as const
 type Section = typeof sectionNames[number]
 const states = reactive(Object.fromEntries(sectionNames.map(name => [name, { loading: true, error: false, generation: 0 }])) as Record<Section, { loading: boolean; error: boolean; generation: number }>)
+const recentLoading = computed(() => states.recent.loading || states.errors.loading)
+const recentError = computed(() => states.recent.error || states.errors.error)
 const latestFailure = computed(() => {
-  if (!canViewErrors.value || states.recent.loading || states.recent.error) return null
+  if (!canViewErrors.value || recentLoading.value || recentError.value) return null
   const latest = recentOverviewRequests(recentUsage.value, recentErrors.value)[0]
   if (latest?.kind !== 'error') return null
   return { to: requestLink(latest), label: [latest.record.model, latest.record.status_code].filter(Boolean).join(' · ') || `#${latest.record.id}` }
 })
 const prismStates = computed<OverviewStates>(() => {
   const phase = (section: Section) => states[section].error ? 'error' : states[section].loading ? 'loading' : 'ready'
-  return { trend: phase('trend'), keys: phase('keys'), balance: phase('balance'), stats: phase('stats') }
+  return {
+    trend: loadedDays.value >= spendingDays.value ? 'ready' : phase('trend'),
+    activity: loadedDays.value >= days.value ? 'ready' : phase('trend'),
+    keys: phase('keys'), balance: phase('balance'), stats: phase('stats'),
+  }
 })
 let alive = true
 let ownerGeneration = 0
@@ -208,7 +216,11 @@ const loadBalance = () => load('balance', async () => {
   if (!data) throw new Error('User refresh did not complete')
   return data.balance
 }, data => { balance.value = data })
-const loadKeys = () => load('keys', () => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }), data => {
+function retrySummary() {
+  if (states.stats.error) void loadStats()
+  if (!hideWallet.value && states.balance.error) void loadBalance()
+}
+const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
   recentKeys.value = data.items.slice(0, 3)
   if (isPrism.value && !recentKeys.value.length) void loadGroups()
 })
@@ -218,6 +230,13 @@ function loadTrend() {
   const today = formatLocalDate(now)
   const endExclusive = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
   const timezone = browserTimezone()
+  if (endDate.value !== today || trendTimezone !== timezone) {
+    trend.value = null
+    loadedDays.value = 0
+    stats.value = null
+    if (!states.stats.loading) void loadStats()
+  }
+  trendTimezone = timezone
   endDate.value = today
   requestedDays = days.value < spendingDays.value ? 30 : days.value
   const dates = overviewDates(endDate.value, requestedDays)
@@ -233,6 +252,7 @@ function loadTrend() {
     return result.trend
   }, points => {
     trend.value = points
+    loadedDays.value = requestedDays
     if (!states.stats.loading && !states.stats.error) return
     const summary = dailySummary(points, today)
     if (!summary) {
@@ -248,25 +268,53 @@ function loadTrend() {
     if (alive && owner === ownerGeneration && states.trend.error && summaryFallback !== undefined) void loadStats()
   })
 }
+function ensureTrendRange() {
+  const needed = Math.max(spendingDays.value, days.value)
+  if (endDate.value !== formatLocalDate(new Date()) || trendTimezone !== browserTimezone()) {
+    void loadTrend()
+    return
+  }
+  if (needed <= loadedDays.value) {
+    requests.get('trend')?.abort()
+    states.trend.loading = false
+    states.trend.error = false
+    return
+  }
+  if (!states.trend.loading || needed > requestedDays) void loadTrend()
+}
 function changeSpendingRange(value: SpendingRange) {
   if (value === spendingDays.value || !authStore.user) return
   spendingDays.value = value
-  if (value > requestedDays) void loadTrend()
+  ensureTrendRange()
 }
 function changeRange(value: OverviewRange) {
   if (value === days.value || !authStore.user) return
   days.value = value
-  if (value > requestedDays || states.trend.error || states.trend.loading) void loadTrend()
+  ensureTrendRange()
 }
-const loadRecent = () => load('recent', async () => {
-  const [usage, errors] = await Promise.all([
-    usageAPI.query({ page: 1, page_size: 5, sort_by: 'created_at', sort_order: 'desc' }),
-    canViewErrors.value ? usageAPI.listMyErrorRequests({ page: 1, page_size: 5, sort_by: 'created_at', sort_order: 'desc' }) : Promise.resolve({ items: [] as UserErrorRequest[] }),
-  ])
-  return { usage: usage.items, errors: errors.items }
-}, data => { recentUsage.value = data.usage; recentErrors.value = data.errors })
+const recentParams = { page: 1, page_size: 5, sort_by: 'created_at', sort_order: 'desc' } as const
+const loadRecent = () => load('recent', signal => usageAPI.query(recentParams, { signal }), data => {
+  recentUsage.value = data.items
+})
+function loadErrors() {
+  if (!canViewErrors.value || !authStore.user) {
+    requests.get('errors')?.abort()
+    recentErrors.value = []
+    states.errors.loading = false
+    states.errors.error = false
+    return
+  }
+  return load('errors', signal => usageAPI.listMyErrorRequests(recentParams, { signal }), data => {
+    recentErrors.value = data.items
+  })
+}
+function retryRecent() {
+  if (states.recent.error) void loadRecent()
+  if (states.errors.error) void loadErrors()
+}
 function onKeyCreated(key: ApiKey) {
   // Invalidate an older list response before putting the successfully created key first.
+  requests.get('keys')?.abort()
   states.keys.generation++
   states.keys.loading = false
   states.keys.error = false
@@ -277,13 +325,16 @@ function onKeyCreated(key: ApiKey) {
 function refreshAll() {
   cancelSummaryFallback()
   if (!authStore.user) return
-  void loadKeys(); void loadRecent()
+  void loadKeys()
+  void loadRecent()
+  void loadErrors()
   if (isPrism.value) {
     states.stats.generation++
     states.stats.loading = true
     states.stats.error = false
     requests.get('stats')?.abort()
     summaryFallback = setTimeout(loadStats, 350)
+    loadedDays.value = 0
     void loadTrend()
     states.groups.loading = false
   } else {
@@ -302,10 +353,7 @@ watch([() => authStore.user?.id, () => authStore.sessionIdentity, hideWallet, is
   for (const section of sectionNames) { states[section].loading = true; states[section].error = false }
   refreshAll()
 }, { flush: 'sync' })
-watch(canViewErrors, () => {
-  recentErrors.value = []
-  if (authStore.user) void loadRecent()
-})
+watch(canViewErrors, loadErrors, { flush: 'sync' })
 onMounted(refreshAll)
 onBeforeUnmount(() => { alive = false; ownerGeneration++; cancelSummaryFallback(); cancelRequests() })
 </script>

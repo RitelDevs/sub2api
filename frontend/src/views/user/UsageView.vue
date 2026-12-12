@@ -7,7 +7,7 @@
         <button v-if="isPrism" type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
       </header>
       <div v-if="!isPrism && usageView === 'analysis' && analyticsErrors.size" role="alert" class="flex items-center justify-between gap-4 border border-red-500 p-4"><span>{{ t('usage.failedToLoad') }}</span><button type="button" class="btn btn-secondary" @click="refreshData">{{ t('common.refresh') }}</button></div>
-      <component :is="isPrism ? 'details' : 'div'" v-if="showUsageControls" class="usage-filters">
+      <component :is="isPrism ? 'details' : 'div'" v-if="showUsageControls" class="usage-filters" @toggle="onFilterToggle">
         <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div class="filter-controls usage-filter-controls">
           <div class="usage-date-filter">
@@ -396,6 +396,8 @@ const groupDistributionMetric = ref<DistributionMetric>('tokens')
 const tabBar = ref<HTMLElement | null>(null)
 const activeTab = ref<'usage' | 'errors' | 'api'>('usage')
 const showUsageControls = computed(() => activeTab.value === 'usage' || activeTab.value === 'errors')
+let recordFiltersOpen = false
+watch([usageView, isPrism, showUsageControls], () => { recordFiltersOpen = false }, { flush: 'sync' })
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 const includeCacheRate = computed(() => showUsageCacheRate(appStore.cachedPublicSettings, 'user'))
 const includeUpstreamResponseModel = computed(() => showUpstreamResponseModelToUsers(appStore.cachedPublicSettings))
@@ -538,8 +540,17 @@ const loadStats = async () => {
   }
 }
 
+let modelOptionsRequested = false
+watch(() => filters.value.api_key_id, () => {
+  ++modelStatsReqSeq
+  modelOptionsRequested = false
+  modelOptionValues.value = []
+  requestedModelStats.value = []
+}, { flush: 'sync' })
+
 const loadModelStats = async () => {
   const seq = ++modelStatsReqSeq
+  modelOptionsRequested = true
   analyticsErrors.delete('model')
   modelStatsLoading.value = true
   try {
@@ -552,6 +563,7 @@ const loadModelStats = async () => {
     refreshModelOptions(response.models || [])
   } catch (error) {
     if (seq !== modelStatsReqSeq) return
+    modelOptionsRequested = false
     analyticsErrors.add('model')
     console.error('Failed to load model stats:', error)
     requestedModelStats.value = []
@@ -597,6 +609,12 @@ const refreshModelOptions = (models: ModelStat[]) => {
 }
 
 function loadUsageAnalytics() {
+  // The record list needs model aggregates only for its expanded filter menu.
+  if (isPrism.value && !prismAnalysis.value && !recordFiltersOpen) {
+    ++modelStatsReqSeq
+    modelOptionsRequested = false
+    return
+  }
   void loadModelStats()
   if (!isPrism.value || prismAnalysis.value) {
     void loadStats()
@@ -608,9 +626,7 @@ const applyFilters = () => {
   ++detailReqSeq
   selectedRequest.value = null
   syncLocation()
-  if (!prismAnalysis.value) void loadLogs()
-  loadUsageAnalytics()
-  resetErrorRows()
+  reloadCurrentData()
 }
 
 const onGranularityChange = () => { syncLocation(); void loadChartData() }
@@ -624,9 +640,12 @@ const refreshData = () => {
     filters.value.end_date = range.end
   }
   syncLocation()
+  if (activeTab.value === 'errors') {
+    void refreshErrors()
+    return
+  }
   if (!prismAnalysis.value) void refreshLogs()
   loadUsageAnalytics()
-  if (activeTab.value === 'errors') void refreshErrors()
 }
 
 const resetFilters = () => {
@@ -643,11 +662,10 @@ const resetFilters = () => {
     billing_mode: null,
   }
   granularity.value = getGranularityForRange(range.start, range.end)
-  applyFilters()
   if (activeTab.value === 'errors') {
     errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
-    applyErrorFilters()
   }
+  applyFilters()
 }
 
 const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
@@ -909,7 +927,7 @@ const loadApiKeys = async (signal: AbortSignal) => {
 }
 
 const loadFilterOptions = async () => {
-  filterController?.abort()
+  if (filterController && !filterController.signal.aborted) return
   const controller = new AbortController()
   filterController = controller
   try {
@@ -921,8 +939,19 @@ const loadFilterOptions = async () => {
     apiKeys.value = keys
     groups.value = availableGroups
   } catch (error) {
-    if (!controller.signal.aborted) console.error('Failed to load usage filter options:', error)
+    if (!controller.signal.aborted) {
+      filterController = undefined
+      console.error('Failed to load usage filter options:', error)
+    }
   }
+}
+
+function onFilterToggle(event: Event) {
+  const panel = event.currentTarget as HTMLDetailsElement
+  recordFiltersOpen = panel.open && usageView.value === 'records'
+  if (!panel.open) return
+  void loadFilterOptions()
+  if (recordFiltersOpen && activeTab.value === 'usage' && !modelOptionsRequested) void loadModelStats()
 }
 
 const {
@@ -945,11 +974,6 @@ const {
   }, { signal }),
 })
 watch(errorsError, error => { if (error) appStore.showError(t('usage.errors.failedToLoad')) })
-const resetErrorRows = () => {
-  if (activeTab.value === 'errors') void loadErrors()
-  else clearErrors()
-}
-
 const onErrorSort = (sortBy: string, sortOrder: 'asc' | 'desc') => {
   errorSortBy.value = sortBy
   errorSortOrder.value = sortOrder
@@ -969,7 +993,7 @@ watch(activeTab, (tab, previous) => {
     clearErrors()
     tabBar.value?.scrollIntoView?.({ block: 'nearest' })
   } else {
-    if (previous === 'api') void loadFilterOptions()
+    if (previous === 'api' && !isPrism.value) void loadFilterOptions()
     if (previous === 'errors') clearErrors()
   }
 }, { flush: 'post' })
@@ -1038,9 +1062,16 @@ const restoreLocation = () => {
 }
 const reloadCurrentData = () => {
   if (activeTab.value === 'api') return
+  // Keep the selected key/group name visible even when the filters are closed.
+  if (!isPrism.value || filters.value.api_key_id || filters.value.group_id) void loadFilterOptions()
+  if (activeTab.value === 'errors') {
+    clearLogs()
+    void loadErrors()
+    return
+  }
+  clearErrors()
   if (!prismAnalysis.value) void loadLogs()
   loadUsageAnalytics()
-  if (activeTab.value === 'errors') void loadErrors()
 }
 const switchToUsage = () => {
   if (activeTab.value === 'errors') {
@@ -1050,6 +1081,7 @@ const switchToUsage = () => {
   activeTab.value = 'usage'
   syncLocation()
   void loadLogs()
+  if (isPrism.value) loadUsageAnalytics()
 }
 watch(() => route?.query, () => {
   const current = JSON.stringify(route?.query ?? {})
@@ -1066,11 +1098,11 @@ watch(errorViewEnabled, (enabled) => {
     activeTab.value = 'usage'
     clearErrors()
     syncLocation()
+    reloadCurrentData()
   }
 })
 onMounted(() => {
   restoreLocation()
-  if (activeTab.value !== 'api') void loadFilterOptions()
   reloadCurrentData()
 })
 

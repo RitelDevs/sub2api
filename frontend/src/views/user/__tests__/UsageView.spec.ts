@@ -339,6 +339,73 @@ describe('user UsageView', () => {
     wrapper.unmount()
   })
 
+  it('loads Spectrum record filter options on demand and keeps them scoped to the selected key', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=records&start_date=2026-10-10&end_date=2026-10-10')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(query).toHaveBeenCalledOnce()
+      expect(getStats).not.toHaveBeenCalled()
+      expect(getDashboardSnapshotV2).not.toHaveBeenCalled()
+      expect(getDashboardModels).not.toHaveBeenCalled()
+      expect(list).not.toHaveBeenCalled()
+      expect(getAvailable).not.toHaveBeenCalled()
+
+      const details = wrapper.get('details.usage-filters')
+      const toggle = async (open: boolean) => {
+        const panel = details.element as HTMLDetailsElement
+        panel.open = open
+        await details.trigger('toggle')
+        await flushPromises()
+      }
+      await toggle(true)
+      expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-10-10', end_date: '2026-10-10' }))
+      await toggle(false)
+      await toggle(true)
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(list).toHaveBeenCalledOnce()
+      expect(getAvailable).toHaveBeenCalledOnce()
+      await toggle(false)
+
+      await router.push('/usage?view=records&api_key_id=2')
+      await flushPromises()
+      expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 2 }), expect.anything())
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'second-key-model' }] })
+      await toggle(true)
+      expect(getDashboardModels).toHaveBeenCalledTimes(2)
+      expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 2, model_source: 'requested' }))
+      const models = wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Model')!
+      expect(models.props('options').map((option: SelectOption) => option.value)).toEqual([null, 'second-key-model'])
+      expect(list).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('loads only the active Spectrum error list on entry, refresh and reset', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=records&tab=errors&api_key_id=1&status_code=429')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(listMyErrorRequests).toHaveBeenCalledOnce()
+      expect(listMyErrorRequests).toHaveBeenCalledWith(expect.objectContaining({ api_key_id: 1, status_code: 429 }), expect.anything())
+      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await flushPromises()
+      expect(listMyErrorRequests).toHaveBeenCalledTimes(2)
+      await wrapper.findAll('.usage-filter-actions button')[1].trigger('click')
+      await flushPromises()
+      expect(listMyErrorRequests).toHaveBeenCalledTimes(3)
+      expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: undefined, status_code: undefined }), expect.anything())
+      expect(query).not.toHaveBeenCalled()
+      expect(getDashboardModels).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('restores error filters on refresh, supports successful records and restores browser back', async () => {
     const router = createRouter({history:createMemoryHistory(), routes:[{path:'/usage',component:{template:'<div />'}}]})
     await router.push('/usage?view=records&tab=errors&api_key_id=1&model=gpt-6&status_code=429&category=rate_limit&page=3&page_size=50&start_date=2026-10-10&end_date=2026-10-12')

@@ -1158,7 +1158,7 @@ const router = useRouter()
 const appearance = useConsoleDirection(route)
 const fullManagement = ref(false)
 const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
-import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
+import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
@@ -1776,7 +1776,7 @@ watch([showCreateModal, showEditModal], ([creating, editing]) => {
 
 const loadPublicSettings = async () => {
   try {
-    publicSettings.value = await authAPI.getPublicSettings()
+    publicSettings.value = await appStore.fetchPublicSettings()
   } catch (error) {
     console.error('Failed to load public settings:', error)
   } finally {

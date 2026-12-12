@@ -113,9 +113,6 @@ vi.mock('@/api', () => ({
     delete: vi.fn(),
     toggleStatus: vi.fn(),
   },
-  authAPI: {
-    getPublicSettings,
-  },
   usageAPI: {
     getDashboardApiKeysUsage,
   },
@@ -133,6 +130,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
+    fetchPublicSettings: getPublicSettings,
     showError,
     showSuccess,
   }),

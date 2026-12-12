@@ -107,13 +107,21 @@ export default defineConfig(({ mode }) => {
         name: 'ritel-account-module',
         apply: 'build',
         transformIndexHtml() {
-          // Start the public module graph alongside Vue. Only centralAccount
-          // initializes the session and handles failures, including retries.
+          // One static import graph lets WebKit share the no-store dependencies.
+          // Only centralAccount starts a session and handles retries.
           const origin = resolveConsoleOrigin(env.VITE_RITEL_CONSOLE_ORIGIN)
+          const imports = [browserModulePath, '/auth/oidc-browser.mjs', '/auth/activity-browser.mjs']
+            .map(path => `import ${JSON.stringify(path)}`).join('; ')
           return [{
             tag: 'script',
             attrs: { nonce: '__CSP_NONCE_VALUE__' },
-            children: `if (location.origin === ${JSON.stringify(origin)}) import(${JSON.stringify(browserModulePath)}).catch(() => {})`,
+            children: `if (location.origin === ${JSON.stringify(origin)}) {
+              const script = document.createElement('script')
+              script.type = 'module'
+              script.nonce = document.currentScript.nonce
+              script.textContent = ${JSON.stringify(imports)}
+              document.head.append(script)
+            }`,
             injectTo: 'head-prepend',
           }]
         },

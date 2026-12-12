@@ -168,9 +168,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     const baseItems: NavItem[] = [
       { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
-      { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon },
       { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
-      { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, hideInSimpleMode: true },
       { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
       {
         path: '/admin/channels',
@@ -196,6 +194,8 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
         { path: '/admin/account-ops', label: t('accountOps.title'), icon: AccountOpsIcon },
         { path: '/admin/token-guard-v2', label: t('tokenGuardV2.title'), icon: CredentialOpsIcon },
         { path: '/admin/ai-ops', label: t('aiOps.title'), icon: SmartOpsIcon, featureFlag: () => authStore.isAdmin },
+        { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, featureFlag: () => authStore.isAdmin },
+        { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
       ] },
       { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
       { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },

@@ -76,6 +76,7 @@ const (
 type APIKeyUpdateFields struct {
 	ForceOpenAIFast bool
 	// Administrator-only policy fields have independent masks to preserve concurrent edits.
+	AllowedAccountIDs bool
 	ModelMapping      bool
 	ReasoningEffort   bool
 	ContextTokenLimit bool

@@ -136,7 +136,13 @@ func (s *PaymentService) BuySubscriptionWithBalance(ctx context.Context, userID 
 	if termBase.AddDate(0, 0, days).After(MaxExpiresAt) {
 		return nil, infraerrors.BadRequest("PLAN_VALIDITY_INVALID", "subscription cannot be extended by the full plan term")
 	}
-	changed, err := client.User.Update().Where(user.IDEQ(userID), user.BalanceGTE(plan.Price)).AddBalance(-plan.Price).Save(txCtx)
+	debit, err := tx.ExecContext(txCtx, `UPDATE users SET balance = balance - $1, updated_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL AND balance >= $1 +
+		(SELECT COALESCE(sum(amount_usd), 0) FROM billing_balance_pending WHERE user_id = $2)`, plan.Price, userID)
+	if err != nil {
+		return nil, err
+	}
+	changed, err := debit.RowsAffected()
 	if err != nil {
 		return nil, err
 	}

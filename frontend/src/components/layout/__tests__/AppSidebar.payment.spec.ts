@@ -489,6 +489,19 @@ describe('merged lottery navigation', () => {
 })
 
 describe('credential operations navigation', () => {
+  it('groups load balancing and collaboration under smart ops and preserves simple mode', async () => {
+    route.path = '/admin/load-balancer'
+    mountSidebar()
+    const paths = () => navigation!.activeLocation.value?.tab.children?.map(item => item.path)
+    expect(paths()).toContain('/admin/load-balancer')
+    expect(paths()).toContain('/admin/collaboration')
+    expect(tree('adminNavItems').some(item => ['/admin/load-balancer', '/admin/collaboration'].includes(item.path))).toBe(false)
+    authState.isSimpleMode = true
+    await nextTick()
+    expect(paths()).toContain('/admin/load-balancer')
+    expect(paths()).not.toContain('/admin/collaboration')
+  })
+
   it('lists only V2 in the sidebar and search even with no menu items hidden', () => {
     mountSidebar()
     const group = tree('adminNavItems').find(item => item.path === '/admin/smart-ops')

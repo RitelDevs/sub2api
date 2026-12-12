@@ -433,6 +433,8 @@ const importContext = computed<CcSwitchImportContext>(() => ({
   allowLongContext: props.keyRecord?.allow_long_context,
   contextTokenLimit: props.keyRecord?.context_token_limit,
   maxReasoningEffort: props.keyRecord?.group?.max_reasoning_effort,
+  allowCodexPersistent: activeApplication.value === 'codex' && props.platform === 'openai' &&
+    props.keyRecord?.group?.platform === 'openai' && !props.keyRecord.reasoning_effort,
   requestedEfforts: appearance?.value === 'prism' && activeApplication.value === 'codex' ? codexEfforts.value : undefined,
 }))
 const applicationProfiles = computed(() => props.platform

@@ -7,7 +7,7 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
     $custom = $providers + $separator + 'custom'
     $features = 'features'
     $ownedRoot = @('model_provider', 'model', 'review_model', 'service_tier', 'model_catalog_json', 'model_catalog_url')
-    $ownedProvider = @('name', 'base_url', 'wire_api', 'requires_openai_auth', 'env_key')
+    $ownedProvider = @('name', 'base_url', 'wire_api', 'requires_openai_auth', 'env_key', 'model_catalog_url')
 
     function Merge-Error([string]$reason) {
         throw "Codex config merge: $reason. Edit config.toml manually and rerun."
@@ -164,7 +164,7 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
                     Merge-Error 'ritel subtable overlaps an installer key'
                 }
             }
-            if ($parts[0].Equals($features, [StringComparison]::Ordinal) -and $parts.Length -gt 1 -and ($parts[1].Equals('goals', [StringComparison]::Ordinal) -or ($enableWebSocket -and $parts[1].Equals($legacyWebSocket, [StringComparison]::Ordinal)))) {
+            if ($parts[0].Equals($features, [StringComparison]::Ordinal) -and $parts.Length -gt 1 -and ($defaults.ContainsKey($features + $separator + $parts[1]) -or ($enableWebSocket -and $parts[1].Equals($legacyWebSocket, [StringComparison]::Ordinal)))) {
                 Merge-Error 'feature table overlaps an installer key'
             }
             continue
@@ -204,7 +204,7 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
                 'supports_websockets' { $customHttps = $record.Value -cmatch '^false[ \t]*(?:#.*)?$' }
             }
         } elseif ($record.Group.Equals($features, [StringComparison]::Ordinal)) {
-            if ($parts.Length -gt 1 -and ($parts[0].Equals('goals', [StringComparison]::Ordinal) -or ($enableWebSocket -and $parts[0].Equals($legacyWebSocket, [StringComparison]::Ordinal)))) {
+            if ($parts.Length -gt 1 -and ($defaults.ContainsKey($features + $separator + $parts[0]) -or ($enableWebSocket -and $parts[0].Equals($legacyWebSocket, [StringComparison]::Ordinal)))) {
                 Merge-Error 'dotted feature key overlaps the installer'
             }
             if ($enableWebSocket -and $record.Key.Equals($legacyWebSocket, [StringComparison]::Ordinal)) {

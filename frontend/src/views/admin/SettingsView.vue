@@ -86,6 +86,12 @@
                   class="settings-tab-badge"
                 />
                 <NewFeatureBadge
+                  v-if="tab.key === 'gateway'"
+                  :notice-id="NEW_FEATURE_NOTICES.balanceMergeSettlement"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
                   v-if="tab.key === 'payment'"
                   :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
                   :user-id="authStore.user?.id"
@@ -4436,6 +4442,60 @@
 
         <!-- Tab: Gateway — Claude Code, Scheduling -->
         <div v-show="activeTab === 'gateway'" class="space-y-6">
+          <div class="open-settings-section">
+            <div
+              class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
+            >
+              <AppHeading variant="section" as="h2" id="settings-section-balance-merge-settlement" tabindex="-1" class="text-gray-900 dark:text-white">
+                {{ t("admin.settings.balanceMergeSettlement.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.balanceMergeSettlement" :user-id="authStore.user?.id" class="ml-2 align-middle" />
+              </AppHeading>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ t("admin.settings.balanceMergeSettlement.description") }}
+              </p>
+            </div>
+            <div class="settings-section-fields space-y-4 p-6">
+              <div class="flex items-center justify-between gap-4">
+                <div>
+                  <label
+                    class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                  >
+                    {{ t("admin.settings.balanceMergeSettlement.enabled") }}
+                  </label>
+                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    {{ t("admin.settings.balanceMergeSettlement.enabledHint") }}
+                  </p>
+                </div>
+                <Toggle
+                  v-model="form.balance_merge_settlement_enabled"
+                  data-testid="balance-merge-settlement-toggle"
+                  :aria-label="t('admin.settings.balanceMergeSettlement.enabled')"
+                />
+              </div>
+              <div>
+                <label
+                  class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                  for="balance-merge-settlement-user-ids"
+                >
+                  {{ t("admin.settings.balanceMergeSettlement.userIds") }}
+                </label>
+                <input
+                  id="balance-merge-settlement-user-ids"
+                  v-model="balanceMergeUserIDsText"
+                  type="text"
+                  class="input w-full font-mono text-sm"
+                  data-testid="balance-merge-settlement-user-ids"
+                  :placeholder="
+                    t('admin.settings.balanceMergeSettlement.userIdsPlaceholder')
+                  "
+                />
+                <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.balanceMergeSettlement.userIdsHint") }}
+                </p>
+              </div>
+            </div>
+          </div>
+
           <!-- Claude Code Settings -->
           <div class="open-settings-section">
             <div
@@ -9718,6 +9778,22 @@ function handleSettingsTabKeydown(event: KeyboardEvent, tab: SettingsTab): void 
 const { copyToClipboard } = useClipboard();
 
 const saving = ref(false);
+
+// Balance merge settlement allowlist is edited as comma-separated text.
+const balanceMergeUserIDsText = ref("");
+function parseBalanceMergeUserIDs(text: string): number[] | null {
+  if (!text.trim()) return [];
+  const parts = text.split(/[\s,，]+/).filter(Boolean);
+  if (!parts.length) return null;
+  const ids = new Set<number>();
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null;
+    const id = Number(part);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    ids.add(id);
+  }
+  return [...ids];
+}
 const testingSmtp = ref(false);
 const sendingTestEmail = ref(false);
 const smtpPasswordManuallyEdited = ref(false);
@@ -10597,6 +10673,8 @@ const form = reactive<SettingsForm>({
   ops_query_mode_default: "auto",
   ops_metrics_interval_seconds: 60,
   // Claude Code version check
+  balance_merge_settlement_enabled: false,
+  balance_merge_settlement_user_ids: [] as number[],
   min_claude_code_version: "",
   max_claude_code_version: "",
   // 分组隔离
@@ -11696,6 +11774,7 @@ async function loadSettings() {
       }
     }
     form.smart_ops_hidden_menu_items = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
+    balanceMergeUserIDsText.value = (settings.balance_merge_settlement_user_ids ?? []).join(", ");
     // For this optional override, null explicitly selects per-account rates.
     if (settings.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
@@ -11982,6 +12061,11 @@ async function saveSettings(section: SettingsTab = activeTab.value): Promise<boo
     const retailError = section === 'payment' ? validateBalanceRetailSettings(retailPricingSettings.value) : undefined;
     if (retailError) {
       appStore.showError(t(retailError));
+      return false;
+    }
+    const balanceMergeUserIDs = section === 'gateway' ? parseBalanceMergeUserIDs(balanceMergeUserIDsText.value) : undefined;
+    if (balanceMergeUserIDs === null) {
+      appStore.showError(t("admin.settings.balanceMergeSettlement.invalidUserIds"));
       return false;
     }
     const imageBaseUrl = form.excel_bps_image_base_url.trim();
@@ -12380,6 +12464,11 @@ async function saveSettings(section: SettingsTab = activeTab.value): Promise<boo
       openai_400_omit_encrypted_history_enabled: form.openai_400_omit_encrypted_history_enabled,
       enable_identity_patch: form.enable_identity_patch,
       identity_patch_prompt: form.identity_patch_prompt,
+      ...(balanceMergeUserIDs && (savedForm.value?.balance_merge_settlement_enabled !== form.balance_merge_settlement_enabled ||
+        JSON.stringify(savedForm.value?.balance_merge_settlement_user_ids) !== JSON.stringify(balanceMergeUserIDs))
+        ? { balance_merge_settlement_enabled: form.balance_merge_settlement_enabled,
+            balance_merge_settlement_user_ids: balanceMergeUserIDs }
+        : {}),
       min_claude_code_version: form.min_claude_code_version,
       max_claude_code_version: form.max_claude_code_version,
       allow_ungrouped_key_scheduling: form.allow_ungrouped_key_scheduling,
@@ -14120,6 +14209,7 @@ function mainSnapshot(tab: SettingsTab): Record<string, unknown> {
   }
   if (tab === 'users') appendAuthSourceDefaultsToUpdateRequest(value as UpdateSettingsRequest, authSourceDefaults);
   if (tab === 'gateway') {
+    value.__balanceMergeUserIDsText = balanceMergeUserIDsText.value;
     value.codex_cli_only_blacklist = serializeCodexRowsToJSON(codexBlacklistRows.value);
     value.codex_cli_only_whitelist = serializeCodexRowsToJSON(codexWhitelistRows.value);
     value.codex_cli_only_engine_fingerprint_signals = serializeFingerprintRowsToJSON(codexFingerprintRows.value);
@@ -14141,6 +14231,7 @@ function applyMainSnapshot(tab: SettingsTab, value: Record<string, unknown>) {
   }
   if (tab === 'users') Object.assign(authSourceDefaults, buildAuthSourceDefaultsState(value as Partial<SystemSettings>));
   if (tab === 'gateway') {
+    balanceMergeUserIDsText.value = String(value.__balanceMergeUserIDsText ?? '');
     codexBlacklistRows.value = parseCodexEntriesToRows(form.codex_cli_only_blacklist);
     codexWhitelistRows.value = parseCodexEntriesToRows(form.codex_cli_only_whitelist);
     codexFingerprintRows.value = parseFingerprintSignalsToRows(form.codex_cli_only_engine_fingerprint_signals);
@@ -14182,6 +14273,9 @@ function acceptMainResult(tab: SettingsTab, submitted: Record<string, unknown>, 
   // Secret configured flags are readback metadata, never sent in the update.
   for (const key of SETTINGS_SECTION_FIELDS[tab]) if (key.endsWith('_configured') && key in updated) result[key] = (updated as unknown as Record<string, unknown>)[key];
   if (tab === 'general') result.__tableOptions = formatTablePageSizeOptions((result.table_page_size_options as number[]) ?? form.table_page_size_options);
+  if (tab === 'gateway' && payload.balance_merge_settlement_user_ids !== undefined) {
+    result.__balanceMergeUserIDsText = (updated.balance_merge_settlement_user_ids ?? payload.balance_merge_settlement_user_ids).join(', ');
+  }
   if (tab === 'security') result.registration_email_suffix_whitelist = normalizeRegistrationEmailSuffixDomains((updated.registration_email_suffix_whitelist ?? submitted.registration_email_suffix_whitelist) as string[]);
   drafts.accept('form:' + tab, submitted, result);
   for (const other of settingsTabs) {

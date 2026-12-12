@@ -290,6 +290,20 @@ func (s *PaymentService) resumeRefundAttempt(ctx context.Context, a *refundAttem
 	}
 	switch a.Phase {
 	case refundHeld:
+		if !a.Force && a.DeductionType == payment.DeductionTypeBalance && a.Receipt.BalanceDeducted < a.BalanceToDeduct {
+			plan := a.plan()
+			err := s.advanceRefund(ctx, a, refundCompensated, func(ctx context.Context, tx *dbent.Tx, _ *refundAttempt) error {
+				if err := s.releaseRefundEntitlement(ctx, tx, plan, a.Receipt); err != nil {
+					return err
+				}
+				return tx.PaymentOrder.UpdateOneID(a.order.ID).SetStatus(a.OriginalStatus).Exec(ctx)
+			})
+			if err != nil {
+				return nil, err
+			}
+			s.invalidateRefundEntitlement(ctx, plan, a.Receipt)
+			return &RefundResult{Warning: "user balance is insufficient for deduction, use force", RequireForce: true}, nil
+		}
 		prov, err := s.attemptProvider(ctx, a)
 		if err != nil {
 			return nil, err

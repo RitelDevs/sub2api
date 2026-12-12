@@ -15,7 +15,13 @@ func (s *PaymentService) holdRefundBalance(ctx context.Context, tx *dbent.Tx, p 
 	if p.BalanceToDeduct < 0 || math.IsInf(p.BalanceToDeduct, 0) || math.IsNaN(p.BalanceToDeduct) {
 		return 0, errors.New("invalid refund balance hold amount")
 	}
-	return s.deductAvailableBalance(dbent.NewTxContext(ctx, tx), p.Order.UserID, p.BalanceToDeduct)
+	ctx = dbent.NewTxContext(ctx, tx)
+	if repo, ok := s.userRepo.(interface {
+		DeductRefundBalance(context.Context, int64, float64, bool) (float64, error)
+	}); ok {
+		return repo.DeductRefundBalance(ctx, p.Order.UserID, p.BalanceToDeduct, p.Force)
+	}
+	return s.deductAvailableBalance(ctx, p.Order.UserID, p.BalanceToDeduct)
 }
 
 func (s *PaymentService) releaseRefundBalance(ctx context.Context, tx *dbent.Tx, p *RefundPlan, amount float64) error {

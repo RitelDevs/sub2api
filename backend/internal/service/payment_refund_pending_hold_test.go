@@ -319,3 +319,51 @@ func TestLegacyPendingRefundRequiresEvidenceOfOriginalHold(t *testing.T) {
 	require.Equal(t, "REFUND_RECONCILIATION_REQUIRED", infraerrors.Reason(err))
 	require.Equal(t, OrderStatusRefundPending, client.PaymentOrder.GetX(ctx, order.ID).Status)
 }
+
+func TestPendingWalletRefundStopsBeforeProviderOnShortfall(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	order := createCompletedRefundableOrderForTest(t, ctx, client, "pending-wallet")
+	wallet := &refundHoldWallet{balance: 100}
+	provider := &pendingRefundProviderTestDouble{}
+	restore := replacePaymentProviderFactoryForTest(t, provider)
+	defer restore()
+	svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}, userRepo: wallet.repo(order.UserID)}
+	plan, early, err := svc.PrepareRefund(ctx, order.ID, 0, "refund", false, true)
+	require.NoError(t, err)
+	require.Nil(t, early)
+	wallet.balance = 10
+	result, err := svc.ExecuteRefund(ctx, plan)
+	require.NoError(t, err)
+	require.True(t, result.RequireForce)
+	require.Zero(t, provider.refundCalls)
+	require.Equal(t, 10.0, wallet.balance)
+	fresh, err := client.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusCompleted, fresh.Status)
+	stored, err := loadRefundAttempt(ctx, client, fresh)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	require.Equal(t, refundCompensated, stored.Phase)
+}
+
+func TestRefundRestartCompensatesShortHoldWithoutSubmitting(t *testing.T) {
+	ctx := t.Context()
+	fixture := newRestartRefundFixture(t)
+	provider := &pendingRefundProviderTestDouble{}
+	t.Cleanup(replacePaymentProviderFactoryForTest(t, provider))
+	payments := fixture.service()
+	attempt, err := payments.beginRefundAttempt(ctx, fixture.plan(t))
+	require.NoError(t, err)
+	require.NoError(t, fixture.wallet.client.User.UpdateOneID(fixture.order.UserID).SetBalance(10).Exec(ctx))
+	require.NoError(t, payments.holdRefundAttempt(ctx, attempt))
+	fixture.assertState(t, 0, 1, 0, OrderStatusRefunding)
+	result, err := fixture.service().QueryAndFinalizeRefund(ctx, fixture.order.ID)
+	require.NoError(t, err)
+	require.True(t, result.RequireForce)
+	fixture.assertState(t, 10, 1, 1, OrderStatusCompleted)
+	_, err = payments.resumeRefundAttempt(ctx, attempt)
+	require.Equal(t, "CONFLICT", infraerrors.Reason(err))
+	fixture.assertState(t, 10, 1, 1, OrderStatusCompleted)
+	require.Zero(t, provider.refundCalls)
+}

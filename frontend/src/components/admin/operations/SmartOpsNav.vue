@@ -18,5 +18,26 @@ const { t } = useI18n(), route = useRoute(), adminSettingsStore = useAdminSettin
 const authStore = useAuthStore()
 interface SmartOpsNavItem { path: string; label: string; noticeId?: string }
 // Shared entries follow the order in navigation/useConsoleNavSource.ts.
-const items = computed((): SmartOpsNavItem[] => [{ path: '/admin/lottery', label: 'lottery.adminTitle' }, { path: '/admin/auto-config', label: 'autoConfig.title', noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection }, { path: '/admin/priority-scheduling', label: 'priorityScheduling.title' }, ...(authStore.isAdmin ? [{ path: '/admin/qqbot/overview', label: 'qqbot.title', noticeId: NEW_FEATURE_NOTICES.qqCommunity }] : []), { path: '/admin/channel-operations', label: 'channelOps.title', noticeId: NEW_FEATURE_NOTICES.matureProviders }, { path: '/admin/profit-operations', label: 'profitOps.title', noticeId: NEW_FEATURE_NOTICES.providerProfit }, { path: '/admin/account-quality', label: 'qualityOps.title', noticeId: NEW_FEATURE_NOTICES.qualityRetestRest }, { path: '/admin/controlled-experiments', label: 'controlledExperiments.title' }, { path: '/admin/account-ops', label: 'accountOps.title' }, { path: '/admin/token-guard-v2', label: 'tokenGuardV2.title' }, { path: '/admin/pelican-tests', label: 'pelicanTests.title' }, { path: '/admin/group-cache-tests', label: 'admin.groupCacheTest.title' }, ...(adminSettingsStore.requestCaptureEnabled ? [{ path: '/admin/request-captures', label: 'admin.requestCapture.title' }] : []), ...(authStore.isAdmin ? [{ path: '/admin/ai-ops', label: 'aiOps.title', noticeId: NEW_FEATURE_NOTICES.aiOpsCodex }] : [])])
+const items = computed((): SmartOpsNavItem[] => [
+  { path: '/admin/lottery', label: 'lottery.adminTitle' },
+  { path: '/admin/auto-config', label: 'autoConfig.title', noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
+  { path: '/admin/priority-scheduling', label: 'priorityScheduling.title' },
+  ...(authStore.isAdmin ? [{ path: '/admin/qqbot/overview', label: 'qqbot.title', noticeId: NEW_FEATURE_NOTICES.qqCommunity }] : []),
+  { path: '/admin/channel-operations', label: 'channelOps.title', noticeId: NEW_FEATURE_NOTICES.matureProviders },
+  { path: '/admin/profit-operations', label: 'profitOps.title', noticeId: NEW_FEATURE_NOTICES.providerProfit },
+  { path: '/admin/account-quality', label: 'qualityOps.title', noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
+  { path: '/admin/controlled-experiments', label: 'controlledExperiments.title' },
+  { path: '/admin/account-ops', label: 'accountOps.title' },
+  { path: '/admin/token-guard-v2', label: 'tokenGuardV2.title' },
+  { path: '/admin/pelican-tests', label: 'pelicanTests.title' },
+  { path: '/admin/group-cache-tests', label: 'admin.groupCacheTest.title' },
+  ...(adminSettingsStore.requestCaptureEnabled ? [{ path: '/admin/request-captures', label: 'admin.requestCapture.title' }] : []),
+  ...(authStore.isAdmin ? [
+    { path: '/admin/ai-ops', label: 'aiOps.title', noticeId: NEW_FEATURE_NOTICES.aiOpsCodex },
+    { path: '/admin/load-balancer', label: 'loadBalancer.title', noticeId: NEW_FEATURE_NOTICES.loadBalancer },
+  ] : []),
+  ...(authStore.isAdmin && !authStore.isSimpleMode ? [
+    { path: '/admin/collaboration', label: 'companySites.adminTitle', noticeId: NEW_FEATURE_NOTICES.companyCollaboration },
+  ] : []),
+])
 </script>

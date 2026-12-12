@@ -1,6 +1,6 @@
 import type { CcsImportProfile } from '@/types/ccswitch'
 import type { CcSwitchImportContext } from './ccsModelSelection'
-import { ccSwitchContextWindow, ccSwitchReasoningEffort } from './ccsModelSelection'
+import { ccSwitchContextWindow, ccSwitchEffortOptions, ccSwitchReasoningEffort } from './ccsModelSelection'
 import { getCcSwitchImportParameterDefaults, type CcSwitchApplicationProfile } from './ccswitchImport'
 
 export interface CcSwitchProviderConfigInput {
@@ -78,13 +78,16 @@ export function buildCcSwitchProviderConfig({ profile, baseUrl, apiKey, context 
 
   const models = ids.map(id => {
     const info = context?.models.find(model => model.id === id)
+    const efforts = id === 'gpt-6.3-astra'
+      ? ccSwitchEffortOptions(id, context).filter(level => ['low', 'medium', 'high', 'xhigh', 'max'].includes(level))
+      : info?.reasoningEfforts ?? []
     return {
       id,
       contextWindow: tokenCount(ccSwitchContextWindow(id, context)),
       maxOutputTokens: tokenCount(info?.maxOutputTokens),
       input: [...new Set(info?.inputModalities ?? [])],
-      efforts: info?.reasoningEfforts ?? [],
-      reasoning: (info?.reasoningEfforts ?? []).some(effort => !['none', 'off', 'disabled'].includes(effort))
+      efforts,
+      reasoning: efforts.some(effort => !['none', 'off', 'disabled'].includes(effort))
     }
   })
 
@@ -127,6 +130,11 @@ export function buildCcSwitchProviderConfig({ profile, baseUrl, apiKey, context 
       // capability metadata only, not a made-up universal effort default.
       const effort = app === 'opencode' && format === 'openai_responses' && model.id.startsWith('gpt-')
         ? ccSwitchReasoningEffort(model.id, context) : undefined
+      const astra = app === 'opencode' && format === 'openai_responses' && model.id === 'gpt-6.3-astra'
+      const options = {
+        ...(astra ? { store: false } : {}),
+        ...(effort && (!astra || model.efforts.includes(effort)) ? { reasoningEffort: effort } : {})
+      }
       const input = model.input.filter(value => ['text', 'image', 'audio', 'video', 'pdf'].includes(value))
       return [model.id, {
         name: model.id,
@@ -136,7 +144,8 @@ export function buildCcSwitchProviderConfig({ profile, baseUrl, apiKey, context 
         // only confirmed one level. This map declares support, not a default.
         ...(app === 'dsh' && model.reasoning ? { reasoningEfforts: Object.fromEntries(model.efforts.map(effort => [effort === 'none' ? 'off' : effort, effort])) } : {}),
         ...(input.length ? { modalities: { input } } : {}),
-        ...(effort ? { options: { reasoningEffort: effort } } : {})
+        ...(astra && model.efforts.length ? { variants: Object.fromEntries(model.efforts.map(level => [level, {}])) } : {}),
+        ...(Object.keys(options).length ? { options } : {})
       }]
     }))
     const provider = {

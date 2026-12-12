@@ -192,7 +192,7 @@ func (s *OpenAIGatewayService) fetchPinnedOpenAIModels(ctx context.Context, grou
 	usable := make([]Account, 0, len(cfg.AccountIDs))
 	for _, id := range cfg.AccountIDs {
 		member, ok := memberByID[id]
-		if !ok || member.Platform != PlatformOpenAI {
+		if !ok || member.Platform != PlatformOpenAI || !accountAllowedByAPIKeyGroup(ctx, &member) {
 			continue
 		}
 		if !isPinnedCodexModelsAccountUsable(&member) {

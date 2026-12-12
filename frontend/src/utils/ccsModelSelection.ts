@@ -8,6 +8,7 @@ export interface CcsModelInfo {
   maxOutputTokens?: number
   reasoningEfforts: string[]
   inputModalities: string[]
+  hasPersistentBudget?: boolean
 }
 
 export interface CcSwitchImportContext {
@@ -16,6 +17,7 @@ export interface CcSwitchImportContext {
   allowLongContext?: boolean
   contextTokenLimit?: number
   maxReasoningEffort?: string
+  allowCodexPersistent?: boolean
   requestedEfforts?: Readonly<Record<string, string>>
 }
 
@@ -23,11 +25,20 @@ export type CcsModelFamily = 'openai' | 'anthropic' | 'gemini' | 'grok' | 'domes
 export interface CcsRoleModels { sonnet: string; opus: string; haiku: string; fable: string }
 
 const preferred: Record<CcsModelFamily, string[]> = {
-  openai: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
+  openai: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.3-astra'],
   anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
   gemini: ['gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
   grok: ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'],
   domestic: ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'glm-5.3', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'minimax-m3']
+}
+
+function hasPersistentBudget(messages: unknown): boolean {
+  if (!messages || typeof messages !== 'object' || !('persistent_turn_budget' in messages)) return false
+  const budget = messages.persistent_turn_budget
+  return !!budget && typeof budget === 'object' &&
+    'budget_seconds' in budget && typeof budget.budget_seconds === 'number' && Number.isSafeInteger(budget.budget_seconds) && budget.budget_seconds > 0 &&
+    'instructions' in budget && typeof budget.instructions === 'string' &&
+    'deadline_template' in budget && typeof budget.deadline_template === 'string' && budget.deadline_template.includes('{{ deadline }}')
 }
 
 /** Parse only model discovery data obtained with the selected user's key. */
@@ -52,6 +63,7 @@ export function parseCcSwitchModels(content: string): CcsModelInfo[] {
       contextWindow: windows.length ? Math.max(...windows) : undefined,
       maxOutputTokens: typeof model.max_output_tokens === 'number' && Number.isSafeInteger(model.max_output_tokens) && model.max_output_tokens > 0 ? model.max_output_tokens : undefined,
       reasoningEfforts: levels.flatMap(level => typeof level?.effort === 'string' ? [level.effort] : []),
+      hasPersistentBudget: hasPersistentBudget(model.model_messages),
       inputModalities: Array.isArray(model.input_modalities) ? model.input_modalities.filter((v): v is string => typeof v === 'string') : []
     }]
   })
@@ -126,10 +138,15 @@ const effortLevels: readonly string[] = [...REASONING_EFFORT_LEVELS, 'ultra']
 
 /** Only offer levels advertised for this key and at or below its group ceiling. */
 export function ccSwitchEffortOptions(model: string, context?: CcSwitchImportContext): string[] {
-  const available = context?.models.find(item => item.id === model)?.reasoningEfforts ?? []
+  const descriptor = context?.models.find(item => item.id === model)
+  const available = descriptor?.reasoningEfforts ?? []
   const ceiling = context?.maxReasoningEffort
   const cap = ceiling ? effortLevels.indexOf(ceiling) : effortLevels.length - 1
-  return effortLevels.filter((level, index) => index <= cap && available.includes(level))
+  const choices = effortLevels.filter((level, index) => index <= cap && available.includes(level))
+  if (model === 'gpt-6.3-astra' && !ceiling && context?.allowCodexPersistent && descriptor?.hasPersistentBudget && available.includes('persistent')) {
+    choices.push('persistent')
+  }
+  return choices
 }
 
 export function ccSwitchReasoningEffort(model: string, context?: CcSwitchImportContext): string | undefined {

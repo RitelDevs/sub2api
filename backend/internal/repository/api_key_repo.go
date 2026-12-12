@@ -82,6 +82,7 @@ func (r *apiKeyRepository) create(ctx context.Context, key *service.APIKey) erro
 		key.ID = created.ID
 		key.AllowLongContext = created.AllowLongContext
 		key.ContextTokenLimit = created.ContextTokenLimit
+		key.AllowedAccountIDs = created.AllowedAccountIds
 		key.LastUsedAt = created.LastUsedAt
 		key.CreatedAt = created.CreatedAt
 		key.UpdatedAt = created.UpdatedAt
@@ -157,6 +158,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 			apikey.FieldForceOpenaiFast,
 			apikey.FieldAllowLongContext,
 			apikey.FieldContextTokenLimit,
+			apikey.FieldAllowedAccountIds,
 			apikey.FieldIPWhitelist,
 			apikey.FieldIPBlacklist,
 			apikey.FieldQuota,
@@ -318,6 +320,13 @@ func (r *apiKeyRepository) update(ctx context.Context, key *service.APIKey, fiel
 	}
 	if fields.ContextTokenLimit {
 		builder.SetContextTokenLimit(key.ContextTokenLimit)
+	}
+	if fields.AllowedAccountIDs {
+		ids := key.AllowedAccountIDs
+		if ids == nil {
+			ids = []int64{}
+		}
+		builder.SetAllowedAccountIds(ids)
 	}
 	if fields.AllowLongContext {
 		builder.SetAllowLongContext(key.AllowLongContext)
@@ -1030,6 +1039,7 @@ func apiKeyEntityToService(m *dbent.APIKey) *service.APIKey {
 		ForceOpenAIFast:   m.ForceOpenaiFast,
 		AllowLongContext:  m.AllowLongContext,
 		ContextTokenLimit: m.ContextTokenLimit,
+		AllowedAccountIDs: m.AllowedAccountIds,
 		IPWhitelist:       m.IPWhitelist,
 		IPBlacklist:       m.IPBlacklist,
 		LastUsedAt:        m.LastUsedAt,

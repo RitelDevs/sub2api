@@ -36,7 +36,7 @@ export default {
     "suspended": "已暫停",
     "closed": "已關閉"
   },
-  "adminTitle": "團隊與分站管理",
+  "adminTitle": "團隊分站",
   "teamsEnabled": "啟用團隊帳戶",
   "subsitesEnabled": "啟用白標分站",
   "approve": "批準啟用",

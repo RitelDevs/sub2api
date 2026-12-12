@@ -1854,6 +1854,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		// the explicit response-tier billing contract through scheduler caches.
 		service.OpenAIResponseTierBillingEnabledKey,
 		service.OpenAIOAuthRelayFastBillingKey,
+		service.OpenAIIgnoreDefaultServiceTierDowngradeExtraKey,
 		// Priority scoring runs on candidate metadata before full hydration.
 		// Dropping saved procurement cost silently substitutes the 0.1 default.
 		service.AccountCostMultiplierExtraKey,
@@ -1960,6 +1961,8 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		service.OpenAIAutoResetCreditEnabledExtraKey,
 		service.OpenAIAutoResetCredit5hThresholdExtraKey,
 		service.OpenAIAutoResetCredit7dThresholdExtraKey,
+		service.OpenAIAutoResetCredit5hDisabledExtraKey,
+		service.OpenAIAutoResetCredit7dDisabledExtraKey,
 		service.OpenAIAutoResetCreditStateExtraKey,
 		"model_rate_limits",
 		service.QualityModelIsolationKey,

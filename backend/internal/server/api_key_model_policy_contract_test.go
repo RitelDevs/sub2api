@@ -49,7 +49,7 @@ func TestAPIKeyModelPolicyReadContract(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &modelPolicyReadRepository{keys: []service.APIKey{
 				{ID: 100, UserID: 1, Key: "sk_contract_owner", Name: "Owner key", Status: service.StatusActive,
-					ModelMapping: tc.mapping, ReasoningEffort: tc.effort},
+					AllowedAccountIDs: []int64{11, 12}, ModelMapping: tc.mapping, ReasoningEffort: tc.effort},
 				{ID: 101, UserID: 2, Key: "sk_contract_other_user", Status: service.StatusActive,
 					ModelMapping: map[string]string{"private": "other-user-policy"}, ReasoningEffort: "ultra"},
 			}}
@@ -76,6 +76,7 @@ func TestAPIKeyModelPolicyReadContract(t *testing.T) {
 			require.Len(t, response.Data.Items, 1)
 			item := response.Data.Items[0]
 			require.JSONEq(t, "100", string(item["id"]))
+			require.NotContains(t, item, "allowed_account_ids")
 			require.Contains(t, item, "model_mapping")
 			require.JSONEq(t, tc.wantMapping, string(item["model_mapping"]))
 			require.Contains(t, item, "reasoning_effort")

@@ -10,7 +10,7 @@ BEGIN {
     rootOwned["model_provider"] = rootOwned["model"] = rootOwned["review_model"] = 1
     rootOwned["service_tier"] = rootOwned["model_catalog_url"] = rootOwned["model_catalog_json"] = 1
     providerOwned["name"] = providerOwned["base_url"] = providerOwned["wire_api"] = 1
-    providerOwned["requires_openai_auth"] = providerOwned["env_key"] = 1
+    providerOwned["requires_openai_auth"] = providerOwned["env_key"] = providerOwned["model_catalog_url"] = 1
 }
 
 function fail(reason,    command) {
@@ -161,7 +161,8 @@ function acceptRecord(group, key, first, last, value,    managed, managedCatalog
         if (key == "supports_websockets" && trim(value) ~ /^false([ \t]*#.*|[ \t]*)$/)
             customHttps = 1
     } else if (group == features) {
-        if (under(key, "goals") || (generatedWebSocket == "true" && under(key, "responses_websockets_v2")))
+        split(key, part, SUBSEP)
+        if ((index(key, SUBSEP) && ((group SUBSEP part[1]) in generated)) || (generatedWebSocket == "true" && under(key, "responses_websockets_v2")))
             fail("dotted feature key overlaps the installer")
         managed = generatedWebSocket == "true" && key == "responses_websockets_v2"
     }
@@ -198,7 +199,7 @@ function startTable(text,    isArray, terminator, nested, part) {
             existingHeaders = 1
         } else if ((provider SUBSEP nested) in generated) fail("ritel subtable overlaps an installer key")
     }
-    if (under(group, features) && (part[2] == "goals" || (generatedWebSocket == "true" && part[2] == "responses_websockets_v2")))
+    if (under(group, features) && (((features SUBSEP part[2]) in generated) || (generatedWebSocket == "true" && part[2] == "responses_websockets_v2")))
         fail("feature table overlaps an installer key")
 }
 

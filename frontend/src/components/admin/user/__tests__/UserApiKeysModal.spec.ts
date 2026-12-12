@@ -9,6 +9,7 @@ vi.mock('@/api/admin', () => ({ adminAPI: {
   users: { getUserApiKeys: getKeys }, groups: { getAll: vi.fn().mockResolvedValue([]) },
 } }))
 vi.mock('@/api/admin/apiKeys', () => ({ updateApiKeyModelPolicy: vi.fn() }))
+vi.mock('@/api/admin/accounts', () => ({ list: vi.fn().mockResolvedValue({ items: [], pages: 1 }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn() }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: true, user: { id: 41 } }) }))
 vi.mock('@/utils/format', () => ({ formatDateTime: (value: string) => value }))

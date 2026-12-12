@@ -157,16 +157,29 @@ func psLegacyOrderMatchesInstance(orderPaymentType string, inst *dbent.PaymentPr
 	return payment.InstanceSupportsType(inst.SupportedTypes, baseType)
 }
 
+func (s *PaymentService) refundableBalance(ctx context.Context, userID int64) (float64, error) {
+	if repo, ok := s.userRepo.(interface {
+		RefundableBalance(context.Context, int64) (float64, error)
+	}); ok {
+		return repo.RefundableBalance(ctx, userID)
+	}
+	u, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	return u.Balance, nil
+}
+
 func (s *PaymentService) RequestRefund(ctx context.Context, oid, uid int64, reason string) error {
 	o, err := s.validateRefundRequest(ctx, oid, uid)
 	if err != nil {
 		return err
 	}
-	u, err := s.userRepo.GetByID(ctx, o.UserID)
+	available, err := s.refundableBalance(ctx, o.UserID)
 	if err != nil {
 		return fmt.Errorf("get user: %w", err)
 	}
-	if u.Balance < o.Amount {
+	if available < o.Amount {
 		return infraerrors.BadRequest("BALANCE_NOT_ENOUGH", "refund amount exceeds balance")
 	}
 	nr := strings.TrimSpace(reason)
@@ -287,7 +300,7 @@ func (s *PaymentService) prepDeduct(ctx context.Context, o *dbent.PaymentOrder, 
 		}
 		return nil
 	}
-	u, err := s.userRepo.GetByID(ctx, o.UserID)
+	available, err := s.refundableBalance(ctx, o.UserID)
 	if err != nil {
 		if !force {
 			return &RefundResult{Success: false, Warning: "cannot fetch user balance, use force", RequireForce: true}
@@ -295,10 +308,10 @@ func (s *PaymentService) prepDeduct(ctx context.Context, o *dbent.PaymentOrder, 
 		return nil
 	}
 	p.DeductionType = payment.DeductionTypeBalance
-	if u.Balance < p.RefundAmount && !force {
+	if available < p.RefundAmount && !force {
 		return &RefundResult{Success: false, Warning: "user balance is insufficient for deduction, use force", RequireForce: true}
 	}
-	p.BalanceToDeduct = math.Max(0, math.Min(p.RefundAmount, u.Balance))
+	p.BalanceToDeduct = math.Max(0, math.Min(p.RefundAmount, available))
 	return nil
 }
 

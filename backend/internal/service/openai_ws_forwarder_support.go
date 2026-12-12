@@ -565,7 +565,7 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	if s == nil {
 		return nil, nil
 	}
-	if err := s.checkPrimaryOnlyPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
+	if err := s.checkRestrictedPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
 		return nil, err
 	}
 	if !excelBPSPreviousResponseCanMove(ctx) && !openAICompositePoolActive(ctx) {
@@ -578,7 +578,7 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 		return nil, resolveErr
 	}
 	if accountID <= 0 || account == nil || store == nil {
-		if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && strings.TrimSpace(previousResponseID) != "" {
+		if strings.TrimSpace(previousResponseID) != "" && apiKeyAccountScopeRestricted(ctx) {
 			return nil, denyOpenAITurn("group_membership_changed")
 		}
 		return nil, nil
@@ -704,14 +704,14 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	if accountID <= 0 {
 		return 0, nil, "", nil, nil
 	}
-	_, primaryRestricted := primaryOnlyGroupFromContext(ctx)
+	scopeRestricted := apiKeyAccountScopeRestricted(ctx)
 	defer func() {
-		if resolvedAccountID == 0 && resolveErr == nil && primaryRestricted {
+		if resolvedAccountID == 0 && resolveErr == nil && scopeRestricted {
 			resolveErr = denyOpenAITurn("group_membership_changed")
 		}
 	}()
 	deleteBinding := func() {
-		if !primaryRestricted {
+		if !scopeRestricted {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
 		}
 	}
@@ -727,8 +727,8 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	// 只跳过本次复用、保留绑定。非池请求保持原语义：瞬态即删除，会话改锚到新账号。
 	keepOnTransient := openAICompositePoolActive(ctx)
 	dropTransient := func() {
-		if _, restricted := primaryOnlyGroupFromContext(ctx); !keepOnTransient && !restricted {
-			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+		if !keepOnTransient {
+			deleteBinding()
 		}
 	}
 	account, err := s.getSchedulableAccount(ctx, accountID)
@@ -744,7 +744,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		deleteBinding()
 		return 0, nil, "", nil, nil
 	}
-	if primaryRestricted && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
+	if scopeRestricted && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
 		return 0, nil, "", nil, nil
 	}
 	if s.isOpenAIExcelBPSCooldownBlocked(ctx, account, requestedModel) {
@@ -767,9 +767,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		return 0, nil, "", nil, nil
 	}
 	if previousResponseOwnerPermanentlyUnusable(ctx, account) {
-		if _, restricted := primaryOnlyGroupFromContext(ctx); !restricted {
-			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		}
+		deleteBinding()
 		return 0, nil, "", nil, nil
 	}
 	if shouldClearStickySession(account, requestedModel) {
@@ -820,7 +818,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 			return 0, nil, "", nil, nil
 		}
 		if previousResponseOwnerPermanentlyUnusable(ctx, latest) {
-			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+			deleteBinding()
 			return 0, nil, "", nil, nil
 		}
 		if shouldClearStickySession(latest, requestedModel) {

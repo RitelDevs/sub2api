@@ -253,6 +253,46 @@ func TestFetchOpenAIModelsListEmptyAndMalformedResponses(t *testing.T) {
 	}
 }
 
+func TestPinnedOpenAIModelsListHonorsKeyScopeBeforeFetch(t *testing.T) {
+	_, oauthCalls := newCodexModelsOAuthCacheServer(t, `{"models":[{"slug":"oauth-only"}]}`)
+	var apiCalls atomic.Int32
+	gateway := newCodexModelsAPIKeyTestService(&codexModelsHTTPUpstreamStub{do: func(_ *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+		apiCalls.Add(1)
+		return ordinaryModelsUpstreamResponse(`{"data":[{"id":"api-only"}]}`), nil
+	}})
+	group := &Group{ID: 10, Platform: PlatformOpenAI, CodexModelsManifestConfig: GroupCodexModelsManifestConfig{Enabled: true, AccountIDs: []int64{1, 2}}}
+	oauthAccount := newCodexModelsTestAccount()
+	apiAccount := newCodexModelsAPIKeyTestAccount("https://models.example/v1")
+	for _, account := range []*Account{oauthAccount, apiAccount} {
+		account.Status, account.Schedulable = StatusActive, true
+		account.GroupIDs = []int64{group.ID}
+	}
+	gateway.accountRepo = splitCodexModelsAccountRepo{all: map[int64][]Account{group.ID: {*oauthAccount, *apiAccount}}}
+
+	blocked := WithAPIKeyGroupConstraint(context.Background(), &APIKey{AllowedAccountIDs: []int64{3}})
+	_, _, err := gateway.FetchPinnedOpenAIModelsList(blocked, group, 3, "")
+	require.ErrorIs(t, err, ErrNoPinnedCodexModelsAccounts)
+	require.Zero(t, apiCalls.Load())
+	require.Zero(t, oauthCalls.Load())
+
+	limited := WithAPIKeyGroupConstraint(context.Background(), &APIKey{AllowedAccountIDs: []int64{apiAccount.ID}})
+	response, source, err := gateway.FetchPinnedOpenAIModelsList(limited, group, 3, "")
+	require.NoError(t, err)
+	require.Equal(t, apiAccount.ID, source.ID)
+	require.Contains(t, string(response.Body), "api-only")
+	require.NotContains(t, string(response.Body), "oauth-only")
+	require.EqualValues(t, 1, apiCalls.Load())
+	require.Zero(t, oauthCalls.Load())
+
+	primary := WithAPIKeyGroupConstraint(context.Background(), &APIKey{primaryOnlyGroupID: group.ID})
+	response, source, err = gateway.FetchPinnedOpenAIModelsList(primary, group, 3, "")
+	require.NoError(t, err)
+	require.Equal(t, oauthAccount.ID, source.ID)
+	require.Contains(t, string(response.Body), "oauth-only")
+	require.Contains(t, string(response.Body), "api-only")
+	require.EqualValues(t, 1, oauthCalls.Load())
+}
+
 func TestPinnedOpenAIModelsListMixedAccountsShareColdCacheAcrossGroups(t *testing.T) {
 	_, oauthCalls := newCodexModelsOAuthCacheServer(t, `{"models":[{"slug":"shared-model"},{"slug":"oauth-special"}]}`)
 	var apiCalls atomic.Int32
@@ -382,4 +422,26 @@ func TestApplyCodexModelsMappingPreservesUnchangedBodyAndETag(t *testing.T) {
 			require.Equal(t, `W/"upstream-validator"`, response.ETag)
 		})
 	}
+}
+
+func TestApplyCodexModelsMappingProjectsGPT63AstraAliasToUpstreamTarget(t *testing.T) {
+	account := newCodexModelsAPIKeyTestAccount("https://models.example/v1")
+	account.Credentials["model_mapping"] = map[string]any{"gpt-6.3-astra": "gpt-5.6-sol"}
+	body := []byte(`{"models":[{"slug":"gpt-5.6-sol","display_name":"GPT-5.6 Sol","context_window":872000,"model_messages":{"instructions_template":"upstream"},"future_capability":{"enabled":true}}]}`)
+	response := &OpenAIModelsResponse{Body: body, ETag: `W/"upstream-validator"`}
+	group := &Group{Platform: PlatformOpenAI}
+
+	require.NoError(t, ApplyPinnedCodexModelsMapping(response, account, group))
+	var envelope struct {
+		Models []map[string]any `json:"models"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body, &envelope))
+	require.Len(t, envelope.Models, 1)
+	model := envelope.Models[0]
+	require.Equal(t, "gpt-6.3-astra", model["slug"])
+	require.Equal(t, "gpt-6.3-astra", model["display_name"])
+	require.EqualValues(t, 872000, model["context_window"])
+	require.Equal(t, map[string]any{"instructions_template": "upstream"}, model["model_messages"])
+	require.Equal(t, map[string]any{"enabled": true}, model["future_capability"])
+	require.NotEqual(t, body, response.Body)
 }

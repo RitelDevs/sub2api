@@ -212,6 +212,7 @@
         </header>
       </template>
       <template #filters>
+        <div ref="whitelistBatchStatusTarget" />
         <div class="accounts-filter-row">
           <AccountTableFilters
             class="accounts-filters"
@@ -590,6 +591,7 @@
     <SyncFromCrsModal v-if="authStore.isAdmin" :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
     <BulkEditAccountModal
+      :batch-status-target="whitelistBatchStatusTarget"
       :show="showBulkEdit"
       :account-ids="selIds"
       :selected-platforms="selPlatforms"
@@ -704,6 +706,7 @@ import { createAccountUpstreamModelAutoSync, type UpstreamModelSyncSummary } fro
 import { formatMultiplier } from '@/utils/formatters'
 import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot } from '@/types'
 
+const whitelistBatchStatusTarget = ref<HTMLElement | null>(null)
 const { t } = useI18n()
 const accountRoute = inject(routeLocationKey, undefined)
 const appearance = computed(() => consoleDirectionFromQuery(accountRoute?.query?.appearance))

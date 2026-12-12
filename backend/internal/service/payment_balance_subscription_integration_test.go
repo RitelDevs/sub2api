@@ -18,6 +18,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/migrations"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -58,6 +59,10 @@ func TestBalanceSubscriptionPostgres(t *testing.T) {
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	require.NoError(t, client.Schema.Create(ctx))
+	settlements, err := migrations.FS.ReadFile("419_billing_balance_settlements.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(settlements))
+	require.NoError(t, err)
 	settings := &balancePurchaseSettings{values: map[string]string{
 		service.SettingPaymentEnabled: "true", service.SettingBalanceRetailPricingEnabled: "true",
 		service.SettingKeySubscriptionEnabled: "true",
@@ -163,6 +168,24 @@ func TestBalanceSubscriptionPostgres(t *testing.T) {
 		require.Equal(t, result.OrderID, replay.OrderID)
 		assertBalance(u.ID, 224)
 		require.NoError(t, client.SubscriptionPlan.UpdateOneID(plan.ID).SetPrice(138).SetValidityDays(30).SetForSale(true).Exec(ctx))
+	})
+	t.Run("pending_usage_cannot_be_spent_on_a_subscription", func(t *testing.T) {
+		account := makeUser(150)
+		purchase := request(account.ID, "pending-wallet-fixture-000001")
+		_, err := db.ExecContext(ctx, `INSERT INTO billing_balance_pending(user_id,stripe,amount_usd,event_count) VALUES ($1,1,7,1),($1,2,6,1)`, account.ID)
+		require.NoError(t, err)
+		_, err = svc.BuySubscriptionWithBalance(ctx, account.ID, purchase)
+		require.Equal(t, "INSUFFICIENT_BALANCE", infraerrors.Reason(err))
+		assertBalance(account.ID, 150)
+		require.Zero(t, client.PaymentOrder.Query().Where(paymentorder.UserIDEQ(account.ID)).CountX(ctx))
+		require.Zero(t, client.UserSubscription.Query().Where(usersubscription.UserIDEQ(account.ID)).CountX(ctx))
+		require.NoError(t, client.User.UpdateOneID(account.ID).AddBalance(1).Exec(ctx))
+		result, err := svc.BuySubscriptionWithBalance(ctx, account.ID, purchase)
+		require.NoError(t, err)
+		replay, err := svc.BuySubscriptionWithBalance(ctx, account.ID, purchase)
+		require.NoError(t, err)
+		require.Equal(t, result.OrderID, replay.OrderID)
+		assertBalance(account.ID, 13)
 	})
 	t.Run("insufficient_and_disabled_and_quote_changes_do_not_debit", func(t *testing.T) {
 		u := makeUser(137)

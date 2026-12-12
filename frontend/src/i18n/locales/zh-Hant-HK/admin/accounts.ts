@@ -13,6 +13,14 @@ export default {
       boundCredentials: "當前授權類型或影子帳號與平台綁定。請在目標平台新建帳號並完成授權。"
     },
     batchUpstream: {
+      sharedDraftHint: "這是共用的替換草稿，並非各帳號已儲存的白名單。勾選此欄位會取代所有目標帳號的模型限制；如果草稿為空，須確認後才會清除限制。",
+      clearTitle: "清除 {count} 個帳號的模型限制？",
+      clearMessage: "共用草稿為空。確認後會清除全部 {count} 個目標帳號已儲存的模型映射，包括從上游同步並儲存的白名單。映射為空表示支援所有模型。取消可保留已儲存的限制。",
+      clearConfirm: "確認清除所有目標帳號的限制",
+      statusTitle: "上游模型同步批次",
+      pageProgress: "上游模型同步 · 共 {total} 個帳號 · 待處理 {pending} · 已提交 {submitted} · 已儲存 {saved} · 已是最新 {unchanged} · 失敗 {failed} · 未啟動 {stopped}",
+      results: "查看本批帳號及結果",
+      frozenHint: "這裏顯示原批次的帳號，與目前在表格中選取的帳號無關。離開或重新整理帳號頁面會停止排隊，已提交的請求仍可能儲存。",
       stop: "停止排隊",
       retry: "僅重試失敗帳號",
       submitted: "已提交",
@@ -23,9 +31,11 @@ export default {
       account_changed: "同步期間帳號已變更",
       unverified_catalog: "沒有已驗證的上游目錄",
       unknown: "重試前請核對帳號狀態",
-      draining: "正在等待上一輪已提交的帳號完成。",
+      draining: "上一批帳號仍在同步，請待同步完成後再啟動新一批。",
       start: "批次同步上游模型",
-      hint: "按選中帳號各自已儲存的連接立即同步白名單，保留有效別名。空目錄或不支援同步時保留原白名單。停止或關閉只停止排隊，已提交請求仍可能儲存。其他編輯需單獨提交。",
+      hint: "按下後會逐一同步並儲存各帳號的白名單。可直接關閉編輯視窗，同步會在目前的帳號頁面繼續，無須按「批量更新」。",
+      policyHint: "上游目錄為空或帳號不支援同步時，會保留原有白名單。選擇「停止排隊」後，已提交的請求仍可能儲存。",
+      summary: "上游模型同步完成：已儲存 {saved} 個帳號，已是最新 {unchanged} 個，失敗 {failed} 個，未啟動 {stopped} 個。",
       saved: "已儲存",
       failed: "失敗",
       pending: "待處理"
@@ -1258,6 +1268,11 @@ export default {
         longContextBillingDesc: '預設關閉。僅當該帳戶的上游會按模型閾值收取 OpenAI API 長上下文費率時開啟。',
         ultrafastBilling: 'UltraFast 檔位計費',
         ultrafastBillingDesc: '預設關閉。開啟後識別上游響應中的 service_tier；ultrafast 按模型標準價及 UltraFast 倍率計費，包含緩存讀寫。GPT-6.2 Sol/Astra 在 2027-03-01 00:00（太平洋時間）前為 3 倍，之後為 6 倍；其他模型預設 6 倍，渠道覆蓋和免費 UltraFast 設定仍生效。未返回檔位時按請求檔位結算；關閉本開關不免除顯式 UltraFast 請求的溢價，也不強制上游加速。',
+        ignoreDefaultServiceTierDowngrade: '忽略上游 default 檔位降級',
+        ignoreDefaultServiceTierDowngradeDesc:
+          '預設關閉。只適用於自訂地址。若 Codex 中轉一律傳回 service_tier=default，啟用後會按出站 Fast / Ultrafast 檔位計費。仍接受明確指定的 flex 降級，不會升級檔位。直連 OpenAI 官方 API 時一律按實際檔位結算。',
+        ignoreDefaultServiceTierDowngradeCustomBaseUrlHint:
+          '偵測到自訂 Base URL：如果上游使用第三方或自建的 Codex 帳戶池，建議啟用此選項，以免 Fast / Ultrafast 請求降級至 Standard 計費。',
         responsesWebsocketsV2: 'Responses WebSocket v2',
         responsesWebsocketsV2Desc:
           '預設關閉。開啟後可啟用 responses_websockets_v2 協議能力（受網關全局開關與帳戶類型開關約束）。',
@@ -1667,6 +1682,9 @@ export default {
 	  autoResetCredit: {
 	    title: '自動使用重置卡',
 	    hint: '僅在實際用量達到閾值時使用最早到期的可用卡；預設關閉。無卡或失敗時帳戶保持暫停。',
+	    condition5h: '5h 觸發',
+	    condition7d: '7d 觸發',
+	    conditionRequired: '請至少選擇一個自動使用重置卡的觸發條件。',
 	    threshold5h: '5h 自動用卡閾值(%)',
 	    threshold7d: '7d 自動用卡閾值(%)',
 	    thresholdHint: '填 0 表示忽略該窗口；啟用的窗口任一達到自身閾值即觸發。可填寫 0 或 0.1–100，預設均為 100。例如 5h 填 0、7d 填 90，僅在 7d 用量達到 90% 時用卡。普通自動暫停規則不受影響。',

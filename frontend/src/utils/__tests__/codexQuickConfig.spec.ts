@@ -200,10 +200,10 @@ goals = false
       expect(config).toMatch(/^model = "gpt-5\.5"$/m)
       expect(config).toMatch(/^review_model = "gpt-5\.5"$/m)
       expect(config).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
-      expect(config).toContain('base_url = "https://example.com/v1"\nwire_api = "responses"')
+      expect(config).toContain('base_url = "https://example.com/v1"\nmodel_catalog_url = "https://example.com/v1/models"\nwire_api = "responses"')
       expect(config).toContain('env_key = "RITEL_API_KEY"')
       expect(config).toContain('supports_websockets = true')
-      expect(config).toContain('[features]\ngoals = true')
+      expect(config).toContain('[features]\napi_key_model_discovery = true\ngoals = true')
     }
   })
 
@@ -219,6 +219,7 @@ goals = false
   })
 
   it('embeds model catalog data only when requested', () => {
+    expect(() => buildCodexQuickConfigToml({ ...input, modelCatalogUrl: 'https://other.example/v1/models' })).toThrow(/same origin/)
     const catalog = '{"models":[{"slug":"gpt-test"}]}'
     const config = buildCodexQuickConfigToml({
       apiKey: 'sk-catalog',

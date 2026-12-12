@@ -1,6 +1,13 @@
 export default {
-  title: '密鑰模型與上下文設置',
+  title: '密鑰帳戶、模型與上下文設定',
   scopeHint: '僅管理員可設置，只對當前 API Key 生效；與密鑰的其他信息分別保存。',
+  allowedAccounts: '指定上游帳戶',
+  accountsHint: '不指定時沿用原有調度策略。指定後只會使用所選帳戶中符合分組、模型等條件的帳戶；如全部不可用，請求會失敗，不會切換至其他帳戶。',
+  chooseAccounts: '選擇帳戶',
+  accountSearch: '搜尋帳戶名稱',
+  accountsSelected: '已選 {count} / {max}',
+  removeAccount: '移除帳戶 #{id}',
+  accountsLoadFailed: '未能載入帳戶清單，已選帳戶維持不變。',
   modelMapping: '模型映射',
   mappingHint: '對文本請求精確匹配模型 ID，使用目標模型路由和計費；請求模型和目標模型都需在分組允許範圍內。未匹配的模型保持原樣，最多添加 100 條。',
   noMappings: '尚未設置映射，請求使用原模型 ID。',
@@ -21,6 +28,6 @@ export default {
   invalidModel: '模型 ID 長度需為 1–200 個 UTF-8 字節，且不含空白或控制字符。',
   duplicateModel: '請求模型“{model}”存在重複映射。',
   tooManyMappings: '最多設置 100 條模型映射。',
-  saved: '密鑰模型與上下文設置已保存',
-  saveFailed: '密鑰模型與上下文設置保存失敗'
+  saved: '已儲存密鑰策略',
+  saveFailed: '未能儲存密鑰策略'
 }

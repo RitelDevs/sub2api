@@ -30,6 +30,7 @@ export interface CodexQuickConfigInput {
   apiKey: string
   baseUrl: string
   platform?: CodexQuickConfigPlatform | null
+  modelCatalogUrl?: string
   modelCatalogContent?: string
   modelCatalogPath?: string
 }
@@ -84,12 +85,16 @@ function encodeUtf16LeBase64(value: string): string {
   return btoa(binary)
 }
 
-export function buildCodexQuickConfigToml(input: CodexQuickConfigInput): string {
+export function buildCodexQuickConfigToml(input: CodexQuickConfigInput, includeLocalCatalogPath = true): string {
   const platform = input.platform || 'openai'
   const model = preferredModels[platform] || preferredModels.openai
   const provider = 'ritel'
   const providerName = 'Ritel.SI API'
-  const catalogLine = input.modelCatalogContent
+  const remoteCatalogUrl = platform === 'openai' && !input.modelCatalogContent ? input.modelCatalogUrl?.trim() : undefined
+  if (remoteCatalogUrl && new URL(remoteCatalogUrl).origin !== new URL(input.baseUrl).origin) {
+    throw new Error('The Codex model catalog must use the same origin as the endpoint')
+  }
+  const catalogLine = input.modelCatalogContent && includeLocalCatalogPath
     ? `model_catalog_json = "${escapeTomlBasicString(input.modelCatalogPath || '~/.codex/codex-models.json')}"\n`
     : ''
 
@@ -104,21 +109,21 @@ ${catalogLine}
 [model_providers.${provider}]
 name = "${escapeTomlBasicString(providerName)}"
 base_url = "${escapeTomlBasicString(normalizeCodexBaseUrl(input.baseUrl))}"
-wire_api = "responses"
+${remoteCatalogUrl ? `model_catalog_url = "${escapeTomlBasicString(remoteCatalogUrl)}"\n` : ''}wire_api = "responses"
 requires_openai_auth = false
 env_key = "RITEL_API_KEY"
 http_headers = { "x-openai-actor-authorization" = "local-image-extension" }
 supports_websockets = ${platform === 'openai'}
 
 [features]
-goals = true
+${remoteCatalogUrl ? 'api_key_model_discovery = true\n' : ''}goals = true
 `
 }
 
 export function buildMacLinuxCodexQuickConfigScript(input: CodexQuickConfigInput): string {
   // The catalog path must be resolved on the target machine, not in the browser.
   const keyPayload = encodeUtf8Base64(input.apiKey)
-  const configPayload = encodeUtf8Base64(buildCodexQuickConfigToml({ ...input, modelCatalogContent: undefined }))
+  const configPayload = encodeUtf8Base64(buildCodexQuickConfigToml(input, false))
   const catalogPayload = input.modelCatalogContent ? encodeUtf8Base64(input.modelCatalogContent) : ''
   const mergeExistingConfig = !input.platform || input.platform === 'openai'
   const mergeBlock = mergeExistingConfig
@@ -243,7 +248,7 @@ mv -f "${'${TMP_FILE}'}" "${'${CONFIG_FILE}'}"
 }
 
 export function buildWindowsCmdCodexQuickConfigScript(input: CodexQuickConfigInput): string {
-  const configPayload = encodeUtf8Base64(buildCodexQuickConfigToml({ ...input, modelCatalogContent: undefined }))
+  const configPayload = encodeUtf8Base64(buildCodexQuickConfigToml(input, false))
   const catalogPayload = input.modelCatalogContent ? encodeUtf8Base64(input.modelCatalogContent) : ''
   const mergeExistingConfig = !input.platform || input.platform === 'openai'
   const mergeBlock = mergeExistingConfig

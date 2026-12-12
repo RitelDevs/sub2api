@@ -124,6 +124,8 @@ export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = {
     "wechat_connect_scopes"
   ],
   "gateway": [
+    "balance_merge_settlement_enabled",
+    "balance_merge_settlement_user_ids",
     "openai_409_omit_encrypted_history_enabled",
     "openai_400_omit_encrypted_history_enabled",
     "prism_browser_base_url",

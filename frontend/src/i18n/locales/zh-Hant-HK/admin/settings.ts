@@ -546,6 +546,16 @@ export default {
         monthly:     '月限額 (USD, 30天滾動)',
         placeholder: '不限',
       },
+      balanceMergeSettlement: {
+        title: '餘額合併結算',
+        description: '個人錢包的普通按 Token 計費用量可分批扣款。各節點約每 5 秒讀取一次後台設定，首次修改前使用 config.yaml。',
+        enabled: '啟用合併結算',
+        enabledHint: '關閉後，新請求會逐筆扣費，後台繼續清算現有帳單。',
+        userIds: '用戶 ID（選填）',
+        userIdsPlaceholder: '留空表示所有用戶',
+        userIdsHint: '啟用時，留空即適用於所有用戶；填寫 ID 則只適用於名單內的用戶。多個 ID 請用逗號或空格分隔。',
+        invalidUserIds: '請輸入正整數 ID，並用逗號或空格分隔；如要套用至所有用戶，請留空。'
+      },
       claudeCode: {
         title: 'Claude Code 設定',
         description: '控制 Claude Code 用戶端訪問要求',

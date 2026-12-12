@@ -114,6 +114,13 @@ export function useRoutePrefetch(router?: Router) {
     }
   }
 
+  function prefetchDestination(event: Event) {
+    const link = event.target instanceof Element ? event.target.closest('a') : null
+    if (!link || link.origin !== window.location.origin || !PREFETCH_ADJACENCY['/dashboard'].includes(link.pathname)) return
+    const load = getComponentImporter(link.pathname)
+    if (load) void prefetchComponent(load)
+  }
+
   /**
    * 取消挂起的预加载任务
    */
@@ -129,6 +136,9 @@ export function useRoutePrefetch(router?: Router) {
    */
   const triggerPrefetch = (route: RouteLocationNormalized): void => {
     cancelPendingPrefetch()
+
+    // The personal dashboard warms links on intent instead of competing with the first chart.
+    if (route.path === '/dashboard') return
 
     const prefetchPaths = getPrefetchPaths(route)
     if (prefetchPaths.length === 0) return
@@ -190,6 +200,7 @@ export function useRoutePrefetch(router?: Router) {
   return {
     prefetchedRoutes: readonly(prefetchedRoutes),
     triggerPrefetch,
+    prefetchDestination,
     cancelPendingPrefetch,
     resetPrefetchState,
     _getPrefetchConfig: getPrefetchConfig,

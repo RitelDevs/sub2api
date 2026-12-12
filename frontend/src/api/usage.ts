@@ -270,6 +270,16 @@ export async function getDashboardStats(config: { signal?: AbortSignal } = {}): 
   return data
 }
 
+export type TodayStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost'>
+
+export async function getDashboardTodayStats(params: { timezone: string }, config: { signal?: AbortSignal } = {}): Promise<TodayStats> {
+  const { data } = await apiClient.get<TodayStats>('/usage/dashboard/stats', {
+    ...config,
+    params: { ...params, scope: 'today' }
+  })
+  return data
+}
+
 /**
  * Get user usage trend data
  * @param params - Query parameters for filtering
@@ -395,6 +405,7 @@ export const usageAPI = {
   getById,
   // Dashboard
   getDashboardStats,
+  getDashboardTodayStats,
   getDashboardTrend,
   getDashboardModels,
   getMyApiKeyDailyUsage,

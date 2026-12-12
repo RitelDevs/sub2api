@@ -14,7 +14,7 @@ const locale = ref('en')
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('vue-i18n', async () => ({ ...(await vi.importActual<typeof import('vue-i18n')>('vue-i18n')), useI18n: () => ({ locale, t: (key: string) => key }) }))
-vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardStats: api.stats, getDashboardTrend: api.trend, query: api.recent, listMyErrorRequests: api.errors } }))
+vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardTodayStats: api.stats, getDashboardTrend: api.trend, query: api.recent, listMyErrorRequests: api.errors } }))
 vi.mock('@/api/keys', () => ({ keysAPI: { list: api.listKeys, create: api.createKey } }))
 vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: api.groups } }))
 vi.mock('@/api/subscriptions', () => ({ getSubscriptionSummary: api.subscriptions }))
@@ -168,6 +168,7 @@ describe('overview quick workflow', () => {
     expect(api.stats).not.toHaveBeenCalled()
     expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.123456')
     await wrapper.get('[data-range="14"]').trigger('click')
+    await flushPromises()
     expect(wrapper.findAll('.positions button')).toHaveLength(14)
     expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.246912')
     expect(wrapper.get('.po-spending-head a').attributes('href')).toBe(`/usage?appearance=prism&view=analysis&start_date=${middle}&end_date=${today}`)
@@ -175,8 +176,8 @@ describe('overview quick workflow', () => {
     expect(wrapper.findAll('.positions button')).toHaveLength(30)
     expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.370368')
     expect(wrapper.get('canvas.trace').element).toBe(canvas)
-    expect(wrapper.findAll('[data-date]')).toHaveLength(90)
-    expect(api.trend).toHaveBeenCalledOnce()
+    expect(wrapper.findAll('[data-date]')).toHaveLength(7)
+    expect(api.trend.mock.calls.map(([params]) => params.start_date)).toEqual([overviewDates(today, 7)[0], first])
     await wrapper.get('.positions button').trigger('click')
     await flushPromises()
     expect(wrapper.vm.$route.query).toMatchObject({ appearance: 'prism', view: 'records', start_date: first, end_date: first })
@@ -209,6 +210,25 @@ describe('overview quick workflow', () => {
       await flushPromises()
       expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('4')
       expect(api.stats).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+  })
+  it('recovers today from a valid late trend when the independent summary fails', async () => {
+    const date = formatLocalDate(new Date())
+    const point = { date, requests: 19, total_tokens: 885, actual_cost: 0.213 }
+    const pending = deferred<{ trend: typeof point[] }>()
+    api.trend.mockReturnValueOnce(pending.promise)
+    api.stats.mockRejectedValueOnce(new Error('timeout'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const wrapper = await render('/dashboard')
+      await vi.dynamicImportSettled()
+      await vi.advanceTimersByTimeAsync(600)
+      expect(api.stats).toHaveBeenCalledOnce()
+      expect(api.stats.mock.calls[0][0]).toMatchObject({ timezone: expect.any(String) })
+      pending.resolve({ trend: [point] })
+      await flushPromises()
+      expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('19')
+      expect(wrapper.find('.po-retry').exists()).toBe(false)
     } finally { vi.useRealTimers() }
   })
   it('rejects a previous user’s late daily response after the account changes', async () => {
@@ -261,7 +281,7 @@ describe('overview quick workflow', () => {
     expect(wrapper.get('.spend-chart').attributes('inert')).toBeDefined()
     expect(wrapper.findAll('.positions button')).toHaveLength(7)
     expect(api.trend.mock.calls.map(([params]) => params.start_date)).toEqual([
-      overviewDates(today, 90)[0], overviewDates(today, 7)[0], overviewDates(today, 30)[0],
+      overviewDates(today, 7)[0], overviewDates(today, 30)[0],
     ])
     pending.resolve({ trend: [] })
     await flushPromises()
@@ -295,12 +315,13 @@ describe('overview quick workflow', () => {
     const wrapper = await render('/dashboard?appearance=prism')
     await vi.waitFor(() => expect(wrapper.find('.po-home').exists()).toBe(true))
     expect(wrapper.findAll('[data-date]')).toHaveLength(0)
-    const seven = wrapper.findAll('.po-switch button').find(button => button.text() === '7 days')!
-    await seven.trigger('click'); await flushPromises()
-    expect(api.trend.mock.calls.map(([params]) => params.start_date)).toEqual([overviewDates(today, 90)[0], overviewDates(today, 7)[0]])
+    const ninety = wrapper.findAll('.po-switch button').find(button => button.text() === '90 days')!
+    await ninety.trigger('click'); await flushPromises()
+    expect(api.trend.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(api.trend.mock.calls.map(([params]) => params.start_date)).toEqual([overviewDates(today, 7)[0], overviewDates(today, 90)[0]])
     expect(api.trend.mock.calls[1][0]).toMatchObject({ end_date: today, granularity: 'day', timezone: expect.any(String) })
     old.resolve({ trend: [{ ...point, requests: 18000 }] }); await flushPromises()
-    expect(wrapper.findAll('[data-date]')).toHaveLength(7)
+    expect(wrapper.findAll('[data-date]')).toHaveLength(90)
     expect(wrapper.get(`[data-date="${today}"]`).attributes('aria-label')).toContain('5 Requests')
     expect(wrapper.get(`[data-date="${today}"]`).attributes('href')).toContain(`start_date=${today}&end_date=${today}`)
     expect(wrapper.get('[data-key="4"]').attributes('href')).toContain('api_key_id=4')
@@ -316,7 +337,7 @@ describe('overview quick workflow', () => {
       expect(wrapper.text()).not.toContain('Wallet balance')
       expect(api.user).not.toHaveBeenCalled()
       await wrapper.get('.po-activity [role="alert"] button').trigger('click'); await flushPromises()
-      expect(wrapper.findAll('[data-level="0"][data-date]')).toHaveLength(90)
+      expect(wrapper.findAll('[data-level="0"][data-date]')).toHaveLength(7)
       expect(wrapper.text()).toContain('No requests in this period.')
     } finally { auth.isSimpleMode = false }
   })
@@ -328,7 +349,7 @@ describe('overview quick workflow', () => {
   ])('renders raw today_actual_cost %s as %s without scaling or grouped-string parsing', async (amount, expected) => {
     api.stats.mockResolvedValue({ ...statistics, today_actual_cost: amount, today_cost: 9876543.21, total_actual_cost: 8765432.1 })
     const wrapper = await render()
-    expect(api.stats).toHaveBeenCalledWith()
+    expect(api.stats).toHaveBeenCalledOnce()
     expect(wrapper.get('[data-test="spending"] .dashboard-spending-value').text()).toBe(expected)
   })
   it('shows the referral invitation only while referrals are enabled', async () => {

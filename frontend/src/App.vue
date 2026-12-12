@@ -6,11 +6,12 @@ function retryAccountCheck() { void refreshCentralAccount().catch(() => { /* Kee
 
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { computed, onMounted, onBeforeUnmount, watch, provide } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, watch, provide } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { usePreferredConsoleDirection } from '@/design/console/appearance'
+import { useConsoleDirection } from '@/design/console/appearance'
 import { defineOptionalEffect } from '@/design/console/prism/optionalEffect'
 import { usePrismPreferences } from '@/design/console/prism/preferences'
+import { prismBackdropKey } from '@/design/console/prism/workspace/navigation'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
@@ -28,12 +29,15 @@ import { applySiteTheme, normalizeSiteTheme, useSiteTheme } from '@/composables/
 
 const { locale } = useI18n()
 const CompanionWorld = defineOptionalEffect(() => import('@/design/console/prism/workspace/CompanionWorld.vue'))
+const PrismSkyline = defineOptionalEffect(() => import('@/design/console/prism/workspace/PrismSkyline.vue'))
+provide(prismBackdropKey, true)
 const { palette, scene } = usePrismPreferences()
 const router = useRouter()
 const route = useRoute()
-const preferredConsole = usePreferredConsoleDirection(route)
+const preferredConsole = useConsoleDirection(route)
 const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
-const showCompanions = computed(() => preferredConsole.value === 'prism' && scene.value === 'full' && !reducedMotion.value)
+const spectrum = computed(() => route.meta.requiresAuth === true && preferredConsole.value === 'prism')
+const showCompanions = computed(() => spectrum.value && scene.value === 'full' && !reducedMotion.value)
 const routeRecoveryCopy = computed(() => {
   if (locale.value === 'zh') return {
     failed: '页面暂时未能加载，当前内容已保留。', retry: '重试打开',
@@ -50,6 +54,45 @@ const routeRecoveryCopy = computed(() => {
 })
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const canTransition = typeof document.startViewTransition === 'function'
+// Keep the current document visible while Vue Router resolves the next route's chunks.
+let pendingView: { to: object; release: () => void } | undefined
+let transition: ReturnType<typeof document.startViewTransition> | undefined
+const removeBeforeResolve = router.beforeResolve((to, from) => {
+  if (!authStore.isAuthenticated || !to.meta.requiresAuth || !from.meta.requiresAuth ||
+      (to.path === from.path && to.query.view === from.query.view) ||
+      reducedMotion.value || scene.value !== 'full' || document.hidden) return
+  transition?.skipTransition()
+  if (!canTransition) return
+  pendingView?.release()
+  return new Promise<void>(resume => {
+    const rendered = new Promise<void>(release => { pendingView = { to, release } })
+    const current = document.startViewTransition(async () => {
+      resume()
+      await rendered
+      await nextTick()
+    })
+    transition = current
+    void current.ready.catch(() => { /* Interrupted by a subsequent navigation. */ })
+    void current.finished.finally(() => {
+      if (transition === current) transition = undefined
+    })
+  })
+})
+const removeAfterEach = router.afterEach((to, from, failure) => {
+  if (pendingView?.to === to) {
+    pendingView.release()
+    pendingView = undefined
+    if (failure) transition?.skipTransition()
+  }
+  if (failure || canTransition || !from.meta.requiresAuth || !to.meta.requiresAuth ||
+      (to.path === from.path && to.query.view === from.query.view) || reducedMotion.value || scene.value !== 'full') return
+  void nextTick(() => document.getElementById('console-main')?.animate?.(
+    [{ opacity: .7, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 180, easing: 'cubic-bezier(.2,.75,.25,1)' }
+  ))
+})
+watch(() => authStore.sessionIdentity, () => transition?.skipTransition(), { flush: 'sync' })
 const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminComplianceStore = useAdminComplianceStore()
@@ -218,6 +261,10 @@ router.afterEach(() => {
 })
 
 onBeforeUnmount(() => {
+  removeBeforeResolve()
+  removeAfterEach()
+  pendingView?.release()
+  transition?.skipTransition()
   document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('admin-compliance-required', onAdminComplianceRequired)
 })
@@ -245,8 +292,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="!centralIdentityChanged">
+  <div v-if="!centralIdentityChanged" class="app-viewport" data-prism-pointer-surface>
     <NavigationProgress />
+    <div v-if="spectrum && scene !== 'eco'" class="app-sky" :data-overview="route.path === '/dashboard'" aria-hidden="true">
+      <PrismSkyline :palette="palette" :scene="scene" />
+    </div>
     <RouterView />
     <CompanionWorld v-if="showCompanions" :page="route.fullPath" :palette="palette" />
     <Toast />
@@ -262,3 +312,25 @@ onMounted(async () => {
     <button type="button" class="btn btn-primary shrink-0" :disabled="routeLoadRetrying" @click="retryRouteLoad(router)">{{ routeLoadFailure.updateAvailable ? routeRecoveryCopy.reload : routeRecoveryCopy.retry }}</button>
   </section>
 </template>
+
+<style>
+.app-viewport { isolation: isolate; }
+.app-sky { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.app-viewport:has(.spectrum-shell) > .app-sky { display: block; }
+.app-viewport:has(.app-sky .prism-skyline) .spectrum-shell.prism-shell.console-frame { background: transparent; }
+.app-sky .prism-skyline.ag-v2-stage { background: var(--background); }
+.app-sky .prism-skyline .ag-v2-ripple-backdrop { opacity: .46; }
+.app-sky[data-overview='true'] .prism-skyline .ag-v2-ripple-backdrop { opacity: 1; }
+.app-sky .ag-cs-ripple-canvas { mask-image: linear-gradient(#000 28%, #000b 45%, #0004 70%, #0002); }
+.app-sky .ag-v2-brand-glow { mask-image: linear-gradient(#000 50%, #0005); }
+.app-sky .ag-v2-brand-glow { opacity: .67; }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .app-viewport .app-sky .ag-v2-ripple-backdrop { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(root) { animation-duration: 210ms; }
+  ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-new(root) { animation: console-arrive 210ms cubic-bezier(.2,.75,.25,1) both; mix-blend-mode: normal; }
+}
+@keyframes console-arrive { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+</style>

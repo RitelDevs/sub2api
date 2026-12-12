@@ -11,7 +11,7 @@ import { i18n } from '@/i18n'
 
 vi.mock('vue-router', async () => ({
   ...(await vi.importActual<typeof import('vue-router')>('vue-router')),
-  useRouter: () => ({ afterEach: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ beforeResolve: () => vi.fn(), afterEach: () => vi.fn(), replace: vi.fn() }),
   useRoute: () => ({ path: '/keys', fullPath: '/keys', meta: {}, params: {}, query: {} })
 }))
 vi.mock('@/api/setup', () => ({ getSetupStatus: async () => ({ needs_setup: true }) }))

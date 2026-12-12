@@ -124,7 +124,8 @@ const emptyImageRecord = (row: UsageLog) => !row.image_count && (
   color: var(--console-muted);
   border: none;
   background: none;
-  font: 400 12px/1.4 var(--ag-v2-font-mono, monospace);
+  font: 400 12px/1.4 var(--ritel-ui, system-ui, sans-serif);
+  font-variant-numeric: lining-nums tabular-nums;
   cursor: pointer;
 }
 .model-name { display: flex; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; color: var(--console-text); font: 500 13px/1.4 var(--console-font); }

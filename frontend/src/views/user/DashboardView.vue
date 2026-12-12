@@ -74,7 +74,10 @@
 <script setup lang="ts">
 import Icon from '@/components/icons/Icon.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { useRouter } from 'vue-router'
+import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { useConsoleDirection } from '@/design/console/appearance'
 import { useI18n } from 'vue-i18n'
 import { browserTimezone } from '@/utils/consoleDisplay'
@@ -91,17 +94,19 @@ import { useOverviewCopy } from '@/components/user/dashboard/overviewCopy'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
 import { recentOverviewRequests, requestLink } from '@/components/user/dashboard/overviewRequests'
 import { userGroupsAPI } from '@/api/groups'
+import PrismOverview from '@/design/console/prism/workspace/PrismOverview.vue'
 import type { ApiKey, Group, UsageLog, UserErrorRequest } from '@/types'
 
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const direction = useConsoleDirection()
+const { prefetchDestination } = useRoutePrefetch(useRouter())
+useEventListener(document, ['pointerover', 'focusin'], prefetchDestination)
 const { locale } = useI18n()
 const isPrism = computed(() => direction.value === 'prism')
-const PrismOverview = defineAsyncComponent(() => import('@/design/console/prism/workspace/PrismOverview.vue'))
-const days = ref<OverviewRange>(90)
+const days = ref<OverviewRange>(7)
 const spendingDays = ref<SpendingRange>(7)
-let requestedDays: OverviewRange = 90
+let requestedDays: OverviewRange = 7
 const endDate = ref(formatLocalDate(new Date()))
 const trend = ref<OverviewTrend[] | null>(null)
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled !== false)
@@ -157,20 +162,29 @@ const prismStates = computed<OverviewStates>(() => {
 })
 let alive = true
 let ownerGeneration = 0
+const requests = new Map<Section, AbortController>()
+function cancelRequests() {
+  for (const request of requests.values()) request.abort()
+  requests.clear()
+}
 
-async function load<T>(section: Section, fetch: () => Promise<T>, accept: (data: T) => void) {
+async function load<T>(section: Section, fetch: (signal: AbortSignal) => Promise<T>, accept: (data: T) => void) {
   const state = states[section]
+  requests.get(section)?.abort()
+  const controller = new AbortController()
+  requests.set(section, controller)
   const generation = ++state.generation
   const owner = ownerGeneration
   state.loading = true
   state.error = false
-  const current = () => alive && owner === ownerGeneration && generation === state.generation
+  const current = () => alive && !controller.signal.aborted && owner === ownerGeneration && generation === state.generation
   try {
-    const data = await fetch()
+    const data = await fetch(controller.signal)
     if (current()) accept(data)
   } catch {
     if (current()) state.error = true
   } finally {
+    if (requests.get(section) === controller) requests.delete(section)
     if (current()) state.loading = false
   }
 }
@@ -181,7 +195,13 @@ function cancelSummaryFallback() {
 }
 function loadStats() {
   cancelSummaryFallback()
-  return load('stats', () => usageAPI.getDashboardStats(), data => { stats.value = data })
+  const timezone = browserTimezone()
+  const today = formatLocalDate(new Date())
+  return load('stats', signal => usageAPI.getDashboardTodayStats({ timezone }, { signal }), data => {
+    if (today !== formatLocalDate(new Date()) || timezone !== browserTimezone()) throw new Error('Day changed')
+    endDate.value = today
+    stats.value = data
+  })
 }
 const loadBalance = () => load('balance', async () => {
   const data = await authStore.refreshUserIfCurrent(authStore.user!.id)
@@ -201,8 +221,9 @@ function loadTrend() {
   endDate.value = today
   requestedDays = days.value < spendingDays.value ? 30 : days.value
   const dates = overviewDates(endDate.value, requestedDays)
-  return load('trend', async () => {
-    const result = await usageAPI.getDashboardTrend({ start_date: dates[0], end_date: today, granularity: 'day', timezone })
+  const owner = ownerGeneration
+  return load('trend', async signal => {
+    const result = await usageAPI.getDashboardTrend({ start_date: dates[0], end_date: today, granularity: 'day', timezone }, { signal })
     if (today !== formatLocalDate(new Date()) || timezone !== browserTimezone() ||
         (result.end_time != null && Date.parse(result.end_time) !== endExclusive) ||
         (result.end_date != null && result.end_date !== today) || (result.granularity != null && result.granularity !== 'day') ||
@@ -212,14 +233,19 @@ function loadTrend() {
     return result.trend
   }, points => {
     trend.value = points
-    if (summaryFallback === undefined) return
+    if (!states.stats.loading && !states.stats.error) return
     const summary = dailySummary(points, today)
-    if (!summary) return void loadStats()
+    if (!summary) {
+      if (summaryFallback !== undefined) void loadStats()
+      return
+    }
     cancelSummaryFallback()
+    requests.get('stats')?.abort()
     stats.value = summary
+    states.stats.error = false
     states.stats.loading = false
   }).then(() => {
-    if (states.trend.error && summaryFallback !== undefined) void loadStats()
+    if (alive && owner === ownerGeneration && states.trend.error && summaryFallback !== undefined) void loadStats()
   })
 }
 function changeSpendingRange(value: SpendingRange) {
@@ -230,7 +256,7 @@ function changeSpendingRange(value: SpendingRange) {
 function changeRange(value: OverviewRange) {
   if (value === days.value || !authStore.user) return
   days.value = value
-  void loadTrend()
+  if (value > requestedDays || states.trend.error || states.trend.loading) void loadTrend()
 }
 const loadRecent = () => load('recent', async () => {
   const [usage, errors] = await Promise.all([
@@ -256,7 +282,8 @@ function refreshAll() {
     states.stats.generation++
     states.stats.loading = true
     states.stats.error = false
-    summaryFallback = setTimeout(loadStats, 1200)
+    requests.get('stats')?.abort()
+    summaryFallback = setTimeout(loadStats, 350)
     void loadTrend()
     states.groups.loading = false
   } else {
@@ -270,6 +297,7 @@ const refreshing = computed(() => sectionNames.some(name => states[name].loading
 const money = (value: number, decimals = 4) => new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value)
 watch([() => authStore.user?.id, () => authStore.sessionIdentity, hideWallet, isPrism], () => {
   ownerGeneration++
+  cancelRequests()
   stats.value = null; balance.value = null; recentKeys.value = []; groups.value = []; recentUsage.value = []; recentErrors.value = []; trend.value = null
   for (const section of sectionNames) { states[section].loading = true; states[section].error = false }
   refreshAll()
@@ -279,7 +307,7 @@ watch(canViewErrors, () => {
   if (authStore.user) void loadRecent()
 })
 onMounted(refreshAll)
-onBeforeUnmount(() => { alive = false; ownerGeneration++; cancelSummaryFallback() })
+onBeforeUnmount(() => { alive = false; ownerGeneration++; cancelSummaryFallback(); cancelRequests() })
 </script>
 
 <style scoped>

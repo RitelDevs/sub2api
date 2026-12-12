@@ -245,7 +245,7 @@ const fieldLabelScope = useFieldLabelId()
 
 import AppHeading from '@/components/common/AppHeading.vue'
 import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange } from '@/utils/dateRange'
-import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref, watch, inject } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { prismUsageText, usagePresets, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
@@ -299,7 +299,7 @@ const { t, locale } = useI18n()
 const sortToolbarTarget = ref<HTMLElement | null>(null)
 const route = inject(routeLocationKey, undefined)
 const router = inject(routerKey, undefined)
-const PrismAnalytics = defineAsyncComponent(() => import('@/design/console/prism/workspace/PrismAnalytics.vue'))
+import PrismAnalytics from '@/design/console/prism/workspace/PrismAnalytics.vue'
 const direction = useConsoleDirection(route)
 const isPrism = computed(() => direction.value === 'prism')
 const authStore = useAuthStore()

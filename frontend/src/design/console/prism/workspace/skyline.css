@@ -8,6 +8,11 @@
   pointer-events: none;
 }
 .prism-skyline > .ag-v2-ripple-backdrop { inset: 0; }
+.prism-skyline.ag-v2-stage[data-theme='dark'] { --ag-v2-ripple-ink: rgb(205, 211, 228); }
+.prism-skyline.ag-v2-stage[data-theme='dark'][data-palette='warm'] { --ag-v2-ripple-ink: rgb(229, 219, 202); }
+.prism-skyline.ag-v2-stage .ag-v2-ripple-backdrop {
+  mask-image: radial-gradient(ellipse 50% 62% at 50% 44%, #0006, #000b 55%, #000 96%);
+}
 @media (forced-colors: active) {
   .prism-skyline > .ag-v2-ripple-backdrop { opacity: 0; }
 }

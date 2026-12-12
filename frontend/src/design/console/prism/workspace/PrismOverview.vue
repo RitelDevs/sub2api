@@ -18,7 +18,7 @@
               :href="metric.href"
             >
               <span>{{ metric.label }} <small v-if="metric.id === 'wallet'">USD</small><Icon v-if="metric.href" name="chevronRight" size="xs" /></span>
-              <strong :style="{ '--digits': metric.value.length }"><template v-if="metric.id === 'wallet' && metric.value.startsWith('$')"><i>$</i>{{ metric.value.slice(1) }}</template><template v-else>{{ metric.value }}</template></strong>
+              <strong class="ritel-number-display" :style="{ '--digits': metric.value.length }"><template v-if="metric.id === 'wallet' && metric.value.startsWith('$')"><i>$</i>{{ metric.value.slice(1) }}</template><template v-else>{{ metric.value }}</template></strong>
             </component>
           </div>
           <div v-if="statsError || balanceError" class="po-retry" role="alert">{{ copy.error }} <button type="button" @click="emit('refresh')">{{ copy.retry }}</button></div>
@@ -77,7 +77,7 @@
               </header>
               <p v-if="trendState !== 'ready'" class="po-notice" :role="trendState === 'error' ? 'alert' : 'status'">{{ stateText(trendState) }} <button v-if="trendState === 'error'" type="button" @click="retryTrend">{{ copy.retry }}</button></p>
               <div v-else class="ag-v2-heat-wrap">
-                <div class="ag-v2-heat-grid" :aria-label="copy.activity" @mouseleave="hovered = ''">
+                <div class="ag-v2-heat-grid" :data-days="days" :aria-label="copy.activity" @mouseleave="hovered = ''">
                   <span v-for="n in leadingCells" :key="`before-${n}`" class="ag-v2-heat-cell po-outside" aria-hidden="true" />
                   <a v-for="(day, index) in calendar" :key="day.date" class="ag-v2-heat-cell" :href="dateLink(day.date)" :aria-label="dayLabel(day)" :title="dayLabel(day)" :data-date="day.date" :data-level="intensity(day.requests)" :tabindex="day.date === cursor ? 0 : -1" @focus="cursor = day.date; hovered = day.date" @blur="hovered = ''" @mouseenter="hovered = day.date" @keydown="moveFocus($event, index)" />
                   <span v-for="n in trailingCells" :key="`after-${n}`" class="ag-v2-heat-cell po-outside" aria-hidden="true" />
@@ -184,8 +184,8 @@ const spending = computed<SpendingSeries | undefined>(previous => {
   const points = daily.map(day => ({ date: day.date, cost: day.actual_cost }))
   return { points, total: points.reduce((sum, point) => sum + point.cost, 0) }
 })
-const trailingCells = computed(() => (7 - localDay(end.value).getDay()) % 7)
-const leadingCells = computed(() => 26 * 7 - props.days - trailingCells.value)
+const trailingCells = computed(() => props.days === 7 ? 0 : (7 - localDay(end.value).getDay()) % 7)
+const leadingCells = computed(() => (7 - (props.days + trailingCells.value) % 7) % 7)
 const totals = computed(() => calendar.value.reduce((sum, point) => ({ active: sum.active + Number(point.requests > 0), requests: sum.requests + point.requests, tokens: sum.tokens + point.total_tokens, max: Math.max(sum.max, point.requests) }), { active: 0, requests: 0, tokens: 0, max: 0 }))
 const intensity = (value: number) => value === 0 ? 0 : Math.min(5, Math.ceil(5 * Math.log1p(value) / Math.log1p(Math.max(totals.value.max, 1))))
 const dayLabel = (point: OverviewTrend) => `${point.date} · ${fullNumber.value.format(point.requests)} ${copy.value.request} · ${fullNumber.value.format(point.total_tokens)} ${copy.value.tokens}`
@@ -203,7 +203,8 @@ function inspectDay(date: string) {
 }
 const oneKeyLink = (id: number) => props.keyHref?.(id) ?? `/usage?appearance=prism&view=records&api_key_id=${id}`
 function moveFocus(event: KeyboardEvent, index: number) {
-  const change: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1, Home: -index, End: props.days - index - 1 }
+  const step = props.days === 7 ? 1 : 7
+  const change: Record<string, number> = { ArrowLeft: -step, ArrowRight: step, ArrowUp: -1, ArrowDown: 1, Home: -index, End: props.days - index - 1 }
   if (!(event.key in change)) return
   event.preventDefault()
   const next = calendar.value[Math.min(props.days - 1, Math.max(0, index + change[event.key]))].date
@@ -253,7 +254,7 @@ const metrics = computed(() => {
   margin: 0 auto 32px;
   color: var(--foreground, var(--console-text));
   --po-sans: var(--console-font, var(--ag-v2-font-sans, system-ui));
-  --po-mono: var(--ag-v2-font-mono, ui-monospace, monospace);
+  --po-numbers: var(--ritel-ui, system-ui, sans-serif);
   --po-motion: var(--prism-spring-ease, cubic-bezier(.2, .92, .25, 1));
 }
 .po-home .po-stack { max-width: 100%; transform: none; gap: 0; }
@@ -270,15 +271,19 @@ const metrics = computed(() => {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
-  font: 400 38px/1.25 'Cormorant Garamond', 'I.MingCP', 'Songti SC', 'STSong', serif;
+  font: 400 38px/1.25 var(--ritel-display, Georgia, serif);
   letter-spacing: 0;
 }
-.po-home h1 span { font-size: 1.13em; }
+.po-home h1 span { display: inline-block; max-width: 100%; vertical-align: baseline; font-size: 1.13em; }
 .po-home .ag-v2-greeting-row + :not(.po-priorities) { margin-top: 18px; }
 .po-home h2, .po-home p, .po-home ul { margin: 0; }
 .po-home h2 { font: 550 17px/1.4 var(--po-sans); }
 .po-home .ag-v2-bento-head { flex-wrap: wrap; }
 .po-home .po-outside { opacity: .42; pointer-events: none; }
+.po-home .ag-v2-heat-grid { grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); }
+.po-home .ag-v2-heat-grid[data-days='7'] { grid-template-rows: auto; gap: 6px; }
+.po-home .ag-v2-heat-grid .ag-v2-heat-cell { aspect-ratio: auto; height: 15px; }
+.po-home .ag-v2-heat-grid[data-days='7'] .ag-v2-heat-cell { height: 28px; }
 .po-home .ag-v2-heat-cell:focus-visible { z-index: 3; outline: 2px solid var(--foreground); outline-offset: 1px; }
 .po-home a:focus-visible, .po-home button:focus-visible, .po-home select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .po-lower, .po-activity {
@@ -304,7 +309,7 @@ const metrics = computed(() => {
 .po-key-row { display: flex; align-items: center; gap: 9px; min-width: 0; font: 500 13px/1.5 var(--po-sans); }
 .po-key-row svg { color: var(--bar); flex: none; }
 .po-key-row > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.po-key-row strong { margin-inline-start: auto; font: 500 12px var(--po-mono); white-space: nowrap; }
+.po-key-row strong { margin-inline-start: auto; font: 500 12px var(--po-numbers); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
 .po-track, .po-track span { display: block; height: 4px; border-radius: 2px; }
 .po-track { background: var(--console-line); }
 .po-track span { transform-origin: left; background: linear-gradient(90deg, color-mix(in srgb, var(--bar) 55%, transparent), var(--bar)); }
@@ -323,7 +328,6 @@ const metrics = computed(() => {
 .po-priorities :deep(.spectrum-body) {
   padding: 30px 0 12px;
   --po-inset: 34px;
-  --mono: var(--ag-v2-font-mono, monospace);
   --ink: var(--foreground, var(--console-text));
   --muted: var(--muted-foreground, var(--console-muted));
   --line: var(--border-etched, var(--console-line));
@@ -351,19 +355,20 @@ const metrics = computed(() => {
 .po-metrics > * + * { padding: 2px 9px 2px clamp(22px, 3.5cqi, 50px); border-inline-start: 1px solid var(--console-line); }
 .po-metrics [data-summary='wallet'] { --metric-size: 60px; padding-inline-end: 12px; }
 .po-metrics span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--secondary-foreground); font: 500 13px/1.45 var(--po-sans); }
-.po-metrics small { font: 11px var(--po-mono); color: var(--muted-foreground); }
+.po-metrics small { font: 11px var(--po-numbers); color: var(--muted-foreground); }
 .po-metrics strong {
   white-space: nowrap;
-  font: 500 min(var(--metric-size), calc(156cqi / var(--digits))) / 1.12 var(--po-sans);
-  font-variant-numeric: tabular-nums;
+  font: 500 min(var(--metric-size), calc(156cqi / var(--digits))) / 1.12 var(--ritel-display, Georgia, serif);
+  font-variant-numeric: lining-nums proportional-nums;
+  letter-spacing: 0;
 }
-.po-metrics [data-summary='wallet'] strong { line-height: 1; font-weight: 450; }
+.po-metrics [data-summary='wallet'] strong { line-height: 1; }
 .po-metrics i { font-style: normal; font-size: .65em; vertical-align: 13%; margin-inline-end: 4px; color: var(--secondary-foreground); }
 .po-retry { padding: 0 var(--po-inset) 12px; }
 .po-spending-head, .po-spending-head a { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 .po-spending-head { justify-content: space-between; padding-inline: var(--po-inset); }
 .po-spending-head a { font: 500 14px/1.45 var(--po-sans); color: inherit; text-decoration: none; min-height: 36px; }
-.po-spending-head strong { font: 500 14px var(--po-mono); color: var(--secondary-foreground); min-width: 7ch; white-space: nowrap; }
+.po-spending-head strong { font: 500 14px var(--po-numbers); font-variant-numeric: lining-nums tabular-nums; color: var(--secondary-foreground); min-width: 7ch; white-space: nowrap; }
 .po-spending .po-notice { min-height: calc(var(--spectrum-height) + 32px); display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px; padding-inline: var(--po-inset); }
 .po-spending .spend-chart[inert] { opacity: .35; }
 .po-records { display: block; margin-left: auto; font-size: 13px; }
@@ -408,7 +413,7 @@ const metrics = computed(() => {
   .po-metrics:has(.po-long:not([data-summary='wallet'])) [data-summary='cost'] { grid-column: 1 / -1; }
 }
 @container overview (max-width: 340px) {
-  .po-home .ag-v2-greeting-row h1 { font-size: 25px; }
+  .po-home .ag-v2-greeting-row h1 { font-size: 22px; text-wrap: balance; }
   .po-priorities :deep(.spectrum-body) { --po-inset: 13px; }
   .po-metrics > * { --metric-size: 16px; }
   .po-metrics [data-summary='wallet'] { --metric-size: 40px; }

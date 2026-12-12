@@ -14,10 +14,10 @@
       @error="failedLogo = customLogo"
     />
     <span v-else class="ritel-lockup-icon ritel-lockup-shape" :style="{ '--lockup-mask': markMask }" />
-    <template v-if="!compact">
-      <span v-if="parts.brand" class="ritel-lockup-word ritel-lockup-shape" :style="{ '--lockup-mask': wordMask }" />
-      <span v-if="parts.suffix" class="ritel-lockup-suffix">{{ parts.suffix.trim() }}</span>
-    </template>
+    <span v-if="!compact" class="ritel-lockup-name">
+      <span v-if="parts.brand" class="ritel-lockup-word ritel-brand-mark">{{ parts.brand }}</span>
+      <span v-if="parts.suffix" class="ritel-lockup-suffix ritel-brand-suffix">{{ parts.suffix }}</span>
+    </span>
   </span>
 </template>
 
@@ -26,7 +26,6 @@ import { computed, ref } from 'vue'
 import { BRAND_LOGO, BRAND_NAME, splitBrandName } from '@/utils/branding'
 import mark from '../../../public/brand/assets/ritel-r.svg?inline'
 import darkMark from '../../../public/brand/assets/ritel-r-dark.svg?inline'
-import wordmark from '../../../public/brand/assets/ritel-wordmark-cinzel.svg?inline'
 
 const props = defineProps<{ name?: string; logo?: string; compact?: boolean }>()
 const label = computed(() => props.name?.trim() || BRAND_NAME)
@@ -35,18 +34,18 @@ const brandMarks = [mark, darkMark, BRAND_LOGO, '/brand/ritel-r.svg', '/brand/as
 const customLogo = computed(() => props.logo && !brandMarks.includes(props.logo) ? props.logo : '')
 const failedLogo = ref('')
 const markMask = `url("${mark}")`
-const wordMask = `url("${wordmark}")`
 </script>
 
 <style scoped>
 :where(.ritel-lockup) {
   display: inline-flex;
+  container-type: inline-size;
   align-items: center;
   vertical-align: middle;
   width: 130px;
   max-width: 100%;
   min-width: 0;
-  gap: 6%;
+  gap: 5%;
   color: inherit;
 }
 .ritel-lockup-icon {
@@ -55,9 +54,14 @@ const wordMask = `url("${wordmark}")`
   aspect-ratio: 860 / 680;
   object-fit: contain;
 }
-.ritel-lockup-word {
-  width: 72%;
-  aspect-ratio: 3665 / 860;
+.ritel-lockup-name {
+  font: 400 min(20px, 16cqi)/1.2 var(--ritel-heading, Cinzel, Georgia, serif);
+  font-synthesis: none;
+  letter-spacing: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ritel-lockup-shape {
   background: currentColor;
@@ -71,20 +75,19 @@ const wordMask = `url("${wordmark}")`
   width: 100%;
 }
 .ritel-lockup-named {
-  width: auto;
-  gap: 7px;
+  width: 162px;
+  gap: 4%;
 }
 .ritel-lockup-named .ritel-lockup-icon {
-  width: 25px;
+  width: 17%;
 }
-.ritel-lockup-named .ritel-lockup-word {
-  width: 84px;
-  flex: none;
+.ritel-lockup-named .ritel-lockup-name {
+  font-size: min(20px, 12.8cqi);
 }
 .ritel-lockup-suffix {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-family: var(--ritel-display, 'Cormorant Garamond', Georgia, serif);
+  font-size: 1.12em;
+  font-weight: 600;
 }
 @media (forced-colors: active) {
   .ritel-lockup-shape {

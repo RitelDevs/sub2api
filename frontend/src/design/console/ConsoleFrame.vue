@@ -1,12 +1,13 @@
 <template>
-  <PrismShell v-if="direction === 'prism'" :items="items" :lookup="lookup" :active-id="activeId" :brand-label="brandLabel" :brand-logo="brandLogo" :home-href="homeHref" :nav-label="navLabel" :menu-label="menuLabel" :spectrum="spectrum" :menu-expanded="menuExpanded" :menu-controls="menuControls" @navigate="emit('navigate', $event)" @menu="emit('menu')">
+  <PrismShell v-if="direction === 'prism'" :items="items" :lookup="lookup" :active-id="activeId" :brand-label="brandLabel" :brand-logo="brandLogo" :home-href="homeHref" :nav-label="navLabel" :spectrum="spectrum" @navigate="emit('navigate', $event)">
+    <template v-if="$slots.navigation" #navigation><slot name="navigation" /></template>
     <template v-if="$slots.tools" #tools><slot name="tools" /></template>
     <template v-if="$slots.activity" #activity><slot name="activity" /></template>
     <slot />
   </PrismShell>
   <div v-else class="console-frame" :data-direction="direction" :data-navigation="usesFloatingConsole(direction) ? 'floating' : undefined">
     <div class="console-atmosphere" aria-hidden="true" />
-    <div class="console-layout" :data-has-tools="$slots.tools ? '' : undefined">
+    <div class="console-layout" :class="{ 'console-layout-top': $slots.navigation }" :data-has-tools="$slots.tools ? '' : undefined">
       <header class="console-chrome">
         <div class="console-identity">
           <component :is="homeHref ? 'a' : 'span'" class="console-brand" :href="homeHref">
@@ -18,7 +19,8 @@
           </component>
         </div>
 
-        <nav v-if="items.length" ref="navigation" class="console-navigation" :aria-label="navLabel">
+        <slot v-if="$slots.navigation" name="navigation" />
+        <nav v-else-if="items.length" ref="navigation" class="console-navigation" :aria-label="navLabel">
           <div ref="track" class="console-nav-track">
             <span ref="marker" class="console-nav-marker" aria-hidden="true" />
             <component
@@ -52,15 +54,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, provide, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, provide, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { ConsoleDestination, ConsoleDirection } from './appearance'
 import { splitBrandName } from '@/utils/branding'
 import { consoleAppearanceKey, usesFloatingConsole } from './appearance'
 import { providePrismWallpaper } from './prism/wallpaper'
+import PrismShell from './prism/workspace/PrismShell.vue'
 import './materials.css'
 
-const PrismShell = defineAsyncComponent(() => import('./prism/workspace/PrismShell.vue'))
 providePrismWallpaper()
 
 const props = withDefaults(defineProps<{
@@ -126,13 +128,16 @@ function queueMarker() {
   if (frame === undefined) frame = window.requestAnimationFrame(placeMarker)
 }
 
-watch([() => props.direction, () => props.items, () => props.activeId], queueMarker, { deep: true, flush: 'post' })
+watch([() => props.direction, () => props.items, () => props.activeId], () => {
+  if (navigation.value) queueMarker()
+}, { flush: 'post' })
 watch([navigation, track], ([bar, links]) => {
   observer?.disconnect()
   if (bar && links) { observer?.observe(bar); observer?.observe(links); queueMarker() }
 }, { flush: 'post' })
 
 onMounted(() => {
+  if (!navigation.value) return
   if (typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(queueMarker)
     if (navigation.value) observer.observe(navigation.value)
@@ -150,3 +155,26 @@ onBeforeUnmount(() => {
   if (frame !== undefined) window.cancelAnimationFrame(frame)
 })
 </script>
+
+<style scoped>
+.console-frame .console-layout.console-layout-top {
+  display: block;
+}
+.console-layout-top .console-chrome {
+  position: relative;
+  z-index: 40;
+  display: grid;
+  align-items: center;
+  grid-template-areas: 'brand nav tools' 'activity activity activity';
+  grid-template-columns: minmax(110px, 162px) minmax(0, 1fr) auto;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.console-frame .console-layout.console-layout-top::before { display: none; }
+@media (max-width: 1000px) {
+  .console-layout-top .console-chrome {
+    grid-template-areas: 'brand tools' 'nav nav' 'activity activity';
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+</style>

@@ -594,6 +594,22 @@ func (h *UsageHandler) DashboardStats(c *gin.Context) {
 	}
 
 	ctx := timezone.WithUserDay(c.Request.Context(), c.Query("timezone"))
+	if c.Query("scope") == "today" {
+		// The overview needs just this local day, even when the user's lifetime
+		// totals and platform breakdown would exceed the query budget.
+		start, end := timezone.DayRange(ctx)
+		stats, err := h.usageService.GetStatsByUser(ctx, subject.UserID, start, end)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, gin.H{
+			"today_requests":    stats.TotalRequests,
+			"today_tokens":      stats.TotalTokens,
+			"today_actual_cost": stats.TotalActualCost,
+		})
+		return
+	}
 	stats, err := h.usageService.GetUserDashboardStats(ctx, subject.UserID)
 	if err != nil {
 		response.ErrorFrom(c, err)

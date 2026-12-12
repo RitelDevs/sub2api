@@ -2,6 +2,7 @@ import { computed, type ComputedRef, type InjectionKey } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { buildFeatureSearchEntries, searchFeatures } from '@/utils/featureSearch'
 import type { ConsoleDestination } from '../../appearance'
+import type { ConsoleSection } from '@/navigation/consoleNavigation'
 
 export interface PrismNavigation {
   items: ComputedRef<readonly ConsoleDestination[]>
@@ -9,6 +10,8 @@ export interface PrismNavigation {
   navigate: (id: string) => void
 }
 export const prismNavigationKey: InjectionKey<PrismNavigation> = Symbol('prism-navigation')
+export const prismLookupKey: InjectionKey<PrismNavigation['lookup']> = Symbol('prism-lookup')
+export const prismBackdropKey: InjectionKey<boolean> = Symbol('prism-backdrop')
 
 export function searchPrismPages(items: readonly ConsoleDestination[], query: string) {
   if (!query.trim()) return items
@@ -104,7 +107,7 @@ export function usePrismLabels() {
   )
 }
 
-// Only entries already present in the role-filtered navigation are exposed in the rail.
+// Shortcuts are a subset of the role-filtered navigation, including the query-specific usage views.
 export const prismPages = [
   { path: '/dashboard', id: 'overview', title: 'overview', icon: 'grid' },
   { path: '/usage?view=analysis', id: 'analytics', title: 'analytics', icon: 'chart' },
@@ -114,6 +117,11 @@ export const prismPages = [
   { path: '/admin/usage', id: 'admin-records', title: 'record', icon: 'document' },
   { path: '/admin/accounts', id: 'accounts', title: 'accounts', icon: 'server' },
 ] as const
+
+export function authorizedPrismPages(sections: readonly ConsoleSection[]) {
+  const paths = new Set(sections.flatMap(section => section.tabs.flatMap(tab => tab.matches)))
+  return prismPages.filter(page => paths.has(page.path))
+}
 
 export function supportsPrismPath(path: string) {
   return prismPages.some((page) => page.path.split('?')[0] === path.split('?')[0])

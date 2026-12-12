@@ -1,15 +1,14 @@
 <template>
   <div>
-    <a href="#console-main" class="console-skip" :inert="app.mobileOpen || undefined" @click.prevent="focusMain">{{ skipLabel }}</a>
-    <AppSidebar :prism="direction === 'prism'" />
+    <a href="#console-main" class="console-skip" @click.prevent="focusMain">{{ skipLabel }}</a>
     <ConsoleFrame
-      :direction="direction" :items="destinations" :lookup="lookup" :active-id="currentId"
+      :direction="direction" :items="destinations" :active-id="currentId"
       :brand-label="app.siteName || BRAND_NAME" :brand-logo="brandLogo" :home-href="homeHref"
-      :nav-label="navText.navigation" :menu-label="t('common.toggleMenu')" :inert="app.mobileOpen || undefined"
-      :menu-expanded="app.mobileOpen" menu-controls="console-sidebar"
+      :nav-label="navText.navigation"
       :spectrum="workspace === 'personal' && direction === 'prism'"
-      @navigate="navigate" @menu="app.setMobileOpen(true)"
+      @navigate="navigate"
     >
+      <template #navigation><ConsoleWorkspaceMenu :direction="direction" /></template>
       <template #tools>
         <div class="material-utilities">
           <ConsoleUtilities :compact="usesFloatingConsole(direction)" :show-search="direction !== 'prism'">
@@ -31,7 +30,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
@@ -42,12 +41,12 @@ import { withSettingsSearch } from '@/utils/settingsSearch'
 import { BRAND_LOGO, BRAND_NAME } from '@/utils/branding'
 import { sanitizeUrl } from '@/utils/url'
 import { usesFloatingConsole, consoleAppearanceLocation, consoleAppearanceText, switchConsole, type ConsoleDestination, type ConsoleDirection } from '@/design/console/appearance'
-import { prismPages, usePrismLabels } from '@/design/console/prism/workspace/navigation'
+import { authorizedPrismPages, prismLookupKey, usePrismLabels } from '@/design/console/prism/workspace/navigation'
 import { usageViewForQuery } from '@/views/user/usageLocation'
 import AppearancePicker from '@/design/console/AppearancePicker.vue'
 import ConsoleFrame from '@/design/console/ConsoleFrame.vue'
 import '@/design/console/overlays.css'
-import AppSidebar from './AppSidebar.vue'
+import ConsoleWorkspaceMenu from './ConsoleWorkspaceMenu.vue'
 import ConsolePageTitle from './ConsolePageTitle.vue'
 import ConsoleUtilities from './ConsoleUtilities.vue'
 
@@ -67,10 +66,7 @@ const sectionDestinations = computed<ConsoleDestination[]>(() => sections.value.
 })))
 
 const prismCopy = usePrismLabels()
-const permittedPrismPages = computed(() => {
-  const tabs = new Set(sections.value.flatMap(section => section.tabs.flatMap(tab => tab.matches)))
-  return prismPages.filter(page => tabs.has(page.path))
-})
+const permittedPrismPages = computed(() => authorizedPrismPages(sections.value))
 function prismLocation(path:string) {
   const target = router.resolve(path)
   const query = { ...target.query }
@@ -96,6 +92,7 @@ const lookup = computed<ConsoleDestination[]>(() => {
     return { id: `route:${path}`, label, icon: icons.get(path) ?? icons.get(path.split('?')[0]), keywords }
   })
 })
+provide(prismLookupKey, lookup)
 const currentId = computed(() => {
   if (props.direction !== 'prism') return activeLocation.value?.section.key ?? ''
   if (route.path === '/usage') {

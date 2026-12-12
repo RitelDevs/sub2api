@@ -104,22 +104,22 @@
 .optics-scale { position: absolute; inset: 6px 0 7px 49px; }
 .optics-scale > span { position: absolute; display: flex; align-items: center; gap: 4px; transform: translateY(-50%); color: var(--vial-muted); }
 .optics-scale i { display: inline-block; width: 6px; height: 1px; background: currentColor; opacity: .8; }
-.optics-scale b { font: 450 9px/1.1 var(--ritel-mono, ui-monospace, monospace); }
+.optics-scale b { font: 450 9px/1.1 var(--ritel-ui, system-ui, sans-serif); font-variant-numeric: lining-nums tabular-nums; }
 .optics-scale .optics-minor-tick i { width: 3px; opacity: .5; }
 .optics-summary { display: grid; align-content: center; justify-items: start; min-width: 0; }
 .optics-label { font: 600 .82rem/1.5 var(--console-font, var(--ritel-ui, system-ui, sans-serif)); color: var(--vial-ink); overflow-wrap: anywhere; }
 .optics-reading { display: block; min-width: 0; max-width: 100%; margin: 2px 0 6px; }
-.optics-digits { font: 500 clamp(28px, 2.15vw, 37px)/1.15 var(--ritel-mono, 'SFMono-Regular', monospace); letter-spacing: -.045em; overflow-wrap: anywhere; }
+.optics-digits { font: 500 36px/1.15 var(--ritel-display, Georgia, serif); font-variant-numeric: lining-nums proportional-nums; letter-spacing: 0; overflow-wrap: anywhere; }
 .optics-digits small { margin-inline-start: 2px; font-size: .48em; letter-spacing: 0; }
 .optics-unlimited { font: 600 clamp(19px, 1.6vw, 23px)/1.4 var(--console-font, var(--ritel-ui, system-ui, sans-serif)); overflow-wrap: anywhere; }
-.optics-caption { min-width: 0; max-width: 100%; color: var(--vial-muted); font: 450 .76rem/1.5 var(--ritel-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.optics-caption { min-width: 0; max-width: 100%; color: var(--vial-muted); font: 450 .76rem/1.5 var(--ritel-ui, system-ui, sans-serif); font-variant-numeric: lining-nums tabular-nums; overflow-wrap: anywhere; }
 .optics-link { display: inline-flex; align-items: center; gap: 5px; color: var(--vial-ink); margin-top: 12px; font: 500 .76rem/1.4 var(--console-font, var(--ritel-ui, system-ui, sans-serif)); }
 .optics-link svg { width: 12px; height: 12px; stroke-width: 1.7; }
 .optics-face[aria-expanded="true"] .optics-link svg { transform: rotate(180deg); }
 .optics-details { color: var(--vial-ink); padding: 12px clamp(13px, 5%, 25px) 15px; border-top: 1px solid var(--vial-line); }
 .optics-details dl { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); gap: 7px 12px; margin: 0; }
 .optics-details dt { color: var(--vial-muted); font-size: .78rem; line-height: 1.5; overflow-wrap: anywhere; }
-.optics-details dd { text-align: end; margin: 0; overflow-wrap: anywhere; font: 500 .78rem/1.5 var(--ritel-mono, ui-monospace, monospace); }
+.optics-details dd { text-align: end; margin: 0; overflow-wrap: anywhere; font: 500 .78rem/1.5 var(--ritel-ui, system-ui, sans-serif); font-variant-numeric: lining-nums tabular-nums; }
 .optics-details dd.optics-subject { font-family: var(--console-font, var(--ritel-ui, system-ui, sans-serif)); }
 .optics-details > :not(dl) { margin-top: 10px; }
 .optics-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -2,12 +2,45 @@ import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
 import { resolve } from 'path'
-import { readdirSync, unlinkSync } from 'node:fs'
+import { readdirSync, readFileSync, unlinkSync } from 'node:fs'
+import postcss from 'postcss'
 
 import { validateAccountOrigin } from './src/utils/accountOrigin'
 
 import { injectBranding } from './build/firstPaintBranding'
 
+/** Bundle the shared brand rules with the console's Latin faces. CJK text uses
+ * the device's fonts instead of loading character shards for every label. */
+function consoleBrand(): Plugin {
+  const entry = '/ritel-brand.css'
+  return {
+    name: 'ritel-console-brand',
+    resolveId(id) {
+      if (id.split('?', 1)[0] === entry) return id
+    },
+    load(id) {
+      if (id.split('?', 1)[0] !== entry) return
+      const readBrand = (name: string) => {
+        const file = resolve(__dirname, 'public/brand', name)
+        this.addWatchFile(file)
+        return postcss.parse(readFileSync(file, 'utf8'), { from: file })
+      }
+      const brand = readBrand('brand.css')
+      brand.walkAtRules('import', rule => { rule.remove() })
+      const fonts = readBrand('fonts.css')
+      fonts.walkAtRules('font-face', face => {
+        face.walkDecls('src', src => {
+          if (/\/fonts\/(?:cinzel|cormorantgaramond|ibmplexsans|ibmplexmono)\//.test(src.value)) {
+            src.value = src.value.replace('./fonts/', '/brand/fonts/')
+          } else {
+            face.remove()
+          }
+        })
+      })
+      return fonts.append(readBrand('typography.css'), brand).toString()
+    },
+  }
+}
 
 /** Original TTFs remain recovery inputs in source, outside the shipped runtime. */
 function shipWoff2Only(): Plugin {
@@ -70,6 +103,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      consoleBrand(),
       shipWoff2Only(),
       checker({
         vueTsc: true,

@@ -95,7 +95,7 @@ const entries = computed(() => buildFeatureSearchEntries(withSettingsSearch(prop
   const meta = router.resolve(path).meta
   return [meta.title, meta.titleKey ? t(meta.titleKey) : ''].filter(Boolean).join(' ')
 }))
-const results = computed(() => searchFeatures(entries.value, query.value))
+const results = computed(() => show.value ? searchFeatures(entries.value, query.value) : [])
 watch(results, () => { selectedIndex.value = 0 })
 
 async function open() {

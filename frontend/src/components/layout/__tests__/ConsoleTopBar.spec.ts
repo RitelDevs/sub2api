@@ -16,7 +16,10 @@ const nav = {
 }
 vi.mock('@/stores', () => ({ useAppStore: () => app, useAuthStore: () => auth }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale }) }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ currentRoute: ref({ fullPath: '/dashboard' }), push: vi.fn() }) }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ path: '/dashboard', fullPath: '/dashboard', query: {} }),
+  useRouter: () => ({ currentRoute: ref({ fullPath: '/dashboard' }), push: vi.fn() }),
+}))
 vi.mock('@/navigation/useConsoleNavSource', () => ({ useConsoleNav: () => nav }))
 vi.mock('@/utils/featureFlags', () => ({ FeatureFlags: { subscription: {} }, isFeatureFlagEnabled: () => false }))
 vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<span />' } }))
@@ -29,23 +32,27 @@ let wrapper: VueWrapper
 beforeEach(() => { app.siteName = 'Ritel.SI API'; app.mobileOpen = false; app.toggleMobileSidebar.mockClear(); auth.logout.mockClear(); locale.value = 'en'; auth.isObserver = false; app.backendModeEnabled = false; auth.user.frozen_balance = 5; nav.canPurchase.value = true; section.badge = () => 3 })
 afterEach(() => { wrapper?.unmount() })
 function mountBar(guard?: () => Promise<boolean>) {
-  wrapper = shallowMount(ConsoleTopBar, { attachTo: document.body, global: { provide: guard ? { [SETTINGS_LEAVE_GUARD as symbol]: guard } : {}, stubs: { ConsoleUtilities: false, transition: false, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+  wrapper = shallowMount(ConsoleTopBar, { attachTo: document.body, global: {
+    provide: guard ? { [SETTINGS_LEAVE_GUARD as symbol]: guard } : {},
+    stubs: { ConsoleUtilities: false, ConsoleWorkspaceMenu: false, RitelLockup: false, transition: false,
+      RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
+  } })
   return wrapper
 }
 describe('console configured title', () => {
   it('renders and reactively updates the saved site name and accessible label', async () => {
     const view = mountBar()
-    expect(view.get('.console-wordmark-name').text()).toBe('Ritel.SI API')
+    expect(view.get('.ritel-lockup-name').text()).toBe('Ritel.SI API')
     expect(view.get('.console-wordmark').attributes('aria-label')).toBe('Ritel.SI API')
     app.siteName = 'Updated API Console'
     await nextTick()
-    expect(view.get('.console-wordmark-name').text()).toBe('Updated API Console')
+    expect(view.get('.ritel-lockup-name').text()).toBe('Updated API Console')
     expect(view.get('.console-wordmark').attributes('aria-label')).toBe('Updated API Console')
   })
 
   it('uses the family brand when no site name is configured', () => {
     app.siteName = ''
-    expect(mountBar().get('.console-wordmark-name').text()).toBe('Ritel.SI')
+    expect(mountBar().get('.ritel-lockup-name').text()).toBe('Ritel.SI')
   })
 })
 
@@ -68,14 +75,18 @@ describe('console utility access and balance semantics', () => {
     expect(view.find('feature-search-stub').exists()).toBe(true)
     expect(view.find('feature-search-stub').classes()).not.toContain('hidden')
   })
-  it('opens navigation from the leftmost control before the brand', async () => {
+  it('opens navigation in the header and restores keyboard focus without a sidebar', async () => {
     const view = mountBar()
-    const left = view.get('.console-top-bar-left')
-    const toggle = left.get('button[aria-controls="console-sidebar"]')
-    expect(left.element.firstElementChild).toBe(toggle.element)
-    expect(view.find('.console-top-bar-right button[aria-controls="console-sidebar"]').exists()).toBe(false)
+    const toggle = view.get('.workspace-more')
+    expect(view.find('[aria-controls="console-sidebar"]').exists()).toBe(false)
+    expect(view.find('.workspace-panel').exists()).toBe(false)
     await toggle.trigger('click')
-    expect(app.toggleMobileSidebar).toHaveBeenCalledTimes(1)
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(view.get('.workspace-panel').attributes('id')).toBe(toggle.attributes('aria-controls'))
+    await view.get('.workspace-panel a').trigger('keydown', { key: 'Escape' })
+    expect(view.find('.workspace-panel').exists()).toBe(false)
+    expect(document.activeElement).toBe(toggle.element)
+    expect(app.toggleMobileSidebar).not.toHaveBeenCalled()
   })
   it('shows available and frozen funds on the recharge link', async () => {
     const view = mountBar()

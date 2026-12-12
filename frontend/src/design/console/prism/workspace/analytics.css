@@ -5,7 +5,7 @@
   --pa-input: #9297e1;
   --pa-output: #73b5c4;
   --pa-cache: #b78dc7;
-  --pa-mono: var(--ritel-mono, ui-monospace, monospace);
+  --pa-numbers: var(--ritel-ui, system-ui, sans-serif);
   color: var(--console-text);
   min-width: 0;
 }
@@ -48,7 +48,7 @@
 .pa-period {
   gap: 7px;
   margin: 9px 0 0;
-  font: 500 12px/1.5 var(--pa-mono);
+  font: 500 12px/1.5 var(--pa-numbers);
   color: var(--console-muted);
 }
 .pa-toolbar {
@@ -170,9 +170,9 @@
 .pa-metrics strong {
   display: block;
   margin-top: 6px;
-  font: 540 36px / 1.15 var(--pa-mono);
+  font: 500 36px / 1.15 var(--ritel-display, Georgia, serif);
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums proportional-nums;
 }
 .pa-body {
   display: grid;
@@ -198,7 +198,7 @@
 }
 .pa-section-title > span {
   color: var(--console-muted);
-  font: 500 12px/1.3 var(--pa-mono);
+  font: 500 12px/1.3 var(--pa-numbers);
 }
 .pa-chart {
   display: grid;
@@ -211,7 +211,7 @@
   position: relative;
   min-width: 4.6ch;
   color: var(--console-muted);
-  font: 500 11px/1 var(--pa-mono);
+  font: 500 11px/1 var(--pa-numbers);
 }
 .pa-scale span {
   position: absolute;
@@ -320,7 +320,7 @@
   grid-column: 2;
   position: relative;
   color: var(--console-muted);
-  font: 500 11px/1 var(--pa-mono);
+  font: 500 11px/1 var(--pa-numbers);
 }
 .pa-x-axis span {
   position: absolute;
@@ -354,7 +354,7 @@
 .pa-readout time,
 .pa-readout b {
   display: block;
-  font: 550 13px/1.55 var(--pa-mono);
+  font: 550 13px/1.55 var(--pa-numbers);
 }
 .pa-readout time {
   font-size: 12px;
@@ -402,7 +402,7 @@
 .pa-rank-name {
   gap: 7px;
   align-items: baseline;
-  font: 550 13px/1.35 var(--pa-mono);
+  font: 550 13px/1.35 var(--console-font);
   overflow-wrap: anywhere;
 }
 .pa-rank-name i {
@@ -415,11 +415,11 @@
 }
 .pa-share {
   color: var(--console-text);
-  font: 550 12px/1.2 var(--pa-mono);
+  font: 550 12px/1.2 var(--pa-numbers);
   text-align: end;
 }
 .pa-ranking small {
-  font: 450 11px/1.25 var(--pa-mono);
+  font: 450 11px/1.25 var(--pa-numbers);
   color: var(--console-muted);
   text-align: end;
 }
@@ -484,7 +484,7 @@
   font-size: 13px;
 }
 .pa-table summary span {
-  font: 500 11px var(--pa-mono);
+  font: 500 11px var(--pa-numbers);
   margin-left: 5px;
 }
 .pa-table > div {
@@ -494,8 +494,12 @@
 .pa-table table {
   width: 100%;
   border-collapse: collapse;
-  font: 450 12px/1.45 var(--pa-mono);
+  font: 450 12px/1.45 var(--pa-numbers);
   white-space: nowrap;
+}
+.pa-period, .pa-section-title > span, .pa-scale, .pa-x-axis, .pa-readout :is(time, b),
+.pa-share, .pa-ranking small, .pa-table summary span, .pa-table table {
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .pa-table :is(th, td) {
   padding: 7px 14px;

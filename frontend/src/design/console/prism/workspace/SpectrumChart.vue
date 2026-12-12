@@ -438,7 +438,7 @@ onBeforeUnmount(() => {
   position: relative;
   container: plot / inline-size;
   letter-spacing: 0;
-  --chart-font: var(--mono, var(--ag-v2-font-mono, monospace));
+  --chart-font: var(--ritel-ui, var(--mono, system-ui));
   --chart-ink: var(--ink, var(--console-text));
   --chart-mute: var(--muted, var(--console-muted));
   --chart-stroke: var(--line, var(--console-line));
@@ -566,6 +566,7 @@ output {
   background: var(--chart-ink);
   color: var(--bg, var(--console-bg));
   font: 500 11px var(--chart-font);
+  font-variant-numeric: lining-nums tabular-nums;
   border-radius: 7px;
   white-space: nowrap;
   max-width: 100%;
@@ -588,6 +589,7 @@ output {
   transform: translateX(-50%);
   top: 10px;
   font: 11px var(--chart-font);
+  font-variant-numeric: lining-nums tabular-nums;
   color: var(--chart-mute);
 }
 @container plot (max-width:435px) {

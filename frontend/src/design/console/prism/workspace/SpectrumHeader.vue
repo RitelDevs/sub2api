@@ -21,11 +21,8 @@ const props = defineProps<{
   brandLogo?: string
   homeHref?: string
   navLabel: string
-  menuExpanded?: boolean
-  menuControls?: string
 }>()
 defineEmits<{
-  menu: []
   search: []
   home: [event: MouseEvent]
   link: [event: MouseEvent, item: ConsoleDestination]
@@ -34,20 +31,22 @@ const copy = usePrismLabels()
 const { locale } = useI18n()
 const { night, theme, scene } = usePrismPreferences()
 const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
-const lens = ref<HTMLElement>()
+const toolbar = ref<HTMLElement>()
 const selected = computed(() => props.items.findIndex(item => item.id === props.activeId))
-const position = (index: number) => `translateX(${(100 * index) / props.items.length}cqw)`
+const position = (index: number) => `translateX(${100 * index}%)`
 const themeLabel = computed(() => night.value ? copy.value.light : copy.value.dark)
 let glide: Animation | undefined
 
 onMounted(() => {
   const old = previousTab
   previousTab = undefined
-  if (!old || performance.now() - old.time > 800 || !lens.value?.animate || reduced.value || scene.value !== 'full') return
+  if (!old || performance.now() - old.time > 800 || selected.value < 0 || reduced.value || scene.value !== 'full') return
   const index = props.items.findIndex(item => item.id === old.id)
   if (index < 0 || index === selected.value) return
-  const style = getComputedStyle(lens.value)
-  glide = lens.value.animate([{ transform: position(index) }, { transform: position(selected.value) }], {
+  const lens = toolbar.value?.querySelector<HTMLElement>('.spectrum-page-lens')
+  if (!lens?.animate) return
+  const style = getComputedStyle(lens)
+  glide = lens.animate([{ transform: position(index) }, { transform: position(selected.value) }], {
     duration: parseFloat(style.getPropertyValue('--prism-spring-duration')) || 280,
     easing: style.getPropertyValue('--prism-spring-ease').trim() || 'ease-out',
   })
@@ -61,19 +60,16 @@ onBeforeUnmount(() => {
 
 <template>
   <header class="spectrum-mast" :lang="locale">
-    <div class="spectrum-toolbar">
+    <div ref="toolbar" class="spectrum-toolbar">
       <div class="spectrum-identity">
-        <button type="button" class="prism-icon" :title="copy.more" :aria-label="copy.more" aria-haspopup="dialog"
-          :aria-controls="menuControls" :aria-expanded="menuExpanded" @click="$emit('menu')">
-          <Icon name="menu" size="md" />
-        </button>
         <a :href="homeHref" :aria-label="brandLabel" @click="$emit('home', $event)">
           <RitelLockup :name="brandLabel" :logo="brandLogo" />
         </a>
       </div>
-      <nav v-if="items.length" class="spectrum-pages" :aria-label="navLabel"
+      <slot v-if="$slots.navigation" name="navigation" />
+      <nav v-else-if="items.length" class="spectrum-pages" :aria-label="navLabel"
         :style="{ '--tabs': items.length }">
-        <span v-if="selected >= 0" ref="lens" class="spectrum-page-lens" aria-hidden="true"
+        <span v-if="selected >= 0" class="spectrum-page-lens" aria-hidden="true"
           :style="{ transform: position(selected) }" />
         <a v-for="item in items" :key="item.id" class="spectrum-tab" :href="item.href" :title="item.label"
           :aria-current="item.id === activeId ? 'page' : undefined" @click="$emit('link', $event, item)">
@@ -104,8 +100,10 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .spectrum-toolbar {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(162px, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  grid-template-areas: 'brand nav tools';
   align-items: center;
   gap: 12px;
   max-width: 1260px;
@@ -124,9 +122,9 @@ onBeforeUnmount(() => {
   align-items: center;
   min-width: 0;
 }
-.spectrum-identity { gap: 8px; }
-.spectrum-identity a { min-height: 40px; color: var(--foreground); }
-.spectrum-tools { gap: 4px; justify-self: end; }
+.spectrum-identity { grid-area: brand; }
+.spectrum-identity a { min-height: 40px; width: 162px; color: var(--foreground); }
+.spectrum-tools { grid-area: tools; gap: 4px; justify-self: end; }
 .spectrum-toolbar :is(.prism-icon, :deep(.prism-switch)) {
   display: inline-grid;
   place-content: center;
@@ -139,6 +137,7 @@ onBeforeUnmount(() => {
 .spectrum-toolbar :deep(.prism-switch) { color: var(--ag-prism-cobalt); }
 .spectrum-toolbar :deep(.prism-switch svg), .spectrum-toolbar .prism-icon svg { width: 18px; height: 18px; }
 .spectrum-pages {
+  grid-area: nav;
   position: relative;
   isolation: isolate;
   display: grid;
@@ -185,22 +184,21 @@ onBeforeUnmount(() => {
 @media (max-width: 1110px) {
   .spectrum-mast { padding: 12px 2.8% 0; }
   .spectrum-toolbar { gap: 8px; padding-inline: 10px; }
-  .spectrum-identity :deep(.ritel-lockup) { max-width: 108px; }
   .spectrum-tools { gap: 0; }
   .spectrum-pages { width: calc(var(--tabs) * 93px); }
   .spectrum-mast:lang(en) .spectrum-pages { width: calc(var(--tabs) * 119px); }
   .spectrum-mast:lang(en) .spectrum-tab svg { display:none; }
 }
 @media (max-width: 950px) {
-  .spectrum-toolbar { grid-template-columns: auto 1fr auto; }
+  .spectrum-toolbar { grid-template-columns: 132px minmax(0, 1fr) auto; }
   .spectrum-toolbar .spectrum-pages, .spectrum-mast:lang(en) .spectrum-pages { width: 100%; }
   .spectrum-tab svg { display: none; }
   .spectrum-tab { font-size: 12px; padding-inline: 3px; }
 }
 @media (max-width: 760px) {
   .spectrum-mast { padding: max(9px, env(safe-area-inset-top)) 12px 0; }
-  .spectrum-toolbar { grid-template-columns: 1fr auto; padding: 4px 8px 7px; gap: 2px; border-radius: 15px; }
-  .spectrum-identity { gap: 4px; }
+  .spectrum-toolbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'brand tools' 'nav nav'; padding: 4px 8px 7px; gap: 2px; border-radius: 15px; }
+  .spectrum-identity a { width: 124px; }
   .spectrum-pages { grid-column: 1/-1; grid-row: 2; border-radius: 7px; }
   .spectrum-tab { min-height: 36px; }
   .spectrum-toolbar .spectrum-theme { display: none; }
@@ -209,9 +207,9 @@ onBeforeUnmount(() => {
 @media (max-width: 420px) {
   .spectrum-mast { padding-inline: 8px; }
   .spectrum-toolbar { padding-inline: 6px; }
-  .spectrum-identity :deep(.ritel-lockup) { max-width: 98px; }
   .spectrum-tools :deep(.console-account-chevron) { display:none; }
 }
+@media (max-width: 360px) { .spectrum-identity a { width: 110px; } }
 @media (pointer:coarse) {
   .spectrum-toolbar .prism-icon, .spectrum-toolbar :deep(.prism-switch) { min-height: 44px; min-width: 40px; }
   .spectrum-tab { min-height: 40px; }

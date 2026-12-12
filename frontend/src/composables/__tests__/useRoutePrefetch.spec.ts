@@ -138,7 +138,20 @@ describe('triggerPrefetch', () => {
       expect(prefetchedRoutes.value.size).toBe(0)
     })
   })
-describe('requestIdleCallback 超时处理', () => {
+  it('warms the selected dashboard destination only on intent', async () => {
+    const { triggerPrefetch, prefetchDestination } = useRoutePrefetch(mockRouter)
+    const importer = mockRouter.getRoutes().find(route => route.path === '/usage')!.components!.default
+    triggerPrefetch(createMockRoute('/dashboard'))
+    await vi.runAllTimersAsync()
+    expect(importer).not.toHaveBeenCalled()
+    const link = document.createElement('a')
+    link.href = '/usage?view=records'
+    link.addEventListener('focusin', prefetchDestination)
+    link.dispatchEvent(new Event('focusin'))
+    expect(importer).toHaveBeenCalledOnce()
+  })
+
+  describe('requestIdleCallback 超时处理', () => {
     it('超时后仍能正常执行预加载', async () => {
       // 模拟超时情况
       vi.stubGlobal('requestIdleCallback', (cb: IdleRequestCallback, options?: IdleRequestOptions) => {
@@ -147,16 +160,16 @@ describe('requestIdleCallback 超时处理', () => {
       })
 
       const { triggerPrefetch, prefetchedRoutes } = useRoutePrefetch(mockRouter)
-      const route = createMockRoute('/dashboard')
+      const route = createMockRoute('/keys')
 
       triggerPrefetch(route)
 
       // 到达实际 2000ms 超时边界才执行，不进行真实等待。
       await vi.advanceTimersByTimeAsync(1999)
-      expect(prefetchedRoutes.value.has('/dashboard')).toBe(false)
+      expect(prefetchedRoutes.value.has('/keys')).toBe(false)
       await vi.advanceTimersByTimeAsync(1)
 
-      expect(prefetchedRoutes.value.has('/dashboard')).toBe(true)
+      expect(prefetchedRoutes.value.has('/keys')).toBe(true)
     })
   })
 

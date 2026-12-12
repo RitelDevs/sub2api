@@ -9,6 +9,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
+	"github.com/lib/pq"
 )
 
 // TrendDataPoint represents a single point in trend data
@@ -331,24 +332,39 @@ func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, start
 		}
 	}
 
-	dateFormat := safeDateFormat(granularity)
-
-	query := fmt.Sprintf(`
-		SELECT
-			TO_CHAR(created_at AT TIME ZONE $3, '%s') as date,
+	const totals = `
 			COUNT(*) as requests,
 			COALESCE(SUM(input_tokens), 0) as input_tokens,
 			COALESCE(SUM(output_tokens), 0) as output_tokens,
 			COALESCE(SUM(cache_creation_tokens), 0) as cache_creation_tokens,
 			COALESCE(SUM(cache_read_tokens), 0) as cache_read_tokens,
-			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as total_tokens,
+			COALESCE(SUM(input_tokens) + SUM(output_tokens) + SUM(cache_creation_tokens) + SUM(cache_read_tokens), 0) as total_tokens,
 			COALESCE(SUM(total_cost), 0) as cost,
-			COALESCE(SUM(actual_cost), 0) as actual_cost
+			COALESCE(SUM(actual_cost), 0) as actual_cost`
+	query := fmt.Sprintf(`
+		SELECT TO_CHAR(created_at AT TIME ZONE $3, '%s') as date, %s
 		FROM usage_logs
 		WHERE created_at >= $1 AND created_at < $2
-	`, dateFormat)
-
+	`, safeDateFormat(granularity), totals)
+	order := " GROUP BY date ORDER BY date ASC"
 	args := []any{startTime, endTime, r.userTimezone(ctx)}
+	// Scanning one index range per local day avoids sorting every matching log
+	// by its formatted timestamp. Keep one statement and one database snapshot.
+	if userID > 0 && granularity == "day" && startTime.Before(endTime) && endTime.Sub(startTime) <= 367*24*time.Hour {
+		loc := r.timezoneLocation()
+		if timezone.HasUserDay(ctx) {
+			loc = timezone.UserLocation(ctx)
+		}
+		bounds := trendDayBounds(startTime, endTime, loc)
+		args[0], args[1] = pq.Array(bounds[:len(bounds)-1]), pq.Array(bounds[1:])
+		query = `
+			SELECT TO_CHAR(bucket.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS date, daily.*
+			FROM unnest($1::timestamptz[], $2::timestamptz[]) AS bucket(start_at, end_at)
+			CROSS JOIN LATERAL (
+				SELECT ` + totals + ` FROM usage_logs
+				WHERE created_at >= bucket.start_at AND created_at < bucket.end_at`
+		order = " HAVING COUNT(*) > 0) AS daily ORDER BY bucket.start_at"
+	}
 	platformConditions, args := appendUsageLogPlatformCondition(nil, args, platform, "")
 	if len(platformConditions) > 0 {
 		query += " AND " + platformConditions[0]
@@ -384,7 +400,7 @@ func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, start
 	if upstreamModelMismatch != nil {
 		query += " AND " + upstreamModelMismatchCondition("upstream_model_mismatch", *upstreamModelMismatch)
 	}
-	query += " GROUP BY date ORDER BY date ASC"
+	query += order
 
 	rows, err := r.sql.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -404,6 +420,22 @@ func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, start
 		return nil, err
 	}
 	return results, nil
+}
+
+// Step through calendar labels independently of the zone's offset transitions.
+// Clip the first and last buckets to exact request instants, including partial days.
+func trendDayBounds(start, end time.Time, loc *time.Location) []time.Time {
+	year, month, day := start.In(loc).Date()
+	bounds := []time.Time{start.UTC()}
+	for label := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC); ; label = label.AddDate(0, 0, 1) {
+		date := timezone.CalendarDayStart(label.Year(), label.Month(), label.Day(), loc)
+		if !date.Before(end) {
+			return append(bounds, end.UTC())
+		}
+		if date.After(bounds[len(bounds)-1]) {
+			bounds = append(bounds, date.UTC())
+		}
+	}
 }
 
 // Aggregates are generated in the configured server timezone. The current

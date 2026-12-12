@@ -1,14 +1,15 @@
 import { onScopeDispose, ref, watch } from 'vue'
 import { defineStore, storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
-import { usageAPI, type UserDashboardStats } from '@/api/usage'
+import { usageAPI, type TodayStats } from '@/api/usage'
+import { browserTimezone } from '@/utils/consoleDisplay'
 
 export const CUSTOMER_SUMMARY_TTL_MS = 60_000
 
 // Pinia owns this scope: consumers share one snapshot without sharing across apps/SSR requests.
 const useCustomerSummaryStore = defineStore('customerSummary', () => {
   const auth = useAuthStore()
-  const stats = ref<UserDashboardStats | null>(null)
+  const stats = ref<TodayStats | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   const updatedAt = ref<number | null>(null)
@@ -72,7 +73,7 @@ const useCustomerSummaryStore = defineStore('customerSummary', () => {
     error.value = null
     const pending = (async () => {
       try {
-        const result = await usageAPI.getDashboardStats({ signal: controller.signal })
+        const result = await usageAPI.getDashboardTodayStats({ timezone: browserTimezone() }, { signal: controller.signal })
         if (epoch !== generation || controller.signal.aborted) return
         stats.value = result
         updatedAt.value = Date.now()

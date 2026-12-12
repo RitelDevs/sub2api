@@ -130,7 +130,8 @@ dialog .paper-clip::after {
 .slip small {
   display: block;
   color: #6b665d;
-  font: 11px/1.65 var(--mono);
+  font: 11px/1.65 var(--ritel-ui, var(--sans));
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .slip time {
   margin: 12px 0 14px;
@@ -147,7 +148,8 @@ dialog .paper-clip::after {
   border-top: 1px dashed #aaa394;
 }
 .slip dd {
-  font: 500 12px var(--mono);
+  font: 500 12px var(--ritel-ui, var(--sans));
+  font-variant-numeric: lining-nums tabular-nums;
   min-width: 0;
   margin: 0;
   text-align: right;
@@ -163,9 +165,9 @@ dialog .paper-clip::after {
 }
 .slip footer strong {
   display: block;
-  font: 500 30px/1.3 var(--sans);
+  font: 500 30px/1.3 var(--ritel-display, Georgia, serif);
   letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums proportional-nums;
   overflow-wrap: anywhere;
 }
 .stamp {

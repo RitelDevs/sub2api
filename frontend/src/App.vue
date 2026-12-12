@@ -230,7 +230,8 @@ watch(
   (isAuthenticated, oldValue) => {
     if (isAuthenticated) {
       void claimLotteryInvitation()
-      if (authStore.isAdmin) {
+      // A direct admin route may have already loaded this status before mount.
+      if (authStore.isAdmin && (oldValue === false || !adminComplianceStore.initialized)) {
         adminComplianceStore.fetchStatus().catch((error) => {
           console.error('Failed to fetch admin compliance status:', error)
         })

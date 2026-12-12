@@ -2,11 +2,120 @@ package apicompat
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestChatStreamOutputTextDoneMatchesBuffered(t *testing.T) {
+	const answer = "New York 🗽"
+	for _, test := range []struct {
+		name   string
+		deltas []string
+	}{
+		{"done only", nil},
+		{"missing suffix", []string{"New", " York"}},
+		{"complete deltas", []string{"New", " York 🗽"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state := NewResponsesEventToChatState()
+			state.IncludeUsage = true
+			var content strings.Builder
+			var finishes []string
+			var usage []int
+			emit := func(event ResponsesStreamEvent) {
+				for _, chunk := range ResponsesEventToChatChunks(&event, state) {
+					wire, err := ChatChunkToSSE(chunk)
+					require.NoError(t, err)
+					var received ChatCompletionsChunk
+					require.NoError(t, json.Unmarshal([]byte(strings.TrimPrefix(wire, "data: ")), &received))
+					for _, choice := range received.Choices {
+						if choice.Delta.Content != nil {
+							require.Empty(t, finishes)
+							content.WriteString(*choice.Delta.Content)
+						}
+						if choice.FinishReason != nil {
+							finishes = append(finishes, *choice.FinishReason)
+						}
+					}
+					if received.Usage != nil {
+						usage = append(usage, received.Usage.CompletionTokens)
+					}
+				}
+			}
+			emit(ResponsesStreamEvent{Type: "response.created", Response: &ResponsesResponse{ID: "resp_1"}})
+			emit(ResponsesStreamEvent{Type: "response.output_item.added", Item: &ResponsesOutput{Type: "message", ID: "msg_1", Role: "assistant"}})
+			emit(ResponsesStreamEvent{Type: "response.content_part.added", ItemID: "msg_1", Part: &ResponsesContentPart{Type: "output_text"}})
+			for _, delta := range test.deltas {
+				emit(ResponsesStreamEvent{Type: "response.output_text.delta", ItemID: "msg_1", Delta: delta})
+			}
+			emit(ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "msg_1", Text: answer})
+			part := ResponsesContentPart{Type: "output_text", Text: answer}
+			item := ResponsesOutput{Type: "message", ID: "msg_1", Role: "assistant", Content: []ResponsesContentPart{part}}
+			emit(ResponsesStreamEvent{Type: "response.content_part.done", ItemID: "msg_1", Part: &part})
+			emit(ResponsesStreamEvent{Type: "response.output_item.done", Item: &item})
+			terminal := &ResponsesResponse{ID: "resp_1", Status: "completed", Output: []ResponsesOutput{item}, Usage: &ResponsesUsage{OutputTokens: 3}}
+			emit(ResponsesStreamEvent{Type: "response.completed", Response: terminal})
+			buffered := ResponsesToChatCompletions(terminal, "model")
+			require.JSONEq(t, `"New York 🗽"`, string(buffered.Choices[0].Message.Content))
+			require.Equal(t, []string{"stop"}, finishes)
+			require.Equal(t, []int{3}, usage)
+			require.Equal(t, answer, content.String())
+		})
+	}
+}
+
+func TestChatStreamOutputTextDoneOnlyExtendsMatchingPart(t *testing.T) {
+	state := NewResponsesEventToChatState()
+	emit := func(event ResponsesStreamEvent) []ChatCompletionsChunk {
+		return ResponsesEventToChatChunks(&event, state)
+	}
+	first := ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "first", Text: "One"}
+	chunks := emit(first)
+	require.Len(t, chunks, 1)
+	require.Equal(t, "One", *chunks[0].Choices[0].Delta.Content)
+	require.Empty(t, emit(first))
+	require.Empty(t, emit(ResponsesStreamEvent{Type: "response.output_text.done", ContentIndex: 1, Text: "One"}))
+
+	emit(ResponsesStreamEvent{Type: "response.content_part.added", ItemID: "first", ContentIndex: 1, Part: &ResponsesContentPart{Type: "output_text"}})
+	chunks = emit(ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "first", ContentIndex: 1, Text: " Two"})
+	require.Len(t, chunks, 1)
+	require.Equal(t, " Two", *chunks[0].Choices[0].Delta.Content)
+
+	emit(ResponsesStreamEvent{Type: "response.output_text.delta", ItemID: "next", OutputIndex: 1, Delta: " Th"})
+	require.Empty(t, emit(ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "wrong", OutputIndex: 1, Text: " This"}))
+	require.Empty(t, emit(ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "next", OutputIndex: 1, ContentIndex: 1, Text: " This"}))
+	require.Empty(t, emit(first))
+	chunks = emit(ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "next", OutputIndex: 1, Text: " Three"})
+	require.Len(t, chunks, 1)
+	require.Equal(t, "ree", *chunks[0].Choices[0].Delta.Content)
+	chunks = emit(ResponsesStreamEvent{Type: "response.output_text.annotation.added", OutputIndex: 1,
+		Annotation: &ResponsesAnnotation{Type: "url_citation", URL: "https://example.org/", StartIndex: 1, EndIndex: 6}})
+	require.Len(t, chunks, 1)
+	require.Equal(t, 8, chunks[0].Choices[0].Delta.Annotations[0].URLCitation.StartIndex)
+	require.Empty(t, emit(ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "next", OutputIndex: 1, Text: " Three again"}))
+}
+
+func TestChatStreamOutputTextDoneDoesNotRewriteOrReopenText(t *testing.T) {
+	t.Run("conflicting item IDs", func(t *testing.T) {
+		state := NewResponsesEventToChatState()
+		ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_text.delta", ItemID: "one", Delta: "A"}, state)
+		ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_text.delta", ItemID: "two", Delta: "B"}, state)
+		require.Empty(t, ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_text.done", ItemID: "one", Text: "ABC"}, state))
+	})
+	for _, terminal := range []string{"response.completed", "response.failed", "response.incomplete"} {
+		t.Run(terminal, func(t *testing.T) {
+			state := NewResponsesEventToChatState()
+			ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_text.delta", Delta: "Keep"}, state)
+			require.Empty(t, ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_text.done", Text: "Replace"}, state))
+			ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_text.delta", OutputIndex: 1, Delta: " last"}, state)
+			ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: terminal}, state)
+			require.Empty(t, ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_text.done", OutputIndex: 1, Text: " last-minute"}, state))
+		})
+	}
+}
 
 // When the terminal event carries a non-empty output array whose message has
 // no text, the text that already streamed must be restored. Otherwise the

@@ -161,11 +161,22 @@ type ResponsesEventToChatState struct {
 	Usage                  *ChatUsage
 	textRunes              int
 	textPartOffsets        map[[2]int]int
+	activeText             *chatTextPart
 
 	// XAIServerSideSearch is set by callers whose upstream is xAI. A
 	// custom_tool_call that IsServerSideSearchCall then never becomes a tool
 	// call, because xAI runs it itself.
 	XAIServerSideSearch bool
+}
+
+type chatTextPart struct {
+	index  [2]int
+	itemID string
+	sent   strings.Builder
+}
+
+func (part *chatTextPart) matches(index [2]int, itemID string) bool {
+	return part.index == index && (part.itemID == "" || itemID == "" || part.itemID == itemID)
 }
 
 // NewResponsesEventToChatState returns an initialised stream state.
@@ -184,8 +195,8 @@ func ResponsesEventToChatChunks(evt *ResponsesStreamEvent, state *ResponsesEvent
 	switch evt.Type {
 	case "response.created":
 		return resToChatHandleCreated(evt, state)
-	case "response.output_text.delta":
-		return resToChatHandleTextDelta(evt, state)
+	case "response.content_part.added", "response.output_text.delta", "response.output_text.done":
+		return resToChatHandleText(evt, state)
 	case "response.output_text.annotation.added":
 		return resToChatHandleTextAnnotationAdded(evt, state)
 	case "response.refusal.delta":
@@ -280,20 +291,66 @@ func resToChatHandleCreated(evt *ResponsesStreamEvent, state *ResponsesEventToCh
 	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{Role: role})}
 }
 
-func resToChatHandleTextDelta(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
-	if evt.Delta == "" {
+func (state *ResponsesEventToChatState) finishTextPart(index [2]int, evt *ResponsesStreamEvent) string {
+	active := state.activeText
+	if active == nil {
+		if state.SawText {
+			return ""
+		}
+		return evt.Text
+	}
+	if !active.matches(index, evt.ItemID) {
+		return ""
+	}
+	state.activeText = nil
+	suffix, matches := strings.CutPrefix(evt.Text, active.sent.String())
+	if !matches {
+		return ""
+	}
+	return suffix
+}
+
+func resToChatHandleText(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
+	if state.Finalized {
+		return nil
+	}
+	part := [2]int{evt.OutputIndex, evt.ContentIndex}
+	_, seen := state.textPartOffsets[part]
+	if evt.Type == "response.content_part.added" {
+		if evt.Part != nil && evt.Part.Type == "output_text" && !seen {
+			state.activeText = &chatTextPart{index: part, itemID: evt.ItemID}
+		}
+		return nil
+	}
+	content := evt.Delta
+	if evt.Type == "response.output_text.done" {
+		content = state.finishTextPart(part, evt)
+	} else if content != "" {
+		active := state.activeText
+		if !seen && (active == nil || active.index != part) {
+			active = &chatTextPart{index: part, itemID: evt.ItemID}
+			state.activeText = active
+		}
+		if active == nil || !active.matches(part, evt.ItemID) {
+			state.activeText = nil
+		} else {
+			if active.itemID == "" {
+				active.itemID = evt.ItemID
+			}
+			active.sent.WriteString(content)
+		}
+	}
+	if content == "" {
 		return nil
 	}
 	state.SawText = true
-	part := [2]int{evt.OutputIndex, evt.ContentIndex}
 	if state.textPartOffsets == nil {
 		state.textPartOffsets = make(map[[2]int]int)
 	}
-	if _, seen := state.textPartOffsets[part]; !seen {
+	if !seen {
 		state.textPartOffsets[part] = state.textRunes
 	}
-	state.textRunes += utf8.RuneCountInString(evt.Delta)
-	content := evt.Delta
+	state.textRunes += utf8.RuneCountInString(content)
 	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{Content: &content})}
 }
 

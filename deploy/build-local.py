@@ -83,7 +83,7 @@ def main():
         parser.error('keep release artifacts outside the source tree')
     if output.is_symlink():
         parser.error('output must not be a symlink')
-    frontend = [args.pnpm, '--dir', 'frontend', 'run', 'build', '--outDir', 'dist']
+    frontend = [args.pnpm, '--dir', 'frontend', 'run', 'build', '--config', 'vite.config.ts', '--outDir', 'dist']
     flags = f'-s -w -X main.Version={version} -X main.Commit={before["commit"]} -X main.Date={date} -X main.BuildType=release'
     backend = [args.go, 'build', '-mod=readonly', '-tags', 'embed', '-trimpath', '-ldflags', flags, '-o', str(output/'sub2api'), './cmd/server']
     if args.plan:
@@ -93,6 +93,9 @@ def main():
         return
     if not before['clean']:
         parser.error('release builds require a clean, committed source tree')
+    for name in ('vite.config.js', 'vite.config.mjs'):
+        if (ROOT/'frontend'/name).exists():
+            parser.error(f'frontend/{name} shadows vite.config.ts; build from a clean checkout')
     # Vite reads ignored local env files as well as the process environment.
     # Keep release inputs explicit; their hidden values are never printed.
     if any((ROOT/'frontend'/name).exists() for name in ('.env', '.env.local', '.env.production', '.env.production.local')):

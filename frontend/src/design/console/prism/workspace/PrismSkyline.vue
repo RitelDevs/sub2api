@@ -13,7 +13,9 @@
 import { computed, ref, watch } from 'vue'
 import { useDocumentVisibility, useElementVisibility, useMediaQuery } from '@vueuse/core'
 import type { PrismPalette, PrismScene } from '../preferences'
+import { skipUnavailableEffect } from '../optionalEffect'
 import '../upstream/home-material.css'
+import './skyline.css'
 
 const props = defineProps<{ palette: PrismPalette; scene: PrismScene }>()
 const surface = ref<HTMLElement>()
@@ -29,26 +31,13 @@ watch(glyphCanvas, async (canvas, _, cleanup) => {
   const host = surface.value
   const glow = glowCanvas.value
   if (!host || !canvas || !glow) return
-  const { mountHorizon } = await import('../upstream/skyline')
-  if (glyphCanvas.value !== canvas || !host.isConnected) return
+  const optics = await import('../upstream/skyline').catch(skipUnavailableEffect)
+  if (!optics || glyphCanvas.value !== canvas || !host.isConnected) return
   const pointer = host.closest<HTMLElement>('[data-prism-pointer-surface], .console-frame') ?? host.parentElement ?? host
-  const horizon = mountHorizon(host, canvas, glow, pointer)
+  const horizon = optics.mountHorizon(host, canvas, glow, pointer)
   const stop = watch([visible, visibility, reduced, () => props.scene, () => props.palette], () => {
     horizon.refresh(reduced.value || props.scene !== 'full', visible.value && visibility.value === 'visible')
   }, { immediate: true, flush: 'post' })
   cleanup(() => { stop(); horizon.dispose() })
 }, { flush: 'post' })
 </script>
-<style scoped>
-.prism-skyline.ag-v2-stage {
-  position: relative;
-  min-width: 0;
-  width: 100%;
-  height: 100%;
-  isolation: isolate;
-  background: transparent;
-  pointer-events: none;
-}
-.prism-skyline > .ag-v2-ripple-backdrop { inset: 0; }
-@media (forced-colors: active) { .ag-v2-ripple-backdrop { opacity: 0; } }
-</style>

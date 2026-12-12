@@ -12,6 +12,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
 import type { PrismPalette } from '../preferences'
+import { skipUnavailableEffect } from '../optionalEffect'
 import { roam } from './companionTravel'
 import '../upstream/home-material.css'
 
@@ -66,12 +67,12 @@ watch(host, async (stage, _, cleanup) => {
     world?.dispose()
     world = undefined
   })
-  const [{ default: engine }, guest] = await Promise.all([
-    import('../upstream/dual-mascot-rig.js'),
+  const [engine, guest] = await Promise.all([
+    import('../upstream/dual-mascot-rig.js').catch(skipUnavailableEffect),
     import('../upstream/grokSprite').then(({ createGrokSprite }) => createGrokSprite()).catch(() => undefined),
   ])
-  if (disposed || !stage.isConnected) return
-  const rig = engine.mountDualMascotStage(stage, {
+  if (!engine || disposed || !stage.isConnected) return
+  const rig = engine.default.mountDualMascotStage(stage, {
     camp: 'gemini', mascot: wide.value ? 'quad-minis' : 'quad', guest, roaming: true,
   })
   if (!rig) return

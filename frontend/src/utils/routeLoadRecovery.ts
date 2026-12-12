@@ -20,11 +20,20 @@ function entryModule(document: Document): string | null {
   return url.origin === location.origin && url.pathname.startsWith('/assets/') ? url.href : null
 }
 
+export function isChunkLoadFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return error.name === 'ChunkLoadError' || [
+    'Failed to fetch dynamically imported module',
+    'Importing a module script failed',
+    'error loading dynamically imported module',
+    'Unable to preload CSS',
+    'Loading chunk',
+    'Loading CSS chunk',
+  ].some(message => error.message.includes(message))
+}
+
 export async function reportRouteLoadFailure(error: Error, path: string): Promise<void> {
-  const isChunkError = error.message?.includes('Failed to fetch dynamically imported module') ||
-    error.message?.includes('Loading chunk') || error.message?.includes('Loading CSS chunk') ||
-    error.name === 'ChunkLoadError'
-  if (!isChunkError || !document.getElementById('app')?.hasAttribute('data-v-app')) return
+  if (!isChunkLoadFailure(error) || !document.getElementById('app')?.hasAttribute('data-v-app')) return
 
   failure.value = { path, updateAvailable: false }
   const pending = failure.value

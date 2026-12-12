@@ -30,15 +30,19 @@ const useSavedConsole = createGlobalState(() => useStorage('ritel-personal-conso
   onError() { /* Retain the in-memory preference when storage is unavailable. */ },
 }))
 
-export function useConsoleDirection(route = inject(routeLocationKey, undefined)) {
+export function usePreferredConsoleDirection(route: RouteLocationNormalizedLoaded | undefined) {
   const preference = useSavedConsole()
   return computed<ConsoleDirection | undefined>(() => {
     if (!route?.path || route.query?.appearance === 'classic') return undefined
-    const explicit = consoleDirectionFromQuery(route.query?.appearance)
-    if (explicit) return explicit
-    if (route.path.startsWith('/admin/') || preference.value === 'classic') return undefined
-    return 'prism'
+    return consoleDirectionFromQuery(route.query?.appearance) ?? (preference.value === 'classic' ? undefined : 'prism')
   })
+}
+
+export function useConsoleDirection(route = inject(routeLocationKey, undefined)) {
+  const preferred = usePreferredConsoleDirection(route)
+  return computed(() => route?.path?.startsWith('/admin/')
+    ? consoleDirectionFromQuery(route.query?.appearance) ?? undefined
+    : preferred.value)
 }
 
 export async function switchConsole(router: Router, direction: ConsoleDirection | null) {

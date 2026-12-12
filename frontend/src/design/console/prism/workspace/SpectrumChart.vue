@@ -371,6 +371,7 @@ onBeforeUnmount(() => {
     <div
       ref="plot"
       class="plot"
+      style="position: relative"
       @pointermove="preview"
       @pointerdown="pointerDown"
       @pointerleave="
@@ -380,7 +381,8 @@ onBeforeUnmount(() => {
       "
       @pointercancel="cursor = null"
     >
-      <canvas v-if="!bars" ref="canvas" class="trace" aria-hidden="true" />
+      <!-- Keep the bitmap out of the measured layout even while route CSS is loading. -->
+      <canvas v-if="!bars" ref="canvas" class="trace" style="position: absolute; inset: 0; width: 100%; height: 100%" aria-hidden="true" />
       <div class="positions">
         <button
           v-for="(point, index) in readings"
@@ -442,12 +444,10 @@ onBeforeUnmount(() => {
   --chart-stroke: var(--line, var(--console-line));
 }
 .plot {
-  position: relative;
   height: var(--spectrum-height, clamp(158px, 16vw, 221px));
   isolation: isolate;
   touch-action: pan-y pinch-zoom;
 }
-.trace,
 .positions,
 .probe-layer,
 .tail {

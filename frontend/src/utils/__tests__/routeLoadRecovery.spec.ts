@@ -15,6 +15,16 @@ beforeEach(() => {
 afterEach(() => { clearRouteLoadFailure(); vi.unstubAllGlobals() })
 
 describe('route loading recovery', () => {
+  it.each([
+    'Importing a module script failed.',
+    'Unable to preload CSS for /assets/PrismShell.css',
+    'error loading dynamically imported module: /assets/dashboard.js',
+  ])('keeps route recovery available for %s', async message => {
+    fetchMock.mockRejectedValue(new TypeError('offline'))
+    await reportRouteLoadFailure(new TypeError(message), '/usage?view=records')
+    expect(routeLoadFailure.value).toEqual({ path: '/usage?view=records', updateAvailable: false })
+  })
+
   it('keeps the current page on same-build failure and retries the exact intended route in place', async () => {
     fetchMock.mockResolvedValue(new Response(html('current-build'), { headers: { 'content-type': 'text/html' } }))
     await reportRouteLoadFailure(chunkError, '/keys?keep=1#keys')

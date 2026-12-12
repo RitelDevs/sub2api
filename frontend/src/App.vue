@@ -6,7 +6,10 @@ function retryAccountCheck() { void refreshCentralAccount().catch(() => { /* Kee
 
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch, provide } from 'vue'
+import { computed, onMounted, onBeforeUnmount, watch, provide } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { usePreferredConsoleDirection } from '@/design/console/appearance'
+import { defineOptionalEffect } from '@/design/console/prism/optionalEffect'
 import { usePrismPreferences } from '@/design/console/prism/preferences'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
@@ -24,10 +27,13 @@ import { useLotteryStore } from '@/stores/lottery'
 import { applySiteTheme, normalizeSiteTheme, useSiteTheme } from '@/composables/useSiteTheme'
 
 const { locale } = useI18n()
-const CompanionWorld = defineAsyncComponent(() => import('@/design/console/prism/workspace/CompanionWorld.vue'))
+const CompanionWorld = defineOptionalEffect(() => import('@/design/console/prism/workspace/CompanionWorld.vue'))
 const { palette, scene } = usePrismPreferences()
 const router = useRouter()
 const route = useRoute()
+const preferredConsole = usePreferredConsoleDirection(route)
+const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+const showCompanions = computed(() => preferredConsole.value === 'prism' && scene.value === 'full' && !reducedMotion.value)
 const routeRecoveryCopy = computed(() => {
   if (locale.value === 'zh') return {
     failed: '页面暂时未能加载，当前内容已保留。', retry: '重试打开',
@@ -242,7 +248,7 @@ onMounted(async () => {
   <div v-if="!centralIdentityChanged">
     <NavigationProgress />
     <RouterView />
-    <CompanionWorld v-if="scene === 'full'" :page="route.fullPath" :palette="palette" />
+    <CompanionWorld v-if="showCompanions" :page="route.fullPath" :palette="palette" />
     <Toast />
     <AnnouncementPopup />
     <AdminComplianceDialog />

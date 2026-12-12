@@ -154,10 +154,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, provide, ref, useId, watch } from 'vue'
+import { computed, nextTick, provide, ref, useId, watch } from 'vue'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import Icon from '@/components/icons/Icon.vue'
 import { type ConsoleDestination } from '../../appearance'
+import { defineOptionalEffect } from '../optionalEffect'
 import { prismSurfaceKey } from '../../overlayAppearance'
 import { usePrismPreferences } from '../preferences'
 import { usePrismWallpaper } from '../wallpaper'
@@ -166,10 +167,12 @@ import SpectrumHeader from './SpectrumHeader.vue'
 import RitelLockup from '../../RitelLockup.vue'
 import { prismNavigationKey, searchPrismPages, usePrismLabels } from './navigation'
 import '../upstream/home-material.css'
+// Load the backdrop geometry before the dashboard starts measuring its rows.
+import './skyline.css'
 import './shell.css'
 
-const PrismWallpaper = defineAsyncComponent(() => import('../PrismWallpaper.vue'))
-const PrismSkyline = defineAsyncComponent(() => import('./PrismSkyline.vue'))
+const PrismWallpaper = defineOptionalEffect(() => import('../PrismWallpaper.vue'))
+const PrismSkyline = defineOptionalEffect(() => import('./PrismSkyline.vue'))
 const props = defineProps<{
   items: readonly ConsoleDestination[]
   lookup?: readonly ConsoleDestination[]

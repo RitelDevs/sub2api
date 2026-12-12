@@ -9,7 +9,7 @@
     </div>
 
     <!-- Error state -->
-    <div v-else-if="loadError" class="py-8 text-center text-sm text-red-500">
+    <div v-else-if="loadError" class="py-8 text-center text-sm text-red-500" role="alert">
       {{ t('usage.errors.detail.loadFailed') }}
       <button v-if="errorId != null" type="button" class="btn btn-secondary mt-3" @click="fetchDetail(errorId)">{{ t('usage.troubleshooting.retry') }}</button>
     </div>
@@ -111,36 +111,41 @@ const supportLabel = computed(() => consoleUiMessages(locale?.value ?? 'en').sup
 const loading = ref(false)
 const loadError = ref(false)
 const detail = ref<UserErrorRequestDetail | null>(null)
-let requestVersion = 0
+let request: AbortController | undefined
 
 watch(
   () => [props.show, props.errorId] as const,
   ([show, id], _, onCleanup) => {
-    onCleanup(() => { requestVersion++ })
-    if (show && id != null) {
-      fetchDetail(id)
-    } else if (!show) {
-      detail.value = null
-      loadError.value = false
-    }
+    onCleanup(() => {
+      request?.abort()
+      request = undefined
+    })
+    detail.value = null
+    loadError.value = false
+    loading.value = false
+    if (show && id != null) void fetchDetail(id)
   },
   { immediate: true }
 )
 
 async function fetchDetail(id: number) {
-  const version = ++requestVersion
+  if (request || !props.show || id !== props.errorId) return
+  request = new AbortController()
+  const { signal } = request
   loading.value = true
   loadError.value = false
-  detail.value = null
   try {
-    const result = await getMyErrorDetail(id)
-    if (version === requestVersion) detail.value = result
+    const result = await getMyErrorDetail(id, { signal })
+    if (!signal.aborted) detail.value = result
   } catch (e) {
-    if (version !== requestVersion) return
+    if (signal.aborted) return
     console.error('[UserErrorDetailModal] Failed to load error detail:', e)
     loadError.value = true
   } finally {
-    if (version === requestVersion) loading.value = false
+    if (!signal.aborted) {
+      request = undefined
+      loading.value = false
+    }
   }
 }
 

@@ -72,7 +72,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { prepareConsoleMenuKey } from '@/navigation/consoleNavigation'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -85,6 +86,7 @@ const props = defineProps<{ items: SearchNavItem[]; collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
+const prepareMenu = inject(prepareConsoleMenuKey, null)
 const show = ref(false)
 const query = ref('')
 const selectedIndex = ref(0)
@@ -101,6 +103,7 @@ watch(results, () => { selectedIndex.value = 0 })
 async function open() {
   // Avoid stacking a command dialog over an active form or confirmation.
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+  prepareMenu?.()
   query.value = ''
   selectedIndex.value = 0
   show.value = true

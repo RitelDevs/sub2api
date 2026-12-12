@@ -15,7 +15,8 @@
     @retry="emit('retry')"
     @retry-groups="emit('retryGroups')"
     @create="createKey"
-    @connect="selectedKey = $event"
+    @connect="openConnection"
+    @dismiss="openAfterCreation = false"
   />
   <div v-else class="open-section overview-key-workspace">
   <section class="overview-create" aria-labelledby="quick-start-title">
@@ -44,7 +45,7 @@
     <ul v-else-if="recentKeys.length" class="divide-y divide-gray-200 dark:divide-dark-700">
       <li v-for="key in recentKeys" :key="key.id" class="overview-key-row" :data-key-id="key.id">
         <div class="min-w-0"><p class="break-words font-medium">{{ key.name }}</p><p class="text-sm text-gray-500 dark:text-gray-400">{{ platformLabel(key.group?.platform) }}</p></div>
-        <button type="button" class="btn btn-secondary overview-key-use" @click="selectedKey = key">{{ copy.useKey }}</button>
+        <button type="button" class="btn btn-secondary overview-key-use" @click="openConnection(key)">{{ copy.useKey }}</button>
       </li>
     </ul>
     <p v-else class="py-6 text-gray-500 dark:text-gray-400">{{ copy.noKeys }}</p>
@@ -76,6 +77,11 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const selectedKey = ref<ApiKey | null>(null)
 const lastOpened = ref<number>()
+let openAfterCreation = false
+function openConnection(key: ApiKey) {
+  openAfterCreation = false
+  selectedKey.value = key
+}
 function closeConnection() {
   lastOpened.value = selectedKey.value?.id
   selectedKey.value = null
@@ -105,13 +111,15 @@ async function createKey(group: Group) {
   if (creating.value || creationUnknown.value || !authStore.user || props.groupsLoading || props.groupsError) return
   if (!props.groups.some(current => current.id === group.id && current.status === 'active')) return
   const owner = generation
+  openAfterCreation = true
   creating.value = group.platform
   createError.value = false
   try {
     const key = await keysAPI.create(`${creationLabel(group.platform)} Key`, group.id)
     if (!alive || owner !== generation) return
     const hydrated = { ...key, group: key.group ?? group }
-    selectedKey.value = hydrated
+    // Dismissing the panel cancels automatic setup, but the key was still created.
+    if (openAfterCreation) openConnection(hydrated)
     emit('created', hydrated)
   } catch (error: unknown) {
     if (!alive || owner !== generation) return

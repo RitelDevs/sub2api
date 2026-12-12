@@ -1,7 +1,7 @@
 <template>
   <div ref="root" class="quick-connect" @focusout="onFocusOut">
     <button ref="trigger" type="button" class="connect-launch" :aria-expanded="open" :aria-controls="panelId"
-      aria-haspopup="dialog" @click="open = !open">
+      aria-haspopup="dialog" @click="open ? close() : (open = true)">
       <Icon name="link" size="sm" />{{ text.connect }}
     </button>
     <section v-show="open" :id="panelId" ref="panel" class="connect-strip" :aria-label="text.connect" role="dialog" tabindex="-1">
@@ -88,14 +88,18 @@ const props = defineProps<{
   createError: boolean
   lastOpened?: number
 }>()
-const emit = defineEmits<{ connect: [key: ApiKey]; create: [group: Group]; retry: []; retryGroups: [] }>()
+const emit = defineEmits<{ connect: [key: ApiKey]; create: [group: Group]; retry: []; retryGroups: []; dismiss: [] }>()
 const { locale, t } = useI18n()
 const root = ref<HTMLElement>()
 const panel = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const panelId = useId()
 const open = ref(false)
-function close() { open.value = false }
+function close() {
+  if (!open.value) return
+  open.value = false
+  emit('dismiss')
+}
 function closeAndFocus() {
   close()
   trigger.value?.focus()
@@ -105,11 +109,6 @@ function onFocusOut(event: FocusEvent) {
 }
 useOwnedPopover(open, { root: () => panel.value, trigger: () => trigger.value, close })
 onClickOutside(root, close)
-watch(open, async visible => {
-  if (!visible) return
-  await nextTick()
-  if (open.value) (panel.value?.querySelector<HTMLSelectElement>('select:enabled') ?? panel.value)?.focus({ preventScroll: true })
-})
 const text = computed(() => overviewWords(locale.value))
 const copy = useOverviewCopy()
 const keyPath = '/keys?appearance=prism'
@@ -122,6 +121,21 @@ const choices = computed(() => props.keys.map(key => ({
 })))
 const current = computed(() => choices.value.find(entry => entry.key.id === keyId.value)
   ?? choices.value.find(entry => !entry.issue) ?? choices.value[0])
+const pending = computed(() => props.loading || (!current.value && (props.groupsLoading || props.creating)))
+// Keep the popover as the keyboard anchor while its action is disabled or replaced.
+watch(pending, loading => {
+  const active = document.activeElement
+  if (open.value && loading && panel.value?.contains(active) && !active?.matches('.close-connect')) {
+    panel.value.focus({ preventScroll: true })
+  }
+})
+watch([open, pending], async ([visible], [wasVisible]) => {
+  if (!visible) return
+  await nextTick()
+  if (!open.value || !panel.value || (wasVisible && document.activeElement !== panel.value)) return
+  const target = panel.value.querySelector<HTMLElement>('select:enabled, [role="alert"] button, [role="alert"] a') ?? panel.value
+  target.focus({ preventScroll: true })
+})
 function pickKey(event: Event) {
   keyId.value = Number((event.target as HTMLSelectElement).value)
 }

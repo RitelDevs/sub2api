@@ -1,10 +1,9 @@
-import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
 
 const { copyToClipboardMock, saveAsMock } = vi.hoisted(() => ({
-  copyToClipboardMock: vi.fn().mockResolvedValue(true), saveAsMock: vi.fn()
+  copyToClipboardMock: vi.fn(), saveAsMock: vi.fn()
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copyToClipboardMock }) }))
@@ -50,7 +49,7 @@ let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
   fetchMock = vi.fn().mockResolvedValue(response(catalog()))
   vi.stubGlobal('fetch', fetchMock)
-  copyToClipboardMock.mockClear()
+  copyToClipboardMock.mockReset().mockResolvedValue(true)
   saveAsMock.mockClear()
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -413,6 +412,22 @@ describe('UseKeyModal model roles and manual output', () => {
 })
 
 describe('UseKeyModal connection interactions', () => {
+  it('keeps copy feedback on the current file and ignores late clipboard results', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const previous = deferred<boolean>()
+    copyToClipboardMock.mockReturnValueOnce(previous.promise)
+    const copyButtons = () => wrapper.findAll('.connection-advanced .relative button')
+    await copyButtons()[0].trigger('click')
+    await wrapper.get('[data-testid="codex-auth-mode-legacy"]').trigger('click')
+    await copyButtons()[1].trigger('click')
+    previous.resolve(true)
+    await flushPromises()
+    expect(copyButtons().map(button => button.text())).toEqual(['keys.useKeyModal.copy', 'keys.useKeyModal.copied'])
+    await wrapper.get('[data-testid="codex-auth-mode-api-key"]').trigger('click')
+    expect(copyButtons().every(button => button.text() === 'keys.useKeyModal.copy')).toBe(true)
+  })
+
   it('keeps explicit import, clipboard, keyboard tabs and advanced collapsing', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     const wrapper = render()

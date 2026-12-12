@@ -180,9 +180,10 @@ export async function listBatchImageJobs(apiKey: string, options: number | Batch
   return response.json()
 }
 
-export async function listBatchImageModels(apiKey: string): Promise<BatchImageModelsResponse> {
+export async function listBatchImageModels(apiKey: string, signal?: AbortSignal): Promise<BatchImageModelsResponse> {
   const response = await fetch(buildGatewayUrl('/v1/images/batches/models'), {
     headers: authHeaders(apiKey),
+    signal,
   })
   if (!response.ok) throw await parseBatchImageError(response)
   return response.json()

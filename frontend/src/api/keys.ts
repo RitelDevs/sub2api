@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import { keyAccessRevision } from './batchImageKeys'
 import type { ApiKey, ApiKeyConcurrencySnapshot, CreateApiKeyRequest, UpdateApiKeyRequest, PaginatedResponse } from '@/types'
 
 /**
@@ -108,6 +109,7 @@ export async function create(
   }
 
   const { data } = await apiClient.post<ApiKey>('/keys', payload)
+  keyAccessRevision.value++
   return data
 }
 
@@ -119,6 +121,10 @@ export async function create(
  */
 export async function update(id: number, updates: UpdateApiKeyRequest): Promise<ApiKey> {
   const { data } = await apiClient.put<ApiKey>(`/keys/${id}`, updates)
+  if (updates.status !== undefined || updates.group_id !== undefined || updates.group_ids !== undefined ||
+      updates.quota !== undefined || updates.reset_quota || updates.expires_at !== undefined) {
+    keyAccessRevision.value++
+  }
   return data
 }
 
@@ -155,6 +161,7 @@ export async function bulkUpdate(
  */
 export async function deleteKey(id: number): Promise<{ message: string }> {
   const { data } = await apiClient.delete<{ message: string }>(`/keys/${id}`)
+  keyAccessRevision.value++
   return data
 }
 

@@ -6,15 +6,16 @@ import DataTable from '@/components/common/DataTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 
 const mocks = vi.hoisted(() => ({
-  keys: vi.fn(), jobs: vi.fn(), job: vi.fn(), items: vi.fn(), content: vi.fn(), copy: vi.fn(), error: vi.fn(),
+  keys: vi.fn(), models: vi.fn(), jobs: vi.fn(), job: vi.fn(), items: vi.fn(), content: vi.fn(), copy: vi.fn(), error: vi.fn(),
 }))
 vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ apiBaseUrl: '', fetchPublicSettings: vi.fn().mockResolvedValue(undefined), showError: mocks.error, showSuccess: vi.fn() }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: mocks.copy }) }))
-vi.mock('@/api', () => ({ keysAPI: { list: mocks.keys } }))
+vi.mock('@/api/keys', () => ({ keysAPI: { list: mocks.keys } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true, isSimpleMode: false, user: { id: 1 } }) }))
 vi.mock('@/api/batchImage', () => ({
   listBatchImageJobs: mocks.jobs, getBatchImageJob: mocks.job, listBatchImageItems: mocks.items,
-  getBatchImageItemContent: mocks.content, listBatchImageModels: vi.fn().mockResolvedValue({ data: [] }),
+  getBatchImageItemContent: mocks.content, listBatchImageModels: mocks.models,
   cancelBatchImageJob: vi.fn(), deleteBatchImageJobRecord: vi.fn(), downloadBatchImageZip: vi.fn(), saveBlob: vi.fn(), submitBatchImageJob: vi.fn(),
 }))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -31,6 +32,7 @@ function item(index = 0) {
 beforeEach(() => {
   vi.resetAllMocks(); localStorage.clear(); viewport(true)
   mocks.keys.mockResolvedValue({ items: [{ id: 42, key: 'sk-synthetic', name: 'Synthetic key', status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }] })
+  mocks.models.mockResolvedValue({ data: [{ id: 'fixture-model' }] })
   mocks.jobs.mockResolvedValue({ data: [job('parent'), job('child', 'parent')], has_more: false })
   mocks.job.mockResolvedValue(job('parent'))
   mocks.items.mockResolvedValue({ data: [item()] })
@@ -38,7 +40,7 @@ beforeEach(() => {
   vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('Use original blob')))
   vi.stubGlobal('URL', class extends URL { static createObjectURL = vi.fn().mockReturnValue('blob:synthetic'); static revokeObjectURL = vi.fn() })
 })
-async function openBatch() {
+async function mountBatch() {
   const wrapper = mount(BatchImageGuideView, { attachTo: document.body, global: { stubs: {
     AppLayout: { template: '<main><slot/></main>' },
     TablePageLayout: { template: '<div><slot name="header"/><slot name="filters"/><slot name="table"/><slot/></div>' },
@@ -46,6 +48,10 @@ async function openBatch() {
     Icon: true, 'i18n-t': true,
   } } })
   await flushPromises()
+  return wrapper
+}
+async function openBatch() {
+  const wrapper = await mountBatch()
   ;(wrapper.vm as any).selectJob('parent')
   await flushPromises()
   return wrapper
@@ -55,6 +61,55 @@ function detailTable(wrapper: Awaited<ReturnType<typeof openBatch>>) {
 }
 
 describe('Batch image detail shared records', () => {
+  it('stops directory pagination on exit, including when the transport resolves late', async () => {
+    let finish!: (result: unknown) => void
+    mocks.keys.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountBatch()
+    const signal = mocks.keys.mock.calls[0][3].signal
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+    finish({ items: [{ status: 'inactive' }], pages: 2 })
+    await flushPromises()
+    expect(mocks.keys).toHaveBeenCalledOnce()
+    expect(mocks.jobs).not.toHaveBeenCalled()
+    expect(mocks.error).not.toHaveBeenCalled()
+  })
+
+  it('loads models only when creating, cancels on close and retries without refreshing jobs', async () => {
+    let finish!: (result: unknown) => void
+    mocks.models.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountBatch()
+    expect(mocks.models).not.toHaveBeenCalled()
+    const create = wrapper.get('main button.btn-primary')
+    await create.trigger('click')
+    const signal = mocks.models.mock.calls[0][1]
+    ;(wrapper.vm as any).closeCreateModal()
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    await create.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-dialog="batchImage.create.title"] [role="alert"] button').trigger('click')
+    await flushPromises()
+    finish({ data: [{ id: 'late-model' }] })
+    await flushPromises()
+    expect(wrapper.find('option[value="fixture-model"]').exists()).toBe(true)
+    expect(wrapper.find('option[value="late-model"]').exists()).toBe(false)
+    expect(mocks.models).toHaveBeenCalledTimes(3)
+    expect(mocks.jobs).toHaveBeenCalledOnce()
+  })
+
+  it('loads eligible keys from later pages and requests jobs once per distinct key', async () => {
+    const eligible = { status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }
+    const first = { ...eligible, id: 101, key: 'fixture-101' }
+    mocks.keys.mockResolvedValueOnce({ items: [{ id: 1, status: 'inactive' }], pages: 3 })
+      .mockResolvedValueOnce({ items: [first], pages: 3 })
+      .mockResolvedValueOnce({ items: [first, { ...eligible, id: 202, key: 'fixture-202' }], pages: 3 })
+    await mountBatch()
+    expect(mocks.keys.mock.calls.map(([page]) => page)).toEqual([1, 2, 3])
+    expect(mocks.jobs.mock.calls.map(([key]) => key)).toEqual(['fixture-101', 'fixture-202'])
+  })
+
   it('windows a 200-output parent and child results in the dialog while retaining every complete record and composite key', async () => {
     mocks.items.mockImplementation((_key: string, batchId: string) => Promise.resolve({ data: Array.from({ length: batchId === 'parent' ? 200 : 25 }, (_, index) => item(index)) }))
     const wrapper = await openBatch()

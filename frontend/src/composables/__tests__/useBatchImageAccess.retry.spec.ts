@@ -38,6 +38,70 @@ describe('batch image access lookup', () => {
     expect(list).toHaveBeenCalledTimes(1)
   })
 
+  it('rechecks both empty and positive decisions after the key directory changes', async () => {
+    const { useBatchImageAccess } = await import('../useBatchImageAccess')
+    const { keyAccessRevision } = await import('@/api/batchImageKeys')
+    const access = useBatchImageAccess()
+    const eligible = { id: 101, status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }
+    list.mockResolvedValueOnce({ items: [], pages: 1 })
+      .mockResolvedValueOnce({ items: [{ status: 'inactive' }], pages: 3 })
+      .mockResolvedValueOnce({ items: [eligible], pages: 3 })
+      .mockResolvedValueOnce({ items: [], pages: 1 })
+    expect(await access.refreshBatchImageAccess()).toBe(false)
+    keyAccessRevision.value++
+    expect(await access.refreshBatchImageAccess()).toBe(true)
+    expect(access.canUseBatchImage.value).toBe(true)
+    keyAccessRevision.value++
+    expect(access.canUseBatchImage.value).toBe(false)
+    expect(await access.refreshBatchImageAccess()).toBe(false)
+    expect(list.mock.calls.map(([page]) => page)).toEqual([1, 1, 2, 1])
+  })
+
+  it('stops an obsolete scan before reading another page after a key mutation', async () => {
+    const { useBatchImageAccess } = await import('../useBatchImageAccess')
+    const { keyAccessRevision } = await import('@/api/batchImageKeys')
+    const access = useBatchImageAccess()
+    list.mockResolvedValueOnce({ items: [{ status: 'inactive' }], pages: 2 })
+    const old = access.refreshBatchImageAccess()
+    keyAccessRevision.value++
+    expect(await old).toBe(false)
+    expect(access.batchImageAccessLoaded.value).toBe(false)
+    expect(list).toHaveBeenCalledOnce()
+  })
+
+  it('publishes only complete directory results and supersedes an older menu lookup', async () => {
+    let finish!: (page: unknown) => void
+    const eligible = { id: 101, status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }
+    list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ items: [eligible], pages: 1 })
+      .mockResolvedValueOnce({ items: [], pages: 1 })
+    const { useBatchImageAccess } = await import('../useBatchImageAccess')
+    const menu = useBatchImageAccess()
+    const old = menu.refreshBatchImageAccess()
+    const page = useBatchImageAccess()
+    const { signal } = new AbortController()
+    await page.loadBatchImageDirectory(signal)
+    expect(list.mock.calls[0][3].signal.aborted).toBe(true)
+    finish({ items: [], pages: 1 })
+    await old
+    expect(await menu.refreshBatchImageAccess()).toBe(true)
+    await page.loadBatchImageDirectory(signal)
+    expect(await menu.refreshBatchImageAccess()).toBe(false)
+    expect(list).toHaveBeenCalledTimes(3)
+  })
+
+  it('leaves the last complete directory intact on a malformed second page', async () => {
+    const { useBatchImageAccess } = await import('../useBatchImageAccess')
+    const access = useBatchImageAccess()
+    list.mockResolvedValueOnce({ items: [], pages: 1 })
+      .mockResolvedValueOnce({ items: [{ id: 1, status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }], pages: 2 })
+      .mockResolvedValueOnce({ pages: 2 })
+    await access.refreshBatchImageAccess()
+    await expect(access.loadBatchImageDirectory(new AbortController().signal)).rejects.toThrow()
+    expect(access.batchImageAccessLoaded.value).toBe(true)
+    expect(access.canUseBatchImage.value).toBe(false)
+  })
+
   it('invalidates navigation access when the active account changes', async () => {
     list.mockResolvedValueOnce({ items: [{ status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }], pages: 1 })
       .mockResolvedValueOnce({ items: [], pages: 1 })

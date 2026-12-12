@@ -11,6 +11,7 @@ import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { useMerchantTestPaymentAccess } from '@/composables/useMerchantTestPaymentAccess'
 import {
   arrangeConsoleSections, consoleNavigationText, consoleSearchTree, legalWorkspaceDestination, resolveConsoleLocation,
+  prepareConsoleMenuKey, batchImagePageAccessKey,
   workspaceLocation, type ConsoleNavigationText, type ConsoleNavItem, type ConsoleSection, type ConsoleTab, type ConsoleWorkspace,
 } from './consoleNavigation'
 import { consoleRouteTitle } from '@/utils/consoleShell'
@@ -62,7 +63,7 @@ export interface ConsoleNavSource {
 
 const ConsoleNavSourceKey: InjectionKey<ConsoleNavSource> = Symbol('consoleNavSource')
 
-export function provideConsoleNav() {
+export function provideConsoleNav({ deferMenu = false } = {}) {
   const { t, locale } = useI18n()
   const route = useRoute()
   const router = useRouter()
@@ -71,6 +72,7 @@ export function provideConsoleNav() {
   const adminSettingsStore = useAdminSettingsStore()
   const supportTicketStore = useSupportTicketStore()
   const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+  const pageAccess = inject(batchImagePageAccessKey, null)
   const { merchantTestPaymentAccess } = useMerchantTestPaymentAccess()
 
   const isAdmin = computed(() => authStore.isAdmin)
@@ -107,7 +109,7 @@ export function provideConsoleNav() {
   const flagAdminPayment = () => appStore.cachedPublicSettings?.payment_enabled === false
     ? merchantTestPaymentAccess.value
     : adminSettingsStore.paymentEnabled || merchantTestPaymentAccess.value
-  const flagBatchImageAccess = () => canUseBatchImage.value
+  const flagBatchImageAccess = () => pageAccess?.value ?? canUseBatchImage.value
 
   function buildSelfNavItems(): NavItem[] {
     return [
@@ -355,9 +357,15 @@ export function provideConsoleNav() {
   })
 
   watch(isAdmin, (v) => { if (v) adminSettingsStore.fetch() }, { immediate: true })
-  watch([() => authStore.user?.id, () => authStore.isAuthenticated, () => authStore.isSimpleMode], () => {
-    void refreshBatchImageAccess()
-  }, { immediate: true })
+  // A collapsed menu doesn't need to scan an entire key directory at startup.
+  // The batch page already owns the full list, including keys beyond page one.
+  function prepareMenu() {
+    if (!pageAccess && workspace.value === 'personal') void refreshBatchImageAccess()
+  }
+  provide(prepareConsoleMenuKey, prepareMenu)
+  if (!deferMenu) {
+    watch([() => authStore.user?.id, () => authStore.isAuthenticated, () => authStore.isSimpleMode, workspace], prepareMenu, { immediate: true })
+  }
 
   const source: ConsoleNavSource = {
     navText, userNavItems, adminNavItems, workspace, workspaceOptions, sections, activeLocation,

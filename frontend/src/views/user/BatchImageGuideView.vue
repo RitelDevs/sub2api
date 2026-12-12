@@ -44,6 +44,10 @@
             </div>
           </div>
 
+          <div v-if="keyLoadFailed" role="alert" class="flex items-center gap-2 text-sm">
+            {{ batchImageText('loadKeysFailed') }}
+            <button type="button" class="btn btn-secondary" @click="refreshPage">{{ t('common.retry') }}</button>
+          </div>
           <div
             v-if="selectedJobIds.size"
             class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm dark:border-dark-700 dark:bg-dark-800"
@@ -510,7 +514,11 @@
                 {{ key.name }} · {{ key.group?.name || 'Gemini' }}
               </option>
             </select>
-            <p v-if="!loadingKeys && geminiApiKeys.length === 0" class="input-hint text-amber-600 dark:text-amber-400">
+            <p v-if="keyLoadFailed" role="alert" class="input-hint">
+              {{ batchImageText('loadKeysFailed') }}
+              <button type="button" class="btn btn-secondary" @click="refreshPage">{{ t('common.retry') }}</button>
+            </p>
+            <p v-else-if="!loadingKeys && geminiApiKeys.length === 0" class="input-hint text-amber-600 dark:text-amber-400">
               {{ t('batchImage.create.noKeysHint') }}
             </p>
           </div>
@@ -524,8 +532,9 @@
                 {{ model.label }}
               </option>
             </select>
-            <p v-if="modelLoadError" class="input-hint text-amber-600 dark:text-amber-400">
+            <p v-if="modelLoadError" role="alert" class="input-hint text-amber-600 dark:text-amber-400">
               {{ modelLoadError }}
+              <button type="button" class="btn btn-secondary" @click="loadAvailableModels">{{ t('common.retry') }}</button>
             </p>
             <p v-else-if="selectedApiKey && !loadingModels && availableBatchImageModels.length === 0" class="input-hint text-amber-600 dark:text-amber-400">
               {{ batchImageText('noModelsHint') }}
@@ -726,7 +735,9 @@ import { popoverLayout } from '@/utils/floatingPanel'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { useConfirmation } from '@/composables/useConfirmation'
 
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
+import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
+import { batchImagePageAccessKey } from '@/navigation/consoleNavigation'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -739,7 +750,6 @@ import { useClipboard } from '@/composables/useClipboard'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useBatchImageJobList } from '@/composables/useBatchImageJobList'
 import { useAppStore } from '@/stores/app'
-import { keysAPI } from '@/api'
 import {
   cancelBatchImageJob,
   deleteBatchImageJobRecord,
@@ -863,7 +873,11 @@ const filters = reactive({
   downloaded: '',
 })
 
-const apiKeys = ref<ApiKey[]>([])
+const { loadBatchImageDirectory } = useBatchImageAccess()
+const geminiApiKeys = ref<ApiKey[]>([])
+provide(batchImagePageAccessKey, computed(() => geminiApiKeys.value.length > 0))
+const keyLoadFailed = ref(false)
+const keyLifetime = new AbortController()
 const loadingKeys = ref(false)
 const submitting = ref(false)
 const refreshing = ref(false)
@@ -903,7 +917,7 @@ const promptPopover = reactive({
   text: '',
   style: {} as Record<string, string>,
 })
-let modelRequestSeq = 0
+let modelRequest: AbortController | undefined
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let previewCacheDBPromise: Promise<IDBDatabase | null> | null = null
 let previewCacheCleanupTimer: ReturnType<typeof setInterval> | null = null
@@ -922,14 +936,6 @@ useOwnedPopover(computed(() => promptPopover.visible), {
     void nextTick(() => { restoringPromptFocus = false })
   }
 })
-
-const geminiApiKeys = computed(() =>
-  apiKeys.value.filter((key) =>
-    key.status === 'active' &&
-    key.group?.platform === 'gemini' &&
-    key.group?.allow_batch_image_generation === true,
-  ),
-)
 
 const selectedApiKey = computed(() =>
   geminiApiKeys.value.find((key) => key.id === Number(form.apiKeyId)) || null,
@@ -1225,22 +1231,24 @@ function readFileAsBase64(file: File): Promise<string> {
 }
 
 async function loadApiKeys() {
+  if (loadingKeys.value || keyLifetime.signal.aborted) return false
   loadingKeys.value = true
+  keyLoadFailed.value = false
   try {
-    const response = await keysAPI.list(1, 100, { status: 'active', sort_by: 'created_at', sort_order: 'desc' })
-    apiKeys.value = response.items || []
+    const keys = await loadBatchImageDirectory(keyLifetime.signal)
+    if (keyLifetime.signal.aborted) return false
+    geminiApiKeys.value = keys
     if (!selectedApiKey.value && geminiApiKeys.value.length > 0) {
       form.apiKeyId = geminiApiKeys.value[0].id
     }
     if (filters.apiKeyId && !geminiApiKeys.value.some(key => String(key.id) === filters.apiKeyId)) {
       filters.apiKeyId = ''
     }
-    if (!selectedApiKey.value) {
-      availableBatchImageModels.value = []
-      form.model = ''
-    }
-  } catch (error: any) {
-    appStore.showError(batchImageErrorMessage(error, batchImageText('loadKeysFailed')))
+    if (!selectedApiKey.value) form.apiKeyId = 0
+    return true
+  } catch {
+    if (!keyLifetime.signal.aborted) keyLoadFailed.value = true
+    return false
   } finally {
     loadingKeys.value = false
   }
@@ -1248,16 +1256,14 @@ async function loadApiKeys() {
 
 async function loadAvailableModels() {
   const key = selectedApiKey.value
-  const requestID = ++modelRequestSeq
+  if (!key || !showCreateModal.value || modelRequest) return
+  modelRequest = new AbortController()
+  const { signal } = modelRequest
   modelLoadError.value = ''
-  availableBatchImageModels.value = []
-  form.model = ''
-  if (!key) return
-
   loadingModels.value = true
   try {
-    const result = await listBatchImageModels(key.key)
-    if (requestID !== modelRequestSeq) return
+    const result = await listBatchImageModels(key.key, signal)
+    if (signal.aborted) return
     const seen = new Set<string>()
     availableBatchImageModels.value = (result.data || [])
       .map(model => String(model.id || '').trim())
@@ -1269,18 +1275,18 @@ async function loadAvailableModels() {
       .map(model => ({ value: model, label: model }))
     form.model = availableBatchImageModels.value[0]?.value || ''
   } catch (error: any) {
-    if (requestID !== modelRequestSeq) return
+    if (signal.aborted) return
     modelLoadError.value = batchImageErrorMessage(error, batchImageText('loadModelsFailed'))
   } finally {
-    if (requestID === modelRequestSeq) {
+    if (!signal.aborted) {
+      modelRequest = undefined
       loadingModels.value = false
     }
   }
 }
 
 async function refreshPage() {
-  await loadApiKeys()
-  await loadBatchJobs()
+  if (await loadApiKeys()) await loadBatchJobs()
 }
 
 function applyFilters() {
@@ -1504,8 +1510,8 @@ function upsertJob(job: BatchImageJob) {
 
 function openCreateModal() {
   showCreateModal.value = true
-  if (!apiKeys.value.length) {
-    void loadApiKeys()
+  if (!geminiApiKeys.value.length) {
+    void refreshPage()
   }
 }
 
@@ -2569,12 +2575,20 @@ onMounted(() => {
   window.addEventListener('scroll', closePromptPopoverOnScroll, true)
 })
 
-watch(
-  () => form.apiKeyId,
-  () => {
-    void loadAvailableModels()
-  },
-)
+watch([selectedApiKey, showCreateModal], ([key, open], [previousKey], onCleanup) => {
+  if (key !== previousKey) {
+    availableBatchImageModels.value = []
+    form.model = ''
+  }
+  modelLoadError.value = ''
+  if (!open || !key) return
+  onCleanup(() => {
+    modelRequest?.abort()
+    modelRequest = undefined
+    loadingModels.value = false
+  })
+  if (!availableBatchImageModels.value.length) void loadAvailableModels()
+})
 
 watch(
   () => form.model,
@@ -2591,6 +2605,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  keyLifetime.abort()
   stopPolling()
   if (previewCacheCleanupTimer) {
     clearInterval(previewCacheCleanupTimer)

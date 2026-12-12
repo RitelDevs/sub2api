@@ -26,6 +26,47 @@ async function open() {
 }
 
 describe('user error detail requests', () => {
+  it('aborts closed, superseded and unmounted requests including pending retries', async () => {
+    const old = deferred()
+    const retry = deferred()
+    const current = deferred()
+    getDetail.mockReturnValueOnce(old.promise).mockRejectedValueOnce(new Error('temporary'))
+      .mockReturnValueOnce(retry.promise).mockReturnValueOnce(current.promise)
+    const wrapper = await open()
+    const signal = (index: number) => getDetail.mock.calls[index][1].signal as AbortSignal
+    expect(signal(0).aborted).toBe(false)
+    await wrapper.setProps({ show: false })
+    expect(signal(0).aborted).toBe(true)
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const button = wrapper.get('button')
+    await Promise.all([button.trigger('click'), button.trigger('click')])
+    expect(getDetail).toHaveBeenCalledTimes(3)
+    expect(signal(2).aborted).toBe(false)
+    await wrapper.setProps({ errorId: 2 })
+    expect(signal(2).aborted).toBe(true)
+    expect(signal(3).aborted).toBe(false)
+    wrapper.unmount()
+    expect(signal(3).aborted).toBe(true)
+    vi.mocked(console.error).mockClear()
+    old.reject(new Error('closed'))
+    retry.reject(new Error('superseded'))
+    current.reject(new Error('unmounted'))
+    await flushPromises()
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('clears a loaded detail if the selection is removed while the dialog is open', async () => {
+    getDetail.mockResolvedValueOnce(detail('previous-selection'))
+    const wrapper = await open()
+    await flushPromises()
+    expect(wrapper.text()).toContain('previous-selection')
+    await wrapper.setProps({ errorId: null })
+    expect(wrapper.text()).not.toContain('previous-selection')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(getDetail).toHaveBeenCalledOnce()
+  })
+
   it('loads an initially open detail and retries a failed request', async () => {
     getDetail.mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce(detail('retry-model'))
     const wrapper = mount(UserErrorDetailModal, {

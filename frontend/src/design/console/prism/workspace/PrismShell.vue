@@ -26,7 +26,7 @@
       <header>
         <Icon name="search" size="md" />
         <input ref="finderInput" v-model="query" :placeholder="copy.search" :aria-label="copy.search"
-          type="search" autocomplete="off" @keydown.down.prevent="focusResult(0)" @keydown.enter="chooseFirst" />
+          type="search" autocomplete="off" @keydown="onQueryKeydown" />
         <button class="prism-icon" type="button" :aria-label="copy.close" @click="finder?.close()">
           <Icon name="x" size="sm" />
         </button>
@@ -46,6 +46,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, provide, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
+import { prepareConsoleMenuKey } from '@/navigation/consoleNavigation'
 import Icon from '@/components/icons/Icon.vue'
 import type { ConsoleDestination } from '../../appearance'
 import { defineOptionalEffect } from '../optionalEffect'
@@ -82,9 +83,10 @@ const finderInput = ref<HTMLInputElement>()
 const main = ref<HTMLElement>()
 const query = ref('')
 const lookup = inject(prismLookupKey, computed(() => props.lookup ?? props.items))
+const prepareMenu = inject(prepareConsoleMenuKey, null)
 const matches = computed(() => searchPrismPages(lookup.value, query.value))
 function onFinderEscape(event: KeyboardEvent) {
-  if (event.isComposing) return
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   event.preventDefault()
   finder.value?.close()
 }
@@ -94,7 +96,12 @@ function onFinderBackdrop(event: MouseEvent) {
     finder.value?.close()
   }
 }
-async function openSearch() {
+async function openSearch(event?: MouseEvent) {
+  prepareMenu?.()
+  // Native dialogs restore the element focused at showModal(). WebKit leaves
+  // tapped buttons unfocused, and a focused menu item disappears on focusout.
+  const opener = event?.currentTarget ?? document.activeElement?.closest('.workspace-menu')?.querySelector('.workspace-more[aria-expanded=true]')
+  if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
   query.value = ''
   searchOpen.value = true
   await nextTick()
@@ -105,10 +112,12 @@ function focusResult(index: number) {
   const nodes = finder.value?.querySelectorAll<HTMLElement>('li button')
   if (nodes?.length) nodes[(index + nodes.length) % nodes.length]?.focus()
 }
-function chooseFirst(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229) return
+function onQueryKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+  if (event.key !== 'ArrowDown' && event.key !== 'Enter') return
   event.preventDefault()
-  if (matches.value[0]) go(matches.value[0].id)
+  if (event.key === 'ArrowDown') focusResult(0)
+  else if (matches.value[0]) go(matches.value[0].id)
 }
 function go(id: string) {
   if (finder.value?.open) finder.value.close()

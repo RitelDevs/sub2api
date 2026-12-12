@@ -29,7 +29,7 @@ const route = useRoute()
 const { locale } = useI18n()
 const mainRef = ref<HTMLElement | null>(null)
 
-const consoleNav = provideConsoleNav()
+const consoleNav = provideConsoleNav({ deferMenu: true })
 const preferred = useConsoleDirection(route)
 const appearance = computed(() => props.appearance ?? (consoleNav.workspace.value === 'personal' && preferred.value === 'prism' ? 'prism' : undefined))
 provide(consoleAppearanceKey, appearance)

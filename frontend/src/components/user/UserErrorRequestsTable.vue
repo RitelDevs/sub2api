@@ -1,5 +1,5 @@
 <template>
-  <div class="min-w-0">
+  <div ref="table" class="min-w-0">
     <div class="open-section">
       <IpGeoBatchToolbar :ips="rows.map((r) => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
 
@@ -91,7 +91,12 @@
         </template>
 
         <template #cell-created_at="{ row }">
-          <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatDateTime(row.created_at) }}</span>
+          <button type="button" class="error-detail-trigger text-sm text-gray-600 dark:text-gray-400"
+            :data-error-detail="row.id" aria-haspopup="dialog"
+            :aria-label="`${t('usage.errors.detail.title')} · ${formatDateTime(row.created_at)} · #${row.id}`"
+            @click.stop="openDetail(row.id)">
+            {{ formatDateTime(row.created_at) }}
+          </button>
         </template>
 
         <template #cell-user_agent="{ row }">
@@ -125,7 +130,7 @@
 
 <script setup lang="ts">
 import { userErrorMessage } from '@/utils/userErrorMessage'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -209,11 +214,28 @@ function requestTypeBadge(row: UserErrorRequest): { label: string; className: st
 
 const showDetail = ref(false)
 const selectedId = ref<number | null>(null)
+const table = ref<HTMLElement>()
+
+function focusDetail(id: number) {
+  table.value?.querySelector<HTMLButtonElement>(`[data-error-detail="${id}"]`)?.focus({ preventScroll: true })
+}
 
 function openDetail(id: number) {
+  focusDetail(id)
   selectedId.value = id
   showDetail.value = true
 }
 
+// Resizing between desktop and mobile replaces the original opener while the dialog is open.
+watch(showDetail, open => {
+  if (!open && selectedId.value != null) focusDetail(selectedId.value)
+}, { flush: 'post' })
+
 const statusClass = statusCodeBadgeClass
 </script>
+
+<style scoped>
+.error-detail-trigger { text-align: inherit; text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 3px; }
+.error-detail-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (pointer: coarse) { .error-detail-trigger { min-height: 44px; } }
+</style>

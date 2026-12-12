@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, inject, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
@@ -11,7 +11,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { ConsoleDirection } from '@/design/console/appearance'
 import { authorizedPrismPages, supportsPrismPath, usePrismLabels } from '@/design/console/prism/workspace/navigation'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
-import { consoleProductLinks, isConsoleLocationActive, sectionBadge } from '@/navigation/consoleNavigation'
+import { consoleProductLinks, isConsoleLocationActive, prepareConsoleMenuKey, sectionBadge } from '@/navigation/consoleNavigation'
 import { useAppStore, useAuthStore } from '@/stores'
 import { consoleShellCopy, formatNavBadge } from '@/utils/consoleShellUi'
 import { sanitizeUrl } from '@/utils/url'
@@ -26,6 +26,7 @@ const app = useAppStore()
 const auth = useAuthStore()
 const { sections, navText, workspace, workspaceOptions, switchWorkspace, handleNavigate, activeLocation } = useConsoleNav()
 const labels = usePrismLabels()
+const prepareMenu = inject(prepareConsoleMenuKey, null)
 const copy = computed(() => consoleShellCopy(locale.value))
 const docUrl = computed(() => sanitizeUrl(app.docUrl))
 const menuId = `console-destinations-${useId()}`
@@ -82,11 +83,7 @@ function changeWorkspace(value: string) {
 }
 
 function moveFocus(event: KeyboardEvent) {
-  if (event.key === 'Escape' && open.value) {
-    event.preventDefault()
-    close(true)
-    return
-  }
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   const inside = panel.value?.contains(event.target as Node)
   const keys = inside ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight']
   const direction = keys.indexOf(event.key)
@@ -111,11 +108,18 @@ async function reveal(first: boolean) {
 watch(() => route.fullPath, () => close())
 watch(open, (visible, _, cleanup) => {
   if (!visible) return
+  prepareMenu?.()
   const outside = (event: Event) => {
     if (!navigation.value?.contains(event.target as Node)) close()
   }
   cleanup(useEventListener(document, 'pointerdown', outside, true))
   cleanup(useEventListener(document, 'focusin', outside))
+  // Nested popovers consume Escape at document level before it reaches the window.
+  cleanup(useEventListener(window, 'keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    close(true)
+  }))
 })
 </script>
 

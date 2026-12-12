@@ -76,7 +76,7 @@
         <section id="connection-application-panel" role="tabpanel" :aria-labelledby="`connection-tab-${activeApplication}`" :data-application="activeApplication" class="space-y-4">
         <section v-if="platform !== 'typesafe'" class="space-y-3" data-testid="application-model-selection" aria-live="polite">
           <p v-if="unavailableMessage()" :role="codexModelManifestState === 'error' ? 'alert' : 'status'" class="text-sm text-gray-600 dark:text-gray-300" data-testid="model-selection-status">{{ unavailableMessage() }}</p>
-          <button v-if="codexModelManifestState === 'error'" type="button" class="btn btn-secondary" data-testid="models-retry" @click="loadCodexModelManifest">{{ kc.modelsRetry }}</button>
+          <button v-if="codexModelManifestState === 'error'" type="button" class="btn btn-secondary" data-testid="models-retry" @click="retryModelManifest">{{ kc.modelsRetry }}</button>
           <template v-if="modelSetupReady">
             <p v-if="nativeClaude" class="text-sm text-gray-600 dark:text-gray-300" data-testid="native-claude-model">{{ kc.nativeClaudeModel }}</p>
             <PrismModelPicker v-else-if="appearance === 'prism'" v-model="selectedModel" :options="modelOptions" :label="kc.defaultModel" />
@@ -148,8 +148,8 @@
         </section>
 
         <details v-else-if="hasManualConfiguration" class="connection-advanced" data-testid="advanced-configuration" :open="advancedOpen" @toggle="advancedOpen = ($event.target as HTMLDetailsElement).open">
-          <summary class="cursor-pointer py-3 text-sm font-medium">{{ kc.advancedConfiguration }}</summary>
-          <div class="space-y-4 pt-2">
+          <summary tabindex="0" class="cursor-pointer py-3 text-sm font-medium">{{ kc.advancedConfiguration }}</summary>
+          <div class="space-y-4 pt-2" :inert="!advancedOpen">
         <fieldset v-if="platform === 'openai' && activeClientTab === 'codex'" class="space-y-2" data-testid="codex-transport">
           <legend class="input-label">{{ kc.connectionMethod }}</legend>
           <div class="flex flex-wrap gap-2">
@@ -325,7 +325,7 @@
               data-testid="codex-model-catalog-fetch"
               class="btn btn-primary min-h-9 flex-shrink-0 px-3 text-xs"
               :disabled="codexModelManifestState === 'loading' || !apiKey"
-              @click="loadCodexModelManifest"
+              @click="retryModelManifest"
             >
               <Icon
                 name="refresh"
@@ -892,6 +892,12 @@ function resetCodexModelManifest() {
   codexModelManifestResponseBytes.value = 0
 }
 
+function retryModelManifest() {
+  // The retry button is removed during loading. Tab should continue into the model picker.
+  document.getElementById(`connection-tab-${activeApplication.value}`)?.focus()
+  void loadCodexModelManifest()
+}
+
 async function loadCodexModelManifest() {
   if (!codexManifestContext.value) return
 
@@ -1181,11 +1187,22 @@ function generateOpenCodeConfig(): FileConfig {
   }
 }
 
+let copyRequest = 0
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+function clearCopyFeedback() {
+  copyRequest++
+  clearTimeout(copyTimer)
+  copiedIndex.value = null
+}
+watch([currentFiles, () => props.show], clearCopyFeedback)
+onBeforeUnmount(clearCopyFeedback)
 const copyContent = async (content: string, index: number) => {
+  clearCopyFeedback()
+  const request = copyRequest
   const success = await clipboardCopy(content, t('keys.copied'))
-  if (success) {
+  if (success && request === copyRequest) {
     copiedIndex.value = index
-    setTimeout(() => {
+    copyTimer = setTimeout(() => {
       copiedIndex.value = null
     }, 2000)
   }

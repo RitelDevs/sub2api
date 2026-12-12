@@ -23,7 +23,7 @@ const props = defineProps<{
   navLabel: string
 }>()
 defineEmits<{
-  search: []
+  search: [event: MouseEvent]
   home: [event: MouseEvent]
   link: [event: MouseEvent, item: ConsoleDestination]
 }>()
@@ -78,7 +78,7 @@ onBeforeUnmount(() => {
         </a>
       </nav>
       <div class="spectrum-tools">
-        <button type="button" class="prism-icon" :aria-label="copy.search" :title="copy.search" aria-haspopup="dialog" @click="$emit('search')">
+        <button type="button" class="prism-icon" :aria-label="copy.search" :title="copy.search" aria-haspopup="dialog" @click="$emit('search', $event)">
           <Icon name="search" size="md" />
         </button>
         <PrismControls compact />
@@ -101,6 +101,7 @@ onBeforeUnmount(() => {
 }
 .spectrum-toolbar {
   position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(162px, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   grid-template-areas: 'brand nav tools';
@@ -111,16 +112,25 @@ onBeforeUnmount(() => {
   margin: auto;
   padding: 8px 14px;
   border-radius: 17px;
+  pointer-events: auto;
+}
+/* Keep the glass from becoming the containing block for viewport-positioned menus. */
+.spectrum-toolbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--surface-2);
   backdrop-filter: blur(24px) saturate(140%);
   -webkit-backdrop-filter: blur(24px) saturate(140%);
   box-shadow: inset 0 0 0 1px var(--border), inset 0 1px 0 var(--specular-color), 0 6px 26px #0000000a;
-  pointer-events: auto;
+  pointer-events: none;
 }
 @supports (background: color-mix(in srgb, white, transparent)) {
   /* WebKit may composite scrolling rows without blurring them. Keep the
      translucent rim, but give the controls a denser reading surface. */
-  .spectrum-toolbar {
+  .spectrum-toolbar::before {
     --rim: color-mix(in srgb, var(--surface-2) 77%, transparent);
     --tint: color-mix(in srgb, var(--surface-2) 96%, transparent);
     background: linear-gradient(var(--rim), var(--tint) 10px calc(100% - 10px), var(--rim));
@@ -224,7 +234,7 @@ onBeforeUnmount(() => {
   .spectrum-tab { min-height: 40px; }
 }
 @media (prefers-reduced-transparency:reduce), (forced-colors:active) {
-  .spectrum-toolbar { background: var(--surface-2); backdrop-filter:none; -webkit-backdrop-filter:none; }
+  .spectrum-toolbar::before { background: var(--surface-2); backdrop-filter:none; -webkit-backdrop-filter:none; }
   .spectrum-tab[aria-current] { text-decoration: underline; }
 }
 </style>

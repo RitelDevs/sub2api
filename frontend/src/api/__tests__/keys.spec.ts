@@ -1,9 +1,26 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { create, getConcurrency, update } from '../keys'
+import { create, deleteKey, getConcurrency, update } from '../keys'
+import { keyAccessRevision } from '../batchImageKeys'
 import { apiClient } from '../client'
 
-vi.mock('../client', () => ({ apiClient: { post: vi.fn(), put: vi.fn(), get: vi.fn() } }))
+vi.mock('../client', () => ({ apiClient: { post: vi.fn(), put: vi.fn(), get: vi.fn(), delete: vi.fn() } }))
+
+it('invalidates the access lookup only after successful eligibility changes', async () => {
+  const initial = keyAccessRevision.value
+  vi.mocked(apiClient.post).mockResolvedValue({ data: { id: 8 } })
+  vi.mocked(apiClient.put).mockResolvedValue({ data: { id: 8 } })
+  vi.mocked(apiClient.delete).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: {} })
+  await create('Demo')
+  await update(8, { name: 'Renamed' })
+  expect(keyAccessRevision.value).toBe(initial + 1)
+  await update(8, { group_id: 9 })
+  await update(8, { status: 'inactive' })
+  await expect(deleteKey(8)).rejects.toThrow('offline')
+  expect(keyAccessRevision.value).toBe(initial + 3)
+  await deleteKey(8)
+  expect(keyAccessRevision.value).toBe(initial + 4)
+})
 
 describe('API key concurrency payloads', () => {
   beforeEach(() => vi.resetAllMocks())

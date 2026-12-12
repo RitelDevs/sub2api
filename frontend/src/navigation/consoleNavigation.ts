@@ -1,5 +1,9 @@
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import type { SearchNavItem } from '@/utils/featureSearch'
+import type { ComputedRef, InjectionKey } from 'vue'
+
+export const prepareConsoleMenuKey: InjectionKey<() => void> = Symbol('prepare-console-menu')
+export const batchImagePageAccessKey: InjectionKey<ComputedRef<boolean>> = Symbol('batch-image-page-access')
 
 export function consoleNavigationText(locale: string) {
   return consoleUiMessages(locale).navigation

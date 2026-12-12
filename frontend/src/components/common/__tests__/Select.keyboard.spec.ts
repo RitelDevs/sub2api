@@ -52,6 +52,22 @@ describe('Select keyboard focus', () => {
     await press('Enter')
     expect(wrapper.emitted('update:modelValue')).toEqual([['beta']])
   })
+
+  it('keeps the keyboard choice by value when another page arrives during search', async () => {
+    await open(true)
+    const input = document.querySelector<HTMLInputElement>('.select-search-input')!
+    input.value = 'a'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    await press('ArrowDown')
+    await wrapper.setProps({ options: [
+      { value: 'alpha', label: 'Alpha' },
+      { value: 'delta', label: 'Delta' },
+      { value: 'beta', label: 'Beta (renamed)' },
+    ] })
+    await press('Enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['beta']])
+  })
 })
 
 describe('Select IME keyboard input', () => {

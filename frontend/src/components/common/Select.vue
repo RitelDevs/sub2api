@@ -387,19 +387,32 @@ const findPrevEnabledIndex = (startIndex: number): number => {
   return -1
 }
 
+let keyboardTarget: SelectOption['value'] | undefined
 function focusInitialOption() {
+  keyboardTarget = undefined
   // Async results may supply the selected option only after the menu opens.
   const selected = searchQuery.value ? -1 : filteredOptions.value.findIndex(isSelected)
   focusedIndex.value = findNextEnabledIndex(Math.max(0, selected))
   if (focusedIndex.value >= 0) scrollToFocused()
 }
 
-watch(filteredOptions, () => {
-  if (isOpen.value) focusInitialOption()
+watch([filteredOptions, searchQuery], ([options, query], [, previousQuery]) => {
+  if (!isOpen.value) return
+  // A later page may append, replace or reorder rows between an arrow key and Enter.
+  if (keyboardTarget !== undefined && query === previousQuery) {
+    const index = options.findIndex(option => getOptionValue(option) === keyboardTarget && !isOptionDisabled(option))
+    if (index >= 0) {
+      focusedIndex.value = index
+      scrollToFocused()
+      return
+    }
+  }
+  focusInitialOption()
 })
 
 const handleOptionMouseEnter = (option: any, index: number) => {
   if (isOptionDisabled(option) || isGroupHeaderOption(option)) return
+  keyboardTarget = undefined
   focusedIndex.value = index
 }
 
@@ -499,13 +512,12 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
   if (e.isComposing) return
   switch (e.key) {
     case 'ArrowDown':
-      e.preventDefault()
-      focusedIndex.value = findNextEnabledIndex(focusedIndex.value + 1)
-      if (focusedIndex.value >= 0) scrollToFocused()
-      break
     case 'ArrowUp':
       e.preventDefault()
-      focusedIndex.value = findPrevEnabledIndex(focusedIndex.value - 1)
+      focusedIndex.value = e.key === 'ArrowDown'
+        ? findNextEnabledIndex(focusedIndex.value + 1)
+        : findPrevEnabledIndex(focusedIndex.value - 1)
+      keyboardTarget = getOptionValue(filteredOptions.value[focusedIndex.value])
       if (focusedIndex.value >= 0) scrollToFocused()
       break
     case 'Enter':

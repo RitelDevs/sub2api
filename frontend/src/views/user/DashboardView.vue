@@ -5,7 +5,7 @@
       :refreshing="refreshing" :stale-summary="staleSummary"
       :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
-      @range="changeRange" @refresh="refreshAll()" @retry-summary="retrySummary" @retry-trend="loadTrend" @retry-keys="loadKeys">
+      @range="changeRange" @refresh="refreshAll()" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys">
       <template #connection>
         <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="recentKeys" :groups="groups" :now="now"
           :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading"
@@ -102,7 +102,8 @@ const { locale } = useI18n()
 const isPrism = computed(() => direction.value === 'prism')
 const days = ref<OverviewRange>(7)
 const spendingDays = ref<SpendingRange>(7)
-const rangeToFetch = computed<OverviewRange>(() => days.value < spendingDays.value ? 30 : days.value)
+const trendWindow = (value: OverviewRange | SpendingRange): OverviewRange => value === 14 ? 30 : value
+const rangeToFetch = computed(() => days.value < spendingDays.value ? trendWindow(spendingDays.value) : days.value)
 let requestedDays: OverviewRange = 7
 const loadedDays = ref(0)
 const now = ref(Date.now())
@@ -182,9 +183,10 @@ const displayTrend = computed(() => {
 })
 const prismStates = computed<OverviewStates>(() => {
   const phase = (section: Section) => states[section].error ? 'error' : states[section].loading ? 'loading' : 'ready'
+  // A shorter successful series can restore spending while activity still needs a retry.
+  const coverage = (days: number) => loadedDays.value >= days ? 'ready' : states.trend.loading ? 'loading' : 'error'
   return {
-    trend: loadedDays.value >= spendingDays.value ? 'ready' : phase('trend'),
-    activity: loadedDays.value >= days.value ? 'ready' : phase('trend'),
+    trend: coverage(spendingDays.value), activity: coverage(days.value),
     keys: phase('keys'), balance: phase('balance'), stats: summaryError.value ? 'error' : phase('stats'),
   }
 })
@@ -217,6 +219,7 @@ async function load<T>(section: Section, fetch: (signal: AbortSignal) => Promise
   }
 }
 let summaryFallback: ReturnType<typeof setTimeout> | undefined
+let fallbackGeneration = 0
 function cancelSummaryFallback() {
   clearTimeout(summaryFallback)
   summaryFallback = undefined
@@ -235,8 +238,9 @@ function loadStats() {
 const loadBalance = (initialProfile?: typeof route.meta.initialProfile) =>
   load('balance', () => readProfileBalance(authStore, initialProfile))
 function retrySummary() {
-  if (states.trend.error && summaryError.value) refreshReadings()
-  else if (states.trend.error) void loadTrend()
+  const trendError = isPrism.value && !states.trend.loading && (states.trend.error || loadedDays.value < rangeToFetch.value)
+  if (trendError && summaryError.value) refreshReadings()
+  else if (trendError) void loadTrend()
   else if (summaryError.value) void loadStats()
   if (!hideWallet.value && states.balance.error && !centralChecking.value) void loadBalance()
 }
@@ -245,7 +249,7 @@ const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'cre
   if (isPrism.value && !recentKeys.value.length) void loadGroups()
 })
 const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
-function loadTrend() {
+function loadTrend(range = rangeToFetch.value) {
   const current = new Date()
   const today = formatLocalDate(current)
   const endExclusive = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1).getTime()
@@ -258,7 +262,7 @@ function loadTrend() {
   }
   trendTimezone = timezone
   endDate.value = today
-  requestedDays = rangeToFetch.value
+  requestedDays = range
   const dates = overviewDates(endDate.value, requestedDays)
   const owner = ownerGeneration
   const summaryGeneration = states.stats.generation
@@ -287,8 +291,8 @@ function loadTrend() {
     cancelSummaryFallback()
     stats.value = summary
     states.stats.error = false
-    // The series can fill the cards while a later retry is still in flight.
-    if (!newerSummary) {
+    // A complete reading retires the automatic fallback, but never a newer explicit retry.
+    if (!newerSummary || states.stats.generation === fallbackGeneration) {
       requests.get('stats')?.abort()
       states.stats.loading = false
     }
@@ -296,8 +300,12 @@ function loadTrend() {
     if (alive && owner === ownerGeneration && states.trend.error && summaryFallback !== undefined) void loadStats()
   })
 }
-function ensureTrendRange() {
-  const needed = Math.max(spendingDays.value, days.value)
+function retryTrend(period: OverviewRange | SpendingRange) {
+  if (states.trend.loading) return
+  void loadTrend(loadedDays.value >= rangeToFetch.value ? rangeToFetch.value : trendWindow(period))
+}
+function ensureTrendRange(selected: OverviewRange) {
+  const needed = rangeToFetch.value
   if (endDate.value !== formatLocalDate(new Date()) || trendTimezone !== browserTimezone()) {
     void loadTrend()
     return
@@ -306,20 +314,24 @@ function ensureTrendRange() {
     if (needed <= requestedDays && requestedDays <= loadedDays.value) return
     requests.get('trend')?.abort()
     states.trend.loading = false
-    states.trend.error = false
+    // Leaving a failed extension clears its error. A failed refresh still affects the cached dates.
+    if (requestedDays > loadedDays.value) states.trend.error = false
     return
   }
-  if (!states.trend.loading || rangeToFetch.value !== requestedDays) void loadTrend()
+  // Reuse a pending wider read. After an outage, only fetch the newly selected window.
+  if (requestedDays > needed) void loadTrend()
+  else if (states.trend.loading && requestedDays >= selected) return
+  else if (selected > loadedDays.value && (!states.trend.error || requestedDays !== selected)) void loadTrend(selected)
 }
 function changeSpendingRange(value: SpendingRange) {
   if (value === spendingDays.value || !authStore.user) return
   spendingDays.value = value
-  ensureTrendRange()
+  ensureTrendRange(trendWindow(value))
 }
 function changeRange(value: OverviewRange) {
   if (value === days.value || !authStore.user) return
   days.value = value
-  ensureTrendRange()
+  ensureTrendRange(value)
 }
 const recentParams = { page: 1, page_size: 5, sort_by: 'created_at', sort_order: 'desc' } as const
 const loadRecent = () => load('recent', signal => usageAPI.query(recentParams, { signal }), data => {
@@ -358,7 +370,10 @@ function refreshReadings() {
     states.stats.loading = true
     states.stats.error = false
     requests.get('stats')?.abort()
-    summaryFallback = setTimeout(loadStats, 350)
+    summaryFallback = setTimeout(() => {
+      void loadStats()
+      fallbackGeneration = states.stats.generation
+    }, 350)
     // Same-day refreshes keep the covered range. Owner and date changes clear the series.
     if (!trend.value) loadedDays.value = 0
     void loadTrend()

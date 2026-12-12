@@ -24,12 +24,13 @@
               @change="onDateRangeChange"
             />
           </div>
+          <div class="usage-filter-field">
+            <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ keyFilterLabel }}</label>
+            <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="keyFilterLabel" :model-value="filters.api_key_id"
+              :placeholder="keyLabel || apiKeyOptions[0].label" :options="apiKeyOptions" :loading="keysLoading" searchable
+              @open="keyDirectory.loadMore" @update:model-value="setFilter(filters, 'api_key_id', $event)" />
+          </div>
           <template v-if="activeTab === 'errors'">
-            <div class="usage-filter-field">
-              <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('usage.errors.keyName') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('usage.errors.keyName')" :model-value="filters.api_key_id"
-                :placeholder="keyLabel || t('usage.errors.allKeys')" :options="apiKeyOptions" :loading="keysLoading" @update:model-value="setFilter(filters, 'api_key_id', $event)" />
-            </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('usage.errors.model') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('usage.errors.model')"
@@ -55,21 +56,18 @@
           </template>
           <template v-else>
             <div class="usage-filter-field">
-              <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('usage.apiKeyFilter')" :model-value="filters.api_key_id"
-                :placeholder="keyLabel || t('usage.allApiKeys')" :options="apiKeyOptions" :loading="keysLoading" @update:model-value="setFilter(filters, 'api_key_id', $event)" />
-            </div>
-            <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('usage.model') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" :model-value="filters.model"
                 :placeholder="filters.model || t('admin.usage.allModels')" :options="modelOptions" searchable
-                :loading="modelStatsLoading" :disabled="modelFilterFailed && !modelOptionValues.length" @update:model-value="setFilter(filters, 'model', $event)" />
+                :loading="modelStatsLoading" :disabled="modelFilterFailed && modelOptions.length === 1"
+                @open="loadRecordModels" @update:model-value="setFilter(filters, 'model', $event)" />
             </div>
 
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.usage.group') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.group')" :model-value="filters.group_id"
-                :placeholder="filters.group_id ? `#${filters.group_id}` : t('admin.usage.allGroups')" :options="groupOptions" :loading="groupsLoading" searchable @update:model-value="setFilter(filters, 'group_id', $event)" />
+                :placeholder="filters.group_id ? `#${filters.group_id}` : t('admin.usage.allGroups')" :options="groupOptions" :loading="!!groupRequest" searchable
+                @open="loadGroupOptions" @update:model-value="setFilter(filters, 'group_id', $event)" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('usage.type') }}</label>
@@ -482,34 +480,51 @@ const billingModeOptions = computed<SelectOption[]>(() => [
   { value: 'video', label: t('admin.usage.billingModeVideo') },
 ])
 
-const apiKeys = shallowRef<SelectOption[]>([])
+const keyDirectory = useInfiniteList<{ value: number; label: string }>({
+  pageSize: 100,
+  keyOf: option => option.value,
+  async fetchPage(page, signal) {
+    const data = await keysAPI.list(page, 100, undefined, { signal })
+    return { ...data, items: data.items.map(key => ({ value: key.id, label: key.name })) }
+  },
+})
+const keysLoading = computed(() => keyDirectory.loading.value || keyDirectory.loadingMore.value)
+// Publish each page as it arrives. A failed or cancelled append resumes at that page.
+watch(keyDirectory.page, () => {
+  if (showUsageControls.value && (!isPrism.value || filtersOpen)) void keyDirectory.loadMore()
+})
 const summaryKey = shallowRef<Pick<ApiKey, 'id' | 'name'>>()
-const groups = ref<Group[]>([])
-const modelOptionValues = ref<string[]>([])
+const groups = shallowRef<Group[]>()
+const modelOptionValues = shallowRef<string[]>()
 
+const keyFilterLabel = computed(() => t(activeTab.value === 'errors' ? 'usage.errors.keyName' : 'usage.apiKeyFilter'))
 const apiKeyOptions = computed<SelectOption[]>(() => [
   { value: null, label: t(activeTab.value === 'errors' ? 'usage.errors.allKeys' : 'usage.allApiKeys') },
-  ...apiKeys.value,
+  ...keyDirectory.items.value,
 ])
 const keyLabel = computed(() => {
   const id = filters.value.api_key_id
   if (!id) return ''
-  if (summaryKey.value?.id === id) return summaryKey.value.name
-  return apiKeys.value.find(key => key.value === id)?.label || `#${id}`
+  return keyDirectory.items.value.find(key => key.value === id)?.label ||
+    (summaryKey.value?.id === id ? summaryKey.value.name : `#${id}`)
 })
 const groupOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('admin.usage.allGroups') },
-  ...groups.value.map((group) => ({ value: group.id, label: group.name })),
+  ...(groups.value ?? []).map((group) => ({ value: group.id, label: group.name })),
 ])
-const modelOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('admin.usage.allModels') },
-  ...modelOptionValues.value.map((model) => ({ value: model, label: model })),
-])
+const modelOptions = computed<SelectOption[]>(() => {
+  const names = new Set(modelOptionValues.value ?? requestedModelStats.value.map(row => row.model))
+  if (filters.value.model) names.add(filters.value.model)
+  return [
+    { value: null, label: t('admin.usage.allModels') },
+    ...Array.from(names).filter(Boolean).sort().map(model => ({ value: model, label: model })),
+  ]
+})
 
 const prismScope = computed(() => [
   keyLabel.value,
   filters.value.model,
-  activeTab.value === 'usage' && filters.value.group_id && (groups.value.find(group => group.id === filters.value.group_id)?.name || `#${filters.value.group_id}`),
+  activeTab.value === 'usage' && filters.value.group_id && (groups.value?.find(group => group.id === filters.value.group_id)?.name || `#${filters.value.group_id}`),
 ].filter(Boolean).join(' · '))
 const recordRangeForBucket = computed(() => {
   const context = {
@@ -587,7 +602,6 @@ async function loadSection<T>(
   }
 }
 
-let modelOptionsLoaded = false
 function cancelSection(section: AnalyticsSection) {
   analyticsRequests.get(section)?.abort()
   analyticsRequests.delete(section)
@@ -601,7 +615,6 @@ function cancelAnalytics() {
   requestedModelStats.value = []
   trendData.value = []
   groupStats.value = undefined
-  modelOptionsLoaded = false
 }
 
 const loadStats = () => {
@@ -626,20 +639,26 @@ watch([
   () => filters.value.request_type, () => filters.value.native_compaction_v2,
   () => filters.value.billing_type, () => filters.value.billing_mode,
 ], () => {
-  modelOptionValues.value = []
+  modelOptionValues.value = undefined
   requestedModelStats.value = []
 }, { flush: 'sync' })
 
 const loadModelStats = () => {
-  modelOptionsLoaded = false
+  // A filtered ranking is not the list of models the user can switch to.
+  const model = usageView.value === 'analysis' ? filters.value.model : undefined
   return loadSection('models', signal => usageAPI.getDashboardModels({
     ...normalizedFilters.value,
+    model,
     model_source: 'requested',
   }, { signal }), response => {
-    requestedModelStats.value = requireUsageRows(response.models, row => typeof row?.model === 'string')
-    refreshModelOptions(requestedModelStats.value)
-    modelOptionsLoaded = true
+    const rows = requireUsageRows(response.models, row => typeof row?.model === 'string')
+    if (usageView.value === 'analysis') requestedModelStats.value = rows
+    if (!model) modelOptionValues.value = rows.map(row => row.model)
   })
+}
+
+function loadRecordModels() {
+  if (usageView.value === 'records' && !modelOptionValues.value && !modelStatsLoading.value) void loadModelStats()
 }
 
 // The server computes each requested series in sequence. Only classic analysis shows both up front.
@@ -669,21 +688,13 @@ function retryAnalytics(section?: AnalyticsSection) {
   }
 }
 
-const refreshModelOptions = (models: ModelStat[]) => {
-  const current = filters.value.model
-  const set = new Set(current ? modelOptionValues.value : [])
-  models.forEach((item) => {
-    if (item.model) set.add(item.model)
-  })
-  if (current) set.add(current)
-  modelOptionValues.value = Array.from(set).sort()
-}
-
 function loadUsageAnalytics(keepReadings = false) {
   if (!keepReadings) cancelAnalytics()
-  if (isPrism.value && !prismAnalysis.value && !filtersOpen) return
+  if (usageView.value === 'records') {
+    if (!isPrism.value) loadRecordModels()
+    return
+  }
   void loadModelStats()
-  if (usageView.value !== 'analysis') return
   void loadStats()
   void loadChartData()
   // An already open breakdown stays mounted during a refresh, so its visibility watcher won't fire.
@@ -758,7 +769,10 @@ function refreshData(source: 'manual' | ConsoleResume) {
     void refreshErrors()
     return
   }
-  if (usageView.value === 'records') void refreshLogs()
+  if (usageView.value === 'records') {
+    modelOptionValues.value = undefined
+    void refreshLogs()
+  }
   loadUsageAnalytics(usageView.value === 'analysis' && !rangeChanged)
 }
 
@@ -1021,89 +1035,67 @@ const setCurrentColumnOrder = (keys: string[]) =>
 const resetCurrentColumns = () =>
   activeTab.value === 'errors' ? resetErrColumns() : resetColumns()
 
-type FilterSource = 'keys' | 'groups'
-type FilterScope = 'all' | number
-const filterRequests = shallowReactive(new Map<FilterSource, { scope: FilterScope; controller?: AbortController }>())
-const keysLoading = computed(() => !!filterRequests.get('keys')?.controller)
-const groupsLoading = computed(() => !!filterRequests.get('groups')?.controller)
-const filterErrors = reactive(new Set<FilterSource>())
+// A deep link needs one name, not every key. An open directory owns its own labels.
+watch(() => {
+  const id = filters.value.api_key_id
+  if (!id || !isPrism.value || !showUsageControls.value || keysLoading.value || !keyDirectory.hasMore.value) return
+  if (summaryKey.value?.id !== id && !keyDirectory.items.value.some(option => option.value === id)) return id
+}, async (id, _, onCleanup) => {
+  if (!id) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const key = await keysAPI.getById(id, { signal: controller.signal })
+    if (!controller.signal.aborted) summaryKey.value = { id: key.id, name: key.name }
+  } catch { /* The selected ID remains visible even for a deleted key. */ }
+})
+
+const groupRequest = shallowRef<AbortController>()
+const groupFilterFailed = ref(false)
 const modelFilterFailed = computed(() => usageView.value === 'records' && activeTab.value === 'usage' && analyticsErrors.has('models'))
 const filterFailures = computed(() => [
-  filterErrors.has('keys') && t('keys.failedToLoad'),
-  activeTab.value === 'usage' && filterErrors.has('groups') && t('admin.groups.failedToLoad'),
+  keyDirectory.error.value && t('keys.failedToLoad'),
+  activeTab.value === 'usage' && groupFilterFailed.value && t('admin.groups.failedToLoad'),
   modelFilterFailed.value && t('usage.modelOptionsUnavailable'),
 ].filter((message): message is string => !!message))
 
-const loadApiKeys = async (signal: AbortSignal) => {
-  const option = (key: ApiKey) => ({ value: key.id, label: key.name })
-  const firstPage = await keysAPI.list(1, 100, undefined, { signal })
-  const keys = firstPage.items.map(option)
-  for (let page = 2; !signal.aborted && page <= firstPage.pages && keys.length > 0; page++) {
-    const response = await keysAPI.list(page, 100, undefined, { signal })
-    if (response.items.length === 0) break
-    keys.push(...response.items.map(option))
-  }
-  return keys
-}
-
-async function syncFilterSource<T>(
-  source: FilterSource, scope: FilterScope | undefined, request: (signal: AbortSignal) => Promise<T>, apply: (data: T) => void,
-) {
-  const current = filterRequests.get(source)
-  // A completed list covers every selection, including a deleted key or an empty list.
-  if (current?.scope === scope || (current?.scope === 'all' && !current.controller)) return
-  current?.controller?.abort()
-  filterRequests.delete(source)
-  filterErrors.delete(source)
-  if (scope === undefined) return
-  const controller = new AbortController()
-  filterRequests.set(source, { scope, controller })
-  try {
-    const data = await request(controller.signal)
-    if (controller.signal.aborted) return
-    apply(data)
-    filterRequests.set(source, { scope })
-  } catch {
-    if (controller.signal.aborted) return
-    filterRequests.delete(source)
-    if (scope === 'all') filterErrors.add(source)
-  }
-}
-
 function syncFilterOptions() {
-  const expanded = !isPrism.value || filtersOpen
-  const id = filters.value.api_key_id
-  if (!expanded && id && summaryKey.value?.id !== id) {
-    void syncFilterSource('keys', id, signal => keysAPI.getById(id, { signal }), key => {
-      summaryKey.value = { id: key.id, name: key.name }
-    })
-  } else {
-    void syncFilterSource('keys', expanded ? 'all' : undefined, loadApiKeys, options => {
-      apiKeys.value = options
-      summaryKey.value = undefined
-    })
+  const expanded = showUsageControls.value && (!isPrism.value || filtersOpen)
+  if (!expanded) keyDirectory.cancel()
+  else if (!isPrism.value) void keyDirectory.loadMore()
+
+  if (activeTab.value === 'usage' && (!isPrism.value || filters.value.group_id)) void loadGroupOptions()
+  else if (!expanded || activeTab.value !== 'usage') {
+    groupRequest.value?.abort()
+    groupRequest.value = undefined
   }
-  const needsGroups = activeTab.value === 'usage' && (expanded || !!filters.value.group_id)
-  void syncFilterSource('groups', needsGroups ? 'all' : undefined, userGroupsAPI.getAvailable, data => { groups.value = data })
+}
+
+async function loadGroupOptions() {
+  if (groups.value || groupRequest.value) return
+  const controller = new AbortController()
+  groupRequest.value = controller
+  groupFilterFailed.value = false
+  try {
+    const data = await userGroupsAPI.getAvailable(controller.signal)
+    if (!controller.signal.aborted) groups.value = data
+  } catch {
+    if (!controller.signal.aborted) groupFilterFailed.value = true
+  } finally {
+    if (groupRequest.value === controller) groupRequest.value = undefined
+  }
 }
 
 function retryFilterOptions() {
-  if (filterErrors.size) syncFilterOptions()
+  if (keyDirectory.error.value) void keyDirectory.retry()
+  if (groupFilterFailed.value && activeTab.value === 'usage') void loadGroupOptions()
   if (modelFilterFailed.value) void loadModelStats()
-}
-
-function cancelFilterOptions() {
-  for (const request of filterRequests.values()) request.controller?.abort()
-  filterRequests.clear()
-  filterErrors.clear()
 }
 
 function onFilterToggle(event: Event) {
   filtersOpen = (event.currentTarget as HTMLDetailsElement).open
   syncFilterOptions()
-  if (usageView.value !== 'records') return
-  if (!filtersOpen) cancelSection('models')
-  else if (activeTab.value === 'usage' && !modelOptionsLoaded && !modelStatsLoading.value) void loadModelStats()
+  if (!filtersOpen && usageView.value === 'records') cancelSection('models')
 }
 
 const {
@@ -1150,14 +1142,11 @@ watch([usageView, activeTab], () => {
 }, { flush: 'sync' })
 
 watch(activeTab, (tab, previous) => {
+  if (tab !== 'usage') syncFilterOptions()
   if (tab === 'api') {
-    cancelFilterOptions()
     clearErrors()
     tabBar.value?.scrollIntoView?.({ block: 'nearest' })
-  } else {
-    if (previous === 'api' && !isPrism.value) syncFilterOptions()
-    if (previous === 'errors') clearErrors()
-  }
+  } else if (previous === 'errors') clearErrors()
 }, { flush: 'post' })
 
 const switchToErrors = () => {
@@ -1230,7 +1219,6 @@ const restoreLocation = () => {
   granularity.value = state.granularity ?? getGranularityForRange(startDate.value, endDate.value)
   filters.value = state.filters
   errorFilter.value = { category: state.category, status_code: state.statusCode }
-  refreshModelOptions([])
   sortState.sort_by = state.sortBy
   sortState.sort_order = state.sortOrder
   errorSortBy.value = state.sortBy
@@ -1283,7 +1271,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  cancelFilterOptions()
+  groupRequest.value?.abort()
   exportAbortController?.abort()
   clearRequestDetail()
   cancelAnalytics()

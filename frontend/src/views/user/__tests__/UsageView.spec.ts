@@ -345,7 +345,7 @@ describe('user UsageView', () => {
     wrapper.unmount()
   })
 
-  it('loads Spectrum record filter options on demand and keeps them scoped to the selected key', async () => {
+  it('reads the Spectrum key and model directories only when opened and scopes models to the selected key', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
     await router.push('/usage?view=records&start_date=2026-10-10&end_date=2026-10-10')
     const wrapper = mountUsageView(router)
@@ -366,13 +366,23 @@ describe('user UsageView', () => {
         await details.trigger('toggle')
         await flushPromises()
       }
+      const [keys, models] = wrapper.findAllComponents(Select)
       await toggle(true)
+      expect(list).not.toHaveBeenCalled()
+      expect(getDashboardModels).not.toHaveBeenCalled()
+      expect(getAvailable).not.toHaveBeenCalled()
+      keys.vm.$emit('open')
+      models.vm.$emit('open')
+      await flushPromises()
       expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-10-10', end_date: '2026-10-10' }), signalConfig)
       await toggle(false)
       await toggle(true)
+      keys.vm.$emit('open')
+      models.vm.$emit('open')
+      await flushPromises()
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(list).toHaveBeenCalledOnce()
-      expect(getAvailable).toHaveBeenCalledOnce()
+      expect(getAvailable).not.toHaveBeenCalled()
       await toggle(false)
 
       await router.push('/usage?view=records&api_key_id=2')
@@ -382,14 +392,77 @@ describe('user UsageView', () => {
       expect(getKey).not.toHaveBeenCalled()
       getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'second-key-model' }] })
       await toggle(true)
+      models.vm.$emit('open')
+      await flushPromises()
       expect(getDashboardModels).toHaveBeenCalledTimes(2)
       expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 2, model_source: 'requested' }), signalConfig)
-      const models = wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Model')!
       expect(models.props('options').map((option: SelectOption) => option.value)).toEqual([null, 'second-key-model'])
       expect(list).toHaveBeenCalledOnce()
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('reuses model choices from analysis through record filters and history, and refreshes on demand', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&appearance=prism&api_key_id=2&range=7days')
+    const row = (model: string) => ({ model, requests: 1, total_tokens: 30, actual_cost: 0.08 })
+    getDashboardModels.mockResolvedValueOnce({ models: [row('alpha'), row('beta')] })
+    const wrapper = mountUsageView(router)
+    const openModel = async () => {
+      const model = wrapper.findAllComponents(Select)[1]
+      model.vm.$emit('open')
+      await flushPromises()
+      return model.props('options').map((option: SelectOption) => option.value)
+    }
+    try {
+      await flushPromises()
+      await wrapper.get('.pa-ranking button').trigger('click')
+      await flushPromises()
+      const panel = wrapper.get('details.usage-filters')
+      panel.element.setAttribute('open', '')
+      await panel.trigger('toggle')
+      expect(await openModel()).toEqual([null, 'alpha', 'beta'])
+      wrapper.findAllComponents(Select)[1].vm.$emit('update:modelValue', 'beta')
+      await flushPromises()
+      expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'beta', api_key_id: 2 }), signalConfig)
+      await wrapper.findAll('button.tab')[1].trigger('click')
+      await flushPromises()
+      router.back()
+      await flushPromises()
+      expect(await openModel()).toEqual([null, 'alpha', 'beta'])
+      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await flushPromises()
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      getDashboardModels.mockResolvedValueOnce({ models: [row('gamma')] })
+      expect(await openModel()).toEqual([null, 'beta', 'gamma'])
+      expect(getDashboardModels.mock.calls[1][0]).toMatchObject({ api_key_id: 2, model_source: 'requested' })
+      expect(getDashboardModels.mock.calls[1][0].model).toBeUndefined()
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps completed key pages selectable through failure and resumes with the missing page', async () => {
+    type ApiKeyOption = { id: number; name: string }
+    const tail = pendingPage<{ items: ApiKeyOption[]; pages: number }>()
+    const first = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `Key ${i + 1}` }))
+    list.mockResolvedValueOnce({ items: first, pages: 2 }).mockReturnValueOnce(tail.promise)
+      .mockResolvedValueOnce({ items: [{ id: 100, name: 'Updated' }, { id: 101, name: 'Last' }], pages: 2 })
+    const wrapper = mountUsageView()
+    try {
+      await flushPromises()
+      const keys = wrapper.findAllComponents(Select)[0]
+      expect(keys.props('options')).toHaveLength(101)
+      expect(keys.props('searchable')).toBe(true)
+      tail.reject(new Error('Offline'))
+      await flushPromises()
+      expect(keys.props('options')).toHaveLength(101)
+      await wrapper.get('.usage-filters [role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(list.mock.calls.map(([page]) => page)).toEqual([1, 2, 2])
+      expect(keys.props('options')).toHaveLength(102)
+      expect(keys.props('options').slice(-2)).toEqual([{ value: 100, label: 'Updated' }, { value: 101, label: 'Last' }])
+      expect(query).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
   })
 
   it('keeps the loaded pages visible until the entire rolling window is refreshed', async () => {
@@ -625,6 +698,7 @@ describe('user UsageView', () => {
       await errors.trigger('click')
       await flushPromises()
       const [key, model] = wrapper.findAllComponents(Select)
+      getKey.mockRejectedValueOnce(new Error('Key no longer available'))
       key.vm.$emit('update:modelValue', 2)
       key.vm.$emit('change', 2)
       await flushPromises()
@@ -708,6 +782,7 @@ describe('user UsageView', () => {
       list.mockResolvedValueOnce({ items: [{ id: 1, name: 'renamed' }, { id: 2, name: 'other' }], pages: 1 })
       const panel = wrapper.get('details.usage-filters')
       panel.element.setAttribute('open', '')
+      wrapper.findAllComponents(Select)[0].vm.$emit('open')
       await vi.waitFor(() => expect(panel.get('summary small').text()).toBe('renamed'))
       expect(wrapper.findAllComponents(Select)[0].props('options')).toHaveLength(3)
       expect(list).toHaveBeenCalledOnce()
@@ -715,7 +790,7 @@ describe('user UsageView', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('keeps API keys available when groups fail and retries only the missing options', async () => {
+  it('keeps the current key visible when groups fail and retries only the missing options', async () => {
     getAvailable.mockRejectedValueOnce(new Error('groups unavailable'))
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
     await router.push('/usage?view=records&appearance=prism&api_key_id=1')
@@ -728,10 +803,14 @@ describe('user UsageView', () => {
       expect(list).not.toHaveBeenCalled()
       expect(getAvailable).not.toHaveBeenCalled()
       filters.element.setAttribute('open', '')
+      await filters.trigger('toggle')
+      expect(getAvailable).not.toHaveBeenCalled()
+      wrapper.findAllComponents(Select)[2].vm.$emit('open')
       await vi.waitFor(() => expect(filters.find('[role="alert"]').exists()).toBe(true))
+      expect(filters.get('summary').text()).toContain('demo-key')
       await filters.get('[role="alert"] button').trigger('click')
       await flushPromises()
-      expect(list).toHaveBeenCalledOnce()
+      expect(list).not.toHaveBeenCalled()
       expect(getAvailable).toHaveBeenCalledTimes(2)
       expect(query).toHaveBeenCalledOnce()
       expect(filters.find('[role="alert"]').exists()).toBe(false)
@@ -786,6 +865,11 @@ describe('user UsageView', () => {
       await flushPromises()
       const scope = expect.objectContaining({ api_key_id: 2 })
       expect(query).toHaveBeenLastCalledWith(scope, expect.anything())
+      if (appearance === 'prism') {
+        expect(getDashboardModels).not.toHaveBeenCalled()
+        wrapper.findAllComponents(Select)[1].vm.$emit('open')
+        await flushPromises()
+      }
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(getDashboardModels).toHaveBeenCalledWith(scope, signalConfig)
       if (appearance === 'prism') expect(wrapper.get('details.usage-filters').element).toHaveProperty('open', true)

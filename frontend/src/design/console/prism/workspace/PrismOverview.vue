@@ -34,7 +34,7 @@
               :inert="trendState !== 'ready' || undefined" @inspect="inspectDay" />
             <p v-else class="po-notice" :role="trendState === 'loading' ? 'status' : 'alert'">
               {{ trendState === 'ready' ? copy.missingCost : stateText(trendState) }}
-              <button v-if="trendState === 'error' || trendState === 'ready'" type="button" @click="retryTrend">{{ copy.retry }}</button>
+              <button v-if="trendState === 'error' || trendState === 'ready'" type="button" @click="retryTrend(period)">{{ copy.retry }}</button>
             </p>
           </div>
         </SpectrumPane>
@@ -77,7 +77,7 @@
                   <button v-for="value in ranges" :key="value" type="button" class="ag-v2-seg-btn" :data-active="days === value" :aria-pressed="days === value" @click="emit('range', value)"><span>{{ value }}{{ chinese ? '' : ' ' }}{{ copy.days }}</span></button>
                 </div>
               </header>
-              <p v-if="activityState !== 'ready'" class="po-notice" :role="activityState === 'error' ? 'alert' : 'status'">{{ stateText(activityState) }} <button v-if="activityState === 'error'" type="button" @click="retryTrend">{{ copy.retry }}</button></p>
+              <p v-if="activityState !== 'ready'" class="po-notice" :role="activityState === 'error' ? 'alert' : 'status'">{{ stateText(activityState) }} <button v-if="activityState === 'error'" type="button" @click="retryTrend(days)">{{ copy.retry }}</button></p>
               <div v-else class="ag-v2-heat-wrap">
                 <div class="ag-v2-heat-grid" :data-days="days" :aria-label="copy.activity" @mouseleave="hovered = ''">
                   <span v-for="n in leadingCells" :key="`before-${n}`" class="ag-v2-heat-cell po-outside" aria-hidden="true" />
@@ -121,7 +121,7 @@ const props = withDefaults(defineProps<{
   refreshing?: boolean; staleSummary?: boolean
   recordsHref?: string; keysHref?: string; walletHref?: string; usageHref?: (date: string) => string; keyHref?: (id: number) => string
 }>(), { name: '', locale: 'en', days: 90, recordsHref: '/usage?appearance=prism&view=records', keysHref: '/keys?appearance=prism' })
-const emit = defineEmits<{ range: [days: OverviewRange]; 'spending-range': [days: SpendingRange]; 'retry-trend': []; 'retry-keys': []; 'retry-summary': []; refresh: [] }>()
+const emit = defineEmits<{ range: [days: OverviewRange]; 'spending-range': [days: SpendingRange]; 'retry-trend': [days: OverviewRange | SpendingRange]; 'retry-keys': []; 'retry-summary': []; refresh: [] }>()
 const { palette, scene } = usePrismPreferences()
 const titleId = useId()
 const router = inject(routerKey, null)
@@ -177,9 +177,9 @@ function changePeriod(value: number) {
   localPeriod.value = next
   emit('spending-range', next)
 }
-function retryTrend() {
+function retryTrend(days: OverviewRange | SpendingRange) {
   if (props.spendingDays === undefined) emit('refresh')
-  else emit('retry-trend')
+  else emit('retry-trend', days)
 }
 function retrySummary() {
   if (props.spendingDays === undefined) emit('refresh')

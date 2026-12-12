@@ -238,7 +238,7 @@ func (h *ConcurrencyHelper) DecrementAccountWaitCount(ctx context.Context, accou
 // TryAcquireUserSlot 尝试立即获取用户并发槽位。
 // 返回值: (releaseFunc, acquired, error)
 func (h *ConcurrencyHelper) TryAcquireUserSlot(ctx context.Context, userID int64, maxConcurrency int) (func(), bool, error) {
-	result, err := h.concurrencyService.AcquireUserSlot(ctx, userID, maxConcurrency)
+	result, err := h.trySlot(ctx, ctx, "user", userID, maxConcurrency)
 	if err != nil {
 		return nil, false, err
 	}
@@ -342,6 +342,35 @@ func (h *ConcurrencyHelper) AcquireUserSlotForAPIKeyWithWait(ctx context.Context
 	return h.withAPIKeySlot(ctx, apiKeyID, 0, releaseFunc)
 }
 
+func slotWaitError(parent, wait context.Context, slotType string) error {
+	waitErr := wait.Err()
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	if waitErr != nil {
+		return &ConcurrencyError{SlotType: slotType, IsTimeout: true}
+	}
+	return nil
+}
+
+func (h *ConcurrencyHelper) trySlot(parent, wait context.Context, slotType string, id int64, maxConcurrency int) (*service.AcquireResult, error) {
+	if err := slotWaitError(parent, wait, slotType); err != nil {
+		return nil, err
+	}
+	acquire := h.concurrencyService.AcquireAccountSlot
+	if slotType == "user" {
+		acquire = h.concurrencyService.AcquireUserSlot
+	}
+	result, err := acquire(wait, id, maxConcurrency)
+	if waitErr := slotWaitError(parent, wait, slotType); waitErr != nil {
+		if result != nil && result.Acquired && result.ReleaseFunc != nil {
+			result.ReleaseFunc()
+		}
+		return nil, waitErr
+	}
+	return result, err
+}
+
 // waitForUserSlot polls for a user slot with the same backoff as
 // waitForSlotWithPingTimeout, without writing anything to the client.
 func (h *ConcurrencyHelper) waitForUserSlot(ctx context.Context, userID int64, maxConcurrency int, timeout time.Duration) (func(), error) {
@@ -355,19 +384,10 @@ func (h *ConcurrencyHelper) waitForUserSlot(ctx context.Context, userID int64, m
 	for {
 		select {
 		case <-waitCtx.Done():
-			if parentErr := ctx.Err(); parentErr != nil {
-				return nil, parentErr
-			}
-			return nil, &ConcurrencyError{SlotType: "user", IsTimeout: true}
+			return nil, slotWaitError(ctx, waitCtx, "user")
 		case <-timer.C:
-			result, err := h.concurrencyService.AcquireUserSlot(waitCtx, userID, maxConcurrency)
+			result, err := h.trySlot(ctx, waitCtx, "user", userID, maxConcurrency)
 			if err != nil {
-				if parentErr := ctx.Err(); parentErr != nil {
-					return nil, parentErr
-				}
-				if waitCtx.Err() != nil {
-					return nil, &ConcurrencyError{SlotType: "user", IsTimeout: true}
-				}
 				return nil, err
 			}
 			if result.Acquired {
@@ -391,7 +411,7 @@ func (h *ConcurrencyHelper) AcquireOpenAIWSIngressLease(ctx context.Context, api
 // TryAcquireAccountSlot 尝试立即获取账号并发槽位。
 // 返回值: (releaseFunc, acquired, error)
 func (h *ConcurrencyHelper) TryAcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (func(), bool, error) {
-	result, err := h.concurrencyService.AcquireAccountSlot(ctx, accountID, maxConcurrency)
+	result, err := h.trySlot(ctx, ctx, "account", accountID, maxConcurrency)
 	if err != nil {
 		return nil, false, err
 	}
@@ -585,14 +605,12 @@ func (h *ConcurrencyHelper) waitForSlotWithPing(c *gin.Context, slotType string,
 
 // waitForSlotWithPingTimeout waits for a concurrency slot with a custom timeout.
 func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType string, id int64, maxConcurrency int, timeout time.Duration, isStream bool, streamStarted *bool, tryImmediate bool) (func(), error) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
+	parent := c.Request.Context()
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	acquireSlot := func() (*service.AcquireResult, error) {
-		if slotType == "user" {
-			return h.concurrencyService.AcquireUserSlot(ctx, id, maxConcurrency)
-		}
-		return h.concurrencyService.AcquireAccountSlot(ctx, id, maxConcurrency)
+		return h.trySlot(parent, ctx, slotType, id, maxConcurrency)
 	}
 
 	if tryImmediate {
@@ -632,13 +650,7 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 	for {
 		select {
 		case <-ctx.Done():
-			if parentErr := c.Request.Context().Err(); parentErr != nil {
-				return nil, parentErr
-			}
-			return nil, &ConcurrencyError{
-				SlotType:  slotType,
-				IsTimeout: true,
-			}
+			return nil, slotWaitError(parent, ctx, slotType)
 
 		case <-pingCh:
 			// Send ping to keep connection alive

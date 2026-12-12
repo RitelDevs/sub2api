@@ -12,7 +12,8 @@ parser.add_argument('--check', action='store_true', help='Compare the archived f
 args = parser.parse_args()
 paths = sorted(path for path in root.iterdir() if path.is_file() and path != output and path.name != '.DS_Store')
 paths.extend(sorted(p for p in (root / 'grokbot').rglob('*') if p.is_file() and p.name != '.DS_Store'))
-paths.append(root.parent / 'workspace/PrismSkyline.vue')
+for name in ['PrismSkyline.vue', 'CompanionWorld.vue', 'companionSurfaces.ts', 'companionTravel.ts']:
+    paths.append(root.parent / 'workspace' / name)
 files = {'frontend/' + path.relative_to(frontend).as_posix(): path for path in paths}
 if args.check:
     with ZipFile(output) as archive:

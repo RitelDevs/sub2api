@@ -11,7 +11,7 @@
     <p v-else-if="loadError" class="mt-2 text-xs text-red-600 dark:text-red-400" data-testid="account-auto-bps-load-error">{{ t('admin.accounts.openai.autoBPSLoadFailed', { error: loadError }) }}</p>
     <p v-else-if="conflictingRuleId != null" class="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="account-auto-bps-conflict">
       {{ t('admin.accounts.openai.autoBPSRuleConflict', { id: conflictingRuleId }) }}
-      <a href="/admin/account-quality" class="underline">{{ t('admin.accounts.openai.autoBPSManageRules') }}</a>
+      <RouterLink to="/admin/account-quality" class="underline">{{ t('admin.accounts.openai.autoBPSManageRules') }}</RouterLink>
     </p>
     <p v-else-if="hasRule" class="mt-2 text-xs text-gray-500 dark:text-gray-400" data-testid="account-auto-bps-pause-hint">{{ t('admin.accounts.openai.autoBPSPauseHint') }}</p>
     <div v-if="draft.enabled && !locked" class="mt-3 space-y-4">

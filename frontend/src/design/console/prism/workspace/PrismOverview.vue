@@ -7,7 +7,7 @@
       </header>
       <slot name="alert" />
       <div class="po-priorities">
-        <SpectrumPane :motion="scene === 'full'" :palette="palette" :companions="!!$slots.connection">
+        <SpectrumPane :motion="scene === 'full'" :palette="palette">
           <div class="po-metrics" :class="{ 'po-simple': simple }">
             <component
               :is="metric.href ? 'a' : 'div'"
@@ -319,7 +319,7 @@ const metrics = computed(() => {
 .po-meta button { border: 0; background: transparent; color: var(--secondary-foreground); padding: 4px 0; min-height: 36px; cursor: pointer; }
 .po-priorities { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .po-priorities .spectrum-pane { margin-top: 36px; }
-.po-priorities .spectrum-pane[data-motion='true'] { margin-top: 48px; }
+.po-priorities .spectrum-pane[data-motion='true'] { margin-top: 56px; }
 .po-priorities :deep(.spectrum-body) {
   padding: 30px 0 12px;
   --po-inset: 34px;

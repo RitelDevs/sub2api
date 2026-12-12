@@ -34,7 +34,7 @@ Ritel 产品沿用 Vue 3、现有权限与计费链路，增加可选的 `?appea
 | 调整对象 | 数值与状态由谁提供 | 修改位置 |
 | --- | --- | --- |
 | 四种材质与场景 | `useTheme` 提供系统或手动深浅色。`usePrismPreferences` 决定色系与场景，同一份属性进工作区、原生设置对话框和 Vue 传送浮层 | [材质变量](src/design/console/prism/material.css) · [外观偏好](src/design/console/prism/preferences.ts) |
-| 晶面、字形涟漪与像素伙伴 | Gemini 猫、Claude 蟹、GPT 白龙、DeepSeek 蓝鲸和 Grok 机器人共享 Prism 舞台。轻点、键盘和拖叠使用同一组角色，闲置会打盹。舞台宽度达到 425px 时加入三只迷你蟹。「专注」收起伙伴并保留静态光场，「静默省电」移除光场 | [舞台](src/design/console/prism/workspace/PrismSkyline.vue) · [Desk Pet 图集适配](src/design/console/prism/upstream/grokSprite.ts) |
+| 晶面、字形涟漪与像素伙伴 | Gemini 猫、Claude 蟹、GPT 白龙、DeepSeek 蓝鲸和 Grok 机器人常驻路由外，视口达到 900px 时加入三只迷你蟹。角色随机换位、接续跳转、拖叠和打盹。专注、静默省电和系统减少动态会收起伙伴。新组件可用 `data-companion-ledge` 声明可站立的上沿，需在上方留出 44px 净空 | [舞台](src/design/console/prism/workspace/CompanionWorld.vue) · [落点](src/design/console/prism/workspace/companionSurfaces.ts) · [运动](src/design/console/prism/workspace/companionTravel.ts) |
 | 额度试管 | `KeysView` 传所选密钥的 `quota_used` 和 `quota`，单位 USD。零上限显示无限额，缺值显示待定。比例超过 100% 时数字保留实际值，液面停在满刻度。点击仪表查看精确的已用、总额与剩余 | [额度组件](src/design/console/prism/PrismOptics.vue) · [密钥工作台](src/components/keys/KeyWorkbench.vue) |
 | 模型键帽与推理档位 | 接入弹窗把当前密钥及客户端可用的模型 ID 传给选择器。Codex 的星光滑杆取模型清单声明与组上限的交集。选中档位写入配置，回到「自动」恢复该客户端原有默认值。提供自定义行内配置的管理员模板沿用模板选择 | [模型键帽](src/design/console/prism/PrismModelPicker.vue) · [档位滑杆](src/design/console/prism/PrismEffortSlider.vue) · [档位过滤](src/utils/ccsModelSelection.ts) |
 

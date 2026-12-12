@@ -528,6 +528,26 @@ a:focus-visible,
   color: var(--muted);
   font-size: 14px;
 }
+.compare-studio[data-motion='true'] :is(.records-view, .keys-view) .headline {
+  margin-bottom: 60px;
+}
+.compare-studio[data-motion='true'] .records-view .record-total {
+  padding-bottom: 60px;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 700px) {
+  .compare-studio[data-motion='true'] .records-view .record-total {
+    position: sticky;
+    top: 100px;
+    z-index: 3;
+    padding-top: 12px;
+    background: var(--bg);
+  }
+  .compare-studio[data-motion='true'][data-page='records'] .preview-scroll {
+    scroll-padding-top: 206px;
+  }
+}
+.compare-studio[data-motion='true'] .access-choice > p { margin-bottom: 48px; }
 .record-total span {
   color: var(--ink);
   font-family: var(--mono);

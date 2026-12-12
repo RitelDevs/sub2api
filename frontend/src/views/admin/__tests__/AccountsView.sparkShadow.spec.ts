@@ -262,6 +262,7 @@ const mountViewWithRow = () =>
   mount(AccountsView, {
     global: {
       stubs: {
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         OpenAIWeeklyQuotaSummary: true,
         AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: {

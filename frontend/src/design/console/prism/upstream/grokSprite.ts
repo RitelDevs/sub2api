@@ -83,7 +83,7 @@ export async function createGrokSprite(): Promise<GuestSprite> {
       ctx.setTransform(canvas.width / 96, 0, 0, canvas.height / 84, 0, 0)
       ctx.clearRect(0, 0, 96, 84)
       ctx.imageSmoothingEnabled = false
-      ctx.translate(48, 83 + lift)
+      ctx.translate(48, 82 + lift)
       if (flip) ctx.scale(-1, 1)
       ctx.drawImage(strip, index * frameWidth, 0, frameWidth, frameHeight, -Math.round(width / 2), -height, width, height)
       painted = key

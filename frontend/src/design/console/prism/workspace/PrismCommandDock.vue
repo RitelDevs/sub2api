@@ -2,17 +2,11 @@
   <form
     v-if="navigation && items.length"
     class="prism-command"
+    data-companion-ledge
     role="search"
     @submit.prevent="submit"
     @focusout="leave"
   >
-    <PrismSkyline
-      v-if="scene === 'full'"
-      class="prism-dock-companions"
-      mode="companions"
-      :palette="palette"
-      :scene="scene"
-    />
     <div v-if="resultsOpen" :id="listId" class="prism-command-results" role="listbox" :aria-label="copy.search">
       <div
         v-for="(item, i) in matches"
@@ -58,12 +52,9 @@
   </form>
 </template>
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, nextTick, ref, useId } from 'vue'
+import { computed, inject, nextTick, ref, useId } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { prismNavigationKey, searchPrismPages, usePrismLabels } from './navigation'
-import { usePrismPreferences } from '../preferences'
-const PrismSkyline = defineAsyncComponent(() => import('./PrismSkyline.vue'))
-const { scene, palette } = usePrismPreferences()
 const navigation = inject(prismNavigationKey, undefined)
 const items = computed(() => navigation?.items.value ?? [])
 const copy = usePrismLabels()
@@ -121,12 +112,6 @@ async function step(delta: number) {
     0 6px 24px #0002,
     inset 0 1px var(--specular-color, #fff1);
   color: var(--foreground, var(--console-text));
-}
-.prism-command > .prism-dock-companions.prism-skyline {
-  position: absolute;
-  inset: auto 0 100%;
-  height: 84px;
-  width: 100%;
 }
 .prism-command {
   margin-top: 65px;

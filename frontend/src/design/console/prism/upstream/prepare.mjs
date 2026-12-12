@@ -53,6 +53,41 @@ function addGuestSprite(source) {
         if (fromPointer && !inTower) startBallistic(actor, 0, -4.4, { anticipate: true });`, `        const signature = firstPose === 'dragonFlame' || firstPose === 'whaleSpout' || actor.id === options.guest?.id;
         startClip(actor, firstPose, signature ? 1400 : 750, { sym: 'spark' });
         if (fromPointer && !inTower && !signature) startBallistic(actor, 0, -4.4, { anticipate: true });`)
+  // The viewport controller owns position and input on multi-level surfaces.
+  // Leave sprite drawing, individual action clips, power management and sleep on Prism's clock.
+  for (const anchor of [
+    '      const dom = mc.canvas || mc.el;',
+    '      if (!actor.el) return;\n      let yPx = actor.y;',
+    '      const mini = isMiniEnt(ent), domNode = mini ? ent.canvas : ent.el, dragThreshold = mini ? 2.5 : 7;',
+  ]) insert(anchor, '      if (options.roaming) return;')
+  insert("      if (actor.dragging) return 'dangle';", '      if (actor.travelPose) return actor.travelPose;')
+  // Leave the rising Z sequence visible within the 44px headroom of a shared UI ledge.
+  insert('        const rulerOn = !!(inspectState?.ruler);', `        if (options.roaming && sym && (effectivePose === 'sleep' || effectivePose === 'loaf')) {
+          const mark = SYMS[sym];
+          const index = layers.indexOf(mark);
+          if (index >= 0) {
+            const y = max(-4, round(mark.oy / 2));
+            layers[index] = shiftFrame(mark, 0, y - mark.oy);
+          }
+        }`)
+  replace('      if (reducedMotion || dozing || now < duetUntil) return;',
+    '      if (options.roaming || reducedMotion || dozing || now < duetUntil) return;')
+  replace('        } else if (miniPileEnabled && allIdle && !crabBusy && random() < 0.18) {',
+    '        } else if (!options.roaming && miniPileEnabled && allIdle && !crabBusy && random() < 0.18) {')
+  replace('        } else if (allIdle && random() < 0.3) {', '        } else if (!options.roaming && allIdle && random() < 0.3) {')
+  insert("      poke(id = 'cat') {", `      travel(id, pose) {
+        const actor = getEnt(id);
+        if (!actor || disposed) return;
+        if (pose === 'dangle' || pose === 'pet') markActivity();
+        if (isMiniEnt(actor)) {
+          if (pose) actor.bumpUntilTick = tickIdx + 4;
+        } else if (pose === 'pet') {
+          startClip(actor, 'pet', 1100, { sym: 'heart' });
+        } else {
+          actor.travelPose = pose;
+        }
+        renderAllFrames();
+      },`)
   return source
 }
 for (const filename of [
@@ -111,7 +146,7 @@ for (const name of ['ripple-core', 'dual-mascot-rig']) {
       .replace(/ {2}const habStyleRefs = new WeakMap\(\);[\s\S]*?(?= {2}const F =)/, '')
       .replace(', dispose: disposeHabitatStyle', '')
       .replace(/^ *const (?:rep|habStyleTok|crabMaxX) = [^;]+;\n/gm, '')
-    body = `\n    // 2026-12-11 Ritel.SI: guest sprite, responsive lineup and signature interactions.${addGuestSprite(body)}`
+    body = `\n    // 2026-12-12 Ritel.SI: guest sprite, responsive lineup, signature interactions and viewport travel.${addGuestSprite(body)}`
   }
   if (name === 'ripple-core')
     body = body.replace(

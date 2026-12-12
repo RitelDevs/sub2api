@@ -9,7 +9,10 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, args?: { count?:
 beforeEach(() => { localStorage.clear(); setActivePinia(createPinia()) })
 it('summarizes a large pool and links to IP management without proxy selection controls', async () => {
  const ids = Array.from({ length: 1000 }, (_, i) => i + 1)
- const w = mount(Pool, { props: { enabled: true, modelValue: ids, userId: 41 } })
+ const w = mount(Pool, {
+  props: { enabled: true, modelValue: ids, userId: 41 },
+  global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+ })
  expect(w.get('[data-testid="oauth-pool-count"]').text()).toContain('1000')
  expect(w.get('[data-testid="manage-oauth-pool"]').attributes('href')).toBe('/admin/proxies#oauth')
  expect(w.findAll('input[type="checkbox"]')).toHaveLength(1)

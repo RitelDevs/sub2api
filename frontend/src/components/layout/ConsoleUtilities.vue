@@ -62,7 +62,8 @@
         </div>
 
         <div class="py-1">
-          <a :href="accountPageURL()" class="dropdown-item" @click="closeDropdown">{{ t('consoleExperience.accountLink') }}</a>
+          <a v-if="centralAccountEnabled" :href="accountPageURL()" class="dropdown-item" @click="closeDropdown">{{ t('consoleExperience.accountLink') }}</a>
+          <router-link v-else to="/profile" class="dropdown-item" @click="closeDropdown">{{ t('consoleExperience.accountLink') }}</router-link>
           <slot name="account" :close="closeDropdown" />
         </div>
 

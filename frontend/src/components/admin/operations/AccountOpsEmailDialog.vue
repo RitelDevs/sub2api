@@ -18,7 +18,7 @@
         <p class="text-xs leading-5 text-gray-500">{{ t('accountOps.recipientHint') }}</p>
         <div v-if="recipient" class="flex items-center justify-between gap-2 text-xs text-gray-500">
           <span>{{ t(smtpConfigured ? 'accountOps.smtpReady' : 'accountOps.smtpMissing') }}</span>
-          <a href="/admin/settings" class="text-primary-600">{{ t('accountOps.mailSettings') }}</a>
+          <RouterLink to="/admin/settings" class="text-primary-600">{{ t('accountOps.mailSettings') }}</RouterLink>
         </div>
       </fieldset>
     </form>

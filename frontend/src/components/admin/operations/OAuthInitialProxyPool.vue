@@ -7,7 +7,7 @@
     <p class="text-sm text-gray-500">{{ t('autoConfig.oauthPool.assignmentHint') }}</p>
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-3 dark:bg-dark-800">
       <span data-testid="oauth-pool-count" class="text-sm">{{ t('autoConfig.oauthPool.summary', { count: modelValue?.length ?? 0 }) }}</span>
-      <a href="/admin/proxies#oauth" data-testid="manage-oauth-pool" class="text-sm font-medium text-primary-600 underline">{{ t('autoConfig.oauthPool.manage') }}</a>
+      <RouterLink to="/admin/proxies#oauth" data-testid="manage-oauth-pool" class="text-sm font-medium text-primary-600 underline">{{ t('autoConfig.oauthPool.manage') }}</RouterLink>
     </div>
     <p v-if="enabled && !modelValue?.length" role="alert" class="text-sm text-amber-700">{{ t('autoConfig.oauthPool.empty') }}</p>
   </fieldset>

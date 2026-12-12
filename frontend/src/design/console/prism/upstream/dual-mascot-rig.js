@@ -1,6 +1,6 @@
 /*! Obsidian Prism © 2026 RMvdesi. SPDX-License-Identifier: GPL-3.0-only. 2026-12-02 Ritel.SI browser integration. UMD global wrapper replaced with an ESM export. */
 export default (function () {
-    // 2026-12-11 Ritel.SI: guest sprite, responsive lineup and signature interactions.
+    // 2026-12-12 Ritel.SI: guest sprite, responsive lineup, signature interactions and viewport travel.
   'use strict';
 
   /**
@@ -1744,6 +1744,7 @@ export default (function () {
       return abs(v) < 0.05 ? 0 : round(v * 100) / 100;
     };
     const applyMiniTransform = (mc, tx, ty, tz, rot = 0) => {
+      if (options.roaming) return;
       const dom = mc.canvas || mc.el;
       if (!dom || !dom.style) return;
       const nextRot = snapRot(rot);
@@ -2161,6 +2162,7 @@ export default (function () {
     const hopSteps = (ap) => [['squash', 1, 2, -1, 0], [ap, 1, -1, 1, -2], [ap, 1, 0, 0, -4], [ap, 1, 0, 0, -4], [ap, 1, 0, 0, -2], ['idle', 1, 2, -1, 0]];
 
     const resolvePoseFor = (actor, now) => {
+      if (actor.travelPose) return actor.travelPose;
       if (actor.dragging) return 'dangle';
       if (yieldMode === 'peek') return 'peek';
       const st = seqStep(actor);
@@ -2213,6 +2215,7 @@ export default (function () {
     const snapCoord = (v, direct) => (direct ? round(v * 100) / 100 : round(v));
 
     const applyActorTransform = (actor, now = nowMs()) => {
+      if (options.roaming) return;
       if (!actor.el) return;
       let yPx = actor.y;
       if (actor.stackedOn) {
@@ -2692,6 +2695,14 @@ export default (function () {
           spawnChromaBurst(entCx(a), footYOf(a) - 6, 1, true);
         }
 
+        if (options.roaming && sym && (effectivePose === 'sleep' || effectivePose === 'loaf')) {
+          const mark = SYMS[sym];
+          const index = layers.indexOf(mark);
+          if (index >= 0) {
+            const y = max(-4, round(mark.oy / 2));
+            layers[index] = shiftFrame(mark, 0, y - mark.oy);
+          }
+        }
         const rulerOn = !!(inspectState?.ruler);
         const [bLv, bDir] = inspectState ? [0, 0] : evalRimQ(a);
         const hL = inspectState ? null : a.dragging || a.ballisticActive ? (a._habL || null) : evalActorHabLight(a, curHabMode, true);
@@ -3153,10 +3164,10 @@ export default (function () {
             crabsWave();
             renderAllFrames(now);
           }
-        } else if (miniPileEnabled && allIdle && !crabBusy && random() < 0.18) {
+        } else if (!options.roaming && miniPileEnabled && allIdle && !crabBusy && random() < 0.18) {
           const r = random();
           if (r < 0.4 ? runCrabChase(false) : r < 0.8 ? runCrabRide(false) : (crabsWave(), true)) renderAllFrames(now);
-        } else if (allIdle && random() < 0.3) {
+        } else if (!options.roaming && allIdle && random() < 0.3) {
           runDuet(pickDuet());
         } else {
           const target = mains[theaterCursor % mains.length];
@@ -3469,6 +3480,7 @@ export default (function () {
 
     // 统一主宠 + 迷你蟹指针拖拽绑定（主宠附带右键甜甜圈 & Alt+左键热咖啡投喂）
     const bindEntityPointer = (ent) => {
+      if (options.roaming) return;
       const mini = isMiniEnt(ent), domNode = mini ? ent.canvas : ent.el, dragThreshold = mini ? 2.5 : 7;
       let downX = 0, downY = 0, startX = 0, startY = 0, cachedA = 720, cachedB = 680;
       let lastMoveX = 0, lastMoveY = 0, lastMoveT = 0, moved = false, petTimer = 0, petTriggered = false;
@@ -3781,7 +3793,7 @@ export default (function () {
         startDoze(false);
         return;
       }
-      if (reducedMotion || dozing || now < duetUntil) return;
+      if (options.roaming || reducedMotion || dozing || now < duetUntil) return;
 
       const mains = activeMainActors();
       const freeG = (e) => !e.dragging && !e.ballisticActive && !e.stackedOn && !e.leap && e.y === 0;
@@ -4335,6 +4347,19 @@ export default (function () {
       },
       listPoses() {
         return ALL_POSE_KEYS.slice();
+      },
+      travel(id, pose) {
+        const actor = getEnt(id);
+        if (!actor || disposed) return;
+        if (pose === 'dangle' || pose === 'pet') markActivity();
+        if (isMiniEnt(actor)) {
+          if (pose) actor.bumpUntilTick = tickIdx + 4;
+        } else if (pose === 'pet') {
+          startClip(actor, 'pet', 1100, { sym: 'heart' });
+        } else {
+          actor.travelPose = pose;
+        }
+        renderAllFrames();
       },
       poke(id = 'cat') {
         const target = actors[id] || activeMainActors()[0] || null;

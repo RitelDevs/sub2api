@@ -116,7 +116,7 @@ const keys = computed(() =>
   font-size: 1.13em;
 }
 .headline {
-  margin-bottom: 48px;
+  margin-bottom: 56px;
 }
 .headline .primary {
   z-index: 1;

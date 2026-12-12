@@ -26,12 +26,15 @@ export interface MascotRig {
   setState(state: MascotState): void
   park(value?: boolean): void
   poke(id: string): void
+  travel(id: string, pose: 'spinHop' | 'dangle' | 'pet' | null): void
+  feed(id: string, item: 'coffee' | 'donut'): boolean
+  notify(kind: 'activity'): void
   dispose(): void
 }
 declare const engine: {
   mountDualMascotStage(
     host: HTMLElement,
-    options: MascotState & { guest?: GuestSprite }
+    options: MascotState & { guest?: GuestSprite; roaming?: boolean }
   ): MascotRig | null
 }
 export default engine

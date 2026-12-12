@@ -5,6 +5,7 @@ import RitelLockup from '@/design/console/RitelLockup.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PrismAnalytics from '@/design/console/prism/workspace/PrismAnalytics.vue'
 import PrismSkyline from '@/design/console/prism/workspace/PrismSkyline.vue'
+import CompanionWorld from '@/design/console/prism/workspace/CompanionWorld.vue'
 import { deskPetUrl, prismUpstreamUrl } from '@/design/console/prism/upstream/credits'
 import type { PrismRecordFilter, PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { aggregate, firstDay, historyRows, sampleDay, type StudioRequest } from '../usage-fixtures'
@@ -248,8 +249,9 @@ onBeforeUnmount(() => {
     :data-page="current"
   >
     <div v-if="variant === 'spectrum'" class="spectrum-sky" aria-hidden="true">
-      <PrismSkyline :palette="palette" :scene="motion ? 'full' : 'focus'" mode="horizon" />
+      <PrismSkyline :palette="palette" :scene="motion ? 'full' : 'focus'" />
     </div>
+    <CompanionWorld v-if="motion && variant === 'spectrum'" :page="`${current}-${scenario}`" :palette="palette" />
     <div ref="viewport" class="preview-scroll">
       <div class="nav-wrap">
         <header class="masthead">
@@ -361,7 +363,7 @@ onBeforeUnmount(() => {
               用量分析<Icon name="arrowRight" size="sm" />
             </button>
           </header>
-          <div class="filters">
+          <div class="filters" data-companion-ledge>
             <select
               aria-label="筛选模型"
               :value="criteria.model || ''"
@@ -394,7 +396,7 @@ onBeforeUnmount(() => {
               清除筛选
             </button>
           </div>
-          <div class="record-total" role="status">
+          <div class="record-total" role="status" data-companion-shelf>
             {{ number(records.length) }} 笔请求 <span>实扣 {{ cash(totalCost(records), 6) }}</span>
           </div>
           <RequestRows wide :rows="records.slice(0, limit)" @choose="inspect" />

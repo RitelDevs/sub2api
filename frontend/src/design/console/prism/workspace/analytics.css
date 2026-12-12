@@ -91,6 +91,11 @@
   box-shadow: var(--prism-bevel), var(--console-depth);
   background: var(--console-panel-solid);
 }
+@container usage-analytics (max-width: 47rem) {
+  :is(.compare-studio[data-motion='true'], .prism-shell[data-prism-scene='full']) .pa-surface {
+    margin-top: 56px;
+  }
+}
 .pa-surface::before {
   content: '';
   position: absolute;

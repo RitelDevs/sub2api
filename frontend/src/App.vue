@@ -6,7 +6,8 @@ function retryAccountCheck() { void refreshCentralAccount().catch(() => { /* Kee
 
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { computed, onMounted, onBeforeUnmount, watch, provide } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch, provide } from 'vue'
+import { usePrismPreferences } from '@/design/console/prism/preferences'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
@@ -23,6 +24,8 @@ import { useLotteryStore } from '@/stores/lottery'
 import { applySiteTheme, normalizeSiteTheme, useSiteTheme } from '@/composables/useSiteTheme'
 
 const { locale } = useI18n()
+const CompanionWorld = defineAsyncComponent(() => import('@/design/console/prism/workspace/CompanionWorld.vue'))
+const { palette, scene } = usePrismPreferences()
 const router = useRouter()
 const route = useRoute()
 const routeRecoveryCopy = computed(() => {
@@ -239,6 +242,7 @@ onMounted(async () => {
   <div v-if="!centralIdentityChanged">
     <NavigationProgress />
     <RouterView />
+    <CompanionWorld v-if="scene === 'full'" :page="route.fullPath" :palette="palette" />
     <Toast />
     <AnnouncementPopup />
     <AdminComplianceDialog />

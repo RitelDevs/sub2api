@@ -107,7 +107,7 @@
         </div>
       </header>
       <div v-if="(spectrum || activeId === 'overview') && scene !== 'eco'" class="prism-backdrop">
-        <PrismSkyline :palette="palette" :scene="scene" mode="horizon" />
+        <PrismSkyline :palette="palette" :scene="scene" />
       </div>
       <main id="console-main" ref="main" class="console-main prism-page" tabindex="-1">
         <div v-if="spectrum && $slots.activity" class="spectrum-activity"><slot name="activity" /></div>

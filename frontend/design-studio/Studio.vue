@@ -18,6 +18,7 @@ import darkBrandMark from '../public/brand/assets/ritel-r-dark.svg?inline'
 import { exampleKeys, makeKey, latestRequests, type StudioKey } from './fixtures'
 import ConnectionExample from './ConnectionExample.vue'
 import StudioReports from './StudioReports.vue'
+import CompanionWorld from '@/design/console/prism/workspace/CompanionWorld.vue'
 import { aggregate, historyRows } from './usage-fixtures'
 
 const [initialPage, initialQuery = ''] = location.hash.slice(1).split('?')
@@ -311,6 +312,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="studio-app" :style="tuningStyle" @click.capture="handleHomeLink">
+    <CompanionWorld v-if="direction === 'prism' && prism.scene.value === 'full'" :page="section" :palette="prism.palette.value" />
     <ConsoleFrame
       :direction="direction"
       :items="nav"

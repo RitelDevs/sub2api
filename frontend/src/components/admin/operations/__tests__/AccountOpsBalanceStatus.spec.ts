@@ -74,7 +74,10 @@ describe('balance collection recovery', () => {
 })
 
 it('uses the provider balance source without probing an individual key', () => {
-  const wrapper = mount(Status, { props: { accounts: [{ ...account, provider_id: 7 }] } })
+  const wrapper = mount(Status, {
+    props: { accounts: [{ ...account, provider_id: 7 }] },
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+  })
   expect(wrapper.get('a[href="/admin/channel-operations"]').exists()).toBe(true)
   expect(wrapper.find('button').exists()).toBe(false)
   expect(refreshAccountOpsBalance).not.toHaveBeenCalled()

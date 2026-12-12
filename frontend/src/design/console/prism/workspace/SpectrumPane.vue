@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import PrismOrbits from '../upstream/PrismOrbits.vue'
 import type { PrismPalette } from '../preferences'
 import '../upstream/home-material.css'
 
-const PrismSkyline = defineAsyncComponent(() => import('./PrismSkyline.vue'))
 const props = withDefaults(
   defineProps<{
     motion?: boolean
-    companions?: boolean
     palette?: PrismPalette
   }>(),
-  { motion: true, companions: true, palette: 'obsidian' },
+  { motion: true, palette: 'obsidian' },
 )
 const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
 const pane = ref<HTMLElement>()
@@ -77,19 +75,13 @@ onBeforeUnmount(stop)
   <div
     ref="pane"
     class="spectrum-pane"
+    data-companion-ledge
     :data-motion="motion && !reduced"
     :data-tone="palette"
     @pointermove.passive="follow"
     @pointerdown.passive="disturb"
     @pointerleave="settle"
   >
-    <PrismSkyline
-      v-if="companions && motion && !reduced"
-      class="spectrum-perch"
-      mode="companions"
-      scene="full"
-      :palette="palette"
-    />
     <div
       class="spectrum-glass prism-author-home ag-v2-stage"
       aria-hidden="true"
@@ -209,15 +201,6 @@ onBeforeUnmount(stop)
   border-radius: inherit;
   min-width: 0;
   overflow: clip;
-}
-.spectrum-pane > .spectrum-perch.prism-skyline {
-  position: absolute;
-  bottom: 100%;
-  inset-inline: 0;
-  margin-inline: auto;
-  width: min(100%, max(340px, 42%));
-  height: 84px;
-  z-index: 2;
 }
 @media (hover: hover) and (pointer: fine) {
   .spectrum-pane[data-motion='true']:hover :is(.spectrum-reflection, .spectrum-glint) {

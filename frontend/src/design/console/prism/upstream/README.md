@@ -1,5 +1,7 @@
 # Obsidian Prism optical renderer for Ritel.SI
 
+On 2026-12-12 Ritel.SI moved the live character canvases outside the routed pages. The optional `roaming` mode in `prepare.mjs` delegates placement and pointer input to `CompanionWorld.vue` and `companionTravel.ts`, while the Prism rig still paints its pixel poses and runs the sleep and activity clock. `companionSurfaces.ts` measures visible surfaces and free space. The visual source ZIP includes these adapters and the independent horizon renderer.
+
 On 2026-12-11 Ritel.SI enabled Prism's GPT dragon and Deepy whale, and extended the stage to render a fifth companion. `prepare.mjs` replays the guest and signature action changes against the pinned rig. `grokSprite.ts` maps its clock and poses to [Jun Lee's Grok Bot Desk Pet](https://github.com/junlee30/grokbot-deskpet/tree/adbe53b816055a8ec9fc88ac855dc89caae40d2b/desktop/public/sprites). The original Apache-2.0 strips, manifest, generator and license are under `grokbot/`. This community robot is independent of xAI. The sprite strips are decoded locally and their original accent masks are tinted once per page.
 
 The 2026-12-11 Spectrum integration uses the original `triggerTideSwell` and `triggerLiftoffBurst` effects. `prepare.mjs` selects the four-color caustic sweep from `workbench/styles/v2-components.css` and samples the `indicator` preset of `motion-engine.js` at build time. The resulting timing variables are scoped to the preview and period control in `home-material.css`.

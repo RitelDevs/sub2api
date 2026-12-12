@@ -519,6 +519,9 @@ dialog.prism-rail::backdrop {
 .spectrum-shell .prism-finder li button { min-height: 40px; }
 .spectrum-shell .prism-finder input { min-height: 40px; }
 .spectrum-shell .console-main :is(.open-page, .usage-prism) { min-width: 0; }
+@media (prefers-reduced-motion: no-preference) and (max-width: 850px) {
+  .prism-shell[data-prism-scene='full'] .key-workbench .kw-layout { margin-top: 46px; }
+}
 @media (max-width: 1020px) {
   .spectrum-shell .prism-page.console-main { width: 91.5%; }
 }

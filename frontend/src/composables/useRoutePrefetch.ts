@@ -29,10 +29,14 @@ const PREFETCH_ADJACENCY: Record<string, string[]> = {
   // User routes
   '/dashboard': ['/keys', '/usage'],
   '/keys': ['/dashboard', '/usage'],
-  '/usage': ['/keys', '/billing'],
+  '/usage': ['/dashboard', '/keys', '/billing'],
   '/billing': ['/usage', '/subscriptions'],
   '/profile': ['/dashboard', '/keys']
 }
+
+// These pages share the main personal navigation. Let the selected link decide
+// which destination to warm while the current page loads its data and effects.
+const INTENT_ROUTES = new Set(['/dashboard', '/keys', '/usage'])
 
 /**
  * requestIdleCallback 的返回类型
@@ -73,6 +77,7 @@ export function useRoutePrefetch(router?: Router) {
 
   // 已预加载的路由集合
   const prefetchedRoutes = ref<Set<string>>(new Set())
+  const warmedComponents = new Set<ComponentImportFn>()
 
   /**
    * 从路由配置中获取组件的 import 函数
@@ -104,9 +109,12 @@ export function useRoutePrefetch(router?: Router) {
    * 执行单个组件的预加载
    */
   const prefetchComponent = async (importFn: ComponentImportFn): Promise<void> => {
+    if (warmedComponents.has(importFn)) return
+    warmedComponents.add(importFn)
     try {
       await importFn()
     } catch (error) {
+      warmedComponents.delete(importFn)
       // 静默处理预加载错误
       if (import.meta.env.DEV) {
         console.debug('[Prefetch] Failed to prefetch component:', error)
@@ -115,8 +123,10 @@ export function useRoutePrefetch(router?: Router) {
   }
 
   function prefetchDestination(event: Event) {
+    const source = router?.currentRoute.value.path
+    if (!source || !INTENT_ROUTES.has(source)) return
     const link = event.target instanceof Element ? event.target.closest('a') : null
-    if (!link || link.origin !== window.location.origin || !PREFETCH_ADJACENCY['/dashboard'].includes(link.pathname)) return
+    if (!link || link.origin !== window.location.origin || !PREFETCH_ADJACENCY[source].includes(link.pathname)) return
     const load = getComponentImporter(link.pathname)
     if (load) void prefetchComponent(load)
   }
@@ -137,8 +147,7 @@ export function useRoutePrefetch(router?: Router) {
   const triggerPrefetch = (route: RouteLocationNormalized): void => {
     cancelPendingPrefetch()
 
-    // The personal dashboard warms links on intent instead of competing with the first chart.
-    if (route.path === '/dashboard') return
+    if (INTENT_ROUTES.has(route.path)) return
 
     const prefetchPaths = getPrefetchPaths(route)
     if (prefetchPaths.length === 0) return
@@ -175,6 +184,7 @@ export function useRoutePrefetch(router?: Router) {
   const resetPrefetchState = (): void => {
     cancelPendingPrefetch()
     prefetchedRoutes.value.clear()
+    warmedComponents.clear()
   }
 
   /**

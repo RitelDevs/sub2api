@@ -136,6 +136,24 @@ describe('overview recent requests', () => {
     expect(row.get('.recent-model').text()).toBe('failed-4')
   })
 
+  it.each([false, true])('explains failures after HTTP 200 and preserves the status filter (prism %s)', async prism => {
+    const wrapper = await render([], [{ ...failure(4, 9), status_code: 200, category: 'transport_error' }], 'en', { prism })
+    const row = wrapper.get('[data-request="error:4"]')
+    expect(row.text()).toContain('Stream interrupted')
+    expect(row.text()).not.toContain('Failed · 200')
+    if (prism) expect(row.get('a').attributes('href')).toContain('status_code=200')
+  })
+
+  it.each([false, true])('distinguishes tiny, zero and unavailable receipt costs (prism %s)', async prism => {
+    const wrapper = await render([
+      usage(1, 1, { actual_cost: 0.000000001 }), usage(2, 2, { actual_cost: 0 }), usage(3, 3, { actual_cost: undefined }),
+    ], [], 'en', { prism })
+    const cost = (id: number) => wrapper.get(`[data-request="usage:${id}"] [data-metric="cost"]`).text()
+    expect(cost(1)).toContain('<$0.00000001')
+    expect(cost(2)).toContain('$0.00')
+    expect(cost(3)).toContain('—')
+  })
+
   it.each([['zh', '状态', '失败'], ['zh-Hant-HK', '狀態', '失敗']])('localizes %s request labels', async (locale, status, failed) => {
     const wrapper = await render([], [failure(8, 1)], locale)
     expect(wrapper.text()).toContain(status)

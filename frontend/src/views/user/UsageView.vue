@@ -9,6 +9,10 @@
       <div v-if="!isPrism && usageView === 'analysis' && analyticsErrors.size" role="alert" class="flex items-center justify-between gap-4 border border-red-500 p-4"><span>{{ t('usage.failedToLoad') }}</span><button type="button" class="btn btn-secondary" @click="retryAnalytics()">{{ t('common.refresh') }}</button></div>
       <component :is="isPrism ? 'details' : 'div'" v-if="showUsageControls" class="usage-filters" @toggle="onFilterToggle">
         <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
+        <div v-if="filterFailures.length" class="flex flex-wrap items-center gap-2 text-sm" role="alert">
+          <span v-for="message in filterFailures" :key="message">{{ message }}</span>
+          <button type="button" class="btn btn-secondary" @click="loadFilterOptions()">{{ t('common.retry') }}</button>
+        </div>
         <div class="filter-controls usage-filter-controls">
           <div class="usage-date-filter">
             <span class="input-label">{{ t('admin.dashboard.timeRange') }}</span>
@@ -23,12 +27,13 @@
           <template v-if="activeTab === 'errors'">
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('usage.errors.keyName') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('usage.errors.keyName')" v-model="errorFilter.api_key_id" :options="errorKeyOptions" @change="applyErrorFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('usage.errors.keyName')" v-model="filters.api_key_id"
+                :placeholder="filters.api_key_id ? `#${filters.api_key_id}` : t('usage.errors.allKeys')" :options="errorKeyOptions" @change="applyErrorFilters" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('usage.errors.model') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('usage.errors.model')"
-                v-model="errorFilter.model"
+                v-model="filters.model"
                 :options="errorModelOptions"
                 searchable
                 creatable
@@ -49,20 +54,24 @@
           <template v-else>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('usage.apiKeyFilter')" v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('usage.apiKeyFilter')" v-model="filters.api_key_id"
+                :placeholder="filters.api_key_id ? `#${filters.api_key_id}` : t('usage.allApiKeys')" :options="apiKeyOptions" @change="applyFilters" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('usage.model') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" v-model="filters.model" :options="modelOptions" searchable @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" v-model="filters.model"
+                :placeholder="filters.model || t('admin.usage.allModels')" :options="modelOptions" searchable @change="applyFilters" />
             </div>
 
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.usage.group') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.group')" v-model="filters.group_id" :options="groupOptions" searchable @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.group')" v-model="filters.group_id"
+                :placeholder="filters.group_id ? `#${filters.group_id}` : t('admin.usage.allGroups')" :options="groupOptions" searchable @change="applyFilters" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('usage.type') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-8'" :aria-label="t('usage.type')" v-model="filters.request_type" :options="requestTypeOptions" @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-8'" :aria-label="t('usage.type')" v-model="filters.request_type"
+                :placeholder="t('admin.usage.allTypes')" :options="requestTypeOptions" @change="applyFilters" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-9'" class="input-label">{{ t('usage.compactionFilter') }}</label>
@@ -337,10 +346,8 @@ const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0
 let exportAbortController: AbortController | null = null
 const errorSortBy = ref('created_at')
 const errorSortOrder = ref<'asc' | 'desc'>('desc')
-const errorFilter = ref<{ model: string | null; category: string; api_key_id: number | null; status_code: number | null }>({
-  model: '',
+const errorFilter = ref<{ category: string; status_code: number | null }>({
   category: '',
-  api_key_id: null,
   status_code: null,
 })
 
@@ -462,7 +469,7 @@ const modelOptions = computed<SelectOption[]>(() => [
 const prismScope = computed(() => [
   filters.value.api_key_id && (apiKeys.value.find(key => key.id === filters.value.api_key_id)?.name || `#${filters.value.api_key_id}`),
   filters.value.model,
-  filters.value.group_id && (groups.value.find(group => group.id === filters.value.group_id)?.name || `#${filters.value.group_id}`),
+  activeTab.value === 'usage' && filters.value.group_id && (groups.value.find(group => group.id === filters.value.group_id)?.name || `#${filters.value.group_id}`),
 ].filter(Boolean).join(' · '))
 const recordRangeForBucket = computed(() => {
   const context = {
@@ -618,8 +625,7 @@ function loadUsageAnalytics() {
 }
 
 const applyFilters = () => {
-  ++detailReqSeq
-  selectedRequest.value = null
+  clearRequestDetail()
   syncLocation()
   reloadCurrentData()
 }
@@ -658,7 +664,7 @@ const resetFilters = () => {
   }
   granularity.value = getGranularityForRange(range.start, range.end)
   if (activeTab.value === 'errors') {
-    errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
+    errorFilter.value = { category: '', status_code: null }
   }
   applyFilters()
 }
@@ -687,7 +693,6 @@ function openPrismRecords(filter: PrismRecordFilter) {
     selectedPreset.value = null
   }
   if (filter.model) filters.value.model = filter.model
-  selectedRequest.value = null
   usageView.value = 'records'
   activeTab.value = 'usage'
   applyFilters()
@@ -695,10 +700,6 @@ function openPrismRecords(filter: PrismRecordFilter) {
 }
 
 function openPrismAnalysis() {
-  if (activeTab.value === 'errors') {
-    filters.value.api_key_id = errorFilter.value.api_key_id ?? undefined
-    filters.value.model = errorFilter.value.model || undefined
-  }
   usageView.value = 'analysis'
   activeTab.value = 'usage'
   applyFilters()
@@ -908,7 +909,13 @@ const setCurrentColumnOrder = (keys: string[]) =>
 const resetCurrentColumns = () =>
   activeTab.value === 'errors' ? resetErrColumns() : resetColumns()
 
-let filterController: AbortController | undefined
+type FilterSource = 'keys' | 'groups'
+const filterRequests = new Map<FilterSource, AbortController>()
+const filterErrors = reactive(new Set<FilterSource>())
+const filterFailures = computed(() => [
+  filterErrors.has('keys') && t('keys.failedToLoad'),
+  activeTab.value === 'usage' && filterErrors.has('groups') && t('admin.groups.failedToLoad'),
+].filter((message): message is string => !!message))
 
 const loadApiKeys = async (signal: AbortSignal) => {
   const firstPage = await keysAPI.list(1, 100, undefined, { signal })
@@ -921,31 +928,40 @@ const loadApiKeys = async (signal: AbortSignal) => {
   return keys
 }
 
-const loadFilterOptions = async () => {
-  if (filterController && !filterController.signal.aborted) return
+async function loadFilterSource<T>(source: FilterSource, request: (signal: AbortSignal) => Promise<T>, apply: (data: T) => void) {
+  // A successful source stays cached while the filter controls are available.
+  if (filterRequests.has(source)) return
   const controller = new AbortController()
-  filterController = controller
+  filterRequests.set(source, controller)
+  filterErrors.delete(source)
   try {
-    const [keys, availableGroups] = await Promise.all([
-      loadApiKeys(controller.signal),
-      userGroupsAPI.getAvailable(),
-    ])
+    const data = await request(controller.signal)
+    if (!controller.signal.aborted) apply(data)
+  } catch {
     if (controller.signal.aborted) return
-    apiKeys.value = keys
-    groups.value = availableGroups
-  } catch (error) {
-    if (!controller.signal.aborted) {
-      filterController = undefined
-      console.error('Failed to load usage filter options:', error)
-    }
+    filterRequests.delete(source)
+    filterErrors.add(source)
   }
+}
+
+function loadFilterOptions(expanded = true) {
+  if (expanded || filters.value.api_key_id) void loadFilterSource('keys', loadApiKeys, data => { apiKeys.value = data })
+  if (activeTab.value === 'usage' && (expanded || filters.value.group_id)) {
+    void loadFilterSource('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
+  }
+}
+
+function cancelFilterOptions() {
+  for (const controller of filterRequests.values()) controller.abort()
+  filterRequests.clear()
+  filterErrors.clear()
 }
 
 function onFilterToggle(event: Event) {
   const panel = event.currentTarget as HTMLDetailsElement
   recordFiltersOpen = panel.open && usageView.value === 'records'
   if (!panel.open) return
-  void loadFilterOptions()
+  loadFilterOptions()
   if (recordFiltersOpen && activeTab.value === 'usage' && !modelOptionsLoaded && !modelStatsLoading.value) void loadModelStats()
 }
 
@@ -960,9 +976,9 @@ const {
     page, page_size: 50,
     start_date: startDate.value,
     end_date: endDate.value,
-    model: (errorFilter.value.model ?? '').trim() || undefined,
+    model: filters.value.model?.trim() || undefined,
     category: errorFilter.value.category || undefined,
-    api_key_id: errorFilter.value.api_key_id ?? undefined,
+    api_key_id: filters.value.api_key_id ?? undefined,
     status_code: errorFilter.value.status_code ?? undefined,
     sort_by: errorSortBy.value,
     sort_order: errorSortOrder.value,
@@ -977,31 +993,33 @@ const onErrorSort = (sortBy: string, sortOrder: 'asc' | 'desc') => {
 }
 
 const switchToApi = () => {
+  if (activeTab.value === 'api') return
   activeTab.value = 'api'
-  selectedRequest.value = null
   syncLocation()
 }
 
 // The router reuses this component when switching between analysis and records.
 watch([usageView, activeTab, isPrism], () => {
   cancelAnalytics()
-  if (usageView.value !== 'records' || activeTab.value !== 'usage') clearLogs()
+  if (usageView.value !== 'records' || activeTab.value !== 'usage') {
+    clearRequestDetail()
+    clearLogs()
+  }
 }, { flush: 'sync' })
 
 watch(activeTab, (tab, previous) => {
   if (tab === 'api') {
-    filterController?.abort()
+    cancelFilterOptions()
     clearErrors()
     tabBar.value?.scrollIntoView?.({ block: 'nearest' })
   } else {
-    if (previous === 'api' && !isPrism.value) void loadFilterOptions()
+    if (previous === 'api' && !isPrism.value) loadFilterOptions()
     if (previous === 'errors') clearErrors()
   }
 }, { flush: 'post' })
 
 const switchToErrors = () => {
-  errorFilter.value.api_key_id = filters.value.api_key_id ?? null
-  errorFilter.value.model = filters.value.model ?? ''
+  if (activeTab.value === 'errors') return
   activeTab.value = 'errors'
   syncLocation()
   if (errorRows.value.length === 0) void loadErrors()
@@ -1016,7 +1034,7 @@ const syncLocation = () => {
     page: 1, pageSize: 50,
     granularity: granularity.value, sortBy: errors ? errorSortBy.value : sortState.sort_by,
     sortOrder: errors ? errorSortOrder.value : sortState.sort_order,
-    filters: errors ? { api_key_id: errorFilter.value.api_key_id ?? undefined, model: errorFilter.value.model || undefined } : filters.value,
+    filters: filters.value,
     category: errorFilter.value.category, statusCode: errorFilter.value.status_code,
   })
   if (isPrism.value) {
@@ -1028,10 +1046,14 @@ const syncLocation = () => {
   void router.push(location)
 }
 let detailReqSeq = 0
-const restoreRequestDetail = async (id?: number) => {
-  const seq = ++detailReqSeq
+function clearRequestDetail() {
+  ++detailReqSeq
   selectedRequest.value = null
-  if (!id) return
+}
+const restoreRequestDetail = async (id?: number) => {
+  clearRequestDetail()
+  if (!id || usageView.value !== 'records' || activeTab.value !== 'usage') return
+  const seq = detailReqSeq
   try {
     const result = await usageAPI.getById(id)
     if (seq === detailReqSeq) selectedRequest.value = result
@@ -1046,15 +1068,15 @@ const restoreLocation = () => {
   const preset = usagePresets.find(item => item === query.range) ?? (chartRoute ? '7days' : 'last24Hours')
   const range = isPrism.value ? getDatePresetRange(preset)! : defaultRange
   const state = parseUsageLocation(query, { ...range, pageSize: 50 })
-  void restoreRequestDetail(state.usageId)
   usageView.value = view
   activeTab.value = usageView.value === 'analysis' ? 'usage' : state.tab === 'api' ? 'api' : state.tab === 'errors' && errorViewEnabled.value ? 'errors' : 'usage'
+  void restoreRequestDetail(state.usageId)
   startDate.value = state.start
   endDate.value = state.end
   selectedPreset.value = state.customRange ? isPrism.value && query.range === preset ? preset : null : preset
   granularity.value = state.granularity ?? getGranularityForRange(state.start, state.end)
   filters.value = {...state.filters, start_date: state.start, end_date: state.end}
-  errorFilter.value = {api_key_id: state.filters.api_key_id ?? null, model: state.filters.model ?? '', category: state.category, status_code: state.statusCode}
+  errorFilter.value = { category: state.category, status_code: state.statusCode }
   refreshModelOptions([])
   sortState.sort_by = state.sortBy
   sortState.sort_order = state.sortOrder
@@ -1064,7 +1086,7 @@ const restoreLocation = () => {
 const reloadCurrentData = () => {
   if (activeTab.value === 'api') return
   // Keep the selected key/group name visible even when the filters are closed.
-  if (!isPrism.value || filters.value.api_key_id || filters.value.group_id) void loadFilterOptions()
+  loadFilterOptions(!isPrism.value || recordFiltersOpen)
   if (activeTab.value === 'errors') {
     void loadErrors()
     return
@@ -1074,10 +1096,7 @@ const reloadCurrentData = () => {
   loadUsageAnalytics()
 }
 const switchToUsage = () => {
-  if (activeTab.value === 'errors') {
-    filters.value.api_key_id = errorFilter.value.api_key_id ?? undefined
-    filters.value.model = errorFilter.value.model || undefined
-  }
+  if (activeTab.value === 'usage') return
   activeTab.value = 'usage'
   syncLocation()
   reloadCurrentData()
@@ -1106,7 +1125,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  filterController?.abort()
+  cancelFilterOptions()
   exportAbortController?.abort()
   ++detailReqSeq
   cancelAnalytics()

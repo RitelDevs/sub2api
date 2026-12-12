@@ -90,6 +90,7 @@ export default {
   },
   "requestStatus": {
     "status": "Status",
+    "streamFailed": "Stream interrupted",
     "duration": "Duration",
     "success": "Success",
     "failed": "Failed"

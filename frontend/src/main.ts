@@ -5,6 +5,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import i18n, { getLocale, initI18n } from './i18n'
+import { resolveRouteLocaleScopes } from './i18n/scopes'
 import { useAppStore } from '@/stores/app'
 import { applySiteTheme } from '@/composables/useSiteTheme'
 import { updateFavicon, BRAND_NAME, BRAND_FAVICON } from '@/utils/branding'
@@ -59,11 +60,12 @@ function setupApplication() {
   return async (whenActive: () => Promise<void>) => {
     if (mounted) return
     await whenActive()
+    const initialRoute = router.resolve(router.options.history.location)
     // Route records contain lazy component imports. Warm only this document's
     // matched modules while checking identity; component setup and business
     // requests still wait for the authenticated navigation and mount below.
     if (!routerInstalled) {
-      for (const record of router.resolve(router.options.history.location).matched) {
+      for (const record of initialRoute.matched) {
         const component = record.components?.default
         if (typeof component === 'function') {
           void (component as () => Promise<unknown>)().catch(() => {
@@ -77,7 +79,8 @@ function setupApplication() {
     const initialization = await Promise.allSettled([
       (async () => {
         if (localeReady) return
-        await initI18n()
+        // The navigation guard adds role-specific messages after authentication.
+        await initI18n(resolveRouteLocaleScopes(initialRoute.path, false, false))
         app.use(i18n)
         localeReady = true
       })(),

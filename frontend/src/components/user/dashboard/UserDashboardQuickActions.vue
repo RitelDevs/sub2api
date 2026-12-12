@@ -1,6 +1,7 @@
 <template>
   <PrismQuickConnect
     v-if="prism"
+    :now="now"
     :keys="recentKeys"
     :groups="platformGroups"
     :loading="loading"
@@ -68,7 +69,7 @@ import type { ApiKey, Group, GroupPlatform } from '@/types'
 import { useOverviewCopy } from './overviewCopy'
 import PrismQuickConnect from './PrismQuickConnect.vue'
 
-const props = defineProps<{ prism?: boolean; recentKeys: ApiKey[]; groups: Group[]; loading: boolean; error: boolean; groupsLoading: boolean; groupsError: boolean }>()
+const props = defineProps<{ prism?: boolean; now?: number; recentKeys: ApiKey[]; groups: Group[]; loading: boolean; error: boolean; groupsLoading: boolean; groupsError: boolean }>()
 const emit = defineEmits<{ retry: []; retryGroups: []; created: [key: ApiKey] }>()
 const copy = useOverviewCopy()
 const appStore = useAppStore()

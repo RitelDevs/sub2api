@@ -7,6 +7,8 @@ import 'vue-router'
 
 declare module 'vue-router' {
   interface RouteMeta {
+    initialProfileLoaded?: boolean
+
     /**
      * Whether this route requires authentication
      * @default true

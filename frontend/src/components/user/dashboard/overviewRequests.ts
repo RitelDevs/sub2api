@@ -24,7 +24,9 @@ export function receiptKey(record: UsageLog): string {
 const receiptAmount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })
 
 export function usageCharge(value: number | null | undefined): string {
-  return value != null && Number.isFinite(value) ? `$${receiptAmount.format(value)}` : '—'
+  if (value == null || !Number.isFinite(value)) return '—'
+  if (value > 0 && value < 1e-8) return '<$0.00000001'
+  return `$${receiptAmount.format(value)}`
 }
 
 /** Each source supplies its newest five. IDs are local to each source. */

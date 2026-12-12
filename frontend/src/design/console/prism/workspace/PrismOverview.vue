@@ -115,7 +115,7 @@ import { formatLocalDate } from '@/utils/dateRange'
 import { calendarDays, keyAccessIssue, overviewDates, overviewWords, quotaReading, spendingRanges, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type QuotaWindow, type SpendingRange } from './overview'
 
 const props = withDefaults(defineProps<{
-  name?: string; locale?: string; days?: OverviewRange; endDate?: string; trend?: OverviewTrend[] | null; keys?: OverviewKey[] | null
+  name?: string; locale?: string; now?: number; days?: OverviewRange; endDate?: string; trend?: OverviewTrend[] | null; keys?: OverviewKey[] | null
   stats?: OverviewStats | null; balance?: number | null; simple?: boolean; states?: OverviewStates; spendingDays?: SpendingRange
   recordsHref?: string; keysHref?: string; walletHref?: string; usageHref?: (date: string) => string; keyHref?: (id: number) => string
 }>(), { name: '', locale: 'en', days: 90, recordsHref: '/usage?appearance=prism&view=records', keysHref: '/keys?appearance=prism' })
@@ -135,8 +135,10 @@ const ranges: OverviewRange[] = [7, 30, 90]
 const end = computed(() => props.endDate || formatLocalDate(new Date()))
 const copy = computed(() => overviewWords(props.locale))
 const chinese = computed(() => /^zh/i.test(props.locale))
-const hour = new Date().getHours()
-const greeting = computed(() => hour < 12 ? copy.value.morning : hour < 18 ? copy.value.afternoon : copy.value.evening)
+const greeting = computed(() => {
+  const hour = new Date(props.now ?? Date.now()).getHours()
+  return hour < 12 ? copy.value.morning : hour < 18 ? copy.value.afternoon : copy.value.evening
+})
 const localDay = (date: string) => new Date(`${date}T12:00:00`)
 const dateFormat = computed(() => new Intl.DateTimeFormat(props.locale, { weekday: 'long', month: 'long', day: 'numeric' }))
 const fullNumber = computed(() => new Intl.NumberFormat(props.locale))
@@ -226,10 +228,10 @@ const quotaWindows = computed(() => [
   { id: 'total', label: copy.value.total },
 ])
 const readings = computed(() => (props.keys ?? []).slice(0, 3).map(key => {
-  const issue = keyAccessIssue(key)
+  const issue = keyAccessIssue(key, props.now)
   const reading = issue === 'inactive' || issue === 'expired' || (issue === 'total' && quotaWindow.value !== 'total')
     ? { kind: 'unavailable' as const, label: copy.value.issues[issue] }
-    : quotaReading(key, quotaWindow.value)
+    : quotaReading(key, quotaWindow.value, props.now)
   return { key, reading }
 }))
 function readingLabel(reading: typeof readings.value[number]['reading']) {
@@ -238,7 +240,7 @@ function readingLabel(reading: typeof readings.value[number]['reading']) {
   return reading.kind === 'unlimited' ? copy.value.noLimit : copy.value.unknown
 }
 const metrics = computed(() => {
-  const s = statsError.value ? null : props.stats
+  const s = props.stats
   const loading = props.states?.stats === 'loading'
   const today = chinese.value ? copy.value.today : `${copy.value.today} · `
   const todayHref = dateLink(end.value)

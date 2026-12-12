@@ -90,6 +90,7 @@ export default {
   },
   "requestStatus": {
     "status": "状态",
+    "streamFailed": "流式中断",
     "duration": "耗时",
     "success": "成功",
     "failed": "失败"

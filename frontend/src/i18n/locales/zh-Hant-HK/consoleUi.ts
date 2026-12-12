@@ -90,6 +90,7 @@ export default {
   },
   "requestStatus": {
     "status": "狀態",
+    "streamFailed": "串流中斷",
     "duration": "耗時",
     "success": "成功",
     "failed": "失敗"

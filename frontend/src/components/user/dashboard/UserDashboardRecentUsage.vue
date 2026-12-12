@@ -34,7 +34,7 @@
           <span class="request-grid">
             <span class="model-name"><ModelIcon :model="row.record.model || ''" size="17px" />{{ row.record.model || `#${row.record.id}` }}</span>
             <time :datetime="row.record.created_at">{{ formatDateTime(row.record.created_at) || '—' }}</time>
-            <strong>{{ requestCopy.failed }}<template v-if="row.record.status_code"> · {{ row.record.status_code }}</template></strong>
+            <strong :title="row.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : undefined">{{ failureLabel(row.record) }}</strong>
           </span>
           <Icon name="chevronRight" size="xs" aria-hidden="true" />
         </router-link>
@@ -55,14 +55,14 @@
           <td class="recent-time"><span class="recent-label">{{ copy.time }}</span><time :datetime="row.record.created_at">{{ formatDateTime(row.record.created_at) }}</time></td>
           <td>
             <span class="recent-label">{{ requestCopy.status }}</span>
-            <span v-if="row.kind === 'error'" class="text-red-600 dark:text-red-400">{{ requestCopy.failed }} · {{ row.record.status_code || '—' }}</span>
+            <span v-if="row.kind === 'error'" class="text-red-600 dark:text-red-400" :title="row.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : undefined">{{ failureLabel(row.record) }}</span>
             <span v-else-if="row.record.image_failure_reason" class="text-red-600 dark:text-red-400">{{ imageFailureLabel(row.record, t) }}</span>
             <span v-else-if="emptyImageRecord(row.record)">{{ t('usage.unknown') }}</span>
             <span v-else class="text-emerald-700 dark:text-emerald-400">{{ requestCopy.success }}</span>
           </td>
           <td class="tabular-nums" data-metric="duration"><span class="recent-label">{{ requestCopy.duration }}</span><span>{{ row.kind === 'usage' ? overviewDuration(row.record.duration_ms) : '—' }}</span></td>
           <td class="tabular-nums" data-metric="tokens"><span class="recent-label">{{ copy.tokensUnit }}</span><span>{{ row.kind === 'usage' ? overviewTokenTotal(row.record).toLocaleString() : '—' }}</span></td>
-          <td class="tabular-nums" data-metric="cost" :title="row.kind === 'usage' ? `${copy.standard}: $${formatDisplayAmount(row.record.total_cost, 2)}` : undefined"><span class="recent-label">{{ copy.actual }}</span><span>{{ row.kind === 'usage' ? `$${formatDisplayAmount(row.record.actual_cost, 2)}` : '—' }}</span></td>
+          <td class="tabular-nums" data-metric="cost" :title="row.kind === 'usage' ? `${copy.standard}: ${usageCharge(row.record.total_cost)}` : undefined"><span class="recent-label">{{ copy.actual }}</span><span>{{ row.kind === 'usage' ? usageCharge(row.record.actual_cost) : '—' }}</span></td>
         </tr>
       </tbody>
     </table>
@@ -70,7 +70,6 @@
   </section>
 </template>
 <script setup lang="ts">
-import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 
 import { computed, ref } from 'vue'
@@ -93,6 +92,10 @@ const { t, locale } = useI18n()
 const appStore = useAppStore()
 const rows = computed(() => recentOverviewRequests(props.data, props.errors))
 const requestCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').requestStatus)
+function failureLabel(record: UserErrorRequest) {
+  if (record.status_code === 200) return requestCopy.value.streamFailed
+  return record.status_code ? `${requestCopy.value.failed} · ${record.status_code}` : requestCopy.value.failed
+}
 const requestDetails = computed(() => consoleUiMessages(locale?.value ?? 'en').requestDetails)
 const receipt = ref<InstanceType<typeof UsageReceiptDialog>>()
 const receiptDetails = (record: UsageLog) => requestLink({ kind: 'usage', record, key: `usage:${record.id}` })

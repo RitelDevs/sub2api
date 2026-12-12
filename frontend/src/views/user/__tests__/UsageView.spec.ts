@@ -385,6 +385,102 @@ describe('user UsageView', () => {
     }
   })
 
+  it('keeps the active error key and model in the summary, guide and browser history', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=records&appearance=prism&api_key_id=1&group_id=1')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const [records, errors, guide] = wrapper.findAll('button.tab')
+      await errors.trigger('click')
+      await flushPromises()
+      const [key, model] = wrapper.findAllComponents(Select)
+      key.vm.$emit('update:modelValue', 2)
+      key.vm.$emit('change', 2)
+      await flushPromises()
+      model.vm.$emit('update:modelValue', 'gpt-example')
+      model.vm.$emit('change', 'gpt-example')
+      await flushPromises()
+      const scope = { api_key_id: '2', model: 'gpt-example' }
+      expect(router.currentRoute.value.query).toMatchObject(scope)
+      expect(wrapper.get('details.usage-filters summary').text()).toContain('#2 · gpt-example')
+      expect(wrapper.get('details.usage-filters summary').text()).not.toContain('default')
+      const count = listMyErrorRequests.mock.calls.length
+      await errors.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toMatchObject(scope)
+      expect(listMyErrorRequests).toHaveBeenCalledTimes(count)
+      await guide.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toMatchObject({ ...scope, tab: 'api' })
+      await records.trigger('click')
+      await flushPromises()
+      expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 2, model: 'gpt-example' }), signalConfig)
+      router.back()
+      await flushPromises()
+      router.back()
+      await flushPromises()
+      expect(router.currentRoute.value.query).toMatchObject({ ...scope, tab: 'errors' })
+      expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 2, model: 'gpt-example' }), signalConfig)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['loaded', 'pending', 'rejected'])('drops a %s receipt when moving from records to errors', async state => {
+    const detail = pendingPage()
+    if (state !== 'loaded') getById.mockReturnValueOnce(detail.promise.then(page => page.items[0]))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=records&usage_id=42&api_key_id=1')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const [records, errors] = wrapper.findAll('button.tab')
+      await errors.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.usage_id).toBeUndefined()
+      if (state === 'rejected') detail.reject(new Error('late receipt failure'))
+      else detail.resolve({ items: [{ id: 42 }], total: 1 })
+      await flushPromises()
+      const key = wrapper.findAllComponents(Select)[0]
+      key.vm.$emit('update:modelValue', 2)
+      key.vm.$emit('change', 2)
+      await flushPromises()
+      await records.trigger('click')
+      await flushPromises()
+      expect(showError).not.toHaveBeenCalled()
+      expect(router.currentRoute.value.query.usage_id).toBeUndefined()
+      expect(wrapper.getComponent(UsageTable).props('data')).toEqual([usageLog])
+      expect(wrapper.getComponent(UsageTable).props('expandRowKey')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps API keys available when groups fail and retries only the missing options', async () => {
+    getAvailable.mockRejectedValueOnce(new Error('groups unavailable'))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?view=records&appearance=prism&api_key_id=1')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const filters = wrapper.get('details.usage-filters')
+      expect(filters.get('summary').text()).toContain('demo-key')
+      expect(getAvailable).not.toHaveBeenCalled()
+      filters.element.setAttribute('open', '')
+      await vi.waitFor(() => expect(filters.find('[role="alert"]').exists()).toBe(true))
+      await filters.get('[role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(list).toHaveBeenCalledOnce()
+      expect(getAvailable).toHaveBeenCalledTimes(2)
+      expect(query).toHaveBeenCalledOnce()
+      expect(filters.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.findAllComponents(Select)[2].props('options')).toContainEqual({ value: 1, label: 'default' })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each(['classic', 'prism'])('refreshes the visible %s aggregates when returning from the error tab', async appearance => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
     await router.push(`/usage?view=records&appearance=${appearance}`)

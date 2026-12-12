@@ -1,6 +1,6 @@
 <template>
   <AppLayout :show-page-title="false" :appearance="appearance || undefined" wide>
-    <template v-if="appearance" #activity>
+    <template v-if="appearance && (appearance !== 'prism' || selectedIds.length || listError)" #activity>
       <ActivityIsland :label="activityLabel" :kind="activityKind" :detail="activityDetail" :emphasized="selectedIds.length > 0" :expandable="Boolean(listError || activityDetail)">
         <button v-if="listError" class="console-control" type="button" @click="retryKeys">{{ workbenchCopy.retry }}</button>
       </ActivityIsland>
@@ -8,6 +8,7 @@
     <KeyWorkbench v-if="appearance" :direction="appearance" :rows="workbenchRows" :search="filterSearch"
       :selected-ids="selectedIds" :has-filters="hasWorkbenchFilters" :loading="loading" :loading-more="loadingMore || refreshing"
       :has-more="hasMoreKeys" :load-error="Boolean(listError)" :advanced="fullManagement"
+      :usage-error="failedUsage.size > 0" @retry-usage="retryUsage"
       @update:search="updateWorkbenchSearch" @toggle-selection="toggleWorkbenchSelection"
       @connect="onWorkbenchAction('connect', $event)" @edit="onWorkbenchAction('edit', $event)" @usage="onWorkbenchAction('usage', $event)"
       @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @load-more="loadMoreKeys"
@@ -71,6 +72,7 @@
                 class="key-usage-range-picker"
                 :start-date="usageStartDate"
                 :end-date="usageEndDate"
+                :preset="usagePreset"
                 :show-last24-hours="false"
                 @change="onUsageDateRangeChange"
               />
@@ -79,6 +81,12 @@
                 :notice-id="NEW_FEATURE_NOTICES.apiKeyUsageDateRange"
                 :user-id="authStore.user?.id"
               />
+              <span v-if="failedUsage.size" class="inline-flex flex-wrap items-center gap-2 text-sm" role="status">
+                {{ t('usage.statsUnavailable') }}
+                <button type="button" class="btn btn-secondary btn-sm" data-test="retry-key-usage" @click="retryUsage">
+                  <Icon name="refresh" size="sm" aria-hidden="true" />{{ t('common.retry') }}
+                </button>
+              </span>
             </div>
           </div>
           <EndpointPopover
@@ -334,7 +342,13 @@
                 /><div v-if="(row.group_ids?.length ?? 0) > 1" class="keys-extra-groups">{{ (row.group_ids ?? []).map((id: number) => groups.find(group => group.id === id)?.name || '#' + id).join(' · ') }}</div></section>
               <section><AppHeading variant="subsection" as="h3">{{ t('keys.usage') }}</AppHeading>
                 <dl class="keys-usage-details">
-                  <div><dt>{{ usagePreset === '30days' ? t('keys.total') : t('keys.selectedPeriod') }}</dt><dd data-testid="key-total-usage">{{ formatUsageCost(row.id, 'total_actual_cost') }}</dd></div>
+                  <div>
+                    <dt>{{ usagePreset === '30days' ? t('keys.total') : t('keys.selectedPeriod') }}</dt>
+                    <dd data-testid="key-total-usage" :aria-busy="pendingUsage.has(row.id) || undefined">
+                      <span v-if="pendingUsage.has(row.id)" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"><span class="sr-only">{{ t('common.loading') }}</span></span>
+                      <template v-else>{{ formatUsageCost(row.id, 'total_actual_cost') }}</template>
+                    </dd>
+                  </div>
                   <div><dt>{{ t('keys.quota') }}</dt><dd class="key-quota-values flex flex-wrap gap-x-1"><span class="key-usage-amount break-all">${{ (row.quota_used ?? 0).toFixed(4) }}</span><span>/</span><span class="key-usage-amount break-all">{{ row.quota > 0 ? '$' + row.quota.toFixed(2) : kw.unlimited }}</span></dd></div>
                 </dl>
               </section>
@@ -1190,6 +1204,7 @@ import KeyAdditionalGroups from '@/components/keys/KeyAdditionalGroups.vue'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime, formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
+import { getDatePresetRange } from '@/utils/dateRange'
 import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
@@ -1283,18 +1298,19 @@ const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
 const pendingUsage = ref(new Map<number, symbol>())
+const failedUsage = ref(new Set<number>())
 let usageController = new AbortController()
-const defaultUsageEnd = new Date()
-const defaultUsageStart = new Date(defaultUsageEnd)
-defaultUsageStart.setDate(defaultUsageStart.getDate() - 29)
-const usageEndDate = ref(formatDateLocalInput(defaultUsageEnd))
-const usageStartDate = ref(formatDateLocalInput(defaultUsageStart))
+const defaultUsageRange = getDatePresetRange('30days', now.value)!
+let usageDay = defaultUsageRange.end
+let usageTimezone = getBrowserTimeZone()
+const usageEndDate = ref(defaultUsageRange.end)
+const usageStartDate = ref(defaultUsageRange.start)
 const usagePreset = ref<string | null>('30days')
 const formatUsageCost = (keyID: number, field: 'today_actual_cost' | 'total_actual_cost', digits = 4) => {
   const value = usageStats.value[keyID]?.[field]
   if (value == null || !Number.isFinite(value)) return '—'
   // Use receipt precision only when the normal display would round a charge to zero.
-  if (value > 0 && value < 0.5 / 10 ** digits) return value < 1e-8 ? '<$0.00000001' : usageCharge(value)
+  if (value > 0 && value < 0.5 / 10 ** digits) return usageCharge(value)
   return '$' + formatDisplayAmount(value, digits)
 }
 const onUsageDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
@@ -1355,7 +1371,7 @@ const stopConcurrencyRefresh = () => {
 }
 
 const refreshConcurrency = async () => {
-  if (disposed || document.hidden || !concurrencyPageReady || concurrencyController) return
+  if (disposed || document.hidden || !needsConcurrency.value || !concurrencyPageReady || concurrencyController) return
   const controller = new AbortController()
   concurrencyController = controller
   const generation = concurrencyGeneration
@@ -1386,7 +1402,7 @@ const refreshConcurrency = async () => {
     }
   } finally {
     concurrencyController = null
-    if (!disposed && !document.hidden && concurrencyPageReady) {
+    if (!disposed && !document.hidden && needsConcurrency.value && concurrencyPageReady) {
       if (generation !== concurrencyGeneration) void refreshConcurrency()
       else concurrencyTimer = setTimeout(refreshConcurrency, 5000)
     }
@@ -1410,6 +1426,8 @@ const filterGroupId = ref<string | number>('')
 
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
+const needsConcurrency = computed(() => !appearance.value || fullManagement.value || showCreateModal.value || showEditModal.value)
+watch(needsConcurrency, handleConcurrencyVisibility)
 const showModelPolicy = ref(false)
 const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
@@ -1631,20 +1649,58 @@ const isAbortError = (error: unknown) => {
   return name === 'AbortError' || code === 'ERR_CANCELED'
 }
 
+const keyPageSize = 50
+const usageRange = () => ({ start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: usageTimezone })
+
+async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRange>) {
+  const { signal } = usageController
+  const batch = Symbol()
+  const isCurrent = (id: number) => !signal.aborted && pendingUsage.value.get(id) === batch
+  for (const id of keyIds) {
+    pendingUsage.value.set(id, batch)
+    failedUsage.value.delete(id)
+    delete usageStats.value[id]
+  }
+  try {
+    const { stats } = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal, ...range })
+    for (const id of keyIds) {
+      if (isCurrent(id) && stats[id]) usageStats.value[id] = stats[id]
+    }
+  } catch (error) {
+    if (isAbortError(error)) return
+    const failed = keyIds.filter(isCurrent)
+    if (!failed.length) return
+    for (const id of failed) failedUsage.value.add(id)
+    console.error('Failed to load usage stats:', error)
+    appStore.showError(t('keys.failedToLoadUsage'))
+  } finally {
+    for (const id of keyIds) if (isCurrent(id)) pendingUsage.value.delete(id)
+  }
+}
+
+function retryUsage() {
+  const ids = Array.from(failedUsage.value)
+  const range = usageRange()
+  for (let offset = 0; offset < ids.length; offset += keyPageSize) {
+    void loadKeyUsage(ids.slice(offset, offset + keyPageSize), range)
+  }
+}
+
 const {
   items: apiKeys, loading, loadingMore, refreshing, error: listError, hasMore: hasMoreKeys,
   reset: resetKeys, refresh: refreshKeys, loadMore: appendKeys, retry: retryKeyPage,
 } = useInfiniteList<ApiKey>({
-  pageSize: 50,
+  pageSize: keyPageSize,
   keyOf: key => key.id,
   fetchPage: async (page, listSignal) => {
     if (page === 1) {
       usageController.abort()
       usageController = new AbortController()
       pendingUsage.value.clear()
+      failedUsage.value.clear()
     }
-    const range = { start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: getBrowserTimeZone() }
-    const response = await keysAPI.list(page, 50, {
+    const range = usageRange()
+    const response = await keysAPI.list(page, keyPageSize, {
       search: filterSearch.value || undefined,
       status: filterStatus.value || undefined,
       group_id: filterGroupId.value === '' ? undefined : filterGroupId.value,
@@ -1653,28 +1709,7 @@ const {
       ...(sortState.value.sort_by === 'usage' ? range : {}),
     }, { signal: listSignal })
     if (response.items.length && !listSignal.aborted) {
-      const { signal } = usageController
-      const keyIds = response.items.map(key => key.id)
-      const batch = Symbol()
-      const isCurrent = (id: number) => !signal.aborted && pendingUsage.value.get(id) === batch
-      for (const id of keyIds) {
-        pendingUsage.value.set(id, batch)
-        delete usageStats.value[id]
-      }
-      void usageAPI.getDashboardApiKeysUsage(keyIds, {
-        signal, ...range
-      }).then(({ stats }) => {
-        for (const id of keyIds) {
-          if (isCurrent(id) && stats[id]) usageStats.value[id] = stats[id]
-        }
-      }).catch(error => {
-        if (!isAbortError(error) && keyIds.some(isCurrent)) {
-          console.error('Failed to load usage stats:', error)
-          appStore.showError(t('keys.failedToLoadUsage'))
-        }
-      }).finally(() => {
-        for (const id of keyIds) if (isCurrent(id)) pendingUsage.value.delete(id)
-      })
+      void loadKeyUsage(response.items.map(key => key.id), range)
     }
     return response
   },
@@ -1690,6 +1725,30 @@ async function updateKeyList(load: () => Promise<void>) {
   void refreshConcurrency()
 }
 const loadApiKeys = () => updateKeyList(refreshKeys)
+
+function refreshUsageCalendar() {
+  now.value = new Date()
+  if (document.hidden) return
+  const today = formatDateLocalInput(now.value)
+  const timezone = getBrowserTimeZone()
+  if (today === usageDay && timezone === usageTimezone) return
+  usageDay = today
+  usageTimezone = timezone
+  const preset = usagePreset.value && getDatePresetRange(usagePreset.value, now.value)
+  if (preset) {
+    usageStartDate.value = preset.start
+    usageEndDate.value = preset.end
+  }
+  // Even a fixed historical range includes a separate spending-today field.
+  usageStats.value = {}
+  void loadApiKeys()
+}
+
+function handleVisibilityChange() {
+  refreshUsageCalendar()
+  handleConcurrencyVisibility()
+}
+
 const resetApiKeys = () => {
   pendingUsage.value.clear()
   usageStats.value = {}
@@ -2289,8 +2348,8 @@ onMounted(() => {
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
   window.addEventListener('resize', updateGroupDropdownPosition)
-  document.addEventListener('visibilitychange', handleConcurrencyVisibility)
-  resetTimer = setInterval(() => { now.value = new Date() }, 60000)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  resetTimer = setInterval(refreshUsageCalendar, 60000)
 })
 
 onUnmounted(() => {
@@ -2299,7 +2358,7 @@ onUnmounted(() => {
   ++connectionRouteRequest
   connectionList.cancel()
   stopConcurrencyRefresh()
-  document.removeEventListener('visibilitychange', handleConcurrencyVisibility)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   document.removeEventListener('click', closeGroupSelector)
   window.removeEventListener('resize', updateGroupDropdownPosition)
   if (resetTimer) clearInterval(resetTimer)

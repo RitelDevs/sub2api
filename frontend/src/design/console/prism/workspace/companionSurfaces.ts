@@ -1,6 +1,6 @@
 // Ritel.SI, 2026-12-12. SPDX-License-Identifier: GPL-3.0-only
 export interface CompanionLedge {
-  element: HTMLElement | null
+  element: HTMLElement
   left: number
   right: number
   y: number
@@ -12,10 +12,8 @@ const actorHeight = 44
 // The whale's widest tail spans 12 grid units from its centre. Reserve its
 // overhang beyond the 24px body, plus a clear 4px gutter beside text.
 const sideClearance = 12 * 3 - 24 + 4
-const partySize = 5
-const stride = 56
 const skip = [
-  '.companion-world', '.prism-backdrop', '.prism-wallpaper', '.spectrum-sky', '.spectrum-glass',
+  '.companion-world', '.app-sky', '.prism-backdrop', '.prism-wallpaper', '.spectrum-sky', '.spectrum-glass',
   '.sr-only', '[hidden]', 'script', 'style', 'template',
 ].join(',')
 const controls = [
@@ -143,17 +141,6 @@ export function collectCompanionLedges(): CompanionLedge[] {
       if (ledges.some(other => Math.abs(other.y - span.y) < 3 && other.left <= span.left && other.right >= span.right)) continue
       ledges.push(span)
     }
-  }
-  // A dense list can scroll every visible edge out of view. Use only unoccupied
-  // strips adjacent to the viewport or navigation when the party cannot fit.
-  const capacity = (span: CompanionLedge) => 1 + Math.floor((span.right - span.left - actorWidth) / stride)
-  let spaces = ledges.reduce((sum, span) => sum + capacity(span), 0)
-  for (const y of [height - 5, toolbarBottom + actorHeight + 4]) {
-    if (spaces >= partySize) break
-    if (y < actorHeight || y >= height || ledges.some(ledge => Math.abs(ledge.y - y) < 3)) continue
-    const spans = freeSpans({ element: null, left: sideClearance, right: width - sideClearance, y, priority: 0 }, obstacles)
-    ledges.push(...spans)
-    spaces += spans.reduce((sum, span) => sum + capacity(span), 0)
   }
   return ledges
 }

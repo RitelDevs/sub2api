@@ -76,6 +76,7 @@ import type { ApiKey, Group } from '@/types'
 import { useOverviewCopy } from './overviewCopy'
 
 const props = defineProps<{
+  now?: number
   keys: ApiKey[]
   groups: Group[]
   loading: boolean
@@ -117,7 +118,7 @@ const keyId = ref<number>()
 const group = computed(() => props.groups.find(entry => entry.id === groupId.value) ?? props.groups[0])
 const choices = computed(() => props.keys.map(key => ({
   key,
-  issue: keyAccessIssue(key) ?? (!key.group?.platform || key.group.status === 'inactive' ? 'unassigned' as const : null),
+  issue: keyAccessIssue(key, props.now) ?? (!key.group?.platform || key.group.status === 'inactive' ? 'unassigned' as const : null),
 })))
 const current = computed(() => choices.value.find(entry => entry.key.id === keyId.value)
   ?? choices.value.find(entry => !entry.issue) ?? choices.value[0])

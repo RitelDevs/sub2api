@@ -91,6 +91,8 @@ export default {
   "mainRowColumns": "主行字段",
   "help": "帮助",
   "preview": "预览",
+  "imagePreview": "图片预览",
+  "probePenaltyAdjustment": "探针惩罚补差",
   "retry": "重试",
   "removeModel": "移除模型 {model}",
   "subscription": "订阅 #{id}",

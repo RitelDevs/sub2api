@@ -91,6 +91,8 @@ export default {
   "mainRowColumns": "主行欄位",
   "help": "說明",
   "preview": "預覽",
+  "imagePreview": "圖片預覽",
+  "probePenaltyAdjustment": "探針懲罰補差",
   "retry": "重試",
   "removeModel": "移除模型 {model}",
   "subscription": "訂閱 #{id}",

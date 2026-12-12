@@ -84,7 +84,7 @@ const receipt = computed(() => {
   }
   if (!unavailable && Number.isFinite(rate) && rate !== 1) charges.push({ label: t('usage.rate'), value: `× ${rate}` })
   if (adjustment) charges.push({ label: copy.value.requestDetails.imageMinimumAdjustment, value: usageCharge(adjustment) })
-  if (penalty) charges.push({ label: t('admin.accounts.probePenalty.adjustment'), value: usageCharge(penalty) })
+  if (penalty) charges.push({ label: t('consoleFields.probePenaltyAdjustment'), value: usageCharge(penalty) })
 
   const time = formatDateTime(row.created_at)
   return {

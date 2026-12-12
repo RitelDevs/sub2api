@@ -42,7 +42,8 @@ function seatsOn(edge: CompanionLedge, actor: Actor, others: Actor[]) {
   const inset = halfWidth(actor)
   const ranges = [{ left: edge.left + inset, right: edge.right - inset }]
   for (const other of others) {
-    const p = other.seat ?? other
+    const p = other.seat
+    if (!p) continue
     if (actor === other || Math.abs(p.y - edge.y) >= 39) continue
     const clearance = inset + halfWidth(other) + 2
     for (let i = ranges.length - 1; i >= 0; i--) {
@@ -55,7 +56,7 @@ function seatsOn(edge: CompanionLedge, actor: Actor, others: Actor[]) {
 }
 
 function seatAt(edge: CompanionLedge, x: number): Seat {
-  return { edge, x, y: edge.y, offset: edge.y - (edge.element?.getBoundingClientRect().top ?? 0) }
+  return { edge, x, y: edge.y, offset: edge.y - edge.element.getBoundingClientRect().top }
 }
 
 function paint(actor: Actor, squash = 0, tilt = 0) {
@@ -84,7 +85,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   let width = document.documentElement.clientWidth
   let height = window.innerHeight
 
-  function findSeat(actor: Actor, others: Actor[], aim?: Point): Seat {
+  function findSeat(actor: Actor, others: Actor[], aim?: Point): Seat | undefined {
     let best: CompanionLedge | undefined
     let bestX = 0
     let score = -Infinity
@@ -102,7 +103,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         const rank = aim ? -distance(aim, point) :
           Math.random() * 65 + edge.priority * 0.38 - (same ? 46 : 0) - (travel < 54 ? 65 : 0) -
           Math.max(0, travel - 570) * 0.065
-        if (rank > score && (edge.priority || !best?.priority)) {
+        if (rank > score) {
           bestX = x
           best = edge
           score = rank
@@ -110,10 +111,19 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       }
     }
     if (best) return seatAt(best, bestX)
-    // A full-screen table can have no empty row. Rest at the viewport foot and pass clicks through.
-    const index = actors.indexOf(actor)
-    const x = (index + 0.5) * width / actors.length
-    return seatAt({ element: null, left: 0, right: width, y: height - 4, priority: 0 }, x)
+  }
+
+  // A dense table can occupy the entire viewport. Keep the same actors mounted
+  // until a real page edge is available, including after a large scroll.
+  function shelter(actor: Actor) {
+    actor.seat = undefined
+    actor.below = undefined
+    actor.node.setAttribute('data-sheltered', '')
+    if (actor.flight) {
+      actor.flight = undefined
+      actor.node.removeAttribute('data-flight')
+      rig.travel(actor.id, null)
+    }
   }
 
   function land(actor: Actor, seat: Seat) {
@@ -122,12 +132,13 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     actor.y = seat.y
     actor.flight = undefined
     actor.node.removeAttribute('data-flight')
-    actor.node.toggleAttribute('data-sheltered', !seat.edge.element)
+    actor.node.removeAttribute('data-sheltered')
     rig.travel(actor.id, null)
     paint(actor)
   }
 
-  function jump(actor: Actor, seat: Seat, delay = 0) {
+  function jump(actor: Actor, seat: Seat | undefined, delay = 0) {
+    if (!seat) return shelter(actor)
     const airborne = !!actor.flight?.launched
     actor.below = undefined
     const length = distance(actor, seat)
@@ -225,7 +236,6 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       const same = currentLedge(actor)
       if (same && seat) {
         actor.seat = seatAt(same, seat.x)
-        actor.node.toggleAttribute('data-sheltered', !same.element)
         if (!actor.flight) { actor.y = same.y; paint(actor) }
         booked.push(actor)
       } else {
@@ -235,7 +245,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     const lineUp = hero && queue.length === actors.length && !actors[0]?.seat
     for (const actor of queue) {
       const index = actors.indexOf(actor)
-      let seat: Seat
+      let seat: Seat | undefined
       if (lineUp && hero && hero.right - hero.left >= (actors.length > 5 ? 430 : 258)) {
         const center = (hero.left + hero.right) / 2
         const step = Math.min(62, (hero.right - hero.left - 56) / 4)
@@ -244,6 +254,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       } else {
         seat = findSeat(actor, booked)
       }
+      if (!seat) { shelter(actor); continue }
       if (!actor.seat) land(actor, seat)
       else if (distance(actor.seat, seat) > 1 || pageChanged) jump(actor, seat, Math.random() * 108)
       else if (!actor.flight) land(actor, seat)
@@ -281,7 +292,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       }
       if (!grabbing && !movingPage && !stage.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')) {
         if (now - lastLayout > 1400) layout()
-        const eligible = actors.filter(a => !a.flight && !actors.some(b => b.below === a) &&
+        const eligible = actors.filter(a => a.seat && !a.flight && !actors.some(b => b.below === a) &&
           a.holdUntil < now && !a.node.matches(':hover, :focus-visible'))
         // Rotate through the whole group in random order before repeating a character.
         const earliest = Math.min(...eligible.map(a => a.lastJump))
@@ -302,14 +313,12 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     if (!measureFrame) measureFrame = requestAnimationFrame(() => {
       measureFrame = 0
       if (pageChanged) return layout()
-      const moving = actors.filter(a => a.seat?.edge.element?.isConnected && a !== grabbing?.actor)
-      const positions = moving.map(a => a.seat!.edge.element!.getBoundingClientRect().top + a.seat!.offset)
+      const moving = actors.filter(a => a.seat && a !== grabbing?.actor)
+      const positions = moving.map(a => a.seat!.edge.element.getBoundingClientRect().top + a.seat!.offset)
       moving.forEach((a, index) => {
         const y = positions[index]
-        if (y < 44 || y > height - 1 || Math.abs(y - a.seat!.y) > 80) {
-          // A page-down or a programmatic scroll can skip a whole screen in a frame.
-          // Hold the current physical position until the settled layout picks a new edge.
-          a.node.setAttribute('data-sheltered', '')
+        if (!a.seat!.edge.element.isConnected || y < 44 || y > height - 1 || Math.abs(y - a.seat!.y) > 80) {
+          shelter(a)
           return
         }
         a.seat!.y = y

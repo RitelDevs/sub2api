@@ -343,9 +343,9 @@
         <SubscriptionPlanCard v-for="plan in renewalPlans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlanFromModal" />
       </div>
     </BaseDialog>
-    <BaseDialog :show="!!previewImage" :title="t('admin.accounts.imageLightboxAlt')" width="full" :z-index="60" :close-on-click-outside="true" @close="previewImage = ''">
+    <BaseDialog :show="!!previewImage" :title="t('consoleFields.imagePreview')" width="full" :z-index="60" :close-on-click-outside="true" @close="previewImage = ''">
       <button type="button" class="block w-full" :aria-label="t('common.close')" @click="previewImage = ''">
-        <img :src="previewImage || undefined" :alt="t('admin.accounts.imageLightboxAlt')" class="mx-auto max-h-[75vh] max-w-full object-contain" />
+        <img :src="previewImage || undefined" :alt="t('consoleFields.imagePreview')" class="mx-auto max-h-[75vh] max-w-full object-contain" />
       </button>
     </BaseDialog>
   </AppLayout>

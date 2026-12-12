@@ -1,10 +1,10 @@
 <template>
   <AppLayout :show-page-title="false" :appearance="direction ?? undefined">
-    <PrismOverview v-if="isPrism" :name="authStore.user?.username" :locale="locale" :days="days" :end-date="endDate"
-      :trend="trend" :stats="stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
+    <PrismOverview v-if="isPrism" :name="authStore.user?.username" :locale="locale" :days="days" :end-date="endDate" :now="now"
+      :trend="trend" :stats="states.stats.error ? null : stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
       :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
-      @range="changeRange" @refresh="refreshAll" @retry-summary="retrySummary" @retry-trend="loadTrend" @retry-keys="loadKeys">
+      @range="changeRange" @refresh="refreshAll()" @retry-summary="retrySummary" @retry-trend="loadTrend" @retry-keys="loadKeys">
       <template v-if="latestFailure" #alert>
         <router-link class="dashboard-failure" :to="latestFailure.to">
           <span>{{ overviewWords(locale).lastFailed }} · {{ latestFailure.label }}</span>
@@ -12,7 +12,7 @@
         </router-link>
       </template>
       <template #connection>
-        <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="recentKeys" :groups="groups"
+        <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="recentKeys" :groups="groups" :now="now"
           :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading"
           :groups-error="states.groups.error" @retry="loadKeys" @retry-groups="loadGroups" @created="onKeyCreated" />
       </template>
@@ -30,7 +30,7 @@
         <AppHeading variant="page" as="h1">{{ copy.overview }}</AppHeading>
         <div class="dashboard-page-actions">
           <router-link v-if="!authStore.isSimpleMode && paymentEnabled" to="/purchase" class="btn btn-primary">{{ copy.topUp }}</router-link>
-          <button type="button" class="btn btn-secondary" :disabled="refreshing" @click="refreshAll">{{ copy.refresh }}</button>
+          <button type="button" class="btn btn-secondary" :disabled="refreshing" @click="refreshAll()">{{ copy.refresh }}</button>
           <ConsoleAppearanceEntry />
         </div>
       </header>
@@ -46,17 +46,17 @@
         <div class="dashboard-spending" data-test="spending">
           <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.cost }}</AppHeading>
           <p v-if="states.stats.loading && !stats" class="dashboard-metric-state" role="status">{{ copy.loading }}</p>
-          <div v-else-if="states.stats.error" class="dashboard-metric-state" role="alert"><p>{{ copy.loadFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadStats">{{ copy.retry }}</button></div>
-          <p v-else-if="stats" class="ritel-number-display dashboard-spending-value">${{ money(stats.today_actual_cost) }}</p>
+          <div v-else-if="summaryError" class="dashboard-metric-state" role="alert"><p>{{ copy.loadFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadStats">{{ copy.retry }}</button></div>
+          <p v-if="!states.stats.error && stats && Number.isFinite(stats.today_actual_cost)" class="ritel-number-display dashboard-spending-value">${{ money(stats.today_actual_cost) }}</p>
         </div>
         <div class="dashboard-activity">
           <div data-test="requests">
             <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.requests }}</AppHeading>
-            <p class="ritel-number-display dashboard-activity-value">{{ !states.stats.error && stats ? stats.today_requests.toLocaleString() : '—' }}</p>
+            <p class="ritel-number-display dashboard-activity-value">{{ !states.stats.error && stats && Number.isFinite(stats.today_requests) ? stats.today_requests.toLocaleString() : '—' }}</p>
           </div>
           <div data-test="tokens">
             <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.tokens }}</AppHeading>
-            <p class="ritel-number-display dashboard-activity-value">{{ !states.stats.error && stats ? stats.today_tokens.toLocaleString() : '—' }}</p>
+            <p class="ritel-number-display dashboard-activity-value">{{ !states.stats.error && stats && Number.isFinite(stats.today_tokens) ? stats.today_tokens.toLocaleString() : '—' }}</p>
           </div>
         </div>
       </section>
@@ -76,8 +76,7 @@ import Icon from '@/components/icons/Icon.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
-import { useRouter } from 'vue-router'
-import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
+import { useRoute } from 'vue-router'
 import { useConsoleDirection } from '@/design/console/appearance'
 import { useI18n } from 'vue-i18n'
 import { browserTimezone } from '@/utils/consoleDisplay'
@@ -100,14 +99,16 @@ import type { ApiKey, Group, UsageLog, UserErrorRequest } from '@/types'
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const direction = useConsoleDirection()
-const { prefetchDestination } = useRoutePrefetch(useRouter())
-useEventListener(document, ['pointerover', 'focusin'], prefetchDestination)
-const { locale } = useI18n()
+const route = useRoute()
+const dashboardRecord = route.matched.at(-1)
+const { locale, t } = useI18n()
 const isPrism = computed(() => direction.value === 'prism')
 const days = ref<OverviewRange>(7)
 const spendingDays = ref<SpendingRange>(7)
+const rangeToFetch = computed<OverviewRange>(() => days.value < spendingDays.value ? 30 : days.value)
 let requestedDays: OverviewRange = 7
 const loadedDays = ref(0)
+const now = ref(Date.now())
 let trendTimezone = browserTimezone()
 const endDate = ref(formatLocalDate(new Date()))
 const trend = ref<OverviewTrend[] | null>(null)
@@ -154,18 +155,22 @@ type Section = typeof sectionNames[number]
 const states = reactive(Object.fromEntries(sectionNames.map(name => [name, { loading: true, error: false, generation: 0 }])) as Record<Section, { loading: boolean; error: boolean; generation: number }>)
 const recentLoading = computed(() => states.recent.loading || states.errors.loading)
 const recentError = computed(() => states.recent.error || states.errors.error)
+const summaryError = computed(() => states.stats.error || (!states.stats.loading && (
+  !Number.isFinite(stats.value?.today_actual_cost) || !Number.isFinite(stats.value?.today_tokens) || !Number.isFinite(stats.value?.today_requests)
+)))
 const latestFailure = computed(() => {
   if (!canViewErrors.value || recentLoading.value || recentError.value) return null
   const latest = recentOverviewRequests(recentUsage.value, recentErrors.value)[0]
   if (latest?.kind !== 'error') return null
-  return { to: requestLink(latest), label: [latest.record.model, latest.record.status_code].filter(Boolean).join(' · ') || `#${latest.record.id}` }
+  const status = latest.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : latest.record.status_code
+  return { to: requestLink(latest), label: [latest.record.model, status].filter(Boolean).join(' · ') || `#${latest.record.id}` }
 })
 const prismStates = computed<OverviewStates>(() => {
   const phase = (section: Section) => states[section].error ? 'error' : states[section].loading ? 'loading' : 'ready'
   return {
     trend: loadedDays.value >= spendingDays.value ? 'ready' : phase('trend'),
     activity: loadedDays.value >= days.value ? 'ready' : phase('trend'),
-    keys: phase('keys'), balance: phase('balance'), stats: phase('stats'),
+    keys: phase('keys'), balance: phase('balance'), stats: summaryError.value ? 'error' : phase('stats'),
   }
 })
 let alive = true
@@ -217,7 +222,7 @@ const loadBalance = () => load('balance', async () => {
   return data.balance
 }, data => { balance.value = data })
 function retrySummary() {
-  if (states.stats.error) void loadStats()
+  if (summaryError.value) void loadStats()
   if (!hideWallet.value && states.balance.error) void loadBalance()
 }
 const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
@@ -226,9 +231,9 @@ const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'cre
 })
 const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
 function loadTrend() {
-  const now = new Date()
-  const today = formatLocalDate(now)
-  const endExclusive = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
+  const current = new Date()
+  const today = formatLocalDate(current)
+  const endExclusive = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1).getTime()
   const timezone = browserTimezone()
   if (endDate.value !== today || trendTimezone !== timezone) {
     trend.value = null
@@ -238,12 +243,15 @@ function loadTrend() {
   }
   trendTimezone = timezone
   endDate.value = today
-  requestedDays = days.value < spendingDays.value ? 30 : days.value
+  requestedDays = rangeToFetch.value
   const dates = overviewDates(endDate.value, requestedDays)
   const owner = ownerGeneration
+  const summaryGeneration = states.stats.generation
   return load('trend', async signal => {
     const result = await usageAPI.getDashboardTrend({ start_date: dates[0], end_date: today, granularity: 'day', timezone }, { signal })
     if (today !== formatLocalDate(new Date()) || timezone !== browserTimezone() ||
+        (result.start_date != null && result.start_date !== dates[0]) ||
+        (result.start_time != null && Date.parse(result.start_time) !== new Date(`${dates[0]}T00:00:00`).getTime()) ||
         (result.end_time != null && Date.parse(result.end_time) !== endExclusive) ||
         (result.end_date != null && result.end_date !== today) || (result.granularity != null && result.granularity !== 'day') ||
         !Array.isArray(result.trend) || result.trend.some(row => !row || typeof row.date !== 'string')) {
@@ -253,7 +261,8 @@ function loadTrend() {
   }, points => {
     trend.value = points
     loadedDays.value = requestedDays
-    if (!states.stats.loading && !states.stats.error) return
+    // A newer independent read takes priority over the older trend request.
+    if (summaryGeneration !== states.stats.generation && !states.stats.loading && !summaryError.value) return
     const summary = dailySummary(points, today)
     if (!summary) {
       if (summaryFallback !== undefined) void loadStats()
@@ -280,7 +289,7 @@ function ensureTrendRange() {
     states.trend.error = false
     return
   }
-  if (!states.trend.loading || needed > requestedDays) void loadTrend()
+  if (!states.trend.loading || rangeToFetch.value !== requestedDays) void loadTrend()
 }
 function changeSpendingRange(value: SpendingRange) {
   if (value === spendingDays.value || !authStore.user) return
@@ -322,12 +331,8 @@ function onKeyCreated(key: ApiKey) {
   if (isPrism.value) void loadStats()
   else void loadKeys()
 }
-function refreshAll() {
+function refreshReadings() {
   cancelSummaryFallback()
-  if (!authStore.user) return
-  void loadKeys()
-  void loadRecent()
-  void loadErrors()
   if (isPrism.value) {
     states.stats.generation++
     states.stats.loading = true
@@ -336,26 +341,88 @@ function refreshAll() {
     summaryFallback = setTimeout(loadStats, 350)
     loadedDays.value = 0
     void loadTrend()
-    states.groups.loading = false
   } else {
     void loadStats()
-    void loadGroups()
     states.trend.loading = false
   }
-  if (!hideWallet.value) void loadBalance(); else states.balance.loading = false
+}
+function refreshAll(initialProfileLoaded = false) {
+  if (!authStore.user) {
+    cancelSummaryFallback()
+    return
+  }
+  void loadKeys()
+  void loadRecent()
+  void loadErrors()
+  refreshReadings()
+  if (isPrism.value) states.groups.loading = false
+  else void loadGroups()
+  if (hideWallet.value) states.balance.loading = false
+  else if (initialProfileLoaded && Number.isFinite(authStore.user.balance)) {
+    balance.value = authStore.user.balance
+    states.balance.loading = false
+  } else void loadBalance()
 }
 const refreshing = computed(() => sectionNames.some(name => states[name].loading))
 const money = (value: number, decimals = 4) => new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value)
 watch([() => authStore.user?.id, () => authStore.sessionIdentity, hideWallet, isPrism], () => {
   ownerGeneration++
   cancelRequests()
+  // A destination with a different theme can invalidate this view before unmount.
+  if (route.matched.at(-1) !== dashboardRecord) {
+    cancelSummaryFallback()
+    return
+  }
   stats.value = null; balance.value = null; recentKeys.value = []; groups.value = []; recentUsage.value = []; recentErrors.value = []; trend.value = null
   for (const section of sectionNames) { states[section].loading = true; states[section].error = false }
   refreshAll()
 }, { flush: 'sync' })
 watch(canViewErrors, loadErrors, { flush: 'sync' })
-onMounted(refreshAll)
-onBeforeUnmount(() => { alive = false; ownerGeneration++; cancelSummaryFallback(); cancelRequests() })
+
+// Wake at the next visible boundary, including local midnight on 23/25-hour days.
+let clockTimer: ReturnType<typeof setTimeout> | undefined
+function syncClock() {
+  clearTimeout(clockTimer)
+  if (document.hidden || !authStore.user || route.matched.at(-1) !== dashboardRecord) return
+  const current = new Date()
+  now.value = current.getTime()
+  const today = formatLocalDate(current)
+  const timezone = browserTimezone()
+  if (today !== endDate.value || timezone !== trendTimezone) {
+    endDate.value = today
+    trendTimezone = timezone
+    stats.value = null
+    trend.value = null
+    refreshReadings()
+  }
+  const hour = current.getHours()
+  const nextHour = isPrism.value && hour < 12 ? 12 : isPrism.value && hour < 18 ? 18 : 24
+  let next = new Date(current.getFullYear(), current.getMonth(), current.getDate(), nextHour).getTime()
+  if (isPrism.value) {
+    for (const key of recentKeys.value) {
+      for (const time of [key.expires_at, key.reset_5h_at, key.reset_1d_at, key.reset_7d_at]) {
+        if (!time) continue
+        const boundary = Date.parse(time)
+        if (boundary > now.value && boundary < next) next = boundary
+      }
+    }
+  }
+  clockTimer = setTimeout(syncClock, next - now.value)
+}
+watch(recentKeys, syncClock)
+useEventListener(document, 'visibilitychange', syncClock)
+useEventListener(window, ['focus', 'pageshow'], syncClock)
+onMounted(() => {
+  refreshAll(route.meta.initialProfileLoaded)
+  syncClock()
+})
+onBeforeUnmount(() => {
+  alive = false
+  ownerGeneration++
+  clearTimeout(clockTimer)
+  cancelSummaryFallback()
+  cancelRequests()
+})
 </script>
 
 <style scoped>

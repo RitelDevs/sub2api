@@ -1433,6 +1433,32 @@ describe('user KeysView column settings', () => {
     expect(text).not.toContain('Full')
   })
 
+  it('only polls the Spectrum directory when a table or policy editor is open', async () => {
+    routeState.query = { appearance: 'prism' }
+    setKeys({ ...createApiKey(), concurrency_limit: 4 })
+    const wrapper = await mountView()
+    await vi.advanceTimersByTimeAsync(10050)
+    expect(getConcurrency).not.toHaveBeenCalled()
+
+    await wrapper.get('.kw-mode').trigger('click')
+    await flushPromises()
+    expect(getConcurrency).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="key-concurrency"]').text()).toContain('Concurrency 3 / 4')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getConcurrency).toHaveBeenCalledTimes(2)
+    await wrapper.get('.kw-mode').trigger('click')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getConcurrency).toHaveBeenCalledTimes(2)
+
+    await getButtonByText(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+    expect(getConcurrency).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('#key-queue-policy').text()).toContain('7 waiting requests')
+    await wrapper.get('[data-test="close-dialog"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getConcurrency).toHaveBeenCalledTimes(3)
+  })
+
   it('polls after completion without reloading the list, usage, row order or modal input', async () => {
     setKeys({ ...createApiKey(), concurrency_limit: 1 })
     const wrapper = await mountView()
@@ -2099,6 +2125,98 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
+    it('retries a failed Spectrum page without cancelling another page or fetching the list again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      routeState.query = { appearance: 'prism' }
+      const first = deferred<{ stats: Record<string, unknown> }>()
+      const retry = deferred<{ stats: Record<string, unknown> }>()
+      setKeys(createApiKey())
+      getDashboardApiKeysUsage.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(retry.promise)
+      const wrapper = await mountView()
+      setKeys({ ...createApiKey(), id: 2 })
+      await wrapper.get('.kw-list-foot button').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-test="retry-key-usage"]').trigger('click')
+      expect(getDashboardApiKeysUsage.mock.calls.map(call => call[0])).toEqual([[1], [2], [2]])
+      expect(listKeys).toHaveBeenCalledTimes(2)
+      expect(getDashboardApiKeysUsage.mock.calls[0][1].signal.aborted).toBe(false)
+      expect(wrapper.findAll('.kw-row-spend[aria-busy="true"]')).toHaveLength(2)
+      retry.resolve({ stats: { 2: { api_key_id: 2, today_actual_cost: 0, total_actual_cost: 0 } } })
+      first.resolve({ stats: { 1: { api_key_id: 1, today_actual_cost: 0.25, total_actual_cost: 30 } } })
+      await flushPromises()
+      expect(wrapper.findAll('.kw-row-spend').map(row => row.text())).toEqual([
+        expect.stringMatching(/\$0\.2500$/), expect.stringMatching(/\$0\.0000$/),
+      ])
+      expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
+    })
+
+    it('rolls the default dates forward after midnight and discards yesterday’s late reply', async () => {
+      vi.useRealTimers()
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 30))
+      const yesterday = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(yesterday.promise).mockResolvedValueOnce({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 7.5 } },
+      })
+      const wrapper = await mountView()
+      const oldSignal = getDashboardApiKeysUsage.mock.calls[0][1].signal as AbortSignal
+      await vi.advanceTimersByTimeAsync(60000)
+      await flushPromises()
+      expect(oldSignal.aborted).toBe(true)
+      const dates = { start_date: '2026-12-03', end_date: '2027-01-01' }
+      expect(listKeys.mock.lastCall?.[2]).toMatchObject(dates)
+      expect(getDashboardApiKeysUsage.mock.lastCall?.[1]).toMatchObject(dates)
+      yesterday.reject(new Error('old day'))
+      await flushPromises()
+      expect(showError).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('$0.00')
+      expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('$7.5000')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(listKeys).toHaveBeenCalledTimes(2)
+    })
+
+    it('refreshes today after returning to a hidden tab without moving a custom range', async () => {
+      vi.useRealTimers()
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 30))
+      const wrapper = await mountView()
+      wrapper.getComponent(DateRangePicker).vm.$emit('change', { startDate: '2026-10-01', endDate: '2026-10-15', preset: null })
+      await flushPromises()
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(120000)
+      expect(listKeys).toHaveBeenCalledTimes(2)
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(3)
+      expect(getDashboardApiKeysUsage.mock.lastCall?.[1]).toMatchObject({ start_date: '2026-10-01', end_date: '2026-10-15' })
+    })
+
+    it('keeps the chosen date range for a usage-only retry and cancels it when filters change', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const wrapper = await mountView()
+      const retry = deferred<{ stats: Record<string, unknown> }>()
+      const range = { startDate: '2026-10-02', endDate: '2026-10-05', preset: null }
+      getDashboardApiKeysUsage.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(retry.promise)
+      wrapper.getComponent(DateRangePicker).vm.$emit('change', range)
+      await flushPromises()
+      await wrapper.get('[data-test="retry-key-usage"]').trigger('click')
+      const retryOptions = getDashboardApiKeysUsage.mock.lastCall?.[1]
+      expect(retryOptions).toMatchObject({ start_date: range.startDate, end_date: range.endDate, timezone: getBrowserTimeZone() })
+      expect(listKeys).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(true)
+      expect(wrapper.get('[data-testid="key-total-usage"]').attributes('aria-busy')).toBe('true')
+      wrapper.getComponent(DateRangePicker).vm.$emit('change', { ...range, endDate: '2026-10-06' })
+      await flushPromises()
+      expect(retryOptions.signal.aborted).toBe(true)
+      retry.reject(new Error('late error'))
+      await flushPromises()
+      expect(showError).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
+    })
+
     it('handles partial spending fields independently in Spectrum and full management', async () => {
       routeState.query = {}
       setKeys(createApiKey(), { ...createApiKey(), id: 2, name: 'second-key' })

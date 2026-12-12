@@ -38,6 +38,7 @@ const createMockRouter = (): Router => {
   ]
 
   return {
+    currentRoute: { value: createMockRoute('/dashboard') },
     getRoutes: () => routes as RouteRecordNormalized[]
   } as Router
 }
@@ -138,17 +139,43 @@ describe('triggerPrefetch', () => {
       expect(prefetchedRoutes.value.size).toBe(0)
     })
   })
-  it('warms the selected dashboard destination only on intent', async () => {
+  it.each([
+    ['/dashboard', '/usage?view=records', 'focusin'],
+    ['/keys', '/dashboard', 'pointerover'],
+    ['/usage', '/keys', 'focusin'],
+    ['/usage', '/dashboard', 'pointerover'],
+  ])('warms only the selected destination from %s to %s on %s', async (source, target, eventType) => {
     const { triggerPrefetch, prefetchDestination } = useRoutePrefetch(mockRouter)
-    const importer = mockRouter.getRoutes().find(route => route.path === '/usage')!.components!.default
-    triggerPrefetch(createMockRoute('/dashboard'))
+    const importer = mockRouter.getRoutes().find(route => route.path === target.split('?')[0])!.components!.default
+    mockRouter.currentRoute.value = createMockRoute(source)
+    triggerPrefetch(mockRouter.currentRoute.value)
     await vi.runAllTimersAsync()
     expect(importer).not.toHaveBeenCalled()
     const link = document.createElement('a')
-    link.href = '/usage?view=records'
-    link.addEventListener('focusin', prefetchDestination)
-    link.dispatchEvent(new Event('focusin'))
+    link.href = target
+    link.addEventListener(eventType, prefetchDestination)
+    link.dispatchEvent(new Event(eventType))
+    link.dispatchEvent(new Event(eventType))
     expect(importer).toHaveBeenCalledOnce()
+  })
+
+  it('retries a failed intent import and ignores links outside the current workspace', async () => {
+    const { prefetchDestination } = useRoutePrefetch(mockRouter)
+    const importer = vi.mocked(mockRouter.getRoutes().find(route => route.path === '/keys')!.components!.default)
+    const link = document.createElement('a')
+    link.addEventListener('focusin', prefetchDestination)
+    link.href = 'https://example.org/keys'
+    link.dispatchEvent(new Event('focusin'))
+    link.href = '/keys'
+    mockRouter.currentRoute.value = createMockRoute('/login')
+    link.dispatchEvent(new Event('focusin'))
+    expect(importer).not.toHaveBeenCalled()
+    mockRouter.currentRoute.value = createMockRoute('/dashboard')
+    importer.mockRejectedValueOnce(new Error('offline'))
+    link.dispatchEvent(new Event('focusin'))
+    await vi.runAllTimersAsync()
+    link.dispatchEvent(new Event('focusin'))
+    expect(importer).toHaveBeenCalledTimes(2)
   })
 
   describe('requestIdleCallback 超时处理', () => {
@@ -160,16 +187,16 @@ describe('triggerPrefetch', () => {
       })
 
       const { triggerPrefetch, prefetchedRoutes } = useRoutePrefetch(mockRouter)
-      const route = createMockRoute('/keys')
+      const route = createMockRoute('/admin/accounts')
 
       triggerPrefetch(route)
 
       // 到达实际 2000ms 超时边界才执行，不进行真实等待。
       await vi.advanceTimersByTimeAsync(1999)
-      expect(prefetchedRoutes.value.has('/keys')).toBe(false)
+      expect(prefetchedRoutes.value.has('/admin/accounts')).toBe(false)
       await vi.advanceTimersByTimeAsync(1)
 
-      expect(prefetchedRoutes.value.has('/keys')).toBe(true)
+      expect(prefetchedRoutes.value.has('/admin/accounts')).toBe(true)
     })
   })
 

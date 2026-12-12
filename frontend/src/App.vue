@@ -7,7 +7,8 @@ function retryAccountCheck() { void refreshCentralAccount().catch(() => { /* Kee
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onMounted, onBeforeUnmount, watch, provide } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { useEventListener, useMediaQuery } from '@vueuse/core'
+import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { useConsoleDirection } from '@/design/console/appearance'
 import { defineOptionalEffect } from '@/design/console/prism/optionalEffect'
 import { usePrismPreferences } from '@/design/console/prism/preferences'
@@ -34,6 +35,8 @@ provide(prismBackdropKey, true)
 const { palette, scene } = usePrismPreferences()
 const router = useRouter()
 const route = useRoute()
+const { prefetchDestination } = useRoutePrefetch(router)
+useEventListener(document, ['pointerover', 'focusin'], prefetchDestination)
 const preferredConsole = useConsoleDirection(route)
 const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 const spectrum = computed(() => route.meta.requiresAuth === true && preferredConsole.value === 'prism')

@@ -1,11 +1,14 @@
 <template>
   <section ref="workbench" class="key-workbench" :data-presentation="direction" :data-floating="usesFloatingConsole(direction) || undefined" :aria-labelledby="`${uid}-title`">
     <WorkbenchHeading :id="`${uid}-title`" :title="copy.title">
-      <template v-if="rows.length && !advanced" #summary>
+      <template v-if="(rows.length || loadingPrism) && !advanced" #summary>
         <p class="kw-summary" role="status">
-          <span>{{ copy.loaded(rows.length) }}</span>
-          <span aria-hidden="true">·</span>
-          <span>{{ copy.enableSummary(activeCount) }}</span>
+          <span v-if="loadingPrism">{{ copy.loading }}</span>
+          <template v-else>
+            <span>{{ copy.loaded(rows.length) }}</span>
+            <span aria-hidden="true">·</span>
+            <span>{{ copy.enableSummary(activeCount) }}</span>
+          </template>
         </p>
       </template>
       <template #actions>
@@ -22,7 +25,7 @@
     <div v-if="$slots.notices" class="kw-notices"><slot name="notices" /></div>
 
     <slot v-if="advanced" name="advanced" />
-    <div v-else class="kw-layout" :class="{ 'kw-layout-empty': !focused, 'kw-inspected': detailRequested }">
+    <div v-else class="kw-layout" :class="{ 'kw-layout-empty': !focused && !loadingPrism, 'kw-inspected': detailRequested }">
       <section class="kw-directory" :aria-labelledby="`${uid}-directory`">
         <div class="kw-directory-bar">
           <h2 :id="`${uid}-directory`">{{ copy.directory }}</h2>
@@ -31,6 +34,12 @@
             <span class="sr-only">{{ copy.search }}</span>
             <input ref="searchInput" v-model="keyword" type="search" :placeholder="copy.search" autocomplete="off" />
           </label>
+        </div>
+        <div v-if="usageError" class="kw-filter-summary kw-usage-retry" role="status">
+          {{ t('usage.statsUnavailable') }}
+          <button class="kw-text-action" type="button" data-test="retry-key-usage" @click="emit('retry-usage')">
+            <Icon name="refresh" size="sm" aria-hidden="true" />{{ copy.retry }}
+          </button>
         </div>
         <div v-if="selectedIds.length || filtered" class="kw-filter-summary">
           <button v-if="selectedIds.length" class="kw-text-action" type="button" @click="manageSelected">
@@ -57,7 +66,7 @@
                   <code>{{ item.maskedKey }}</code>
                 </button>
                 <span class="kw-row-group"><span class="sr-only">{{ copy.group }} </span>{{ item.groupName }}</span>
-                <span class="kw-row-spend" :aria-busy="item.usagePending || undefined">
+                <span class="kw-row-spend" :title="copy.spend" :aria-busy="item.usagePending || undefined">
                   <span class="sr-only">{{ copy.spend }} </span>
                   <span v-if="item.usagePending" class="kw-spend-placeholder"><span class="sr-only">{{ t('common.loading') }}</span></span>
                   <template v-else>{{ item.usageLabel ?? '—' }}</template>
@@ -76,6 +85,7 @@
             <button v-else-if="hasMore" type="button" class="kw-text-action" :disabled="loading || loadingMore" @click="emit('load-more')">{{ copy.more }}<Icon name="chevronDown" size="sm" aria-hidden="true" /></button>
           </div>
         </template>
+        <div v-else-if="loadingPrism" class="kw-loading-rows" aria-hidden="true"><i /><i /><i /></div>
         <div v-else class="kw-empty" :role="loadError ? 'alert' : 'status'" :aria-busy="loading">
           <Icon :name="loadError ? 'exclamationCircle' : filtered ? 'search' : 'key'" size="xl" aria-hidden="true" />
           <h3>{{ loading ? copy.loading : loadError ? copy.error : filtered ? copy.noMatch : copy.empty }}</h3>
@@ -125,12 +135,17 @@
         </div>
         <button v-if="usesFloatingConsole(direction) && detailRequested" type="button" class="kw-return kw-text-action" @click="returnToDirectory"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ copy.backToList }}</button>
       </aside>
+      <div v-else-if="loadingPrism" class="kw-detail kw-loading-detail" aria-hidden="true">
+        <div class="kw-credential"></div>
+        <div class="kw-optics"></div>
+        <div class="kw-detail-actions"></div>
+      </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DocumentRows from '@/components/common/DocumentRows.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -138,9 +153,9 @@ import WorkbenchHeading from '@/design/console/WorkbenchHeading.vue'
 import credentialMark from '../../../public/brand/assets/ritel-r-dark.svg?inline'
 import { usesFloatingConsole, type ConsoleDirection } from '@/design/console/appearance'
 import { prismText, usePrismPreferences } from '@/design/console/prism/preferences'
+import PrismOptics from '@/design/console/prism/PrismOptics.vue'
 import { keyWorkbenchText, type KeyWorkbenchRow } from './keyWorkbenchTypes'
 
-const PrismOptics = defineAsyncComponent(() => import('@/design/console/prism/PrismOptics.vue'))
 const props = defineProps<{
   direction: ConsoleDirection
   rows: KeyWorkbenchRow[]
@@ -149,6 +164,7 @@ const props = defineProps<{
   activeId?: number | null
   loading?: boolean
   loadError?: boolean
+  usageError?: boolean
   hasFilters?: boolean
   hasMore?: boolean
   loadingMore?: boolean
@@ -163,6 +179,7 @@ const emit = defineEmits<{
   usage: [id: number]
   'clear-filters': []
   retry: []
+  'retry-usage': []
   'load-more': []
   create: []
   'toggle-advanced': []
@@ -177,6 +194,7 @@ const modeButton = ref<HTMLButtonElement | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
 const inspectedId = ref<number | null>(null)
 const detailRequested = ref(false)
+const loadingPrism = computed(() => props.direction === 'prism' && props.loading && !props.rows.length)
 const focused = computed(() => props.rows.find(row => row.id === (props.activeId ?? inspectedId.value)) ?? props.rows[0])
 const prismScene = computed(() => props.direction === 'prism' ? usePrismPreferences().scene.value : null)
 const activeCount = computed(() => props.rows.filter(row => row.active).length)
@@ -272,6 +290,7 @@ async function inspect(id: number) {
 .kw-list-foot, .kw-filter-summary { padding: .6rem 1.25rem; }
 .kw-list-foot { justify-content: space-between; min-height: 48px; border-top: 1px solid var(--console-line); color: var(--console-muted); font-size: .8rem; }
 .kw-filter-summary:empty { display: none; }
+.kw-usage-retry { padding-block: 0; font-size: .85rem; color: var(--console-muted); }
 .kw-empty { display: flex; align-items: center; gap: .75rem; flex-direction: column; padding: 3.5rem 1.5rem; text-align: center; }
 .kw-empty > svg { color: var(--console-accent-ink); }
 .kw-empty h3 { margin: 0; font: inherit; font-weight: 650; font-size: 1.15rem; }
@@ -286,7 +305,7 @@ async function inspect(id: number) {
 .kw-metadata > div { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: .5rem; align-items: baseline; }
 .kw-metadata dt { color: var(--console-muted); font-size: .825rem; }
 .kw-metadata dd { margin: 0; font-size: .875rem; font-weight: 550; justify-self: end; text-align: end; overflow-wrap: anywhere; }
-.kw-amount { font-variant-numeric: tabular-nums; }
+.kw-amount { min-inline-size: 6ch; font-variant-numeric: tabular-nums; }
 .kw-detail-actions { justify-content: space-between; padding: .2rem .4rem 0; gap: 0 .75rem; }
 .kw-connect { width: 100%; justify-content: flex-start; color: var(--console-accent-ink); background: var(--console-selected); border-color: transparent; }
 .kw-connect svg:last-child { margin-inline-start: auto; }
@@ -365,6 +384,12 @@ async function inspect(id: number) {
 .key-workbench[data-presentation='prism'] .kw-current { background: linear-gradient(110deg,var(--console-selected),color-mix(in srgb,var(--console-selected) 32%,var(--console-panel-solid))); box-shadow: inset 2px 0 0 var(--console-accent-ink); }
 .key-workbench[data-presentation='prism'] .kw-list-foot { padding: 2px 17px; }
 .key-workbench[data-presentation='prism'] .kw-detail { display: grid; gap: 0; }
+.kw-loading-rows { display: grid; gap: 1px; }
+.kw-loading-rows i { height: 72px; border-top: 1px solid var(--console-line); }
+.kw-loading-rows i::before { content: ''; display: block; margin: 28px 12%; width: 36%; height: 12px; background: var(--console-selected); border-radius: 3px; }
+.kw-loading-detail .kw-credential { min-block-size: 124px; }
+.kw-loading-detail .kw-optics { min-block-size: 168px; border-radius: 13px; background: var(--console-panel-solid); }
+.kw-loading-detail .kw-detail-actions { min-block-size: 44px; }
 .key-workbench[data-presentation='prism'] .kw-credential-ink { --key-plate-text:#f5f3ee; --key-plate-muted:#d2cbbc; color:var(--key-plate-text); position:relative; min-height: 138px; padding: 17px 20px; gap:13px; border-radius: 10px; background: linear-gradient(119deg,#272622 0%,#37352e 51%,#292825 51.2%,#454239 68%,#302f2a 68.2%,#262521 88%); box-shadow: inset 0 1px 0 #b4ae9b7d, inset 0 -1px #0f0f0e,0 4px 14px -10px #281e16aa; }
 [data-prism-palette='obsidian'] .key-workbench .kw-credential-ink, [data-prism-palette='crystal'] .key-workbench .kw-credential-ink { background:linear-gradient(119deg,#20212b,#373b4a 51%,#282d3c 51.2%,#434958 68%,#303645 68.2%,#222431 88%); }
 .key-workbench[data-presentation='prism'] .kw-credential-name { font-size:clamp(1.5rem,2.1vw,2rem); margin:0; }
@@ -372,8 +397,12 @@ async function inspect(id: number) {
 .key-workbench[data-presentation='prism'] .kw-optics { margin-top:10px; }
 .key-workbench[data-presentation='prism'] .kw-detail-actions { justify-content:flex-start; gap:5px 14px; }
 @container keylist (max-width: 649px) {
-  .kw-columns, .kw-row-group, .kw-row-spend { display: none; }
-  .kw-row { grid-template-columns: 32px minmax(0, 1fr) auto 44px; }
+  .kw-columns, .kw-row-group { display: none; }
+  .kw-row { grid-template-columns: 32px minmax(0, 1fr) fit-content(44%) 44px; row-gap: 0; }
+  .kw-select, .kw-identity, .kw-row-connect { grid-row: 1 / 3; }
+  .kw-row .kw-state { grid-area: 1 / 3; place-self: end; }
+  .kw-row .kw-row-spend { grid-area: 2 / 3; place-self: start end; min-inline-size: 6ch; text-align: end; font-size: .8rem; }
+  .key-workbench[data-floating] .kw-row .kw-row-spend { padding-inline-end: 0; }
 }
 @container workbench (min-width: 760px) {
   .kw-return:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
@@ -393,7 +422,7 @@ async function inspect(id: number) {
 @container workbench (max-width: 495px) {
   .kw-directory-bar { padding: 1rem; }
   .kw-search { flex: 1 1 100%; }
-  .kw-row { grid-template-columns: 24px minmax(0, 1fr) auto 36px; gap: .3rem; padding-inline: .25rem; }
+  .kw-row { grid-template-columns: 24px minmax(0, 1fr) fit-content(44%) 36px; column-gap: .3rem; padding-inline: .25rem; }
   .kw-row-connect { width: 36px; }
   .key-workbench[data-presentation] .kw-detail { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .kw-credential { grid-row: auto; }
@@ -417,8 +446,9 @@ async function inspect(id: number) {
   .key-workbench[data-presentation='prism'] .kw-metadata, .key-workbench[data-presentation='prism'] .kw-detail-actions, .key-workbench[data-presentation='prism'] .kw-return { grid-column:1 / -1; }
 }
 @container workbench (max-width:495px) {
+  .key-workbench[data-presentation='prism'] :deep(.workbench-titles) { flex-basis: 100%; }
   .key-workbench[data-presentation='prism'] .kw-detail { grid-template-columns:minmax(0,1fr); gap:6px; }
-  .key-workbench[data-presentation='prism'] .kw-credential { grid-row:1; grid-column:1; min-height:105px; gap:10px; }
+  .key-workbench[data-presentation='prism'] .kw-credential { grid-row:1; grid-column:1; min-height:124px; gap:10px; }
   .key-workbench[data-presentation='prism'] .kw-detail-actions { grid-row:2; padding:0; }
   .key-workbench[data-presentation='prism'] .kw-optics { grid-row:3; grid-column:1; }
   .key-workbench[data-presentation='prism'] .kw-directory-bar { padding:8px 10px; }

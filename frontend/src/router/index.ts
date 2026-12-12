@@ -1028,8 +1028,11 @@ router.beforeEach(async (to, _from, next) => {
 
   // Restore auth state from localStorage on first navigation (page refresh)
   if (!authInitialized) {
-    if (centralAccountEnabled) await authStore.initializeCentralAuth()
-    else authStore.checkAuth()
+    if (centralAccountEnabled) {
+      await authStore.initializeCentralAuth()
+      // Only the initial central navigation has already awaited a live /auth/me response.
+      to.meta.initialProfileLoaded = authStore.isAuthenticated
+    } else authStore.checkAuth()
     authInitialized = true
   }
 

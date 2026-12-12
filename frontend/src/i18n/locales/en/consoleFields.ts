@@ -91,6 +91,8 @@ export default {
   "mainRowColumns": "Main row columns",
   "help": "Help",
   "preview": "Preview",
+  "imagePreview": "Image preview",
+  "probePenaltyAdjustment": "Probe penalty adjustment",
   "retry": "Retry",
   "removeModel": "Remove model {model}",
   "subscription": "Subscription #{id}",

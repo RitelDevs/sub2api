@@ -122,6 +122,7 @@ watch(() => props.page, () => world?.navigate(), { flush: 'post' })
   border-radius: 4px;
 }
 .companion-world :deep([data-flight]::before) { visibility: hidden; }
+.companion-world :deep([data-sheltered]) { visibility: hidden; }
 .companion-world :deep(:is([data-flight], [data-sheltered])::after),
 .companion-world :deep(.ag-v2-mini-crab-canvas:is([data-flight], [data-sheltered])) {
   pointer-events: none !important;

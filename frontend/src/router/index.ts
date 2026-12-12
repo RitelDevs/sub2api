@@ -9,7 +9,7 @@ import { settingsLocation } from '@/utils/settingsSearch'
  * Defines all application routes with lazy loading and navigation guards
  */
 
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, isNavigationFailure, NavigationFailureType, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
@@ -20,7 +20,7 @@ import { getSetupStatus } from '@/api/setup'
 import { paymentAPI } from '@/api/payment'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
-import { clearRouteLoadFailure, reportRouteLoadFailure } from '@/utils/routeLoadRecovery'
+import { clearRouteLoadFailure, isChunkLoadFailure, reportRouteLoadFailure } from '@/utils/routeLoadRecovery'
 import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
 
 /**
@@ -985,6 +985,9 @@ let authInitialized = false
 
 // 初始化导航加载状态和预加载
 const navigationLoading = useNavigationLoadingState()
+// A superseded import can still settle after the user chooses another tab.
+// Vue Router passes the same destination object to the guards and error hook.
+let pendingNavigation: RouteLocationNormalized | undefined
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
 const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal']
@@ -1022,6 +1025,7 @@ function isCentralAuthRoute(path: string): boolean {
 
 router.beforeEach(async (to, _from, next) => {
   // 开始导航加载状态
+  pendingNavigation = to
   navigationLoading.startNavigation()
 
   const authStore = useAuthStore()
@@ -1101,14 +1105,7 @@ router.beforeEach(async (to, _from, next) => {
   // cover public payment/model pages. Existing chunk-error handling owns failures.
   await loadLocaleScopes(resolveRouteLocaleScopes(to.path, authStore.isAuthenticated, authStore.isAdmin || authStore.isObserver))
 
-  // Set page title
   const appStore = useAppStore()
-  const adminSettingsStore = useAdminSettingsStore()
-  const customMenuItems = [
-    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
-    ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
-  ]
-  document.title = resolveRouteDocumentTitle(to, appStore.siteName, customMenuItems)
 
   // Check if route requires authentication
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
@@ -1210,6 +1207,7 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (requiresAdmin && authStore.isAdmin && to.meta.requiresRequestCapture) {
+    const adminSettingsStore = useAdminSettingsStore()
     await adminSettingsStore.fetch(true)
     if (!adminSettingsStore.requestCaptureEnabled) { next('/admin/settings'); return }
   }
@@ -1328,9 +1326,21 @@ router.beforeEach(async (to, _from, next) => {
  * Navigation guard: End loading and trigger prefetch
  */
 router.afterEach((to, _from, failure) => {
-  // 结束导航加载状态
+  // A duplicate push cancels the pending navigation without running beforeEach.
+  const duplicate = isNavigationFailure(failure, NavigationFailureType.duplicated)
+  if (to !== pendingNavigation && !duplicate) return
+  pendingNavigation = undefined
   navigationLoading.endNavigation()
-  if (!failure) clearRouteLoadFailure()
+  if (!failure || duplicate) clearRouteLoadFailure()
+  if (failure) return
+
+  // Keep the current page's title while the next page is pending or fails.
+  const appStore = useAppStore()
+  const customMenuItems = [
+    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
+    ...(useAuthStore().isAdmin ? useAdminSettingsStore().customMenuItems : []),
+  ]
+  document.title = resolveRouteDocumentTitle(to, appStore.siteName, customMenuItems)
 
   // 懒初始化预加载（首次导航时创建，传入 router 实例）
   if (!routePrefetch) {
@@ -1345,7 +1355,9 @@ router.afterEach((to, _from, failure) => {
  * Handles dynamic import failures caused by deployment updates
  */
 router.onError((error, to) => {
-  console.error('Router error:', error)
+  if (!isChunkLoadFailure(error)) console.error('Router error:', error)
+  if (to !== pendingNavigation) return
+  pendingNavigation = undefined
   navigationLoading.endNavigation()
   void reportRouteLoadFailure(error, to.fullPath)
 })

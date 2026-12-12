@@ -77,17 +77,12 @@ export async function initI18n(scopes: LocaleScope[] = ['core', 'console', 'admi
   document.documentElement.setAttribute('lang', current)
 }
 
-export async function setLocale(locale: string): Promise<void> {
-  if (!isLocaleCode(locale)) {
-    return
-  }
+export async function setLocale(locale: string, signal?: AbortSignal): Promise<boolean> {
+  if (!isLocaleCode(locale) || signal?.aborted) return false
 
   const selection = ++localeSelection
   await scopeLoader.ensureActive(locale)
-  if (selection !== localeSelection) return
-  i18n.global.locale.value = locale
-  try { localStorage.setItem(LOCALE_KEY, locale) } catch { /* Keep the choice for this visit. */ }
-  document.documentElement.setAttribute('lang', locale)
+  if (selection !== localeSelection || signal?.aborted) return false
 
   // 同步更新浏览器页签标题，使其跟随语言切换
   const { resolveRouteDocumentTitle } = await import('@/router/title')
@@ -95,6 +90,9 @@ export async function setLocale(locale: string): Promise<void> {
   const { useAppStore } = await import('@/stores/app')
   const { useAuthStore } = await import('@/stores/auth')
   const { useAdminSettingsStore } = await import('@/stores/adminSettings')
+  // Shared downloads can finish after the menu closed or a newer choice won.
+  // Commit language, preference and page title together only for a live choice.
+  if (selection !== localeSelection || signal?.aborted) return false
   const route = router.currentRoute.value
   const appStore = useAppStore()
   const authStore = useAuthStore()
@@ -103,7 +101,11 @@ export async function setLocale(locale: string): Promise<void> {
     ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
     ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
   ]
+  i18n.global.locale.value = locale
+  try { localStorage.setItem(LOCALE_KEY, locale) } catch { /* Keep the choice for this visit. */ }
+  document.documentElement.setAttribute('lang', locale)
   document.title = resolveRouteDocumentTitle(route, BRAND_NAME, customMenuItems)
+  return true
 }
 
 export function getLocale(): LocaleCode {

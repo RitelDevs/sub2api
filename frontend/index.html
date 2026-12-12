@@ -13,6 +13,35 @@
         document.querySelector('meta[name="theme-color"]').content = dark ? '#1b1b19' : '#f5f3ee'
       })()
     </script>
+    <script nonce="__CSP_NONCE_VALUE__">
+      // The startup shell replaces this node synchronously. If it is still here
+      // after load, the entry script or its styles never initialized the app.
+      window.addEventListener('load', () => {
+        const notice = document.getElementById('entry-recovery')
+        if (!notice) return
+        let lang = navigator.language
+        try { lang = localStorage.getItem('sub2api_locale') || lang } catch {}
+        const [message, action] = /^zh-(Hant|TW|HK|MO)/i.test(lang)
+          ? ['頁面未能載入，請檢查網絡連線。', '重新載入']
+          : /^zh/i.test(lang) ? ['页面未能加载，请检查网络连接。', '重新加载']
+            : ['The page could not load. Check your connection.', 'Reload page']
+        notice.lang = lang
+        notice.querySelector('p').textContent = message
+        const button = notice.querySelector('button')
+        button.textContent = action
+        button.addEventListener('click', async () => {
+          button.disabled = true
+          // WebKit can reuse a failed preloaded module across a page reload.
+          const imports = document.querySelectorAll('link[rel="modulepreload"]')
+          await Promise.allSettled([...imports].map(async link => {
+            const response = await fetch(link.href, { cache: 'reload', signal: AbortSignal.timeout(5000) })
+            await response.arrayBuffer()
+          }))
+          location.reload()
+        })
+        notice.hidden = false
+      }, { once: true })
+    </script>
     <meta name="ritel-brand" content="fixed" />
     <link rel="icon" type="image/svg+xml" href="/brand/assets/ritel-favicon.svg" />
     <link rel="preload" href="/brand/fonts/cinzel/woff2/Cinzel-variable-latin.woff2?v=a67a1e722909ed37" as="font" type="font/woff2" crossorigin />
@@ -23,7 +52,13 @@
     <title>Ritel.SI</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <main id="entry-recovery" hidden style="padding:16vh 24px;text-align:center;font:16px/1.6 system-ui,sans-serif">
+        <strong style="font:500 30px Cinzel,Georgia,serif">Ritel.SI</strong>
+        <p role="alert" style="margin:16px auto"></p>
+        <button type="button" style="background:transparent;color:inherit;border:1px solid currentColor;border-radius:10px;padding:10px 20px;min-height:44px;font:inherit;cursor:pointer"></button>
+      </main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

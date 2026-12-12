@@ -127,9 +127,9 @@
         </template>
       </details>
       <div v-if="needsCharts && !charts" class="usage-chart-status flex items-center gap-3 py-5">
-        <template v-if="chartsFailed && !chartRetry">
+        <template v-if="chartsFailed">
           <span role="alert">{{ t('dashboard.chartsLoadError') }}</span>
-          <button type="button" class="btn btn-secondary" @click="reloadCharts">{{ t('common.refresh') }}</button>
+          <button type="button" class="btn btn-secondary" @click="loadCharts">{{ t('common.retry') }}</button>
         </template>
         <span v-else role="status">{{ t('common.loading') }}</span>
       </div>
@@ -348,55 +348,26 @@ const modelStatsLoading = computed(() => analyticsRequests.has('models'))
 // Spectrum draws the main chart itself. Chart.js is only needed for classic analysis or an expanded group chart.
 const charts = shallowRef<typeof import('./usageCharts')>()
 const chartsFailed = ref(false)
-const chartRetry = shallowRef<AbortController>()
 let chartsLoadingModule = false
-const failedPreloads = new Set<string>()
-let failedBatch: Set<Element> | undefined
 const needsCharts = computed(() => usageView.value === 'analysis' && (
   !isPrism.value || (prismDetailsOpen.value && !!usageStats.value && !chartsLoading.value && groupStats.value.length > 0)
 ))
-function rememberFailure(event: Event) {
-  const link = event.target
-  if (!(link instanceof HTMLLinkElement) || link.rel !== 'modulepreload') return
-  if (failedBatch && !failedBatch.has(link)) return
-  const url = new URL(link.href)
-  if (url.origin === location.origin && url.pathname.startsWith('/assets/')) failedPreloads.add(url.href)
-}
-function stopTrackingPreloads() {
-  document.removeEventListener('error', rememberFailure, true)
-  failedBatch = undefined
-}
-watch(needsCharts, async visible => {
-  // The module import continues while the disclosure is closed. Share its result across toggles.
-  if (!visible || charts.value || chartsLoadingModule || chartsFailed.value) return
+watch(needsCharts, visible => {
+  if (visible && !chartsFailed.value) void loadCharts()
+})
+
+async function loadCharts() {
+  // Keep the current filters and disclosure open while only the failed assets retry.
+  if (charts.value || chartsLoadingModule) return
   chartsLoadingModule = true
-  document.addEventListener('error', rememberFailure, true)
+  chartsFailed.value = false
   try {
     charts.value = await import('./usageCharts')
-    stopTrackingPreloads()
   } catch {
-    // WebKit can reject import() before the failed link dispatches its error.
-    // Keep listening for this batch, excluding links added by later navigation.
-    failedBatch = new Set(document.querySelectorAll('link[rel="modulepreload"]'))
     chartsFailed.value = true
   } finally {
     chartsLoadingModule = false
   }
-})
-function cancelChartRetry() {
-  chartRetry.value?.abort()
-  chartRetry.value = undefined
-}
-watch([needsCharts, () => route?.fullPath], cancelChartRetry, { flush: 'sync' })
-async function reloadCharts() {
-  // WebKit can reuse a failed module preload even after a reload. Revalidate just those assets first.
-  stopTrackingPreloads()
-  const controller = new AbortController()
-  chartRetry.value = controller
-  const timeout = setTimeout(() => controller.abort(), 5000)
-  await Promise.allSettled([...failedPreloads].map(url => fetch(url, { cache: 'reload', signal: controller.signal })))
-  clearTimeout(timeout)
-  if (chartRetry.value === controller) window.location.reload()
 }
 const exporting = ref(false)
 const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, notice: '' })
@@ -1192,8 +1163,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  cancelChartRetry()
-  stopTrackingPreloads()
   cancelFilterOptions()
   exportAbortController?.abort()
   ++detailReqSeq

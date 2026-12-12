@@ -1,9 +1,11 @@
 import { readonly, ref } from 'vue'
 import type { Router } from 'vue-router'
+import { InvalidModuleError } from './preload'
 
 interface RouteLoadFailure {
   path: string
   updateAvailable: boolean
+  invalidModule?: InvalidModuleError
 }
 
 const failure = ref<RouteLoadFailure | null>(null)
@@ -22,11 +24,12 @@ function entryModule(document: Document): string | null {
 
 export function isChunkLoadFailure(error: unknown): boolean {
   if (!(error instanceof Error)) return false
-  return error.name === 'ChunkLoadError' || [
+  return error instanceof InvalidModuleError || error.name === 'ChunkLoadError' || [
     'Failed to fetch dynamically imported module',
     'Importing a module script failed',
     'error loading dynamically imported module',
     'Unable to preload CSS',
+    'Unable to preload module',
     'Loading chunk',
     'Loading CSS chunk',
   ].some(message => error.message.includes(message))
@@ -35,6 +38,10 @@ export function isChunkLoadFailure(error: unknown): boolean {
 export async function reportRouteLoadFailure(error: Error, path: string): Promise<void> {
   if (!isChunkLoadFailure(error) || !document.getElementById('app')?.hasAttribute('data-v-app')) return
 
+  if (error instanceof InvalidModuleError) {
+    failure.value = { path, updateAvailable: false, invalidModule: error }
+    return
+  }
   failure.value = { path, updateAvailable: false }
   const pending = failure.value
   // A network error is not evidence of a deployment. Keep the current page and
@@ -59,14 +66,14 @@ export async function reportRouteLoadFailure(error: Error, path: string): Promis
 export async function retryRouteLoad(router: Router): Promise<void> {
   const pending = failure.value
   if (!pending || retrying.value) return
-  if (pending.updateAvailable) {
-    // This is an explicit user action after the update notice, never an
-    // automatic response to a transient network failure.
-    location.assign(pending.path)
-    return
-  }
   retrying.value = true
   try {
+    if (pending.updateAvailable || pending.invalidModule) {
+      // Only leave the current document after the user has had a chance to save drafts.
+      await pending.invalidModule?.revalidate()
+      if (failure.value === pending) location.assign(pending.path)
+      return
+    }
     const navigationFailure = await router.push(pending.path)
     if (!navigationFailure && failure.value === pending) clearRouteLoadFailure()
   } catch {

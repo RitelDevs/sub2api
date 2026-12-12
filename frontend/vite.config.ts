@@ -103,6 +103,16 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      {
+        // Keep Vite 5's generated dependency lists and replace only its runtime
+        // cache, which treats pending and rejected downloads as already loaded.
+        name: 'ritel-resumable-preload',
+        apply: 'build',
+        enforce: 'pre',
+        resolveId(id) {
+          if (id === '\0vite/preload-helper.js') return resolve(__dirname, 'src/utils/preload.ts')
+        },
+      },
       consoleBrand(),
       shipWoff2Only(),
       checker({
@@ -127,14 +137,6 @@ export default defineConfig(({ mode }) => {
   build: {
     outDir: accountOrigin ? 'dist' : '../backend/internal/web/dist',
     emptyOutDir: true,
-    modulePreload: {
-      resolveDependencies(_filename, dependencies, { hostId }) {
-        // Let import() own the connection panel's downloads. WebKit caches a
-        // failed modulepreload even after the user explicitly retries.
-        if (/\/UseKeyModal[.-]/.test(hostId)) return []
-        return dependencies
-      },
-    },
     rollupOptions: {
       output: {
         /**

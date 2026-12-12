@@ -96,6 +96,19 @@ describe('Hong Kong locale selection', () => {
     expect(restored.getLocale()).toBe('zh-Hant-HK')
   })
 
+  it('keeps the original language and preference when a pending selection is dismissed', async () => {
+    localStorage.setItem('sub2api_locale', 'zh')
+    const { initI18n, getLocale, setLocale } = await import('../index')
+    await initI18n(['core'])
+    const request = new AbortController()
+    const pending = setLocale('en', request.signal)
+    request.abort()
+    expect(await pending).toBe(false)
+    expect(getLocale()).toBe('zh')
+    expect(document.documentElement.lang).toBe('zh')
+    expect(localStorage.getItem('sub2api_locale')).toBe('zh')
+  })
+
   it('applies an explicit choice and updates the page when saving is blocked', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     const { setLocale, getLocale } = await import('../index')

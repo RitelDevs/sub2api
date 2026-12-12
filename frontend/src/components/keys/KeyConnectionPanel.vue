@@ -365,9 +365,11 @@
 import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
 
 import AppHeading from '@/components/common/AppHeading.vue'
-import { ref, computed, defineAsyncComponent, inject, h, watch, onBeforeUnmount, type Component } from 'vue'
+import { ref, computed, inject, h, watch, onBeforeUnmount, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useKeyConnectionCopy } from './keyConnectionCopy'
+import PrismEffortSlider from '@/design/console/prism/PrismEffortSlider.vue'
+import PrismModelPicker from '@/design/console/prism/PrismModelPicker.vue'
 import CcsAppIcon from './CcsAppIcon.vue'
 import { saveAs } from 'file-saver'
 import Icon from '@/components/icons/Icon.vue'
@@ -396,8 +398,6 @@ interface FileConfig {
 
 const props = defineProps<KeyConnectionProps>()
 
-const PrismEffortSlider = defineAsyncComponent(() => import('@/design/console/prism/PrismEffortSlider.vue'))
-const PrismModelPicker = defineAsyncComponent(() => import('@/design/console/prism/PrismModelPicker.vue'))
 const appearance = inject(consoleAppearanceKey, undefined)
 const { t } = useI18n()
 const kc = useKeyConnectionCopy()

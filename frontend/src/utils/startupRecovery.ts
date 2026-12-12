@@ -1,4 +1,5 @@
 import { BRAND_LOGO, BRAND_NAME } from '@/utils/branding'
+import { InvalidModuleError } from './preload'
 
 type StartupLocale = 'en' | 'zh' | 'zh-Hant-HK'
 type StartupState = 'loading' | 'offline' | 'failed'
@@ -9,6 +10,8 @@ const messages = {
     offline: 'Waiting for a connection. We’ll continue when you’re back online.',
     failed: 'The connection is temporarily unstable. You can try again here.',
     retry: 'Retry connection',
+    reload: 'Reload page',
+    invalid: 'Some page files are incomplete. Reload to try again.',
     reconnecting: 'The connection is temporarily unstable. Reconnecting…'
   },
   zh: {
@@ -16,6 +19,8 @@ const messages = {
     offline: '正在等待网络连接，恢复后会自动继续。',
     failed: '连接暂时不稳定，可以在这里重试。',
     retry: '重试连接',
+    reload: '重新加载',
+    invalid: '页面文件不完整，请重新加载。',
     reconnecting: '连接暂时不稳定，正在重试…'
   },
   'zh-Hant-HK': {
@@ -23,11 +28,13 @@ const messages = {
     offline: '正在等待網絡連線，恢復後會自動繼續。',
     failed: '連線暫時不穩定，可以在這裡重試。',
     retry: '重試連線',
+    reload: '重新載入',
+    invalid: '頁面檔案不完整，請重新載入。',
     reconnecting: '連線暫時不穩定，正在重試…'
   }
-} satisfies Record<StartupLocale, Record<StartupState | 'retry' | 'reconnecting', string>>
+} satisfies Record<StartupLocale, Record<StartupState | 'retry' | 'reconnecting' | 'reload' | 'invalid', string>>
 
-/** Startup only: no business content, raw session errors or page reloads. */
+/** Startup recovery before the first route mounts. */
 export function createStartupRecovery(options: {
   root: HTMLElement
   locale: StartupLocale
@@ -108,7 +115,20 @@ export function createStartupRecovery(options: {
     running = Promise.resolve()
       .then(() => finish(whenActive))
       .then(() => { dispose() })
-      .catch(() => {
+      .catch(error => {
+        if (error instanceof InvalidModuleError) {
+          // Re-importing a broken module in this document will always fail.
+          dispose()
+          render('failed')
+          status.textContent = copy.invalid
+          button.textContent = copy.reload
+          button.addEventListener('click', async () => {
+            button.disabled = true
+            await error.revalidate()
+            window.location.reload()
+          }, { once: true })
+          return
+        }
         if (!disposed) {
           render(navigator.onLine === false ? 'offline' : 'failed')
           // One quiet attempt per 30 seconds after persistent failure. The inner

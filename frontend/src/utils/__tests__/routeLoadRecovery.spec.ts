@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Router } from 'vue-router'
+import { InvalidModuleError } from '../preload'
 import { clearRouteLoadFailure, reportRouteLoadFailure, retryRouteLoad, routeLoadFailure } from '../routeLoadRecovery'
 
 const chunkError = new TypeError('Failed to fetch dynamically imported module')
@@ -15,9 +16,18 @@ beforeEach(() => {
 afterEach(() => { clearRouteLoadFailure(); vi.unstubAllGlobals() })
 
 describe('route loading recovery', () => {
+  it('preserves the draft and asks before leaving a document with a broken module', async () => {
+    const error = new InvalidModuleError('empty')
+    await reportRouteLoadFailure(error, '/keys')
+    expect(routeLoadFailure.value).toEqual({ path: '/keys', updateAvailable: false, invalidModule: error })
+    expect(document.querySelector('input')?.value).toBe('unsaved draft')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it.each([
     'Importing a module script failed.',
     'Unable to preload CSS for /assets/PrismShell.css',
+    'Unable to preload module for /assets/KeysView.js',
     'error loading dynamically imported module: /assets/dashboard.js',
   ])('keeps route recovery available for %s', async message => {
     fetchMock.mockRejectedValue(new TypeError('offline'))

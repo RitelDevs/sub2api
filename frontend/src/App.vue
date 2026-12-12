@@ -44,14 +44,17 @@ const showCompanions = computed(() => spectrum.value && scene.value === 'full' &
 const routeRecoveryCopy = computed(() => {
   if (locale.value === 'zh') return {
     failed: '页面暂时未能加载，当前内容已保留。', retry: '重试打开',
+    invalid: '页面文件不完整。请先保存编辑，再重新加载。',
     updated: '页面已有更新，当前内容已保留。请先保存编辑，再重新加载。', reload: '重新加载'
   }
   if (locale.value === 'zh-Hant-HK') return {
     failed: '頁面暫時未能載入，目前內容已保留。', retry: '重試開啟',
+    invalid: '頁面檔案不完整。請先儲存編輯，再重新載入。',
     updated: '頁面已有更新，目前內容已保留。請先儲存編輯，再重新載入。', reload: '重新載入'
   }
   return {
     failed: 'This page could not load. Your current content is still here.', retry: 'Try opening again',
+    invalid: 'Some page files are incomplete. Save your edits before reloading.',
     updated: 'An update is available. Your current content is still here. Save your edits before reloading.', reload: 'Reload page'
   }
 })
@@ -314,8 +317,9 @@ onMounted(async () => {
     <button v-if="centralSessionError && !centralChecking && !centralIdentityChanged" type="button" class="btn btn-primary" @click="retryAccountCheck">重试连接</button>
   </section>
   <section v-else-if="routeLoadFailure" class="fixed bottom-4 right-4 z-[100] flex max-w-[calc(100%-2rem)] items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-900 shadow-sm dark:border-dark-700 dark:bg-dark-900 dark:text-white" role="status" aria-live="polite" :aria-busy="routeLoadRetrying">
-    <p>{{ routeLoadFailure.updateAvailable ? routeRecoveryCopy.updated : routeRecoveryCopy.failed }}</p>
-    <button type="button" class="btn btn-primary shrink-0" :disabled="routeLoadRetrying" @click="retryRouteLoad(router)">{{ routeLoadFailure.updateAvailable ? routeRecoveryCopy.reload : routeRecoveryCopy.retry }}</button>
+    <p v-if="routeLoadFailure.invalidModule">{{ routeRecoveryCopy.invalid }}</p>
+    <p v-else>{{ routeLoadFailure.updateAvailable ? routeRecoveryCopy.updated : routeRecoveryCopy.failed }}</p>
+    <button type="button" class="btn btn-primary shrink-0" :disabled="routeLoadRetrying" @click="retryRouteLoad(router)">{{ routeLoadFailure.updateAvailable || routeLoadFailure.invalidModule ? routeRecoveryCopy.reload : routeRecoveryCopy.retry }}</button>
   </section>
 </template>
 

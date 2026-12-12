@@ -111,7 +111,7 @@ function setupApplication() {
   }
 }
 
-if (!redirectConsoleAlias()) {
+function startApplication() {
   // Paint the neutral shell before any async session/locale initialization.
   // Defer setup to the first attempt so synchronous setup failures also reach it.
   let setup: Promise<ReturnType<typeof setupApplication>> | undefined
@@ -128,4 +128,14 @@ if (!redirectConsoleAlias()) {
     })
     void recovery.retry()
   }
+}
+
+if (!redirectConsoleAlias()) {
+  // The entry script can run before the stylesheet's load/error event. Keep
+  // the standalone recovery view in place until the base styles are usable.
+  const style = document.querySelector<HTMLLinkElement>('head link[rel="stylesheet"][href^="/assets/"]')
+  if (!style || style.sheet?.cssRules.length) startApplication()
+  else style.addEventListener('load', () => {
+    if (style.sheet?.cssRules.length) startApplication()
+  }, { once: true })
 }

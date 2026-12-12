@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
+import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
 import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
 
 const { copyToClipboardMock, saveAsMock } = vi.hoisted(() => ({
   copyToClipboardMock: vi.fn(), saveAsMock: vi.fn()
 }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en' }, t: (key: string) => key }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copyToClipboardMock }) }))
 vi.mock('file-saver', () => ({ saveAs: saveAsMock }))
 import KeyConnectionPanel from '../KeyConnectionPanel.vue'
@@ -83,6 +85,28 @@ describe('UseKeyModal authorized model discovery', () => {
     await wrapper.get('[data-testid="models-retry"]').trigger('click')
     await flushPromises()
     expect(importButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('renders both Spectrum controls with the first enabled import after a model retry', async () => {
+    const pending = deferred<ReturnType<typeof response>>()
+    fetchMock.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(pending.promise)
+    const wrapper = mount(KeyConnectionPanel, {
+      props: { show: true, apiKey: record.key, baseUrl: 'https://example.com/v1', platform: 'openai', keyRecord: record },
+      global: { provide: { [consoleAppearanceKey]: ref('prism') }, stubs: { Icon: true } },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="models-retry"]').trigger('click')
+    expect(importButton(wrapper).attributes('disabled')).toBeDefined()
+    pending.resolve(response(catalog(['gpt-6.1-sol', 'gpt-6-astra'])))
+    await flushPromises()
+    expect(importButton(wrapper).attributes('disabled')).toBeUndefined()
+    await wrapper.get('.prism-key-board input[value="gpt-6-astra"]').setValue()
+    await wrapper.get('.prism-effort input').setValue('1')
+    await chooseApp(wrapper, 'opencode')
+    await chooseApp(wrapper, 'codex')
+    expect(toml(wrapper)).toContain('model = "gpt-6-astra"')
+    expect(toml(wrapper)).toContain('model_reasoning_effort = "low"')
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStartupRecovery } from '../startupRecovery'
+import { InvalidModuleError } from '../preload'
 
 const controllers: ReturnType<typeof createStartupRecovery>[] = []
 const settle = async () => { await vi.advanceTimersByTimeAsync(0) }
@@ -32,6 +33,17 @@ afterEach(() => {
 })
 
 describe('startup recovery', () => {
+  it('offers an explicit reload for a corrupted route without repeating a cached failure', async () => {
+    const finish = vi.fn().mockRejectedValue(new InvalidModuleError('broken script'))
+    const recovery = start(finish)
+    await recovery.retry()
+    expect(recovery.root.querySelector('button')!.textContent).toBe('重新加载')
+    expect(recovery.root.textContent).toContain('页面文件不完整')
+    online(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(finish).toHaveBeenCalledTimes(1)
+  })
+
   it('shows a neutral branded shell and coalesces manual/online attempts until mounting', async () => {
     let resolve!: () => void
     const finish = vi.fn(() => new Promise<void>(done => { resolve = done }))

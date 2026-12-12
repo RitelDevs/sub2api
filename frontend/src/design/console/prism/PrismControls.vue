@@ -5,18 +5,21 @@
   </button>
   <dialog ref="dialog" class="prism-controls console-overlay-theme prism-author-home ag-v2-stage" :class="{dark:night}" data-direction="prism" v-bind="surface" :aria-labelledby="titleId" @close="trigger?.focus({ preventScroll: true })" @click.self="closeBackdrop">
     <header><h2 :id="titleId">{{ copy.controls }}</h2><button class="console-icon-button" type="button" :aria-label="copy.close" @click="dialog?.close()"><Icon name="x" size="sm" /></button></header>
-    <fieldset>
-      <legend>{{ copy.palette }}</legend>
-      <div class="prism-palette-grid">
-        <label v-for="item in palettes" :key="item" class="prism-palette-choice" :data-swatch="item">
-          <input type="radio" :name="`${titleId}-palette`" :checked="palette === item" @change="choosePalette(item)" />
-          <span class="prism-palette-sample" aria-hidden="true"><i /><b /><i /></span><span>{{ copy[item] }}</span><Icon v-if="item === palette" name="check" size="xs" />
-        </label>
-      </div>
-      <label class="prism-follow"><input type="checkbox" :checked="theme.preference.value === 'system'" @change="theme.setTheme(theme.preference.value === 'system' ? theme.resolvedTheme.value : 'system')" />{{ copy.system }}</label>
-    </fieldset>
-    <fieldset><legend>{{ copy.scene }}</legend><div class="prism-segment"><label v-for="item in scenes" :key="item"><input v-model="scene" type="radio" :name="`${titleId}-scene`" :value="item" /><span>{{ copy[item] }}</span></label></div></fieldset>
-    <fieldset><legend>{{ copy.models }}</legend><div class="prism-segment"><label v-for="value in [false, true]" :key="String(value)"><input v-model="keycaps" type="radio" :name="`${titleId}-keys`" :value="value" /><span>{{ value ? copy.depth : copy.flat }}</span></label></div></fieldset>
+    <!-- A form scopes stable radio names without registering new document groups on every route. -->
+    <form @submit.prevent>
+      <fieldset>
+        <legend>{{ copy.palette }}</legend>
+        <div class="prism-palette-grid">
+          <label v-for="item in palettes" :key="item" class="prism-palette-choice" :data-swatch="item">
+            <input type="radio" name="prism-palette" :checked="palette === item" @change="choosePalette(item)" />
+            <span class="prism-palette-sample" aria-hidden="true"><i /><b /><i /></span><span>{{ copy[item] }}</span><Icon v-if="item === palette" name="check" size="xs" />
+          </label>
+        </div>
+        <label class="prism-follow"><input type="checkbox" :checked="theme.preference.value === 'system'" @change="theme.setTheme(theme.preference.value === 'system' ? theme.resolvedTheme.value : 'system')" />{{ copy.system }}</label>
+      </fieldset>
+      <fieldset><legend>{{ copy.scene }}</legend><div class="prism-segment"><label v-for="item in scenes" :key="item"><input v-model="scene" type="radio" name="prism-scene" :value="item" /><span>{{ copy[item] }}</span></label></div></fieldset>
+      <fieldset><legend>{{ copy.models }}</legend><div class="prism-segment"><label v-for="value in [false, true]" :key="String(value)"><input v-model="keycaps" type="radio" name="prism-keys" :value="value" /><span>{{ value ? copy.depth : copy.flat }}</span></label></div></fieldset>
+    </form>
     <details class="prism-wallpaper-options"><summary>{{ copy.wallpaper }}<small v-if="image"> · {{ image.name }}</small></summary>
       <label class="prism-file">{{ copy.chooseFile }}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm" @change="chooseFile" /></label>
       <p v-if="failure" role="alert">{{ copy[failure] }}</p>

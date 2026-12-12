@@ -13,14 +13,6 @@ export interface KeyConnectionProps {
 }
 
 async function importPanel() {
-  // WebKit can retain a failed dependency on its importing module. Resolve
-  // the shared chunks directly so a retry only fetches the interrupted one.
-  await Promise.all([
-    import('./keyConnectionCopy'),
-    import('@/api/codex'),
-    import('@/utils/codexQuickConfig'),
-    import('file-saver'),
-  ])
   return (await import('./KeyConnectionPanel.vue')).default
 }
 

@@ -271,11 +271,12 @@ watch(open, (visible, _, cleanup) => {
   .workspace-menu :is(a, .workspace-more):hover { background: var(--nav-hover); color: var(--nav-color); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .workspace-panel { animation: workspace-open 155ms cubic-bezier(.2,.85,.28,1); transform-origin: top center; }
+  /* A transform here would temporarily re-anchor the fixed language popover. */
+  .workspace-panel { animation: workspace-open 155ms cubic-bezier(.2,.85,.28,1); }
   .workspace-more svg { transition: transform 160ms ease-out; }
   .spectrum-page-lens { transition: transform var(--prism-spring-duration, 220ms) var(--prism-spring-ease, ease-out); }
 }
-@keyframes workspace-open { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
+@keyframes workspace-open { from { opacity: 0; } }
 @media (max-width: 1160px) {
   .workspace-menu .spectrum-pages { width: calc(var(--tabs) * 94px); }
   .workspace-menu:lang(en) .spectrum-tab svg { display: none; }

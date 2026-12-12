@@ -171,6 +171,35 @@ func TestReadOpenAICompatBufferedTerminal_HostedItemsWithoutOutputIndexKeepArriv
 	require.Equal(t, []string{"ws_1", "ig_1"}, ids)
 }
 
+func TestBufferedCompat_ReorderedToolArguments(t *testing.T) {
+	upstream := bufferedItemsSSE(
+		bufferedHostedItemsCreated,
+		`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call_a","name":"weather"}}`,
+		`{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","call_id":"call_b","name":"weather"}}`,
+		`{"type":"response.function_call_arguments.done","output_index":1,"arguments":"{\"city\":\"Tokyo\"}"}`,
+		`{"type":"response.function_call_arguments.done","output_index":0,"arguments":"{\"city\":\"Paris\"}"}`,
+		`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[{"type":"function_call","call_id":"call_b","name":"weather","arguments":""},{"type":"function_call","call_id":"call_a","name":"weather","arguments":""}],"usage":{"input_tokens":5,"output_tokens":2}}}`,
+	)
+	t.Run("chat", func(t *testing.T) {
+		out := forwardBufferedHostedItems(t, "/v1/chat/completions", bufferedHostedItemsChatBody, upstream)
+		calls := gjson.Get(out, "choices.0.message.tool_calls").Array()
+		require.Len(t, calls, 2, out)
+		require.Equal(t, "call_b", calls[0].Get("id").String())
+		require.JSONEq(t, `{"city":"Tokyo"}`, calls[0].Get("function.arguments").String())
+		require.Equal(t, "call_a", calls[1].Get("id").String())
+		require.JSONEq(t, `{"city":"Paris"}`, calls[1].Get("function.arguments").String())
+	})
+	t.Run("messages", func(t *testing.T) {
+		out := forwardBufferedHostedItems(t, "/v1/messages", bufferedHostedItemsMessagesBody, upstream)
+		calls := gjson.Get(out, "content").Array()
+		require.Len(t, calls, 2, out)
+		require.Equal(t, "call_b", calls[0].Get("id").String(), out)
+		require.Equal(t, "Tokyo", calls[0].Get("input.city").String(), out)
+		require.Equal(t, "call_a", calls[1].Get("id").String(), out)
+		require.Equal(t, "Paris", calls[1].Get("input.city").String(), out)
+	})
+}
+
 // With an empty terminal output the accumulator keeps building reasoning, text
 // and function calls from deltas. Only the types it does not know are added.
 func TestBufferedCompat_EmptyTerminalOutputKeepsAccumulatedItems(t *testing.T) {

@@ -5,7 +5,7 @@ import { resolve } from 'path'
 import { readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import postcss from 'postcss'
 
-import { validateAccountOrigin } from './src/utils/accountOrigin'
+import { browserModulePath, resolveConsoleOrigin, validateAccountOrigin } from './src/utils/accountOrigin'
 
 import { injectBranding } from './build/firstPaintBranding'
 
@@ -103,6 +103,21 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      accountOrigin && {
+        name: 'ritel-account-module',
+        apply: 'build',
+        transformIndexHtml() {
+          // Start the public module graph alongside Vue. Only centralAccount
+          // initializes the session and handles failures, including retries.
+          const origin = resolveConsoleOrigin(env.VITE_RITEL_CONSOLE_ORIGIN)
+          return [{
+            tag: 'script',
+            attrs: { nonce: '__CSP_NONCE_VALUE__' },
+            children: `if (location.origin === ${JSON.stringify(origin)}) import(${JSON.stringify(browserModulePath)}).catch(() => {})`,
+            injectTo: 'head-prepend',
+          }]
+        },
+      },
       {
         // Keep Vite 5's generated dependency lists and replace only its runtime
         // cache, which treats pending and rejected downloads as already loaded.

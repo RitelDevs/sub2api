@@ -1,3 +1,9 @@
+export const browserModulePath = '/auth/browser.mjs'
+
+export function resolveConsoleOrigin(value: string | undefined): string {
+  return validateAccountOrigin(value || 'https://dash.ritel.si')!
+}
+
 /** A configured value must be an exact origin, never a URL prefix or fallback. */
 export function validateAccountOrigin(value: string | undefined): string | null {
   if (value === undefined || value === '') return null

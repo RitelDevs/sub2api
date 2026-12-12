@@ -1,8 +1,8 @@
-import { validateAccountOrigin } from './accountOrigin'
+import { resolveConsoleOrigin, validateAccountOrigin } from './accountOrigin'
 
 export const accountOrigin = validateAccountOrigin(import.meta.env.VITE_RITEL_ACCOUNT_ORIGIN)
 export const centralAccountEnabled = accountOrigin !== null
-export const consoleOrigin = validateAccountOrigin(import.meta.env.VITE_RITEL_CONSOLE_ORIGIN || 'https://dash.ritel.si')!
+export const consoleOrigin = resolveConsoleOrigin(import.meta.env.VITE_RITEL_CONSOLE_ORIGIN)
 
 export function accountSection(path: string, hash: string) {
   if (path !== '/profile') return

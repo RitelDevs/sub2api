@@ -1,5 +1,7 @@
 import { readonly, ref } from 'vue'
 import { accountOrigin, centralAccountEnabled } from './accountConfig'
+import { browserModulePath } from './accountOrigin'
+import { InvalidModuleError } from './preload'
 
 export interface CentralSession {
   user: { uid: string } | null
@@ -150,9 +152,12 @@ export function initializeCentralAccount(onSession: (session: CentralSession) =>
   sessionHandler = onSession
   initializeWork = recoverSession(async () => {
     if (!consumer) {
-      const browserModulePath = '/auth/browser.mjs'
-      const module = await import(/* @vite-ignore */ browserModulePath) as ConsumerModule
-      if (typeof module.bootstrapSub2apiConsumer !== 'function') throw Object.assign(new Error('Account browser module unavailable'), {retryable: false})
+      // WebKit can retain a failed static dependency for the document's lifetime.
+      // After bounded import retries, the startup shell offers a fresh document.
+      const module = await import(/* @vite-ignore */ browserModulePath).catch(() => {
+        throw new InvalidModuleError('Account browser module could not load')
+      }) as ConsumerModule
+      if (typeof module.bootstrapSub2apiConsumer !== 'function') throw Object.assign(new InvalidModuleError('Account browser module unavailable'), {retryable: false})
       consumer = await module.bootstrapSub2apiConsumer({ authorizeOrigin: accountOrigin!, onSession: publish,
         onError: () => {
           // Initial/explicit checks own their retry budget. Independent consumer

@@ -28,6 +28,10 @@ describe('usage route schema',()=>{
     expect(usageLocationQuery(state)).toMatchObject({start_date:'2026-10-10',end_date:'2026-10-12',page:3,page_size:50,api_key_id:9})
     expect(usageLocationQuery(state)).not.toHaveProperty('key')
   })
+  it('round-trips RFC3339Nano timestamps without converting them to milliseconds', () => {
+    const dates = { start_date: '2026-11-03T05:24:12.123456789+08:00', end_date: '2026-11-03T06:24:12.123456+08:00' }
+    expect(usageLocationQuery(parseUsageLocation(dates, defaults))).toMatchObject(dates)
+  })
   it('opens failed deep links against the error data source without making completed a forced error filter',()=>{
     expect(parseUsageLocation({view:'errors'},defaults).tab).toBe('errors')
     expect(parseUsageLocation({view:'records',tab:'errors',status_code:'429',category:'rate_limit'},defaults)).toMatchObject({tab:'errors',statusCode:429,category:'rate_limit'})

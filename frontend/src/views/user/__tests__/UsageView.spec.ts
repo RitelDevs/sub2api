@@ -386,6 +386,114 @@ describe('user UsageView', () => {
     }
   })
 
+  it('keeps the loaded pages visible until the entire rolling window is refreshed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-12T08:44:17Z'))
+    const page = (id: number) => ({ items: [{ ...usageLog, id }], pages: 2, total: 2 })
+    const lastPage = pendingPage()
+    query.mockResolvedValueOnce(page(1)).mockResolvedValueOnce(page(2))
+      .mockResolvedValueOnce(page(3)).mockReturnValueOnce(lastPage.promise)
+    const wrapper = mountUsageView()
+    try {
+      await flushPromises()
+      await wrapper.getComponent(InfiniteListSentinel).get('button').trigger('click')
+      await flushPromises()
+      vi.setSystemTime(new Date('2026-12-12T09:04:17Z'))
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      const table = wrapper.getComponent(UsageTable)
+      expect(table.props()).toMatchObject({ data: [{ id: 1 }, { id: 2 }], loading: false })
+      expect(query.mock.calls.map(([params]) => params.page)).toEqual([1, 2, 1, 2])
+      expect(query.mock.calls[3][0].end_date).toBe('2026-12-12T09:05:00.000Z')
+      lastPage.resolve(page(4))
+      await flushPromises()
+      expect(table.props('data')).toMatchObject([{ id: 3 }, { id: 4 }])
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not present yesterday’s records as today when the new day fails to load', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 12, 23, 58))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&range=today')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const table = wrapper.getComponent(UsageTable)
+      expect(table.props('data')).toHaveLength(1)
+      query.mockRejectedValueOnce(new Error('offline'))
+      vi.setSystemTime(new Date(2026, 11, 13, 0, 2))
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(query.mock.calls.at(-1)?.[0].start_date).toBe('2026-12-13')
+      expect(table.props('data')).toEqual([])
+      expect(wrapper.getComponent(InfiniteListSentinel).props('error')).toEqual(new Error('offline'))
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('advances the visible rolling error list once on return without adding a history entry', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-12T23:56:30Z'))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&api_key_id=2')
+    await router.push('/usage?view=records&tab=errors&api_key_id=2&status_code=429')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      vi.setSystemTime(new Date('2026-12-13T03:18:30Z'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('pageshow'))
+      await flushPromises()
+      expect(listMyErrorRequests).toHaveBeenCalledTimes(2)
+      expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({
+        start_date: '2026-12-12T03:19:00.000Z', end_date: '2026-12-13T03:19:00.000Z', api_key_id: 2, status_code: 429,
+      }), signalConfig)
+      expect(query).not.toHaveBeenCalled()
+      expect(getStats).not.toHaveBeenCalled()
+      router.back()
+      await flushPromises()
+      expect(query).toHaveBeenCalledOnce()
+      expect(query.mock.calls[0][0].end_date).toBe('2026-12-13T03:19:00.000Z')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('restores relative calendar presets but keeps a fixed drill-down on browser back', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 13, 9))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&start_date=2026-11-08&end_date=2026-11-08')
+    await router.push('/usage?view=records&range=today&start_date=2026-12-12&end_date=2026-12-12')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(wrapper.getComponent(DateRangePicker).props('preset')).toBe('today')
+      expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: '2026-12-13', end_date: '2026-12-13' })
+      router.back()
+      await flushPromises()
+      vi.setSystemTime(new Date(2026, 11, 14, 9))
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(query).toHaveBeenCalledTimes(2)
+      expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: '2026-11-08', end_date: '2026-11-08' })
+      router.forward()
+      await flushPromises()
+      expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: '2026-12-14', end_date: '2026-12-14' })
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('restores the selected period after refreshing an unchanged URL and going back then forward', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
     await router.push('/usage?view=analysis&appearance=prism&api_key_id=2')

@@ -93,7 +93,7 @@
           </div>
           <div ref="sortToolbarTarget" class="inline-table-tools" />
           <div class="usage-filter-actions flex flex-wrap items-center gap-3">
-            <button type="button" @click="refreshData" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary">
+            <button type="button" @click="refreshData('manual')" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary">
               {{ t('common.refresh') }}
             </button>
             <button type="button" @click="resetFilters" class="btn btn-secondary">
@@ -264,10 +264,12 @@ import { useId as useFieldLabelId } from 'vue'
 const fieldLabelScope = useFieldLabelId()
 
 import AppHeading from '@/components/common/AppHeading.vue'
-import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange } from '@/utils/dateRange'
+import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange, parseDateBoundary } from '@/utils/dateRange'
+import { browserTimezone } from '@/utils/consoleDisplay'
+import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
-import { prismUsageText, usagePresets, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
+import { prismUsageText, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
 import { useI18n } from 'vue-i18n'
 import { routeLocationKey, routerKey } from 'vue-router'
@@ -423,6 +425,7 @@ const applyErrorFilters = () => {
 }
 
 const selectedPreset = ref<string | null>('last24Hours')
+const viewerTimezone = ref(browserTimezone())
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
@@ -440,8 +443,6 @@ const includeCacheRate = computed(() => showUsageCacheRate(appStore.cachedPublic
 const includeUpstreamResponseModel = computed(() => showUpstreamResponseModelToUsers(appStore.cachedPublicSettings))
 
 const filters = ref<UsageQueryParams>({
-  start_date: startDate.value,
-  end_date: endDate.value,
   request_type: undefined,
   native_compaction_v2: null,
   billing_type: null,
@@ -532,6 +533,7 @@ const normalizedFilters = computed<UsageQueryParams>(() => {
     ...filters.value,
     start_date: startDate.value,
     end_date: endDate.value,
+    timezone: viewerTimezone.value,
     stream: legacyStream === null ? undefined : legacyStream,
   }
 })
@@ -597,7 +599,7 @@ const loadStats = () => {
 
 // Narrowing to one model should preserve its siblings, but only in the same query scope.
 watch([
-  startDate, endDate, () => filters.value.api_key_id, () => filters.value.group_id,
+  startDate, endDate, viewerTimezone, () => filters.value.api_key_id, () => filters.value.group_id,
   () => filters.value.request_type, () => filters.value.native_compaction_v2,
   () => filters.value.billing_type, () => filters.value.billing_mode,
 ], () => {
@@ -670,15 +672,26 @@ const applyFilters = () => {
 
 const onGranularityChange = () => { syncLocation(); void loadChartData() }
 
-const refreshData = () => {
+function refreshData(source: 'manual' | 'resume') {
   const range = selectedPreset.value ? getDatePresetRange(selectedPreset.value) : null
-  if (range) {
+  const timezone = browserTimezone()
+  const zoneChanged = timezone !== viewerTimezone.value
+  const rangeChanged = range && (range.start !== startDate.value || range.end !== endDate.value)
+  if (source === 'resume' && !rangeChanged && !zoneChanged) return
+
+  // Keep the loaded pages during a rolling refresh, never under a different day or zone.
+  const disjoint = rangeChanged && (
+    parseDateBoundary(range.start) >= parseDateBoundary(endDate.value, true) ||
+    parseDateBoundary(range.end, true) <= parseDateBoundary(startDate.value)
+  )
+  viewerTimezone.value = timezone
+  if (rangeChanged) {
     startDate.value = range.start
     endDate.value = range.end
-    filters.value.start_date = range.start
-    filters.value.end_date = range.end
   }
-  syncLocation()
+  if (source === 'manual') syncLocation()
+  if (zoneChanged || disjoint) return reloadCurrentData()
+  if (activeTab.value === 'api') return
   if (activeTab.value === 'errors') {
     void refreshErrors()
     return
@@ -687,14 +700,18 @@ const refreshData = () => {
   loadUsageAnalytics()
 }
 
+function resumeUsage() {
+  if (!document.hidden) refreshData('resume')
+}
+useEventListener(document, 'visibilitychange', resumeUsage)
+useEventListener(window, ['focus', 'pageshow'], resumeUsage)
+
 const resetFilters = () => {
   selectedPreset.value = 'last24Hours'
   const range = getLast24HoursRangeDates()
   startDate.value = range.start
   endDate.value = range.end
   filters.value = {
-    start_date: range.start,
-    end_date: range.end,
     request_type: undefined,
     native_compaction_v2: null,
     billing_type: null,
@@ -711,8 +728,6 @@ const onDateRangeChange = (range: { startDate: string; endDate: string; preset: 
   selectedPreset.value = range.preset
   startDate.value = range.startDate
   endDate.value = range.endDate
-  filters.value.start_date = range.startDate
-  filters.value.end_date = range.endDate
   granularity.value = getGranularityForRange(range.startDate, range.endDate)
   applyFilters()
 }
@@ -1015,6 +1030,7 @@ const {
     page, page_size: 50,
     start_date: startDate.value,
     end_date: endDate.value,
+    timezone: viewerTimezone.value,
     model: filters.value.model?.trim() || undefined,
     category: errorFilter.value.category || undefined,
     api_key_id: filters.value.api_key_id ?? undefined,
@@ -1076,9 +1092,7 @@ const syncLocation = () => {
     filters: filters.value,
     category: errorFilter.value.category, statusCode: errorFilter.value.status_code,
   })
-  if (isPrism.value) {
-    if (selectedPreset.value) query.range = selectedPreset.value
-  }
+  if (selectedPreset.value) query.range = selectedPreset.value
   if (route?.query.appearance === 'classic' || route?.query.appearance === 'prism') query.appearance = route.query.appearance
   const location = { path: '/usage', query, hash: route?.hash }
   const target = router.resolve(location)
@@ -1105,18 +1119,20 @@ const restoreRequestDetail = async (id?: number) => {
 const restoreLocation = () => {
   const query = route?.query ?? {}
   const view = usageViewForQuery(query, isPrism.value)
-  const chartRoute = isPrism.value && view === 'analysis'
-  const preset = usagePresets.find(item => item === query.range) ?? (chartRoute ? '7days' : 'last24Hours')
-  const range = isPrism.value ? getDatePresetRange(preset)! : defaultRange
-  const state = parseUsageLocation(query, { ...range, pageSize: 50 })
+  const fallback = isPrism.value && view === 'analysis' ? '7days' : 'last24Hours'
+  const state = parseUsageLocation(query, { ...getDatePresetRange(fallback)!, pageSize: 50 })
+  // Only explicit presets roll forward. Fixed drill-downs and custom ranges have no range marker.
+  const preset = typeof query.range === 'string' ? query.range : ''
+  const range = getDatePresetRange(preset)
   usageView.value = view
   activeTab.value = usageView.value === 'analysis' ? 'usage' : state.tab === 'api' ? 'api' : state.tab === 'errors' && errorViewEnabled.value ? 'errors' : 'usage'
   void restoreRequestDetail(state.usageId)
-  startDate.value = state.start
-  endDate.value = state.end
-  selectedPreset.value = state.customRange ? isPrism.value && query.range === preset ? preset : null : preset
-  granularity.value = state.granularity ?? getGranularityForRange(state.start, state.end)
-  filters.value = {...state.filters, start_date: state.start, end_date: state.end}
+  startDate.value = range?.start ?? state.start
+  endDate.value = range?.end ?? state.end
+  selectedPreset.value = range ? preset : state.customRange ? null : fallback
+  viewerTimezone.value = browserTimezone()
+  granularity.value = state.granularity ?? getGranularityForRange(startDate.value, endDate.value)
+  filters.value = state.filters
   errorFilter.value = { category: state.category, status_code: state.statusCode }
   refreshModelOptions([])
   sortState.sort_by = state.sortBy

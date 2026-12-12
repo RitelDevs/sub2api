@@ -586,6 +586,7 @@ export default {
     billed: '計費',
     noRecords: '未找到使用記錄，請嘗試調整篩選條件。',
     statsUnavailable: '用量統計暫不可用',
+    modelOptionsUnavailable: '模型列表載入失敗',
     failedToLoad: '載入使用記錄失敗',
     noDataToExport: '沒有可導出的數據',
     exportSuccess: '使用數據導出成功',

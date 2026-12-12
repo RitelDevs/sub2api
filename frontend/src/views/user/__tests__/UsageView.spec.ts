@@ -29,6 +29,7 @@ const {
   getDashboardSnapshotV2,
   listMyErrorRequests,
   list,
+  getKey,
   getAvailable,
   showError,
   showWarning,
@@ -42,6 +43,7 @@ const {
   getDashboardSnapshotV2: vi.fn(),
   listMyErrorRequests: vi.fn(),
   list: vi.fn(),
+  getKey: vi.fn(),
   getAvailable: vi.fn(),
   showError: vi.fn(),
   showWarning: vi.fn(),
@@ -107,6 +109,7 @@ vi.mock('@/api', () => ({
   },
   keysAPI: {
     list,
+    getById: getKey,
   },
   userGroupsAPI: {
     getAvailable,
@@ -225,6 +228,7 @@ describe('user UsageView', () => {
     getDashboardSnapshotV2.mockReset()
     listMyErrorRequests.mockReset()
     list.mockReset()
+    getKey.mockReset().mockImplementation(async (id: number) => ({ id, name: id === 1 ? 'demo-key' : `key-${id}` }))
     getAvailable.mockReset()
     showError.mockReset()
     showWarning.mockReset()
@@ -353,6 +357,7 @@ describe('user UsageView', () => {
       expect(getDashboardSnapshotV2).not.toHaveBeenCalled()
       expect(getDashboardModels).not.toHaveBeenCalled()
       expect(list).not.toHaveBeenCalled()
+      expect(getKey).not.toHaveBeenCalled()
       expect(getAvailable).not.toHaveBeenCalled()
 
       const details = wrapper.get('details.usage-filters')
@@ -375,6 +380,7 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 2 }), expect.anything())
       expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(getKey).not.toHaveBeenCalled()
       getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'second-key-model' }] })
       await toggle(true)
       expect(getDashboardModels).toHaveBeenCalledTimes(2)
@@ -648,6 +654,36 @@ describe('user UsageView', () => {
     }
   })
 
+  it('discards a late key name after navigation and uses the full list once expanded', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?key=2')
+    const pending = pendingPage()
+    getKey.mockReturnValueOnce(pending.promise.then(() => ({ id: 2, name: 'old-key' })))
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(getKey).toHaveBeenCalledWith(2, signalConfig)
+      expect(wrapper.get('summary small').text()).toBe('#2')
+      await router.push('/usage?view=records&api_key_id=1')
+      await flushPromises()
+      expect(getKey.mock.calls[0][1].signal.aborted).toBe(true)
+      pending.resolve({ items: [], total: 0 })
+      await flushPromises()
+      expect(wrapper.get('summary small').text()).toBe('demo-key')
+      expect(list).not.toHaveBeenCalled()
+
+      list.mockResolvedValueOnce({ items: [{ id: 1, name: 'renamed' }, { id: 2, name: 'other' }], pages: 1 })
+      const panel = wrapper.get('details.usage-filters')
+      panel.element.setAttribute('open', '')
+      await panel.trigger('toggle')
+      await flushPromises()
+      expect(panel.get('summary small').text()).toBe('renamed')
+      expect(wrapper.findAllComponents(Select)[0].props('options')).toHaveLength(3)
+      expect(list).toHaveBeenCalledOnce()
+      expect(getKey).toHaveBeenCalledTimes(2)
+    } finally { wrapper.unmount() }
+  })
+
   it('keeps API keys available when groups fail and retries only the missing options', async () => {
     getAvailable.mockRejectedValueOnce(new Error('groups unavailable'))
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
@@ -657,6 +693,8 @@ describe('user UsageView', () => {
       await flushPromises()
       const filters = wrapper.get('details.usage-filters')
       expect(filters.get('summary').text()).toContain('demo-key')
+      expect(getKey).toHaveBeenCalledWith(1, signalConfig)
+      expect(list).not.toHaveBeenCalled()
       expect(getAvailable).not.toHaveBeenCalled()
       filters.element.setAttribute('open', '')
       await vi.waitFor(() => expect(filters.find('[role="alert"]').exists()).toBe(true))
@@ -670,6 +708,26 @@ describe('user UsageView', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('retries only failed model choices while keeping the current records visible', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    getDashboardModels.mockRejectedValueOnce(new Error('models unavailable'))
+    const wrapper = mountUsageView()
+    try {
+      await flushPromises()
+      const model = wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Model')!
+      const alert = wrapper.get('.usage-filters [role="alert"]')
+      expect(alert.text()).toContain('usage.modelOptionsUnavailable')
+      expect(model.props('disabled')).toBe(true)
+      expect(wrapper.getComponent(UsageTable).props('data')).toEqual([usageLog])
+      await alert.get('button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.usage-filters [role="alert"]').exists()).toBe(false)
+      expect(model.props('options')).toContainEqual({ value: usageLog.model, label: usageLog.model })
+      expect(getDashboardModels).toHaveBeenCalledTimes(2)
+      for (const request of [query, list, getAvailable]) expect(request).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
   })
 
   it.each(['classic', 'prism'])('refreshes the visible %s aggregates when returning from the error tab', async appearance => {

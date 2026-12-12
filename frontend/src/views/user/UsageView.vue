@@ -11,7 +11,7 @@
         <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div v-if="filterFailures.length" class="flex flex-wrap items-center gap-2 text-sm" role="alert">
           <span v-for="message in filterFailures" :key="message">{{ message }}</span>
-          <button type="button" class="btn btn-secondary" @click="syncFilterOptions">{{ t('common.retry') }}</button>
+          <button type="button" class="btn btn-secondary" @click="retryFilterOptions">{{ t('common.retry') }}</button>
         </div>
         <div class="filter-controls usage-filter-controls">
           <div class="usage-date-filter">
@@ -28,7 +28,7 @@
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('usage.errors.keyName') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('usage.errors.keyName')" v-model="filters.api_key_id"
-                :placeholder="filters.api_key_id ? `#${filters.api_key_id}` : t('usage.errors.allKeys')" :options="errorKeyOptions" @change="applyErrorFilters" />
+                :placeholder="keyLabel || t('usage.errors.allKeys')" :options="apiKeyOptions" @change="applyErrorFilters" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('usage.errors.model') }}</label>
@@ -55,12 +55,13 @@
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('usage.apiKeyFilter')" v-model="filters.api_key_id"
-                :placeholder="filters.api_key_id ? `#${filters.api_key_id}` : t('usage.allApiKeys')" :options="apiKeyOptions" @change="applyFilters" />
+                :placeholder="keyLabel || t('usage.allApiKeys')" :options="apiKeyOptions" @change="applyFilters" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('usage.model') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" v-model="filters.model"
-                :placeholder="filters.model || t('admin.usage.allModels')" :options="modelOptions" searchable @change="applyFilters" />
+                :placeholder="filters.model || t('admin.usage.allModels')" :options="modelOptions" searchable
+                :disabled="modelFilterFailed && !modelOptionValues.length" @change="applyFilters" />
             </div>
 
             <div class="usage-filter-field">
@@ -388,11 +389,6 @@ const errorFilter = ref<{ category: string; status_code: number | null }>({
   status_code: null,
 })
 
-const errorKeyOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('usage.errors.allKeys') },
-  ...apiKeys.value.map((k) => ({ value: k.id, label: k.name })),
-])
-
 // 模型候选取自当前已加载错误中出现过的模型；creatable 允许输入任意片段做后端模糊。
 const errorModelOptions = computed<SelectOption[]>(() => {
   const seen = new Set<string>()
@@ -485,14 +481,21 @@ const billingModeOptions = computed<SelectOption[]>(() => [
   { value: 'video', label: t('admin.usage.billingModeVideo') },
 ])
 
-const apiKeys = ref<ApiKey[]>([])
+const apiKeys = shallowRef<SelectOption[]>([])
+const summaryKey = shallowRef<Pick<ApiKey, 'id' | 'name'>>()
 const groups = ref<Group[]>([])
 const modelOptionValues = ref<string[]>([])
 
 const apiKeyOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('usage.allApiKeys') },
-  ...apiKeys.value.map((key) => ({ value: key.id, label: key.name })),
+  { value: null, label: t(activeTab.value === 'errors' ? 'usage.errors.allKeys' : 'usage.allApiKeys') },
+  ...apiKeys.value,
 ])
+const keyLabel = computed(() => {
+  const id = filters.value.api_key_id
+  if (!id) return ''
+  if (summaryKey.value?.id === id) return summaryKey.value.name
+  return apiKeys.value.find(key => key.value === id)?.label || `#${id}`
+})
 const groupOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('admin.usage.allGroups') },
   ...groups.value.map((group) => ({ value: group.id, label: group.name })),
@@ -503,7 +506,7 @@ const modelOptions = computed<SelectOption[]>(() => [
 ])
 
 const prismScope = computed(() => [
-  filters.value.api_key_id && (apiKeys.value.find(key => key.id === filters.value.api_key_id)?.name || `#${filters.value.api_key_id}`),
+  keyLabel.value,
   filters.value.model,
   activeTab.value === 'usage' && filters.value.group_id && (groups.value.find(group => group.id === filters.value.group_id)?.name || `#${filters.value.group_id}`),
 ].filter(Boolean).join(' · '))
@@ -983,59 +986,76 @@ const resetCurrentColumns = () =>
   activeTab.value === 'errors' ? resetErrColumns() : resetColumns()
 
 type FilterSource = 'keys' | 'groups'
-// A null entry marks a completed source, including an empty result.
-const filterRequests = new Map<FilterSource, AbortController | null>()
+type FilterScope = 'all' | number
+const filterRequests = new Map<FilterSource, { scope: FilterScope; controller?: AbortController }>()
 const filterErrors = reactive(new Set<FilterSource>())
+const modelFilterFailed = computed(() => usageView.value === 'records' && activeTab.value === 'usage' && analyticsErrors.has('models'))
 const filterFailures = computed(() => [
   filterErrors.has('keys') && t('keys.failedToLoad'),
   activeTab.value === 'usage' && filterErrors.has('groups') && t('admin.groups.failedToLoad'),
+  modelFilterFailed.value && t('usage.modelOptionsUnavailable'),
 ].filter((message): message is string => !!message))
 
 const loadApiKeys = async (signal: AbortSignal) => {
+  const option = (key: ApiKey) => ({ value: key.id, label: key.name })
   const firstPage = await keysAPI.list(1, 100, undefined, { signal })
-  const keys = [...firstPage.items]
+  const keys = firstPage.items.map(option)
   for (let page = 2; !signal.aborted && page <= firstPage.pages && keys.length > 0; page++) {
     const response = await keysAPI.list(page, 100, undefined, { signal })
     if (response.items.length === 0) break
-    keys.push(...response.items)
+    keys.push(...response.items.map(option))
   }
   return keys
 }
 
 async function syncFilterSource<T>(
-  source: FilterSource, needed: boolean, request: (signal: AbortSignal) => Promise<T>, apply: (data: T) => void,
+  source: FilterSource, scope: FilterScope | undefined, request: (signal: AbortSignal) => Promise<T>, apply: (data: T) => void,
 ) {
-  const pending = filterRequests.get(source)
-  if (!needed && pending) {
-    pending.abort()
-    filterRequests.delete(source)
-  }
-  if (!needed || filterRequests.has(source)) return
-  const controller = new AbortController()
-  filterRequests.set(source, controller)
+  const current = filterRequests.get(source)
+  // A completed list covers every selection, including a deleted key or an empty list.
+  if (current?.scope === scope || (current?.scope === 'all' && !current.controller)) return
+  current?.controller?.abort()
+  filterRequests.delete(source)
   filterErrors.delete(source)
+  if (scope === undefined) return
+  const controller = new AbortController()
+  filterRequests.set(source, { scope, controller })
   try {
     const data = await request(controller.signal)
     if (controller.signal.aborted) return
     apply(data)
-    filterRequests.set(source, null)
+    filterRequests.set(source, { scope })
   } catch {
     if (controller.signal.aborted) return
     filterRequests.delete(source)
-    filterErrors.add(source)
+    if (scope === 'all') filterErrors.add(source)
   }
 }
 
 function syncFilterOptions() {
-  // A collapsed summary still displays the selected key and group names.
   const expanded = !isPrism.value || filtersOpen
+  const id = filters.value.api_key_id
+  if (!expanded && id && summaryKey.value?.id !== id) {
+    void syncFilterSource('keys', id, signal => keysAPI.getById(id, { signal }), key => {
+      summaryKey.value = { id: key.id, name: key.name }
+    })
+  } else {
+    void syncFilterSource('keys', expanded ? 'all' : undefined, loadApiKeys, options => {
+      apiKeys.value = options
+      summaryKey.value = undefined
+    })
+  }
   const needsGroups = activeTab.value === 'usage' && (expanded || !!filters.value.group_id)
-  void syncFilterSource('keys', expanded || !!filters.value.api_key_id, loadApiKeys, data => { apiKeys.value = data })
-  void syncFilterSource('groups', needsGroups, userGroupsAPI.getAvailable, data => { groups.value = data })
+  void syncFilterSource('groups', needsGroups ? 'all' : undefined, userGroupsAPI.getAvailable, data => { groups.value = data })
+}
+
+function retryFilterOptions() {
+  if (filterErrors.size) syncFilterOptions()
+  if (modelFilterFailed.value) void loadModelStats()
 }
 
 function cancelFilterOptions() {
-  for (const controller of filterRequests.values()) controller?.abort()
+  for (const request of filterRequests.values()) request.controller?.abort()
   filterRequests.clear()
   filterErrors.clear()
 }

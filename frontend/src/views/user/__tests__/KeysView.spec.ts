@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
-import { nextTick, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { createPinia } from 'pinia'
 
 import type { ApiKey, ApiKeyConcurrencySnapshot, Group } from '@/types'
@@ -313,11 +313,6 @@ const mountView = async (renderConnection = false, realDatePicker = false) => {
         BulkEditKeysModal: true,
         ApiKeyModelPolicyDialog: true,
         EndpointPopover: true,
-        GroupBadge: {
-          name: 'GroupBadge',
-          props: ['name', 'rateMultiplier', 'userRateMultiplier'],
-          template: '<span>{{ name }} {{ userRateMultiplier ?? rateMultiplier }}x</span>',
-        },
         GroupOptionItem: true,
         Teleport: true,
       },
@@ -519,11 +514,13 @@ describe('user KeysView column settings', () => {
     expect(listKeys.mock.calls.map(call => call[2].search)).toEqual([undefined, 'test'])
   })
 
-  it('opens the real create form from the overview link and removes only its action query', async () => {
-    routeState.query = { create: '1', preserved: 'yes' }
+  it.each(['prism', 'classic'])('loads pricing once when opening the %s create form from the overview link', async (appearance) => {
+    routeState.query = { appearance, create: '1', preserved: 'yes' }
     const wrapper = await mountView()
     expect(wrapper.find('#key-form').exists()).toBe(true)
-    expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { preserved: 'yes' } })
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { appearance, preserved: 'yes' } })
+    expect(getAvailableGroups).toHaveBeenCalledOnce()
+    expect(getUserGroupRates).toHaveBeenCalledOnce()
     expect(createKey).not.toHaveBeenCalled()
   })
 
@@ -1946,9 +1943,9 @@ describe('user KeysView column settings', () => {
       rate_multiplier: 0.3, subscription_type: 'standard',
     } as Group
 
-    const formOption = (wrapper: VueWrapper) => wrapper
+    const formBadge = (wrapper: VueWrapper) => wrapper
       .getComponent('[data-testid="key-form-group"]').props('options')
-      .find((option: { value: number }) => option.value === group.id)
+      .find((option: { value: number }) => option.value === group.id).badge
 
     beforeEach(() => {
       setKeys({ ...createApiKey(), group_id: group.id, group })
@@ -1956,15 +1953,95 @@ describe('user KeysView column settings', () => {
       getUserGroupRates.mockResolvedValue({ 42: 1.3 })
     })
 
+    it('keeps the group name without quoting a default rate while personal pricing is unknown', async () => {
+      const rates = deferred<Record<number, number>>()
+      getUserGroupRates.mockReturnValueOnce(rates.promise)
+      const wrapper = await mountView()
+      const badge = wrapper.getComponent({ name: 'GroupBadge' })
+      expect(badge.text()).toBe(group.name)
+
+      rates.reject(new Error('Offline'))
+      await flushPromises()
+      expect(badge.text()).toBe(group.name)
+      expect(showError).toHaveBeenCalledWith('Unable to load groups and rates. Try again.')
+
+      getUserGroupRates.mockResolvedValue({ 42: 0 })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('0x')
+    })
+
+    it('uses the key’s group name in the directory and loads pricing on entering each management view', async () => {
+      routeState.query = reactive({ appearance: 'prism' })
+      const wrapper = await mountView()
+      expect(wrapper.get('.kw-row-group').text()).toContain(group.name)
+      expect(wrapper.get('.kw-metadata').text()).toContain(group.name)
+      expect(getAvailableGroups).not.toHaveBeenCalled()
+      expect(getUserGroupRates).not.toHaveBeenCalled()
+
+      await wrapper.get('.kw-mode').trigger('click')
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('1.3x')
+      expect(wrapper.getComponent({ name: 'Select' }).props('options')).toContainEqual({ value: 42, label: group.name })
+      await wrapper.get('.kw-mode').trigger('click')
+      expect(getUserGroupRates).toHaveBeenCalledOnce()
+
+      getUserGroupRates.mockResolvedValue({ 42: 0 })
+      routeState.query.appearance = 'classic'
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('0x')
+      expect(getAvailableGroups).toHaveBeenCalledTimes(2)
+      expect(getUserGroupRates).toHaveBeenCalledTimes(2)
+      expect(listKeys).toHaveBeenCalledOnce()
+      expect(getDashboardApiKeysUsage).toHaveBeenCalledOnce()
+    })
+
+    it('retries pricing in a new key form without losing the draft or reloading keys', async () => {
+      routeState.query = {}
+      const wrapper = await mountView()
+      const rates = deferred<Record<number, number>>()
+      getUserGroupRates.mockReturnValueOnce(rates.promise)
+      await getButtonByText(wrapper, 'Create key').trigger('click')
+      await wrapper.get('[data-testid="key-form-name"]').setValue('Draft')
+      expect(wrapper.get('[data-testid="key-form-provider"]').text()).toContain('common.loading')
+      rates.reject(new Error('Offline'))
+      await flushPromises()
+      expect(wrapper.get('#key-form [role="alert"]').text()).toContain('Unable to load groups and rates. Try again.')
+      expect(showError).not.toHaveBeenCalled()
+      await wrapper.get('[data-test="retry-group-pricing"]').trigger('click')
+      await flushPromises()
+      expect(formBadge(wrapper)).toMatchObject({ rateMultiplier: 0.3, userRateMultiplier: 1.3 })
+      expect(wrapper.get<HTMLInputElement>('[data-testid="key-form-name"]').element.value).toBe('Draft')
+      expect(getUserGroupRates).toHaveBeenCalledTimes(2)
+      expect(listKeys).toHaveBeenCalledOnce()
+    })
+
+    it.each(['close', 'unmount'])('ignores late pricing errors after %s of the workbench editor', async (action) => {
+      routeState.query = {}
+      const wrapper = await mountView()
+      const rates = deferred<Record<number, number>>()
+      getUserGroupRates.mockReturnValueOnce(rates.promise)
+      await getButtonByText(wrapper, 'Edit').trigger('click')
+      expect(getUserGroupRates).toHaveBeenCalledOnce()
+      expect(wrapper.getComponent('[data-testid="key-form-group"]').props('modelValue')).toBe(group.id)
+      if (action === 'close') await wrapper.get('[data-test="close-dialog"]').trigger('click')
+      else wrapper.unmount()
+      rates.reject(new Error('Offline'))
+      await flushPromises()
+      expect(showError).not.toHaveBeenCalled()
+    })
+
     it.each([0.5, 0, null])('refreshes the row after an override changes to %s', async (rate) => {
       const wrapper = await mountView()
       expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('1.3x')
+      getAvailableGroups.mockResolvedValue([{ ...group, rate_multiplier: 0.4 }])
       getUserGroupRates.mockResolvedValue(rate === null ? {} : { 42: rate })
 
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
 
-      expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain(`${rate ?? 0.3}x`)
+      const badge = wrapper.getComponent({ name: 'GroupBadge' })
+      expect(badge.text()).toBe(`${group.name}0.4x${rate === null ? '' : `${rate}x`}`)
       expect(getAvailableGroups).toHaveBeenCalledTimes(2)
     })
 
@@ -1976,7 +2053,7 @@ describe('user KeysView column settings', () => {
       await getButtonByText(wrapper, mode === 'create' ? 'Create API Key' : 'common.edit').trigger('click')
       await flushPromises()
 
-      expect(formOption(wrapper)).toMatchObject({ rate: 0.4, userRate: 0.5 })
+      expect(formBadge(wrapper)).toMatchObject({ rateMultiplier: 0.4, userRateMultiplier: 0.5 })
       expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('0.5x')
       expect(getUserGroupRates).toHaveBeenCalledTimes(2)
     })
@@ -2022,7 +2099,7 @@ describe('user KeysView column settings', () => {
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
 
-      expect(showError).toHaveBeenCalledWith('keys.failedToLoad')
+      expect(showError).toHaveBeenCalledWith('Unable to load groups and rates. Try again.')
       expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('1.3x')
       getUserGroupRates.mockResolvedValue({ 42: 0.5 })
       await wrapper.get('button[title="Refresh"]').trigger('click')
@@ -2042,7 +2119,7 @@ describe('user KeysView column settings', () => {
       olderRates.resolve({ 42: 1.3 })
       await flushPromises()
 
-      expect(formOption(wrapper)).toMatchObject({ userRate: 0.5 })
+      expect(formBadge(wrapper)).toMatchObject({ userRateMultiplier: 0.5 })
       expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('0.5x')
     })
   })

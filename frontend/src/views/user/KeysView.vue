@@ -15,7 +15,7 @@
       @create="showCreateModal = true" @toggle-advanced="toggleManagement">
       <template #notices><UserKeyRiskNotices :hide-when-empty="!fullManagement" /></template>
     </KeyWorkbench>
-    <TablePageLayout v-if="!appearance || fullManagement" open>
+    <TablePageLayout v-if="managementVisible" open>
       <template #filters>
         <div class="keys-filters flex flex-col gap-3">
           <UserKeyRiskNotices v-if="!appearance" />
@@ -33,6 +33,7 @@
               :aria-label="t('keys.group')"
               class="w-40"
               :options="groupFilterOptions"
+              :loading="groupPricingLoading"
               @update:model-value="onGroupFilterChange"
             />
             </label>
@@ -328,18 +329,11 @@
 
           <template #details-extra="{ row }">
             <div class="keys-extra-details">
-              <section><AppHeading variant="subsection" as="h3">{{ t('keys.group') }}</AppHeading><GroupBadge
-                  v-if="row.group"
-                  :name="row.group.name"
-                  :platform="row.group.platform"
-                  :subscription-type="row.group.subscription_type"
-                  :rate-multiplier="row.group.rate_multiplier"
-                  :user-rate-multiplier="userGroupRates[row.group.id]"
-                  :peak-rate-enabled="row.group.peak_rate_enabled"
-                  :peak-start="row.group.peak_start"
-                  :peak-end="row.group.peak_end"
-                  :peak-rate-multiplier="row.group.peak_rate_multiplier"
-                /><div v-if="(row.group_ids?.length ?? 0) > 1" class="keys-extra-groups">{{ (row.group_ids ?? []).map((id: number) => groups.find(group => group.id === id)?.name || '#' + id).join(' · ') }}</div></section>
+              <section>
+                <AppHeading variant="subsection" as="h3">{{ t('keys.group') }}</AppHeading>
+                <GroupBadge v-if="row.group" v-bind="keyGroupBadge(row.group)" />
+                <div v-if="(row.group_ids?.length ?? 0) > 1" class="keys-extra-groups">{{ (row.group_ids ?? []).map((id: number) => groups.find(group => group.id === id)?.name || '#' + id).join(' · ') }}</div>
+              </section>
               <section><AppHeading variant="subsection" as="h3">{{ t('keys.usage') }}</AppHeading>
                 <dl class="keys-usage-details">
                   <div>
@@ -387,7 +381,7 @@
 
     <!-- Create/Edit Modal -->
     <BaseDialog
-      :show="showCreateModal || showEditModal"
+      :show="keyFormVisible"
       :title="showEditModal ? t('keys.editKey') : t('keys.createKey')"
       width="normal"
       @close="closeModals"
@@ -448,8 +442,8 @@
               </span>
             </label>
           </div>
-          <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400" aria-live="polite">
-            {{ groups.length === 0 ? t('common.noGroupsAvailable') : t(`keys.providerHints.${createProvider}`) }}
+          <p v-if="groupPricing || groupPricingLoading" class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400" aria-live="polite">
+            {{ groups.length ? t(`keys.providerHints.${createProvider}`) : t(groupPricingLoading ? 'common.loading' : 'common.noGroupsAvailable') }}
           </p>
         </fieldset>
 
@@ -462,45 +456,34 @@
             :aria-label="t('keys.groupLabel')"
             v-model="formData.group_id"
             :options="formGroupOptions"
+            :loading="groupPricingLoading"
             :placeholder="t('keys.selectGroup')"
-            :empty-text="t('common.noGroupsAvailable')"
+            :empty-text="groupPricing ? t('common.noGroupsAvailable') : workbenchCopy.pricingError"
             :searchable="true"
             :search-placeholder="t('keys.searchGroup')"
             data-testid="key-form-group"
           >
             <template #selected="{ option }">
-              <GroupBadge
-                v-if="option"
-                :name="(option as unknown as GroupOption).label"
-                :platform="(option as unknown as GroupOption).platform"
-                :subscription-type="(option as unknown as GroupOption).subscriptionType"
-                :rate-multiplier="(option as unknown as GroupOption).rate"
-                :user-rate-multiplier="(option as unknown as GroupOption).userRate"
-                :peak-rate-enabled="(option as unknown as GroupOption).peakRateEnabled"
-                :peak-start="(option as unknown as GroupOption).peakStart"
-                :peak-end="(option as unknown as GroupOption).peakEnd"
-                :peak-rate-multiplier="(option as unknown as GroupOption).peakRateMultiplier"
-              />
-              <span v-else class="text-gray-400">{{ t('keys.selectGroup') }}</span>
+              <GroupBadge v-if="option" v-bind="(option as GroupOption).badge" />
+              <span v-else-if="showEditModal && selectedKey?.group && selectedKey.group_id === formData.group_id">{{ selectedKey.group.name }}</span>
+              <span v-else class="text-gray-400">{{ t(groupPricingLoading ? 'common.loading' : 'keys.selectGroup') }}</span>
             </template>
             <template #option="{ option, selected }">
               <GroupOptionItem
-                :name="(option as unknown as GroupOption).label"
-                :platform="(option as unknown as GroupOption).platform"
-                :subscription-type="(option as unknown as GroupOption).subscriptionType"
-                :rate-multiplier="(option as unknown as GroupOption).rate"
-                :user-rate-multiplier="(option as unknown as GroupOption).userRate"
-                :peak-rate-enabled="(option as unknown as GroupOption).peakRateEnabled"
-                :peak-start="(option as unknown as GroupOption).peakStart"
-                :peak-end="(option as unknown as GroupOption).peakEnd"
-                :peak-rate-multiplier="(option as unknown as GroupOption).peakRateMultiplier"
-                :description="(option as unknown as GroupOption).description"
+                v-bind="(option as GroupOption).badge"
+                :description="(option as GroupOption).description"
                 :selected="selected"
               />
             </template>
           </Select>
+          <div v-if="!groupPricing && !groupPricingLoading" role="alert" class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            {{ workbenchCopy.pricingError }}
+            <button type="button" class="btn btn-secondary btn-sm" data-test="retry-group-pricing" @click="loadGroupPricing">
+              <Icon name="refresh" size="sm" aria-hidden="true" />{{ t('common.retry') }}
+            </button>
+          </div>
           <KeyAdditionalGroups
-            v-if="!publicSettingsLoading && multiGroupEnabled"
+            v-if="!publicSettingsLoading && multiGroupEnabled && groupPricing"
             v-model="formData.group_ids"
             :groups="groups"
             :primary-group-id="formData.group_id"
@@ -1114,15 +1097,7 @@
             :title="option.description || undefined"
           >
             <GroupOptionItem
-              :name="option.label"
-              :platform="option.platform"
-              :subscription-type="option.subscriptionType"
-              :rate-multiplier="option.rate"
-              :user-rate-multiplier="option.userRate"
-              :peak-rate-enabled="option.peakRateEnabled"
-              :peak-start="option.peakStart"
-              :peak-end="option.peakEnd"
-              :peak-rate-multiplier="option.peakRateMultiplier"
+              v-bind="option.badge"
               :description="option.description"
               :selected="
                 selectedKeyForGroup?.group_id === option.value ||
@@ -1132,7 +1107,7 @@
           </button>
           <!-- Empty state when search has no results -->
           <div v-if="filteredGroupOptions.length === 0" class="py-4 text-center text-sm text-gray-400 dark:text-gray-500">
-            {{ t('keys.noGroupFound') }}
+            {{ groupPricingLoading ? t('common.loading') : groupPricing ? t('keys.noGroupFound') : workbenchCopy.pricingError }}
           </div>
         </div>
       </div>
@@ -1176,6 +1151,7 @@ const route = useRoute()
 const router = useRouter()
 const appearance = useConsoleDirection(route)
 const fullManagement = ref(false)
+const managementVisible = computed(() => !appearance.value || fullManagement.value)
 const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -1202,7 +1178,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 	import GroupBadge from '@/components/common/GroupBadge.vue'
 import KeyAdditionalGroups from '@/components/keys/KeyAdditionalGroups.vue'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
-	import type { ApiKey, ApiKeyConcurrencySnapshot, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
+	import type { ApiKey, ApiKeyConcurrencySnapshot, Group, PublicSettings, UpdateApiKeyRequest } from '@/types'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime, formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
@@ -1213,20 +1189,6 @@ import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import { isCodexQuickConfigPlatform } from '@/utils/codexQuickConfig'
 import { formatLocalMinute, parseLocalMinute } from '@/utils/dateRange'
-
-interface GroupOption {
-  value: number
-  label: string
-  description: string | null
-  rate: number
-  userRate: number | null
-  peakRateEnabled: boolean
-  peakStart: string
-  peakEnd: string
-  peakRateMultiplier: number
-  subscriptionType: SubscriptionType
-  platform: GroupPlatform
-}
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -1294,7 +1256,9 @@ const handleBulkUpdated = (succeededIds: number[]) => {
   loadApiKeys()
 }
 
-const groups = ref<Group[]>([])
+const groupPricing = ref<{ groups: Group[]; rates: Record<number, number> }>()
+const groups = computed(() => groupPricing.value?.groups ?? [])
+const userGroupRates = computed(() => groupPricing.value?.rates ?? {})
 const submitting = ref(false)
 const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
@@ -1326,7 +1290,6 @@ const onUsageDateRangeChange = (range: { startDate: string; endDate: string; pre
   selectedIds.value = []
   void resetApiKeys()
 }
-const userGroupRates = ref<Record<number, number>>({})
 
 // Policy and counts always belong to one completed refresh, never to editable key data.
 const concurrencyState = ref<{
@@ -1373,7 +1336,7 @@ const stopConcurrencyRefresh = () => {
 }
 
 const refreshConcurrency = async () => {
-  if (disposed || document.hidden || !needsConcurrency.value || !concurrencyPageReady || concurrencyController) return
+  if (disposed || document.hidden || !needsManagementData.value || !concurrencyPageReady || concurrencyController) return
   const controller = new AbortController()
   concurrencyController = controller
   const generation = concurrencyGeneration
@@ -1404,7 +1367,7 @@ const refreshConcurrency = async () => {
     }
   } finally {
     concurrencyController = null
-    if (!disposed && !document.hidden && needsConcurrency.value && concurrencyPageReady) {
+    if (!disposed && !document.hidden && needsManagementData.value && concurrencyPageReady) {
       if (generation !== concurrencyGeneration) void refreshConcurrency()
       else concurrencyTimer = setTimeout(refreshConcurrency, 5000)
     }
@@ -1429,8 +1392,9 @@ const filterGroupId = ref<string | number>('')
 
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
-const needsConcurrency = computed(() => !appearance.value || fullManagement.value || showCreateModal.value || showEditModal.value)
-watch(needsConcurrency, handleConcurrencyVisibility)
+const keyFormVisible = computed(() => showCreateModal.value || showEditModal.value)
+const needsManagementData = computed(() => managementVisible.value || keyFormVisible.value)
+watch(needsManagementData, handleConcurrencyVisibility)
 const showModelPolicy = ref(false)
 const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
@@ -1578,22 +1542,31 @@ const onStatusFilterChange = (value: string | number | boolean | null) => {
   onFilterChange()
 }
 
-// Convert groups to Select options format with rate multiplier and subscription type
 const groupOptions = computed(() =>
   groups.value.map((group) => ({
     value: group.id,
     label: group.name,
     description: group.description,
-    rate: group.rate_multiplier,
-    userRate: userGroupRates.value[group.id] ?? null,
-    peakRateEnabled: group.peak_rate_enabled,
-    peakStart: group.peak_start,
-    peakEnd: group.peak_end,
-    peakRateMultiplier: group.peak_rate_multiplier,
-    subscriptionType: group.subscription_type,
-    platform: group.platform
+    badge: {
+      name: group.name,
+      platform: group.platform,
+      subscriptionType: group.subscription_type,
+      rateMultiplier: group.rate_multiplier,
+      userRateMultiplier: userGroupRates.value[group.id] ?? null,
+      peakRateEnabled: group.peak_rate_enabled,
+      peakStart: group.peak_start,
+      peakEnd: group.peak_end,
+      peakRateMultiplier: group.peak_rate_multiplier
+    }
   }))
 )
+type GroupOption = (typeof groupOptions.value)[number]
+
+function keyGroupBadge(group: Group) {
+  // The key's embedded group may predate the current pricing or no longer be available.
+  return groupOptions.value.find(option => option.value === group.id)?.badge
+    ?? { name: group.name, platform: group.platform, showRate: false }
+}
 
 const createProvider = ref<KeyGroupProvider>('anthropic')
 const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => ({
@@ -1604,7 +1577,7 @@ const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => 
 
 const formGroupOptions = computed(() => showEditModal.value
   ? groupOptions.value
-  : groupOptions.value.filter((group) => getKeyGroupProvider(group.platform) === createProvider.value)
+  : groupOptions.value.filter(option => getKeyGroupProvider(option.badge.platform) === createProvider.value)
 )
 
 const selectCreateProvider = (provider: KeyGroupProvider) => {
@@ -1874,12 +1847,11 @@ const loadGroupPricing = async () => {
     ])
     if (disposed || generation !== groupPricingGeneration) return
     // Apply both together so a failed refresh cannot mix new defaults with old overrides.
-    groups.value = availableGroups
-    userGroupRates.value = rates
+    groupPricing.value = { groups: availableGroups, rates }
   } catch (error) {
-    if (disposed || generation !== groupPricingGeneration) return
+    if (disposed || generation !== groupPricingGeneration || !needsManagementData.value) return
     console.error('Failed to load group pricing:', error)
-    appStore.showError(t('keys.failedToLoad'))
+    if (!keyFormVisible.value || groupPricing.value) appStore.showError(workbenchCopy.value.pricingError)
   } finally {
     if (generation === groupPricingGeneration) groupPricingLoading.value = false
   }
@@ -1888,10 +1860,6 @@ const loadGroupPricing = async () => {
 const refreshPage = async () => {
   await Promise.all([loadApiKeys(), loadGroupPricing()])
 }
-
-watch([showCreateModal, showEditModal], ([creating, editing]) => {
-  if (creating || editing) void loadGroupPricing()
-})
 
 const loadPublicSettings = async () => {
   try {
@@ -2386,7 +2354,10 @@ function formatResetTime(resetAt: string | null): string {
 onMounted(() => {
   void applyConnectionRoute()
   loadApiKeys()
-  loadGroupPricing()
+  // Resolve direct creation first so the table and its dialog share one initial request.
+  watch([managementVisible, showCreateModal, showEditModal], (visible, previous) => {
+    if (visible.some((open, index) => open && !previous[index])) void loadGroupPricing()
+  }, { immediate: true })
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
   window.addEventListener('resize', updateGroupDropdownPosition)

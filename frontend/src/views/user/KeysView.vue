@@ -178,7 +178,7 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <span v-if="pendingUsageIds.has(row.id)" data-test="usage-pending" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
+            <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
             <span v-else :title="usageStats[row.id] ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">{{ t('keys.today') }} <span class="keys-quota-used" data-testid="key-today-usage">{{ usageStats[row.id] ? '$' + formatDisplayAmount(usageStats[row.id].today_actual_cost, 2) : '—' }}</span></span>
           </template>
 
@@ -1279,7 +1279,8 @@ const submitting = ref(false)
 const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
-const pendingUsageIds = ref(new Set<number>())
+const pendingUsage = ref(new Map<number, symbol>())
+let usageController = new AbortController()
 const defaultUsageEnd = new Date()
 const defaultUsageStart = new Date(defaultUsageEnd)
 defaultUsageStart.setDate(defaultUsageStart.getDate() - 29)
@@ -1630,7 +1631,7 @@ const {
 } = useInfiniteList<ApiKey>({
   pageSize: 50,
   keyOf: key => key.id,
-  fetchPage: async (page, signal) => {
+  fetchPage: async (page, listSignal) => {
     const range = { start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: getBrowserTimeZone() }
     const response = await keysAPI.list(page, 50, {
       search: filterSearch.value || undefined,
@@ -1639,24 +1640,29 @@ const {
       sort_by: sortState.value.sort_by,
       sort_order: sortState.value.sort_order,
       ...(sortState.value.sort_by === 'usage' ? range : {}),
-    }, { signal })
-    if (response.items.length && !signal.aborted) {
+    }, { signal: listSignal })
+    if (response.items.length && !listSignal.aborted) {
+      const { signal } = usageController
       const keyIds = response.items.map(key => key.id)
+      const batch = Symbol()
+      const isCurrent = (id: number) => !signal.aborted && pendingUsage.value.get(id) === batch
       for (const id of keyIds) {
-        pendingUsageIds.value.add(id)
+        pendingUsage.value.set(id, batch)
         delete usageStats.value[id]
       }
       void usageAPI.getDashboardApiKeysUsage(keyIds, {
         signal, ...range
-      }).then(stats => {
-        if (!signal.aborted) usageStats.value = { ...usageStats.value, ...stats.stats }
+      }).then(({ stats }) => {
+        for (const id of keyIds) {
+          if (isCurrent(id) && stats[id]) usageStats.value[id] = stats[id]
+        }
       }).catch(error => {
-        if (!signal.aborted && !isAbortError(error)) {
+        if (!isAbortError(error) && keyIds.some(isCurrent)) {
           console.error('Failed to load usage stats:', error)
           appStore.showError(t('keys.failedToLoadUsage'))
         }
       }).finally(() => {
-        if (!signal.aborted) for (const id of keyIds) pendingUsageIds.value.delete(id)
+        for (const id of keyIds) if (isCurrent(id)) pendingUsage.value.delete(id)
       })
     }
     return response
@@ -1672,11 +1678,16 @@ async function updateKeyList(load: () => Promise<void>) {
   concurrencyPageReady = true
   void refreshConcurrency()
 }
-const loadApiKeys = () => updateKeyList(refreshKeys)
+const reloadKeyList = (load: () => Promise<void>) => {
+  usageController.abort()
+  usageController = new AbortController()
+  pendingUsage.value.clear()
+  return updateKeyList(load)
+}
+const loadApiKeys = () => reloadKeyList(refreshKeys)
 const resetApiKeys = () => {
-  pendingUsageIds.value.clear()
   usageStats.value = {}
-  return updateKeyList(resetKeys)
+  return reloadKeyList(resetKeys)
 }
 const loadMoreKeys = () => updateKeyList(appendKeys)
 const retryKeys = () => updateKeyList(retryKeyPage)
@@ -2277,6 +2288,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   disposed = true
+  usageController.abort()
   ++connectionRouteRequest
   connectionList.cancel()
   stopConcurrencyRefresh()

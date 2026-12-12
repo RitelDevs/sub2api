@@ -2099,6 +2099,85 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
+    it('keeps first-page spending visible when it arrives after a Spectrum append', async () => {
+      routeState.query = {}
+      setKeys(createApiKey())
+      const first = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(first.promise)
+      const wrapper = await mountView()
+      setKeys({ ...createApiKey(), id: 2, name: 'second-key' })
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        2: { api_key_id: 2, today_actual_cost: 0, total_actual_cost: 0 },
+      } })
+      await wrapper.get('.kw-list-foot button').trigger('click')
+      await flushPromises()
+      const amounts = () => wrapper.findAll('.kw-row-spend').map(cell => cell.text())
+      expect(amounts()[1]).toContain('$0.0000')
+
+      first.resolve({ stats: { 1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 12.25 } } })
+      await flushPromises()
+      expect(amounts()[0]).toContain('$0.5000')
+      expect(amounts()[1]).toContain('$0.0000')
+      await wrapper.get('.kw-mode').trigger('click')
+      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
+      expect(wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())).toEqual(['$12.2500', '$0.0000'])
+      expect(getDashboardApiKeysUsage.mock.calls.map(call => call[0])).toEqual([[1], [2]])
+    })
+
+    it('keeps the latest amount for a key repeated across pages without losing its earlier neighbors', async () => {
+      setKeys(createApiKey(), { ...createApiKey(), id: 2, name: 'second-key' })
+      const first = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(first.promise)
+      const wrapper = await mountView()
+      setKeys({ ...createApiKey(), id: 2, name: 'second-key' })
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
+        2: { api_key_id: 2, today_actual_cost: 0, total_actual_cost: 0 },
+      } })
+      await wrapper.get('[data-test="load-more"]').trigger('click')
+      await flushPromises()
+      first.resolve({ stats: {
+        1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 1 },
+        2: { api_key_id: 2, today_actual_cost: 99, total_actual_cost: 99 },
+      } })
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())).toEqual(['$0.50', '$0.00'])
+    })
+
+    it('keeps outstanding amounts during append retry and cancels them on refresh and unmount', async () => {
+      setKeys(createApiKey())
+      const first = deferred<{ stats: Record<string, unknown> }>()
+      const second = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      const wrapper = await mountView()
+      listKeys.mockRejectedValueOnce(new Error('Unavailable'))
+      await wrapper.get('[data-test="load-more"]').trigger('click')
+      await flushPromises()
+      const next = { ...createApiKey(), id: 2, name: 'second-key' }
+      setKeys(next)
+      await wrapper.get('[data-test="retry-page"]').trigger('click')
+      await flushPromises()
+      const signals = getDashboardApiKeysUsage.mock.calls.map(call => call[1].signal as AbortSignal)
+      expect(signals.map(signal => signal.aborted)).toEqual([false, false])
+      expect(wrapper.findAll('[data-test="usage-pending"]')).toHaveLength(2)
+
+      listKeys.mockResolvedValueOnce({ items: [createApiKey(), next], pages: 1, total: 2 })
+      const refreshed = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(refreshed.promise)
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(signals.map(signal => signal.aborted)).toEqual([true, true])
+      first.resolve({ stats: { 1: { api_key_id: 1, today_actual_cost: 99, total_actual_cost: 99 } } })
+      second.reject(new Error('late error'))
+      await flushPromises()
+      expect(wrapper.findAll('[data-test="usage-pending"]')).toHaveLength(2)
+      expect(wrapper.text()).not.toContain('$99.0000')
+      expect(showError).not.toHaveBeenCalledWith('keys.failedToLoadUsage')
+      const refreshSignal = getDashboardApiKeysUsage.mock.lastCall?.[1].signal as AbortSignal
+      expect(refreshSignal.aborted).toBe(false)
+      wrapper.unmount()
+      expect(refreshSignal.aborted).toBe(true)
+    })
+
     it('renders the key list without waiting for slow usage stats', async () => {
       let resolveUsage!: (value: { stats: Record<string, unknown> }) => void
       getDashboardApiKeysUsage.mockReturnValue(new Promise((resolve) => { resolveUsage = resolve }))

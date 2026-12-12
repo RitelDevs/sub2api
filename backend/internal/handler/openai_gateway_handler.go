@@ -5418,6 +5418,14 @@ func (h *OpenAIGatewayHandler) acquireImageGenerationSlot(c *gin.Context, stream
 	if acquired {
 		return release, true
 	}
+	if err := c.Request.Context().Err(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			failoverClientGone(c)
+		} else {
+			h.handleConcurrencyError(c, err, "image", streamStarted)
+		}
+		return nil, false
+	}
 	h.handleStreamingAwareErrorWithCode(c, http.StatusTooManyRequests, "rate_limit_error", gatewayConcurrencyLimitCode, "Image generation concurrency limit exceeded, please retry later", streamStarted, false)
 	return nil, false
 }

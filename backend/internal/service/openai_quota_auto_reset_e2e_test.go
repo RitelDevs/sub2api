@@ -65,7 +65,7 @@ func TestOpenAIQuotaAutoResetDisabledWindowHTTPFlow(t *testing.T) {
 			require.NoError(t, json.Unmarshal(encoded, &savedExtra))
 			account := &Account{
 				ID: 701, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true,
-				Credentials: map[string]any{"chatgpt_account_id": "org-auto-reset-test"}, Extra: savedExtra,
+				Credentials: map[string]any{"access_token": "fake-token", "chatgpt_account_id": "org-auto-reset-test"}, Extra: savedExtra,
 			}
 			repo := &autoResetTestAccountRepo{account: account}
 			paused, decision := shouldAutoPauseOpenAIAccountByQuota(ctx, account)

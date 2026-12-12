@@ -655,7 +655,7 @@ func TestIssue600CompatibilityCyberHitKeepsIdentityOwnership(t *testing.T) {
 								require.Equal(t, newKey, matched, "an explicit switch owns its own cyber block")
 							} else {
 								require.Empty(t, matched, "ambiguous identities cannot acquire an exact thread block")
-								fingerprint := service.CyberRequestFingerprintKey(h.apiKey.ID, frames[1])
+								fingerprint := service.CyberRequestFingerprintKey(h.apiKey.ID, []byte(tc.second))
 								require.NotEmpty(t, fingerprint)
 								matched, err = store.FindCyberSessionBlocked(ctx, []string{fingerprint})
 								require.NoError(t, err)

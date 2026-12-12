@@ -296,12 +296,11 @@ func TestHTTP2NativeRelayCompleteTerminalControls(t *testing.T) {
 			result, err := (&OpenAIGatewayService{cfg: rawChatCompletionsTestConfig()}).handleNativeAnthropicStreamingResponse(context.Background(), resp, c, nativeAnthropicTestAccount(), "model", "model", "model", nil, time.Now())
 			if name == "semantic_error" {
 				require.Error(t, err)
-				require.Contains(t, rec.Body.String(), "context_length_exceeded", "F5 complete native semantic failure must survive a later HTTP2 reset")
+				require.Contains(t, rec.Body.String(), `"type":"stream_failed"`, "F5 complete native semantic failure must sanitize upstream details and survive a later HTTP2 reset")
+				require.Equal(t, 1, strings.Count(rec.Body.String(), "event: error"))
 				marker, ok := GetOpsStreamError(c)
 				require.True(t, ok)
 				require.Nil(t, marker.TransportFailure)
-				require.Equal(t, "context_length_exceeded", marker.Code)
-				assertHTTP2FollowupTerminal(t, rec.Body.String(), "messages", "context_length_exceeded")
 			} else {
 				require.Error(t, err)
 				code, _, reset := OpenAIUpstreamStreamReadErrorDetails(err)

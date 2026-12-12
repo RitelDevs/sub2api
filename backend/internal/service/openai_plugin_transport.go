@@ -179,6 +179,13 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	body []byte,
 ) (result *http.Response, resultErr error) {
 	gateway := s.openaiGatewayService
+	routeGuard := gateway
+	if routeGuard == nil {
+		routeGuard = &OpenAIGatewayService{}
+	}
+	if err := routeGuard.rejectRetiredGatewayRoute(request, account, s.httpUpstream); err != nil {
+		return nil, err
+	}
 	if account.RequireInitialProxy() {
 		if err := account.ValidateInitialProxy(); err != nil {
 			return nil, err

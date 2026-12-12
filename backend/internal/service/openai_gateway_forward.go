@@ -1838,6 +1838,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 			var agentRecoveryErr *OpenAIAgentRecoveryError
 			if err != nil && streamResult != nil && (streamResult.evidence.noReplay || errors.As(err, &agentRecoveryErr)) {
+				if takeOpenAIStreamInvalidEncryptedContent(c) {
+					markInvalidEncryptedContentLineage("http", body, openAIStreamEncryptedRejection(c))
+				}
 				partialEvidence = streamResult.evidence
 				downstreamDeliveryErr = partialEvidence.failure(err)
 				streamResult.agentCompleted = false

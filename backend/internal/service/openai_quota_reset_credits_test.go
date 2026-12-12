@@ -151,6 +151,7 @@ func TestQueryUsageResetCreditCountPrecedence(t *testing.T) {
 				Type:     AccountTypeOAuth,
 				Status:   StatusActive,
 				Credentials: map[string]any{
+					"access_token":       "fake-token",
 					"chatgpt_account_id": "org-parent123",
 				},
 			}

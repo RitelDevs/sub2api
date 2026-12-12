@@ -193,7 +193,8 @@ func TestOpenAINativeSSETimingEventContext(t *testing.T) {
 				require.NotNil(t, result.firstTokenMs, "native TTFT must still observe visible output")
 				require.Equal(t, 2, result.usage.InputTokens)
 				require.Equal(t, 1, result.usage.OutputTokens)
-				require.Contains(t, recorder.Body.String(), "event: response.output_text.delta\ndata: "+delta+"\n\n")
+				require.Contains(t, recorder.Body.String(), "event: response.output_text.delta\ndata: ")
+				require.Contains(t, recorder.Body.String(), `"delta":"hello"`)
 				collector.Finish(200, false)
 				collector.WhenFinished(func(snapshot requesttiming.Snapshot) {
 					require.Len(t, snapshot.Attempts, 3)

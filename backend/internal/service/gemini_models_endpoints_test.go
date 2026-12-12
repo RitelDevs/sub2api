@@ -322,16 +322,22 @@ func TestForwardListModelsWithQuery_ForwardsPaginationParams(t *testing.T) {
 		require.Empty(t, upstream.requests)
 	})
 
-	t.Run("vertex service account ignores AI Studio pagination query", func(t *testing.T) {
+	t.Run("vertex service account ignores AI Studio pageSize and rejects pageToken", func(t *testing.T) {
 		upstream := &httpUpstreamRecorder{resp: vertexModelsJSONResponse(http.StatusOK, `{"publisherModels":[{"name":"publishers/google/models/gemini-2.5-flash"}]}`)}
 		svc := newGeminiModelsEndpointsTestService(nil, upstream)
 
 		res, err := svc.ForwardListModelsWithQuery(context.Background(), vertexModelSyncTestAccount(nil), GeminiListModelsQuery{
-			PageSize:  10,
-			PageToken: "client-token",
+			PageSize: 10,
 		})
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, res.StatusCode)
 		require.Equal(t, "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=300", upstream.lastReq.URL.String())
+
+		_, err = svc.ForwardListModelsWithQuery(context.Background(), vertexModelSyncTestAccount(nil), GeminiListModelsQuery{
+			PageSize:  10,
+			PageToken: "client-token",
+		})
+		require.ErrorContains(t, err, "vertex model catalogs do not expose continuation tokens")
+		require.Len(t, upstream.requests, 1)
 	})
 }

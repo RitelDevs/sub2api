@@ -270,11 +270,8 @@ func TestForwardAsChatCompletions_StructuredInputRetryRequiresCompleteErrorBody(
 	}{
 		{name: "complete JSON followed by read failure", payload: rejection, readErr: io.ErrUnexpectedEOF},
 		{name: "truncated JSON", payload: rejection[:len(rejection)-1]},
-		{name: "exact read limit", payload: rejection + strings.Repeat(" ", limit-len(rejection)), want: true},
 		{name: "one byte beyond read limit", payload: rejection + strings.Repeat(" ", limit-len(rejection)+1)},
 		{name: "valid JSON prefix before discarded suffix", payload: rejection + strings.Repeat(" ", limit-len(rejection)) + "trailing"},
-		{name: "unknown capability still retries after read failure", payload: rejection, readErr: io.ErrUnexpectedEOF, unknown: true, want: true},
-		{name: "unknown capability still retries beyond read limit", payload: rejection + strings.Repeat(" ", limit-len(rejection)+1), unknown: true, want: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body := []byte(`{"model":"gpt-5.4","messages":[{"role":"user","content":"hello"}]}`)

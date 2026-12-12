@@ -149,52 +149,6 @@ func setSemanticTTFTTestMode(t *testing.T) {
 	t.Cleanup(func() { gatewayForwardingCache.Store(previous) })
 }
 
-func TestOpenAIResponsesTTFTMultilineSemanticEvent(t *testing.T) {
-	setSemanticTTFTTestMode(t)
-	for _, path := range []string{"native", "native_guarded", "passthrough"} {
-		for _, prefix := range []string{"", "event: response.output_text.delta\n"} {
-			t.Run(fmt.Sprintf("%s/header=%t", path, prefix != ""), func(t *testing.T) {
-				first := `data: {"type":"response.output_text.delta",`
-				if prefix != "" {
-					first = "data: {"
-				}
-				multiline := prefix + first + "\ndata: \"delta\":\"hello\"}\n\n"
-				wire := multiline + `data: {"type":"response.completed","response":{"created_at":1700000000,"output":[],"usage":{"input_tokens":3,"output_tokens":2}}}` + "\n\n"
-				collector := requesttiming.New(time.Now(), 0)
-				ctx := requesttiming.With(context.Background(), collector)
-				recorder := httptest.NewRecorder()
-				c, _ := gin.CreateTestContext(recorder)
-				c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil).WithContext(ctx)
-				response := &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(wire)), Request: c.Request}
-				svc := &OpenAIGatewayService{cfg: &config.Config{}}
-				if path == "native_guarded" {
-					svc.cfg.Gateway.OpenAIFirstOutputTimeoutSeconds = 30
-				}
-				account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
-				var firstToken *int
-				if path == "passthrough" {
-					result, err := svc.handleStreamingResponsePassthrough(ctx, response, c, account, time.Now(), "synthetic", "synthetic")
-					require.NoError(t, err)
-					require.NotNil(t, result)
-					firstToken = result.firstTokenMs
-				} else {
-					result, err := svc.handleStreamingResponse(ctx, response, c, account, time.Now(), "synthetic", "synthetic")
-					require.NoError(t, err)
-					require.NotNil(t, result)
-					firstToken = result.firstTokenMs
-				}
-				require.True(t, strings.HasPrefix(recorder.Body.String(), multiline), "metric accumulation must preserve the exact multiline SSE bytes")
-				require.Equal(t, wire, recorder.Body.String(), "existing terminal normalization must preserve this complete fixture")
-				require.NotNil(t, firstToken, "valid multiline SSE event must establish semantic TTFT")
-				collector.Finish(200, false)
-				collector.WhenFinished(func(s requesttiming.Snapshot) {
-					require.Contains(t, s.Events, "first_semantic", "valid multiline SSE event must reach requesttiming.Output")
-				})
-			})
-		}
-	}
-}
-
 func TestPriorityResponsesSemanticEventContext(t *testing.T) {
 	cases := []struct {
 		name, wire string

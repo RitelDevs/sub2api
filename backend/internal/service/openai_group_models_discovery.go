@@ -41,6 +41,13 @@ func (s *OpenAIGatewayService) FetchGroupCodexModelsManifest(ctx context.Context
 	if maxAccountSwitches <= 0 {
 		maxAccountSwitches = 3
 	}
+	localFallback := func() (*OpenAIModelsResponse, bool) {
+		fallback, configured, fbErr := s.BuildLocalCodexModelsFallbackManifest(ctx, group, ifNoneMatch)
+		if fbErr != nil || !configured {
+			return nil, false
+		}
+		return fallback, true
+	}
 	failed := make(map[int64]struct{})
 	var lastErr error
 	for attempts := 0; ; attempts++ {
@@ -48,6 +55,9 @@ func (s *OpenAIGatewayService) FetchGroupCodexModelsManifest(ctx context.Context
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, nil, ctx.Err()
+			}
+			if fallback, ok := localFallback(); ok {
+				return fallback, nil, nil
 			}
 			if lastErr != nil {
 				return nil, nil, lastErr
@@ -64,6 +74,11 @@ func (s *OpenAIGatewayService) FetchGroupCodexModelsManifest(ctx context.Context
 				lastErr = err
 				continue
 			}
+			if IsRetryableCodexModelsManifestError(err) {
+				if fallback, ok := localFallback(); ok {
+					return fallback, nil, nil
+				}
+			}
 			return nil, account, err
 		}
 		if err := s.CompleteAPIKeyCodexModelsManifestForClient(manifest, account); err != nil {
@@ -74,6 +89,11 @@ func (s *OpenAIGatewayService) FetchGroupCodexModelsManifest(ctx context.Context
 		}
 		if err := s.MergeGroupConfiguredCodexModels(ctx, group, manifest, ifNoneMatch); err != nil {
 			return nil, account, infraerrors.New(http.StatusInternalServerError, "api_error", "Failed to build Codex models manifest").WithCause(err)
+		}
+		if !manifest.NotModified && CodexModelsManifestIsEmpty(manifest.Body) {
+			if fallback, ok := localFallback(); ok {
+				return fallback, nil, nil
+			}
 		}
 		return manifest, account, nil
 	}

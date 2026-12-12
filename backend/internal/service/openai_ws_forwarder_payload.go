@@ -281,10 +281,12 @@ func setOpenAIWSTurnMetadata(payload map[string]any, turnMetadata string) {
 		}
 		next[openAIWSTurnMetadataHeader] = metadata
 		payload["client_metadata"] = next
-	default:
+	case nil:
 		payload["client_metadata"] = map[string]any{
 			openAIWSTurnMetadataHeader: metadata,
 		}
+	default:
+		return
 	}
 }
 
@@ -307,10 +309,12 @@ func setOpenAIWSWindowIDMetadata(payload map[string]any, windowID string) {
 		}
 		next["x-codex-window-id"] = id
 		payload["client_metadata"] = next
-	default:
+	case nil:
 		payload["client_metadata"] = map[string]any{
 			"x-codex-window-id": id,
 		}
+	default:
+		return
 	}
 }
 

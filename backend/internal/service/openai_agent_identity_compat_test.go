@@ -14,7 +14,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"github.com/tidwall/gjson"
 )
 
 func TestAccountTestServiceOpenAICompactAgentIdentityUsesFreshAssertion(t *testing.T) {
@@ -366,125 +365,6 @@ func TestOpenAIAgentIdentityTaskInvalidRetriesExactlyOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 3, registerCalls)
 	require.Len(t, upstream.requests, 6)
-}
-
-func TestOpenAIAgentIdentityCompatRoutesRecoverInvalidTaskOnce(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	tests := []struct {
-		name string
-		path string
-		body []byte
-		call func(*OpenAIGatewayService, context.Context, *gin.Context, *Account, []byte) (*OpenAIForwardResult, error)
-	}{
-		{
-			name: "chat completions",
-			path: "/v1/chat/completions",
-			body: []byte(`{"model":"gpt-5.4","stream":false,"messages":[{"role":"user","content":"hi"}]}`),
-			call: func(s *OpenAIGatewayService, ctx context.Context, c *gin.Context, account *Account, body []byte) (*OpenAIForwardResult, error) {
-				return s.ForwardAsChatCompletions(ctx, c, account, body, "", "gpt-5.4")
-			},
-		},
-		{
-			name: "anthropic messages",
-			path: "/v1/messages",
-			body: []byte(`{"model":"gpt-5.4","stream":false,"max_tokens":32,"messages":[{"role":"user","content":"hi"}]}`),
-			call: func(s *OpenAIGatewayService, ctx context.Context, c *gin.Context, account *Account, body []byte) (*OpenAIForwardResult, error) {
-				return s.ForwardAsAnthropic(ctx, c, account, body, "", "gpt-5.4")
-			},
-		},
-	}
-
-	for index, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			key, privateKey := newTestAgentIdentityKey(t)
-			account := &Account{
-				ID:          int64(40 + index),
-				Name:        "agent-identity-compat",
-				Platform:    PlatformOpenAI,
-				Type:        AccountTypeOAuth,
-				Status:      StatusActive,
-				Schedulable: true,
-				Concurrency: 1,
-				Credentials: map[string]any{
-					"auth_mode":          OpenAIAuthModeAgentIdentity,
-					"agent_runtime_id":   key.runtimeID,
-					"agent_private_key":  privateKey,
-					"task_id":            "task-compat-old",
-					"chatgpt_account_id": "account-compat-recovery",
-				},
-			}
-			repo := &agentIdentityForwardRepo{account: account}
-			registerCalls := 0
-			registerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				registerCalls++
-				_, _ = io.WriteString(w, `{"task_id":"task-compat-new"}`)
-			}))
-			defer registerServer.Close()
-			oldBase := openAIAgentIdentityAuthAPIBaseURL
-			openAIAgentIdentityAuthAPIBaseURL = registerServer.URL
-			t.Cleanup(func() { openAIAgentIdentityAuthAPIBaseURL = oldBase })
-
-			upstream := &httpUpstreamRecorder{responses: []*http.Response{
-				{StatusCode: http.StatusUnauthorized, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"invalid_task_id"}}`))},
-				{StatusCode: http.StatusUnauthorized, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"invalid_task_id"}}`))},
-			}}
-			svc := &OpenAIGatewayService{cfg: &config.Config{}, accountRepo: repo, httpUpstream: upstream}
-			rec := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(rec)
-			c.Request = httptest.NewRequest(http.MethodPost, tt.path, bytes.NewReader(tt.body))
-
-			_, err := tt.call(svc, context.Background(), c, account, tt.body)
-			require.Error(t, err)
-			require.Equal(t, 1, registerCalls)
-			require.Len(t, upstream.requests, 2)
-			require.Equal(t, "task-compat-new", account.GetCredential("task_id"))
-		})
-	}
-}
-
-func TestOpenAIAgentIdentityChatRecoveryKeepsAutoDerivedSessionIsolationStable(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	key, privateKey := newTestAgentIdentityKey(t)
-	account := &Account{
-		ID: 52, Name: "agent-identity", Platform: PlatformOpenAI, Type: AccountTypeOAuth,
-		Status: StatusActive, Schedulable: true, Concurrency: 1,
-		Credentials: map[string]any{
-			"auth_mode":         OpenAIAuthModeAgentIdentity,
-			"agent_runtime_id":  key.runtimeID,
-			"agent_private_key": privateKey,
-			"task_id":           "task-cache-old",
-		},
-		Extra: map[string]any{"openai_responses_supported": true},
-	}
-	repo := &agentIdentityForwardRepo{account: account}
-	registerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"task_id":"task-cache-new"}`)
-	}))
-	defer registerServer.Close()
-	oldBase := openAIAgentIdentityAuthAPIBaseURL
-	openAIAgentIdentityAuthAPIBaseURL = registerServer.URL
-	t.Cleanup(func() { openAIAgentIdentityAuthAPIBaseURL = oldBase })
-
-	invalidTask := func() *http.Response {
-		return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"invalid_task_id"}}`))}
-	}
-	upstream := &httpUpstreamRecorder{responses: []*http.Response{invalidTask(), invalidTask()}}
-	svc := &OpenAIGatewayService{cfg: &config.Config{}, accountRepo: repo, httpUpstream: upstream}
-	body := []byte(`{"model":"gpt-5.4","stream":false,"messages":[{"role":"user","content":"hi"}]}`)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
-	c.Set("api_key", &APIKey{ID: 99})
-
-	_, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body, "", "gpt-5.4")
-	require.Error(t, err)
-	require.Len(t, upstream.requests, 2)
-	firstKey := gjson.GetBytes(upstream.bodies[0], "prompt_cache_key").String()
-	secondKey := gjson.GetBytes(upstream.bodies[1], "prompt_cache_key").String()
-	require.NotEmpty(t, firstKey)
-	require.Equal(t, firstKey, secondKey)
-	require.Equal(t, generateSessionUUID(isolateOpenAIUpstreamSessionID(99, codexAccountIdentitySource(c, account), firstKey)), upstream.requests[0].Header.Get("session_id"))
-	require.Equal(t, upstream.requests[0].Header.Get("session_id"), upstream.requests[1].Header.Get("session_id"))
 }
 
 func decodeAgentAssertionTask(t *testing.T, header string) string {

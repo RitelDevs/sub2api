@@ -1153,17 +1153,23 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				activeTurnMetadata = ""
 			}
 		} else if activeTurnMetadata != "" {
-			next, setErr := applyPayloadMutation(normalized, "client_metadata."+openAIWSTurnMetadataHeader, activeTurnMetadata)
-			if setErr != nil {
-				return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", setErr)
+			clientMeta := gjson.GetBytes(normalized, "client_metadata")
+			if !clientMeta.Exists() || clientMeta.IsObject() {
+				next, setErr := applyPayloadMutation(normalized, "client_metadata."+openAIWSTurnMetadataHeader, activeTurnMetadata)
+				if setErr != nil {
+					return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", setErr)
+				}
+				normalized = next
 			}
-			normalized = next
 		} else if activeWindowID != "" {
-			next, setErr := applyPayloadMutation(normalized, "client_metadata.x-codex-window-id", activeWindowID)
-			if setErr != nil {
-				return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", setErr)
+			clientMeta := gjson.GetBytes(normalized, "client_metadata")
+			if !clientMeta.Exists() || clientMeta.IsObject() {
+				next, setErr := applyPayloadMutation(normalized, "client_metadata.x-codex-window-id", activeWindowID)
+				if setErr != nil {
+					return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", setErr)
+				}
+				normalized = next
 			}
-			normalized = next
 		}
 		accountIdentitySourceRaw := append([]byte(nil), normalized...)
 		identityModel := originalModel

@@ -51,7 +51,14 @@ func TestRequestLogRetention_RuntimePolicy(t *testing.T) {
 				require.Zero(t, repo.cleanupUsageCalls)
 			}
 			require.Equal(t, 1, repo.cleanupDedupCalls)
-			require.Equal(t, now.AddDate(0, 0, -max(365, tt.wantDays)), repo.cleanupDedupCutoff)
+			expectedDedupCutoff := now.AddDate(0, 0, -max(365, tt.wantDays))
+			if tt.wantCleanup {
+				usageCutoff := GroupUsageTodayStart(now.AddDate(0, 0, -tt.wantDays))
+				if expectedDedupCutoff.After(usageCutoff) {
+					expectedDedupCutoff = usageCutoff
+				}
+			}
+			require.Equal(t, expectedDedupCutoff, repo.cleanupDedupCutoff)
 			if !tt.enabled || tt.wantDays == 0 {
 				require.Zero(t, repo.cleanupAggregateCalls)
 			}

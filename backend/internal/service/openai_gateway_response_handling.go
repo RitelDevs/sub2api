@@ -1144,7 +1144,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		} else if frame.dataIndex >= 0 {
 			if !gjson.Valid(payload) {
 				recovery := openAIAgentRecoveryFromContext(ctx)
-				if strings.HasPrefix(eventType, "response.") || eventType == "error" || (recovery != nil && recovery.delivery != nil) {
+				if strings.HasPrefix(eventType, "response.") || eventType == "error" || (recovery != nil && recovery.delivery != nil && strings.TrimSpace(payload) != "") {
 					streamEarlyErr = errors.New("invalid Responses SSE JSON")
 					return
 				}

@@ -38,12 +38,28 @@ func (f *agentInviteFixture) AccrueQuota(context.Context, int64, int64, float64,
 	f.rebateCalls++
 	return true, nil
 }
+type agentInviteSettingsStub struct {
+	*bmRepoStub
+}
+
+func (s *agentInviteSettingsStub) GetMultiple(ctx context.Context, keys []string) (map[string]string, error) {
+	out := make(map[string]string, len(keys))
+	for _, key := range keys {
+		val, err := s.GetValue(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		out[key] = val
+	}
+	return out, nil
+}
+
 func TestAgentAndRechargeSwitchesAreIndependent(t *testing.T) {
 	for _, agent := range []bool{false, true} {
 		for _, recharge := range []bool{false, true} {
 			t.Run(strconv.FormatBool(agent)+"/"+strconv.FormatBool(recharge), func(t *testing.T) {
 				repo := &agentInviteFixture{}
-				settings := &bmRepoStub{getValueFn: func(_ context.Context, key string) (string, error) {
+				settings := &agentInviteSettingsStub{bmRepoStub: &bmRepoStub{getValueFn: func(_ context.Context, key string) (string, error) {
 					switch key {
 					case SettingKeyAgentResellerEnabled:
 						return strconv.FormatBool(agent), nil
@@ -54,7 +70,7 @@ func TestAgentAndRechargeSwitchesAreIndependent(t *testing.T) {
 					default:
 						return "0", nil
 					}
-				}}
+				}}}
 				svc := NewAffiliateService(repo, NewSettingService(settings, &config.Config{}), nil, nil)
 				require.NoError(t, svc.BindInviterByCode(context.Background(), 11, "AGENTCODE"))
 				require.Equal(t, agent || recharge, repo.bound)

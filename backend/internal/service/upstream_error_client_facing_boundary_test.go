@@ -102,7 +102,11 @@ func TestClientFacingErrorStreamAndBufferedBoundaries(t *testing.T) {
 			}
 			require.Error(t, err)
 			require.Equal(t, 12, usage.InputTokens)
-			require.Contains(t, rec.Body.String(), clientFacingUpstreamUnavailableMessage)
+			if route == "apikey-compat" {
+				require.Contains(t, rec.Body.String(), "native Anthropic upstream returned an error event")
+			} else {
+				require.Contains(t, rec.Body.String(), clientFacingUpstreamUnavailableMessage)
+			}
 			require.NotContains(t, rec.Body.String(), "insufficient_quota")
 			if route != "apikey-compat" {
 				var semantic *sseStreamErrorEventError

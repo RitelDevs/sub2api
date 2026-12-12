@@ -58,7 +58,7 @@ func (r *quotaRecoveryTestRepo) ClearOpenAIRateLimitIfObserved(_ context.Context
 func quotaRecoveryAccount() Account {
 	now := time.Now()
 	limited, reset := now.Add(-time.Hour), now.Add(4*24*time.Hour)
-	return Account{ID: 123, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, RateLimitedAt: &limited, RateLimitResetAt: &reset, Credentials: map[string]any{"chatgpt_account_id": "test-account"}}
+	return Account{ID: 123, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, RateLimitedAt: &limited, RateLimitResetAt: &reset, Credentials: map[string]any{"access_token": "fake-token", "chatgpt_account_id": "test-account"}}
 }
 func zeroQuotaUpdates() map[string]any {
 	return map[string]any{"codex_5h_used_percent": float64(0), "codex_7d_used_percent": float64(0), "codex_usage_updated_at": time.Now().UTC().Format(time.RFC3339)}

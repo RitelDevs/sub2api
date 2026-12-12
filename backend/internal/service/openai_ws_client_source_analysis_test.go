@@ -35,7 +35,6 @@ func issue1160PortabilityCases() []issue1160PortabilityCase {
 	both := &[2]bool{true, true}
 	neither := &[2]bool{false, false}
 	legacy := &[2]bool{false, true}
-	strict := &[2]bool{true, false}
 	return []issue1160PortabilityCase{
 		{"string", `{"model":"fixture","input":"fixture task"}`, both},
 		{"messages", `{"input":[{"role":"user","content":[{"type":"input_text","text":"fixture"}]}]}`, both},
@@ -44,7 +43,7 @@ func issue1160PortabilityCases() []issue1160PortabilityCase {
 		{"completed_tools", `{"input":[{"type":"function_call","call_id":"c1","name":"lookup","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"fixture"}]}`, legacy},
 		{"opaque_history", `{"input":[{"type":"reasoning","encrypted_content":"fixture-opaque"}]}`, legacy},
 		{"compaction", `{"input":[{"type":"compaction","encrypted_content":"fixture-opaque"}]}`, legacy},
-		{"strict_only_resource", `{"input":"fixture","metadata":{"environment":"fixture"}}`, strict},
+		{"strict_only_resource", `{"input":"fixture","metadata":{"environment":"fixture"}}`, neither},
 		{"missing_input", `{}`, neither},
 		{"null_input", `{"input":null}`, neither},
 		{"object_input", `{"input":{"role":"user","content":"fixture"}}`, neither},

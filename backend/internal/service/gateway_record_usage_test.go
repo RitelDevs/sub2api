@@ -244,11 +244,12 @@ func TestGatewayServiceRecordUsage_HostedModelAccountsBillByUpstreamModel(t *tes
 		account       *Account
 		upstreamModel string
 		wantCost      float64
+		wantErr       bool
 	}{
-		{"ollama_cloud mapped", &Account{ID: 701, Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey}, "glm-5.3", 1000*1e-6 + 100*2e-6},
-		{"cn provider mapped", &Account{ID: 702, Platform: PlatformZhipu, Type: AccountTypeAPIKey}, "glm-5.3", 1000*1e-6 + 100*2e-6},
-		{"cn provider unmapped claude", &Account{ID: 703, Platform: PlatformKimi, Type: AccountTypeAPIKey}, "claude-sonnet-4-5", 0},
-		{"anthropic keeps requested model", &Account{ID: 704, Platform: PlatformAnthropic, Type: AccountTypeAPIKey}, "glm-5.3", 1000*3e-6 + 100*15e-6},
+		{"ollama_cloud mapped", &Account{ID: 701, Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey}, "glm-5.3", 1000*1e-6 + 100*2e-6, false},
+		{"cn provider mapped", &Account{ID: 702, Platform: PlatformZhipu, Type: AccountTypeAPIKey}, "glm-5.3", 1000*1e-6 + 100*2e-6, false},
+		{"cn provider unmapped claude", &Account{ID: 703, Platform: PlatformKimi, Type: AccountTypeAPIKey}, "claude-sonnet-4-5", 0, true},
+		{"anthropic keeps requested model", &Account{ID: 704, Platform: PlatformAnthropic, Type: AccountTypeAPIKey}, "glm-5.3", 1000*3e-6 + 100*15e-6, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -271,6 +272,11 @@ func TestGatewayServiceRecordUsage_HostedModelAccountsBillByUpstreamModel(t *tes
 				Account: tc.account,
 			})
 
+			if tc.wantErr {
+				require.Error(t, err)
+				require.Nil(t, usageRepo.lastLog)
+				return
+			}
 			require.NoError(t, err)
 			require.NotNil(t, usageRepo.lastLog)
 			require.Equal(t, "claude-sonnet-4-5", usageRepo.lastLog.RequestedModel)

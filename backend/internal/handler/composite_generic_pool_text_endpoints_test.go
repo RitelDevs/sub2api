@@ -251,7 +251,7 @@ func TestCompositePoolChatCompletionsDelegatesPureOpenAIFamilyAccount(t *testing
 func TestCompositePoolChatCompletionsDelegatedStreamTruncationRecordsPartialUsage(t *testing.T) {
 	h := newCompositePoolMessagesHarness(t, []*service.Account{poolKimiAccount(42405, 41011, 0)})
 	h.openAIUpstream.respond = func(compositePoolUpstreamCall, int) *http.Response {
-		stream := "data: {\"id\":\"chatcmpl-cut\",\"object\":\"chat.completion.chunk\",\"model\":\"kimi-k3\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n"
+		stream := "data: {\"id\":\"chatcmpl-cut\",\"object\":\"chat.completion.chunk\",\"model\":\"kimi-k3\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3}}\n\n"
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
@@ -267,6 +267,8 @@ func TestCompositePoolChatCompletionsDelegatedStreamTruncationRecordsPartialUsag
 	logs := h.usageRepo.snapshot()
 	require.Len(t, logs, 1, "流中断的委派结果必须入账")
 	require.EqualValues(t, 42405, logs[0].AccountID)
+	require.Equal(t, 11, logs[0].InputTokens)
+	require.Equal(t, 3, logs[0].OutputTokens)
 }
 
 // 池选中 adaptive 多协议账号：CC 入站由 OpenAI CC 链直转供应商原生 CC 端点
@@ -275,7 +277,7 @@ func TestCompositePoolChatCompletionsDelegatedStreamTruncationRecordsPartialUsag
 func TestCompositePoolChatCompletionsAdaptiveAccountDelegatesNativeCC(t *testing.T) {
 	h := newCompositePoolMessagesHarness(t, []*service.Account{poolAdaptiveKimiAccount(42451, 41011, 0)})
 	h.openAIUpstream.respond = func(compositePoolUpstreamCall, int) *http.Response {
-		return chatCompletionsOKResponse("claude-sonnet-4-5", 9, 4)
+		return chatCompletionsOKResponse("kimi-k3", 9, 4)
 	}
 
 	c, rec := h.newRequest(t, "/v1/chat/completions", poolChatCompletionsBody(), service.PlatformAnthropic, service.PlatformKimi)

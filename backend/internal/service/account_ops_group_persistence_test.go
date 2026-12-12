@@ -142,6 +142,9 @@ func TestAccountOpsThresholdAccountsAtGroupCapacity(t *testing.T) {
 	}}}
 	svc.SetNotificationDependencies(accounts, nil, false, "UTC")
 	cfg := defaultAccountOpsConfig()
+	cfg.Enabled = true
+	cfg.Recipient = "ops@example.test"
+	cfg.BalanceLow = true
 	cfg.GroupsInitialized = true
 	for i := 0; i < maxAccountOpsGroups; i++ {
 		cfg.Groups = append(cfg.Groups, AccountOpsGroup{ID: fmt.Sprintf("manual-example-%03d", i), Name: "Saved group"})

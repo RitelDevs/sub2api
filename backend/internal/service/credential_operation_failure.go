@@ -105,8 +105,6 @@ func credentialOperationCode(code string) string {
 		return "requires_relogin"
 	case "password_rejected", "invalid_password", "incorrect_password":
 		return "password_rejected"
-	case "email_otp_required":
-		return "email_otp_required"
 	case "totp_rejected", "mfa_required", "otp_required", "email_verification_required", "interaction_required":
 		return "mfa_required"
 	case "security_check", "security_check_required", "challenge_required", "session_blocked_by_cyber_policy", "cyber_policy":

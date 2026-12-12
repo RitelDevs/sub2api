@@ -310,7 +310,7 @@ func poolAdaptiveKimiAccount(id int64, groupID int64, priority int) *service.Acc
 			"api_key":       "adaptive-key",
 			"api_protocol":  service.APIProtocolAdaptive,
 			"api_base_urls": map[string]any{"anthropic": "https://adaptive.example"},
-			"model_mapping": map[string]any{"my-model": "claude-sonnet-4-5"},
+			"model_mapping": map[string]any{"my-model": "kimi-k3"},
 		},
 	}
 }

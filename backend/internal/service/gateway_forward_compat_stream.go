@@ -199,8 +199,11 @@ func (st *anthropicCompatStream) observe(event *apicompat.AnthropicStreamEvent, 
 			if key == "output_tokens" {
 				st.outputUsageSeen = true
 				if event.Type == "message_delta" {
+					v := int(value.Int())
+					if !st.finalOutputSeen || v > 0 {
+						st.finalOutputTokens = v
+					}
 					st.finalOutputSeen = true
-					st.finalOutputTokens = int(value.Int())
 				}
 			} else {
 				st.inputUsageSeen = true

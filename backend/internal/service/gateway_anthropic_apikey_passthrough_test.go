@@ -1538,7 +1538,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingSendsKeepaliveDuring
 		_, _ = pw.Write([]byte(`data: {"type":"message_start","message":{"content":[{"type":"text","text":"fixture"}],"usage":{"input_tokens":3}}}` + "\n\n"))
 		time.Sleep(1200 * time.Millisecond)
 		_, _ = pw.Write([]byte(strings.Join([]string{
-			`data: {"type":"message_delta","usage":{"output_tokens":2}}`,
+			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
 			"",
 			`data: {"type":"message_stop"}`,
 			"",
@@ -1586,6 +1586,7 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingKeepaliveDoesNotInte
 		_, _ = pw.Write([]byte(`data: {"type":"message_start","message":{"content":[{"type":"text","text":"fixture"}],"usage":{"input_tokens":4,"output_tokens":0}}}` + "\n"))
 		time.Sleep(1200 * time.Millisecond)
 		_, _ = pw.Write([]byte("\n"))
+		_, _ = pw.Write([]byte("data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n"))
 		_, _ = pw.Write([]byte("data: {\"type\":\"message_stop\"}\n\n"))
 		_ = pw.Close()
 	}()

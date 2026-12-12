@@ -2283,8 +2283,27 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 			retryable: isRetryableCodexModelsManifestTransportError(err),
 		}
 	}
-	if rejection := rejectOpenAITransportChallenge(resp); rejection != nil {
-		return nil, errOpenAIModelsVerificationRequired
+	var policyDenied403 bool
+	if resp != nil && resp.StatusCode == http.StatusForbidden && resp.Body != nil &&
+		!strings.EqualFold(strings.TrimSpace(resp.Header.Get("Cf-Mitigated")), "challenge") &&
+		!strings.EqualFold(strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]), "text/html") {
+		const peekLimit = 32 << 10
+		peekBody, peekErr := io.ReadAll(io.LimitReader(resp.Body, peekLimit+1))
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(peekBody))
+		if peekErr != nil || len(peekBody) > peekLimit {
+			return nil, errOpenAIModelsVerificationRequired
+		}
+		if !isHTMLResponse(peekBody) && !isCloudflareBotBlockResponse(peekBody) {
+			if policy, _, _ := detectOpenAICyberPolicy(peekBody); policy || isOpenAIUpstreamSessionBlocked(peekBody) {
+				policyDenied403 = true
+			}
+		}
+	}
+	if !policyDenied403 {
+		if rejection := rejectOpenAITransportChallenge(resp); rejection != nil {
+			return nil, errOpenAIModelsVerificationRequired
+		}
 	}
 	defer func() { _ = resp.Body.Close() }()
 

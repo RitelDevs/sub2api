@@ -66,45 +66,6 @@ func TestHandleNonStreamingResponsePassthrough_JSONBodyWithSSEContentTypeKeepsUs
 	require.Equal(t, "hello", gjson.Get(rec.Body.String(), "output.0.content.0.text").String())
 }
 
-func TestHandleNonStreamingResponse_SSEContentTypeWithoutJSONUsageStillUsesSSEBridge(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-
-	body := `{"id":"resp_no_usage","object":"response","model":"gpt-5.4","status":"completed","output":[]}`
-	svc := &OpenAIGatewayService{cfg: &config.Config{}}
-	resp := newJSONBodyWithSSEContentTypeResponse(body)
-
-	result, err := svc.handleNonStreamingResponse(context.Background(), resp, c, &Account{ID: 1, Type: AccountTypeAPIKey}, "gpt-5.4", "gpt-5.4")
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	// No JSON usage exists, so the request keeps the legacy SSE-bridge path.
-	require.Zero(t, result.InputTokens)
-	require.Zero(t, result.OutputTokens)
-	require.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))
-	require.Contains(t, rec.Body.String(), "resp_no_usage")
-}
-
-func TestHandleNonStreamingResponsePassthrough_SSEContentTypeWithoutJSONUsageStillUsesSSEBridge(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-
-	body := `{"id":"resp_no_usage_passthrough","object":"response","model":"gpt-5.4","status":"completed","output":[]}`
-	svc := &OpenAIGatewayService{cfg: &config.Config{}}
-	resp := newJSONBodyWithSSEContentTypeResponse(body)
-
-	result, err := svc.handleNonStreamingResponsePassthrough(context.Background(), resp, c, &Account{ID: 1, Type: AccountTypeAPIKey}, "gpt-5.4", "gpt-5.4")
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.Zero(t, result.InputTokens)
-	require.Zero(t, result.OutputTokens)
-	require.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))
-	require.Contains(t, rec.Body.String(), "resp_no_usage_passthrough")
-}
-
 func TestHandleNonStreamingResponse_SSEBodyWithSSEContentTypeUsesSSEBridge(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()

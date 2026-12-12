@@ -512,7 +512,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 	}
 	fail := func() (*streamingResult, error) {
 		status.clientDisconnected = clientDisconnected
-		failure := status.failure()
+		failure := status.deliveryFailure()
 		if failure == nil {
 			return result(), nil
 		}
@@ -563,7 +563,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 	}
 	finish := func() (*streamingResult, error) {
 		status.clientDisconnected = clientDisconnected
-		if status.failure() != nil {
+		if status.deliveryFailure() != nil {
 			return fail()
 		}
 		if _, err := io.WriteString(w, reverseToolNamesIfPresentString(c, terminalFrames.String())); err != nil {
@@ -690,7 +690,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				return finish()
 			}
 			if ev.err != nil {
-				if status.sawTerminal && status.failure() == nil {
+				if status.sawTerminal && status.deliveryFailure() == nil {
 					return finish()
 				}
 				if errors.Is(ev.err, context.Canceled) {

@@ -87,10 +87,10 @@ func accountTestTicketFixture(t *testing.T) (*AccountTestService, *Account, *ope
 
 func TestAccountTestStoredTicketPolicy(t *testing.T) {
 	for _, tc := range []struct {
-		name                          string
-		closed, wantTicket, wantError bool
+		name                                             string
+		closed, wantTicket, wantError, wantBorrowRetired bool
 	}{
-		{name: "valid", wantTicket: true}, {name: "persisted", wantTicket: true}, {name: "revoked"}, {name: "unverified"}, {name: "acquisition"}, {name: "acquisition_required_scope"}, {name: "disabled"}, {name: "other_model"}, {name: "api_key"}, {name: "other_endpoint"},
+		{name: "valid", wantTicket: true}, {name: "persisted", wantTicket: true}, {name: "revoked"}, {name: "unverified"}, {name: "acquisition", wantBorrowRetired: true}, {name: "acquisition_required_scope", wantBorrowRetired: true}, {name: "disabled"}, {name: "other_model"}, {name: "api_key"}, {name: "other_endpoint"},
 		{name: "missing"}, {name: "missing", closed: true, wantError: true},
 		{name: "expired"}, {name: "expired", closed: true, wantError: true},
 		{name: "websocket"}, {name: "websocket", closed: true, wantError: true},
@@ -154,7 +154,11 @@ func TestAccountTestStoredTicketPolicy(t *testing.T) {
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(string(body)))
 			require.NoError(t, err)
 			resp, err := svc.doOpenAIAccountTestUpstream(req, "http://business.invalid:8080", account, true, body)
-			if tc.wantError {
+			if tc.wantBorrowRetired {
+				require.ErrorContains(t, err, "gateway_borrow_retired")
+				require.Nil(t, resp)
+				require.Zero(t, calls, "retired borrow route must fail closed")
+			} else if tc.wantError {
 				require.ErrorIs(t, err, ErrOpenAICodexTicketUnavailable)
 				require.Nil(t, resp)
 				require.Zero(t, calls, "fail-closed must not send or harvest")

@@ -57,8 +57,12 @@ func TestGPT62ChatCachePrefixAndUsage(t *testing.T) {
 							require.Equal(t, wantRole, gjson.GetBytes(upstream.lastBody, "input.0.role").String())
 							require.Equal(t, prefix, gjson.GetBytes(upstream.lastBody, "input.0.content.0.text").String())
 							require.Equal(t, "explicit", gjson.GetBytes(upstream.lastBody, "input.0.content.0.prompt_cache_breakpoint.mode").String())
-							require.Equal(t, "explicit", gjson.GetBytes(upstream.lastBody, "prompt_cache_options.mode").String())
-							require.Equal(t, "12h", gjson.GetBytes(upstream.lastBody, "prompt_cache_options.ttl").String())
+							if accountType == AccountTypeAPIKey {
+								require.Equal(t, "explicit", gjson.GetBytes(upstream.lastBody, "prompt_cache_options.mode").String())
+								require.Equal(t, "12h", gjson.GetBytes(upstream.lastBody, "prompt_cache_options.ttl").String())
+							} else {
+								require.False(t, gjson.GetBytes(upstream.lastBody, "prompt_cache_options").Exists())
+							}
 							require.Equal(t, 1, strings.Count(string(upstream.lastBody), prefix))
 							require.True(t, gjson.GetBytes(upstream.lastBody, "stream").Bool())
 							require.Equal(t, 200, result.Usage.CacheReadInputTokens)

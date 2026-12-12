@@ -339,7 +339,7 @@ func TestCodexForkKeepsParentPromptCacheKeyUpstream(t *testing.T) {
 				upstream := &httpUpstreamRecorder{resp: &http.Response{
 					StatusCode: http.StatusOK,
 					Header:     http.Header{"Content-Type": []string{"text/event-stream"}, "x-request-id": []string{"rid"}},
-					Body:       io.NopCloser(strings.NewReader("data: [DONE]\n\n")),
+					Body:       io.NopCloser(strings.NewReader("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_ok\",\"status\":\"completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\ndata: [DONE]\n\n")),
 				}}
 				svc := &OpenAIGatewayService{
 					cfg:           &config.Config{},

@@ -68,6 +68,7 @@ func TestGetOpenAIUsage_SparkShadow_WritesExtraAndReturnsNonEmptyWindows(t *test
 		Type:     AccountTypeOAuth,
 		Status:   StatusActive,
 		Credentials: map[string]any{
+			"access_token":       "fake-access-token",
 			"chatgpt_account_id": "org-spark-parent",
 		},
 	}
@@ -173,7 +174,7 @@ func TestGetOpenAIUsage_SparkShadow_FailedOrEmptyQueryDoesNotRefreshSnapshot(t *
 			t.Parallel()
 			observedAt := time.Now().Add(-24 * time.Hour).UTC().Truncate(time.Second)
 			parentID := int64(100)
-			parent := &Account{ID: parentID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive}
+			parent := &Account{ID: parentID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Credentials: map[string]any{"access_token": "fake-access-token"}}
 			shadow := &Account{
 				ID: 200, ParentAccountID: &parentID,
 				Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,

@@ -1,6 +1,7 @@
 # A fixed, separately verified runtime image contains OS/tools/entrypoint only.
 # It must not contain an earlier /app/sub2api. Never pass an application image.
-ARG RUNTIME_IMAGE
+# package-runtime.py supplies this named BuildKit context from a local OCI layout.
+ARG RUNTIME_IMAGE=runtime
 FROM ${RUNTIME_IMAGE}
 ARG VERSION
 ARG COMMIT

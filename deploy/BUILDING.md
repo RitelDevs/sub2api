@@ -62,14 +62,26 @@ python3 deploy/package-runtime.py \
 ```
 
 The packaging context contains only the verified binary, fallback resources,
-Dockerfile and ignore file. It uses no network or compiler, inherits the exact
-runtime Config, and adds two layers (binary and small resources). Ownership is
-set by `COPY --chown`, so no later recursive `chown` creates another binary
-copy. The packager verifies immutable base identity, backup tools, platform,
-image Config, layer shape, executable ownership/mode and packaged binary SHA.
-It writes an image receipt beside the artifact. Creation and approval of the
-runtime-only baseline are separate gates: absence of a visible old binary
-does not prove that historical layers are clean.
+Dockerfile and ignore file. Use a local Docker Engine with BuildKit, Buildx
+named OCI contexts and an OCI-capable `docker image save`. The runtime must
+already be present in the same engine, match the target platform and contain
+at most four layers. Packaging exports it by local image ID into a separate
+temporary OCI layout, verifies the blob hashes and binds the exported manifest
+to the inspected ID. BuildKit reads that digest from the client over a named
+`--build-context`. This keeps packaging offline even when the Dockerfile
+resolver would otherwise try a registry for `sha256:...` or `repo@sha256:...`.
+`--network=none` alone only controls networking for build steps.
+
+The packager checks the backup tools, preserves runtime Config except for the
+release labels, and adds two layers using `COPY --chown` for the executable
+and resources. It reads the untagged result from `--iidfile`, validates that
+exact image's platform, layers, Config, executable mode/ownership and file
+hashes, then assigns `--tag` and checks the tag still points to the verified
+ID. Use a distinct target tag per release. The `image-*.json` receipt beside
+the artifact records the immutable result ID, runtime ID, runtime manifest
+digest and artifact manifest SHA. Use the receipt's ID for later promotion.
+Approval of the runtime baseline still requires checking historical layers for
+an old application binary.
 
 The root `Dockerfile` remains the generic complete source build;
 `Dockerfile.goreleaser` remains the upstream prebuilt-binary packaging path.

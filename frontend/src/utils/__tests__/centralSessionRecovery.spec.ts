@@ -9,6 +9,38 @@ afterEach(() => { vi.useRealTimers() })
 const session = {user: {uid: 'sub2api:42'}, csrf: 'c'.repeat(43)}
 
 describe('central session recovery', () => {
+  it('rechecks once when a cached page restores while hidden and becomes visible shortly after', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const refresh = vi.fn()
+    ports.bootstrap.mockImplementation(async options => {
+      await options.onSession(session)
+      refresh.mockImplementation(async () => {
+        await options.onSession(session)
+        return session
+      })
+      return { session, refresh, stop: vi.fn() }
+    })
+    const account = await import('../centralAccount')
+    const hydrate = vi.fn(async () => {})
+    try {
+      await account.initializeCentralAccount(hydrate)
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      visibility.mockReturnValue('hidden')
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      expect(refresh).not.toHaveBeenCalled()
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      await account.waitForCentralRequest('/api/v1/keys')
+      expect(account.centralChecking.value).toBe(false)
+      expect(hydrate).toHaveBeenCalledTimes(2)
+      window.dispatchEvent(new Event('focus'))
+      expect(refresh).toHaveBeenCalledTimes(1)
+    } finally {
+      visibility.mockRestore()
+    }
+  })
+
   it('recovers a transient first check without publishing a startup error', async () => {
     let attempts = 0
     ports.bootstrap.mockImplementation(async (options) => {

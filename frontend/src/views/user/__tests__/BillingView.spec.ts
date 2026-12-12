@@ -29,14 +29,36 @@ beforeEach(() => {
   state.refreshUser.mockResolvedValue(undefined)
   summaryAPI.getDashboardTodayStats.mockResolvedValue({ today_actual_cost: 1.25 })
 })
-async function open(path = '/billing') {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: BillingView }] })
+async function open(path = '/billing', initialProfileLoaded = false) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: BillingView, meta: { initialProfileLoaded } }],
+  })
   await router.push(path)
   const wrapper = mount(BillingView, { global: { plugins: [router, createPinia()], stubs: { AppLayout: { template: '<main><slot /></main>' } } } })
   await flushPromises()
   return { wrapper, router }
 }
 describe('billing hub', () => {
+  it('uses the initial central balance, including zero, and still loads daily spending', async () => {
+    auth.user.balance = 0
+    const { wrapper } = await open('/billing', true)
+    expect(state.refreshUser).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$0.00')
+    expect(wrapper.get('[data-testid="billing-today"]').text()).toBe('$1.2500')
+    expect(summaryAPI.getDashboardTodayStats).toHaveBeenCalledTimes(1)
+  })
+  it('refreshes an incomplete initial balance and allows an explicit retry', async () => {
+    auth.user.balance = Number.NaN
+    state.refreshUser.mockRejectedValueOnce(new Error('offline'))
+    const { wrapper } = await open('/billing', true)
+    expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
+    auth.user.balance = 42
+    await wrapper.get('[role="alert"] + button').trigger('click')
+    await flushPromises()
+    expect(state.refreshUser).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
   it('shares live account balance and mounts the existing orders or redemption page', async () => {
     const { wrapper, router } = await open()
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
@@ -91,6 +113,15 @@ describe('billing hub', () => {
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(state.refreshUser).toHaveBeenCalledTimes(2)
+  })
+  it('clears a failed balance check when the session confirms the same balance', async () => {
+    state.refreshUser.mockRejectedValueOnce(new Error('offline'))
+    const { wrapper } = await open()
+    expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
+    auth.user = { ...auth.user }
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(state.refreshUser).toHaveBeenCalledOnce()
   })
   it('persists dismissal of the shared admin billing notice across remounts', async () => {
     auth.isAdmin = true

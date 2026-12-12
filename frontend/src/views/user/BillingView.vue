@@ -71,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -105,11 +105,20 @@ const tabs = computed(() => [
 const activeTab = computed(() => route.query.tab === 'redeem' || !paymentEnabled.value ? 'redeem' : 'orders')
 const refreshing = ref(false)
 const balanceError = ref(false)
+watch(() => authStore.user, profile => {
+  if (Number.isFinite(profile?.balance)) balanceError.value = false
+})
 async function refreshBalance(force = false) {
   if (refreshing.value || !authStore.user || authStore.isSimpleMode) return
   refreshing.value = true
   balanceError.value = false
-  try { await authStore.refreshUser() } catch { balanceError.value = true } finally {
+  try {
+    if (force || !route.meta.initialProfileLoaded || !Number.isFinite(authStore.user.balance)) {
+      await authStore.refreshUser()
+    }
+  } catch {
+    balanceError.value = true
+  } finally {
     await refreshSummary(force)
     refreshing.value = false
   }

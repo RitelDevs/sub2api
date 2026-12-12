@@ -204,9 +204,9 @@ export function refreshCentralAccount(): Promise<void> {
 }
 function recheckVisible(restored = false): void {
   if (document.visibilityState !== 'visible' || logoutPending || logoutUncertain || identityChanged.value) return
-  // Only successful authority checks suppress routine foreground events. Manual
-  // refresh and persisted restores bypass this interval; in-flight work is reused.
-  if (!restored && !unavailable.value && !refreshWork && lastSuccessfulCheck !== undefined &&
+  // A cached page may receive pageshow while hidden. Its pending session check
+  // must run on the next visible event even if the previous check was recent.
+  if (!restored && !unavailable.value && !checking.value && lastSuccessfulCheck !== undefined &&
     performance.now() - lastSuccessfulCheck < visibleRecheckIntervalMs) return
   void refreshCentralAccount().catch(() => { /* UI retains drafts and shows the failed check. */ })
 }

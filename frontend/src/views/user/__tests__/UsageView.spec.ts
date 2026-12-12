@@ -759,11 +759,38 @@ describe('user UsageView', () => {
     }), signalConfig)
     expect(query).not.toHaveBeenCalled()
     await router.push('/usage?view=records&usage_id=42'); await flushPromises()
-    expect(getById).toHaveBeenCalledWith(42)
+    expect(getById).toHaveBeenCalledWith(42, signalConfig)
     expect(wrapper.findComponent(UsageTable).props('data')).toEqual(expect.arrayContaining([expect.objectContaining({id:42})]))
     expect(wrapper.findComponent(UsageTable).props('expandRowKey')).toBe(42)
     expect(wrapper.findComponent({name:'UserUsageRequestDetail'}).exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('keeps the loaded list through receipt history and reloads when the key changes', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?api_key_id=1')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const table = wrapper.getComponent(UsageTable)
+      await router.push('/usage?api_key_id=1&view=records&usage_id=1')
+      await flushPromises()
+      expect(table.props('expandRowKey')).toBe(1)
+      router.back()
+      await flushPromises()
+      expect(table.props('expandRowKey')).toBeUndefined()
+      router.forward()
+      await flushPromises()
+      expect(table.props('expandRowKey')).toBe(1)
+      expect(query).toHaveBeenCalledOnce()
+      expect(getById).not.toHaveBeenCalled()
+
+      await router.push('/usage?api_key_id=2&view=records')
+      await flushPromises()
+      expect(table.props('expandRowKey')).toBeUndefined()
+      expect(query).toHaveBeenCalledTimes(2)
+      expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 2 }), signalConfig)
+    } finally { wrapper.unmount() }
   })
 
   it.each(['loaded', 'pending'])('clears a %s deep-linked request when filters change', async state => {
@@ -785,6 +812,7 @@ describe('user UsageView', () => {
     keySelect.vm.$emit('update:modelValue', 1)
     keySelect.vm.$emit('change', 1)
     await flushPromises()
+    if (state === 'pending') expect(getById.mock.calls[0][1].signal.aborted).toBe(true)
     resolveDetail?.({ ...usageLog, id: 42 })
     await flushPromises()
     expect(router.currentRoute.value.query.usage_id).toBeUndefined()
@@ -838,6 +866,35 @@ describe('user UsageView', () => {
       }
       expect(getStats).toHaveBeenCalledOnce()
       expect(getDashboardModels).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
+  })
+
+  it('stops a collapsed group query and keeps the completed empty result on reopen', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?appearance=prism&view=analysis')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const details = wrapper.get('.usage-prism-groups')
+      const toggle = async (open: boolean) => {
+        details.element.toggleAttribute('open', open)
+        await details.trigger('toggle')
+        await flushPromises()
+      }
+      const pending = pendingPage()
+      getDashboardSnapshotV2.mockReturnValueOnce(pending.promise)
+      await toggle(true)
+      const refresh = wrapper.get('.usage-filter-actions button')
+      expect(refresh.attributes('disabled')).toBeDefined()
+      await toggle(false)
+      expect(getDashboardSnapshotV2.mock.calls[1][1].signal.aborted).toBe(true)
+      expect(refresh.attributes('disabled')).toBeUndefined()
+      await toggle(true)
+      pending.reject(new Error('late group failure'))
+      await toggle(false)
+      await toggle(true)
+      expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(3)
+      expect(details.find('[role="alert"]').exists()).toBe(false)
     } finally { wrapper.unmount() }
   })
 

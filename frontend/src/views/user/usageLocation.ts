@@ -1,25 +1,12 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type { UsageQueryParams } from '@/types'
+import { isErrorLocation } from '@/router/usageNavigation'
 
 export const errorCategories = ['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'transport_error', 'internal', 'cyber', 'session_blocked', 'session_identity']
-const recordParams = [
-  'tab', 'usage_id', 'status', 'api_key_id', 'key', 'model', 'group_id', 'request_type',
-  'native_compaction_v2', 'billing_type', 'billing_mode', 'start_date', 'end_date',
-  'category', 'status_code', 'page', 'page_size', 'sort_by', 'sort_order',
-]
 
-// Older bookmarks predate the view parameter and link directly to filtered records.
-export function usageViewForQuery(q: LocationQuery, spectrum: boolean) {
-  if (q.view === 'analysis') return 'analysis'
-  if (!spectrum || q.view || recordParams.some(key => q[key] != null)) return 'records'
-  return 'analysis'
-}
-
-export function isErrorLocation(q: LocationQuery) {
-  return q.view === 'errors' || q.tab === 'errors' || q.status === 'failed' || q.status === 'errors'
-}
 const first = (v: unknown): string => typeof v === 'string' ? v : ''
 const positive = (v: unknown): number | undefined => /^\d+$/.test(first(v)) && Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined
+export const usageIdFromQuery = (q: LocationQuery) => positive(q.usage_id)
 const date = (v: unknown): string => {
   const s = first(v)
   if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(s)) return ''
@@ -41,7 +28,7 @@ export function parseUsageLocation(q: LocationQuery, defaults: {start: string; e
     billing_mode: ['token','per_request','image','video'].includes(first(q.billing_mode)) ? first(q.billing_mode) : null,
   }
   return {
-    usageId: positive(q.usage_id),
+    usageId: usageIdFromQuery(q),
     view: q.view === 'analysis' ? 'analysis' : 'records', tab,
     start: validRange ? start : defaults.start, end: validRange ? end : defaults.end, customRange: validRange,
     page: positive(q.page) ?? 1,

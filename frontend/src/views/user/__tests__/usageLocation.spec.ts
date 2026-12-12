@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest'
-import {parseUsageLocation,usageLocationQuery,usageViewForQuery} from '../usageLocation'
+import { isUsageDetailChange, usageViewForQuery } from '@/router/usageNavigation'
+import {parseUsageLocation,usageLocationQuery} from '../usageLocation'
 const defaults = {start:'2026-10-17T00:00:00.000Z',end:'2026-10-18T00:00:00.000Z',pageSize:20}
 describe('usage route schema',()=>{
   it('keeps old record links distinct from an unfiltered Spectrum visit', () => {
@@ -8,6 +9,15 @@ describe('usage route schema',()=>{
     expect(usageViewForQuery({ model: 'gpt-6' }, true)).toBe('records')
     expect(usageViewForQuery({ start_date: '2026-12-02', end_date: '2026-12-02' }, true)).toBe('records')
     expect(usageViewForQuery({ view: 'analysis', api_key_id: '9' }, true)).toBe('analysis')
+  })
+
+  it('preserves position only for detail navigation within the same request list', () => {
+    const receipt = { view: 'records', api_key_id: '9', usage_id: '42' }
+    expect(isUsageDetailChange(receipt, { api_key_id: '9' })).toBe(true)
+    expect(isUsageDetailChange({ usage_id: '42' }, {})).toBe(false)
+    expect(isUsageDetailChange(receipt, { view: 'analysis', api_key_id: '9' })).toBe(false)
+    expect(isUsageDetailChange(receipt, { view: 'errors', api_key_id: '9' })).toBe(false)
+    expect(isUsageDetailChange(receipt, { api_key_id: '9', model: 'gpt-6' })).toBe(false)
   })
 
   it('round-trips stream failure and session filters through a reload', () => {

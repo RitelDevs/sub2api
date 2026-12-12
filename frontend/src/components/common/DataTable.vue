@@ -976,9 +976,13 @@ watch(() => props.data, data => {
   const visible = new Set(data.map((row, index) => resolveRowKey(row, index)))
   expandedRows.value = new Set([...expandedRows.value].filter(key => visible.has(key)))
 })
-watch([() => props.expandRowKey, () => props.data], ([key]) => {
-  if (key == null || !props.data.some((row, index) => resolveRowKey(row, index) === key)) return
-  expandedRows.value = new Set([...expandedRows.value, key])
+// Appending more data must not reopen a linked row the user closed manually.
+watch(() => {
+  const key = props.expandRowKey
+  return key != null && props.data.some((row, index) => resolveRowKey(row, index) === key) ? key : null
+}, (key, previous) => {
+  if (previous != null) expandedRows.value.delete(previous)
+  if (key != null) expandedRows.value.add(key)
 }, { immediate: true })
 const wrapperWidth = ref(1080)
 const fixedColumnWidth = (key: string) => columns.value.find(column => column.key === key)?.width ?? (key === 'select' ? 48 : key === 'id' ? 112 : ['status', 'enabled'].includes(key) ? 120 : key === 'actions' ? Math.max(168, (props.actionsCount || 0) * 36 + 24) : 0)

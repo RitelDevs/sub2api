@@ -256,8 +256,8 @@ export async function getByDateRange(
  * @param id - Usage log ID
  * @returns Usage log details
  */
-export async function getById(id: number): Promise<UsageLog> {
-  const { data } = await apiClient.get<UsageLog>(`/usage/${id}`)
+export async function getById(id: number, config: { signal?: AbortSignal } = {}): Promise<UsageLog> {
+  const { data } = await apiClient.get<UsageLog>(`/usage/${id}`, config)
   return data
 }
 

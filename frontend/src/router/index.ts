@@ -22,6 +22,7 @@ import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
 import { clearRouteLoadFailure, isChunkLoadFailure, reportRouteLoadFailure } from '@/utils/routeLoadRecovery'
 import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
+import { isUsageDetailChange } from './usageNavigation'
 
 /**
  * Route definitions with lazy loading
@@ -966,13 +967,14 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior(to, _from, savedPosition) {
+  scrollBehavior(to, from, savedPosition) {
     // SettingsView waits for its async form and reveals the target tab first.
     if (to.path === '/admin/settings' && settingsLocation(to.query.tab, to.hash).linked) return false
     // Scroll to saved position when using browser back/forward
     if (savedPosition) {
       return savedPosition
     }
+    if (to.name === 'Usage' && from.name === 'Usage' && isUsageDetailChange(to.query, from.query)) return false
     // Scroll to top for new routes
     return { top: 0 }
   }

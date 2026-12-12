@@ -11,7 +11,7 @@
         <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div v-if="filterFailures.length" class="flex flex-wrap items-center gap-2 text-sm" role="alert">
           <span v-for="message in filterFailures" :key="message">{{ message }}</span>
-          <button type="button" class="btn btn-secondary" @click="loadFilterOptions()">{{ t('common.retry') }}</button>
+          <button type="button" class="btn btn-secondary" @click="syncFilterOptions">{{ t('common.retry') }}</button>
         </div>
         <div class="filter-controls usage-filter-controls">
           <div class="usage-date-filter">
@@ -275,7 +275,8 @@ import { useI18n } from 'vue-i18n'
 import { routeLocationKey, routerKey } from 'vue-router'
 import { useConsoleDirection } from '@/design/console/appearance'
 import { useAuthStore } from '@/stores/auth'
-import { errorCategories, isErrorLocation, parseUsageLocation, usageLocationQuery, usageViewForQuery } from './usageLocation'
+import { isErrorLocation, isUsageDetailChange, usageViewForQuery } from '@/router/usageNavigation'
+import { errorCategories, parseUsageLocation, usageIdFromQuery, usageLocationQuery } from './usageLocation'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
@@ -357,7 +358,8 @@ let chartsLoadingModule = false
 const showGroupDetails = computed(() => prismAnalysis.value && prismDetailsOpen.value && !!usageStats.value)
 const needsCharts = computed(() => usageView.value === 'analysis' && (!isPrism.value || (showGroupDetails.value && !!groupStats.value?.length)))
 watch(showGroupDetails, visible => {
-  if (visible && !groupStats.value && !analyticsRequests.has('groups') && !analyticsErrors.has('groups')) void loadChartData('groups')
+  if (!visible) cancelSection('groups')
+  else if (!groupStats.value && !analyticsRequests.has('groups') && !analyticsErrors.has('groups')) void loadChartData('groups')
 })
 watch(needsCharts, visible => {
   if (visible && !chartsFailed.value) void loadCharts()
@@ -435,8 +437,8 @@ const groupDistributionMetric = ref<DistributionMetric>('tokens')
 const tabBar = ref<HTMLElement | null>(null)
 const activeTab = ref<'usage' | 'errors' | 'api'>('usage')
 const showUsageControls = computed(() => activeTab.value === 'usage' || activeTab.value === 'errors')
-let recordFiltersOpen = false
-watch([usageView, isPrism, showUsageControls], () => { recordFiltersOpen = false }, { flush: 'sync' })
+let filtersOpen = false
+watch([usageView, isPrism, showUsageControls], () => { filtersOpen = false }, { flush: 'sync' })
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 const includeCacheRate = computed(() => showUsageCacheRate(appStore.cachedPublicSettings, 'user'))
 const includeUpstreamResponseModel = computed(() => showUpstreamResponseModelToUsers(appStore.cachedPublicSettings))
@@ -581,6 +583,11 @@ async function loadSection<T>(
 }
 
 let modelOptionsLoaded = false
+function cancelSection(section: AnalyticsSection) {
+  analyticsRequests.get(section)?.abort()
+  analyticsRequests.delete(section)
+}
+
 function cancelAnalytics() {
   for (const controller of analyticsRequests.values()) controller.abort()
   analyticsRequests.clear()
@@ -655,7 +662,7 @@ const refreshModelOptions = (models: ModelStat[]) => {
 
 function loadUsageAnalytics(keepReadings = false) {
   if (!keepReadings) cancelAnalytics()
-  if (isPrism.value && !prismAnalysis.value && !recordFiltersOpen) return
+  if (isPrism.value && !prismAnalysis.value && !filtersOpen) return
   void loadModelStats()
   if (usageView.value !== 'analysis') return
   void loadStats()
@@ -976,7 +983,8 @@ const resetCurrentColumns = () =>
   activeTab.value === 'errors' ? resetErrColumns() : resetColumns()
 
 type FilterSource = 'keys' | 'groups'
-const filterRequests = new Map<FilterSource, AbortController>()
+// A null entry marks a completed source, including an empty result.
+const filterRequests = new Map<FilterSource, AbortController | null>()
 const filterErrors = reactive(new Set<FilterSource>())
 const filterFailures = computed(() => [
   filterErrors.has('keys') && t('keys.failedToLoad'),
@@ -994,15 +1002,23 @@ const loadApiKeys = async (signal: AbortSignal) => {
   return keys
 }
 
-async function loadFilterSource<T>(source: FilterSource, request: (signal: AbortSignal) => Promise<T>, apply: (data: T) => void) {
-  // A successful source stays cached while the filter controls are available.
-  if (filterRequests.has(source)) return
+async function syncFilterSource<T>(
+  source: FilterSource, needed: boolean, request: (signal: AbortSignal) => Promise<T>, apply: (data: T) => void,
+) {
+  const pending = filterRequests.get(source)
+  if (!needed && pending) {
+    pending.abort()
+    filterRequests.delete(source)
+  }
+  if (!needed || filterRequests.has(source)) return
   const controller = new AbortController()
   filterRequests.set(source, controller)
   filterErrors.delete(source)
   try {
     const data = await request(controller.signal)
-    if (!controller.signal.aborted) apply(data)
+    if (controller.signal.aborted) return
+    apply(data)
+    filterRequests.set(source, null)
   } catch {
     if (controller.signal.aborted) return
     filterRequests.delete(source)
@@ -1010,25 +1026,26 @@ async function loadFilterSource<T>(source: FilterSource, request: (signal: Abort
   }
 }
 
-function loadFilterOptions(expanded = true) {
-  if (expanded || filters.value.api_key_id) void loadFilterSource('keys', loadApiKeys, data => { apiKeys.value = data })
-  if (activeTab.value === 'usage' && (expanded || filters.value.group_id)) {
-    void loadFilterSource('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
-  }
+function syncFilterOptions() {
+  // A collapsed summary still displays the selected key and group names.
+  const expanded = !isPrism.value || filtersOpen
+  const needsGroups = activeTab.value === 'usage' && (expanded || !!filters.value.group_id)
+  void syncFilterSource('keys', expanded || !!filters.value.api_key_id, loadApiKeys, data => { apiKeys.value = data })
+  void syncFilterSource('groups', needsGroups, userGroupsAPI.getAvailable, data => { groups.value = data })
 }
 
 function cancelFilterOptions() {
-  for (const controller of filterRequests.values()) controller.abort()
+  for (const controller of filterRequests.values()) controller?.abort()
   filterRequests.clear()
   filterErrors.clear()
 }
 
 function onFilterToggle(event: Event) {
-  const panel = event.currentTarget as HTMLDetailsElement
-  recordFiltersOpen = panel.open && usageView.value === 'records'
-  if (!panel.open) return
-  loadFilterOptions()
-  if (recordFiltersOpen && activeTab.value === 'usage' && !modelOptionsLoaded && !modelStatsLoading.value) void loadModelStats()
+  filtersOpen = (event.currentTarget as HTMLDetailsElement).open
+  syncFilterOptions()
+  if (usageView.value !== 'records') return
+  if (!filtersOpen) cancelSection('models')
+  else if (activeTab.value === 'usage' && !modelOptionsLoaded && !modelStatsLoading.value) void loadModelStats()
 }
 
 const {
@@ -1080,7 +1097,7 @@ watch(activeTab, (tab, previous) => {
     clearErrors()
     tabBar.value?.scrollIntoView?.({ block: 'nearest' })
   } else {
-    if (previous === 'api' && !isPrism.value) loadFilterOptions()
+    if (previous === 'api' && !isPrism.value) syncFilterOptions()
     if (previous === 'errors') clearErrors()
   }
 }, { flush: 'post' })
@@ -1112,20 +1129,29 @@ const syncLocation = () => {
   pendingQuery = JSON.stringify(target.query)
   void router.push(location)
 }
-let detailReqSeq = 0
+let detailRequest: AbortController | undefined
 function clearRequestDetail() {
-  ++detailReqSeq
+  detailRequest?.abort()
+  detailRequest = undefined
   selectedRequest.value = null
 }
-const restoreRequestDetail = async (id?: number) => {
+const restoreRequestDetail = async (id?: number, loaded?: UsageLog[]) => {
   clearRequestDetail()
   if (!id || usageView.value !== 'records' || activeTab.value !== 'usage') return
-  const seq = detailReqSeq
+  const row = loaded?.find(item => item.id === id)
+  if (row) {
+    selectedRequest.value = row
+    return
+  }
+  const controller = new AbortController()
+  detailRequest = controller
   try {
-    const result = await usageAPI.getById(id)
-    if (seq === detailReqSeq) selectedRequest.value = result
+    const result = await usageAPI.getById(id, { signal: controller.signal })
+    if (!controller.signal.aborted) selectedRequest.value = result
   } catch {
-    if (seq === detailReqSeq) appStore.showError(t('usage.failedToLoad'))
+    if (!controller.signal.aborted) appStore.showError(t('usage.failedToLoad'))
+  } finally {
+    if (detailRequest === controller) detailRequest = undefined
   }
 }
 const restoreLocation = () => {
@@ -1154,8 +1180,7 @@ const restoreLocation = () => {
 }
 const reloadCurrentData = () => {
   if (activeTab.value === 'api') return
-  // Keep the selected key/group name visible even when the filters are closed.
-  loadFilterOptions(!isPrism.value || recordFiltersOpen)
+  syncFilterOptions()
   if (activeTab.value === 'errors') {
     void loadErrors()
     return
@@ -1171,10 +1196,14 @@ const switchToUsage = () => {
   reloadCurrentData()
 }
 // A preference change in another tab can change the visible data without navigating.
-watch([() => route?.query, isPrism], ([query, prism], [, previousPrism]) => {
+watch([() => route?.query, isPrism], ([query, prism], [previous, previousPrism]) => {
   const ownChange = prism === previousPrism && JSON.stringify(query ?? {}) === pendingQuery
   pendingQuery = ''
   if (ownChange) return
+  if (prism === previousPrism && query && previous && isUsageDetailChange(query, previous)) {
+    void restoreRequestDetail(usageIdFromQuery(query), usageLogs.value)
+    return
+  }
   restoreLocation()
   reloadCurrentData()
 })
@@ -1198,7 +1227,7 @@ onMounted(() => {
 onUnmounted(() => {
   cancelFilterOptions()
   exportAbortController?.abort()
-  ++detailReqSeq
+  clearRequestDetail()
   cancelAnalytics()
 })
 

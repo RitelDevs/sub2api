@@ -17,7 +17,7 @@ import { useAppStore, useAuthStore } from '@/stores'
 import { consoleShellCopy, formatNavBadge } from '@/utils/consoleShellUi'
 import { sanitizeUrl } from '@/utils/url'
 import { createSvgSanitizer } from '@/utils/svgSanitizer'
-import { usageViewForQuery } from '@/views/user/usageLocation'
+import { usageViewForQuery } from '@/router/usageNavigation'
 
 const props = defineProps<{ direction?: ConsoleDirection }>()
 const { t, locale } = useI18n()

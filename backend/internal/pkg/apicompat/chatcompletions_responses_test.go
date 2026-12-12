@@ -1894,6 +1894,97 @@ func TestBufferedResponseAccumulator_FunctionArgumentsDoneWithoutDeltas(t *testi
 	assert.Equal(t, `{"id":1}`, resp.Output[0].Arguments)
 }
 
+func TestBufferedResponseAccumulator_MatchesMissingArgumentsByCallID(t *testing.T) {
+	const paris = `{"city":"Paris"}`
+	const tokyo = `{"city":"Tokyo"}`
+	for _, test := range []struct {
+		name         string
+		firstID      string
+		terminalID   string
+		terminalArgs string
+		want         string
+	}{
+		{"same position", "call_a", "call_a", "", paris},
+		{"compacted output", "call_a", "call_b", "", tokyo},
+		{"unknown call", "call_a", "call_other", "", ""},
+		{"missing terminal ID", "call_a", "", "", paris},
+		{"missing stream ID", "", "call_a", "", paris},
+		{"exact ID before anonymous fallback", "", "call_b", "", tokyo},
+		{"terminal arguments win", "call_a", "call_b", `{}`, `{}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			acc := NewBufferedResponseAccumulator()
+			for index, call := range []ResponsesOutput{
+				{Type: "function_call", CallID: test.firstID, Name: "weather", Arguments: paris},
+				{Type: "function_call", CallID: "call_b", Name: "weather", Arguments: tokyo},
+			} {
+				acc.ProcessEvent(&ResponsesStreamEvent{
+					Type: "response.output_item.added", OutputIndex: index,
+					Item: &ResponsesOutput{Type: call.Type, CallID: call.CallID, Name: call.Name},
+				})
+				acc.ProcessEvent(&ResponsesStreamEvent{
+					Type: "response.function_call_arguments.done", OutputIndex: index,
+					Arguments: call.Arguments,
+				})
+			}
+			resp := &ResponsesResponse{Output: []ResponsesOutput{{
+				Type: "function_call", CallID: test.terminalID, Name: "weather", Arguments: test.terminalArgs,
+			}}}
+			acc.SupplementResponseOutput(resp)
+			require.Equal(t, test.want, resp.Output[0].Arguments)
+		})
+	}
+}
+
+func TestBufferedResponseAccumulator_ReservesCallsAcrossTheWholeOutput(t *testing.T) {
+	acc := NewBufferedResponseAccumulator()
+	for index, callID := range []string{"call_a", "call_b"} {
+		acc.ProcessEvent(&ResponsesStreamEvent{
+			Type: "response.output_item.added", OutputIndex: index,
+			Item: &ResponsesOutput{Type: "function_call", CallID: callID, Name: "weather"},
+		})
+		acc.ProcessEvent(&ResponsesStreamEvent{
+			Type: "response.function_call_arguments.done", OutputIndex: index, Arguments: `{"city":"Tokyo"}`,
+		})
+	}
+	for _, test := range []struct {
+		identifiedIndex int
+		callID          string
+		arguments       string
+	}{
+		{0, "call_b", ""},
+		{1, "call_a", `{}`},
+	} {
+		resp := &ResponsesResponse{Output: []ResponsesOutput{
+			{Type: "function_call", Name: "weather"},
+			{Type: "function_call", Name: "weather"},
+		}}
+		identified := &resp.Output[test.identifiedIndex]
+		identified.CallID = test.callID
+		identified.Arguments = test.arguments
+		acc.SupplementResponseOutput(resp)
+		require.Empty(t, resp.Output[1-test.identifiedIndex].Arguments)
+		require.NotEmpty(t, identified.Arguments)
+	}
+}
+
+func TestBufferedResponseAccumulator_SkipsUnrelatedPositionalArguments(t *testing.T) {
+	acc := NewBufferedResponseAccumulator()
+	acc.ProcessEvent(&ResponsesStreamEvent{
+		Type: "response.output_item.added",
+		Item: &ResponsesOutput{Type: "function_call", Name: "lookup", Namespace: "weather"},
+	})
+	acc.ProcessEvent(&ResponsesStreamEvent{Type: "response.function_call_arguments.done", Arguments: `{"city":"Tokyo"}`})
+	for _, item := range []ResponsesOutput{
+		{Type: "function_call", Name: "forecast", Namespace: "weather"},
+		{Type: "function_call", Name: "lookup", Namespace: "hotels"},
+	} {
+		resp := &ResponsesResponse{Output: []ResponsesOutput{item}}
+		acc.SupplementResponseOutput(resp)
+		require.Empty(t, resp.Output[0].Arguments)
+	}
+}
+
 func TestBufferedResponseAccumulator_FunctionArgumentsDoneReplacesDeltas(t *testing.T) {
 	acc := NewBufferedResponseAccumulator()
 	acc.ProcessEvent(&ResponsesStreamEvent{

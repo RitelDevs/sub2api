@@ -754,22 +754,60 @@ func (a *BufferedResponseAccumulator) SupplementResponseOutput(resp *ResponsesRe
 		}
 	}
 
-	for outputIndex := range resp.Output {
-		item := &resp.Output[outputIndex]
-		if item.Type != "function_call" || item.Arguments != "" {
+	a.supplementFunctionArguments(resp.Output)
+}
+
+func (a *BufferedResponseAccumulator) supplementFunctionArguments(output []ResponsesOutput) {
+	if len(a.funcCalls) == 0 {
+		return
+	}
+	byID := make(map[string]*bufferedFuncCall, len(a.funcCalls))
+	byPosition := make(map[int]*bufferedFuncCall, len(a.funcCalls))
+	for index := range a.funcCalls {
+		call := &a.funcCalls[index]
+		if call.ServerSideSearch {
 			continue
 		}
-		for funcIndex := range a.funcCalls {
-			call := &a.funcCalls[funcIndex]
-			matchesCallID := item.CallID != "" && item.CallID == call.CallID
-			if !matchesCallID && call.OutputIndex != outputIndex {
-				continue
-			}
-			if call.Args.Len() > 0 {
-				item.Arguments = call.Args.String()
-			}
-			break
+		if call.CallID != "" {
+			byID[call.CallID] = call
 		}
+		if _, duplicate := byPosition[call.OutputIndex]; duplicate {
+			byPosition[call.OutputIndex] = nil
+		} else {
+			byPosition[call.OutputIndex] = call
+		}
+	}
+
+	for index := range output {
+		item := &output[index]
+		call := byID[item.CallID]
+		if item.Type != "function_call" || call == nil {
+			continue
+		}
+		delete(byPosition, call.OutputIndex)
+		if item.Arguments == "" {
+			item.Arguments = call.Args.String()
+		}
+	}
+
+	for index, call := range byPosition {
+		if call == nil || index < 0 || index >= len(output) {
+			continue
+		}
+		item := &output[index]
+		if item.Type != "function_call" || item.Arguments != "" || byID[item.CallID] != nil {
+			continue
+		}
+		if item.CallID != "" && call.CallID != "" {
+			continue
+		}
+		if item.Name != "" && call.Name != "" && item.Name != call.Name {
+			continue
+		}
+		if item.Namespace != "" && call.Namespace != "" && item.Namespace != call.Namespace {
+			continue
+		}
+		item.Arguments = call.Args.String()
 	}
 }
 

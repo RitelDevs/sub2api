@@ -721,6 +721,8 @@ type ResponsesUsage struct {
 	// ServerSideToolUsageDetails is xAI's per-class success count object,
 	// kept raw so Grok search counting can read it from a decoded response.
 	ServerSideToolUsageDetails json.RawMessage `json:"server_side_tool_usage_details,omitempty"`
+
+	cacheWriteTokensPresent bool
 }
 
 func (u *ResponsesUsage) UnmarshalJSON(data []byte) error {
@@ -776,8 +778,10 @@ func (u *ResponsesUsage) UnmarshalJSON(data []byte) error {
 	switch {
 	case nestedPresence.InputTokensDetails != nil && nestedPresence.InputTokensDetails.CacheWriteTokens != nil:
 		canonicalCacheCreationTokens = nestedPresence.InputTokensDetails.CacheWriteTokens
+		u.cacheWriteTokensPresent = true
 	case nestedPresence.PromptTokensDetails != nil && nestedPresence.PromptTokensDetails.CacheWriteTokens != nil:
 		canonicalCacheCreationTokens = nestedPresence.PromptTokensDetails.CacheWriteTokens
+		u.cacheWriteTokensPresent = true
 	case nestedPresence.InputTokensDetails != nil && nestedPresence.InputTokensDetails.CacheCreationTokens != nil:
 		canonicalCacheCreationTokens = nestedPresence.InputTokensDetails.CacheCreationTokens
 	case nestedPresence.PromptTokensDetails != nil && nestedPresence.PromptTokensDetails.CacheCreationTokens != nil:

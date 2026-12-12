@@ -123,7 +123,11 @@
 
       <details v-if="prismAnalysis && usageStats && !statsLoading" class="usage-prism-groups" :open="prismDetailsOpen" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
         <template v-if="prismDetailsOpen"><UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
-          <component :is="charts.GroupDistributionChart" v-if="charts && groupStats.length && !chartsLoading" v-model:metric="groupDistributionMetric" :group-stats="groupStats" :show-metric-toggle="true" :enable-breakdown="false" :show-account-cost="false" :start-date="startDate" :end-date="endDate" />
+          <p v-if="analyticsErrors.has('groups')" class="usage-chart-status" role="alert">
+            {{ t('admin.groups.failedToLoad') }} <button type="button" @click="retryAnalytics('groups')">{{ t('common.retry') }}</button>
+          </p>
+          <p v-else-if="analyticsRequests.has('groups')" class="usage-chart-status" role="status">{{ t('common.loading') }}</p>
+          <component :is="charts.GroupDistributionChart" v-else-if="charts && groupStats?.length" v-model:metric="groupDistributionMetric" :group-stats="groupStats" :show-metric-toggle="true" :enable-breakdown="false" :show-account-cost="false" :start-date="startDate" :end-date="endDate" />
         </template>
       </details>
       <div v-if="needsCharts && !charts" class="usage-chart-status flex items-center gap-3 py-5">
@@ -152,7 +156,7 @@
           />
           <component :is="charts.GroupDistributionChart"
             v-model:metric="groupDistributionMetric"
-            :group-stats="groupStats"
+            :group-stats="groupStats ?? []"
             :loading="chartsLoading"
             :show-metric-toggle="true"
             :enable-breakdown="false"
@@ -337,9 +341,9 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 const usageStats = ref<UsageStatsResponse | null>(null)
 const trendData = ref<TrendDataPoint[]>([])
 const requestedModelStats = ref<ModelStat[]>([])
-const groupStats = ref<GroupStat[]>([])
+const groupStats = ref<GroupStat[]>()
 
-type AnalyticsSection = keyof PrismAnalyticsSections
+type AnalyticsSection = keyof PrismAnalyticsSections | 'groups'
 const analyticsErrors = reactive(new Set<AnalyticsSection>())
 const analyticsRequests = shallowReactive(new Map<AnalyticsSection, AbortController>())
 const chartsLoading = computed(() => analyticsRequests.has('trend'))
@@ -349,9 +353,11 @@ const modelStatsLoading = computed(() => analyticsRequests.has('models'))
 const charts = shallowRef<typeof import('./usageCharts')>()
 const chartsFailed = ref(false)
 let chartsLoadingModule = false
-const needsCharts = computed(() => usageView.value === 'analysis' && (
-  !isPrism.value || (prismDetailsOpen.value && !!usageStats.value && !chartsLoading.value && groupStats.value.length > 0)
-))
+const showGroupDetails = computed(() => prismAnalysis.value && prismDetailsOpen.value && !!usageStats.value)
+const needsCharts = computed(() => usageView.value === 'analysis' && (!isPrism.value || (showGroupDetails.value && !!groupStats.value?.length)))
+watch(showGroupDetails, visible => {
+  if (visible && !groupStats.value && !analyticsRequests.has('groups') && !analyticsErrors.has('groups')) void loadChartData('groups')
+})
 watch(needsCharts, visible => {
   if (visible && !chartsFailed.value) void loadCharts()
 })
@@ -578,6 +584,7 @@ function cancelAnalytics() {
   for (const controller of analyticsRequests.values()) controller.abort()
   analyticsRequests.clear()
   analyticsErrors.clear()
+  groupStats.value = undefined
   modelOptionsLoaded = false
 }
 
@@ -594,7 +601,6 @@ watch([
   () => filters.value.request_type, () => filters.value.native_compaction_v2,
   () => filters.value.billing_type, () => filters.value.billing_mode,
 ], () => {
-  cancelAnalytics()
   modelOptionValues.value = []
   requestedModelStats.value = []
 }, { flush: 'sync' })
@@ -612,23 +618,26 @@ const loadModelStats = () => {
   })
 }
 
-const loadChartData = () => {
-  trendData.value = []
-  groupStats.value = []
-  return loadSection('trend', signal => usageAPI.getDashboardSnapshotV2({
+// The server computes each requested series in sequence. Only classic analysis shows both up front.
+const loadChartData = (section: 'trend' | 'groups' = 'trend') => {
+  const includeTrend = section === 'trend'
+  const includeGroups = !isPrism.value || section === 'groups'
+  if (includeTrend) trendData.value = []
+  if (includeGroups) groupStats.value = undefined
+  return loadSection(section, signal => usageAPI.getDashboardSnapshotV2({
     ...normalizedFilters.value,
     granularity: granularity.value,
-    include_trend: true,
+    include_trend: includeTrend,
     include_model_stats: false,
-    include_group_stats: true,
+    include_group_stats: includeGroups,
   }, { signal }), snapshot => {
-    trendData.value = snapshot.trend || []
-    groupStats.value = snapshot.groups || []
+    if (includeTrend) trendData.value = snapshot.trend || []
+    if (includeGroups) groupStats.value = snapshot.groups || []
   })
 }
 
 function retryAnalytics(section?: AnalyticsSection) {
-  const loaders = { stats: loadStats, models: loadModelStats, trend: loadChartData }
+  const loaders = { stats: loadStats, models: loadModelStats, trend: loadChartData, groups: () => loadChartData('groups') }
   for (const failed of analyticsErrors) {
     if (!section || section === failed) void loaders[failed]()
   }
@@ -645,16 +654,12 @@ const refreshModelOptions = (models: ModelStat[]) => {
 }
 
 function loadUsageAnalytics() {
-  // The record list needs model aggregates only for its expanded filter menu.
-  if (isPrism.value && !prismAnalysis.value && !recordFiltersOpen) {
-    cancelAnalytics()
-    return
-  }
+  cancelAnalytics()
+  if (isPrism.value && !prismAnalysis.value && !recordFiltersOpen) return
   void loadModelStats()
-  if (!isPrism.value || prismAnalysis.value) {
-    void loadStats()
-    void loadChartData()
-  }
+  if (usageView.value !== 'analysis') return
+  void loadStats()
+  void loadChartData()
 }
 
 const applyFilters = () => {
@@ -1033,8 +1038,8 @@ const switchToApi = () => {
 }
 
 // The router reuses this component when switching between analysis and records.
-watch([usageView, activeTab, isPrism], () => {
-  cancelAnalytics()
+watch([usageView, activeTab], () => {
+  if (activeTab.value !== 'usage') cancelAnalytics()
   if (usageView.value !== 'records' || activeTab.value !== 'usage') {
     clearRequestDetail()
     clearLogs()
@@ -1137,9 +1142,9 @@ const switchToUsage = () => {
   syncLocation()
   reloadCurrentData()
 }
-watch(() => route?.query, () => {
-  const current = JSON.stringify(route?.query ?? {})
-  const ownChange = current === pendingQuery
+// A preference change in another tab can change the visible data without navigating.
+watch([() => route?.query, isPrism], ([query, prism], [, previousPrism]) => {
+  const ownChange = prism === previousPrism && JSON.stringify(query ?? {}) === pendingQuery
   pendingQuery = ''
   if (ownChange) return
   restoreLocation()

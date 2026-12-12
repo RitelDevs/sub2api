@@ -35,7 +35,7 @@
         <div v-if="!authStore.isSimpleMode" class="dashboard-balance" data-test="balance">
           <AppHeading variant="subtle" as="h3" class="dashboard-metric-label">{{ copy.balance }}</AppHeading>
           <p v-if="states.balance.loading && balance === null" class="dashboard-metric-state" role="status">{{ copy.loading }}</p>
-          <div v-else-if="states.balance.error" class="dashboard-metric-state" role="alert"><p>{{ balance === null ? copy.loadFailed : refreshFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadBalance">{{ copy.retry }}</button></div>
+          <div v-else-if="states.balance.error" class="dashboard-metric-state" role="alert"><p>{{ balance === null ? copy.loadFailed : refreshFailed }}</p><button type="button" class="btn btn-secondary mt-3" @click="loadBalance()">{{ copy.retry }}</button></div>
           <p v-if="balance !== null" class="ritel-number-display dashboard-balance-value">${{ money(balance, 2) }}</p>
         </div>
         <div class="dashboard-spending" data-test="spending">
@@ -79,6 +79,7 @@ import { browserTimezone } from '@/utils/consoleDisplay'
 import { formatLocalDate } from '@/utils/dateRange'
 import { dailySummary, overviewDates, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
 import { useAuthStore } from '@/stores/auth'
+import { readProfileBalance } from '@/composables/useProfileBalance'
 import { useAppStore } from '@/stores/app'
 import { usageAPI } from '@/api/usage'
 import { keysAPI } from '@/api/keys'
@@ -228,10 +229,8 @@ function loadStats() {
     stats.value = data
   })
 }
-const loadBalance = () => load('balance', async () => {
-  const data = await authStore.refreshUserIfCurrent(authStore.user!.id)
-  if (!Number.isFinite(data?.balance)) throw new Error('User refresh did not complete')
-})
+const loadBalance = (initialProfile?: typeof route.meta.initialProfile) =>
+  load('balance', () => readProfileBalance(authStore, initialProfile))
 function retrySummary() {
   if (staleTrend.value) refreshReadings()
   else if (summaryError.value) void loadStats()
@@ -360,7 +359,7 @@ function refreshReadings() {
     states.trend.loading = false
   }
 }
-function refreshAll(initialProfileLoaded = false) {
+function refreshAll(initialProfile?: typeof route.meta.initialProfile) {
   if (!authStore.user) {
     cancelSummaryFallback()
     return
@@ -371,8 +370,8 @@ function refreshAll(initialProfileLoaded = false) {
   refreshReadings()
   if (isPrism.value) states.groups.loading = false
   else void loadGroups()
-  if (hideWallet.value || (initialProfileLoaded && balance.value !== null)) states.balance.loading = false
-  else void loadBalance()
+  if (hideWallet.value) states.balance.loading = false
+  else void loadBalance(initialProfile)
 }
 const refreshing = computed(() => sectionNames.some(name => states[name].loading))
 const money = (value: number, decimals = 4) => new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value)
@@ -428,7 +427,7 @@ watch(recentKeys, syncClock)
 useEventListener(document, 'visibilitychange', syncClock)
 useEventListener(window, ['focus', 'pageshow'], syncClock)
 onMounted(() => {
-  refreshAll(route.meta.initialProfileLoaded)
+  refreshAll(route.meta.initialProfile)
   syncClock()
 })
 onBeforeUnmount(() => {

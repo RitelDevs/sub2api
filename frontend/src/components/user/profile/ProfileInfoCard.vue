@@ -67,7 +67,7 @@
                   {{ t('profile.accountBalance') }}
                 </p>
                 <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {{ formatCurrency(user?.balance || 0) }}
+                  {{ Number.isFinite(user?.balance) ? formatMoney(user?.balance) : '—' }}
                 </p>
                 <UserAutoCredit v-if="user" :key="user.id" />
               </div>
@@ -186,7 +186,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatMoney as displayMoney } from '@/utils/consoleDisplay'
+import { formatMoney } from '@/utils/consoleDisplay'
 
 import { accountPageURL, centralAccountEnabled } from '@/utils/accountConfig'
 import AppHeading from '@/components/common/AppHeading.vue'
@@ -283,8 +283,6 @@ const providerLabels = computed<Record<UserAuthProvider, string>>(() => ({
   github: 'GitHub',
   google: 'Google'
 }))
-
-function formatCurrency(value: number): string { return displayMoney(value) }
 
 function normalizeProvider(value: string): UserAuthProvider | null {
   const normalized = value.trim().toLowerCase()

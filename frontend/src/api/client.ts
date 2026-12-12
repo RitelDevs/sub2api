@@ -15,7 +15,7 @@ import {
   shouldMarkAdminUIRequest,
   shouldMarkUserUIRequest,
 } from './adminUIRequest'
-import { refreshAuthTokens } from './tokenRefresh'
+import { clearAuthToken, getStoredUserID, refreshAuthTokens } from './tokenRefresh'
 import { getAPIBaseURL } from './url'
 export { buildApiUrl, buildGatewayUrl } from './url'
 
@@ -48,8 +48,24 @@ export const parseRetryAfterSeconds = (headers: unknown): number | undefined => 
 
 // ==================== Request Interceptor ====================
 
+interface ConsoleRequest extends InternalAxiosRequestConfig {
+  _centralVersion?: number
+  _nativeUserID?: number | null
+  _retry?: boolean
+}
+
+function sessionChanged() {
+  return { code: 'AUTH_SESSION_CHANGED', message: 'Authentication session changed during request.' }
+}
+
+function expireSession(showExpiry: boolean) {
+  clearAuthToken()
+  if (showExpiry) sessionStorage.setItem('auth_expired', '1')
+  if (!window.location.pathname.includes('/login')) window.location.href = '/login'
+}
+
 apiClient.interceptors.request.use(
-  async (config: InternalAxiosRequestConfig) => {
+  async (config: ConsoleRequest) => {
     const requestURL = String(config.url || '')
     // Central builds use BFF cookies; legacy builds retain browser bearer auth.
     if (centralAccountEnabled) {
@@ -57,10 +73,12 @@ apiClient.interceptors.request.use(
       config.withCredentials = true
       config.headers.delete('Authorization')
       Object.assign(config.headers, consoleAuthHeaders(config.method))
-      const request = config as InternalAxiosRequestConfig & { _centralVersion?: number }
-      request._centralVersion = centralSessionVersion()
+      config._centralVersion = centralSessionVersion()
     } else {
       const token = localStorage.getItem('auth_token')
+      const userID = token ? getStoredUserID() : null
+      if (config._nativeUserID !== undefined && config._nativeUserID !== userID) throw sessionChanged()
+      config._nativeUserID = userID
       if (token && config.headers) config.headers.Authorization = `Bearer ${token}`
     }
 
@@ -99,7 +117,7 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => {
     if (centralAccountEnabled && (centralIdentityChanged.value ||
-      (response.config as InternalAxiosRequestConfig & { _centralVersion?: number })._centralVersion !== centralSessionVersion())) {
+      (response.config as ConsoleRequest)._centralVersion !== centralSessionVersion())) {
       return Promise.reject(new Error('Account changed during request'))
     }
     // Unwrap standard API response format { code, message, data }
@@ -129,7 +147,8 @@ apiClient.interceptors.response.use(
       return Promise.reject(error)
     }
 
-    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
+    if (error.code === 'AUTH_SESSION_CHANGED') return Promise.reject(error)
+    const originalRequest = error.config as ConsoleRequest
 
     // Handle common errors
     if (error.response) {
@@ -203,44 +222,34 @@ apiClient.interceptors.response.use(
         return Promise.reject({ status, code: apiData.code, message: apiData.message || 'Account session check required', metadata: apiData.metadata })
       }
 
-      // 401: Try to refresh the token if we have a refresh token
-      // This handles TOKEN_EXPIRED, INVALID_TOKEN, TOKEN_REVOKED, etc.
-      if (status === 401 && !originalRequest._retry) {
+      if (status === 401) {
+        const accessToken = localStorage.getItem('auth_token')
         const refreshToken = localStorage.getItem('refresh_token')
+        const userID = getStoredUserID()
+        const header = originalRequest.headers?.Authorization ?? originalRequest.headers?.authorization
+        const failedAccessToken = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null
         const isAuthEndpoint =
           url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/refresh')
 
-        // If we have a refresh token and this is not an auth endpoint, try to refresh
-        if (refreshToken && !isAuthEndpoint) {
-          const refreshSessionUser = localStorage.getItem('auth_user')
+        // Only a refreshable session with the same owner can adopt a rotated bearer.
+        const canRefresh = !originalRequest._retry && refreshToken && !isAuthEndpoint
+        if ((originalRequest._nativeUserID !== undefined && originalRequest._nativeUserID !== userID) ||
+            (failedAccessToken !== accessToken && !(canRefresh && userID))) {
+          return Promise.reject(sessionChanged())
+        }
+
+        if (canRefresh) {
           originalRequest._retry = true
-
+          originalRequest._nativeUserID = userID
           try {
-            const headers = originalRequest.headers as Record<string, unknown> | undefined
-            const authHeader = headers?.Authorization ?? headers?.authorization
-            const failedAccessToken =
-              typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-                ? authHeader.slice('Bearer '.length)
-                : null
-            const tokens = await refreshAuthTokens({ failedAccessToken })
-
-            // Retry the original request with the refreshed token
-            if (originalRequest.headers) {
-              originalRequest.headers.Authorization = `Bearer ${tokens.access_token}`
-            }
+            await refreshAuthTokens({ failedAccessToken })
+            // The request interceptor checks ownership again and attaches the current token.
             return apiClient(originalRequest)
           } catch (refreshError) {
             // A stale request must never destroy a session that was logged out or replaced while
             // its refresh was in flight (for example, when another tab signs in as another user).
-            const sessionChanged =
-              localStorage.getItem('refresh_token') !== refreshToken ||
-              localStorage.getItem('auth_user') !== refreshSessionUser
-            if (sessionChanged) {
-              return Promise.reject({
-                status: 401,
-                code: 'AUTH_SESSION_CHANGED',
-                message: 'Authentication session changed while refreshing.'
-              })
+            if (localStorage.getItem('refresh_token') !== refreshToken || getStoredUserID() !== userID) {
+              return Promise.reject(sessionChanged())
             }
 
             if (axios.isAxiosError(refreshError)) {
@@ -254,17 +263,7 @@ apiClient.interceptors.response.use(
               }
             }
 
-            // Clear tokens and redirect to login
-            localStorage.removeItem('auth_token')
-            localStorage.removeItem('refresh_token')
-            localStorage.removeItem('auth_user')
-            localStorage.removeItem('token_expires_at')
-            sessionStorage.setItem('auth_expired', '1')
-
-            if (!window.location.pathname.includes('/login')) {
-              window.location.href = '/login'
-            }
-
+            expireSession(true)
             return Promise.reject({
               status: 401,
               code: 'TOKEN_REFRESH_FAILED',
@@ -273,28 +272,7 @@ apiClient.interceptors.response.use(
           }
         }
 
-        // No refresh token or is auth endpoint - clear auth and redirect
-        const hasToken = !!localStorage.getItem('auth_token')
-        const headers = error.config?.headers as Record<string, unknown> | undefined
-        const authHeader = headers?.Authorization ?? headers?.authorization
-        const sentAuth =
-          typeof authHeader === 'string'
-            ? authHeader.trim() !== ''
-            : Array.isArray(authHeader)
-              ? authHeader.length > 0
-              : !!authHeader
-
-        localStorage.removeItem('auth_token')
-        localStorage.removeItem('refresh_token')
-        localStorage.removeItem('auth_user')
-        localStorage.removeItem('token_expires_at')
-        if ((hasToken || sentAuth) && !isAuthEndpoint) {
-          sessionStorage.setItem('auth_expired', '1')
-        }
-        // Only redirect if not already on login page
-        if (!window.location.pathname.includes('/login')) {
-          window.location.href = '/login'
-        }
+        if (!originalRequest._retry) expireSession(!isAuthEndpoint && !!(accessToken || header))
       }
 
       // Return structured error

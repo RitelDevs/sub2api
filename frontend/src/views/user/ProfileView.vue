@@ -4,6 +4,10 @@
       data-testid="profile-shell"
       class="open-page profile-workspace"
     >
+      <div v-if="refreshFailed" role="alert" class="flex flex-wrap items-center gap-3 py-3 text-sm">
+        {{ hasBalance ? copy.refreshFailed : copy.dashboard.loadFailed }}
+        <button type="button" class="btn btn-secondary" @click="refreshProfile(true)">{{ copy.retry }}</button>
+      </div>
       <ProfileInfoCard
         :user="authStore.user"
         :linuxdo-enabled="settings?.linuxdo_oauth_enabled"
@@ -47,8 +51,9 @@
 import { centralAccountEnabled } from '@/utils/accountConfig'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onMounted } from 'vue'
+import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useProfileBalance } from '@/composables/useProfileBalance'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
@@ -61,19 +66,15 @@ import { isWeChatWebOAuthEnabled } from '@/api/auth'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
-const { t } = useI18n()
-const route = useRoute()
+const { t, locale } = useI18n()
+const copy = computed(() => consoleUiMessages(locale.value))
+const { failed: refreshFailed, hasBalance, refresh: refreshProfile } = useProfileBalance()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const settings = computed(() => appStore.cachedPublicSettings)
 
 onMounted(() => {
-  if (!route.meta.initialProfileLoaded) {
-    void authStore.refreshUser().catch((error) => {
-      console.error('Failed to refresh profile:', error)
-    })
-  }
-
+  void refreshProfile()
   if (!settings.value) void appStore.fetchPublicSettings()
 })
 </script>

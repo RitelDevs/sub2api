@@ -8,7 +8,7 @@ import { reactive } from 'vue'
 import BillingView from '../BillingView.vue'
 
 const state = vi.hoisted(() => ({
-  user: { id: 7, balance: 25.5, frozen_balance: 4 }, isAuthenticated: true, $onAction: () => () => {}, isAdmin: false, isSimpleMode: false, refreshUser: vi.fn(),
+  user: { id: 7, balance: 25.5, frozen_balance: 4 }, isAuthenticated: true, $onAction: () => () => {}, isAdmin: false, isSimpleMode: false, refreshUserIfCurrent: vi.fn(),
 }))
 const settings = vi.hoisted(() => ({ payment_enabled: true, subscription_enabled: true, payment_balance_disabled: false }))
 const summaryAPI = vi.hoisted(() => ({ getDashboardTodayStats: vi.fn() }))
@@ -26,13 +26,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   auth = reactive({ ...state, user: { id: 7, balance: 25.5, frozen_balance: 4 } })
   app = reactive({ cachedPublicSettings: { ...settings } })
-  state.refreshUser.mockResolvedValue(undefined)
+  state.refreshUserIfCurrent.mockImplementation(async () => auth.user)
   summaryAPI.getDashboardTodayStats.mockResolvedValue({ today_actual_cost: 1.25 })
 })
-async function open(path = '/billing', initialProfileLoaded = false) {
+async function open(path = '/billing', initialProfile?: 'loaded' | Promise<void>) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/:pathMatch(.*)*', component: BillingView, meta: { initialProfileLoaded } }],
+    routes: [{ path: '/:pathMatch(.*)*', component: BillingView, meta: { initialProfile } }],
   })
   await router.push(path)
   const wrapper = mount(BillingView, { global: { plugins: [router, createPinia()], stubs: { AppLayout: { template: '<main><slot /></main>' } } } })
@@ -42,21 +42,40 @@ async function open(path = '/billing', initialProfileLoaded = false) {
 describe('billing hub', () => {
   it('uses the initial central balance, including zero, and still loads daily spending', async () => {
     auth.user.balance = 0
-    const { wrapper } = await open('/billing', true)
-    expect(state.refreshUser).not.toHaveBeenCalled()
+    const { wrapper } = await open('/billing', 'loaded')
+    expect(state.refreshUserIfCurrent).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$0.00')
     expect(wrapper.get('[data-testid="billing-today"]').text()).toBe('$1.2500')
     expect(summaryAPI.getDashboardTodayStats).toHaveBeenCalledTimes(1)
   })
   it('refreshes an incomplete initial balance and allows an explicit retry', async () => {
     auth.user.balance = Number.NaN
-    state.refreshUser.mockRejectedValueOnce(new Error('offline'))
-    const { wrapper } = await open('/billing', true)
-    expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
+    state.refreshUserIfCurrent.mockRejectedValueOnce(new Error('offline'))
+    const { wrapper } = await open('/billing', 'loaded')
+    expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceMissing')
     auth.user.balance = 42
     await wrapper.get('[role="alert"] + button').trigger('click')
     await flushPromises()
-    expect(state.refreshUser).toHaveBeenCalledTimes(2)
+    expect(state.refreshUserIfCurrent).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+  it('reports a discarded read even when the previous balance is available', async () => {
+    state.refreshUserIfCurrent.mockResolvedValueOnce(null)
+    const { wrapper } = await open()
+    expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
+    expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
+  })
+  it('offers retry without a second automatic request when restoration returns no balance', async () => {
+    auth.user.balance = Number.NaN
+    const { wrapper } = await open('/billing', Promise.resolve())
+    expect(state.refreshUserIfCurrent).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceMissing')
+    auth.user.balance = 0
+    await wrapper.get('[role="alert"] + button').trigger('click')
+    await flushPromises()
+    expect(state.refreshUserIfCurrent).toHaveBeenCalledOnce()
+    expect(state.refreshUserIfCurrent).toHaveBeenCalledWith(7)
+    expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$0.00')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
   it('shares live account balance and mounts the existing orders or redemption page', async () => {
@@ -101,27 +120,27 @@ describe('billing hub', () => {
     const { wrapper } = await open()
     expect(wrapper.find('[data-testid="orders"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="redeem"]').exists()).toBe(false)
-    expect(state.refreshUser).not.toHaveBeenCalled()
+    expect(state.refreshUserIfCurrent).not.toHaveBeenCalled()
     expect(summaryAPI.getDashboardTodayStats).not.toHaveBeenCalled()
   })
   it('retains balance on refresh failure and lets users retry', async () => {
-    state.refreshUser.mockRejectedValueOnce(new Error('offline'))
+    state.refreshUserIfCurrent.mockRejectedValueOnce(new Error('offline'))
     const { wrapper } = await open()
     expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
     await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(state.refreshUser).toHaveBeenCalledTimes(2)
+    expect(state.refreshUserIfCurrent).toHaveBeenCalledTimes(2)
   })
   it('clears a failed balance check when the session confirms the same balance', async () => {
-    state.refreshUser.mockRejectedValueOnce(new Error('offline'))
+    state.refreshUserIfCurrent.mockRejectedValueOnce(new Error('offline'))
     const { wrapper } = await open()
     expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
     auth.user = { ...auth.user }
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(state.refreshUser).toHaveBeenCalledOnce()
+    expect(state.refreshUserIfCurrent).toHaveBeenCalledOnce()
   })
   it('persists dismissal of the shared admin billing notice across remounts', async () => {
     auth.isAdmin = true

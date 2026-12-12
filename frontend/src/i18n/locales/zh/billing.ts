@@ -12,6 +12,7 @@ export default {
   balance: '余额',
   balanceHint: '余额为账户额度；订单实付金额保留原支付币种，消费扣费请查看用量明细。',
   balanceError: '余额刷新失败，仍显示上次数据。请点击刷新重试。',
+  balanceMissing: '暂时无法获取余额。',
   actions: '充值方式',
   recharge: '在线充值',
   rechargeHint: '选择支付方式，为账户充值',

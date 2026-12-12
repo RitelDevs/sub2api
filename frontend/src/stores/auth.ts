@@ -9,6 +9,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, readonly, watch } from 'vue'
 import { setViewCacheScope } from '@/utils/viewCache'
 import { keyAccessRevision } from '@/api/batchImageKeys'
+import { clearAuthToken, getStoredUserID } from '@/api/tokenRefresh'
 import { useTeamsStore } from '@/stores/teams'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
@@ -90,7 +91,7 @@ export const useAuthStore = defineStore('auth', () => {
   let centralIdentity: string | null = null
   const sessionIdentity = computed(() => centralAccountEnabled
     ? centralSessionAuthenticated.value && user.value ? `central:${user.value.id}:${sessionRevision.value}` : null
-    : token.value)
+    : token.value ? `native:${sessionRevision.value}` : null)
   const refreshTokenValue = ref<string | null>(null)
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
   const runMode = ref<'standard' | 'simple'>('standard')
@@ -98,12 +99,15 @@ export const useAuthStore = defineStore('auth', () => {
   let refreshIntervalId: ReturnType<typeof setInterval> | null = null
   let tokenRefreshTimeoutId: ReturnType<typeof setTimeout> | null = null
   let authSessionGeneration = 0
+  let rotatingToken = false
   let profileRequest = 0
   let appliedProfileRequest = 0
 
   // Invalidate outstanding reads even if the same account returns in one tick.
-  watch([sessionIdentity, () => user.value?.id], ([, id], [, previousId]) => {
+  watch([token, () => user.value?.id], ([access, id], [previousAccess, previousId]) => {
+    if (rotatingToken && id === previousId) return
     authSessionGeneration++
+    if (access && previousAccess && access !== previousAccess) sessionRevision.value++
     if (id === previousId) return
     keyAccessRevision.value++
     useTeamsStore().clear()
@@ -156,7 +160,7 @@ export const useAuthStore = defineStore('auth', () => {
     centralAuthInitialized = true
   }
 
-  function checkAuth(): void {
+  function checkAuth() {
     authSessionGeneration += 1
     if (centralAccountEnabled) return
     const savedToken = localStorage.getItem(AUTH_TOKEN_KEY)
@@ -172,8 +176,9 @@ export const useAuthStore = defineStore('auth', () => {
         refreshTokenValue.value = savedRefreshToken
         tokenExpiresAt.value = savedExpiresAt ? parseInt(savedExpiresAt, 10) : null
 
-        // Immediately refresh user data from backend (async, don't block)
-        refreshUser().catch((error) => {
+        // The first page can observe this read without delaying navigation or retaining a user in route metadata.
+        const initialProfile = refreshUser().then(() => {})
+        initialProfile.catch((error) => {
           console.error('Failed to refresh user on init:', error)
         })
 
@@ -185,6 +190,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (savedRefreshToken && tokenExpiresAt.value !== null) {
           scheduleTokenRefreshAt(tokenExpiresAt.value)
         }
+        return { initialProfile }
       } catch (error) {
         console.error('Failed to parse saved user data:', error)
         clearAuth({ preservePendingAuthSession: true })
@@ -272,26 +278,24 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const response = await authAPI.refreshToken()
 
-      let storedUserID: number | null = null
-      try {
-        const storedUser = localStorage.getItem(AUTH_USER_KEY)
-        storedUserID = storedUser ? (JSON.parse(storedUser) as User).id : null
-      } catch {
-        return
-      }
       if (
         authSessionGeneration !== sessionGeneration ||
         refreshTokenValue.value !== refreshTokenSnapshot ||
         user.value?.id !== userIDSnapshot ||
-        storedUserID !== userIDSnapshot ||
+        getStoredUserID() !== userIDSnapshot ||
         localStorage.getItem(AUTH_TOKEN_KEY) !== response.access_token ||
         localStorage.getItem(REFRESH_TOKEN_KEY) !== response.refresh_token
       ) {
         return
       }
 
-      // Update state
-      token.value = response.access_token
+      // A verified rotation belongs to the same session as outstanding reads.
+      rotatingToken = true
+      try {
+        token.value = response.access_token
+      } finally {
+        rotatingToken = false
+      }
       refreshTokenValue.value = response.refresh_token
 
       // The refresh coordinator owns persistence; the store only updates memory and its timer.
@@ -445,6 +449,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = null
     user.value = null
 
+    localStorage.removeItem(AUTH_USER_KEY)
     token.value = newToken
     localStorage.setItem(AUTH_TOKEN_KEY, newToken)
 
@@ -452,12 +457,8 @@ export const useAuthStore = defineStore('auth', () => {
     const savedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
     const savedExpiresAt = localStorage.getItem(TOKEN_EXPIRES_AT_KEY)
 
-    if (savedRefreshToken) {
-      refreshTokenValue.value = savedRefreshToken
-    }
-    if (savedExpiresAt) {
-      tokenExpiresAt.value = parseInt(savedExpiresAt, 10)
-    }
+    refreshTokenValue.value = savedRefreshToken
+    tokenExpiresAt.value = savedExpiresAt ? parseInt(savedExpiresAt, 10) : null
 
     const generation = authSessionGeneration
     try {
@@ -473,7 +474,9 @@ export const useAuthStore = defineStore('auth', () => {
       clearPendingAuthSession()
       return userData
     } catch (error) {
-      if (generation === authSessionGeneration) clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+      if (generation === authSessionGeneration && localStorage.getItem(AUTH_TOKEN_KEY) === newToken) {
+        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+      }
       throw error
     }
   }
@@ -543,12 +546,19 @@ export const useAuthStore = defineStore('auth', () => {
   // must not roll back the profile or invalidate the newly confirmed session.
   async function readProfile(expectedUserId?: number): Promise<User | null> {
     const generation = authSessionGeneration
+    const owner = user.value?.id
     const request = ++profileRequest
     try {
       const response = await authAPI.getCurrentUser()
       if (generation !== authSessionGeneration) return null
       if (request < appliedProfileRequest) return user.value
       if (expectedUserId !== undefined && response.data.id !== expectedUserId) return null
+      if (!centralAccountEnabled) {
+        const current = localStorage.getItem(AUTH_TOKEN_KEY)
+        // A verified rotation updates the store, a 401 retry uses the renewed bearer directly.
+        if (!current || (current !== token.value && response.config?.headers.Authorization !== `Bearer ${current}`)) return null
+        if (owner !== undefined && (owner !== response.data.id || owner !== getStoredUserID())) return null
+      }
       if (centralAccountEnabled && centralSessionUID() !== `sub2api:${response.data.id}`) {
         markCentralUnavailable('业务用户与中央会话不一致，请重新检查。')
         throw Object.assign(new Error('Business user does not match the central session'), {retryable: false})
@@ -563,7 +573,10 @@ export const useAuthStore = defineStore('auth', () => {
       if (generation !== authSessionGeneration) throw error
       if (request < appliedProfileRequest) return user.value
       if (request === profileRequest && (error as { status?: number }).status === 401) {
-        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+        const current = localStorage.getItem(AUTH_TOKEN_KEY)
+        if (centralAccountEnabled || !current || current === token.value) {
+          clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+        }
       }
       throw error
     }
@@ -587,10 +600,7 @@ export const useAuthStore = defineStore('auth', () => {
     refreshTokenValue.value = null
     tokenExpiresAt.value = null
     user.value = null
-    localStorage.removeItem(AUTH_TOKEN_KEY)
-    localStorage.removeItem(AUTH_USER_KEY)
-    localStorage.removeItem(REFRESH_TOKEN_KEY)
-    localStorage.removeItem(TOKEN_EXPIRES_AT_KEY)
+    clearAuthToken()
 
     if (options?.preservePendingAuthSession) {
       pendingAuthSession.value = getPersistedPendingAuthSession()

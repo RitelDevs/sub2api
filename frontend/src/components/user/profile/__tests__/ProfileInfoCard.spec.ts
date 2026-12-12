@@ -73,6 +73,17 @@ function createUser(overrides: Partial<User> = {}): User {
 }
 
 describe('ProfileInfoCard', () => {
+  it('distinguishes a missing balance from zero', async () => {
+    const wrapper = mount(ProfileInfoCard, {
+      props: { user: createUser({ balance: undefined }) },
+      global: { stubs: { Icon: true } },
+    })
+    const balance = wrapper.get('[data-testid="profile-overview-metric-balance"]')
+    expect(balance.text()).toContain('—')
+    await wrapper.setProps({ user: createUser({ balance: 0 }) })
+    expect(balance.text()).toContain('$0.00')
+  })
+
   it.each([
     { avatar_source: 'dingtalk', username_source: 'dingtalk' },
     { profile_sources: { avatar: { provider: 'dingtalk' }, username: { provider: 'dingtalk' } } },

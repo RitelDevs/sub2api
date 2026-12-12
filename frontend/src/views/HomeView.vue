@@ -68,7 +68,6 @@ const showModelPlazaEntry = computed(() => isFeatureFlagEnabled(FeatureFlags.mod
 const currentYear = new Date().getFullYear()
 
 onMounted(() => {
-  authStore.checkAuth()
   if (!appStore.publicSettingsLoaded) appStore.fetchPublicSettings()
 })
 </script>

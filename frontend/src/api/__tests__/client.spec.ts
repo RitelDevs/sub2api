@@ -417,6 +417,29 @@ describe('API Client', () => {
   // --- 401 Token 刷新 ---
 
   describe('401 Token 刷新', () => {
+    it.each([
+      { id: 8, refreshable: true },
+      { id: 8, refreshable: false },
+      { id: 7, refreshable: false },
+    ])('旧请求遇到另一标签的新登录时不清理也不重放 $id/$refreshable', async ({ id, refreshable }) => {
+      localStorage.setItem('auth_token', 'first')
+      localStorage.setItem('auth_user', JSON.stringify({ id: 7 }))
+      const refresh = vi.spyOn(await import('@/api/tokenRefresh'), 'refreshAuthTokens')
+      const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
+        localStorage.setItem('auth_user', JSON.stringify({ id }))
+        localStorage.setItem('auth_token', 'second')
+        if (refreshable) localStorage.setItem('refresh_token', 'second-refresh')
+        throw { config, response: { status: 401, data: {} } }
+      })
+      apiClient.defaults.adapter = adapter
+
+      await expect(apiClient.get('/auth/me')).rejects.toMatchObject({ code: 'AUTH_SESSION_CHANGED' })
+      expect(adapter).toHaveBeenCalledOnce()
+      expect(refresh).not.toHaveBeenCalled()
+      expect(localStorage.getItem('auth_token')).toBe('second')
+      expect(sessionStorage.getItem('auth_expired')).toBeNull()
+    })
+
     it('无 refresh_token 时 401 清除 localStorage', async () => {
       localStorage.setItem('auth_token', 'expired-token')
       // 不设置 refresh_token

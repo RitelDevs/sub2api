@@ -1030,15 +1030,18 @@ router.beforeEach(async (to, _from, next) => {
 
   const authStore = useAuthStore()
 
-  // Restore auth state from localStorage on first navigation (page refresh)
+  // Guard redirects share the original destination. Later navigations get fresh metadata.
+  const entry = to.redirectedFrom ?? to
   if (!authInitialized) {
     if (centralAccountEnabled) {
       await authStore.initializeCentralAuth()
-      // Only the initial central navigation has already awaited a live /auth/me response.
-      to.meta.initialProfileLoaded = authStore.isAuthenticated
-    } else authStore.checkAuth()
+      if (authStore.isAuthenticated) entry.meta.initialProfile = 'loaded'
+    } else {
+      entry.meta.initialProfile = authStore.checkAuth()?.initialProfile
+    }
     authInitialized = true
   }
+  if (to.redirectedFrom) to.meta.initialProfile = entry.meta.initialProfile
 
   if (centralAccountEnabled) {
     if (isCentralAuthRoute(to.path)) {

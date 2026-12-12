@@ -12,6 +12,7 @@ export default {
   balance: '餘額',
   balanceHint: '餘額為帳戶額度；訂單實付金額保留原支付幣種，消費扣費請查看用量明細。',
   balanceError: '餘額重新整理失敗，仍顯示上次資料。請點擊重新整理重試。',
+  balanceMissing: '暫時無法取得餘額。',
   actions: '儲值方式',
   recharge: '線上儲值',
   rechargeHint: '選擇支付方式，為帳戶儲值',

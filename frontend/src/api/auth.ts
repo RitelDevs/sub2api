@@ -5,8 +5,8 @@ import { centralAccountEnabled } from '@/utils/accountConfig'
  */
 
 import { apiClient } from './client'
-import { refreshAuthTokens, type RefreshTokenResponse } from './tokenRefresh'
-export type { RefreshTokenResponse } from './tokenRefresh'
+import { clearAuthToken, refreshAuthTokens, type RefreshTokenResponse } from './tokenRefresh'
+export { clearAuthToken, type RefreshTokenResponse } from './tokenRefresh'
 import type {
   LoginRequest,
   RegisterRequest,
@@ -119,16 +119,6 @@ export function getTokenExpiresAt(): number | null {
   if (centralAccountEnabled) return null
   const value = localStorage.getItem('token_expires_at')
   return value ? parseInt(value, 10) : null
-}
-
-/**
- * Clear authentication token from localStorage
- */
-export function clearAuthToken(): void {
-  localStorage.removeItem('auth_token')
-  localStorage.removeItem('refresh_token')
-  localStorage.removeItem('auth_user')
-  localStorage.removeItem('token_expires_at')
 }
 
 /**

@@ -12,6 +12,7 @@ export default {
   balance: 'Balance',
   balanceHint: 'Balance is account credit. Orders retain their payment currency; usage details show consumption charges.',
   balanceError: 'Balance refresh failed. The previous balance is still shown. Select Refresh to retry.',
+  balanceMissing: 'Balance is temporarily unavailable.',
   actions: 'Top-up options',
   recharge: 'Online top-up',
   rechargeHint: 'Choose a payment method to add credit',

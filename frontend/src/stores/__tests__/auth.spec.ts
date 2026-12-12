@@ -320,7 +320,8 @@ describe('useAuthStore', () => {
       localStorage.setItem('auth_user', JSON.stringify(fakeUser))
       localStorage.setItem('refresh_token', 'old-refresh-token')
       localStorage.setItem('token_expires_at', String(Date.now() + 121_000))
-      mockGetCurrentUser.mockResolvedValue({ data: fakeUser })
+      let finishProfile!: (result: { data: typeof fakeUser }) => void
+      mockGetCurrentUser.mockReturnValueOnce(new Promise(resolve => { finishProfile = resolve }))
       const refreshedTokens = {
         access_token: 'new-access-token',
         refresh_token: 'new-refresh-token',
@@ -335,9 +336,14 @@ describe('useAuthStore', () => {
       })
 
       const store = useAuthStore()
-      store.checkAuth()
+      const initial = store.checkAuth()
+      const identity = store.sessionIdentity
       await vi.advanceTimersByTimeAsync(1_000)
 
+      finishProfile({ data: { ...fakeUser, balance: 0 } })
+      await initial?.initialProfile
+      expect(store.user?.balance).toBe(0)
+      expect(store.sessionIdentity).toBe(identity)
       expect(store.token).toBe('new-access-token')
       expect(localStorage.getItem('auth_token')).toBe('new-access-token')
       expect(localStorage.getItem('refresh_token')).toBe('new-refresh-token')
@@ -462,6 +468,22 @@ describe('useAuthStore', () => {
       const store = await authenticated()
       expect(await store.refreshUserIfCurrent(2)).toBeNull()
       expect(mockGetCurrentUser).not.toHaveBeenCalled()
+    })
+    it.each(['logout', 'switch', 'relogin', 'unauthorized'])('discards a profile after another tab changes session: %s', async action => {
+      const store = await authenticated()
+      const replacement = action === 'relogin' ? { ...fakeUser, balance: 42 } : fakeAdminUser
+      mockGetCurrentUser.mockImplementationOnce(async () => {
+        if (action === 'logout') localStorage.clear()
+        else {
+          localStorage.setItem('auth_user', JSON.stringify(replacement))
+          localStorage.setItem('auth_token', 'second')
+        }
+        if (action === 'unauthorized') throw { status: 401, code: 'AUTH_SESSION_CHANGED' }
+        return { data: { ...fakeUser, balance: 88 } }
+      })
+      await expect(store.refreshUser()).rejects.toBeDefined()
+      expect(localStorage.getItem('auth_user')).toBe(action === 'logout' ? null : JSON.stringify(replacement))
+      expect(localStorage.getItem('auth_token')).toBe(action === 'logout' ? null : 'second')
     })
     it('ignores a response whose subject differs from the captured user', async () => {
       const store = await authenticated()

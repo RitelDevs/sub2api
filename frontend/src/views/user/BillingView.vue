@@ -52,7 +52,7 @@
                 <button class="underline" :disabled="summaryLoading" @click="refreshSummary(true)">{{ t('common.tryAgain') }}</button>
               </div>
               <div v-if="balanceError" class="mt-4 flex items-center justify-between gap-3 text-sm text-red-600 dark:text-red-400">
-                <p role="alert">{{ t('billing.balanceError') }}</p>
+                <p role="alert">{{ t(hasBalance ? 'billing.balanceError' : 'billing.balanceMissing') }}</p>
                 <button class="underline" :disabled="refreshing" @click="refreshBalance(true)">{{ t('common.refresh') }}</button>
               </div>
             </div>
@@ -71,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -81,6 +81,7 @@ import Icon from '@/components/icons/Icon.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
+import { useProfileBalance } from '@/composables/useProfileBalance'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 
 const UserOrdersView = defineAsyncComponent(() => import('./UserOrdersView.vue'))
@@ -103,25 +104,11 @@ const tabs = computed(() => [
   { key: 'redeem', label: t('billing.redeem') },
 ])
 const activeTab = computed(() => route.query.tab === 'redeem' || !paymentEnabled.value ? 'redeem' : 'orders')
-const refreshing = ref(false)
-const balanceError = ref(false)
-watch(() => authStore.user, profile => {
-  if (Number.isFinite(profile?.balance)) balanceError.value = false
-})
+const { refreshing, failed: balanceError, hasBalance, refresh: refreshProfile } = useProfileBalance()
 async function refreshBalance(force = false) {
   if (refreshing.value || !authStore.user || authStore.isSimpleMode) return
-  refreshing.value = true
-  balanceError.value = false
-  try {
-    if (force || !route.meta.initialProfileLoaded || !Number.isFinite(authStore.user.balance)) {
-      await authStore.refreshUser()
-    }
-  } catch {
-    balanceError.value = true
-  } finally {
-    await refreshSummary(force)
-    refreshing.value = false
-  }
+  await refreshProfile(force)
+  await refreshSummary(force)
 }
 onMounted(() => refreshBalance())
 </script>

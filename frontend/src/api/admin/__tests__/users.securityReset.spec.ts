@@ -5,7 +5,9 @@ import { resetAccountSecurity, usersAPI } from '../users'
 
 vi.mock('@/i18n', () => ({ getLocale: () => 'en' }))
 const { refreshAuthTokens } = vi.hoisted(() => ({ refreshAuthTokens: vi.fn() }))
-vi.mock('../../tokenRefresh', () => ({ refreshAuthTokens }))
+vi.mock('../../tokenRefresh', async original => ({
+  ...await original<typeof import('../../tokenRefresh')>(), refreshAuthTokens,
+}))
 const originalAdapter = apiClient.defaults.adapter
 
 beforeEach(() => {

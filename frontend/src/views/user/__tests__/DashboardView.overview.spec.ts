@@ -386,6 +386,30 @@ describe('overview quick workflow', () => {
       expect(api.stats).toHaveBeenCalledOnce()
     } finally { vi.useRealTimers() }
   })
+  it.each(['complete', 'partial'])('keeps a newer %s summary retry alive when the old trend arrives first', async result => {
+    const point = { date: formatLocalDate(new Date()), requests: 0, total_tokens: 0, actual_cost: 0 }
+    const trend = deferred<{ trend: typeof point[] }>()
+    const retry = deferred<Partial<typeof statistics>>()
+    api.trend.mockReturnValueOnce(trend.promise)
+    api.stats.mockRejectedValueOnce(new Error('summary unavailable')).mockReturnValueOnce(retry.promise)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const wrapper = await render('/dashboard')
+      await vi.advanceTimersByTimeAsync(350)
+      await wrapper.get('.po-retry button').trigger('click')
+      trend.resolve({ trend: [point] })
+      await flushPromises()
+      expect(api.stats.mock.calls[1][1].signal.aborted).toBe(false)
+      expect(wrapper.get('[data-summary="cost"] strong').text()).toBe('$0.00')
+      retry.resolve(result === 'complete' ? statistics : { today_actual_cost: 7, today_requests: 28 })
+      await flushPromises()
+      const expected = result === 'complete' ? '$0.25' : '$0.00'
+      expect(wrapper.get('[data-summary="cost"] strong').text()).toBe(expected)
+      expect(wrapper.get('.po-spending-head strong').text()).toBe(expected)
+      expect(wrapper.get('.ag-v2-hero-num').attributes('title')).toBe(result === 'complete' ? '4' : '0')
+      expect(wrapper.find('.po-retry').exists()).toBe(result === 'partial')
+    } finally { vi.useRealTimers() }
+  })
   it('fills the current day from a successful fallback without replacing other days', async () => {
     const [yesterday, today] = overviewDates(formatLocalDate(new Date()), 7).slice(-2)
     api.trend.mockResolvedValue({ trend: [{ date: yesterday, requests: 11, total_tokens: 90, actual_cost: 2 }] })

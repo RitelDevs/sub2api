@@ -222,6 +222,23 @@ describe('Select remote search', () => {
     expect(dropdown.querySelector('.select-empty')?.textContent).toContain('common.loading')
   })
 
+  it('keeps the reset choice usable and focuses the selected value when options arrive', async () => {
+    const all = { value: null, label: 'All' }
+    const picked = { value: 802, label: 'Selected key' }
+    const wrapper = mountRemoteSelect({ modelValue: picked.value, loading: true, options: [all] })
+    const trigger = wrapper.get('button')
+    await trigger.trigger('click')
+    const dropdown = await openDropdown()
+    expect(trigger.attributes('aria-busy')).toBe('true')
+    expect(dropdown.querySelector('[role="option"]')?.textContent).toContain('All')
+    expect(dropdown.querySelector('[role="status"]')?.textContent).toContain('common.loading')
+    await wrapper.setProps({ loading: false, options: [all, picked] })
+    expect(dropdown.querySelector('[role="status"]')).toBeNull()
+    expect(dropdown.querySelector('.select-option-focused')?.textContent).toContain(picked.label)
+    dropdown.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(wrapper.emitted('update:modelValue')).toEqual([[picked.value]])
+  })
+
   it('keeps local filtering and emits nothing when remote is not set', async () => {
     vi.useFakeTimers()
     const wrapper = mount(Select, {

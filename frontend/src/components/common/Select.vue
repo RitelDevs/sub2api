@@ -1,6 +1,7 @@
 <template>
   <div class="relative" ref="containerRef" v-bind="wrapperAttrs()">
     <button
+      :aria-busy="loading || undefined"
       v-bind="fieldAttrs()"
       ref="triggerRef"
       type="button"
@@ -58,6 +59,7 @@
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
+          :aria-busy="loading || undefined"
           :id="`${fieldId}-options`"
           :aria-labelledby="fieldId"
           :aria-multiselectable="multiple || undefined"
@@ -119,8 +121,7 @@
               </slot>
             </div>
 
-            <!-- Empty state -->
-            <div v-if="filteredOptions.length === 0" class="select-empty">
+            <div v-if="loading || !filteredOptions.length" class="select-empty" role="status">
               {{ props.loading ? t('common.loading') : emptyTextDisplay }}
             </div>
           </div>
@@ -176,7 +177,7 @@ interface Props {
   ariaDescribedby?: string
   /** 远程搜索模式：输入不在本地过滤 options，而是防抖后 emit('search', query)，由父组件请求数据更新 options */
   remote?: boolean
-  /** 远程搜索模式下的加载态：options 为空时下拉显示 loading 文案 */
+  /** 选项加载期间仍允许使用已返回的选项和“全部”。 */
   loading?: boolean
 }
 
@@ -386,10 +387,15 @@ const findPrevEnabledIndex = (startIndex: number): number => {
   return -1
 }
 
-watch(filteredOptions, () => {
-  if (!isOpen.value) return
-  focusedIndex.value = findNextEnabledIndex(0)
+function focusInitialOption() {
+  // Async results may supply the selected option only after the menu opens.
+  const selected = searchQuery.value ? -1 : filteredOptions.value.findIndex(isSelected)
+  focusedIndex.value = findNextEnabledIndex(Math.max(0, selected))
   if (focusedIndex.value >= 0) scrollToFocused()
+}
+
+watch(filteredOptions, () => {
+  if (isOpen.value) focusInitialOption()
 })
 
 const handleOptionMouseEnter = (option: any, index: number) => {
@@ -424,16 +430,7 @@ watch(isOpen, (open) => {
   if (open) {
     emit('open')
     calculateDropdownPosition()
-    // Reset focused index to current selection or first item
-    if (filteredOptions.value.length === 0) {
-      focusedIndex.value = -1
-    } else {
-      const selectedIdx = filteredOptions.value.findIndex(isSelected)
-      const initialIdx = selectedIdx >= 0 ? selectedIdx : 0
-      focusedIndex.value = isOptionDisabled(filteredOptions.value[initialIdx])
-        ? findNextEnabledIndex(initialIdx + 1)
-        : initialIdx
-    }
+    focusInitialOption()
 
     if (isSearchable.value) {
       nextTick(() => searchInputRef.value?.focus())

@@ -114,6 +114,15 @@ describe('overview recent requests', () => {
     expect(overviewTokenTotal(usage(1, 1, { cache_creation_5m_tokens: 30, cache_creation_1h_tokens: 0 }))).toBe(200)
   })
 
+  it('compares sub-millisecond timestamps across offsets before using source-local ids', () => {
+    const data = [usage(900, 0, { created_at: '2026-10-25T12:00:15.123101Z' })]
+    const errors = [
+      { ...failure(3, 0), created_at: '2026-10-25T14:00:15.1234+02:00' },
+      { ...failure(4, 0), created_at: '2026-10-25T12:00:15.123Z' },
+    ]
+    expect(recentOverviewRequests(data, errors).map(row => row.key)).toEqual(['error:3', 'usage:900', 'error:4'])
+  })
+
   it('shows cache-inclusive tokens, actual charge, duration with plain model text', async () => {
     const wrapper = await render([usage(4, 8)])
     const row = wrapper.get('[data-request="usage:4"]')

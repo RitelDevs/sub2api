@@ -27,70 +27,75 @@
           <template v-if="activeTab === 'errors'">
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('usage.errors.keyName') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('usage.errors.keyName')" v-model="filters.api_key_id"
-                :placeholder="keyLabel || t('usage.errors.allKeys')" :options="apiKeyOptions" @change="applyErrorFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('usage.errors.keyName')" :model-value="filters.api_key_id"
+                :placeholder="keyLabel || t('usage.errors.allKeys')" :options="apiKeyOptions" :loading="keysLoading" @update:model-value="setFilter(filters, 'api_key_id', $event)" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('usage.errors.model') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('usage.errors.model')"
-                v-model="filters.model"
+                :model-value="filters.model"
                 :options="errorModelOptions"
                 searchable
                 creatable
                 clearable
                 :placeholder="t('usage.errors.modelPlaceholder')"
-                @change="applyErrorFilters"
+                @update:model-value="setFilter(filters, 'model', $event)"
               />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('usage.errors.category') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-3'" :aria-label="t('usage.errors.category')" v-model="errorFilter.category" :options="errorCategoryOptions" @change="applyErrorFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-3'" :aria-label="t('usage.errors.category')" :model-value="errorFilter.category"
+                :options="errorCategoryOptions" @update:model-value="setFilter(errorFilter, 'category', $event)" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('usage.errors.status') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-4'" :aria-label="t('usage.errors.status')" v-model="errorFilter.status_code" :options="errorStatusOptions" @change="applyErrorFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-4'" :aria-label="t('usage.errors.status')" :model-value="errorFilter.status_code"
+                :options="errorStatusOptions" @update:model-value="setFilter(errorFilter, 'status_code', $event)" />
             </div>
           </template>
           <template v-else>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('usage.apiKeyFilter')" v-model="filters.api_key_id"
-                :placeholder="keyLabel || t('usage.allApiKeys')" :options="apiKeyOptions" @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('usage.apiKeyFilter')" :model-value="filters.api_key_id"
+                :placeholder="keyLabel || t('usage.allApiKeys')" :options="apiKeyOptions" :loading="keysLoading" @update:model-value="setFilter(filters, 'api_key_id', $event)" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('usage.model') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" v-model="filters.model"
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" :model-value="filters.model"
                 :placeholder="filters.model || t('admin.usage.allModels')" :options="modelOptions" searchable
-                :disabled="modelFilterFailed && !modelOptionValues.length" @change="applyFilters" />
+                :loading="modelStatsLoading" :disabled="modelFilterFailed && !modelOptionValues.length" @update:model-value="setFilter(filters, 'model', $event)" />
             </div>
 
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.usage.group') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.group')" v-model="filters.group_id"
-                :placeholder="filters.group_id ? `#${filters.group_id}` : t('admin.usage.allGroups')" :options="groupOptions" searchable @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.group')" :model-value="filters.group_id"
+                :placeholder="filters.group_id ? `#${filters.group_id}` : t('admin.usage.allGroups')" :options="groupOptions" :loading="groupsLoading" searchable @update:model-value="setFilter(filters, 'group_id', $event)" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('usage.type') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-8'" :aria-label="t('usage.type')" v-model="filters.request_type"
-                :placeholder="t('admin.usage.allTypes')" :options="requestTypeOptions" @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-8'" :aria-label="t('usage.type')" :model-value="filters.request_type"
+                :placeholder="t('admin.usage.allTypes')" :options="requestTypeOptions" @update:model-value="setFilter(filters, 'request_type', $event)" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-9'" class="input-label">{{ t('usage.compactionFilter') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-9'" :aria-label="t('usage.compactionFilter')" v-model="filters.native_compaction_v2" :options="compactionOptions" @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-9'" :aria-label="t('usage.compactionFilter')" :model-value="filters.native_compaction_v2"
+                :options="compactionOptions" @update:model-value="setFilter(filters, 'native_compaction_v2', $event)" />
             </div>
             <div v-if="subscriptionFeatureEnabled" class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-10'" class="input-label">{{ t('admin.usage.billingType') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-10'" :aria-label="t('admin.usage.billingType')" v-model="filters.billing_type" :options="billingTypeOptions" @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-10'" :aria-label="t('admin.usage.billingType')" :model-value="filters.billing_type"
+                :options="billingTypeOptions" @update:model-value="setFilter(filters, 'billing_type', $event)" />
             </div>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-11'" class="input-label">{{ t('admin.usage.billingMode') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-11'" :aria-label="t('admin.usage.billingMode')" v-model="filters.billing_mode" :options="billingModeOptions" @change="applyFilters" />
+              <Select :aria-labelledby="'field-' + fieldLabelScope + '-11'" :aria-label="t('admin.usage.billingMode')" :model-value="filters.billing_mode"
+                :options="billingModeOptions" @update:model-value="setFilter(filters, 'billing_mode', $event)" />
             </div>
           </template>
 
           <div v-if="usageView === 'analysis'" class="usage-granularity-filter">
             <span :id="'field-' + fieldLabelScope + '-12'" class="input-label">{{ t('admin.dashboard.granularity') }}</span>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-12'" :aria-label="t('admin.dashboard.granularity')" v-model="granularity" :options="granularityOptions" @change="onGranularityChange" />
+            <Select :aria-labelledby="'field-' + fieldLabelScope + '-12'" :aria-label="t('admin.dashboard.granularity')" :model-value="granularity" :options="granularityOptions" @update:model-value="onGranularityChange" />
           </div>
           <div ref="sortToolbarTarget" class="inline-table-tools" />
           <div class="usage-filter-actions flex flex-wrap items-center gap-3">
@@ -416,11 +421,6 @@ const errorStatusOptions = computed<SelectOption[]>(() => [
   ...COMMON_ERROR_STATUS_CODES.map((c) => ({ value: c, label: formatErrorStatusLabel(c, t) })),
 ])
 
-const applyErrorFilters = () => {
-  syncLocation()
-  void loadErrors()
-}
-
 const selectedPreset = ref<string | null>('last24Hours')
 const viewerTimezone = ref(browserTimezone())
 const defaultRange = getLast24HoursRangeDates()
@@ -681,7 +681,19 @@ const applyFilters = () => {
   reloadCurrentData()
 }
 
-const onGranularityChange = () => {
+function setFilter<T extends object, K extends keyof T>(target: T, key: K, value: T[K]) {
+  // The URL omits unset filters, while the “all” option emits null.
+  if ((target[key] ?? null) === (value ?? null)) return
+  target[key] = value
+  if (activeTab.value === 'errors') {
+    syncLocation()
+    void loadErrors()
+  } else applyFilters()
+}
+
+const onGranularityChange = (value: 'day' | 'hour') => {
+  if (value === granularity.value) return
+  granularity.value = value
   trendData.value = []
   if (!isPrism.value) groupStats.value = undefined
   syncLocation()
@@ -987,7 +999,9 @@ const resetCurrentColumns = () =>
 
 type FilterSource = 'keys' | 'groups'
 type FilterScope = 'all' | number
-const filterRequests = new Map<FilterSource, { scope: FilterScope; controller?: AbortController }>()
+const filterRequests = shallowReactive(new Map<FilterSource, { scope: FilterScope; controller?: AbortController }>())
+const keysLoading = computed(() => !!filterRequests.get('keys')?.controller)
+const groupsLoading = computed(() => !!filterRequests.get('groups')?.controller)
 const filterErrors = reactive(new Set<FilterSource>())
 const modelFilterFailed = computed(() => usageView.value === 'records' && activeTab.value === 'usage' && analyticsErrors.has('models'))
 const filterFailures = computed(() => [

@@ -839,6 +839,12 @@ describe('user UsageView', () => {
       expect(table.props('expandRowKey')).toBeUndefined()
       router.forward()
       await flushPromises()
+      const [key, model] = wrapper.findAllComponents(Select)
+      key.vm.$emit('update:modelValue', 1)
+      key.vm.$emit('change', 1)
+      model.vm.$emit('update:modelValue', null)
+      model.vm.$emit('change', null)
+      await flushPromises()
       expect(table.props('expandRowKey')).toBe(1)
       expect(query).toHaveBeenCalledOnce()
       expect(getById).not.toHaveBeenCalled()
@@ -888,7 +894,12 @@ describe('user UsageView', () => {
     listMyErrorRequests.mockReturnValueOnce(new Promise(resolve => oldResolve=resolve)).mockReturnValueOnce(new Promise(resolve => newResolve=resolve))
     const wrapper=mountUsageView(); await flushPromises()
     await wrapper.findAll('button').find(b=>b.text()==='Error records')!.trigger('click')
-    ;(wrapper.vm as unknown as {applyErrorFilters:()=>void}).applyErrorFilters()
+    const status = wrapper.findAllComponents(Select).find(select =>
+      (select.props('options') as SelectOption[]).some(option => option.value === 502)
+    )!
+    status.vm.$emit('update:modelValue', 502)
+    await flushPromises()
+    expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({ status_code: 502 }), signalConfig)
     newResolve({items:[{id:2,model:'latest'}],total:1}); await flushPromises()
     oldResolve({items:[{id:1,model:'obsolete'}],total:10}); await flushPromises()
     expect((wrapper.vm as unknown as {errorRows:{model:string}[]}).errorRows).toEqual([{id:2,model:'latest'}])
@@ -1584,14 +1595,25 @@ describe('user UsageView', () => {
     )!
     expect(errorKeySelect.props('options')).toHaveLength(102)
     expect(errorKeySelect.props('options')).toContainEqual({ value: laterKey.id, label: laterKey.name })
+    expect(listMyErrorRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ api_key_id: laterKey.id, page: 1 }), signalConfig
+    )
 
     listMyErrorRequests.mockClear()
     errorKeySelect.vm.$emit('update:modelValue', laterKey.id)
     errorKeySelect.vm.$emit('change', laterKey.id)
     await flushPromises()
+    expect(listMyErrorRequests).not.toHaveBeenCalled()
 
-    expect(listMyErrorRequests).toHaveBeenCalledWith(
-      expect.objectContaining({ api_key_id: laterKey.id, page: 1 }), { signal: expect.any(AbortSignal) }
+    errorKeySelect.vm.$emit('update:modelValue', null)
+    await flushPromises()
+    expect(listMyErrorRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ api_key_id: undefined, page: 1 }), signalConfig
+    )
+    errorKeySelect.vm.$emit('update:modelValue', laterKey.id)
+    await flushPromises()
+    expect(listMyErrorRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ api_key_id: laterKey.id, page: 1 }), signalConfig
     )
     expect(list).toHaveBeenCalledTimes(2)
     wrapper.unmount()

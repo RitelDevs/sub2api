@@ -29,6 +29,12 @@ export function usageCharge(value: number | null | undefined, currency?: Intl.Nu
   return currency ? currency.format(value) : `$${receiptAmount.format(value)}`
 }
 
+// Date.parse normalizes zone offsets but truncates the finer precision of the API timestamps.
+function subMillisecondNanos(value: string) {
+  const fraction = /\.\d{3}(\d{1,6})/.exec(value)?.[1]
+  return fraction ? Number(fraction.padEnd(6, '0')) : 0
+}
+
 /** Each source supplies its newest five. IDs are local to each source. */
 export function recentOverviewRequests(data: UsageLog[], errors: UserErrorRequest[] = []): OverviewRequest[] {
   const rows: OverviewRequest[] = [
@@ -36,8 +42,10 @@ export function recentOverviewRequests(data: UsageLog[], errors: UserErrorReques
     ...errors.map(record => ({ kind: 'error' as const, key: `error:${record.id}`, record }))
   ]
   return rows.sort((a, b) => {
-    const time = (value: string) => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0
-    return time(b.record.created_at) - time(a.record.created_at)
+    const left = a.record.created_at
+    const right = b.record.created_at
+    return (Date.parse(right) || 0) - (Date.parse(left) || 0)
+      || subMillisecondNanos(right) - subMillisecondNanos(left)
       || b.record.id - a.record.id || a.kind.localeCompare(b.kind)
   }).slice(0, 5)
 }

@@ -155,8 +155,9 @@ type Section = typeof sectionNames[number]
 const states = reactive(Object.fromEntries(sectionNames.map(name => [name, { loading: true, error: false, generation: 0 }])) as Record<Section, { loading: boolean; error: boolean; generation: number }>)
 const recentLoading = computed(() => states.recent.loading || states.errors.loading)
 const recentError = computed(() => states.recent.error || states.errors.error)
-const completeSummary = computed(() => Number.isFinite(stats.value?.today_actual_cost) &&
-  Number.isFinite(stats.value?.today_tokens) && Number.isFinite(stats.value?.today_requests))
+const hasSummary = (data: OverviewStats | null) => Number.isFinite(data?.today_actual_cost) &&
+  Number.isFinite(data?.today_tokens) && Number.isFinite(data?.today_requests)
+const completeSummary = computed(() => hasSummary(stats.value))
 const summaryError = computed(() => states.stats.error || (!states.stats.loading && !completeSummary.value))
 const staleTrend = computed(() => states.trend.error && loadedDays.value >= requestedDays)
 const staleSummary = computed(() => staleTrend.value || (states.stats.error && !!stats.value) ||
@@ -225,6 +226,7 @@ function loadStats() {
   const today = formatLocalDate(new Date())
   return load('stats', signal => usageAPI.getDashboardTodayStats({ timezone }, { signal }), data => {
     if (today !== formatLocalDate(new Date()) || timezone !== browserTimezone()) throw new Error('Day changed')
+    if (completeSummary.value && !hasSummary(data)) throw new Error('Incomplete daily summary')
     endDate.value = today
     stats.value = data
   })
@@ -273,17 +275,21 @@ function loadTrend() {
     trend.value = points
     loadedDays.value = requestedDays
     // A newer independent read takes priority over the older trend request.
-    if (summaryGeneration !== states.stats.generation && !states.stats.loading && !summaryError.value) return
+    const newerSummary = summaryGeneration !== states.stats.generation
+    if (newerSummary && !states.stats.loading && !summaryError.value) return
     const summary = dailySummary(points, today)
     if (!summary) {
       if (summaryFallback !== undefined) void loadStats()
       return
     }
     cancelSummaryFallback()
-    requests.get('stats')?.abort()
     stats.value = summary
     states.stats.error = false
-    states.stats.loading = false
+    // The series can fill the cards while a later retry is still in flight.
+    if (!newerSummary) {
+      requests.get('stats')?.abort()
+      states.stats.loading = false
+    }
   }).then(() => {
     if (alive && owner === ownerGeneration && states.trend.error && summaryFallback !== undefined) void loadStats()
   })

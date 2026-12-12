@@ -24,6 +24,22 @@ import { defineComponent } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 enableAutoUnmount(afterEach)
+
+// Every OAuth editor loads the connection panel, including tests of unrelated fields.
+const originalAdapter = apiClient.defaults.adapter
+const connectionRequests: string[] = []
+beforeEach(() => {
+  connectionRequests.length = 0
+  apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+    if (!config.url?.endsWith('/auth-connections') || config.method !== 'get') {
+      throw new Error(`Unexpected editor request: ${config.method} ${config.url}`)
+    }
+    connectionRequests.push(config.url)
+    return { config, status: 200, statusText: 'OK', headers: {}, data: { code: 0, message: '', data: [] } }
+  }
+})
+afterEach(() => { apiClient.defaults.adapter = originalAdapter })
+
 import {
   BUILTIN_PLATFORM_CATALOG,
   resetPlatformCatalog,
@@ -4061,17 +4077,6 @@ it('discards late edit API completion from a closed editor session', async () =>
   expect(vm.submitting).toBe(false)
 })
 describe('OpenAI connection account type boundary in the actual editor', () => {
-  const originalAdapter = apiClient.defaults.adapter
-  const connectionRequests: string[] = []
-  beforeEach(() => {
-    connectionRequests.length = 0
-    apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
-      if (config.url?.includes('/auth-connections')) connectionRequests.push(config.url)
-      return { config, status: 200, statusText: 'OK', headers: {}, data: { code: 0, message: '', data: [] } }
-    }
-  })
-  afterEach(() => { apiClient.defaults.adapter = originalAdapter })
-
   it('never mounts or fetches connections for API key accounts, including type and dialog changes', async () => {
     const account = { ...buildAccount(), credentials: { access_token: 'synthetic-misleading-oauth', api_key: 'synthetic-key' }, extra: { openai_connections_managed: true } }
     const wrapper = mountModal(account)

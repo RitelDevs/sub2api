@@ -48,6 +48,7 @@ def image_contract(base, candidate, value):
     old.pop('Image', None)
     new.pop('Image', None)
     expected = dict(old_labels, **{'org.opencontainers.image.version': value['version'],
+                                   'org.opencontainers.image.source': 'https://github.com/RitelDevs/sub2api',
                                    'org.opencontainers.image.revision': value['source']['commit'],
                                    'io.ritel.binary.sha256': value['binary']['sha256']})
     if old != new or new_labels != expected:

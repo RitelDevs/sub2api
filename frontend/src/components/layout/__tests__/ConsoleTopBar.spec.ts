@@ -29,7 +29,7 @@ let wrapper: VueWrapper
 beforeEach(() => { app.siteName = 'Ritel.SI API'; app.mobileOpen = false; app.toggleMobileSidebar.mockClear(); auth.logout.mockClear(); locale.value = 'en'; auth.isObserver = false; app.backendModeEnabled = false; auth.user.frozen_balance = 5; nav.canPurchase.value = true; section.badge = () => 3 })
 afterEach(() => { wrapper?.unmount() })
 function mountBar(guard?: () => Promise<boolean>) {
-  wrapper = shallowMount(ConsoleTopBar, { attachTo: document.body, global: { provide: guard ? { [SETTINGS_LEAVE_GUARD as symbol]: guard } : {}, stubs: { transition: false, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+  wrapper = shallowMount(ConsoleTopBar, { attachTo: document.body, global: { provide: guard ? { [SETTINGS_LEAVE_GUARD as symbol]: guard } : {}, stubs: { ConsoleUtilities: false, transition: false, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
   return wrapper
 }
 describe('console configured title', () => {
@@ -52,7 +52,8 @@ describe('console configured title', () => {
 describe('console utility access and balance semantics', () => {
   it.each([false, true])('asks the settings guard before ending the session (approved=%s)', async approved => {
     const guard = vi.fn().mockResolvedValue(approved); const view = mountBar(guard);
-    await (view.vm as any).handleLogout();
+    await view.get('.console-avatar-btn').trigger('click')
+    await view.get('button.dropdown-item').trigger('click')
     expect(guard).toHaveBeenCalledTimes(1);
     expect(auth.logout).toHaveBeenCalledTimes(approved ? 1 : 0);
   });

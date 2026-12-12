@@ -1,7 +1,22 @@
 import {describe,expect,it} from 'vitest'
-import {parseUsageLocation,usageLocationQuery} from '../usageLocation'
+import {parseUsageLocation,usageLocationQuery,usageViewForQuery} from '../usageLocation'
 const defaults = {start:'2026-10-17T00:00:00.000Z',end:'2026-10-18T00:00:00.000Z',pageSize:20}
 describe('usage route schema',()=>{
+  it('keeps old record links distinct from an unfiltered Spectrum visit', () => {
+    expect(usageViewForQuery({}, false)).toBe('records')
+    expect(usageViewForQuery({ appearance: 'prism', range: '7days' }, true)).toBe('analysis')
+    expect(usageViewForQuery({ model: 'gpt-6' }, true)).toBe('records')
+    expect(usageViewForQuery({ start_date: '2026-12-02', end_date: '2026-12-02' }, true)).toBe('records')
+    expect(usageViewForQuery({ view: 'analysis', api_key_id: '9' }, true)).toBe('analysis')
+  })
+
+  it('round-trips stream failure and session filters through a reload', () => {
+    for (const category of ['transport_error', 'session_blocked', 'session_identity']) {
+      const state = parseUsageLocation({status: 'errors', category, status_code: '200'}, defaults)
+      expect(usageLocationQuery(state)).toMatchObject({tab: 'errors', category, status_code: 200})
+    }
+    expect(parseUsageLocation({tab: 'errors', status_code: '302'}, defaults).statusCode).toBeNull()
+  })
   it('round-trips API guide links while retaining own key context',()=>{
     const state=parseUsageLocation({view:'records',tab:'api',api_key_id:'9'},defaults)
     expect(state.tab).toBe('api')

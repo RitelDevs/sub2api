@@ -37,3 +37,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Frontend lint, types and retained behavior tests
         run: make test-frontend
+      - name: Verify Spectrum preview and distributed visual sources
+        working-directory: frontend
+        run: |
+          pnpm exec vue-tsc --noEmit -p design-studio/tsconfig.json
+          python3 src/design/console/prism/upstream/package-source.py --check

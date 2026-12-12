@@ -1,0 +1,141 @@
+.prism-optics {
+  --vial-paper: #f3f3f0;
+  --vial-bed: #e2e5e2;
+  --vial-body: #eef0ec;
+  --vial-ink: #262d32;
+  --vial-muted: #535e66;
+  --vial-line: #c6cbc9;
+  --vial-glass: #525e6c;
+  --vial-light-x: 18%;
+  --vial-light-y: 13%;
+  --vial-top: #8bdeff;
+  --vial-mid: #4786ea;
+  --vial-base: #263f9b;
+  min-inline-size: 0;
+  color: var(--vial-ink);
+  font-family: var(--console-font, var(--ritel-ui, system-ui, sans-serif));
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--vial-line);
+  border-radius: 13px;
+  background-color: var(--vial-paper);
+  box-shadow: inset 0 1px rgb(255 255 255 / .26);
+}
+[data-prism-palette="alabaster"] .prism-optics {
+  --vial-paper: #f3f0e9; --vial-body: #f0ede6; --vial-bed: #e3e1d9;
+  --vial-ink: #30312d; --vial-muted: #575b57; --vial-line: #d4d1c7;
+}
+[data-prism-palette="crystal"] .prism-optics {
+  --vial-paper: #f0f5fa; --vial-body: #e9f1f8; --vial-bed: #d4e1ed;
+  --vial-ink: #223142; --vial-muted: #4a5c72; --vial-line: #b9c9d7;
+  --vial-mid: #367fcf; --vial-base: #2643a1;
+}
+[data-prism-palette="obsidian"] .prism-optics,
+[data-prism-palette="charcoal"] .prism-optics {
+  --vial-paper: #17191f; --vial-body: #191d27; --vial-bed: #12151c;
+  --vial-ink: #eaf0f8; --vial-muted: #aab5c6; --vial-line: #363e4b; --vial-glass: #314154;
+  --vial-top: #95dcff; --vial-mid: #4b84f1; --vial-base: #233d9d;
+  box-shadow: inset 0 1px rgb(255 255 255 / .035);
+}
+[data-prism-palette="charcoal"] .prism-optics {
+  --vial-paper: #201f20; --vial-body: #252326; --vial-bed: #1a191b;
+  --vial-ink: #f0ede9; --vial-muted: #b9b1aa; --vial-line: #464241; --vial-glass: #484448;
+  --vial-mid: #777ddf; --vial-base: #413b83;
+}
+.prism-optics .optics-face {
+  position: relative; isolation: isolate; display: grid;
+  grid-template-columns: clamp(66px, 23%, 88px) minmax(0,1fr);
+  align-items: center; gap: clamp(11px, 4%, 22px); width: 100%; min-width: 0; min-height: 166px;
+  padding: 14px clamp(13px, 5%, 25px); overflow: hidden; text-align: start;
+  appearance: none; border: 0; border-radius: 12px; margin: 0; color: inherit;
+  background: linear-gradient(108deg, var(--vial-bed) 0%, var(--vial-paper) 49%, var(--vial-body) 100%);
+  font: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.prism-optics[data-vial="false"] .optics-face { grid-template-columns: minmax(0,1fr); min-height: 120px; }
+.prism-optics .optics-face:focus-visible { outline: 2px solid var(--vial-ink); outline-offset: 3px; }
+.optics-face::before {
+  content: ''; position: absolute; z-index: -1; inset: 0;
+  background: radial-gradient(ellipse 45% 85% at 16% 56%, rgb(90 152 218 / .18), transparent 76%);
+  pointer-events: none;
+}
+.prism-optics[data-halo="true"] .optics-face::after {
+  content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 106px 80px at var(--vial-light-x) var(--vial-light-y), rgb(199 225 255 / .24), transparent);
+}
+.optics-facets { position: absolute; inset: 0 0 0 42%; overflow: hidden; z-index: -1; opacity: .55; pointer-events: none; }
+.optics-facets::before, .optics-facets::after {
+  content: ''; position: absolute; width: 80%; height: 190%; right: -46%; top: -62%; transform: rotate(27deg);
+  border-left: 1px solid color-mix(in srgb, var(--vial-muted) 26%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--vial-muted) 7%, transparent), transparent 43%);
+}
+.optics-facets::after { right: -21%; top: -26%; transform: rotate(52deg); }
+.optics-gauge { display: grid; position: relative; grid-template-columns: 36px 1fr; column-gap: 8px; align-items: center; height: 136px; padding-inline-start: 5px; }
+.optics-glass {
+  position: relative; height: 132px; width: 35px; border-radius: 13px / 15px; isolation: isolate;
+  background: linear-gradient(90deg, #546373 0%, #d2e0ec 5%, #658399 9%, #546374 13%, #8599a8 22%, #8494a4 76%, #4e6275 91%, #afbfcd 96%, #68788a);
+  box-shadow: 0 3px 5px -2px rgb(8 20 35 / .54), 0 0 0 .75px var(--vial-glass), inset 0 1.6px 1px #e2ecf6;
+}
+.optics-chamber {
+  position: absolute; inset: 3px 3px 4px; overflow: hidden; border-radius: 10px / 12px;
+  background: linear-gradient(90deg, #738392 0%, #344756 8%, #2c3846 15%, #34414c 40%, #3b4855 62%, #25313e 92%, #637689);
+  box-shadow: inset 0 3px 4px #202b35, inset 0 -1px 2px #b2c5d48a;
+}
+.optics-glass::before {
+  content: ''; position: absolute; z-index: 1; pointer-events: none; inset: 5px 3px; border-radius: 10px;
+  background: linear-gradient(90deg, transparent 4%, rgb(210 239 255 / .4) 8%, transparent 13%, transparent 72%, rgb(217 241 255 / .14) 88%, transparent 98%);
+}
+.optics-rim { position: absolute; pointer-events: none; inset: 2px 3px; z-index: 2; border-radius: 12px; border-top: 1px solid #ebf4ffcc; border-bottom: 1px solid #b5d1f1ba; }
+.optics-liquid {
+  position: absolute; bottom: 0; left: 0; right: 0; min-height: 0;
+  background: linear-gradient(90deg, rgb(0 24 88 / .31), transparent 25%, rgb(220 246 255 / .11) 55%, transparent 70%, rgb(5 23 81 / .36)), linear-gradient(180deg, var(--vial-top), var(--vial-mid) 24%, var(--vial-base) 100%);
+  box-shadow: inset 0 3px 5px rgb(170 230 255 / .48);
+}
+.optics-meniscus { position: absolute; left: -1px; right: -1px; top: 0; height: 4px; border-radius: 50%; background: #bfebff; box-shadow: 0 1px 3px #78baff, 0 -1px .5px #6facdf; }
+.optics-minerals { position: absolute; inset: 4px 1px 0; overflow: hidden; }
+.optics-minerals::before {
+  content: ''; position: absolute; inset: -12px 0 -10px;
+  background: radial-gradient(ellipse 1px 1.4px at 4px 5px, #bde6ffd1 46%, transparent 90%) 0 0 / 17px 21px,
+              radial-gradient(ellipse 1.3px 1.5px at 10px 10px, #a5dfff97 42%, transparent 85%) 0 0 / 19px 27px,
+              radial-gradient(circle .75px at 7px 10px, #e4f2ff 52%, transparent 86%) 0 0 / 13px 19px;
+  opacity: .8;
+}
+.prism-optics[data-awake="true"] .optics-minerals::before { animation: optics-suspension 6s ease-in-out infinite alternate; }
+@keyframes optics-suspension { from { transform: translateY(2px); } to { transform: translateY(-5px); } }
+.optics-tube-symbol { position: absolute; inset: 0; display: grid; place-items: center; color: #e5f3ff; font: 450 20px/1 var(--ritel-mono, monospace); }
+.optics-scale { position: absolute; inset: 6px 0 7px 49px; }
+.optics-scale > span { position: absolute; display: flex; align-items: center; gap: 4px; transform: translateY(-50%); color: var(--vial-muted); }
+.optics-scale i { display: inline-block; width: 6px; height: 1px; background: currentColor; opacity: .8; }
+.optics-scale b { font: 450 9px/1.1 var(--ritel-mono, ui-monospace, monospace); }
+.optics-scale .optics-minor-tick i { width: 3px; opacity: .5; }
+.optics-summary { display: grid; align-content: center; justify-items: start; min-width: 0; }
+.optics-label { font: 600 .82rem/1.5 var(--console-font, var(--ritel-ui, system-ui, sans-serif)); color: var(--vial-ink); overflow-wrap: anywhere; }
+.optics-reading { display: block; min-width: 0; max-width: 100%; margin: 2px 0 6px; }
+.optics-digits { font: 500 clamp(28px, 2.15vw, 37px)/1.15 var(--ritel-mono, 'SFMono-Regular', monospace); letter-spacing: -.045em; overflow-wrap: anywhere; }
+.optics-digits small { margin-inline-start: 2px; font-size: .48em; letter-spacing: 0; }
+.optics-unlimited { font: 600 clamp(19px, 1.6vw, 23px)/1.4 var(--console-font, var(--ritel-ui, system-ui, sans-serif)); overflow-wrap: anywhere; }
+.optics-caption { min-width: 0; max-width: 100%; color: var(--vial-muted); font: 450 .76rem/1.5 var(--ritel-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.optics-link { display: inline-flex; align-items: center; gap: 5px; color: var(--vial-ink); margin-top: 12px; font: 500 .76rem/1.4 var(--console-font, var(--ritel-ui, system-ui, sans-serif)); }
+.optics-link svg { width: 12px; height: 12px; stroke-width: 1.7; }
+.optics-face[aria-expanded="true"] .optics-link svg { transform: rotate(180deg); }
+.optics-details { color: var(--vial-ink); padding: 12px clamp(13px, 5%, 25px) 15px; border-top: 1px solid var(--vial-line); }
+.optics-details dl { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); gap: 7px 12px; margin: 0; }
+.optics-details dt { color: var(--vial-muted); font-size: .78rem; line-height: 1.5; overflow-wrap: anywhere; }
+.optics-details dd { text-align: end; margin: 0; overflow-wrap: anywhere; font: 500 .78rem/1.5 var(--ritel-mono, ui-monospace, monospace); }
+.optics-details dd.optics-subject { font-family: var(--console-font, var(--ritel-ui, system-ui, sans-serif)); }
+.optics-details > :not(dl) { margin-top: 10px; }
+.optics-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (hover: hover) and (pointer: fine) { .optics-face:hover .optics-link { text-decoration: underline; text-underline-offset: 3px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .prism-optics[data-awake="true"] .optics-liquid { transition: height 380ms cubic-bezier(.23,1,.32,1); }
+  .prism-optics[data-awake="true"] .optics-link svg { transition: transform 170ms cubic-bezier(.23,1,.32,1); }
+}
+@media (prefers-reduced-motion: reduce) { .optics-minerals::before { animation: none !important; } }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .optics-face::after, .optics-face::before, .optics-facets, .optics-minerals, .optics-glass::before { display: none; }
+  .prism-optics .optics-face { background: var(--vial-paper); }
+}
+@media (forced-colors: active) {
+  .prism-optics, .optics-glass, .optics-chamber { border: 1px solid CanvasText; }
+  .optics-liquid { forced-color-adjust: none; background: Highlight; }
+  .optics-face::after, .optics-face::before, .optics-facets, .optics-minerals, .optics-glass::before { display: none; }
+  .prism-optics .optics-face:focus-visible { outline-color: Highlight; }
+}

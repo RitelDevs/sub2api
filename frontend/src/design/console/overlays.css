@@ -1,0 +1,43 @@
+/* The host's editor theme owns form fields. The opening workspace supplies the sheet chrome. */
+.console-overlay-theme.modal-overlay {
+  background: color-mix(in srgb, #101827 44%, transparent);
+}
+.console-overlay-theme[data-direction="liquid"].modal-overlay {
+  background: rgb(32 30 24 / .42);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.console-overlay-theme.modal-overlay .modal-content {
+  --ritel-radius-dialog: var(--console-radius);
+  --ritel-border: var(--console-line);
+}
+.console-overlay-theme .modal-header {
+  background: var(--console-panel-solid);
+  border-color: var(--console-line);
+}
+.console-overlay-theme .modal-header :is(.modal-title, button) {
+  color: var(--console-text);
+}
+.console-overlay-theme .modal-header button:focus-visible {
+  outline: 2px solid var(--console-accent-ink);
+  outline-offset: 2px;
+}
+.console-overlay-theme.select-dropdown-portal {
+  background: var(--console-panel-solid);
+  border-color: var(--console-line);
+  border-radius: var(--console-radius);
+}
+.console-overlay-theme.select-dropdown-portal :is(.select-search, .select-options) {
+  border-color: var(--console-line);
+}
+.console-overlay-theme.select-dropdown-portal :is(.select-option, .select-search-input) {
+  color: var(--console-text);
+}
+.console-overlay-theme.select-dropdown-portal :is(.select-option-focused, .select-option-selected, .select-option:hover) {
+  background: var(--console-selected);
+  color: var(--console-accent-ink);
+}
+.console-overlay-theme.select-dropdown-portal .select-empty,
+.console-overlay-theme.select-dropdown-portal .select-search-input::placeholder {
+  color: var(--console-muted);
+}

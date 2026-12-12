@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <AppLayout :appearance="route?.query?.appearance === 'prism' ? 'prism' : undefined">
     <div class="open-page space-y-6">
       <div v-if="snapshotError && !loading" role="alert" class="open-section flex flex-wrap items-center justify-between gap-4" data-testid="dashboard-load-error">
         <p>{{ t('admin.dashboard.failedToLoad') }}</p>
@@ -304,6 +304,7 @@
 </template>
 
 <script setup lang="ts">
+
 import { formatAmount as displayAmount } from '@/utils/consoleDisplay'
 
 import { useMediaQuery } from '@vueuse/core'
@@ -315,7 +316,7 @@ import { getDatePresetRange, getGranularityForRange } from '@/utils/dateRange'
 import { useChartTheme } from '@/utils/chartTheme'
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
@@ -365,6 +366,7 @@ ChartJS.register(
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 const stats = ref<DashboardStats | null>(null)
 const accountConcurrency = ref<number | null>(null)
 let accountConcurrencyLoadSeq = 0

@@ -235,8 +235,8 @@
 
         <template #cell-cost="{ row }">
           <span v-if="row.image_failure_reason" data-testid="image-failure-status"
-            class="mb-1 block text-xs font-medium text-red-600 dark:text-red-400">
-            {{ t(row.image_failure_reason === 'safety_rejected' ? 'usage.imageSafetyRejected' : 'usage.imageGenerationFailed') }}
+            class="mb-1 block whitespace-normal text-xs font-medium text-red-600 dark:text-red-400">
+            {{ imageFailureLabel(row, t) }}
           </span>
           <button type="button" class="group relative text-left text-sm focus-visible:outline focus-visible:outline-primary-500"
             :aria-label="t('usage.costDetails')" :aria-expanded="tooltipVisible && tooltipData === row"
@@ -244,7 +244,7 @@
             @mouseleave="!isMobile && scheduleHide(hideTooltip)"
             @click="showTooltip($event, row)">
             <span class="flex items-center gap-1.5 whitespace-nowrap">
-              <span class="font-medium text-green-600 dark:text-green-400">${{ formatDisplayAmount(row.actual_cost, 4) }}</span>
+              <span class="font-medium text-green-600 dark:text-green-400"><slot name="billed-amount" :row="row">${{ formatDisplayAmount(row.actual_cost, 4) }}</slot></span>
               <Icon name="infoCircle" size="xs" class="text-gray-400" aria-hidden="true" />
             </span>
             <span v-if="showLongContextBadge && row.long_context_billing_applied"
@@ -329,8 +329,9 @@
           >{{ formatContentTiming(row, 'response_byte_first_ms') }}</span>
         </template>
 
-        <template #cell-created_at="{ value }">
+        <template #cell-created_at="{ value, row }">
           <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatDateTime(value) }}</span>
+          <slot name="time-action" :row="row" />
         </template>
 
         <template #cell-request_id="{ row }">
@@ -659,6 +660,7 @@ import {
   formatImageOutputSize,
   formatImageSizeBreakdown,
   formatImageSizeSource,
+  imageFailureLabel,
   hasImageOutputTokens,
   textOutputTokens,
   hasImageOutputCost,

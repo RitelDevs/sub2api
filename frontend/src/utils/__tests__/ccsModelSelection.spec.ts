@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { ccSwitchContextWindow, ccSwitchReasoningEffort, parseCcSwitchModels, type CcSwitchImportContext } from '../ccsModelSelection'
+import { ccSwitchContextWindow, ccSwitchEffortOptions, ccSwitchReasoningEffort, parseCcSwitchModels, type CcSwitchImportContext } from '../ccsModelSelection'
 import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles } from '../ccswitchImport'
 import type { CcsImportApp } from '@/types/ccswitch'
 import type { GroupPlatform } from '@/types'
@@ -96,6 +96,19 @@ describe('key-scoped model choices agreed with the owner', () => {
     expect(() => link('openai', 'gemini', gpt)).toThrow('No compatible model')
     expect(() => link('openai', 'codex', context(['gpt-image-2.6-flare']))).toThrow('No compatible model')
   })
+  it('exports a chosen Codex effort only for its model and within the advertised group ceiling', () => {
+    const id = 'gpt-6.1-sol'
+    const settings = { ...gpt, requestedEfforts: { [id]: 'low' } }
+    expect(ccSwitchEffortOptions(id, settings)).toEqual(['low', 'high'])
+    expect(decode(link('openai', 'codex', settings).get('config')!).config).toContain('model_reasoning_effort = "low"')
+    expect(ccSwitchReasoningEffort('gpt-6-astra', settings)).toBe('high')
+    expect(ccSwitchReasoningEffort(id, { ...settings, requestedEfforts: { [id]: 'ultra' } })).toBe('high')
+    expect(ccSwitchEffortOptions(id, { ...settings, maxReasoningEffort: 'medium' })).toEqual(['low'])
+    expect(ccSwitchEffortOptions(id, { ...settings, maxReasoningEffort: 'unknown' })).toEqual([])
+    expect(ccSwitchEffortOptions('unlisted', settings)).toEqual([])
+    expect(ccSwitchReasoningEffort(id, { ...settings, maxReasoningEffort: 'minimal' })).toBeUndefined()
+  })
+
   it('honors a key context cap and reasoning ceiling', () => {
     const capped = { ...gpt, allowLongContext: false, contextTokenLimit: 100000, maxReasoningEffort: 'low' }
     expect(ccSwitchContextWindow('gpt-6.1-sol', capped)).toBe(100000)

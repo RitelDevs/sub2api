@@ -94,6 +94,8 @@ export default {
     "failed": "失败"
   },
   "requestDetails": {
+    "receipt": "请求回执",
+    "imageMinimumAdjustment": "图片最低收费补差",
     "details": "请求详情",
     "support": "联系支持",
     "request": "请求 ID"

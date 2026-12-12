@@ -1,5 +1,22 @@
 <template>
-  <div class="open-section overview-key-workspace">
+  <PrismQuickConnect
+    v-if="prism"
+    :keys="recentKeys"
+    :groups="platformGroups"
+    :loading="loading"
+    :error="error"
+    :groups-loading="groupsLoading"
+    :groups-error="groupsError"
+    :creating="!!creating"
+    :creation-unknown="creationUnknown"
+    :create-error="createError"
+    :last-opened="lastOpened"
+    @retry="emit('retry')"
+    @retry-groups="emit('retryGroups')"
+    @create="createKey"
+    @connect="selectedKey = $event"
+  />
+  <div v-else class="open-section overview-key-workspace">
   <section class="overview-create" aria-labelledby="quick-start-title">
     <AppHeading id="quick-start-title" as="h2" variant="section">{{ copy.quickStart }}</AppHeading>
     <p class="mt-2 text-gray-500 dark:text-gray-400">{{ copy.quickHint }}</p>
@@ -33,7 +50,7 @@
   </section>
 
   </div>
-  <UseKeyModal v-if="selectedKey" :show="true" :api-key="selectedKey.key" :key-record="selectedKey" :public-settings="appStore.cachedPublicSettings" :base-url="baseUrl" :platform="selectedKey.group?.platform ?? null" :allow-messages-dispatch="selectedKey.group?.allow_messages_dispatch" @close="selectedKey = null" />
+  <UseKeyModal v-if="selectedKey" :show="true" :api-key="selectedKey.key" :key-record="selectedKey" :public-settings="appStore.cachedPublicSettings" :base-url="baseUrl" :platform="selectedKey.group?.platform ?? null" :allow-messages-dispatch="selectedKey.group?.allow_messages_dispatch" @close="closeConnection" />
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -49,13 +66,19 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiKey, Group, GroupPlatform } from '@/types'
 import { useOverviewCopy } from './overviewCopy'
+import PrismQuickConnect from './PrismQuickConnect.vue'
 
-const props = defineProps<{ recentKeys: ApiKey[]; groups: Group[]; loading: boolean; error: boolean; groupsLoading: boolean; groupsError: boolean }>()
+const props = defineProps<{ prism?: boolean; recentKeys: ApiKey[]; groups: Group[]; loading: boolean; error: boolean; groupsLoading: boolean; groupsError: boolean }>()
 const emit = defineEmits<{ retry: []; retryGroups: []; created: [key: ApiKey] }>()
 const copy = useOverviewCopy()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const selectedKey = ref<ApiKey | null>(null)
+const lastOpened = ref<number>()
+function closeConnection() {
+  lastOpened.value = selectedKey.value?.id
+  selectedKey.value = null
+}
 const creating = ref<string | null>(null)
 const createError = ref(false)
 const creationUnknown = ref(false)
@@ -68,9 +91,10 @@ const platformGroups = computed(() => selectQuickKeyGroups(props.groups, appStor
 const platformLabel = (platform?: string) => GROUP_PLATFORM_OPTIONS.find(option => option.value === platform)?.label ?? platform ?? '—'
 let generation = 0
 let alive = true
-watch([() => authStore.user?.id, () => Boolean(authStore.token)], () => {
+watch([() => authStore.user?.id, () => authStore.sessionIdentity, () => Boolean(authStore.token)], () => {
   generation++
   selectedKey.value = null
+  lastOpened.value = undefined
   creating.value = null
   createError.value = false
   creationUnknown.value = false

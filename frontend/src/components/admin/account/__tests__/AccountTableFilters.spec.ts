@@ -46,6 +46,22 @@ afterEach(() => {
 })
 
 describe('AccountTableFilters', () => {
+  it('keeps advanced selections and keyboard access when the directory filters are collapsed', async () => {
+    const filters = { ...defaultFilters(), type: 'oauth', group: '42', status: 'error' }
+    const wrapper = mountFilters(filters)
+    await wrapper.setProps({ compact: true })
+    const toggle = wrapper.get('.directory-filter-toggle')
+    const visibleFilters = () => wrapper.findAllComponents(Select).filter(select => select.isVisible())
+    expect(visibleFilters().map(select => select.props('modelValue'))).toEqual(['error'])
+    expect(toggle.text()).toContain('(2)')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(visibleFilters()).toHaveLength(5)
+    await toggle.trigger('click')
+    expect(wrapper.props('filters')).toEqual(filters)
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+
   it('shows all five desktop filters immediately and preserves selections on external updates', async () => {
     const filters = { ...defaultFilters(), type: 'bedrock', privacy_mode: '__unset__', group: 'ungrouped' }
     const wrapper = mountFilters(filters)

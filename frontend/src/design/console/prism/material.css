@@ -1,0 +1,55 @@
+/* Each preset supplies the paper, instrument surface, ink and spectrum. Frames,
+   modal portals and the settings dialog consume the same semantic properties. */
+:is(.console-frame, .console-overlay-theme)[data-direction=prism] {
+  color-scheme: light;
+  --console-bg: #f6f4ee;
+  --console-panel-solid: #fcfaf4;
+  --prism-side: #ebe6dc;
+  --console-text: #27251f;
+  --console-muted: #655f55;
+  --console-line: #d1cbbd;
+  --console-accent-ink: #674b34;
+  --console-accent: #342c25;
+  --console-on-accent: #fffaf1;
+  --console-selected: #e9e2d6;
+  --console-success: #3b6553;
+  --console-warning: #916023;
+  --console-edge: #ffffffdc;
+  --prism-beam: #b8997a;
+  --prism-reflection: #aaa3c9;
+  --prism-light: #eee5d2;
+  --prism-spectrum: linear-gradient(95deg,#c3a28c,#dfc0a1 21%,#cdb6c1 52%,#aba9c9 70%,#b1c6c2);
+  --console-nav-tint: color-mix(in srgb,var(--console-panel-solid) 81%,transparent);
+  --console-tint: var(--console-panel-solid);
+  --console-mark: var(--console-text); --console-mark-ink: var(--console-on-accent);
+  --console-radius: 11px; --console-gap: clamp(18px,2.35vw,38px); --console-row-gap: 8px;
+  --console-depth: 0 7px 19px -14px #17131750;
+  --prism-bevel: inset 0 1px 0 var(--console-edge),inset 0 -1px 0 color-mix(in srgb,var(--console-text) 6%,transparent);
+  --console-island-fill: var(--console-accent); --console-island-ink: var(--console-on-accent); --console-island-muted: color-mix(in srgb,var(--console-on-accent) 82%,var(--console-accent));
+  --console-island-edge: color-mix(in srgb,var(--console-on-accent) 32%,var(--console-accent));
+  --console-island-signal: var(--console-on-accent);
+}
+:is(.console-frame,.console-overlay-theme)[data-prism-palette=crystal] {
+  --console-bg:#f4f7fb; --prism-side:#e8eef6; --console-panel-solid:#fcfdff; --console-text:#232936; --console-muted:#556074; --console-line:#c9d2df;
+  --console-accent-ink:#405687; --console-accent:#303d56; --console-on-accent:#fafcff; --console-selected:#e3ebf6;
+  --prism-beam:#77a7c9; --prism-reflection:#9c8ac7; --prism-light:#d9e8f5; --prism-spectrum:linear-gradient(95deg,#86afbf,#9fc7d3 30%,#a4b8e6 62%,#c5addb);
+}
+:is(.console-frame,.console-overlay-theme)[data-prism-palette=obsidian],
+:is(.console-frame,.console-overlay-theme)[data-prism-palette=charcoal] {
+  color-scheme:dark; --console-edge:#ffffff20; --console-depth:0 7px 20px -13px #0009; --console-success:#9ac7b1; --console-warning:#e3b683;
+}
+:is(.console-frame,.console-overlay-theme)[data-prism-palette=obsidian] {
+  --console-bg:#0e0e11; --prism-side:#09090b; --console-panel-solid:#1a1a20; --console-text:#efeff6; --console-muted:#abaebb; --console-line:#363640;
+  --console-accent-ink:#bdcbfa; --console-accent:#cad5ef; --console-on-accent:#141825; --console-selected:#2a2c38;
+  --prism-beam:#7caff2; --prism-reflection:#b197eb; --prism-light:#36456a; --prism-spectrum:linear-gradient(95deg,#6faecb,#91cfe8 30%,#939bdc 65%,#c6a1dd);
+}
+:is(.console-frame,.console-overlay-theme)[data-prism-palette=charcoal] {
+  --console-bg:#141413; --prism-side:#10100f; --console-panel-solid:#23231f; --console-text:#f0eae0; --console-muted:#b7b0a1; --console-line:#403e37;
+  --console-accent-ink:#e8c898; --console-accent:#e7dac3; --console-on-accent:#282219; --console-selected:#35312b;
+  --prism-beam:#dfb78a; --prism-reflection:#b7a3bf; --prism-light:#483e38;
+}
+/* A palette swap changes text and its canvas together, including while the dialog is open. */
+.console-frame[data-direction=prism] { transition:none; }
+:is(.console-frame,.console-overlay-theme)[data-direction=prism][data-prism-scene=eco] { --console-glass-filter:none; --console-fast:0ms; --console-settle:0ms; }
+.console-overlay-theme[data-direction=prism] .modal-content { --theme-surface:var(--console-panel-solid); background:var(--console-panel-solid); color:var(--console-text); border:1px solid var(--console-line); box-shadow:var(--prism-bevel),0 24px 65px #0004; }
+.console-overlay-theme[data-direction=prism] .modal-body, .console-overlay-theme[data-direction=prism] .modal-footer { background:var(--console-panel-solid); }

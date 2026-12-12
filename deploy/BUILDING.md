@@ -6,7 +6,7 @@ this document accesses a production host or changes Compose.
 
 ## Build an embedded artifact
 
-Install the exact `packageManager` from `frontend/package.json` and the Go
+Use Python 3.11 or later. Install the exact `packageManager` from `frontend/package.json` and the Go
 toolchain specified by `backend/go.mod`. Prepare dependencies with
 `pnpm --dir frontend install --frozen-lockfile` and `go mod download` from
 `backend/`. Neither the release builder nor image packaging runs `go mod tidy`
@@ -16,7 +16,7 @@ Commit the intended source, then run:
 
 ```sh
 python3 deploy/build-local.py --ritel \
-  --go /home/ritel/.local/lib/go1.27.3/bin/go \
+  --go /home/ritel/.local/lib/go1.27.5/bin/go \
   --pnpm /path/to/pnpm-9.15.9 \
   --output /home/ritel/.cache/sub2api-build/RELEASE
 ```
@@ -29,8 +29,8 @@ variables, keeping release configuration explicit. No `.env` file is copied
 into an artifact or packaging context.
 
 The builder first builds the frontend into `frontend/dist`, compares every
-file while copying it into `backend/internal/web/dist`, tests the embedded
-server, then compiles `CGO_ENABLED=0`, `linux/amd64`, `-tags embed`, `-trimpath`,
+file while copying it into `backend/internal/web/dist`, runs embedded web tests
+on the build host, then compiles `CGO_ENABLED=0`, `linux/amd64`, `-tags embed`, `-trimpath`,
 and `-mod=readonly`. Use `--arch arm64` when needed. It records the full commit,
 tree, public origins, exact tool versions, frontend/resource hashes, module and
 lockfile hashes, and binary SHA in `manifest.json`. The default build date is

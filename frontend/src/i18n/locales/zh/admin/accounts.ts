@@ -1,6 +1,10 @@
 export default {
 
     accounts: {
+    directory: {
+      label: '账号目录', back: '返回账号目录', table: '完整管理', filters: '更多筛选', activity: '列表动态',
+      total: '当前结果 {count} 个账号', noMatch: '没有符合条件的账号', clear: '清除筛选'
+    },
     weeklyQuota: {
       "title": "OpenAI 周剩余额度",
       "loading": "正在读取周额度…",

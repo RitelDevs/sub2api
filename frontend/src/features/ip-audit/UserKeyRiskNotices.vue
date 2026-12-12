@@ -1,5 +1,5 @@
 <template>
-  <section class="min-w-0 rounded-lg border border-amber-200 bg-amber-50/40 dark:border-amber-900 dark:bg-amber-950/20" :aria-labelledby="titleId">
+  <section v-if="!hideWhenEmpty || items.length || error || message || before || expanded" class="min-w-0 rounded-lg border border-amber-200 bg-amber-50/40 dark:border-amber-900 dark:bg-amber-950/20" :aria-labelledby="titleId">
     <h2 :id="titleId">
       <button
         type="button"
@@ -62,6 +62,7 @@ import { onMounted, ref, useId } from 'vue'
 import RiskIdentity from './RiskIdentity.vue'
 import { useI18n } from 'vue-i18n'
 import { userKeyRiskApi, type UserKeyRiskNotice } from './keyRiskApi'
+defineProps<{ hideWhenEmpty?: boolean }>()
 const { t } = useI18n()
 const noticeId = useId()
 const titleId = `key-risk-notices-title-${noticeId}`

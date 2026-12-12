@@ -1,7 +1,23 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type { UsageQueryParams } from '@/types'
 
-export const errorCategories = ['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'internal', 'cyber']
+export const errorCategories = ['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'transport_error', 'internal', 'cyber', 'session_blocked', 'session_identity']
+const recordParams = [
+  'tab', 'usage_id', 'status', 'api_key_id', 'key', 'model', 'group_id', 'request_type',
+  'native_compaction_v2', 'billing_type', 'billing_mode', 'start_date', 'end_date',
+  'category', 'status_code', 'page', 'page_size', 'sort_by', 'sort_order',
+]
+
+// Older bookmarks predate the view parameter and link directly to filtered records.
+export function usageViewForQuery(q: LocationQuery, spectrum: boolean) {
+  if (q.view === 'analysis') return 'analysis'
+  if (!spectrum || q.view || recordParams.some(key => q[key] != null)) return 'records'
+  return 'analysis'
+}
+
+export function isErrorLocation(q: LocationQuery) {
+  return q.view === 'errors' || q.tab === 'errors' || q.status === 'failed' || q.status === 'errors'
+}
 const first = (v: unknown): string => typeof v === 'string' ? v : ''
 const positive = (v: unknown): number | undefined => /^\d+$/.test(first(v)) && Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined
 const date = (v: unknown): string => {
@@ -13,7 +29,8 @@ const date = (v: unknown): string => {
 export function parseUsageLocation(q: LocationQuery, defaults: {start: string; end: string; pageSize: number}) {
   const start = date(q.start_date), end = date(q.end_date)
   const validRange = !!start && !!end && new Date(start).getTime() <= new Date(end).getTime()
-  const tab = q.view === 'errors' || q.tab === 'errors' || q.status === 'failed' || q.status === 'errors' ? 'errors' : q.tab === 'api' ? 'api' : 'usage'
+  const tab = isErrorLocation(q) ? 'errors' : q.tab === 'api' ? 'api' : 'usage'
+  const status = positive(q.status_code)
   const key = positive(q.api_key_id) ?? positive(q.key)
   const model = first(q.model).trim().slice(0, 256)
   const params: UsageQueryParams = {
@@ -33,7 +50,7 @@ export function parseUsageLocation(q: LocationQuery, defaults: {start: string; e
     sortBy: (tab === 'errors' ? ['created_at','model','status_code'] : ['created_at','model','actual_cost','total_tokens','duration_ms']).includes(first(q.sort_by)) ? first(q.sort_by) : 'created_at',
     sortOrder: q.sort_order === 'asc' ? 'asc' as const : 'desc' as const,
     category: errorCategories.includes(first(q.category)) ? first(q.category) : '',
-    statusCode: positive(q.status_code) && Number(q.status_code) >= 400 && Number(q.status_code) <= 599 ? Number(q.status_code) : null,
+    statusCode: status && (status === 200 || (status >= 400 && status <= 599)) ? status : null,
     filters: params,
   }
 }

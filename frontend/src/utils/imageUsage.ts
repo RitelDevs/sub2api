@@ -2,6 +2,11 @@ import type { UsageLog } from '@/types'
 
 type Translate = (key: string) => string
 
+export function imageFailureLabel(row: Pick<UsageLog, 'image_failure_reason'>, t: Translate): string {
+  if (!row.image_failure_reason) return ''
+  return t(row.image_failure_reason === 'safety_rejected' ? 'usage.imageSafetyRejected' : 'usage.imageGenerationFailed')
+}
+
 // --- Image output token / cost helpers ---
 
 type ImageOutputTokenRow = Pick<UsageLog, 'output_tokens' | 'image_output_tokens'>

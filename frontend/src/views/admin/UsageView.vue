@@ -1,5 +1,5 @@
 <template>
-  <AppLayout :show-page-title="false">
+  <AppLayout :show-page-title="false" :appearance="route?.query?.appearance === 'prism' ? 'prism' : undefined">
     <ConsoleObjectLinks v-if="!props.observerMode && filters.user_id === objectQueryId(route.query.user_id) && objectQueryId(route.query.user_id)" kind="user" :id="objectQueryId(route.query.user_id)!" context class="mb-4" />
     <ConsoleObjectLinks v-if="!props.observerMode && filters.account_id === objectQueryId(route.query.account_id) && objectQueryId(route.query.account_id)" kind="account" :id="objectQueryId(route.query.account_id)!" context class="mb-4" />
     <div class="open-page usage-page">

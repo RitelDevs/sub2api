@@ -6,11 +6,12 @@ import type { DashboardStats } from '@/types'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getConcurrencySummary } = vi.hoisted(() => ({
+const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getConcurrencySummary, useRoute } = vi.hoisted(() => ({
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getUserSpendingRanking: vi.fn(),
-  getConcurrencySummary: vi.fn()
+  getConcurrencySummary: vi.fn(),
+  useRoute: vi.fn<() => { query: { appearance?: string } }>(() => ({ query: {} }))
 }))
 
 vi.mock('vue-chartjs', () => ({
@@ -35,6 +36,7 @@ vi.mock('@/stores/app', () => ({
 }))
 
 vi.mock('vue-router', () => ({
+  useRoute,
   useRouter: () => ({
     push: vi.fn()
   })
@@ -63,7 +65,7 @@ const formatLocalDate = (date: Date): string => {
 const mountDashboard = () => mount(DashboardView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { name: 'AppLayout', props: ['appearance'], template: '<div><slot /></div>' },
       LoadingSpinner: true,
       Icon: true,
       Select: true,
@@ -159,6 +161,13 @@ describe('admin DashboardView', () => {
   })
 
   afterEach(() => { vi.useRealTimers() })
+
+  it('passes the Prism appearance query to the dashboard layout', async () => {
+    useRoute.mockReturnValueOnce({ query: { appearance: 'prism' } })
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'AppLayout' }).props('appearance')).toBe('prism')
+  })
 
   it.each([
     [0.123456, '$0.12'],

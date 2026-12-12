@@ -79,12 +79,14 @@
           <button v-if="codexModelManifestState === 'error'" type="button" class="btn btn-secondary" data-testid="models-retry" @click="loadCodexModelManifest">{{ kc.modelsRetry }}</button>
           <template v-if="modelSetupReady">
             <p v-if="nativeClaude" class="text-sm text-gray-600 dark:text-gray-300" data-testid="native-claude-model">{{ kc.nativeClaudeModel }}</p>
+            <PrismModelPicker v-else-if="appearance === 'prism'" v-model="selectedModel" :options="modelOptions" :label="kc.defaultModel" />
             <label v-else class="block">
               <span class="input-label">{{ kc.defaultModel }}</span>
               <select v-model="selectedModel" class="input" data-testid="application-model-select">
                 <option v-for="model in modelOptions" :key="model" :value="model">{{ model }}</option>
               </select>
             </label>
+            <PrismEffortSlider v-if="prismEffortOptions.length" v-model="requestedEffort" :options="prismEffortOptions" :label="kc.reasoningEffort" />
             <p v-if="!nativeClaude" class="text-xs text-gray-500 dark:text-gray-400">{{ kc.modelSelectionScope }}</p>
             <p v-if="!nativeClaude" class="text-xs text-gray-500 dark:text-gray-400" data-testid="model-catalog-capabilities">
               {{ kc.catalogCapabilities }} · {{ kc.contextWindow }}: {{ activeProfile?.contextWindow ?? kc.capabilityUnknown }} · {{ kc.reasoningEffort }}: {{ activeProfile?.reasoningEffort ?? kc.clientDefault }} · {{ kc.inputModalities }}: {{ selectedInputModalities.join(' / ') || kc.capabilityUnknown }}
@@ -378,8 +380,10 @@
 </template>
 
 <script setup lang="ts">
+import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
+
 import AppHeading from '@/components/common/AppHeading.vue'
-import { ref, computed, h, watch, onBeforeUnmount, type Component } from 'vue'
+import { ref, computed, defineAsyncComponent, inject, h, watch, onBeforeUnmount, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useKeyConnectionCopy } from './keyConnectionCopy'
 import CcsAppIcon from './CcsAppIcon.vue'
@@ -394,7 +398,7 @@ import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, isCcSwitch
 import { buildCcSwitchProviderConfig } from '@/utils/ccsProviderConfig'
 import { buildCodexImportConfig } from '@/utils/codexImportConfig'
 import { buildMagpieImportUrl } from '@/utils/magpieImport'
-import { parseCcSwitchModels, ccSwitchContextWindow, type CcSwitchImportContext, type CcsModelInfo } from '@/utils/ccsModelSelection'
+import { parseCcSwitchModels, ccSwitchContextWindow, ccSwitchEffortOptions, type CcSwitchImportContext, type CcsModelInfo } from '@/utils/ccsModelSelection'
 
 interface Props {
   show: boolean
@@ -428,6 +432,9 @@ interface FileConfig {
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
+const PrismEffortSlider = defineAsyncComponent(() => import('@/design/console/prism/PrismEffortSlider.vue'))
+const PrismModelPicker = defineAsyncComponent(() => import('@/design/console/prism/PrismModelPicker.vue'))
+const appearance = inject(consoleAppearanceKey, undefined)
 const { t } = useI18n()
 const kc = useKeyConnectionCopy()
 const { copyToClipboard: clipboardCopy } = useClipboard()
@@ -452,6 +459,7 @@ function importMagpie() {
     magpieImportFailed.value = true
   }
 }
+const codexEfforts = ref<Record<string, string>>({})
 const selectedModels = ref<Record<string, string>>({})
 const availableModels = ref<CcsModelInfo[]>([])
 const activeApplication = computed(() => activeClientTab.value)
@@ -460,7 +468,8 @@ const importContext = computed<CcSwitchImportContext>(() => ({
   selectedModel: selectedModels.value[activeApplication.value],
   allowLongContext: props.keyRecord?.allow_long_context,
   contextTokenLimit: props.keyRecord?.context_token_limit,
-  maxReasoningEffort: props.keyRecord?.group?.max_reasoning_effort
+  maxReasoningEffort: props.keyRecord?.group?.max_reasoning_effort,
+  requestedEfforts: appearance?.value === 'prism' && activeApplication.value === 'codex' ? codexEfforts.value : undefined,
 }))
 const applicationProfiles = computed(() => props.platform
   ? getCcSwitchApplicationProfiles(props.platform, props.publicSettings?.ccs_import_config, importContext.value) : [])
@@ -474,6 +483,13 @@ const selectedModel = computed({
   set: (model: string) => { selectedModels.value[activeApplication.value] = model }
 })
 const nativeClaude = computed(() => activeProfile.value?.nativeClaude === true)
+// An administrator's supplied configuration owns its own options.
+const prismEffortOptions = computed(() => appearance?.value === 'prism' && activeApplication.value === 'codex' && !activeProfiles.value.some(profile => profile.parameters.config)
+  ? ccSwitchEffortOptions(selectedModel.value, importContext.value) : [])
+const requestedEffort = computed({
+  get: () => codexEfforts.value[selectedModel.value] || '',
+  set: (value: string) => { codexEfforts.value[selectedModel.value] = value },
+})
 const roleModels = computed(() => activeProfile.value?.roleModels)
 const selectedInputModalities = computed(() => availableModels.value.find(model => model.id === selectedModel.value)?.inputModalities ?? [])
 const modelSetupReady = computed(() => codexModelManifestState.value === 'ready' && !!activeProfile.value && !activeProfile.value.unavailableReason && modelOptions.value.length > 0)
@@ -624,6 +640,7 @@ watch(codexManifestContext, (context, previousContext) => {
   if (context !== previousContext) {
     resetCodexModelManifest()
     selectedModels.value = {}
+    codexEfforts.value = {}
     codexModelCatalogMode.value = 'remote'
     if (context) void loadCodexModelManifest()
   }

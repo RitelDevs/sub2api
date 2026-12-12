@@ -100,8 +100,9 @@ def main():
     if output.exists():
         parser.error('output already exists; choose a new output directory')
     output.mkdir(parents=True, mode=0o700)
+    host_os, host_arch = capture([args.go, 'env', 'GOHOSTOS', 'GOHOSTARCH']).splitlines()
     env = dict({key: value for key, value in os.environ.items() if not key.startswith('VITE_')},
-               CGO_ENABLED='0', GOOS='linux', GOARCH=args.arch,
+               CGO_ENABLED='0', GOOS=host_os, GOARCH=host_arch,
                GOTOOLCHAIN='local', SOURCE_DATE_EPOCH=str(epoch),
                VITE_RITEL_ACCOUNT_ORIGIN=account, VITE_RITEL_CONSOLE_ORIGIN=console)
     if args.offline:
@@ -115,10 +116,10 @@ def main():
     if tools['pnpm'] != expected_pnpm:
         parser.error('pnpm must match frontend/package.json packageManager exactly')
 
-    def run(name, command, cwd):
+    def run(name, command, cwd, environment=env):
         print('START '+name, flush=True)
         with (output/(name+'.log')).open('w') as log:
-            subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(command, cwd=cwd, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True)
         print('PASS '+name, flush=True)
 
     # The explicit outDir avoids the conditional Vite output used by account mode.
@@ -136,12 +137,12 @@ def main():
     if files(embedded) != manifest:
         raise ValueError('frontend embed copy differs')
     run('web-embed-test', [args.go, 'test', '-mod=readonly', '-tags', 'embed', './internal/web'], ROOT/'backend')
-    run('backend', backend, ROOT/'backend')
+    run('backend', backend, ROOT/'backend', dict(env, GOOS='linux', GOARCH=args.arch))
     info = capture([args.go, 'version', '-m', str(output/'sub2api')])
     if before['commit'] not in info or 'vcs.modified=false' not in info:
         raise ValueError('binary VCS provenance differs')
     (output/'go-build-info.txt').write_text(info+'\n')
-    if args.arch == 'amd64' and capture(['uname', '-m']) == 'x86_64':
+    if (host_os, host_arch) == ('linux', args.arch):
         version_output = capture([str(output/'sub2api'), '--version'])
         if version not in version_output or before['commit'][:9] not in version_output:
             raise ValueError('built binary version differs')

@@ -15,7 +15,7 @@
           <LocaleSwitcher />
           <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="ritel-nav-link">{{ t('nav.docs') }}</a>
           <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="ritel-nav-link">{{ t('nav.modelPlaza') }}</router-link>
-          <router-link :to="isAuthenticated ? dashboardPath : '/login'" class="btn btn-secondary">{{ isAuthenticated ? t('home.dashboard') : t('home.login') }}</router-link>
+          <router-link :to="dashboardPath" class="btn btn-secondary">{{ isAuthenticated ? t('home.dashboard') : t('home.login') }}</router-link>
         </div>
       </nav>
     </header>
@@ -25,7 +25,7 @@
         <AppHeading variant="hero" as="h1">{{ BRAND_NAME }}</AppHeading>
         <p>{{ siteSubtitle }}</p>
         <div class="ritel-home-cta">
-          <router-link :to="isAuthenticated ? dashboardPath : '/login'" class="btn btn-primary">{{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}<Icon name="arrowRight" size="md" /></router-link>
+          <router-link :to="dashboardPath" class="btn btn-primary">{{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}<Icon name="arrowRight" size="md" /></router-link>
           <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">{{ t('home.viewDocs') }}</a>
         </div>
       </section>
@@ -50,6 +50,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { BRAND_LOGO, BRAND_NAME } from '@/utils/branding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import { resolveCompletedSetupRedirectPath } from '@/router/setupRedirect'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -62,7 +63,7 @@ const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
 const compactHomeEnabled = computed(() => appStore.cachedPublicSettings?.compact_home_enabled === true)
 const isHomeContentUrl = computed(() => /^https?:\/\//.test(homeContent.value.trim()))
 const isAuthenticated = computed(() => authStore.isAuthenticated)
-const dashboardPath = computed(() => authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+const dashboardPath = computed(() => resolveCompletedSetupRedirectPath(isAuthenticated.value, authStore.isAdmin, authStore.isObserver))
 const showModelPlazaEntry = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza) && (isAuthenticated.value || appStore.cachedPublicSettings?.model_plaza_require_auth !== true))
 const currentYear = new Date().getFullYear()
 

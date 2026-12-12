@@ -201,6 +201,18 @@ const trendBucketIntervals = (label: string, ctx: UsageTrendRateContext): Interv
   return null
 }
 
+/** Open records for precisely the returned server bucket, including both copies of a repeated hour. */
+export function usageTrendRecordRange(label: string, ctx: UsageTrendRateContext): { start: string; end: string } | null {
+  const intervals = trendBucketIntervals(label, ctx)
+  if (!intervals?.length || intervals.some((item, i) => i > 0 && intervals[i - 1].end !== item.start)) return null
+  const from = ctx.window.start && parseBoundary(ctx.window.start, false)
+  const to = ctx.window.end && parseBoundary(ctx.window.end, true)
+  if (typeof from !== 'number' || typeof to !== 'number') return null
+  const start = Math.max(from, intervals[0].start)
+  const end = Math.min(to, intervals[intervals.length - 1].end)
+  return end > start ? { start: new Date(start).toISOString(), end: new Date(end).toISOString() } : null
+}
+
 /**
  * Minutes a trend bucket covers within the requested range, up to when the
  * trend was requested: the first hour of a rolling range or the hour in

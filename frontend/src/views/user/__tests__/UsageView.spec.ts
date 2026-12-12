@@ -356,7 +356,7 @@ describe('user UsageView', () => {
   })
   it('opens billed-usage analysis without a request table and restores a real requested detail', async () => {
     const router = createRouter({history:createMemoryHistory(), routes:[{path:'/usage',component:{template:'<div />'}}]})
-    await router.push('/usage?view=analysis&key=1')
+    await router.push('/usage?appearance=classic&view=analysis&key=1')
     await router.isReady()
     const wrapper=mountUsageView(router); await flushPromises()
     expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
@@ -417,7 +417,7 @@ describe('user UsageView', () => {
     vi.spyOn(console,'error').mockImplementation(()=>{})
     getStats.mockRejectedValueOnce(new Error('unavailable'))
     const router = createRouter({history:createMemoryHistory(), routes:[{path:'/usage',component:{template:'<div />'}}]})
-    await router.push('/usage?view=analysis'); await router.isReady()
+    await router.push('/usage?appearance=classic&view=analysis'); await router.isReady()
     const wrapper=mountUsageView(router); await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     await wrapper.find('[role="alert"] button').trigger('click'); await flushPromises()
@@ -676,7 +676,7 @@ describe('user UsageView', () => {
 
   it('invalidates the summary when the key changes and recovers on refresh', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
-    await router.push('/usage?view=analysis')
+    await router.push('/usage?appearance=classic&view=analysis')
     await router.isReady()
     const wrapper = mountUsageView(router)
     await flushPromises()
@@ -701,6 +701,42 @@ describe('user UsageView', () => {
     await flushPromises()
     expect(cards().props('stats').total_actual_cost).toBe(0)
     wrapper.unmount()
+  })
+
+  it('clears Spectrum totals on filter changes, retries failed totals and shows an actual zero', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    getStats.mockResolvedValueOnce({ total_actual_cost: .00000014, total_tokens: 1, total_requests: 1 })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push('/usage?appearance=prism&view=analysis')
+    await router.isReady()
+    const wrapper = mountUsageView(router)
+    try {
+      const amount = () => wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      expect(amount()).toBe('$0.00000014')
+      let fail!: (error: Error) => void
+      getStats.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      const key = wrapper.findAllComponents(Select).find((item) =>
+        item.props('options').some((option: SelectOption) => option.label === 'All API Keys')
+      )!
+      key.vm.$emit('update:modelValue', 1)
+      key.vm.$emit('change', 1)
+      await flushPromises()
+      expect(amount()).toBe('—')
+      expect(wrapper.find('.usage-prism-groups').exists()).toBe(false)
+      fail(new Error('timeout'))
+      await flushPromises()
+      expect(amount()).toBe('—')
+      getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
+      await wrapper.get('.pa-status [type="button"]').trigger('click')
+      await flushPromises()
+      expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 1 }))
+      expect(amount()).toBe('$0.00')
+      expect(wrapper.find('.pa-status').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('only accepts the current error page response and loading state', async () => {

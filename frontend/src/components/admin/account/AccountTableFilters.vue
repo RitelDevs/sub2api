@@ -1,42 +1,54 @@
 <template>
-  <div class="account-filter-fields">
+  <div class="account-filter-fields" :class="{ 'directory-filters': compact }">
     <SearchInput :label="t('admin.accounts.searchAccounts')"
       :model-value="searchQuery"
       :placeholder="t('admin.accounts.searchAccounts')"
       class="account-search"
       @update:model-value="$emit('update:searchQuery', $event)"
-      @search="$emit('change')"
+      @search="!compact && $emit('change')"
     />
-    <label data-field-role="filter" class="block min-w-0">
+    <button v-if="compact" type="button" class="directory-filter-toggle" :aria-expanded="expanded" :aria-controls="extraFilterIds.join(' ')" @click="expanded = !expanded">
+      <Icon name="filter" size="sm" aria-hidden="true" />{{ t('admin.accounts.directory.filters') }}<span v-if="applied">({{ applied }})</span>
+    </button>
+    <label v-show="!compact || expanded" :id="extraFilterIds[0]" data-field-role="filter" class="block min-w-0">
       <span class="sr-only">{{ t('admin.accounts.allPlatforms') }}</span>
       <Select :model-value="filters.platform" :aria-label="t('admin.accounts.allPlatforms')" class="account-filter" :options="pOpts" @update:model-value="updatePlatform" @change="$emit('change')" />
     </label>
-    <label data-field-role="filter" class="block min-w-0">
+    <label data-field-role="filter" class="account-status-filter block min-w-0">
       <span class="sr-only">{{ t('admin.accounts.allStatus') }}</span>
       <Select :model-value="filters.status" :aria-label="t('admin.accounts.allStatus')" class="account-filter" :options="sOpts" @update:model-value="updateStatus" @change="$emit('change')" />
     </label>
-    <label data-field-role="filter" class="block min-w-0">
+    <label v-show="!compact || expanded" :id="extraFilterIds[1]" data-field-role="filter" class="block min-w-0">
       <span class="sr-only">{{ t('admin.accounts.allTypes') }}</span>
       <Select :model-value="filters.type" :aria-label="t('admin.accounts.allTypes')" class="account-filter" :options="tOpts" @update:model-value="updateType" @change="$emit('change')" />
     </label>
-    <label data-field-role="filter" class="block min-w-0">
+    <label v-show="!compact || expanded" :id="extraFilterIds[2]" data-field-role="filter" class="block min-w-0">
       <span class="sr-only">{{ t('admin.accounts.allPrivacyModes') }}</span>
       <Select :model-value="filters.privacy_mode" :aria-label="t('admin.accounts.allPrivacyModes')" class="account-filter" :options="privacyOpts" @update:model-value="updatePrivacyMode" @change="$emit('change')" />
     </label>
-    <label data-field-role="filter" class="block min-w-0">
+    <label v-show="!compact || expanded" :id="extraFilterIds[3]" data-field-role="filter" class="block min-w-0">
       <span class="sr-only">{{ t('admin.accounts.allGroups') }}</span>
       <Select :model-value="filters.group" :aria-label="t('admin.accounts.allGroups')" class="account-filter" :options="gOpts" @update:model-value="updateGroup" @change="$emit('change')" />
     </label>
-    <slot><TableToolbarTarget /></slot>
+    <slot><TableToolbarTarget v-if="!compact" /></slot>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'; import { useI18n } from 'vue-i18n'; import Select from '@/components/common/Select.vue'; import SearchInput from '@/components/common/SearchInput.vue'
+import { computed, ref, useId } from 'vue'
+import { useI18n } from 'vue-i18n'
+import Select from '@/components/common/Select.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import Icon from '@/components/icons/Icon.vue'
 import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
 import type { AdminGroup } from '@/types'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
-const props = defineProps<{ searchQuery: string; filters: Record<string, any>; groups?: AdminGroup[] }>()
+const props = defineProps<{ searchQuery: string; filters: Record<string, any>; groups?: AdminGroup[]; compact?: boolean }>()
+const expanded = ref(false)
+const id = useId()
+const secondaryFields = ['platform', 'type', 'privacy_mode', 'group'] as const
+const extraFilterIds = secondaryFields.map(field => `${id}-${field}`)
+const applied = computed(() => secondaryFields.filter(field => props.filters[field]).length)
 const emit = defineEmits(['update:searchQuery', 'update:filters', 'change']); const { t } = useI18n()
 const matchesAccountPlatform = (group: AdminGroup, platform: unknown) =>
   platform === 'gateway' ? !group.require_oauth_only : group.platform === platform
@@ -73,6 +85,11 @@ const gOpts = computed(() => [
 .account-filter-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; min-width: 0; width: 100%; }
 .account-search { flex: 1 1 13rem; min-width: 11rem; max-width: 15rem; }
 .account-filter { flex: 1 1 7.5rem; min-width: 7rem; max-width: 12rem; }
+.directory-filter-toggle { display: inline-flex; align-items: center; gap: 7px; align-self: center; min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--console-muted); font: inherit; font-size: .875rem; cursor: pointer; }
+.directory-filter-toggle:hover, .directory-filter-toggle[aria-expanded='true'] { color: var(--console-text); }
+.directory-filters { align-items: center; }
+.directory-filters .account-status-filter { order: -1; }
+.directory-filters .account-search { order: -2; max-width: 21rem; }
 @media (max-width: 767px) {
   .account-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .account-search { grid-column: 1 / -1; }

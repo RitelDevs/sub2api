@@ -1,11 +1,37 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="open-page dashboard-overview">
+  <AppLayout :show-page-title="false" :appearance="direction ?? undefined">
+    <PrismOverview v-if="isPrism" :name="authStore.user?.username" :locale="locale" :days="days" :end-date="endDate"
+      :trend="trend" :stats="stats" :balance="balance" :keys="quotaKeys" :simple="hideWallet" :states="prismStates"
+      :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
+      :spending-days="spendingDays" @spending-range="changeSpendingRange"
+      @range="changeRange" @refresh="refreshAll" @retry-trend="loadTrend" @retry-keys="loadKeys">
+      <template v-if="latestFailure" #alert>
+        <router-link class="dashboard-failure" :to="latestFailure.to">
+          <span>{{ overviewWords(locale).lastFailed }} · {{ latestFailure.label }}</span>
+          <span>{{ copy.viewErrors }} <Icon name="arrowRight" size="xs" /></span>
+        </router-link>
+      </template>
+      <template #connection>
+        <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="recentKeys" :groups="groups"
+          :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading"
+          :groups-error="states.groups.error" @retry="loadKeys" @retry-groups="loadGroups" @created="onKeyCreated" />
+      </template>
+      <template #recent>
+        <UserDashboardRecentUsage prism :data="recentUsage" :errors="recentErrors" :loading="states.recent.loading" :error="states.recent.error" @retry="loadRecent" />
+      </template>
+      <template v-if="showReferral" #supplement>
+        <div class="dashboard-prism-links">
+          <router-link to="/affiliate">{{ referralTitle }}</router-link>
+        </div>
+      </template>
+    </PrismOverview>
+    <div v-else class="open-page dashboard-overview">
       <header class="flex flex-wrap items-center justify-between gap-4">
         <AppHeading variant="page" as="h1">{{ copy.overview }}</AppHeading>
         <div class="dashboard-page-actions">
           <router-link v-if="!authStore.isSimpleMode && paymentEnabled" to="/purchase" class="btn btn-primary">{{ copy.topUp }}</router-link>
           <button type="button" class="btn btn-secondary" :disabled="refreshing" @click="refreshAll">{{ copy.refresh }}</button>
+          <ConsoleAppearanceEntry />
         </div>
       </header>
 
@@ -36,7 +62,7 @@
       </section>
 
       <UserDashboardQuickActions v-if="authStore.user" :recent-keys="recentKeys" :groups="groups" :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading" :groups-error="states.groups.error" @retry="loadKeys" @retry-groups="loadGroups" @created="onKeyCreated" />
-      <router-link v-if="!authStore.isSimpleMode && (appStore.cachedPublicSettings?.affiliate_enabled || appStore.cachedPublicSettings?.agent_reseller_enabled)" to="/affiliate" class="dashboard-referral" data-test="referral-entry">
+      <router-link v-if="showReferral" to="/affiliate" class="dashboard-referral" data-test="referral-entry">
         <div><AppHeading variant="section" as="h2">{{ referralTitle }}</AppHeading><p>{{ referralHint }}</p></div>
         <span class="dashboard-referral-action">{{ copy.inviteAction }} <Icon name="arrowRight" size="sm" /></span>
       </router-link>
@@ -48,22 +74,43 @@
 <script setup lang="ts">
 import Icon from '@/components/icons/Icon.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useConsoleDirection } from '@/design/console/appearance'
+import { useI18n } from 'vue-i18n'
+import { browserTimezone } from '@/utils/consoleDisplay'
+import { formatLocalDate } from '@/utils/dateRange'
+import { overviewDates, overviewWords, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
 import { keysAPI } from '@/api/keys'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import ConsoleAppearanceEntry from '@/components/layout/ConsoleAppearanceEntry.vue'
 import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
 import { useOverviewCopy } from '@/components/user/dashboard/overviewCopy'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
+import { recentOverviewRequests, requestLink } from '@/components/user/dashboard/overviewRequests'
 import { userGroupsAPI } from '@/api/groups'
 import type { ApiKey, Group, UsageLog, UserErrorRequest } from '@/types'
 
 const authStore = useAuthStore()
 const appStore = useAppStore()
+const direction = useConsoleDirection()
+const { locale } = useI18n()
+const isPrism = computed(() => direction.value === 'prism')
+const PrismOverview = defineAsyncComponent(() => import('@/design/console/prism/workspace/PrismOverview.vue'))
+const days = ref<OverviewRange>(90)
+const spendingDays = ref<SpendingRange>(7)
+let requestedDays: OverviewRange = 90
+const endDate = ref(formatLocalDate(new Date()))
+const trend = ref<OverviewTrend[] | null>(null)
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled !== false)
+const hideWallet = computed(() => authStore.isSimpleMode || (isPrism.value && (authStore.isObserver || appStore.backendModeEnabled)))
 const copy = useOverviewCopy()
+const showReferral = computed(() => {
+  const settings = appStore.cachedPublicSettings
+  return !authStore.isSimpleMode && (settings?.affiliate_enabled || settings?.agent_reseller_enabled)
+})
 const referralPolicy = computed(() => {
   const settings = appStore.cachedPublicSettings
   const amount = (value?: number) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
@@ -84,13 +131,30 @@ const referralHint = computed(() => {
 const stats = ref<UserStatsType | null>(null)
 const balance = ref<number | null>(null)
 const recentKeys = ref<ApiKey[]>([])
+const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
+  id: key.id, name: key.name, status: key.status, expires_at: key.expires_at,
+  quota: key.quota, quota_used: key.quota_used,
+  rate_limit_5h: key.rate_limit_5h, usage_5h: key.usage_5h, reset_5h_at: key.reset_5h_at,
+  rate_limit_1d: key.rate_limit_1d, usage_1d: key.usage_1d, reset_1d_at: key.reset_1d_at,
+  rate_limit_7d: key.rate_limit_7d, usage_7d: key.usage_7d, reset_7d_at: key.reset_7d_at,
+})))
 const groups = ref<Group[]>([])
 const recentUsage = ref<UsageLog[]>([])
 const recentErrors = ref<UserErrorRequest[]>([])
 const canViewErrors = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests === true)
-const sectionNames = ['stats', 'balance', 'keys', 'groups', 'recent'] as const
+const sectionNames = ['stats', 'balance', 'keys', 'groups', 'recent', 'trend'] as const
 type Section = typeof sectionNames[number]
 const states = reactive(Object.fromEntries(sectionNames.map(name => [name, { loading: true, error: false, generation: 0 }])) as Record<Section, { loading: boolean; error: boolean; generation: number }>)
+const latestFailure = computed(() => {
+  if (!canViewErrors.value || states.recent.loading || states.recent.error) return null
+  const latest = recentOverviewRequests(recentUsage.value, recentErrors.value)[0]
+  if (latest?.kind !== 'error') return null
+  return { to: requestLink(latest), label: [latest.record.model, latest.record.status_code].filter(Boolean).join(' · ') || `#${latest.record.id}` }
+})
+const prismStates = computed<OverviewStates>(() => {
+  const phase = (section: Section) => states[section].error ? 'error' : states[section].loading ? 'loading' : 'ready'
+  return { trend: phase('trend'), keys: phase('keys'), balance: phase('balance'), stats: phase('stats') }
+})
 let alive = true
 let ownerGeneration = 0
 
@@ -116,8 +180,31 @@ const loadBalance = () => load('balance', async () => {
   if (!data) throw new Error('User refresh did not complete')
   return data.balance
 }, data => { balance.value = data })
-const loadKeys = () => load('keys', () => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }), data => { recentKeys.value = data.items.slice(0, 3) })
+const loadKeys = () => load('keys', () => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }), data => {
+  recentKeys.value = data.items.slice(0, 3)
+  if (isPrism.value && !recentKeys.value.length) void loadGroups()
+})
 const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
+function loadTrend() {
+  endDate.value = formatLocalDate(new Date())
+  requestedDays = days.value < spendingDays.value ? 30 : days.value
+  const dates = overviewDates(endDate.value, requestedDays)
+  return load('trend', async () => {
+    const result = await usageAPI.getDashboardTrend({ start_date: dates[0], end_date: endDate.value, granularity: 'day', timezone: browserTimezone() })
+    if (!Array.isArray(result.trend)) throw new Error('Missing daily usage series')
+    return result.trend
+  }, points => { trend.value = points })
+}
+function changeSpendingRange(value: SpendingRange) {
+  if (value === spendingDays.value || !authStore.user) return
+  spendingDays.value = value
+  if (value > requestedDays) void loadTrend()
+}
+function changeRange(value: OverviewRange) {
+  if (value === days.value || !authStore.user) return
+  days.value = value
+  void loadTrend()
+}
 const loadRecent = () => load('recent', async () => {
   const [usage, errors] = await Promise.all([
     usageAPI.query({ page: 1, page_size: 5, sort_by: 'created_at', sort_order: 'desc' }),
@@ -131,18 +218,21 @@ function onKeyCreated(key: ApiKey) {
   states.keys.loading = false
   states.keys.error = false
   recentKeys.value = [key, ...recentKeys.value.filter(item => item.id !== key.id)].slice(0, 3)
-  void loadKeys()
+  if (isPrism.value) void loadStats()
+  else void loadKeys()
 }
 function refreshAll() {
   if (!authStore.user) return
-  void loadStats(); void loadKeys(); void loadGroups(); void loadRecent()
-  if (!authStore.isSimpleMode) void loadBalance(); else states.balance.loading = false
+  void loadStats(); void loadKeys(); void loadRecent()
+  if (isPrism.value) { void loadTrend(); states.groups.loading = false }
+  else { void loadGroups(); states.trend.loading = false }
+  if (!hideWallet.value) void loadBalance(); else states.balance.loading = false
 }
 const refreshing = computed(() => sectionNames.some(name => states[name].loading))
 const money = (value: number, decimals = 4) => new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value)
-watch([() => authStore.user?.id, () => authStore.sessionIdentity, () => authStore.isSimpleMode], () => {
+watch([() => authStore.user?.id, () => authStore.sessionIdentity, hideWallet, isPrism], () => {
   ownerGeneration++
-  stats.value = null; balance.value = null; recentKeys.value = []; groups.value = []; recentUsage.value = []; recentErrors.value = []
+  stats.value = null; balance.value = null; recentKeys.value = []; groups.value = []; recentUsage.value = []; recentErrors.value = []; trend.value = null
   for (const section of sectionNames) { states[section].loading = true; states[section].error = false }
   refreshAll()
 }, { flush: 'sync' })
@@ -155,7 +245,12 @@ onBeforeUnmount(() => { alive = false; ownerGeneration++ })
 </script>
 
 <style scoped>
-.dashboard-page-actions{display:flex;align-items:center;gap:.75rem}
+.dashboard-failure { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; padding: 11px 14px; border-radius: 8px; background: var(--warning-soft); color: var(--foreground); font-size: 13px; text-decoration: none; }
+.dashboard-failure span:first-child { overflow-wrap: anywhere; }
+.dashboard-failure span:last-child { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.dashboard-failure:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.dashboard-prism-links{display:flex;flex-wrap:wrap;gap:18px;margin-top:18px;font-size:.85rem;color:var(--console-muted);text-underline-offset:3px}.dashboard-prism-links a:hover{text-decoration:underline}
+.dashboard-page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;max-width:100%}
 .dashboard-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr);align-items:stretch;gap:2rem;padding:2rem 0 1rem}
 .dashboard-summary>div{min-width:0}
 .dashboard-metric-label{color:var(--ritel-muted)}

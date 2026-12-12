@@ -4,20 +4,22 @@ import { reactive, ref } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import DashboardView from '../DashboardView.vue'
 import type { ApiKey, Group, PublicSettings } from '@/types'
+import { formatLocalDate } from '@/utils/dateRange'
+import { calendarDays, overviewDates, quotaReading } from '@/design/console/prism/workspace/overview'
 
-const api = vi.hoisted(() => ({ stats: vi.fn(), listKeys: vi.fn(), createKey: vi.fn(), groups: vi.fn(), recent: vi.fn(), errors: vi.fn(), subscriptions: vi.fn(), user: vi.fn() }))
+const api = vi.hoisted(() => ({ stats: vi.fn(), trend: vi.fn(), listKeys: vi.fn(), createKey: vi.fn(), groups: vi.fn(), recent: vi.fn(), errors: vi.fn(), subscriptions: vi.fn(), user: vi.fn() }))
 const auth = reactive({ user: { id: 1 }, token: 'first', isSimpleMode: false, refreshUserIfCurrent: api.user })
 const app = reactive({ cachedPublicSettings: { subscription_enabled: true, payment_enabled: true, allow_user_view_error_requests: true } as Partial<PublicSettings> })
 const locale = ref('en')
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('vue-i18n', async () => ({ ...(await vi.importActual<typeof import('vue-i18n')>('vue-i18n')), useI18n: () => ({ locale, t: (key: string) => key }) }))
-vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardStats: api.stats, query: api.recent, listMyErrorRequests: api.errors } }))
+vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardStats: api.stats, getDashboardTrend: api.trend, query: api.recent, listMyErrorRequests: api.errors } }))
 vi.mock('@/api/keys', () => ({ keysAPI: { list: api.listKeys, create: api.createKey } }))
 vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: api.groups } }))
 vi.mock('@/api/subscriptions', () => ({ getSubscriptionSummary: api.subscriptions }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
-vi.mock('@/components/keys/UseKeyModal.vue', () => ({ default: { props: ['apiKey', 'keyRecord', 'platform', 'show'], template: '<div data-test="use-dialog">{{ keyRecord.name }} {{ platform }}</div>' } }))
+vi.mock('@/components/keys/UseKeyModal.vue', () => ({ default: { props: ['apiKey', 'keyRecord', 'platform', 'show'], emits: ['close'], template: '<div data-test="use-dialog">{{ keyRecord.name }} {{ platform }}<button @click="$emit(\'close\')">Close</button></div>' } }))
 vi.mock('@/components/user/UserErrorDetailModal.vue', () => ({ default: { template: '<div />' } }))
 enableAutoUnmount(afterEach)
 const group = { id: 12, name: 'OpenAI default', platform: 'openai', status: 'active' } as Group
@@ -26,9 +28,9 @@ function key(overrides: Partial<ApiKey> = {}): ApiKey {
 }
 const statistics = { total_api_keys: 1, active_api_keys: 1, today_requests: 4, today_tokens: 1800, today_actual_cost: 0.25 }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r }); return { promise, resolve } }
-async function render() {
+async function render(url = '/dashboard?appearance=classic') {
   const router = createRouter({ history: createMemoryHistory(), routes: ['/dashboard', '/usage', '/keys', '/purchase', '/subscriptions', '/affiliate'].map(path => ({ path, component: { template: '<div />' } })) })
-  await router.push('/dashboard'); await router.isReady()
+  await router.push(url); await router.isReady()
   const wrapper = mount(DashboardView, { global: { plugins: [router] } })
   await flushPromises()
   return wrapper
@@ -48,6 +50,207 @@ beforeEach(() => {
 })
 
 describe('overview quick workflow', () => {
+  it('defaults the personal dashboard to Spectrum and preserves a direct classic route', async () => {
+    api.trend.mockResolvedValue({ trend: [] })
+    const wrapper = await render('/dashboard')
+    await vi.waitFor(() => expect(wrapper.find('.po-home').exists()).toBe(true))
+    expect(wrapper.find('.ag-v2-greeting-row .connect-launch').exists()).toBe(true)
+    expect(wrapper.find('.po-lower .po-recent').exists()).toBe(true)
+    expect(wrapper.find('.po-lower .po-quotas').exists()).toBe(true)
+    expect(wrapper.find('.po-lower + .po-activity').exists()).toBe(true)
+    const trigger = wrapper.get('.connect-launch')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    await trigger.trigger('click')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('.connect-strip').attributes('id')).toBe(trigger.attributes('aria-controls'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(api.createKey).not.toHaveBeenCalled()
+    await wrapper.vm.$router.push('/dashboard?appearance=classic')
+    await flushPromises()
+    expect(wrapper.find('.po-home').exists()).toBe(false)
+    expect(wrapper.find('.dashboard-overview').exists()).toBe(true)
+    expect(api.trend).toHaveBeenCalledOnce()
+  })
+  async function renderPrism() {
+    api.trend.mockResolvedValue({ trend: [] })
+    const wrapper = await render('/dashboard?appearance=prism')
+    await vi.waitFor(() => expect(wrapper.find('.connect-launch').exists()).toBe(true))
+    await wrapper.get('.connect-launch').trigger('click')
+    return wrapper
+  }
+  it('connects an existing usable key, then links to its own requests without claiming success', async () => {
+    api.listKeys.mockResolvedValue({ total: 2, items: [key({ id: 8, status: 'expired' }), key({ id: 4, name: 'Live key' })] })
+    const wrapper = await renderPrism()
+    const today = formatLocalDate(new Date())
+    expect(wrapper.get('[data-summary="wallet"]').attributes('href')).toBe('/purchase')
+    for (const name of ['cost', 'calls']) {
+      expect(wrapper.get(`[data-summary="${name}"]`).attributes('href')).toContain(`start_date=${today}&end_date=${today}`)
+    }
+    expect(wrapper.find('.prism-command').exists()).toBe(false)
+    expect(api.groups).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('test-key')
+    await wrapper.get('.connect-action').trigger('click')
+    expect(wrapper.get('[data-test="use-dialog"]').text()).toContain('Live key')
+    await wrapper.get('[data-test="use-dialog"] button').trigger('click')
+    expect(wrapper.get('.connect-check').attributes('href')).toContain('api_key_id=4')
+    expect(api.createKey).not.toHaveBeenCalled()
+  })
+  it('creates the first key for an eligible group, keeping the connection dialog open across the transition', async () => {
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    api.groups.mockResolvedValue([{ ...group, id: 52, status: 'inactive' }, group])
+    const wrapper = await renderPrism()
+    expect(wrapper.findAll('.connect-strip option')).toHaveLength(1)
+    await wrapper.get('.connect-action').trigger('click')
+    await flushPromises()
+    expect(api.createKey).toHaveBeenCalledWith('OpenAI Key', 12)
+    expect(wrapper.get('[data-test="use-dialog"]').text()).toContain('OpenAI Key')
+    expect(wrapper.get('.connect-strip select').element).toHaveProperty('value', '8')
+    await wrapper.get('[data-test="use-dialog"] button').trigger('click')
+    expect(wrapper.get('.connect-check').attributes('href')).toContain('api_key_id=8')
+  })
+  it('prevents accidental creation on unreadable keys and distinguishes a group outage from no groups', async () => {
+    api.listKeys.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ total: 0, items: [] })
+    api.groups.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([])
+    const wrapper = await renderPrism()
+    expect(wrapper.find('.connect-action').exists()).toBe(false)
+    expect(api.groups).not.toHaveBeenCalled()
+    await wrapper.get('.connect-strip [role="alert"] button').trigger('click'); await flushPromises()
+    expect(api.groups).toHaveBeenCalledOnce()
+    await wrapper.get('.connect-strip [role="alert"] button').trigger('click'); await flushPromises()
+    expect(wrapper.get('.connect-strip').text()).toContain('No available platform groups')
+    expect(api.createKey).not.toHaveBeenCalled()
+  })
+  it('offers key management when a rolling quota is exhausted and names its reset time', async () => {
+    const reset = new Date(Date.now() + 3_600_000).toISOString()
+    api.listKeys.mockResolvedValue({ total: 1, items: [key({ rate_limit_1d: 3, usage_1d: 3, reset_1d_at: reset })] })
+    app.cachedPublicSettings.payment_enabled = false
+    const wrapper = await renderPrism()
+    expect(wrapper.find('a[href="/purchase"]').exists()).toBe(false)
+    expect(wrapper.get('.connect-action').attributes('href')).toBe('/keys?appearance=prism')
+    expect(wrapper.get('.connect-warning').text()).toContain('Daily limit reached')
+    expect(wrapper.get('.connect-warning').text()).toContain('Resets')
+    expect(wrapper.find('[data-test="use-dialog"]').exists()).toBe(false)
+  })
+  it('respects failure visibility and lets the latest failure open the matching model, date and status', async () => {
+    api.errors.mockResolvedValue({ items: [{ id: 7, status_code: 429, model: 'test-model', created_at: '2026-11-01T13:00:00Z' }] })
+    const wrapper = await renderPrism()
+    expect(wrapper.get('.dashboard-failure').attributes('href')).toContain('tab=errors&status_code=429&model=test-model')
+    app.cachedPublicSettings.allow_user_view_error_requests = false
+    await flushPromises()
+    expect(wrapper.find('.dashboard-failure').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('test-model')
+  })
+  it('uses sparse daily buckets, preserves leap day and distinguishes unknown, reset and unlimited quota', () => {
+    const day = { date: '2028-02-29', requests: 2, total_tokens: 20, actual_cost: .55 }
+    const dates = calendarDays('2028-03-01', 7, [day])
+    expect(dates).toHaveLength(7)
+    expect(dates[0].date).toBe('2028-02-24')
+    expect(dates[5]).toEqual(day)
+    expect(dates[6].requests).toBe(0)
+    expect(quotaReading(key({ quota: 0 }), 'total')).toEqual({ kind: 'unlimited' })
+    expect(quotaReading(key(), '5h')).toEqual({ kind: 'unknown' })
+    expect(quotaReading(key({ rate_limit_5h: 8, usage_5h: 7, reset_5h_at: '2020-01-01T00:00:00Z' }), '5h', Date.UTC(2026, 1, 2))).toEqual({ kind: 'finite', left: 8, percent: 100 })
+  })
+  it('reuses the daily series for spending periods and opens requests for the selected day', async () => {
+    const today = formatLocalDate(new Date())
+    const first = overviewDates(today, 30)[0]
+    const middle = overviewDates(today, 14)[0]
+    const point = { requests: 8, total_tokens: 123, total_cost: 900, actual_cost: .123456 }
+    api.trend.mockResolvedValue({ trend: [first, middle, today].map(date => ({ ...point, date })) })
+    const wrapper = await render('/dashboard?appearance=prism')
+    await vi.waitFor(() => expect(wrapper.findAll('.positions button')).toHaveLength(7))
+    const canvas = wrapper.get('canvas.trace').element
+    expect(wrapper.get('[data-summary="tokens"] strong').text()).toBe('1,800')
+    expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.123456')
+    await wrapper.get('[data-range="14"]').trigger('click')
+    expect(wrapper.findAll('.positions button')).toHaveLength(14)
+    expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.246912')
+    expect(wrapper.get('.po-spending-head a').attributes('href')).toBe(`/usage?appearance=prism&view=analysis&start_date=${middle}&end_date=${today}`)
+    await wrapper.get('[data-range="30"]').trigger('click')
+    expect(wrapper.findAll('.positions button')).toHaveLength(30)
+    expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.370368')
+    expect(wrapper.get('canvas.trace').element).toBe(canvas)
+    expect(wrapper.findAll('[data-date]')).toHaveLength(90)
+    expect(api.trend).toHaveBeenCalledOnce()
+    await wrapper.get('.positions button').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.query).toMatchObject({ appearance: 'prism', view: 'records', start_date: first, end_date: first })
+  })
+  it('extends a short activity response once and keeps its previous curve inert during the request', async () => {
+    const today = formatLocalDate(new Date())
+    const pending = deferred<{ trend: never[] }>()
+    const wrapper = await renderPrism()
+    await wrapper.get('.po-switch button').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-date]')).toHaveLength(7)
+    api.trend.mockReturnValueOnce(pending.promise)
+    const canvas = wrapper.get('canvas.trace').element
+    await wrapper.get('[data-range="14"]').trigger('click')
+    await wrapper.get('[data-range="30"]').trigger('click')
+    expect(wrapper.get('.spend-chart').attributes('inert')).toBeDefined()
+    expect(wrapper.findAll('.positions button')).toHaveLength(7)
+    expect(api.trend.mock.calls.map(([params]) => params.start_date)).toEqual([
+      overviewDates(today, 90)[0], overviewDates(today, 7)[0], overviewDates(today, 30)[0],
+    ])
+    pending.resolve({ trend: [] })
+    await flushPromises()
+    expect(wrapper.get('canvas.trace').element).toBe(canvas)
+    expect(wrapper.findAll('.positions button')).toHaveLength(30)
+    expect(wrapper.findAll('[data-date]')).toHaveLength(7)
+    expect(wrapper.get('.spend-chart').attributes('inert')).toBeUndefined()
+  })
+  it('keeps activity visible when a reported charge is missing and retries only the series', async () => {
+    const date = formatLocalDate(new Date())
+    api.stats.mockResolvedValue({ ...statistics, today_actual_cost: .00000014 })
+    api.trend.mockResolvedValueOnce({ trend: [{ date, requests: 5, total_tokens: 123, total_cost: 9 }] })
+      .mockResolvedValueOnce({ trend: [{ date, requests: 5, total_tokens: 123, actual_cost: .00000014 }] })
+    const wrapper = await render('/dashboard?appearance=prism')
+    await vi.waitFor(() => expect(wrapper.find('.po-spending [role="alert"]').exists()).toBe(true))
+    expect(wrapper.find('.po-spending-head strong').exists()).toBe(false)
+    expect(wrapper.get(`[data-date="${date}"]`).attributes('aria-label')).toContain('5 Requests')
+    await wrapper.get('.po-spending [role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-summary="cost"] strong').text()).toBe('$0.00000014')
+    expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.00000014')
+    expect(api.trend).toHaveBeenCalledTimes(2)
+    expect(api.stats).toHaveBeenCalledOnce()
+    expect(api.listKeys).toHaveBeenCalledOnce()
+  })
+  it('loads the private dashboard route in Prism, links to exact dates and requests, and drops an older range response', async () => {
+    const today = formatLocalDate(new Date())
+    const point = { date: today, requests: 5, total_tokens: 120, actual_cost: .12 }
+    const old = deferred<{ trend: typeof point[] }>()
+    api.trend.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ trend: [point] })
+    const wrapper = await render('/dashboard?appearance=prism')
+    await vi.waitFor(() => expect(wrapper.find('.po-home').exists()).toBe(true))
+    expect(wrapper.findAll('[data-date]')).toHaveLength(0)
+    const seven = wrapper.findAll('.po-switch button').find(button => button.text() === '7 days')!
+    await seven.trigger('click'); await flushPromises()
+    expect(api.trend.mock.calls.map(([params]) => params.start_date)).toEqual([overviewDates(today, 90)[0], overviewDates(today, 7)[0]])
+    expect(api.trend.mock.calls[1][0]).toMatchObject({ end_date: today, granularity: 'day', timezone: expect.any(String) })
+    old.resolve({ trend: [{ ...point, requests: 18000 }] }); await flushPromises()
+    expect(wrapper.findAll('[data-date]')).toHaveLength(7)
+    expect(wrapper.get(`[data-date="${today}"]`).attributes('aria-label')).toContain('5 Requests')
+    expect(wrapper.get(`[data-date="${today}"]`).attributes('href')).toContain(`start_date=${today}&end_date=${today}`)
+    expect(wrapper.get('[data-key="4"]').attributes('href')).toContain('api_key_id=4')
+    expect(wrapper.get('.recent-detail-link').attributes('href')).toContain('usage_id=9')
+  })
+  it('distinguishes trend failure from an empty range and keeps simple-mode balance private', async () => {
+    auth.isSimpleMode = true
+    try {
+      api.trend.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ trend: [] })
+      const wrapper = await render('/dashboard?appearance=prism')
+      await vi.waitFor(() => expect(wrapper.find('.po-activity [role="alert"]').exists()).toBe(true))
+      expect(wrapper.findAll('[data-date]')).toHaveLength(0)
+      expect(wrapper.text()).not.toContain('Wallet balance')
+      expect(api.user).not.toHaveBeenCalled()
+      await wrapper.get('.po-activity [role="alert"] button').trigger('click'); await flushPromises()
+      expect(wrapper.findAll('[data-level="0"][data-date]')).toHaveLength(90)
+      expect(wrapper.text()).toContain('No requests in this period.')
+    } finally { auth.isSimpleMode = false }
+  })
   it.each([
     [0.123456, '$0.1235'],
     [12.345678, '$12.3457'],

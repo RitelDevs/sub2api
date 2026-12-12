@@ -247,6 +247,10 @@ gateway:
 
 OAuth / Setup Token 的 GPT Image 1.5、2、2.5、2.6 图片请求以映射后模型调用 Codex 原生端点；2.6 之前的模型保留端点 404/405 时回退 Responses，2.6 不回退。`output_format` / `output_compression` 透传不保证上游按指定格式输出：请求 JPEG/SVG 仍可能返回 4xx 或 HTTP 200、`output_format: "png"` 及 PNG 内容，包括已报告的 `gpt-image-2.5-flare` JPEG 请求。保存或交付前，应核对返回字段（含图片项字段）和真实图片格式，以实际格式设置扩展名和 MIME。成功响应保留状态、内容及 usage；格式不符仍可能计费，自动重试可能重复生成并计费。
 
+### 光谱工作台
+
+个人工作台默认启用光谱。登录后从悬浮导航进入总览、用量分析、请求记录和 API 密钥。选择曲线日期查看当日明细，点击请求可以核对费用回执。账户菜单支持切换经典工作台。光学渲染与首页材质复用 Obsidian Prism `v1.0.9-beta.2`，© 2026 RMvdesi，许可为 GPL-3.0-only。组合前端按 GPL-3.0 分发。[原作](https://github.com/RMvdesi/obsidian-prism) · [第三方声明](THIRD_PARTY_NOTICES.md) · [设计与构建](frontend/CONSOLE-DESIGN.md)
+
 ## 许可证
 
 本项目基于 [GNU 宽通用公共许可证 v3.0](LICENSE)（或更高版本）授权。

@@ -1,9 +1,14 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="open-page" :class="{ 'usage-records': usageView === 'records' }">
-      <AppHeading variant="page" as="h1">{{ consoleCopy[usageView] }}</AppHeading>
-      <div v-if="usageView === 'analysis' && analyticsErrors.size" role="alert" class="flex items-center justify-between gap-4 border border-red-500 p-4"><span>{{ t('usage.failedToLoad') }}</span><button type="button" class="btn btn-secondary" @click="refreshData">{{ t('common.refresh') }}</button></div>
-      <div v-if="showUsageControls" class="usage-filters">
+  <AppLayout :show-page-title="false" :appearance="isPrism ? 'prism' : undefined" :wide="isPrism">
+    <div class="open-page" :class="{ 'usage-records': usageView === 'records', 'usage-prism': isPrism }">
+      <component :is="prismAnalysis ? PrismAnalytics : 'div'" v-bind="prismAnalysis ? analyticsProps : {}" :class="{ 'usage-classic-top': !prismAnalysis }"
+        @range="choosePrismRange" @records="openPrismRecords" @retry="refreshData">
+      <header v-if="!prismAnalysis" class="usage-top-heading"><AppHeading variant="page" as="h1">{{ consoleCopy[usageView] }}</AppHeading>
+        <button v-if="isPrism" type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
+      </header>
+      <div v-if="!isPrism && usageView === 'analysis' && analyticsErrors.size" role="alert" class="flex items-center justify-between gap-4 border border-red-500 p-4"><span>{{ t('usage.failedToLoad') }}</span><button type="button" class="btn btn-secondary" @click="refreshData">{{ t('common.refresh') }}</button></div>
+      <component :is="isPrism ? 'details' : 'div'" v-if="showUsageControls" class="usage-filters">
+        <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div class="filter-controls usage-filter-controls">
           <div class="usage-date-filter">
             <span class="input-label">{{ t('admin.dashboard.timeRange') }}</span>
@@ -99,14 +104,20 @@
             </button>
           </div>
         </div>
-      </div>
+      </component>
+      </component>
 
-      <UsageStatsCards v-if="usageView === 'analysis' && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
-      <p v-else-if="usageView === 'analysis'" class="card p-4 text-sm text-gray-500" role="status">
+      <UsageStatsCards v-if="!isPrism && usageView === 'analysis' && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      <p v-else-if="!isPrism && usageView === 'analysis'" class="card p-4 text-sm text-gray-500" role="status">
         {{ analyticsErrors.has('stats') ? t('usage.statsUnavailable') : t('common.loading') }}
       </p>
 
-      <div v-if="usageView === 'analysis'" class="space-y-4">
+      <details v-if="prismAnalysis && usageStats && !statsLoading" class="usage-prism-groups" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
+        <template v-if="prismDetailsOpen"><UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+          <GroupDistributionChart v-if="groupStats.length && !chartsLoading" v-model:metric="groupDistributionMetric" :group-stats="groupStats" :show-metric-toggle="true" :enable-breakdown="false" :show-account-cost="false" :start-date="startDate" :end-date="endDate" />
+        </template>
+      </details>
+      <div v-if="!isPrism && usageView === 'analysis'" class="space-y-4">
         <section v-if="usageView === 'analysis'" class="usage-trend">
           <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
         </section>
@@ -169,7 +180,19 @@
           :default-sort-order="sortState.sort_order"
           @sort="handleSort"
           @ipGeoBatchFailed="handleIpGeoBatchFailed"
-        />
+        >
+          <template v-if="isPrism" #time-action="{ row }">
+            <button class="usage-receipt-action" type="button" aria-haspopup="dialog" :data-usage-receipt="row.id"
+              :aria-current="selectedRequest?.id === row.id ? 'true' : undefined"
+              :aria-label="`${receiptLabel} · ${row.model} · #${row.id}`" @click.stop="receipt?.show(row)">
+              <Icon name="document" size="xs" aria-hidden="true" />{{ receiptLabel }}
+            </button>
+          </template>
+          <template v-if="isPrism" #billed-amount="{ row }">
+            <span class="usage-billed-amount">{{ usageCharge(row.actual_cost) }}</span>
+          </template>
+        </UsageTable>
+        <UsageReceiptDialog v-if="isPrism" :key="route?.fullPath" ref="receipt" :details-link="receiptDetails" />
 
         <InfiniteListSentinel
           :loading="loading || logsLoadingMore || logsRefreshing"
@@ -222,11 +245,15 @@ const fieldLabelScope = useFieldLabelId()
 
 import AppHeading from '@/components/common/AppHeading.vue'
 import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange } from '@/utils/dateRange'
-import { computed, onMounted, onUnmounted, reactive, ref, watch, inject } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref, watch, inject } from 'vue'
+import Icon from '@/components/icons/Icon.vue'
+import { prismUsageText, usagePresets, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
+import { usageTrendRecordRange } from '@/utils/usageRate'
 import { useI18n } from 'vue-i18n'
 import { routeLocationKey, routerKey } from 'vue-router'
+import { useConsoleDirection } from '@/design/console/appearance'
 import { useAuthStore } from '@/stores/auth'
-import { parseUsageLocation, usageLocationQuery } from './usageLocation'
+import { errorCategories, isErrorLocation, parseUsageLocation, usageLocationQuery, usageViewForQuery } from './usageLocation'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
@@ -237,6 +264,8 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
+import UsageReceiptDialog from '@/components/user/UsageReceiptDialog.vue'
+import { usageCharge } from '@/components/user/dashboard/overviewRequests'
 import UsageApiGuide from '@/components/usage/UsageApiGuide.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -270,10 +299,23 @@ const { t, locale } = useI18n()
 const sortToolbarTarget = ref<HTMLElement | null>(null)
 const route = inject(routeLocationKey, undefined)
 const router = inject(routerKey, undefined)
+const PrismAnalytics = defineAsyncComponent(() => import('@/design/console/prism/workspace/PrismAnalytics.vue'))
+const direction = useConsoleDirection(route)
+const isPrism = computed(() => direction.value === 'prism')
 const authStore = useAuthStore()
 const selectedRequest = ref<UsageLog | null>(null)
+const receipt = ref<InstanceType<typeof UsageReceiptDialog>>()
+const receiptLabel = computed(() => consoleUiMessages(locale?.value ?? 'en').requestDetails.receipt)
+const receiptDetails = (row: UsageLog) => ({
+  path: '/usage',
+  query: { ...route?.query, view: 'records', usage_id: row.id },
+  hash: route?.hash,
+})
 const usageView = ref<'analysis' | 'records'>('records')
 const consoleCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').userUsage)
+const prismText = computed(() => prismUsageText(locale?.value ?? 'en'))
+const prismAnalysis = computed(() => isPrism.value && usageView.value === 'analysis')
+const prismDetailsOpen = ref(false)
 const appStore = useAppStore()
 const supportEnabled = computed(() => !authStore.isAdmin && !authStore.isObserver && resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.supportTickets))
 
@@ -286,6 +328,7 @@ const groupStats = ref<GroupStat[]>([])
 
 const analyticsErrors = reactive(new Set<string>())
 const chartsLoading = ref(false)
+const statsLoading = ref(false)
 const modelStatsLoading = ref(false)
 const exporting = ref(false)
 const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, notice: '' })
@@ -317,11 +360,9 @@ const errorModelOptions = computed<SelectOption[]>(() => {
   return opts
 })
 
-const errorCategoryCodes = ['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'transport_error', 'internal', 'cyber', 'session_blocked', 'session_identity']
-
 const errorCategoryOptions = computed<SelectOption[]>(() => [
   { value: '', label: t('usage.errors.allCategories') },
-  ...errorCategoryCodes.map((c) => ({ value: c, label: t('usage.errors.categories.' + c) })),
+  ...errorCategories.map((c) => ({ value: c, label: t('usage.errors.categories.' + c) })),
 ])
 
 // Status is the actual client HTTP boundary, including a failed stream whose
@@ -420,6 +461,31 @@ const modelOptions = computed<SelectOption[]>(() => [
   ...modelOptionValues.value.map((model) => ({ value: model, label: model })),
 ])
 
+const prismScope = computed(() => [
+  filters.value.api_key_id && (apiKeys.value.find(key => key.id === filters.value.api_key_id)?.name || `#${filters.value.api_key_id}`),
+  filters.value.model,
+  filters.value.group_id && (groups.value.find(group => group.id === filters.value.group_id)?.name || `#${filters.value.group_id}`),
+].filter(Boolean).join(' · '))
+const recordRangeForBucket = computed(() => {
+  const context = {
+    window: { start: startDate.value, end: endDate.value, now: Date.now() }, granularity: granularity.value,
+    serverTimezone: appStore.cachedPublicSettings?.server_timezone, serverUTCOffset: appStore.cachedPublicSettings?.server_utc_offset,
+  }
+  const ranges = new Map<string, ReturnType<typeof usageTrendRecordRange>>()
+  return (date: string) => {
+    if (!ranges.has(date)) ranges.set(date, usageTrendRecordRange(date, context))
+    return ranges.get(date)
+  }
+})
+const analyticsProps = computed(() => {
+  const state = (source:string, loading:boolean) => loading ? 'loading' : analyticsErrors.has(source) ? 'error' : 'ready'
+  const sections: PrismAnalyticsSections = {stats:state('stats',statsLoading.value), trend:state('chart',chartsLoading.value), models:state('model',modelStatsLoading.value)}
+  return {trend:trendData.value, models:requestedModelStats.value, stats:usageStats.value,
+    start:startDate.value, end:endDate.value, preset:selectedPreset.value, granularity:granularity.value, sections,
+    timezone:appStore.cachedPublicSettings?.server_timezone ?? appStore.cachedPublicSettings?.server_utc_offset,
+    canReadDate:(date:string) => !!recordRangeForBucket.value(date)}
+})
+
 const normalizedFilters = computed<UsageQueryParams>(() => {
   const requestType = filters.value.request_type
   const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
@@ -457,6 +523,7 @@ const loadStats = async () => {
   const seq = ++statsReqSeq
   usageStats.value = null
   analyticsErrors.delete('stats')
+  statsLoading.value = true
   try {
     const stats = await usageAPI.getStats(normalizedFilters.value)
     if (seq !== statsReqSeq) return
@@ -466,6 +533,8 @@ const loadStats = async () => {
     usageStats.value = null
     analyticsErrors.add('stats')
     console.error('Failed to load usage stats:', error)
+  } finally {
+    if (seq === statsReqSeq) statsLoading.value = false
   }
 }
 
@@ -527,14 +596,20 @@ const refreshModelOptions = (models: ModelStat[]) => {
   modelOptionValues.value = Array.from(set).sort()
 }
 
+function loadUsageAnalytics() {
+  void loadModelStats()
+  if (!isPrism.value || prismAnalysis.value) {
+    void loadStats()
+    void loadChartData()
+  }
+}
+
 const applyFilters = () => {
   ++detailReqSeq
   selectedRequest.value = null
   syncLocation()
-  void loadLogs()
-  void loadStats()
-  void loadModelStats()
-  void loadChartData()
+  if (!prismAnalysis.value) void loadLogs()
+  loadUsageAnalytics()
   resetErrorRows()
 }
 
@@ -549,10 +624,8 @@ const refreshData = () => {
     filters.value.end_date = range.end
   }
   syncLocation()
-  void refreshLogs()
-  void loadStats()
-  void loadModelStats()
-  void loadChartData()
+  if (!prismAnalysis.value) void refreshLogs()
+  loadUsageAnalytics()
   if (activeTab.value === 'errors') void refreshErrors()
 }
 
@@ -585,6 +658,38 @@ const onDateRangeChange = (range: { startDate: string; endDate: string; preset: 
   filters.value.end_date = range.endDate
   granularity.value = getGranularityForRange(range.startDate, range.endDate)
   applyFilters()
+}
+
+function choosePrismRange(preset: PrismUsagePreset) {
+  const range = getDatePresetRange(preset)
+  if (range) onDateRangeChange({startDate:range.start,endDate:range.end,preset})
+}
+
+function openPrismRecords(filter: PrismRecordFilter) {
+  if (filter.date) {
+    const range = recordRangeForBucket.value(filter.date)
+    if (!range) return
+    startDate.value = range.start
+    endDate.value = range.end
+    selectedPreset.value = null
+  }
+  if (filter.model) filters.value.model = filter.model
+  selectedRequest.value = null
+  usageView.value = 'records'
+  activeTab.value = 'usage'
+  applyFilters()
+  document.getElementById('console-main')?.focus({preventScroll:true})
+}
+
+function openPrismAnalysis() {
+  if (activeTab.value === 'errors') {
+    filters.value.api_key_id = errorFilter.value.api_key_id ?? undefined
+    filters.value.model = errorFilter.value.model || undefined
+  }
+  usageView.value = 'analysis'
+  activeTab.value = 'usage'
+  applyFilters()
+  document.getElementById('console-main')?.focus({preventScroll:true})
 }
 
 const handleSort = (key: string, order: 'asc' | 'desc') => {
@@ -889,8 +994,13 @@ const syncLocation = () => {
     filters: errors ? { api_key_id: errorFilter.value.api_key_id ?? undefined, model: errorFilter.value.model || undefined } : filters.value,
     category: errorFilter.value.category, statusCode: errorFilter.value.status_code,
   })
-  pendingQuery = JSON.stringify(router.resolve({ path: '/usage', query }).query)
-  void router.push({ path: '/usage', query })
+  if (isPrism.value) {
+    if (selectedPreset.value) query.range = selectedPreset.value
+  }
+  if (route?.query.appearance === 'classic' || route?.query.appearance === 'prism') query.appearance = route.query.appearance
+  const location = { path: '/usage', query, hash: route?.hash }
+  pendingQuery = JSON.stringify(router.resolve(location).query)
+  void router.push(location)
 }
 let detailReqSeq = 0
 const restoreRequestDetail = async (id?: number) => {
@@ -905,13 +1015,18 @@ const restoreRequestDetail = async (id?: number) => {
   }
 }
 const restoreLocation = () => {
-  const state = parseUsageLocation(route?.query ?? {}, {start: defaultRange.start, end: defaultRange.end, pageSize: 50})
+  const query = route?.query ?? {}
+  const view = usageViewForQuery(query, isPrism.value)
+  const chartRoute = isPrism.value && view === 'analysis'
+  const preset = usagePresets.find(item => item === query.range) ?? (chartRoute ? '7days' : 'last24Hours')
+  const range = isPrism.value ? getDatePresetRange(preset)! : defaultRange
+  const state = parseUsageLocation(query, { ...range, pageSize: 50 })
   void restoreRequestDetail(state.usageId)
-  usageView.value = state.view as 'analysis' | 'records'
-  activeTab.value = state.view === 'analysis' ? 'usage' : state.tab === 'api' ? 'api' : state.tab === 'errors' && errorViewEnabled.value ? 'errors' : 'usage'
+  usageView.value = view
+  activeTab.value = usageView.value === 'analysis' ? 'usage' : state.tab === 'api' ? 'api' : state.tab === 'errors' && errorViewEnabled.value ? 'errors' : 'usage'
   startDate.value = state.start
   endDate.value = state.end
-  selectedPreset.value = state.customRange ? null : 'last24Hours'
+  selectedPreset.value = state.customRange ? isPrism.value && query.range === preset ? preset : null : preset
   granularity.value = state.granularity ?? getGranularityForRange(state.start, state.end)
   filters.value = {...state.filters, start_date: state.start, end_date: state.end}
   errorFilter.value = {api_key_id: state.filters.api_key_id ?? null, model: state.filters.model ?? '', category: state.category, status_code: state.statusCode}
@@ -923,10 +1038,8 @@ const restoreLocation = () => {
 }
 const reloadCurrentData = () => {
   if (activeTab.value === 'api') return
-  void loadLogs()
-  void loadStats()
-  void loadModelStats()
-  void loadChartData()
+  if (!prismAnalysis.value) void loadLogs()
+  loadUsageAnalytics()
   if (activeTab.value === 'errors') void loadErrors()
 }
 const switchToUsage = () => {
@@ -945,7 +1058,7 @@ watch(() => route?.query, () => {
   reloadCurrentData()
 })
 watch(errorViewEnabled, (enabled) => {
-  if (enabled && (route?.query.tab === 'errors' || route?.query.view === 'errors' || route?.query.status === 'failed')) {
+  if (enabled && isErrorLocation(route?.query ?? {})) {
     restoreLocation()
     if (activeTab.value === 'errors') void loadErrors()
   }
@@ -973,6 +1086,64 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.usage-receipt-action {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  color: var(--console-accent-ink);
+  font: 500 12px/1.4 var(--console-font);
+  cursor: pointer;
+}
+.usage-receipt-action:hover { text-decoration: underline; text-underline-offset: 3px; }
+.usage-receipt-action[aria-current='true'] { font-weight: 650; }
+.usage-prism :deep(:is(.table-row, .table-record):has(.usage-receipt-action[aria-current='true'])) {
+  box-shadow: inset 3px 0 var(--console-accent-ink);
+  background: color-mix(in srgb, var(--console-accent-ink) 9%, transparent);
+}
+.usage-prism :deep(.table-record:has(.usage-receipt-action[aria-current='true'])) {
+  padding-inline-start: 10px;
+}
+.usage-billed-amount { font-variant-numeric: tabular-nums; }
+.usage-prism :deep([data-column-key='tokens'] > button) {
+  max-width: 100%;
+}
+.usage-prism :deep([data-column-key='tokens'] > button > div) {
+  min-width: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-prism :deep([data-column-key='tokens'] > button > div > .flex) {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.usage-prism :deep([data-column-key='tokens'] .inline-flex) {
+  white-space: nowrap;
+  flex: none;
+}
+.usage-prism :deep([data-column-key='created_at'] > span),
+.usage-prism :deep([data-column-key='latency'] .text-gray-400) {
+  color: var(--console-muted) !important;
+}
+.usage-prism :deep([data-column-key='latency'] > .grid) {
+  grid-template-columns: 4px minmax(0, 1fr) max-content;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.usage-prism :deep([data-column-key='latency'] .col-start-3) { white-space: nowrap; }
+@media (pointer: coarse) { .usage-receipt-action { min-height: 44px; } }
+.usage-classic-top { display:contents; }
+.usage-prism { min-width:0; }
+.usage-prism .usage-filters { margin:0 0 12px; padding:0; }
+.usage-prism .usage-filters summary,.usage-prism-groups summary,.usage-prism-link { display:inline-flex;align-items:center;gap:7px;min-height:38px;background:transparent;color:var(--console-muted);border:0;cursor:pointer;font:550 13px/1.35 var(--console-font); }
+.usage-prism .usage-filters summary::-webkit-details-marker { display:none; }
+.usage-prism .usage-filters summary small { max-width:44vw;color:var(--console-accent-ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.usage-prism .usage-filters[open] > summary svg:last-child { transform:rotate(180deg); }
+.usage-prism .usage-filter-controls { padding:12px 14px;margin:7px 0 14px;border:1px solid var(--console-line);border-radius:9px;background:var(--console-panel-solid); }
+.usage-prism .usage-top-heading { display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;justify-content:space-between; }
+.usage-prism .usage-top-heading h1 { color:var(--console-text); }
+.usage-prism .usage-prism-groups[open] { padding-bottom:13px; }
+@media(pointer:coarse) { .usage-prism .usage-filters summary,.usage-prism-groups summary,.usage-prism-link { min-height:44px; } }
 .usage-records { gap: 24px; }
 .usage-filters { padding: 8px 0; }
 .usage-filter-controls { align-items: end; }

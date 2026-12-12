@@ -15,6 +15,7 @@ const { appStore, authStore } = vi.hoisted(() => ({
   authStore: {
     isAuthenticated: false,
     isAdmin: false,
+    isObserver: false,
     user: null as { email?: string } | null,
     checkAuth: vi.fn(),
   },
@@ -70,6 +71,7 @@ describe('HomeView compact mode', () => {
   beforeEach(() => {
     authStore.isAuthenticated = false
     authStore.isAdmin = false
+    authStore.isObserver = false
     authStore.user = null
     authStore.checkAuth.mockClear()
     appStore.fetchPublicSettings.mockClear()
@@ -127,6 +129,14 @@ describe('HomeView compact mode', () => {
     authStore.isAuthenticated = true
 
     expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/dashboard')
+  })
+
+  it('sends observers to accounts from both home actions', () => {
+    authStore.isAuthenticated = true
+    authStore.isObserver = true
+    const wrapper = mountHome({ model_plaza_enabled: false })
+    const links = wrapper.findAllComponents(RouterLinkStub)
+    expect(links.map(link => link.props('to'))).toEqual(['/admin/accounts', '/admin/accounts'])
   })
 
   it('links administrators to the admin dashboard', () => {

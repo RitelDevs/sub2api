@@ -1,3 +1,4 @@
+import { REASONING_EFFORT_LEVELS } from '@/constants/channel'
 import type { GroupPlatform } from '@/types'
 import type { CcsImportApp } from '@/types/ccswitch'
 
@@ -15,6 +16,7 @@ export interface CcSwitchImportContext {
   allowLongContext?: boolean
   contextTokenLimit?: number
   maxReasoningEffort?: string
+  requestedEfforts?: Readonly<Record<string, string>>
 }
 
 export type CcsModelFamily = 'openai' | 'anthropic' | 'gemini' | 'grok' | 'domestic'
@@ -120,7 +122,19 @@ export function ccSwitchContextWindow(model: string, context?: CcSwitchImportCon
   return Math.min(size, keyLimit, context?.allowLongContext === false ? 200000 : Infinity)
 }
 
+const effortLevels: readonly string[] = [...REASONING_EFFORT_LEVELS, 'ultra']
+
+/** Only offer levels advertised for this key and at or below its group ceiling. */
+export function ccSwitchEffortOptions(model: string, context?: CcSwitchImportContext): string[] {
+  const available = context?.models.find(item => item.id === model)?.reasoningEfforts ?? []
+  const ceiling = context?.maxReasoningEffort
+  const cap = ceiling ? effortLevels.indexOf(ceiling) : effortLevels.length - 1
+  return effortLevels.filter((level, index) => index <= cap && available.includes(level))
+}
+
 export function ccSwitchReasoningEffort(model: string, context?: CcSwitchImportContext): string | undefined {
+  const requested = context?.requestedEfforts?.[model]
+  if (requested && ccSwitchEffortOptions(model, context).includes(requested)) return requested
   const levels = context?.models.find(item => item.id === model)?.reasoningEfforts ?? []
   if (!levels.includes('high')) return undefined
   const ceiling = context?.maxReasoningEffort

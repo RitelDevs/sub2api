@@ -1,5 +1,5 @@
 <template>
-  <div ref="layoutRef" class="table-page-layout" :class="{ 'mobile-mode': isMobile, 'is-open': open }" :style="layoutStyle">
+  <div ref="layoutRef" class="table-page-layout" :class="{ 'mobile-mode': isMobile, 'is-open': open, 'material-data-surface': appearance }" :style="layoutStyle">
     <!-- 固定区域：操作按钮 -->
     <div v-if="$slots.actions" class="layout-section-fixed">
       <slot name="actions" />
@@ -26,9 +26,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, provide, ref, onMounted, onUnmounted } from 'vue'
+import { computed, inject, provide, ref, onMounted, onUnmounted } from 'vue'
+import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
 
 const props = withDefaults(defineProps<{ open?: boolean }>(), { open: true })
+const appearance = inject(consoleAppearanceKey, undefined)
 const fallbackToolbarTarget = ref<HTMLElement | null>(null)
 const inlineToolbarTarget = ref<HTMLElement | null>(null)
 const actionsTarget = ref<HTMLElement | null>(null)
@@ -74,6 +76,17 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.material-data-surface {
+  min-width: 0;
+  padding: clamp(12px, 2.5vw, 32px);
+  gap: var(--console-gap);
+  border: 1px solid var(--console-line);
+  border-radius: var(--console-radius);
+  /* Existing data cells follow the user's light/dark preference while chrome can be dark in either. */
+  background: var(--ritel-surface);
+  color: var(--ritel-fg);
+  box-shadow: var(--console-depth);
+}
 /* 桌面端：Flexbox 布局 */
 .table-page-layout {
   @apply flex flex-col gap-6;

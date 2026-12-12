@@ -4,10 +4,19 @@ export const accountOrigin = validateAccountOrigin(import.meta.env.VITE_RITEL_AC
 export const centralAccountEnabled = accountOrigin !== null
 export const consoleOrigin = validateAccountOrigin(import.meta.env.VITE_RITEL_CONSOLE_ORIGIN || 'https://dash.ritel.si')!
 
+export function accountSection(path: string, hash: string) {
+  if (path !== '/profile') return
+  if (hash === '#profile') return 'profile'
+  if (hash === '#sessions') return 'sessions'
+  if (['#password', '#security', '#totp', '#passkey'].includes(hash)) return 'security'
+}
+
 export function accountPageURL(section: 'profile' | 'security' | 'sessions' = 'profile'): string {
   if (!accountOrigin) return '/profile'
   const target = new URL('/account/', accountOrigin)
   const source = new URL(location.href)
+  // Returning to a legacy identity anchor would immediately reopen the account center.
+  if (accountSection(source.pathname, source.hash)) source.hash = ''
   for (const key of ['access_token', 'refresh_token', 'id_token']) source.searchParams.delete(key)
   target.searchParams.set('returnTo', source.href)
   target.hash = section

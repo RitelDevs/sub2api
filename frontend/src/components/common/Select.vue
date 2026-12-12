@@ -54,6 +54,7 @@
           v-if="isOpen"
           ref="dropdownRef"
           class="select-dropdown-portal"
+          v-bind="appearanceAttrs"
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
@@ -135,10 +136,12 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { popoverLayout } from '@/utils/floatingPanel'
 import { useOwnedPopover } from '@/composables/overlayLifecycle'
+import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
 
 defineOptions({ inheritAttrs: false })
 
 const { t } = useI18n()
+const appearanceAttrs = useConsoleOverlayAppearance()
 
 // Instance ID for unique click-outside detection
 const instanceId = `select-${Math.random().toString(36).substring(2, 9)}`

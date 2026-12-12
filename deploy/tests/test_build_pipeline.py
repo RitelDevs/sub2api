@@ -39,7 +39,7 @@ class LocalBuildTests(unittest.TestCase):
 
     def test_frontend_precedes_embed_and_build_and_date_is_fixed(self):
         with tempfile.TemporaryDirectory() as temporary:
-            parent = Path(temporary)
+            parent = Path(temporary).resolve()
             root, output = parent/'source', parent/'artifact'
             (root/'frontend').mkdir(parents=True)
             (root/'backend/resources').mkdir(parents=True)
@@ -61,16 +61,14 @@ class LocalBuildTests(unittest.TestCase):
                     return '1700000000'
                 if args == ['go-fixture', 'version']:
                     return 'go1.27.3'
+                if args == ['go-fixture', 'env', 'GOHOSTOS', 'GOHOSTARCH']:
+                    return 'darwin\narm64'
                 if args[:3] == ['go-fixture', 'version', '-m']:
                     return COMMIT+' vcs.modified=false'
                 if args == ['pnpm-fixture', '--version']:
                     return '9.15.9'
                 if args == ['node', '--version']:
                     return 'v24.0.0'
-                if args == ['uname', '-m']:
-                    return 'x86_64'
-                if args == [str(output/'sub2api'), '--version']:
-                    return '2.21.5.13-ritel.forwarding1 '+COMMIT
                 raise AssertionError(args)
 
             def run(args, **kwargs):
@@ -95,7 +93,11 @@ class LocalBuildTests(unittest.TestCase):
             self.assertEqual(result['build_date'], '2023-11-14T22:13:20Z')
             self.assertEqual(result['source']['commit'], COMMIT)
             self.assertEqual(result['public_origins']['console'], 'https://dash.ritel.si')
+            test_env = commands[1][1]['env']
+            self.assertEqual(commands[1][0][1], 'test')
+            self.assertEqual((test_env['GOOS'], test_env['GOARCH']), ('darwin', 'arm64'))
             environment = commands[-1][1]['env']
+            self.assertEqual((environment['GOOS'], environment['GOARCH']), ('linux', 'amd64'))
             self.assertEqual(environment['CGO_ENABLED'], '0')
             self.assertEqual(environment['GOPROXY'], 'off')
             self.assertIn('-trimpath', commands[-1][0])
@@ -124,6 +126,7 @@ class RuntimeContractTests(unittest.TestCase):
         self.candidate.update(Os='linux', Architecture='amd64')
         self.candidate['RootFS']['Layers'] += ['binary', 'resources']
         self.candidate['Config']['Labels'].update({'org.opencontainers.image.version': self.value['version'],
+                                                  'org.opencontainers.image.source': 'https://github.com/RitelDevs/sub2api',
                                                   'org.opencontainers.image.revision': COMMIT,
                                                   'io.ritel.binary.sha256': 'c'*64})
 

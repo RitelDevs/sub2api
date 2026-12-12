@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
+import { consoleAppearanceKey, type ConsoleDirection } from '@/design/console/appearance'
 import BaseDialog from '../BaseDialog.vue'
 
 vi.mock('vue-i18n', () => ({
@@ -11,6 +12,25 @@ enableAutoUnmount(afterEach)
 afterEach(() => { document.body.innerHTML = '' })
 
 describe('BaseDialog', () => {
+  it('keeps a portalled editor open and its draft intact when its workspace changes material', async () => {
+    const direction = ref<ConsoleDirection>('frost')
+    mount(BaseDialog, {
+      props: { show: true, title: 'Edit project' },
+      slots: { default: '<input aria-label="Project name">' },
+      global: { provide: { [consoleAppearanceKey]: direction } },
+    })
+    await nextTick()
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    const field = dialog.querySelector('input')!
+    field.value = 'Unsaved project'
+    expect(dialog.dataset.direction).toBe('frost')
+    direction.value = 'island'
+    await nextTick()
+    expect(dialog.dataset.direction).toBe('island')
+    expect(dialog.querySelector('input')).toBe(field)
+    expect(field.value).toBe('Unsaved project')
+  })
+
   it('resets body scroll position when reopened', async () => {
     const wrapper = mount(BaseDialog, {
       attachTo: document.body,

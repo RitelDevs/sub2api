@@ -8,14 +8,16 @@
     :role="mobileOpen ? 'dialog' : undefined"
     :aria-modal="mobileOpen ? 'true' : undefined"
     :aria-label="navText.navigation"
-    :class="{ 'console-drawer-open': mobileOpen }"
+    :class="{ 'console-drawer-open': mobileOpen, 'console-overlay-theme prism-author-home ag-v2-stage': prism, dark: optics?.night.value }"
+    v-bind="optics ? { ...optics.surface.value, 'data-direction': 'prism' } : {}"
   >
     <div class="sidebar-header">
-      <span class="sidebar-logo flex items-center justify-center">
+      <RitelLockup v-if="prism" :name="siteName" :logo="configuredLogo" />
+      <span v-else class="sidebar-logo flex items-center justify-center">
         <img :src="siteLogo" alt="" class="ritel-logo h-full w-full object-contain" />
       </span>
       <div class="sidebar-brand">
-        <span class="sidebar-brand-title"><span v-if="brandName.brand" class="ritel-brand-mark">{{ brandName.brand }}</span><span v-if="brandName.suffix" class="ritel-brand-suffix">{{ brandName.suffix }}</span></span>
+        <span v-if="!prism" class="sidebar-brand-title"><span v-if="brandName.brand" class="ritel-brand-mark">{{ brandName.brand }}</span><span v-if="brandName.suffix" class="ritel-brand-suffix">{{ brandName.suffix }}</span></span>
         <VersionBadge v-if="isAdmin" :version="siteVersion" />
       </div>
       <button type="button" class="sidebar-mobile-close" :aria-label="t('common.close')" @click="closeMobile">
@@ -35,7 +37,10 @@
     </div>
 
     <div class="console-drawer-utilities">
-      <ThemeSwitcher />
+      <button v-if="optics" class="drawer-theme" type="button" :aria-label="optics.night.value ? t('common.theme.light') : t('common.theme.dark')" @click="optics.theme.setTheme(optics.night.value ? 'light' : 'dark')">
+        <Icon :name="optics.night.value ? 'sun' : 'moon'" size="md" />
+      </button>
+      <ThemeSwitcher v-else />
       <LocaleSwitcher />
       <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="console-drawer-docs">{{ t('nav.docs') }}</a>
     </div>
@@ -45,7 +50,7 @@
         <AppHeading as="h2" variant="subtle" :id="`console-drawer-${section.key}`" class="sidebar-section-heading">{{ section.label }}</AppHeading>
         <div v-for="tab in section.tabs" :key="tab.path" class="flex items-center">
         <router-link
-          :to="tab.path"
+          :to="tabHref(tab.path)"
           class="sidebar-link flex-1"
           :class="{ 'sidebar-link-active': activeLocation?.tab === tab }"
           :aria-current="activeLocation?.tab === tab ? 'page' : undefined"
@@ -71,6 +76,10 @@
 </template>
 
 <script setup lang="ts">
+import { useRoute, useRouter } from 'vue-router'
+import { supportsPrismPath } from '@/design/console/prism/workspace/navigation'
+import { usePrismPreferences } from '@/design/console/prism/preferences'
+import RitelLockup from '@/design/console/RitelLockup.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import AppHeading from '@/components/common/AppHeading.vue'
@@ -88,6 +97,15 @@ import { consoleProductLinks, tabBadge, type ConsoleTab } from '@/navigation/con
 import { formatNavBadge } from '@/utils/consoleShellUi'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
 
+const props = defineProps<{ prism?: boolean }>()
+const optics = computed(() => props.prism ? usePrismPreferences() : undefined)
+const currentRoute = useRoute()
+const sidebarRouter = useRouter()
+function tabHref(path: string) {
+  if (currentRoute?.query?.appearance !== 'prism' || !supportsPrismPath(path)) return path
+  const destination = sidebarRouter.resolve(path)
+  return { path: destination.path, query: { ...destination.query, appearance: 'prism' }, hash: destination.hash }
+}
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -120,6 +138,7 @@ const isAdmin = computed(() => authStore.isAdmin)
 const siteName = computed(() => appStore.siteName || BRAND_NAME)
 const brandName = computed(() => splitBrandName(siteName.value))
 const siteLogo = BRAND_LOGO
+const configuredLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }) || BRAND_LOGO)
 const siteVersion = computed(() => appStore.siteVersion)
 let mobileOpener: HTMLElement | null = null
 let originalOverflow: string | undefined
@@ -270,4 +289,17 @@ onBeforeUnmount(() => {
 .console-drawer-backdrop { position: fixed; inset: 0; z-index: 70; background: #0009; }
 .console-drawer-utilities { display: flex; align-items: center; justify-content: space-between; padding: 12px 24px 0; }
 .console-drawer-docs { font-size: 14px; color: var(--ritel-muted); }
+.console-drawer[data-direction='prism'] {
+  background: var(--console-panel-solid);
+  color: var(--console-text);
+  font-family: var(--console-font);
+  --ritel-bg: var(--console-panel-solid);
+  --ritel-fg: var(--console-text);
+  --ritel-muted: var(--console-muted);
+  --ritel-border: var(--console-line);
+  --theme-hover: var(--console-selected);
+  --theme-selected: var(--console-selected);
+  overscroll-behavior: contain;
+}
+.drawer-theme { display: grid; place-items: center; min-width: 40px; min-height: 44px; color:var(--console-text); }
 </style>

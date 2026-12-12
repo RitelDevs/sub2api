@@ -94,6 +94,8 @@ export default {
     "failed": "Failed"
   },
   "requestDetails": {
+    "receipt": "Request receipt",
+    "imageMinimumAdjustment": "Image minimum adjustment",
     "details": "Request details",
     "support": "Contact support",
     "request": "Request ID"

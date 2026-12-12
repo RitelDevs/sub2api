@@ -4,6 +4,7 @@
       <div
         v-if="show"
         class="modal-overlay"
+        v-bind="appearanceAttrs"
         :class="{ 'drawer-overlay': placement === 'right', 'fullscreen-overlay': fullscreen }"
         :style="zIndexStyle"
         :aria-labelledby="dialogId"
@@ -55,10 +56,12 @@ import { computed, watch, ref, nextTick } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppHeading from './AppHeading.vue'
 import { useModalLifecycle, provideModalContext } from '@/composables/overlayLifecycle'
+import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
 import '@/styles/customer-mobile.css'
 
 // 生成唯一ID以避免多个对话框时ID冲突
 const dialogId = `modal-title-${++dialogIdCounter}`
+const appearanceAttrs = useConsoleOverlayAppearance()
 
 // 焦点管理
 const dialogRef = ref<HTMLElement | null>(null)

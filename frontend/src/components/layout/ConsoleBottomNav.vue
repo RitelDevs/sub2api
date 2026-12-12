@@ -10,7 +10,7 @@
       @click="handleNavigate(section.path)"
     >
       <span class="console-bottom-icon" aria-hidden="true">
-        <component :is="sectionIcon(section.key)" class="h-5 w-5" />
+        <Icon :name="consoleSectionIcon(section.key)" size="md" />
       </span>
       <span class="console-bottom-label">{{ section.label }}</span>
       <span
@@ -44,10 +44,8 @@ import { consoleShellCopy } from '@/utils/consoleShellUi'
 import { useAppStore } from '@/stores'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
 import { sectionBadge } from '@/navigation/consoleNavigation'
-import {
-  DashboardIcon, KeyIcon, ChartIcon, CreditCardIcon, SupportTicketIcon,
-  GlobeIcon, UsersIcon, OpsMonitoringIcon, OrderIcon, CogIcon,
-} from '@/navigation/consoleNavIcons'
+import { consoleSectionIcon } from '@/navigation/consoleSectionIcon'
+import Icon from '@/components/icons/Icon.vue'
 
 const appStore = useAppStore()
 const { locale } = useI18n()
@@ -56,22 +54,6 @@ const { navText, sections, activeLocation, handleNavigate } = useConsoleNav()
 
 const bottomSections = computed(() => sections.value.filter(s => !s.hidden).slice(0, 4))
 
-const iconMap: Record<string, unknown> = {
-  overview: DashboardIcon,
-  access: KeyIcon,
-  usage: ChartIcon,
-  billing: CreditCardIcon,
-  support: SupportTicketIcon,
-  resources: GlobeIcon,
-  users: UsersIcon,
-  operations: OpsMonitoringIcon,
-  revenue: OrderIcon,
-  system: CogIcon,
-}
-
-function sectionIcon(key: string): unknown {
-  return iconMap[key] ?? DashboardIcon
-}
 </script>
 
 <style scoped>

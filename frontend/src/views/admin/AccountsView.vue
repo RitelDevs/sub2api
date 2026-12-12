@@ -1,9 +1,34 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <TablePageLayout open>
+  <AppLayout :show-page-title="false" :appearance="appearance ?? undefined">
+    <template v-if="appearance" #activity>
+      <ActivityIsland
+        :kind="listError ? 'warning' : loading ? 'working' : 'idle'"
+        :emphasized="selIds.length > 0"
+        :label="accountActivityLabel"
+      >
+        <p v-if="listError" role="alert">{{ t('admin.accounts.failedToLoad') }}</p>
+        <button type="button" class="console-control" :disabled="loading" @click="handleManualRefresh">{{ t('common.refresh') }}</button>
+      </ActivityIsland>
+    </template>
+    <WorkbenchHeading v-if="floatingDirectory" :title="t('admin.accounts.title')">
+      <template #summary>
+        <span>{{ listError ? t('admin.accounts.failedToLoad') : loading ? t('common.loading') : t('admin.accounts.directory.total', { count: pagination.total }) }}</span>
+        <span v-if="selIds.length">{{ t('admin.accounts.selectedCount', { count: selIds.length }) }}</span>
+      </template>
       <template #actions>
-        <header class="accounts-page-heading">
-          <AppHeading variant="page" as="h1">{{ t('admin.accounts.title') }}</AppHeading>
+        <button type="button" class="account-mode-button" :aria-pressed="fullAccountTable" @click="fullAccountTable = !fullAccountTable">
+          <Icon :name="fullAccountTable ? 'arrowLeft' : 'grid'" size="sm" aria-hidden="true" />{{ t(fullAccountTable ? 'admin.accounts.directory.back' : 'admin.accounts.directory.table') }}
+        </button>
+        <button v-if="!fullAccountTable" type="button" class="console-primary" @click="showCreate = true"><Icon name="plus" size="sm" aria-hidden="true" />{{ t('admin.accounts.createAccount') }}</button>
+      </template>
+    </WorkbenchHeading>
+    <TablePageLayout open :class="{ 'account-workbench': floatingDirectory }">
+      <template #actions>
+        <header v-if="!directoryMode" class="accounts-page-heading">
+          <div v-if="!floatingDirectory" class="accounts-heading-label">
+            <AppHeading variant="page" as="h1">{{ t('admin.accounts.title') }}</AppHeading>
+            <ConsoleAppearanceEntry v-if="!appearance" />
+          </div>
           <AccountTableActions
             :loading="loading"
             @refresh="handleManualRefresh"
@@ -193,13 +218,14 @@
             v-model:searchQuery="params.search"
             :filters="params"
             :groups="groups"
+            :compact="directoryMode"
             @update:filters="(newFilters) => Object.assign(params, newFilters)"
             @change="debouncedReload"
             @update:searchQuery="debouncedReload"
           />
 
         </div>
-        <OpenAIWeeklyQuotaSummary
+        <OpenAIWeeklyQuotaSummary v-if="!directoryMode"
           :refresh-token="usageManualRefreshToken"
           :account-state-key="accounts.map(a => [a.id, a.status, a.schedulable, a.credentials?.plan_type, a.extra?.codex_usage_updated_at].join(':')).join('|')"
         />
@@ -217,8 +243,22 @@
         </div>
       </template>
       <template #table>
+        <template v-if="directoryMode">
+          <AccountDirectory v-if="accounts.length" :rows="directoryRows" :active-id="inspectedAccount?.id" @inspect="inspectedAccountId = $event"
+            @edit="openDirectoryAction('edit', $event)" @stats="openDirectoryAction('stats', $event)">
+            <template v-if="inspectedAccount" #status>
+              <AccountStatusIndicator :account="inspectedAccount" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" :borrow-routes="borrowRuntimeByAccount[String(inspectedAccount.id)] || []" :borrow-now="borrowRuntimeNow" :borrow-runtime-loaded="borrowRuntimeLoaded" :borrow-runtime-error="borrowRuntimeFailed" @show-temp-unsched="handleShowTempUnsched" />
+              <UpstreamCostGuardStatus :extra="inspectedAccount.extra" :user-id="authStore.user?.id" />
+            </template>
+            <template v-if="inspectedAccount" #capacity><AccountCapacityCell :account="inspectedAccount" :concurrency-upgrade-enabled="concurrencyUpgradeEnabled" /></template>
+          </AccountDirectory>
+          <div v-else-if="!loading" class="directory-empty" :role="listError ? 'alert' : 'status'">
+            <p>{{ t(listError ? 'admin.accounts.failedToLoad' : hasDirectoryFilters ? 'admin.accounts.directory.noMatch' : 'admin.accounts.noAccountsYet') }}</p>
+            <button v-if="!listError && hasDirectoryFilters" type="button" class="console-control" @click="clearDirectoryFilters">{{ t('admin.accounts.directory.clear') }}</button>
+          </div>
+        </template>
         <AccountBulkActionsBar
-          v-if="selIds.length > 0"
+          v-if="!directoryMode && selIds.length > 0"
           :selected-ids="selIds"
           :total-results="pagination.total"
           :selecting-all="selectingAllResults"
@@ -236,7 +276,7 @@
           @select-all-results="handleSelectAllResults"
           @toggle-schedulable="handleBulkToggleSchedulable"
         />
-        <div ref="accountTableRef" class="min-w-0" :aria-busy="loading" :inert="loading && accounts.length > 0">
+        <div v-if="!directoryMode" ref="accountTableRef" class="min-w-0" :aria-busy="loading" :inert="loading && accounts.length > 0">
         <DataTable
           ref="dataTableRef"
           :columns="cols"
@@ -588,9 +628,16 @@ import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { useConfirmation, useConfirmedAction } from '@/composables/useConfirmation'
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
-import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, reactive, computed, inject, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import { routeLocationKey } from 'vue-router'
+import { consoleDirectionFromQuery, usesFloatingConsole } from '@/design/console/appearance'
+import ActivityIsland from '@/design/console/ActivityIsland.vue'
+import WorkbenchHeading from '@/design/console/WorkbenchHeading.vue'
+import AccountDirectory, { type AccountDirectoryRow } from '@/components/admin/account/AccountDirectory.vue'
+import { platformDisplayName } from '@/constants/platformCatalog'
+import ConsoleAppearanceEntry from '@/components/layout/ConsoleAppearanceEntry.vue'
 import ConsoleObjectLinks from '@/components/admin/ConsoleObjectLinks.vue'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -658,6 +705,12 @@ import { formatMultiplier } from '@/utils/formatters'
 import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot } from '@/types'
 
 const { t } = useI18n()
+const accountRoute = inject(routeLocationKey, undefined)
+const appearance = computed(() => consoleDirectionFromQuery(accountRoute?.query?.appearance))
+const fullAccountTable = ref(false)
+const floatingDirectory = computed(() => usesFloatingConsole(appearance.value))
+const directoryMode = computed(() => floatingDirectory.value && !fullAccountTable.value)
+const inspectedAccountId = ref<number | null>(null)
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const concurrencyUpgradeEnabled = ref(false)
@@ -1374,8 +1427,31 @@ const {
   error: listError, hasMore
 } = continuousList
 const filterReloadPending = ref(false)
+const inspectedAccount = computed(() => accounts.value.find(account => account.id === inspectedAccountId.value) ?? accounts.value[0])
+const directoryRows = computed<AccountDirectoryRow[]>(() => accounts.value.map(account => ({
+  id: account.id, name: account.name, platform: platformDisplayName(account.platform),
+  groups: account.group_ids?.length ? account.group_ids.map(id => groupsByID.value.get(id)?.name ?? `#${id}`).join(' / ') : t('admin.accounts.ungroupedGroup'),
+  schedulable: account.schedulable, priority: account.priority,
+})))
+const hasDirectoryFilters = computed(() => Boolean(params.search || params.platform || params.status || params.type || params.privacy_mode || params.group))
+
+function clearDirectoryFilters() {
+  Object.assign(params, { search: '', platform: '', status: '', type: '', privacy_mode: '', group: '' })
+  debouncedReload()
+}
+
+function openDirectoryAction(action: 'edit' | 'stats', id: number) {
+  const account = accounts.value.find(item => item.id === id)
+  if (account) void (action === 'edit' ? handleEdit(account) : handleViewStats(account))
+}
 let filterReloadVersion = 0
 const loading = computed(() => initialLoading.value || loadingMore.value || refreshing.value || filterReloadPending.value)
+const accountActivityLabel = computed(() => {
+  if (listError.value) return t('admin.accounts.failedToLoad')
+  if (loading.value) return t('common.loading')
+  if (selIds.value.length) return t('admin.accounts.selectedCount', { count: selIds.value.length })
+  return t('admin.accounts.directory.activity')
+})
 const blockingAccountStatsRead = computed(() =>
   initialLoading.value || loadingMore.value || filterReloadPending.value || (refreshing.value && !autoRefreshFetching.value)
 )
@@ -3213,6 +3289,14 @@ const confirmation = useConfirmation(() => ({ active: true, identity: selIds.val
 }
 
 .accounts-page-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.25rem; }
+.accounts-heading-label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; }
+.account-mode-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 6px 12px; background: transparent; color: var(--console-text); font: inherit; font-size: .86rem; cursor: pointer; }
+.account-mode-button:hover { text-decoration: underline; text-underline-offset: .24em; }
+.account-workbench.material-data-surface { padding: 0; border: 0; box-shadow: none; background: transparent; }
+.account-workbench :deep(.layout-section-fixed:empty) { display: none; }
+.account-workbench .accounts-filter-row { padding-top: 0; }
+.directory-empty { padding: clamp(24px, 6vw, 72px) 0; border-block: 1px solid var(--console-line); color: var(--console-text); }
+.directory-empty p { margin: 0 0 12px; }
 .accounts-filter-row { width: 100%; padding-top: .5rem; }
 .accounts-filters { width: 100%; }
 

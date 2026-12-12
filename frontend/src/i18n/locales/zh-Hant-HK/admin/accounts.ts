@@ -1,6 +1,10 @@
 export default {
 
     accounts: {
+    directory: {
+      label: '帳號目錄', back: '返回帳號目錄', table: '完整管理', filters: '更多篩選', activity: '清單動態',
+      total: '目前結果有 {count} 個帳號', noMatch: '沒有符合條件的帳號', clear: '清除篩選'
+    },
       domesticRouteAutoScheduleHint: '每小時沿此帳號的出口發送一次短流式請求，可能消耗上游額度。首字低於 3 秒啟用調度，達到 3 秒、超時或上游失敗時關閉。暫停調度期間繼續復測。',
       domesticRouteAutoSchedule: '國模線路測試自動調度',
     platformSwitch: {

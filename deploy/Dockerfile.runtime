@@ -8,5 +8,6 @@ ARG BINARY_SHA256
 COPY --chown=1000:1000 sub2api /app/sub2api
 COPY --chown=1000:1000 resources/ /app/resources/
 LABEL org.opencontainers.image.version=${VERSION} \
+      org.opencontainers.image.source="https://github.com/RitelDevs/sub2api" \
       org.opencontainers.image.revision=${COMMIT} \
       io.ritel.binary.sha256=${BINARY_SHA256}

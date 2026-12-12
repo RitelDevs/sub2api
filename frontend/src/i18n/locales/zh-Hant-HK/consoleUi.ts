@@ -94,6 +94,8 @@ export default {
     "failed": "失敗"
   },
   "requestDetails": {
+    "receipt": "請求回執",
+    "imageMinimumAdjustment": "圖片最低收費補差",
     "details": "請求詳情",
     "support": "聯絡支援",
     "request": "請求 ID"

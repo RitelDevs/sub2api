@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import { createPinia } from 'pinia'
 
@@ -125,7 +125,11 @@ vi.mock('@/api', () => ({
   },
 }))
 
-vi.mock('vue-router', () => ({ useRoute: () => routeState, useRouter: () => ({ push: routerPush, replace: routerReplace }) }))
+vi.mock('vue-router', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRoute: () => routeState,
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
+}))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
@@ -283,6 +287,7 @@ const mountView = async (renderConnection = false, realDatePicker = false) => {
     global: {
       plugins: [createPinia()],
       stubs: {
+        RouterLink: RouterLinkStub,
         UserKeyRiskNotices: true,
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
@@ -370,7 +375,7 @@ describe('user KeysView column settings', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     localStorage.clear()
 
-    routeState.query = {}
+    routeState.query = { appearance: 'classic' }
     routerPush.mockReset()
     routerReplace.mockReset()
     getKeyById.mockReset().mockResolvedValue(createApiKey())
@@ -403,6 +408,15 @@ describe('user KeysView column settings', () => {
     getUserGroupRates.mockResolvedValue({})
   })
 
+  it('opens the Spectrum key workspace by default with real management actions', async () => {
+    routeState.query = {}
+    const wrapper = await mountView()
+    expect(wrapper.get('.key-workbench').attributes('data-presentation')).toBe('prism')
+    expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
+    await wrapper.get('.kw-mode').trigger('click')
+    expect(wrapper.find('[data-testid="key-today-usage"]').exists()).toBe(true)
+  })
+
   it('shows actual spending today in the main row and total and quota only in expansion', async () => {
     setKeys({ ...createApiKey(), quota_used: 0, quota: 50 })
     getDashboardApiKeysUsage.mockResolvedValue({ stats: { '1': { api_key_id: 1, today_actual_cost: 12.3456, total_actual_cost: 123.4567 } } })
@@ -418,6 +432,50 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('—')
     expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('—')
+  })
+
+  it('uses the existing connection and request actions in the workbench, and retains selection in full management', async () => {
+    routeState.query = { appearance: 'island' }
+    const active = { ...createApiKey(), id: 37, name: 'Live client', key: 'sk-test-only-visible-in-connection' }
+    const inactive: ApiKey = { ...createApiKey(), id: 38, name: 'Paused client', status: 'inactive' }
+    setKeys(active, inactive)
+    const wrapper = await mountView()
+
+    expect(wrapper.get('.key-workbench').attributes('data-presentation')).toBe('island')
+    expect(wrapper.text()).not.toContain(active.key)
+    expect(wrapper.get('button[aria-label="Connect app · Paused client"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('.kw-detail-actions button:last-child').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '37' } })
+    await wrapper.get('button[aria-label="Connect app · Live client"]').trigger('click')
+    const connection = wrapper.findComponent({ name: 'UseKeyModal' })
+    expect(connection.props('show')).toBe(true)
+    expect(connection.props('apiKey')).toBe(active.key)
+    connection.vm.$emit('close')
+    await wrapper.get('input[aria-label="Select Live client"]').setValue(true)
+    await wrapper.get('.kw-mode').trigger('click')
+    expect(wrapper.get('[data-test="bulk-edit-keys"]').exists()).toBe(true)
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([37])
+    expect(createKey).not.toHaveBeenCalled()
+    expect(listKeys).toHaveBeenCalledTimes(1)
+  })
+
+  it('distinguishes a workbench search miss from a failed load and retries the original list', async () => {
+    routeState.query = { appearance: 'frost' }
+    const wrapper = await mountView()
+    listKeys.mockResolvedValueOnce({ items: [], total: 0, pages: 1 })
+    await wrapper.get('input[type="search"]').setValue('gone')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(wrapper.get('.kw-empty h3').text()).toBe('No matching keys')
+    expect(listKeys.mock.calls.at(-1)?.[2]).toMatchObject({ search: 'gone' })
+    listKeys.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('.kw-empty button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.kw-empty[role="alert"] h3').text()).toBe('Unable to load keys')
+    expect(listKeys.mock.calls.at(-1)?.[2]?.search).toBeUndefined()
+    await wrapper.get('.kw-empty button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
   })
 
   it('opens the real create form from the overview link and removes only its action query', async () => {

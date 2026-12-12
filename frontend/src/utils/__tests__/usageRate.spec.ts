@@ -6,6 +6,7 @@ import {
   usagePerMinute,
   usageRateWindowMinutes,
   usageTrendBucketMinutes,
+  usageTrendRecordRange,
   usageTrendRates,
 } from '../usageRate'
 
@@ -13,6 +14,15 @@ const localMs = (year: number, month: number, day: number, hour = 0, minute = 0)
   new Date(year, month - 1, day, hour, minute).getTime()
 
 describe('usageRate', () => {
+  it('drills into both copies of a repeated server hour, clipped to the active query', () => {
+    const context = { granularity: 'hour', serverTimezone: 'America/New_York', window: {
+      start: '2026-11-01T05:12:00.000Z', end: '2026-11-01T07:30:00.000Z', now: Date.UTC(2026,10,2),
+    } }
+    expect(usageTrendRecordRange('2026-11-01 01:00', context)).toEqual({ start:'2026-11-01T05:12:00.000Z', end:'2026-11-01T07:00:00.000Z' })
+    expect(usageTrendRecordRange('2026-11-01 02:00', context)).toEqual({ start:'2026-11-01T07:00:00.000Z', end:'2026-11-01T07:30:00.000Z' })
+    expect(usageTrendRecordRange('2026-11-01 03:00', context)).toBeNull()
+    expect(usageTrendRecordRange('2026-11-01 01:00',{...context,serverTimezone:undefined})).toBeNull()
+  })
   it('uses the exact instants of a rolling range', () => {
     const window = { start: '2026-11-09T03:00:00.000Z', end: '2026-11-10T03:00:00.000Z', now: Date.parse('2026-11-10T03:00:00.000Z') }
     expect(usageRateWindowMinutes(window)).toBe(1440)

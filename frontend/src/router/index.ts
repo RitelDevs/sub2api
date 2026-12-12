@@ -1,4 +1,4 @@
-import { accountPageURL, centralAccountEnabled } from '@/utils/accountConfig'
+import { accountPageURL, accountSection, centralAccountEnabled } from '@/utils/accountConfig'
 import { resolveAffiliateReferralCode } from '@/utils/oauthAffiliate'
 import { centralLogin, consoleReturnPath, type RegistrationEntryField } from '@/utils/centralAccount'
 import { loadLocaleScopes } from '@/i18n'
@@ -1065,8 +1065,8 @@ router.beforeEach(async (to, _from, next) => {
       next(false)
       return
     }
-    if (to.path === '/profile' && /^#(?:profile|security|sessions|password|totp|passkey)$/.test(to.hash)) {
-      const section = to.hash === '#sessions' ? 'sessions' : /security|password|totp|passkey/.test(to.hash) ? 'security' : 'profile'
+    const section = accountSection(to.path, to.hash)
+    if (section) {
       location.assign(accountPageURL(section))
       next(false)
       return

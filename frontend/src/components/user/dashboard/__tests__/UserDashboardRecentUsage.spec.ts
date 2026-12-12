@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import enDashboard from '@/i18n/locales/en/dashboard'
 import UserDashboardRecentUsage from '../UserDashboardRecentUsage.vue'
 import { overviewDuration, overviewTokenTotal, recentOverviewRequests } from '../overviewRequests'
 import type { UsageLog, UserErrorRequest } from '@/types'
@@ -22,11 +23,89 @@ function failure(id: number, minute: number): UserErrorRequest {
 async function render(data: UsageLog[], errors: UserErrorRequest[] = [], locale = 'en', options = {}) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }, { path: '/usage', component: { template: '<div />' } }] })
   await router.push('/'); await router.isReady()
-  const i18n = createI18n({ legacy: false, locale, messages: { en: {}, zh: {}, 'zh-Hant-HK': {} } })
+  const i18n = createI18n({ legacy: false, locale, missingWarn: false, fallbackWarn: false, messages: { en: enDashboard, zh: {}, 'zh-Hant-HK': {} } })
   return mount(UserDashboardRecentUsage, { props: { data, errors, loading: false, ...options }, global: { plugins: [router, i18n] } })
 }
 
 describe('overview recent requests', () => {
+  it('shows confirmed image failure reasons without treating uncharged or missing image results as failures', async () => {
+    const base = { billing_mode: 'image', image_count: 0, total_cost: 0, actual_cost: 0 }
+    const rows = [
+      usage(1, 1, { ...base, image_failure_reason: 'safety_rejected' }),
+      usage(2, 2, { ...base, image_failure_reason: 'request_failed' }),
+      usage(3, 3, base),
+      usage(4, 4, { ...base, image_count: 1 }),
+    ]
+    const wrapper = await render(rows)
+    expect(wrapper.get('[data-request="usage:1"]').text()).toContain(enDashboard.usage.imageSafetyRejected)
+    expect(wrapper.get('[data-request="usage:2"]').text()).toContain(enDashboard.usage.imageGenerationFailed)
+    expect(wrapper.get('[data-request="usage:3"]').text()).toContain(enDashboard.usage.unknown)
+    expect(wrapper.get('[data-request="usage:4"]').text()).toContain('Success')
+    await wrapper.setProps({ prism: true })
+    expect(wrapper.findAll('.recent-image-failure')).toHaveLength(2)
+    const dialog = wrapper.get('dialog')
+    const panel = dialog.element as HTMLDialogElement
+    panel.showModal = () => { panel.open = true }
+    await wrapper.get('[data-usage-receipt="1"]').trigger('click')
+    await flushPromises()
+    expect(dialog.text()).toContain(enDashboard.usage.imageSafetyRejected)
+    expect(dialog.get('footer strong').text()).toBe('$0.00')
+    expect(dialog.text()).not.toContain('Success')
+  })
+
+  it('keeps failures linked to their filters and opens only the matching billed receipt', async () => {
+    const rawKey = 'sk-receipt-test-1345'
+    const row = usage(4, 8, {
+      request_id: 'request-4',
+      actual_cost: .00000014,
+      api_key: { name: 'Development', key: rawKey } as UsageLog['api_key'],
+      upstream_response_model: 'private-upstream',
+    })
+    const wrapper = await render([row], [failure(4, 9)], 'zh-Hant-HK', { prism: true })
+    const error = wrapper.get('[data-request="error:4"]')
+    expect(error.find('button').exists()).toBe(false)
+    expect(error.get('a').attributes('href')).toContain('tab=errors&status_code=429&model=failed-4')
+    const dialog = wrapper.get('dialog')
+    const panel = dialog.element as HTMLDialogElement
+    panel.showModal = () => { panel.open = true }
+    const trigger = wrapper.get('[data-usage-receipt="4"]')
+    expect(trigger.text()).toContain('$0.00000014')
+    await trigger.trigger('click')
+    await flushPromises()
+    expect(panel.open).toBe(true)
+    expect(dialog.get('h2').text()).toBe('請求回執')
+    expect(dialog.get('footer strong').text()).toBe('$0.00000014')
+    expect(dialog.text()).toContain('sk-rec...1345')
+    expect(dialog.text()).not.toContain(rawKey)
+    expect(dialog.text()).not.toContain('private-upstream')
+    expect(dialog.get('.ticket-no').text()).toContain('request-4')
+    expect(dialog.get('a').attributes('href')).toBe(wrapper.get('.recent-detail-link').attributes('href'))
+  })
+
+  it.each([true, false])('uses the customer snapshot only when its amounts reconcile (%s)', async valid => {
+    const row = usage(8, 8, {
+      service_tier: 'priority', rate_multiplier: .5, input_cost: 12, output_cost: 6, total_cost: 18,
+      actual_cost: .2, api_key_id: 802,
+      customer_cost_details: {
+        version: 1, free_fast: true, image_input_cost: 0, image_output_cost: 0, cache_creation_cost: 0,
+        cache_read_cost: 0, input_cost: .33, output_cost: .07, total_cost: .4, multiplier: .5,
+        actual_cost: valid ? .2 : .9,
+      },
+    })
+    const wrapper = await render([row], [], 'en', { prism: true })
+    const dialog = wrapper.get('dialog')
+    const panel = dialog.element as HTMLDialogElement
+    panel.showModal = () => { panel.open = true }
+    await wrapper.get('[data-usage-receipt="8"]').trigger('click')
+    await flushPromises()
+    const detail = dialog.get('.slip section')
+    expect(dialog.text()).toContain('#802')
+    expect(dialog.get('footer strong').text()).toBe('$0.20')
+    expect(detail.text()).not.toMatch(/\$12\.00|\$6\.00|\$18\.00/)
+    expect(detail.get('dd').text()).toBe(valid ? '$0.33' : '—')
+    expect(detail.text().includes('$0.40')).toBe(valid)
+  })
+
   it('merges the latest five without dropping colliding source IDs or mutating input', () => {
     const data = [usage(1, 1), usage(2, 5), usage(3, 3), usage(4, 8)]
     const errors = [failure(4, 9), failure(2, 4), failure(6, 0)]

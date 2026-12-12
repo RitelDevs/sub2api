@@ -1,9 +1,23 @@
 <template>
-  <AppLayout :show-page-title="false" wide>
-    <TablePageLayout open>
+  <AppLayout :show-page-title="false" :appearance="appearance || undefined" wide>
+    <template v-if="appearance" #activity>
+      <ActivityIsland :label="activityLabel" :kind="activityKind" :detail="activityDetail" :emphasized="selectedIds.length > 0" :expandable="Boolean(listError || activityDetail)">
+        <button v-if="listError" class="console-control" type="button" @click="retryKeys">{{ workbenchCopy.retry }}</button>
+      </ActivityIsland>
+    </template>
+    <KeyWorkbench v-if="appearance" :direction="appearance" :rows="workbenchRows" :search="filterSearch"
+      :selected-ids="selectedIds" :has-filters="hasWorkbenchFilters" :loading="loading" :loading-more="loadingMore || refreshing"
+      :has-more="hasMoreKeys" :load-error="Boolean(listError)" :advanced="fullManagement"
+      @update:search="updateWorkbenchSearch" @toggle-selection="toggleWorkbenchSelection"
+      @connect="onWorkbenchAction('connect', $event)" @edit="onWorkbenchAction('edit', $event)" @usage="onWorkbenchAction('usage', $event)"
+      @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @load-more="loadMoreKeys"
+      @create="showCreateModal = true" @toggle-advanced="fullManagement = !fullManagement">
+      <template #notices><UserKeyRiskNotices :hide-when-empty="!fullManagement" /></template>
+    </KeyWorkbench>
+    <TablePageLayout v-if="!appearance || fullManagement" open>
       <template #filters>
         <div class="keys-filters flex flex-col gap-3">
-          <UserKeyRiskNotices />
+          <UserKeyRiskNotices v-if="!appearance" />
           <div class="flex flex-wrap items-center gap-3">
             <SearchInput :label="t('keys.searchPlaceholder')"
               v-model="filterSearch"
@@ -92,10 +106,11 @@
         </div>
       </template>
 
-      <template #actions>
+      <template v-if="!appearance" #actions>
         <div class="keys-page-heading">
           <AppHeading variant="page" as="h1">{{ t('keys.title') }}</AppHeading>
           <div class="keys-primary-actions">
+            <ConsoleAppearanceEntry />
             <button @click="showCreateModal = true" class="btn btn-primary" data-testid="keys-create-btn">
               <Icon name="plus" size="md" class="mr-2" />
               {{ t('keys.createKey') }}
@@ -326,7 +341,13 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <EmptyState v-if="appearance && listError"
+              :title="workbenchCopy.error" :action-text="workbenchCopy.retry" @action="retryKeys"
+            />
+            <EmptyState v-else-if="appearance && hasWorkbenchFilters"
+              :title="workbenchCopy.noMatch" :description="workbenchCopy.noMatchHint" :action-text="workbenchCopy.clear" @action="clearWorkbenchFilters"
+            />
+            <EmptyState v-else
               :title="t('keys.noKeysYet')"
               :description="t('keys.createFirstKey')"
               :action-text="t('keys.createKey')"
@@ -338,6 +359,7 @@
 
       <template #pagination>
         <InfiniteListSentinel
+          v-if="!(appearance && listError && !apiKeys.length)"
           :loading="loading || loadingMore || refreshing"
           :error="listError"
           :has-more="hasMoreKeys"
@@ -1115,18 +1137,27 @@ import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import { useKeyWorkspaceCopy } from '@/components/keys/keyWorkspaceCopy'
+import KeyWorkbench from '@/components/keys/KeyWorkbench.vue'
+import { keyWorkbenchText, type KeyWorkbenchRow } from '@/components/keys/keyWorkbenchTypes'
+import ConsoleAppearanceEntry from '@/components/layout/ConsoleAppearanceEntry.vue'
+import ActivityIsland from '@/design/console/ActivityIsland.vue'
+import { useConsoleDirection } from '@/design/console/appearance'
+import { useDebounceFn } from '@vueuse/core'
 	import { useAppStore } from '@/stores/app'
 	import { useClipboard } from '@/composables/useClipboard'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useTableColumns } from '@/composables/useTableColumns'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const sortToolbarTarget = ref<HTMLElement | null>(null)
 const kc = useKeyConnectionCopy()
 const kw = useKeyWorkspaceCopy()
 const route = useRoute()
 const router = useRouter()
+const appearance = useConsoleDirection(route)
+const fullManagement = ref(false)
+const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -1651,6 +1682,66 @@ const loadMoreKeys = () => updateKeyList(appendKeys)
 const retryKeys = () => updateKeyList(retryKeyPage)
 watch(listError, error => { if (error) appStore.showError(t('keys.failedToLoad')) })
 
+const workbenchRows = computed<KeyWorkbenchRow[]>(() => apiKeys.value.map(key => ({
+  id: key.id,
+  name: key.name,
+  maskedKey: maskApiKey(key.key),
+  quotaUsed: key.quota_used,
+  quotaLimit: key.quota,
+  groupName: key.group?.name || t('keys.noGroup'),
+  statusLabel: t(`keys.status.${key.status}`),
+  active: key.status === 'active',
+  busy: busyKeyIds.value.has(key.id),
+  usageLabel: formatUsageCost(key.id, 'today_actual_cost'),
+  expiryLabel: key.expires_at ? formatDateTime(key.expires_at) : t('keys.noExpiration'),
+})))
+const hasWorkbenchFilters = computed(() => Boolean(filterSearch.value || filterStatus.value || filterGroupId.value !== ''))
+const activityKind = computed(() => {
+  if (listError.value) return 'warning'
+  if (loading.value || loadingMore.value || refreshing.value) return 'working'
+  return 'idle'
+})
+const activityLabel = computed(() => {
+  const copy = workbenchCopy.value
+  if (listError.value) return copy.error
+  if (activityKind.value === 'working') return copy.loading
+  return selectedIds.value.length ? copy.selected(selectedIds.value.length) : copy.loaded(apiKeys.value.length)
+})
+const activityDetail = computed(() => {
+  if (listError.value) return apiKeys.value.length ? workbenchCopy.value.partialError : undefined
+  if (activityKind.value === 'working') return undefined
+  return workbenchCopy.value.activeCount(workbenchRows.value.filter(key => key.active).length)
+})
+
+const applyWorkbenchSearch = useDebounceFn((value: string) => {
+  if (!disposed && filterSearch.value === value) onFilterChange()
+}, 300)
+function updateWorkbenchSearch(value: string) {
+  filterSearch.value = value
+  void applyWorkbenchSearch(value)
+}
+function clearWorkbenchFilters() {
+  filterSearch.value = ''
+  filterGroupId.value = ''
+  filterStatus.value = ''
+  onFilterChange()
+}
+function toggleWorkbenchSelection(id: number) {
+  const ids = selectedIds.value
+  handleSelectionChange(ids.includes(id) ? ids.filter(selected => selected !== id) : [...ids, id])
+}
+function onWorkbenchAction(action: 'connect' | 'edit' | 'usage', id: number) {
+  const key = apiKeys.value.find(item => item.id === id)
+  if (!key) return
+  if (action === 'usage') {
+    void viewKeyRequests(key)
+    return
+  }
+  if (busyKeyIds.value.has(id)) return
+  if (action === 'edit') editKey(key)
+  else if (key.status === 'active') openConnection(key)
+}
+
 const groupPricingLoading = ref(false)
 let groupPricingGeneration = 0
 
@@ -1739,7 +1830,7 @@ const createFromConnection = () => {
   closeConnection()
   showCreateModal.value = true
 }
-const viewKeyRequests = (key: ApiKey) => router.push({ path: '/usage', query: { view: 'records', api_key_id: String(key.id) } })
+const viewKeyRequests = (key: ApiKey) => router.push({ path: '/usage', query: { view: 'records', api_key_id: String(key.id), ...(appearance.value === 'prism' ? { appearance: 'prism' } : {}) } })
 let connectionRouteRequest = 0
 const applyConnectionRoute = async () => {
   const request = ++connectionRouteRequest

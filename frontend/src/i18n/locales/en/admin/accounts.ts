@@ -1,6 +1,10 @@
 export default {
 
     accounts: {
+    directory: {
+      label: 'Account directory', back: 'Back to directory', table: 'Full management', filters: 'More filters', activity: 'List activity',
+      total: '{count} matching accounts', noMatch: 'No accounts match these filters', clear: 'Clear filters'
+    },
     weeklyQuota: {
       "title": "OpenAI weekly remaining",
       "loading": "Loading weekly allowance…",

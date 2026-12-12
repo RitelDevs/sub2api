@@ -42,7 +42,7 @@ func (l *imageConcurrencyLimiter) acquire(ctx context.Context, enabled bool, lim
 		maxWaiting = 0
 	}
 	for {
-		release, acquired, waitRelease, notify := l.tryAcquireLocked(enabled, limit, wait, maxWaiting)
+		release, acquired, waitRelease, notify := l.tryAcquireLocked(ctx, enabled, limit, wait, maxWaiting)
 		if acquired {
 			return release, acquired
 		}
@@ -61,10 +61,13 @@ func (l *imageConcurrencyLimiter) acquire(ctx context.Context, enabled bool, lim
 	}
 }
 
-func (l *imageConcurrencyLimiter) tryAcquireLocked(enabled bool, limit int, wait bool, maxWaiting int) (func(), bool, func(), <-chan struct{}) {
+func (l *imageConcurrencyLimiter) tryAcquireLocked(ctx context.Context, enabled bool, limit int, wait bool, maxWaiting int) (func(), bool, func(), <-chan struct{}) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	if ctx.Err() != nil {
+		return nil, false, nil, nil
+	}
 	if l.notify == nil {
 		l.notify = make(chan struct{})
 	}

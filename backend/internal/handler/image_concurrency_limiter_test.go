@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -23,6 +24,95 @@ func TestImageConcurrencyLimiter_DefaultDisabledAllowsRequests(t *testing.T) {
 
 	require.True(t, acquired)
 	require.Nil(t, release)
+}
+
+func TestImageConcurrencyLimiter_DoneRequestsCannotTakeFreeSlot(t *testing.T) {
+	limiter := &imageConcurrencyLimiter{}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, stop := context.WithTimeout(context.Background(), -time.Second)
+	defer stop()
+	for _, request := range []context.Context{canceled, expired} {
+		for _, wait := range []bool{false, true} {
+			release, acquired := limiter.Acquire(request, true, 1, wait, time.Second, 1)
+			require.False(t, acquired, "wait=%t, cause=%v", wait, request.Err())
+			require.Nil(t, release)
+		}
+	}
+	require.Zero(t, limiter.active)
+	require.Zero(t, limiter.waiting)
+	release, acquired := limiter.TryAcquire(true, 1)
+	require.True(t, acquired)
+	release()
+}
+
+func TestOpenAIGatewayHandlerAcquireImageGenerationSlot_WaitOutcome(t *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		disconnect bool
+		committed  bool
+		deadline   time.Duration
+		status     int
+	}{
+		{name: "client disconnected", disconnect: true, status: statusClientClosedRequest},
+		{name: "client disconnected after headers", disconnect: true, committed: true, status: http.StatusOK},
+		{name: "request deadline", deadline: 100 * time.Millisecond, status: http.StatusServiceUnavailable},
+		{name: "queue timeout", status: http.StatusTooManyRequests},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				limiter := &imageConcurrencyLimiter{}
+				release, acquired := limiter.TryAcquire(true, 1)
+				require.True(t, acquired)
+				defer release()
+				handler := &OpenAIGatewayHandler{
+					cfg: &config.Config{Gateway: config.GatewayConfig{ImageConcurrency: config.ImageConcurrencyConfig{
+						Enabled:               true,
+						MaxConcurrentRequests: 1,
+						OverflowMode:          config.ImageConcurrencyOverflowModeWait,
+						WaitTimeoutSeconds:    1,
+					}}},
+					imageLimiter: limiter,
+				}
+				request, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if scenario.deadline > 0 {
+					var stop context.CancelFunc
+					request, stop = context.WithTimeout(request, scenario.deadline)
+					defer stop()
+				}
+				recorder := httptest.NewRecorder()
+				client, _ := gin.CreateTestContext(recorder)
+				client.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil).WithContext(request)
+				if scenario.committed {
+					client.Writer.WriteHeaderNow()
+				}
+				done := make(chan struct{})
+				var queuedRelease func()
+				var admitted bool
+				go func() {
+					queuedRelease, admitted = handler.acquireImageGenerationSlot(client, scenario.committed)
+					close(done)
+				}()
+				synctest.Wait()
+				require.Equal(t, 1, limiter.waiting)
+				if scenario.disconnect {
+					cancel()
+				}
+				<-done
+				require.False(t, admitted)
+				require.Nil(t, queuedRelease)
+				require.Zero(t, limiter.waiting)
+				require.Equal(t, 1, limiter.active)
+				require.Equal(t, scenario.status, client.Writer.Status())
+				if scenario.disconnect {
+					require.Empty(t, recorder.Body.String())
+				} else if scenario.status == http.StatusTooManyRequests {
+					require.Equal(t, gatewayConcurrencyLimitCode, gjson.GetBytes(recorder.Body.Bytes(), "error.code").String())
+				}
+			})
+		})
+	}
 }
 
 func TestImageConcurrencyLimiter_RejectsWhenLimitReachedAndAllowsAfterRelease(t *testing.T) {

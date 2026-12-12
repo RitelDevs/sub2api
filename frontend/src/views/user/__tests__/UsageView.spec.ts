@@ -566,6 +566,7 @@ describe('user UsageView', () => {
     await router.isReady()
     const wrapper=mountUsageView(router); await flushPromises()
     expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
+    await vi.dynamicImportSettled()
     expect(wrapper.findComponent({name: 'EndpointDistributionChart'}).exists()).toBe(false)
     expect(wrapper.findComponent(ModelDistributionChart).attributes('collapsed-rows')).toBe('6')
     expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({api_key_id:1}), undefined, signalConfig)

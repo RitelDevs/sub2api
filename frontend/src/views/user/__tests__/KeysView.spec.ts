@@ -2125,6 +2125,27 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
+    it('reuses unchanged directory rows when another page or a delayed amount arrives', async () => {
+      routeState.query = { appearance: 'prism' }
+      setKeys(createApiKey())
+      const late = deferred<{ stats: Record<string, unknown> }>()
+      getDashboardApiKeysUsage.mockReturnValueOnce(late.promise)
+      const wrapper = await mountView()
+      const directory = wrapper.getComponent({ name: 'KeyWorkbench' })
+      const first = directory.props('rows')[0]
+      expect(first.usagePending).toBe(true)
+      setKeys({ ...createApiKey(), id: 2, name: 'second' })
+      await wrapper.get('.kw-list-foot button').trigger('click')
+      await flushPromises()
+      const appended = directory.props('rows')
+      expect(appended[0]).toBe(first)
+      late.resolve({ stats: { 1: { api_key_id: 1, today_actual_cost: 1.25, total_actual_cost: 2 } } })
+      await flushPromises()
+      expect(directory.props('rows')).toBe(appended)
+      expect(first.usagePending).toBe(false)
+      expect(wrapper.get('.kw-amount').text()).toBe('$1.2500')
+    })
+
     it('retries a failed Spectrum page without cancelling another page or fetching the list again', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       routeState.query = { appearance: 'prism' }

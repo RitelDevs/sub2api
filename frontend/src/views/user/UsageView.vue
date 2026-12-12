@@ -121,17 +121,24 @@
         {{ analyticsErrors.has('stats') ? t('usage.statsUnavailable') : t('common.loading') }}
       </p>
 
-      <details v-if="prismAnalysis && usageStats && !statsLoading" class="usage-prism-groups" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
+      <details v-if="prismAnalysis && usageStats && !statsLoading" class="usage-prism-groups" :open="prismDetailsOpen" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
         <template v-if="prismDetailsOpen"><UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
-          <GroupDistributionChart v-if="groupStats.length && !chartsLoading" v-model:metric="groupDistributionMetric" :group-stats="groupStats" :show-metric-toggle="true" :enable-breakdown="false" :show-account-cost="false" :start-date="startDate" :end-date="endDate" />
+          <component :is="charts.GroupDistributionChart" v-if="charts && groupStats.length && !chartsLoading" v-model:metric="groupDistributionMetric" :group-stats="groupStats" :show-metric-toggle="true" :enable-breakdown="false" :show-account-cost="false" :start-date="startDate" :end-date="endDate" />
         </template>
       </details>
-      <div v-if="!isPrism && usageView === 'analysis'" class="space-y-4">
-        <section v-if="usageView === 'analysis'" class="usage-trend">
-          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+      <div v-if="needsCharts && !charts" class="usage-chart-status flex items-center gap-3 py-5">
+        <template v-if="chartsFailed && !chartRetry">
+          <span role="alert">{{ t('dashboard.chartsLoadError') }}</span>
+          <button type="button" class="btn btn-secondary" @click="reloadCharts">{{ t('common.refresh') }}</button>
+        </template>
+        <span v-else role="status">{{ t('common.loading') }}</span>
+      </div>
+      <div v-if="!isPrism && usageView === 'analysis' && charts" class="space-y-4">
+        <section class="usage-trend">
+          <component :is="charts.TokenUsageTrend" :trend-data="trendData" :loading="chartsLoading" />
         </section>
-        <div v-if="usageView === 'analysis'" class="usage-breakdowns">
-          <ModelDistributionChart
+        <div class="usage-breakdowns">
+          <component :is="charts.ModelDistributionChart"
             v-model:metric="modelDistributionMetric"
             :model-stats="requestedModelStats"
             :collapsed-rows="6"
@@ -143,7 +150,7 @@
             :start-date="startDate"
             :end-date="endDate"
           />
-          <GroupDistributionChart
+          <component :is="charts.GroupDistributionChart"
             v-model:metric="groupDistributionMetric"
             :group-stats="groupStats"
             :loading="chartsLoading"
@@ -254,7 +261,7 @@ const fieldLabelScope = useFieldLabelId()
 
 import AppHeading from '@/components/common/AppHeading.vue'
 import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange } from '@/utils/dateRange'
-import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, watch, inject } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { prismUsageText, usagePresets, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
@@ -278,9 +285,6 @@ import { usageCharge } from '@/components/user/dashboard/overviewRequests'
 import UsageApiGuide from '@/components/usage/UsageApiGuide.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
-import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'
-import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import { useTableColumns } from '@/composables/useTableColumns'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
@@ -341,6 +345,59 @@ const analyticsRequests = shallowReactive(new Map<AnalyticsSection, AbortControl
 const chartsLoading = computed(() => analyticsRequests.has('trend'))
 const statsLoading = computed(() => analyticsRequests.has('stats'))
 const modelStatsLoading = computed(() => analyticsRequests.has('models'))
+// Spectrum draws the main chart itself. Chart.js is only needed for classic analysis or an expanded group chart.
+const charts = shallowRef<typeof import('./usageCharts')>()
+const chartsFailed = ref(false)
+const chartRetry = shallowRef<AbortController>()
+let chartsLoadingModule = false
+const failedPreloads = new Set<string>()
+let failedBatch: Set<Element> | undefined
+const needsCharts = computed(() => usageView.value === 'analysis' && (
+  !isPrism.value || (prismDetailsOpen.value && !!usageStats.value && !chartsLoading.value && groupStats.value.length > 0)
+))
+function rememberFailure(event: Event) {
+  const link = event.target
+  if (!(link instanceof HTMLLinkElement) || link.rel !== 'modulepreload') return
+  if (failedBatch && !failedBatch.has(link)) return
+  const url = new URL(link.href)
+  if (url.origin === location.origin && url.pathname.startsWith('/assets/')) failedPreloads.add(url.href)
+}
+function stopTrackingPreloads() {
+  document.removeEventListener('error', rememberFailure, true)
+  failedBatch = undefined
+}
+watch(needsCharts, async visible => {
+  // The module import continues while the disclosure is closed. Share its result across toggles.
+  if (!visible || charts.value || chartsLoadingModule || chartsFailed.value) return
+  chartsLoadingModule = true
+  document.addEventListener('error', rememberFailure, true)
+  try {
+    charts.value = await import('./usageCharts')
+    stopTrackingPreloads()
+  } catch {
+    // WebKit can reject import() before the failed link dispatches its error.
+    // Keep listening for this batch, excluding links added by later navigation.
+    failedBatch = new Set(document.querySelectorAll('link[rel="modulepreload"]'))
+    chartsFailed.value = true
+  } finally {
+    chartsLoadingModule = false
+  }
+})
+function cancelChartRetry() {
+  chartRetry.value?.abort()
+  chartRetry.value = undefined
+}
+watch([needsCharts, () => route?.fullPath], cancelChartRetry, { flush: 'sync' })
+async function reloadCharts() {
+  // WebKit can reuse a failed module preload even after a reload. Revalidate just those assets first.
+  stopTrackingPreloads()
+  const controller = new AbortController()
+  chartRetry.value = controller
+  const timeout = setTimeout(() => controller.abort(), 5000)
+  await Promise.allSettled([...failedPreloads].map(url => fetch(url, { cache: 'reload', signal: controller.signal })))
+  clearTimeout(timeout)
+  if (chartRetry.value === controller) window.location.reload()
+}
 const exporting = ref(false)
 const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, notice: '' })
 let exportAbortController: AbortController | null = null
@@ -1125,6 +1182,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  cancelChartRetry()
+  stopTrackingPreloads()
   cancelFilterOptions()
   exportAbortController?.abort()
   ++detailReqSeq

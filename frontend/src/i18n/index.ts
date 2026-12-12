@@ -11,6 +11,7 @@ const DEFAULT_LOCALE: LocaleCode = 'en'
 
 const scopeLoaders: Record<LocaleScope, Record<LocaleCode, () => Promise<{ default: LocaleMessages }>>> = {
   core: { en: () => import('./locales/en/core'), zh: () => import('./locales/zh/core'), 'zh-Hant-HK': () => import('./locales/zh-Hant-HK/core') },
+  personal: { en: () => import('./locales/en/personal'), zh: () => import('./locales/zh/personal'), 'zh-Hant-HK': () => import('./locales/zh-Hant-HK/personal') },
   console: { en: () => import('./locales/en/console'), zh: () => import('./locales/zh/console'), 'zh-Hant-HK': () => import('./locales/zh-Hant-HK/console') },
   admin: { en: () => import('./locales/en/adminLazy'), zh: () => import('./locales/zh/adminLazy'), 'zh-Hant-HK': () => import('./locales/zh-Hant-HK/adminLazy') }
 }

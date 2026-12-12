@@ -1,6 +1,6 @@
 // Adapted from kiss-kedaya/sub2api 672e62f2af972cd9aba3d645be4dd0aa8f72f729.
 // This SPA has no Nuxt runtime or subsite scopes.
-export type LocaleScope = 'core' | 'console' | 'admin'
+export type LocaleScope = 'core' | 'personal' | 'console' | 'admin'
 type LocaleCode = 'en' | 'zh' | 'zh-Hant-HK'
 
 const PUBLIC_CORE_PATHS = new Set([
@@ -10,8 +10,11 @@ const PUBLIC_CORE_PATHS = new Set([
   '/terms', '/privacy'
 ])
 
+const PERSONAL_PATHS = new Set(['/dashboard', '/keys', '/usage'])
+
 export function resolveRouteLocaleScopes(path: string, authenticated: boolean, administrator: boolean): LocaleScope[] {
   if (authenticated && administrator) return ['core', 'console', 'admin']
+  if (PERSONAL_PATHS.has(path)) return ['core', 'personal']
   // Unknown/new routes default to the console catalogue, preserving future pages.
   if (authenticated || !PUBLIC_CORE_PATHS.has(path)) return ['core', 'console']
   return ['core']
@@ -22,7 +25,8 @@ export function createLocaleScopeLoader(load: (locale: LocaleCode, scope: Locale
     loadedScopes: new Map<LocaleCode, Set<LocaleScope>>(),
     inflight: new Map<string, Promise<void>>()
   }
-  const active = new Set<LocaleScope>(['core'])
+  let active = new Set<LocaleScope>(['core'])
+  let pending: Set<LocaleScope> | undefined
 
   // Port of loadSingleScope from the source commit. The callback replaces
   // Nuxt's request-local composer and module table; caching/retry stays intact.
@@ -56,19 +60,29 @@ export function createLocaleScopeLoader(load: (locale: LocaleCode, scope: Locale
     }
   }
 
+  function switchingScopes() {
+    return pending ? new Set([...active, ...pending]) : active
+  }
+
   async function ensureActive(locale: LocaleCode): Promise<void> {
-    // A navigation may add a scope while another language is loading. Do not
-    // activate that language until the newly mounted page's messages are ready.
+    // A locale change can overlap the next route's navigation guard.
     do {
-      await Promise.all([...active].map(scope => loadSingleScope(locale, scope)))
-    } while ([...active].some(scope => !state.loadedScopes.get(locale)?.has(scope)))
+      await Promise.all([...switchingScopes()].map(scope => loadSingleScope(locale, scope)))
+    } while ([...switchingScopes()].some(scope => !state.loadedScopes.get(locale)?.has(scope)))
   }
 
   return {
     ensureActive,
     async ensure(locale: LocaleCode, scopes: LocaleScope[]) {
-      scopes.forEach(scope => active.add(scope))
-      await ensureActive(locale)
+      const required = new Set<LocaleScope>(['core', ...scopes])
+      pending = required
+      try {
+        // A superseded navigation can finish last. Keep its messages cached only.
+        await Promise.all([...required].map(scope => loadSingleScope(locale, scope)))
+        if (pending === required) active = required
+      } finally {
+        if (pending === required) pending = undefined
+      }
     }
   }
 }

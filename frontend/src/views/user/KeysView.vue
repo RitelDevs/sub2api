@@ -1758,20 +1758,31 @@ const loadMoreKeys = () => updateKeyList(appendKeys)
 const retryKeys = () => updateKeyList(retryKeyPage)
 watch(listError, error => { if (error) appStore.showError(t('keys.failedToLoad')) })
 
-const workbenchRows = computed<KeyWorkbenchRow[]>(() => apiKeys.value.map(key => ({
-  id: key.id,
-  name: key.name,
-  maskedKey: maskApiKey(key.key),
-  quotaUsed: key.quota_used,
-  quotaLimit: key.quota,
-  groupName: key.group?.name || t('keys.noGroup'),
-  statusLabel: t(`keys.status.${key.status}`),
-  active: key.status === 'active',
-  busy: busyKeyIds.value.has(key.id),
-  usagePending: pendingUsage.value.has(key.id),
-  usageLabel: formatUsageCost(key.id, 'today_actual_cost'),
-  expiryLabel: key.expires_at ? formatDateTime(key.expires_at) : t('keys.noExpiration'),
-})))
+// Keep directory rows stable across appends. Only mounted rows and the selected
+// detail read their live amounts, status and translated fields.
+const directoryRows = new WeakMap<ApiKey, KeyWorkbenchRow>()
+function directoryRow(key: ApiKey): KeyWorkbenchRow {
+  const cached = directoryRows.get(key)
+  if (cached) return cached
+  const amount = computed(() => formatUsageCost(key.id, 'today_actual_cost'))
+  const row: KeyWorkbenchRow = {
+    id: key.id,
+    name: key.name,
+    maskedKey: maskApiKey(key.key),
+    get quotaUsed() { return key.quota_used },
+    get quotaLimit() { return key.quota },
+    get groupName() { return key.group?.name || t('keys.noGroup') },
+    get statusLabel() { return t(`keys.status.${key.status}`) },
+    get active() { return key.status === 'active' },
+    get busy() { return busyKeyIds.value.has(key.id) },
+    get usagePending() { return pendingUsage.value.has(key.id) },
+    get usageLabel() { return amount.value },
+    get expiryLabel() { return key.expires_at ? formatDateTime(key.expires_at) : t('keys.noExpiration') },
+  }
+  directoryRows.set(key, row)
+  return row
+}
+const workbenchRows = computed(() => apiKeys.value.map(directoryRow))
 const hasWorkbenchFilters = computed(() => Boolean(filterSearch.value || filterStatus.value || filterGroupId.value !== ''))
 const activityKind = computed(() => {
   if (listError.value) return 'warning'

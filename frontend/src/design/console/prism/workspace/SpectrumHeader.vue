@@ -111,11 +111,20 @@ onBeforeUnmount(() => {
   margin: auto;
   padding: 8px 14px;
   border-radius: 17px;
-  background: color-mix(in srgb, var(--surface-2) 77%, transparent);
+  background: var(--surface-2);
   backdrop-filter: blur(24px) saturate(140%);
   -webkit-backdrop-filter: blur(24px) saturate(140%);
   box-shadow: inset 0 0 0 1px var(--border), inset 0 1px 0 var(--specular-color), 0 6px 26px #0000000a;
   pointer-events: auto;
+}
+@supports (background: color-mix(in srgb, white, transparent)) {
+  /* WebKit may composite scrolling rows without blurring them. Keep the
+     translucent rim, but give the controls a denser reading surface. */
+  .spectrum-toolbar {
+    --rim: color-mix(in srgb, var(--surface-2) 77%, transparent);
+    --tint: color-mix(in srgb, var(--surface-2) 96%, transparent);
+    background: linear-gradient(var(--rim), var(--tint) 10px calc(100% - 10px), var(--rim));
+  }
 }
 .spectrum-identity, .spectrum-identity a, .spectrum-tools, .spectrum-tab {
   display: flex;

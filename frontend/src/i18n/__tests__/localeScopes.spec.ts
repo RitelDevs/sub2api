@@ -6,6 +6,10 @@ import enCore from '../locales/en/core'
 import zhCore from '../locales/zh/core'
 import enConsole from '../locales/en/console'
 import zhConsole from '../locales/zh/console'
+import enPersonal from '../locales/en/personal'
+import zhPersonal from '../locales/zh/personal'
+import hkPersonal from '../locales/zh-Hant-HK/personal'
+import hkConsole from '../locales/zh-Hant-HK/console'
 import enAdmin from '../locales/en/adminLazy'
 import zhAdmin from '../locales/zh/adminLazy'
 
@@ -19,10 +23,27 @@ function leaves(value: Record<string, unknown>, prefix = ''): [string, unknown][
 describe('locale scope loading', () => {
   it('keeps public boot small and covers new customer routes, observers and administrator shells', () => {
     expect(resolveRouteLocaleScopes('/login', false, false)).toEqual(['core'])
-    for (const path of ['/connect', '/billing', '/model-plaza', '/payment/result', '/usage']) {
+    for (const path of ['/connect', '/billing', '/model-plaza', '/payment/result', '/my-sites', '/qqbot/bind']) {
       expect(resolveRouteLocaleScopes(path, false, false)).toEqual(['core', 'console'])
     }
-    expect(resolveRouteLocaleScopes('/dashboard', true, true)).toEqual(['core', 'console', 'admin'])
+    for (const path of ['/dashboard', '/keys', '/usage']) {
+      expect(resolveRouteLocaleScopes(path, false, false)).toEqual(['core', 'personal'])
+      expect(resolveRouteLocaleScopes(path, true, false)).toEqual(['core', 'personal'])
+      expect(resolveRouteLocaleScopes(path, true, true)).toEqual(['core', 'console', 'admin'])
+    }
+  })
+
+  it('includes personal dialogs, search and filters in all languages without loading unrelated tools', () => {
+    for (const [personal, full] of [[enPersonal, enConsole], [zhPersonal, zhConsole], [hkPersonal, hkConsole]]) {
+      const labels = Object.fromEntries(leaves(personal))
+      const all = Object.fromEntries(leaves(full))
+      expect(Object.keys(labels).filter(key => labels[key] !== all[key])).toEqual([])
+      for (const key of ['admin.usage.group', 'admin.groups.failedToLoad', 'usage.errors.http200StreamFailure', 'keys.title', 'apiKeyModelPolicy.title', 'mcp.title', 'securityRecords.title']) {
+        expect(labels[key], key).toBeTruthy()
+      }
+      expect(personal).not.toHaveProperty('subsiteAdmin')
+      expect(personal).not.toHaveProperty('qqbot')
+    }
   })
 
   it('preserves every catalogue leaf and all existing public/shared translations in both languages', () => {
@@ -46,6 +67,38 @@ describe('locale scope loading', () => {
     await loader.ensure('en', ['core'])
     await loader.ensure('en', ['core'])
     expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a failed destination out of subsequent personal navigation and language switches', async () => {
+    const load = vi.fn(async (_locale, scope) => {
+      if (scope === 'console') throw new Error('Offline')
+    })
+    const loader = createLocaleScopeLoader(load)
+    await loader.ensure('zh', ['core', 'personal'])
+    await expect(loader.ensure('zh', ['core', 'console'])).rejects.toThrow('Offline')
+    await loader.ensure('zh', ['core', 'personal'])
+    await loader.ensureActive('en')
+    expect(load).toHaveBeenCalledWith('en', 'personal')
+    expect(load.mock.calls.filter(([, scope]) => scope === 'console')).toHaveLength(1)
+  })
+
+  it('does not block a personal page on a slow destination when switching languages', async () => {
+    let finish!: () => void
+    const load = vi.fn(async (locale, scope) => {
+      if (locale === 'en' && scope === 'console') await new Promise<void>(resolve => { finish = resolve })
+    })
+    const loader = createLocaleScopeLoader(load)
+    await loader.ensure('en', ['core', 'personal'])
+    const destination = loader.ensure('en', ['core', 'console'])
+    await loader.ensureActive('zh')
+    expect(load).toHaveBeenCalledWith('zh', 'console')
+    expect(load).toHaveBeenCalledWith('zh', 'personal')
+    await loader.ensure('en', ['core', 'personal'])
+    finish()
+    await destination
+    await loader.ensureActive('zh-Hant-HK')
+    expect(load).toHaveBeenCalledWith('zh-Hant-HK', 'personal')
+    expect(load).not.toHaveBeenCalledWith('zh-Hant-HK', 'console')
   })
 
   it('finishes scopes added by navigation while a language switch is pending', async () => {

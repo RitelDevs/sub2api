@@ -7,6 +7,9 @@
   background: transparent;
   pointer-events: none;
 }
+/* The fixed backdrop clips the scrollbar gutter. Keep its grid stable when
+   navigating between pages with and without a vertical scrollbar. */
+.app-sky > .prism-skyline.ag-v2-stage { width: 100vw; }
 .prism-skyline > .ag-v2-ripple-backdrop { inset: 0; }
 .prism-skyline.ag-v2-stage[data-theme='dark'] { --ag-v2-ripple-ink: rgb(205, 211, 228); }
 .prism-skyline.ag-v2-stage[data-theme='dark'][data-palette='warm'] { --ag-v2-ripple-ink: rgb(229, 219, 202); }

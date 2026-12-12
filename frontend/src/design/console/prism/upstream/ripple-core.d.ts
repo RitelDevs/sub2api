@@ -20,6 +20,7 @@ export interface GlyphPalette {
 }
 export interface GlyphField {
   mode: string
+  resize(columns: number, rows: number, waves: WaveField): boolean
   draw(time: number, palette: GlyphPalette, still: boolean): void
   needsDraw(time: number, still: boolean): boolean
   busy(): boolean

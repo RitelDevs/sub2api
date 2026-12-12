@@ -264,8 +264,10 @@ function measure() {
     typeof CanvasRenderingContext2D === 'undefined' ? null : (canvas.value?.getContext('2d') ?? null)
   if (context && canvas.value) {
     const ratio = Math.min(window.devicePixelRatio || 1, 2)
-    canvas.value.width = Math.round(width * ratio)
-    canvas.value.height = Math.round(height * ratio)
+    const pixelWidth = Math.round(width * ratio)
+    const pixelHeight = Math.round(height * ratio)
+    if (canvas.value.width !== pixelWidth) canvas.value.width = pixelWidth
+    if (canvas.value.height !== pixelHeight) canvas.value.height = pixelHeight
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
     spectrum = context.createLinearGradient(0, 0, width, 0)
     colors.forEach((color, index) => spectrum.addColorStop(index / (colors.length - 1), color))

@@ -53,7 +53,9 @@
           <div class="kw-columns" aria-hidden="true">
             <span>{{ copy.name }}</span><span>{{ copy.group }}</span><span>{{ copy.spend }}</span><span>{{ copy.status }}</span>
           </div>
-          <DocumentRows as="ul" :items="rows" item-key="id" :estimate-height="76" class="kw-list">
+          <!-- Keep WebKit from clamping scroll while the virtual window replaces its rows. -->
+          <DocumentRows as="ul" :items="rows" item-key="id" :estimate-height="rowHeight" class="kw-list"
+            :style="usesFloatingConsole(direction) ? { minHeight: `${rows.length * rowHeight}px` } : undefined">
             <template #default="{ item }">
               <div class="kw-row" :class="{ 'kw-current': focused?.id === item.id }" @click="inspectRow($event, item.id)">
                 <label class="kw-select">
@@ -62,7 +64,7 @@
                 </label>
                 <button type="button" class="kw-identity" :aria-pressed="focused?.id === item.id"
                   :data-key-id="item.id" :aria-label="`${copy.details} · ${item.name}`" :aria-controls="`${uid}-detail`" @click="inspect(item.id)">
-                  <span class="kw-name">{{ item.name }}</span>
+                  <span class="kw-name" :title="item.name">{{ item.name }}</span>
                   <code>{{ item.maskedKey }}</code>
                 </button>
                 <span class="kw-row-group"><span class="sr-only">{{ copy.group }} </span>{{ item.groupName }}</span>
@@ -194,6 +196,8 @@ const modeButton = ref<HTMLButtonElement | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
 const inspectedId = ref<number | null>(null)
 const detailRequested = ref(false)
+const rowHeight = computed(() => usesFloatingConsole(props.direction) ? 72 : 76)
+let directoryScroll = 0
 const loadingPrism = computed(() => props.direction === 'prism' && props.loading && !props.rows.length)
 const focused = computed(() => props.rows.find(row => row.id === (props.activeId ?? inspectedId.value)) ?? props.rows[0])
 const prismScene = computed(() => props.direction === 'prism' ? usePrismPreferences().scene.value : null)
@@ -212,10 +216,18 @@ async function clearFilters() {
   searchInput.value?.focus()
 }
 
-function returnToDirectory() {
+async function returnToDirectory() {
   detailRequested.value = false
-  const currentRow = workbench.value?.querySelector<HTMLButtonElement>(`.kw-identity[data-key-id="${focused.value?.id}"]`)
-  const target = currentRow ?? searchInput.value
+  const id = focused.value?.id
+  const findRow = () => workbench.value?.querySelector<HTMLButtonElement>(`.kw-identity[data-key-id="${id}"]`)
+  await nextTick()
+  // The original button may have left the virtual window while reading details.
+  if (id === inspectedId.value && !findRow()) {
+    window.scrollTo({ top: directoryScroll, behavior: 'instant' })
+    await new Promise(requestAnimationFrame)
+    if (detailRequested.value || id !== focused.value?.id) return
+  }
+  const target = findRow() ?? searchInput.value
   target?.focus({ preventScroll: true })
   target?.scrollIntoView?.({ block: 'nearest' })
 }
@@ -226,12 +238,16 @@ function inspectRow(event: MouseEvent, id: number) {
 }
 
 async function inspect(id: number) {
+  directoryScroll = window.scrollY
   inspectedId.value = id
   detailRequested.value = true
   emit('inspect', id)
   await nextTick()
   detailTitle.value?.focus({ preventScroll: true })
-  if ((workbench.value?.clientWidth ?? 0) < 760) detailTitle.value?.scrollIntoView?.({ block: 'center' })
+  if ((workbench.value?.clientWidth ?? 0) < 760) {
+    await nextTick()
+    detailTitle.value?.scrollIntoView?.({ block: 'center', behavior: 'instant' })
+  }
 }
 </script>
 
@@ -337,6 +353,7 @@ async function inspect(id: number) {
 .key-workbench[data-floating] .kw-columns { border-block: 1px solid var(--key-rule); padding: .65rem .45rem; font-size: .77rem; }
 .key-workbench[data-floating] :is(.kw-columns > :nth-child(3), .kw-row-spend) { text-align: end; padding-inline-end: .5rem; }
 .key-workbench[data-floating] .kw-list { padding: 0; }
+.key-workbench[data-floating] .kw-name { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .key-workbench[data-floating] .kw-row { min-height: 72px; border: 0; border-bottom: 1px solid var(--console-line); border-radius: 0; padding: .5rem .45rem; }
 .key-workbench[data-floating] .kw-current { background: color-mix(in srgb, var(--console-selected) 70%, transparent); }
 .key-workbench[data-floating] .kw-state i { width: .35rem; height: .35rem; }
@@ -405,6 +422,7 @@ async function inspect(id: number) {
   .key-workbench[data-floating] .kw-row .kw-row-spend { padding-inline-end: 0; }
 }
 @container workbench (min-width: 760px) {
+  .key-workbench[data-presentation='prism'] .kw-detail { position: sticky; top: 112px; }
   .kw-return:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
 }
 @container workbench (max-width: 759px) {

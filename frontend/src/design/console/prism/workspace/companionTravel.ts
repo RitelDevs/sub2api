@@ -81,7 +81,8 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   let lastActivity = performance.now()
   let lastLayout = 0
   let pageChanged = false
-  let paused = false
+  let paused = document.hidden
+  let parked = false
   let width = document.documentElement.clientWidth
   let height = window.innerHeight
 
@@ -261,6 +262,14 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       booked.push(actor)
     }
     pageChanged = false
+    // A full viewport of rows can leave every actor sheltered. The rig can
+    // release its canvases and heartbeat until scrolling or layout frees a seat.
+    const needsParking = !grabbing && !booked.length
+    if (needsParking !== parked) {
+      parked = needsParking
+      rig.park(parked)
+      planNext()
+    }
   }
 
   function scheduleLayout() {
@@ -268,12 +277,14 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     else if (!paused) settle()
   }
   function settle() {
+    if (paused) return
     clearTimeout(settleTimer)
     settleTimer = window.setTimeout(layout, 155)
   }
   function navigate() {
     pageChanged = true
     lastActivity = performance.now()
+    if (paused) return
     rig.notify('activity')
     if (!measureFrame) measureFrame = requestAnimationFrame(layout)
     settle()
@@ -282,7 +293,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
 
   function planNext(delay = 1150 + Math.random() * 1280) {
     clearTimeout(idleTimer)
-    if (paused) return
+    if (paused || parked) return
     idleTimer = window.setTimeout(() => {
       const now = performance.now()
       if (now - lastActivity > 44000) {
@@ -330,6 +341,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   }
 
   function wake() {
+    if (paused || parked) return
     const now = performance.now()
     if (now - lastActivity > 20000) {
       rig.notify('activity')
@@ -411,7 +423,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   }
   function visibility() {
     paused = document.hidden
-    rig.park(paused)
+    rig.park(paused || parked)
     if (paused) {
       clearTimeout(idleTimer)
       clearTimeout(settleTimer)

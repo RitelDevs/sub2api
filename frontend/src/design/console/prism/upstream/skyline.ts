@@ -78,21 +78,28 @@ export function mountHorizon(
       frame = requestAnimationFrame(draw)
   }
 
-  function measure() {
+  function measure(resuming = false) {
     const rect = canvas.getBoundingClientRect()
     if (!rect.width || !rect.height || !active) return
-    columns = Math.max(16, Math.floor(rect.width / metrics.cellWidth))
-    rows = Math.max(8, Math.floor(rect.height / metrics.cellHeight))
-    if (field) field.dispose(true)
-    canvas.width = Math.round(columns * metrics.cellWidth)
-    canvas.height = Math.round(rows * metrics.cellHeight)
+    const nextColumns = Math.max(16, Math.floor(rect.width / metrics.cellWidth))
+    const nextRows = Math.max(8, Math.floor(rect.height / metrics.cellHeight))
+    const gridChanged = nextColumns !== columns || nextRows !== rows
     glow.resize(rect.width, rect.height, Math.min(devicePixelRatio || 1, 1.5))
-    waves = core.createWaveField(columns, rows)
-    field = core.createGlyphField(canvas, columns, rows, waves)
-    host.dataset.renderer = `${glow.mode}/${field.mode}`
-    if (!still) {
-      field.triggerTideSwell()
+    // ResizeObserver's first notification and restoring a tab can repeat the
+    // current size. Reuse the shader, glyph atlas and waves across those events.
+    if (!field || gridChanged) {
+      columns = nextColumns
+      rows = nextRows
+      canvas.width = Math.round(columns * metrics.cellWidth)
+      canvas.height = Math.round(rows * metrics.cellHeight)
+      waves = core.createWaveField(columns, rows)
+      if (!field?.resize(columns, rows, waves)) {
+        field?.dispose(true)
+        field = core.createGlyphField(canvas, columns, rows, waves)
+        host.dataset.renderer = `${glow.mode}/${field.mode}`
+      }
     }
+    if (!still && (gridChanged || resuming)) field.triggerTideSwell()
     const greeting = pointerArea
       .querySelector('[data-testid="home-greeting"], h1')
       ?.getBoundingClientRect()
@@ -162,7 +169,7 @@ export function mountHorizon(
     wake()
   }
 
-  const observer = new ResizeObserver(measure)
+  const observer = new ResizeObserver(() => measure())
   observer.observe(canvas)
   pointerArea.addEventListener('pointermove', pointer, { passive: true })
   pointerArea.addEventListener('pointerdown', pointer, { passive: true })
@@ -179,7 +186,7 @@ export function mountHorizon(
         frame = 0
         return
       }
-      if (!wasActive) measure()
+      if (!wasActive) measure(true)
       else refreshColors()
     },
     dispose() {

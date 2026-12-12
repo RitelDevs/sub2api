@@ -1,6 +1,8 @@
+import navigation from './navigation'
+
 export default {
  verification:{totpCode:'两步验证码（已启用时填写）'},
-  title: '团队协作',
+  title: navigation.teams.title,
   description: '共享团队钱包、团队 API 密钥、成员配额上限与用量归因统计',
   fallbackName: '团队 #{id}',
   actions: {

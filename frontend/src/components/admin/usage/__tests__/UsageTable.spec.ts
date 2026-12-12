@@ -30,6 +30,7 @@ import UsageTable from '../UsageTable.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import { freeFastCustomerCostFixture } from './fixtures/freeFastCustomerCost'
 import enDashboard from '@/i18n/locales/en/dashboard'
+import enPersonal from '@/i18n/locales/en/personal'
 import zhDashboard from '@/i18n/locales/zh/dashboard'
 import enTiming from '@/i18n/locales/en/requestTiming'
 import zhTiming from '@/i18n/locales/zh/requestTiming'
@@ -94,6 +95,7 @@ const messages: Record<string, string> = {
   'usage.latencyCacheRateHint': 'cache rate hint',
   'admin.usage.userDeletedBadge': 'Deleted',
   'usage.costDetails': 'Cost Breakdown',
+  'consoleFields.probePenaltyAdjustment': enPersonal.consoleFields.probePenaltyAdjustment,
   'admin.usage.inputCost': 'Input Cost',
   'admin.usage.outputCost': 'Output Cost',
   'admin.usage.cacheCreationCost': 'Cache Creation Cost',
@@ -1687,6 +1689,18 @@ describe('Free Fast screenshot arithmetic and history', () => {
     await nextTick()
     return wrapper
   }
+
+  it('renders the penalty adjustment using the personal catalogue in customer receipts', async () => {
+    const wrapper = await openCost({
+      ...freeFastCustomerCostFixture,
+      customer_cost_details: { ...freeFastCustomerCostFixture.customer_cost_details, probe_penalty: { adjustment: 0.3 } },
+    }, false)
+    try {
+      const line = wrapper.get('[data-testid="probe-penalty-adjustment"]').text()
+      expect(line).toContain(enPersonal.consoleFields.probePenaltyAdjustment)
+      expect(line).toContain('$0.30000000')
+    } finally { wrapper.unmount() }
+  })
 
   it.each([true, false])('preserves the exact pre-rate cache components, admin=%s', async (admin) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture }, admin)

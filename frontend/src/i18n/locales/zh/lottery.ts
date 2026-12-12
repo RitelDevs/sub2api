@@ -1,7 +1,9 @@
+import navigation from './navigation'
+
 export default {
   refreshWarning:
     '奖品已发放，账户信息暂未刷新，请刷新页面查看最新余额及订阅。',
-  title: '幸运抽奖',
+  title: navigation.lottery.title,
   invitation: '邀请好友，赢取机会',
   invitations: '邀请记录',
   invite_visit: '邀请访问',
@@ -63,11 +65,11 @@ export default {
   confirmDelete: '确认删除',
   deletePoolNote: '删除后奖池将不再显示，停止赠送和抽奖，未使用次数将无法使用。中奖记录及已发奖品保留。此操作无法撤销；如需保留次数继续抽奖，请仅关闭赠送开关。',
   deletePrizeNote: '删除后此奖品将不再参与抽奖，其余奖品概率会重新计算。历史中奖记录及已发奖品保留。此操作无法撤销。',
-  notifications: '通知',
-  notificationsWithDraws: '通知：有 {count} 次待抽奖',
-  pendingDraws: '待抽奖',
-  drawCount: '{count} 次',
-  pendingPool: '有 {count} 次抽奖机会',
+  notifications: navigation.lottery.notifications,
+  notificationsWithDraws: navigation.lottery.notificationsWithDraws,
+  pendingDraws: navigation.lottery.pendingDraws,
+  drawCount: navigation.lottery.drawCount,
+  pendingPool: navigation.lottery.pendingPool,
   pools: '奖池',
   prizes: '奖品',
   records: '抽奖记录',
@@ -95,7 +97,7 @@ export default {
   drawing: '抽奖中',
   retryDraw: '查询上次抽奖结果',
   result: '抽奖结果',
-  paused: '抽奖已暂停',
+  paused: navigation.lottery.paused,
   noTickets: '暂无可用次数',
   empty: '暂无开放的奖池',
   noPrizes: '暂无可用奖品',

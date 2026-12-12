@@ -1,7 +1,9 @@
+import ticketCreation from './ticketCreation'
+
 /** Support tickets (users open them, admins answer) */
 export default {
   supportTickets: {
-    title: 'Support Tickets',
+    ...ticketCreation,
     description: 'Open a ticket when something goes wrong; admins answer here.',
     adminDescription: 'Read and answer the tickets users open.',
     newTicket: 'New ticket',
@@ -33,22 +35,6 @@ export default {
     unread: 'New reply',
     newFromUser: 'New message from the user',
     messageCount: '{count} messages',
-    form: {
-      title: 'New ticket',
-      category: 'Category',
-      categoryPlaceholder: 'Choose a category',
-      subject: 'Title',
-      subjectPlaceholder: 'Describe the problem in one sentence',
-      body: 'Details',
-      bodyPlaceholder: 'What happened, when, which model and API key name you used, and the full error message. Upload screenshots to an image host and paste the link here.',
-      secretWarning: 'Never paste a full API key, a password or a verification code into a ticket.',
-      counter: '{count}/{max}',
-      submit: 'Submit',
-      submitting: 'Submitting…',
-      openCount: 'You have {count} unclosed tickets (up to {max}).',
-      openLimitReached: 'You already have {max} unclosed tickets. Close the solved ones before opening another.',
-      created: 'Ticket submitted',
-    },
     detail: {
       back: 'Back to the list',
       number: 'Ticket #{id}',
@@ -105,23 +91,6 @@ export default {
       copyEmail: 'Copy email',
       emailCopied: 'Email copied',
     },
-    errors: {
-      SUPPORT_TICKET_DISABLED: 'Support tickets are turned off',
-      SUPPORT_TICKET_NOT_FOUND: 'The ticket does not exist or was deleted',
-      SUPPORT_TICKET_CLOSED: 'The ticket is closed; reopen it first',
-      SUPPORT_TICKET_NOT_CLOSED: 'Only a closed ticket can be reopened',
-      SUPPORT_TICKET_TOO_MANY_OPEN: 'You can have at most {max} unclosed tickets; close the solved ones first',
-      SUPPORT_TICKET_TOO_FAST: 'Too fast: at most {max} messages a minute',
-      SUPPORT_TICKET_DAILY_LIMIT: 'At most {max} new tickets every 24 hours',
-      SUPPORT_TICKET_FULL: 'This ticket reached {max} messages; please open a new one',
-      SUPPORT_TICKET_TITLE_REQUIRED: 'Enter a title',
-      SUPPORT_TICKET_TITLE_TOO_LONG: 'The title is too long',
-      SUPPORT_TICKET_BODY_REQUIRED: 'Enter a message',
-      SUPPORT_TICKET_BODY_TOO_LONG: 'The message is too long',
-      SUPPORT_TICKET_CATEGORY_INVALID: 'Choose a category',
-      SUPPORT_TICKET_STATUS_INVALID: 'Invalid status',
-    },
     loadFailed: 'Failed to load tickets',
-    actionFailed: 'Action failed',
   },
 }

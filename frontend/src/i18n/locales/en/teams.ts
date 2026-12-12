@@ -1,6 +1,8 @@
+import navigation from './navigation'
+
 export default {
  verification:{totpCode:'Two-factor code (when enabled)'},
-  title: 'Teams',
+  title: navigation.teams.title,
   description: 'Collaborate with shared team wallets, API keys, member quotas, and usage attribution',
   fallbackName: 'Team #{id}',
   actions: {

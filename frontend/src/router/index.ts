@@ -1,7 +1,7 @@
 import { accountPageURL, accountSection, centralAccountEnabled } from '@/utils/accountConfig'
 import { resolveAffiliateReferralCode } from '@/utils/oauthAffiliate'
 import { centralLogin, consoleReturnPath, type RegistrationEntryField } from '@/utils/centralAccount'
-import { loadLocaleScopes } from '@/i18n'
+import { finishRouteLocale, prepareRouteLocale } from '@/i18n'
 import { resolveRouteLocaleScopes } from '@/i18n/scopes'
 import { settingsLocation } from '@/utils/settingsSearch'
 /**
@@ -1103,7 +1103,8 @@ router.beforeEach(async (to, _from, next) => {
 
   // Load translations before titles or component setup; console shared labels also
   // cover public payment/model pages. Existing chunk-error handling owns failures.
-  await loadLocaleScopes(resolveRouteLocaleScopes(to.path, authStore.isAuthenticated, authStore.isAdmin || authStore.isObserver))
+  if (to !== pendingNavigation) return next(false)
+  await prepareRouteLocale(resolveRouteLocaleScopes(to.path, authStore.isAuthenticated, authStore.isAdmin || authStore.isObserver))
 
   const appStore = useAppStore()
 
@@ -1330,6 +1331,7 @@ router.afterEach((to, _from, failure) => {
   const duplicate = isNavigationFailure(failure, NavigationFailureType.duplicated)
   if (to !== pendingNavigation && !duplicate) return
   pendingNavigation = undefined
+  finishRouteLocale(!failure)
   navigationLoading.endNavigation()
   if (!failure || duplicate) clearRouteLoadFailure()
   if (failure) return
@@ -1358,6 +1360,7 @@ router.onError((error, to) => {
   if (!isChunkLoadFailure(error)) console.error('Router error:', error)
   if (to !== pendingNavigation) return
   pendingNavigation = undefined
+  finishRouteLocale(false)
   navigationLoading.endNavigation()
   void reportRouteLoadFailure(error, to.fullPath)
 })

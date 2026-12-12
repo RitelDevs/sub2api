@@ -1,5 +1,7 @@
+import navigation from './navigation'
+
 export default {
-  title: '安全記錄', restricted: '當前模型請求權限受限', unrestricted: '當前未受模型請求限制',
+  title: navigation.securityRecords.title, restricted: '當前模型請求權限受限', unrestricted: '當前未受模型請求限制',
   loginUnaffected: '此處限制只針對模型 API 請求，不影響登錄和查看個人資料。',
   observation: '當前為觀察模式，僅記錄命中，不執行新增處罰。',
   reason: '原因 / 命中分類', until: '解除時間', session: '會話標識', count: '本周期命中次數',

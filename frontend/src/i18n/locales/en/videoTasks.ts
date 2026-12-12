@@ -1,6 +1,8 @@
+import navigation from './navigation'
+
 export default {
   keyID: 'Internal ID',
-  title: 'Video tasks', description: 'Track your video requests and view each generated output.',
+  title: navigation.videoTasks.title, description: 'Track your video requests and view each generated output.',
   historyHint: 'History includes tasks accepted after task history was enabled. Older tasks and unavailable fields may be missing.',
   taskID: 'Task ID', taskIDHint: 'Exact panel task ID', model: 'Model', status: 'Status', apiKey: 'API key', all: 'All', unnamedKey: 'Unnamed key',
   createdAfter: 'Created from (inclusive)', createdBefore: 'Created until (exclusive)', timezone: 'Dates and filters use {zone}.',

@@ -1,6 +1,8 @@
+import navigation from './navigation'
+
 export default {
   keyID: '內部 ID',
-  title: '視訊任務', description: '查看視訊請求的進度，并逐項播放、下載生成結果。',
+  title: navigation.videoTasks.title, description: '查看視訊請求的進度，并逐項播放、下載生成結果。',
   historyHint: '僅記錄任務歷史啟用后接受的任務。更早的任務及未提供的字段可能缺失。',
   taskID: '任務 ID', taskIDHint: '精確匹配面板任務 ID', model: '模型', status: '狀態', apiKey: 'API Key', all: '全部', unnamedKey: '未命名 Key',
   createdAfter: '建立起始時間（含）', createdBefore: '建立結束時間（不含）', timezone: '日期顯示和篩選使用 {zone} 時區。',

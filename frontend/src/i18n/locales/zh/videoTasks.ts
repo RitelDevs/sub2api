@@ -1,6 +1,8 @@
+import navigation from './navigation'
+
 export default {
   keyID: '内部 ID',
-  title: '视频任务', description: '查看视频请求的进度，并逐项播放、下载生成结果。',
+  title: navigation.videoTasks.title, description: '查看视频请求的进度，并逐项播放、下载生成结果。',
   historyHint: '仅记录任务历史启用后接受的任务。更早的任务及未提供的字段可能缺失。',
   taskID: '任务 ID', taskIDHint: '精确匹配面板任务 ID', model: '模型', status: '状态', apiKey: 'API Key', all: '全部', unnamedKey: '未命名 Key',
   createdAfter: '创建起始时间（含）', createdBefore: '创建结束时间（不含）', timezone: '日期显示和筛选使用 {zone} 时区。',

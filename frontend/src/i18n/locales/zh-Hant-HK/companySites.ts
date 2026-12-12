@@ -1,5 +1,7 @@
+import navigation from './navigation'
+
 export default {
-  "title": "白標分站",
+  "title": navigation.companySites.title,
   "description": "使用自己的品牌和域名經營分站，主站統一收款并結算差價。",
   "name": "分站名稱",
   "apply": "申請分站",

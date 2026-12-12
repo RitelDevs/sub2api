@@ -1,7 +1,9 @@
+import navigation from './navigation'
+
 export default {
   refreshWarning:
     'Your prize has been issued. Account information could not refresh; refresh the page to see the latest balance and subscriptions.',
-  title: 'Prize Draws',
+  title: navigation.lottery.title,
   invitation: 'Invite friends, earn chances',
   invitations: 'Invitations',
   invite_visit: 'Invite a visit',
@@ -63,11 +65,11 @@ export default {
   confirmDelete: 'Confirm deletion',
   deletePoolNote: 'The pool will be hidden and stop granting tickets and accepting draws. Unused tickets will become unusable. Award history and issued prizes are retained. This cannot be undone. To keep existing tickets usable, only turn off ticket grants instead.',
   deletePrizeNote: 'This prize will no longer participate in draws, and remaining prizes will have updated chances. Award history and issued prizes are retained. This cannot be undone.',
-  notifications: 'Notifications',
-  notificationsWithDraws: 'Notifications: {count} available draws',
-  pendingDraws: 'Available draws',
-  drawCount: '{count} draws',
-  pendingPool: '{count} draw opportunities available',
+  notifications: navigation.lottery.notifications,
+  notificationsWithDraws: navigation.lottery.notificationsWithDraws,
+  pendingDraws: navigation.lottery.pendingDraws,
+  drawCount: navigation.lottery.drawCount,
+  pendingPool: navigation.lottery.pendingPool,
   pools: 'Pools',
   prizes: 'Prizes',
   records: 'Draw History',
@@ -95,7 +97,7 @@ export default {
   drawing: 'Drawing',
   retryDraw: 'Recover last draw',
   result: 'Draw result',
-  paused: 'Draws paused',
+  paused: navigation.lottery.paused,
   noTickets: 'No draws available',
   empty: 'No pools are open yet',
   noPrizes: 'No prizes available',

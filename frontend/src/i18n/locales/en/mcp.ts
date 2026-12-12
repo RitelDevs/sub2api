@@ -1,5 +1,7 @@
+import navigation from './navigation'
+
 export default {
-  title: 'MCP Connection',
+  title: navigation.mcp.title,
   description: 'Connect an AI assistant with OAuth and manage its access to your account.',
   connectionTitle: 'Connect your AI assistant',
   connectionDescription: 'Use a client that supports remote MCP over Streamable HTTP and OAuth sign-in.',

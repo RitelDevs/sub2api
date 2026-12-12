@@ -1,5 +1,7 @@
+import navigation from './navigation'
+
 export default {
-  title: 'MCP 接入',
+  title: navigation.mcp.title,
   description: '通過 OAuth 連接 AI 助手，並管理它對你帳戶的訪問權限。',
   connectionTitle: '連接你的 AI 助手',
   connectionDescription: '請使用支持 Streamable HTTP 遠程 MCP 和 OAuth 登入的客戶端。',

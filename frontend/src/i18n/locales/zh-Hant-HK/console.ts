@@ -1,4 +1,19 @@
 import personal from './personal'
+import overview from './admin/overview'
+import resources from './admin/resources'
+import batchImage from './batchImage'
+import companySites from './companySites'
+import connections from './connections'
+import consoleInline from './consoleInline'
+import dashboard from './dashboard'
+import errorInsights from './errorInsights'
+import ipAudit from './ipAudit'
+import lottery from './lottery'
+import mcp from './mcp'
+import securityRecords from './securityRecords'
+import supportTickets from './supportTickets'
+import teams from './teams'
+import videoTasks from './videoTasks'
 import subsiteAdmin from './subsiteAdmin'
 import loadBalancer from './loadBalancer'
 import connectHub from './connectHub'
@@ -43,6 +58,19 @@ import autoConfig from './autoConfig'
 
 export default {
   ...personal,
+  ...dashboard,
+  ...supportTickets,
+  ...batchImage,
+  companySites,
+  connections,
+  consoleInline,
+  errorInsights,
+  ipAudit,
+  lottery,
+  mcp,
+  securityRecords,
+  teams,
+  videoTasks,
   subsiteAdmin,
   loadBalancer,
   connectHub,
@@ -82,6 +110,6 @@ export default {
   ...common,
   ...channelMonitorV2,
   ...channelMonitorV3,
-  admin: { ...personal.admin, ...channels },
+  admin: { ...overview, ...resources, ...channels },
   ...misc,
 }

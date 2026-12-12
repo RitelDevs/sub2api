@@ -64,6 +64,12 @@ export async function loadLocaleScopes(scopes: LocaleScope[], locale = getLocale
   await scopeLoader.ensure(locale, scopes)
 }
 
+export function prepareRouteLocale(scopes: LocaleScope[]): Promise<void> {
+  return scopeLoader.ensure(getLocale(), scopes, 'navigation')
+}
+
+export const finishRouteLocale = scopeLoader.finishNavigation
+
 // Preserve the full-catalogue API for isolated components and existing integrations.
 export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
   await loadLocaleScopes(['core', 'console', 'admin'], locale)
@@ -81,15 +87,14 @@ export async function setLocale(locale: string, signal?: AbortSignal): Promise<b
   if (!isLocaleCode(locale) || signal?.aborted) return false
 
   const selection = ++localeSelection
-  await scopeLoader.ensureActive(locale)
-  if (selection !== localeSelection || signal?.aborted) return false
-
   // 同步更新浏览器页签标题，使其跟随语言切换
   const { resolveRouteDocumentTitle } = await import('@/router/title')
   const { default: router } = await import('@/router')
   const { useAppStore } = await import('@/stores/app')
   const { useAuthStore } = await import('@/stores/auth')
   const { useAdminSettingsStore } = await import('@/stores/adminSettings')
+  if (selection !== localeSelection || signal?.aborted) return false
+  await scopeLoader.ensureActive(locale)
   // Shared downloads can finish after the menu closed or a newer choice won.
   // Commit language, preference and page title together only for a live choice.
   if (selection !== localeSelection || signal?.aborted) return false

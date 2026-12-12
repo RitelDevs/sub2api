@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { createLocaleScopeLoader, resolveRouteLocaleScopes } from '../scopes'
 import en from '../locales/en'
 import zh from '../locales/zh'
+import hk from '../locales/zh-Hant-HK'
 import enCore from '../locales/en/core'
 import zhCore from '../locales/zh/core'
+import hkCore from '../locales/zh-Hant-HK/core'
 import enConsole from '../locales/en/console'
 import zhConsole from '../locales/zh/console'
 import enPersonal from '../locales/en/personal'
@@ -12,6 +14,7 @@ import hkPersonal from '../locales/zh-Hant-HK/personal'
 import hkConsole from '../locales/zh-Hant-HK/console'
 import enAdmin from '../locales/en/adminLazy'
 import zhAdmin from '../locales/zh/adminLazy'
+import hkAdmin from '../locales/zh-Hant-HK/adminLazy'
 
 function leaves(value: Record<string, unknown>, prefix = ''): [string, unknown][] {
   return Object.entries(value).flatMap(([key, child]) => {
@@ -34,20 +37,31 @@ describe('locale scope loading', () => {
   })
 
   it('includes personal dialogs, search and filters in all languages without loading unrelated tools', () => {
+    const expectedKeys = leaves(enPersonal).map(([key]) => key).sort()
     for (const [personal, full] of [[enPersonal, enConsole], [zhPersonal, zhConsole], [hkPersonal, hkConsole]]) {
       const labels = Object.fromEntries(leaves(personal))
       const all = Object.fromEntries(leaves(full))
+      expect(Object.keys(labels).sort()).toEqual(expectedKeys)
       expect(Object.keys(labels).filter(key => labels[key] !== all[key])).toEqual([])
-      for (const key of ['admin.usage.group', 'admin.groups.failedToLoad', 'usage.errors.http200StreamFailure', 'keys.title', 'apiKeyModelPolicy.title', 'mcp.title', 'securityRecords.title']) {
+      for (const key of [
+        'admin.usage.group', 'admin.groups.failedToLoad', 'admin.groups.rateLabel', 'admin.dashboard.tokenUsageTrend',
+        'usage.errors.http200StreamFailure', 'keys.title', 'apiKeyModelPolicy.title', 'ipAudit.keyRisk.ackConfirm',
+        'consoleFields.probePenaltyAdjustment', 'lottery.notificationsWithDraws', 'lottery.pendingPool',
+        'mcp.title', 'securityRecords.title', 'supportTickets.title', 'teams.title', 'videoTasks.title',
+        'supportTickets.form.subject', 'supportTickets.errors.SUPPORT_TICKET_TOO_MANY_OPEN', 'supportTickets.actionFailed',
+        'profile.title', 'availableChannels.title', 'modelPlaza.title', 'companySites.title',
+      ]) {
         expect(labels[key], key).toBeTruthy()
       }
-      expect(personal).not.toHaveProperty('subsiteAdmin')
-      expect(personal).not.toHaveProperty('qqbot')
+      for (const key of ['subsiteAdmin', 'qqbot', 'consoleInline', 'batchImage', 'admin.proxies', 'admin.users.roles', 'ipAudit.sources']) {
+        expect(full).toHaveProperty(key)
+        expect(personal).not.toHaveProperty(key)
+      }
     }
   })
 
-  it('preserves every catalogue leaf and all existing public/shared translations in both languages', () => {
-    for (const [full, core, consoleMessages, admin] of [[en, enCore, enConsole, enAdmin], [zh, zhCore, zhConsole, zhAdmin]]) {
+  it('preserves every catalogue leaf and all public and shared translations in every language', () => {
+    for (const [full, core, consoleMessages, admin] of [[en, enCore, enConsole, enAdmin], [zh, zhCore, zhConsole, zhAdmin], [hk, hkCore, hkConsole, hkAdmin]]) {
       const complete = Object.fromEntries(leaves(full))
       expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin)])).toEqual(complete)
       for (const [key, value] of leaves(core)) expect(complete[key], key).toEqual(value)
@@ -57,6 +71,21 @@ describe('locale scope loading', () => {
         expect(Object.fromEntries(leaves(consoleMessages))[key], key).toEqual(complete[key])
       }
     }
+  })
+
+  it.each([false, true])('keeps the displayed page translated until the router settles (success=%s)', async success => {
+    const load = vi.fn().mockResolvedValue(undefined)
+    const loader = createLocaleScopeLoader(load)
+    await loader.ensure('zh', ['console'])
+    await loader.ensure('zh', ['personal'], 'navigation')
+    await loader.ensureActive('en')
+    expect(load).toHaveBeenCalledWith('en', 'console')
+    expect(load).toHaveBeenCalledWith('en', 'personal')
+
+    loader.finishNavigation(success)
+    await loader.ensureActive('zh-Hant-HK')
+    expect(load).toHaveBeenCalledWith('zh-Hant-HK', success ? 'personal' : 'console')
+    expect(load).not.toHaveBeenCalledWith('zh-Hant-HK', success ? 'console' : 'personal')
   })
 
   it('coalesces concurrent requests and retries rejected chunks without marking them loaded', async () => {

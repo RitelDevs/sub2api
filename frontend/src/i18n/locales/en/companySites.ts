@@ -1,5 +1,7 @@
+import navigation from './navigation'
+
 export default {
-  "title": "White-label sites",
+  "title": navigation.companySites.title,
   "description": "Run a site with your brand and domain. The main site collects payments and settles your margin.",
   "name": "Site name",
   "apply": "Apply for a site",

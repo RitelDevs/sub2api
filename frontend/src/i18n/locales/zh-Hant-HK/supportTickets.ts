@@ -1,7 +1,9 @@
+import ticketCreation from './ticketCreation'
+
 /** 網站工單（用戶提交、管理員回覆） */
 export default {
   supportTickets: {
-    title: '網站工單',
+    ...ticketCreation,
     description: '遇到問題可以在這裏提交工單，管理員會在這裏回覆你。',
     adminDescription: '查看和回覆用戶提交的工單。',
     newTicket: '提交工單',
@@ -33,22 +35,6 @@ export default {
     unread: '有新回覆',
     newFromUser: '用戶有新訊息',
     messageCount: '{count} 條訊息',
-    form: {
-      title: '提交工單',
-      category: '分類',
-      categoryPlaceholder: '選擇分類',
-      subject: '標題',
-      subjectPlaceholder: '一句話說明遇到的問題',
-      body: '問題描述',
-      bodyPlaceholder: '寫清楚遇到的問題、出現的時間、用的模型和 API Key 名稱，以及完整的報錯內容。截圖可以先傳到圖牀，再把連結貼在這裏。',
-      secretWarning: '不要在工單裏填寫 API Key 原文、密碼或驗證碼。',
-      counter: '{count}/{max}',
-      submit: '提交',
-      submitting: '提交中…',
-      openCount: '你有 {count} 張未關閉的工單（最多 {max} 張）。',
-      openLimitReached: '未關閉的工單已達上限 {max} 張，請先關閉已解決的工單再提交。',
-      created: '工單已提交',
-    },
     detail: {
       back: '返回列表',
       number: '工單 #{id}',
@@ -105,23 +91,6 @@ export default {
       copyEmail: '複製電郵',
       emailCopied: '電郵已複製',
     },
-    errors: {
-      SUPPORT_TICKET_DISABLED: '網站工單沒有開啟',
-      SUPPORT_TICKET_NOT_FOUND: '工單不存在或已被刪除',
-      SUPPORT_TICKET_CLOSED: '工單已關閉，請先重新打開',
-      SUPPORT_TICKET_NOT_CLOSED: '只有已關閉的工單可以重新打開',
-      SUPPORT_TICKET_TOO_MANY_OPEN: '未關閉的工單最多 {max} 張，請先關閉已解決的工單',
-      SUPPORT_TICKET_TOO_FAST: '發送太快了，1 分鐘內最多發 {max} 條訊息',
-      SUPPORT_TICKET_DAILY_LIMIT: '24 小時內最多提交 {max} 張工單',
-      SUPPORT_TICKET_FULL: '這張工單的訊息已達 {max} 條上限，請提交新的工單',
-      SUPPORT_TICKET_TITLE_REQUIRED: '請填寫標題',
-      SUPPORT_TICKET_TITLE_TOO_LONG: '標題太長了',
-      SUPPORT_TICKET_BODY_REQUIRED: '請填寫內容',
-      SUPPORT_TICKET_BODY_TOO_LONG: '內容太長了',
-      SUPPORT_TICKET_CATEGORY_INVALID: '請選擇分類',
-      SUPPORT_TICKET_STATUS_INVALID: '狀態不正確',
-    },
     loadFailed: '載入工單失敗',
-    actionFailed: '操作失敗',
   },
 }

@@ -1,5 +1,7 @@
+import navigation from './navigation'
+
 export default {
-  title: 'Security records', restricted: 'Model requests are currently restricted', unrestricted: 'No active model request restriction',
+  title: navigation.securityRecords.title, restricted: 'Model requests are currently restricted', unrestricted: 'No active model request restriction',
   loginUnaffected: 'These restrictions apply to model API requests. Login and profile access remain available.',
   observation: 'Observation mode records findings without enforcing new penalties.',
   reason: 'Reason / matched categories', until: 'Expires at', session: 'Session reference', count: 'Findings in this window',

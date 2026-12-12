@@ -71,18 +71,25 @@ export function createLocaleScopeLoader(load: (locale: LocaleCode, scope: Locale
     } while ([...switchingScopes()].some(scope => !state.loadedScopes.get(locale)?.has(scope)))
   }
 
+  function finishNavigation(success: boolean) {
+    if (success && pending) active = pending
+    pending = undefined
+  }
+
   return {
     ensureActive,
-    async ensure(locale: LocaleCode, scopes: LocaleScope[]) {
+    finishNavigation,
+    async ensure(locale: LocaleCode, scopes: LocaleScope[], activate: 'loaded' | 'navigation' = 'loaded') {
       const required = new Set<LocaleScope>(['core', ...scopes])
       pending = required
       try {
-        // A superseded navigation can finish last. Keep its messages cached only.
         await Promise.all([...required].map(scope => loadSingleScope(locale, scope)))
-        if (pending === required) active = required
-      } finally {
-        if (pending === required) pending = undefined
+      } catch (error) {
+        if (pending === required) finishNavigation(false)
+        throw error
       }
+      // Route components can still fail or be cancelled after their translations load.
+      if (pending === required && activate === 'loaded') finishNavigation(true)
     }
   }
 }

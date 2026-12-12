@@ -93,6 +93,7 @@ class LocalBuildTests(unittest.TestCase):
                 build.main()
             result = json.loads((output/'manifest.json').read_text())
             self.assertEqual([command[0][0] for command in commands], ['pnpm-fixture', 'go-fixture', 'go-fixture'])
+            self.assertEqual(commands[0][0][5:], ['--config', 'vite.config.ts', '--outDir', 'dist'])
             self.assertEqual(result['build_date'], '2023-11-14T22:13:20Z')
             self.assertEqual(result['source']['commit'], COMMIT)
             self.assertEqual(result['public_origins']['console'], 'https://dash.ritel.si')
@@ -105,6 +106,23 @@ class LocalBuildTests(unittest.TestCase):
             self.assertEqual(environment['GOPROXY'], 'off')
             self.assertIn('-trimpath', commands[-1][0])
             self.assertEqual(result['binary']['sha256'], build.sha(output/'sub2api'))
+
+    def test_shadow_vite_config_fails_even_when_git_is_clean(self):
+        for name in ('vite.config.js', 'vite.config.mjs'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                root, output = Path(temporary)/'source', Path(temporary)/'artifact'
+                (root/'frontend').mkdir(parents=True)
+                (root/'frontend/vite.config.ts').write_text('export default {}')
+                (root/'frontend'/name).write_text('export default { base: "/stale/" }')
+                before = {'commit': COMMIT, 'clean': True, 'epoch': 1700000000}
+                with patch.object(build, 'ROOT', root), patch.object(build, 'source', return_value=before), \
+                        patch('sys.argv', ['build-local.py', '--version', '1.0', '--output', str(output)]), \
+                        patch('sys.stderr', new_callable=io.StringIO) as errors, \
+                        patch.object(build, 'capture') as capture, self.assertRaises(SystemExit):
+                    build.main()
+                self.assertIn(name, errors.getvalue())
+                capture.assert_not_called()
+                self.assertFalse(output.exists())
 
     def test_dirty_tree_fails_before_output_or_tool_execution(self):
         with tempfile.TemporaryDirectory() as temporary:

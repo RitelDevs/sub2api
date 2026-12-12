@@ -26,7 +26,11 @@ python3 deploy/build-local.py --ritel \
 other installations can pass both `--account-origin` and `--console-origin`.
 The builder rejects active frontend `.env` files and ignores inherited `VITE_`
 variables, keeping release configuration explicit. No `.env` file is copied
-into an artifact or packaging context.
+into an artifact or packaging context. Release builds explicitly use
+`frontend/vite.config.ts`. If `frontend/vite.config.js` or `frontend/vite.config.mjs`
+is present, the builder stops before creating output: Vite would normally
+prefer these files even when Git ignores them. Use a fresh checkout of the
+same commit rather than deleting local files.
 
 The builder first builds the frontend into `frontend/dist`, compares every
 file while copying it into `backend/internal/web/dist`, runs embedded web tests

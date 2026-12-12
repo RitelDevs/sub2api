@@ -1328,6 +1328,47 @@ func TestResponsesToChatCompletions_WebSearch(t *testing.T) {
 // Streaming: ResponsesEventToChatChunks tests
 // ---------------------------------------------------------------------------
 
+func TestResponsesEventToChatChunks_CitationPartOffsets(t *testing.T) {
+	state := NewResponsesEventToChatState()
+	for _, event := range []ResponsesStreamEvent{
+		{Type: "response.output_text.delta", Delta: "甲🗽："},
+		{Type: "response.reasoning_text.delta", Delta: "reasoning"},
+		{Type: "response.refusal.delta", Delta: "refusal"},
+		{Type: "response.output_text.delta", ContentIndex: 1, Delta: "看"},
+		{Type: "response.output_text.delta", ContentIndex: 1, Delta: "纽约"},
+		{Type: "response.output_text.delta", OutputIndex: 1, Delta: "新"},
+	} {
+		chunks := ResponsesEventToChatChunks(&event, state)
+		require.Len(t, chunks, 1)
+		if event.Type == "response.output_text.delta" {
+			require.Equal(t, &event.Delta, chunks[0].Choices[0].Delta.Content)
+		}
+	}
+	for _, test := range []struct {
+		name                     string
+		output, part, start, end int
+		wantStart, wantEnd       int
+	}{
+		{"second message", 1, 0, 0, 1, 6, 7},
+		{"late citation in split part", 0, 1, 1, 3, 4, 6},
+		{"first part", 0, 0, 0, 1, 0, 1},
+		{"unknown part", 9, 1, 1, 3, 1, 3},
+		{"unspecified range", 1, 0, 0, 0, 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			chunks := ResponsesEventToChatChunks(&ResponsesStreamEvent{
+				Type: "response.output_text.annotation.added", OutputIndex: test.output, ContentIndex: test.part,
+				Annotation: &ResponsesAnnotation{Type: "url_citation", URL: "https://example.org/", StartIndex: test.start, EndIndex: test.end},
+			}, state)
+			require.Len(t, chunks, 1)
+			delta := chunks[0].Choices[0].Delta
+			require.Nil(t, delta.Content)
+			require.Len(t, delta.Annotations, 1)
+			require.Equal(t, &ChatURLCitation{URL: "https://example.org/", StartIndex: test.wantStart, EndIndex: test.wantEnd}, delta.Annotations[0].URLCitation)
+		})
+	}
+}
+
 func TestResponsesEventToChatChunks_TextDelta(t *testing.T) {
 	state := NewResponsesEventToChatState()
 	state.Model = "gpt-4o"

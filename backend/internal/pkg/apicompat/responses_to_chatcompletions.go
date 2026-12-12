@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ---------------------------------------------------------------------------
@@ -158,6 +159,8 @@ type ResponsesEventToChatState struct {
 	OutputIndexToArguments map[int]string
 	IncludeUsage           bool
 	Usage                  *ChatUsage
+	textRunes              int
+	textPartOffsets        map[[2]int]int
 
 	// XAIServerSideSearch is set by callers whose upstream is xAI. A
 	// custom_tool_call that IsServerSideSearchCall then never becomes a tool
@@ -282,6 +285,14 @@ func resToChatHandleTextDelta(evt *ResponsesStreamEvent, state *ResponsesEventTo
 		return nil
 	}
 	state.SawText = true
+	part := [2]int{evt.OutputIndex, evt.ContentIndex}
+	if state.textPartOffsets == nil {
+		state.textPartOffsets = make(map[[2]int]int)
+	}
+	if _, seen := state.textPartOffsets[part]; !seen {
+		state.textPartOffsets[part] = state.textRunes
+	}
+	state.textRunes += utf8.RuneCountInString(evt.Delta)
 	content := evt.Delta
 	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{Content: &content})}
 }
@@ -290,7 +301,8 @@ func resToChatHandleTextAnnotationAdded(evt *ResponsesStreamEvent, state *Respon
 	if evt == nil || evt.Annotation == nil {
 		return nil
 	}
-	chatAnn, ok := responsesAnnotationToChat(*evt.Annotation, 0)
+	offset := state.textPartOffsets[[2]int{evt.OutputIndex, evt.ContentIndex}]
+	chatAnn, ok := responsesAnnotationToChat(*evt.Annotation, offset)
 	if !ok {
 		return nil
 	}

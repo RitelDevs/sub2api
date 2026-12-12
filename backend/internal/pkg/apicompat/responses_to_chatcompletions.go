@@ -473,11 +473,14 @@ func chatUsageFromResponsesUsage(u *ResponsesUsage) *ChatUsage {
 		TotalTokens:      u.InputTokens + u.OutputTokens,
 	}
 	usage.PromptTokensDetails = promptDetailsFromResponses(u.InputTokensDetails)
-	if u.CacheCreationInputTokens > 0 {
+	if u.cacheWriteTokensPresent || u.CacheCreationInputTokens > 0 {
 		if usage.PromptTokensDetails == nil {
 			usage.PromptTokensDetails = &ChatTokenDetails{}
 		}
-		if usage.PromptTokensDetails.CacheWriteTokens == 0 && usage.PromptTokensDetails.CacheCreationTokens == 0 {
+		if u.cacheWriteTokensPresent {
+			usage.PromptTokensDetails.CacheWriteTokens = u.CacheCreationInputTokens
+			usage.PromptTokensDetails.cacheWriteTokensPresent = true
+		} else if usage.PromptTokensDetails.CacheWriteTokens == 0 && usage.PromptTokensDetails.CacheCreationTokens == 0 {
 			usage.PromptTokensDetails.CacheCreationTokens = u.CacheCreationInputTokens
 		}
 	}

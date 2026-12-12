@@ -118,7 +118,6 @@ describe('ProfileIdentityBindingsSection', () => {
     })
     const appStore = useAppStore()
     appStore.cachedPublicSettings = null
-    appStore.publicSettingsLoaded = false
     userApiMocks.sendEmailBindingCode.mockReset()
     userApiMocks.bindEmailIdentity.mockReset()
     userApiMocks.unbindAuthIdentity.mockReset()
@@ -276,7 +275,6 @@ describe('ProfileIdentityBindingsSection', () => {
       account_quota_notify_enabled: false,
       balance_low_notify_threshold: 0,
     }
-    appStore.publicSettingsLoaded = true
 
     const wrapper = mount(ProfileIdentityBindingsSection, {
       global: {

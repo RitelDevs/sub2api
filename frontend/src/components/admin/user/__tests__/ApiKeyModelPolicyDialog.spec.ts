@@ -4,7 +4,7 @@ import type { ApiKey } from '@/types'
 import ApiKeyModelPolicyDialog from '../ApiKeyModelPolicyDialog.vue'
 
 const { updatePolicy, showSuccess } = vi.hoisted(() => ({ updatePolicy: vi.fn(), showSuccess: vi.fn() }))
-vi.mock('@/api/admin', () => ({ adminAPI: { apiKeys: { updateApiKeyModelPolicy: updatePolicy } } }))
+vi.mock('@/api/admin/apiKeys', () => ({ updateApiKeyModelPolicy: updatePolicy }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: true, user: { id: 41 } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))

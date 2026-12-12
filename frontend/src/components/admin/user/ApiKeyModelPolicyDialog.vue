@@ -107,7 +107,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { adminAPI } from '@/api/admin'
+import { updateApiKeyModelPolicy } from '@/api/admin/apiKeys'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -197,7 +197,7 @@ async function save() {
   const currentGeneration = generation
   saving.value = true
   try {
-    const result = await adminAPI.apiKeys.updateApiKeyModelPolicy(keyID, {
+    const result = await updateApiKeyModelPolicy(keyID, {
       model_mapping: Object.fromEntries(mappings),
       reasoning_effort: reasoningEffort.value,
       allow_long_context: allowLongContext.value,

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { adminAPI } from '@/api'
+import { getSettings } from '@/api/admin/settings'
+import { adminPaymentAPI } from '@/api/admin/payment'
 import type { CustomMenuItem } from '@/types'
 import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS } from '@/constants/smartOpsMenu'
 
@@ -68,8 +69,8 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     loading.value = true
     try {
       const [settings, paymentConfigResp] = await Promise.all([
-        adminAPI.settings.getSettings(),
-        adminAPI.payment.getConfig()
+        getSettings(),
+        adminPaymentAPI.getConfig()
       ])
       smartOpsHiddenMenuItems.value = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)]
       requestCaptureEnabled.value = settings.request_capture_enabled === true

@@ -93,7 +93,6 @@ function seedPublicSettings(overrides: Partial<WeChatPublicSettings> = {}): void
   const appStore = useAppStore()
   const settings = buildPublicSettings(overrides)
   appStore.cachedPublicSettings = settings
-  appStore.publicSettingsLoaded = true
 }
 
 describe('WechatOAuthSection', () => {

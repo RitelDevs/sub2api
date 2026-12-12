@@ -384,6 +384,48 @@ describe('user UsageView', () => {
     }
   })
 
+  it.each(['classic', 'prism'])('refreshes the visible %s aggregates when returning from the error tab', async appearance => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
+    await router.push(`/usage?view=records&appearance=${appearance}`)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      if (appearance === 'prism') {
+        const filters = wrapper.get('details.usage-filters')
+        filters.element.setAttribute('open', '')
+        await filters.trigger('toggle')
+      }
+      const [records, errors] = wrapper.findAll('button.tab')
+      await errors.trigger('click')
+      await flushPromises()
+      const key = wrapper.findAllComponents(Select).find(select => select.props('options').some((option: SelectOption) => option.label === 'All API Keys'))!
+      key.vm.$emit('update:modelValue', 2)
+      key.vm.$emit('change', 2)
+      await flushPromises()
+      getDashboardModels.mockClear()
+      getStats.mockClear()
+      getDashboardSnapshotV2.mockClear()
+      await records.trigger('click')
+      await flushPromises()
+      const scope = expect.objectContaining({ api_key_id: 2 })
+      expect(query).toHaveBeenLastCalledWith(scope, expect.anything())
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(getDashboardModels).toHaveBeenCalledWith(scope)
+      if (appearance === 'prism') {
+        expect(wrapper.get('details.usage-filters').element).toHaveProperty('open', true)
+        expect(getStats).not.toHaveBeenCalled()
+        expect(getDashboardSnapshotV2).not.toHaveBeenCalled()
+      } else {
+        expect(getStats).toHaveBeenCalledOnce()
+        expect(getStats).toHaveBeenCalledWith(scope)
+        expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
+        expect(getDashboardSnapshotV2).toHaveBeenCalledWith(scope)
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('loads only the active Spectrum error list on entry, refresh and reset', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
     await router.push('/usage?view=records&tab=errors&api_key_id=1&status_code=429')

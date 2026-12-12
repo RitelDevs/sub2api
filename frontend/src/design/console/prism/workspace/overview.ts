@@ -6,12 +6,22 @@ export type OverviewRange = 7 | 30 | 90
 export const spendingRanges = [7, 14, 30] as const
 export type SpendingRange = typeof spendingRanges[number]
 export type OverviewTrend = Pick<TrendDataPoint, 'date' | 'requests' | 'total_tokens' | 'actual_cost'>
-export type OverviewStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost' | 'active_api_keys' | 'total_api_keys'>
+export type OverviewStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost'>
 export type OverviewKey = Pick<ApiKey, 'id' | 'name' | 'quota' | 'quota_used'> & Partial<Pick<ApiKey,
   'status' | 'expires_at' | 'rate_limit_5h' | 'usage_5h' | 'rate_limit_1d' | 'usage_1d' |
   'rate_limit_7d' | 'usage_7d' | 'reset_5h_at' | 'reset_1d_at' | 'reset_7d_at'>>
 export type OverviewStates = Partial<Record<'trend' | 'stats' | 'balance' | 'keys', 'ready' | 'error' | 'loading'>>
 export type QuotaWindow = '5h' | '1d' | '7d' | 'total'
+
+// Only a real daily bucket can supply the summary. Calendar gaps are display-only.
+export function dailySummary(rows: OverviewTrend[], date: string): OverviewStats | null {
+  const matches = rows.filter(row => row?.date === date)
+  if (matches.length !== 1) return null
+  const { requests, total_tokens, actual_cost } = matches[0]
+  if (!Number.isSafeInteger(requests) || requests < 0 || !Number.isSafeInteger(total_tokens) || total_tokens < 0 ||
+      !Number.isFinite(actual_cost) || actual_cost < 0) return null
+  return { today_requests: requests, today_tokens: total_tokens, today_actual_cost: actual_cost }
+}
 
 export function overviewDates(end: string, count: OverviewRange | SpendingRange) {
   const date = new Date(`${end}T12:00:00`)

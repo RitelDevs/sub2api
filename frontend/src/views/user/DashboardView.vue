@@ -79,10 +79,10 @@ import { useConsoleDirection } from '@/design/console/appearance'
 import { useI18n } from 'vue-i18n'
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { formatLocalDate } from '@/utils/dateRange'
-import { overviewDates, overviewWords, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
+import { dailySummary, overviewDates, overviewWords, type OverviewKey, type OverviewRange, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from '@/design/console/prism/workspace/overview'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
-import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
+import { usageAPI } from '@/api/usage'
 import { keysAPI } from '@/api/keys'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ConsoleAppearanceEntry from '@/components/layout/ConsoleAppearanceEntry.vue'
@@ -128,7 +128,7 @@ const referralHint = computed(() => {
   ].filter(Boolean)
   return details.join(' ') || copy.value.inviteHint
 })
-const stats = ref<UserStatsType | null>(null)
+const stats = ref<OverviewStats | null>(null)
 const balance = ref<number | null>(null)
 const recentKeys = ref<ApiKey[]>([])
 const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
@@ -174,7 +174,15 @@ async function load<T>(section: Section, fetch: () => Promise<T>, accept: (data:
     if (current()) state.loading = false
   }
 }
-const loadStats = () => load('stats', () => usageAPI.getDashboardStats(), data => { stats.value = data })
+let summaryFallback: ReturnType<typeof setTimeout> | undefined
+function cancelSummaryFallback() {
+  clearTimeout(summaryFallback)
+  summaryFallback = undefined
+}
+function loadStats() {
+  cancelSummaryFallback()
+  return load('stats', () => usageAPI.getDashboardStats(), data => { stats.value = data })
+}
 const loadBalance = () => load('balance', async () => {
   const data = await authStore.refreshUserIfCurrent(authStore.user!.id)
   if (!data) throw new Error('User refresh did not complete')
@@ -186,14 +194,33 @@ const loadKeys = () => load('keys', () => keysAPI.list(1, 3, { sort_by: 'created
 })
 const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
 function loadTrend() {
-  endDate.value = formatLocalDate(new Date())
+  const now = new Date()
+  const today = formatLocalDate(now)
+  const endExclusive = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
+  const timezone = browserTimezone()
+  endDate.value = today
   requestedDays = days.value < spendingDays.value ? 30 : days.value
   const dates = overviewDates(endDate.value, requestedDays)
   return load('trend', async () => {
-    const result = await usageAPI.getDashboardTrend({ start_date: dates[0], end_date: endDate.value, granularity: 'day', timezone: browserTimezone() })
-    if (!Array.isArray(result.trend)) throw new Error('Missing daily usage series')
+    const result = await usageAPI.getDashboardTrend({ start_date: dates[0], end_date: today, granularity: 'day', timezone })
+    if (today !== formatLocalDate(new Date()) || timezone !== browserTimezone() ||
+        (result.end_time != null && Date.parse(result.end_time) !== endExclusive) ||
+        (result.end_date != null && result.end_date !== today) || (result.granularity != null && result.granularity !== 'day') ||
+        !Array.isArray(result.trend) || result.trend.some(row => !row || typeof row.date !== 'string')) {
+      throw new Error('Invalid daily usage series')
+    }
     return result.trend
-  }, points => { trend.value = points })
+  }, points => {
+    trend.value = points
+    if (summaryFallback === undefined) return
+    const summary = dailySummary(points, today)
+    if (!summary) return void loadStats()
+    cancelSummaryFallback()
+    stats.value = summary
+    states.stats.loading = false
+  }).then(() => {
+    if (states.trend.error && summaryFallback !== undefined) void loadStats()
+  })
 }
 function changeSpendingRange(value: SpendingRange) {
   if (value === spendingDays.value || !authStore.user) return
@@ -222,10 +249,21 @@ function onKeyCreated(key: ApiKey) {
   else void loadKeys()
 }
 function refreshAll() {
+  cancelSummaryFallback()
   if (!authStore.user) return
-  void loadStats(); void loadKeys(); void loadRecent()
-  if (isPrism.value) { void loadTrend(); states.groups.loading = false }
-  else { void loadGroups(); states.trend.loading = false }
+  void loadKeys(); void loadRecent()
+  if (isPrism.value) {
+    states.stats.generation++
+    states.stats.loading = true
+    states.stats.error = false
+    summaryFallback = setTimeout(loadStats, 1200)
+    void loadTrend()
+    states.groups.loading = false
+  } else {
+    void loadStats()
+    void loadGroups()
+    states.trend.loading = false
+  }
   if (!hideWallet.value) void loadBalance(); else states.balance.loading = false
 }
 const refreshing = computed(() => sectionNames.some(name => states[name].loading))
@@ -241,7 +279,7 @@ watch(canViewErrors, () => {
   if (authStore.user) void loadRecent()
 })
 onMounted(refreshAll)
-onBeforeUnmount(() => { alive = false; ownerGeneration++ })
+onBeforeUnmount(() => { alive = false; ownerGeneration++; cancelSummaryFallback() })
 </script>
 
 <style scoped>

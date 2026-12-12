@@ -1080,8 +1080,7 @@ const switchToUsage = () => {
   }
   activeTab.value = 'usage'
   syncLocation()
-  void loadLogs()
-  if (isPrism.value) loadUsageAnalytics()
+  reloadCurrentData()
 }
 watch(() => route?.query, () => {
   const current = JSON.stringify(route?.query ?? {})

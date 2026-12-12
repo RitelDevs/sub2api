@@ -162,7 +162,10 @@ describe('overview quick workflow', () => {
     const wrapper = await render('/dashboard?appearance=prism')
     await vi.waitFor(() => expect(wrapper.findAll('.positions button')).toHaveLength(7))
     const canvas = wrapper.get('canvas.trace').element
-    expect(wrapper.get('[data-summary="tokens"] strong').text()).toBe('1,800')
+    expect(wrapper.get('[data-summary="tokens"] strong').text()).toBe('123')
+    expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('8')
+    expect(wrapper.get('[data-summary="cost"] strong').text()).toBe('$0.123456')
+    expect(api.stats).not.toHaveBeenCalled()
     expect(wrapper.get('.po-spending-head strong').text()).toBe('$0.123456')
     await wrapper.get('[data-range="14"]').trigger('click')
     expect(wrapper.findAll('.positions button')).toHaveLength(14)
@@ -177,6 +180,72 @@ describe('overview quick workflow', () => {
     await wrapper.get('.positions button').trigger('click')
     await flushPromises()
     expect(wrapper.vm.$route.query).toMatchObject({ appearance: 'prism', view: 'records', start_date: first, end_date: first })
+  })
+  it('refreshes the three summary metrics from one fresh daily series, including real zeros', async () => {
+    const date = formatLocalDate(new Date())
+    api.trend.mockResolvedValueOnce({ trend: [{ date, requests: 9, total_tokens: 12, actual_cost: .00000014 }] })
+      .mockResolvedValueOnce({ trend: [{ date, requests: 0, total_tokens: 0, actual_cost: 0 }] })
+    const wrapper = await render('/dashboard')
+    await vi.waitFor(() => expect(wrapper.find('.po-home').exists()).toBe(true))
+    expect(wrapper.get('[data-summary="cost"] strong').text()).toBe('$0.00000014')
+    wrapper.getComponent({ name: 'PrismOverview' }).vm.$emit('refresh')
+    await flushPromises()
+    expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('0')
+    expect(wrapper.get('[data-summary="tokens"] strong').text()).toBe('0')
+    expect(api.trend).toHaveBeenCalledTimes(2)
+    expect(api.stats).not.toHaveBeenCalled()
+  })
+  it('falls back once for a slow daily series and ignores a late summary', async () => {
+    const pending = deferred<{ trend: { date: string; requests: number; total_tokens: number; actual_cost: number }[] }>()
+    api.trend.mockReturnValueOnce(pending.promise)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const wrapper = await render('/dashboard')
+      await vi.dynamicImportSettled()
+      expect(api.stats).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(api.stats).toHaveBeenCalledOnce()
+      pending.resolve({ trend: [{ date: formatLocalDate(new Date()), requests: 99, total_tokens: 10, actual_cost: 9 }] })
+      await flushPromises()
+      expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('4')
+      expect(api.stats).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+  })
+  it('rejects a previous user’s late daily response after the account changes', async () => {
+    const date = formatLocalDate(new Date())
+    const pending = deferred<{ trend: { date: string; requests: number; total_tokens: number; actual_cost: number }[] }>()
+    const point = { date, requests: 2, total_tokens: 12, actual_cost: 1 }
+    api.trend.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ trend: [point] })
+    const wrapper = await render('/dashboard')
+    auth.user = { id: 2 }
+    await flushPromises()
+    pending.resolve({ trend: [{ ...point, requests: 99 }] })
+    await flushPromises()
+    expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('2')
+    expect(api.stats).not.toHaveBeenCalled()
+  })
+  it('falls back on day rollover without using yesterday’s row for today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 11, 23, 59))
+      const date = formatLocalDate(new Date())
+      api.trend.mockImplementationOnce(async () => {
+        vi.setSystemTime(new Date(2026, 11, 12, 0, 1))
+        return { trend: [{ date, requests: 9, total_tokens: 12, actual_cost: .12 }] }
+      })
+      const wrapper = await render('/dashboard')
+      expect(api.stats).toHaveBeenCalledOnce()
+      expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('4')
+    } finally { vi.useRealTimers() }
+  })
+  it('rejects daily totals ending outside the browser’s next local midnight', async () => {
+    const now = new Date()
+    const date = formatLocalDate(now)
+    const wrongEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 4)
+    api.trend.mockResolvedValueOnce({ end_date: date, end_time: wrongEnd.toISOString(), trend: [{ date, requests: 85, total_tokens: 148, actual_cost: .5 }] })
+    const wrapper = await render('/dashboard')
+    expect(api.stats).toHaveBeenCalledOnce()
+    expect(wrapper.get('[data-summary="calls"] strong').text()).toBe('4')
   })
   it('extends a short activity response once and keeps its previous curve inert during the request', async () => {
     const today = formatLocalDate(new Date())

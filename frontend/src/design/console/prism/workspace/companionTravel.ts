@@ -77,7 +77,6 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   let scrollTimer = 0
   let idleTimer = 0
   let grabbing: Grab | undefined
-  let movingPage = false
   let lastActivity = performance.now()
   let lastLayout = 0
   let pageChanged = false
@@ -138,15 +137,18 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     paint(actor)
   }
 
-  function jump(actor: Actor, seat: Seat | undefined, delay = 0) {
+  function jump(actor: Actor, seat: Seat | undefined, cause: 'roam' | 'navigate' | 'reflow' = 'roam') {
     if (!seat) return shelter(actor)
     const airborne = !!actor.flight?.launched
     actor.below = undefined
     const length = distance(actor, seat)
-    const rise = Math.max(0, Math.min(28 + length * 0.11, 112, Math.min(actor.y, seat.y) - 45))
+    // A collapsing panel can displace several actors directly below its controls.
+    const maxRise = cause === 'reflow' ? 8 : 112
+    const rise = Math.max(0, Math.min(28 + length * 0.11, maxRise, Math.min(actor.y, seat.y) - 45))
     const drop = Math.abs(seat.y - actor.y)
     // Solve the parabola from its apex so long downward jumps also start by lifting off.
     const height = (Math.sqrt(rise + drop) + Math.sqrt(rise)) ** 2
+    const delay = cause === 'roam' ? 0 : Math.random() * 108
     actor.seat = seat
     actor.flight = {
       from: { x: actor.x, y: actor.y }, height, launched: airborne,
@@ -254,15 +256,16 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         const x = actor.mini ? center - 198 + (index - 5) * 42 : center + (actors.length > 5 ? 70 : 0) + (index - 2) * step
         seat = seatAt(hero, x)
       } else {
-        seat = findSeat(actor, booked)
+        seat = findSeat(actor, booked, !pageChanged && actor.seat ? actor : undefined)
       }
       if (!seat) { shelter(actor); continue }
       if (!actor.seat) land(actor, seat)
-      else if (distance(actor.seat, seat) > 1 || pageChanged) jump(actor, seat, Math.random() * 108)
+      else if (distance(actor.seat, seat) > 1 || pageChanged) jump(actor, seat, pageChanged ? 'navigate' : 'reflow')
       else if (!actor.flight) land(actor, seat)
       booked.push(actor)
     }
     pageChanged = false
+    if (!scrollTimer) stage.removeAttribute('data-repositioning')
     // A full viewport of rows can leave every actor sheltered. The rig can
     // release its canvases and heartbeat until scrolling or layout frees a seat.
     const needsParking = !grabbing && !booked.length
@@ -274,8 +277,11 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   }
 
   function scheduleLayout() {
-    if (!frame && !measureFrame && !paused) measureFrame = requestAnimationFrame(layout)
-    else if (!paused) settle()
+    if (paused) return
+    // A resized table can put a control under a stationary actor before the next frame.
+    stage.toggleAttribute('data-repositioning', true)
+    if (!frame && !measureFrame) measureFrame = requestAnimationFrame(layout)
+    else settle()
   }
   function settle() {
     if (paused) return
@@ -302,7 +308,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         idleTimer = window.setTimeout(wake, 14000 + Math.random() * 9000)
         return
       }
-      if (!grabbing && !movingPage && !stage.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')) {
+      if (!grabbing && !scrollTimer && !stage.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')) {
         if (now - lastLayout > 1400) layout()
         const eligible = actors.filter(a => a.seat && !a.flight && !actors.some(b => b.below === a) &&
           a.holdUntil < now && !a.node.matches(':hover, :focus-visible'))
@@ -319,9 +325,14 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     }, delay)
   }
 
+  function finishScroll() {
+    scrollTimer = 0
+    layout()
+  }
+
   function followScroll() {
     if (paused) return
-    movingPage = true
+    if (!scrollTimer) stage.toggleAttribute('data-repositioning', true)
     if (!measureFrame) measureFrame = requestAnimationFrame(() => {
       measureFrame = 0
       if (pageChanged) return layout()
@@ -338,7 +349,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       })
     })
     clearTimeout(scrollTimer)
-    scrollTimer = window.setTimeout(() => { movingPage = false; layout() }, 115)
+    scrollTimer = window.setTimeout(finishScroll, 115)
   }
 
   function wake() {
@@ -434,8 +445,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       frame = measureFrame = 0
     } else {
       lastActivity = performance.now()
-      movingPage = false
-      layout()
+      finishScroll()
       if (!frame) frame = requestAnimationFrame(tick)
       planNext()
     }

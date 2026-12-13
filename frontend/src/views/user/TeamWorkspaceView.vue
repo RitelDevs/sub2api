@@ -8,10 +8,10 @@
       >
         <template v-if="team" #badge>
           <UBadge :color="teamRoleColor(team.my_role)" variant="subtle" size="sm" data-testid="workspace-role-badge">
-            {{ t(`teams.roles.${team.my_role}`) }}
+            {{ formatTeamRole(t, team.my_role, te) }}
           </UBadge>
           <UBadge :color="teamStatusColor(team.status)" variant="outline" size="sm" data-testid="workspace-status-badge">
-            {{ t(`teams.status.${team.status}`) }}
+            {{ formatTeamStatus(t, team.status, te) }}
           </UBadge>
         </template>
         <template #actions>
@@ -166,7 +166,7 @@
                 <span class="text-sm font-normal text-muted">/ {{ team.max_members }}</span>
               </p>
               <p class="mt-1 text-xs text-muted">
-                {{ t('teams.overview.membersHint', { role: t(`teams.roles.${team.my_role}`) }) }}
+                {{ t('teams.overview.membersHint', { role: formatTeamRole(t, team.my_role, te) }) }}
               </p>
             </div>
 
@@ -291,7 +291,7 @@
                         {{ item.username || item.email || `#${item.user_id}` }}
                       </span>
                       <UBadge :color="teamRoleColor(item.role)" variant="subtle" size="xs">
-                        {{ t(`teams.roles.${item.role}`) }}
+                        {{ formatTeamRole(t, item.role, te) }}
                       </UBadge>
                     </div>
                     <p class="text-xs tabular-nums text-muted">
@@ -362,7 +362,7 @@
 
               <template #cell-role="{ row }">
                 <UBadge :color="teamRoleColor(row.role)" variant="subtle" size="sm">
-                  {{ t(`teams.roles.${row.role}`) }}
+                  {{ formatTeamRole(t, row.role, te) }}
                 </UBadge>
               </template>
 
@@ -476,7 +476,7 @@
 
               <template #cell-role="{ row }">
                 <UBadge :color="teamRoleColor(row.role)" variant="subtle" size="xs">
-                  {{ t(`teams.roles.${row.role}`) }}
+                  {{ formatTeamRole(t, row.role, te) }}
                 </UBadge>
               </template>
 
@@ -812,7 +812,7 @@
                   <div class="flex items-center gap-1.5">
                     <span class="font-medium text-highlighted">{{ row.username || `#${row.user_id}` }}</span>
                     <UBadge :color="teamRoleColor(row.role)" variant="subtle" size="xs">
-                      {{ t(`teams.roles.${row.role}`) }}
+                      {{ formatTeamRole(t, row.role, te) }}
                     </UBadge>
                   </div>
                   <p v-if="row.email" class="text-xs text-muted">{{ row.email }}</p>
@@ -1753,7 +1753,7 @@
             </span>
           </div>
           <UBadge color="info" variant="subtle" size="xs">
-            {{ t(`teams.roles.${activeDetachedInviteReceipt.role}`) }}
+            {{ formatTeamRole(t, activeDetachedInviteReceipt.role, te) }}
           </UBadge>
         </div>
 
@@ -1902,6 +1902,8 @@ import type {
 import {
   extractTeamErrorMessage,
   formatTeamDateTime,
+  formatTeamRole,
+  formatTeamStatus,
   formatTeamUsd,
   teamInviteStatusColor,
   teamKeyStatusColor,
@@ -1916,7 +1918,7 @@ import type { ApiKeyVerificationFactors,ApiKeyVerificationPayload } from '@/api/
 type WorkspaceTab = 'overview' | 'members' | 'keys' | 'usage' | 'billing' | 'settings'
 type FactorRef = InstanceType<typeof KeyFactorVerification> | null
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
@@ -3220,7 +3222,7 @@ const transferCandidateOptions = computed<SelectOption[]>(() =>
     .filter((m) => m.status === 'active' && m.user_id !== currentUserId.value)
     .map((m) => ({
       value: m.user_id,
-      label: `${m.username || m.email || `#${m.user_id}`} (${t(`teams.roles.${m.role}`)})`,
+      label: `${m.username || m.email || `#${m.user_id}`} (${formatTeamRole(t, m.role, te)})`,
     })),
 )
 

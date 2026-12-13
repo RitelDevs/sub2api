@@ -36,6 +36,7 @@ const SAFE_LEDGE_SELECTOR = [
   '.prism-optics',
   // Shared console data cards & framed sections (/connect, /purchase, /keys?view=table, /profile, /settings/mcp)
   '.open-page > .open-section',
+  '.console-main > .open-section',
   '.open-settings-section',
   '.open-record-list',
   '.open-table-container',
@@ -155,7 +156,7 @@ function isHidden(element: HTMLElement): boolean {
  */
 function hasVisibleRoof(element: HTMLElement): boolean {
   if (element.hasAttribute('data-companion-ledge')) return true
-  if (element.matches('.spectrum-pane, .po-panel, .po-activity, .pa-surface, .usage-prism-groups[open], .usage-records-surface, .kw-directory, .kw-credential, .kw-meta-card, .prism-optics, .table-card, .surface-card, .card, .open-settings-section, .open-record-list')) {
+  if (element.matches('.spectrum-pane, .po-panel, .po-activity, .pa-surface, .usage-prism-groups[open], .usage-records-surface, .kw-directory, .kw-credential, .kw-meta-card, .prism-optics, .table-card, .surface-card, .card, .open-settings-section, .open-record-list, .console-main > .open-section')) {
     return true
   }
   if (typeof getComputedStyle === 'undefined') return true

@@ -3,7 +3,7 @@
     <div class="mx-auto w-full min-w-0 max-w-4xl space-y-6 pb-8" data-testid="connect-hub">
       <header class="space-y-2">
         <div class="flex flex-wrap items-center gap-3">
-          <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('connectHub.title') }}</h1>
+          <AppHeading variant="page" as="h1" class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('connectHub.title') }}</AppHeading>
           <NewFeatureBadge v-if="auth.isAdmin" :notice-id="NEW_FEATURE_NOTICES.connectHub" :user-id="auth.user?.id" />
         </div>
         <p class="text-sm leading-6 text-gray-600 dark:text-gray-400">{{ t('connectHub.description') }}</p>
@@ -99,6 +99,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import ConnectAgentGrid from '@/components/connect/ConnectAgentGrid.vue'
 import { CONNECT_GUIDES } from '@/data/connectHubGuides'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'

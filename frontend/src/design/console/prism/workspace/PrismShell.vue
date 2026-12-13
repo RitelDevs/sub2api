@@ -44,13 +44,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, provide, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, provide, ref, watch, watchEffect } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { prepareConsoleMenuKey } from '@/navigation/consoleNavigation'
 import Icon from '@/components/icons/Icon.vue'
 import type { ConsoleDestination } from '../../appearance'
 import { defineOptionalEffect } from '../optionalEffect'
-import { prismSurfaceKey } from '../../overlayAppearance'
+import { clearActiveConsoleOverlay, prismSurfaceKey, setActiveConsoleOverlay } from '../../overlayAppearance'
 import { usePrismPreferences } from '../preferences'
 import { usePrismWallpaper } from '../wallpaper'
 import SpectrumHeader from './SpectrumHeader.vue'
@@ -74,6 +74,9 @@ const props = defineProps<{
 const emit = defineEmits<{ navigate: [id: string] }>()
 const { palette, scene, surface, night } = usePrismPreferences()
 provide(prismSurfaceKey, surface)
+const overlayOwner = Symbol('prismShell')
+watchEffect(() => setActiveConsoleOverlay(overlayOwner, 'prism', surface.value))
+onBeforeUnmount(() => clearActiveConsoleOverlay(overlayOwner))
 const globalBackdrop = inject(prismBackdropKey, false)
 const wallpaper = usePrismWallpaper()
 const copy = usePrismLabels()

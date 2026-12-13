@@ -208,7 +208,7 @@
       :style="open ? { minWidth: `${minimumTableWidth}px` } : undefined"
     >
       <colgroup v-if="open">
-        <col v-if="selectable && !identitySelection" style="width:48px">
+        <col v-if="selectable && !identitySelection" style="width:84px">
         <col v-for="column in mainColumns" :key="column.key" :style="{ width: columnWidth(column.key) }">
         <col v-if="hasRowDetails" style="width:44px">
       </colgroup>
@@ -221,7 +221,7 @@
           <th
             v-if="selectable && !identitySelection"
             scope="col"
-            class="sticky-header-cell w-11 min-w-11 px-3 py-3 text-center"
+            class="sticky-header-cell w-[84px] min-w-[84px] whitespace-nowrap px-3 py-3 text-center"
           >
             <label class="inline-flex items-center gap-2"><input
               type="checkbox"
@@ -231,7 +231,7 @@
               :aria-label="t('common.selectAll')"
               data-test="select-all" :disabled="selectionDisabled"
               @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
-            /><span class="text-2xs">{{ t('common.selectAll') }}</span></label>
+            /><span class="whitespace-nowrap text-2xs">{{ t('common.selectAll') }}</span></label>
           </th>
           <th
             v-for="(column, index) in mainColumns"

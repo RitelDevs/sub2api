@@ -37,7 +37,8 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       loading.value = true
       const all = await announcementsAPI.list(false)
       if (generation !== fetchGeneration) return
-      announcements.value = all.slice(0, 20)
+      const list = Array.isArray(all) ? all : []
+      announcements.value = list.slice(0, 20)
       enqueueNewPopups()
     } catch (err: any) {
       if (generation !== fetchGeneration) return

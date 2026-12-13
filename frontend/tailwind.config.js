@@ -1,13 +1,29 @@
 // Neutral utility families share the brand palette; status and provider colors stay distinct.
 const warmNeutral = {
-  50: '#f7f5ef', 100: '#ede9df', 200: '#d6d1c5', 300: '#b8b3a7',
-  400: 'rgb(var(--ritel-neutral-400) / <alpha-value>)', 500: 'rgb(var(--ritel-neutral-500) / <alpha-value>)', 600: '#59564d', 700: '#454238',
-  800: '#333027', 900: '#27251f', 950: '#1b1a16'
+  50: 'rgb(var(--ritel-neutral-50, 247 245 239) / <alpha-value>)',
+  100: 'rgb(var(--ritel-neutral-100, 237 233 223) / <alpha-value>)',
+  200: 'rgb(var(--ritel-neutral-200, 214 209 197) / <alpha-value>)',
+  300: 'rgb(var(--ritel-neutral-300, 184 179 167) / <alpha-value>)',
+  400: 'rgb(var(--ritel-neutral-400) / <alpha-value>)',
+  500: 'rgb(var(--ritel-neutral-500) / <alpha-value>)',
+  600: 'rgb(var(--ritel-neutral-600, 89 86 77) / <alpha-value>)',
+  700: 'rgb(var(--ritel-neutral-700, 69 66 56) / <alpha-value>)',
+  800: 'rgb(var(--ritel-neutral-800, 51 48 39) / <alpha-value>)',
+  900: 'rgb(var(--ritel-neutral-900, 39 37 31) / <alpha-value>)',
+  950: 'rgb(var(--ritel-neutral-950, 27 26 22) / <alpha-value>)'
 }
 const darkNeutral = {
-  50: '#f7f5ef', 100: '#eeece5', 200: '#dcd9d0', 300: '#c7c4b9',
-  400: '#b4b1a7', 500: '#959287', 600: '#626056', 700: '#41413b',
-  800: '#2b2b27', 900: '#232320', 950: '#1b1b19'
+  50: 'rgb(var(--ritel-dark-50, 247 245 239) / <alpha-value>)',
+  100: 'rgb(var(--ritel-dark-100, 238 236 229) / <alpha-value>)',
+  200: 'rgb(var(--ritel-dark-200, 220 217 208) / <alpha-value>)',
+  300: 'rgb(var(--ritel-dark-300, 199 196 185) / <alpha-value>)',
+  400: 'rgb(var(--ritel-dark-400, 180 177 167) / <alpha-value>)',
+  500: 'rgb(var(--ritel-dark-500, 149 146 135) / <alpha-value>)',
+  600: 'rgb(var(--ritel-dark-600, 98 96 86) / <alpha-value>)',
+  700: 'rgb(var(--ritel-dark-700, 65 65 59) / <alpha-value>)',
+  800: 'rgb(var(--ritel-dark-800, 43 43 39) / <alpha-value>)',
+  900: 'rgb(var(--ritel-dark-900, 35 35 32) / <alpha-value>)',
+  950: 'rgb(var(--ritel-dark-950, 27 27 25) / <alpha-value>)'
 }
 
 /** @type {import('tailwindcss').Config} */

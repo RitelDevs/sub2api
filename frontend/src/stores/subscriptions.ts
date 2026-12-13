@@ -77,14 +77,15 @@ export const useSubscriptionStore = defineStore('subscriptions', () => {
     const requestPromise = subscriptionsAPI
       .getActiveSubscriptions()
       .then((data) => {
+        const list = Array.isArray(data) ? data : []
         if (activePromise !== requestPromise || currentGeneration !== requestGeneration
           || auth.sessionIdentity !== expectedIdentity || auth.user?.id !== expectedUserId) return []
-        if (expectedUserId !== undefined && data.some(sub => sub.user_id !== expectedUserId)) return []
+        if (expectedUserId !== undefined && list.some(sub => sub.user_id !== expectedUserId)) return []
         ownerUserId.value = expectedUserId ?? null
-        activeSubscriptions.value = data
+        activeSubscriptions.value = list
         loaded.value = true
         lastFetchedAt.value = Date.now()
-        return data
+        return list
       })
       .catch((error) => {
         console.error('Failed to fetch active subscriptions:', error)
@@ -121,12 +122,13 @@ export const useSubscriptionStore = defineStore('subscriptions', () => {
     }, { flush: 'sync' })
     loading.value = true
     const requestPromise = subscriptionsAPI.getActiveSubscriptions().then((data) => {
-      if (!isCurrent() || data.some(sub => sub.user_id !== expectedUserId)) return []
-      activeSubscriptions.value = data
+      const list = Array.isArray(data) ? data : []
+      if (!isCurrent() || list.some(sub => sub.user_id !== expectedUserId)) return []
+      activeSubscriptions.value = list
       ownerUserId.value = expectedUserId
       loaded.value = true
       lastFetchedAt.value = Date.now()
-      return data
+      return list
     }).finally(() => {
       if (authoritativePromise === requestPromise) {
         authoritativePromise = null

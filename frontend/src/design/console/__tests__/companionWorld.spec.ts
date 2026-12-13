@@ -217,6 +217,21 @@ describe('Spectrum companion multi-component roaming & cross-page flight', () =>
     expect(ledges).toHaveLength(0)
   })
 
+  it('discovers standalone .console-main > .open-section cards when safely below toolbar', () => {
+    document.body.innerHTML = `
+      <header class="spectrum-toolbar"></header>
+      <main class="console-main">
+        <section class="open-section" data-testid="security-records"></section>
+      </main>
+    `
+    mockRect(document.querySelector('.spectrum-toolbar')!, { left: 0, top: 0, width: 1440, height: 64 })
+    mockRect(document.querySelector('.open-section')!, { left: 130, top: 140, width: 1180, height: 320 })
+
+    const ledges = collectCompanionLedges()
+    expect(ledges.length).toBe(1)
+    expect(ledges[0].element).toBe(document.querySelector('[data-testid="security-records"]'))
+  })
+
   it('does not pollute global ritel-theme storage when a visitor chose light mode in useSiteTheme', () => {
     localStorage.clear()
     localStorage.setItem('theme', 'light')

@@ -2,7 +2,7 @@
   <AppLayout :show-page-title="false">
     <div class="space-y-5" data-testid="video-tasks-page">
       <header class="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('videoTasks.title') }}</h1><p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('videoTasks.description') }}</p></div>
+        <div><AppHeading variant="page" as="h1" class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('videoTasks.title') }}</AppHeading><p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('videoTasks.description') }}</p></div>
         <button type="button" class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t('videoTasks.refresh') }}</button>
       </header>
       <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('videoTasks.historyHint') }}</p>
@@ -59,6 +59,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'

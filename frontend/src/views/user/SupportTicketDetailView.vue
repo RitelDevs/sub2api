@@ -3,7 +3,7 @@
     <div class="open-page support-conversation">
       <router-link
         to="/support-tickets"
-        class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+        class="inline-flex min-h-[36px] items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
       >
         <Icon name="arrowLeft" size="sm" />
         {{ t('supportTickets.detail.back') }}

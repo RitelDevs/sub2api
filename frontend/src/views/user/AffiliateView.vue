@@ -171,7 +171,8 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { formatDateTime } from '@/utils/format'
-const formatCurrency = (value: number) => `$${Number(value ?? 0).toFixed(8)}`
+import { formatAdaptiveMoney } from '@/utils/consoleDisplay'
+const formatCurrency = (value: number | null | undefined) => formatAdaptiveMoney(value, 'USD', 2, 8)
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AgentGroupRate, AgentUsageSettlement } from '@/api/user'
 

@@ -13,6 +13,29 @@ export function formatMoney(value: number | null | undefined, currency = 'USD', 
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: code, currencyDisplay: 'symbol', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value ?? 0)
 }
 
+export function formatAdaptiveMoney(
+  value: number | null | undefined,
+  currency = 'USD',
+  minDigits = 2,
+  maxDigits = 8,
+): string {
+  const num = Number(value ?? 0)
+  if (!Number.isFinite(num) || num === 0) return formatMoney(0, currency, minDigits)
+  const code = currency.toUpperCase() === 'RMB' ? 'CNY' : currency.toUpperCase()
+  const formatted = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: minDigits,
+    maximumFractionDigits: Math.max(minDigits, maxDigits),
+  }).format(num)
+  if (code === 'USD' || code === 'CNY') return `${code === 'USD' ? '$' : '¥'}${formatted}`
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: code,
+    currencyDisplay: 'symbol',
+    minimumFractionDigits: minDigits,
+    maximumFractionDigits: Math.max(minDigits, maxDigits),
+  }).format(num)
+}
+
 export function browserTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'

@@ -360,7 +360,8 @@ async function load() {
     if (!alive || controller.signal.aborted) return
     // Keep loaded HTML of items still shown. Failed ones are fetched again right away:
     // their cards were on screen already and will not report visibility a second time.
-    const kept = new Set(next.groups.flatMap((group) => group.items.map((item) => item.id)))
+    const groups = Array.isArray(next?.groups) ? next.groups : []
+    const kept = new Set(groups.flatMap((group) => (Array.isArray(group?.items) ? group.items : []).map((item) => item.id)))
     const retry: number[] = []
     for (const key of Object.keys(bodies)) {
       const id = Number(key)

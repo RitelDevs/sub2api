@@ -9,6 +9,7 @@ enableAutoUnmount(afterEach)
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 const getUserBreakdown = vi.fn()
+const signalConfig = { signal: expect.any(AbortSignal) }
 
 vi.mock('@/api/admin/dashboard', () => ({
   getUserBreakdown: (...args: unknown[]) => getUserBreakdown(...args),
@@ -64,7 +65,7 @@ describe('UserTokenRanking', () => {
       end_date: '2026-07-08',
       sort_by: 'total_tokens',
       limit: 50,
-    }))
+    }), signalConfig)
 
     const rows = wrapper.findAll('tbody tr')
     expect(rows).toHaveLength(2)
@@ -87,7 +88,60 @@ describe('UserTokenRanking', () => {
     await flushPromises()
 
     expect(getUserBreakdown).toHaveBeenCalledTimes(2)
-    expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({ user_id: 9 }))
+    expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({ user_id: 9 }), signalConfig)
+  })
+
+  it('requests the updated rolling range once per refresh, including when the range stays fixed', async () => {
+    const wrapper = mountRanking({ refreshKey: 0 })
+    await flushPromises()
+    await wrapper.setProps({ startDate: '2026-07-02', endDate: '2026-07-09', refreshKey: 1 })
+    await flushPromises()
+    expect(getUserBreakdown).toHaveBeenCalledTimes(2)
+    expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_date: '2026-07-02', end_date: '2026-07-09',
+    }), signalConfig)
+    await wrapper.setProps({ refreshKey: 2 })
+    await flushPromises()
+    expect(getUserBreakdown).toHaveBeenCalledTimes(3)
+  })
+
+  it('cancels a superseded sort and discards late failures after retrying or leaving the tab', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let failOld!: (error: Error) => void
+    let failAfterLeave!: (error: Error) => void
+    getUserBreakdown.mockReturnValueOnce(new Promise((_, reject) => { failOld = reject }))
+    const wrapper = mountRanking()
+    const first = getUserBreakdown.mock.calls[0][1].signal
+    await wrapper.get('thead button').trigger('click')
+    await flushPromises()
+    expect(first.aborted).toBe(true)
+    expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({ sort_by: 'requests' }), signalConfig)
+    failOld(new Error('Superseded'))
+    await flushPromises()
+    expect(wrapper.findAll('.ranking-main-row')).toHaveLength(2)
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    getUserBreakdown.mockReturnValueOnce(new Promise((_, reject) => { failAfterLeave = reject }))
+    await wrapper.setProps({ refreshKey: 1 })
+    const leaving = getUserBreakdown.mock.lastCall![1].signal
+    wrapper.unmount()
+    expect(leaving.aborted).toBe(true)
+    failAfterLeave(new Error('Left page'))
+    await flushPromises()
+    expect(logged).not.toHaveBeenCalled()
+  })
+
+  it('offers a local retry for an outage and reserves the empty state for a successful empty response', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    getUserBreakdown.mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce({ users: [] })
+    const wrapper = mountRanking({ filters: { group_id: 4 } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('admin.dashboard.noDataAvailable')
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(getUserBreakdown).toHaveBeenCalledTimes(2)
+    expect(getUserBreakdown.mock.calls[1][0]).toEqual(getUserBreakdown.mock.calls[0][0])
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('admin.dashboard.noDataAvailable')
   })
 
   it('windows all Top 200 users while preserving server ranks, offscreen selection, details and focus', async () => {
@@ -133,7 +187,8 @@ describe('UserTokenRanking', () => {
       await flushPromises()
       resultLimit.vm.$emit('change', 200)
       await settle()
-      expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 200, sort_by: 'total_tokens' }))
+      expect(getUserBreakdown).toHaveBeenCalledTimes(2)
+      expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 200, sort_by: 'total_tokens' }), signalConfig)
       expect(wrapper.getComponent(DocumentRows).props('sourceCount')).toBe(200)
       expect(wrapper.getComponent(DocumentRows).props('items')).toHaveLength(10)
       expect(wrapper.get('[data-testid="user-ranking-toggle"]').text()).toContain('+190')

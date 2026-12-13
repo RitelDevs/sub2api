@@ -176,7 +176,7 @@ export async function query(
  * @returns Usage statistics
  */
 export async function getStats(
-  paramsOrPeriod: (UsageQueryParams & { period?: string; timezone?: string }) | string = 'today',
+  paramsOrPeriod: (UsageQueryParams & { period?: string; nocache?: number }) | string = 'today',
   apiKeyId?: number,
   config: { signal?: AbortSignal } = {}
 ): Promise<UsageStatsResponse> {

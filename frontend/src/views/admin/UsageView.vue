@@ -62,9 +62,9 @@
         </template>
       </UsageFilters>
       <template v-if="usagePage === 'analysis' && activeTab === 'analysis'">
-        <div v-if="analyticsReadError" role="alert" class="usage-read-status">
+        <div v-if="analyticsErrors.size" role="alert" class="usage-read-status">
           <span>{{ pageCopy.failed }}</span>
-          <button type="button" class="btn btn-secondary" @click="refreshData">{{ t('common.refresh') }}</button>
+          <button type="button" class="btn btn-secondary" @click="retryAnalytics">{{ t('common.retry') }}</button>
         </div>
         <p v-if="endpointStatsLoading" role="status" class="text-sm text-gray-500">{{ pageCopy.loading }}</p>
         <UsageStatsCards show-rate :rate-window="usageStatsWindow" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" v-else-if="usageStats" :stats="usageStats" />
@@ -76,8 +76,8 @@
             v-model:metric="modelDistributionMetric"
             :model-stats="requestedModelStats"
             :collapsed-rows="6"
-            :upstream-model-stats="upstreamModelStats"
-            :mapping-model-stats="mappingModelStats"
+            :upstream-model-stats="modelStats.upstream"
+            :mapping-model-stats="modelStats.mapping"
             :loading="modelStatsLoading"
             :show-source-toggle="true"
             :show-metric-toggle="true"
@@ -187,7 +187,7 @@
         <!-- 懒挂载：首次切到该 tab 才请求排行数据，之后随筛选自动刷新 -->
         <div v-if="!props.observerMode && usagePage === 'analysis' && activeTab === 'ranking'" class="min-w-0">
           <UserTokenRanking
-            ref="rankingRef"
+            :refresh-key="connectionRefreshKey"
             :start-date="startDate"
             :end-date="endDate"
             :filters="breakdownFilters"
@@ -239,6 +239,7 @@ import { objectQueryId } from './objectContext'
 import ConsoleObjectLinks from '@/components/admin/ConsoleObjectLinks.vue'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { useTableColumns } from '@/composables/useTableColumns'
+import { useUsageSections } from '@/composables/useUsageSections'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -264,7 +265,7 @@ import ModelDistributionChart from '@/components/charts/ModelDistributionChart.v
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { browserTimezone } from '@/utils/consoleDisplay'
-import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
+import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
 
 const props = withDefaults(defineProps<{ observerMode?: boolean }>(), { observerMode: false })
 provide(observerUsageContext, props.observerMode)
@@ -283,44 +284,46 @@ const usageStats = ref<AdminUsageStatsResponse | null>(null); const exporting = 
 const usageStatsWindow = ref<UsageRateWindow | null>(null)
 const trendData = ref<TrendDataPoint[]>([])
 const trendRateContext = ref<UsageTrendRateContext | null>(null)
-const requestedModelStats = ref<ModelStat[]>([])
-const upstreamModelStats = ref<ModelStat[]>([])
-const mappingModelStats = ref<ModelStat[]>([])
+const modelStats = reactive<Record<ModelDistributionSource, ModelStat[]>>({ requested: [], upstream: [], mapping: [] })
+const requestedModelStats = computed(() => modelStats.requested)
+const loadedModelSources = new Set<ModelDistributionSource>()
 const groupStats = ref<GroupStat[]>([])
-const chartsLoading = ref(false)
-const modelStatsLoading = ref(false)
+const { analyticsRequests, analyticsErrors, loadSection, cancelSection, cancelSections } = useUsageSections<'stats' | 'trend' | 'models'>()
+const chartsLoading = computed(() => analyticsRequests.has('trend'))
+const modelStatsLoading = computed(() => analyticsRequests.has('models'))
+const endpointStatsLoading = computed(() => analyticsRequests.has('stats'))
 const granularity = ref<'day' | 'hour'>('hour')
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
 const modelDistributionSource = ref<ModelDistributionSource>('requested')
-const loadedModelSources = reactive<Record<ModelDistributionSource, boolean>>({
-  requested: false,
-  upstream: false,
-  mapping: false,
-})
 const groupDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionSource = ref<EndpointSource>('inbound')
-const inboundEndpointStats = ref<EndpointStat[]>([])
-const upstreamEndpointStats = ref<EndpointStat[]>([])
-const endpointPathStats = ref<EndpointStat[]>([])
-const endpointStatsLoading = ref(false)
-const statsReadError = ref(false)
-const chartReadError = ref(false)
-const modelReadError = ref(false)
-const analyticsReadError = computed(() => statsReadError.value || chartReadError.value || modelReadError.value)
+const inboundEndpointStats = computed(() => usageStats.value?.endpoints ?? [])
+const upstreamEndpointStats = computed(() => usageStats.value?.upstream_endpoints ?? [])
+const endpointPathStats = computed(() => usageStats.value?.endpoint_paths ?? [])
 let exportAbortController: AbortController | null = null
-let chartReqSeq = 0
-let statsReqSeq = 0
-let modelStatsReqSeq = 0
 const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, estimatedTime: '' })
 const cleanupDialogVisible = ref(false)
 // Balance history modal state
 const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
 
-const breakdownFilters = computed(() => {
+const usageScope = computed(() => {
   const { error_phase: _phase, error_category: _category, status_code: _status, ...scope } = filters.value
-  return Object.fromEntries(Object.entries(scope).filter(([, value]) => value != null && value !== ''))
+  return scope
+})
+const breakdownFilters = computed(() =>
+  Object.fromEntries(Object.entries(usageScope.value).filter(([, value]) => value != null && value !== ''))
+)
+const analyticsParams = computed(() => {
+  const scope = usageScope.value
+  const stream = scope.request_type ? requestTypeToLegacyStream(scope.request_type) : scope.stream
+  return {
+    ...scope,
+    start_date: scope.start_date || startDate.value,
+    end_date: scope.end_date || endDate.value,
+    stream: stream ?? undefined,
+  }
 })
 
 const modelNameOptions = computed(() =>
@@ -479,174 +482,91 @@ const buildUsageListParams = (
 }
 
 const loadLogs = () => logList.reset()
-const loadStats = async (force = false) => {
-  const seq = ++statsReqSeq
-  statsReadError.value = false
+// Shared server reads inherit the first caller's context. Detach this view on
+// cancellation, but only stop the transport for independent reads.
+const loadStats = (force = false) => {
   usageStats.value = null
   // Pin endpoint-specific defaults so the request and RPM/TPM share one range.
   const rateWindow = resolveUsageStatsWindow(
     { start: filters.value.start_date, end: filters.value.end_date, now: Date.now() },
     props.observerMode ? 'observer' : 'admin'
   )
-  endpointStatsLoading.value = true
-  try {
-    const requestType = filters.value.request_type
-    const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
-    const s = await (props.observerMode ? observerUsageAPI.getStats : adminAPI.usage.getStats)({
-      ...filters.value,
-      start_date: rateWindow.start,
-      end_date: rateWindow.end,
-      stream: legacyStream === null ? undefined : legacyStream,
-      ...(force ? { nocache: 1 } : {}),
-    })
-    if (seq !== statsReqSeq) return
-    usageStats.value = s
+  const getStats = props.observerMode ? observerUsageAPI.getStats : adminAPI.usage.getStats
+  const params = { ...analyticsParams.value, start_date: rateWindow.start, end_date: rateWindow.end }
+  return loadSection('stats', signal => force ? getStats({ ...params, nocache: 1 }, { signal }) : getStats(params), stats => {
+    usageStats.value = stats
     usageStatsWindow.value = {
-      start: s.start_time ?? rateWindow.start, end: s.end_time ?? rateWindow.end, now: rateWindow.now,
+      start: stats.start_time ?? rateWindow.start, end: stats.end_time ?? rateWindow.end, now: rateWindow.now,
     }
-    inboundEndpointStats.value = s.endpoints || []
-    upstreamEndpointStats.value = s.upstream_endpoints || []
-    endpointPathStats.value = s.endpoint_paths || []
-  } catch (error) {
-    if (seq !== statsReqSeq) return
-    console.error('Failed to load usage stats:', error)
-    statsReadError.value = true
-    usageStats.value = null
-    inboundEndpointStats.value = []
-    upstreamEndpointStats.value = []
-    endpointPathStats.value = []
-  } finally {
-    if (seq === statsReqSeq) endpointStatsLoading.value = false
-  }
+  })
 }
 
-// 失效模型统计缓存:仅标记需要重取,保留旧数据直到新数据到达(避免刷新时图表闪空)。
 const invalidateModelStatsCache = () => {
-  loadedModelSources.requested = false
-  loadedModelSources.upstream = false
-  loadedModelSources.mapping = false
+  loadedModelSources.clear()
+  modelStats.requested = []
+  modelStats.upstream = []
+  modelStats.mapping = []
 }
 
-const loadModelStats = async (source: ModelDistributionSource, force = false) => {
-  if (!force && loadedModelSources[source]) {
+const loadModelStats = (source: ModelDistributionSource) => {
+  if (loadedModelSources.has(source)) {
+    cancelSection('models')
+    analyticsErrors.delete('models')
     return
   }
-
-  const seq = ++modelStatsReqSeq
-  modelReadError.value = false
-  modelStatsLoading.value = true
-  try {
-    const requestType = filters.value.request_type
-    const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
-    const baseParams = {
-      ...breakdownFilters.value,
-      start_date: filters.value.start_date || startDate.value,
-      end_date: filters.value.end_date || endDate.value,
-      user_id: filters.value.user_id,
-      model: filters.value.model,
-      api_key_id: filters.value.api_key_id,
-      account_id: filters.value.account_id,
-      group_id: filters.value.group_id,
-      platform: filters.value.platform,
-      request_type: requestType,
-      stream: legacyStream === null ? undefined : legacyStream,
-      native_compaction_v2: filters.value.native_compaction_v2,
-      billing_type: filters.value.billing_type,
-	  upstream_model_mismatch: filters.value.upstream_model_mismatch,
-    }
-
-    const response = await (props.observerMode ? observerUsageAPI.getModelStats : adminAPI.dashboard.getModelStats)({ ...baseParams, model_source: source })
-
-    if (seq !== modelStatsReqSeq) return
-
-    const models = response.models || []
-    if (source === 'requested') {
-      requestedModelStats.value = models
-    } else if (source === 'upstream') {
-      upstreamModelStats.value = models
-    } else {
-      mappingModelStats.value = models
-    }
-    loadedModelSources[source] = true
-  } catch (error) {
-    if (seq !== modelStatsReqSeq) return
-    console.error('Failed to load model stats:', error)
-    modelReadError.value = true
-    if (source === 'requested') {
-      requestedModelStats.value = []
-    } else if (source === 'upstream') {
-      upstreamModelStats.value = []
-    } else {
-      mappingModelStats.value = []
-    }
-    loadedModelSources[source] = false
-  } finally {
-    if (seq === modelStatsReqSeq) modelStatsLoading.value = false
-  }
+  const params = { ...analyticsParams.value, model_source: source }
+  return loadSection('models', signal => props.observerMode
+    ? observerUsageAPI.getModelStats(params, { signal })
+    : adminAPI.dashboard.getModelStats(params), response => {
+    modelStats[source] = response.models ?? []
+    loadedModelSources.add(source)
+  }, () => { modelStats[source] = [] })
 }
 
-const loadChartData = async () => {
-  const seq = ++chartReqSeq
-  chartReadError.value = false
-  chartsLoading.value = true
-  try {
-    const requestType = filters.value.request_type
-    const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
-    const trendStart = filters.value.start_date || startDate.value
-    const trendEnd = filters.value.end_date || endDate.value
-    const timezone = filters.value.timezone || browserTimezone()
-    const requestedGranularity = granularity.value
-    const now = Date.now()
-    const snapshot = await (props.observerMode ? observerUsageAPI.getSnapshotV2 : adminAPI.dashboard.getSnapshotV2)({
-      ...breakdownFilters.value,
-      start_date: trendStart,
-      end_date: trendEnd,
-      granularity: requestedGranularity,
-      timezone,
-      user_id: filters.value.user_id,
-      model: filters.value.model,
-      api_key_id: filters.value.api_key_id,
-      account_id: filters.value.account_id,
-      group_id: filters.value.group_id,
-      platform: filters.value.platform,
-      request_type: requestType,
-      stream: legacyStream === null ? undefined : legacyStream,
-      native_compaction_v2: filters.value.native_compaction_v2,
-      billing_type: filters.value.billing_type,
-	  upstream_model_mismatch: filters.value.upstream_model_mismatch,
-      include_stats: false,
-      include_trend: true,
-      include_model_stats: false,
-      include_group_stats: true,
-      include_users_trend: false
-    })
-    if (seq !== chartReqSeq) return
-    trendData.value = snapshot.trend || []
+const loadChartData = () => {
+  const now = Date.now()
+  const params = {
+    ...analyticsParams.value,
+    granularity: granularity.value,
+    timezone: filters.value.timezone || browserTimezone(),
+    include_stats: false,
+    include_trend: true,
+    include_model_stats: false,
+    include_group_stats: true,
+    include_users_trend: false,
+  }
+  return loadSection('trend', signal => props.observerMode
+    ? observerUsageAPI.getSnapshotV2(params, { signal })
+    : adminAPI.dashboard.getSnapshotV2(params), snapshot => {
+    trendData.value = snapshot.trend ?? []
     // Both endpoints return the resolved instants, including DST and explicit route timezones.
     trendRateContext.value = {
-      window: { start: snapshot.start_time ?? trendStart, end: snapshot.end_time ?? trendEnd, now },
-      granularity: requestedGranularity,
-      serverTimezone: timezone,
+      window: { start: snapshot.start_time ?? params.start_date, end: snapshot.end_time ?? params.end_date, now },
+      granularity: params.granularity,
+      serverTimezone: params.timezone,
     }
-    groupStats.value = snapshot.groups || []
-  } catch (error) {
-    if (seq !== chartReqSeq) return
-    console.error('Failed to load chart data:', error)
-    chartReadError.value = true
+    groupStats.value = snapshot.groups ?? []
+  }, () => {
     trendData.value = []
     groupStats.value = []
-  } finally { if (seq === chartReqSeq) chartsLoading.value = false }
+    trendRateContext.value = null
+  })
+}
+const retryAnalytics = () => {
+  if (analyticsErrors.has('stats')) void loadStats(true)
+  if (analyticsErrors.has('models')) void loadModelStats(modelDistributionSource.value)
+  if (analyticsErrors.has('trend')) void loadChartData()
 }
 const invalidateActiveRequests = () => {
-  ++chartReqSeq; ++statsReqSeq; ++modelStatsReqSeq
-  logList.cancel(); errorList.cancel()
-  chartsLoading.value = false; modelStatsLoading.value = false; endpointStatsLoading.value = false
+  cancelSections()
+  logList.cancel()
+  errorList.cancel()
 }
 const reloadActiveView = (force = false) => {
   if (usagePage.value === 'analysis') {
     if (activeTab.value === 'analysis') {
       void loadStats(force)
-      void loadModelStats(modelDistributionSource.value, force)
+      void loadModelStats(modelDistributionSource.value)
       void loadChartData()
     }
     return
@@ -672,10 +592,10 @@ const refreshData = () => {
   }
   connectionRefreshKey.value++
   invalidateActiveRequests()
-  invalidateModelStatsCache()
+  // Keep the current rows visible until the refreshed distribution arrives.
+  loadedModelSources.clear()
   syncLocation()
   reloadActiveView(true)
-  if (usagePage.value === 'analysis' && activeTab.value === 'ranking') rankingRef.value?.reload()
 }
 const resetFilters = () => {
   selectedPreset.value = 'last24Hours'
@@ -875,11 +795,13 @@ const connectionFilters = computed(() => ({
   group_id: filters.value.group_id ?? undefined,
   model: filters.value.model || undefined,
 }))
-const rankingRef = ref<InstanceType<typeof UserTokenRanking> | null>(null)
 
 const switchTab = (tab: UsageDetailTab) => {
   if (!detailTabs.value.some(item => item.key === tab) || activeTab.value === tab) return
-  if (tab !== 'usage' && tab !== 'analysis' && tab !== 'errors') filters.value.platform = undefined
+  if (filters.value.platform && tab !== 'usage' && tab !== 'analysis' && tab !== 'errors') {
+    filters.value.platform = undefined
+    invalidateModelStatsCache()
+  }
   activeTab.value = tab
   invalidateActiveRequests()
   syncLocation()
@@ -923,7 +845,7 @@ const errorList = useInfiniteList<OpsErrorLog>({
       ...(!props.observerMode ? reportLinkFilters.value : {}),
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
-    })
+    }, { signal })
     if (page === 1 && !signal.aborted && 'insights' in resp) {
       errInsights.value = (resp.insights as OpsErrorInsights | undefined) ?? null
     }
@@ -958,7 +880,7 @@ onMounted(() => {
   const errorId = objectQueryId(route.query.error_id)
   if (errorId && canViewErrors.value && activeTab.value === 'errors') openError(errorId)
 })
-onUnmounted(() => { exportAbortController?.abort(); invalidateActiveRequests() })
+onUnmounted(() => exportAbortController?.abort())
 
 watch(modelDistributionSource, source => {
   if (usagePage.value === 'analysis' && activeTab.value === 'analysis') void loadModelStats(source)

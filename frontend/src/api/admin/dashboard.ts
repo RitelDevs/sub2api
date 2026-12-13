@@ -214,9 +214,12 @@ export interface UserBreakdownResponse {
   end_time?: string
 }
 
-export async function getUserBreakdown(params: UserBreakdownParams): Promise<UserBreakdownResponse> {
+export async function getUserBreakdown(
+  params: UserBreakdownParams,
+  config: { signal?: AbortSignal } = {}
+): Promise<UserBreakdownResponse> {
   const { data } = await apiClient.get<UserBreakdownResponse>('/admin/dashboard/user-breakdown', {
-    params
+    ...config, params
   })
   return data
 }

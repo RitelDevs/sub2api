@@ -10,8 +10,8 @@
       <component :is="isPrism ? 'details' : 'div'" v-if="showUsageControls" class="usage-filters" @toggle="onFilterToggle">
         <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div v-if="filterFailures.length" class="flex flex-wrap items-center gap-2 text-sm" role="alert">
-          <span v-for="message in filterFailures" :key="message">{{ message }}</span>
-          <button type="button" class="btn btn-secondary" @click="retryFilterOptions">{{ t('common.retry') }}</button>
+          <span v-for="failure in filterFailures" :key="failure.message">{{ failure.message }}</span>
+          <button type="button" class="btn btn-secondary" @click.stop="retryFilterOptions">{{ t('common.retry') }}</button>
         </div>
         <div class="filter-controls usage-filter-controls">
           <div class="usage-date-filter">
@@ -26,7 +26,7 @@
           </div>
           <div class="usage-filter-field">
             <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ keyFilterLabel }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="keyFilterLabel" :model-value="filters.api_key_id"
+            <Select ref="keySelect" :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="keyFilterLabel" :model-value="filters.api_key_id"
               :placeholder="keyLabel || apiKeyOptions[0].label" :options="apiKeyOptions" :loading="keysLoading" searchable
               @open="keyDirectory.loadMore" @close="isPrism && keyDirectory.cancel()"
               @update:model-value="setFilter(filters, 'api_key_id', $event)" />
@@ -58,15 +58,16 @@
           <template v-else>
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('usage.model') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" :model-value="filters.model"
+              <Select ref="modelSelect" :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" :model-value="filters.model"
                 :placeholder="filters.model || t('admin.usage.allModels')" :options="modelOptions" searchable
                 :loading="modelStatsLoading" :disabled="modelFilterFailed && modelOptions.length === 1"
-                @open="loadRecordModels" @update:model-value="setFilter(filters, 'model', $event)" />
+                @open="loadRecordModels" @close="isPrism && usageView === 'records' && cancelSection('models')"
+                @update:model-value="setFilter(filters, 'model', $event)" />
             </div>
 
             <div class="usage-filter-field">
               <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.usage.group') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.group')" :model-value="filters.group_id"
+              <Select ref="groupSelect" :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.group')" :model-value="filters.group_id"
                 :placeholder="filters.group_id ? `#${filters.group_id}` : t('admin.usage.allGroups')" :options="groupOptions" :loading="!!groupRequest" searchable
                 @open="loadGroupOptions" @update:model-value="setFilter(filters, 'group_id', $event)" />
             </div>
@@ -273,7 +274,8 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange, parseDateBoundary } from '@/utils/dateRange'
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleResume'
-import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch, inject } from 'vue'
+import { useUsageSections } from '@/composables/useUsageSections'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { prismUsageText, usageMetrics, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
@@ -353,8 +355,7 @@ const requestedModelStats = ref<ModelStat[]>([])
 const groupStats = ref<GroupStat[]>()
 
 type AnalyticsSection = keyof PrismAnalyticsSections | 'groups'
-const analyticsErrors = reactive(new Set<AnalyticsSection>())
-const analyticsRequests = shallowReactive(new Map<AnalyticsSection, AbortController>())
+const { analyticsErrors, analyticsRequests, loadSection, cancelSection, cancelSections } = useUsageSections<AnalyticsSection>()
 const chartsLoading = computed(() => analyticsRequests.has('trend'))
 const modelStatsLoading = computed(() => analyticsRequests.has('models'))
 // Spectrum draws the main chart itself. Chart.js is only needed for classic analysis or an expanded group chart.
@@ -582,36 +583,8 @@ const displayUsageLogs = computed(() => selectedRequest.value && !usageLogs.valu
 // An empty table already announces the failure next to its retry button.
 watch(logsError, error => { if (error && displayUsageLogs.value.length) appStore.showError(t('usage.failedToLoad')) })
 
-async function loadSection<T>(
-  section: AnalyticsSection,
-  request: (signal: AbortSignal) => Promise<T>,
-  apply: (data: T) => void,
-) {
-  analyticsRequests.get(section)?.abort()
-  const controller = new AbortController()
-  analyticsRequests.set(section, controller)
-  analyticsErrors.delete(section)
-  try {
-    const data = await request(controller.signal)
-    if (!controller.signal.aborted) apply(data)
-  } catch (error) {
-    if (controller.signal.aborted) return
-    analyticsErrors.add(section)
-    console.error(`Failed to load usage ${section}:`, error)
-  } finally {
-    if (analyticsRequests.get(section) === controller) analyticsRequests.delete(section)
-  }
-}
-
-function cancelSection(section: AnalyticsSection) {
-  analyticsRequests.get(section)?.abort()
-  analyticsRequests.delete(section)
-}
-
 function cancelAnalytics() {
-  for (const controller of analyticsRequests.values()) controller.abort()
-  analyticsRequests.clear()
-  analyticsErrors.clear()
+  cancelSections()
   usageStats.value = null
   requestedModelStats.value = []
   trendData.value = []
@@ -619,7 +592,13 @@ function cancelAnalytics() {
 }
 
 const loadStats = () => {
-  return loadSection('stats', signal => usageAPI.getStats(normalizedFilters.value, undefined, { signal }), stats => {
+  // Historical reads share the initiating HTTP request across tabs. Pin live
+  // reads to bypass even when the minute boundary passes during transit.
+  const live = parseDateBoundary(endDate.value, true).getTime() > Date.now()
+  const params = normalizedFilters.value
+  return loadSection('stats', signal => live
+    ? usageAPI.getStats({ ...params, nocache: 1 }, undefined, { signal })
+    : usageAPI.getStats(params), stats => {
     if (![stats?.total_requests, stats?.total_tokens, stats?.total_actual_cost].every(Number.isFinite)) {
       throw new Error('Incomplete usage totals')
     }
@@ -1054,11 +1033,22 @@ watch(() => {
 const groupRequest = shallowRef<AbortController>()
 const groupFilterFailed = ref(false)
 const modelFilterFailed = computed(() => usageView.value === 'records' && activeTab.value === 'usage' && analyticsErrors.has('models'))
-const filterFailures = computed(() => [
-  keyDirectory.error.value && t('keys.failedToLoad'),
-  activeTab.value === 'usage' && groupFilterFailed.value && t('admin.groups.failedToLoad'),
-  modelFilterFailed.value && t('usage.modelOptionsUnavailable'),
-].filter((message): message is string => !!message))
+const keySelect = ref<InstanceType<typeof Select>>()
+const modelSelect = ref<InstanceType<typeof Select>>()
+const groupSelect = ref<InstanceType<typeof Select>>()
+const filterFailures = computed(() => {
+  const failures = []
+  if (keyDirectory.error.value) {
+    failures.push({ message: t('keys.failedToLoad'), retry: keyDirectory.retry, field: keySelect })
+  }
+  if (activeTab.value === 'usage' && groupFilterFailed.value) {
+    failures.push({ message: t('admin.groups.failedToLoad'), retry: loadGroupOptions, field: groupSelect })
+  }
+  if (modelFilterFailed.value) {
+    failures.push({ message: t('usage.modelOptionsUnavailable'), retry: loadModelStats, field: modelSelect })
+  }
+  return failures
+})
 
 function syncFilterOptions() {
   const expanded = showUsageControls.value && (!isPrism.value || filtersOpen)
@@ -1087,10 +1077,11 @@ async function loadGroupOptions() {
   }
 }
 
-function retryFilterOptions() {
-  if (keyDirectory.error.value) void keyDirectory.retry()
-  if (groupFilterFailed.value && activeTab.value === 'usage') void loadGroupOptions()
-  if (modelFilterFailed.value) void loadModelStats()
+function retryFilterOptions(event?: MouseEvent) {
+  const failures = filterFailures.value
+  for (const failure of failures) void failure.retry()
+  // A keyboard click removes its own button. Return to the field once it is enabled.
+  if (event?.detail === 0) void nextTick(() => failures[0]?.field.value?.focus?.())
 }
 
 function onFilterToggle(event: Event) {
@@ -1275,7 +1266,6 @@ onUnmounted(() => {
   groupRequest.value?.abort()
   exportAbortController?.abort()
   clearRequestDetail()
-  cancelAnalytics()
 })
 
 </script>

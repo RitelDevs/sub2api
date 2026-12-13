@@ -436,6 +436,12 @@ const toggle = () => {
   isOpen.value = !isOpen.value
 }
 
+function focus() {
+  const target = isOpen.value ? searchInputRef.value ?? dropdownRef.value : triggerRef.value
+  target?.focus()
+}
+defineExpose({ focus })
+
 watch(() => props.disabled, (disabled) => {
   if (disabled) isOpen.value = false
 })
@@ -446,11 +452,7 @@ watch(isOpen, (open) => {
     calculateDropdownPosition()
     syncOptionFocus(true)
 
-    if (isSearchable.value) {
-      nextTick(() => searchInputRef.value?.focus())
-    } else {
-      nextTick(() => dropdownRef.value?.focus())
-    }
+    nextTick(() => { if (isOpen.value) focus() })
     // Add scroll listener to update position
     window.addEventListener('scroll', calculateDropdownPosition, { capture: true, passive: true })
     window.addEventListener('resize', calculateDropdownPosition)

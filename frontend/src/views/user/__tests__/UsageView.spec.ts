@@ -403,6 +403,59 @@ describe('user UsageView', () => {
     }
   })
 
+  it('stops a closed Spectrum model menu and ignores its late error after reopening', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&appearance=prism')
+    const previous = pendingPage()
+    getDashboardModels.mockReturnValueOnce(previous.promise)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const model = wrapper.findAllComponents(Select)[1]
+      model.vm.$emit('open')
+      model.vm.$emit('close')
+      expect(getDashboardModels.mock.calls[0][1].signal.aborted).toBe(true)
+      model.vm.$emit('open')
+      previous.reject(new Error('obsolete query'))
+      await flushPromises()
+      expect(getDashboardModels).toHaveBeenCalledTimes(2)
+      expect(model.props('options')).toContainEqual({ value: usageLog.model, label: usageLog.model })
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it.each([true, false])('returns keyboard focus after retrying the filtered model menu (open = %s)', async open => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&appearance=prism&model=alpha')
+    const retry = pendingPage<{ models: { model: string }[] }>()
+    getDashboardModels.mockRejectedValueOnce(new Error('Unavailable')).mockReturnValueOnce(retry.promise)
+    const wrapper = mountUsageView(router, true)
+    try {
+      await flushPromises()
+      const panel = wrapper.get('details.usage-filters')
+      panel.element.setAttribute('open', '')
+      await panel.trigger('toggle')
+      const model = wrapper.findAllComponents(Select)[1]
+      const trigger = model.get<HTMLButtonElement>('.select-trigger')
+      await trigger.trigger('click')
+      await flushPromises()
+      if (!open) await trigger.trigger('click')
+      const button = panel.get<HTMLButtonElement>('[role="alert"] button')
+      button.element.focus()
+      await button.trigger('click')
+      await flushPromises()
+      expect(getDashboardModels.mock.calls[1][1].signal.aborted).toBe(false)
+      expect(document.activeElement).toBe(open ? document.querySelector('.select-search-input') : trigger.element)
+      retry.resolve({ models: [{ model: 'beta' }] })
+      await flushPromises()
+      expect(trigger.attributes('aria-expanded')).toBe(String(open))
+      expect(model.props('options').map((option: SelectOption) => option.value)).toEqual([null, 'alpha', 'beta'])
+      expect(getDashboardModels).toHaveBeenCalledTimes(2)
+      expect(query).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
+  })
+
   it('reuses model choices from analysis through record filters and history, and refreshes on demand', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
     await router.push('/usage?view=analysis&appearance=prism&api_key_id=2&range=7days')
@@ -595,6 +648,7 @@ describe('user UsageView', () => {
   it('recovers only failed fixed-date readings after the connection returns in a hidden tab', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-10T18:00:00Z'))
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
     await router.push('/usage?view=analysis&start_date=2026-11-08&end_date=2026-11-08')
@@ -614,7 +668,7 @@ describe('user UsageView', () => {
       window.dispatchEvent(new Event('focus'))
       await flushPromises()
       expect(getStats).toHaveBeenCalledTimes(2)
-      expect(getStats.mock.calls[1][0]).toMatchObject({ start_date: '2026-11-08', end_date: '2026-11-08' })
+      expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-08', end_date: '2026-11-08' }))
       expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
@@ -972,7 +1026,7 @@ describe('user UsageView', () => {
     await vi.dynamicImportSettled()
     expect(wrapper.findComponent({name: 'EndpointDistributionChart'}).exists()).toBe(false)
     expect(wrapper.findComponent(ModelDistributionChart).attributes('collapsed-rows')).toBe('6')
-    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({api_key_id:1}), undefined, signalConfig)
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 1, nocache: 1 }), undefined, signalConfig)
     expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
       include_trend: true, include_model_stats: false, include_group_stats: true,
     }), signalConfig)

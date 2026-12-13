@@ -3,18 +3,22 @@
     <div class="mb-5 flex flex-wrap items-center justify-between gap-4">
       <span :id="'field-' + fieldLabelScope + '-1'" v-if="!loading && items.length > 0" class="text-sm text-gray-500">{{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}</span>
       <div class="ml-auto flex flex-wrap items-center gap-3">
-        <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :model-value="sortBy" :options="sortableColumns.map(col => ({ value: col.key, label: t(col.label) }))" :aria-label="t('common.sort')" class="w-48" @update:model-value="setSort($event as SortKey)" />
-        <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('common.resultLimit')" v-model="limit" :options="limitOptions" class="w-28" @change="load" />
+        <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="sortBy" :options="sortableColumns.map(col => ({ value: col.key, label: t(col.label) }))" :aria-label="t('common.sort')" class="w-48" />
+        <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('common.resultLimit')" v-model="limit" :options="limitOptions" class="w-28" />
       </div>
     </div>
-    <div class="relative overflow-x-auto overflow-y-hidden">
+    <div v-if="analyticsErrors.has('ranking')" role="alert" class="flex flex-wrap items-center justify-between gap-3 text-sm">
+      {{ t('admin.usage.failedToLoad') }}
+      <button type="button" class="btn btn-secondary" @click="load">{{ t('common.retry') }}</button>
+    </div>
+    <div v-else class="relative overflow-x-auto overflow-y-hidden">
       <table class="w-full min-w-[650px] table-fixed text-sm tabular-nums">
         <colgroup><col class="w-14" /><col class="w-[36%]" /><col /><col /><col /><col class="w-10" /></colgroup>
         <thead><tr class="border-b border-gray-200 text-xs text-gray-500 dark:border-dark-700">
           <th scope="col" class="py-3 pr-3 text-left">#</th>
           <th scope="col" class="px-3 py-3 text-left">{{ t('admin.usage.tokenRanking.columns.user') }}</th>
           <th v-for="col in primaryColumns" :key="col.key" scope="col" class="px-3 py-3 text-right" :aria-sort="sortBy === col.key ? 'descending' : 'none'">
-            <button type="button" class="inline-flex min-h-8 items-center justify-end gap-1" @click="setSort(col.key)">{{ t(col.label) }}<span v-if="sortBy === col.key" aria-hidden="true">↓</span></button>
+            <button type="button" class="inline-flex min-h-8 items-center justify-end gap-1" @click="sortBy = col.key">{{ t(col.label) }}<span v-if="sortBy === col.key" aria-hidden="true">↓</span></button>
           </th>
           <th scope="col"><span class="sr-only">{{ t('common.expand') }}</span></th>
         </tr></thead>
@@ -57,6 +61,7 @@ const fieldLabelScope = useFieldLabelId()
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getUserBreakdown, type UserBreakdownParams } from '@/api/admin/dashboard'
+import { useUsageSections } from '@/composables/useUsageSections'
 import { formatCompactNumber, formatCostFixed } from '@/utils/format'
 import type { UserBreakdownItem } from '@/types'
 import Select from '@/components/common/Select.vue'
@@ -68,6 +73,7 @@ const props = defineProps<{
   endDate: string
   filters: Record<string, unknown>
   model?: string
+  refreshKey?: number
 }>()
 
 defineEmits<{ (e: 'select-user', userId: number, email: string): void }>()
@@ -113,49 +119,35 @@ const rankingRowAttrs = (entry: typeof rankingRows.value[number]) => ({
   'data-user-id': entry.kind === 'main' ? entry.item.user_id : undefined,
   onClick: entry.kind === 'main' ? () => toggleDetails(entry.item.user_id) : undefined
 })
-const loading = ref(false)
+const { analyticsRequests, analyticsErrors, loadSection } = useUsageSections<'ranking'>()
+const loading = computed(() => analyticsRequests.has('ranking'))
 const sortBy = ref<SortKey>('total_tokens')
 const limit = ref(50)
-let reqSeq = 0
 
 const fmtTokens = (v: number) => formatCompactNumber(v)
 const fmtCost = (v: number) => formatCostFixed(v, 2)
 
-const setSort = (key: SortKey) => {
-  if (sortBy.value === key) return
-  sortBy.value = key
-  load()
-}
-
-const load = async () => {
-  const seq = ++reqSeq
-  loading.value = true
-  try {
-    const params: UserBreakdownParams = {
-      ...props.filters,
-      start_date: props.startDate,
-      end_date: props.endDate,
-      sort_by: sortBy.value,
-      limit: limit.value,
-    }
-    if (props.model) params.model = props.model
-    const res = await getUserBreakdown(params)
-    if (seq !== reqSeq) return
-    items.value = res.users || []
-  } catch {
-    if (seq !== reqSeq) return
-    items.value = []
-  } finally {
-    if (seq === reqSeq) loading.value = false
+function load() {
+  const params: UserBreakdownParams = {
+    ...props.filters,
+    start_date: props.startDate,
+    end_date: props.endDate,
+    sort_by: sortBy.value,
+    limit: limit.value,
   }
+  if (props.model) params.model = props.model
+  items.value = []
+  return loadSection('ranking', signal => getUserBreakdown(params, { signal }), ({ users }) => {
+    if (!Array.isArray(users)) throw new Error('Missing user ranking')
+    items.value = users
+  })
 }
 
-// Reload when the shared filters / date range / model change.
+// A rolling refresh updates both the date range and refresh key in one render.
 watch(
-  () => [props.startDate, props.endDate, props.model, JSON.stringify(props.filters)],
-  () => load(),
+  [() => props.startDate, () => props.endDate, () => props.model, () => JSON.stringify(props.filters),
+    () => props.refreshKey, sortBy, limit],
+  load,
   { immediate: true }
 )
-
-defineExpose({ reload: load })
 </script>

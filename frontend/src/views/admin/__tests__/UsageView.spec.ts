@@ -140,6 +140,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 const mockRouteState = reactive({ path: '/admin/usage', query: routeQuery })
+const signalConfig = { signal: expect.any(AbortSignal) }
 const normalizeQuery = (query: Record<string, unknown>) => Object.fromEntries(Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]))
 vi.mock('vue-router', () => ({
   useRoute: () => mockRouteState,
@@ -373,11 +374,11 @@ describe('admin UsageView route filters', () => {
     ;(wrapper.vm as any).filters.group_id = 2
     ;(wrapper.vm as any).applyFilters()
     await flushPromises()
-    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ group_id: 2 }))
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ group_id: 2, nocache: 1 }), signalConfig)
     expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({ group_id: 2 }))
     expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
     expect(wrapper.get('[role="alert"]').text()).toContain('Usage data could not be loaded.')
-    expect(wrapper.get('[role="alert"] button').text()).toBe('common.refresh')
+    expect(wrapper.get('[role="alert"] button').text()).toBe('common.retry')
     expect((wrapper.vm as any).trendData).toEqual([])
     expect((wrapper.vm as any).groupStats).toEqual([])
     expect((wrapper.vm as any).inboundEndpointStats).toEqual([])
@@ -389,7 +390,8 @@ describe('admin UsageView route filters', () => {
   })
 
   it('distinguishes failed charts from an authoritative empty chart response', async () => {
-    routeQuery.view = 'analysis'
+    const range = { start_date: '2026-11-24T06:00:00Z', end_date: '2026-11-25T06:00:00Z' }
+    Object.assign(routeQuery, range, { view: 'analysis', preset: 'last24Hours' })
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
     getSnapshotV2.mockRejectedValueOnce(new Error('charts unavailable'))
     const wrapper = mountRouteFilteredUsageView()
@@ -399,6 +401,11 @@ describe('admin UsageView route filters', () => {
     getSnapshotV2.mockResolvedValueOnce({ trend: [], groups: [] })
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
+    expect(getStats).toHaveBeenCalledOnce()
+    expect(getModelStats).toHaveBeenCalledOnce()
+    expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining(range))
+    expect(routerPush).not.toHaveBeenCalled()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect((wrapper.vm as any).trendData).toEqual([])
     expect((wrapper.vm as any).groupStats).toEqual([])
@@ -444,6 +451,7 @@ describe('admin UsageView route filters', () => {
 
   it('does not fetch records on a direct analytics URL and rejects late analytics after leaving', async () => {
     routeQuery.view = 'analysis'
+    getStats.mockReturnValueOnce(new Promise(() => {}))
     let finishModels!: (result: unknown) => void
     getModelStats.mockReturnValueOnce(new Promise(resolve => { finishModels = resolve }))
     const wrapper = mountRouteFilteredUsageView()
@@ -452,11 +460,41 @@ describe('admin UsageView route filters', () => {
     expect(getSnapshotV2).toHaveBeenCalledOnce()
     await wrapper.get('.usage-page-links a:last-child').trigger('click')
     await flushPromises()
+    expect(getStats.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(getModelStats.mock.calls[0]).toHaveLength(1)
     finishModels({ models: [{ model: 'outdated', total_tokens: 10 }] })
     await flushPromises()
     expect((wrapper.vm as any).requestedModelStats).toEqual([])
     expect(list).toHaveBeenCalledOnce()
     expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+  })
+
+  it('restores a cached source immediately and drops platform-specific data when leaving the platform', async () => {
+    Object.assign(routeQuery, { view: 'analysis', platform: 'openai' })
+    getModelStats.mockResolvedValueOnce({ models: [{ model: 'openai-only' }] })
+    const wrapper = mountRouteFilteredUsageView()
+    const vm = wrapper.vm as any
+    await flushPromises()
+    let rejectUpstream!: (error: Error) => void
+    getModelStats.mockReturnValueOnce(new Promise((_, reject) => { rejectUpstream = reject }))
+    vm.modelDistributionSource = 'upstream'
+    await flushPromises()
+    expect(vm.modelStatsLoading).toBe(true)
+    vm.modelDistributionSource = 'requested'
+    await flushPromises()
+    expect(vm.modelStatsLoading).toBe(false)
+    expect(vm.requestedModelStats).toEqual([{ model: 'openai-only' }])
+    rejectUpstream(new Error('late upstream failure'))
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(getModelStats).toHaveBeenCalledTimes(2)
+    vm.switchTab('ranking')
+    await flushPromises()
+    vm.switchTab('analysis')
+    await flushPromises()
+    expect(getModelStats).toHaveBeenCalledTimes(3)
+    expect(getModelStats.mock.lastCall?.[0].platform).toBeUndefined()
+    expect(vm.requestedModelStats).toEqual([])
   })
 
   it('ignores malformed object identifiers rather than silently narrowing to a different ID', async () => {
@@ -512,7 +550,7 @@ describe('admin UsageView route filters', () => {
     getStats.mockReturnValueOnce(new Promise((resolve) => { resolveStats = resolve }))
     vm.onDateRangeChange({ startDate: '2026-11-01', endDate: '2026-11-07', preset: null })
     await flushPromises()
-    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-01', end_date: '2026-11-07' }))
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-01', end_date: '2026-11-07' }), signalConfig)
     expect(cards().exists()).toBe(false)
 
     resolveStats({ total_requests: 10_080, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0 })
@@ -748,7 +786,7 @@ describe('admin UsageView native compaction filter', () => {
       expect.objectContaining({ native_compaction_v2: null }),
       expect.anything()
     )
-    expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: null }))
+    expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: null }), signalConfig)
     expect(getModelStats).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: null }))
     expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: null }))
   })
@@ -1085,7 +1123,7 @@ describe('admin UsageView errors tab filter forwarding', () => {
       start_time: '2026-12-04T09:32:00.123Z', end_time: '2026-12-04T09:37:00.123Z',
       error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32),
       client_status: 200, upstream_status: 0, report_balance_mode: 'collapse',
-    }))
+    }), signalConfig)
     const vm = wrapper.vm as any
     vm.filters.status_code = 403
     vm.filters.api_key_id = 999
@@ -1132,7 +1170,7 @@ describe('admin UsageView errors tab filter forwarding', () => {
       model: 'gpt-5.3-codex',
       account_id: 7,
       group_id: 3,
-    }))
+    }), signalConfig)
     wrapper.findComponent({ name: 'DateRangePicker' }).vm.$emit('change', {
       startDate: '2026-09-10', endDate: '2026-09-10', preset: 'today'
     })
@@ -1140,14 +1178,14 @@ describe('admin UsageView errors tab filter forwarding', () => {
     expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({
       start_time: new Date('2026-09-10T00:00:00').toISOString(),
       end_time: new Date('2026-09-11T00:00:00').toISOString(),
-    }))
+    }), signalConfig)
     wrapper.findComponent({ name: 'DateRangePicker' }).vm.$emit('change', {
       startDate: '2026-09-10T05:37:00Z', endDate: '2026-09-10T06:42:00Z', preset: null
     })
     await flushPromises()
     expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({
       start_time: '2026-09-10T05:37:00.000Z', end_time: '2026-09-10T06:42:00.000Z',
-    }))
+    }), signalConfig)
     expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(true)
     expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
     expect(wrapper.findComponent(TokenUsageTrend).exists()).toBe(false)
@@ -1405,14 +1443,15 @@ describe('observer own usage view', () => {
 
     ;(wrapper.vm as any).onDateRangeChange({ startDate: '2026-11-03', endDate: '2026-11-05', preset: null })
     await flushPromises()
-    expect(own.getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-03', end_date: '2026-11-05' }))
+    expect(own.getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-03', end_date: '2026-11-05' }), signalConfig)
     expect(cards().exists()).toBe(false)
 
     const newerNow = new Date(2026, 10, 11, 7)
     vi.setSystemTime(newerNow)
     ;(wrapper.vm as any).onDateRangeChange({ startDate: '2026-11-04', endDate: '2026-11-11', preset: null })
     await flushPromises()
-    expect(own.getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-04', end_date: '2026-11-11' }))
+    expect(own.getStats.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(own.getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-04', end_date: '2026-11-11' }), signalConfig)
     expect(cards().exists()).toBe(false)
 
     const newerStats = { total_requests: 21000, total_tokens: 42000 }
@@ -1477,7 +1516,7 @@ describe('observer own usage view', () => {
     const errorTab = wrapper.findAll('[data-testid="usage-detail-tab"]').find(tab => tab.text() === 'usage.tabs.errors')!
     await errorTab.trigger('click')
     await flushPromises()
-    expect(own.listErrors).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-09-01', account_id: 7, group_id: 8 }))
+    expect(own.listErrors).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-09-01', account_id: 7, group_id: 8 }), signalConfig)
     for (const fn of [list, exportList, getStats, getModelStats, getSnapshotV2, getById, listErrorLogs]) expect(fn).not.toHaveBeenCalled()
     wrapper.unmount()
   })

@@ -9,9 +9,9 @@ import oauth_gateway_borrow as worker
 
 
 class AstraCandyTest(unittest.TestCase):
-    def test_isolation_cycle_probes_only_astra_low_with_original_prompt(self):
+    def test_isolation_cycle_probes_only_astra_high_with_original_prompt(self):
         candy = worker.candy
-        model = 'gpt-6.2-astra'
+        model = 'gpt-6.3-astra'
         account = {'id': 1, 'status': 'active', 'schedulable': True, 'credentials': {
             'access_token': 'fixture', 'model_mapping': {model: model, candy.SOL_LOW_MODEL: candy.SOL_LOW_MODEL}}}
         final = {'type': 'response.completed', 'response': {'model': model, 'output': [
@@ -32,7 +32,7 @@ class AstraCandyTest(unittest.TestCase):
                 data = next(line[7:] for line in call.kwargs['input'].splitlines() if line.startswith('data = '))
                 body = json.loads(json.loads(data))
                 self.assertEqual(body['model'], model)
-                self.assertEqual(body['reasoning'], {'effort': 'low'})
+                self.assertEqual(body['reasoning'], {'effort': 'high'})
                 self.assertEqual(body['input'][0]['content'][0]['text'], candy.PROMPT)
             run = json.loads((state / 'last-run.json').read_text())
             result, = run['results']

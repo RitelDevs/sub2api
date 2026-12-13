@@ -110,19 +110,30 @@ describe('UseKeyModal authorized model discovery', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('offers Persistent only for an unrestricted Codex key with the advertised Astra budget', async () => {
+  it('refreshes the six-model catalog, keeps older choices and only exports Persistent on authorized Astra', async () => {
+    const legacy = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna']
     const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
     const astra = {
       slug: 'gpt-6.3-astra', max_context_window: 872000, max_output_tokens: 128000,
       supported_reasoning_levels: levels.map(effort => ({ effort }))
     }
     const messages = { persistent_turn_budget: { budget_seconds: 86400, instructions: 'Check the clock.', deadline_template: 'Until {{ deadline }}.' } }
-    fetchMock.mockResolvedValue(response({ models: [{ ...astra, model_messages: messages }] }))
+    fetchMock.mockResolvedValueOnce(response(catalog(legacy)))
+    fetchMock.mockResolvedValue(response({ models: [...catalog(legacy).models, { ...astra, model_messages: messages }] }))
     const wrapper = mount(KeyConnectionPanel, {
       props: { show: true, apiKey: record.key, baseUrl: 'https://example.com/v1', platform: 'openai', keyRecord: record },
       global: { provide: { [consoleAppearanceKey]: ref('prism') }, stubs: { Icon: true } },
     })
     await flushPromises()
+    const choices = () => wrapper.findAll('.prism-key-board input').map(item => item.attributes('value'))
+    const toggle = () => wrapper.find('[data-testid="codex-persistent"]')
+    expect(choices()).toEqual(legacy)
+    expect(toggle().exists()).toBe(false)
+    expect(wrapper.get('[data-testid="codex-persistent-notice"]').text()).toContain('does not list GPT-6.3 Astra')
+    await wrapper.get('[data-testid="refresh-models"]').trigger('click')
+    await flushPromises()
+    expect(choices()).toEqual([astra.slug, ...legacy])
+    expect(toggle().attributes('aria-pressed')).toBe('false')
     const slider = () => wrapper.get('.prism-effort input')
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const importedToml = async () => {
@@ -137,30 +148,52 @@ describe('UseKeyModal authorized model discovery', () => {
     expect(toml(wrapper)).toContain('model = "gpt-6.3-astra"')
     expect(toml(wrapper)).toContain('model_reasoning_effort = "high"')
     expect(slider().attributes('max')).toBe('7')
+    await toggle().trigger('click')
+    expect(slider().attributes('aria-valuetext')).toBe('persistent')
+    expect(toggle().attributes('aria-pressed')).toBe('true')
+    await toggle().trigger('click')
+    expect(slider().attributes('aria-valuetext')).toBe('Auto')
     await slider().setValue('7')
     expect(slider().attributes('aria-valuetext')).toBe('persistent')
     expect(wrapper.get('.prism-effort output').text()).toBe('persistent')
     expect(toml(wrapper)).toContain('model_reasoning_effort = "persistent"')
     expect(await importedToml()).toContain('model_reasoning_effort = "persistent"')
+    await wrapper.get('[data-testid="connection-magpie"]').trigger('click')
+    const magpie = new URLSearchParams(new URL(String(open.mock.calls.at(-1)?.[0])).hash.slice(1))
+    expect(magpie.get('models')?.split(',')).toEqual([astra.slug, ...legacy])
+    expect(magpie.has('model_reasoning_effort')).toBe(false)
+    await wrapper.get('.prism-key-board input[value="gpt-6.2-astra"]').setValue()
+    expect(toggle().exists()).toBe(false)
+    expect(toml(wrapper)).toContain('model = "gpt-6.2-astra"')
+    expect(await importedToml()).not.toContain('"persistent"')
+    await wrapper.get('.prism-key-board input[value="gpt-6.3-astra"]').setValue()
+    expect(toggle().attributes('aria-pressed')).toBe('true')
     await chooseApp(wrapper, 'opencode')
+    expect(toggle().exists()).toBe(false)
+    expect(JSON.parse(code(wrapper)[0]).model).toBe('ritel/gpt-6.2-sol')
     const model = JSON.parse(code(wrapper)[0]).provider.ritel.models[astra.slug]
     expect(Object.keys(model.variants)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     expect(model.options).toEqual({ store: false, reasoningEffort: 'high' })
     expect(model.limit).toEqual({ context: 872000, output: 128000 })
     await chooseApp(wrapper, 'codex')
     await wrapper.setProps({ keyRecord: { ...record, group: { ...record.group!, max_reasoning_effort: 'max' } } })
+    expect(toggle().exists()).toBe(false)
+    expect(wrapper.get('[data-testid="codex-persistent-notice"]').text()).toContain('group limit')
     expect(slider().attributes('max')).toBe('5')
     expect(slider().attributes('aria-valuetext')).toBe('Auto')
     expect(wrapper.get('.prism-effort output').text()).toBe('Auto')
     expect(toml(wrapper)).not.toContain('"persistent"')
     expect(await importedToml()).toContain('model_reasoning_effort = "high"')
     await wrapper.setProps({ keyRecord: { ...record, reasoning_effort: 'low' } })
+    expect(toggle().exists()).toBe(false)
     expect(slider().attributes('max')).toBe('6')
     expect(toml(wrapper)).not.toContain('"persistent"')
     fetchMock.mockResolvedValue(response({ models: [astra] }))
     await wrapper.setProps({ apiKey: 'sk-no-budget', keyRecord: { ...record, id: 22 } })
     await flushPromises()
     expect(slider().attributes('max')).toBe('6')
+    expect(toggle().exists()).toBe(false)
+    expect(wrapper.get('[data-testid="codex-persistent-notice"]').text()).toContain('budget')
   })
 
   it.each([[], ['gpt-5.4'], ['unknown-model']].map(ids => ({ ids })))('disables import and manual configuration without an approved model: $ids', async ({ ids }) => {

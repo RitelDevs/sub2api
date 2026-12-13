@@ -1130,7 +1130,7 @@ func buildCodexModelsManifest(
 			descriptor.DisplayName = modelID
 			descriptor.Description = configuredCodexCustomDescription
 		}
-		encoded, err := json.Marshal(descriptor)
+		encoded, err := descriptor.marshalJSON(true)
 		if err != nil {
 			return nil, err
 		}
@@ -1610,7 +1610,7 @@ func mergeConfiguredCodexModelsManifest(
 		if _, exists := seen[modelID]; exists {
 			continue
 		}
-		rawModel, err := json.Marshal(newConfiguredCodexModelDescriptor(modelID))
+		rawModel, err := newConfiguredCodexModelDescriptor(modelID).marshalJSON(true)
 		if err != nil {
 			return nil, false, err
 		}
@@ -3148,16 +3148,20 @@ func buildCodexModelsManifestURL(endpoint string, appendModelsPath bool, clientV
 // MarshalJSON keeps fields added by the official client, including nested tool
 // instructions, while the generated descriptor still controls routing metadata.
 func (d configuredCodexModelDescriptor) MarshalJSON() ([]byte, error) {
+	return d.marshalJSON(false)
+}
+
+func (model configuredCodexModelDescriptor) marshalJSON(localEntry bool) ([]byte, error) {
 	type descriptor configuredCodexModelDescriptor
-	encoded, err := json.Marshal(descriptor(d))
-	if err != nil || len(d.officialMetadata) == 0 {
+	encoded, err := json.Marshal(descriptor(model))
+	if err != nil || len(model.officialMetadata) == 0 {
 		return encoded, err
 	}
 	var fields, official map[string]json.RawMessage
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(d.officialMetadata, &official); err != nil {
+	if err := json.Unmarshal(model.officialMetadata, &official); err != nil {
 		return nil, err
 	}
 	for key, value := range official {
@@ -3176,6 +3180,10 @@ func (d configuredCodexModelDescriptor) MarshalJSON() ([]byte, error) {
 		if _, exists := messages[key]; !exists {
 			messages[key] = value
 		}
+	}
+	if _, exists := fields["base_instructions"]; localEntry && !exists && model.Slug == "gpt-6.3-astra" &&
+		bytes.Equal(model.officialMetadata, openai.CodexGPT63AstraMetadata) && strings.TrimSpace(model.ModelMessages.InstructionsTemplate) != "" {
+		fields["base_instructions"] = messages["instructions_template"]
 	}
 	fields["model_messages"], err = json.Marshal(messages)
 	if err != nil {

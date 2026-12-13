@@ -1031,8 +1031,8 @@
       :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
       @close="closeUseKeyModal"
     >
-      <template #footer-actions>
-        <button v-if="selectedKey && isCodexQuickConfigPlatform(selectedKey.group?.platform)" class="btn btn-secondary" data-testid="quick-config-button" @click="openCodexQuickConfigModal(selectedKey)">{{ t('keys.quickConfigure') }}</button>
+      <template #footer-actions="{ selection }">
+        <button v-if="selectedKey && isCodexQuickConfigPlatform(selectedKey.group?.platform)" class="btn btn-secondary" data-testid="quick-config-button" @click="openCodexQuickConfigModal(selectedKey, selection)">{{ t('keys.quickConfigure') }}</button>
         <button type="button" class="btn btn-secondary" data-testid="change-connection-key" @click="openConnectionPicker">{{ kc.changeKey }}</button>
       </template>
     </UseKeyModal>
@@ -1043,6 +1043,7 @@
       :base-url="publicSettings?.api_base_url || ''"
       :site-name="publicSettings?.site_name"
       :platform="selectedCodexQuickConfigPlatform"
+      :selection="quickConfigSelection"
       @close="closeCodexQuickConfigModal"
     />
 
@@ -1129,6 +1130,7 @@ import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
+import type { CodexQuickConfigSelection } from '@/components/keys/keyConnection'
 import { useKeyWorkspaceCopy } from '@/components/keys/keyWorkspaceCopy'
 import KeyWorkbench from '@/components/keys/KeyWorkbench.vue'
 import { keyWorkbenchText, type KeyWorkbenchRow } from '@/components/keys/keyWorkbenchTypes'
@@ -1420,7 +1422,9 @@ const connectionLoading = computed(() => connectionRouteLoading.value || connect
 const connectionError = computed(() => connectionRouteError.value || (connectionList.error.value ? (connectionList.error.value as Error)?.message || t('keys.failedToLoad') : ''))
 const showUseKeyModal = ref(false)
 const showCodexQuickConfigModal = ref(false)
+const quickConfigSelection = ref<CodexQuickConfigSelection>()
 const selectedKey = ref<ApiKey | null>(null)
+watch(() => selectedKey.value?.key, () => { quickConfigSelection.value = undefined }, { flush: 'sync' })
 const selectedCodexQuickConfigPlatform = computed(() => {
   const platform = selectedKey.value?.group?.platform
   return isCodexQuickConfigPlatform(platform) ? platform : null
@@ -1968,8 +1972,9 @@ const openUseKeyModal = (key: ApiKey) => {
   showUseKeyModal.value = true
 }
 
-const openCodexQuickConfigModal = (key: ApiKey) => {
+const openCodexQuickConfigModal = (key: ApiKey, selection?: CodexQuickConfigSelection) => {
   selectedKey.value = key
+  quickConfigSelection.value = selection
   showUseKeyModal.value = false
   showCodexQuickConfigModal.value = true
 }
@@ -1982,6 +1987,7 @@ const closeUseKeyModal = () => {
 
 const closeCodexQuickConfigModal = () => {
   showCodexQuickConfigModal.value = false
+  quickConfigSelection.value = undefined
   selectedKey.value = connectionKey.value
   showUseKeyModal.value = !!connectionKey.value
 }

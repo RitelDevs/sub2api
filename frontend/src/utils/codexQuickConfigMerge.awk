@@ -7,7 +7,7 @@ BEGIN {
     features = "features"
     single = sprintf("%c", 39)
     emptyKey = sprintf("%c", 29)
-    rootOwned["model_provider"] = rootOwned["model"] = rootOwned["review_model"] = 1
+    rootOwned["model_provider"] = rootOwned["model"] = rootOwned["review_model"] = rootOwned["model_reasoning_effort"] = 1
     rootOwned["service_tier"] = rootOwned["model_catalog_url"] = rootOwned["model_catalog_json"] = 1
     providerOwned["name"] = providerOwned["base_url"] = providerOwned["wire_api"] = 1
     providerOwned["requires_openai_auth"] = providerOwned["env_key"] = providerOwned["model_catalog_url"] = 1
@@ -134,6 +134,8 @@ function acceptRecord(group, key, first, last, value,    managed, managedCatalog
         split(key, part, SUBSEP)
         if (index(key, SUBSEP) && ((group SUBSEP part[1]) in generated)) fail("dotted root key overlaps the installer")
         managed = rootOwned[key] && ((group SUBSEP key) in generated)
+        if (key == "model_reasoning_effort" && !managed && first == last && simpleValue(value) == "persistent")
+            persistentLine = first
         if (key == "model_catalog_json" && !managed && first == last) {
             managedCatalog = ENVIRON["SUB2API_CODEX_MANAGED_CATALOG"]
             managed = managedCatalog != "" && lines[first] == managedCatalog
@@ -255,6 +257,7 @@ END {
     sub(/\/+$/, "", generatedBase)
     sub(/\/+$/, "", customBase)
     inheritHttps = activeProvider == "custom" && customHttps && customWire == "responses" && customBase != "" && customBase == generatedBase
+    if (activeProvider == "ritel" && persistentLine) skip[persistentLine] = 1
 
     if (lineNumber == generatedLineCount) {
         for (i = 1; i <= generatedLineCount; i++) print lines[i]

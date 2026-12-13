@@ -6,7 +6,7 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
     $provider = $providers + $separator + 'ritel'
     $custom = $providers + $separator + 'custom'
     $features = 'features'
-    $ownedRoot = @('model_provider', 'model', 'review_model', 'service_tier', 'model_catalog_json', 'model_catalog_url')
+    $ownedRoot = @('model_provider', 'model', 'review_model', 'model_reasoning_effort', 'service_tier', 'model_catalog_json', 'model_catalog_url')
     $ownedProvider = @('name', 'base_url', 'wire_api', 'requires_openai_auth', 'env_key', 'model_catalog_url')
 
     function Merge-Error([string]$reason) {
@@ -143,6 +143,7 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
     $activeProvider = ''
     $customBase = ''
     $customWire = ''
+    $persistentIndex = $null
     $customHttps = $false
     $legacyWebSocket = 'responses_websockets_v2'
     $enableWebSocket = $defaults.ContainsKey($provider + $separator + 'supports_websockets') -and
@@ -178,6 +179,9 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
             if ([Array]::IndexOf(@($providers, $features), $parts[0]) -ge 0) { Merge-Error 'inline or dotted provider or feature declaration overlaps the installer' }
             if ($parts.Length -gt 1 -and $defaults.ContainsKey($separator + $parts[0])) { Merge-Error 'dotted root key overlaps the installer' }
             $replace = $tracked -and [Array]::IndexOf($ownedRoot, $record.Key) -ge 0
+            if (!$tracked -and $record.Key -ceq 'model_reasoning_effort' -and $record.Text.Count -eq 1 -and (Read-SimpleString $record.Value) -ceq 'persistent') {
+                $persistentIndex = $index
+            }
             if ($managedCatalogLine -and !$tracked -and
                 $record.Key.Equals('model_catalog_json', [StringComparison]::Ordinal) -and
                 $record.Text.Count -eq 1 -and $record.Text[0].Equals($managedCatalogLine, [StringComparison]::Ordinal)) {
@@ -221,6 +225,7 @@ function Merge-CodexConfig([string]$generated, [string]$existing, [string]$manag
         if ($replace) { $changes[$index] = [string]$defaults[$key].Text[0] }
     }
 
+    if ($activeProvider -ceq 'ritel' -and $null -ne $persistentIndex) { $changes[$persistentIndex] = '' }
     $generatedBase = Read-SimpleString $defaults[$provider + $separator + 'base_url'].Value
     $inheritHttps = $activeProvider.Equals('custom', [StringComparison]::Ordinal) -and $customHttps -and $customWire.Equals('responses', [StringComparison]::Ordinal) -and
         $customBase -and $customBase.TrimEnd('/').Equals($generatedBase.TrimEnd('/'), [StringComparison]::Ordinal)

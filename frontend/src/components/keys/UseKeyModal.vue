@@ -1,7 +1,7 @@
 <template>
   <BaseDialog :show="show" :title="t('keys.useKeyModal.title')" width="wide" @close="emit('close')">
     <div ref="body" tabindex="-1" class="outline-none">
-      <Panel v-if="Panel" v-bind="props" />
+      <Panel v-if="Panel" ref="connectionPanel" v-bind="props" />
       <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-3">
         {{ t('consoleUi.dashboard.loadFailed') }}
         <button type="button" class="btn btn-secondary" @click="retry">{{ t('common.retry') }}</button>
@@ -10,7 +10,7 @@
     </div>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-3">
-        <slot name="footer-actions" />
+        <slot name="footer-actions" :selection="connectionPanel?.quickConfigSelection" />
         <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.close') }}</button>
       </div>
     </template>
@@ -28,6 +28,7 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const body = ref<HTMLElement>()
 const Panel = shallowRef<typeof import('./KeyConnectionPanel.vue').default>()
+const connectionPanel = shallowRef<InstanceType<NonNullable<typeof Panel.value>>>()
 const failed = ref(false)
 const attempt = ref(0)
 

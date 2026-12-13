@@ -1,5 +1,6 @@
 import type { GroupPlatform } from '@/types'
 import { normalizeV1BaseUrl } from './url'
+import { formatCodexReasoningEffortTomlLine } from './codexCatalogConfig'
 import mergeCodexConfigAwk from './codexQuickConfigMerge.awk?raw'
 import mergeCodexConfigPowerShell from './codexQuickConfigMerge.ps1?raw'
 
@@ -31,6 +32,8 @@ export interface CodexQuickConfigInput {
   apiKey: string
   baseUrl: string
   platform?: CodexQuickConfigPlatform | null
+  model?: string
+  reasoningEffort?: string
   modelCatalogUrl?: string
   modelCatalogContent?: string
   modelCatalogPath?: string
@@ -84,7 +87,9 @@ function encodeUtf16LeBase64(value: string): string {
 
 export function buildCodexQuickConfigToml(input: CodexQuickConfigInput, includeLocalCatalogPath = true): string {
   const platform = input.platform || 'openai'
-  const model = preferredModels[platform] || preferredModels.openai
+  const selectedModel = platform === 'openai' ? input.model?.trim() : undefined
+  const model = selectedModel || preferredModels[platform] || preferredModels.openai
+  const effort = selectedModel && input.reasoningEffort && input.reasoningEffort !== 'none' ? input.reasoningEffort : null
   const provider = 'ritel'
   const providerName = 'Ritel.SI API'
   const remoteCatalogUrl = platform === 'openai' && !input.modelCatalogContent ? input.modelCatalogUrl?.trim() : undefined
@@ -99,7 +104,7 @@ export function buildCodexQuickConfigToml(input: CodexQuickConfigInput, includeL
 model_provider = "${provider}"
 model = "${escapeTomlBasicString(model)}"
 review_model = "${escapeTomlBasicString(model)}"
-${platform === 'openai' ? 'service_tier = "fast"\n' : ''}disable_response_storage = true
+${formatCodexReasoningEffortTomlLine(effort && escapeTomlBasicString(effort))}${platform === 'openai' ? 'service_tier = "fast"\n' : ''}disable_response_storage = true
 network_access = "enabled"
 windows_wsl_setup_acknowledged = true
 ${catalogLine}

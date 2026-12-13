@@ -777,11 +777,47 @@ func TestGPT63RelayManifestTemplate(t *testing.T) {
 			require.NoError(t, (&OpenAIGatewayService{}).CompleteAPIKeyCodexModelsManifestForClient(response, account))
 			entry := decodeCodexManifestModels(t, response.Body)[0]
 			require.Equal(t, tc.slug, entry["slug"])
+			require.NotContains(t, entry, "base_instructions")
 			got := entry["model_messages"].(map[string]any)
 			require.Equal(t, true, got["custom"])
 			require.True(t, tc.want == got["instructions_template"], "清单模板不符")
 			require.Equal(t, CodexModelsManifestETag(response.Body), response.ETag)
 		})
+	}
+}
+
+func TestGPT63LocalCatalogBaseInstructions(test *testing.T) {
+	const model = "gpt-6.3-astra"
+	const dated = "gpt-6.3-astra-2026-12-11"
+	body, changed, err := mergeConfiguredCodexModelsManifest([]byte(`{"models":[]}`), []string{model, dated, "gpt-6.1-sol"}, nil, false, false)
+	require.NoError(test, err)
+	require.True(test, changed)
+	entries := decodeCodexManifestModels(test, body)
+	require.Len(test, entries, 3)
+	require.Equal(test, openai.CodexBaseInstructionsForModel(model), entries[0]["base_instructions"])
+	require.NotContains(test, entries[1], "base_instructions")
+	require.NotContains(test, entries[2], "base_instructions")
+
+	remapped, err := buildCodexModelsManifest([]string{model}, nil, nil, map[string]string{model: "gpt-6.1-sol"}, nil)
+	require.NoError(test, err)
+	require.NotContains(test, decodeCodexManifestModels(test, remapped)[0], "base_instructions")
+
+	blank := newConfiguredCodexModelDescriptor(model)
+	blank.ModelMessages.InstructionsTemplate = " \t"
+	encoded, err := blank.marshalJSON(true)
+	require.NoError(test, err)
+	var fields map[string]json.RawMessage
+	require.NoError(test, json.Unmarshal(encoded, &fields))
+	require.NotContains(test, fields, "base_instructions")
+
+	for _, existing := range []any{nil, "custom"} {
+		upstream, err := json.Marshal(map[string]any{"models": []any{map[string]any{"slug": model, "base_instructions": existing}}})
+		require.NoError(test, err)
+		completed, err := completeAPIKeyCodexModelsManifestMetadata(upstream, true, rawGPT56ResponsesAPIKeyAccount(model, model))
+		require.NoError(test, err)
+		entry := decodeCodexManifestModels(test, completed)[0]
+		require.Contains(test, entry, "base_instructions")
+		require.Equal(test, existing, entry["base_instructions"])
 	}
 }
 
@@ -843,6 +879,7 @@ func TestGPT63CodexCatalogPriorityAudioAndCapabilities(t *testing.T) {
 	requireGPT63Instructions(t, syncedModel)
 	require.Equal(t, true, syncedModel["supports_reasoning_effort_updates"])
 	messages := syncedModel["model_messages"].(map[string]any)
+	require.Equal(t, messages["instructions_template"], syncedModel["base_instructions"])
 	require.NotEmpty(t, messages["persistent_instructions"])
 	budget, ok := messages["persistent_turn_budget"].(map[string]any)
 	require.True(t, ok)
@@ -944,6 +981,7 @@ func TestGPT63CodexCatalogPriorityAudioAndCapabilities(t *testing.T) {
 			require.Len(t, models, 1)
 			require.Equal(t, tc.want, models[0]["input_modalities"])
 			requireGPT63Instructions(t, models[0])
+			require.NotContains(t, models[0], "base_instructions")
 			require.Equal(t, false, models[0]["use_responses_lite"])
 		})
 	}

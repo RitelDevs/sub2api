@@ -153,6 +153,37 @@ goals = false
     checkExistingPreferences(() => runner.run(buildWindowsCmdCodexQuickConfigScript(input)), runner.configDir)
   })
 
+  function checkEffortSwitch(configDir: string, run: (options: CodexQuickConfigInput) => SpawnSyncReturns<string>) {
+    const file = join(configDir, 'config.toml')
+    const automatic = { ...input, model: 'gpt-6.2-astra', modelCatalogUrl: 'https://example.com/v1/models' }
+    const persistent = { ...automatic, model: 'gpt-6.3-astra', reasoningEffort: 'persistent' }
+    mkdirSync(configDir)
+    writeFileSync(file, `model_reasoning_effort = "xhigh"\n${existingPreferences}`)
+    function install(options: CodexQuickConfigInput) {
+      const result = run(options)
+      expect(result.status, result.stderr).toBe(0)
+      const config = readFileSync(file, 'utf8')
+      expect(config).toContain('supports_websockets = false')
+      return config
+    }
+    expect(install(automatic)).toContain('model_reasoning_effort = "xhigh"')
+    const updated = install(persistent)
+    expect(updated).toContain('model = "gpt-6.3-astra"')
+    expect(updated.match(/^model_reasoning_effort = .+$/gm)).toEqual(['model_reasoning_effort = "persistent"'])
+    expect(install(persistent)).toBe(updated)
+    expect(install(automatic)).not.toContain('model_reasoning_effort')
+  }
+
+  it.runIf(nativeUnix)('updates an explicit effort and leaves Persistent on return to Auto on Unix', () => {
+    const runner = unixRunner()
+    checkEffortSwitch(join(runner.dir, '.codex'), options => runner.run(buildMacLinuxCodexQuickConfigScript(options)))
+  }, 30000)
+
+  it.runIf(Boolean(powershell))('updates an explicit effort and leaves Persistent on return to Auto on Windows', () => {
+    const runner = psRunner()
+    checkEffortSwitch(runner.configDir, options => runner.run(buildWindowsCmdCodexQuickConfigScript(options)))
+  }, 30000)
+
   function checkCatalogSwitch(configDir: string, run: (options: CodexQuickConfigInput) => SpawnSyncReturns<string>) {
     const file = join(configDir, 'config.toml')
     const remote = { ...input, modelCatalogUrl: 'https://example.com/v1/models' }

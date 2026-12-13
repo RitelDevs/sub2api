@@ -16,6 +16,9 @@
       <p class="text-sm text-gray-600 dark:text-gray-400">
         {{ t(isOpenAI ? 'keys.quickConfigureModal.openaiDescription' : 'keys.quickConfigureModal.description') }}
       </p>
+      <p v-if="selection" class="font-mono text-sm" data-testid="quick-config-selection">
+        {{ selection.model }}<span v-if="selection.reasoningEffort"> · {{ selection.reasoningEffort }}</span>
+      </p>
 
       <div class="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-700" role="tablist">
         <button
@@ -46,13 +49,16 @@
             {{ t('keys.useKeyModal.codexModelCatalog.mode') }}
           </span>
           <select v-model="catalogMode" data-testid="quick-config-catalog-mode" class="input mt-2 text-sm">
-            <option value="remote">{{ t('keys.useKeyModal.codexModelCatalog.remote') }}</option>
+            <option value="remote" :disabled="catalogOversized">{{ t('keys.useKeyModal.codexModelCatalog.remote') }}</option>
             <option value="file">{{ t('keys.useKeyModal.codexModelCatalog.local') }}</option>
-            <option value="none">{{ t('keys.quickConfigureModal.noCatalog') }}</option>
+            <option value="none" :disabled="selection?.reasoningEffort === 'persistent'">{{ t('keys.quickConfigureModal.noCatalog') }}</option>
           </select>
         </label>
         <p v-if="isOpenAI && catalogMode === 'remote'" class="mt-2 break-all font-mono text-xs text-gray-700 dark:text-gray-300">
           {{ modelCatalogUrl }}
+        </p>
+        <p v-if="selection?.reasoningEffort === 'persistent' && catalogMode === 'remote'" class="mt-2 text-xs text-gray-600 dark:text-gray-300">
+          {{ kc.persistentDiscovery }}
         </p>
         <label v-if="!isOpenAI" class="flex cursor-pointer items-start gap-3">
           <input
@@ -147,6 +153,8 @@ import { saveAs } from 'file-saver'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, OPENAI_CODEX_CATALOG_CLIENT_VERSION } from '@/api/codex'
+import type { CodexQuickConfigSelection } from './keyConnection'
+import { useKeyConnectionCopy } from './keyConnectionCopy'
 import {
   buildMacLinuxCodexQuickConfigScript,
   buildWindowsCmdCodexQuickConfigScript,
@@ -158,11 +166,13 @@ const props = defineProps<{
   apiKey: string
   baseUrl: string
   platform?: CodexQuickConfigPlatform | null
+  selection?: CodexQuickConfigSelection
   siteName?: string
 }>()
 
 const emit = defineEmits<{ (event: 'close'): void }>()
 const { t } = useI18n()
+const kc = useKeyConnectionCopy()
 
 type TargetPlatform = 'unix' | 'windows'
 type CatalogMode = 'none' | 'remote' | 'file'
@@ -174,7 +184,9 @@ const copied = ref(false)
 type ActionStatus = 'copySuccess' | 'downloadSuccess' | 'error' | null
 const actionStatus = ref<ActionStatus>(null)
 const isOpenAI = computed(() => !props.platform || props.platform === 'openai')
-const catalogMode = ref<CatalogMode>(isOpenAI.value ? 'remote' : 'none')
+const catalogOversized = computed(() => (props.selection?.catalog.responseBytes ?? 0) > 1024 * 1024)
+const defaultCatalogMode = computed(() => isOpenAI.value ? props.selection?.catalogMode ?? 'remote' : 'none')
+const catalogMode = ref<CatalogMode>(defaultCatalogMode.value)
 const includeModelCatalog = computed({
   get: () => catalogMode.value === 'file',
   set: (enabled: boolean) => { catalogMode.value = enabled ? 'file' : 'none' }
@@ -191,6 +203,8 @@ const input = computed(() => ({
   baseUrl: props.baseUrl.trim() || window.location.origin,
   platform: props.platform,
   siteName: props.siteName,
+  model: props.selection?.model,
+  reasoningEffort: props.selection?.reasoningEffort,
   modelCatalogUrl: isOpenAI.value && catalogMode.value === 'remote' ? modelCatalogUrl.value : undefined,
   modelCatalogContent: includeModelCatalog.value && catalogState.value === 'ready' ? catalogContent.value : undefined
 }))
@@ -221,14 +235,14 @@ watch(() => props.show, (show) => {
     activePlatform.value = detectPlatform()
     copied.value = false
     actionStatus.value = null
-    catalogMode.value = isOpenAI.value ? 'remote' : 'none'
+    catalogMode.value = defaultCatalogMode.value
   }
 })
 
-watch([() => props.show, includeModelCatalog, () => props.baseUrl, () => props.apiKey], ([show, enabled]) => {
+watch([() => props.show, includeModelCatalog, () => props.baseUrl, () => props.apiKey, () => props.selection], ([show, enabled]) => {
   if (show && enabled) void loadCatalog()
   else resetCatalog()
-})
+}, { immediate: true })
 
 function resetCatalog() {
   catalogController?.abort()
@@ -247,7 +261,7 @@ async function loadCatalog() {
   catalogController = controller
   catalogState.value = 'loading'
   try {
-    const result = await fetchCodexModelsManifest(
+    const result = props.selection?.catalog ?? await fetchCodexModelsManifest(
       props.baseUrl,
       props.apiKey,
       controller.signal,

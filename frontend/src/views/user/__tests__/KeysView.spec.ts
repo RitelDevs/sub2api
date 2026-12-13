@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { nextTick, reactive, ref } from 'vue'
 import { createPinia } from 'pinia'
+import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
 
 import type { ApiKey, ApiKeyConcurrencySnapshot, Group } from '@/types'
 import { keysAPI } from '@/api'
@@ -280,10 +281,11 @@ const IconStub = {
   template: '<span data-test="icon" :data-icon="name" />',
 }
 
-const mountView = async (renderConnection = false, realDatePicker = false) => {
+const mountView = async (renderConnection = false, realDatePicker = false, prism = false) => {
   const wrapper = mount(KeysView, {
     global: {
       plugins: [createPinia()],
+      provide: prism ? { [consoleAppearanceKey]: ref('prism') } : {},
       stubs: {
         RouterLink: RouterLinkStub,
         UserKeyRiskNotices: true,
@@ -814,6 +816,37 @@ describe('user KeysView column settings', () => {
     expect(params.get('apiKey')).toBe('sk-test-key')
     expect(params.get('apiFormat')).toBe('openai_responses')
     expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
+  })
+
+  it('passes the selected Codex effort and verified local catalog to both quick setup scripts', async () => {
+    const models = [{ slug: 'gpt-6.2-sol' }, {
+      slug: 'gpt-6.3-astra', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'persistent' }],
+      model_messages: { persistent_turn_budget: { budget_seconds: 86400, deadline_template: '{{ deadline }}', instructions: 'Use the clock.' } },
+    }]
+    const fetchModels = vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models }) })
+    vi.stubGlobal('fetch', fetchModels)
+    setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
+    getPublicSettings.mockResolvedValue({ api_base_url: 'https://api.example.com' })
+    const wrapper = await mountView(true, false, true)
+    await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await wrapper.get('[data-testid="codex-persistent"]').trigger('click')
+    await wrapper.get('[data-testid="codex-model-catalog-mode"]').setValue('file')
+    await wrapper.get('[data-testid="quick-config-button"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="quick-config-selection"]').text()).toContain('gpt-6.3-astra · persistent')
+    const mode = wrapper.get<HTMLSelectElement>('[data-testid="quick-config-catalog-mode"]')
+    expect(mode.element.value).toBe('file')
+    expect(mode.get('option[value="none"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="quick-config-catalog-ready"]').exists()).toBe(true)
+    expect(fetchModels).toHaveBeenCalledTimes(1)
+    for (const target of ['unix', 'windows']) {
+      await wrapper.get(`[data-testid="quick-config-${target}-tab"]`).trigger('click')
+      const script = wrapper.get('pre').text()
+      const payload = target === 'unix' ? script.match(/PAYLOAD='([^']+)'/) : script.match(/\$configPayload = @\(\s*'([^']+)'/)
+      expect(atob(payload![1])).toContain('model_reasoning_effort = "persistent"')
+    }
   })
 
   it('retains quick configuration and returns to the same direct connection modal', async () => {

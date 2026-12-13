@@ -81,6 +81,18 @@
               </select>
             </label>
             <PrismEffortSlider v-if="prismEffortOptions.length" v-model="requestedEffort" :options="prismEffortOptions" :label="kc.reasoningEffort" />
+            <div v-if="prismEffortOptions.includes('persistent')" class="flex flex-wrap items-center gap-2">
+              <button type="button" class="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium hover:border-[var(--console-accent-ink)]"
+                :class="persistentActive ? 'border-[var(--console-accent-ink)] bg-[var(--console-selected)] text-[var(--console-accent-ink)]' : 'border-[var(--console-line)]'"
+                :aria-pressed="persistentActive" data-testid="codex-persistent" @click="requestedEffort = persistentActive ? '' : 'persistent'">
+                <span aria-hidden="true" class="text-lg leading-none">∞</span> Persistent
+              </button>
+              <p class="min-w-0 flex-1 basis-48 text-xs text-gray-600 dark:text-gray-300">{{ persistentActive ? kc.persistentActive : kc.persistentHint }}</p>
+            </div>
+            <p v-else-if="persistentNotice" class="text-xs text-gray-600 dark:text-gray-300" data-testid="codex-persistent-notice">
+              {{ persistentNotice }}
+              <button v-if="!persistentRestricted" type="button" class="link ml-1" data-testid="refresh-models" @click="retryModelManifest">{{ kc.refreshModels }}</button>
+            </p>
             <p v-if="!nativeClaude" class="text-xs text-gray-500 dark:text-gray-400">{{ kc.modelSelectionScope }}</p>
             <p v-if="!nativeClaude" class="text-xs text-gray-500 dark:text-gray-400" data-testid="model-catalog-capabilities">
               {{ kc.catalogCapabilities }} · {{ kc.contextWindow }}: {{ activeProfile?.contextWindow ?? kc.capabilityUnknown }} · {{ kc.reasoningEffort }}: {{ activeProfile?.reasoningEffort ?? kc.clientDefault }} · {{ kc.inputModalities }}: {{ selectedInputModalities.join(' / ') || kc.capabilityUnknown }}
@@ -336,7 +348,7 @@
             v-if="codexModelManifestState === 'ready'"
             class="border-t border-gray-200 px-4 py-2 text-xs text-emerald-700 dark:border-dark-700 dark:text-emerald-300"
           >
-            {{ t('keys.useKeyModal.codexModelCatalog.modelsCount', { count: codexModelManifestModelCount }) }}
+            {{ t('keys.useKeyModal.codexModelCatalog.modelsCount', { count: codexModelManifest?.modelCount }) }}
           </p>
           <p
             v-else-if="codexModelManifestState === 'error'"
@@ -374,14 +386,14 @@ import CcsAppIcon from './CcsAppIcon.vue'
 import { saveAs } from 'file-saver'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
-import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
+import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, type CodexModelsManifestResult } from '@/api/codex'
 import { escapeTomlBasicString } from '@/utils/codexQuickConfig'
-import type { KeyConnectionProps } from './keyConnection'
+import type { CodexQuickConfigSelection, KeyConnectionProps } from './keyConnection'
 import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, isCcSwitchOmpKeyReference, type CcSwitchApplicationProfile } from '@/utils/ccswitchImport'
 import { buildCcSwitchProviderConfig } from '@/utils/ccsProviderConfig'
 import { buildCodexImportConfig } from '@/utils/codexImportConfig'
 import { buildMagpieImportUrl } from '@/utils/magpieImport'
-import { parseCcSwitchModels, ccSwitchContextWindow, ccSwitchEffortOptions, type CcSwitchImportContext, type CcsModelInfo } from '@/utils/ccsModelSelection'
+import { CODEX_PERSISTENT_MODEL, parseCcSwitchModels, ccSwitchContextWindow, ccSwitchEffortOptions, type CcSwitchImportContext, type CcsModelInfo } from '@/utils/ccsModelSelection'
 
 interface TabConfig {
   id: string
@@ -450,8 +462,17 @@ const selectedModel = computed({
 })
 const nativeClaude = computed(() => activeProfile.value?.nativeClaude === true)
 // An administrator's supplied configuration owns its own options.
-const prismEffortOptions = computed(() => appearance?.value === 'prism' && activeApplication.value === 'codex' && !activeProfiles.value.some(profile => profile.parameters.config)
+const usesCodexPicker = computed(() => appearance?.value === 'prism' && activeApplication.value === 'codex' && !activeProfiles.value.some(profile => profile.parameters.config))
+const prismEffortOptions = computed(() => usesCodexPicker.value
   ? ccSwitchEffortOptions(selectedModel.value, importContext.value) : [])
+const persistentActive = computed(() => activeProfile.value?.reasoningEffort === 'persistent')
+const persistentRestricted = computed(() => !importContext.value.allowCodexPersistent || !!importContext.value.maxReasoningEffort)
+const persistentNotice = computed(() => {
+  if (!usesCodexPicker.value || props.platform !== 'openai' || props.keyRecord?.group?.platform !== 'openai' || !selectedModel.value.startsWith('gpt-')) return ''
+  if (!modelOptions.value.includes(CODEX_PERSISTENT_MODEL)) return kc.value.astraMissing
+  if (selectedModel.value !== CODEX_PERSISTENT_MODEL) return ''
+  return persistentRestricted.value ? kc.value.persistentRestricted : kc.value.persistentMissing
+})
 const requestedEffort = computed({
   get: () => codexEfforts.value[selectedModel.value] || '',
   set: (value: string) => { codexEfforts.value[selectedModel.value] = value },
@@ -539,11 +560,20 @@ type CodexAuthMode = 'legacy' | 'api-key'
 const codexAuthMode = ref<CodexAuthMode>('api-key')
 type CodexModelManifestState = 'idle' | 'loading' | 'ready' | 'error'
 const codexModelManifestState = ref<CodexModelManifestState>('idle')
-const codexModelManifestContent = ref('')
-const codexModelManifestModelCount = ref(0)
+const codexModelManifest = ref<CodexModelsManifestResult>()
 const codexModelCatalogMode = ref<'remote' | 'file'>('remote')
-const codexModelManifestResponseBytes = ref(0)
-const codexModelCatalogOversized = computed(() => codexModelManifestResponseBytes.value > 1024 * 1024)
+const codexModelCatalogOversized = computed(() => (codexModelManifest.value?.responseBytes ?? 0) > 1024 * 1024)
+const quickConfigSelection = computed<CodexQuickConfigSelection | undefined>(() => {
+  if (!props.show || !modelSetupReady.value || !usesCodexPicker.value || !codexModelManifest.value ||
+    props.platform !== 'openai' || !selectedModel.value.startsWith('gpt-')) return
+  return {
+    model: selectedModel.value,
+    reasoningEffort: prismEffortOptions.value.includes(requestedEffort.value) ? requestedEffort.value : undefined,
+    catalogMode: codexModelCatalogMode.value,
+    catalog: codexModelManifest.value,
+  }
+})
+defineExpose({ quickConfigSelection })
 const codexModelCatalogUrl = computed(() => buildCodexModelCatalogUrl(props.baseUrl))
 const codexLocalCatalogToml = computed(() => codexModelCatalogMode.value === 'file'
   ? `model_catalog_json = "${CODEX_MODEL_CATALOG_CONFIG_PATH}"\n`
@@ -852,10 +882,8 @@ function resetCodexModelManifest() {
   codexModelManifestController = null
   codexModelManifestRequestID += 1
   codexModelManifestState.value = 'idle'
-  codexModelManifestContent.value = ''
+  codexModelManifest.value = undefined
   availableModels.value = []
-  codexModelManifestModelCount.value = 0
-  codexModelManifestResponseBytes.value = 0
 }
 
 function retryModelManifest() {
@@ -879,9 +907,7 @@ async function loadCodexModelManifest() {
     if (requestID !== codexModelManifestRequestID || requestContext !== codexManifestContext.value) return
     const models = parseCcSwitchModels(result.content)
     availableModels.value = models
-    codexModelManifestContent.value = result.content
-    codexModelManifestModelCount.value = result.modelCount
-    codexModelManifestResponseBytes.value = result.responseBytes
+    codexModelManifest.value = result
     if (codexModelCatalogOversized.value) codexModelCatalogMode.value = 'file'
     codexModelManifestState.value = 'ready'
   } catch (error) {
@@ -898,9 +924,9 @@ async function loadCodexModelManifest() {
 }
 
 function downloadCodexModelManifest() {
-  if (!codexModelManifestContent.value) return
+  if (!codexModelManifest.value) return
   saveAs(
-    new Blob([codexModelManifestContent.value], { type: 'application/json;charset=utf-8' }),
+    new Blob([codexModelManifest.value.content], { type: 'application/json;charset=utf-8' }),
     'codex-models.json'
   )
 }

@@ -1,4 +1,12 @@
 import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
+import type { CodexModelsManifestResult } from '@/api/codex'
+
+export interface CodexQuickConfigSelection {
+  model: string
+  reasoningEffort?: string
+  catalogMode: 'remote' | 'file'
+  catalog: CodexModelsManifestResult
+}
 
 export interface KeyConnectionProps {
   show: boolean

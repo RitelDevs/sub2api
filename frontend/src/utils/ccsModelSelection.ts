@@ -24,8 +24,10 @@ export interface CcSwitchImportContext {
 export type CcsModelFamily = 'openai' | 'anthropic' | 'gemini' | 'grok' | 'domestic'
 export interface CcsRoleModels { sonnet: string; opus: string; haiku: string; fable: string }
 
+export const CODEX_PERSISTENT_MODEL = 'gpt-6.3-astra'
+
 const preferred: Record<CcsModelFamily, string[]> = {
-  openai: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.3-astra'],
+  openai: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna', CODEX_PERSISTENT_MODEL],
   anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
   gemini: ['gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
   grok: ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'],
@@ -37,7 +39,7 @@ function hasPersistentBudget(messages: unknown): boolean {
   const budget = messages.persistent_turn_budget
   return !!budget && typeof budget === 'object' &&
     'budget_seconds' in budget && typeof budget.budget_seconds === 'number' && Number.isSafeInteger(budget.budget_seconds) && budget.budget_seconds > 0 &&
-    'instructions' in budget && typeof budget.instructions === 'string' &&
+    'instructions' in budget && typeof budget.instructions === 'string' && budget.instructions.trim().length > 0 &&
     'deadline_template' in budget && typeof budget.deadline_template === 'string' && budget.deadline_template.includes('{{ deadline }}')
 }
 
@@ -104,6 +106,10 @@ export function selectCcSwitchModel(platform: GroupPlatform, app: CcsImportApp, 
   const available = new Set(options)
   const family = ccSwitchModelFamily(options[0] ?? '') ?? platformFamily(platform)
   let candidates = preferred[family]
+  if (context && platform === 'openai' && app === 'codex' && available.has(CODEX_PERSISTENT_MODEL)) {
+    options = [CODEX_PERSISTENT_MODEL, ...options.filter(id => id !== CODEX_PERSISTENT_MODEL)]
+    candidates = options
+  }
   if (family === 'domestic' && app === 'mcode') candidates = ['minimax-m3.1-flash', 'minimax-m3', ...candidates]
   if (family === 'domestic' && app === 'kimi') candidates = ['kimi-k3.1-pro', ...candidates]
   const model = context?.selectedModel && available.has(context.selectedModel)
@@ -143,7 +149,7 @@ export function ccSwitchEffortOptions(model: string, context?: CcSwitchImportCon
   const ceiling = context?.maxReasoningEffort
   const cap = ceiling ? effortLevels.indexOf(ceiling) : effortLevels.length - 1
   const choices = effortLevels.filter((level, index) => index <= cap && available.includes(level))
-  if (model === 'gpt-6.3-astra' && !ceiling && context?.allowCodexPersistent && descriptor?.hasPersistentBudget && available.includes('persistent')) {
+  if (model === CODEX_PERSISTENT_MODEL && !ceiling && context?.allowCodexPersistent && descriptor?.hasPersistentBudget && available.includes('persistent')) {
     choices.push('persistent')
   }
   return choices

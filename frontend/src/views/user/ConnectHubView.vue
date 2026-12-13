@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <AppLayout :show-page-title="false">
     <div class="mx-auto w-full min-w-0 max-w-4xl space-y-6 pb-8" data-testid="connect-hub">
       <header class="space-y-2">
         <div class="flex flex-wrap items-center gap-3">
@@ -49,7 +49,7 @@
           </div>
         </template>
         <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('connectHub.compatibility') }}</p>
-        <RouterLink to="/keys" class="inline-block text-sm text-primary-600 underline dark:text-primary-400">{{ t('connectHub.manageKeys') }}</RouterLink>
+        <RouterLink to="/keys" class="inline-flex min-h-[36px] items-center text-sm text-primary-600 underline dark:text-primary-400">{{ t('connectHub.manageKeys') }}</RouterLink>
       </section>
 
       <section v-if="guide" class="card space-y-3 p-4 sm:p-6" aria-labelledby="connect-install-heading">

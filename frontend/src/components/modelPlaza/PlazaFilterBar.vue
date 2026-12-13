@@ -174,7 +174,7 @@ function rateEnabled(r: number): boolean {
 
 function chipClass(active: boolean): string {
   return active
-    ? 'bg-gradient-to-r from-primary-500 to-primary-600 text-white shadow-sm shadow-primary-500/30'
+    ? 'chip-neutral-active'
     : 'bg-white text-gray-600 ring-1 ring-inset ring-gray-200 enabled:hover:bg-gray-50 enabled:hover:text-gray-900 enabled:hover:ring-gray-300 dark:bg-dark-800/60 dark:text-dark-300 dark:ring-dark-700 dark:enabled:hover:bg-dark-800 dark:enabled:hover:text-white'
 }
 </script>
@@ -182,6 +182,13 @@ function chipClass(active: boolean): string {
 <style scoped>
 /* 平台/分组 chip 的配色统一从 --chip-accent(平台主色)派生,新增平台无需扩展样式。
    激活态与非激活态在模板上互斥挂载,避免选择器优先级互相覆盖。 */
+.chip-neutral-active {
+  color: var(--theme-on-control, var(--ritel-on-control, #fff));
+  background-color: var(--theme-control-fill, var(--ritel-control-fill, #1f2937));
+}
+.chip-neutral-active:not(:disabled):hover {
+  background-color: var(--theme-control-hover, var(--ritel-control-hover, #111827));
+}
 .chip-tinted {
   color: var(--chip-accent);
   color: color-mix(in srgb, var(--chip-accent) 78%, black);
@@ -193,7 +200,14 @@ function chipClass(active: boolean): string {
   background-color: color-mix(in srgb, var(--chip-accent) 16%, transparent);
 }
 
-.dark .chip-tinted {
+.dark .chip-neutral-active {
+  color: var(--theme-on-control, var(--ritel-on-control, #fff));
+  background-color: var(--theme-control-fill, var(--ritel-control-fill, #1f2937));
+}
+.chip-neutral-active:not(:disabled):hover {
+  background-color: var(--theme-control-hover, var(--ritel-control-hover, #111827));
+}
+.chip-tinted {
   color: color-mix(in srgb, var(--chip-accent) 72%, white);
   background-color: color-mix(in srgb, var(--chip-accent) 12%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip-accent) 30%, transparent);

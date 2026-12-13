@@ -27,7 +27,6 @@ const SAFE_LEDGE_SELECTOR = [
   '.po-activity',
   // Analytics & Records (/usage)
   '.pa-surface',
-  '.usage-filter-controls',
   '.usage-prism-groups[open]',
   '.usage-records-surface',
   // Keys Workbench & Table (/keys)
@@ -80,6 +79,8 @@ const OBSTACLE_SELECTOR = [
   '.open-section',
   '.open-settings-section',
   '.open-record-list',
+  '.console-pagination',
+  '.profile-identity',
   '.table-card',
   '.surface-card',
   '.card',
@@ -115,7 +116,7 @@ interface ObstacleBounds {
   bottom: number
 }
 
-const CONTROL_OBSTACLE_SELECTOR = 'h1,h2,h3,button,a[href],input,select,textarea,summary,[role="button"],.pa-toolbar,.workbench-actions,.workbench-titles,.kw-search'
+const CONTROL_OBSTACLE_SELECTOR = 'h1,h2,h3,button,a[href],input,select,textarea,summary,[role="button"],.pa-toolbar,.workbench-actions,.workbench-titles,.kw-search,.console-pagination'
 
 function freeSpans(edge: CompanionLedge, obstacles: ObstacleBounds[]): CompanionLedge[] {
   const segments: CompanionLedge[] = []
@@ -141,7 +142,11 @@ function freeSpans(edge: CompanionLedge, obstacles: ObstacleBounds[]): Companion
 }
 
 function isHidden(element: HTMLElement): boolean {
-  return element.hidden || element.getClientRects().length === 0
+  if (element.hidden || element.getClientRects().length === 0) return true
+  const closedDetails = element.closest('details:not([open])')
+  if (closedDetails && !element.closest('summary')) return true
+  if (typeof getComputedStyle !== 'undefined' && getComputedStyle(element).visibility === 'hidden') return true
+  return false
 }
 
 /**
@@ -150,7 +155,7 @@ function isHidden(element: HTMLElement): boolean {
  */
 function hasVisibleRoof(element: HTMLElement): boolean {
   if (element.hasAttribute('data-companion-ledge')) return true
-  if (element.matches('.spectrum-pane, .po-panel, .po-activity, .pa-surface, .usage-filter-controls, .usage-prism-groups[open], .usage-records-surface, .kw-directory, .kw-credential, .kw-meta-card, .prism-optics, .table-card, .surface-card, .card, .open-settings-section, .open-record-list')) {
+  if (element.matches('.spectrum-pane, .po-panel, .po-activity, .pa-surface, .usage-prism-groups[open], .usage-records-surface, .kw-directory, .kw-credential, .kw-meta-card, .prism-optics, .table-card, .surface-card, .card, .open-settings-section, .open-record-list')) {
     return true
   }
   if (typeof getComputedStyle === 'undefined') return true
@@ -204,6 +209,7 @@ export function collectCompanionLedges(): CompanionLedge[] {
   const maxBandBottom = Math.max(...rawEdges.map(e => e.y))
   const obstacles: ObstacleBounds[] = []
   for (const node of document.querySelectorAll<HTMLElement>(OBSTACLE_SELECTOR)) {
+    if (isHidden(node)) continue
     const box = node.getBoundingClientRect()
     if (box.width <= 0 || box.height <= 0) continue
     if (box.bottom <= minBandTop || box.top >= maxBandBottom) continue

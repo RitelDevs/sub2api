@@ -179,6 +179,44 @@ describe('Spectrum companion multi-component roaming & cross-page flight', () =>
     }
   })
 
+  it('ignores closed details contents as both perch ledges and obstacles', () => {
+    document.body.innerHTML = `
+      <header class="spectrum-toolbar"></header>
+      <details class="usage-filters">
+        <summary>筛选条件</summary>
+        <div class="usage-filter-controls">
+          <button type="button">刷新</button>
+        </div>
+      </details>
+      <div class="usage-records-surface"></div>
+    `
+    mockRect(document.querySelector('.spectrum-toolbar')!, { left: 0, top: 0, width: 1440, height: 64 })
+    mockRect(document.querySelector('summary')!, { left: 130, top: 180, width: 120, height: 36 })
+    // Chromium UA ::details-content can retain non-zero rects on closed details children.
+    mockRect(document.querySelector('.usage-filter-controls')!, { left: 130, top: 238, width: 1180, height: 190 })
+    mockRect(document.querySelector('.usage-filter-controls button')!, { left: 1120, top: 340, width: 80, height: 36 })
+    mockRect(document.querySelector('.usage-records-surface')!, { left: 130, top: 356, width: 1180, height: 400 })
+
+    const ledges = collectCompanionLedges()
+    expect(ledges.length).toBe(1)
+    expect(ledges[0].element).toBe(document.querySelector('.usage-records-surface'))
+    expect(ledges[0].right - ledges[0].left).toBeGreaterThan(1000)
+  })
+
+  it('prevents card ledges directly below a .console-pagination bar from overlapping pagination controls', () => {
+    document.body.innerHTML = `
+      <header class="spectrum-toolbar"></header>
+      <div class="console-pagination"><span>1-20</span></div>
+      <section class="card"></section>
+    `
+    mockRect(document.querySelector('.spectrum-toolbar')!, { left: 0, top: 0, width: 1440, height: 64 })
+    mockRect(document.querySelector('.console-pagination')!, { left: 130, top: 515, width: 1180, height: 60 })
+    mockRect(document.querySelector('.card')!, { left: 130, top: 587, width: 1180, height: 220 })
+
+    const ledges = collectCompanionLedges()
+    expect(ledges).toHaveLength(0)
+  })
+
   it('does not pollute global ritel-theme storage when a visitor chose light mode in useSiteTheme', () => {
     localStorage.clear()
     localStorage.setItem('theme', 'light')

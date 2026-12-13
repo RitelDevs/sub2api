@@ -117,8 +117,9 @@ export function normalizeVisibleMethod(method: string): VisiblePaymentMethod | '
   return normalized ?? ''
 }
 
-export function getVisibleMethods(methods: Record<string, MethodLimit>): Record<string, MethodLimit> {
+export function getVisibleMethods(methods: Record<string, MethodLimit> | null | undefined): Record<string, MethodLimit> {
   const visible: Record<string, MethodLimit> = {}
+  if (!methods || typeof methods !== 'object') return visible
 
   Object.entries(methods).forEach(([type, limit]) => {
     const normalized = normalizeVisibleMethod(type) || type.trim()

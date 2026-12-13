@@ -947,8 +947,8 @@ const allColumns = computed(() => [
   { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
   { key: 'model', label: t('usage.model'), sortable: true },
   { key: 'tokens', label: t('usage.tokens'), sortable: false },
-  { key: 'cost', label: t('usage.cost'), sortable: false },
-  { key: 'latency', label: t('usage.latency'), sortable: false },
+  { key: 'cost', label: t('usage.cost'), width: 120, sortable: false },
+  { key: 'latency', label: t('usage.latency'), width: 236, sortable: false },
   { key: 'group', label: t('admin.usage.group'), sortable: false },
   { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
   { key: 'endpoint', label: t('usage.endpoint'), sortable: false },
@@ -1320,6 +1320,7 @@ onUnmounted(() => {
 .usage-classic-top { display:contents; }
 .usage-prism { min-width:0; }
 .usage-prism .usage-filters { margin:0 0 22px; padding:0; }
+.usage-prism.usage-records .usage-filters { margin-bottom:0; }
 .usage-prism .usage-filters summary,.usage-prism-groups summary,.usage-prism-link { display:inline-flex;align-items:center;gap:7px;min-height:38px;background:transparent;color:var(--console-muted);border:0;cursor:pointer;font:550 13px/1.35 var(--console-font);transition:color 150ms ease,border-color 150ms ease,background-color 150ms ease; }
 .usage-prism .usage-filters summary:hover,.usage-prism-groups summary:hover { color:var(--console-text); }
 .usage-prism .usage-filters summary::-webkit-details-marker,.usage-prism-groups summary::-webkit-details-marker { display:none; }

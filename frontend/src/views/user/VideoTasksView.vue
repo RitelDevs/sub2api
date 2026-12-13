@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <AppLayout :show-page-title="false">
     <div class="space-y-5" data-testid="video-tasks-page">
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div><h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('videoTasks.title') }}</h1><p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('videoTasks.description') }}</p></div>

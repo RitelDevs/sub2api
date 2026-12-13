@@ -1,5 +1,17 @@
 <template>
-  <RouterLink to="/coupons" class="text-sm text-primary-600 underline">{{ t('coupon.title') }}</RouterLink>
+  <div class="open-section flex items-center justify-between gap-4">
+    <div class="min-w-0">
+      <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('coupon.title') }}</p>
+      <p v-if="te?.('coupon.rules')" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ t('coupon.rules') }}</p>
+    </div>
+    <RouterLink
+      to="/coupons"
+      class="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 text-sm font-medium text-primary-600 no-underline hover:underline dark:text-primary-400"
+    >
+      <span>{{ t('coupon.title') }}</span>
+      <Icon name="chevronRight" size="xs" aria-hidden="true" />
+    </RouterLink>
+  </div>
   <section v-if="state?.enabled || state?.binding" class="card space-y-4 p-6">
     <h2 class="text-lg font-semibold">{{ t('qqbot.bindingTitle') }}</h2>
     <p class="text-sm text-gray-500">{{ t('qqbot.bindingHelp') }}</p>
@@ -20,7 +32,8 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { qqbotAPI, type QQBindingState } from '@/api/qqbot'
-const { t } = useI18n()
+import Icon from '@/components/icons/Icon.vue'
+const { t, te } = useI18n()
 const state = ref<QQBindingState | null>(null)
 const code = ref('')
 const busy = ref(false)

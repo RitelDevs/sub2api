@@ -508,7 +508,8 @@ async function inspect(id: number) {
   .key-workbench[data-presentation='prism'] .kw-detail { grid-template-columns:minmax(0,1fr); gap:8px; }
   .key-workbench[data-presentation='prism'] .kw-credential { grid-row:1; grid-column:1; min-height:124px; gap:10px; }
   .key-workbench[data-presentation='prism'] .kw-meta-card { grid-row:2; grid-column:1; padding:12px; }
-  .key-workbench[data-presentation='prism'] .kw-metadata { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; padding:0 0 10px; }
+  .key-workbench[data-presentation='prism'] .kw-metadata,
+  .key-workbench[data-presentation='prism'] .kw-layout:not(.kw-inspected) .kw-metadata { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; padding:0 0 10px; }
   .key-workbench[data-presentation='prism'] .kw-detail-actions { padding:10px 0 0; }
   .key-workbench[data-presentation='prism'] .kw-optics { grid-row:3; grid-column:1; }
   .key-workbench[data-presentation='prism'] .kw-directory-bar { padding:8px 10px; }

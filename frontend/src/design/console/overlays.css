@@ -48,3 +48,13 @@
 .console-overlay-theme.select-dropdown-portal .select-search-input::placeholder {
   color: var(--console-muted);
 }
+.console-overlay-theme[data-direction="prism"].console-toast-stack {
+  top: 76px;
+}
+.console-overlay-theme[data-direction="prism"] .console-toast-card {
+  border: 1px solid var(--console-line);
+  border-left-width: 4px;
+  background: var(--console-panel-solid);
+  color: var(--console-text);
+  box-shadow: var(--prism-bevel), 0 12px 28px -10px rgb(0 0 0 / 0.35);
+}

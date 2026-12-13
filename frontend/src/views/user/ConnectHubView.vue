@@ -1,9 +1,9 @@
 <template>
-  <AppLayout>
+  <AppLayout :show-page-title="false">
     <div class="mx-auto w-full min-w-0 max-w-4xl space-y-6 pb-8" data-testid="connect-hub">
       <header class="space-y-2">
         <div class="flex flex-wrap items-center gap-3">
-          <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('connectHub.title') }}</h1>
+          <AppHeading variant="page" as="h1" class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('connectHub.title') }}</AppHeading>
           <NewFeatureBadge v-if="auth.isAdmin" :notice-id="NEW_FEATURE_NOTICES.connectHub" :user-id="auth.user?.id" />
         </div>
         <p class="text-sm leading-6 text-gray-600 dark:text-gray-400">{{ t('connectHub.description') }}</p>
@@ -49,7 +49,7 @@
           </div>
         </template>
         <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('connectHub.compatibility') }}</p>
-        <RouterLink to="/keys" class="inline-block text-sm text-primary-600 underline dark:text-primary-400">{{ t('connectHub.manageKeys') }}</RouterLink>
+        <RouterLink to="/keys" class="inline-flex min-h-[36px] items-center text-sm text-primary-600 underline dark:text-primary-400">{{ t('connectHub.manageKeys') }}</RouterLink>
       </section>
 
       <section v-if="guide" class="card space-y-3 p-4 sm:p-6" aria-labelledby="connect-install-heading">
@@ -99,6 +99,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import ConnectAgentGrid from '@/components/connect/ConnectAgentGrid.vue'
 import { CONNECT_GUIDES } from '@/data/connectHubGuides'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'

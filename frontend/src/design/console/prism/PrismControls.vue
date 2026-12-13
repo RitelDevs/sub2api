@@ -20,7 +20,7 @@
       <fieldset><legend>{{ copy.scene }}</legend><div class="prism-segment"><label v-for="item in scenes" :key="item"><input v-model="scene" type="radio" name="prism-scene" :value="item" /><span>{{ copy[item] }}</span></label></div></fieldset>
       <fieldset><legend>{{ copy.models }}</legend><div class="prism-segment"><label v-for="value in [false, true]" :key="String(value)"><input v-model="keycaps" type="radio" name="prism-keys" :value="value" /><span>{{ value ? copy.depth : copy.flat }}</span></label></div></fieldset>
     </form>
-    <details class="prism-wallpaper-options"><summary>{{ copy.wallpaper }}<small v-if="image"> · {{ image.name }}</small></summary>
+    <details class="prism-wallpaper-options"><summary><span>{{ copy.wallpaper }}<small v-if="image"> · {{ image.name }}</small></span><Icon name="chevronDown" size="xs" aria-hidden="true" /></summary>
       <label class="prism-file">{{ copy.chooseFile }}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm" @change="chooseFile" /></label>
       <p v-if="failure" role="alert">{{ copy[failure] }}</p>
       <p>{{ copy.session }}</p>
@@ -90,12 +90,16 @@ function closeBackdrop(event: MouseEvent) {
 .prism-palette-sample > :first-child { background: var(--side); }.prism-palette-sample > :last-child { background: var(--spark); }
 [data-swatch=alabaster] { --paper:#f6f4ee; --side:#ded4c3; --spark:#b68d6e; } [data-swatch=crystal] { --paper:#f4f7fb; --side:#cbd8e8; --spark:#a6b9e4; }
 [data-swatch=obsidian] { --paper:#23232c; --side:#101017; --spark:#7c82b2; } [data-swatch=charcoal] { --paper:#38332e; --side:#161410; --spark:#ac8c71; }
-.prism-follow { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; color: var(--console-muted); font-size: 12px; }
+.prism-follow { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; color: var(--console-muted); font-size: 12px; cursor: pointer; }
+.prism-follow input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--console-accent-ink); cursor: pointer; flex: none; }
 .prism-segment { display: flex; gap: 3px; border-radius: 8px; background: var(--console-selected); padding: 3px; }
 .prism-segment label { flex: 1; display: grid; place-items: center; position: relative; min-height: 38px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .prism-segment label:has(:checked) { background: var(--console-panel-solid); box-shadow: var(--prism-bevel); font-weight: 600; }
 .prism-wallpaper-options { margin:0 0 12px; font-size:13px; }
-.prism-wallpaper-options summary { cursor:pointer; padding-block:5px; font-weight:600; }
+.prism-wallpaper-options summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; cursor: pointer; min-height: 36px; padding-block: 5px; font-weight: 600; }
+.prism-wallpaper-options summary::-webkit-details-marker { display: none; }
+.prism-wallpaper-options summary svg { transition: transform 160ms ease-out; color: var(--console-muted); flex: none; }
+.prism-wallpaper-options[open] > summary svg { transform: rotate(180deg); }
 .prism-wallpaper-options small { overflow-wrap:anywhere; font-weight:400; }.prism-wallpaper-options p { font-size:12px; color:var(--console-muted); }
 .prism-wallpaper-options label:not(.prism-file) { display:grid; grid-template-columns:1fr auto; gap:2px 6px; margin-block:5px; }.prism-wallpaper-options input[type=range] { grid-column:span 2; width:100%; }
 .prism-file, .prism-wallpaper-options button { display:inline-flex; position:relative; align-items:center; padding:6px 10px; min-height:36px; color:var(--console-text); border:1px solid var(--console-line); border-radius:6px; background:var(--console-selected); cursor:pointer; }

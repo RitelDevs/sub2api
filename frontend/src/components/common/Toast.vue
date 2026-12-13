@@ -1,7 +1,8 @@
 <template>
   <Teleport to="body">
     <div
-      class="pointer-events-none fixed right-4 top-4 z-[9999] w-[calc(100vw-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto space-y-3"
+      class="console-toast-stack pointer-events-none fixed right-4 top-4 z-[9999] w-[calc(100vw-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto space-y-3"
+      v-bind="appearanceAttrs"
       aria-live="polite"
       aria-atomic="true"
     >
@@ -17,7 +18,7 @@
           v-for="toast in toasts"
           :key="toast.id"
           :class="[
-            'pointer-events-auto w-full min-w-0 overflow-hidden rounded-lg shadow-lg',
+            'console-toast-card pointer-events-auto w-full min-w-0 overflow-hidden rounded-lg shadow-lg',
             'bg-white dark:bg-dark-800',
             'border-l-4',
             getBorderColor(toast.type)
@@ -80,8 +81,10 @@
 import { computed } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
+import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
 
 const appStore = useAppStore()
+const appearanceAttrs = useConsoleOverlayAppearance({ fallbackToActive: true })
 
 const toasts = computed(() => appStore.toasts)
 

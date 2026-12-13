@@ -16,7 +16,7 @@
       </template>
       <template v-if="showReferral" #supplement>
         <div class="dashboard-prism-links">
-          <router-link to="/affiliate">{{ referralTitle }}</router-link>
+          <router-link to="/affiliate"><span>{{ referralTitle }}</span><Icon name="arrowRight" size="xs" aria-hidden="true" /></router-link>
         </div>
       </template>
     </PrismOverview>
@@ -38,6 +38,7 @@ import { useAppStore } from '@/stores/app'
 import { usageAPI } from '@/api/usage'
 import { keysAPI } from '@/api/keys'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
 import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
 import { useOverviewCopy } from '@/components/user/dashboard/overviewCopy'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
@@ -407,5 +408,5 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.dashboard-prism-links{display:flex;flex-wrap:wrap;gap:18px;margin-top:18px;font-size:.85rem;color:var(--console-muted);text-underline-offset:3px}.dashboard-prism-links a:hover{text-decoration:underline}
+.dashboard-prism-links{display:flex;flex-wrap:wrap;gap:12px 18px;margin-top:18px;font-size:.85rem;color:var(--console-muted)}.dashboard-prism-links a{display:inline-flex;align-items:center;gap:6px;min-height:36px;color:inherit;text-decoration:none;text-underline-offset:3px;transition:color 150ms ease}.dashboard-prism-links a:hover{color:var(--console-accent-ink);text-decoration:underline}
 </style>

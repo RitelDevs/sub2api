@@ -361,10 +361,10 @@ html[data-prism-root='alabaster'], html[data-prism-root='alabaster'] body { back
 .app-viewport:has(.spectrum-shell) > .app-sky { display: block; }
 .app-viewport:has(.app-sky .prism-skyline) .spectrum-shell.prism-shell.console-frame { background: transparent; }
 .app-sky .prism-skyline.ag-v2-stage { background: var(--background); }
-.app-sky .prism-skyline .ag-v2-ripple-backdrop { opacity: .66; }
-.app-sky[data-overview='true'] .prism-skyline .ag-v2-ripple-backdrop { opacity: 1; }
-.app-sky .ag-cs-ripple-canvas { mask-image: linear-gradient(#000 38%, #000c 58%, #0006 80%, #0003); }
-.app-sky .ag-v2-brand-glow { mask-image: linear-gradient(#000 54%, #0006); }
+.app-sky .prism-skyline .ag-v2-ripple-backdrop { opacity: .42; }
+.app-sky[data-overview='true'] .prism-skyline .ag-v2-ripple-backdrop { opacity: .88; }
+.app-sky .ag-cs-ripple-canvas { mask-image: linear-gradient(to bottom, #000 18%, #000b 46%, #0004 76%, transparent 100%); }
+.app-sky .ag-v2-brand-glow { mask-image: linear-gradient(to bottom, #000 30%, #0006 68%, transparent 100%); }
 .app-sky .ag-v2-brand-glow { opacity: .72; }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .app-viewport .app-sky .ag-v2-ripple-backdrop { display: none; }

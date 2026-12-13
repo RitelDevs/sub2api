@@ -1,8 +1,8 @@
 <template>
-  <AppLayout>
+  <AppLayout :show-page-title="false">
     <div class="mx-auto max-w-5xl space-y-8 py-2 sm:py-5" data-testid="billing-page">
       <div class="flex items-center gap-2">
-        <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('billing.title') }}</h1>
+        <AppHeading variant="page" as="h1" class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('billing.title') }}</AppHeading>
         <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" />
       </div>
       <p v-if="authStore.isSimpleMode" class="card p-5" role="status">{{ t('billing.simpleMode') }}</p>
@@ -10,7 +10,7 @@
         <section :aria-label="t('billing.management')">
           <header class="mb-4 flex items-center justify-between gap-3">
             <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('billing.management') }}</h2>
-            <RouterLink class="text-sm text-gray-500 hover:text-primary-600 dark:text-dark-300" to="/usage">{{ t('billing.usage') }}</RouterLink>
+            <RouterLink class="inline-flex min-h-[36px] items-center text-sm text-gray-500 hover:text-primary-600 dark:text-dark-300" to="/usage">{{ t('billing.usage') }}</RouterLink>
           </header>
           <div class="card overflow-hidden">
             <div class="p-5 sm:p-6">
@@ -44,8 +44,8 @@
                 </nav>
               </div>
               <div v-if="subscriptionsEnabled" class="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                <RouterLink class="text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/subscriptions" data-testid="billing-subscriptions">{{ t('billing.subscriptions') }}</RouterLink>
-                <RouterLink v-if="paymentEnabled" class="text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/purchase?tab=subscription" data-testid="billing-buy-subscription">{{ t('billing.buySubscription') }}</RouterLink>
+                <RouterLink class="inline-flex min-h-[36px] items-center text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/subscriptions" data-testid="billing-subscriptions">{{ t('billing.subscriptions') }}</RouterLink>
+                <RouterLink v-if="paymentEnabled" class="inline-flex min-h-[36px] items-center text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/purchase?tab=subscription" data-testid="billing-buy-subscription">{{ t('billing.buySubscription') }}</RouterLink>
               </div>
               <div v-if="summaryError" role="alert" class="mt-4 flex items-center justify-between gap-3 text-sm text-red-600 dark:text-red-400">
                 <span>{{ t(summaryError) }}</span>
@@ -60,7 +60,7 @@
         </section>
         <section class="min-w-0" :aria-label="t('billing.records')">
           <nav class="mb-5 flex flex-wrap gap-6 border-b border-gray-200 dark:border-dark-700" :aria-label="t('billing.records')">
-            <RouterLink v-for="tab in tabs" :key="tab.key" class="border-b-2 pb-3 text-sm font-medium transition-colors" :class="activeTab === tab.key ? 'border-primary-600 text-gray-900 dark:border-primary-400 dark:text-white' : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'" :to="{ path: '/billing', query: { tab: tab.key } }" :aria-current="activeTab === tab.key ? 'page' : undefined" :data-testid="`billing-tab-${tab.key}`">{{ tab.label }}</RouterLink>
+            <RouterLink v-for="tab in tabs" :key="tab.key" class="inline-flex min-h-[36px] items-center border-b-2 pb-3 text-sm font-medium transition-colors" :class="activeTab === tab.key ? 'border-primary-600 text-gray-900 dark:border-primary-400 dark:text-white' : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'" :to="{ path: '/billing', query: { tab: tab.key } }" :aria-current="activeTab === tab.key ? 'page' : undefined" :data-testid="`billing-tab-${tab.key}`">{{ tab.label }}</RouterLink>
           </nav>
           <UserOrdersView v-if="activeTab === 'orders' && paymentEnabled" :key="`orders-${authStore.user?.id}`" embedded />
           <RedeemView v-else :key="`redeem-${authStore.user?.id}`" embedded />
@@ -77,6 +77,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import Icon from '@/components/icons/Icon.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'

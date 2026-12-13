@@ -164,6 +164,20 @@ describe('useSubscriptionStore', () => {
       expect(r2).toEqual(fakeSubscriptions)
     })
 
+    it.each(['forced', 'current'] as const)('keeps the last valid subscriptions on a malformed %s refresh', async mode => {
+      const auth = useAuthStore()
+      auth.user = { id: 1, role: 'user' } as User
+      auth.token = 'session-1'
+      const store = useSubscriptionStore()
+      mockGetActiveSubscriptions.mockResolvedValueOnce(fakeSubscriptions).mockResolvedValueOnce('<html>').mockResolvedValueOnce([])
+      await store.fetchActiveSubscriptions()
+      const refresh = () => mode === 'forced' ? store.fetchActiveSubscriptions(true) : store.fetchActiveSubscriptionsIfCurrent(1)
+      await expect(refresh()).rejects.toThrow()
+      expect(await store.fetchActiveSubscriptions()).toEqual(fakeSubscriptions)
+      await refresh()
+      expect(store.activeSubscriptions).toEqual([])
+    })
+
     it('API 错误时抛出异常', async () => {
       mockGetActiveSubscriptions.mockRejectedValue(new Error('Network error'))
       const store = useSubscriptionStore()

@@ -171,7 +171,8 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { formatDateTime } from '@/utils/format'
-const formatCurrency = (value: number) => `$${Number(value ?? 0).toFixed(8)}`
+import { formatAdaptiveMoney } from '@/utils/consoleDisplay'
+const formatCurrency = (value: number | null | undefined) => formatAdaptiveMoney(value, 'USD', 2, 8)
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AgentGroupRate, AgentUsageSettlement } from '@/api/user'
 
@@ -214,8 +215,8 @@ const formattedRebateRate = computed(() => {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toString()
 })
 
-function formatCount(value: number): string {
-  return value.toLocaleString()
+function formatCount(value: number | null | undefined): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString() : '0'
 }
 
 async function loadAffiliateDetail(silent = false): Promise<void> {

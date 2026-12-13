@@ -71,6 +71,27 @@ function prismLocation(path:string) {
 const destinations = computed<ConsoleDestination[]>(() => props.direction === 'prism'
   ? permittedPrismPages.value.map(page => ({id:page.id, label:prismCopy.value[page.title], icon:page.icon, href:router.resolve(prismLocation(page.path)).href}))
   : sectionDestinations.value)
+const routeLookupIcons: Record<string, ConsoleDestination['icon']> = {
+  '/my-sites': 'globe',
+  '/teams': 'users',
+  '/model-plaza': 'cube',
+  '/batch-image': 'sparkles',
+  '/video-tasks': 'play',
+  '/available-channels': 'server',
+  '/settings/mcp': 'mcp',
+  '/purchase': 'creditCard',
+  '/subscriptions': 'badge',
+  '/orders': 'document',
+  '/redeem': 'gift',
+  '/affiliate': 'userPlus',
+  '/lottery': 'trophy',
+  '/support-tickets': 'chat',
+  '/monitor': 'monitorPulse',
+  '/security-records': 'shield',
+  '/profile': 'userCircle',
+  '/connect': 'link',
+  '/billing': 'dollar',
+}
 const lookup = computed<ConsoleDestination[]>(() => {
   if (props.direction !== 'prism') return destinations.value
   const entries = buildFeatureSearchEntries(withSettingsSearch(searchItems.value, t, locale.value))
@@ -84,7 +105,13 @@ const lookup = computed<ConsoleDestination[]>(() => {
   return entries.filter(entry => entry.path.startsWith('/')).map(({ path, label, keywords }) => {
     const page = permittedPrismPages.value.find(item => item.path === path)
     if (page) return { id: page.id, label: prismCopy.value[page.title], icon: page.icon, keywords }
-    return { id: `route:${path}`, label, icon: icons.get(path) ?? icons.get(path.split('?')[0]), keywords }
+    const basePath = path.split('?')[0]!
+    return {
+      id: `route:${path}`,
+      label,
+      icon: routeLookupIcons[path] ?? routeLookupIcons[basePath] ?? icons.get(path) ?? icons.get(basePath),
+      keywords,
+    }
   })
 })
 provide(prismLookupKey, lookup)

@@ -96,23 +96,23 @@
           row-key="id"
         >
           <template #header-select>
-            <label class="inline-flex items-center gap-2"><input
+            <label class="inline-flex items-center gap-2 whitespace-nowrap"><input
               type="checkbox"
               class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               :checked="allVisibleSelected"
               :indeterminate="someVisibleSelected"
               @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
-            /><span class="text-2xs">{{ t('consoleFields.selectAll') }}</span></label>
+            /><span class="whitespace-nowrap text-2xs">{{ t('consoleFields.selectAll') }}</span></label>
           </template>
 
           <template #cell-select="{ row }">
-            <label class="inline-flex items-center gap-2"><input
+            <label class="inline-flex items-center gap-2 whitespace-nowrap"><input
               type="checkbox"
               class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               :checked="selectedJobIds.has(row.id)"
               @change="toggleJobSelection(row.id, ($event.target as HTMLInputElement).checked)"
               @click.stop
-            /><span class="text-2xs">{{ t('consoleFields.selectRow') }}</span></label>
+            /><span class="whitespace-nowrap text-2xs">{{ t('consoleFields.selectRow') }}</span></label>
           </template>
 
           <template #cell-id="{ row }">
@@ -822,7 +822,7 @@ const { copyToClipboard } = useClipboard()
 const { t, locale } = useI18n()
 
 const columns = computed<Column[]>(() => [
-  { key: 'select', label: '', sortable: false, class: 'w-12 text-center' },
+  { key: 'select', label: '', sortable: false, width: 84, class: 'w-[84px] whitespace-nowrap text-center' },
   { key: 'id', label: t('batchImage.columns.taskName'), sortable: false, class: 'w-[240px] max-w-[240px]' },
   { key: 'model', label: t('batchImage.columns.model'), sortable: false, class: 'w-[180px] max-w-[180px] text-center' },
   { key: 'api_key_name', label: t('batchImage.columns.apiKey'), sortable: false, class: 'w-40 max-w-40 text-center' },

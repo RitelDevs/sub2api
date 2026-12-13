@@ -37,6 +37,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       loading.value = true
       const all = await announcementsAPI.list(false)
       if (generation !== fetchGeneration) return
+      if (!Array.isArray(all)) throw new TypeError('Invalid announcements response')
       announcements.value = all.slice(0, 20)
       enqueueNewPopups()
     } catch (err: any) {

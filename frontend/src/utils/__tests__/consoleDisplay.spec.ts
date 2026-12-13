@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { browserTimezone, displayOrderNumber, formatAmount, formatMoney, formatTimestamp } from '../consoleDisplay'
+import { browserTimezone, displayOrderNumber, formatAdaptiveMoney, formatAmount, formatMoney, formatTimestamp } from '../consoleDisplay'
 describe('console display contract', () => {
   it('only removes the historic display prefix', () => {
     const stored = 'sub2_20261031_abc'
@@ -12,6 +12,10 @@ describe('console display contract', () => {
     expect(formatMoney(12345.678, 'CNY')).toBe('¥12,345.68')
     expect(formatMoney(12345.678, 'GBP')).toBe('£12,345.68')
     expect(formatAmount(0.123456, 4)).toBe('0.1235')
+    expect(formatAdaptiveMoney(0)).toBe('$0.00')
+    expect(formatAdaptiveMoney(5)).toBe('$5.00')
+    expect(formatAdaptiveMoney(12.8)).toBe('$12.80')
+    expect(formatAdaptiveMoney(0.000125)).toBe('$0.000125')
   })
   it('uses browser-local calendar fields and a discoverable timezone', () => {
     const date = new Date(2026, 9, 31, 23, 4, 59)

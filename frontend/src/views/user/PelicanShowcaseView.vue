@@ -360,6 +360,9 @@ async function load() {
     if (!alive || controller.signal.aborted) return
     // Keep loaded HTML of items still shown. Failed ones are fetched again right away:
     // their cards were on screen already and will not report visibility a second time.
+    if (!Array.isArray(next?.groups) || next.groups.some(group => !Array.isArray(group?.items))) {
+      throw new TypeError('Invalid showcase response')
+    }
     const kept = new Set(next.groups.flatMap((group) => group.items.map((item) => item.id)))
     const retry: number[] = []
     for (const key of Object.keys(bodies)) {

@@ -33,6 +33,9 @@
   --console-bg:#f4f7fb; --prism-side:#e8eef6; --console-panel-solid:#fcfdff; --console-text:#232936; --console-muted:#556074; --console-line:#c9d2df;
   --console-accent-ink:#405687; --console-accent:#303d56; --console-on-accent:#fafcff; --console-selected:#e3ebf6;
   --prism-beam:#77a7c9; --prism-reflection:#9c8ac7; --prism-light:#d9e8f5; --prism-spectrum:linear-gradient(95deg,#86afbf,#9fc7d3 30%,#a4b8e6 62%,#c5addb);
+  --ritel-neutral-50: 244 247 251; --ritel-neutral-100: 233 239 247; --ritel-neutral-200: 201 210 223; --ritel-neutral-300: 176 188 206;
+  --ritel-neutral-400: 126 139 160; --ritel-neutral-500: 85 96 116; --ritel-neutral-600: 66 77 96; --ritel-neutral-700: 48 58 76;
+  --ritel-neutral-800: 35 41 54; --ritel-neutral-900: 24 30 42; --ritel-neutral-950: 18 23 34;
 }
 :is(.console-frame,.console-overlay-theme)[data-prism-palette=obsidian],
 :is(.console-frame,.console-overlay-theme)[data-prism-palette=charcoal] {
@@ -42,6 +45,11 @@
   --console-bg:#0e0e11; --prism-side:#09090b; --console-panel-solid:#1a1a20; --console-text:#efeff6; --console-muted:#abaebb; --console-line:#363640;
   --console-accent-ink:#bdcbfa; --console-accent:#cad5ef; --console-on-accent:#141825; --console-selected:#2a2c38;
   --prism-beam:#7caff2; --prism-reflection:#b197eb; --prism-light:#36456a; --prism-spectrum:linear-gradient(95deg,#6faecb,#91cfe8 30%,#939bdc 65%,#c6a1dd);
+  --ritel-dark-950: 14 14 17; --ritel-dark-900: 19 20 26; --ritel-dark-800: 26 26 32; --ritel-dark-700: 38 40 50;
+  --ritel-dark-600: 54 54 64; --ritel-dark-500: 118 122 138; --ritel-dark-400: 162 166 182; --ritel-dark-300: 198 201 214;
+  --ritel-neutral-50: 244 247 251; --ritel-neutral-100: 238 242 250; --ritel-neutral-200: 206 212 226; --ritel-neutral-300: 174 180 198;
+  --ritel-neutral-400: 158 164 182; --ritel-neutral-500: 132 138 156; --ritel-neutral-600: 84 89 108; --ritel-neutral-700: 48 51 64;
+  --ritel-neutral-800: 34 36 46; --ritel-neutral-900: 24 25 32; --ritel-neutral-950: 16 18 24;
 }
 :is(.console-frame,.console-overlay-theme)[data-prism-palette=charcoal] {
   --console-bg:#141413; --prism-side:#10100f; --console-panel-solid:#23231f; --console-text:#f0eae0; --console-muted:#b7b0a1; --console-line:#403e37;

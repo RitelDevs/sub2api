@@ -117,7 +117,7 @@ async function loadChannels() {
         return {} as Record<number, number>
       }),
     ])
-    channels.value = list
+    channels.value = Array.isArray(list) ? list : []
     userGroupRates.value = rates
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t('common.error')))

@@ -573,6 +573,13 @@
     margin-bottom: 20px;
   }
 }
+@media (max-width: 760px) {
+  .pa-range button,
+  .pa-records,
+  .pa-readout button {
+    min-height: 36px;
+  }
+}
 @media (max-width: 520px) {
   .pa-header {
     gap: 13px;

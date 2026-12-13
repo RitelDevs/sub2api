@@ -95,6 +95,16 @@ afterEach(() => {
 })
 
 describe('PelicanShowcaseView', () => {
+  it('keeps the previous gallery when a refresh is missing the group list', async () => {
+    getShowcase.mockResolvedValueOnce(showcase()).mockResolvedValueOnce({ enabled: true })
+    wrapper = mountView()
+    await settle()
+    await wrapper.get('button[aria-label="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(showError).toHaveBeenCalled()
+    expect(wrapper.findAll('[data-testid="pelican-showcase-card"]')).toHaveLength(11)
+  })
+
   it('explains that the gallery is closed without asking for items', async () => {
     getShowcase.mockResolvedValue(showcase({ enabled: false, groups: [] }))
     wrapper = mountView()

@@ -116,7 +116,7 @@
             </div>
           </div>
 
-          <div class="grid min-w-0 gap-8 xl:grid-cols-[minmax(12rem,.7fr)_minmax(0,1.3fr)]">
+          <div class="grid min-w-0 gap-6 xl:grid-cols-[minmax(12rem,.7fr)_minmax(0,1.3fr)] xl:gap-8">
             <div class="min-w-0">
               <ProfileAvatarCard
                 :user="user"

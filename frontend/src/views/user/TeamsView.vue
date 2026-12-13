@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <AppLayout :show-page-title="false">
     <div class="teams-page flex min-w-0 flex-col gap-5 pb-6">
       <UserPageHeader
         flush
@@ -160,7 +160,7 @@
                     {{ inv.team_name || t('teams.fallbackName', { id: inv.team_id }) }}
                   </span>
                   <UBadge :color="teamRoleColor(inv.role)" variant="subtle" size="xs">
-                    {{ t(`teams.roles.${inv.role}`) }}
+                    {{ formatTeamRole(t, inv.role, te) }}
                   </UBadge>
                 </div>
                 <p class="text-xs text-muted wrap-anywhere">
@@ -227,10 +227,10 @@
                 </div>
                 <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                   <UBadge :color="teamRoleColor(team.my_role)" variant="subtle" size="xs">
-                    {{ t(`teams.roles.${team.my_role}`) }}
+                    {{ formatTeamRole(t, team.my_role, te) }}
                   </UBadge>
                   <UBadge :color="teamStatusColor(team.status)" variant="outline" size="xs">
-                    {{ t(`teams.status.${team.status}`) }}
+                    {{ formatTeamStatus(t, team.status, te) }}
                   </UBadge>
                 </div>
               </div>
@@ -445,12 +445,14 @@ import type { CreateTeamRequest, TeamInvitation, TeamSummary } from '@/types/tea
 import {
   extractTeamErrorMessage,
   formatTeamDateTime,
+  formatTeamRole,
+  formatTeamStatus,
   formatTeamUsd,
   teamRoleColor,
   teamStatusColor,
 } from '@/utils/teamFormat'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const router = useRouter()
 const appStore = useAppStore()
 const teamsStore = useTeamsStore()

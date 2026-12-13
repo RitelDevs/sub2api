@@ -9,43 +9,51 @@ export interface CompanionLedge {
 
 const actorWidth = 52
 const actorHeight = 46
+const headClearance = 38
+const controlClearance = 52
 const sideClearance = 16
 
 /**
  * Whitelisted perchable component surfaces across Spectrum console pages.
- * Never includes the RITEL.SI masthead, top navigation toolbar, popovers, or inputs.
+ * Strictly outer card roofs — never inner table header bars, footer strips, or toolbar chrome.
  */
 const SAFE_LEDGE_SELECTOR = [
   '[data-companion-ledge]',
   // Overview (/dashboard)
   '.spectrum-pane',
+  '.po-panel',
   '.po-recent',
   '.po-quotas',
   '.po-activity',
   // Analytics & Records (/usage)
   '.pa-surface',
-  '.pa-table',
   '.usage-prism-groups[open]',
-  '.usage-filter-controls',
+  '.usage-records-surface',
   // Keys Workbench & Table (/keys)
   '.kw-directory',
-  '.kw-columns',
   '.kw-credential',
+  '.kw-meta-card',
   '.prism-optics',
-  // Shared console data cards & tables (/connect, /purchase, /keys?view=table, /usage?view=records)
+  // Shared console data cards & framed sections (/connect, /purchase, /keys?view=table, /profile, /settings/mcp)
+  '.open-page > .open-section',
+  '.console-main > .open-section',
+  '.open-settings-section',
+  '.open-record-list',
   '.open-table-container',
   '.table-card',
+  '.surface-card',
   '.card',
 ].join(',')
 
 /**
- * Visible text, headings, and interactive controls that mascots must never stand over or clip into.
- * Avoid full-width layout flex wrappers here so open air beside headings remains perchable.
+ * Visible text, headings, controls, open popovers, and adjacent cards that mascots must never overlap.
  */
 const OBSTACLE_SELECTOR = [
   '.spectrum-mast',
   '.spectrum-toolbar',
   '.console-chrome',
+  '.workspace-panel',
+  '.console-dropdown',
   '.pa-toolbar',
   '.pa-period',
   '.workbench-titles',
@@ -53,14 +61,45 @@ const OBSTACLE_SELECTOR = [
   '.kw-search',
   '.kw-notices',
   '.kw-signature',
+  '.spectrum-pane',
+  '.po-panel',
+  '.po-recent',
+  '.po-quotas',
+  '.po-activity',
+  '.po-quota-head',
+  '.spectrum-recent header',
+  '.pa-surface',
+  '.usage-filter-controls',
+  '.usage-prism-groups',
+  '.usage-filters summary',
+  '.usage-records-surface',
+  '.kw-directory',
+  '.kw-credential',
+  '.kw-meta-card',
+  '.prism-optics',
+  '.open-section',
+  '.open-settings-section',
+  '.open-record-list',
+  '.console-pagination',
+  '.profile-identity',
+  '.table-card',
+  '.surface-card',
+  '.card',
   'dialog[open]',
   '[role="dialog"]',
   '[aria-modal="true"]',
+  '[role="menu"]',
+  '[role="listbox"]',
   '[role="alert"]',
   '[role="tab"]',
   'h1',
   'h2',
   'h3',
+  'p',
+  'dt',
+  'dd',
+  'label',
+  'th',
   'button',
   'a[href]',
   'input',
@@ -70,18 +109,30 @@ const OBSTACLE_SELECTOR = [
   '[role="button"]',
 ].join(',')
 
-type Bounds = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
+interface ObstacleBounds {
+  element: HTMLElement
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
 
-function freeSpans(edge: CompanionLedge, obstacles: Bounds[]): CompanionLedge[] {
+const CONTROL_OBSTACLE_SELECTOR = 'h1,h2,h3,button,a[href],input,select,textarea,summary,[role="button"],.pa-toolbar,.workbench-actions,.workbench-titles,.kw-search,.console-pagination'
+
+function freeSpans(edge: CompanionLedge, obstacles: ObstacleBounds[]): CompanionLedge[] {
   const segments: CompanionLedge[] = []
   let left = edge.left
   for (const box of obstacles) {
     if (box.left - sideClearance >= edge.right) break
     if (box.right <= box.left || box.bottom <= box.top) continue
     if (box.right + sideClearance <= left) continue
+    if (box.element === edge.element || box.element.contains(edge.element)) continue
+    const isDescendant = edge.element.contains(box.element)
     // An actor standing on edge.y occupies [edge.y - actorHeight, edge.y] vertically.
-    // Ignore internal controls at/below edge.y and controls completely above the actor's head.
-    if (box.top >= edge.y - 3 || box.bottom <= edge.y - actorHeight + 2) continue
+    // Descendants starting at/below edge.y - 3 sit inside the card beneath the actor's feet.
+    if (isDescendant && box.top >= edge.y - 3) continue
+    const clearance = box.element.matches(CONTROL_OBSTACLE_SELECTOR) ? controlClearance : headClearance
+    if (box.top >= edge.y - 2 || box.bottom <= edge.y - clearance) continue
     const right = box.left - sideClearance
     if (right - left >= actorWidth) segments.push({ ...edge, left, right })
     left = Math.max(left, box.right + sideClearance)
@@ -92,19 +143,41 @@ function freeSpans(edge: CompanionLedge, obstacles: Bounds[]): CompanionLedge[] 
 }
 
 function isHidden(element: HTMLElement): boolean {
-  return element.hidden || element.getClientRects().length === 0
+  if (element.hidden || element.getClientRects().length === 0) return true
+  const closedDetails = element.closest('details:not([open])')
+  if (closedDetails && !element.closest('summary')) return true
+  if (typeof getComputedStyle !== 'undefined' && getComputedStyle(element).visibility === 'hidden') return true
+  return false
 }
 
 /**
- * Fast, deterministic ledge discovery across multiple page components without full-DOM getComputedStyle walks.
- * Keeps companions strictly below the masthead/toolbar no-fly zone while unlocking multi-card roaming.
+ * Checks whether an unannotated container actually renders a card border or distinct surface edge
+ * so mascots do not float over transparent flex wrappers.
+ */
+function hasVisibleRoof(element: HTMLElement): boolean {
+  if (element.hasAttribute('data-companion-ledge')) return true
+  if (element.matches('.spectrum-pane, .po-panel, .po-activity, .pa-surface, .usage-prism-groups[open], .usage-records-surface, .kw-directory, .kw-credential, .kw-meta-card, .prism-optics, .table-card, .surface-card, .card, .open-settings-section, .open-record-list, .console-main > .open-section')) {
+    return true
+  }
+  if (typeof getComputedStyle === 'undefined') return true
+  const style = getComputedStyle(element)
+  const borderTop = parseFloat(style.borderTopWidth || '0')
+  const bg = style.backgroundColor || ''
+  const hasBg = bg !== '' && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)'
+  return borderTop > 0 || hasBg
+}
+
+/**
+ * Fast, deterministic ledge discovery across multiple page components without full-DOM style walks.
+ * Keeps companions strictly below the masthead/toolbar no-fly zone and clear of adjacent cards,
+ * headings, text, controls, and open menus.
  */
 export function collectCompanionLedges(): CompanionLedge[] {
   const width = document.documentElement.clientWidth
   const height = window.innerHeight
   if (width < 900 || height < 420) return []
 
-  // Hide companions whenever a modal dialog is active.
+  // Hide companions whenever a modal dialog or portal overlay is active.
   if (document.querySelector('dialog[open], [aria-modal="true"]')) return []
 
   const toolbar = document.querySelector<HTMLElement>('.spectrum-toolbar, .console-chrome')
@@ -115,10 +188,11 @@ export function collectCompanionLedges(): CompanionLedge[] {
   const candidates = document.querySelectorAll<HTMLElement>(SAFE_LEDGE_SELECTOR)
   const rawEdges: CompanionLedge[] = []
   for (const element of candidates) {
-    if (isHidden(element)) continue
+    if (isHidden(element) || !hasVisibleRoof(element)) continue
+    // Ignore nested .open-section rows inside a list or card container.
+    if (element.matches('.open-section') && element.parentElement?.closest('.open-record-list, .card, .surface-card')) continue
     const rect = element.getBoundingClientRect()
-    const minHeight = element.matches('.kw-columns, .pa-table') ? 28 : 56
-    if (rect.width < actorWidth + sideClearance * 2 || rect.height < minHeight) continue
+    if (rect.width < actorWidth + sideClearance * 2 || rect.height < 56) continue
     const y = rect.top
     if (y < minSafeY || y > maxSafeY) continue
     const left = Math.max(sideClearance, rect.left + 10)
@@ -132,16 +206,15 @@ export function collectCompanionLedges(): CompanionLedge[] {
 
   if (!rawEdges.length) return []
 
-  const minBandTop = Math.min(...rawEdges.map(e => e.y)) - actorHeight - 6
+  const minBandTop = Math.min(...rawEdges.map(e => e.y)) - controlClearance - 8
   const maxBandBottom = Math.max(...rawEdges.map(e => e.y))
-  const obstacles: Bounds[] = []
+  const obstacles: ObstacleBounds[] = []
   for (const node of document.querySelectorAll<HTMLElement>(OBSTACLE_SELECTOR)) {
-    // Do not let a whitelisted card container disqualify its own outer top border.
-    if (rawEdges.some(edge => edge.element === node)) continue
+    if (isHidden(node)) continue
     const box = node.getBoundingClientRect()
     if (box.width <= 0 || box.height <= 0) continue
     if (box.bottom <= minBandTop || box.top >= maxBandBottom) continue
-    obstacles.push(box)
+    obstacles.push({ element: node, left: box.left, right: box.right, top: box.top, bottom: box.bottom })
   }
   obstacles.sort((a, b) => a.left - b.left)
 

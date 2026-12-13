@@ -62,7 +62,7 @@ defineProps<{ source: 'recharge' | 'redeem' }>()
 
 const { t, locale } = useI18n()
 const lottery = useLotteryStore()
-const pools = computed(() => lottery.enabled
+const pools = computed(() => lottery.enabled && Array.isArray(lottery.pools)
   ? lottery.pools.filter(pool => pool.grant_enabled && (pool.mode === 'single' || pool.mode === 'cumulative'))
   : [])
 const money = (amount: number) => amount.toLocaleString(locale.value, { maximumFractionDigits: 8 })

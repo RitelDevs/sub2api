@@ -1,6 +1,7 @@
 /* Ritel adaptation of the Obsidian Prism Studio workspace, 2026-12-02.
    Copyright (C) 2026 RMvdesi. GPL-3.0-only. See ../upstream/NOTICE. */
 @import '../material.css';
+@import './surfaces.css';
 .prism-author-home.ag-v2-stage[data-direction='prism'] {
   --console-bg: var(--background);
   --console-panel-solid: var(--surface-1);
@@ -32,6 +33,7 @@
   --ritel-primary-soft: var(--surface-3);
   --ritel-selected: var(--surface-3);
   --ritel-control-fill: var(--foreground);
+  --ritel-control-hover: color-mix(in srgb, var(--foreground) 88%, var(--background));
   --ritel-on-control: var(--background);
   --theme-surface: var(--surface-1);
   --theme-surface-raised: var(--surface-2);
@@ -41,8 +43,72 @@
   --theme-border: var(--border);
   --theme-hover: var(--surface-2);
   --theme-selected: var(--surface-3);
-  --theme-primary: var(--foreground);
+  --theme-primary: var(--console-accent-ink);
+  --theme-primary-hover: var(--foreground);
+  --theme-primary-soft: var(--surface-3);
+  --theme-primary-border: var(--border);
+  --theme-control-fill: var(--console-accent);
+  --theme-control-hover: color-mix(in srgb, var(--console-accent) 88%, var(--console-on-accent));
+  --theme-on-control: var(--console-on-accent);
+  --theme-focus: var(--console-accent-ink);
   font-family: var(--ag-v2-font-sans);
+}
+.console-overlay-theme[data-direction='prism'] {
+  --ritel-fg: var(--console-text);
+  --ritel-muted: var(--console-muted);
+  --ritel-border: var(--console-line);
+  --ritel-control-border: var(--console-line);
+  --ritel-surface: var(--console-panel-solid);
+  --ritel-surface-raised: var(--console-selected);
+  --ritel-surface-inset: var(--prism-side);
+  --ritel-control-fill: var(--console-accent);
+  --ritel-control-hover: color-mix(in srgb, var(--console-accent) 88%, var(--console-on-accent));
+  --ritel-on-control: var(--console-on-accent);
+  --theme-surface: var(--console-panel-solid);
+  --theme-surface-raised: var(--console-selected);
+  --theme-surface-inset: var(--prism-side);
+  --theme-foreground: var(--console-text);
+  --theme-muted: var(--console-muted);
+  --theme-border: var(--console-line);
+  --theme-hover: var(--console-selected);
+  --theme-selected: var(--console-selected);
+  --theme-primary: var(--console-accent-ink);
+  --theme-primary-hover: var(--console-text);
+  --theme-primary-soft: var(--console-selected);
+  --theme-primary-border: var(--console-line);
+  --theme-control-fill: var(--console-accent);
+  --theme-control-hover: color-mix(in srgb, var(--console-accent) 88%, var(--console-on-accent));
+  --theme-on-control: var(--console-on-accent);
+  --theme-focus: var(--console-accent-ink);
+}
+:is(.spectrum-shell, .console-overlay-theme[data-direction='prism']) :is(.btn, .btn-sm, .btn-md) {
+  border-radius: 9px !important;
+}
+:is(.spectrum-shell, .console-overlay-theme[data-direction='prism']) .btn-secondary {
+  border-color: var(--console-line);
+  color: var(--console-text);
+}
+:is(.spectrum-shell, .console-overlay-theme[data-direction='prism']) .btn-secondary:hover {
+  border-color: var(--console-accent-ink);
+  background: var(--console-selected) !important;
+}
+.console-overlay-theme[data-direction='prism'] select.input,
+.spectrum-shell .console-main select.input:not(.workspace-search-input) {
+  appearance: none;
+  padding-inline-end: 2.25rem;
+  border: 1px solid var(--console-line);
+  border-radius: var(--ritel-radius-field, 8px);
+  background-color: var(--console-panel-solid);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%238c877b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 14px 14px;
+  color: var(--console-text);
+}
+.spectrum-shell .console-main :is([data-field-role='filter'], .filter-controls, .open-filter-toolbar, .table-filter-workspace, .workspace-filter-controls) select.input {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background-color: transparent;
 }
 .prism-shell.console-frame {
   display: block;
@@ -270,7 +336,7 @@
   inset: 0;
   height: 100dvh;
   opacity: .29;
-  mask-image: linear-gradient(to bottom, #000 24%, #000b 52%, #0005 76%, #0003);
+  mask-image: linear-gradient(to bottom, #000 24%, #000b 52%, #0005 76%, transparent 100%);
 }
 .spectrum-shell[data-page='overview'] .prism-backdrop { opacity: 1; }
 .spectrum-shell .ag-v2-brand-glow { opacity: .67; }
@@ -285,20 +351,6 @@
 }
 .spectrum-shell[data-page='keys'] .spectrum-activity:has(.console-island[data-kind='idle']:not([data-emphasized])) {
   display: none;
-}
-.spectrum-shell .workbench-title.ritel-type { font-size: 30px; letter-spacing: 0; }
-.spectrum-shell .prism-finder { overscroll-behavior: contain; }
-.spectrum-shell .prism-finder li button { min-height: 40px; }
-.spectrum-shell .prism-finder input { min-height: 40px; }
-.spectrum-shell .console-main :is(.open-page, .usage-prism) { min-width: 0; }
-@media (max-width: 1020px) {
-  .spectrum-shell .prism-page.console-main { width: 91.5%; }
-}
-@media (max-width: 760px) {
-  .spectrum-shell .prism-page.console-main { width: 100%; padding: 10px 14px max(32px, env(safe-area-inset-bottom)); }
-  .spectrum-shell .prism-page :where(button, a, input, select, textarea, [tabindex]) { scroll-margin-top: 122px; }
-  .spectrum-shell .workbench-title.ritel-type { font-size: 22px; }
-  .spectrum-shell .workbench-heading { gap: 8px 10px; margin-bottom: 10px; padding-bottom: 10px; }
 }
 @media (max-width: 365px) {
   .spectrum-shell .prism-page.console-main { padding-inline: 12px; }

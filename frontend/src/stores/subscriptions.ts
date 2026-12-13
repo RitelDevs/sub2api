@@ -76,15 +76,16 @@ export const useSubscriptionStore = defineStore('subscriptions', () => {
     loading.value = true
     const requestPromise = subscriptionsAPI
       .getActiveSubscriptions()
-      .then((data) => {
+      .then((list) => {
         if (activePromise !== requestPromise || currentGeneration !== requestGeneration
           || auth.sessionIdentity !== expectedIdentity || auth.user?.id !== expectedUserId) return []
-        if (expectedUserId !== undefined && data.some(sub => sub.user_id !== expectedUserId)) return []
+        if (!Array.isArray(list)) throw new TypeError('Invalid active subscriptions response')
+        if (expectedUserId !== undefined && list.some(sub => sub.user_id !== expectedUserId)) return []
         ownerUserId.value = expectedUserId ?? null
-        activeSubscriptions.value = data
+        activeSubscriptions.value = list
         loaded.value = true
         lastFetchedAt.value = Date.now()
-        return data
+        return list
       })
       .catch((error) => {
         console.error('Failed to fetch active subscriptions:', error)
@@ -120,13 +121,15 @@ export const useSubscriptionStore = defineStore('subscriptions', () => {
       if (generation === requestGeneration) clear()
     }, { flush: 'sync' })
     loading.value = true
-    const requestPromise = subscriptionsAPI.getActiveSubscriptions().then((data) => {
-      if (!isCurrent() || data.some(sub => sub.user_id !== expectedUserId)) return []
-      activeSubscriptions.value = data
+    const requestPromise = subscriptionsAPI.getActiveSubscriptions().then((list) => {
+      if (!isCurrent()) return []
+      if (!Array.isArray(list)) throw new TypeError('Invalid active subscriptions response')
+      if (list.some(sub => sub.user_id !== expectedUserId)) return []
+      activeSubscriptions.value = list
       ownerUserId.value = expectedUserId
       loaded.value = true
       lastFetchedAt.value = Date.now()
-      return data
+      return list
     }).finally(() => {
       if (authoritativePromise === requestPromise) {
         authoritativePromise = null

@@ -25,6 +25,31 @@ export function extractTeamErrorMessage(err: unknown, fallback: string): string 
   return fallback
 }
 
+const TEAM_ROLES = new Set(['owner', 'admin', 'member'])
+const TEAM_STATUSES = new Set(['active', 'disabled'])
+
+export function formatTeamRole(
+  t: (key: string) => string,
+  role: string | null | undefined,
+  te?: (key: string) => boolean,
+): string {
+  const normalized = typeof role === 'string' && role.trim() ? role.trim() : 'member'
+  const key = `teams.roles.${normalized}`
+  if (typeof te === 'function' ? te(key) : TEAM_ROLES.has(normalized)) return t(key)
+  return typeof role === 'string' && role.trim() ? role.trim() : t('teams.roles.member')
+}
+
+export function formatTeamStatus(
+  t: (key: string) => string,
+  status: string | null | undefined,
+  te?: (key: string) => boolean,
+): string {
+  const normalized = typeof status === 'string' && status.trim() ? status.trim() : 'active'
+  const key = `teams.status.${normalized}`
+  if (typeof te === 'function' ? te(key) : TEAM_STATUSES.has(normalized)) return t(key)
+  return typeof status === 'string' && status.trim() ? status.trim() : t('teams.status.active')
+}
+
 export function teamStatusColor(status: string | null | undefined): TeamBadgeColor {
   if (status === 'active') return 'success'
   if (status === 'disabled') return 'error'

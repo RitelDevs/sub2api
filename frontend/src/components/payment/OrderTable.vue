@@ -65,7 +65,7 @@ const columns = computed((): Column[] => {
     { key: 'payment_type', label: t('payment.orders.paymentMethod') },
     { key: 'status', label: t('payment.orders.status') },
     { key: 'created_at', label: t('payment.orders.createdAt') },
-    { key: 'actions', label: t('common.actions') },
+    { key: 'actions', label: t('common.actions'), width: 340 },
   )
   return cols
 })

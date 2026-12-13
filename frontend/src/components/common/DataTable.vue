@@ -208,7 +208,7 @@
       :style="open ? { minWidth: `${minimumTableWidth}px` } : undefined"
     >
       <colgroup v-if="open">
-        <col v-if="selectable && !identitySelection" style="width:48px">
+        <col v-if="selectionColumnWidth" :style="{ width: `${selectionColumnWidth}px` }">
         <col v-for="column in mainColumns" :key="column.key" :style="{ width: columnWidth(column.key) }">
         <col v-if="hasRowDetails" style="width:44px">
       </colgroup>
@@ -221,7 +221,8 @@
           <th
             v-if="selectable && !identitySelection"
             scope="col"
-            class="sticky-header-cell w-11 min-w-11 px-3 py-3 text-center"
+            :style="{ width: `${selectionColumnWidth}px`, minWidth: `${selectionColumnWidth}px` }"
+            class="sticky-header-cell whitespace-nowrap px-3 py-3 text-center"
           >
             <label class="inline-flex items-center gap-2"><input
               type="checkbox"
@@ -231,7 +232,7 @@
               :aria-label="t('common.selectAll')"
               data-test="select-all" :disabled="selectionDisabled"
               @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
-            /><span class="text-2xs">{{ t('common.selectAll') }}</span></label>
+            /><span class="whitespace-nowrap text-2xs">{{ t('common.selectAll') }}</span></label>
           </th>
           <th
             v-for="(column, index) in mainColumns"
@@ -918,11 +919,12 @@ watch(() => {
 const wrapperWidth = ref(1080)
 const fixedColumnWidth = (key: string) => columns.value.find(column => column.key === key)?.width ?? (key === 'select' ? 48 : key === 'id' ? 112 : ['status', 'enabled'].includes(key) ? 120 : key === 'actions' ? Math.max(168, (props.actionsCount || 0) * 36 + 24) : 0)
 const columnWeight = (key: string) => columns.value.find(column => column.key === key)?.weight ?? (['name', 'email', 'model'].includes(key) ? 1.8 : ['group', 'groups', 'usage', 'key'].includes(key) ? 1.4 : 1)
-const minimumTableWidth = computed(() => mainColumns.value.reduce((sum, column) => sum + (column.minWidth ?? (fixedColumnWidth(column.key) || 140)), hasRowDetails.value ? 44 : 0) + (props.selectable && !identitySelection.value ? 48 : 0))
+const selectionColumnWidth = computed(() => props.selectable && !identitySelection.value ? 84 : 0)
+const minimumTableWidth = computed(() => mainColumns.value.reduce((sum, column) => sum + (column.minWidth ?? (fixedColumnWidth(column.key) || 140)), hasRowDetails.value ? 44 : 0) + selectionColumnWidth.value)
 function columnWidth(key: string) {
   const fixed = fixedColumnWidth(key)
   if (fixed) return `${fixed}px`
-  const fixedTotal = mainColumns.value.reduce((sum, column) => sum + fixedColumnWidth(column.key), hasRowDetails.value ? 44 : 0) + (props.selectable && !identitySelection.value ? 48 : 0)
+  const fixedTotal = mainColumns.value.reduce((sum, column) => sum + fixedColumnWidth(column.key), hasRowDetails.value ? 44 : 0) + selectionColumnWidth.value
   const totalWeight = mainColumns.value.reduce((sum, column) => sum + (fixedColumnWidth(column.key) ? 0 : columnWeight(column.key)), 0)
   return `${Math.max(0, Math.max(wrapperWidth.value, minimumTableWidth.value) - fixedTotal) * columnWeight(key) / Math.max(1, totalWeight)}px`
 }

@@ -115,6 +115,7 @@
         </div>
         <PrismOptics :key="focused.id" :used="focused.quotaUsed" :limit="focused.quotaLimit" :subject="focused.name"
           :title="prismText(locale).quota" :locale="locale" :motion="prismScene === 'full'" :halo="prismScene === 'full'" :horizon="prismScene !== 'eco'" class="kw-optics" />
+        <div class="kw-meta-card" data-companion-ledge>
         <dl class="kw-metadata">
           <div><dt>{{ copy.group }}</dt><dd>{{ focused.groupName }}</dd></div>
           <div><dt>{{ copy.status }}</dt><dd class="kw-state" :data-active="focused.active"><i aria-hidden="true" />{{ focused.statusLabel }}</dd></div>
@@ -133,6 +134,7 @@
           </button>
           <button type="button" class="kw-text-action" :disabled="focused.busy" @click="emit('edit', focused.id)"><Icon name="edit" size="sm" aria-hidden="true" />{{ copy.edit }}</button>
           <button type="button" class="kw-text-action" @click="emit('usage', focused.id)"><Icon name="document" size="sm" aria-hidden="true" />{{ copy.usage }}</button>
+        </div>
         </div>
         <button v-if="usesFloatingConsole(direction) && detailRequested" type="button" class="kw-return kw-text-action" @click="returnToDirectory"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ copy.backToList }}</button>
       </aside>
@@ -425,10 +427,12 @@ async function inspect(id: number) {
 /* The directory, credential and optical instrument form one inspection surface. */
 .key-workbench[data-presentation='prism'] .kw-layout:not(.kw-layout-empty) { grid-template-columns: minmax(0, 1.58fr) minmax(17rem, .84fr); gap: var(--console-gap); }
 .key-workbench[data-presentation='prism'] .kw-primary, .key-workbench[data-presentation='prism'] .kw-connect { border-radius: 7px; box-shadow: var(--prism-bevel); }
-.key-workbench[data-presentation='prism'] .kw-directory { border: 1px solid var(--console-line); border-radius: var(--console-radius); background: var(--console-panel-solid); box-shadow: var(--prism-bevel),var(--console-depth); }
+.key-workbench[data-presentation='prism'] .kw-directory { border: 1px solid var(--console-line); border-radius: var(--console-radius); background: var(--console-panel-solid); box-shadow: var(--prism-bevel),var(--console-depth); overflow: hidden; }
 .key-workbench[data-presentation='prism'] .kw-directory-bar { padding: 14px 18px; border: 0; }
 .key-workbench[data-presentation='prism'] .kw-directory-bar h2 { font: 550 1.4rem/1.25 var(--ritel-display, Georgia, serif); }
+.key-workbench[data-presentation='prism'] .kw-search { border: 1px solid var(--console-line); border-radius: 9px; background: color-mix(in srgb,var(--prism-side) 65%,var(--console-panel-solid)); padding: 0 11px; min-height: 36px; }
 .key-workbench[data-presentation='prism'] .kw-columns { padding-inline: 12px; background: color-mix(in srgb,var(--prism-side) 60%,var(--console-panel-solid)); border-color: var(--console-line); }
+.key-workbench[data-presentation='prism'] :is(.kw-columns > :nth-child(3), .kw-row-spend) { padding-inline-end: 16px; }
 .key-workbench[data-presentation='prism'] .kw-row { padding-inline: 12px; }
 .key-workbench[data-presentation='prism'] .kw-current { background: linear-gradient(110deg,var(--console-selected),color-mix(in srgb,var(--console-selected) 32%,var(--console-panel-solid))); box-shadow: inset 2px 0 0 var(--console-accent-ink); }
 .key-workbench[data-presentation='prism'] .kw-list-foot { padding: 2px 17px; }
@@ -444,7 +448,11 @@ async function inspect(id: number) {
 .key-workbench[data-presentation='prism'] .kw-credential-name { font-size:clamp(1.5rem,2.1vw,2rem); margin:0; }
 .key-workbench[data-presentation='prism'] .kw-imprint { height:132%; top:-7%; right:-8%; opacity:.085; }
 .key-workbench[data-presentation='prism'] .kw-optics { margin-top:10px; }
-.key-workbench[data-presentation='prism'] .kw-detail-actions { justify-content:flex-start; gap:5px 14px; }
+.key-workbench[data-presentation='prism'] .kw-meta-card { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--console-line); border-radius: 11px; background: var(--console-panel-solid); box-shadow: var(--prism-bevel); }
+.key-workbench[data-presentation='prism'] .kw-metadata { padding: 0 0 12px; border-bottom: 1px solid var(--console-line); }
+.key-workbench[data-presentation='prism'] .kw-detail-actions { justify-content: flex-start; gap: 6px 10px; padding: 10px 0 0; }
+.key-workbench[data-presentation='prism'] .kw-detail-actions .kw-text-action { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--console-line); border-radius: 8px; background: color-mix(in srgb,var(--prism-side) 55%,var(--console-panel-solid)); text-decoration: none; }
+.key-workbench[data-presentation='prism'] .kw-detail-actions .kw-text-action:hover:not(:disabled) { border-color: var(--console-accent-ink); background: var(--console-selected); text-decoration: none; }
 @container keylist (max-width: 649px) {
   .kw-columns, .kw-row-group { display: none; }
   .kw-row { grid-template-columns: 32px minmax(0, 1fr) fit-content(44%) 44px; row-gap: 0; }
@@ -490,16 +498,19 @@ async function inspect(id: number) {
   .key-workbench[data-floating] .kw-search { flex: 0 1 11.25rem; }
 }
 @container workbench (max-width:759px) {
-  .key-workbench[data-presentation='prism'] .kw-detail { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:6px 8px; }
+  .key-workbench[data-presentation='prism'] .kw-detail { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:8px; }
   .key-workbench[data-presentation='prism'] .kw-credential { grid-column:1; grid-row:1; min-height:116px; padding:12px; }
   .key-workbench[data-presentation='prism'] .kw-optics { grid-column:2; grid-row:1; margin:0; }
-  .key-workbench[data-presentation='prism'] .kw-metadata, .key-workbench[data-presentation='prism'] .kw-detail-actions, .key-workbench[data-presentation='prism'] .kw-return { grid-column:1 / -1; }
+  .key-workbench[data-presentation='prism'] .kw-meta-card, .key-workbench[data-presentation='prism'] .kw-return { grid-column:1 / -1; margin-top: 0; }
 }
 @container workbench (max-width:495px) {
   .key-workbench[data-presentation='prism'] :deep(.workbench-titles) { flex-basis: 100%; }
-  .key-workbench[data-presentation='prism'] .kw-detail { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .key-workbench[data-presentation='prism'] .kw-detail { grid-template-columns:minmax(0,1fr); gap:8px; }
   .key-workbench[data-presentation='prism'] .kw-credential { grid-row:1; grid-column:1; min-height:124px; gap:10px; }
-  .key-workbench[data-presentation='prism'] .kw-detail-actions { grid-row:2; padding:0; }
+  .key-workbench[data-presentation='prism'] .kw-meta-card { grid-row:2; grid-column:1; padding:12px; }
+  .key-workbench[data-presentation='prism'] .kw-metadata,
+  .key-workbench[data-presentation='prism'] .kw-layout:not(.kw-inspected) .kw-metadata { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; padding:0 0 10px; }
+  .key-workbench[data-presentation='prism'] .kw-detail-actions { padding:10px 0 0; }
   .key-workbench[data-presentation='prism'] .kw-optics { grid-row:3; grid-column:1; }
   .key-workbench[data-presentation='prism'] .kw-directory-bar { padding:8px 10px; }
 }

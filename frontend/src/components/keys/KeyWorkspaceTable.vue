@@ -61,7 +61,7 @@ const allSelected = computed(() => props.data.length > 0 && props.data.every(row
 const someSelected = computed(() => props.data.some(row => props.selectedKeys.includes(row.id)))
 const selectionState = computed(() => allSelected.value ? true : someSelected.value ? 'mixed' : false)
 const fixedWidths: Record<string, number> = { id: 104, status: 112, actions: 188 }
-const columnWeights: Record<string, number> = { name: 1.7, key: 1.3, group: 1.5, usage: 1.4, current_concurrency: 1 }
+const columnWeights: Record<string, number> = { name: 1.7, key: 1.3, group: 1.5, usage: 1.4, current_concurrency: 1.3 }
 const fixedWidth = computed(() => mainColumns.value.reduce((sum, column) => sum + (fixedWidths[column.key] || 0), 40))
 const totalWeight = computed(() => mainColumns.value.reduce((sum, column) => sum + (fixedWidths[column.key] ? 0 : columnWeights[column.key] || 1), 0))
 function columnWidth(key: string) {
@@ -289,7 +289,7 @@ button,input,select{font:inherit;color:inherit}button{border:0;background:none;c
 .table-column-drag-handle{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;min-height:32px;padding:0;color:var(--ritel-muted);cursor:grab;touch-action:none}.table-column-drag-handle:active{cursor:grabbing}
 .workspace-name-display{display:flex;align-items:center;gap:6px;min-width:0}.workspace-name-button{display:block;min-width:0;max-width:100%;min-height:44px;padding:0;text-align:left;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.workspace-name-button:hover:not(:disabled){text-decoration:underline;text-underline-offset:4px}
 .workspace-name-editor{min-width:0}.workspace-name-controls{display:flex;align-items:center;gap:4px}.workspace-name-input{width:100%;min-width:0;min-height:44px;padding:6px 8px;border:1px solid var(--ritel-control-border);border-radius:var(--ritel-radius-field);background:var(--ritel-surface-inset)}
-.workspace-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;min-height:44px;padding:0;color:var(--ritel-muted)}.workspace-icon-button:hover:not(:disabled){color:var(--ritel-fg)}
+.workspace-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;min-height:44px;padding:0;color:var(--ritel-muted)}.workspace-icon-button:hover:not(:disabled){color:var(--ritel-fg)}
 .workspace-name-error{margin:6px 0 0;color:var(--ritel-fg);font-size:12px}.workspace-cell-label{display:none}
 .key-main-row.is-expanded td{border-bottom-color:transparent}.key-detail-row td{height:auto;padding:20px 16px 24px 60px;background:var(--ritel-surface-inset)}
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:20px 24px;margin:0}dt{margin-bottom:6px;color:var(--ritel-muted);font-size:12px}dd{margin:0;overflow-wrap:anywhere}

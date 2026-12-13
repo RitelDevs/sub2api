@@ -132,7 +132,7 @@ const emptyImageRecord = (row: UsageLog) => !row.image_count && (
 .spectrum-recent #recent-title { font: 600 16px/1.4 var(--console-font); letter-spacing: 0; }
 .spectrum-recent header a { color: var(--console-muted); font-size: 13px; }
 .request-rows { list-style: none; margin: 0; padding: 0; }
-.request-rows li, .recent-error { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: stretch; }
+.request-rows li, .recent-error { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: stretch; }
 .request-rows li { border-bottom: 1px solid var(--console-line); }
 .request-rows li:last-child { border-bottom: 0; }
 .request-rows li:hover { background: color-mix(in srgb, var(--console-text) 4%, transparent); }

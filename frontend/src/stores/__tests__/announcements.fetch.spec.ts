@@ -33,6 +33,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('announcement fetch ownership', () => {
+  it('keeps notices and allows an immediate retry after a malformed response', async () => {
+    const store = useAnnouncementStore()
+    list.mockResolvedValueOnce([announcement(1)]).mockResolvedValueOnce({}).mockResolvedValueOnce([])
+    await store.fetchAnnouncements()
+    await store.fetchAnnouncements(true)
+    expect(store.announcements).toEqual([announcement(1)])
+    await store.fetchAnnouncements()
+    expect(store.announcements).toEqual([])
+  })
+
   it('does not restore announcements or popups after logout resets the store', async () => {
     const store = useAnnouncementStore()
     const old = pendingList()

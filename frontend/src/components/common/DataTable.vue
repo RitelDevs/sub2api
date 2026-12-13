@@ -213,17 +213,10 @@
         <col v-if="hasRowDetails" style="width:44px">
       </colgroup>
       <thead class="table-header">
-        <VueDraggable
+        <ColumnDrag
           v-model="draggableHeaderColumns"
-          tag="tr"
-          handle=".table-column-drag-handle"
-          draggable="th[data-column-key]"
           :disabled="!columnReordering"
-          direction="horizontal"
-          :force-fallback="true"
-          :fallback-on-body="true"
-          :animation="150"
-          :on-move="canMoveHeaderColumn"
+          :can-move="canMoveHeaderColumn"
         >
           <th
             v-if="selectable && !identitySelection"
@@ -314,7 +307,7 @@
               {{ t('common.expand') }}
             </span>
           </th>
-        </VueDraggable>
+        </ColumnDrag>
       </thead>
       <tbody ref="documentBodyRef" class="table-body divide-y divide-gray-200 dark:divide-dark-700">
         <!-- Loading skeleton -->
@@ -492,7 +485,7 @@ import TableSortControl from './TableSortControl.vue'
 import ColumnSettings from './ColumnSettings.vue'
 import { useTableColumns } from '@/composables/useTableColumns'
 import { useDocumentRows } from '@/composables/useDocumentRows'
-import { VueDraggable } from 'vue-draggable-plus'
+import ColumnDrag from './ColumnDrag.vue'
 
 const { t } = useI18n()
 const inheritedToolbarTarget = inject<Ref<HTMLElement | null> | null>('tableToolbarTarget', null)

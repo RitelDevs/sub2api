@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref, nextTick } from 'vue'
-import { VueDraggable } from 'vue-draggable-plus'
+import ColumnDrag from '@/components/common/ColumnDrag.vue'
 import KeyWorkspaceTable from '../KeyWorkspaceTable.vue'
 import type { ApiKey } from '@/types'
 import type { Column } from '@/components/common/types'
@@ -137,7 +137,7 @@ describe('KeyWorkspaceTable task interactions', () => {
     const wrapper = mountTable({ selectedKeys: [29] })
     const order = ['usage', 'name', 'key', 'status', 'actions', 'id', 'last_used_ip']
     const byKey = new Map(columns.map(column => [column.key, column]))
-    wrapper.findComponent(VueDraggable).vm.$emit('update:modelValue', order.map(key => byKey.get(key)!))
+    wrapper.findComponent(ColumnDrag).vm.$emit('update:modelValue', order.map(key => byKey.get(key)!))
     await flushPromises()
     expect(wrapper.emitted('columnReorder')?.at(-1)).toEqual([order])
     expect(wrapper.emitted('sort')).toBeUndefined()
@@ -163,6 +163,7 @@ describe('KeyWorkspaceTable task interactions', () => {
   it('keeps selection, sorting, and record actions reachable in the mobile layout', async () => {
     matchViewport(false)
     const wrapper = mountTable()
+    expect(wrapper.findComponent(ColumnDrag).exists()).toBe(false)
     expect(wrapper.find('[data-test="select-all-mobile"]').exists()).toBe(true)
     const mobileSort = wrapper.get('button[data-test="mobile-sort"]')
     expect(mobileSort.attributes('aria-label')).toBe('common.sort')

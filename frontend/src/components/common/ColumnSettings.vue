@@ -10,9 +10,9 @@
     <span class="hidden md:inline">{{ t('common.columnSettings') }}</span>
   </button>
   <Teleport to="body">
-    <div v-if="open" :id="panelId" ref="panel" role="dialog" tabindex="-1"
+    <div v-if="open" :id="panelId" ref="panel" role="dialog" tabindex="-1" v-bind="appearanceAttrs"
       :aria-label="t('common.columnSettings')"
-      class="fixed z-[9999] flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-600 dark:bg-dark-800"
+      class="column-settings-panel fixed z-[9999] flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-600 dark:bg-dark-800"
       :style="position"
     >
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 dark:border-dark-600">
@@ -20,9 +20,7 @@
         <button type="button" class="btn btn-secondary btn-sm" @click="emit('reset')">{{ t('common.resetColumns') }}</button>
       </div>
       <span :id="hintId" class="sr-only">{{ t('common.columnKeyboard') }}</span>
-      <VueDraggable v-model="draggableColumns" handle=".column-drag-handle" :animation="150"
-        :delay="120" :delay-on-touch-only="true" class="min-h-0 overflow-y-auto overscroll-contain p-1"
-      >
+      <ColumnDrag v-model="draggableColumns" class="min-h-0 overflow-y-auto overscroll-contain p-1">
         <div v-for="(column, index) in draggableColumns" :key="column.key"
           class="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-gray-100 dark:hover:bg-dark-700"
         >
@@ -43,7 +41,7 @@
             <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ column.label }}</span>
           </label>
         </div>
-      </VueDraggable>
+      </ColumnDrag>
     </div>
   </Teleport>
 </template>
@@ -51,7 +49,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { onClickOutside, useEventListener } from '@vueuse/core'
-import { VueDraggable } from 'vue-draggable-plus'
+import ColumnDrag from './ColumnDrag.vue'
+import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
 import { useI18n } from 'vue-i18n'
 import type { Column } from './types'
 import { useOwnedPopover } from '@/composables/overlayLifecycle'
@@ -64,6 +63,7 @@ const props = withDefaults(defineProps<{
 }>(), { requiredColumns: () => [] })
 const emit = defineEmits<{ toggle: [key: string]; reorder: [keys: string[]]; reset: [] }>()
 const { t } = useI18n()
+const appearanceAttrs = useConsoleOverlayAppearance()
 const primaryHeading = computed(() => t('consoleFields.mainRowColumns'))
 const panelId = useId()
 const hintId = useId()

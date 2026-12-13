@@ -22,10 +22,17 @@
   outline: 2px solid var(--console-accent-ink);
   outline-offset: 2px;
 }
-.console-overlay-theme.select-dropdown-portal {
+.console-overlay-theme.select-dropdown-portal,
+.console-overlay-theme.column-settings-panel {
   background: var(--console-panel-solid);
   border-color: var(--console-line);
   border-radius: var(--console-radius);
+}
+.console-overlay-theme.column-settings-panel {
+  color: var(--console-text);
+}
+.console-overlay-theme.column-settings-panel .column-drag-handle {
+  color: var(--console-muted);
 }
 .console-overlay-theme.select-dropdown-portal :is(.select-search, .select-options) {
   border-color: var(--console-line);

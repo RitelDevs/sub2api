@@ -2,8 +2,8 @@
 
 import { inject, type Ref, computed, onMounted, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { VueDraggable } from 'vue-draggable-plus'
-import { useElementSize } from '@vueuse/core'
+import ColumnDrag from '@/components/common/ColumnDrag.vue'
+import { useElementSize, useMediaQuery } from '@vueuse/core'
 import { useDocumentRows } from '@/composables/useDocumentRows'
 import Icon from '@/components/icons/Icon.vue'
 import TableSortControl from '@/components/common/TableSortControl.vue'
@@ -39,6 +39,7 @@ const resolvedToolbarTarget = computed(() => {
 const kw = useKeyWorkspaceCopy()
 const componentId = useId()
 const host = ref<HTMLElement>()
+const desktop = useMediaQuery('(min-width: 768px)')
 const { width: hostWidth } = useElementSize(host)
 const expanded = ref(new Set<number>())
 const documentBody = ref<HTMLElement | null>(null)
@@ -226,8 +227,8 @@ watch(() => props.data.map(row => row.id), ids => {
     <div class="workspace-table-scroll">
       <table :aria-busy="loading" :aria-rowcount="data.length + 1">
         <colgroup><col v-for="column in mainColumns" :key="column.key" :style="{ width: columnWidth(column.key) }"><col style="width:40px"></colgroup>
-        <thead>
-          <VueDraggable v-model="draggableColumns" tag="tr" handle=".table-column-drag-handle" draggable="th[data-column-key]" direction="horizontal" :force-fallback="true" :fallback-on-body="true" :animation="150" :disabled="loading" :on-move="canMoveHeaderColumn">
+        <thead v-if="desktop">
+          <ColumnDrag v-model="draggableColumns" :disabled="loading" :can-move="canMoveHeaderColumn">
             <th v-for="column in mainColumns" :key="column.key" scope="col" :data-column-key="column.key" :aria-sort="column.sortable ? ariaSort(column.key) : undefined">
               <div class="workspace-column-heading">
                 <button type="button" class="table-column-drag-handle" :aria-label="t('common.moveColumn', { column: column.label })" :title="t('common.moveColumn', { column: column.label })" :disabled="loading" @click.stop @keydown.left.prevent.stop="moveHeaderColumn(column.key, -1)" @keydown.up.prevent.stop="moveHeaderColumn(column.key, -1)" @keydown.right.prevent.stop="moveHeaderColumn(column.key, 1)" @keydown.down.prevent.stop="moveHeaderColumn(column.key, 1)" @keydown.home.prevent.stop="moveHeaderColumn(column.key, -mainColumns.length)" @keydown.end.prevent.stop="moveHeaderColumn(column.key, mainColumns.length)"><span aria-hidden="true">⋮⋮</span></button>
@@ -237,7 +238,7 @@ watch(() => props.data.map(row => row.id), ids => {
               </div>
             </th>
             <th scope="col" class="workspace-expand-heading"><span class="sr-only">{{ kw.details }}</span></th>
-          </VueDraggable>
+          </ColumnDrag>
         </thead>
         <tbody ref="documentBody">
           <tr v-if="loading && !data.length" class="workspace-message-row"><td :colspan="mainColumns.length + 1" role="status">{{ t('common.loading') }}</td></tr>

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import DataTable from '../DataTable.vue'
 import TableSortControl from '../TableSortControl.vue'
-import { VueDraggable } from 'vue-draggable-plus'
+import ColumnDrag from '../ColumnDrag.vue'
 import { defineComponent, ref, nextTick, h } from 'vue'
 import ColumnSettings from '../ColumnSettings.vue'
 
@@ -90,7 +90,7 @@ describe('DataTable', () => {
       data: [{ id: 1, name: 'A' }], onColumnReorder, serverSideSort: true
     } })
     expect(wrapper.find('th[data-column-key="select"] button').exists()).toBe(false)
-    const draggable = wrapper.findComponent(VueDraggable)
+    const draggable = wrapper.findComponent(ColumnDrag)
     draggable.vm.$emit('update:modelValue', [
       { key: 'select', label: '' }, { key: 'status', label: 'Status' }, { key: 'name', label: 'Name', sortable: true }
     ])

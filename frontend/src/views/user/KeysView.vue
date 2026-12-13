@@ -94,12 +94,6 @@
                 :notice-id="NEW_FEATURE_NOTICES.apiKeyUsageDateRange"
                 :user-id="authStore.user?.id"
               />
-              <span v-if="failedUsage.size" class="inline-flex flex-wrap items-center gap-2 text-sm" role="status">
-                {{ t('usage.statsUnavailable') }}
-                <button type="button" class="btn btn-secondary btn-sm" data-test="retry-key-usage" @click="retryUsage">
-                  <Icon name="refresh" size="sm" aria-hidden="true" />{{ t('common.retry') }}
-                </button>
-              </span>
             </div>
           </div>
           <EndpointPopover
@@ -108,6 +102,12 @@
             :api-base-url="publicSettings?.api_base_url || ''"
             :custom-endpoints="publicSettings?.custom_endpoints || []"
           />
+          </div>
+          <div v-if="failedUsage.size" class="flex flex-wrap items-center gap-2 text-sm" role="status">
+            <span>{{ t('usage.statsUnavailable') }}</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-test="retry-key-usage" @click="retryUsage">
+              <Icon name="refresh" size="sm" aria-hidden="true" />{{ t('common.retry') }}
+            </button>
           </div>
           <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-3 text-sm">
             <span class="text-gray-600 dark:text-gray-300">
@@ -2368,13 +2368,24 @@ function formatResetTime(resetAt: string | null): string {
 }
 
 onMounted(() => {
-  void applyConnectionRoute()
-  loadApiKeys()
-  // Resolve direct creation first so the table and its dialog share one initial request.
-  watch([managementVisible, showCreateModal, showEditModal], (visible, previous) => {
-    if (!visible.some(Boolean)) groupPricingRequest.value?.abort()
-    else if (visible.some((open, index) => open && !previous[index])) void loadGroupPricing()
-  }, { immediate: true })
+  const startProtectedReads = () => {
+    void applyConnectionRoute()
+    loadApiKeys()
+    // Resolve direct creation first so the table and its dialog share one initial request.
+    watch([managementVisible, showCreateModal, showEditModal], (visible, previous) => {
+      if (!visible.some(Boolean)) groupPricingRequest.value?.abort()
+      else if (visible.some((open, index) => open && !previous[index])) void loadGroupPricing()
+    }, { immediate: true })
+  }
+  if (authStore.isSessionPending) {
+    const stop = watch(() => authStore.isSessionPending, pending => {
+      if (pending) return
+      stop()
+      if (authStore.isAuthenticated) startProtectedReads()
+    })
+  } else {
+    startProtectedReads()
+  }
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
   window.addEventListener('resize', updateGroupDropdownPosition)

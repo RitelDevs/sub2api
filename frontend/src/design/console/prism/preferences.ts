@@ -19,15 +19,14 @@ export const usePrismPreferences = createGlobalState(() => {
     try {
       const savedPrism = localStorage.getItem('ritel-prism-scheme')
       if (savedPrism === 'light' || savedPrism === 'dark' || savedPrism === 'system') return savedPrism
+      const savedVisitor = localStorage.getItem('theme')
+      if (savedVisitor === 'light' || savedVisitor === 'dark' || savedVisitor === 'system') return savedVisitor
       const explicitGlobal = localStorage.getItem(THEME_STORAGE_KEY)
       if (explicitGlobal === 'light' || explicitGlobal === 'dark' || explicitGlobal === 'system') return explicitGlobal
     } catch { /* Ignore storage errors in restricted environments. */ }
     return 'dark'
   })()
   const mode = useStorage<ThemePreference>('ritel-prism-scheme', initialMode, undefined, storageOptions)
-  if (globalTheme.preference.value !== mode.value) {
-    setGlobalTheme(mode.value)
-  }
   const night = computed(() => mode.value === 'system' ? systemDark.value : mode.value === 'dark')
   let syncingTheme = false
   function applyUnifiedTheme(value: ThemePreference) {

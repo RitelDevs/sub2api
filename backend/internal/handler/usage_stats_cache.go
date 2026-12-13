@@ -42,15 +42,16 @@ func setUsageCacheHeader(c *gin.Context, bypass, hit bool) {
 // checked key ownership and applied observer restrictions. Keep rolling ranges
 // uncached: rounding now or explicit boundaries would change the time contract.
 func (h *UsageHandler) historicalStats(c *gin.Context, parsed *userUsageFilters) (*usagestats.UsageStats, error) {
-	load := func() (*usagestats.UsageStats, error) {
-		return h.usageService.GetStatsWithFilters(c.Request.Context(), parsed.Filters)
+	reqCtx := c.Request.Context()
+	load := func(loadCtx context.Context) (*usagestats.UsageStats, error) {
+		return h.usageService.GetStatsWithFilters(loadCtx, parsed.Filters)
 	}
 	if shouldBypassUsageCache(c) || strings.TrimSpace(c.Query("start_date")) == "" || strings.TrimSpace(c.Query("end_date")) == "" || parsed.EndTime.After(time.Now()) {
 		c.Header("X-Usage-Stats-Cache", "bypass")
-		return load()
+		return load(reqCtx)
 	}
 	scope := usageCacheScope(isObserverUsageRequest(c))
-	stats, hit, err := h.statsCache.GetOrLoad(c.Request.Context(), scope, parsed.Filters, load)
+	stats, hit, err := h.statsCache.GetOrLoad(reqCtx, scope, parsed.Filters, load)
 	setUsageCacheHeader(c, false, hit)
 	return stats, err
 }
@@ -61,11 +62,11 @@ func (h *UsageHandler) loadDashboardTrend(
 	tz, granularity string,
 	parsed *userUsageFilters,
 ) ([]usagestats.TrendDataPoint, bool, error) {
-	load := func() ([]usagestats.TrendDataPoint, error) {
-		return h.usageService.GetUsageTrendWithFilters(ctx, parsed.StartTime, parsed.EndTime, granularity, parsed.Filters)
+	load := func(loadCtx context.Context) ([]usagestats.TrendDataPoint, error) {
+		return h.usageService.GetUsageTrendWithFilters(loadCtx, parsed.StartTime, parsed.EndTime, granularity, parsed.Filters)
 	}
 	if bypass || h.statsCache == nil {
-		points, err := load()
+		points, err := load(ctx)
 		return points, false, err
 	}
 	return h.statsCache.GetOrLoadTrend(ctx, usageCacheScope(isObserver), tz, granularity, parsed.StartTime, parsed.EndTime, parsed.Filters, load)
@@ -77,11 +78,11 @@ func (h *UsageHandler) loadDashboardModels(
 	modelSource string,
 	parsed *userUsageFilters,
 ) ([]usagestats.ModelStat, bool, error) {
-	load := func() ([]usagestats.ModelStat, error) {
-		return h.usageService.GetModelStatsWithFiltersBySource(ctx, parsed.StartTime, parsed.EndTime, parsed.Filters, modelSource)
+	load := func(loadCtx context.Context) ([]usagestats.ModelStat, error) {
+		return h.usageService.GetModelStatsWithFiltersBySource(loadCtx, parsed.StartTime, parsed.EndTime, parsed.Filters, modelSource)
 	}
 	if bypass || h.statsCache == nil {
-		models, err := load()
+		models, err := load(ctx)
 		return models, false, err
 	}
 	return h.statsCache.GetOrLoadModels(ctx, usageCacheScope(isObserver), modelSource, parsed.StartTime, parsed.EndTime, parsed.Filters, load)
@@ -92,11 +93,11 @@ func (h *UsageHandler) loadDashboardGroups(
 	bypass, isObserver bool,
 	parsed *userUsageFilters,
 ) ([]usagestats.GroupStat, bool, error) {
-	load := func() ([]usagestats.GroupStat, error) {
-		return h.usageService.GetGroupStatsWithFilters(ctx, parsed.StartTime, parsed.EndTime, parsed.Filters)
+	load := func(loadCtx context.Context) ([]usagestats.GroupStat, error) {
+		return h.usageService.GetGroupStatsWithFilters(loadCtx, parsed.StartTime, parsed.EndTime, parsed.Filters)
 	}
 	if bypass || h.statsCache == nil {
-		groups, err := load()
+		groups, err := load(ctx)
 		return groups, false, err
 	}
 	return h.statsCache.GetOrLoadGroups(ctx, usageCacheScope(isObserver), parsed.StartTime, parsed.EndTime, parsed.Filters, load)

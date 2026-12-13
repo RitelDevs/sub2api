@@ -62,6 +62,7 @@ export interface TrendParams {
   request_id?: string
   billing_type?: number | null
 	upstream_model_mismatch?: boolean
+  nocache?: number
 }
 
 export interface TrendResponse {
@@ -100,6 +101,7 @@ export interface ModelStatsParams {
   request_id?: string
   billing_type?: number | null
 	upstream_model_mismatch?: boolean
+  nocache?: number
 }
 
 export interface ModelStatsResponse {
@@ -135,6 +137,7 @@ export interface GroupStatsParams {
   request_id?: string
   billing_type?: number | null
 	upstream_model_mismatch?: boolean
+  nocache?: number
 }
 
 export interface GroupStatsResponse {
@@ -170,6 +173,7 @@ export interface DashboardSnapshotV2Response {
   models?: ModelStat[]
   groups?: GroupStat[]
   users_trend?: UserUsageTrendPoint[]
+  partial_errors?: Partial<Record<string, string>>
 }
 
 /**

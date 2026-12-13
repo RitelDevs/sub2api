@@ -389,6 +389,32 @@ describe('admin UsageView route filters', () => {
     errorLog.mockRestore()
   })
 
+  it('surfaces partial_errors from snapshot-v2 and bypasses cache on retry and manual refresh', async () => {
+    const range = { start_date: '2026-11-24T06:00:00Z', end_date: '2026-11-25T06:00:00Z' }
+    Object.assign(routeQuery, range, { view: 'analysis', preset: 'last24Hours' })
+    const trendPoint = { date: '2026-11-24 12:00', requests: 1, input_tokens: 100, output_tokens: 20, cache_creation_tokens: 0, cache_read_tokens: 0, total_tokens: 120, cost: 0.25, actual_cost: 0.25 }
+    getSnapshotV2.mockResolvedValueOnce({
+      trend: [trendPoint],
+      partial_errors: { groups: 'Group stats timed out' },
+    })
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect((wrapper.vm as any).trendData).toEqual([trendPoint])
+    expect((wrapper.vm as any).groupStats).toEqual([])
+
+    const groupRow = { group_id: 1, group_name: 'default', requests: 1, total_tokens: 120, cost: 0.25, actual_cost: 0.25, account_cost: 0.2 }
+    getSnapshotV2.mockResolvedValueOnce({
+      trend: [trendPoint],
+      groups: [groupRow],
+    })
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({ nocache: 1 }))
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect((wrapper.vm as any).groupStats).toEqual([groupRow])
+  })
+
   it('distinguishes failed charts from an authoritative empty chart response', async () => {
     const range = { start_date: '2026-11-24T06:00:00Z', end_date: '2026-11-25T06:00:00Z' }
     Object.assign(routeQuery, range, { view: 'analysis', preset: 'last24Hours' })

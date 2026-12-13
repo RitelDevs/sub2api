@@ -188,8 +188,12 @@ export function initializeCentralAccount(onSession: (session: CentralSession) =>
 }
 
 export function refreshCentralAccount(): Promise<void> {
+  if (initializeWork) return initializeWork
   if (refreshWork) return refreshWork
-  if (!consumer) return Promise.reject(new Error('Account bootstrap not ready'))
+  if (!initialized || !consumer) {
+    if (sessionHandler) return initializeCentralAccount(sessionHandler)
+    return Promise.reject(new Error('Account bootstrap not ready'))
+  }
   checking.value = true
   clearTimeout(recoveryTimer); recoveryTimer = undefined
   refreshWork = recoverSession(async () => {

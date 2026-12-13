@@ -34,21 +34,23 @@ func (c *UsageStatsReadCache) selectWindowCache(end time.Time) *snapshotCache {
 	return c.liveCache
 }
 
-func (c *UsageStatsReadCache) GetOrLoad(ctx context.Context, scope string, filters usagestats.UsageLogFilters, load func() (*usagestats.UsageStats, error)) (*usagestats.UsageStats, bool, error) {
+const sharedUsageStatsLoadTimeout = 30 * time.Second
+
+func (c *UsageStatsReadCache) GetOrLoad(ctx context.Context, scope string, filters usagestats.UsageLogFilters, load func(context.Context) (*usagestats.UsageStats, error)) (*usagestats.UsageStats, bool, error) {
 	if c == nil {
-		stats, err := load()
+		stats, err := load(ctx)
 		return cloneUsageStats(stats), false, err
 	}
 	key := mustMarshalDashboardCacheKey(struct {
 		Scope   string `json:"scope"`
 		Filters string `json:"filters"`
 	}{scope, usageStatsCacheKey(filters)})
-	return loadUsageStatsCached(c.cache, ctx, key, load)
+	return loadUsageStatsShared(c.cache, ctx, key, load)
 }
 
-func (c *UsageStatsReadCache) GetOrLoadTodayStats(ctx context.Context, userID int64, start, end time.Time, load func() (*usagestats.UsageStats, error)) (*usagestats.UsageStats, bool, error) {
+func (c *UsageStatsReadCache) GetOrLoadTodayStats(ctx context.Context, userID int64, start, end time.Time, load func(context.Context) (*usagestats.UsageStats, error)) (*usagestats.UsageStats, bool, error) {
 	if c == nil || c.liveCache == nil {
-		stats, err := load()
+		stats, err := load(ctx)
 		return cloneUsageStats(stats), false, err
 	}
 	key := mustMarshalDashboardCacheKey(struct {
@@ -62,7 +64,7 @@ func (c *UsageStatsReadCache) GetOrLoadTodayStats(ctx context.Context, userID in
 		StartTime: start.UTC().Format(time.RFC3339Nano),
 		EndTime:   end.UTC().Format(time.RFC3339Nano),
 	})
-	return loadUsageStatsCached(c.liveCache, ctx, key, load)
+	return loadUsageStatsShared(c.liveCache, ctx, key, load)
 }
 
 func (c *UsageStatsReadCache) GetOrLoadTrend(
@@ -70,11 +72,11 @@ func (c *UsageStatsReadCache) GetOrLoadTrend(
 	scope, tz, granularity string,
 	start, end time.Time,
 	filters usagestats.UsageLogFilters,
-	load func() ([]usagestats.TrendDataPoint, error),
+	load func(context.Context) ([]usagestats.TrendDataPoint, error),
 ) ([]usagestats.TrendDataPoint, bool, error) {
 	target := c.selectWindowCache(end)
 	if target == nil {
-		points, err := load()
+		points, err := load(ctx)
 		return slices.Clone(points), false, err
 	}
 	key := mustMarshalDashboardCacheKey(struct {
@@ -102,11 +104,11 @@ func (c *UsageStatsReadCache) GetOrLoadModels(
 	scope, modelSource string,
 	start, end time.Time,
 	filters usagestats.UsageLogFilters,
-	load func() ([]usagestats.ModelStat, error),
+	load func(context.Context) ([]usagestats.ModelStat, error),
 ) ([]usagestats.ModelStat, bool, error) {
 	target := c.selectWindowCache(end)
 	if target == nil {
-		models, err := load()
+		models, err := load(ctx)
 		return slices.Clone(models), false, err
 	}
 	key := mustMarshalDashboardCacheKey(struct {
@@ -132,11 +134,11 @@ func (c *UsageStatsReadCache) GetOrLoadGroups(
 	scope string,
 	start, end time.Time,
 	filters usagestats.UsageLogFilters,
-	load func() ([]usagestats.GroupStat, error),
+	load func(context.Context) ([]usagestats.GroupStat, error),
 ) ([]usagestats.GroupStat, bool, error) {
 	target := c.selectWindowCache(end)
 	if target == nil {
-		groups, err := load()
+		groups, err := load(ctx)
 		return slices.Clone(groups), false, err
 	}
 	key := mustMarshalDashboardCacheKey(struct {
@@ -155,9 +157,24 @@ func (c *UsageStatsReadCache) GetOrLoadGroups(
 	return loadSliceCached(target, ctx, key, load)
 }
 
-func loadSliceCached[T any](cache *snapshotCache, ctx context.Context, key string, load func() ([]T, error)) ([]T, bool, error) {
-	entry, hit, err := cache.GetOrLoadContext(ctx, key, func() (any, error) {
-		items, err := load()
+func loadUsageStatsShared(cache *snapshotCache, ctx context.Context, key string, load func(context.Context) (*usagestats.UsageStats, error)) (*usagestats.UsageStats, bool, error) {
+	entry, hit, err := cache.GetOrLoadShared(ctx, sharedUsageStatsLoadTimeout, key, func(loadCtx context.Context) (any, error) {
+		stats, err := load(loadCtx)
+		if err != nil {
+			return nil, err
+		}
+		return cloneUsageStats(stats), nil
+	})
+	if err != nil {
+		return nil, hit, err
+	}
+	stats, err := snapshotPayloadAs[*usagestats.UsageStats](entry.Payload)
+	return cloneUsageStats(stats), hit, err
+}
+
+func loadSliceCached[T any](cache *snapshotCache, ctx context.Context, key string, load func(context.Context) ([]T, error)) ([]T, bool, error) {
+	entry, hit, err := cache.GetOrLoadShared(ctx, sharedUsageStatsLoadTimeout, key, func(loadCtx context.Context) (any, error) {
+		items, err := load(loadCtx)
 		if err != nil {
 			return nil, err
 		}

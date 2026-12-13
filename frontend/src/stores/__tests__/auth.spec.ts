@@ -566,6 +566,41 @@ describe('useAuthStore', () => {
       expect(store.user).toEqual(fakeUser)
     })
 
+    it('issues a fresh post-topup read instead of coalescing onto an older same-method in-flight request', async () => {
+      const store = await authenticated()
+      let resolvePreTopup!: (value: unknown) => void
+      mockGetCurrentUser.mockReturnValueOnce(new Promise(r => { resolvePreTopup = r }))
+      const preTopup = store.refreshUser()
+
+      const postTopupUser = { ...fakeUser, balance: 135 }
+      mockGetCurrentUser.mockResolvedValueOnce({ data: postTopupUser })
+      const postTopupResult = await store.refreshUser()
+
+      expect(mockGetCurrentUser).toHaveBeenCalledTimes(2)
+      expect(postTopupResult.balance).toBe(135)
+      expect(store.user?.balance).toBe(135)
+
+      resolvePreTopup({ data: { ...fakeUser, balance: 100 } })
+      expect((await preTopup).balance).toBe(135)
+      expect(store.user?.balance).toBe(135)
+    })
+
+    it('issues a fresh conditional read instead of coalescing onto an older conditional in-flight request', async () => {
+      const store = await authenticated()
+      let resolveOlder!: (value: unknown) => void
+      mockGetCurrentUser.mockReturnValueOnce(new Promise(r => { resolveOlder = r }))
+      const older = store.refreshUserIfCurrent(1)
+
+      mockGetCurrentUser.mockResolvedValueOnce({ data: { ...fakeUser, balance: 250 } })
+      const newer = await store.refreshUserIfCurrent(1)
+      expect(mockGetCurrentUser).toHaveBeenCalledTimes(2)
+      expect(newer?.balance).toBe(250)
+
+      resolveOlder({ data: { ...fakeUser, balance: 100 } })
+      expect((await older)?.balance).toBe(250)
+      expect(store.user?.balance).toBe(250)
+    })
+
     it('keeps the latest sign-in when a superseded callback finishes late', async () => {
       const store = useAuthStore()
       let resolve!: (value: unknown) => void

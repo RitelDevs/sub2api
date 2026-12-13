@@ -215,7 +215,6 @@
       <UsageApiGuide v-if="activeTab === 'api'" />
     </div>
     <ExportProgressDialog
-      v-if="exportProgress.show"
       :show="exportProgress.show"
       :progress="exportProgress.progress"
       :current="exportProgress.current"
@@ -239,7 +238,8 @@ import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, get
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleResume'
 import { useUsageSections } from '@/composables/useUsageSections'
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, inject } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, inject } from 'vue'
+import { centralAccountEnabled } from '@/utils/accountConfig'
 import Icon from '@/components/icons/Icon.vue'
 import { prismUsageText, usageMetrics, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsageMetric, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
@@ -285,7 +285,7 @@ import type {
 } from '@/types'
 import { COMMON_ERROR_STATUS_CODES, formatErrorStatusLabel } from '@/utils/errorBadges'
 
-const ExportProgressDialog = defineAsyncComponent(() => import('@/components/common/ExportProgressDialog.vue'))
+import ExportProgressDialog from '@/components/common/ExportProgressDialog.vue'
 
 const { t, locale } = useI18n()
 const sortToolbarTarget = ref<HTMLElement | null>(null)
@@ -544,10 +544,10 @@ const displayUsageLogs = computed(() => selectedRequest.value && !usageLogs.valu
 // An empty table already announces the failure next to its retry button.
 watch(logsError, error => { if (error && displayUsageLogs.value.length) appStore.showError(t('usage.failedToLoad')) })
 
-const loadStats = () => {
+const loadStats = (force = false) => {
   // Historical reads share the initiating HTTP request across tabs. Pin live
   // reads to bypass even when the minute boundary passes during transit.
-  const live = parseDateBoundary(endDate.value, true).getTime() > Date.now()
+  const live = force || parseDateBoundary(endDate.value, true).getTime() > Date.now()
   const params = normalizedFilters.value
   return loadSection('stats', signal => live
     ? usageAPI.getStats({ ...params, nocache: 1 }, undefined, { signal })
@@ -575,13 +575,14 @@ watch([
   modelOptionValues.value = undefined
 }, { flush: 'sync' })
 
-const loadModelStats = () => {
+const loadModelStats = (force = false) => {
   // A filtered ranking is not the list of models the user can switch to.
   const model = usageView.value === 'analysis' ? filters.value.model : undefined
   return loadSection('models', signal => usageAPI.getDashboardModels({
     ...normalizedFilters.value,
     model,
     model_source: 'requested',
+    ...(force ? { nocache: 1 } : {}),
   }, { signal }), response => {
     const rows = requireUsageRows(response.models, row => typeof row?.model === 'string')
     if (usageView.value === 'analysis') requestedModelStats.value = rows
@@ -594,7 +595,7 @@ function loadRecordModels() {
 }
 
 // The server computes each requested series independently. Group stats only load when disclosed.
-const loadChartData = (section: 'trend' | 'groups' = 'trend') => {
+const loadChartData = (section: 'trend' | 'groups' = 'trend', force = false) => {
   const includeTrend = section === 'trend'
   const includeGroups = section === 'groups'
   return loadSection(section, signal => usageAPI.getDashboardSnapshotV2({
@@ -603,7 +604,10 @@ const loadChartData = (section: 'trend' | 'groups' = 'trend') => {
     include_trend: includeTrend,
     include_model_stats: false,
     include_group_stats: includeGroups,
+    ...(force ? { nocache: 1 } : {}),
   }, { signal }), snapshot => {
+    if (includeTrend && snapshot.partial_errors?.trend) throw new Error(snapshot.partial_errors.trend)
+    if (includeGroups && snapshot.partial_errors?.groups) throw new Error(snapshot.partial_errors.groups)
     // Classic requests both series together. Validate both before replacing either chart.
     const trend = includeTrend ? requireUsageRows(snapshot.trend, row => typeof row?.date === 'string' && row.date.length > 0) : undefined
     const groups = includeGroups ? requireUsageRows(snapshot.groups, row => Number.isFinite(row?.group_id)) : undefined
@@ -613,7 +617,12 @@ const loadChartData = (section: 'trend' | 'groups' = 'trend') => {
 }
 
 function retryAnalytics(section?: AnalyticsSection) {
-  const loaders = { stats: loadStats, models: loadModelStats, trend: loadChartData, groups: () => loadChartData('groups') }
+  const loaders = {
+    stats: () => loadStats(),
+    models: () => loadModelStats(),
+    trend: () => loadChartData('trend'),
+    groups: () => loadChartData('groups'),
+  }
   for (const failed of analyticsErrors) {
     if (failed === 'groups' && !showGroupDetails.value) continue
     if (!section || section === failed) void loaders[failed]()
@@ -621,7 +630,7 @@ function retryAnalytics(section?: AnalyticsSection) {
 }
 
 let analysisScope: string | undefined
-function loadUsageAnalytics() {
+function loadUsageAnalytics(force = false) {
   cancelSections()
   if (usageView.value === 'records') return
   // A drill-down reuses this view. Keep just the last analysis while the same query refreshes.
@@ -633,11 +642,11 @@ function loadUsageAnalytics() {
     trendData.value = []
     groupStats.value = undefined
   }
-  void loadModelStats()
-  void loadStats()
-  void loadChartData()
+  void loadModelStats(force)
+  void loadStats(force)
+  void loadChartData('trend', force)
   // An already open breakdown stays mounted during a refresh, so its visibility watcher won't fire.
-  if (showGroupDetails.value) void loadChartData('groups')
+  if (showGroupDetails.value) void loadChartData('groups', force)
   else groupStats.value = undefined
 }
 
@@ -702,7 +711,8 @@ function refreshData(source: 'manual' | ConsoleResume) {
     endDate.value = range.end
   }
   if (source === 'manual') syncLocation()
-  if (zoneChanged || disjoint) return reloadCurrentData()
+  const forceFresh = source === 'manual'
+  if (zoneChanged || disjoint) return reloadCurrentData(forceFresh)
   if (activeTab.value === 'api') return
   lastReadAt = Date.now()
   if (activeTab.value === 'errors') {
@@ -713,7 +723,7 @@ function refreshData(source: 'manual' | ConsoleResume) {
     modelOptionValues.value = undefined
     void refreshLogs()
   }
-  loadUsageAnalytics()
+  loadUsageAnalytics(forceFresh)
 }
 
 let midnightTimer: ReturnType<typeof setTimeout> | undefined
@@ -1197,7 +1207,8 @@ const restoreLocation = () => {
   errorSortBy.value = state.sortBy
   errorSortOrder.value = state.sortOrder
 }
-const reloadCurrentData = () => {
+const reloadCurrentData = (force = false) => {
+  if (centralAccountEnabled && authStore.isSessionPending) return
   if (activeTab.value === 'api') return
   lastReadAt = Date.now()
   syncFilterOptions()
@@ -1207,7 +1218,7 @@ const reloadCurrentData = () => {
   }
   clearErrors()
   if (usageView.value === 'records') void loadLogs()
-  loadUsageAnalytics()
+  loadUsageAnalytics(force)
 }
 const switchToUsage = () => {
   if (activeTab.value === 'usage') return
@@ -1218,17 +1229,20 @@ const switchToUsage = () => {
 // History can change a rolling preset without changing the dates it resolves to.
 const readScope = () => JSON.stringify([authStore.user?.id, authStore.sessionIdentity, viewerTimezone.value, currentQuery()])
 // Resolve the initial view before rendering, then follow navigation changes.
-watch(() => route?.query, (query, previous) => {
-  const ownChange = JSON.stringify(query ?? {}) === pendingQuery
+watch([() => route?.query, () => Boolean(authStore.isSessionPending)], ([query, pending], previous) => {
+  const hasPrevious = Array.isArray(previous) && previous.length > 0
+  const previousQuery = hasPrevious ? previous[0] : undefined
+  const wasPending = hasPrevious ? previous[1] : false
+  const ownChange = !wasPending && JSON.stringify(query ?? {}) === pendingQuery
   pendingQuery = ''
   if (ownChange) return
-  if (query && previous && isUsageDetailChange(query, previous)) {
+  if (!wasPending && query && previousQuery && isUsageDetailChange(query, previousQuery)) {
     void restoreRequestDetail(usageIdFromQuery(query), usageLogs.value)
     return
   }
-  const before = previous ? readScope() : undefined
+  const before = hasPrevious && !wasPending ? readScope() : undefined
   restoreLocation()
-  if (!before || before !== readScope()) reloadCurrentData()
+  if (!pending && (!before || before !== readScope())) reloadCurrentData()
 }, { immediate: true })
 watch(errorViewEnabled, (enabled) => {
   if (enabled && isErrorLocation(route?.query ?? {})) {

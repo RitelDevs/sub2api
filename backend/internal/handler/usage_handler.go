@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -601,8 +602,8 @@ func (h *UsageHandler) DashboardStats(c *gin.Context) {
 		// totals and platform breakdown would exceed the query budget.
 		start, end := timezone.DayRange(ctx)
 		bypass := shouldBypassUsageCache(c)
-		load := func() (*usagestats.UsageStats, error) {
-			raw, err := h.usageService.GetStatsByUser(ctx, subject.UserID, start, end)
+		load := func(loadCtx context.Context) (*usagestats.UsageStats, error) {
+			raw, err := h.usageService.GetStatsByUser(loadCtx, subject.UserID, start, end)
 			if err != nil || raw == nil {
 				return nil, err
 			}
@@ -619,7 +620,7 @@ func (h *UsageHandler) DashboardStats(c *gin.Context) {
 			err   error
 		)
 		if bypass || h.statsCache == nil {
-			stats, err = load()
+			stats, err = load(ctx)
 		} else {
 			stats, hit, err = h.statsCache.GetOrLoadTodayStats(ctx, subject.UserID, start, end, load)
 		}

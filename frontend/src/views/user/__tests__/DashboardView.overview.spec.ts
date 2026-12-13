@@ -904,7 +904,67 @@ describe('overview quick workflow', () => {
       await wrapper.get('.po-meta button').trigger('click'); await flushPromises()
       expect(api.recent).toHaveBeenCalledTimes(2)
       expect(api.listKeys).toHaveBeenCalledTimes(2)
+      expect(api.trend).toHaveBeenLastCalledWith(expect.objectContaining({ nocache: 1 }), expect.any(Object))
     } finally { vi.useRealTimers() }
+  })
+  it('selects configured default quick-key groups and falls back when inactive or inaccessible', async () => {
+    api.trend.mockResolvedValue({ trend: [] })
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    app.cachedPublicSettings.quick_key_default_groups = { domestic: 817, grok: 32, openai: 999 }
+    api.groups.mockResolvedValue([
+      { ...group, id: 12, name: 'OpenAI Main', platform: 'openai', status: 'active' },
+      { ...group, id: 23, name: 'DeepSeek Unlimited', platform: 'deepseek', status: 'active' },
+      { ...group, id: 817, name: 'Configured Domestic', platform: 'deepseek', status: 'active' },
+      { ...group, id: 32, name: 'Inactive Grok', platform: 'grok', status: 'inactive' },
+      { ...group, id: 75, name: 'Available Grok', platform: 'grok', status: 'active' },
+    ])
+    const wrapper = await render('/dashboard')
+    await wrapper.get('.connect-launch').trigger('click'); await flushPromises()
+    const options = wrapper.findAll('.connect-strip select option').map(opt => Number(opt.attributes('value')))
+    expect(options).toEqual([12, 817, 75])
+    await wrapper.get('.connect-strip select').setValue('817')
+    await wrapper.get('.connect-strip .connect-action').trigger('click'); await flushPromises()
+    expect(api.createKey).toHaveBeenCalledWith('Chinese models Key', 817)
+  })
+  it('prevents duplicate creation, ignores late results after owner switch, survives token rotation, and distinguishes timeout vs 403', async () => {
+    api.trend.mockResolvedValue({ trend: [] })
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    api.groups.mockResolvedValue([group])
+
+    // 1. Duplicate click prevention & owner switch
+    const pendingSwitch = deferred<ApiKey>()
+    api.createKey.mockReturnValueOnce(pendingSwitch.promise)
+    const wrapper = await render('/dashboard')
+    await wrapper.get('.connect-launch').trigger('click'); await flushPromises()
+    await wrapper.get('.connect-strip .connect-action').trigger('click')
+    await wrapper.get('.connect-strip .connect-action').trigger('click')
+    expect(api.createKey).toHaveBeenCalledTimes(1)
+    auth.user = { id: 2, balance: 19 }; auth.token = 'second'; await flushPromises()
+    pendingSwitch.resolve(key({ name: 'Old account secret' })); await flushPromises()
+    expect(wrapper.text()).not.toContain('Old account secret')
+
+    // 2. Normal same-user token rotation keeps creation pending
+    const pendingRotate = deferred<ApiKey>()
+    api.createKey.mockReturnValueOnce(pendingRotate.promise)
+    await wrapper.get('.connect-launch').trigger('click'); await flushPromises()
+    await wrapper.get('.connect-strip .connect-action').trigger('click')
+    auth.token = 'refreshed-same-user'; await flushPromises()
+    expect(wrapper.get('.connect-strip .connect-action').attributes('disabled')).toBeDefined()
+    pendingRotate.resolve(key({ id: 55, name: 'Created after refresh' })); await flushPromises()
+    expect(wrapper.find('[data-test="use-dialog"]').text()).toContain('Created after refresh')
+    wrapper.unmount()
+
+    // 3. Definite 403 rejection allows retry, whereas uncertain timeout locks creation and links to /keys
+    api.createKey.mockRejectedValueOnce({ status: 403, message: 'Forbidden' }).mockRejectedValueOnce(new Error('timeout'))
+    const retryWrapper = await render('/dashboard')
+    await retryWrapper.get('.connect-launch').trigger('click'); await flushPromises()
+    await retryWrapper.get('.connect-strip .connect-action').trigger('click'); await flushPromises()
+    expect(retryWrapper.get('.connect-strip .connect-action').attributes('disabled')).toBeUndefined()
+    expect(retryWrapper.get('.connect-strip [role="alert"]').text()).toContain('Could not create')
+
+    await retryWrapper.get('.connect-strip .connect-action').trigger('click'); await flushPromises()
+    expect(retryWrapper.get('.connect-strip .connect-action').attributes('disabled')).toBeDefined()
+    expect(retryWrapper.get('.connect-strip [role="alert"]').text()).toContain('Check your API keys')
   })
   it('clears a failed wallet read after the session recovers with the same balance', async () => {
     api.trend.mockResolvedValue({ trend: [] })

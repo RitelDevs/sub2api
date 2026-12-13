@@ -1036,8 +1036,8 @@ router.beforeEach(async (to, _from, next) => {
   const entry = to.redirectedFrom ?? to
   if (!authInitialized) {
     if (centralAccountEnabled) {
-      if (authStore.isAuthenticated) {
-        // Optimistic shell snapshot already restored; verify central session in parallel.
+      if (authStore.isAuthenticated || authStore.isSessionPending) {
+        // Anonymous shell hint restored; verify central session in parallel without exposing cached PII/balance.
         const pendingCentral = authStore.initializeCentralAuth().then(() => {})
         pendingCentral.catch(() => {})
         entry.meta.initialProfile = pendingCentral
@@ -1090,7 +1090,7 @@ router.beforeEach(async (to, _from, next) => {
       next(false)
       return
     }
-    if (to.meta.requiresAuth !== false && !authStore.isAuthenticated) {
+    if (to.meta.requiresAuth !== false && !authStore.isAuthenticated && !authStore.isSessionPending) {
       centralLogin(to.fullPath)
       next(false)
       return
@@ -1199,6 +1199,10 @@ router.beforeEach(async (to, _from, next) => {
 
   // Route requires authentication
   if (!authStore.isAuthenticated) {
+    if (centralAccountEnabled && authStore.isSessionPending && !requiresAdmin && !to.meta.requiresAccountManagement) {
+      next()
+      return
+    }
     // Not authenticated, redirect to login
     next({
       path: '/login',

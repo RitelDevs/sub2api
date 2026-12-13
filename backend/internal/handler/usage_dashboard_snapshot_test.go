@@ -26,6 +26,8 @@ type dashboardSnapshotTestRepo struct {
 	modelCalls  atomic.Int32
 	groupCalls  atomic.Int32
 	delay       time.Duration
+	trendStart  chan struct{}
+	trendBlock  chan struct{}
 	trendErr    error
 	modelsErr   error
 	groupsErr   error
@@ -43,8 +45,20 @@ func (r *dashboardSnapshotTestRepo) GetUserStatsAggregated(_ context.Context, us
 	return &usagestats.UsageStats{TotalRequests: userID, TotalTokens: userID * 100, TotalActualCost: 0.25}, nil
 }
 
-func (r *dashboardSnapshotTestRepo) GetUsageTrendWithFilters(_ context.Context, _, _ time.Time, _ string, userID, _, _, _ int64, _ string, _ *int16, _ *bool, _ *int8) ([]usagestats.TrendDataPoint, error) {
-	r.trendCalls.Add(1)
+func (r *dashboardSnapshotTestRepo) GetUsageTrendWithFilters(ctx context.Context, _, _ time.Time, _ string, userID, _, _, _ int64, _ string, _ *int16, _ *bool, _ *int8) ([]usagestats.TrendDataPoint, error) {
+	if r.trendCalls.Add(1) == 1 && r.trendStart != nil {
+		close(r.trendStart)
+	}
+	if r.trendBlock != nil {
+		select {
+		case <-r.trendBlock:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if r.delay > 0 {
 		time.Sleep(r.delay)
 	}
@@ -243,4 +257,55 @@ func TestDashboardSnapshotV2PartialDegradationAndTotalFailure(t *testing.T) {
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 	})
+}
+
+func TestDashboardSnapshotV2SharedLoadSurvivesFirstCallerCancel(t *testing.T) {
+	repo := &dashboardSnapshotTestRepo{
+		trendStart: make(chan struct{}),
+		trendBlock: make(chan struct{}),
+	}
+	router := newDashboardSnapshotTestRouter(repo)
+	url := "/usage/dashboard/snapshot-v2?start_date=2026-03-01&end_date=2026-03-07&include_trend=true&include_model_stats=false&include_group_stats=false"
+
+	// An already-canceled request must fail fast without starting any repository query.
+	preCanceledCtx, preCancel := context.WithCancel(context.Background())
+	preCancel()
+	recPreCanceled := httptest.NewRecorder()
+	router.ServeHTTP(recPreCanceled, httptest.NewRequest(http.MethodGet, url, nil).WithContext(preCanceledCtx))
+	require.NotEqual(t, http.StatusOK, recPreCanceled.Code)
+	require.Equal(t, int32(0), repo.trendCalls.Load())
+
+	// Tab 1 starts the query; Tab 2 joins the same singleflight key; Tab 1 cancels mid-flight.
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	tab1Done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil).WithContext(ctx1))
+		tab1Done <- rec
+	}()
+	<-repo.trendStart
+
+	tab2Done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+		tab2Done <- rec
+	}()
+	time.Sleep(15 * time.Millisecond)
+
+	cancel1()
+	rec1 := <-tab1Done
+	require.NotEqual(t, http.StatusOK, rec1.Code)
+
+	// Unblock the shared repository read; Tab 2 must succeed and populate the cache.
+	close(repo.trendBlock)
+	rec2 := <-tab2Done
+	require.Equal(t, http.StatusOK, rec2.Code, rec2.Body.String())
+	require.Equal(t, int32(1), repo.trendCalls.Load())
+
+	rec3 := httptest.NewRecorder()
+	router.ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, url, nil))
+	require.Equal(t, http.StatusOK, rec3.Code)
+	require.Equal(t, "hit", rec3.Header().Get("X-Usage-Stats-Cache"))
+	require.Equal(t, int32(1), repo.trendCalls.Load())
 }

@@ -1,4 +1,5 @@
 import { redirectConsoleAlias, centralAccountEnabled } from '@/utils/accountConfig'
+import { centralLogin } from '@/utils/centralAccount'
 import { useAuthStore } from '@/stores/auth'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
@@ -75,16 +76,20 @@ function setupApplication() {
       }
     }
     // These reads are independent. When a returning Central Account visitor has a recent
-    // shell snapshot, mount the UI shell immediately and verify the central session in parallel.
+    // anonymous shell hint on a primary user console route, mount the neutral UI shell
+    // immediately (zero PII/balance) and verify the central session in parallel.
     const authStore = useAuthStore(pinia)
-    const hasWarmShell = centralAccountEnabled && authStore.restoreCentralShellSnapshot()
+    const canWarmShell = centralAccountEnabled && ['/dashboard', '/usage', '/keys'].includes(initialRoute.path)
+    const hasWarmShell = canWarmShell && authStore.restoreCentralShellSnapshot()
     if (hasWarmShell) {
-      void authStore.initializeCentralAuth().then(() => {
-        if (!authStore.isAuthenticated && router.currentRoute.value.meta.requiresAuth) {
-          void router.replace({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
+      void authStore.initializeCentralAuth({
+        onUnauthenticated: () => {
+          if (router.currentRoute.value.meta.requiresAuth !== false) {
+            centralLogin(router.currentRoute.value.fullPath)
+          }
         }
       }).catch(() => {
-        // centralAccount surfaces retry state in App.vue without dropping the mounted shell.
+        // centralAccount surfaces retry state in App.vue without dropping the mounted neutral shell.
       })
     }
     const initialization = await Promise.allSettled([
@@ -141,6 +146,20 @@ function startApplication() {
   }
 }
 
+function hasUsableStylesheet(link: HTMLLinkElement): boolean {
+  try {
+    return Boolean(link.sheet?.cssRules.length)
+  } catch {
+    return Boolean(link.sheet)
+  }
+}
+
 if (!redirectConsoleAlias()) {
-  startApplication()
+  // The entry script can run before the stylesheet's load/error event. Keep
+  // the standalone recovery view in place until the base styles are usable.
+  const style = document.querySelector<HTMLLinkElement>('head link[rel="stylesheet"][href^="/assets/"]')
+  if (!style || hasUsableStylesheet(style)) startApplication()
+  else style.addEventListener('load', () => {
+    if (hasUsableStylesheet(style)) startApplication()
+  }, { once: true })
 }

@@ -288,7 +288,7 @@ const modelStats = reactive<Record<ModelDistributionSource, ModelStat[]>>({ requ
 const requestedModelStats = computed(() => modelStats.requested)
 const loadedModelSources = new Set<ModelDistributionSource>()
 const groupStats = ref<GroupStat[]>([])
-const { analyticsRequests, analyticsErrors, loadSection, cancelSection, cancelSections } = useUsageSections<'stats' | 'trend' | 'models'>()
+const { analyticsRequests, analyticsErrors, loadSection, cancelSection, cancelSections } = useUsageSections<'stats' | 'trend' | 'models' | 'groups'>()
 const chartsLoading = computed(() => analyticsRequests.has('trend'))
 const modelStatsLoading = computed(() => analyticsRequests.has('models'))
 const endpointStatsLoading = computed(() => analyticsRequests.has('stats'))
@@ -508,13 +508,13 @@ const invalidateModelStatsCache = () => {
   modelStats.mapping = []
 }
 
-const loadModelStats = (source: ModelDistributionSource) => {
-  if (loadedModelSources.has(source)) {
+const loadModelStats = (source: ModelDistributionSource, force = false) => {
+  if (!force && loadedModelSources.has(source)) {
     cancelSection('models')
     analyticsErrors.delete('models')
     return
   }
-  const params = { ...analyticsParams.value, model_source: source }
+  const params = { ...analyticsParams.value, model_source: source, ...(force ? { nocache: 1 } : {}) }
   return loadSection('models', signal => props.observerMode
     ? observerUsageAPI.getModelStats(params, { signal })
     : adminAPI.dashboard.getModelStats(params), response => {
@@ -523,7 +523,7 @@ const loadModelStats = (source: ModelDistributionSource) => {
   }, () => { modelStats[source] = [] })
 }
 
-const loadChartData = () => {
+const loadChartData = (force = false) => {
   const now = Date.now()
   const params = {
     ...analyticsParams.value,
@@ -534,18 +534,31 @@ const loadChartData = () => {
     include_model_stats: false,
     include_group_stats: true,
     include_users_trend: false,
+    ...(force ? { nocache: 1 } : {}),
   }
+  analyticsErrors.delete('groups')
   return loadSection('trend', signal => props.observerMode
     ? observerUsageAPI.getSnapshotV2(params, { signal })
     : adminAPI.dashboard.getSnapshotV2(params), snapshot => {
-    trendData.value = snapshot.trend ?? []
-    // Both endpoints return the resolved instants, including DST and explicit route timezones.
-    trendRateContext.value = {
-      window: { start: snapshot.start_time ?? params.start_date, end: snapshot.end_time ?? params.end_date, now },
-      granularity: params.granularity,
-      serverTimezone: params.timezone,
+    if (snapshot.partial_errors?.trend) {
+      trendData.value = []
+      trendRateContext.value = null
+      analyticsErrors.add('trend')
+    } else {
+      trendData.value = snapshot.trend ?? []
+      // Both endpoints return the resolved instants, including DST and explicit route timezones.
+      trendRateContext.value = {
+        window: { start: snapshot.start_time ?? params.start_date, end: snapshot.end_time ?? params.end_date, now },
+        granularity: params.granularity,
+        serverTimezone: params.timezone,
+      }
     }
-    groupStats.value = snapshot.groups ?? []
+    if (snapshot.partial_errors?.groups) {
+      groupStats.value = []
+      analyticsErrors.add('groups')
+    } else {
+      groupStats.value = snapshot.groups ?? []
+    }
   }, () => {
     trendData.value = []
     groupStats.value = []
@@ -554,20 +567,20 @@ const loadChartData = () => {
 }
 const retryAnalytics = () => {
   if (analyticsErrors.has('stats')) void loadStats(true)
-  if (analyticsErrors.has('models')) void loadModelStats(modelDistributionSource.value)
-  if (analyticsErrors.has('trend')) void loadChartData()
+  if (analyticsErrors.has('models')) void loadModelStats(modelDistributionSource.value, true)
+  if (analyticsErrors.has('trend') || analyticsErrors.has('groups')) void loadChartData(true)
 }
 const invalidateActiveRequests = () => {
   cancelSections()
   logList.cancel()
   errorList.cancel()
 }
-const reloadActiveView = (force = false) => {
+const reloadActiveView = (force = false, bypassChartCache = false) => {
   if (usagePage.value === 'analysis') {
     if (activeTab.value === 'analysis') {
       void loadStats(force)
-      void loadModelStats(modelDistributionSource.value)
-      void loadChartData()
+      void loadModelStats(modelDistributionSource.value, bypassChartCache)
+      void loadChartData(bypassChartCache)
     }
     return
   }
@@ -595,7 +608,7 @@ const refreshData = () => {
   // Keep the current rows visible until the refreshed distribution arrives.
   loadedModelSources.clear()
   syncLocation()
-  reloadActiveView(true)
+  reloadActiveView(true, true)
 }
 const resetFilters = () => {
   selectedPreset.value = 'last24Hours'

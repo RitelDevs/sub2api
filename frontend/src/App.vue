@@ -26,7 +26,7 @@ import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { lotteryAPI } from '@/api/lottery'
 import { useLotteryStore } from '@/stores/lottery'
-import { applySiteTheme, normalizeSiteTheme, useSiteTheme } from '@/composables/useSiteTheme'
+import { applySiteTheme, normalizeSiteTheme, restoreSiteTheme, useSiteTheme } from '@/composables/useSiteTheme'
 
 const { locale } = useI18n()
 const CompanionWorld = defineOptionalEffect(() => import('@/design/console/prism/workspace/CompanionWorld.vue'))
@@ -41,7 +41,8 @@ const preferredConsole = useConsoleDirection(route)
 const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 const desktopCompanions = useMediaQuery('(min-width: 900px)')
 const spectrum = computed(() => route.meta.requiresAuth === true && preferredConsole.value === 'prism')
-const showCompanions = computed(() => spectrum.value && scene.value === 'full' && !reducedMotion.value && desktopCompanions.value)
+const showCompanions = computed(() => spectrum.value && authStore.isAuthenticated && scene.value === 'full' && !reducedMotion.value && desktopCompanions.value)
+const companionPageKey = computed(() => `${route.path}?view=${String(route.query.view ?? '')}&tab=${String(route.query.tab ?? '')}`)
 
 const PALETTE_THEME_COLORS: Record<string, string> = {
   obsidian: '#0e0e11',
@@ -59,6 +60,7 @@ watch([spectrum, palette, night], ([isSpectrum, activePalette, isNight]) => {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', PALETTE_THEME_COLORS[activePalette] ?? (isNight ? '#0e0e11' : '#f6f4ee'))
   } else if (root.dataset.prismRoot) {
     delete root.dataset.prismRoot
+    restoreSiteTheme({ colorMode: true })
   }
 }, { immediate: true })
 const routeRecoveryCopy = computed(() => {
@@ -332,7 +334,7 @@ onMounted(async () => {
       <PrismSkyline :palette="palette" :scene="scene" />
     </div>
     <RouterView />
-    <CompanionWorld v-if="showCompanions" :page="route.fullPath" :palette="palette" />
+    <CompanionWorld v-if="showCompanions" :page="companionPageKey" :palette="palette" />
     <Toast />
     <AnnouncementPopup />
     <AdminComplianceDialog />

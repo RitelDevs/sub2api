@@ -68,6 +68,7 @@ export interface TrendParams {
   billing_type?: number | null
   billing_mode?: string | null
   timezone?: string
+  nocache?: number
 }
 
 export interface TrendResponse {
@@ -124,6 +125,7 @@ export interface UsageDashboardSnapshotV2Response {
   trend?: TrendDataPoint[]
   models?: ModelStat[]
   groups?: GroupStat[]
+  partial_errors?: Partial<Record<'trend' | 'models' | 'groups', string>>
 }
 
 /**
@@ -274,7 +276,7 @@ export async function getDashboardStats(config: { signal?: AbortSignal } = {}): 
 
 export type TodayStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost'>
 
-export async function getDashboardTodayStats(params: { timezone: string }, config: { signal?: AbortSignal } = {}): Promise<TodayStats> {
+export async function getDashboardTodayStats(params: { timezone: string; nocache?: number }, config: { signal?: AbortSignal } = {}): Promise<TodayStats> {
   const { data } = await apiClient.get<TodayStats>('/usage/dashboard/stats', {
     ...config,
     params: { ...params, scope: 'today' }
@@ -310,6 +312,7 @@ export async function getDashboardModels(params?: {
   billing_type?: number | null
   billing_mode?: string | null
   timezone?: string
+  nocache?: number
 }, config: { signal?: AbortSignal } = {}): Promise<ModelStatsResponse> {
   const { data } = await apiClient.get<ModelStatsResponse>('/usage/dashboard/models', { ...config, params })
   return data

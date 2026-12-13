@@ -648,6 +648,23 @@ describe('user UsageView', () => {
     }
   })
 
+  it('bypasses backend live cache across stats, models, and snapshot-v2 on manual refresh', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      for (const fn of [getStats, getDashboardModels, getDashboardSnapshotV2]) fn.mockClear()
+      ;(wrapper.vm as any).refreshData('manual')
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ nocache: 1 }), undefined, signalConfig)
+      expect(getDashboardModels).toHaveBeenCalledWith(expect.objectContaining({ nocache: 1 }), signalConfig)
+      expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ nocache: 1 }), signalConfig)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('revalidates the fixed day opened from today’s dashboard until that day is complete', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date(2026, 11, 12, 23, 40))

@@ -5,7 +5,7 @@
       :refreshing="refreshing" :stale-summary="staleSummary"
       :wallet-href="!hideWallet && paymentEnabled ? '/purchase' : undefined"
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
-      @range="changeRange" @refresh="refreshAll()" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys">
+      @range="changeRange" @refresh="refreshAll(undefined, true)" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys">
       <template #connection>
         <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="recentKeys" :groups="groups" :now="now"
           :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading"
@@ -164,11 +164,11 @@ function cancelSummaryFallback() {
   clearTimeout(summaryFallback)
   summaryFallback = undefined
 }
-function loadStats() {
+function loadStats(force = false) {
   cancelSummaryFallback()
   const timezone = browserTimezone()
   const today = formatLocalDate(new Date())
-  return load('stats', signal => usageAPI.getDashboardTodayStats({ timezone }, { signal }), data => {
+  return load('stats', signal => usageAPI.getDashboardTodayStats({ timezone, ...(force ? { nocache: 1 } : {}) }, { signal }), data => {
     if (today !== formatLocalDate(new Date()) || timezone !== browserTimezone()) throw new Error('Day changed')
     if (completeSummary.value && !hasSummary(data)) throw new Error('Incomplete daily summary')
     endDate.value = today
@@ -179,9 +179,9 @@ const loadBalance = (initialProfile?: typeof route.meta.initialProfile) =>
   load('balance', () => readProfileBalance(authStore, initialProfile))
 function retrySummary() {
   const trendError = !states.trend.loading && (states.trend.error || loadedDays.value < rangeToFetch.value)
-  if (trendError && summaryError.value) refreshReadings()
-  else if (trendError) void loadTrend()
-  else if (summaryError.value) void loadStats()
+  if (trendError && summaryError.value) refreshReadings(true)
+  else if (trendError) void loadTrend(rangeToFetch.value, true)
+  else if (summaryError.value) void loadStats(true)
   if (!hideWallet.value && states.balance.error && !centralChecking.value) void loadBalance()
 }
 const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
@@ -189,7 +189,7 @@ const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'cre
   if (!recentKeys.value.length) void loadGroups()
 })
 const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
-function loadTrend(range = rangeToFetch.value) {
+function loadTrend(range = rangeToFetch.value, force = false) {
   const current = new Date()
   const today = formatLocalDate(current)
   const endExclusive = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1).getTime()
@@ -198,7 +198,7 @@ function loadTrend(range = rangeToFetch.value) {
     trend.value = null
     loadedDays.value = 0
     stats.value = null
-    if (!states.stats.loading) void loadStats()
+    if (!states.stats.loading) void loadStats(force)
   }
   trendTimezone = timezone
   endDate.value = today
@@ -207,7 +207,10 @@ function loadTrend(range = rangeToFetch.value) {
   const owner = ownerGeneration
   const summaryGeneration = states.stats.generation
   return load('trend', async signal => {
-    const result = await usageAPI.getDashboardTrend({ start_date: dates[0], end_date: today, granularity: 'day', timezone }, { signal })
+    const result = await usageAPI.getDashboardTrend({
+      start_date: dates[0], end_date: today, granularity: 'day', timezone,
+      ...(force ? { nocache: 1 } : {}),
+    }, { signal })
     if (today !== formatLocalDate(new Date()) || timezone !== browserTimezone() ||
         (result.start_date != null && result.start_date !== dates[0]) ||
         (result.start_time != null && Date.parse(result.start_time) !== new Date(`${dates[0]}T00:00:00`).getTime()) ||
@@ -242,7 +245,7 @@ function loadTrend(range = rangeToFetch.value) {
 }
 function retryTrend(period: OverviewRange | SpendingRange) {
   if (states.trend.loading) return
-  void loadTrend(loadedDays.value >= rangeToFetch.value ? rangeToFetch.value : trendWindow(period))
+  void loadTrend(loadedDays.value >= rangeToFetch.value ? rangeToFetch.value : trendWindow(period), true)
 }
 function ensureTrendRange(selected: OverviewRange) {
   const needed = rangeToFetch.value
@@ -302,21 +305,21 @@ function onKeyCreated(key: ApiKey) {
   recentKeys.value = [key, ...recentKeys.value.filter(item => item.id !== key.id)].slice(0, 3)
   void loadStats()
 }
-function refreshReadings() {
+function refreshReadings(force = false) {
   cancelSummaryFallback()
   states.stats.generation++
   states.stats.loading = true
   states.stats.error = false
   requests.get('stats')?.abort()
   summaryFallback = setTimeout(() => {
-    void loadStats()
+    void loadStats(force)
     fallbackGeneration = states.stats.generation
   }, 350)
   // Same-day refreshes keep the covered range. Owner and date changes clear the series.
   if (!trend.value) loadedDays.value = 0
-  void loadTrend()
+  void loadTrend(rangeToFetch.value, force)
 }
-function refreshAll(initialProfile?: typeof route.meta.initialProfile) {
+function refreshAll(initialProfile?: typeof route.meta.initialProfile, force = false) {
   if (!authStore.user) {
     cancelSummaryFallback()
     return
@@ -324,7 +327,7 @@ function refreshAll(initialProfile?: typeof route.meta.initialProfile) {
   void loadKeys()
   void loadRecent()
   void loadErrors()
-  refreshReadings()
+  refreshReadings(force)
   states.groups.loading = false
   if (hideWallet.value) states.balance.loading = false
   else void loadBalance(initialProfile)

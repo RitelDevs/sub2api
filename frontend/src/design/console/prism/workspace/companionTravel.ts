@@ -15,6 +15,7 @@ interface Actor extends Point {
   id: string
   node: HTMLElement
   mini: boolean
+  hasPosition: boolean
   seat?: Seat
   flight?: Flight
   below?: Actor
@@ -74,12 +75,16 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   let frame = 0
   let measureFrame = 0
   let settleTimer = 0
+  let navTimer = 0
   let scrollTimer = 0
   let idleTimer = 0
   let grabbing: Grab | undefined
   let lastActivity = performance.now()
   let lastLayout = 0
   let pageChanged = false
+  let navigationStartedAt = 0
+  let navigationPendingUntil = 0
+  let departingElements = new Set<HTMLElement>()
   let paused = document.hidden
   let parked = false
   let width = document.documentElement.clientWidth
@@ -89,7 +94,11 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     let best: CompanionLedge | undefined
     let bestX = 0
     let score = -Infinity
+    const hasAlternativeComponent = actor.seat
+      ? ledges.some(e => e.element !== actor.seat?.edge.element)
+      : false
     for (const edge of ledges) {
+      const occupants = others.filter(o => o !== actor && o.seat?.edge.element === edge.element).length
       for (const { left, right } of seatsOn(edge, actor, others)) {
         // Pick a slot, retaining full-width neighbours on narrow surfaces.
         const room = right - left
@@ -97,12 +106,18 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         const slot = Math.floor(Math.random() * (slots + 1))
         const x = aim ? clamp(aim.x, left, right) : slots ? left + room * slot / slots : (left + right) / 2
         const point = { x, y: edge.y }
-        const travel = distance(actor, point)
-        const same = actor.seat?.edge.element === edge.element && Math.abs(actor.seat.y - edge.y) < 4
-        // Randomise by ledge, not by pixel: a short button deserves a visit as often as a long chart.
+        const travel = actor.hasPosition ? distance(actor, point) : 180
+        const sameComponent = actor.seat?.edge.element === edge.element
+        const sameLedge = sameComponent && Math.abs((actor.seat?.y ?? 0) - edge.y) < 5
+        // Favor hopping onto different, less-crowded components across the page.
         const rank = aim ? -distance(aim, point) :
-          Math.random() * 65 + edge.priority * 0.38 - (same ? 46 : 0) - (travel < 54 ? 65 : 0) -
-          Math.max(0, travel - 570) * 0.065
+          Math.random() * 68 +
+          edge.priority * 0.32 -
+          occupants * 28 -
+          (sameComponent && hasAlternativeComponent ? 74 : 0) -
+          (sameLedge ? 26 : 0) -
+          (travel < 54 ? 65 : 0) -
+          Math.max(0, travel - 680) * 0.045
         if (rank > score) {
           bestX = x
           best = edge
@@ -130,6 +145,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     actor.seat = seat
     actor.x = seat.x
     actor.y = seat.y
+    actor.hasPosition = true
     actor.flight = undefined
     actor.node.removeAttribute('data-flight')
     actor.node.removeAttribute('data-sheltered')
@@ -141,6 +157,8 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     if (!seat) return shelter(actor)
     const airborne = !!actor.flight?.launched
     actor.below = undefined
+    actor.hasPosition = true
+    actor.node.removeAttribute('data-sheltered')
     const length = distance(actor, seat)
     // A collapsing panel can displace several actors directly below its controls.
     const maxRise = cause === 'reflow' ? 8 : 112
@@ -201,7 +219,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       if (prior) return prior
       return {
         id: node.dataset.mascotId ?? node.dataset.miniCrab!, node, mini: node.matches(miniature),
-        x: 0, y: 0, lastJump: 0, holdUntil: 0,
+        hasPosition: false, x: 0, y: 0, lastJump: 0, holdUntil: 0,
       }
     }).sort((a, b) => Number(a.mini) - Number(b.mini))
   }
@@ -221,14 +239,30 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     height = window.innerHeight
     // The stage resize observer also wakes a hidden rig when its surface returns.
     ledges = stage.clientWidth ? collectCompanionLedges() : []
-    lastLayout = performance.now()
-    const hero = ledges.find(e => e.priority === 100 && e.right - e.left >= 258)
+    const now = performance.now()
+    lastLayout = now
+    if (pageChanged && now < navigationPendingUntil) {
+      const stillDeparting = departingElements.size > 0 &&
+        now - navigationStartedAt < 220 &&
+        ledges.length > 0 &&
+        ledges.every(e => departingElements.has(e.element))
+      // Wait briefly while the incoming route view mounts its perchable cards so
+      // companions launch smoothly from their previous positions instead of sheltering & teleporting.
+      if (!ledges.length || stillDeparting) {
+        settle()
+        return
+      }
+    }
+    const distinctComponents = new Set(ledges.map(e => e.element)).size
+    const hero = distinctComponents === 1 ? ledges.find(e => e.right - e.left >= 258) : undefined
     const booked: Actor[] = []
     const queue: Actor[] = []
     for (const actor of actors) {
       if (actor === grabbing?.actor) continue
-      actor.x = clamp(actor.x, 25, width - 25)
-      actor.y = clamp(actor.y, 43, height - 3)
+      if (actor.hasPosition) {
+        actor.x = clamp(actor.x, 25, width - 25)
+        actor.y = clamp(actor.y, 43, height - 3)
+      }
       const seat = actor.seat
       const base = actor.below
       if (seat && base && actors.includes(base) && !base.flight && base.seat?.edge.element &&
@@ -246,7 +280,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         queue.push(actor)
       }
     }
-    const lineUp = hero && queue.length === actors.length && !actors[0]?.seat
+    const lineUp = hero && queue.length === actors.length && !actors[0]?.hasPosition
     for (const actor of queue) {
       const index = actors.indexOf(actor)
       let seat: Seat | undefined
@@ -259,12 +293,15 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         seat = findSeat(actor, booked, !pageChanged && actor.seat ? actor : undefined)
       }
       if (!seat) { shelter(actor); continue }
-      if (!actor.seat) land(actor, seat)
-      else if (distance(actor.seat, seat) > 1 || pageChanged) jump(actor, seat, pageChanged ? 'navigate' : 'reflow')
-      else if (!actor.flight) land(actor, seat)
+      if (!actor.hasPosition) land(actor, seat)
+      else if (pageChanged || !actor.seat || distance(actor.seat, seat) > 1) {
+        jump(actor, seat, pageChanged || !actor.seat ? 'navigate' : 'reflow')
+      } else if (!actor.flight) land(actor, seat)
       booked.push(actor)
     }
     pageChanged = false
+    navigationPendingUntil = 0
+    departingElements.clear()
     if (!scrollTimer) stage.removeAttribute('data-repositioning')
     // A full viewport of rows can leave every actor sheltered. The rig can
     // release its canvases and heartbeat until scrolling or layout frees a seat.
@@ -289,16 +326,24 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     settleTimer = window.setTimeout(layout, 155)
   }
   function navigate() {
+    departingElements = new Set(ledges.map(l => l.element))
     pageChanged = true
-    lastActivity = performance.now()
+    const now = performance.now()
+    navigationStartedAt = now
+    navigationPendingUntil = now + 900
+    lastActivity = now
     if (paused) return
     rig.notify('activity')
     if (!measureFrame) measureFrame = requestAnimationFrame(layout)
     settle()
-    planNext(2150)
+    clearTimeout(navTimer)
+    navTimer = window.setTimeout(() => {
+      if (pageChanged) layout()
+    }, 260)
+    planNext(1650)
   }
 
-  function planNext(delay = 1150 + Math.random() * 1280) {
+  function planNext(delay = 950 + Math.random() * 1050) {
     clearTimeout(idleTimer)
     if (paused || parked) return
     idleTimer = window.setTimeout(() => {
@@ -439,6 +484,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     if (paused) {
       clearTimeout(idleTimer)
       clearTimeout(settleTimer)
+      clearTimeout(navTimer)
       clearTimeout(scrollTimer)
       cancelAnimationFrame(frame)
       cancelAnimationFrame(measureFrame)
@@ -476,7 +522,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     window.addEventListener(name, wake, { signal, capture: true, passive: true })
   }
   document.addEventListener('visibilitychange', visibility, { signal })
-  planNext(2000 + Math.random() * 550)
+  planNext(1350 + Math.random() * 450)
   return {
     poke, navigate,
     setMinis(enabled: boolean) {
@@ -491,6 +537,7 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
       clearTimeout(grabbing?.timer)
       clearTimeout(idleTimer)
       clearTimeout(settleTimer)
+      clearTimeout(navTimer)
       clearTimeout(scrollTimer)
       cancelAnimationFrame(frame)
       cancelAnimationFrame(measureFrame)

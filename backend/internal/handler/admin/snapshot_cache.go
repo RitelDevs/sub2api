@@ -242,6 +242,73 @@ func (c *snapshotCache) GetOrLoadContext(ctx context.Context, key string, load f
 	}
 }
 
+// GetOrLoadShared runs the singleflight loader on a bounded context detached
+// from the initiating request's cancellation so one tab navigating away does
+// not abort another waiting tab's read, while still letting each caller exit
+// immediately when its own context is canceled.
+func (c *snapshotCache) GetOrLoadShared(ctx context.Context, timeout time.Duration, key string, load func(context.Context) (any, error)) (snapshotCacheEntry, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return snapshotCacheEntry{}, false, err
+	}
+	if load == nil {
+		return snapshotCacheEntry{}, false, nil
+	}
+	if entry, ok := c.Get(key); ok {
+		return entry, true, ctx.Err()
+	}
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	baseCtx := context.WithoutCancel(ctx)
+	loadEntry := func() (any, error) {
+		if entry, ok := c.Get(key); ok {
+			return snapshotCacheLoadResult{Entry: entry, Hit: true}, nil
+		}
+		loadCtx, cancel := context.WithTimeout(baseCtx, timeout)
+		defer cancel()
+		payload, err := load(loadCtx)
+		if err != nil {
+			return nil, err
+		}
+		if err := loadCtx.Err(); err != nil {
+			return nil, err
+		}
+		entry := c.setContext(loadCtx, key, payload)
+		if err := loadCtx.Err(); err != nil {
+			return nil, err
+		}
+		return snapshotCacheLoadResult{Entry: entry}, nil
+	}
+	if c == nil || key == "" {
+		value, err := loadEntry()
+		if err != nil {
+			return snapshotCacheEntry{}, false, err
+		}
+		result, ok := value.(snapshotCacheLoadResult)
+		if !ok {
+			return snapshotCacheEntry{}, false, errors.New("unexpected snapshot load result")
+		}
+		return result.Entry, result.Hit, nil
+	}
+	resultCh := c.sf.DoChan(key, loadEntry)
+	select {
+	case <-ctx.Done():
+		return snapshotCacheEntry{}, false, ctx.Err()
+	case result := <-resultCh:
+		if err := ctx.Err(); err != nil {
+			return snapshotCacheEntry{}, false, err
+		}
+		if result.Err != nil {
+			return snapshotCacheEntry{}, false, result.Err
+		}
+		loaded, ok := result.Val.(snapshotCacheLoadResult)
+		if !ok {
+			return snapshotCacheEntry{}, false, errors.New("unexpected snapshot load result")
+		}
+		return loaded.Entry, loaded.Hit, nil
+	}
+}
+
 func parseBoolQueryWithDefault(raw string, def bool) bool {
 	value := strings.TrimSpace(strings.ToLower(raw))
 	if value == "" {

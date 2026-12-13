@@ -24,7 +24,7 @@ async function render(data: UsageLog[], errors: UserErrorRequest[] = [], locale 
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }, { path: '/usage', component: { template: '<div />' } }] })
   await router.push('/'); await router.isReady()
   const i18n = createI18n({ legacy: false, locale, missingWarn: false, fallbackWarn: false, messages: { en: enDashboard, zh: {}, 'zh-Hant-HK': {} } })
-  return mount(UserDashboardRecentUsage, { props: { data, errors, loading: false, ...options }, global: { plugins: [router, i18n] } })
+  return mount(UserDashboardRecentUsage, { attachTo: document.body, props: { data, errors, loading: false, ...options }, global: { plugins: [router, i18n] } })
 }
 
 describe('overview recent requests', () => {
@@ -178,6 +178,53 @@ describe('overview recent requests', () => {
     expect(wrapper.emitted('retry')).toHaveLength(1)
     await wrapper.setProps({ error: false })
     expect(wrapper.text()).toContain('No requests yet')
+  })
+
+  it.each([false, true])('marks a partial list busy while keeping all five rows readable (prism %s)', async prism => {
+    const data = [1, 2, 3, 4, 5].map(id => usage(id, id))
+    const wrapper = await render(data, [], 'en', { prism, loading: true })
+    expect(wrapper.findAll('[data-request]')).toHaveLength(5)
+    expect(wrapper.get('section').attributes('aria-busy')).toBe('true')
+    expect(wrapper.find('header [role="status"]').exists()).toBe(true)
+    await wrapper.setProps({ errors: [failure(1, 6)], loading: false })
+    expect(wrapper.get('section').attributes('aria-busy')).toBe('false')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-request]')).toHaveLength(5)
+  })
+
+  it('returns focus to all requests only when the focused row leaves the latest five', async () => {
+    const wrapper = await render([usage(1, 1)], [], 'en', { prism: true, loading: true })
+    const button = wrapper.get<HTMLButtonElement>('[data-usage-receipt="1"]').element
+    button.focus()
+    await wrapper.setProps({ errors: [failure(1, 2)] })
+    expect(document.activeElement).toBe(button)
+    await wrapper.setProps({ errors: [1, 2, 3, 4, 5].map(id => failure(id, id + 1)), loading: false })
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('header a').element)
+  })
+
+  it('leaves the receipt focused when its trigger drops out of the latest five', async () => {
+    const wrapper = await render([usage(1, 1)], [], 'en', { prism: true, loading: true })
+    const panel = wrapper.get<HTMLDialogElement>('dialog').element
+    panel.showModal = () => { panel.open = true }
+    await wrapper.get('[data-usage-receipt="1"]').trigger('click')
+    await flushPromises()
+    const close = wrapper.get<HTMLButtonElement>('.dialog-close').element
+    close.focus()
+    await wrapper.setProps({ errors: [1, 2, 3, 4, 5].map(id => failure(id, id + 1)), loading: false })
+    await flushPromises()
+    expect(panel.open).toBe(true)
+    expect(document.activeElement).toBe(close)
+  })
+
+  it('does not redirect focus once the user has moved to another action', async () => {
+    const wrapper = await render([], [failure(1, 1)], 'en', { prism: true, loading: true })
+    wrapper.get<HTMLAnchorElement>('.recent-error').element.focus()
+    await wrapper.setProps({ data: [1, 2, 3, 4, 5].map(id => usage(id, id + 1)), loading: false })
+    const next = wrapper.get<HTMLAnchorElement>('.recent-detail-link').element
+    next.focus()
+    await flushPromises()
+    expect(document.activeElement).toBe(next)
   })
 
   it('keeps missing duration distinct from zero and formats long durations', () => {

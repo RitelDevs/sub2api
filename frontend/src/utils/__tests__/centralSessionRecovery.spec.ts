@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, nextTick } from 'vue'
 
 const ports = vi.hoisted(() => ({ bootstrap: vi.fn() }))
 vi.mock('../accountConfig', () => ({centralAccountEnabled: true, accountOrigin: 'https://account.example.test'}))
@@ -9,6 +10,31 @@ afterEach(() => { vi.useRealTimers() })
 const session = {user: {uid: 'sub2api:42'}, csrf: 'c'.repeat(43)}
 
 describe('central session recovery', () => {
+  it('resumes failed reads on the current page after the session recovers', async () => {
+    ports.bootstrap.mockImplementation(async options => {
+      await options.onSession(session)
+      return { session, refresh: () => options.onSession(session), stop: vi.fn() }
+    })
+    const account = await import('../centralAccount')
+    const { useConsoleResume } = await import('@/composables/useConsoleResume')
+    await account.initializeCentralAccount(async () => {})
+    const scope = effectScope()
+    const resume = vi.fn()
+    scope.run(() => useConsoleResume(resume))
+    try {
+      await account.refreshCentralAccount()
+      expect(resume).not.toHaveBeenCalled()
+      account.markCentralUnavailable('Session unavailable')
+      await nextTick()
+      expect(resume).not.toHaveBeenCalled()
+      await account.refreshCentralAccount()
+      expect(resume.mock.calls).toEqual([['online']])
+    } finally { scope.stop() }
+    account.markCentralUnavailable('Session unavailable')
+    await account.refreshCentralAccount()
+    expect(resume).toHaveBeenCalledOnce()
+  })
+
   it('rechecks once when a cached page restores while hidden and becomes visible shortly after', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const refresh = vi.fn()

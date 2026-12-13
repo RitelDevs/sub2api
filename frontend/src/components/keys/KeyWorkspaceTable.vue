@@ -44,7 +44,9 @@ const expanded = ref(new Set<number>())
 const documentBody = ref<HTMLElement | null>(null)
 const { rendered: renderRows, paddingTop, paddingBottom, measure: measureRow } = useDocumentRows(
   computed(() => props.data), documentBody, row => row.id, computed(() => true),
-  () => hostWidth.value < 768 ? 500 : 68
+  () => hostWidth.value < 768 ? 500 : 68,
+  // Keep the first page searchable in the browser, then window the heavier management rows.
+  undefined, 50
 )
 const mainKeys = new Set(['id', 'name', 'key', 'group', 'usage', 'current_concurrency', 'status', 'actions'])
 const mainColumns = computed(() => {

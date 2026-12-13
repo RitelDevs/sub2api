@@ -36,7 +36,8 @@ export function useDocumentRows<T>(
   enabled: Ref<boolean>,
   estimateSize: () => number = () => 80,
   // Grouped presentation rows still activate at the number of source records.
-  sourceCount: Ref<number> = computed(() => rows.value.length)
+  sourceCount: Ref<number> = computed(() => rows.value.length),
+  virtualizeAfter = 100
 ) {
   const margin = ref(0)
   const focusedKey = ref<string | number | null>(null)
@@ -49,7 +50,7 @@ export function useDocumentRows<T>(
     if (index === null) focusedKey.value = null
   }, { flush: 'sync' })
   const scrollHost = shallowRef<HTMLElement | null>(null)
-  const active = computed(() => enabled.value && sourceCount.value > 100)
+  const active = computed(() => enabled.value && sourceCount.value > virtualizeAfter)
   const options = computed(() => {
     // Pin identity across refreshed or reordered rows, including unchanged counts.
     const focused = focusedIndex.value
@@ -104,8 +105,26 @@ export function useDocumentRows<T>(
   const paddingBottom = computed(() => active.value && virtualItems.value.length
     ? Math.max(0, virtualizer.value.getTotalSize() -
       (virtualItems.value[virtualItems.value.length - 1].end - margin.value)) : 0)
+  const visibleFullRows = () => enabled.value && !active.value ? rendered.value : undefined
+  let fullRows = visibleFullRows()
   let movingFocus: HTMLElement | null = null
   onBeforeUpdate(() => {
+    const previous = fullRows
+    fullRows = visibleFullRows()
+    if (active.value && previous?.length && previous.length < rows.value.length &&
+      previous.every(({ row, index }) => row === rows.value[index]) &&
+      new Set(rows.value.map(keyOf)).size === rows.value.length) {
+      // When an append starts virtualization the viewport already includes these heights.
+      // Seed the outgoing rows without moving the viewport for each correction.
+      const instance = virtualizer.value
+      const adjust = instance.shouldAdjustScrollPositionOnItemSizeChange
+      instance.shouldAdjustScrollPositionOnItemSizeChange = () => false
+      try {
+        for (const row of observed) updateSize(row)
+      } finally {
+        instance.shouldAdjustScrollPositionOnItemSizeChange = adjust
+      }
+    }
     const element = document.activeElement
     movingFocus = element instanceof HTMLElement && body.value?.contains(element) && focusedIndex.value !== null
       ? element : null

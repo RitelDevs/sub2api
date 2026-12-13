@@ -1,7 +1,12 @@
 <template>
-  <section :class="[prism ? 'spectrum-recent' : 'open-section', { 'recent-loading': loading }]" aria-labelledby="recent-title">
+  <section ref="recent" :class="[prism ? 'spectrum-recent' : 'open-section', { 'recent-loading': loading }]" aria-labelledby="recent-title" :aria-busy="loading">
     <header class="flex flex-wrap items-center justify-between gap-3" :class="{ 'pb-4': !prism }">
-      <AppHeading as="h2" variant="section" id="recent-title">{{ copy.recent }}</AppHeading>
+      <div class="relative flex items-center pe-6">
+        <AppHeading as="h2" variant="section" id="recent-title">{{ copy.recent }}</AppHeading>
+        <div v-if="loading && rows.length" class="recent-progress absolute end-0 flex">
+          <LoadingSpinner size="sm" color="secondary" />
+        </div>
+      </div>
       <router-link :to="prism ? '/usage?appearance=prism&view=records' : '/usage?view=records'" class="inline-flex min-h-[44px] items-center gap-2 no-underline">{{ copy.allRequests }}<Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
     </header>
     <div v-if="error" class="flex flex-wrap items-center gap-3" :class="rows.length ? 'py-2 text-sm' : 'py-6'" role="alert">
@@ -74,8 +79,9 @@
 <script setup lang="ts">
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import AppHeading from '@/components/common/AppHeading.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import UsageReceiptDialog from '@/components/user/UsageReceiptDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -93,7 +99,16 @@ defineEmits<{ retry: [] }>()
 const copy = useOverviewCopy()
 const { t, locale } = useI18n()
 const appStore = useAppStore()
+const recent = ref<HTMLElement>()
 const rows = computed(() => recentOverviewRequests(props.data, props.errors))
+watch(rows, async () => {
+  const focused = recent.value?.querySelector('[data-request] :focus')
+  if (!focused) return
+  await nextTick()
+  if (!focused.isConnected && document.activeElement === document.body) {
+    recent.value?.querySelector<HTMLAnchorElement>('header a')?.focus({ preventScroll: true })
+  }
+})
 const latestFailure = computed(() => !props.loading && !props.error && rows.value[0]?.kind === 'error' ? rows.value[0] : null)
 const requestCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').requestStatus)
 function failureLabel(record: UserErrorRequest) {
@@ -109,6 +124,8 @@ const emptyImageRecord = (row: UsageLog) => !row.image_count && (
 )
 </script>
 <style scoped>
+.recent-progress { animation: show-progress .15s .25s backwards; }
+@keyframes show-progress { from { opacity: 0; } }
 .spectrum-recent { container: recent / inline-size; min-width: 0; margin: 0; padding: 0; }
 .spectrum-recent.recent-loading { min-height: calc(49px + 2 * 63px); }
 .spectrum-recent header { margin-bottom: 5px; }

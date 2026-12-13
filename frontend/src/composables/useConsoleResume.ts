@@ -1,4 +1,6 @@
+import { watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
+import { centralSessionError } from '@/utils/centralAccount'
 
 export type ConsoleResume = 'resume' | 'stale' | 'online'
 
@@ -8,11 +10,10 @@ export function useConsoleResume(resume: (reason: ConsoleResume) => void, pause?
   let hiddenAt = document.hidden ? Date.now() : undefined
   let reconnected = false
 
-  function handle(event: Event) {
-    if (event.type === 'online') reconnected = true
+  function handle(event?: Event) {
     if (document.hidden) {
       hiddenAt ??= Date.now()
-      if (event.type === 'visibilitychange') pause?.()
+      if (event?.type === 'visibilitychange') pause?.()
       return
     }
     if (navigator.onLine === false) return
@@ -23,6 +24,14 @@ export function useConsoleResume(resume: (reason: ConsoleResume) => void, pause?
     resume(reason)
   }
 
+  function reconnect() {
+    reconnected = true
+    handle()
+  }
+
+  // A session outage can block reads while the browser stays online.
+  watch(centralSessionError, error => { if (!error) reconnect() })
   useEventListener(document, 'visibilitychange', handle)
-  useEventListener(window, ['focus', 'pageshow', 'online'], handle)
+  useEventListener(window, ['focus', 'pageshow'], handle)
+  useEventListener(window, 'online', reconnect)
 }

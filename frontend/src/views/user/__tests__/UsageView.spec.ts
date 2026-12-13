@@ -793,23 +793,89 @@ describe('user UsageView', () => {
     }
   })
 
-  it('leaves active aggregates running when the current Spectrum date range is selected again', async () => {
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
-    await router.push('/usage?view=analysis&appearance=prism')
+  it('keeps granularity and pending reads when reapplying the same range from either date control', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&appearance=prism&granularity=hour')
     const models = pendingPage()
     getDashboardModels.mockReturnValueOnce(models.promise)
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
+      const original = router.currentRoute.value.fullPath
       await wrapper.get('.pa-range button[aria-pressed="true"]').trigger('click')
+      const picker = wrapper.getComponent(DateRangePicker)
+      picker.vm.$emit('change', picker.props())
       await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe(original)
       expect(getDashboardModels.mock.calls[0][1].signal.aborted).toBe(false)
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(getStats).toHaveBeenCalledOnce()
       expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
+      picker.vm.$emit('update:startDate', '2026-08-01')
+      picker.vm.$emit('update:endDate', '2026-08-07')
+      picker.vm.$emit('change', { startDate: '2026-08-01', endDate: '2026-08-07', preset: null })
+      await flushPromises()
+      expect(getDashboardSnapshotV2.mock.calls[1][0]).toMatchObject({ start_date: '2026-08-01', end_date: '2026-08-07', granularity: 'day' })
     } finally {
       models.resolve({ items: [], total: 0 })
       wrapper.unmount()
+    }
+  })
+
+  it('stores a preset for matching fixed dates without discarding the granularity or reloading', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 12, 12))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&start_date=2026-12-06&end_date=2026-12-12&granularity=hour&group_id=1')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const group = wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Group')!
+      group.vm.$emit('update:modelValue', null)
+      await flushPromises()
+      expect(getDashboardModels.mock.lastCall![0].group_id).toBeNull()
+      const reads = [getStats, getDashboardModels, getDashboardSnapshotV2]
+      for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
+      await wrapper.findAll('.pa-range button')[1].trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toMatchObject({ range: '7days', granularity: 'hour' })
+      for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
+      router.back()
+      await flushPromises()
+      expect(wrapper.getComponent(DateRangePicker).props('preset')).toBeNull()
+      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
+      for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
+      vi.setSystemTime(new Date(2026, 11, 13, 12))
+      router.forward()
+      await flushPromises()
+      for (const read of reads) expect(read).toHaveBeenCalledTimes(3)
+      expect(getDashboardSnapshotV2.mock.lastCall![0]).toMatchObject({ start_date: '2026-12-07', end_date: '2026-12-13', granularity: 'hour' })
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('avoids a second default reset but still clears zero-valued filters and allows refresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&range=last24Hours&billing_type=0&native_compaction_v2=false')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const [refresh, reset] = wrapper.findAll('.usage-filter-actions button')
+      await reset.trigger('click')
+      await flushPromises()
+      expect(getStats.mock.lastCall![0]).toMatchObject({ billing_type: null, native_compaction_v2: null })
+      await reset.trigger('click')
+      await flushPromises()
+      for (const read of [getStats, getDashboardModels, getDashboardSnapshotV2]) expect(read).toHaveBeenCalledTimes(2)
+      await refresh.trigger('click')
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledTimes(3)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
     }
   })
 

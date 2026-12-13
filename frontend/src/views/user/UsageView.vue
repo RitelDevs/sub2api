@@ -2,7 +2,7 @@
   <AppLayout :show-page-title="false" :appearance="isPrism ? 'prism' : undefined" :wide="isPrism">
     <div class="open-page" :class="{ 'usage-records': usageView === 'records', 'usage-prism': isPrism }">
       <component :is="prismAnalysis ? PrismAnalytics : 'div'" v-bind="prismAnalysis ? analyticsProps : {}" :class="{ 'usage-classic-top': !prismAnalysis }"
-        @range="choosePrismRange" @records="openPrismRecords" @retry="retryAnalytics">
+        @range="choosePreset" @records="openPrismRecords" @retry="retryAnalytics">
       <header v-if="!prismAnalysis" class="usage-top-heading"><AppHeading variant="page" as="h1">{{ consoleCopy[usageView] }}</AppHeading>
         <button v-if="isPrism" type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
       </header>
@@ -19,8 +19,8 @@
             <DateRangePicker data-field-role="filter" :aria-label="t('admin.dashboard.timeRange')"
               enable-time
               :preset="selectedPreset"
-              v-model:start-date="startDate"
-              v-model:end-date="endDate"
+              :start-date="startDate"
+              :end-date="endDate"
               @change="onDateRangeChange"
             />
           </div>
@@ -615,8 +615,8 @@ function requireUsageRows<T extends TrendDataPoint | GroupStat | ModelStat>(rows
 
 // Narrowing to one model should preserve its siblings, but only in the same query scope.
 watch([
-  startDate, endDate, viewerTimezone, () => filters.value.api_key_id, () => filters.value.group_id,
-  () => filters.value.request_type, () => filters.value.native_compaction_v2,
+  startDate, endDate, viewerTimezone, () => filters.value.api_key_id ?? null, () => filters.value.group_id ?? null,
+  () => filters.value.request_type ?? null, () => filters.value.native_compaction_v2,
   () => filters.value.billing_type, () => filters.value.billing_mode,
 ], () => {
   modelOptionValues.value = undefined
@@ -768,6 +768,10 @@ function syncCalendar(reason?: ConsoleResume) {
 useConsoleResume(syncCalendar, () => clearTimeout(midnightTimer))
 
 const resetFilters = () => {
+  const hasErrorFilters = activeTab.value === 'errors' && (errorFilter.value.category || errorFilter.value.status_code != null)
+  if (!hasErrorFilters && !route?.query.usage_id && granularity.value === 'hour' && Object.values(filters.value).every(value => value == null)) {
+    return choosePreset('last24Hours')
+  }
   selectedPreset.value = 'last24Hours'
   const range = getLast24HoursRangeDates()
   startDate.value = range.start
@@ -786,6 +790,14 @@ const resetFilters = () => {
 }
 
 const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
+  if (range.startDate === startDate.value && range.endDate === endDate.value) {
+    // A fixed range and a rolling preset can match today but diverge tomorrow.
+    if (range.preset !== selectedPreset.value) {
+      selectedPreset.value = range.preset
+      syncLocation()
+    }
+    return
+  }
   selectedPreset.value = range.preset
   startDate.value = range.startDate
   endDate.value = range.endDate
@@ -793,10 +805,9 @@ const onDateRangeChange = (range: { startDate: string; endDate: string; preset: 
   applyFilters()
 }
 
-function choosePrismRange(preset: PrismUsagePreset) {
+function choosePreset(preset: PrismUsagePreset) {
   const range = getDatePresetRange(preset)
-  if (!range || (preset === selectedPreset.value && startDate.value === range.start && endDate.value === range.end)) return
-  onDateRangeChange({ startDate: range.start, endDate: range.end, preset })
+  if (range) onDateRangeChange({ startDate: range.start, endDate: range.end, preset })
 }
 
 function openPrismRecords(filter: PrismRecordFilter) {
@@ -1157,11 +1168,9 @@ const switchToErrors = () => {
   if (errorRows.value.length === 0) void loadErrors()
 }
 
-let pendingQuery = ''
-const syncLocation = () => {
-  if (!router) return
+const currentQuery = () => {
   const errors = activeTab.value === 'errors'
-  const query = usageLocationQuery({
+  return usageLocationQuery({
     usageId: selectedRequest.value?.id, view: usageView.value, tab: activeTab.value, start: startDate.value, end: endDate.value, customRange: true,
     page: 1, pageSize: 50,
     granularity: granularity.value, sortBy: errors ? errorSortBy.value : sortState.sort_by,
@@ -1169,6 +1178,11 @@ const syncLocation = () => {
     filters: filters.value,
     category: errorFilter.value.category, statusCode: errorFilter.value.status_code,
   })
+}
+let pendingQuery = ''
+const syncLocation = () => {
+  if (!router) return
+  const query = currentQuery()
   if (selectedPreset.value) query.range = selectedPreset.value
   if (route?.query.appearance === 'classic' || route?.query.appearance === 'prism') query.appearance = route.query.appearance
   const location = { path: '/usage', query, hash: route?.hash }
@@ -1243,6 +1257,8 @@ const switchToUsage = () => {
   syncLocation()
   reloadCurrentData()
 }
+// History can change a rolling preset without changing the dates it resolves to.
+const readScope = () => JSON.stringify([viewerTimezone.value, currentQuery()])
 // Resolve the initial view before rendering, then follow navigation and preference changes.
 watch([() => route?.query, isPrism], ([query, prism], [previous, previousPrism]) => {
   const ownChange = prism === previousPrism && JSON.stringify(query ?? {}) === pendingQuery
@@ -1252,8 +1268,9 @@ watch([() => route?.query, isPrism], ([query, prism], [previous, previousPrism])
     void restoreRequestDetail(usageIdFromQuery(query), usageLogs.value)
     return
   }
+  const before = previous && prism === previousPrism ? readScope() : undefined
   restoreLocation()
-  reloadCurrentData()
+  if (!before || before !== readScope()) reloadCurrentData()
 }, { immediate: true })
 watch(errorViewEnabled, (enabled) => {
   if (enabled && isErrorLocation(route?.query ?? {})) {

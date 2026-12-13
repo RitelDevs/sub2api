@@ -65,6 +65,24 @@ function mountRows(count: number, as: 'div' | 'ul' | 'tbody' = 'div', host = cre
 }
 
 describe('DocumentRows actual record rendering', () => {
+  it('keeps the measured prefix and scroll offset when an append first enables virtualization', async () => {
+    const { items, host, wrapper } = mountRows(100)
+    await settle()
+    for (const { element } of wrapper.findAll('[data-document-row]')) {
+      element.getBoundingClientRect = () => rectangle(0, 35)
+    }
+    const focused = wrapper.get('[data-id="99"]').element as HTMLButtonElement
+    focused.focus()
+    host.scrollTop = 3300
+    items.value.push({ id: 100, name: 'Record 100' })
+    await settle()
+    const firstIndex = Number(wrapper.get('[data-document-row]').attributes('data-index'))
+    expect(firstIndex).toBeGreaterThan(0)
+    expect(wrapper.get('[data-document-spacer]').element).toHaveProperty('style.height', `${firstIndex * 35}px`)
+    expect(host.scrollTop).toBe(3300)
+    expect(document.activeElement).toBe(focused)
+  })
+
   it('renders all small records, virtualizes growth, and restores the whole filtered small set', async () => {
     const { items, wrapper } = mountRows(100)
     await settle()

@@ -295,7 +295,19 @@
           </template>
 
           <template #cell-status="{ row }">
-            <Toggle :model-value="row.status === 'active'" v-if="row.status === 'active' || row.status === 'inactive'" :aria-label="`${t('common.status')}: ${row.name}`" :title="t('keys.status.' + row.status)" :disabled="busyKeyIds.has(row.id) || loading" @click.stop="toggleKeyStatus(row)" />
+            <button
+              v-if="row.status === 'active' || row.status === 'inactive'"
+              type="button"
+              role="switch"
+              class="keys-status-switch"
+              :aria-checked="row.status === 'active'"
+              :aria-label="`${t('common.status')}: ${row.name}`"
+              :title="t('keys.status.' + row.status)"
+              :disabled="busyKeyIds.has(row.id) || loading"
+              @click.stop="toggleKeyStatus(row)"
+            >
+              <span class="keys-switch-track" aria-hidden="true"><span /></span>
+            </button>
             <button v-else class="keys-blocked-status" :class="row.status === 'expired' ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" @click.stop="editKey(row)">{{ t('keys.status.' + row.status) }}</button>
           </template>
 
@@ -2451,8 +2463,8 @@ watch(() => ({ active: showResetRateLimitDialog.value, identity: JSON.stringify(
 .keys-group-button{display:flex;align-items:center;gap:6px;min-height:44px;max-width:100%;border:0;background:none;padding:0;font:inherit;text-align:left;cursor:pointer}
 .keys-group-button>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.keys-group-button>span:not(:first-child){flex:none;white-space:nowrap}.keys-group-button>svg{flex:none}
 .keys-quota-used{font-weight:500}.keys-quota-total{color:var(--ritel-muted)}
-.keys-concurrency-main{display:flex;align-items:center;gap:10px;max-width:100%;white-space:nowrap}.keys-waiting{display:inline-flex;align-items:center;gap:4px}.keys-concurrency-notice{font-size:12px;overflow:hidden;text-overflow:ellipsis;color:var(--ritel-muted)}
-.keys-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:0}.keys-row-actions>button{display:inline-flex;align-items:center;justify-content:center;width:36px;min-height:44px;border:0;background:none;padding:0;color:var(--ritel-muted);font:inherit;cursor:pointer}.keys-row-actions>button:hover{color:var(--ritel-fg)}.keys-row-actions>button.keys-use-button{width:auto;min-height:32px;margin-right:8px;padding:6px 14px;gap:6px;border-radius:var(--ritel-radius-pill);background:var(--theme-control-fill);color:var(--theme-on-control);font-size:13px;font-weight:600;white-space:nowrap}.keys-row-actions>button.keys-use-button:hover{background:var(--theme-control-hover);color:var(--theme-on-control)}.keys-row-actions>button:last-child:hover{color:var(--ritel-field-danger)}
+.keys-concurrency-main{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;max-width:100%}.keys-waiting{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.keys-concurrency-notice{font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;color:var(--ritel-muted)}
+.keys-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:0}.keys-row-actions>button{display:inline-flex;align-items:center;justify-content:center;width:36px;min-height:44px;border:0;background:none;padding:0;color:var(--ritel-muted);font:inherit;cursor:pointer}.keys-row-actions>button:hover{color:var(--ritel-fg)}.keys-row-actions>button.keys-use-button{width:auto;min-height:36px;margin-right:8px;padding:6px 14px;gap:6px;border-radius:var(--ritel-radius-pill);background:var(--theme-control-fill);color:var(--theme-on-control);font-size:13px;font-weight:600;white-space:nowrap}.keys-row-actions>button.keys-use-button:hover{background:var(--theme-control-hover);color:var(--theme-on-control)}.keys-row-actions>button:last-child:hover{color:var(--ritel-field-danger)}
 .keys-status-switch{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;background:none;padding:0;cursor:pointer}.keys-switch-track{display:flex;align-items:center;width:32px;height:18px;border:1px solid var(--ritel-control-border);border-radius:999px;background:var(--ritel-surface-raised);padding:2px;box-sizing:border-box}.keys-switch-track>span{width:12px;height:12px;border-radius:50%;background:var(--ritel-muted);transition:transform .15s ease-out}.keys-status-switch[aria-checked=true] .keys-switch-track{background:#047857;border-color:#047857}.keys-status-switch[aria-checked=true] .keys-switch-track>span{transform:translateX(12px);background:#fffefa}.keys-blocked-status{min-height:44px;border:0;background:none;padding:0;font:inherit;font-size:12px;text-align:left;cursor:pointer}
 .keys-extra-details{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding-top:24px}.keys-extra-details h3{color:var(--ritel-muted);margin-bottom:10px}.keys-extra-groups{font-size:12px;color:var(--ritel-muted);margin-top:8px}.keys-usage-details{display:grid;gap:6px}.keys-usage-details>div{display:flex;align-items:baseline;gap:12px}.keys-usage-details dt{color:var(--ritel-muted)}.keys-usage-details dd{font-variant-numeric:tabular-nums}
 .keys-key-copy:disabled,.keys-group-button:disabled,.keys-row-actions>button:disabled,.keys-status-switch:disabled{opacity:.5;cursor:wait}
@@ -2461,6 +2473,6 @@ watch(() => ({ active: showResetRateLimitDialog.value, identity: JSON.stringify(
 </style>
 
 <style>
-.dark .keys-status-switch[aria-checked=true] .keys-switch-track{background:#6ee7b7;border-color:#6ee7b7}
-.dark .keys-status-switch[aria-checked=true] .keys-switch-track>span{background:#1b1b19}
+:is(.dark, [data-theme='dark']) .keys-status-switch[aria-checked=true] .keys-switch-track{background:#6ee7b7;border-color:#6ee7b7}
+:is(.dark, [data-theme='dark']) .keys-status-switch[aria-checked=true] .keys-switch-track>span{background:#1b1b19}
 </style>

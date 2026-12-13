@@ -34,7 +34,7 @@ interface Grab {
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(n, high))
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
-const halfWidth = (actor: Actor) => actor.mini ? 18 : 24
+const halfWidth = (actor: Actor) => actor.mini ? 18 : 30
 const miniature = '[data-mini-crab]'
 const actorSelector = `[data-mascot-id], ${miniature}`
 
@@ -46,7 +46,7 @@ function seatsOn(edge: CompanionLedge, actor: Actor, others: Actor[]) {
     const p = other.seat
     if (!p) continue
     if (actor === other || Math.abs(p.y - edge.y) >= 39) continue
-    const clearance = inset + halfWidth(other) + 2
+    const clearance = inset + halfWidth(other) + 18
     for (let i = ranges.length - 1; i >= 0; i--) {
       const { left, right } = ranges[i]
       if (p.x - clearance >= right || p.x + clearance <= left) continue
@@ -109,11 +109,13 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         const travel = actor.hasPosition ? distance(actor, point) : 180
         const sameComponent = actor.seat?.edge.element === edge.element
         const sameLedge = sameComponent && Math.abs((actor.seat?.y ?? 0) - edge.y) < 5
+        const crowdedNear = others.some(o => o !== actor && o.seat && Math.abs(o.seat.y - edge.y) < 39 && Math.abs(o.seat.x - x) < 96)
         // Favor hopping onto different, less-crowded components across the page.
         const rank = aim ? -distance(aim, point) :
           Math.random() * 68 +
           edge.priority * 0.32 -
-          occupants * 28 -
+          occupants * 45 -
+          (crowdedNear ? 40 : 0) -
           (sameComponent && hasAlternativeComponent ? 74 : 0) -
           (sameLedge ? 26 : 0) -
           (travel < 54 ? 65 : 0) -
@@ -253,8 +255,6 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         return
       }
     }
-    const distinctComponents = new Set(ledges.map(e => e.element)).size
-    const hero = distinctComponents === 1 ? ledges.find(e => e.right - e.left >= 258) : undefined
     const booked: Actor[] = []
     const queue: Actor[] = []
     for (const actor of actors) {
@@ -280,18 +280,8 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
         queue.push(actor)
       }
     }
-    const lineUp = hero && queue.length === actors.length && !actors[0]?.hasPosition
     for (const actor of queue) {
-      const index = actors.indexOf(actor)
-      let seat: Seat | undefined
-      if (lineUp && hero && hero.right - hero.left >= (actors.length > 5 ? 430 : 258)) {
-        const center = (hero.left + hero.right) / 2
-        const step = Math.min(62, (hero.right - hero.left - 56) / 4)
-        const x = actor.mini ? center - 198 + (index - 5) * 42 : center + (actors.length > 5 ? 70 : 0) + (index - 2) * step
-        seat = seatAt(hero, x)
-      } else {
-        seat = findSeat(actor, booked, !pageChanged && actor.seat ? actor : undefined)
-      }
+      const seat = findSeat(actor, booked, !pageChanged && actor.seat ? actor : undefined)
       if (!seat) { shelter(actor); continue }
       if (!actor.hasPosition) land(actor, seat)
       else if (pageChanged || !actor.seat || distance(actor.seat, seat) > 1) {
@@ -332,6 +322,8 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
     navigationStartedAt = now
     navigationPendingUntil = now + 900
     lastActivity = now
+    const main = document.getElementById('console-main')
+    if (main) resize.observe(main)
     if (paused) return
     rig.notify('activity')
     if (!measureFrame) measureFrame = requestAnimationFrame(layout)
@@ -502,10 +494,27 @@ export function roam(stage: HTMLElement, rig: MascotRig) {
   const resize = new ResizeObserver(scheduleLayout)
   resize.observe(document.body)
   resize.observe(stage)
+  const mainEl = document.getElementById('console-main')
+  if (mainEl) resize.observe(mainEl)
   const changes = new MutationObserver(records => {
-    if (records.some(r => !stage.contains(r.target))) settle()
+    const external = records.some(r => {
+      const target = r.target
+      return !(target instanceof Node) || (target !== stage && !stage.contains(target))
+    })
+    if (!external) return
+    if (document.querySelector('dialog[open], [aria-modal="true"]')) {
+      layout()
+      return
+    }
+    settle()
   })
-  changes.observe(document.body, { childList: true, subtree: true })
+  changes.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['open', 'hidden', 'aria-hidden', 'aria-modal', 'aria-expanded'],
+  })
+  document.addEventListener('toggle', scheduleLayout, { signal, capture: true })
   stage.addEventListener('pointerdown', down, { signal })
   stage.addEventListener('pointermove', drag, { signal })
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {

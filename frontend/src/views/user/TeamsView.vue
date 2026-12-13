@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <AppLayout :show-page-title="false">
     <div class="teams-page flex min-w-0 flex-col gap-5 pb-6">
       <UserPageHeader
         flush

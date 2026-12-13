@@ -45,7 +45,7 @@ export const useTeamsStore = defineStore('teams', () => {
   let invitesFetchSeq = 0
 
   const pendingInvitesCount = computed(
-    () => pendingInvites.value.filter((invite) => invite.status === 'pending').length,
+    () => (Array.isArray(pendingInvites.value) ? pendingInvites.value : []).filter((invite) => invite.status === 'pending').length,
   )
 
   const activeTeam = computed<TeamSummary | null>(
@@ -96,7 +96,7 @@ export const useTeamsStore = defineStore('teams', () => {
   }
 
   function removeInvitation(inviteId: number): void {
-    pendingInvites.value = pendingInvites.value.filter((invite) => invite.id !== inviteId)
+    pendingInvites.value = (Array.isArray(pendingInvites.value) ? pendingInvites.value : []).filter((invite) => invite.id !== inviteId)
   }
 
   function clear(): void {

@@ -62,11 +62,11 @@
                       : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
                 ]"
               >
-                {{ t(`userSubscriptions.status.${subscription.status}`) }}
+                {{ subscriptionStatusText(subscription.status) }}
               </span>
               <button
                 v-if="subscription.status === 'active'"
-                :class="['rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-colors', platformButtonClass(subscription.group?.platform || '')]"
+                :class="['min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-colors', platformButtonClass(subscription.group?.platform || '')]"
                 @click="renewSubscription(subscription.group_id)"
               >
                 {{ t('payment.renewNow') }}
@@ -274,7 +274,11 @@ function platformAccentDotClass(p: string): string {
   }
 }
 
-const { t } = useI18n()
+const { t, te } = useI18n()
+const subscriptionStatusText = (status: string) => {
+  const key = `userSubscriptions.status.${status}`
+  return typeof te === 'function' && !te(key) ? status : t(key)
+}
 const router = useRouter()
 const appStore = useAppStore()
 

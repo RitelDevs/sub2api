@@ -227,7 +227,7 @@ a.console-balance:hover { background: var(--theme-hover); }
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
 }
-.console-account-compact .console-avatar-btn { align-items: center; gap: 4px; padding: 4px; min-height: 40px; color: var(--console-muted); }
+.console-account-compact .console-avatar-btn { align-items: center; gap: 4px; padding: 4px; min-width: 36px; min-height: 40px; color: var(--console-muted); }
 .console-account-compact .console-avatar { width: 27px; height: 27px; color: var(--console-on-accent); background: var(--console-accent); }
 .console-account-chevron { width: 11px; height: 11px; }
 .console-account-compact .console-dropdown { width: min(272px, calc(100vw - 44px)); min-width: 0; right: 0; border-radius: 12px; border: 1px solid var(--console-line); background: var(--console-panel-solid); color: var(--console-text); overflow-wrap: anywhere; }

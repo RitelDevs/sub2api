@@ -49,9 +49,9 @@ const loading = ref(false)
 const error = ref(false)
 const failedCursor = ref(0)
 // Disabling future advances must not hide an existing customer's debt/history.
-const visible = computed(() => state.value && (
-  state.value.enabled || state.value.entries.length > 0 || /[1-9]/.test(state.value.outstanding)
-))
+const visible = computed(() => Boolean(state.value && (
+  state.value.enabled || (Array.isArray(state.value.entries) && state.value.entries.length > 0) || /[1-9]/.test(state.value.outstanding || '')
+)))
 
 function money(amount: string): string {
   const [whole, fraction = ''] = amount.split('.')

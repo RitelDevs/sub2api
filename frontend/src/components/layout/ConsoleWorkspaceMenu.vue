@@ -13,6 +13,7 @@ import { skipUnavailableEffect } from '@/design/console/prism/optionalEffect'
 import { authorizedPrismPages, supportsPrismPath, usePrismLabels } from '@/design/console/prism/workspace/navigation'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
 import { consoleProductLinks, isConsoleLocationActive, prepareConsoleMenuKey, sectionBadge } from '@/navigation/consoleNavigation'
+import { usePrismPreferences } from '@/design/console/prism/preferences'
 import { useAppStore, useAuthStore } from '@/stores'
 import { consoleShellCopy, formatNavBadge } from '@/utils/consoleShellUi'
 import { sanitizeUrl } from '@/utils/url'
@@ -45,11 +46,19 @@ const selected = computed(() => primary.value.findIndex(page => page.path === ac
 const unread = computed(() => sections.value.reduce((total, section) => total + sectionBadge(section), 0))
 const groups = computed(() => {
   const shortcuts = new Set<string>(primary.value.map(page => page.path))
-  return sections.value.map(section => ({
-    ...section,
-    links: section.tabs.flatMap(tab => tab.children ?? [tab.item]).filter(item => !shortcuts.has(item.path)),
-  })).filter(group => group.links.length)
+  return sections.value
+    .filter(section => !section.hidden)
+    .map(section => ({
+      ...section,
+      links: section.tabs.flatMap(tab => tab.children ?? [tab.item]).filter(item => !shortcuts.has(item.path)),
+    }))
+    .filter(group => group.links.length)
 })
+const { night: prismNight, theme: prismTheme } = usePrismPreferences()
+const mobileThemeLabel = computed(() => prismNight.value ? labels.value.light : labels.value.dark)
+function toggleMobilePrismTheme() {
+  prismTheme.setTheme(prismNight.value ? 'light' : 'dark')
+}
 const sanitizeSvg = shallowRef<ReturnType<typeof createSvgSanitizer>>()
 watch(() => open.value && groups.value.some(group => group.links.some(item => item.iconSvg)), async needed => {
   if (!needed || sanitizeSvg.value) return
@@ -155,7 +164,18 @@ watch(open, (visible, _, cleanup) => {
         <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="workspace-docs" @click="close()">
           <Icon name="book" size="sm" />{{ t('nav.docs') }}
         </a>
-        <ThemeSwitcher v-if="direction !== 'prism'" />
+        <button
+          v-if="direction === 'prism'"
+          type="button"
+          class="workspace-theme-mobile"
+          :aria-label="mobileThemeLabel"
+          :title="mobileThemeLabel"
+          @click="toggleMobilePrismTheme"
+        >
+          <Icon :name="prismNight ? 'sun' : 'moon'" size="sm" aria-hidden="true" />
+          <span>{{ mobileThemeLabel }}</span>
+        </button>
+        <ThemeSwitcher v-else />
         <LocaleSwitcher />
       </div>
       <div class="workspace-groups">
@@ -256,12 +276,22 @@ watch(open, (visible, _, cleanup) => {
 .workspace-actions, .workspace-products, .console-workspace-switch, .workspace-item { display: flex; align-items: center; gap: 4px; }
 .workspace-actions, .workspace-products { flex-wrap: wrap; }
 .workspace-actions { justify-content: flex-end; padding-bottom: 8px; border-bottom: 1px solid var(--nav-line); }
+.workspace-theme-mobile {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--nav-color);
+  cursor: pointer;
+}
 .console-workspace-switch { margin-right: auto; padding: 3px; border: 1px solid var(--nav-line); border-radius: 9px; }
 .workspace-actions .console-segment { min-height: 32px; border-radius: 6px; }
 .workspace-actions .console-segment[aria-pressed=true] { background: var(--theme-selected); color: var(--nav-color); }
-.workspace-groups { columns: 3; column-gap: 12px; padding-block: 10px; }
+.workspace-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 12px 16px; padding-block: 10px; }
 .workspace-groups:empty { display: none; }
-.workspace-groups section { break-inside: avoid; padding-bottom: 8px; }
+.workspace-groups section { padding-bottom: 4px; min-width: 0; }
 .workspace-groups h2 { margin: 0; padding: 8px; font: 600 12px/1.4 var(--console-font, var(--ritel-ui)); color: var(--ritel-muted); letter-spacing: 0; }
 .workspace-panel a { justify-content: flex-start; gap: 9px; min-height: 36px; padding: 6px 8px; overflow-wrap: anywhere; color: var(--nav-color); }
 .workspace-item > a { flex: 1; }
@@ -288,17 +318,17 @@ watch(open, (visible, _, cleanup) => {
 @media (max-width: 760px) {
   .workspace-menu { gap: 1px; }
   .workspace-menu .spectrum-pages { flex: 1; }
-  .workspace-panel { width: min(100%, 480px); padding-inline: 10px; }
-  .workspace-groups { columns: 2; column-gap: 6px; }
+  .workspace-theme-mobile { display: inline-flex; }
+  .workspace-panel { width: min(100%, 480px); padding-inline: 12px; padding-bottom: 16px; }
+  .workspace-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
   .workspace-more { padding-inline: 5px; }
   .workspace-panel a { min-height: 42px; font-size: 13px; }
 }
 @media (max-width: 500px) {
   .workspace-menu:lang(en) .spectrum-tab { font-size: 11px; }
-  .workspace-groups section:has(.workspace-item:nth-child(9)) { column-span: all; }
 }
-@media (max-width: 370px) {
-  .workspace-groups { columns: 1; }
+@media (max-width: 400px) {
+  .workspace-groups { grid-template-columns: minmax(0, 1fr); }
   .spectrum-tab { font-size: 11px; padding-inline: 1px; }
   .spectrum-tab span { overflow-wrap: anywhere; }
   .workspace-more { padding-inline: 3px; }

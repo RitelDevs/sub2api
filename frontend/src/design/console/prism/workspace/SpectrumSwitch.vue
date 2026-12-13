@@ -96,9 +96,9 @@ const active = computed(() => props.options.findIndex((option) => option.value =
 }
 @media (max-width: 620px) {
   .spectrum-switch button {
-    padding-inline: 9px;
+    padding-inline: 10px;
     font-size: 11px;
-    min-height: 32px;
+    min-height: 36px;
   }
 }
 </style>

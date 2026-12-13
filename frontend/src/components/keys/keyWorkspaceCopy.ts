@@ -9,5 +9,5 @@ const copy = {
 
 export function useKeyWorkspaceCopy() {
   const { locale } = useI18n()
-  return computed(() => /^zh/i.test(locale?.value || '') ? (/^zh[-_]CN$/i.test(locale?.value || '') ? copy.cn : copy.hk) : copy.en)
+  return computed(() => /^zh/i.test(locale?.value || '') ? (/Hant|HK|TW/i.test(locale?.value || '') ? copy.hk : copy.cn) : copy.en)
 }

@@ -40,9 +40,9 @@
         </SpectrumPane>
       </div>
       <div class="po-lower">
-        <div v-if="$slots.recent" class="po-recent"><slot name="recent" /></div>
+        <div v-if="$slots.recent" class="po-recent po-panel" data-companion-ledge><slot name="recent" /></div>
         <a v-else class="po-link po-records" :href="recordsHref">{{ copy.records }} <Icon name="arrowRight" size="xs" /></a>
-        <section class="po-quotas" :aria-label="copy.quotas">
+        <section class="po-quotas po-panel" data-companion-ledge :aria-label="copy.quotas">
           <header class="po-quota-head">
             <h2>{{ copy.quotas }}</h2>
             <select v-model="quotaWindow" class="po-quota-window" :aria-label="copy.period">
@@ -70,7 +70,7 @@
           <a class="po-link" :href="keysHref">{{ copy.keys }} <Icon name="arrowRight" size="xs" /></a>
         </section>
       </div>
-      <section class="po-activity" :aria-label="copy.activity" data-testid="studio-bento-chassis">
+      <section class="po-activity po-panel" data-companion-ledge :aria-label="copy.activity" data-testid="studio-bento-chassis">
             <div class="ag-v2-bento-heat-zone">
               <header class="ag-v2-bento-head"><h2>{{ copy.activity }}</h2>
                 <div class="ag-v2-seg-ctrl po-switch" role="group" :aria-label="copy.range">
@@ -303,11 +303,20 @@ const metrics = computed(() => {
 .po-lower, .po-activity {
   display: grid;
   grid-template-columns: minmax(0, 1.88fr) minmax(260px, 1fr);
-  gap: clamp(32px, 6cqi, 78px);
-  margin: 30px 2px 0;
+  gap: clamp(24px, 3.5cqi, 48px);
+  margin: 24px 0 0;
 }
 .po-lower > *, .po-activity > * { min-width: 0; }
-.po-activity { align-items: center; border-top: 1px solid var(--console-line); padding-top: 24px; }
+.po-panel {
+  border: 1px solid var(--console-line);
+  border-radius: var(--console-radius, 12px);
+  background: var(--console-panel);
+  padding: clamp(18px, 2.2vw, 24px);
+}
+.po-activity { align-items: center; }
+@media (min-width: 900px) {
+  .po-lower, .po-activity { gap: 48px; margin-top: 44px; }
+}
 .po-activity .ag-v2-bento-heat-zone, .po-activity .ag-v2-bento-scale-zone { padding: 0; border: 0; }
 .po-quota-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 44px; margin-bottom: 5px; }
 .po-quota-window { min-width: 64px; max-width: 100%; min-height: 32px; border: 0; padding: 2px; color: var(--secondary-foreground); background: transparent; font: 500 12px var(--po-sans); cursor: pointer; }
@@ -332,6 +341,17 @@ const metrics = computed(() => {
 .po-notice, .po-retry, .po-meta { color: var(--muted-foreground); font-size: 12px; }
 .po-notice { min-height: 50px; padding-block: 8px; }
 .po-keys-loading { min-height: calc(3 * (1.5 * 13px + 23px + 11px + 4px)); }
+.po-notice button, .po-retry button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding-inline: 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
 .po-notice button, .po-retry button, .po-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .po-link { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; color: var(--secondary-foreground); width: fit-content; text-decoration: none; font: 500 12px/1.4 var(--po-sans); }
 .po-meta, .po-meta button { display: flex; align-items: center; gap: 6px; }
@@ -388,7 +408,7 @@ const metrics = computed(() => {
   border-radius: 4px;
   background: color-mix(in srgb, var(--console-text) 10%, transparent);
 }
-.po-metrics i { font-style: normal; font-size: .65em; vertical-align: 13%; margin-inline-end: 4px; color: var(--secondary-foreground); }
+.po-metrics i { font-style: normal; font-size: .58em; vertical-align: 16%; margin-inline-end: 2px; color: var(--secondary-foreground); }
 .po-retry { padding: 0 var(--po-inset) 12px; }
 .po-spending-head, .po-spending-head a { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 .po-spending-head { justify-content: space-between; padding-inline: var(--po-inset); }
@@ -417,7 +437,9 @@ const metrics = computed(() => {
   .po-lower, .po-activity { gap: 32px; grid-template-columns: minmax(0, 1.7fr) minmax(240px, 1fr); }
 }
 @container overview (max-width: 790px) {
-  .po-lower, .po-activity { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 21px; }
+  .po-lower, .po-activity { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+  .po-panel { padding: 16px; }
+  .po-home .ag-v2-seg-btn, .po-quota-window, .po-meta button, .po-link { min-height: 36px; }
   .po-home .ag-v2-greeting-row { gap: 10px; min-height: 40px; }
   .po-home .ag-v2-greeting-row h1 { font-size: 28px; }
   .po-home h2 { font-size: 16px; }

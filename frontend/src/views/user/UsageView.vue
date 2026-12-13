@@ -121,7 +121,7 @@
       </details>
       </component>
 
-      <details v-if="prismAnalysis && usageStats" class="usage-prism-groups" :open="prismDetailsOpen" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
+      <details v-if="prismAnalysis && usageStats" class="usage-prism-groups" :open="prismDetailsOpen" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}<Icon name="chevronDown" size="xs" aria-hidden="true" /></summary>
         <template v-if="prismDetailsOpen"><UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
           <p v-if="analyticsErrors.has('groups')" class="usage-chart-status" role="alert">
             {{ groupStats?.length ? consoleUiMessages(locale || 'en').refreshFailed : t('admin.groups.failedToLoad') }} <button type="button" @click="retryAnalytics('groups')">{{ t('common.retry') }}</button>
@@ -152,6 +152,7 @@
       </div>
 
       <template v-if="usageView === 'records' && activeTab === 'usage'">
+        <div class="usage-records-surface" data-companion-ledge>
         <UsageTable
           :toolbar-target="sortToolbarTarget"
           flat
@@ -182,6 +183,7 @@
             <span class="usage-billed-amount">{{ usageCharge(row.actual_cost) }}</span>
           </template>
         </UsageTable>
+        </div>
         <UsageReceiptDialog :key="route?.fullPath" ref="receipt" :details-link="receiptDetails" />
 
         <InfiniteListSentinel
@@ -193,9 +195,9 @@
         />
       </template>
 
+      <div v-else-if="usageView === 'records' && activeTab === 'errors' && errorViewEnabled" class="usage-records-surface" data-companion-ledge>
       <UserErrorRequestsTable
         :toolbar-target="sortToolbarTarget"
-        v-else-if="usageView === 'records' && activeTab === 'errors' && errorViewEnabled"
         :rows="errorRows"
         :loading="errorLoading"
         :loading-more="errorsLoadingMore || errorsRefreshing"
@@ -212,6 +214,7 @@
         @retry="retryErrors"
         @ipGeoBatchFailed="handleIpGeoBatchFailed"
       />
+      </div>
       <UsageApiGuide v-if="activeTab === 'api'" />
     </div>
     <ExportProgressDialog
@@ -1308,20 +1311,32 @@ onUnmounted(() => {
   color: var(--console-muted) !important;
 }
 .usage-prism :deep([data-column-key='latency'] > .grid) {
-  grid-template-columns: 4px minmax(0, 1fr) max-content;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  grid-template-columns: 4px max-content max-content;
+  white-space: nowrap;
 }
+.usage-prism :deep([data-column-key='latency'] .col-start-2),
 .usage-prism :deep([data-column-key='latency'] .col-start-3) { white-space: nowrap; }
 @media (pointer: coarse) { .usage-receipt-action { min-height: 44px; } }
 .usage-classic-top { display:contents; }
 .usage-prism { min-width:0; }
-.usage-prism .usage-filters { margin:0 0 12px; padding:0; }
-.usage-prism .usage-filters summary,.usage-prism-groups summary,.usage-prism-link { display:inline-flex;align-items:center;gap:7px;min-height:38px;background:transparent;color:var(--console-muted);border:0;cursor:pointer;font:550 13px/1.35 var(--console-font); }
-.usage-prism .usage-filters summary::-webkit-details-marker { display:none; }
+.usage-prism .usage-filters { margin:0 0 22px; padding:0; }
+.usage-prism .usage-filters summary,.usage-prism-groups summary,.usage-prism-link { display:inline-flex;align-items:center;gap:7px;min-height:38px;background:transparent;color:var(--console-muted);border:0;cursor:pointer;font:550 13px/1.35 var(--console-font);transition:color 150ms ease,border-color 150ms ease,background-color 150ms ease; }
+.usage-prism .usage-filters summary:hover,.usage-prism-groups summary:hover { color:var(--console-text); }
+.usage-prism .usage-filters summary::-webkit-details-marker,.usage-prism-groups summary::-webkit-details-marker { display:none; }
 .usage-prism .usage-filters summary small { max-width:44vw;color:var(--console-accent-ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
-.usage-prism .usage-filters[open] > summary svg:last-child { transform:rotate(180deg); }
-.usage-prism .usage-filter-controls { padding:12px 14px;margin:7px 0 14px;border:1px solid var(--console-line);border-radius:9px;background:var(--console-panel-solid); }
+.usage-prism .usage-filters summary svg,.usage-prism-groups summary svg { transition:transform 180ms ease; }
+.usage-prism .usage-filters[open] > summary svg:last-child,.usage-prism-groups[open] > summary svg:last-child { transform:rotate(180deg); }
+.usage-prism .usage-prism-link { padding:6px 12px;border:1px solid var(--console-line);border-radius:9px;background:var(--console-panel-solid);color:var(--console-text);box-shadow:var(--prism-bevel); }
+.usage-prism .usage-prism-link:hover { border-color:var(--console-accent-ink);background:var(--console-selected); }
+.usage-prism .usage-filter-controls { padding:12px 14px;margin:7px 0 14px;border:1px solid var(--console-line);border-radius:9px;background:var(--console-panel-solid);box-shadow:var(--prism-bevel); }
+.usage-prism .usage-records-surface { min-width:0;border:1px solid var(--console-line);border-radius:var(--console-radius, 12px);background:var(--console-panel-solid);box-shadow:var(--prism-bevel);overflow:hidden; }
+@media (max-width: 760px) {
+  .usage-prism .usage-records-surface { border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible; }
+  .usage-prism :deep(.table-record) { border:1px solid var(--console-line);border-radius:var(--console-radius, 12px);background:var(--console-panel-solid);box-shadow:var(--prism-bevel); }
+  .usage-prism :is(.usage-filters summary,.usage-prism-groups summary,.usage-prism-link),
+  .usage-prism :deep(.usage-receipt-action),
+  .usage-prism :deep(.usage-records-surface button) { min-height:36px; }
+}
 .usage-prism .usage-top-heading { display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;justify-content:space-between; }
 .usage-prism .usage-top-heading h1 { color:var(--console-text); }
 .usage-prism .usage-prism-groups { margin-top: 12px; }

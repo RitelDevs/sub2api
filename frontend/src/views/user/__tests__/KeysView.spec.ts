@@ -1047,6 +1047,72 @@ describe('user KeysView column settings', () => {
     expect(updateKey).toHaveBeenNthCalledWith(2, key.id, { name: 'New name' })
   })
 
+  it('keeps a committed rename when clearing a search has started an older list request', async () => {
+    const wrapper = await mountView()
+    const table = wrapper.getComponent({ name: 'DataTable' })
+    const input = wrapper.getComponent({ name: 'SearchInput' })
+    input.vm.$emit('update:modelValue', 'test-key')
+    input.vm.$emit('search', 'test-key')
+    await flushPromises()
+    const saving = deferred<ApiKey>()
+    updateKey.mockReturnValueOnce(saving.promise)
+    const rename = table.props('rename')(table.props('data')[0], 'Renamed')
+    const stale = deferred<unknown>()
+    listKeys.mockReturnValueOnce(stale.promise)
+    input.vm.$emit('update:modelValue', '')
+    input.vm.$emit('search', '')
+    await flushPromises()
+    const saved = { ...createApiKey(), name: 'Renamed' }
+    setKeys(saved)
+    saving.resolve(saved)
+    await rename
+    stale.resolve({ items: [createApiKey()], total: 1, pages: 1 })
+    await flushPromises()
+    expect(table.props('data')).toEqual([saved])
+  })
+
+  it('reconciles a renamed key against the current server search and drops obsolete selections', async () => {
+    const wrapper = await mountView()
+    const table = wrapper.getComponent({ name: 'DataTable' })
+    const input = wrapper.getComponent({ name: 'SearchInput' })
+    input.vm.$emit('update:modelValue', 'test-key')
+    input.vm.$emit('search', 'test-key')
+    await flushPromises()
+    table.vm.$emit('update:selectedKeys', [1])
+    updateKey.mockResolvedValueOnce({ ...createApiKey(), name: 'Renamed' })
+    setKeys()
+    expect(await table.props('rename')(table.props('data')[0], 'Renamed')).toBe(true)
+    await flushPromises()
+    expect(listKeys).toHaveBeenCalledTimes(3)
+    expect(listKeys.mock.lastCall?.[2].search).toBe('test-key')
+    expect(table.props('data')).toEqual([])
+    expect(table.props('selectedKeys')).toEqual([])
+  })
+
+  it.each([1, 2])('keeps the new draft for key %s when an earlier form finishes saving', async id => {
+    const first = { ...createApiKey(), group_id: 42 }
+    const second = { ...first, id: 2, name: 'Second' }
+    setKeys(first, second)
+    const saved = deferred<ApiKey>()
+    updateKey.mockReturnValueOnce(saved.promise)
+    const wrapper = await mountView()
+    const edit = (key: number) => wrapper.findAll('.keys-row-actions button[title="common.edit"]')[key - 1].trigger('click')
+    await edit(1)
+    await wrapper.get('[data-testid="key-form-name"]').setValue('First saved')
+    await wrapper.get('#key-form').trigger('submit')
+    await wrapper.get('[data-test="close-dialog"]').trigger('click')
+    await edit(id)
+    await wrapper.get('[data-testid="key-form-name"]').setValue('Unsaved draft')
+    const updated = { ...first, name: 'First saved' }
+    setKeys(updated, second)
+    saved.resolve(updated)
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('data')[0].name).toBe('First saved')
+    expect((wrapper.get('[data-testid="key-form-name"]').element as HTMLInputElement).value).toBe('Unsaved draft')
+    expect(wrapper.get('[data-testid="key-form-submit"]').attributes('disabled')).toBeUndefined()
+    expect(updateKey).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['quota_exhausted', 'expired'] as const)('preserves the %s status without exposing it as an ordinary enable action', async state => {
     setKeys({ ...createApiKey(), status: state })
     const wrapper = await mountView()
@@ -1131,6 +1197,22 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it('blocks bulk editing the previous selection while a different search is pending', async () => {
+    const wrapper = await mountView()
+    wrapper.getComponent({ name: 'DataTable' }).vm.$emit('update:selectedKeys', [1])
+    const input = wrapper.getComponent({ name: 'SearchInput' })
+    input.vm.$emit('update:modelValue', 'other')
+    await nextTick()
+    const button = wrapper.get('[data-test="bulk-edit-keys"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(wrapper.getComponent({ name: 'BulkEditKeysModal' }).props('show')).toBe(false)
+    input.vm.$emit('update:modelValue', '')
+    await nextTick()
+    expect(button.attributes('disabled')).toBeUndefined()
+    expect(listKeys).toHaveBeenCalledOnce()
+  })
+
   it('removes successful keys from the selection and refreshes the table', async () => {
     listKeys.mockResolvedValue({
       items: [createApiKey(), { ...createApiKey(), id: 2, name: 'Second' }],
@@ -1158,6 +1240,34 @@ describe('user KeysView column settings', () => {
     await flushPromises()
     expect(table.props('selectedKeys')).toEqual([])
     wrapper.unmount()
+  })
+
+  it.each(['open', 'invalidated'])('removes a confirmed deletion from actions, selection and polling when the refresh fails (dialog %s)', async (dialogState) => {
+    const other = { ...createApiKey(), id: 2, name: 'Other' }
+    setKeys(createApiKey(), other)
+    const wrapper = await mountView()
+    const table = wrapper.getComponent({ name: 'DataTable' })
+    table.vm.$emit('update:selectedKeys', [1, 2])
+    const reload = deferred<unknown>()
+    listKeys.mockReturnValueOnce(reload.promise)
+    const deletion = deferred<{ message: string }>()
+    vi.mocked(keysAPI.delete).mockReturnValueOnce(deletion.promise)
+    await wrapper.get('.keys-row-actions button[title="common.delete"]').trigger('click')
+    const dialog = wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(dialog => dialog.props('show'))!
+    dialog.vm.$emit('confirm')
+    expect(keysAPI.delete).toHaveBeenCalledWith(1)
+    // A same-page change to route.fullPath cancels the dialog while leaving the table mounted.
+    if (dialogState === 'invalidated') dialog.vm.$emit('cancel')
+    deletion.resolve({ message: 'Deleted' })
+    await flushPromises()
+    expect(showSuccess).toHaveBeenCalledTimes(dialogState === 'open' ? 1 : 0)
+    expect(table.props('selectedKeys')).toEqual([2])
+    expect(wrapper.findAll('[data-testid="connect-key-row"]')).toHaveLength(1)
+    reload.reject(new Error('Refresh interrupted'))
+    await flushPromises()
+    expect(table.props('data')).toEqual([other])
+    expect(wrapper.getComponent({ name: 'BulkEditKeysModal' }).props('selectedKeys')).toEqual([other])
+    expect(getConcurrency.mock.lastCall?.[0]).toEqual([2])
   })
 
   it('promotes a detail field to the main row and persists placement without removing data', async () => {

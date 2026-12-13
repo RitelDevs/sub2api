@@ -45,6 +45,8 @@
   margin: 0;
   font: 600 30px / 1.22 var(--ag-v2-font-sans, var(--console-font));
 }
+.pa-refresh { animation: pa-reveal .15s .25s backwards; }
+@keyframes pa-reveal { from { opacity: 0; } }
 .pa-period {
   gap: 7px;
   margin: 9px 0 0;

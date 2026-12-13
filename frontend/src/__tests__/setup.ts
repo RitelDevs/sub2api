@@ -77,6 +77,7 @@ if (typeof window !== 'undefined') {
     observe = vi.fn()
     disconnect = vi.fn()
     unobserve = vi.fn()
+    takeRecords = () => []
   }
 
   globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver

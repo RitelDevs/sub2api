@@ -102,7 +102,7 @@
             </span>
             <button
               class="btn btn-primary btn-sm"
-              :disabled="loading"
+              :disabled="loading || filterSearch !== appliedSearch"
               data-test="bulk-edit-keys"
               @click="showBulkEditModal = true"
             >
@@ -1231,7 +1231,14 @@ const renameKey = async (key: ApiKey, value: string): Promise<boolean> => {
   setKeyBusy(key.id, true)
   try {
     const saved = await keysAPI.update(key.id, { name })
-    apiKeys.value = apiKeys.value.map(item => item.id === key.id ? { ...item, ...saved } : item)
+    if (disposed) return true
+    if (appliedSearch || loading.value) {
+      // The server matches both the key and its name. Recheck membership before offering actions.
+      void resetApiKeys()
+    } else {
+      apiKeys.value = apiKeys.value.map(item => item.id === key.id ? { ...item, ...saved } : item)
+      if (sortState.value.sort_by === 'name' || refreshing.value || loadingMore.value) void loadApiKeys()
+    }
     appStore.showSuccess(t('keys.keyUpdatedSuccess'))
     return true
   } catch {
@@ -2094,6 +2101,7 @@ const confirmDelete = (key: ApiKey) => {
 }
 
 const handleSubmit = async () => {
+  if (submitting.value) return
   if (concurrencyLimitError.value) {
     appStore.showError(concurrencyLimitError.value)
     return
@@ -2148,8 +2156,10 @@ const handleSubmit = async () => {
     rate_limit_7d: formData.value.rate_limit_7d && formData.value.rate_limit_7d > 0 ? formData.value.rate_limit_7d : 0,
   } : { rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 }
 
+  const submittedForm = formData.value
   submitting.value = true
   try {
+    let created: ApiKey | undefined
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
@@ -2171,10 +2181,9 @@ const handleSubmit = async () => {
         updates.force_openai_fast = formData.value.force_openai_fast
       }
       await keysAPI.update(selectedKey.value.id, updates)
-      appStore.showSuccess(t('keys.keyUpdatedSuccess'))
     } else {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
-      const createdKey = await keysAPI.create(
+      created = await keysAPI.create(
         formData.value.name,
         formData.value.group_id,
         customKey,
@@ -2187,16 +2196,15 @@ const handleSubmit = async () => {
         multiGroupEnabled.value ? selectedFormGroupIDs() : undefined,
         canForceOpenAIFast.value && formData.value.force_openai_fast ? true : undefined
       )
-      // Use only the returned persisted object; keep its real group capability metadata.
-      connectionKey.value = { ...createdKey, group: createdKey.group || groups.value.find((group) => group.id === createdKey.group_id) || undefined }
-      appStore.showSuccess(t('keys.keyCreatedSuccess'))
-
     }
-    const created = !showEditModal.value ? connectionKey.value : null
+    if (disposed) return
+    void loadApiKeys()
+    if (submittedForm !== formData.value) return
+    appStore.showSuccess(t(created ? 'keys.keyCreatedSuccess' : 'keys.keyUpdatedSuccess'))
     closeModals()
-    if (created) openConnection(created)
-    loadApiKeys()
+    if (created) openConnection({ ...created, group: created.group ?? groups.value.find(group => group.id === created.group_id) })
   } catch (error: any) {
+    if (disposed || submittedForm !== formData.value) return
     const errorMsg = error.response?.data?.detail || t('keys.failedToSave')
     appStore.showError(errorMsg)
   } finally {
@@ -2213,15 +2221,19 @@ function handleDelete() {
   return handleDeleteAction.run(async (isCurrent) => {
     const targetId = selectedKey.value?.id
     if (targetId == null) return
-
-    if (!selectedKey.value) return
+    const ownerId = authStore.user?.id
 
     try {
       await keysAPI.delete(targetId)
+      if (disposed || ownerId !== authStore.user?.id) return
+      // The dialog may have closed on navigation while this same table stayed mounted.
+      apiKeys.value = apiKeys.value.filter(key => key.id !== targetId)
+      handleSelectionChange(selectedIds.value)
+      delete usageStats.value[targetId]
+      void loadApiKeys()
       if (!isCurrent()) return
       appStore.showSuccess(t('keys.keyDeletedSuccess'))
       showDeleteDialog.value = false
-      loadApiKeys()
     } catch (error: any) {
       if (!isCurrent()) return
       // 优先使用后端返回的错误消息，提供更具体的错误信息给用户

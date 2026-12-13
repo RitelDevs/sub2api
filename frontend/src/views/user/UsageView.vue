@@ -2,7 +2,7 @@
   <AppLayout :show-page-title="false" :appearance="isPrism ? 'prism' : undefined" :wide="isPrism">
     <div class="open-page" :class="{ 'usage-records': usageView === 'records', 'usage-prism': isPrism }">
       <component :is="prismAnalysis ? PrismAnalytics : 'div'" v-bind="prismAnalysis ? analyticsProps : {}" :class="{ 'usage-classic-top': !prismAnalysis }"
-        @range="choosePreset" @records="openPrismRecords" @retry="retryAnalytics">
+        @range="choosePreset" @records="openPrismRecords" @retry="retryAnalytics" @update:metric="prismMetric = $event">
       <header v-if="!prismAnalysis" class="usage-top-heading"><AppHeading variant="page" as="h1">{{ consoleCopy[usageView] }}</AppHeading>
         <button v-if="isPrism" type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
       </header>
@@ -277,7 +277,7 @@ import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleRe
 import { useUsageSections } from '@/composables/useUsageSections'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
-import { prismUsageText, usageMetrics, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
+import { prismUsageText, usageMetrics, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsageMetric, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
 import { useI18n } from 'vue-i18n'
 import { routeLocationKey, routerKey } from 'vue-router'
@@ -343,6 +343,7 @@ const usageView = ref<'analysis' | 'records'>('records')
 const consoleCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').userUsage)
 const prismText = computed(() => prismUsageText(locale?.value ?? 'en'))
 const prismAnalysis = computed(() => isPrism.value && usageView.value === 'analysis')
+const prismMetric = ref<PrismUsageMetric>('total_tokens')
 const prismDetailsOpen = ref(false)
 const appStore = useAppStore()
 const supportEnabled = computed(() => !authStore.isAdmin && !authStore.isObserver && resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.supportTickets))
@@ -515,7 +516,7 @@ const groupOptions = computed<SelectOption[]>(() => [
   ...(groups.value ?? []).map((group) => ({ value: group.id, label: group.name })),
 ])
 const modelOptions = computed<SelectOption[]>(() => {
-  const names = new Set(modelOptionValues.value ?? requestedModelStats.value.map(row => row.model))
+  const names = new Set(modelOptionValues.value ?? (usageView.value === 'analysis' ? requestedModelStats.value.map(row => row.model) : []))
   if (filters.value.model) names.add(filters.value.model)
   return [
     { value: null, label: t('admin.usage.allModels') },
@@ -544,7 +545,7 @@ const analyticsProps = computed(() => {
   const sections: PrismAnalyticsSections = { stats: state('stats'), trend: state('trend'), models: state('models') }
   return {trend:trendData.value, models:requestedModelStats.value, stats:usageStats.value,
     start:startDate.value, end:endDate.value, preset:selectedPreset.value, granularity:granularity.value, sections,
-    timezone: viewerTimezone.value,
+    timezone: viewerTimezone.value, metric: prismMetric.value,
     canReadDate:(date:string) => !!recordRangeForBucket.value(date)}
 })
 
@@ -583,14 +584,6 @@ const displayUsageLogs = computed(() => selectedRequest.value && !usageLogs.valu
 // An empty table already announces the failure next to its retry button.
 watch(logsError, error => { if (error && displayUsageLogs.value.length) appStore.showError(t('usage.failedToLoad')) })
 
-function cancelAnalytics() {
-  cancelSections()
-  usageStats.value = null
-  requestedModelStats.value = []
-  trendData.value = []
-  groupStats.value = undefined
-}
-
 const loadStats = () => {
   // Historical reads share the initiating HTTP request across tabs. Pin live
   // reads to bypass even when the minute boundary passes during transit.
@@ -620,7 +613,6 @@ watch([
   () => filters.value.billing_type, () => filters.value.billing_mode,
 ], () => {
   modelOptionValues.value = undefined
-  requestedModelStats.value = []
 }, { flush: 'sync' })
 
 const loadModelStats = () => {
@@ -668,11 +660,21 @@ function retryAnalytics(section?: AnalyticsSection) {
   }
 }
 
-function loadUsageAnalytics(keepReadings = false) {
-  if (!keepReadings) cancelAnalytics()
+let analysisScope: string | undefined
+function loadUsageAnalytics() {
+  cancelSections()
   if (usageView.value === 'records') {
     if (!isPrism.value) loadRecordModels()
     return
+  }
+  // A drill-down reuses this view. Keep just the last analysis while the same query refreshes.
+  const scope = readScope()
+  if (scope !== analysisScope) {
+    analysisScope = scope
+    usageStats.value = null
+    requestedModelStats.value = []
+    trendData.value = []
+    groupStats.value = undefined
   }
   void loadModelStats()
   void loadStats()
@@ -701,6 +703,7 @@ function setFilter<T extends object, K extends keyof T>(target: T, key: K, value
 const onGranularityChange = (value: 'day' | 'hour') => {
   if (value === granularity.value) return
   granularity.value = value
+  analysisScope = readScope()
   trendData.value = []
   if (!isPrism.value) groupStats.value = undefined
   syncLocation()
@@ -754,7 +757,7 @@ function refreshData(source: 'manual' | ConsoleResume) {
     modelOptionValues.value = undefined
     void refreshLogs()
   }
-  loadUsageAnalytics(usageView.value === 'analysis' && !rangeChanged)
+  loadUsageAnalytics()
 }
 
 let midnightTimer: ReturnType<typeof setTimeout> | undefined
@@ -1146,7 +1149,7 @@ const switchToApi = () => {
 
 // The router reuses this component when switching between analysis and records.
 watch([usageView, activeTab], () => {
-  if (activeTab.value !== 'usage') cancelAnalytics()
+  if (activeTab.value !== 'usage') cancelSections()
   if (usageView.value !== 'records' || activeTab.value !== 'usage') {
     clearRequestDetail()
     clearLogs()
@@ -1258,7 +1261,7 @@ const switchToUsage = () => {
   reloadCurrentData()
 }
 // History can change a rolling preset without changing the dates it resolves to.
-const readScope = () => JSON.stringify([viewerTimezone.value, currentQuery()])
+const readScope = () => JSON.stringify([authStore.user?.id, authStore.sessionIdentity, isPrism.value, viewerTimezone.value, currentQuery()])
 // Resolve the initial view before rendering, then follow navigation and preference changes.
 watch([() => route?.query, isPrism], ([query, prism], [previous, previousPrism]) => {
   const ownChange = prism === previousPrism && JSON.stringify(query ?? {}) === pendingQuery

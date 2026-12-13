@@ -2,7 +2,12 @@
   <section class="prism-analytics" :aria-labelledby="`${uid}-title`">
     <header class="pa-header">
       <div>
-        <h1 :id="`${uid}-title`">{{ text.title }}</h1>
+        <div class="relative flex w-fit items-center pe-6">
+          <h1 :id="`${uid}-title`">{{ text.title }}</h1>
+          <div v-if="refreshing" class="pa-refresh absolute end-0 flex" :title="text.loading">
+            <LoadingSpinner size="sm" color="secondary" />
+          </div>
+        </div>
         <p class="pa-period"><Icon name="calendar" size="xs" />{{ rangeText }}</p>
       </div>
       <div class="pa-toolbar">
@@ -231,6 +236,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { usageCharge } from '@/components/user/dashboard/overviewRequests'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
@@ -278,14 +284,19 @@ const { locale } = useI18n()
 const language = computed(() => locale?.value || 'en')
 const text = computed(() => prismUsageText(language.value))
 const refreshFailed = computed(() => consoleUiMessages(language.value).refreshFailed)
-const metric = ref<PrismUsageMetric>('total_tokens'),
-  selectedDate = ref(''),
+const metric = defineModel<PrismUsageMetric>('metric', { default: 'total_tokens' })
+const selectedDate = ref(''),
   allModels = ref(false)
 const showTable = ref(false)
 const chartInput = ref<HTMLInputElement>()
 const points = computed(() => timeLayout(props.trend, props.granularity))
 const status = (section: keyof PrismAnalyticsSections) =>
   props.sections?.[section] ?? (props.loading ? 'loading' : props.failed ? 'error' : 'ready')
+const refreshing = computed(() =>
+  (props.stats && status('stats') === 'loading') ||
+  (props.trend.length > 0 && status('trend') === 'loading') ||
+  (props.models.length > 0 && status('models') === 'loading')
+)
 const peak = computed(() => points.value.reduce((max, p) => Math.max(max, p.row[metric.value]), 0))
 const ceiling = computed(() => chartCeiling(peak.value, metric.value))
 const ticks = computed(() => {

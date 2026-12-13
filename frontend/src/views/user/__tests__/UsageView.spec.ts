@@ -1522,6 +1522,71 @@ describe('user UsageView', () => {
     }
   })
 
+  it.each(['.pa-records', '.pa-ranking button', '.pa-readout button'])('keeps the matching analysis while revalidating after a drill-down from %s', async selector => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?appearance=prism&view=analysis&start_date=2026-03-01&end_date=2026-03-08&api_key_id=2')
+    const point = { date: '2026-03-08', requests: 1, total_tokens: 30, actual_cost: 0.08 }
+    getDashboardSnapshotV2.mockResolvedValue({ trend: [point] })
+    const wrapper = mountUsageView(router)
+    const cost = '.pa-metrics [data-metric="actual_cost"]'
+    try {
+      await flushPromises()
+      await wrapper.get(cost).trigger('click')
+      if (selector === '.pa-records') {
+        wrapper.findAllComponents(Select)[0].vm.$emit('update:modelValue', null)
+        await flushPromises()
+      }
+      await wrapper.get(selector).trigger('click')
+      await flushPromises()
+      expect(wrapper.getComponent(UsageTable).props('data')).toEqual([usageLog])
+      const refresh = pendingPage<unknown>()
+      const requests = [getStats, getDashboardModels, getDashboardSnapshotV2]
+      for (const request of requests) request.mockClear().mockReturnValueOnce(refresh.promise)
+      router.back()
+      await flushPromises()
+      expect(wrapper.get('.pa-metrics').attributes('aria-busy')).toBe('true')
+      expect(wrapper.get(`${cost} strong`).text()).toBe('$0.08')
+      expect(wrapper.find('.pa-header [role="status"]').exists()).toBe(true)
+      expect(wrapper.get(cost).attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('.pa-readout b').text()).toContain('$0.08')
+      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
+      refresh.reject(new Error('temporary outage'))
+      await flushPromises()
+      expect(wrapper.find('.pa-header [role="status"]').exists()).toBe(false)
+      const alerts = wrapper.findAll('[role="alert"]')
+      expect(alerts).toHaveLength(3)
+      for (const alert of alerts) expect(alert.text()).toContain(consoleUiMessages('en').refreshFailed)
+      getStats.mockResolvedValueOnce({ total_actual_cost: 0, total_requests: 0, total_tokens: 0 })
+      await wrapper.get('.pa-metrics + [role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.get(`${cost} strong`).text()).toBe('$0.00')
+      expect(requests.map(request => request.mock.calls.length)).toEqual([2, 1, 1])
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps drill-down data out of unrelated record filters and analysis results', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    const range = 'appearance=prism&start_date=2026-03-01&end_date=2026-03-08'
+    await router.push(`/usage?${range}&view=analysis&api_key_id=2`)
+    const wrapper = mountUsageView(router)
+    const pending = pendingPage<unknown>()
+    try {
+      await flushPromises()
+      await router.push(`/usage?${range}&view=records&api_key_id=1`)
+      await flushPromises()
+      expect(wrapper.findAllComponents(Select)[1].props('options')).toEqual([{ label: 'All models', value: null }])
+      for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2]) request.mockReturnValueOnce(pending.promise)
+      await wrapper.get('.usage-prism-link').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('—')
+      expect(wrapper.find('.pa-ranking').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      pending.resolve({})
+    }
+  })
+
   it('stops pending Spectrum records and analytics when switching views in the same component', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
     await router.push('/usage?appearance=prism&view=records')

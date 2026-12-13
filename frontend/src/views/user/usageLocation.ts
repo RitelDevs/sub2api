@@ -46,7 +46,7 @@ export function usageLocationQuery(state: ReturnType<typeof parseUsageLocation>)
     view: state.view, tab: state.tab, usage_id: state.usageId, start_date: state.start, end_date: state.end,
     page: state.page, page_size: state.pageSize, granularity: state.granularity,
     sort_by: state.sortBy, sort_order: state.sortOrder,
-    api_key_id: state.filters.api_key_id, model: state.filters.model,
+    api_key_id: state.filters.api_key_id ?? undefined, model: state.filters.model ?? undefined,
   }
   if (state.tab === 'errors') {
     if (state.category) q.category = state.category

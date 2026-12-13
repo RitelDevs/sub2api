@@ -41,6 +41,7 @@ describe('Select keyboard focus', () => {
     await open(false)
     await press('Escape')
     expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.emitted('close')).toHaveLength(1)
     expect(document.activeElement).toBe(wrapper.get('button').element)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
@@ -67,6 +68,20 @@ describe('Select keyboard focus', () => {
     ] })
     await press('Enter')
     expect(wrapper.emitted('update:modelValue')).toEqual([['beta']])
+  })
+
+  it('keeps a hovered option and manual scroll position while more results arrive', async () => {
+    await open(true)
+    const menu = document.querySelector<HTMLElement>('.select-options')!
+    menu.children[2].dispatchEvent(new MouseEvent('mouseenter'))
+    menu.scrollTop = 100
+    await wrapper.setProps({ options: [...wrapper.props('options'), { value: 'new', label: 'New' }] })
+    await nextTick()
+    expect(menu.scrollTop).toBe(100)
+    expect(menu.querySelector('.select-option-focused')?.textContent).toBe('Beta')
+    await press('Enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['beta']])
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 })
 

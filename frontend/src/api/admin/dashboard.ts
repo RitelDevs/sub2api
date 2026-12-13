@@ -46,6 +46,7 @@ export async function getRealtimeMetrics(): Promise<{
 
 export interface TrendParams {
   platform?: string
+  timezone?: string
   start_date?: string
   end_date?: string
   granularity?: 'day' | 'hour'

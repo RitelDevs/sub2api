@@ -28,7 +28,8 @@
             <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ keyFilterLabel }}</label>
             <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="keyFilterLabel" :model-value="filters.api_key_id"
               :placeholder="keyLabel || apiKeyOptions[0].label" :options="apiKeyOptions" :loading="keysLoading" searchable
-              @open="keyDirectory.loadMore" @update:model-value="setFilter(filters, 'api_key_id', $event)" />
+              @open="keyDirectory.loadMore" @close="isPrism && keyDirectory.cancel()"
+              @update:model-value="setFilter(filters, 'api_key_id', $event)" />
           </div>
           <template v-if="activeTab === 'errors'">
             <div class="usage-filter-field">
@@ -529,7 +530,7 @@ const prismScope = computed(() => [
 const recordRangeForBucket = computed(() => {
   const context = {
     window: { start: startDate.value, end: endDate.value, now: Date.now() }, granularity: granularity.value,
-    serverTimezone: appStore.cachedPublicSettings?.server_timezone, serverUTCOffset: appStore.cachedPublicSettings?.server_utc_offset,
+    serverTimezone: viewerTimezone.value,
   }
   const ranges = new Map<string, ReturnType<typeof usageTrendRecordRange>>()
   return (date: string) => {
@@ -542,7 +543,7 @@ const analyticsProps = computed(() => {
   const sections: PrismAnalyticsSections = { stats: state('stats'), trend: state('trend'), models: state('models') }
   return {trend:trendData.value, models:requestedModelStats.value, stats:usageStats.value,
     start:startDate.value, end:endDate.value, preset:selectedPreset.value, granularity:granularity.value, sections,
-    timezone:appStore.cachedPublicSettings?.server_timezone ?? appStore.cachedPublicSettings?.server_utc_offset,
+    timezone: viewerTimezone.value,
     canReadDate:(date:string) => !!recordRangeForBucket.value(date)}
 })
 

@@ -76,15 +76,14 @@ export const usagePerMinute = (total: number | null | undefined, window: UsageRa
 /**
  * What the Token usage trend needs to turn one bucket's totals into per-minute
  * rates. The window and granularity are captured when the trend is requested,
- * like UsageRateWindow. The server zone is the current public setting: it may
- * arrive after the trend, and without it the rates are unknown.
+ * like UsageRateWindow. Bucket labels use the timezone of that same request.
  */
 export interface UsageTrendRateContext {
   /** start_date/end_date sent with the trend request, and when it was sent. */
   window: UsageRateWindow
   /** The granularity sent with the trend request ('hour' or 'day'). */
   granularity: string
-  /** IANA zone the backend formats bucket labels in (public settings server_timezone). */
+  /** IANA zone the backend used to group and label this particular response. */
   serverTimezone?: string | null
   /** That zone's UTC offset such as "+08:00", used when the name is not an IANA zone. */
   serverUTCOffset?: string | null

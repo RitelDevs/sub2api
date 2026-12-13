@@ -263,6 +263,7 @@ import { readOpsErrorReportLink } from './ops/utils/opsErrorReportLink'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { browserTimezone } from '@/utils/consoleDisplay'
 import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
 
 const props = withDefaults(defineProps<{ observerMode?: boolean }>(), { observerMode: false })
@@ -280,14 +281,15 @@ const pageCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').adminUs
 const tableToolbarTarget = ref<HTMLElement | null>(null)
 const usageStats = ref<AdminUsageStatsResponse | null>(null); const exporting = ref(false)
 const usageStatsWindow = ref<UsageRateWindow | null>(null)
-const trendData = ref<TrendDataPoint[]>([]); const trendRateRequest = ref<Pick<UsageTrendRateContext, 'window' | 'granularity'> | null>(null); const requestedModelStats = ref<ModelStat[]>([]); const upstreamModelStats = ref<ModelStat[]>([]); const mappingModelStats = ref<ModelStat[]>([]); const groupStats = ref<GroupStat[]>([]); const chartsLoading = ref(false); const modelStatsLoading = ref(false); const granularity = ref<'day' | 'hour'>('hour')
-// Bucket labels are in the server zone. Public settings can load after the trend,
-// so read them live; until then the tooltip shows the rates as unknown.
-const trendRateContext = computed<UsageTrendRateContext | null>(() => trendRateRequest.value && {
-  ...trendRateRequest.value,
-  serverTimezone: appStore.cachedPublicSettings?.server_timezone ?? null,
-  serverUTCOffset: appStore.cachedPublicSettings?.server_utc_offset ?? null,
-})
+const trendData = ref<TrendDataPoint[]>([])
+const trendRateContext = ref<UsageTrendRateContext | null>(null)
+const requestedModelStats = ref<ModelStat[]>([])
+const upstreamModelStats = ref<ModelStat[]>([])
+const mappingModelStats = ref<ModelStat[]>([])
+const groupStats = ref<GroupStat[]>([])
+const chartsLoading = ref(false)
+const modelStatsLoading = ref(false)
+const granularity = ref<'day' | 'hour'>('hour')
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
 const modelDistributionSource = ref<ModelDistributionSource>('requested')
 const loadedModelSources = reactive<Record<ModelDistributionSource, boolean>>({
@@ -499,7 +501,9 @@ const loadStats = async (force = false) => {
     })
     if (seq !== statsReqSeq) return
     usageStats.value = s
-    usageStatsWindow.value = rateWindow
+    usageStatsWindow.value = {
+      start: s.start_time ?? rateWindow.start, end: s.end_time ?? rateWindow.end, now: rateWindow.now,
+    }
     inboundEndpointStats.value = s.endpoints || []
     upstreamEndpointStats.value = s.upstream_endpoints || []
     endpointPathStats.value = s.endpoint_paths || []
@@ -590,13 +594,15 @@ const loadChartData = async () => {
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     const trendStart = filters.value.start_date || startDate.value
     const trendEnd = filters.value.end_date || endDate.value
-    // Pair the trend with the range, granularity and time it was requested for (tooltip RPM/TPM).
-    const rateRequest = { window: { start: trendStart, end: trendEnd, now: Date.now() }, granularity: granularity.value }
+    const timezone = filters.value.timezone || browserTimezone()
+    const requestedGranularity = granularity.value
+    const now = Date.now()
     const snapshot = await (props.observerMode ? observerUsageAPI.getSnapshotV2 : adminAPI.dashboard.getSnapshotV2)({
       ...breakdownFilters.value,
       start_date: trendStart,
       end_date: trendEnd,
-      granularity: granularity.value,
+      granularity: requestedGranularity,
+      timezone,
       user_id: filters.value.user_id,
       model: filters.value.model,
       api_key_id: filters.value.api_key_id,
@@ -616,7 +622,12 @@ const loadChartData = async () => {
     })
     if (seq !== chartReqSeq) return
     trendData.value = snapshot.trend || []
-    trendRateRequest.value = rateRequest
+    // Both endpoints return the resolved instants, including DST and explicit route timezones.
+    trendRateContext.value = {
+      window: { start: snapshot.start_time ?? trendStart, end: snapshot.end_time ?? trendEnd, now },
+      granularity: requestedGranularity,
+      serverTimezone: timezone,
+    }
     groupStats.value = snapshot.groups || []
   } catch (error) {
     if (seq !== chartReqSeq) return

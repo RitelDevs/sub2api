@@ -441,6 +441,52 @@ describe('user UsageView', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('opens the same local day as the chart even with a different server timezone', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&appearance=prism&granularity=day&start_date=2026-12-09&end_date=2026-12-11&api_key_id=2')
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    appStoreState.cachedPublicSettings.server_timezone = zone === 'Asia/Shanghai' ? 'UTC' : 'Asia/Shanghai'
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [{ date: '2026-12-10', requests: 1, total_tokens: 30, actual_cost: 0.08 }] })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(getDashboardSnapshotV2.mock.lastCall![0].timezone).toBe(zone)
+      expect(wrapper.get('.pa-trend .pa-section-title').text()).toContain(zone)
+      await wrapper.get('.pa-readout button').trigger('click')
+      await flushPromises()
+      expect(query).toHaveBeenCalledWith(expect.objectContaining({
+        api_key_id: 2, timezone: zone,
+        start_date: new Date(2026, 11, 10).toISOString(), end_date: new Date(2026, 11, 11).toISOString(),
+      }), signalConfig)
+    } finally { wrapper.unmount() }
+  })
+
+  it('stops paging a closed Spectrum key menu and resumes at the interrupted page', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&appearance=prism')
+    const tail = pendingPage<{ items: { id: number; name: string }[]; pages: number }>()
+    list.mockResolvedValueOnce({ items: [{ id: 1, name: 'First' }], pages: 2 }).mockReturnValueOnce(tail.promise)
+      .mockResolvedValueOnce({ items: [{ id: 2, name: 'Last' }], pages: 2 })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const panel = wrapper.get('details.usage-filters')
+      panel.element.setAttribute('open', '')
+      await panel.trigger('toggle')
+      const keys = wrapper.findAllComponents(Select)[0]
+      keys.vm.$emit('open')
+      await flushPromises()
+      keys.vm.$emit('close')
+      expect(list.mock.calls[1][3].signal.aborted).toBe(true)
+      keys.vm.$emit('open')
+      tail.reject(new Error('Late failure'))
+      await flushPromises()
+      expect(list.mock.calls.map(([page]) => page)).toEqual([1, 2, 2])
+      expect(keys.props('options').map((key: SelectOption) => key.value)).toEqual([null, 1, 2])
+      expect(panel.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
   it('keeps completed key pages selectable through failure and resumes with the missing page', async () => {
     type ApiKeyOption = { id: number; name: string }
     const tail = pendingPage<{ items: ApiKeyOption[]; pages: number }>()

@@ -521,7 +521,7 @@ describe('admin UsageView route filters', () => {
     wrapper.unmount()
   })
 
-  it('gives the trend tooltip the range and granularity its trend was loaded for, and the server zone once settings load', async () => {
+  it('keeps trend rates paired with the request timezone when public settings arrive later', async () => {
     routeQuery.view = 'analysis'
     // Public settings arrive after the trend.
     const settings = useAppStore().cachedPublicSettings as Record<string, unknown>
@@ -538,17 +538,15 @@ describe('admin UsageView route filters', () => {
         window: { start: firstRequest.start_date, end: firstRequest.end_date, now: expect.any(Number) },
         granularity: firstRequest.granularity,
       }
-      expect(trend().props('rateContext')).toEqual({ ...firstRequestContext, serverTimezone: null, serverUTCOffset: null })
+      const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      expect(firstRequest.timezone).toBe(browserZone)
+      expect(trend().props('rateContext')).toEqual({ ...firstRequestContext, serverTimezone: browserZone })
       expect(firstRequest.start_date).toBe(vm.filters.start_date)
 
       Object.assign(settings, { server_timezone: 'Asia/Shanghai', server_utc_offset: '+08:00' })
       await flushPromises()
       expect(getSnapshotV2).toHaveBeenCalledTimes(1)
-      expect(trend().props('rateContext')).toEqual({
-        ...firstRequestContext,
-        serverTimezone: 'Asia/Shanghai',
-        serverUTCOffset: '+08:00',
-      })
+      expect(trend().props('rateContext')).toEqual({ ...firstRequestContext, serverTimezone: browserZone })
 
       let resolveTrend!: (value: unknown) => void
       getSnapshotV2.mockReturnValueOnce(new Promise((resolve) => { resolveTrend = resolve }))
@@ -564,13 +562,31 @@ describe('admin UsageView route filters', () => {
       expect(trend().props('rateContext')).toMatchObject({
         window: { start: '2026-11-01', end: '2026-11-07' },
         granularity: newerRequest.granularity,
-        serverTimezone: 'Asia/Shanghai',
+        serverTimezone: browserZone,
       })
       wrapper.unmount()
     } finally {
       delete settings.server_timezone
       delete settings.server_utc_offset
     }
+  })
+
+  it('uses an explicit calendar and its resolved 25-hour window for cards and trend rates', async () => {
+    Object.assign(routeQuery, { view: 'analysis', timezone: 'America/New_York', start_date: '2026-11-01', end_date: '2026-11-01' })
+    vi.setSystemTime(new Date('2026-11-03T00:00:00Z'))
+    const times = { start_time: '2026-11-01T00:00:00-04:00', end_time: '2026-11-02T00:00:00-05:00' }
+    getStats.mockResolvedValueOnce({ ...times, total_requests: 1500 })
+    getSnapshotV2.mockResolvedValueOnce({ ...times, trend: [], groups: [] })
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    for (const request of [getStats, getSnapshotV2, getModelStats]) {
+      expect(request.mock.lastCall![0].timezone).toBe('America/New_York')
+    }
+    const window = wrapper.getComponent(UsageStatsCards).props('rateWindow')
+    expect(usagePerMinute(1500, window)).toBe(1)
+    expect(wrapper.getComponent(TokenUsageTrend).props('rateContext')).toMatchObject({
+      serverTimezone: 'America/New_York', window: { start: times.start_time, end: times.end_time },
+    })
   })
 
   it.each([
@@ -1343,7 +1359,9 @@ describe('observer own usage view', () => {
     const request = own.getSnapshotV2.mock.lastCall![0]
     expect(trend.props('showRate')).toBe(true)
     expect(trend.props('noticeUserId') ?? null).toBeNull()
+    expect(request.timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
     expect(trend.props('rateContext')).toMatchObject({
+      serverTimezone: request.timezone,
       window: { start: request.start_date, end: request.end_date },
       granularity: request.granularity,
     })

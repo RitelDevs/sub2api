@@ -183,6 +183,7 @@ interface Props {
 
 interface Emits {
   (e: 'open'): void
+  (e: 'close'): void
   (e: 'update:modelValue', value: any): void
   (e: 'change', value: any, option: SelectOption | null): void
   (e: 'search', query: string): void
@@ -387,32 +388,32 @@ const findPrevEnabledIndex = (startIndex: number): number => {
   return -1
 }
 
-let keyboardTarget: SelectOption['value'] | undefined
-function focusInitialOption() {
-  keyboardTarget = undefined
-  // Async results may supply the selected option only after the menu opens.
-  const selected = searchQuery.value ? -1 : filteredOptions.value.findIndex(isSelected)
-  focusedIndex.value = findNextEnabledIndex(Math.max(0, selected))
-  if (focusedIndex.value >= 0) scrollToFocused()
+let activeTarget: SelectOption['value'] | undefined
+function syncOptionFocus(reset: boolean) {
+  const options = filteredOptions.value
+  let index = -1
+  if (!reset && activeTarget !== undefined) {
+    index = options.findIndex(option => getOptionValue(option) === activeTarget && !isOptionDisabled(option))
+  }
+  if (index < 0) {
+    activeTarget = undefined
+    // A deep link's selected option may first appear on a later page.
+    const selected = searchQuery.value ? -1 : options.findIndex(isSelected)
+    index = findNextEnabledIndex(Math.max(0, selected))
+  }
+  // Keep manual scrolling intact when an append leaves the target in place.
+  if (!reset && index === focusedIndex.value) return
+  focusedIndex.value = index
+  if (index >= 0) scrollToFocused()
 }
 
-watch([filteredOptions, searchQuery], ([options, query], [, previousQuery]) => {
-  if (!isOpen.value) return
-  // A later page may append, replace or reorder rows between an arrow key and Enter.
-  if (keyboardTarget !== undefined && query === previousQuery) {
-    const index = options.findIndex(option => getOptionValue(option) === keyboardTarget && !isOptionDisabled(option))
-    if (index >= 0) {
-      focusedIndex.value = index
-      scrollToFocused()
-      return
-    }
-  }
-  focusInitialOption()
+watch([filteredOptions, searchQuery], ([, query], [, previousQuery]) => {
+  if (isOpen.value) syncOptionFocus(query !== previousQuery)
 })
 
 const handleOptionMouseEnter = (option: any, index: number) => {
   if (isOptionDisabled(option) || isGroupHeaderOption(option)) return
-  keyboardTarget = undefined
+  activeTarget = getOptionValue(option)
   focusedIndex.value = index
 }
 
@@ -443,7 +444,7 @@ watch(isOpen, (open) => {
   if (open) {
     emit('open')
     calculateDropdownPosition()
-    focusInitialOption()
+    syncOptionFocus(true)
 
     if (isSearchable.value) {
       nextTick(() => searchInputRef.value?.focus())
@@ -454,6 +455,7 @@ watch(isOpen, (open) => {
     window.addEventListener('scroll', calculateDropdownPosition, { capture: true, passive: true })
     window.addEventListener('resize', calculateDropdownPosition)
   } else {
+    emit('close')
     searchQuery.value = ''
     focusedIndex.value = -1
     // 关闭时取消仍在排队的远程搜索（避免关闭后尾随 emit 一次 search(''))。
@@ -517,7 +519,7 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
       focusedIndex.value = e.key === 'ArrowDown'
         ? findNextEnabledIndex(focusedIndex.value + 1)
         : findPrevEnabledIndex(focusedIndex.value - 1)
-      keyboardTarget = getOptionValue(filteredOptions.value[focusedIndex.value])
+      activeTarget = getOptionValue(filteredOptions.value[focusedIndex.value])
       if (focusedIndex.value >= 0) scrollToFocused()
       break
     case 'Enter':
@@ -627,7 +629,7 @@ onUnmounted(() => {
 }
 
 .select-dropdown-portal .select-options {
-  @apply min-h-0 max-h-80 overflow-y-auto py-1 outline-none;
+  @apply relative min-h-0 max-h-80 overflow-y-auto py-1 outline-none;
   overscroll-behavior: contain;
 }
 

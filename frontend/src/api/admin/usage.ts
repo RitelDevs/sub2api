@@ -10,6 +10,8 @@ import type { EndpointStat } from '@/types'
 // ==================== Types ====================
 
 export interface AdminUsageStatsResponse {
+  start_time?: string
+  end_time?: string
   total_requests: number
   total_input_tokens: number
   total_output_tokens: number

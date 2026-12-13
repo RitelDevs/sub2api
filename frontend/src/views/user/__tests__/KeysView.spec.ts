@@ -1387,14 +1387,18 @@ describe('user KeysView column settings', () => {
     expect(Object.keys(payload).some(key => /queue|waiting|timeout/.test(key))).toBe(false)
   })
 
-  it('loads policy without IDs on an empty page and keeps it out of the create payload', async () => {
+  it('requests policy on an empty page only when the form has a limit and keeps it out of the create payload', async () => {
     setKeys()
     getConcurrency.mockResolvedValue({ ...snapshot(), items: [] })
     const wrapper = await mountView()
-    expect(getConcurrency).toHaveBeenCalledWith([], expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getConcurrency).not.toHaveBeenCalled()
     await getButtonByText(wrapper, 'Create API Key').trigger('click')
     expect(wrapper.get('#key-queue-policy').text()).toBe('No key-level queue.')
+    expect(getConcurrency).not.toHaveBeenCalled()
     await wrapper.get('#key-concurrency-limit').setValue(2)
+    await flushPromises()
+    expect(getConcurrency).toHaveBeenCalledWith([], expect.objectContaining({ signal: expect.any(AbortSignal) }))
     expect(wrapper.get('#key-queue-policy').text()).toContain('7 waiting requests')
     await wrapper.get('[data-testid="key-form-name"]').setValue('new-key')
     await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
@@ -1496,10 +1500,23 @@ describe('user KeysView column settings', () => {
     await getButtonByText(wrapper, 'Edit').trigger('click')
     await flushPromises()
     expect(getConcurrency).toHaveBeenCalledTimes(3)
+    expect(getConcurrency.mock.lastCall?.[0]).toEqual([])
     expect(wrapper.get('#key-queue-policy').text()).toContain('7 waiting requests')
+    await wrapper.get('#key-concurrency-limit').setValue(6)
+    getConcurrency.mockResolvedValueOnce({ ...snapshot(4), items: [] })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getConcurrency).toHaveBeenCalledTimes(4)
+    expect(getConcurrency.mock.lastCall?.[0]).toEqual([])
+    expect(wrapper.get('#key-queue-policy').text()).toContain('4 waiting requests')
+    await wrapper.get('#key-concurrency-limit').setValue(0)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getConcurrency).toHaveBeenCalledTimes(4)
+    await wrapper.get('#key-concurrency-limit').setValue(1)
+    await flushPromises()
+    expect(getConcurrency).toHaveBeenCalledTimes(5)
     await wrapper.get('[data-test="close-dialog"]').trigger('click')
     await vi.advanceTimersByTimeAsync(5000)
-    expect(getConcurrency).toHaveBeenCalledTimes(3)
+    expect(getConcurrency).toHaveBeenCalledTimes(5)
   })
 
   it('polls after completion without reloading the list, usage, row order or modal input', async () => {
@@ -1524,6 +1541,23 @@ describe('user KeysView column settings', () => {
     expect(getConcurrency).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(getConcurrency).toHaveBeenCalledTimes(3)
+  })
+
+  it('resumes the standalone policy after a long absence without a focus event', async () => {
+    routeState.query = { appearance: 'prism' }
+    setKeys({ ...createApiKey(), concurrency_limit: 2 })
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7 * 60_000)
+    getConcurrency.mockResolvedValueOnce({ ...snapshot(5), items: [] })
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(getConcurrency.mock.calls.map(([ids]) => ids)).toEqual([[], []])
+    expect(wrapper.get('#key-queue-policy').text()).toContain('5 waiting requests')
   })
 
   it('queries the default 30 calendar days and keeps the selected range through paging', async () => {
@@ -1741,6 +1775,28 @@ describe('user KeysView column settings', () => {
     const cell = wrapper.findAll('[data-testid="key-concurrency"]')[1]
     expect(cell.text()).toContain('Concurrency 1 / 2')
     expect(cell.text()).toContain('Waiting 0 / 4')
+  })
+
+  it('stops in-flight counts offline and resumes once without changing the key window', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get')
+    const first = deferred<ApiKeyConcurrencySnapshot>()
+    getConcurrency.mockReturnValueOnce(first.promise)
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: { 1: { today_actual_cost: 0, total_actual_cost: 0 } } })
+    const wrapper = await mountView()
+    online.mockReturnValue(false)
+    window.dispatchEvent(new Event('offline'))
+    expect(getConcurrency.mock.calls[0][1].signal.aborted).toBe(true)
+    first.resolve(snapshot(99, 99))
+    await vi.advanceTimersByTimeAsync(11000)
+    expect(getConcurrency).toHaveBeenCalledTimes(1)
+    online.mockReturnValue(true)
+    window.dispatchEvent(new Event('online'))
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(getConcurrency).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid="key-concurrency"]').text()).toContain('Waiting 2')
+    expect(listKeys).toHaveBeenCalledTimes(1)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(1)
   })
 
   it('appends three key batches without losing selection and polls accumulated IDs in batches of 100', async () => {
@@ -2024,8 +2080,11 @@ describe('user KeysView column settings', () => {
       await getButtonByText(wrapper, 'Edit').trigger('click')
       expect(getUserGroupRates).toHaveBeenCalledOnce()
       expect(wrapper.getComponent('[data-testid="key-form-group"]').props('modelValue')).toBe(group.id)
+      const signal = getUserGroupRates.mock.calls[0][0] as AbortSignal
+      expect(getAvailableGroups.mock.calls[0][0]).toBe(signal)
       if (action === 'close') await wrapper.get('[data-test="close-dialog"]').trigger('click')
       else wrapper.unmount()
+      expect(signal.aborted).toBe(true)
       rates.reject(new Error('Offline'))
       await flushPromises()
       expect(showError).not.toHaveBeenCalled()
@@ -2112,10 +2171,12 @@ describe('user KeysView column settings', () => {
       const olderRates = deferred<Record<number, number>>()
       getUserGroupRates.mockReturnValueOnce(olderRates.promise)
       await wrapper.get('button[title="Refresh"]').trigger('click')
+      const oldSignal = getUserGroupRates.mock.lastCall?.[0] as AbortSignal
 
       getUserGroupRates.mockResolvedValue({ 42: 0.5 })
       await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
       await flushPromises()
+      expect(oldSignal.aborted).toBe(true)
       olderRates.resolve({ 42: 1.3 })
       await flushPromises()
 
@@ -2292,6 +2353,33 @@ describe('user KeysView column settings', () => {
         expect.stringMatching(/\$0\.2500$/), expect.stringMatching(/\$0\.0000$/),
       ])
       expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
+    })
+
+    it.each(['list', 'amount'])('refreshes once after a long absence despite an outstanding %s request', async pending => {
+      routeState.query = { appearance: 'prism' }
+      const request = deferred<unknown>()
+      const api = pending === 'list' ? listKeys : getDashboardApiKeysUsage
+      api.mockReturnValueOnce(request.promise)
+      const wrapper = await mountView()
+      const oldSignal = api.mock.calls[0].at(-1).signal as AbortSignal
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7 * 60_000)
+      setKeys({ ...createApiKey(), status: 'inactive' })
+      getDashboardApiKeysUsage.mockResolvedValue({ stats: { 1: { today_actual_cost: 2.5, total_actual_cost: 8 } } })
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('pageshow'))
+      await flushPromises()
+      expect(oldSignal.aborted).toBe(true)
+      request.reject(new Error('old response'))
+      await flushPromises()
+      expect(listKeys).toHaveBeenCalledTimes(2)
+      expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(pending === 'list' ? 1 : 2)
+      expect(wrapper.get('.kw-row-spend').text()).toContain('$2.5000')
+      expect(wrapper.get('.kw-row-connect').attributes('disabled')).toBeDefined()
+      expect(showError).not.toHaveBeenCalled()
     })
 
     it('rolls the default dates forward after midnight and discards yesterday’s late reply', async () => {

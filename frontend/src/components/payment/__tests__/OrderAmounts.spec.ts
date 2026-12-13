@@ -6,7 +6,7 @@ import AdminOrderTable from '@/components/admin/payment/AdminOrderTable.vue'
 import type { PaymentOrder } from '@/types/payment'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => vi.unstubAllGlobals())
 const order: PaymentOrder = {
   id: 1, user_id: 1, amount: 12.27, pay_amount: 12.34, currency: 'CNY', fee_rate: 0.6,
   payment_type: 'gelv_alipay', out_trade_no: 'test', status: 'COMPLETED', order_type: 'balance',
@@ -61,8 +61,7 @@ describe('actual order list amounts', () => {
     }
   })
   it('renders mobile order cards through the same slot without duplicate amount rows', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: false, media: query,
-      onchange: null, addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() }))
+    vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(OrderTable, { props: { orders: [order], loading: false } })
     await flushPromises()
     expect(wrapper.find('.table-mobile-records').exists()).toBe(true)

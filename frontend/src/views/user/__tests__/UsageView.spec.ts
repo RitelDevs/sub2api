@@ -462,6 +462,7 @@ describe('user UsageView', () => {
     const row = (model: string) => ({ model, requests: 1, total_tokens: 30, actual_cost: 0.08 })
     getDashboardModels.mockResolvedValueOnce({ models: [row('alpha'), row('beta')] })
     const wrapper = mountUsageView(router)
+    expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
     const openModel = async () => {
       const model = wrapper.findAllComponents(Select)[1]
       model.vm.$emit('open')
@@ -592,8 +593,8 @@ describe('user UsageView', () => {
     }
   })
 
-  it('does not present yesterday’s records as today when the new day fails to load', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
+  it('rolls today at local midnight and drops yesterday’s records even if the new read fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date(2026, 11, 12, 23, 58))
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
     await router.push('/usage?view=records&range=today')
@@ -603,14 +604,71 @@ describe('user UsageView', () => {
       const table = wrapper.getComponent(UsageTable)
       expect(table.props('data')).toHaveLength(1)
       query.mockRejectedValueOnce(new Error('offline'))
-      vi.setSystemTime(new Date(2026, 11, 13, 0, 2))
+      await vi.advanceTimersByTimeAsync(2 * 60_000)
+      expect(query.mock.calls.at(-1)?.[0].start_date).toBe('2026-12-13')
       window.dispatchEvent(new Event('focus'))
       await flushPromises()
-      expect(query.mock.calls.at(-1)?.[0].start_date).toBe('2026-12-13')
+      expect(query).toHaveBeenCalledTimes(2)
       expect(table.props('data')).toEqual([])
       expect(wrapper.getComponent(InfiniteListSentinel).props('error')).toEqual(new Error('offline'))
     } finally {
       wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('resumes live analysis once even when a model query is still pending', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 12, 12))
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const models = pendingPage<{ models: [] }>()
+    getDashboardModels.mockReturnValueOnce(models.promise)
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&appearance=prism')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      hidden.mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.setSystemTime(Date.now() + 10 * 60_000)
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(getDashboardModels.mock.calls[0][1].signal.aborted).toBe(true)
+      for (const read of [getStats, getDashboardModels, getDashboardSnapshotV2]) expect(read).toHaveBeenCalledTimes(2)
+    } finally {
+      models.resolve({ models: [] })
+      wrapper.unmount()
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('revalidates the fixed day opened from today’s dashboard until that day is complete', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 12, 23, 40))
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&start_date=2026-12-12&end_date=2026-12-12')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      for (const reads of [1, 2, 3]) {
+        hidden.mockReturnValue(true)
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        expect(query).toHaveBeenCalledTimes(reads)
+        hidden.mockReturnValue(false)
+        document.dispatchEvent(new Event('visibilitychange'))
+        window.dispatchEvent(new Event('pageshow'))
+        await flushPromises()
+      }
+      expect(query).toHaveBeenCalledTimes(3)
+      for (const [params] of query.mock.calls) expect(params).toMatchObject({start_date: '2026-12-12', end_date: '2026-12-12'})
+    } finally {
+      wrapper.unmount()
+      hidden.mockRestore()
       vi.useRealTimers()
     }
   })

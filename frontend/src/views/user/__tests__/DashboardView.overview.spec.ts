@@ -311,12 +311,16 @@ describe('overview quick workflow', () => {
     }
     try {
       vi.setSystemTime(new Date(2026, 11, 12, 8))
+      const pendingErrors = deferred<{ items: never[] }>()
+      api.errors.mockReturnValueOnce(pendingErrors.promise)
       api.trend.mockImplementation(async ({ end_date }) => ({ trend: [{ date: end_date, requests: 2, total_tokens: 45, actual_cost: .12 }] }))
       const wrapper = await render('/dashboard')
       returnAfter(1)
       await flushPromises()
       expect(api.trend).toHaveBeenCalledOnce()
       returnAfter(10)
+      expect(api.errors.mock.calls[0][1].signal.aborted).toBe(true)
+      pendingErrors.resolve({ items: [] })
       await flushPromises()
       wrapper.unmount()
       returnAfter(10)

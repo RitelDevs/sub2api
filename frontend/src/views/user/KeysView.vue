@@ -602,9 +602,9 @@
           <p id="key-concurrency-hint" class="input-hint">{{ t('keys.concurrencyLimitHint') }}</p>
           <p id="key-queue-policy" class="input-hint">
             {{ queuePolicyDescription }}
-            <span v-if="queuePolicy && concurrencyState.status === 'stale' && Number(formData.concurrency_limit) > 0"> {{ t('keys.concurrencyStale') }}</span>
+            <span v-if="queuePolicy && concurrencyState.status === 'stale' && queueApplicable"> {{ t('keys.concurrencyStale') }}</span>
           </p>
-          <p v-if="queuePolicy && queuePolicy.max_waiting > 0 && Number(formData.concurrency_limit) > 0" class="input-hint">{{ t('keys.queueHint') }}</p>
+          <p v-if="queuePolicy && queuePolicy.max_waiting > 0 && queueApplicable" class="input-hint">{{ t('keys.queueHint') }}</p>
           <p v-if="concurrencyLimitError" id="key-concurrency-error" class="mt-1 text-sm text-red-500" role="alert">
             {{ concurrencyLimitError }}
           </p>
@@ -1124,7 +1124,7 @@ const fieldLabelScope = useFieldLabelId()
 
 import Toggle from '@/components/common/Toggle.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
-	import { ref, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -1135,7 +1135,7 @@ import { keyWorkbenchText, type KeyWorkbenchRow } from '@/components/keys/keyWor
 import ConsoleAppearanceEntry from '@/components/layout/ConsoleAppearanceEntry.vue'
 import ActivityIsland from '@/design/console/ActivityIsland.vue'
 import { useConsoleDirection } from '@/design/console/appearance'
-import { useDebounceFn } from '@vueuse/core'
+import { useDebounceFn, useEventListener } from '@vueuse/core'
 	import { useAppStore } from '@/stores/app'
 	import { useClipboard } from '@/composables/useClipboard'
 import { useInfiniteList } from '@/composables/useInfiniteList'
@@ -1320,12 +1320,9 @@ const concurrencyRows = computed(() => {
 })
 let concurrencyTimer: ReturnType<typeof setTimeout> | null = null
 let concurrencyController: AbortController | null = null
-let concurrencyGeneration = 0
-let concurrencyPageReady = false
 let disposed = false
 
 const stopConcurrencyRefresh = () => {
-  concurrencyGeneration++
   if (concurrencyTimer) clearTimeout(concurrencyTimer)
   concurrencyTimer = null
   concurrencyController?.abort()
@@ -1336,17 +1333,16 @@ const stopConcurrencyRefresh = () => {
 }
 
 const refreshConcurrency = async () => {
-  if (disposed || document.hidden || !needsManagementData.value || !concurrencyPageReady || concurrencyController) return
+  if (disposed || document.hidden || navigator.onLine === false || !concurrencyScope.value || concurrencyController) return
   const controller = new AbortController()
   concurrencyController = controller
-  const generation = concurrencyGeneration
-  const ids = apiKeys.value.map(key => key.id)
+  const ids = concurrencyScope.value === 'counts' ? apiKeys.value.map(key => key.id) : []
   try {
     let snapshot: ApiKeyConcurrencySnapshot | null = null
     // Configured page sizes can exceed the endpoint's 100-ID limit; read serially.
     for (let offset = 0; offset < Math.max(ids.length, 1); offset += 100) {
       const result = await keysAPI.getConcurrency(ids.slice(offset, offset + 100), { signal: controller.signal })
-      if (disposed || controller.signal.aborted || generation !== concurrencyGeneration) return
+      if (controller.signal.aborted) return
       if (snapshot) {
         if (snapshot.queue_policy.max_waiting !== result.queue_policy.max_waiting ||
           snapshot.queue_policy.timeout_seconds !== result.queue_policy.timeout_seconds) {
@@ -1359,7 +1355,7 @@ const refreshConcurrency = async () => {
     }
     concurrencyState.value = { snapshot, status: 'ready' }
   } catch {
-    if (!controller.signal.aborted && generation === concurrencyGeneration && !disposed) {
+    if (!controller.signal.aborted) {
       concurrencyState.value = {
         ...concurrencyState.value,
         status: concurrencyState.value.snapshot ? 'stale' : 'error',
@@ -1367,17 +1363,12 @@ const refreshConcurrency = async () => {
     }
   } finally {
     concurrencyController = null
-    if (!disposed && !document.hidden && needsManagementData.value && concurrencyPageReady) {
-      if (generation !== concurrencyGeneration) void refreshConcurrency()
-      else concurrencyTimer = setTimeout(refreshConcurrency, 5000)
-    }
+    if (controller.signal.aborted) void refreshConcurrency()
+    else concurrencyTimer = setTimeout(refreshConcurrency, 5000)
   }
 }
 
-const handleConcurrencyVisibility = () => {
-  stopConcurrencyRefresh()
-  if (!document.hidden) void refreshConcurrency()
-}
+useEventListener(window, 'offline', stopConcurrencyRefresh)
 
 const sortState = ref({
   sort_by: 'usage',
@@ -1393,8 +1384,6 @@ const filterGroupId = ref<string | number>('')
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
 const keyFormVisible = computed(() => showCreateModal.value || showEditModal.value)
-const needsManagementData = computed(() => managementVisible.value || keyFormVisible.value)
-watch(needsManagementData, handleConcurrencyVisibility)
 const showModelPolicy = ref(false)
 const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
@@ -1477,8 +1466,9 @@ const concurrencyLimitError = computed(() => {
   return Number.isSafeInteger(limit) && limit >= 0 ? '' : t('keys.concurrencyLimitInvalid')
 })
 
+const queueApplicable = computed(() => !concurrencyLimitError.value && Number(formData.value.concurrency_limit) > 0)
 const queuePolicyDescription = computed(() => {
-  if (Number(formData.value.concurrency_limit) === 0) return t('keys.queueNotApplicable')
+  if (!queueApplicable.value) return t('keys.queueNotApplicable')
   if (!queuePolicy.value) return t(concurrencyState.value.status === 'loading' ? 'keys.queuePolicyLoading' : 'keys.queuePolicyUnavailable')
   if (queuePolicy.value.max_waiting === 0) return t('keys.queuePolicyOff')
   return t('keys.queuePolicy', { max: queuePolicy.value.max_waiting, seconds: queuePolicy.value.timeout_seconds })
@@ -1697,6 +1687,18 @@ const {
   },
 })
 
+// A standalone editor needs only the shared policy. Counts belong to the committed table window.
+const concurrencyScope = computed(() => {
+  if (managementVisible.value && apiKeys.value.length) {
+    return loadingMore.value || refreshing.value ? undefined : 'counts'
+  }
+  return keyFormVisible.value && queueApplicable.value ? 'policy' : undefined
+})
+watch(concurrencyScope, () => {
+  stopConcurrencyRefresh()
+  void refreshConcurrency()
+})
+
 async function updateKeyList(load: () => Promise<void>) {
   // A draft typed during the debounce belongs to a new window, never to page N of the old one.
   if (filterSearch.value !== appliedSearch) {
@@ -1708,13 +1710,9 @@ async function updateKeyList(load: () => Promise<void>) {
     pendingUsage.value.clear()
     usageStats.value = {}
   }
-  concurrencyPageReady = false
-  stopConcurrencyRefresh()
   await load()
   if (disposed || loading.value || loadingMore.value || refreshing.value) return
   handleSelectionChange(selectedIds.value)
-  concurrencyPageReady = true
-  void refreshConcurrency()
 }
 const loadApiKeys = () => updateKeyList(refreshKeys)
 
@@ -1738,14 +1736,12 @@ function refreshUsageCalendar() {
 }
 
 useConsoleResume(reason => {
-  if (refreshUsageCalendar()) return
-  if (reason === 'stale' && !loading.value && !loadingMore.value && !refreshing.value && !pendingUsage.value.size) {
-    void loadApiKeys()
-    return
-  }
-  if (reason === 'online') {
-    if (listError.value) void retryKeys()
-    if (failedUsage.value.size) retryUsage()
+  if (!refreshUsageCalendar()) {
+    if (reason === 'stale') void loadApiKeys()
+    if (reason === 'online') {
+      if (listError.value) void retryKeys()
+      if (failedUsage.value.size) retryUsage()
+    }
   }
   if (!concurrencyTimer) void refreshConcurrency()
 }, stopConcurrencyRefresh)
@@ -1834,26 +1830,28 @@ function onWorkbenchAction(action: 'connect' | 'edit' | 'usage', id: number) {
   else if (key.status === 'active') openConnection(key)
 }
 
-const groupPricingLoading = ref(false)
-let groupPricingGeneration = 0
+const groupPricingRequest = shallowRef<AbortController>()
+const groupPricingLoading = computed(() => !!groupPricingRequest.value)
 
 const loadGroupPricing = async () => {
-  const generation = ++groupPricingGeneration
-  groupPricingLoading.value = true
+  groupPricingRequest.value?.abort()
+  const controller = new AbortController()
+  groupPricingRequest.value = controller
   try {
     const [availableGroups, rates] = await Promise.all([
-      userGroupsAPI.getAvailable(),
-      userGroupsAPI.getUserGroupRates()
+      userGroupsAPI.getAvailable(controller.signal),
+      userGroupsAPI.getUserGroupRates(controller.signal)
     ])
-    if (disposed || generation !== groupPricingGeneration) return
+    if (controller.signal.aborted) return
     // Apply both together so a failed refresh cannot mix new defaults with old overrides.
     groupPricing.value = { groups: availableGroups, rates }
   } catch (error) {
-    if (disposed || generation !== groupPricingGeneration || !needsManagementData.value) return
+    if (controller.signal.aborted) return
+    controller.abort()
     console.error('Failed to load group pricing:', error)
     if (!keyFormVisible.value || groupPricing.value) appStore.showError(workbenchCopy.value.pricingError)
   } finally {
-    if (generation === groupPricingGeneration) groupPricingLoading.value = false
+    if (groupPricingRequest.value === controller) groupPricingRequest.value = undefined
   }
 }
 
@@ -2356,7 +2354,8 @@ onMounted(() => {
   loadApiKeys()
   // Resolve direct creation first so the table and its dialog share one initial request.
   watch([managementVisible, showCreateModal, showEditModal], (visible, previous) => {
-    if (visible.some((open, index) => open && !previous[index])) void loadGroupPricing()
+    if (!visible.some(Boolean)) groupPricingRequest.value?.abort()
+    else if (visible.some((open, index) => open && !previous[index])) void loadGroupPricing()
   }, { immediate: true })
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
@@ -2366,6 +2365,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   disposed = true
+  groupPricingRequest.value?.abort()
   usageController.abort()
   ++connectionRouteRequest
   connectionList.cancel()

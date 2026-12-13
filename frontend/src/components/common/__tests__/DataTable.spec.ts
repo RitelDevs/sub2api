@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import DataTable from '../DataTable.vue'
 import TableSortControl from '../TableSortControl.vue'
@@ -13,42 +13,46 @@ vi.mock('vue-i18n', () => ({
   })
 }))
 
-const stubDesktopMatchMedia = () => {
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: true,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn()
-    }))
-  })
-}
-
-const stubMobileMatchMedia = () => {
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn()
-    }))
-  })
-}
+afterEach(() => vi.unstubAllGlobals())
 
 describe('DataTable', () => {
   beforeEach(() => {
-    stubDesktopMatchMedia()
     localStorage.clear()
+  })
+
+  it('keeps the desktop table at 768px when its scrollbar reduces the available width', async () => {
+    vi.stubGlobal('innerWidth', 767)
+    const wrapper = mount(DataTable, { props: { columns: [{ key: 'id', label: 'ID' }], data: [{ id: 1 }] } })
+    try {
+      expect(wrapper.find('.table-mobile-records').exists()).toBe(true)
+      vi.stubGlobal('innerWidth', 768)
+      window.dispatchEvent(new Event('resize'))
+      await nextTick()
+      const table = wrapper.get('table').element
+      const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(760)
+      try {
+        window.dispatchEvent(new Event('resize'))
+        await nextTick()
+        expect(wrapper.get('table').element).toBe(table)
+      } finally { width.mockRestore() }
+    } finally { wrapper.unmount() }
+  })
+
+  it('releases resize listeners even when the table leaves before its first tick', async () => {
+    const add = vi.spyOn(window, 'addEventListener')
+    const remove = vi.spyOn(window, 'removeEventListener')
+    try {
+      const wrapper = mount(DataTable, { props: { columns: [{ key: 'id', label: 'ID' }], data: [] } })
+      wrapper.unmount()
+      await nextTick()
+      const detached = remove.mock.calls.filter(([type]) => type === 'resize').map(([, handler]) => handler)
+      for (const [type, handler] of add.mock.calls) {
+        if (type === 'resize') expect(detached).toContain(handler)
+      }
+    } finally {
+      add.mockRestore()
+      remove.mockRestore()
+    }
   })
 
   it('exposes the active scroll owner for swipe selection even below the virtualization threshold', async () => {
@@ -98,7 +102,7 @@ describe('DataTable', () => {
   })
 
   it('uses the saved order for mobile card fields including the actions column', async () => {
-    stubMobileMatchMedia()
+    vi.stubGlobal('innerWidth', 390)
     localStorage.setItem('mobile-order', JSON.stringify({ order: ['status', 'name', 'actions'], hidden: [] }))
     const wrapper = mount(DataTable, { props: {
       columnOrderKey: 'mobile-order', columns: [{ key: 'name', label: 'Name' }, { key: 'status', label: 'Status' }, { key: 'actions', label: 'Actions' }],
@@ -125,7 +129,7 @@ describe('DataTable', () => {
   })
 
   it('retains the active hidden sort field in the mobile sorting control', async () => {
-    stubMobileMatchMedia()
+    vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, { props: {
       columns: [{ key: 'name', label: 'Name', sortable: true }, { key: 'created_at', label: 'Created', sortable: true }],
       data: [{ id: 1, name: 'A' }], serverSideSort: true, defaultSortKey: 'name'
@@ -400,7 +404,7 @@ describe('DataTable', () => {
   })
 
   it('keeps the single usage field shrinkable in a 320px mobile card', () => {
-    stubMobileMatchMedia()
+    vi.stubGlobal('innerWidth', 320)
     const viewport = document.createElement('div')
     viewport.style.width = '320px'
     document.body.appendChild(viewport)
@@ -429,7 +433,7 @@ describe('DataTable', () => {
   })
 
   it('offers current-page select all in the mobile card layout', async () => {
-    stubMobileMatchMedia()
+    vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, {
       props: {
         columns: [{ key: 'name', label: 'Name' }],
@@ -468,7 +472,7 @@ describe('DataTable', () => {
   })
 
   it.each(['desktop', 'mobile'])('opens a linked row inline after async data arrives on %s', async viewport => {
-    if (viewport === 'mobile') stubMobileMatchMedia()
+    if (viewport === 'mobile') vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, { props: {
       columns: [{ key: 'id', label: 'ID', primary: true }, { key: 'notes', label: 'Notes', primary: false }],
       data: [], expandRowKey: 42,
@@ -491,7 +495,7 @@ describe('DataTable', () => {
   })
 
   it.each(['desktop', 'mobile'])('opens a custom row-details slot with no secondary columns on %s', async viewport => {
-    if (viewport === 'mobile') stubMobileMatchMedia()
+    if (viewport === 'mobile') vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, { props: {
       columns: [{ key: 'name', label: 'Name' }], data: [{ id: 1, name: 'One' }],
     }, slots: { 'row-details': ({ row, columns }: any) => h('button', { 'data-test': 'custom-details' }, `${row.name}:${columns.length}`) } })
@@ -519,7 +523,7 @@ describe('DataTable', () => {
   })
 
   it.each(['desktop', 'mobile'])('lets custom details reuse cell slots, formatters, and plain values on %s', async viewport => {
-    if (viewport === 'mobile') stubMobileMatchMedia()
+    if (viewport === 'mobile') vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, { props: {
       primaryColumns: ['name'],
       columns: [{ key: 'name', label: 'Name' }, { key: 'notes', label: 'Notes' },
@@ -593,7 +597,7 @@ describe('DataTable', () => {
   })
 
   it('expands secondary cell slots in the mobile record flow', async () => {
-    stubMobileMatchMedia()
+    vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, { props: { primaryColumns: ['name'], columns: [{ key: 'name', label: 'Name' }, { key: 'notes', label: 'Notes' }], data: [{ id: 1, name: 'One', notes: 'Note' }] } })
     expect(wrapper.find('[data-field="notes"]').exists()).toBe(false)
     await wrapper.get('[data-test="toggle-details"]').trigger('click')
@@ -713,8 +717,7 @@ describe('DataTable', () => {
 
 
 it.each(['desktop', 'mobile'])('exposes one loading status and keeps the %s table structure', async (viewport) => {
-  if (viewport === 'desktop') stubDesktopMatchMedia()
-  else stubMobileMatchMedia()
+  vi.stubGlobal('innerWidth', viewport === 'desktop' ? 1440 : 390)
   const wrapper = mount(DataTable, { props: { columns: [{ key: 'id', label: 'ID' }], data: [], loading: true } })
   expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
   expect(wrapper.get('[role="status"]').text()).toBe('common.loading')
@@ -729,8 +732,7 @@ it.each(['desktop', 'mobile'])('exposes one loading status and keeps the %s tabl
 
 describe('disabled controlled selection', () => {
   it.each([true, false])('blocks native selection and keeps column tools usable (desktop %s)', async desktop => {
-    if (desktop) stubDesktopMatchMedia()
-    else stubMobileMatchMedia()
+    vi.stubGlobal('innerWidth', desktop ? 1440 : 390)
     const wrapper = mount(DataTable, { props: {
       columns: [{ key: 'id', label: 'ID', primary: true }, { key: 'name', label: 'Name', primary: true }],
       data: [{ id: 1, name: 'One' }, { id: 2, name: 'Two' }], selectable: true,

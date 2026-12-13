@@ -105,7 +105,7 @@ describe('shared rule table behavior', () => {
   })
 
   it('keeps group selection and editing reachable in the shared mobile record view', async () => {
-    const media = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(), onchange: null }))
+    vi.stubGlobal('innerWidth', 390)
     const wrapper = create()
     await nextTick()
     expect(wrapper.find('.table-mobile-records').exists()).toBe(true)
@@ -117,7 +117,7 @@ describe('shared rule table behavior', () => {
     expect(wrapper.get('[data-testid="rule-row-manual-primary"] [data-test="select-row"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('button[aria-label="common.columnSettings"]').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
-    media.mockRestore()
+    vi.unstubAllGlobals()
   })
 })
 

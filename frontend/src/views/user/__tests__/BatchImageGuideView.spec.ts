@@ -21,7 +21,7 @@ vi.mock('@/api/batchImage', () => ({
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 enableAutoUnmount(afterEach)
 function viewport(desktop: boolean) {
-  vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({ matches: desktop, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+  vi.stubGlobal('innerWidth', desktop ? 1440 : 390)
 }
 function job(id: string, parent: string | null = null) {
   return { id, object: 'batch_image_job', task_name: id, parent_batch_id: parent, status: 'completed', model: 'gemini', provider: 'gemini_api', item_count: 200, success_count: 200, fail_count: 0, estimated_cost: 0, hold_amount: 0, actual_cost: 0, created_at: 1, submitted_at: 1, settled_at: 1, downloaded_at: null }

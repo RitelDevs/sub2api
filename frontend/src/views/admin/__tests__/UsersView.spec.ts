@@ -235,11 +235,11 @@ describe('admin UsersView', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it.each([true, false])('uses the real DataTable and shared notice on desktop=%s', async (desktop) => {
-    const media = window.matchMedia('(min-width: 768px)')
-    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: desktop })
+    vi.stubGlobal('innerWidth', desktop ? 1440 : 390)
     listUsers.mockResolvedValue({ items: [createAdminUser(), createAdminUser({ id: 43 })], total: 2, pages: 1 })
     const notices = useNewFeatureNoticeStore()
     notices.dismiss(1, NEW_FEATURE_NOTICES.vipAutoCredit)

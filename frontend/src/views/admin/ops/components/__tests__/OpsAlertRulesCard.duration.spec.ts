@@ -59,7 +59,7 @@ const mountRecords = () => mount(OpsAlertRulesCard, { global: { stubs: { BaseDia
 
 describe('alert rule shared record contracts', () => {
   beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); vi.mocked(adminAPI.groups.getAll).mockResolvedValue([]); listAlertRules.mockResolvedValue([]); deleteAlertRule.mockResolvedValue(undefined) })
-  afterEach(() => { vi.restoreAllMocks() })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
   it('restores demoted fields and dispatches original edit/delete identities from the final main column', async () => {
     listAlertRules.mockResolvedValue([rule(77)])
     const wrapper = mountRecords()
@@ -89,7 +89,7 @@ describe('alert rule shared record contracts', () => {
   })
 
   it('uses the same windowed mobile records for large rule snapshots', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: false, media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn() }))
+    vi.stubGlobal('innerWidth', 390)
     listAlertRules.mockResolvedValue(Array.from({ length: 140 }, (_, index) => rule(index + 1)))
     const wrapper = mountRecords()
     await flushPromises()

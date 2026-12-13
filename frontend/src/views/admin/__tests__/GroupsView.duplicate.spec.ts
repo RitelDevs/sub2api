@@ -315,7 +315,7 @@ describe('GroupsView duplicate action', () => {
   })
 
   it('windows 140 mobile composite routes in the original priority and ID order with every field', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: false, media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn() }))
+    vi.stubGlobal('innerWidth', 390)
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     vi.stubGlobal('innerHeight', 240)
     const routes = Array.from({ length: 140 }, (_, index) => ({ id: 140 - index, public_model: `model-${140 - index}`, match_type: 'exact', target_platform: 'openai', upstream_model: `upstream-${140 - index}`, endpoint: 'responses', priority: (140 - index) % 3, enabled: false, notes: '' }))

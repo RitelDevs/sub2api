@@ -52,7 +52,7 @@ describe('usage API key name', () => {
   it('keeps the full name open after the touch hover/click/leave sequence', async () => {
     resize(375)
     const wrapper = render('A'.repeat(600))
-    const trigger = wrapper.get('td button')
+    const trigger = wrapper.get('.table-card [data-field="api_key"] button')
     await trigger.trigger('mouseenter')
     await trigger.trigger('click')
     await trigger.trigger('mouseleave')

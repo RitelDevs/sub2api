@@ -713,6 +713,7 @@ const refreshPending = computed(() => {
   return loading.value || logsRefreshing.value
 })
 
+let lastReadAt = Date.now()
 function refreshData(source: 'manual' | ConsoleResume) {
   const range = selectedPreset.value ? getDatePresetRange(selectedPreset.value) : null
   const timezone = browserTimezone()
@@ -720,8 +721,8 @@ function refreshData(source: 'manual' | ConsoleResume) {
   const rangeChanged = range && (range.start !== startDate.value || range.end !== endDate.value)
   if (!rangeChanged && !zoneChanged) {
     if (source === 'resume') return
-    // Fixed dates never roll forward, but a failed read still needs recovery.
-    if (source === 'online' || (source === 'stale' && !range)) {
+    // A fixed drill-down can still receive new records until its exclusive end.
+    if (source === 'online' || (source === 'stale' && !range && parseDateBoundary(endDate.value, true).getTime() <= lastReadAt)) {
       if (activeTab.value === 'api') return
       if (logsError.value) void retryLogs()
       if (errorsError.value) void retryErrors()
@@ -729,7 +730,6 @@ function refreshData(source: 'manual' | ConsoleResume) {
       if (!isPrism.value || filtersOpen) retryFilterOptions()
       return
     }
-    if (source === 'stale' && (refreshPending.value || logsLoadingMore.value || errorsLoadingMore.value)) return
   }
 
   // Keep the loaded pages during a rolling refresh, never under a different day or zone.
@@ -745,6 +745,7 @@ function refreshData(source: 'manual' | ConsoleResume) {
   if (source === 'manual') syncLocation()
   if (zoneChanged || disjoint) return reloadCurrentData()
   if (activeTab.value === 'api') return
+  lastReadAt = Date.now()
   if (activeTab.value === 'errors') {
     void refreshErrors()
     return
@@ -756,7 +757,15 @@ function refreshData(source: 'manual' | ConsoleResume) {
   loadUsageAnalytics(usageView.value === 'analysis' && !rangeChanged)
 }
 
-useConsoleResume(refreshData)
+let midnightTimer: ReturnType<typeof setTimeout> | undefined
+function syncCalendar(reason?: ConsoleResume) {
+  clearTimeout(midnightTimer)
+  if (document.hidden) return
+  const now = Date.now()
+  midnightTimer = setTimeout(() => syncCalendar('resume'), new Date(now).setHours(24, 0, 0, 0) - now)
+  if (reason) refreshData(reason)
+}
+useConsoleResume(syncCalendar, () => clearTimeout(midnightTimer))
 
 const resetFilters = () => {
   selectedPreset.value = 'last24Hours'
@@ -1218,6 +1227,7 @@ const restoreLocation = () => {
 }
 const reloadCurrentData = () => {
   if (activeTab.value === 'api') return
+  lastReadAt = Date.now()
   syncFilterOptions()
   if (activeTab.value === 'errors') {
     void loadErrors()
@@ -1233,7 +1243,7 @@ const switchToUsage = () => {
   syncLocation()
   reloadCurrentData()
 }
-// A preference change in another tab can change the visible data without navigating.
+// Resolve the initial view before rendering, then follow navigation and preference changes.
 watch([() => route?.query, isPrism], ([query, prism], [previous, previousPrism]) => {
   const ownChange = prism === previousPrism && JSON.stringify(query ?? {}) === pendingQuery
   pendingQuery = ''
@@ -1244,7 +1254,7 @@ watch([() => route?.query, isPrism], ([query, prism], [previous, previousPrism])
   }
   restoreLocation()
   reloadCurrentData()
-})
+}, { immediate: true })
 watch(errorViewEnabled, (enabled) => {
   if (enabled && isErrorLocation(route?.query ?? {})) {
     restoreLocation()
@@ -1257,12 +1267,10 @@ watch(errorViewEnabled, (enabled) => {
     reloadCurrentData()
   }
 })
-onMounted(() => {
-  restoreLocation()
-  reloadCurrentData()
-})
+onMounted(() => syncCalendar())
 
 onUnmounted(() => {
+  clearTimeout(midnightTimer)
   groupRequest.value?.abort()
   exportAbortController?.abort()
   clearRequestDetail()

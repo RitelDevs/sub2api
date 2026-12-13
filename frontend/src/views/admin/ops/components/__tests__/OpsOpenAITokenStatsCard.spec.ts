@@ -354,7 +354,7 @@ describe('OpsOpenAITokenStatsCard', () => {
     expect(wrapper.text()).toContain('加载失败')
   })
   it('windows all-model mobile history after six batches while keeping all seven fields reachable', async () => {
-    const media = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: false, media: query, onchange: null, addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() }))
+    vi.stubGlobal('innerWidth', 390)
     const rows = Array.from({ length: 120 }, (_, index) => ({ ...sampleResponse.items[0], model: `model-${index}` }))
     mockGetOpenAITokenStats.mockImplementation(async (query: Record<string, number>) => ({ ...sampleResponse, items: query.top_n ? rows.slice(0, query.top_n) : rows.slice(((query.page ?? 1) - 1) * 20, (query.page ?? 1) * 20), total: 120 }))
     const wrapper = mount(OpsOpenAITokenStatsCard, { attachTo: document.body, props: { refreshToken: 0 }, global: { stubs: { Select: SelectStub, EmptyState: EmptyStateStub } } })
@@ -372,7 +372,7 @@ describe('OpsOpenAITokenStatsCard', () => {
       expect(first.get('[data-field="avg_duration_ms"]').text()).toContain('321')
       expect(first.get('[data-field="requests_with_first_token"]').text()).toContain('10')
       expect(table.props('columns').every(column => !column.sortable)).toBe(true)
-    } finally { wrapper.unmount(); media.mockRestore() }
+    } finally { wrapper.unmount(); vi.unstubAllGlobals() }
   })
 
   it('keeps initial loading separate from the empty result and shared table', async () => {

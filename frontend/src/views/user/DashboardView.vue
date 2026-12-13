@@ -432,12 +432,12 @@ function syncClock(reason?: ConsoleResume) {
     stats.value = null
     trend.value = null
   }
-  if (reason === 'stale' && !refreshing.value) {
+  if (reason === 'stale') {
     // Central session revalidation already refreshes the profile on return.
     refreshAll(centralChecking.value ? 'loaded' : undefined)
   } else {
     if (dayChanged) refreshReadings()
-    if (reason === 'online' || reason === 'stale') {
+    if (reason === 'online') {
       retrySummary()
       if (states.keys.error) void loadKeys()
       else if (states.groups.error && (!isPrism.value || !recentKeys.value.length)) void loadGroups()

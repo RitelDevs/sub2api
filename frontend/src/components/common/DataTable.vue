@@ -482,7 +482,8 @@
 </template>
 
 <script setup lang="ts">
-import { inject, type Ref, computed, ref, onMounted, onUnmounted, watch, nextTick, getCurrentInstance, useId, useSlots } from 'vue'
+import { inject, type Ref, computed, ref, onMounted, watch, nextTick, getCurrentInstance, useId, useSlots } from 'vue'
+import { useWindowSize } from '@vueuse/core'
 import { useVirtualizer, observeElementRect as observeElementRectDefault } from '@tanstack/vue-virtual'
 import { useI18n } from 'vue-i18n'
 import { defaultPrimaryColumnKeys, type Column } from './types'
@@ -505,10 +506,9 @@ const resolvedToolbarTarget = computed(() => {
 })
 const resolvedActionsTarget = computed(() => toolbarReady.value ? inheritedActionsTarget?.value : undefined)
 
-const desktopViewportQuery = '(min-width: 768px)'
-const isDesktopViewport = ref(
-  typeof window === 'undefined' ? true : window.matchMedia(desktopViewportQuery).matches
-)
+// WebKit's media query can flip when switching layouts adds or removes a scrollbar.
+const { width: viewportWidth } = useWindowSize()
+const isDesktopViewport = computed(() => viewportWidth.value >= 768)
 
 const emit = defineEmits<{
   sort: [key: string, order: 'asc' | 'desc']
@@ -605,68 +605,6 @@ const checkActionsColumnWidth = () => {
     actionsExpanded.value = wasExpanded
   })
 }
-
-// 监听尺寸变化
-let resizeObserver: ResizeObserver | null = null
-let resizeHandler: (() => void) | null = null
-let desktopViewportMediaQuery: MediaQueryList | null = null
-let desktopViewportListener: ((event: MediaQueryListEvent) => void) | null = null
-
-const detachDesktopTableTracking = () => {
-  resizeObserver?.disconnect()
-  resizeObserver = null
-  if (resizeHandler) {
-    window.removeEventListener('resize', resizeHandler)
-    resizeHandler = null
-  }
-}
-
-const attachDesktopTableTracking = () => {
-  checkScrollable()
-  checkActionsColumnWidth()
-  if (tableWrapperRef.value && typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => {
-      checkScrollable()
-      checkActionsColumnWidth()
-    })
-    resizeObserver.observe(tableWrapperRef.value)
-  } else {
-    // 降级方案：不支持 ResizeObserver 时使用 window resize
-    resizeHandler = () => {
-      checkScrollable()
-      checkActionsColumnWidth()
-    }
-    window.addEventListener('resize', resizeHandler)
-  }
-}
-
-onMounted(() => {
-  if (typeof window !== 'undefined') {
-    desktopViewportMediaQuery = window.matchMedia(desktopViewportQuery)
-    isDesktopViewport.value = desktopViewportMediaQuery.matches
-    desktopViewportListener = (event: MediaQueryListEvent) => {
-      isDesktopViewport.value = event.matches
-    }
-    if (typeof desktopViewportMediaQuery.addEventListener === 'function') {
-      desktopViewportMediaQuery.addEventListener('change', desktopViewportListener)
-    } else {
-      desktopViewportMediaQuery.addListener(desktopViewportListener)
-    }
-  }
-})
-
-onUnmounted(() => {
-  detachDesktopTableTracking()
-  if (desktopViewportMediaQuery && desktopViewportListener) {
-    if (typeof desktopViewportMediaQuery.removeEventListener === 'function') {
-      desktopViewportMediaQuery.removeEventListener('change', desktopViewportListener)
-    } else {
-      desktopViewportMediaQuery.removeListener(desktopViewportListener)
-    }
-    desktopViewportListener = null
-  }
-  desktopViewportMediaQuery = null
-})
 
 interface Props {
   columns: Column[]
@@ -1011,28 +949,28 @@ const columnsSignature = computed(() =>
   columns.value.map((column) => `${column.key}:${column.sortable ? '1' : '0'}:${column.primary === false ? 'detail' : 'main'}`).join('|')
 )
 
-watch(
-  isDesktopViewport,
-  async (isDesktop) => {
-    detachDesktopTableTracking()
-    if (!isDesktop) return
-    await nextTick()
-    attachDesktopTableTracking()
-  },
-  { immediate: true, flush: 'post' }
-)
+function measureTable() {
+  checkScrollable()
+  checkActionsColumnWidth()
+}
+
+// A route can replace the table in the same tick that mounted it.
+watch(tableWrapperRef, (wrapper, _, cleanup) => {
+  if (!wrapper) return
+  measureTable()
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(measureTable)
+    observer.observe(wrapper)
+    cleanup(() => observer.disconnect())
+  } else {
+    window.addEventListener('resize', measureTable)
+    cleanup(() => window.removeEventListener('resize', measureTable))
+  }
+}, { flush: 'post' })
 
 // 数据/列变化时重新检查滚动状态
 // 注意：不能监听 actionsExpanded，因为 checkActionsColumnWidth 会临时修改它，会导致无限循环
-watch(
-  [() => props.data.length, columnsSignature],
-  async () => {
-    await nextTick()
-    checkScrollable()
-    checkActionsColumnWidth()
-  },
-  { flush: 'post' }
-)
+watch([() => props.data.length, columnsSignature], measureTable, { flush: 'post' })
 
 // 单独监听展开状态变化，只更新滚动状态
 watch(actionsExpanded, async () => {

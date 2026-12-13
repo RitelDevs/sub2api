@@ -11,7 +11,7 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.showSu
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
-function viewport(desktop: boolean) { vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({ matches: desktop, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }))) }
+function viewport(desktop: boolean) { vi.stubGlobal('innerWidth', desktop ? 1440 : 390) }
 beforeEach(() => { vi.resetAllMocks(); localStorage.clear(); viewport(true) })
 function profile(id = 7) { return { id, name: `Profile ${id}`, description: `Description ${id}`, enable_grease: true, alpn_protocols: ['h2', 'http/1.1'], cipher_suites: [4865], curves: [29], point_formats: [0], signature_algorithms: [2052], supported_versions: [772], key_share_groups: [29], psk_modes: [1], extensions: [0] } }
 async function openProfiles(rows = [profile()], host: HTMLElement = document.body) {

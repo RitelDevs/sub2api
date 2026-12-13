@@ -330,6 +330,10 @@ const visibleColumnMeta = (wrapper: VueWrapper): Array<{ key: string; sortable: 
   JSON.parse(wrapper.get('[data-test="columns-meta"]').text())
 
 const getButtonByText = (wrapper: VueWrapper, text: string) => {
+  if (text === 'Create API Key') {
+    const createBtn = wrapper.find('[data-testid="keys-create-btn"]')
+    if (createBtn.exists()) return createBtn
+  }
   const button = wrapper.findAll('button').find((item) => item.text().includes(text))
   if (!button) {
     throw new Error(`Button not found: ${text}`)
@@ -368,7 +372,7 @@ describe('user KeysView column settings', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     localStorage.clear()
 
-    routeState.query = { appearance: 'classic' }
+    routeState.query = { view: 'table' }
     routerPush.mockReset()
     routerReplace.mockReset()
     getKeyById.mockReset().mockResolvedValue(createApiKey())
@@ -428,17 +432,17 @@ describe('user KeysView column settings', () => {
   })
 
   it('uses the existing connection and request actions in the workbench, and retains selection in full management', async () => {
-    routeState.query = { appearance: 'island' }
+    routeState.query = {}
     const active = { ...createApiKey(), id: 37, name: 'Live client', key: 'sk-test-only-visible-in-connection' }
     const inactive: ApiKey = { ...createApiKey(), id: 38, name: 'Paused client', status: 'inactive' }
     setKeys(active, inactive)
     const wrapper = await mountView()
 
-    expect(wrapper.get('.key-workbench').attributes('data-presentation')).toBe('island')
+    expect(wrapper.get('.key-workbench').attributes('data-presentation')).toBe('prism')
     expect(wrapper.text()).not.toContain(active.key)
     expect(wrapper.get('button[aria-label="Connect app · Paused client"]').attributes('disabled')).toBeDefined()
     await wrapper.get('.kw-detail-actions button:last-child').trigger('click')
-    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '37' } })
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '37', appearance: 'prism' } })
     await wrapper.get('button[aria-label="Connect app · Live client"]').trigger('click')
     const connection = wrapper.findComponent({ name: 'UseKeyModal' })
     expect(connection.props('show')).toBe(true)
@@ -453,7 +457,7 @@ describe('user KeysView column settings', () => {
   })
 
   it('distinguishes a workbench search miss from a failed load and retries the original list', async () => {
-    routeState.query = { appearance: 'frost' }
+    routeState.query = {}
     const wrapper = await mountView()
     listKeys.mockResolvedValueOnce({ items: [], total: 0, pages: 1 })
     await wrapper.get('input[type="search"]').setValue('gone')
@@ -670,7 +674,7 @@ describe('user KeysView column settings', () => {
     expect(updateKey).toHaveBeenCalled()
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     await getButtonByText(wrapper, 'Requests').trigger('click')
-    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '1' } })
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '1', appearance: 'prism' } })
   })
 
   it('supports key_id deep links from the overview', async () => {
@@ -2153,7 +2157,7 @@ describe('user KeysView column settings', () => {
       expect(getUserGroupRates).toHaveBeenCalledOnce()
 
       getUserGroupRates.mockResolvedValue({ 42: 0 })
-      routeState.query.appearance = 'classic'
+      await wrapper.get('.kw-mode').trigger('click')
       await flushPromises()
       expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('0x')
       expect(getAvailableGroups).toHaveBeenCalledTimes(2)

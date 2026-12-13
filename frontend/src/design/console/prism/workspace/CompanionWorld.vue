@@ -20,7 +20,6 @@ const props = defineProps<{ page: string; palette: PrismPalette }>()
 const dark = computed(() => props.palette === 'obsidian' || props.palette === 'charcoal')
 const warm = computed(() => props.palette === 'charcoal' || props.palette === 'alabaster')
 const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
-const wide = useMediaQuery('(min-width: 900px)')
 const { locale } = useI18n()
 const host = ref<HTMLElement>()
 let world: ReturnType<typeof roam> | undefined
@@ -73,14 +72,13 @@ watch(host, async (stage, _, cleanup) => {
   ])
   if (!engine || disposed || !stage.isConnected) return
   const rig = engine.default.mountDualMascotStage(stage, {
-    camp: 'gemini', mascot: wide.value ? 'quad-minis' : 'quad', guest, roaming: true,
+    camp: 'gemini', mascot: 'quad', guest, roaming: true,
   })
   if (!rig) return
   world = roam(stage, rig)
   labelActors()
 }, { flush: 'post' })
 watch(labels, labelActors)
-watch(wide, enabled => { world?.setMinis(enabled); labelActors() })
 watch(() => props.page, () => world?.navigate(), { flush: 'post' })
 </script>
 

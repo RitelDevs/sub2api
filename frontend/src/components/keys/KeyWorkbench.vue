@@ -16,7 +16,7 @@
           <Icon :name="advanced ? 'arrowLeft' : 'grid'" size="sm" aria-hidden="true" />
           {{ advanced ? copy.back : copy.advanced }}
         </button>
-        <button type="button" class="kw-button kw-primary" @click="emit('create')">
+        <button type="button" class="kw-button kw-primary" data-testid="keys-create-btn" @click="emit('create')">
           <Icon name="plus" size="sm" aria-hidden="true" />{{ copy.create }}
         </button>
       </template>
@@ -105,18 +105,15 @@
       </section>
 
       <aside v-if="focused" :id="`${uid}-detail`" class="kw-detail" :aria-label="copy.details">
-        <div class="kw-credential" :class="{ 'kw-credential-ink': direction === 'liquid' }">
-          <img v-if="direction === 'liquid'" class="kw-imprint" :src="credentialMark" alt="" aria-hidden="true" />
+        <div class="kw-credential" data-companion-ledge>
           <div class="kw-credential-meta">
-            <span v-if="direction === 'liquid'" class="kw-issuer" lang="en">Ritel<span>.SI</span></span>
-            <Icon v-else name="key" size="lg" aria-hidden="true" />
-            <span v-if="usesFloatingConsole(direction)" class="kw-credential-label">{{ copy.credential }}</span>
-            <span v-else class="kw-credential-id">ID {{ focused.id }}</span>
+            <Icon name="key" size="lg" aria-hidden="true" />
+            <span class="kw-credential-label">{{ copy.credential }}</span>
           </div>
           <h2 ref="detailTitle" class="kw-credential-name" tabindex="-1">{{ focused.name }}</h2>
-          <div class="kw-signature"><code>{{ focused.maskedKey }}</code><span v-if="usesFloatingConsole(direction)" class="kw-credential-id">ID {{ focused.id }}</span></div>
+          <div class="kw-signature"><code>{{ focused.maskedKey }}</code><span class="kw-credential-id">ID {{ focused.id }}</span></div>
         </div>
-        <PrismOptics v-if="direction === 'prism'" :key="focused.id" :used="focused.quotaUsed" :limit="focused.quotaLimit" :subject="focused.name"
+        <PrismOptics :key="focused.id" :used="focused.quotaUsed" :limit="focused.quotaLimit" :subject="focused.name"
           :title="prismText(locale).quota" :locale="locale" :motion="prismScene === 'full'" :halo="prismScene === 'full'" :horizon="prismScene !== 'eco'" class="kw-optics" />
         <dl class="kw-metadata">
           <div><dt>{{ copy.group }}</dt><dd>{{ focused.groupName }}</dd></div>
@@ -154,7 +151,6 @@ import { useI18n } from 'vue-i18n'
 import DocumentRows from '@/components/common/DocumentRows.vue'
 import Icon from '@/components/icons/Icon.vue'
 import WorkbenchHeading from '@/design/console/WorkbenchHeading.vue'
-import credentialMark from '../../../public/brand/assets/ritel-r-dark.svg?inline'
 import { usesFloatingConsole, type ConsoleDirection } from '@/design/console/appearance'
 import { prismText, usePrismPreferences } from '@/design/console/prism/preferences'
 import PrismOptics from '@/design/console/prism/PrismOptics.vue'
@@ -191,7 +187,7 @@ const emit = defineEmits<{
 }>()
 
 const { locale, t } = useI18n()
-const copy = computed(() => keyWorkbenchText(locale.value))
+const copy = computed(() => keyWorkbenchText(locale?.value ?? 'en'))
 const uid = useId()
 const workbench = ref<HTMLElement | null>(null)
 const detailTitle = ref<HTMLElement | null>(null)
@@ -426,17 +422,6 @@ async function inspect(id: number) {
 .key-workbench[data-floating] .kw-connect { width: auto; border: 0; border-radius: 999px; background: var(--console-selected); padding-inline: .8rem; }
 .key-workbench[data-floating] .kw-connect svg:last-child { display: none; }
 .key-workbench[data-floating] .kw-credential-name:focus-visible { outline-color: var(--key-plate-text); }
-.key-workbench[data-presentation='frost'] .kw-layout:not(.kw-layout-empty) { grid-template-columns: minmax(15rem, .76fr) minmax(0, 1.6fr); grid-template-areas: 'detail list'; }
-.key-workbench[data-presentation='frost'] .kw-row { min-height: 58px; border-radius: 5px; border-bottom-color: var(--console-line); }
-.key-workbench[data-presentation='frost'] .kw-list { padding: 0 .5rem; }
-.key-workbench[data-presentation='frost'] .kw-credential { border: 1px solid var(--console-line); }
-.key-workbench[data-presentation='island'] .kw-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'detail' 'list'; }
-.key-workbench[data-presentation='island'] .kw-layout-empty { grid-template-areas: 'list'; }
-.key-workbench[data-presentation='island'] .kw-detail { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 1.1rem; align-items: center; padding: .75rem; }
-.key-workbench[data-presentation='island'] .kw-credential { padding: 1rem 1.25rem; }
-.key-workbench[data-presentation='island'] .kw-credential-name { margin-top: .7rem; }
-.key-workbench[data-presentation='island'] .kw-detail-actions { padding-inline: 0 .55rem; }
-.key-workbench[data-presentation='island'] .kw-current { border-color: var(--console-line); }
 /* The directory, credential and optical instrument form one inspection surface. */
 .key-workbench[data-presentation='prism'] .kw-layout:not(.kw-layout-empty) { grid-template-columns: minmax(0, 1.58fr) minmax(17rem, .84fr); gap: var(--console-gap); }
 .key-workbench[data-presentation='prism'] .kw-primary, .key-workbench[data-presentation='prism'] .kw-connect { border-radius: 7px; box-shadow: var(--prism-bevel); }

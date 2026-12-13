@@ -32,15 +32,35 @@ const { locale } = useI18n()
 const CompanionWorld = defineOptionalEffect(() => import('@/design/console/prism/workspace/CompanionWorld.vue'))
 const PrismSkyline = defineOptionalEffect(() => import('@/design/console/prism/workspace/PrismSkyline.vue'))
 provide(prismBackdropKey, true)
-const { palette, scene } = usePrismPreferences()
+const { palette, scene, night } = usePrismPreferences()
 const router = useRouter()
 const route = useRoute()
 const { prefetchDestination } = useRoutePrefetch(router)
 useEventListener(document, ['pointerover', 'focusin'], prefetchDestination)
 const preferredConsole = useConsoleDirection(route)
 const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+const desktopCompanions = useMediaQuery('(min-width: 900px)')
 const spectrum = computed(() => route.meta.requiresAuth === true && preferredConsole.value === 'prism')
-const showCompanions = computed(() => spectrum.value && scene.value === 'full' && !reducedMotion.value)
+const showCompanions = computed(() => spectrum.value && scene.value === 'full' && !reducedMotion.value && desktopCompanions.value)
+
+const PALETTE_THEME_COLORS: Record<string, string> = {
+  obsidian: '#0e0e11',
+  charcoal: '#141413',
+  crystal: '#f4f7fb',
+  alabaster: '#f6f4ee',
+}
+watch([spectrum, palette, night], ([isSpectrum, activePalette, isNight]) => {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  if (isSpectrum) {
+    root.dataset.prismRoot = activePalette
+    root.classList.toggle('dark', isNight)
+    root.style.colorScheme = isNight ? 'dark' : 'light'
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', PALETTE_THEME_COLORS[activePalette] ?? (isNight ? '#0e0e11' : '#f6f4ee'))
+  } else if (root.dataset.prismRoot) {
+    delete root.dataset.prismRoot
+  }
+}, { immediate: true })
 const routeRecoveryCopy = computed(() => {
   if (locale.value === 'zh') return {
     failed: '页面暂时未能加载，当前内容已保留。', retry: '重试打开',
@@ -262,9 +282,9 @@ watch(
   { immediate: true }
 )
 
-// Route change trigger (throttled by store)
-router.afterEach(() => {
-  if (authStore.isAuthenticated) {
+// Route change trigger (throttled by store; skip initial navigation which is already handled by auth watcher)
+router.afterEach((_to, from) => {
+  if (from.matched.length > 0 && authStore.isAuthenticated) {
     announcementStore.fetchAnnouncements()
     supportTicketStore.refresh()
   }
@@ -282,19 +302,23 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   window.addEventListener('admin-compliance-required', onAdminComplianceRequired)
 
-  // Check if setup is needed
-  try {
-    const status = await getSetupStatus()
-    if (status.needs_setup && route.path !== '/setup') {
-      router.replace('/setup')
-      return
+  // Skip setup status probe when public config was already injected by the server or central auth is active.
+  if (!centralAccountEnabled && !appStore.publicSettingsLoaded) {
+    try {
+      const status = await getSetupStatus()
+      if (status.needs_setup && route.path !== '/setup') {
+        router.replace('/setup')
+        return
+      }
+    } catch {
+      // If setup endpoint fails, assume normal mode and continue
     }
-  } catch {
-    // If setup endpoint fails, assume normal mode and continue
   }
 
-  // Load public settings into appStore (will be cached for other components)
-  await appStore.fetchPublicSettings()
+  // Only fetch public settings over the network if not already injected into window.__APP_CONFIG__
+  if (!appStore.publicSettingsLoaded) {
+    await appStore.fetchPublicSettings()
+  }
 
   // Re-resolve document title now that site settings are available
   updateDocumentTitle()
@@ -325,24 +349,29 @@ onMounted(async () => {
 </template>
 
 <style>
-.app-viewport { isolation: isolate; }
+html[data-prism-root='obsidian'], html[data-prism-root='obsidian'] body { background-color: #0e0e11; color: #efeff6; }
+html[data-prism-root='charcoal'], html[data-prism-root='charcoal'] body { background-color: #141413; color: #f0eae0; }
+html[data-prism-root='crystal'], html[data-prism-root='crystal'] body { background-color: #f4f7fb; color: #232936; }
+html[data-prism-root='alabaster'], html[data-prism-root='alabaster'] body { background-color: #f6f4ee; color: #27251f; }
+.app-viewport { isolation: isolate; min-height: 100svh; }
 .app-viewport:has(.empty-state[role="alert"]) > .companion-world { display: none; }
 .app-sky { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .app-viewport:has(.spectrum-shell) > .app-sky { display: block; }
 .app-viewport:has(.app-sky .prism-skyline) .spectrum-shell.prism-shell.console-frame { background: transparent; }
 .app-sky .prism-skyline.ag-v2-stage { background: var(--background); }
-.app-sky .prism-skyline .ag-v2-ripple-backdrop { opacity: .46; }
+.app-sky .prism-skyline .ag-v2-ripple-backdrop { opacity: .66; }
 .app-sky[data-overview='true'] .prism-skyline .ag-v2-ripple-backdrop { opacity: 1; }
-.app-sky .ag-cs-ripple-canvas { mask-image: linear-gradient(#000 28%, #000b 45%, #0004 70%, #0002); }
-.app-sky .ag-v2-brand-glow { mask-image: linear-gradient(#000 50%, #0005); }
-.app-sky .ag-v2-brand-glow { opacity: .67; }
+.app-sky .ag-cs-ripple-canvas { mask-image: linear-gradient(#000 38%, #000c 58%, #0006 80%, #0003); }
+.app-sky .ag-v2-brand-glow { mask-image: linear-gradient(#000 54%, #0006); }
+.app-sky .ag-v2-brand-glow { opacity: .72; }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .app-viewport .app-sky .ag-v2-ripple-backdrop { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  ::view-transition-group(root) { animation-duration: 210ms; }
-  ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
-  ::view-transition-new(root) { animation: console-arrive 210ms cubic-bezier(.2,.75,.25,1) both; mix-blend-mode: normal; }
+  ::view-transition-group(root) { animation-duration: 190ms; }
+  ::view-transition-old(root) { animation: console-depart 150ms cubic-bezier(.4,0,.2,1) both; mix-blend-mode: normal; }
+  ::view-transition-new(root) { animation: console-arrive 190ms cubic-bezier(.2,.75,.25,1) both; mix-blend-mode: normal; }
 }
-@keyframes console-arrive { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes console-depart { from { opacity: 1; } to { opacity: 0; } }
+@keyframes console-arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 </style>

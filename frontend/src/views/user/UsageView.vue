@@ -1,14 +1,13 @@
 <template>
-  <AppLayout :show-page-title="false" :appearance="isPrism ? 'prism' : undefined" :wide="isPrism">
-    <div class="open-page" :class="{ 'usage-records': usageView === 'records', 'usage-prism': isPrism }">
+  <AppLayout :show-page-title="false" appearance="prism" wide>
+    <div class="open-page usage-prism" :class="{ 'usage-records': usageView === 'records' }">
       <component :is="prismAnalysis ? PrismAnalytics : 'div'" v-bind="prismAnalysis ? analyticsProps : {}" :class="{ 'usage-classic-top': !prismAnalysis }"
         @range="choosePreset" @records="openPrismRecords" @retry="retryAnalytics" @update:metric="prismMetric = $event">
       <header v-if="!prismAnalysis" class="usage-top-heading"><AppHeading variant="page" as="h1">{{ consoleCopy[usageView] }}</AppHeading>
-        <button v-if="isPrism" type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
+        <button type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
       </header>
-      <div v-if="!isPrism && usageView === 'analysis' && analyticsErrors.size" role="alert" class="flex items-center justify-between gap-4 border border-red-500 p-4"><span>{{ t('usage.failedToLoad') }}</span><button type="button" class="btn btn-secondary" @click="retryAnalytics()">{{ t('common.refresh') }}</button></div>
-      <component :is="isPrism ? 'details' : 'div'" v-if="showUsageControls" class="usage-filters" @toggle="onFilterToggle">
-        <summary v-if="isPrism"><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
+      <details v-if="showUsageControls" class="usage-filters" @toggle="onFilterToggle">
+        <summary><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div v-if="filterFailures.length" class="flex flex-wrap items-center gap-2 text-sm" role="alert">
           <span v-for="failure in filterFailures" :key="failure.message">{{ failure.message }}</span>
           <button type="button" class="btn btn-secondary" @click.stop="retryFilterOptions">{{ t('common.retry') }}</button>
@@ -28,7 +27,7 @@
             <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ keyFilterLabel }}</label>
             <Select ref="keySelect" :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="keyFilterLabel" :model-value="filters.api_key_id"
               :placeholder="keyLabel || apiKeyOptions[0].label" :options="apiKeyOptions" :loading="keysLoading" searchable
-              @open="keyDirectory.loadMore" @close="isPrism && keyDirectory.cancel()"
+              @open="keyDirectory.loadMore" @close="keyDirectory.cancel()"
               @update:model-value="setFilter(filters, 'api_key_id', $event)" />
           </div>
           <template v-if="activeTab === 'errors'">
@@ -61,7 +60,7 @@
               <Select ref="modelSelect" :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.model')" :model-value="filters.model"
                 :placeholder="filters.model || t('admin.usage.allModels')" :options="modelOptions" searchable
                 :loading="modelStatsLoading" :disabled="modelFilterFailed && modelOptions.length === 1"
-                @open="loadRecordModels" @close="isPrism && usageView === 'records' && cancelSection('models')"
+                @open="loadRecordModels" @close="usageView === 'records' && cancelSection('models')"
                 @update:model-value="setFilter(filters, 'model', $event)" />
             </div>
 
@@ -119,13 +118,8 @@
             </button>
           </div>
         </div>
+      </details>
       </component>
-      </component>
-
-      <UsageStatsCards v-if="!isPrism && usageView === 'analysis' && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
-      <p v-else-if="!isPrism && usageView === 'analysis'" class="card p-4 text-sm text-gray-500" role="status">
-        {{ analyticsErrors.has('stats') ? t('usage.statsUnavailable') : t('common.loading') }}
-      </p>
 
       <details v-if="prismAnalysis && usageStats" class="usage-prism-groups" :open="prismDetailsOpen" @toggle="prismDetailsOpen=($event.target as HTMLDetailsElement).open"><summary>{{ prismText.breakdown }}</summary>
         <template v-if="prismDetailsOpen"><UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
@@ -142,37 +136,6 @@
           <button type="button" class="btn btn-secondary" @click="loadCharts">{{ t('common.retry') }}</button>
         </template>
         <span v-else role="status">{{ t('common.loading') }}</span>
-      </div>
-      <div v-if="!isPrism && usageView === 'analysis' && charts" class="space-y-4">
-        <section class="usage-trend">
-          <component :is="charts.TokenUsageTrend" :trend-data="trendData" :loading="chartsLoading" />
-        </section>
-        <div class="usage-breakdowns">
-          <component :is="charts.ModelDistributionChart"
-            v-model:metric="modelDistributionMetric"
-            :model-stats="requestedModelStats"
-            :collapsed-rows="6"
-            :loading="modelStatsLoading"
-            :show-source-toggle="false"
-            :show-metric-toggle="true"
-            :enable-breakdown="false"
-            :show-account-cost="false"
-            :start-date="startDate"
-            :end-date="endDate"
-          />
-          <component :is="charts.GroupDistributionChart"
-            v-model:metric="groupDistributionMetric"
-            :group-stats="groupStats ?? []"
-            :loading="chartsLoading"
-            :show-metric-toggle="true"
-            :enable-breakdown="false"
-            :show-account-cost="false"
-            :start-date="startDate"
-            :end-date="endDate"
-          />
-        </div>
-
-
       </div>
 
       <div v-if="usageView === 'records'" ref="tabBar" class="flex scroll-mt-20 flex-wrap gap-2 border-b border-gray-200 dark:border-dark-700">
@@ -208,18 +171,18 @@
           @sort="handleSort"
           @ipGeoBatchFailed="handleIpGeoBatchFailed"
         >
-          <template v-if="isPrism" #time-action="{ row }">
+          <template #time-action="{ row }">
             <button class="usage-receipt-action" type="button" aria-haspopup="dialog" :data-usage-receipt="row.id"
               :aria-current="selectedRequest?.id === row.id ? 'true' : undefined"
               :aria-label="`${receiptLabel} · ${row.model} · #${row.id}`" @click.stop="receipt?.show(row)">
               <Icon name="document" size="xs" aria-hidden="true" />{{ receiptLabel }}
             </button>
           </template>
-          <template v-if="isPrism" #billed-amount="{ row }">
+          <template #billed-amount="{ row }">
             <span class="usage-billed-amount">{{ usageCharge(row.actual_cost) }}</span>
           </template>
         </UsageTable>
-        <UsageReceiptDialog v-if="isPrism" :key="route?.fullPath" ref="receipt" :details-link="receiptDetails" />
+        <UsageReceiptDialog :key="route?.fullPath" ref="receipt" :details-link="receiptDetails" />
 
         <InfiniteListSentinel
           :loading="loading || logsLoadingMore || logsRefreshing"
@@ -252,6 +215,7 @@
       <UsageApiGuide v-if="activeTab === 'api'" />
     </div>
     <ExportProgressDialog
+      v-if="exportProgress.show"
       :show="exportProgress.show"
       :progress="exportProgress.progress"
       :current="exportProgress.current"
@@ -275,13 +239,12 @@ import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, get
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleResume'
 import { useUsageSections } from '@/composables/useUsageSections'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, inject } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, inject } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { prismUsageText, usageMetrics, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsageMetric, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
 import { useI18n } from 'vue-i18n'
 import { routeLocationKey, routerKey } from 'vue-router'
-import { useConsoleDirection } from '@/design/console/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { isErrorLocation, isUsageDetailChange, usageViewForQuery } from '@/router/usageNavigation'
 import { errorCategories, parseUsageLocation, usageIdFromQuery, usageLocationQuery } from './usageLocation'
@@ -303,7 +266,6 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import { useTableColumns } from '@/composables/useTableColumns'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
-import ExportProgressDialog from '@/components/common/ExportProgressDialog.vue'
 import { EXPORT_PAGE_SIZE, fetchAllExportPages, isExportAbortError } from '@/utils/pagedExport'
 import { formatReasoningEffort } from '@/utils/format'
 import { formatUsageCacheRate, showUsageCacheRate } from '@/utils/usageCacheRate'
@@ -323,13 +285,13 @@ import type {
 } from '@/types'
 import { COMMON_ERROR_STATUS_CODES, formatErrorStatusLabel } from '@/utils/errorBadges'
 
+const ExportProgressDialog = defineAsyncComponent(() => import('@/components/common/ExportProgressDialog.vue'))
+
 const { t, locale } = useI18n()
 const sortToolbarTarget = ref<HTMLElement | null>(null)
 const route = inject(routeLocationKey, undefined)
 const router = inject(routerKey, undefined)
 import PrismAnalytics from '@/design/console/prism/workspace/PrismAnalytics.vue'
-const direction = useConsoleDirection(route)
-const isPrism = computed(() => direction.value === 'prism')
 const authStore = useAuthStore()
 const selectedRequest = ref<UsageLog | null>(null)
 const receipt = ref<InstanceType<typeof UsageReceiptDialog>>()
@@ -342,7 +304,7 @@ const receiptDetails = (row: UsageLog) => ({
 const usageView = ref<'analysis' | 'records'>('records')
 const consoleCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').userUsage)
 const prismText = computed(() => prismUsageText(locale?.value ?? 'en'))
-const prismAnalysis = computed(() => isPrism.value && usageView.value === 'analysis')
+const prismAnalysis = computed(() => usageView.value === 'analysis')
 const prismMetric = ref<PrismUsageMetric>('total_tokens')
 const prismDetailsOpen = ref(false)
 const appStore = useAppStore()
@@ -357,14 +319,13 @@ const groupStats = ref<GroupStat[]>()
 
 type AnalyticsSection = keyof PrismAnalyticsSections | 'groups'
 const { analyticsErrors, analyticsRequests, loadSection, cancelSection, cancelSections } = useUsageSections<AnalyticsSection>()
-const chartsLoading = computed(() => analyticsRequests.has('trend'))
 const modelStatsLoading = computed(() => analyticsRequests.has('models'))
 // Spectrum draws the main chart itself. Chart.js is only needed for classic analysis or an expanded group chart.
 const charts = shallowRef<typeof import('./usageCharts')>()
 const chartsFailed = ref(false)
 let chartsLoadingModule = false
 const showGroupDetails = computed(() => prismAnalysis.value && prismDetailsOpen.value && !!usageStats.value)
-const needsCharts = computed(() => usageView.value === 'analysis' && (!isPrism.value || (showGroupDetails.value && !!groupStats.value?.length)))
+const needsCharts = computed(() => showGroupDetails.value && !!groupStats.value?.length)
 watch(showGroupDetails, visible => {
   if (!visible) cancelSection('groups')
   else if ((!groupStats.value || analyticsErrors.has('groups')) && !analyticsRequests.has('groups')) void loadChartData('groups')
@@ -430,13 +391,12 @@ const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
 
-const modelDistributionMetric = ref<DistributionMetric>('tokens')
 const groupDistributionMetric = ref<DistributionMetric>('tokens')
 const tabBar = ref<HTMLElement | null>(null)
 const activeTab = ref<'usage' | 'errors' | 'api'>('usage')
 const showUsageControls = computed(() => activeTab.value === 'usage' || activeTab.value === 'errors')
 let filtersOpen = false
-watch([usageView, isPrism, showUsageControls], () => { filtersOpen = false }, { flush: 'sync' })
+watch([usageView, showUsageControls], () => { filtersOpen = false }, { flush: 'sync' })
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 const includeCacheRate = computed(() => showUsageCacheRate(appStore.cachedPublicSettings, 'user'))
 const includeUpstreamResponseModel = computed(() => showUpstreamResponseModelToUsers(appStore.cachedPublicSettings))
@@ -494,7 +454,7 @@ const keyDirectory = useInfiniteList<{ value: number; label: string }>({
 const keysLoading = computed(() => keyDirectory.loading.value || keyDirectory.loadingMore.value)
 // Publish each page as it arrives. A failed or cancelled append resumes at that page.
 watch(keyDirectory.page, () => {
-  if (showUsageControls.value && (!isPrism.value || filtersOpen)) void keyDirectory.loadMore()
+  if (showUsageControls.value && filtersOpen) void keyDirectory.loadMore()
 })
 const summaryKey = shallowRef<Pick<ApiKey, 'id' | 'name'>>()
 const groups = shallowRef<Group[]>()
@@ -633,10 +593,10 @@ function loadRecordModels() {
   if (usageView.value === 'records' && !modelOptionValues.value && !modelStatsLoading.value) void loadModelStats()
 }
 
-// The server computes each requested series in sequence. Only classic analysis shows both up front.
+// The server computes each requested series independently. Group stats only load when disclosed.
 const loadChartData = (section: 'trend' | 'groups' = 'trend') => {
   const includeTrend = section === 'trend'
-  const includeGroups = !isPrism.value || section === 'groups'
+  const includeGroups = section === 'groups'
   return loadSection(section, signal => usageAPI.getDashboardSnapshotV2({
     ...normalizedFilters.value,
     granularity: granularity.value,
@@ -663,10 +623,7 @@ function retryAnalytics(section?: AnalyticsSection) {
 let analysisScope: string | undefined
 function loadUsageAnalytics() {
   cancelSections()
-  if (usageView.value === 'records') {
-    if (!isPrism.value) loadRecordModels()
-    return
-  }
+  if (usageView.value === 'records') return
   // A drill-down reuses this view. Keep just the last analysis while the same query refreshes.
   const scope = readScope()
   if (scope !== analysisScope) {
@@ -705,7 +662,6 @@ const onGranularityChange = (value: 'day' | 'hour') => {
   granularity.value = value
   analysisScope = readScope()
   trendData.value = []
-  if (!isPrism.value) groupStats.value = undefined
   syncLocation()
   void loadChartData()
 }
@@ -730,7 +686,7 @@ function refreshData(source: 'manual' | ConsoleResume) {
       if (logsError.value) void retryLogs()
       if (errorsError.value) void retryErrors()
       if (usageView.value === 'analysis') retryAnalytics()
-      if (!isPrism.value || filtersOpen) retryFilterOptions()
+      if (filtersOpen) retryFilterOptions()
       return
     }
   }
@@ -1041,7 +997,7 @@ const resetCurrentColumns = () =>
 // A deep link needs one name, not every key. An open directory owns its own labels.
 watch(() => {
   const id = filters.value.api_key_id
-  if (!id || !isPrism.value || !showUsageControls.value || keysLoading.value || !keyDirectory.hasMore.value) return
+  if (!id || !showUsageControls.value || keysLoading.value || !keyDirectory.hasMore.value) return
   if (summaryKey.value?.id !== id && !keyDirectory.items.value.some(option => option.value === id)) return id
 }, async (id, _, onCleanup) => {
   if (!id) return
@@ -1074,11 +1030,10 @@ const filterFailures = computed(() => {
 })
 
 function syncFilterOptions() {
-  const expanded = showUsageControls.value && (!isPrism.value || filtersOpen)
+  const expanded = showUsageControls.value && filtersOpen
   if (!expanded) keyDirectory.cancel()
-  else if (!isPrism.value) void keyDirectory.loadMore()
 
-  if (activeTab.value === 'usage' && (!isPrism.value || filters.value.group_id)) void loadGroupOptions()
+  if (activeTab.value === 'usage' && filters.value.group_id) void loadGroupOptions()
   else if (!expanded || activeTab.value !== 'usage') {
     groupRequest.value?.abort()
     groupRequest.value = undefined
@@ -1187,7 +1142,7 @@ const syncLocation = () => {
   if (!router) return
   const query = currentQuery()
   if (selectedPreset.value) query.range = selectedPreset.value
-  if (route?.query.appearance === 'classic' || route?.query.appearance === 'prism') query.appearance = route.query.appearance
+  if (route?.query.appearance === 'prism') query.appearance = 'prism'
   const location = { path: '/usage', query, hash: route?.hash }
   const target = router.resolve(location)
   if (target.fullPath === route?.fullPath) return
@@ -1221,8 +1176,8 @@ const restoreRequestDetail = async (id?: number, loaded?: UsageLog[]) => {
 }
 const restoreLocation = () => {
   const query = route?.query ?? {}
-  const view = usageViewForQuery(query, isPrism.value)
-  const fallback = isPrism.value && view === 'analysis' ? '7days' : 'last24Hours'
+  const view = usageViewForQuery(query, Boolean(route))
+  const fallback = view === 'analysis' ? '7days' : 'last24Hours'
   const state = parseUsageLocation(query, { ...getDatePresetRange(fallback)!, pageSize: 50 })
   // Only explicit presets roll forward. Fixed drill-downs and custom ranges have no range marker.
   const preset = typeof query.range === 'string' ? query.range : ''
@@ -1261,17 +1216,17 @@ const switchToUsage = () => {
   reloadCurrentData()
 }
 // History can change a rolling preset without changing the dates it resolves to.
-const readScope = () => JSON.stringify([authStore.user?.id, authStore.sessionIdentity, isPrism.value, viewerTimezone.value, currentQuery()])
-// Resolve the initial view before rendering, then follow navigation and preference changes.
-watch([() => route?.query, isPrism], ([query, prism], [previous, previousPrism]) => {
-  const ownChange = prism === previousPrism && JSON.stringify(query ?? {}) === pendingQuery
+const readScope = () => JSON.stringify([authStore.user?.id, authStore.sessionIdentity, viewerTimezone.value, currentQuery()])
+// Resolve the initial view before rendering, then follow navigation changes.
+watch(() => route?.query, (query, previous) => {
+  const ownChange = JSON.stringify(query ?? {}) === pendingQuery
   pendingQuery = ''
   if (ownChange) return
-  if (prism === previousPrism && query && previous && isUsageDetailChange(query, previous)) {
+  if (query && previous && isUsageDetailChange(query, previous)) {
     void restoreRequestDetail(usageIdFromQuery(query), usageLogs.value)
     return
   }
-  const before = previous && prism === previousPrism ? readScope() : undefined
+  const before = previous ? readScope() : undefined
   restoreLocation()
   if (!before || before !== readScope()) reloadCurrentData()
 }, { immediate: true })
@@ -1355,7 +1310,14 @@ onUnmounted(() => {
 .usage-prism .usage-filter-controls { padding:12px 14px;margin:7px 0 14px;border:1px solid var(--console-line);border-radius:9px;background:var(--console-panel-solid); }
 .usage-prism .usage-top-heading { display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;justify-content:space-between; }
 .usage-prism .usage-top-heading h1 { color:var(--console-text); }
-.usage-prism .usage-prism-groups[open] { padding-bottom:13px; }
+.usage-prism .usage-prism-groups { margin-top: 12px; }
+.usage-prism .usage-prism-groups[open] {
+  padding: 12px 16px 18px;
+  border: 1px solid var(--console-line);
+  border-radius: 9px;
+  background: var(--console-panel-solid);
+  box-shadow: var(--prism-bevel);
+}
 @media(pointer:coarse) { .usage-prism .usage-filters summary,.usage-prism-groups summary,.usage-prism-link { min-height:44px; } }
 .usage-records { gap: 24px; }
 .usage-filters { padding: 8px 0; }

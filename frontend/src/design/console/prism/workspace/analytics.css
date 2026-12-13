@@ -43,7 +43,8 @@
 }
 .pa-header h1 {
   margin: 0;
-  font: 600 30px / 1.22 var(--ag-v2-font-sans, var(--console-font));
+  font: 500 clamp(28px, 3vw, 36px) / 1.2 var(--ritel-display, Georgia, serif);
+  letter-spacing: -0.02em;
 }
 .pa-refresh { animation: pa-reveal .15s .25s backwards; }
 @keyframes pa-reveal { from { opacity: 0; } }
@@ -92,11 +93,6 @@
   border-radius: 9px;
   box-shadow: var(--prism-bevel), var(--console-depth);
   background: var(--console-panel-solid);
-}
-@container usage-analytics (max-width: 47rem) {
-  :is(.compare-studio[data-motion='true'], .prism-shell[data-prism-scene='full']) .pa-surface {
-    margin-top: 56px;
-  }
 }
 .pa-surface::before {
   content: '';
@@ -174,7 +170,7 @@
   margin-top: 6px;
   font: 500 36px / 1.15 var(--ritel-display, Georgia, serif);
   overflow-wrap: anywhere;
-  font-variant-numeric: lining-nums proportional-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .pa-body {
   display: grid;

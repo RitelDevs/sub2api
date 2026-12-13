@@ -6,13 +6,11 @@
 
 个人总览采用光谱。第一次接入的目标是让用户发出第一笔请求。日常打开先看到可用余额和当天实扣，发现异常后可以从峰值直接追到当日请求。动效沿着同一条操作路径提供反馈。玻璃边缘回应指针，切换时间段时曲线从屏幕上的形状继续变形，浮标显示当日实扣。金额直接显示账本数值。系统偏好减少动态或工作台选用专注、静默时，可直接读到最终数据。[曲线组件](src/design/console/prism/workspace/SpectrumChart.vue) · [光学面板](src/design/console/prism/workspace/SpectrumPane.vue)
 
-独立版用 `--spectrum` 构建，它用固定账本演示悬浮导航、接入客户端、查看回执、处理额度和请求异常。产品总览通过 `overview.ts` 从已有的 90 天用量中取 7、14、30 天实扣，图表、光场、周期选择器和用量分析由两个入口共用。三种早期布局仍可用 `--compare` 对照。[构建和操作](design-studio/README.md)
-
-个人工作台默认走光谱，账户菜单选择经典工作台时记录本机偏好。用 `?appearance=classic` 或 `?appearance=prism` 单次指定样式，保留路径、业务筛选与锚点。管理工作区按原权限与入口呈现，已适配的管理页可用显式参数进入棱镜侧栏。`AppLayout` 和路由页面共享 `useConsoleDirection`，`PrismShell` 向传送到页面外层的对话框与选择器提供当前材质，未挂载工作台的控件可独立使用。[外观解析](src/design/console/appearance.ts) · [浮层上下文](src/design/console/overlayAppearance.ts)
+个人工作台（`/dashboard`、`/usage`、`/keys`）统一使用光谱（`prism`）单外观架构，不再维护个人端经典双分支或试验性 `design-studio` 预览目录。管理工作区按原权限与稳定后台布局呈现，已适配的管理页可用显式 `?appearance=prism` 参数进入棱镜侧栏。`useTheme` 与 `usePrismPreferences` 双向同步，根元素 `document.documentElement` 统一持有暗亮类与材质属性，确保传送到页面外层的对话框与选择器一致继承。[外观解析](src/design/console/appearance.ts) · [浮层上下文](src/design/console/overlayAppearance.ts)
 
 ## Prism Studio 工作台
 
-产品首页为 `/dashboard`。`/usage?view=analysis` 展示趋势，`/usage?view=records` 打开请求记录。账户由现有认证、角色和 API 提供。总览与请求列表共用账单回执，使用服务端实扣与计费快照，缺少可信分项时显示“—”。开发用 Studio 独立使用固定 90 天的虚构账本。[固定上游](https://github.com/RMvdesi/obsidian-prism/tree/bf64fdc9ced2e485b60816e334601a565e1e144b) · [预览构建](design-studio/README.md)
+产品首页为 `/dashboard`。`/usage?view=analysis` 展示趋势，`/usage?view=records` 打开请求记录。账户由现有认证、角色和 API 提供。总览与请求列表共用账单回执，使用服务端实扣与计费快照，缺少可信分项时显示“—”。[固定上游](https://github.com/RMvdesi/obsidian-prism/tree/bf64fdc9ced2e485b60816e334601a565e1e144b)
 
 | 交互 | 实现与数据边界 |
 | --- | --- |
@@ -21,9 +19,9 @@
 | 侧栏与搜索 | 桌面可收侧栏或用 ⌘/Ctrl K 搜索，手机使用导航抽屉。配色、光效场景与壁纸由棱镜设置控制。管理工作区使用现有权限和导航来源。旧版独立展台保留带像素伙伴的首页输入框。[共享外壳](src/design/console/prism/workspace/PrismShell.vue) · [命令框](src/design/console/prism/workspace/PrismCommandDock.vue) |
 | 上游视觉 | 直接复用作者的 WebGL 字形波场、天空光晕、像素伙伴、光学面板和轨道几何。组件仅挂在当前 Vue 工作区，以 DOM/Canvas 后端处理输入。码流与波光有省电、减少动态与无 WebGL 的回退。宿主对话、后台会话和聊天命令留在单独的原作展台。[光学模块源码与署名](src/design/console/prism/upstream/) |
 
-当前个人页面还包括 API 密钥和真实接入弹窗。管理员总览、使用记录与上游账号可进入同一侧栏。支付、公开首页、认证以及其他管理表单保持各自原有页面。完整组合源码与单文件 Studio 源码可分别构建。[打包方法](design-studio/README.md)
+当前个人页面还包括 API 密钥和真实接入弹窗。管理员总览、使用记录与上游账号可进入同一侧栏。支付、公开首页、认证以及其他管理表单保持各自原有页面。
 
-日后微调时，四套配色与交互偏好在 `prism/preferences.ts`，上游材质与光效在 `prism/upstream/`。工作台宽度、字号与侧栏密度在 `workspace/shell.css`，趋势与热图各有独立的组件和数据计算。页面层负责鉴权后的请求、失败恢复和 URL 筛选条件。Studio 用同一批展示组件读合成账本，适合先试验布局和选中态，再回到产品路由核验数据与权限。[工作台实现](src/design/console/prism/workspace/) · [Studio 数据](design-studio/usage-fixtures.ts)
+日后微调时，四套配色与交互偏好在 `prism/preferences.ts`，上游材质与光效在 `prism/upstream/`。工作台宽度、字号与侧栏密度在 `workspace/shell.css`，趋势与热图各有独立的组件和数据计算。页面层负责鉴权后的请求、失败恢复和 URL 筛选条件。[工作台实现](src/design/console/prism/workspace/)
 
 ## 上一轮的棱镜外观与原作展台
 
@@ -62,7 +60,7 @@ Ritel 的共同组件在产品仓库内独立实现。选角酒馆、完整机�
 | 岛屿的展开、收起与反馈 | [ActivityIsland](src/design/console/ActivityIsland.vue) | 组件接收 `label`、`detail`、`kind` 和动作插槽。页面决定是否正在加载或需要重试，组件处理焦点、Escape、关闭后焦点回归及浮层定位 |
 | 方向定义、地址和浮层继承 | [appearance.ts](src/design/console/appearance.ts) 与 [AppLayout](src/components/layout/AppLayout.vue) | `liquid`、`frost`、`island` 由同一处校验。换外观只改 `appearance` 查询参数。Vue 注入保存当前工作区外观，传送到 `body` 的弹窗／选择列表可继续使用同一套变量 |
 | 真实导航、账户与权限 | [MaterialConsoleLayout](src/components/layout/MaterialConsoleLayout.vue)、[原导航来源](src/navigation/useConsoleNavSource.ts)、[ConsoleUtilities](src/components/layout/ConsoleUtilities.vue) | 展示组件接收已经过滤的目的地。经典外壳和新外壳共用搜索、主题、语言、公告、余额与退出逻辑，已有会话确认与路由守卫继续执行 |
-| 哪些字段并排、谁可以执行动作 | [KeyWorkbench](src/components/keys/KeyWorkbench.vue)、[展示数据类型](src/components/keys/keyWorkbenchTypes.ts)、[KeysView](src/views/user/KeysView.vue) | 工作台接收脱敏行和状态，只发出对象 ID 和操作意图。页面接原有列表、连接、编辑、批处理和确认流程。演示数据只在 `design-studio` 的适配层中 |
+| 哪些字段并排、谁可以执行动作 | [KeyWorkbench](src/components/keys/KeyWorkbench.vue)、[展示数据类型](src/components/keys/keyWorkbenchTypes.ts)、[KeysView](src/views/user/KeysView.vue) | 工作台接收脱敏行和状态，只发出对象 ID 和操作意图。页面接原有列表、连接、编辑、批处理和确认流程 |
 | 管理员如何排查单个账号 | [账号目录](src/components/admin/account/AccountDirectory.vue)、[筛选](src/components/admin/account/AccountTableFilters.vue) 与[账号页](src/views/admin/AccountsView.vue) | 目录使用账号 ID、名称、平台、分组、参与调度开关与优先级。运行状态和容量直接复用原业务组件。编辑和统计通过 ID 交给页面。完整管理与目录共享服务端结果、筛选及批量选区 |
 
 在预览右上打开“外观调校”，拖动**玻璃模糊**和**动效时长**，可以用同一组值切换三种布局。`--console-blur-radius` 默认 18 px。`--console-motion-scale` 默认 100%，同时控制触按反馈和导航指示器到位时间。滑块只覆盖当前预览树。要调整产品默认值，在材质定义里改一次即可。正式业务界面的外观切换和经典入口在头像菜单里。
@@ -100,5 +98,5 @@ Ritel 的共同组件在产品仓库内独立实现。选角酒馆、完整机�
 ## 首轮品牌试点的历史验收
 
 - 实际业务试点涵盖密钥目录与当前凭证、管理员账号目录与详情、搜索筛选及完整管理切换。独立预览的接入说明和用量视图使用合成数据。生产用量页、登录、设置和其他长表单仍在后续迁移范围。
-- 独立预览与本地生产构建分别复验。构建使用普通用户和管理员的合成接口响应，在 Chromium 的 1440、390、320 像素宽度检查两条实际路由和三种外观。核对了选中对象、打开实际编辑弹窗、筛选恢复、返回原对象与保留地址参数。在 390 × 844 的真实密钥页，第一把密钥的“接入应用”出现在 y≈410 CSS px。发布后的预览还在 Playwright WebKit 26.5 的相同三种宽度上测过切换密钥、外观调校和切换 Python 接入示例。[预览构建、调校与复验](design-studio/README.md)
+- 本地生产构建使用普通用户和管理员的合成接口响应，在 Chromium 的 1440、390、320 像素宽度检查实际路由。核对了选中对象、打开实际编辑弹窗、筛选恢复、返回原对象与保留地址参数。
 - 扩大到 26 个相关测试文件后，510 项中 500 项通过。Select 宽度、账号列表统计、New API 配置与香港繁体字形的 10 项失败均可在初始提交复现。New API 测试中的 3 个 Pinia 异常同样可复现。真机辅助技术、真实用户完成任务的时间及生产服务仍待验证。

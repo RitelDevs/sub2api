@@ -1,12 +1,42 @@
 package handler
 
 import (
+	"context"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/gin-gonic/gin"
 )
+
+func shouldBypassUsageCache(c *gin.Context) bool {
+	for _, param := range []string{"nocache", "refresh"} {
+		switch strings.ToLower(strings.TrimSpace(c.Query(param))) {
+		case "1", "true", "yes", "on":
+			return true
+		}
+	}
+	return false
+}
+
+func usageCacheScope(isObserver bool) string {
+	if isObserver {
+		return "observer"
+	}
+	return "user"
+}
+
+func setUsageCacheHeader(c *gin.Context, bypass, hit bool) {
+	if bypass {
+		c.Header("X-Usage-Stats-Cache", "bypass")
+		return
+	}
+	if hit {
+		c.Header("X-Usage-Stats-Cache", "hit")
+		return
+	}
+	c.Header("X-Usage-Stats-Cache", "miss")
+}
 
 // Called only after parseUserUsageFilters has authenticated the subject,
 // checked key ownership and applied observer restrictions. Keep rolling ranges
@@ -15,24 +45,59 @@ func (h *UsageHandler) historicalStats(c *gin.Context, parsed *userUsageFilters)
 	load := func() (*usagestats.UsageStats, error) {
 		return h.usageService.GetStatsWithFilters(c.Request.Context(), parsed.Filters)
 	}
-	nocache := false
-	switch strings.ToLower(strings.TrimSpace(c.Query("nocache"))) {
-	case "1", "true", "yes", "on":
-		nocache = true
-	}
-	if nocache || strings.TrimSpace(c.Query("start_date")) == "" || strings.TrimSpace(c.Query("end_date")) == "" || parsed.EndTime.After(time.Now()) {
+	if shouldBypassUsageCache(c) || strings.TrimSpace(c.Query("start_date")) == "" || strings.TrimSpace(c.Query("end_date")) == "" || parsed.EndTime.After(time.Now()) {
 		c.Header("X-Usage-Stats-Cache", "bypass")
 		return load()
 	}
-	scope := "user"
-	if isObserverUsageRequest(c) {
-		scope = "observer"
-	}
+	scope := usageCacheScope(isObserverUsageRequest(c))
 	stats, hit, err := h.statsCache.GetOrLoad(c.Request.Context(), scope, parsed.Filters, load)
-	status := "miss"
-	if hit {
-		status = "hit"
-	}
-	c.Header("X-Usage-Stats-Cache", status)
+	setUsageCacheHeader(c, false, hit)
 	return stats, err
+}
+
+func (h *UsageHandler) loadDashboardTrend(
+	ctx context.Context,
+	bypass, isObserver bool,
+	tz, granularity string,
+	parsed *userUsageFilters,
+) ([]usagestats.TrendDataPoint, bool, error) {
+	load := func() ([]usagestats.TrendDataPoint, error) {
+		return h.usageService.GetUsageTrendWithFilters(ctx, parsed.StartTime, parsed.EndTime, granularity, parsed.Filters)
+	}
+	if bypass || h.statsCache == nil {
+		points, err := load()
+		return points, false, err
+	}
+	return h.statsCache.GetOrLoadTrend(ctx, usageCacheScope(isObserver), tz, granularity, parsed.StartTime, parsed.EndTime, parsed.Filters, load)
+}
+
+func (h *UsageHandler) loadDashboardModels(
+	ctx context.Context,
+	bypass, isObserver bool,
+	modelSource string,
+	parsed *userUsageFilters,
+) ([]usagestats.ModelStat, bool, error) {
+	load := func() ([]usagestats.ModelStat, error) {
+		return h.usageService.GetModelStatsWithFiltersBySource(ctx, parsed.StartTime, parsed.EndTime, parsed.Filters, modelSource)
+	}
+	if bypass || h.statsCache == nil {
+		models, err := load()
+		return models, false, err
+	}
+	return h.statsCache.GetOrLoadModels(ctx, usageCacheScope(isObserver), modelSource, parsed.StartTime, parsed.EndTime, parsed.Filters, load)
+}
+
+func (h *UsageHandler) loadDashboardGroups(
+	ctx context.Context,
+	bypass, isObserver bool,
+	parsed *userUsageFilters,
+) ([]usagestats.GroupStat, bool, error) {
+	load := func() ([]usagestats.GroupStat, error) {
+		return h.usageService.GetGroupStatsWithFilters(ctx, parsed.StartTime, parsed.EndTime, parsed.Filters)
+	}
+	if bypass || h.statsCache == nil {
+		groups, err := load()
+		return groups, false, err
+	}
+	return h.statsCache.GetOrLoadGroups(ctx, usageCacheScope(isObserver), parsed.StartTime, parsed.EndTime, parsed.Filters, load)
 }

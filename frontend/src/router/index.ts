@@ -1036,8 +1036,15 @@ router.beforeEach(async (to, _from, next) => {
   const entry = to.redirectedFrom ?? to
   if (!authInitialized) {
     if (centralAccountEnabled) {
-      await authStore.initializeCentralAuth()
-      if (authStore.isAuthenticated) entry.meta.initialProfile = 'loaded'
+      if (authStore.isAuthenticated) {
+        // Optimistic shell snapshot already restored; verify central session in parallel.
+        const pendingCentral = authStore.initializeCentralAuth().then(() => {})
+        pendingCentral.catch(() => {})
+        entry.meta.initialProfile = pendingCentral
+      } else {
+        await authStore.initializeCentralAuth()
+        if (authStore.isAuthenticated) entry.meta.initialProfile = 'loaded'
+      }
     } else {
       entry.meta.initialProfile = authStore.checkAuth()?.initialProfile
     }

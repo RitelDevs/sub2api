@@ -74,17 +74,28 @@ function setupApplication() {
         }
       }
     }
-    // These reads are independent. Wait for both to settle before a recovery
-    // attempt so a failed locale load cannot overlap an unfinished auth check.
+    // These reads are independent. When a returning Central Account visitor has a recent
+    // shell snapshot, mount the UI shell immediately and verify the central session in parallel.
+    const authStore = useAuthStore(pinia)
+    const hasWarmShell = centralAccountEnabled && authStore.restoreCentralShellSnapshot()
+    if (hasWarmShell) {
+      void authStore.initializeCentralAuth().then(() => {
+        if (!authStore.isAuthenticated && router.currentRoute.value.meta.requiresAuth) {
+          void router.replace({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
+        }
+      }).catch(() => {
+        // centralAccount surfaces retry state in App.vue without dropping the mounted shell.
+      })
+    }
     const initialization = await Promise.allSettled([
       (async () => {
         if (localeReady) return
         // The navigation guard adds role-specific messages after authentication.
-        await initI18n(resolveRouteLocaleScopes(initialRoute.path, false, false))
+        await initI18n(resolveRouteLocaleScopes(initialRoute.path, authStore.isAuthenticated, authStore.isAdmin))
         app.use(i18n)
         localeReady = true
       })(),
-      centralAccountEnabled ? useAuthStore(pinia).initializeCentralAuth() : Promise.resolve()
+      centralAccountEnabled && !hasWarmShell ? authStore.initializeCentralAuth() : Promise.resolve()
     ])
     for (const result of initialization) {
       if (result.status === 'rejected') throw result.reason
@@ -131,11 +142,5 @@ function startApplication() {
 }
 
 if (!redirectConsoleAlias()) {
-  // The entry script can run before the stylesheet's load/error event. Keep
-  // the standalone recovery view in place until the base styles are usable.
-  const style = document.querySelector<HTMLLinkElement>('head link[rel="stylesheet"][href^="/assets/"]')
-  if (!style || style.sheet?.cssRules.length) startApplication()
-  else style.addEventListener('load', () => {
-    if (style.sheet?.cssRules.length) startApplication()
-  }, { once: true })
+  startApplication()
 }

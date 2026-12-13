@@ -248,7 +248,7 @@ export async function waitForCentralRequest(url: string, method = 'GET'): Promis
   // Profile hydration belongs to refreshWork itself; waiting here would deadlock it.
   if (!isHydration) {
     const version = identityVersion
-    while (refreshWork) await refreshWork
+    while (initializeWork || refreshWork) await (initializeWork ?? refreshWork)
     if (version !== identityVersion) throw new Error('Account changed before request')
   }
   assertCentralRequest(url, method)

@@ -136,8 +136,8 @@
   border-bottom: 1px solid var(--border-etched);
 }
 .prism-shell .workbench-title.ritel-type {
-  font: 550 28px / 1.25 var(--ag-v2-font-sans);
-  letter-spacing: 0;
+  font: 500 clamp(28px, 3vw, 36px) / 1.2 var(--ritel-display, Georgia, serif);
+  letter-spacing: -0.02em;
 }
 .prism-shell .workbench-summary {
   margin-top: 4px;
@@ -291,16 +291,14 @@
 .spectrum-shell .prism-finder li button { min-height: 40px; }
 .spectrum-shell .prism-finder input { min-height: 40px; }
 .spectrum-shell .console-main :is(.open-page, .usage-prism) { min-width: 0; }
-@media (prefers-reduced-motion: no-preference) and (max-width: 850px) {
-  .prism-shell[data-prism-scene='full'] .key-workbench .kw-layout { margin-top: 46px; }
-}
 @media (max-width: 1020px) {
   .spectrum-shell .prism-page.console-main { width: 91.5%; }
 }
 @media (max-width: 760px) {
-  .spectrum-shell .prism-page.console-main { width: 100%; padding: 24px 16px max(32px, env(safe-area-inset-bottom)); }
+  .spectrum-shell .prism-page.console-main { width: 100%; padding: 10px 14px max(32px, env(safe-area-inset-bottom)); }
   .spectrum-shell .prism-page :where(button, a, input, select, textarea, [tabindex]) { scroll-margin-top: 122px; }
-  .spectrum-shell .workbench-title.ritel-type { font-size: 24px; }
+  .spectrum-shell .workbench-title.ritel-type { font-size: 22px; }
+  .spectrum-shell .workbench-heading { gap: 8px 10px; margin-bottom: 10px; padding-bottom: 10px; }
 }
 @media (max-width: 365px) {
   .spectrum-shell .prism-page.console-main { padding-inline: 12px; }

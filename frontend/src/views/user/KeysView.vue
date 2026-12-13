@@ -1,11 +1,11 @@
 <template>
-  <AppLayout :show-page-title="false" :appearance="appearance || undefined" wide>
-    <template v-if="appearance && (appearance !== 'prism' || selectedIds.length || listError)" #activity>
+  <AppLayout :show-page-title="false" appearance="prism" wide>
+    <template v-if="selectedIds.length || listError" #activity>
       <ActivityIsland :label="activityLabel" :kind="activityKind" :detail="activityDetail" :emphasized="selectedIds.length > 0" :expandable="Boolean(listError || activityDetail)">
         <button v-if="listError" class="console-control" type="button" @click="retryKeys">{{ workbenchCopy.retry }}</button>
       </ActivityIsland>
     </template>
-    <KeyWorkbench v-if="appearance" :direction="appearance" :rows="workbenchRows" :search="filterSearch"
+    <KeyWorkbench direction="prism" :rows="workbenchRows" :search="filterSearch"
       :selected-ids="selectedIds" :has-filters="hasWorkbenchFilters" :loading="loading" :loading-more="loadingMore || refreshing"
       :has-more="hasMoreKeys" :load-error="Boolean(listError)" :advanced="fullManagement"
       :usage-error="failedUsage.size > 0" @retry-usage="retryUsage"
@@ -13,19 +13,31 @@
       @connect="onWorkbenchAction('connect', $event)" @edit="onWorkbenchAction('edit', $event)" @usage="onWorkbenchAction('usage', $event)"
       @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @load-more="loadMoreKeys"
       @create="showCreateModal = true" @toggle-advanced="toggleManagement">
-      <template #notices><UserKeyRiskNotices :hide-when-empty="!fullManagement" /></template>
+      <template #notices><UserKeyRiskNotices hide-when-empty /></template>
     </KeyWorkbench>
     <TablePageLayout v-if="managementVisible" open>
       <template #filters>
         <div class="keys-filters flex flex-col gap-3">
-          <UserKeyRiskNotices v-if="!appearance" />
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="keys-primary-filter-row flex items-center gap-2">
             <SearchInput :label="t('keys.searchPlaceholder')"
               v-model="filterSearch"
               :placeholder="t('keys.searchPlaceholder')"
-              class="keys-search w-full sm:w-80"
+              class="keys-search min-w-0 flex-1 sm:w-80 sm:flex-none"
               @search="applyPendingSearch"
             />
+            <button
+              type="button"
+              class="btn btn-secondary keys-mobile-filter-btn shrink-0"
+              :aria-expanded="mobileFiltersOpen"
+              @click="mobileFiltersOpen = !mobileFiltersOpen"
+            >
+              <Icon name="filter" size="sm" aria-hidden="true" />
+              <span>{{ t('common.filter', '筛选') }}</span>
+              <span v-if="activeSecondaryFilterCount > 0" class="keys-filter-badge">{{ activeSecondaryFilterCount }}</span>
+            </button>
+          </div>
+          <div class="keys-secondary-filters flex flex-col gap-3" :data-open="mobileFiltersOpen || undefined">
+          <div class="flex flex-wrap items-center gap-3">
             <label data-field-role="filter" class="block min-w-0 w-40">
               <span class="sr-only">{{ t('keys.group') }}</span>
               <Select
@@ -96,6 +108,7 @@
             :api-base-url="publicSettings?.api_base_url || ''"
             :custom-endpoints="publicSettings?.custom_endpoints || []"
           />
+          </div>
           <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-3 text-sm">
             <span class="text-gray-600 dark:text-gray-300">
               {{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}
@@ -110,19 +123,6 @@
             </button>
             <button class="btn btn-secondary btn-sm" @click="selectedIds = []">
               {{ t('keys.bulkEdit.clearSelection') }}
-            </button>
-          </div>
-        </div>
-      </template>
-
-      <template v-if="!appearance" #actions>
-        <div class="keys-page-heading">
-          <AppHeading variant="page" as="h1">{{ t('keys.title') }}</AppHeading>
-          <div class="keys-primary-actions">
-            <ConsoleAppearanceEntry />
-            <button @click="showCreateModal = true" class="btn btn-primary" data-testid="keys-create-btn">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('keys.createKey') }}
             </button>
           </div>
         </div>
@@ -351,10 +351,10 @@
           </template>
 
           <template #empty>
-            <EmptyState v-if="appearance && listError"
+            <EmptyState v-if="listError"
               :title="workbenchCopy.error" :action-text="workbenchCopy.retry" @action="retryKeys"
             />
-            <EmptyState v-else-if="appearance && hasWorkbenchFilters"
+            <EmptyState v-else-if="hasWorkbenchFilters"
               :title="workbenchCopy.noMatch" :description="workbenchCopy.noMatchHint" :action-text="workbenchCopy.clear" @action="clearWorkbenchFilters"
             />
             <EmptyState v-else
@@ -369,7 +369,7 @@
 
       <template #pagination>
         <InfiniteListSentinel
-          v-if="!(appearance && listError && !apiKeys.length)"
+          v-if="!(listError && !apiKeys.length)"
           :loading="loading || loadingMore || refreshing"
           :error="listError"
           :has-more="hasMoreKeys"
@@ -1132,9 +1132,7 @@ import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import { useKeyWorkspaceCopy } from '@/components/keys/keyWorkspaceCopy'
 import KeyWorkbench from '@/components/keys/KeyWorkbench.vue'
 import { keyWorkbenchText, type KeyWorkbenchRow } from '@/components/keys/keyWorkbenchTypes'
-import ConsoleAppearanceEntry from '@/components/layout/ConsoleAppearanceEntry.vue'
 import ActivityIsland from '@/design/console/ActivityIsland.vue'
-import { useConsoleDirection } from '@/design/console/appearance'
 import { useDebounceFn, useEventListener } from '@vueuse/core'
 	import { useAppStore } from '@/stores/app'
 	import { useClipboard } from '@/composables/useClipboard'
@@ -1149,9 +1147,17 @@ const kc = useKeyConnectionCopy()
 const kw = useKeyWorkspaceCopy()
 const route = useRoute()
 const router = useRouter()
-const appearance = useConsoleDirection(route)
-const fullManagement = ref(false)
-const managementVisible = computed(() => !appearance.value || fullManagement.value)
+const fullManagement = ref(!route || route.query?.view === 'table')
+watch(() => route?.query?.view, (view) => {
+  if (view === 'table') fullManagement.value = true
+})
+const mobileFiltersOpen = ref(false)
+const activeSecondaryFilterCount = computed(() =>
+  Number(filterGroupId.value !== null && filterGroupId.value !== '') +
+  Number(Boolean(filterStatus.value)) +
+  Number(usagePreset.value !== '30days')
+)
+const managementVisible = computed(() => fullManagement.value)
 const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -1922,7 +1928,7 @@ const createFromConnection = () => {
   closeConnection()
   showCreateModal.value = true
 }
-const viewKeyRequests = (key: ApiKey) => router.push({ path: '/usage', query: { view: 'records', api_key_id: String(key.id), ...(appearance.value === 'prism' ? { appearance: 'prism' } : {}) } })
+const viewKeyRequests = (key: ApiKey) => router.push({ path: '/usage', query: { view: 'records', api_key_id: String(key.id), appearance: 'prism' } })
 let connectionRouteRequest = 0
 const applyConnectionRoute = async () => {
   const request = ++connectionRouteRequest
@@ -2402,7 +2408,15 @@ watch(() => ({ active: showResetRateLimitDialog.value, identity: JSON.stringify(
 .keys-page-heading h1 { margin: 0; }
 .keys-primary-actions { display: flex; align-items: center; gap: 12px; }
 .keys-table-tools { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.keys-mobile-filter-btn { display: none; align-items: center; gap: 6px; min-height: 40px; padding-inline: 12px; }
+.keys-filter-badge {
+  display: inline-grid; place-content: center; min-width: 18px; height: 18px; padding-inline: 5px;
+  border-radius: 999px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: var(--console-accent, var(--ritel-control-fill)); color: var(--console-on-accent, var(--ritel-on-control));
+}
 @media (max-width: 767px) {
+  .keys-mobile-filter-btn { display: inline-flex; }
+  .keys-secondary-filters:not([data-open='true']) { display: none; }
   .keys-page-heading { flex-direction: column; align-items: stretch; gap: 20px; }
   .keys-primary-actions { flex-wrap: wrap; }
   .keys-primary-actions .btn { flex: 1; }

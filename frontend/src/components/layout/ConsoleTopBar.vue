@@ -6,9 +6,7 @@
       </router-link>
       <ConsoleWorkspaceMenu />
       <div class="console-top-bar-right">
-        <ConsoleUtilities>
-          <template v-if="workspace === 'personal'" #account><ConsoleAppearanceEntry class="dropdown-item" /></template>
-        </ConsoleUtilities>
+        <ConsoleUtilities />
       </div>
     </div>
   </header>
@@ -22,11 +20,10 @@ import { BRAND_LOGO, BRAND_NAME } from '@/utils/branding'
 import { sanitizeUrl } from '@/utils/url'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
 import ConsoleUtilities from './ConsoleUtilities.vue'
-import ConsoleAppearanceEntry from './ConsoleAppearanceEntry.vue'
 import ConsoleWorkspaceMenu from './ConsoleWorkspaceMenu.vue'
 
 const app = useAppStore()
-const { workspace, homePath, handleNavigate } = useConsoleNav()
+const { homePath, handleNavigate } = useConsoleNav()
 const siteName = computed(() => app.siteName || BRAND_NAME)
 const siteLogo = computed(() => sanitizeUrl(app.siteLogo || '', { allowRelative: true, allowDataUrl: true }) || BRAND_LOGO)
 </script>

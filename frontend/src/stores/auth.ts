@@ -22,6 +22,8 @@ import type {
 
 const AUTH_TOKEN_KEY = 'auth_token'
 const AUTH_USER_KEY = 'auth_user'
+const CENTRAL_SHELL_SNAPSHOT_KEY = 'ritel_central_shell_user'
+const CENTRAL_SHELL_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const REFRESH_TOKEN_KEY = 'refresh_token'
 const TOKEN_EXPIRES_AT_KEY = 'token_expires_at' // 存储过期时间戳而非有效期
 const PENDING_AUTH_SESSION_KEY = 'pending_auth_session'
@@ -102,6 +104,59 @@ export const useAuthStore = defineStore('auth', () => {
   let rotatingToken = false
   let profileRequest = 0
   let appliedProfileRequest = 0
+  let inflightProfile: { generation: number; expectedUserId?: number; promise: Promise<User | null> } | null = null
+  let optimisticCentralShell = false
+
+  function persistCentralShellSnapshot(uid: string | null, profile: User): void {
+    if (!centralAccountEnabled || !uid || uid !== `sub2api:${profile.id}`) return
+    try {
+      localStorage.setItem(CENTRAL_SHELL_SNAPSHOT_KEY, JSON.stringify({
+        uid,
+        user: profile,
+        run_mode: runMode.value,
+        savedAt: Date.now()
+      }))
+    } catch { /* Storage unavailable; session remains functional in memory. */ }
+  }
+
+  function clearCentralShellSnapshot(): void {
+    try { localStorage.removeItem(CENTRAL_SHELL_SNAPSHOT_KEY) } catch { /* Ignore */ }
+  }
+
+  function restoreCentralShellSnapshot(): boolean {
+    if (!centralAccountEnabled) return false
+    if (centralAuthInitialized || centralSessionAuthenticated.value) return centralSessionAuthenticated.value
+    try {
+      const raw = localStorage.getItem(CENTRAL_SHELL_SNAPSHOT_KEY)
+      if (!raw) return false
+      const parsed = JSON.parse(raw) as { uid?: string; user?: User; run_mode?: 'standard' | 'simple'; savedAt?: number } | null
+      if (
+        !parsed ||
+        typeof parsed.uid !== 'string' ||
+        !parsed.user ||
+        typeof parsed.user.id !== 'number' ||
+        parsed.uid !== `sub2api:${parsed.user.id}` ||
+        typeof parsed.savedAt !== 'number' ||
+        Date.now() - parsed.savedAt > CENTRAL_SHELL_MAX_AGE_MS
+      ) {
+        clearCentralShellSnapshot()
+        return false
+      }
+      clearAuthToken()
+      clearPendingAuthSessionStorage()
+      centralIdentity = parsed.uid
+      if (parsed.run_mode === 'simple' || parsed.run_mode === 'standard') {
+        runMode.value = parsed.run_mode
+      }
+      user.value = parsed.user
+      centralSessionAuthenticated.value = true
+      optimisticCentralShell = true
+      return true
+    } catch {
+      clearCentralShellSnapshot()
+      return false
+    }
+  }
 
   // Invalidate outstanding reads even if the same account returns in one tick.
   watch([token, () => user.value?.id], ([access, id], [previousAccess, previousId]) => {
@@ -142,11 +197,16 @@ export const useAuthStore = defineStore('auth', () => {
   async function initializeCentralAuth(): Promise<void> {
     if (!centralAccountEnabled || centralAuthInitialized) return
     // A new central build must never inherit a legacy bearer or pending OAuth token.
-    if (!centralSessionAuthenticated.value) clearAuth()
+    if (!centralSessionAuthenticated.value && !optimisticCentralShell) clearAuth()
     await initializeCentralAccount(async (session: CentralSession) => {
       const identity = session.user?.uid ?? null
-      if (centralAuthInitialized && identity !== centralIdentity) {
+      const wasOptimistic = optimisticCentralShell
+      optimisticCentralShell = false
+      if ((centralAuthInitialized || wasOptimistic) && centralIdentity !== null && identity !== centralIdentity) {
         clearAuth()
+        if (identity !== null && typeof location !== 'undefined') {
+          location.reload()
+        }
         return // The coordinator reloads to discard every identity-owned page/store.
       }
       centralIdentity = identity
@@ -546,40 +606,54 @@ export const useAuthStore = defineStore('auth', () => {
   // must not roll back the profile or invalidate the newly confirmed session.
   async function readProfile(expectedUserId?: number): Promise<User | null> {
     const generation = authSessionGeneration
+    if (inflightProfile && inflightProfile.generation === generation && inflightProfile.expectedUserId === expectedUserId) {
+      return inflightProfile.promise
+    }
     const owner = user.value?.id
     const request = ++profileRequest
-    try {
-      const response = await authAPI.getCurrentUser()
-      if (generation !== authSessionGeneration) return null
-      if (request < appliedProfileRequest) return user.value
-      if (expectedUserId !== undefined && response.data.id !== expectedUserId) return null
-      if (!centralAccountEnabled) {
-        const current = localStorage.getItem(AUTH_TOKEN_KEY)
-        // A verified rotation updates the store, a 401 retry uses the renewed bearer directly.
-        if (!current || (current !== token.value && response.config?.headers.Authorization !== `Bearer ${current}`)) return null
-        if (owner !== undefined && (owner !== response.data.id || owner !== getStoredUserID())) return null
-      }
-      if (centralAccountEnabled && centralSessionUID() !== `sub2api:${response.data.id}`) {
-        markCentralUnavailable('业务用户与中央会话不一致，请重新检查。')
-        throw Object.assign(new Error('Business user does not match the central session'), {retryable: false})
-      }
-      appliedProfileRequest = request
-      if (response.data.run_mode) runMode.value = response.data.run_mode
-      const { run_mode: _run_mode, ...userData } = response.data
-      user.value = userData
-      if (!centralAccountEnabled) localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
-      return userData
-    } catch (error) {
-      if (generation !== authSessionGeneration) throw error
-      if (request < appliedProfileRequest) return user.value
-      if (request === profileRequest && (error as { status?: number }).status === 401) {
-        const current = localStorage.getItem(AUTH_TOKEN_KEY)
-        if (centralAccountEnabled || !current || current === token.value) {
-          clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+    let currentPromise: Promise<User | null> | null = null
+    currentPromise = (async (): Promise<User | null> => {
+      try {
+        const response = await authAPI.getCurrentUser()
+        if (generation !== authSessionGeneration) return null
+        if (request < appliedProfileRequest) return user.value
+        if (expectedUserId !== undefined && response.data.id !== expectedUserId) return null
+        if (!centralAccountEnabled) {
+          const current = localStorage.getItem(AUTH_TOKEN_KEY)
+          // A verified rotation updates the store, a 401 retry uses the renewed bearer directly.
+          if (!current || (current !== token.value && response.config?.headers.Authorization !== `Bearer ${current}`)) return null
+          if (owner !== undefined && (owner !== response.data.id || owner !== getStoredUserID())) return null
         }
+        if (centralAccountEnabled && centralSessionUID() !== `sub2api:${response.data.id}`) {
+          markCentralUnavailable('业务用户与中央会话不一致，请重新检查。')
+          throw Object.assign(new Error('Business user does not match the central session'), {retryable: false})
+        }
+        appliedProfileRequest = request
+        if (response.data.run_mode) runMode.value = response.data.run_mode
+        const { run_mode: _run_mode, ...userData } = response.data
+        user.value = userData
+        if (centralAccountEnabled) {
+          persistCentralShellSnapshot(centralSessionUID(), userData)
+        } else {
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
+        }
+        return userData
+      } catch (error) {
+        if (generation !== authSessionGeneration) throw error
+        if (request < appliedProfileRequest) return user.value
+        if (request === profileRequest && (error as { status?: number }).status === 401) {
+          const current = localStorage.getItem(AUTH_TOKEN_KEY)
+          if (centralAccountEnabled || !current || current === token.value) {
+            clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+          }
+        }
+        throw error
+      } finally {
+        if (inflightProfile?.promise === currentPromise) inflightProfile = null
       }
-      throw error
-    }
+    })()
+    inflightProfile = { generation, expectedUserId, promise: currentPromise }
+    return currentPromise
   }
 
   /**
@@ -593,9 +667,13 @@ export const useAuthStore = defineStore('auth', () => {
     // Stop token refresh
     stopTokenRefresh()
 
+    optimisticCentralShell = false
     centralSessionAuthenticated.value = false
     sessionRevision.value++
-    if (centralAccountEnabled) runMode.value = 'standard'
+    if (centralAccountEnabled) {
+      runMode.value = 'standard'
+      clearCentralShellSnapshot()
+    }
     token.value = null
     refreshTokenValue.value = null
     tokenExpiresAt.value = null
@@ -638,6 +716,7 @@ export const useAuthStore = defineStore('auth', () => {
     logout,
     checkAuth,
     initializeCentralAuth,
+    restoreCentralShellSnapshot,
     refreshUser,
     refreshUserIfCurrent,
     setPendingAuthSession,

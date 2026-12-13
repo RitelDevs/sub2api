@@ -11,12 +11,8 @@
       <template #navigation><ConsoleWorkspaceMenu :direction="direction" /></template>
       <template #tools>
         <div class="material-utilities">
-          <ConsoleUtilities :compact="usesFloatingConsole(direction)" :show-search="direction !== 'prism'">
-            <template #account>
-              <div v-if="direction !== 'prism'" class="account-appearance">
-                <span>{{ copy.label }}</span>
-                <AppearancePicker :model-value="direction" :locale="locale" @update:model-value="changeDirection" />
-              </div>
+          <ConsoleUtilities compact :show-search="false">
+            <template v-if="workspace === 'management'" #account>
               <button class="dropdown-item w-full" type="button" @click="switchConsole(router, null)">{{ copy.classic }}</button>
             </template>
           </ConsoleUtilities>
@@ -40,10 +36,9 @@ import { buildFeatureSearchEntries } from '@/utils/featureSearch'
 import { withSettingsSearch } from '@/utils/settingsSearch'
 import { BRAND_LOGO, BRAND_NAME } from '@/utils/branding'
 import { sanitizeUrl } from '@/utils/url'
-import { usesFloatingConsole, consoleAppearanceLocation, consoleAppearanceText, switchConsole, type ConsoleDestination, type ConsoleDirection } from '@/design/console/appearance'
+import { consoleAppearanceLocation, consoleAppearanceText, switchConsole, type ConsoleDestination, type ConsoleDirection } from '@/design/console/appearance'
 import { authorizedPrismPages, prismLookupKey, usePrismLabels } from '@/design/console/prism/workspace/navigation'
 import { usageViewForQuery } from '@/router/usageNavigation'
-import AppearancePicker from '@/design/console/AppearancePicker.vue'
 import ConsoleFrame from '@/design/console/ConsoleFrame.vue'
 import '@/design/console/overlays.css'
 import ConsoleWorkspaceMenu from './ConsoleWorkspaceMenu.vue'
@@ -101,10 +96,6 @@ const currentId = computed(() => {
   return permittedPrismPages.value.find(page => page.path === route.path)?.id ?? ''
 })
 const homeHref = computed(() => router.resolve(props.direction === 'prism' ? prismLocation(homePath.value) : homePath.value).href)
-
-function changeDirection(direction: ConsoleDirection) {
-  void switchConsole(router, direction)
-}
 
 function navigate(id: string) {
   if (props.direction === 'prism') {

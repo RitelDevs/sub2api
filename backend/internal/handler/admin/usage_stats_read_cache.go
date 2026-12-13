@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
@@ -12,11 +13,25 @@ import (
 // Each instance owns its entries; callers must authenticate and resolve all
 // authorization filters before lookup. It never stores balances or billing writes.
 type UsageStatsReadCache struct {
-	cache *snapshotCache
+	cache     *snapshotCache
+	liveCache *snapshotCache
 }
 
 func NewUsageStatsReadCache() *UsageStatsReadCache {
-	return &UsageStatsReadCache{cache: newSnapshotCache(30 * time.Second)}
+	return &UsageStatsReadCache{
+		cache:     newSnapshotCache(30 * time.Second),
+		liveCache: newBoundedSnapshotCache(15*time.Second, 512),
+	}
+}
+
+func (c *UsageStatsReadCache) selectWindowCache(end time.Time) *snapshotCache {
+	if c == nil {
+		return nil
+	}
+	if !end.IsZero() && !end.After(time.Now()) {
+		return c.cache
+	}
+	return c.liveCache
 }
 
 func (c *UsageStatsReadCache) GetOrLoad(ctx context.Context, scope string, filters usagestats.UsageLogFilters, load func() (*usagestats.UsageStats, error)) (*usagestats.UsageStats, bool, error) {
@@ -29,4 +44,128 @@ func (c *UsageStatsReadCache) GetOrLoad(ctx context.Context, scope string, filte
 		Filters string `json:"filters"`
 	}{scope, usageStatsCacheKey(filters)})
 	return loadUsageStatsCached(c.cache, ctx, key, load)
+}
+
+func (c *UsageStatsReadCache) GetOrLoadTodayStats(ctx context.Context, userID int64, start, end time.Time, load func() (*usagestats.UsageStats, error)) (*usagestats.UsageStats, bool, error) {
+	if c == nil || c.liveCache == nil {
+		stats, err := load()
+		return cloneUsageStats(stats), false, err
+	}
+	key := mustMarshalDashboardCacheKey(struct {
+		Kind      string `json:"kind"`
+		UserID    int64  `json:"user_id"`
+		StartTime string `json:"start_time"`
+		EndTime   string `json:"end_time"`
+	}{
+		Kind:      "today",
+		UserID:    userID,
+		StartTime: start.UTC().Format(time.RFC3339Nano),
+		EndTime:   end.UTC().Format(time.RFC3339Nano),
+	})
+	return loadUsageStatsCached(c.liveCache, ctx, key, load)
+}
+
+func (c *UsageStatsReadCache) GetOrLoadTrend(
+	ctx context.Context,
+	scope, tz, granularity string,
+	start, end time.Time,
+	filters usagestats.UsageLogFilters,
+	load func() ([]usagestats.TrendDataPoint, error),
+) ([]usagestats.TrendDataPoint, bool, error) {
+	target := c.selectWindowCache(end)
+	if target == nil {
+		points, err := load()
+		return slices.Clone(points), false, err
+	}
+	key := mustMarshalDashboardCacheKey(struct {
+		Kind        string `json:"kind"`
+		Scope       string `json:"scope"`
+		Timezone    string `json:"timezone"`
+		Granularity string `json:"granularity"`
+		StartTime   string `json:"start_time"`
+		EndTime     string `json:"end_time"`
+		Filters     string `json:"filters"`
+	}{
+		Kind:        "trend",
+		Scope:       scope,
+		Timezone:    tz,
+		Granularity: granularity,
+		StartTime:   start.UTC().Format(time.RFC3339Nano),
+		EndTime:     end.UTC().Format(time.RFC3339Nano),
+		Filters:     usageStatsCacheKey(filters),
+	})
+	return loadSliceCached(target, ctx, key, load)
+}
+
+func (c *UsageStatsReadCache) GetOrLoadModels(
+	ctx context.Context,
+	scope, modelSource string,
+	start, end time.Time,
+	filters usagestats.UsageLogFilters,
+	load func() ([]usagestats.ModelStat, error),
+) ([]usagestats.ModelStat, bool, error) {
+	target := c.selectWindowCache(end)
+	if target == nil {
+		models, err := load()
+		return slices.Clone(models), false, err
+	}
+	key := mustMarshalDashboardCacheKey(struct {
+		Kind        string `json:"kind"`
+		Scope       string `json:"scope"`
+		ModelSource string `json:"model_source"`
+		StartTime   string `json:"start_time"`
+		EndTime     string `json:"end_time"`
+		Filters     string `json:"filters"`
+	}{
+		Kind:        "models",
+		Scope:       scope,
+		ModelSource: usagestats.NormalizeModelSource(modelSource),
+		StartTime:   start.UTC().Format(time.RFC3339Nano),
+		EndTime:     end.UTC().Format(time.RFC3339Nano),
+		Filters:     usageStatsCacheKey(filters),
+	})
+	return loadSliceCached(target, ctx, key, load)
+}
+
+func (c *UsageStatsReadCache) GetOrLoadGroups(
+	ctx context.Context,
+	scope string,
+	start, end time.Time,
+	filters usagestats.UsageLogFilters,
+	load func() ([]usagestats.GroupStat, error),
+) ([]usagestats.GroupStat, bool, error) {
+	target := c.selectWindowCache(end)
+	if target == nil {
+		groups, err := load()
+		return slices.Clone(groups), false, err
+	}
+	key := mustMarshalDashboardCacheKey(struct {
+		Kind      string `json:"kind"`
+		Scope     string `json:"scope"`
+		StartTime string `json:"start_time"`
+		EndTime   string `json:"end_time"`
+		Filters   string `json:"filters"`
+	}{
+		Kind:      "groups",
+		Scope:     scope,
+		StartTime: start.UTC().Format(time.RFC3339Nano),
+		EndTime:   end.UTC().Format(time.RFC3339Nano),
+		Filters:   usageStatsCacheKey(filters),
+	})
+	return loadSliceCached(target, ctx, key, load)
+}
+
+func loadSliceCached[T any](cache *snapshotCache, ctx context.Context, key string, load func() ([]T, error)) ([]T, bool, error) {
+	entry, hit, err := cache.GetOrLoadContext(ctx, key, func() (any, error) {
+		items, err := load()
+		if err != nil {
+			return nil, err
+		}
+		return slices.Clone(items), nil
+	})
+	if err != nil {
+		return nil, hit, err
+	}
+	items, err := snapshotPayloadAs[[]T](entry.Payload)
+	return slices.Clone(items), hit, err
 }

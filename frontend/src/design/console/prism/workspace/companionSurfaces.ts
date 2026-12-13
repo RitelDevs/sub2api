@@ -1,4 +1,4 @@
-// Ritel.SI, 2026-12-12. SPDX-License-Identifier: GPL-3.0-only
+// Ritel.SI, 2026-12-13. SPDX-License-Identifier: GPL-3.0-only
 export interface CompanionLedge {
   element: HTMLElement
   left: number
@@ -7,46 +7,49 @@ export interface CompanionLedge {
   priority: number
 }
 
-const actorWidth = 50
-const actorHeight = 44
-// The whale's widest tail spans 12 grid units from its centre. Reserve its
-// overhang beyond the 24px body, plus a clear 4px gutter beside text.
-const sideClearance = 12 * 3 - 24 + 4
-const skip = [
-  '.companion-world', '.app-sky', '.prism-backdrop', '.prism-wallpaper', '.spectrum-sky', '.spectrum-glass',
-  '.sr-only', '[hidden]', 'script', 'style', 'template',
-].join(',')
-const controls = [
-  'a[href]', 'button', 'input', 'select', 'textarea', 'summary', '[role="button"]', '[role="tab"]',
-  '[role="switch"]', '[role="link"]', '[contenteditable="true"]', '.cursor-pointer',
-].join(',')
-const solid = [
-  'table', 'pre', 'iframe', 'video', 'canvas', 'img', '[role="grid"]', '.kw-list', '.request-rows',
-  '.spend-chart', '.ag-v2-heatmap', '.pa-plot', '.access-options',
-].join(',')
-const panels = [
-  '.card', '.pa-surface', '.access-editor', '.kw-credential', '.kw-directory', '.table-card',
-  '.material-data-surface', '.spectrum-toolbar', '.masthead', '.prism-optics', '.ag-v2-bento-chassis',
-  '.prism-command',
+const actorWidth = 52
+const actorHeight = 46
+const sideClearance = 20
+
+/** Whitelisted primary surfaces only: never toolbars, filter controls, inputs or table rows. */
+const SAFE_LEDGE_SELECTOR = '[data-companion-ledge], .spectrum-pane, .pa-surface, .kw-credential'
+
+/** Interactive / heading / filter regions that mascots must never stand over or clip into. */
+const OBSTACLE_SELECTOR = [
+  '.spectrum-mast',
+  '.spectrum-toolbar',
+  '.usage-filters',
+  '.keys-filters',
+  '.pa-header',
+  '.pa-toolbar',
+  '.workbench-heading',
+  '.ag-v2-greeting-row',
+  '.kw-notices',
+  'dialog[open]',
+  '[role="dialog"]',
+  '[aria-modal="true"]',
+  'h1',
+  'h2',
+  'button',
+  'a[href]',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  '[role="button"]',
 ].join(',')
 
 type Bounds = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
 
-function intersect(box: Bounds, clip: Bounds): Bounds {
-  return {
-    left: Math.max(box.left, clip.left), right: Math.min(box.right, clip.right),
-    top: Math.max(box.top, clip.top), bottom: Math.min(box.bottom, clip.bottom),
-  }
-}
-
-// Keep both sides of a divider when only the middle is occupied by a label.
-function freeSpans(edge: CompanionLedge, obstacles: Bounds[]) {
+function freeSpans(edge: CompanionLedge, obstacles: Bounds[]): CompanionLedge[] {
   const segments: CompanionLedge[] = []
   let left = edge.left
   for (const box of obstacles) {
-    if (box.left >= edge.right) break
-    if (box.right <= box.left || box.bottom <= box.top || box.right <= left) continue
-    if (box.top >= edge.y - 0.5 || box.bottom <= edge.y - actorHeight) continue
+    if (box.left - sideClearance >= edge.right) break
+    if (box.right <= box.left || box.bottom <= box.top) continue
+    if (box.right + sideClearance <= left) continue
+    // An actor standing on edge.y occupies [edge.y - actorHeight, edge.y] vertically.
+    if (box.top >= edge.y + 2 || box.bottom <= edge.y - actorHeight - 6) continue
     const right = box.left - sideClearance
     if (right - left >= actorWidth) segments.push({ ...edge, left, right })
     left = Math.max(left, box.right + sideClearance)
@@ -56,89 +59,65 @@ function freeSpans(edge: CompanionLedge, obstacles: Bounds[]) {
   return segments
 }
 
-/** Measure on layout changes. Coordinates are viewport pixels, before the actor's half-width inset. */
+function isHidden(element: HTMLElement): boolean {
+  return element.hidden || element.getClientRects().length === 0
+}
+
+/**
+ * Fast, deterministic ledge discovery without full-DOM getComputedStyle walks.
+ * Restricts companions to primary hero card top edges below the masthead no-fly zone.
+ */
 export function collectCompanionLedges(): CompanionLedge[] {
-  const edges: CompanionLedge[] = []
-  const shelves: CompanionLedge[] = []
-  const obstacles: Bounds[] = []
   const width = document.documentElement.clientWidth
   const height = window.innerHeight
-  const text = document.createRange()
-  let toolbarBottom = 0
-  // One viewport only. Tables and charts are indivisible, even on very large accounts.
-  let budget = 700
+  if (width < 900 || height < 420) return []
 
-  function add(element: HTMLElement, box: Bounds, y: number, priority: number) {
-    if (y < actorHeight + 3 || y > height - 3 || y < box.top || y > box.bottom) return
-    const left = Math.max(sideClearance, box.left)
-    const right = Math.min(width - sideClearance, box.right)
-    if (right - left >= actorWidth) edges.push({ element, left, right, y, priority })
+  // Hide companions whenever a modal dialog or open select menu is active.
+  if (document.querySelector('dialog[open], [aria-modal="true"]')) return []
+
+  const toolbar = document.querySelector<HTMLElement>('.spectrum-toolbar, .console-chrome')
+  const toolbarBottom = toolbar ? Math.max(72, toolbar.getBoundingClientRect().bottom) : 72
+  const minSafeY = toolbarBottom + actorHeight + 12
+  const maxSafeY = height - 24
+
+  const candidates = document.querySelectorAll<HTMLElement>(SAFE_LEDGE_SELECTOR)
+  const rawEdges: CompanionLedge[] = []
+  for (const element of candidates) {
+    if (isHidden(element)) continue
+    const rect = element.getBoundingClientRect()
+    if (rect.width < actorWidth + sideClearance * 2 || rect.height < 64) continue
+    const y = rect.top
+    if (y < minSafeY || y > maxSafeY) continue
+    const left = Math.max(sideClearance, rect.left + 12)
+    const right = Math.min(width - sideClearance, rect.right - 12)
+    if (right - left < actorWidth) continue
+    const priority = element.hasAttribute('data-companion-ledge')
+      ? 100
+      : element.matches('.spectrum-pane')
+        ? 95
+        : 85
+    rawEdges.push({ element, left, right, y, priority })
   }
 
-  function visit(element: HTMLElement, clip: Bounds) {
-    budget--
-    if (element.matches(skip)) return
-    const raw = element.getBoundingClientRect()
-    const box = intersect(raw, clip)
-    if (raw.width && raw.height && (box.right <= box.left || box.bottom <= box.top)) return
-    const style = getComputedStyle(element)
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return
+  if (!rawEdges.length) return []
 
-    const interactive = element.matches(controls)
-    const header = element.matches('h1, h2, h3')
-    if (element.matches('.spectrum-pane')) add(element, box, raw.top, 100)
-    else if (element.hasAttribute('data-companion-ledge')) add(element, box, raw.top, 90)
-    else if (element.matches(panels)) add(element, box, raw.top, 80)
-    else if (element.matches('hr, table, .pa-plot, .request-rows') || parseFloat(style.borderTopWidth) > 0) {
-      add(element, box, raw.top, 60)
-    } else if (style.backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(style.borderRadius) > 0) {
-      add(element, box, raw.top, 50)
-    }
-    if (parseFloat(style.borderBottomWidth) > 0) add(element, box, raw.bottom, 40)
-
-    if (interactive || element.matches(solid) || (element.childElementCount > 100 && element !== document.body)) {
-      obstacles.push(box)
-      return
-    }
-    const floating = style.position === 'fixed' || style.position === 'sticky'
-    // A sticky summary has a dedicated, opaque strip above its bottom rule. Rows scrolling
-    // behind it must not disqualify that space. The entire bar still blocks other perches.
-    if (floating && element.hasAttribute('data-companion-shelf') && parseFloat(style.paddingBottom) >= actorHeight &&
-      raw.bottom === box.bottom && raw.bottom <= height - 3 && raw.bottom > toolbarBottom + actorHeight) {
-      shelves.push({ element, left: box.left, right: box.right, y: raw.bottom - 1, priority: 90 })
-    }
-    if (floating && raw.height < height) {
-      obstacles.push(box)
-      if (box.top < 48 && box.bottom < height / 3 && box.right - box.left > width / 2) {
-        toolbarBottom = Math.max(toolbarBottom, box.bottom)
-      }
-    }
-    if (element.matches('details:not([open])')) {
-      const summary = element.querySelector('summary')
-      if (summary) visit(summary, clip)
-      return
-    }
-    const inner = style.overflow === 'visible' || style.display === 'contents' || element === document.body ? clip : box
-    // Text ranges leave whitespace usable even when a heading or label fills the row.
-    for (let child = element.firstChild; child && budget > 0; child = child.nextSibling) {
-      if (child instanceof HTMLElement) visit(child, inner)
-      else if (child instanceof SVGElement) obstacles.push(intersect(child.getBoundingClientRect(), inner))
-      else if (child.nodeType === Node.TEXT_NODE && child.nodeValue?.trim()) {
-        text.selectNodeContents(child)
-        const rawInk = text.getBoundingClientRect()
-        const ink = intersect(rawInk, inner)
-        obstacles.push(ink)
-        if (header) add(element, ink, rawInk.top, 30)
-      }
-    }
+  const minBandTop = Math.min(...rawEdges.map(e => e.y)) - actorHeight - 10
+  const maxBandBottom = Math.max(...rawEdges.map(e => e.y)) + 6
+  const obstacles: Bounds[] = []
+  for (const node of document.querySelectorAll<HTMLElement>(OBSTACLE_SELECTOR)) {
+    // Do not let a whitelisted card container disqualify its own outer top border.
+    if (rawEdges.some(edge => edge.element === node)) continue
+    const box = node.getBoundingClientRect()
+    if (box.width <= 0 || box.height <= 0) continue
+    if (box.bottom <= minBandTop || box.top >= maxBandBottom) continue
+    obstacles.push(box)
   }
-
-  visit(document.body, { left: 0, right: width, top: 0, bottom: height })
   obstacles.sort((a, b) => a.left - b.left)
-  const ledges: CompanionLedge[] = shelves
-  for (const edge of edges.sort((a, b) => b.priority - a.priority)) {
+
+  const ledges: CompanionLedge[] = []
+  for (const edge of rawEdges.sort((a, b) => b.priority - a.priority)) {
     for (const span of freeSpans(edge, obstacles)) {
-      if (ledges.some(other => Math.abs(other.y - span.y) < 3 && other.left <= span.left && other.right >= span.right)) continue
+      if (ledges.some(other => Math.abs(other.y - span.y) < 4 && other.left <= span.left && other.right >= span.right)) continue
       ledges.push(span)
     }
   }

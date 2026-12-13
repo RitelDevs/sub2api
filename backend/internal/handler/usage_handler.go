@@ -4,10 +4,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
@@ -598,11 +600,34 @@ func (h *UsageHandler) DashboardStats(c *gin.Context) {
 		// The overview needs just this local day, even when the user's lifetime
 		// totals and platform breakdown would exceed the query budget.
 		start, end := timezone.DayRange(ctx)
-		stats, err := h.usageService.GetStatsByUser(ctx, subject.UserID, start, end)
+		bypass := shouldBypassUsageCache(c)
+		load := func() (*usagestats.UsageStats, error) {
+			raw, err := h.usageService.GetStatsByUser(ctx, subject.UserID, start, end)
+			if err != nil || raw == nil {
+				return nil, err
+			}
+			return &usagestats.UsageStats{
+				TotalRequests:   raw.TotalRequests,
+				TotalTokens:     raw.TotalTokens,
+				TotalCost:       raw.TotalCost,
+				TotalActualCost: raw.TotalActualCost,
+			}, nil
+		}
+		var (
+			stats *usagestats.UsageStats
+			hit   bool
+			err   error
+		)
+		if bypass || h.statsCache == nil {
+			stats, err = load()
+		} else {
+			stats, hit, err = h.statsCache.GetOrLoadTodayStats(ctx, subject.UserID, start, end, load)
+		}
 		if err != nil {
 			response.ErrorFrom(c, err)
 			return
 		}
+		setUsageCacheHeader(c, bypass, hit)
 		response.Success(c, gin.H{
 			"today_requests":    stats.TotalRequests,
 			"today_tokens":      stats.TotalTokens,
@@ -627,12 +652,16 @@ func (h *UsageHandler) DashboardTrend(c *gin.Context) {
 		return
 	}
 	granularity := c.DefaultQuery("granularity", "day")
+	bypass := shouldBypassUsageCache(c)
+	isObserver := isObserverUsageRequest(c)
+	tz := strings.TrimSpace(c.Query("timezone"))
 
-	trend, err := h.usageService.GetUsageTrendWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, granularity, parsed.Filters)
+	trend, hit, err := h.loadDashboardTrend(c.Request.Context(), bypass, isObserver, tz, granularity, parsed)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
+	setUsageCacheHeader(c, bypass, hit)
 
 	response.Success(c, gin.H{
 		"trend":       trend,
@@ -652,23 +681,26 @@ func (h *UsageHandler) DashboardModels(c *gin.Context) {
 		return
 	}
 
+	isObserver := isObserverUsageRequest(c)
 	modelSource := strings.TrimSpace(c.Query("model_source"))
 	if modelSource == "" {
 		modelSource = usagestats.ModelSourceRequested
 	}
-	if modelSource != usagestats.ModelSourceRequested && (!isObserverUsageRequest(c) || (modelSource != usagestats.ModelSourceUpstream && modelSource != usagestats.ModelSourceMapping)) {
+	if modelSource != usagestats.ModelSourceRequested && (!isObserver || (modelSource != usagestats.ModelSourceUpstream && modelSource != usagestats.ModelSourceMapping)) {
 		response.BadRequest(c, "Invalid model_source, user usage only supports requested")
 		return
 	}
 
-	stats, err := h.usageService.GetModelStatsWithFiltersBySource(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters, modelSource)
+	bypass := shouldBypassUsageCache(c)
+	stats, hit, err := h.loadDashboardModels(c.Request.Context(), bypass, isObserver, modelSource, parsed)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
+	setUsageCacheHeader(c, bypass, hit)
 
 	var models any = userModelStatsFromUsageStats(stats)
-	if isObserverUsageRequest(c) {
+	if isObserver {
 		models = stats
 	}
 	response.Success(c, gin.H{
@@ -705,6 +737,51 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 		return
 	}
 
+	reqCtx := c.Request.Context()
+	bypass := shouldBypassUsageCache(c)
+	isObserver := isObserverUsageRequest(c)
+	tz := strings.TrimSpace(c.Query("timezone"))
+
+	var (
+		wg         sync.WaitGroup
+		trendData  []usagestats.TrendDataPoint
+		trendHit   bool
+		trendErr   error
+		modelsData []usagestats.ModelStat
+		modelsHit  bool
+		modelsErr  error
+		groupsData []usagestats.GroupStat
+		groupsHit  bool
+		groupsErr  error
+	)
+
+	requestedSections := 0
+	if includeTrend {
+		requestedSections++
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			trendData, trendHit, trendErr = h.loadDashboardTrend(reqCtx, bypass, isObserver, tz, granularity, parsed)
+		}()
+	}
+	if includeModels {
+		requestedSections++
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			modelsData, modelsHit, modelsErr = h.loadDashboardModels(reqCtx, bypass, isObserver, usagestats.ModelSourceRequested, parsed)
+		}()
+	}
+	if includeGroups {
+		requestedSections++
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			groupsData, groupsHit, groupsErr = h.loadDashboardGroups(reqCtx, bypass, isObserver, parsed)
+		}()
+	}
+	wg.Wait()
+
 	resp := gin.H{
 		"generated_at": time.Now().UTC().Format(time.RFC3339Nano),
 		"start_date":   parsed.StartTime.Format("2006-01-02"),
@@ -714,39 +791,66 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 		"granularity":  granularity,
 	}
 
-	if includeTrend {
-		trend, err := h.usageService.GetUsageTrendWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, granularity, parsed.Filters)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return
+	partialErrors := make(map[string]string)
+	var firstErr error
+	allHit := requestedSections > 0
+	recordFailure := func(section string, err error) {
+		if firstErr == nil {
+			firstErr = err
 		}
-		resp["trend"] = trend
+		_, status := infraerrors.ToHTTP(err)
+		msg := strings.TrimSpace(status.Message)
+		if msg == "" {
+			msg = "section unavailable"
+		}
+		partialErrors[section] = msg
+	}
+
+	if includeTrend {
+		if trendErr != nil {
+			allHit = false
+			recordFailure("trend", trendErr)
+		} else {
+			allHit = allHit && trendHit
+			resp["trend"] = trendData
+		}
 	}
 	if includeModels {
-		models, err := h.usageService.GetModelStatsWithFiltersBySource(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters, usagestats.ModelSourceRequested)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
-		if isObserverUsageRequest(c) {
-			resp["models"] = models
+		if modelsErr != nil {
+			allHit = false
+			recordFailure("models", modelsErr)
 		} else {
-			resp["models"] = userModelStatsFromUsageStats(models)
+			allHit = allHit && modelsHit
+			if isObserver {
+				resp["models"] = modelsData
+			} else {
+				resp["models"] = userModelStatsFromUsageStats(modelsData)
+			}
 		}
 	}
 	if includeGroups {
-		groups, err := h.usageService.GetGroupStatsWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
-		if isObserverUsageRequest(c) {
-			resp["groups"] = groups
+		if groupsErr != nil {
+			allHit = false
+			recordFailure("groups", groupsErr)
 		} else {
-			resp["groups"] = userGroupStatsFromUsageStats(groups)
+			allHit = allHit && groupsHit
+			if isObserver {
+				resp["groups"] = groupsData
+			} else {
+				resp["groups"] = userGroupStatsFromUsageStats(groupsData)
+			}
 		}
 	}
 
+	if len(partialErrors) > 0 {
+		if len(partialErrors) == requestedSections {
+			response.ErrorFrom(c, firstErr)
+			return
+		}
+		resp["partial_errors"] = partialErrors
+	}
+
+	setUsageCacheHeader(c, bypass, allHit)
 	response.Success(c, resp)
 }
 

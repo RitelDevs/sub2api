@@ -109,6 +109,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	startTime time.Time,
 	opts geminiOpenAIForwardOptions,
 ) (*ForwardResult, error) {
+	defer beginNativeSearchObservation(ctx, c, account)()
 	writeError := func(c *gin.Context, status int, kind, message string) error {
 		return s.writeGeminiOpenAIError(c, opts.protocol, status, kind, message)
 	}
@@ -127,6 +128,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
 		mappedModel = account.GetMappedModel(req.Model)
 	}
+	setNativeGeminiSearchModel(c, mappedModel)
 
 	geminiReq, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
 	if err != nil {
@@ -320,7 +322,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		clientDisconnect = streamRes.clientDisconnect
 		streamFinished = streamRes.finished
 	} else if useUpstreamStream {
-		collected, usageObj, err := collectGeminiSSE(resp.Body, account.Type == AccountTypeOAuth)
+		collected, usageObj, _, err := collectGeminiSSEObserved(resp.Body, account.Type == AccountTypeOAuth, func(raw []byte) { observeNativeGeminiSearch(c, raw) })
 		if err != nil {
 			return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to read upstream stream")
 		}
@@ -549,6 +551,7 @@ func (s *GeminiMessagesCompatService) handleOpenAINonStreamingResponseFromGemini
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
 	}
 
+	observeNativeGeminiSearch(c, respBody)
 	responsesResp, usage, err := geminiResponseToResponses(geminiResp, originalModel, respBody, nil)
 	if err != nil {
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
@@ -810,6 +813,7 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 						if fr := extractGeminiFinishReason(geminiResp); fr != "" {
 							finishReason = fr
 						}
+						observeNativeGeminiSearch(c, rawBytes)
 						grounding.Observe(geminiResp)
 						if u := extractGeminiUsage(rawBytes); u != nil {
 							usage = *u

@@ -596,7 +596,8 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			return nil, denied
 		}
 	}
-	responseModelObserver := &upstreamResponseModelObserver{}
+	responseModelObserver := &upstreamResponseModelObserver{search: newNativeSearchObservation(account)}
+	defer responseModelObserver.search.emit(ctx)
 
 	strictSession := smartProtocolStrict(ctx)
 	statefulSession := smartProtocolStateful(ctx)

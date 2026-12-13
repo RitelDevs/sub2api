@@ -2378,7 +2378,8 @@ forwardHTTPBridge:
 	priorityLatencyCtx := ctx
 	var quotaRequiresReadableHistory bool
 	sendAndRelay := func(turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string, clientPayload []byte, allowPrevResponseRecovery bool) (forwardResult *OpenAIForwardResult, forwardErr error) {
-		responseModelObserver := &upstreamResponseModelObserver{}
+		responseModelObserver := &upstreamResponseModelObserver{search: newNativeSearchObservation(account)}
+		defer responseModelObserver.search.emit(ctx)
 		if lease == nil {
 			return nil, errors.New("upstream websocket lease is nil")
 		}

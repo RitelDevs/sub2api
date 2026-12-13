@@ -1,11 +1,11 @@
 <template>
   <div class="min-w-0">
-    <div class="mb-5 flex flex-wrap items-center justify-between gap-4">
-      <span :id="'field-' + fieldLabelScope + '-1'" v-if="!loading && items.length > 0" class="text-sm text-gray-500">{{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}</span>
-      <div class="ml-auto flex flex-wrap items-center gap-3">
-        <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="sortBy" :options="sortableColumns.map(col => ({ value: col.key, label: t(col.label) }))" :aria-label="t('common.sort')" class="w-48" />
-        <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('common.resultLimit')" v-model="limit" :options="limitOptions" class="w-28" />
-      </div>
+    <div class="mb-5 grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_7rem]">
+      <span class="col-span-2 min-h-[1lh] text-sm text-gray-500 sm:col-span-1">
+        <template v-if="items.length">{{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}</template>
+      </span>
+      <Select v-model="sortBy" :options="sortableColumns.map(col => ({ value: col.key, label: t(col.label) }))" :aria-label="t('common.sort')" />
+      <Select v-model="limit" :options="limitOptions" :aria-label="t('common.resultLimit')" />
     </div>
     <div v-if="analyticsErrors.has('ranking')" role="alert" class="flex flex-wrap items-center justify-between gap-3 text-sm">
       {{ t('admin.usage.failedToLoad') }}
@@ -55,9 +55,6 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getUserBreakdown, type UserBreakdownParams } from '@/api/admin/dashboard'

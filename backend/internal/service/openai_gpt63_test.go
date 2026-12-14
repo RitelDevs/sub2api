@@ -23,6 +23,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGPT63PersistentRequestedEffort(t *testing.T) {
+	for _, tc := range []struct {
+		name, model, fields, want string
+	}{
+		{"wire", "gpt-6.3-astra", `"reasoning":{"effort":"disabled"}`, "disabled"},
+		{"experimental", "gpt-6.3-astra", `"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}`, "persistent"},
+		{"update", "gpt-6.3-astra", `"reasoning":{"effort":"low"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}}]`, "disabled"},
+		{"ordinary effort wins", "gpt-6.3-astra", `"reasoning":{"effort":"high","experimental":{"persistent":{}}}`, "high"},
+		{"unrelated text", "gpt-6.3-astra", `"input":"persistent"`, ""},
+		{"superseded", "gpt-6.3-astra", `"reasoning":{"effort":"disabled"},"input":[{"type":"configuration_update","reasoning":{"effort":"high"}}]`, "high"},
+		{"other model", "gpt-6.2-astra", `"reasoning":{"effort":"disabled"}`, ""},
+		{"invalid marker", "gpt-6.3-astra", `"reasoning":{"experimental":{"persistent":false}}`, ""},
+		{"empty", "gpt-6.3-astra", `"reasoning":{}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(fmt.Sprintf(`{"model":%q,%s}`, tc.model, tc.fields))
+			var decoded map[string]any
+			require.NoError(t, json.Unmarshal(body, &decoded))
+			view := newOpenAIRequestView(body)
+			for _, value := range []*string{
+				CanonicalRequestedReasoningEffort(body),
+				CanonicalRequestedReasoningEffortWithFields(body, view.ReasoningEffort, view.ReasoningEffortTop, "", tc.model),
+				CanonicalRequestedReasoningEffortFromReqBody(decoded, tc.model),
+			} {
+				require.Equal(t, tc.want, optionalStringValue(value))
+			}
+		})
+	}
+}
+
 func TestGPT63PublicPersistentReasoning(t *testing.T) {
 	const model = "gpt-6.3-astra"
 	body := []byte(`{"model":"gpt-6.3-astra","tools":[{"type":"clock"}],"reasoning":{"summary":"auto","experimental":{"persistent":{"deadline":"24h"}}}}`)

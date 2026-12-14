@@ -14,6 +14,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGPT63RequestedReasoningEffortPreservesCeiling(t *testing.T) {
+	requestBody := `{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"}}`
+	apiKey := &service.APIKey{Group: &service.Group{
+		Platform:                    service.PlatformOpenAI,
+		MaxReasoningEffort:          "high",
+		MaxReasoningEffortOverLimit: service.ReasoningEffortOverLimitDowngrade,
+	}}
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(requestBody))
+	forwarded, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(ctx, apiKey, []byte(requestBody), "gpt-6.3-astra", "disabled", "", "")
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.JSONEq(t, `{"model":"gpt-6.3-astra","reasoning":{"effort":"high"}}`, string(forwarded))
+	effective := "high"
+	result := &service.OpenAIForwardResult{ReasoningEffort: &effective}
+	stampOpenAIRequestedReasoningEffort(result, ctx)
+	require.NotNil(t, result.RequestedReasoningEffort)
+	require.Equal(t, "disabled", *result.RequestedReasoningEffort)
+	require.Equal(t, "high", *result.ReasoningEffort)
+}
+
 func TestEnsureForwardErrorResponseSkipsCommittedPolicyDeniedResponse(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &OpenAIGatewayHandler{}

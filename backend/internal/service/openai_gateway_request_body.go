@@ -2273,6 +2273,26 @@ func explicitRequestedReasoningEffortFromBody(body []byte) string {
 	return ""
 }
 
+func requestedGPT63Effort(body []byte, raw string, modelCandidates ...string) string {
+	if raw != "" && !strings.EqualFold(raw, "disabled") {
+		return ""
+	}
+	if raw == "" && !bytes.Contains(body, []byte("persistent")) && !JSONMayEscapePlainASCII(body) {
+		return ""
+	}
+	model := firstNonEmpty(modelCandidates...)
+	if model == "" {
+		model = gjson.GetBytes(body, "model").String()
+	}
+	if isGPT63PersistentEffort(model, raw) {
+		return "disabled"
+	}
+	if openai.GPT63ModelID(model) != "" && gjson.GetBytes(body, "reasoning.experimental.persistent").IsObject() {
+		return "persistent"
+	}
+	return ""
+}
+
 // CanonicalRequestedReasoningEffortWithFields 与 CanonicalRequestedReasoningEffort 语义一致，
 // 直接消费入口单次扫描已提取的顶层 effort 字段与模型名，避免对大请求体重复扫描。
 func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, reasoningEffortTop, outputConfigEffort string, modelCandidates ...string) *string {
@@ -2285,6 +2305,9 @@ func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, r
 	}
 	if raw == "" {
 		raw = strings.TrimSpace(outputConfigEffort)
+	}
+	if special := requestedGPT63Effort(body, raw, modelCandidates...); special != "" {
+		return &special
 	}
 	if raw != "" {
 		return optionalTrimmedStringPtr(normalizeReasoningEffortMappingSource(raw))
@@ -2302,7 +2325,11 @@ func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, r
 // Empty or unknown values return nil. "max" is preserved even for models that
 // later persist "xhigh".
 func CanonicalRequestedReasoningEffort(body []byte, modelCandidates ...string) *string {
-	if raw := explicitRequestedReasoningEffortFromBody(body); raw != "" {
+	raw := explicitRequestedReasoningEffortFromBody(body)
+	if special := requestedGPT63Effort(body, raw, modelCandidates...); special != "" {
+		return &special
+	}
+	if raw != "" {
 		return optionalTrimmedStringPtr(normalizeReasoningEffortMappingSource(raw))
 	}
 	for _, model := range modelCandidates {
@@ -3222,6 +3249,20 @@ func CanonicalRequestedReasoningEffortFromReqBody(reqBody map[string]any, modelC
 				raw = effort
 				break
 			}
+		}
+	}
+	model := firstNonEmpty(modelCandidates...)
+	if model == "" {
+		model, _ = reqBody["model"].(string)
+	}
+	if isGPT63PersistentEffort(model, raw) {
+		return optionalTrimmedStringPtr("disabled")
+	}
+	if raw == "" && openai.GPT63ModelID(model) != "" {
+		reasoning, _ := reqBody["reasoning"].(map[string]any)
+		experimental, _ := reasoning["experimental"].(map[string]any)
+		if marker, _ := experimental["persistent"].(map[string]any); marker != nil {
+			return optionalTrimmedStringPtr("persistent")
 		}
 	}
 	if raw != "" {

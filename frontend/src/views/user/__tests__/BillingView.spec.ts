@@ -40,6 +40,16 @@ async function open(path = '/billing', initialProfile?: 'loaded' | Promise<void>
   return { wrapper, router }
 }
 describe('billing hub', () => {
+  it('groups large balances and daily spending without changing fixed precision', async () => {
+    auth.user.balance = 1234567.89
+    auth.user.frozen_balance = 1257.34
+    summaryAPI.getDashboardTodayStats.mockResolvedValueOnce({ today_actual_cost: 12589.38 })
+    const { wrapper } = await open('/billing', 'loaded')
+    expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$1,234,567.89')
+    expect(wrapper.get('[data-testid="billing-today"]').text()).toBe('$12,589.3800')
+    expect(wrapper.get('[data-testid="billing-frozen"]').text()).toBe('$1,257.34')
+    expect(wrapper.get('[data-testid="billing-total"]').text()).toBe('$1,235,825.23')
+  })
   it('uses the initial central balance, including zero, and still loads daily spending', async () => {
     auth.user.balance = 0
     const { wrapper } = await open('/billing', 'loaded')

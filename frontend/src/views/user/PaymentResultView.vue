@@ -1,5 +1,5 @@
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-gray-50 px-4 dark:bg-dark-900">
+  <main class="flex min-h-svh items-center justify-center bg-gray-50 px-4 dark:bg-dark-900">
     <div class="open-page w-full max-w-xl py-8">
       <!-- Loading -->
       <div v-if="loading" class="flex items-center justify-center py-20">
@@ -25,7 +25,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </div>
-          <AppHeading variant="empty" as="h2" class="mt-4 text-gray-900 dark:text-white">
+          <AppHeading variant="empty" as="h1" class="mt-4 text-gray-900 dark:text-white">
             {{ statusTitle }}
           </AppHeading>
           <p v-if="isPending" class="mt-2 text-sm text-gray-500 dark:text-gray-400">
@@ -34,7 +34,7 @@
         </div>
         <!-- Order Info -->
         <div v-if="order" class="open-section py-6">
-          <div class="space-y-3 text-sm">
+          <div class="payment-result-details space-y-3 text-sm">
             <div v-if="hasOrderId(order)" class="flex justify-between">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">#{{ order.id }}</span>
@@ -76,7 +76,7 @@
         </div>
         <!-- EasyPay return info (when no order loaded) -->
         <div v-else-if="returnInfo" class="open-section py-6">
-          <div class="space-y-3 text-sm">
+          <div class="payment-result-details space-y-3 text-sm">
             <div v-if="returnInfo.outTradeNo" class="flex justify-between">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ returnInfo.outTradeNo }}</span>
@@ -95,14 +95,28 @@
         <SquarespaceReceiptClaim v-if="claimableOwnedOrder" :order-id="claimableOwnedOrder.id" :account-email="authStore.user?.email" @updated="onClaimUpdated" @refresh="refreshOwnedOrder" />
         <!-- Actions -->
         <router-link v-if="lottery.enabled && order?.status === 'COMPLETED' && hasAmountFields(order) && order.order_type === 'balance'" to="/lottery" class="btn btn-secondary w-full">{{ t('lottery.goLottery') }}</router-link>
-        <div class="flex gap-3">
+        <div class="grid gap-3 sm:grid-cols-2">
           <button class="btn btn-secondary flex-1" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
           <button class="btn btn-primary flex-1" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
         </div>
       </template>
     </div>
-  </div>
+  </main>
 </template>
+
+<style scoped>
+.payment-result-details > .flex {
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.payment-result-details > .flex > :last-child {
+  min-width: 0;
+  margin-inline-start: auto;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+</style>
 
 <script setup lang="ts">
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'

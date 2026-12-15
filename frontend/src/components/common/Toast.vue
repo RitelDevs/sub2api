@@ -1,18 +1,18 @@
 <template>
   <Teleport to="body">
     <div
-      class="console-toast-stack pointer-events-none fixed right-4 top-4 z-[9999] w-[calc(100vw-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto space-y-3"
+      class="console-toast-stack pointer-events-none fixed z-[9999] max-w-md overflow-y-auto overflow-x-hidden space-y-3"
       v-bind="appearanceAttrs"
       aria-live="polite"
       aria-atomic="true"
     >
       <TransitionGroup
         enter-active-class="transition ease-out duration-300"
-        enter-from-class="opacity-0 translate-x-full"
-        enter-to-class="opacity-100 translate-x-0"
+        enter-from-class="opacity-0 -translate-y-2"
+        enter-to-class="opacity-100 translate-y-0"
         leave-active-class="transition ease-in duration-200"
-        leave-from-class="opacity-100 translate-x-0"
-        leave-to-class="opacity-0 translate-x-full"
+        leave-from-class="opacity-100 translate-y-0"
+        leave-to-class="opacity-0 -translate-y-2"
       >
         <div
           v-for="toast in toasts"
@@ -56,8 +56,9 @@
               <!-- Close button -->
               <button
                 @click="removeToast(toast.id)"
-                class="-m-1 flex-shrink-0 rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-                aria-label="Close notification"
+                type="button"
+                class="-m-2.5 inline-grid h-11 w-11 shrink-0 place-items-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-100"
+                :aria-label="t('common.close')"
               >
                 <Icon name="x" size="sm" />
               </button>
@@ -79,11 +80,13 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
 
 const appStore = useAppStore()
+const { t } = useI18n()
 const appearanceAttrs = useConsoleOverlayAppearance({ fallbackToActive: true })
 
 const toasts = computed(() => appStore.toasts)
@@ -138,6 +141,15 @@ const removeToast = (id: string) => {
 </script>
 
 <style scoped>
+.console-toast-stack {
+  --toast-top: max(16px, env(safe-area-inset-top));
+  --toast-right: max(16px, env(safe-area-inset-right));
+  top: var(--toast-top);
+  right: var(--toast-right);
+  width: calc(100% - var(--toast-right) - max(16px, env(safe-area-inset-left)));
+  max-height: calc(100dvh - var(--toast-top) - max(16px, env(safe-area-inset-bottom)));
+  overscroll-behavior: contain;
+}
 .toast-progress {
   width: 100%;
   animation-name: toast-progress-shrink;

@@ -142,7 +142,7 @@ describe('owned overlay lifecycle', () => {
     const opener = document.createElement('button'); document.body.append(opener); opener.focus()
     const wrapper = render(defineComponent({ components: { BaseDialog }, template: `<BaseDialog :show="true" title="Form"><button id="last">Last</button></BaseDialog>` }))
     await flushPromises(); button('last').focus(); key('Tab')
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close modal')
+    expect(document.activeElement?.matches('button.modal-close')).toBe(true)
     key('Tab', true); expect(document.activeElement).toBe(button('last'))
     wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
     expect(document.activeElement).toBe(opener)

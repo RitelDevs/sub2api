@@ -19,7 +19,7 @@
             >
               <Icon name="link" size="lg" class="text-gray-400" />
             </div>
-            <AppHeading variant="empty" as="h3" class="text-gray-900 dark:text-white">
+            <AppHeading variant="empty" as="h2" class="text-gray-900 dark:text-white">
               {{ t('customPage.notFoundTitle') }}
             </AppHeading>
             <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
@@ -87,7 +87,7 @@
             >
               <Icon name="link" size="lg" class="text-gray-400" />
             </div>
-            <AppHeading variant="empty" as="h3" class="text-gray-900 dark:text-white">
+            <AppHeading variant="empty" as="h2" class="text-gray-900 dark:text-white">
               {{ t('customPage.notConfiguredTitle') }}
             </AppHeading>
             <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">

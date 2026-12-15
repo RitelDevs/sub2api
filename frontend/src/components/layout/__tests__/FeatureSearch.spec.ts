@@ -137,7 +137,7 @@ describe('feature search dialog', () => {
     trigger.focus()
     await key(document, 'k', { metaKey: true })
     const input = document.querySelector<HTMLInputElement>('[role=combobox]')!
-    const close = document.querySelector<HTMLButtonElement>('[aria-label="Close modal"]')!
+    const close = document.querySelector<HTMLButtonElement>('button.modal-close')!
     await key(input, 'Tab')
     expect(document.activeElement).toBe(close)
     await key(close, 'Tab', { shiftKey: true })

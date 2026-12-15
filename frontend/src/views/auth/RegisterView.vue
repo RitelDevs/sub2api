@@ -3,7 +3,7 @@
     <div class="space-y-6">
       <!-- Title -->
       <div class="text-center">
-        <AppHeading variant="auth" as="h2" class="text-gray-900 dark:text-white">
+        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
           {{ t('auth.createAccount') }}
         </AppHeading>
         <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
@@ -51,9 +51,13 @@
               :disabled="registrationActionDisabled"
               class="input pl-11"
               :class="{ 'input-error': errors.email }"
+              :aria-invalid="errors.email ? 'true' : undefined"
+              :aria-describedby="errors.email ? 'email-error' : undefined"
+              @input="errors.email = ''"
               :placeholder="t('auth.emailPlaceholder')"
             />
           </div>
+          <p v-if="errors.email" id="email-error" class="input-error-text">{{ errors.email }}</p>
         </div>
 
         <!-- Password Input -->
@@ -74,6 +78,9 @@
               :disabled="registrationActionDisabled"
               class="input pl-11 pr-11"
               :class="{ 'input-error': errors.password }"
+              :aria-invalid="errors.password ? 'true' : undefined"
+              :aria-describedby="errors.password ? 'password-error' : 'password-hint'"
+              @input="errors.password = ''; errors.confirmPassword = ''"
               :placeholder="t('auth.createPasswordPlaceholder')"
             />
             <button
@@ -82,13 +89,14 @@
               @click="showPassword = !showPassword"
               :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
               :aria-pressed="showPassword"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
+              class="password-toggle"
             >
               <Icon v-if="showPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
-          <p class="input-hint">
+          <p v-if="errors.password" id="password-error" class="input-error-text">{{ errors.password }}</p>
+          <p v-else id="password-hint" class="input-hint">
             {{ t('auth.passwordHint') }}
           </p>
         </div>
@@ -111,6 +119,9 @@
               :disabled="registrationActionDisabled"
               class="input pl-11 pr-11"
               :class="{ 'input-error': errors.confirmPassword }"
+              :aria-invalid="errors.confirmPassword ? 'true' : undefined"
+              :aria-describedby="errors.confirmPassword ? 'confirm-password-error' : undefined"
+              @input="errors.confirmPassword = ''"
               :placeholder="t('auth.confirmRegisterPasswordPlaceholder')"
             />
             <button
@@ -119,12 +130,13 @@
               @click="showConfirmPassword = !showConfirmPassword"
               :aria-label="showConfirmPassword ? t('auth.hidePassword') : t('auth.showPassword')"
               :aria-pressed="showConfirmPassword"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
+              class="password-toggle"
             >
               <Icon v-if="showConfirmPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.confirmPassword" id="confirm-password-error" class="input-error-text">{{ errors.confirmPassword }}</p>
         </div>
 
         <!-- Invitation Code Input (Required when enabled) -->
@@ -387,6 +399,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import { BRAND_NAME } from '@/utils/branding'
 import { computed, ref, reactive, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useI18n } from 'vue-i18n'
 import { appAuthorizationRedirect } from '@/utils/embedded-url'
 import { AuthLayout } from '@/components/layout'
@@ -568,11 +581,7 @@ const registrationActionDisabled = computed(
   () => isLoading.value || !settingsLoaded.value || agreementGateActive.value || lotteryVisitLoading.value
 )
 
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
+useValidationToast(validationToastMessage)
 
 function syncAffiliateReferralCode(): string {
   const code = resolveAffiliateReferralCode(route.query.aff, route.query.aff_code)
@@ -1036,12 +1045,13 @@ function validateForm(): boolean {
 
 // ==================== Form Handlers ====================
 
-async function handleRegister(): Promise<void> {
+async function handleRegister(event?: Event): Promise<void> {
   // Clear previous error
   errorMessage.value = ''
 
   // Validate form
   if (!validateForm()) {
+    await focusInvalidField(event)
     return
   }
 

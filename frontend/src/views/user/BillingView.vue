@@ -21,7 +21,7 @@
                 </div>
                 <div class="min-w-0 sm:text-right">
                   <p class="break-words font-mono text-3xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-4xl" data-testid="billing-balance">{{ balance }}</p>
-                  <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.todayCost') }} <span class="font-mono tabular-nums" data-testid="billing-today">{{ stats ? formatCost(stats.today_actual_cost) : '—' }}</span></p>
+                  <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.todayCost') }} <span class="inline-block font-mono tabular-nums" data-testid="billing-today">{{ formatMoney(stats?.today_actual_cost, 4) }}</span></p>
                 </div>
               </div>
               <dl v-if="authStore.user?.frozen_balance" class="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-500 dark:text-dark-300">
@@ -95,8 +95,11 @@ const { stats, loading: summaryLoading, error: summaryError, refresh: refreshSum
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled === true)
 const subscriptionsEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 const canRecharge = computed(() => paymentEnabled.value && appStore.cachedPublicSettings?.payment_balance_disabled !== true)
-const formatMoney = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value) ? `$${value.toFixed(2)}` : '—'
-const formatCost = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value) ? `$${value.toFixed(4)}` : '—'
+function formatMoney(value: number | undefined, digits = 2) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  const fixed = value.toFixed(digits)
+  return `$${fixed.replace(/\B(?=(\d{3})+\.)/g, ',')}`
+}
 const balance = computed(() => formatMoney(authStore.user?.balance))
 const frozenBalance = computed(() => formatMoney(authStore.user ? authStore.user.frozen_balance ?? 0 : undefined))
 const totalBalance = computed(() => formatMoney(authStore.user ? authStore.user.balance + (authStore.user.frozen_balance ?? 0) : undefined))

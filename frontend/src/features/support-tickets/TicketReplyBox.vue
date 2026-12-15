@@ -18,7 +18,7 @@
       <span class="text-xs" :class="tooLong ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-400'" data-testid="ticket-reply-counter">
         {{ t('supportTickets.form.counter', { count: length, max: SUPPORT_TICKET_BODY_MAX }) }}
       </span>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex w-full min-w-0 flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
         <slot name="extra" />
         <button type="submit" class="btn btn-primary" :disabled="!canSend" data-testid="ticket-reply-send">
           {{ sending ? t('supportTickets.detail.sending') : t('supportTickets.detail.send') }}

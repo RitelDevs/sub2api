@@ -1,6 +1,6 @@
 <template>
   <AppLayout :appearance="route?.query?.appearance === 'prism' ? 'prism' : undefined">
-    <div class="open-page space-y-6">
+    <div class="open-page admin-overview">
       <div v-if="snapshotError && !loading" role="alert" class="open-section flex flex-wrap items-center justify-between gap-4" data-testid="dashboard-load-error">
         <p>{{ t('admin.dashboard.failedToLoad') }}</p>
         <button type="button" class="btn btn-secondary" :disabled="chartsLoading" data-testid="dashboard-retry" @click="loadDashboardStats">{{ t('common.refresh') }}</button>
@@ -21,10 +21,10 @@
                   {{ t('admin.dashboard.apiKeys') }}
                 </p>
                 <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ stats.total_api_keys }}
+                  {{ formatNumber(stats.total_api_keys) }}
                 </p>
-                <p class="text-xs text-green-600 dark:text-green-400">
-                  {{ stats.active_api_keys }} {{ t('common.active') }}
+                <p class="text-xs text-green-800 dark:text-green-400">
+                  {{ formatNumber(stats.active_api_keys) }} {{ t('common.active') }}
                 </p>
               </div>
             </div>
@@ -38,14 +38,14 @@
                   {{ t('admin.dashboard.accounts') }}
                 </p>
                 <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ stats.total_accounts }}
+                  {{ formatNumber(stats.total_accounts) }}
                 </p>
                 <p class="text-xs">
-                  <span class="text-green-600 dark:text-green-400"
-                    >{{ stats.normal_accounts }} {{ t('common.active') }}</span
+                  <span class="text-green-800 dark:text-green-400"
+                    >{{ formatNumber(stats.normal_accounts) }} {{ t('common.active') }}</span
                   >
-                  <span v-if="stats.error_accounts > 0" class="ml-1 text-red-500"
-                    >{{ stats.error_accounts }} {{ t('common.error') }}</span
+                  <span v-if="stats.error_accounts > 0" class="ml-1 text-red-700 dark:text-red-300"
+                    >{{ formatNumber(stats.error_accounts) }} {{ t('common.error') }}</span
                   >
                 </p>
               </div>
@@ -60,7 +60,7 @@
                   {{ t('admin.dashboard.todayRequests') }}
                 </p>
                 <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ stats.today_requests }}
+                  {{ formatNumber(stats.today_requests) }}
                 </p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
                   {{ t('common.total') }}: {{ formatNumber(stats.total_requests) }}
@@ -77,7 +77,7 @@
                   {{ t('admin.dashboard.users') }}
                 </p>
                 <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  +{{ stats.today_new_users }}
+                  +{{ formatNumber(stats.today_new_users) }}
                 </p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
                   {{ t('common.total') }}: {{ formatNumber(stats.total_users) }}
@@ -158,7 +158,7 @@
               <div v-if="userTrendLoading" class="flex h-full items-center justify-center">
                 <LoadingSpinner size="md" />
               </div>
-              <Line v-else-if="userTrendChartData" :data="userTrendChartData" :options="lineOptions" />
+              <Line v-else-if="userTrendChartData" :aria-label="t('admin.dashboard.recentUsage')" :data="userTrendChartData" :options="lineOptions" />
               <div
                 v-else
                 class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400"
@@ -184,13 +184,13 @@
                 </p>
                 <p class="text-xs">
                   <span
-                    class="text-green-600 dark:text-green-400"
+                    class="text-green-800 dark:text-green-400"
                     :title="t('admin.dashboard.actual')"
                     >${{ formatCost(stats.today_actual_cost) }}</span
                   >
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span
-                    class="text-orange-500 dark:text-orange-400"
+                    class="text-orange-800 dark:text-orange-400"
                     :title="t('admin.dashboard.accountCost')"
                     >${{ formatCost(stats.today_account_cost) }}</span
                   >
@@ -217,13 +217,13 @@
                 </p>
                 <p class="text-xs">
                   <span
-                    class="text-green-600 dark:text-green-400"
+                    class="text-green-800 dark:text-green-400"
                     :title="t('admin.dashboard.actual')"
                     >${{ formatCost(stats.total_actual_cost) }}</span
                   >
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span
-                    class="text-orange-500 dark:text-orange-400"
+                    class="text-orange-800 dark:text-orange-400"
                     :title="t('admin.dashboard.accountCost')"
                     >${{ formatCost(stats.total_account_cost) }}</span
                   >
@@ -736,7 +736,23 @@ onMounted(() => {
 .admin-overview-workspace { display: grid; gap: clamp(2rem, 4vw, 5rem); align-items: start; }
 .admin-overview-aside { min-width: 0; }
 .admin-overview-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; padding-block: 1.75rem; border-top: 1px solid var(--ritel-border); }
-.admin-overview-metrics :deep(.ritel-number-display) { font-size: clamp(2rem, 3vw, 3rem); font-weight: 400; }
+.admin-overview-metrics :deep(.ritel-number-display) {
+  font-size: clamp(2rem, 3vw, 3rem);
+  font-weight: 400;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.admin-overview-metrics .open-metric { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .admin-overview { gap: 12px; }
+  .admin-overview-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+    padding-block: 18px;
+  }
+  .admin-overview-metrics .open-metric { padding: 0; }
+  .admin-overview-metrics :deep(.ritel-number-display) { font-size: clamp(22px, 6.8vw, 32px); }
+}
 .admin-overview-charts { display: grid; gap: 2rem; }
 @media (min-width: 1280px) { .admin-overview-workspace { grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr); } .admin-overview-secondary { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 1600px) { .admin-overview-charts { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } }

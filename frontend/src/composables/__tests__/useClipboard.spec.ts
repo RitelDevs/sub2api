@@ -13,11 +13,13 @@ vi.mock('@/i18n', () => ({
 // Mock app store
 const mockShowSuccess = vi.fn()
 const mockShowError = vi.fn()
+const mockHideToast = vi.fn()
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showSuccess: mockShowSuccess,
     showError: mockShowError,
+    hideToast: mockHideToast,
   }),
 }))
 
@@ -67,6 +69,61 @@ describe('useClipboard', () => {
     vi.advanceTimersByTime(2000)
 
     expect(copied.value).toBe(false)
+  })
+
+  it('keeps feedback for two seconds after the latest copy', async () => {
+    const { copied, copyToClipboard } = useClipboard()
+    await copyToClipboard('first')
+    vi.advanceTimersByTime(1500)
+    await copyToClipboard('second')
+    vi.advanceTimersByTime(500)
+    expect(copied.value).toBe(true)
+    vi.advanceTimersByTime(1500)
+    expect(copied.value).toBe(false)
+  })
+
+  it('replaces only the previous notification from the same copy control', async () => {
+    mockShowSuccess.mockReturnValueOnce('first').mockReturnValueOnce('other')
+    mockShowError.mockReturnValueOnce('failure')
+    const control = useClipboard()
+    await control.copyToClipboard('one')
+    await useClipboard().copyToClipboard('other')
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'))
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
+    await control.copyToClipboard('two')
+    await control.copyToClipboard('three')
+    expect(mockHideToast.mock.calls).toEqual([['first'], ['failure']])
+  })
+
+  it('clears stale success and restores the trigger after fallback failure', async () => {
+    const { copied, copyToClipboard } = useClipboard()
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    try {
+      trigger.focus()
+      await copyToClipboard('first')
+      vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'))
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
+      expect(await copyToClipboard('second')).toBe(false)
+      expect(copied.value).toBe(false)
+      expect(document.activeElement).toBe(trigger)
+    } finally {
+      trigger.remove()
+    }
+  })
+
+  it('does not retry an earlier copy over a more recent one', async () => {
+    let rejectFirst!: (error: Error) => void
+    vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(new Promise<void>((_, reject) => { rejectFirst = reject }))
+    const fallback = vi.fn()
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: fallback })
+    const { copied, copyToClipboard } = useClipboard()
+    const first = copyToClipboard('first')
+    await copyToClipboard('second')
+    rejectFirst(new Error('denied'))
+    expect(await first).toBe(false)
+    expect(fallback).not.toHaveBeenCalled()
+    expect(copied.value).toBe(true)
   })
 
   it('复制成功时调用 showSuccess', async () => {

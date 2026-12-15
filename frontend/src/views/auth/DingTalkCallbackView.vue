@@ -2,7 +2,7 @@
   <AuthLayout>
     <div class="space-y-6">
       <div class="text-center">
-        <AppHeading variant="auth" as="h2" class="text-gray-900 dark:text-white">
+        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
           {{ t('auth.dingtalk.callbackTitle') }}
         </AppHeading>
         <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">

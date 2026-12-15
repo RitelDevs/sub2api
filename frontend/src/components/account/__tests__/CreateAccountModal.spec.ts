@@ -1101,7 +1101,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       const original = await enter()
       expect(startTwoFALogin).toHaveBeenCalledTimes(3)
       expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-      await wrapper.get('[aria-label="Close modal"]').trigger('click')
+      await wrapper.get('button.modal-close').trigger('click')
       await flushPromises()
       // Reopen exactly as the owner would. The reviewed implementation has
       // already dropped its rows here, and the next submission reaches six.
@@ -1126,7 +1126,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       await original.get('[data-testid="two-fa-stop"]').trigger('click')
       await flushPromises()
       expect(deleteTwoFALogin).toHaveBeenCalledTimes(3)
-      await wrapper.get('[aria-label="Close modal"]').trigger('click')
+      await wrapper.get('button.modal-close').trigger('click')
       await flushPromises()
       expect(wrapper.props('show')).toBe(true)
       expect(wrapper.getComponent(OpenAITwoFAImport).vm.$.uid).toBe(original.vm.$.uid)
@@ -1146,7 +1146,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       await flushPromises()
       expect(live.size).toBe(0)
       expect(original.find('[data-testid="two-fa-owned-jobs"]').exists()).toBe(false)
-      await wrapper.get('[aria-label="Close modal"]').trigger('click')
+      await wrapper.get('button.modal-close').trigger('click')
       await flushPromises()
       expect(wrapper.props('show')).toBe(false)
       expect(wrapper.emitted('close')).toHaveLength(1)

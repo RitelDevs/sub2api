@@ -128,6 +128,17 @@ describe('DataTable', () => {
     wrapper.unmount()
   })
 
+  it('enables direction changes only after choosing a sort field', async () => {
+    const wrapper = mount(TableSortControl, { props: { columns: [{ key: 'name', label: 'Name' }] } })
+    const direction = wrapper.get('[data-test="mobile-sort-direction"]')
+    expect(direction.attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ sortKey: 'name' })
+    expect(direction.attributes('disabled')).toBeUndefined()
+    await direction.trigger('click')
+    expect(wrapper.emitted('toggle')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('retains the active hidden sort field in the mobile sorting control', async () => {
     vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, { props: {

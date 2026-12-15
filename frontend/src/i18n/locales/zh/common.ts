@@ -72,6 +72,7 @@ export default {
     none: '无',
     selectAll: '全选',
     sort: '排序',
+    sortDefault: '默认顺序',
     sortAscending: '切换为升序',
     sortDescending: '切换为降序',
     noData: '暂无数据',

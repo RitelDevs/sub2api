@@ -9,7 +9,7 @@
         <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
           <Icon name="exclamationCircle" size="xl" class="text-red-500" />
         </div>
-        <AppHeading variant="empty" as="h3" class="text-gray-900 dark:text-white">{{ t('payment.airwallexLoadFailed') }}</AppHeading>
+        <AppHeading variant="empty" as="h2" class="text-gray-900 dark:text-white">{{ t('payment.airwallexLoadFailed') }}</AppHeading>
         <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ errorMessage }}</p>
         <button class="btn btn-primary mt-6" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
       </div>

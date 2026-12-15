@@ -3,7 +3,7 @@
     <div class="space-y-6">
       <!-- Title -->
       <div class="text-center">
-        <AppHeading variant="auth" as="h2" class="text-gray-900 dark:text-white">
+        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
           {{ t('auth.resetPasswordTitle') }}
         </AppHeading>
         <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
@@ -19,7 +19,7 @@
               <Icon name="exclamationCircle" size="lg" class="text-amber-600 dark:text-amber-400" />
             </div>
             <div>
-              <AppHeading variant="section" as="h3" class="text-amber-800 dark:text-amber-200">
+              <AppHeading variant="section" as="h2" class="text-amber-800 dark:text-amber-200">
                 {{ t('auth.invalidResetLink') }}
               </AppHeading>
               <p class="mt-2 text-sm text-amber-700 dark:text-amber-300">
@@ -47,7 +47,7 @@
               <Icon name="checkCircle" size="lg" class="text-green-600 dark:text-green-400" />
             </div>
             <div>
-              <AppHeading variant="section" as="h3" class="text-green-800 dark:text-green-200">
+              <AppHeading variant="section" as="h2" class="text-green-800 dark:text-green-200">
                 {{ t('auth.passwordResetSuccess') }}
               </AppHeading>
               <p class="mt-2 text-sm text-green-700 dark:text-green-300">
@@ -108,6 +108,9 @@
               :disabled="isLoading"
               class="input pl-11 pr-11"
               :class="{ 'input-error': errors.password }"
+              :aria-invalid="errors.password ? 'true' : undefined"
+              :aria-describedby="errors.password ? 'password-error' : undefined"
+              @input="errors.password = ''; errors.confirmPassword = ''"
               :placeholder="t('auth.newPasswordPlaceholder')"
             />
             <button
@@ -115,12 +118,13 @@
               @click="showPassword = !showPassword"
               :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
               :aria-pressed="showPassword"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
+              class="password-toggle"
             >
               <Icon v-if="showPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.password" id="password-error" class="input-error-text">{{ errors.password }}</p>
         </div>
 
         <!-- Confirm Password Input -->
@@ -141,6 +145,9 @@
               :disabled="isLoading"
               class="input pl-11 pr-11"
               :class="{ 'input-error': errors.confirmPassword }"
+              :aria-invalid="errors.confirmPassword ? 'true' : undefined"
+              :aria-describedby="errors.confirmPassword ? 'confirm-password-error' : undefined"
+              @input="errors.confirmPassword = ''"
               :placeholder="t('auth.confirmPasswordPlaceholder')"
             />
             <button
@@ -148,12 +155,13 @@
               @click="showConfirmPassword = !showConfirmPassword"
               :aria-label="showConfirmPassword ? t('auth.hidePassword') : t('auth.showPassword')"
               :aria-pressed="showConfirmPassword"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
+              class="password-toggle"
             >
               <Icon v-if="showConfirmPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.confirmPassword" id="confirm-password-error" class="input-error-text">{{ errors.confirmPassword }}</p>
         </div>
 
         <!-- Submit Button -->
@@ -205,8 +213,9 @@
 
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
 import Icon from '@/components/icons/Icon.vue'
@@ -246,11 +255,7 @@ const validationToastMessage = computed(
   () => errors.password || errors.confirmPassword || ''
 )
 
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
+useValidationToast(validationToastMessage)
 
 // Check if the reset link is valid (has email and token)
 const isInvalidLink = computed(() => !email.value || !token.value)
@@ -298,10 +303,11 @@ function validateForm(): boolean {
 
 // ==================== Form Handlers ====================
 
-async function handleSubmit(): Promise<void> {
+async function handleSubmit(event?: Event): Promise<void> {
   errorMessage.value = ''
 
   if (!validateForm()) {
+    await focusInvalidField(event)
     return
   }
 

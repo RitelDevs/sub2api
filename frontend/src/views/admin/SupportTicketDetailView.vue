@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="open-page mx-auto max-w-6xl space-y-4">
+    <div class="open-page mx-auto max-w-6xl">
       <router-link
         to="/admin/support-tickets"
         class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
@@ -40,9 +40,9 @@
           <div v-else class="open-section p-5">
             <TicketReplyBox v-model="reply" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')" :sending="busy" @submit="send">
               <template #extra>
-                <label class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                  <span class="whitespace-nowrap">{{ t('supportTickets.admin.replyStatus') }}</span>
-                  <Select :aria-label="t('supportTickets.admin.replyStatus')" v-model="replyStatus" :options="replyStatusOptions" class="w-52" data-testid="ticket-reply-status" />
+                <label class="flex w-full min-w-0 flex-col gap-2 text-xs text-gray-500 dark:text-gray-400 sm:w-auto sm:flex-row sm:items-center">
+                  <span>{{ t('supportTickets.admin.replyStatus') }}</span>
+                  <Select :aria-label="t('supportTickets.admin.replyStatus')" v-model="replyStatus" :options="replyStatusOptions" class="w-full min-w-0 sm:w-60" data-testid="ticket-reply-status" />
                 </label>
               </template>
             </TicketReplyBox>

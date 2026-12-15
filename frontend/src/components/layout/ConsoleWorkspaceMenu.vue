@@ -87,15 +87,19 @@ function changeWorkspace(value: string) {
   switchWorkspace(value)
 }
 
+function visibleControls(inside: boolean) {
+  const region = inside ? panel.value : navigation.value
+  const selector = inside ? 'a[href], button:not([disabled])' : '.spectrum-tab, .workspace-more'
+  return Array.from(region?.querySelectorAll<HTMLElement>(selector) ?? []).filter(el => el.getClientRects().length)
+}
+
 function moveFocus(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   const inside = panel.value?.contains(event.target as Node)
   const keys = inside ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight']
   const direction = keys.indexOf(event.key)
   if (direction < 0 && event.key !== 'Home' && event.key !== 'End') return
-  const region = inside ? panel.value : navigation.value
-  const selector = inside ? 'a[href], button:not([disabled])' : '.spectrum-tab, .workspace-more'
-  const controls = Array.from(region?.querySelectorAll<HTMLElement>(selector) ?? []).filter(el => el.getClientRects().length)
+  const controls = visibleControls(Boolean(inside))
   if (!controls.length) return
   event.preventDefault()
   const index = controls.indexOf(event.target as HTMLElement)
@@ -106,8 +110,8 @@ function moveFocus(event: KeyboardEvent) {
 async function reveal(first: boolean) {
   open.value = true
   await nextTick()
-  const links = panel.value?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
-  links?.[first ? 0 : links.length - 1]?.focus()
+  const controls = visibleControls(true)
+  controls[first ? 0 : controls.length - 1]?.focus()
 }
 
 watch(() => route.fullPath, () => close())

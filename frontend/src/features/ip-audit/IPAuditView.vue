@@ -15,12 +15,11 @@
             :data-test="`ip-tab-${tab.id}`"
             @click="selectTab(tab.id)"
             @keydown="onTabKeydown($event, tab.id)"
-          >{{ tab.label }}</button>
-          <NewFeatureBadge v-if="tab.id === 'keys'" :notice-id="NEW_FEATURE_NOTICES.keyRisk" :user-id="auth.user?.id" />
-          <NewFeatureBadge v-if="tab.id === 'keys'" :notice-id="NEW_FEATURE_NOTICES.keyRiskSources" :user-id="auth.user?.id" />
-          <NewFeatureBadge v-if="tab.id === 'config'" :notice-id="NEW_FEATURE_NOTICES.ipRiskManagedWhitelist" :user-id="auth.user?.id" />
-          <NewFeatureBadge v-if="tab.id === 'records'" :notice-id="NEW_FEATURE_NOTICES.ipRiskAccessRecords" :user-id="auth.user?.id" />
+          >{{ tab.label }}<span v-if="pendingNotices(tab.id).length" class="ml-1 inline-block h-2 w-2 rounded-full bg-amber-600 dark:bg-amber-400" :title="t('common.newFeature')"></span></button>
         </div>
+      </div>
+      <div v-if="pendingNotices(activeTab).length" class="mb-4 flex flex-wrap items-center gap-2">
+        <NewFeatureBadge v-for="notice in pendingNotices(activeTab)" :key="notice" :notice-id="notice" :user-id="auth.user?.id" />
       </div>
       <KeepAlive>
         <IPRiskSettings v-if="activeTab === 'config' || activeTab === 'records'" expanded :view="activeTab" :admin-id="auth.user?.id" />
@@ -35,6 +34,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -48,6 +48,17 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const route = useRoute(), router = useRouter()
 type IPAuditTab = 'sources' | 'config' | 'keys' | 'records'
+const noticeStore = useNewFeatureNoticeStore()
+const notices: Record<IPAuditTab, string[]> = {
+  sources: [],
+  keys: [NEW_FEATURE_NOTICES.keyRisk, NEW_FEATURE_NOTICES.keyRiskSources],
+  config: [NEW_FEATURE_NOTICES.ipRiskManagedWhitelist],
+  records: [NEW_FEATURE_NOTICES.ipRiskAccessRecords],
+}
+function pendingNotices(tab: IPAuditTab) {
+  const userId = auth.user?.id
+  return userId == null ? [] : notices[tab].filter(notice => !noticeStore.isDismissed(userId, notice))
+}
 const activeTab = computed<IPAuditTab>(() => route.query.tab === 'records' ? 'records' : route.query.tab === 'keys' ? 'keys' : route.query.tab === 'config' || route.hash === '#ip-risk-settings' ? 'config' : 'sources')
 const tabs = computed(() => [
   { id: 'keys' as const, label: t('ipAudit.keyRisk.title') },

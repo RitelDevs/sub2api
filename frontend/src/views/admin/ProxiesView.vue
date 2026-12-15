@@ -435,12 +435,13 @@
     >
       <!-- Tab Switch -->
       <div
-        class="mb-6 flex items-center justify-between gap-3 border-b border-gray-200 dark:border-dark-600"
+        class="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
       >
-        <div class="flex min-w-0 shrink-0">
+        <div class="grid w-full min-w-0 grid-cols-2 border-b border-gray-200 dark:border-dark-600 sm:w-auto">
           <button
             type="button"
             @click="createMode = 'standard'"
+            :aria-pressed="createMode === 'standard'"
             :class="[
               '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
               createMode === 'standard'
@@ -454,6 +455,7 @@
           <button
             type="button"
             @click="createMode = 'batch'"
+            :aria-pressed="createMode === 'batch'"
             :class="[
               '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
               createMode === 'batch'
@@ -477,7 +479,7 @@
             {{ t('admin.proxies.batchAdd') }}
           </button>
         </div>
-        <ProxyAdBanner />
+        <ProxyAdBanner class="min-h-8" />
       </div>
 
       <!-- Standard Add Form -->

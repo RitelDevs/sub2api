@@ -267,8 +267,8 @@
       <!-- Users Table -->
       <template #table>
         <div v-if="listError" role="alert" class="mb-3 flex items-center justify-between gap-3 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-          <span>{{ t('admin.users.failedToLoad') }} · {{ listError }}</span>
-          <button class="btn btn-secondary shrink-0" :disabled="loading" @click="loadUsers">{{ t('common.retry') }}</button>
+          <span class="min-w-0 [overflow-wrap:anywhere]">{{ t('admin.users.failedToLoad') }}<template v-if="listError !== t('admin.users.failedToLoad')"> · {{ listError }}</template></span>
+          <button type="button" class="btn btn-secondary shrink-0" :disabled="loading" @click="continuousList.retry">{{ t('common.retry') }}</button>
         </div>
         <p v-if="(loading || continuousList.refreshing.value) && users.length > 0" role="status" class="mb-3 text-sm text-gray-500 dark:text-gray-400">
           {{ t('admin.users.refreshingList') }}
@@ -433,7 +433,7 @@
           </template>
 
           <template #cell-balance="{ value, row }">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center justify-end gap-2 md:flex-nowrap md:justify-start">
               <div class="group relative">
                 <button
                   class="font-medium text-gray-900 underline decoration-dashed decoration-gray-300 underline-offset-4 transition-colors hover:text-primary-600 dark:text-white dark:decoration-dark-500 dark:hover:text-primary-400"
@@ -449,7 +449,7 @@
               </div>
               <button
                 @click.stop="handleDeposit(row)"
-                class="rounded px-2 py-0.5 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-900/20"
+                class="rounded px-2 py-0.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-900/20"
                 :title="t('admin.users.deposit')"
               >
                 {{ t('admin.users.deposit') }}
@@ -675,23 +675,23 @@
           </template>
 
           <template #empty>
-            <p v-if="listError" class="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.users.failedToLoad') }}
-            </p>
-            <EmptyState
-              v-else
-              :title="t('admin.users.noUsersYet')"
-              :description="t('admin.users.createFirstUser')"
-              :action-text="t('admin.users.createUser')"
-              @action="showCreateModal = true"
-            />
+            <div>
+              <EmptyState
+                v-if="!listError"
+                :title="t('admin.users.noUsersYet')"
+                :description="t('admin.users.createFirstUser')"
+                :action-text="t('admin.users.createUser')"
+                @action="showCreateModal = true"
+              />
+            </div>
           </template>
         </DataTable>
       </template>
 
       <!-- Pagination -->
       <template #pagination>
-      <InfiniteListSentinel
+        <InfiniteListSentinel
+          v-if="!listError"
           :loading="loading || continuousList.loadingMore.value"
           :error="continuousList.error.value"
           :has-more="continuousList.hasMore.value"
@@ -1521,7 +1521,6 @@ async function fetchListPage(page: number, signal: AbortSignal) {
       const err = error as { response?: { data?: { detail?: string } }; message?: string }
       const message = err?.response?.data?.detail || err?.message || t('admin.users.failedToLoad')
       listError.value = message
-      appStore.showError(message)
     }
     throw error
   }

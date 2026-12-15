@@ -136,7 +136,7 @@ describe('ConfirmDialog acceptance lifecycle', () => {
     expect(wrapper.get('.btn-primary').attributes('aria-busy')).toBe('true')
     expect(wrapper.get('.btn-primary').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.btn-secondary').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('[aria-label="Close modal"]').exists()).toBe(false)
+    expect(wrapper.find('button.modal-close').exists()).toBe(false)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(wrapper.emitted('cancel')).toBeUndefined()
     await wrapper.setProps({ show: false })

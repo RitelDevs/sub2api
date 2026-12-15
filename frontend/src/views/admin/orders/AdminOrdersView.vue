@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="open-page space-y-4">
+    <div class="open-page">
       <ConsoleObjectLinks v-if="contextUserId" kind="user" :id="contextUserId" context />
       <!-- Filters -->
       <div class="open-section">

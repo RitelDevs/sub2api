@@ -27,7 +27,7 @@
     <p v-if="source === 'security_penalty'" class="text-sm text-gray-500">{{ t('ipAudit.penaltyHint') }}</p>
     <p v-if="source === 'admin_history'" class="text-sm text-gray-500">{{ t('ipAudit.historyHint') }}</p>
     <p v-if="selectedSource && !selectedSource.can_release" class="text-sm text-gray-500">{{ t('ipAudit.readOnlyHint') }} <a v-if="selectedSource.manage_url" :href="selectedSource.manage_url" class="underline">{{ t('ipAudit.sourceManagement') }}</a></p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ error }}</p>
     <p v-if="partial" class="text-sm text-amber-700">{{ t('ipAudit.partial') }}</p>
     <DataTable :columns="columns" :data="rows" :loading="loading && !rows.length" row-key="id" column-order-key="admin-ip-audit-records" :toolbar-target="tableToolbarTarget" :row-attrs="() => ({ 'data-testid': 'ip-audit-row' })">
       <template #cell-subject="{ row }"><code class="break-all">{{ row.network || (row.user_id ? `UID ${row.user_id}` : t('ipAudit.unavailable')) }}</code><p v-if="row.actor_id">{{ t('ipAudit.operator') }} #{{ row.actor_id }}</p></template>

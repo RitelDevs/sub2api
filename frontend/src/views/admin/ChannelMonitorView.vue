@@ -1,6 +1,6 @@
 <template>
   <AppLayout :show-page-title="false">
-    <div class="open-page w-full min-w-0 space-y-6 pb-8">
+    <div class="open-page w-full min-w-0 pb-8">
       <header
         class="open-section page-header mb-0 p-5"
       >

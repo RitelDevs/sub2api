@@ -9,7 +9,7 @@ const require=createRequire(resolve(root,'package.json'))
 const {createServer}=await import(pathToFileURL(resolve(root,'node_modules/vite/dist/node/index.js')).href)
 const vue=(await import(pathToFileURL(require.resolve('@vitejs/plugin-vue')).href)).default
 const {chromium}=await import(pathToFileURL(process.argv[3] || require.resolve('playwright')).href)
-const output=resolve(root,'../docs/screenshots/agent-reseller')
+const output=resolve(root,process.env.AGENT_PREVIEW_OUTPUT || '../docs/screenshots/agent-reseller')
 mkdirSync(output,{recursive:true})
 const filename='.agent-preview-entry.js',entryPath=resolve(root,filename)
 const role=process.env.AGENT_PREVIEW_ROLE || 'admin'
@@ -39,15 +39,44 @@ let server,browser
 const previousCwd=process.cwd();process.chdir(root)
 try{
  server=await createServer({root,configFile:false,plugins:[{name:'agent-preview',enforce:'pre',resolveId(id){const key=id.replace(root+'/src/', '@/');if(mocks[key])return '\0agent-mock:'+Object.keys(mocks).indexOf(key)},load(id){if(id.startsWith('\0agent-mock:'))return mocks[Object.keys(mocks)[Number(id.slice(12))]]},configureServer(s){s.middlewares.use((req,res,next)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end(`<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-200"><div id="app"></div><script type="module" src="/${filename}"></script></body></html>`)}else next()})}},vue()],resolve:{alias:{'@':resolve(root,'src')}},server:{host:'127.0.0.1',port:4197,strictPort:true},optimizeDeps:{entries:[],include:['vue','pinia','vue-i18n']}})
- await server.listen();browser=await chromium.launch({headless:true})
+ await server.listen();browser=await chromium.launch({headless:true,executablePath:process.env.AGENT_PREVIEW_CHROMIUM})
  const page=await browser.newPage({viewport:{width:1440,height:1040},locale:'zh-CN'})
  const errors=[];page.on('pageerror',e=>errors.push(e.message))
  await page.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:4197')?route.continue():route.abort())
  await page.goto('http://127.0.0.1:4197')
+ await page.addStyleTag({url:'/brand/brand.css'})
+ await page.evaluate(async () => {
+   document.body.classList.add('ritel-theme')
+   await document.fonts.ready
+   if (!getComputedStyle(document.documentElement).getPropertyValue('--ritel-fg').trim()) {
+     throw Error('Missing brand stylesheet')
+   }
+ })
  if(role==='admin'){
   await page.getByRole('button',{name:/示例代理商/}).click()
   await page.getByText('Claude 标准',{exact:false}).first().waitFor()
   await page.screenshot({path:resolve(output,'admin-light.png'),fullPage:true})
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({width,height:844})
+    await page.waitForFunction(() => document.querySelectorAll('table').length >= 2)
+    const layout = await page.evaluate(() => ({
+      pageWidth: document.documentElement.scrollWidth,
+      tablesContained: [...document.querySelectorAll('table')].every(table => {
+        const container = table.parentElement
+        return container.getBoundingClientRect().right <= innerWidth &&
+          (table.offsetWidth <= container.clientWidth || getComputedStyle(container).overflowX === 'auto')
+      }),
+      visibleDates: [...document.querySelectorAll('input[type="datetime-local"]')].filter(field => {
+        const rect = field.getBoundingClientRect()
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth
+      }).length
+    }))
+    if (layout.pageWidth > width || !layout.tablesContained || layout.visibleDates !== 2) {
+      throw Error(`Agent detail overflow at ${width}px: ${JSON.stringify(layout)}`)
+    }
+    if (width === 390) await page.screenshot({path:resolve(output,'admin-mobile.png'),fullPage:true})
+  }
+  await page.setViewportSize({width:1440,height:1040})
   await page.locator('[data-testid="new-feature-badge"]').first().click()
   await page.reload();await page.getByRole('button',{name:/示例代理商/}).waitFor()
   if(await page.locator('[data-testid="new-feature-badge"]').count())throw Error('dismissal did not persist')

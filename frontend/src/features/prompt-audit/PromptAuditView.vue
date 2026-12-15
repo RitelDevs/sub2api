@@ -36,7 +36,7 @@
           </div>
         </div>
 
-        <main class="min-w-0 border-t border-gray-200 dark:border-dark-700">
+        <div class="min-w-0 border-t border-gray-200 dark:border-dark-700">
           <div v-show="activeTab === 'config'" data-test="tab-panel-config">
             <RuntimeOverview :runtime="runtime" :loading="loading.runtime" :error="loadErrors.runtime" @refresh="loadRuntime" />
 
@@ -85,7 +85,7 @@
               @preview-delete="requestFilterDeletePreview"
             />
           </div>
-        </main>
+        </div>
       </div>
     </div>
 

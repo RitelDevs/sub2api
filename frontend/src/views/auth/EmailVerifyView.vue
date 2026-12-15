@@ -3,12 +3,12 @@
     <div class="space-y-6">
       <!-- Title -->
       <div class="text-center">
-        <AppHeading variant="auth" as="h2" class="text-gray-900 dark:text-white">
+        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
           {{ t('auth.verifyYourEmail') }}
         </AppHeading>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        <p v-if="hasRegisterData" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
           {{ t('auth.sendCodeDesc') }}
-          <span class="font-medium text-gray-700 dark:text-gray-300">{{ email }}</span>
+          <bdi class="font-medium text-gray-700 [overflow-wrap:anywhere] dark:text-gray-300">{{ email }}</bdi>
         </p>
       </div>
 
@@ -46,9 +46,13 @@
             :disabled="isLoading"
             class="input py-3 text-center font-mono text-xl tracking-[0.5em]"
             :class="{ 'input-error': errors.code }"
+            :aria-invalid="errors.code ? 'true' : undefined"
+            :aria-describedby="errors.code ? 'code-error' : 'code-hint'"
+            @input="errors.code = ''"
             placeholder="000000"
           />
-          <p class="input-hint text-center">{{ t('auth.verificationCodeHint') }}</p>
+          <p v-if="errors.code" id="code-error" class="input-error-text text-center">{{ errors.code }}</p>
+          <p v-else id="code-hint" class="input-hint text-center">{{ t('auth.verificationCodeHint') }}</p>
         </div>
 
         <!-- Code Status -->
@@ -180,7 +184,8 @@
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
 import { BRAND_NAME } from '@/utils/branding'
-import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
@@ -316,11 +321,7 @@ const createAccountCaptchaEnabled = computed(
   () => turnstileEnabled.value || (isPendingOAuthFlow() && captchaEnabled.value)
 )
 
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
+useValidationToast(validationToastMessage)
 
 // ==================== Lifecycle ====================
 
@@ -663,10 +664,11 @@ function validateForm(): boolean {
   return true
 }
 
-async function handleVerify(): Promise<void> {
+async function handleVerify(event?: Event): Promise<void> {
   errorMessage.value = ''
 
   if (!validateForm()) {
+    await focusInvalidField(event)
     return
   }
 

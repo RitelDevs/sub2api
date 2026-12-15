@@ -13,6 +13,15 @@ function mountPagination() {
 }
 
 describe('pagination jump input', () => {
+  it('keeps the current page valid and both next buttons disabled for an empty list', async () => {
+    const wrapper = mountPagination()
+    await wrapper.setProps({ total: 0 })
+    expect(wrapper.get('input').attributes('max')).toBe('1')
+    expect(wrapper.get('[aria-current="page"]').text()).toBe('1')
+    expect(wrapper.get('.pagination-mobile button:last-child').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('nav button:last-child').attributes('disabled')).toBeDefined()
+  })
+
   it.each(['click', 'enter'])('jumps to the entered numeric page using %s', async (action) => {
     const wrapper = mountPagination()
     const input = wrapper.get('input[type="number"]')

@@ -1,6 +1,6 @@
 <template>
   <AppLayout :show-page-title="loading">
-    <div class="open-page space-y-6">
+    <div class="open-page">
       <SecurityAuditNav active="/admin/risk-control" />
       <div v-if="loading" class="flex items-center justify-center py-16">
         <div role="status" :aria-label="t('common.loading')" class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
@@ -320,9 +320,15 @@
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.riskControl.auditTestResult')" class="w-40" v-model="filters.result" :options="resultOptions" @change="reloadLogsFromFirstPage" />
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.riskControl.filters.allGroups')" class="w-40" v-model="filters.group_id" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.riskControl.filters.allEndpoints')" class="w-40" v-model="filters.endpoint" :options="endpointOptions" @change="reloadLogsFromFirstPage" />
-              <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model.trim="filters.search" type="search" class="input w-auto min-w-0" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" />
-              <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="filters.from" type="datetime-local" class="input w-auto min-w-0" :title="t('admin.riskControl.filters.from')" @change="reloadLogsFromFirstPage" />
-              <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="filters.to" type="datetime-local" class="input w-auto min-w-0" :title="t('admin.riskControl.filters.to')" @change="reloadLogsFromFirstPage" />
+              <input :aria-label="t('admin.riskControl.filters.search')" v-model.trim="filters.search" type="search" class="input w-auto min-w-0" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" />
+              <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.riskControl.filters.from') }}
+                <input v-model="filters.from" type="datetime-local" class="input w-auto min-w-0" @change="reloadLogsFromFirstPage" />
+              </label>
+              <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.riskControl.filters.to') }}
+                <input v-model="filters.to" type="datetime-local" class="input w-auto min-w-0" @change="reloadLogsFromFirstPage" />
+              </label>
             </div>
           </div>
 

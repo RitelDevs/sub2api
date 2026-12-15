@@ -1,10 +1,10 @@
 <template>
-  <AppLayout>
+  <AppLayout :show-page-title="false">
     <div class="space-y-5" data-testid="media-workspace">
       <header class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-2xl font-semibold">{{ t('mediaGeneration.title') }}</h1>
+        <div class="min-w-0 max-w-prose">
+          <div class="flex flex-wrap items-center gap-2">
+            <AppHeading variant="page" as="h1">{{ t('mediaGeneration.title') }}</AppHeading>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.mediaGeneration" :user-id="auth.user?.id" />
           </div>
           <p class="mt-2 text-sm text-gray-500">{{ t('mediaGeneration.description') }}</p>
@@ -16,24 +16,24 @@
         </div>
       </header>
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-red-700 dark:bg-red-950 dark:text-red-200">{{ error }}</p>
-      <div class="flex flex-wrap items-center gap-3 rounded-lg border p-3 dark:border-dark-700">
-        <label class="text-sm">{{ t('mediaGeneration.kind') }}
-          <select v-model="kind" class="input ml-2 w-auto" data-testid="media-kind">
+      <div class="flex flex-wrap items-end gap-3">
+        <label class="grid w-full min-w-0 gap-1.5 text-sm sm:w-auto">{{ t('mediaGeneration.kind') }}
+          <select v-model="kind" class="input w-full min-w-0" data-testid="media-kind">
             <option value="all">{{ t('mediaGeneration.allMedia') }}</option>
             <option value="image">{{ t('mediaGeneration.image') }}</option>
             <option value="video">{{ t('mediaGeneration.video') }}</option>
           </select>
         </label>
-        <label v-if="panel !== 'pricing'" class="text-sm">{{ t('mediaGeneration.protocol') }}
-          <select v-model="platform" class="input ml-2 w-auto">
+        <label v-if="panel !== 'pricing'" class="grid w-full min-w-0 gap-1.5 text-sm sm:w-auto">{{ t('mediaGeneration.protocol') }}
+          <select v-model="platform" class="input w-full min-w-0">
             <option value="">{{ t('mediaGeneration.allProtocols') }}</option>
             <option v-for="option in protocols" :key="option.value" :value="option.value">{{ option.label }}</option>
           </select>
         </label>
-        <input v-model="search" class="input min-w-0 flex-1 sm:max-w-sm" :aria-label="t('mediaGeneration.search')" :placeholder="t('mediaGeneration.search')" />
+        <input v-model="search" class="input min-w-0 flex-[1_1_15rem] sm:max-w-sm" :aria-label="t('mediaGeneration.search')" :placeholder="t('mediaGeneration.search')" />
       </div>
-      <nav class="flex gap-2" :aria-label="t('mediaGeneration.sections')">
-        <button v-for="tab in tabs" :key="tab" :class="['btn', panel === tab ? 'btn-primary' : 'btn-secondary']" :aria-pressed="panel === tab" :data-testid="`media-tab-${tab}`" @click="panel = tab">
+      <nav class="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap" :aria-label="t('mediaGeneration.sections')">
+        <button v-for="tab in tabs" :key="tab" :class="['btn min-w-0 !whitespace-normal !px-2 [overflow-wrap:anywhere] sm:!px-5', panel === tab ? 'btn-primary' : 'btn-secondary']" :aria-pressed="panel === tab" :data-testid="`media-tab-${tab}`" @click="panel = tab">
           {{ t(`mediaGeneration.${tab}`) }}
         </button>
       </nav>
@@ -104,6 +104,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } fr
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'

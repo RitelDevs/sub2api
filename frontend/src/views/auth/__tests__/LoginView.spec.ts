@@ -58,6 +58,7 @@ vi.mock('@/stores', () => ({
   }),
   useAppStore: () => ({
     showError: vi.fn(),
+    hideToast: vi.fn(),
     showSuccess: vi.fn(),
     showWarning: vi.fn()
   })

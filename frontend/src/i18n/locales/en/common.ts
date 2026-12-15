@@ -72,6 +72,7 @@ export default {
     none: 'None',
     selectAll: 'Select all',
     sort: 'Sort',
+    sortDefault: 'Default order',
     sortAscending: 'Sort ascending',
     sortDescending: 'Sort descending',
     noData: 'No data',

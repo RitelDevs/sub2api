@@ -122,9 +122,9 @@
   .btn {
     @apply inline-flex items-center justify-center gap-2;
     @apply rounded-xl px-4 py-2.5 text-sm font-medium;
-    @apply transition-all duration-200 ease-out;
+    transition: color 150ms, background-color 150ms, border-color 150ms, transform 120ms ease-out;
     @apply disabled:transform-none disabled:cursor-not-allowed disabled:opacity-50;
-    @apply active:scale-[0.98];
+    @apply enabled:active:scale-[0.98];
   }
 
   .btn-primary {
@@ -240,7 +240,8 @@
   }
 
   .input-error-text {
-    @apply mt-1 text-xs text-red-500;
+    @apply mt-1 text-xs text-red-700 dark:text-red-300;
+    overflow-wrap: anywhere;
   }
 
   /* Hide number input spinner buttons for cleaner UI */
@@ -668,13 +669,12 @@
 
   /* ============ 空状态 ============ */
   .empty-state {
-    @apply flex flex-col items-center justify-center px-4 py-12;
+    @apply flex flex-col items-center justify-center px-4 py-8 sm:py-12;
     @apply text-center;
   }
 
   .empty-state-icon {
-    @apply mb-4 h-16 w-16;
-    @apply text-gray-300 dark:text-dark-600;
+    color: var(--ritel-muted);
   }
 
   .empty-state-title {
@@ -891,9 +891,9 @@ select option { background: var(--theme-surface); color: var(--ritel-fg); }
 button.rounded, a.rounded[href] { border-radius: var(--ritel-radius-control); }
 .btn-sm { min-height: 36px; padding: 6px 14px; font-size: 13.5px; }
 .btn-primary { background: var(--theme-control-fill) !important; border: 1px solid var(--theme-control-fill); color: var(--theme-on-control) !important; }
-.btn-primary:hover { background: var(--theme-control-hover) !important; }
+.btn-primary:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--theme-control-hover) !important; }
 .btn-secondary { background: transparent !important; border-color: var(--ritel-control-border); color: var(--ritel-fg); }
-.btn-secondary:hover { border-color: var(--ritel-fg); background: var(--theme-hover) !important; }
+.btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--ritel-fg); background: var(--theme-hover) !important; }
 .input-label { font-size: 13.5px; margin-bottom: 10px; font-weight: 500; }
 .input-hint, .input-error-text { font-size: 12.5px; }
 .tabs { padding: 0; background: transparent !important; border-bottom: 1px solid var(--ritel-border); gap: 24px; }
@@ -921,9 +921,25 @@ button.rounded, a.rounded[href] { border-radius: var(--ritel-radius-control); }
 .ritel-auth-header, .ritel-home-nav { display: flex; justify-content: space-between; align-items: center; width: min(100% - 96px, 1232px); margin: 0 auto; min-height: 112px; gap: 24px; }
 .ritel-auth-header { border-bottom: 1px solid var(--ritel-border); }
 .ritel-auth-main { flex: 1; display: grid; align-items: center; padding: 72px 24px 104px; }
-.ritel-auth-form { width: 100%; max-width: 430px; margin: 0 auto; }
-.ritel-auth-form h2 { margin-bottom: 16px; }
+.ritel-auth-form { width: 100%; min-width: 0; max-width: 430px; margin: 0 auto; overflow-wrap: anywhere; }
+.ritel-auth-form :is(h1, h2) { margin-bottom: 16px; }
 .ritel-auth-form input { font-size: 15px; }
+.ritel-auth-form .password-toggle {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  color: var(--ritel-muted);
+  border-radius: var(--ritel-radius-field);
+  transition: color 150ms, background-color 150ms;
+}
+.ritel-auth-form .password-toggle:enabled:is(:hover, [aria-pressed="true"]) {
+  color: var(--ritel-fg);
+  background: var(--theme-hover);
+}
+.ritel-auth-form .password-toggle:focus-visible { outline-offset: -4px; }
 .ritel-auth-form .btn { min-height: 48px; }
 .ritel-auth-footer { margin-top: 32px; text-align: center; font-size: 14px; }
 .ritel-auth-footer:empty { display: none; }
@@ -954,7 +970,8 @@ button.rounded, a.rounded[href] { border-radius: var(--ritel-radius-control); }
   .ritel-home-actions { gap: 16px; flex-wrap: wrap; justify-content: flex-start; }
   .ritel-home-actions .btn { font-size: 14px; min-height: 40px; padding: 8px 14px; }
   .ritel-home-actions .ritel-nav-link { font-size: 14px; }
-  .ritel-auth-main { padding: 48px 24px 72px; }
+  .ritel-auth-main { padding: clamp(24px, 6svh, 48px) clamp(16px, 6vw, 24px) max(40px, env(safe-area-inset-bottom)); }
+  .ritel-auth-form input { font-size: 16px; }
   .ritel-home-main { width: calc(100% - 40px); }
   .ritel-home-hero { padding: 64px 0 72px; }
   .ritel-home-symbol { width: 140px; height: 112px; margin-bottom: 32px; }
@@ -966,6 +983,11 @@ button.rounded, a.rounded[href] { border-radius: var(--ritel-radius-control); }
   .modal-content, .dialog-container { max-width: calc(100vw - 16px); }
   /* 16px keeps iOS Safari from zooming the page when a field is focused. */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, .input { font-size: 16px; }
+}
+@media (max-height: 600px) {
+  .ritel-auth-header { min-height: 64px; padding-block: 8px; }
+  .ritel-auth-main { padding-block: 24px max(24px, env(safe-area-inset-bottom)); }
+  .ritel-auth-footer { margin-top: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
@@ -1019,27 +1041,18 @@ span.inline-flex.rounded, span.inline-block.rounded { border-radius: var(--ritel
 }
 
 
-/* The console uses quiet focus for mouse and keyboard, including nested controls.
-   Central priority also covers component-local outlines and Tailwind ring utilities. */
-:is(:focus, :focus-visible, :focus-within) {
-  outline: none !important;
-  --tw-ring-shadow: 0 0 #0000 !important;
-  --tw-ring-offset-shadow: 0 0 #0000 !important;
-  box-shadow: none !important;
+:root :focus-visible:not(.sr-only),
+:root input:is([type="date"], [type="datetime-local"], [type="time"]):focus-within,
+.peer.sr-only:focus-visible + :not(.sr-only) {
+  outline: 2px solid var(--theme-focus, var(--ritel-focus, currentColor)) !important;
+  outline-offset: 2px;
 }
-:is([class*="focus:border-"]:focus, [class*="focus-visible:border-"]:focus-visible, [class*="focus-within:border-"]:focus-within):not(.input-error):not(.select-trigger-error):not([aria-invalid="true"]) {
-  border-color: var(--ritel-control-border) !important;
-}
-/* Radio and switch decorations receive focus styles through a sibling peer.
-   Keep peer-checked borders, fills and rings as selection indicators. */
-.peer:focus-visible ~ [class*="peer-focus-visible:outline"] {
-  outline: none !important;
-}
-.peer:focus ~ [class*="peer-focus:ring-"],
-.peer:focus-visible ~ [class*="peer-focus-visible:ring-"] {
-  --tw-ring-shadow: 0 0 #0000 !important;
-  --tw-ring-offset-shadow: 0 0 #0000 !important;
-  box-shadow: none !important;
+@media (forced-colors: active) {
+  :root :focus-visible:not(.sr-only),
+  :root input:is([type="date"], [type="datetime-local"], [type="time"]):focus-within,
+  .peer.sr-only:focus-visible + :not(.sr-only) {
+    outline-color: Highlight !important;
+  }
 }
 /* Underline navigation has square ends throughout the console. */
 :where([role="tab"], nav.-mb-px > button, .purchase-tabs > button, button.border-b-2, a.border-b-2) { border-radius: 0 !important; }

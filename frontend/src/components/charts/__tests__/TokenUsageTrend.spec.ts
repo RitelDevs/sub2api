@@ -169,7 +169,7 @@ describe('TokenUsageTrend RPM/TPM tooltip', () => {
       noticeId: 'usage-trend-tooltip-rpm-tpm-initial-announcement',
       userId: 7,
     })
-    expect(withAdmin.find('h3').element.contains(badge.element)).toBe(true)
+    expect(withAdmin.get('h2').element.contains(badge.element)).toBe(true)
 
     const withoutAdmin = mountTrend({ showRate: true, rateContext })
     expect(withoutAdmin.findComponent({ name: 'NewFeatureBadge' }).exists()).toBe(false)

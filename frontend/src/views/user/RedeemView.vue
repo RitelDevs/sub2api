@@ -5,11 +5,11 @@
       <UserAutoCredit v-if="user" :key="user.id" show-history />
       <LotteryRechargeNotice source="redeem" />
       <div class="redeem-entry">
-        <aside class="redeem-account">
+        <div class="redeem-account">
           <AppHeading variant="subtle" as="h2" class="text-gray-500 dark:text-gray-400">{{ t('redeem.currentBalance') }}</AppHeading>
           <p class="ritel-number-display mt-3 text-5xl">${{ formatDisplayAmount(user?.balance, 2) || '0.00' }}</p>
           <p class="mt-5 text-sm text-gray-500 dark:text-gray-400">{{ t('redeem.concurrency') }}: {{ user?.concurrency || 0 }} {{ t('redeem.requests') }}</p>
-        </aside>
+        </div>
       <!-- Redeem Form -->
       <div class="open-section">
         <div class="p-6">

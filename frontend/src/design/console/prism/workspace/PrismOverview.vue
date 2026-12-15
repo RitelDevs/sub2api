@@ -283,13 +283,19 @@ const metrics = computed(() => {
 .po-home .ag-v2-greeting-row h1 {
   margin: 0;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
   font: 400 38px/1.25 var(--ritel-display, Georgia, serif);
   letter-spacing: 0;
 }
-.po-home h1 span { font-size: 1.13em; }
+.po-home h1 span {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 1.13em;
+}
 .po-home h2, .po-home p, .po-home ul { margin: 0; }
 .po-home h2 { font: 550 17px/1.4 var(--po-sans); }
 .po-home .ag-v2-bento-head { flex-wrap: wrap; }

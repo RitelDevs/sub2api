@@ -1,5 +1,5 @@
 <template>
-  <div
+  <main
     class="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-gray-100 p-4 dark:from-dark-900 dark:to-dark-800"
   >
     <div class="w-full max-w-2xl">
@@ -40,10 +40,10 @@
                 :class="[
                   'flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all',
                   currentStep > index
-                    ? 'bg-primary-500 text-white'
+                    ? 'bg-[var(--theme-control-fill)] text-[var(--theme-on-control)]'
                     : currentStep === index
-                      ? 'bg-primary-500 text-white ring-4 ring-primary-100 dark:ring-primary-900'
-                      : 'bg-gray-200 text-gray-500 dark:bg-dark-700 dark:text-dark-400'
+                      ? 'bg-[var(--theme-control-fill)] text-[var(--theme-on-control)] ring-4 ring-primary-100 dark:ring-primary-900'
+                      : 'bg-gray-200 text-gray-800 dark:bg-dark-700 dark:text-dark-100'
                 ]"
               >
                 <Icon
@@ -512,7 +512,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">

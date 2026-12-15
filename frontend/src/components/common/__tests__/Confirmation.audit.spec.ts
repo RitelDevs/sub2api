@@ -43,7 +43,7 @@ describe('Independent dialog audit regressions - expected behavior', () => {
     expect(document.activeElement?.classList.contains('select-search-input')).toBe(true)
     press('Tab')
     await nextTick()
-    expect(document.activeElement?.getAttribute('aria-label')).not.toBe('Close modal')
+    expect(document.activeElement?.matches('button.modal-close')).toBe(false)
   })
 
   it('closing a lower modal must keep the still-open top modal focus active', async () => {

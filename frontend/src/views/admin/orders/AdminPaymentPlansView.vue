@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="open-page space-y-4">
+    <div class="open-page">
       <!-- Actions -->
       <div class="flex items-center justify-end gap-2">
         <button @click="loadPlans" :disabled="plansLoading" class="btn btn-secondary" :title="t('common.refresh')">

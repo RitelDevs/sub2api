@@ -47,7 +47,7 @@
             <button type="button" class="px-1 text-gray-500 disabled:opacity-30" :disabled="index === 0" :aria-label="t('consoleInline.moveUp_4a0439')" :data-testid="`ccs-up-${index}`" @click="moveProfile(index, -1)">↑</button>
             <button type="button" class="px-1 text-gray-500 disabled:opacity-30" :disabled="index === modelValue.profiles.length - 1" :aria-label="t('consoleInline.moveDown_388ab3')" :data-testid="`ccs-down-${index}`" @click="moveProfile(index, 1)">↓</button>
           </div>
-          <button type="button" class="px-1 text-red-500" :aria-label="t('consoleInline.removeProfile_91e63a')" :data-testid="`ccs-remove-${index}`" @click="removeProfile(index)">×</button>
+          <button type="button" class="inline-grid h-10 w-10 shrink-0 place-items-center rounded-lg text-lg text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40" :aria-label="t('consoleInline.removeProfile_91e63a')" :data-testid="`ccs-remove-${index}`" @click="removeProfile(index)">×</button>
         </div>
         <div v-for="profile in defaultProfiles" :key="profile.app" class="open-section flex items-center gap-1" :class="selectedDefaultApp === profile.app ? 'border-primary-400 bg-primary-50 dark:bg-primary-900/10' : 'border-gray-200 dark:border-dark-600'">
           <button type="button" class="min-w-0 flex-1 text-left" :data-testid="`ccs-default-${profile.app}`" :aria-pressed="selectedDefaultApp === profile.app" @click="selectedDefaultApp = profile.app; selectedIndex = -1">

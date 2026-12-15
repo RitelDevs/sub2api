@@ -3,7 +3,7 @@
     <div class="space-y-6">
       <!-- Title -->
       <div class="text-center">
-        <AppHeading variant="auth" as="h2" class="text-gray-900 dark:text-white">
+        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
           {{ t('auth.welcomeBack') }}
         </AppHeading>
         <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
@@ -31,9 +31,13 @@
               :disabled="authActionDisabled"
               class="input pl-11"
               :class="{ 'input-error': errors.email }"
+              :aria-invalid="errors.email ? 'true' : undefined"
+              :aria-describedby="errors.email ? 'email-error' : undefined"
+              @input="errors.email = ''"
               :placeholder="t('auth.emailPlaceholder')"
             />
           </div>
+          <p v-if="errors.email" id="email-error" class="input-error-text">{{ errors.email }}</p>
         </div>
 
         <!-- Password Input -->
@@ -54,6 +58,9 @@
               :disabled="authActionDisabled"
               class="input pl-11 pr-11"
               :class="{ 'input-error': errors.password }"
+              :aria-invalid="errors.password ? 'true' : undefined"
+              :aria-describedby="errors.password ? 'password-error' : undefined"
+              @input="errors.password = ''"
               :placeholder="t('auth.passwordPlaceholder')"
             />
             <button
@@ -62,12 +69,13 @@
               :disabled="authActionDisabled"
               :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
               :aria-pressed="showPassword"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
+              class="password-toggle"
             >
               <Icon v-if="showPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.password" id="password-error" class="input-error-text">{{ errors.password }}</p>
           <div class="mt-1 flex items-center justify-between">
             <span></span>
             <router-link
@@ -231,8 +239,9 @@
 
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, ref, reactive, onMounted, watch } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useI18n } from 'vue-i18n'
 import { appAuthorizationRedirect } from '@/utils/embedded-url'
 import { AuthLayout } from '@/components/layout'
@@ -377,11 +386,7 @@ const showOAuthLogin = computed(
       googleOAuthEnabled.value)
 )
 
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
+useValidationToast(validationToastMessage)
 
 // ==================== Lifecycle ====================
 
@@ -575,12 +580,13 @@ function validateForm(): boolean {
 
 // ==================== Form Handlers ====================
 
-async function handleLogin(): Promise<void> {
+async function handleLogin(event?: Event): Promise<void> {
   // Clear previous error
   errorMessage.value = ''
 
   // Validate form
   if (!validateForm()) {
+    await focusInvalidField(event)
     return
   }
 

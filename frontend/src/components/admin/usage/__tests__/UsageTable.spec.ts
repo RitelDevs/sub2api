@@ -1417,7 +1417,7 @@ describe('UsageTable column preferences', () => {
     const group = details.get('[data-field="group"]')
     expect(group.text()).toContain('ChatGPT 060')
     expect(group.find('svg').exists()).toBe(true)
-    expect(group.get('dd > span').classes()).toContain('text-emerald-600')
+    expect(group.get('dd > span').classes()).toContain('text-emerald-700')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     wrapper.unmount()
   })

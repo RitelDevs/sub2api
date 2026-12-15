@@ -335,7 +335,8 @@ describe('admin UsersView', () => {
     rejectList(new Error('list unavailable'))
     await flushPromises()
     expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
-    expect(showError).toHaveBeenCalledWith('list unavailable')
+    expect(wrapper.get('[role="alert"]').text()).toContain('list unavailable')
+    expect(showError).not.toHaveBeenCalled()
     await wrapper.get('[data-test="sort-last-used"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
@@ -355,6 +356,25 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false)
     await wrapper.get('button[title="admin.users.deposit"]').trigger('click')
     expect(wrapper.find('form#balance-form').exists()).toBe(true)
+  })
+
+  it('retries a failed append without discarding previously loaded users', async () => {
+    listUsers
+      .mockResolvedValueOnce({ items: [createAdminUser({ id: 42 })], total: 2, page: 1, page_size: 50, pages: 2 })
+      .mockRejectedValueOnce(new Error('append unavailable'))
+      .mockResolvedValueOnce({ items: [createAdminUser({ id: 99, email: 'next@example.com' })], total: 2, page: 2, page_size: 50, pages: 2 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
+    expect(wrapper.get('[role="alert"]').text()).toContain('append unavailable')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(listUsers.mock.calls.map(call => call[0])).toEqual([1, 2, 2])
+    expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com,next@example.com')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('loads late attribute values for the current page without reloading users', async () => {

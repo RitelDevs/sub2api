@@ -1,6 +1,6 @@
 <template>
   <AppLayout :show-page-title="false">
-    <div class="open-page space-y-5">
+    <div class="open-page">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div><AppHeading variant="page" as="h1" class="text-gray-900 dark:text-white">{{ t('admin.requestCapture.title') }}</AppHeading><p class="mt-1 text-sm text-gray-500">{{ t('admin.requestCapture.description') }}</p></div>
         <button class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t('admin.requestCapture.refresh') }}</button>

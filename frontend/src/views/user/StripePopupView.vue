@@ -1,5 +1,6 @@
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-gray-50 p-4 dark:bg-dark-950">
+  <main class="flex min-h-svh items-center justify-center bg-gray-50 p-4 dark:bg-dark-950">
+    <h1 class="sr-only">{{ t('payment.stripePay') }}</h1>
     <div
       class="open-page w-full max-w-md py-8"
     >
@@ -47,7 +48,7 @@
         <span class="ml-3 text-sm text-gray-500 dark:text-gray-400">{{ hint }}</span>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">

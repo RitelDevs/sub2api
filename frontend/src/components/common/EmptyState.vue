@@ -2,7 +2,7 @@
   <div class="empty-state">
     <!-- Icon -->
     <div
-      class="mb-5 flex h-20 w-20 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
+      class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 sm:mb-5 sm:h-20 sm:w-20 dark:bg-dark-800"
     >
       <slot name="icon">
         <Icon
@@ -31,17 +31,17 @@
     </div>
 
     <!-- Title -->
-    <AppHeading as="h3" variant="empty" class="empty-state-heading text-gray-900 dark:text-white">
+    <AppHeading as="h2" variant="empty" class="empty-state-heading text-gray-900 dark:text-white">
       {{ displayTitle }}
     </AppHeading>
 
     <!-- Description -->
-    <p v-if="displayDescription" class="empty-state-description">
+    <p v-if="displayDescription" class="empty-state-description max-w-prose text-pretty [overflow-wrap:anywhere]">
       {{ displayDescription }}
     </p>
 
     <!-- Action -->
-    <div v-if="actionText || $slots.action" class="mt-6">
+    <div v-if="actionText || $slots.action" class="mt-5 max-w-full sm:mt-6">
       <slot name="action">
         <component
           :is="actionTo ? 'RouterLink' : 'button'"

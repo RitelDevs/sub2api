@@ -1,6 +1,6 @@
 <template>
   <component :show-page-title="!opsEnabled || (loading && !hasLoadedOnce)" :is="isFullscreen ? 'div' : AppLayout" :class="isFullscreen ? 'flex min-h-screen flex-col justify-center bg-gray-50 dark:bg-dark-950' : ''">
-    <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'open-page space-y-10 pb-12']">
+    <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'open-page pb-12']">
       <div
         v-if="errorMessage"
         class="rounded-2xl bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
@@ -51,7 +51,7 @@
             @select-group="handleThroughputSelectGroup"
             @open-details="handleOpenRequestDetails"
           /></div>
-        <aside class="ops-flow-aside">
+        <div class="ops-flow-aside">
           <div class="min-h-[300px]"><OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" /></div>
           <div class="h-[280px]"><OpsSwitchRateTrendChart
             :points="switchTrend?.points ?? []"
@@ -59,7 +59,7 @@
             :time-range="switchTrendTimeRange"
             :fullscreen="isFullscreen"
           /></div>
-        </aside>
+        </div>
       </section>
 
       <!-- Row: Visual Analysis (baseline 3-up grid) -->

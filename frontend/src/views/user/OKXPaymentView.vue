@@ -247,9 +247,9 @@ onUnmounted(() => { disposed = true; clearTimeout(poll); clearInterval(clock); c
 .okx-result { text-align: center; padding: 44px 4px 26px; }
 .okx-result-icon { display: inline-grid; place-items: center; width: 66px; height: 66px; border-radius: 50%; background: #f0f2f5; color: #687587; }
 .okx-result h2 { font-size: 23px; margin: 20px 0 10px; font-weight: 650; }
-.okx-result > p { margin: 0 0 28px; font-size: 14px; line-height: 1.8; color: #687587; }
+.okx-result > p { margin: 0 0 28px; font-size: 14px; line-height: 1.8; color: #535e70; }
 .okx-result-success .okx-result-icon { background: #e8f7ef; color: #168352; }
-.okx-empty { padding: 72px 24px; border-radius: 24px; background: white; border: 1px solid #e1e5eb; text-align: center; color: #687587; }
+.okx-empty { padding: 72px 24px; border-radius: 24px; background: white; border: 1px solid #e1e5eb; text-align: center; color: #535e70; }
 .okx-empty > svg { margin: 0 auto 16px; }
 .okx-empty h2 { font-size: 19px; color: #353e4a; }
 .okx-footer { display: flex; justify-content: center; align-items: center; gap: 7px; margin-top: 24px; font-size: 12px; line-height: 1.7; color: #737e8d; }
@@ -262,7 +262,8 @@ onUnmounted(() => { disposed = true; clearTimeout(poll); clearInterval(clock); c
 .dark .okx-checkout, .dark .okx-empty { background: #1b2028; border-color: #303743; }
 .dark .okx-summary { background: #12161c; }
 .dark .okx-recipient { background: #242a34; border-color: #343e4c; }
-.dark .okx-field-label, .dark .okx-guide > p, .dark .okx-result > p, .dark .okx-check > p { color: #aab5c4; }
+.dark .okx-field-label, .dark .okx-empty, .dark .okx-guide > p, .dark .okx-result > p, .dark .okx-check > p { color: #aab5c4; }
+.dark .okx-empty h2 { color: #e3e8ef; }
 .dark .okx-step-number { border-color: #45505e; color: #aab5c4; }
 .dark .okx-button-primary { background: #eef2f7; color: #171b23; border-color: #eef2f7; }
 .dark .okx-button-primary:hover { background: #dce5f0; }

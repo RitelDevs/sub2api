@@ -180,7 +180,7 @@ const TEXT: Record<Platform, string> = {
   mimo: 'text-amber-600 dark:text-amber-400',
   doubao: 'text-cyan-600 dark:text-cyan-400',
   hunyuan: 'text-blue-600 dark:text-blue-400',
-  openai: 'text-emerald-600 dark:text-emerald-400',
+  openai: 'text-emerald-700 dark:text-emerald-400',
   antigravity: 'text-purple-600 dark:text-purple-400',
   gemini: 'text-blue-600 dark:text-blue-400',
   grok: 'text-zinc-800 dark:text-zinc-200',

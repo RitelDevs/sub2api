@@ -261,6 +261,7 @@ tools/local-worker/
 # Shared typography validation is shipped source, not local operational scripts.
 !/frontend/scripts/
 /frontend/scripts/*
+!/frontend/scripts/verify-responsive-console.mjs
 !docs/key-risk-patrol.md
 
 # Reproducible Free Fast customer-cost evidence runners.

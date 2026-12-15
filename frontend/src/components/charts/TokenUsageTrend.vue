@@ -1,6 +1,6 @@
 <template>
   <div class="open-section">
-    <AppHeading as="h3" variant="subsection" class="mb-4 text-gray-900 dark:text-white">
+    <AppHeading as="h2" variant="subsection" class="mb-4 text-gray-900 dark:text-white">
       {{ t('admin.dashboard.tokenUsageTrend') }}
       <NewFeatureBadge
         v-if="showRate && noticeUserId != null"
@@ -12,7 +12,7 @@
       <LoadingSpinner />
     </div>
     <div v-else-if="trendData.length > 0 && chartData" class="h-48">
-      <Line :data="chartData" :options="lineOptions" />
+      <Line :aria-label="t('admin.dashboard.tokenUsageTrend')" :data="chartData" :options="lineOptions" />
     </div>
     <div
       v-else

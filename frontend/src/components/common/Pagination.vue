@@ -2,7 +2,7 @@
   <div
     class="console-pagination flex items-center justify-between border-t border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800 sm:px-6"
   >
-    <div class="flex flex-1 items-center justify-between sm:hidden">
+    <div class="pagination-mobile flex min-w-0 flex-1 items-center justify-between gap-2 sm:hidden">
       <!-- Mobile pagination -->
       <button
         @click="goToPage(page - 1)"
@@ -11,7 +11,7 @@
       >
         {{ t('pagination.previous') }}
       </button>
-      <span class="text-sm text-gray-700 dark:text-gray-300">
+      <span class="min-w-0 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300" aria-live="polite">
         {{ t('pagination.pageOf', { page, total: totalPages }) }}
       </span>
       <button
@@ -23,9 +23,9 @@
       </button>
     </div>
 
-    <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+    <div class="hidden min-w-0 flex-wrap gap-3 sm:flex sm:flex-1 sm:items-center sm:justify-between">
       <!-- Desktop pagination info -->
-      <div class="flex items-center space-x-4">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 tabular-nums">
         <p class="text-sm text-gray-700 dark:text-gray-300">
           {{ t('pagination.showing') }}
           <span class="font-medium">{{ fromItem }}</span>
@@ -41,7 +41,7 @@
           <span :id="'field-' + fieldLabelScope + '-1'" class="text-sm text-gray-700 dark:text-gray-300"
             >{{ t('pagination.perPage') }}:</span
           >
-          <div class="page-size-select w-20">
+          <div class="page-size-select w-28">
             <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('pagination.perPage')"
               :model-value="pageSize"
               :options="pageSizeSelectOptions"
@@ -69,8 +69,8 @@
 
       <!-- Desktop pagination buttons -->
       <nav
-        class="relative z-0 inline-flex -space-x-px rounded-md shadow-sm"
-        aria-label="Pagination"
+        class="pagination-pages relative z-0 inline-flex flex-wrap gap-1 tabular-nums"
+        :aria-label="t('pagination.pageOf', { page, total: totalPages })"
       >
         <!-- Previous button -->
         <button
@@ -89,7 +89,7 @@
           @click="typeof pageNum === 'number' && goToPage(pageNum)"
           :disabled="typeof pageNum !== 'number'"
           :class="[
-            'relative inline-flex items-center border px-4 py-2 text-sm font-medium',
+            'relative inline-flex items-center border px-2 py-2 text-sm font-medium',
             pageNum === page
               ? 'z-10 border-primary-500 bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400'
               : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600',
@@ -152,7 +152,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<Emits>()
 
-const totalPages = computed(() => Math.ceil(props.total / props.pageSize))
+const totalPages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
 
 const fromItem = computed(() => {
   if (props.total === 0) return 0
@@ -244,6 +244,35 @@ const submitJump = () => {
 </script>
 
 <style scoped>
+.pagination-mobile button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding-inline: clamp(8px, 3vw, 16px);
+  margin: 0;
+}
+.pagination-pages button {
+  min-width: 36px;
+  min-height: 36px;
+  justify-content: center;
+  border-radius: var(--ritel-radius-control);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ritel-fg);
+}
+.pagination-pages button:disabled { color: var(--ritel-muted); }
+.pagination-pages button:enabled:not([aria-current]):hover { background: var(--theme-hover); }
+.pagination-pages button[aria-current='page'] {
+  background: var(--theme-control-fill);
+  color: var(--theme-on-control);
+  border-color: var(--theme-control-fill);
+}
+.pagination-pages button:focus-visible { z-index: 11; }
+@media (pointer: coarse) {
+  .pagination-pages button { min-width: 44px; min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .pagination-pages button[aria-current='page'] { border-color: Highlight; }
+}
 .page-size-select :deep(.select-trigger) {
   @apply px-3 py-1.5 text-sm;
 }

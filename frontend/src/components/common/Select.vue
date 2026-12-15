@@ -61,6 +61,7 @@
           role="listbox"
           :aria-busy="loading || undefined"
           :id="`${fieldId}-options`"
+          :aria-activedescendant="isSearchable ? undefined : activeOptionId"
           :aria-labelledby="fieldId"
           :aria-multiselectable="multiple || undefined"
           tabindex="-1"
@@ -77,6 +78,11 @@
               ref="searchInputRef"
               v-model="searchQuery"
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              :aria-expanded="isOpen"
+              :aria-controls="`${fieldId}-options`"
+              :aria-activedescendant="activeOptionId"
               :placeholder="searchPlaceholderText"
               :aria-label="searchPlaceholderText"
               class="select-search-input"
@@ -91,10 +97,11 @@
               v-for="(option, index) in filteredOptions"
               :key="`${typeof getOptionValue(option)}:${String(getOptionValue(option) ?? '')}`"
               role="option"
+              :id="`${fieldId}-option-${index}`"
               :aria-selected="isSelected(option)"
               :aria-disabled="isOptionDisabled(option)"
               @click.stop="!isOptionDisabled(option) && selectOption(option)"
-              @mouseenter="handleOptionMouseEnter(option, index)"
+              @mousemove="handleOptionMouseMove(option, index)"
               :class="[
                 'select-option',
                 isGroupHeaderOption(option) && 'select-option-group',
@@ -218,6 +225,7 @@ const emit = defineEmits<Emits>()
 const isOpen = ref(false)
 const searchQuery = ref('')
 const focusedIndex = ref(-1)
+const activeOptionId = computed(() => focusedIndex.value >= 0 ? `${fieldId.value}-option-${focusedIndex.value}` : undefined)
 const containerRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const searchInputRef = ref<HTMLInputElement | null>(null)
@@ -411,7 +419,7 @@ watch([filteredOptions, searchQuery], ([, query], [, previousQuery]) => {
   if (isOpen.value) syncOptionFocus(query !== previousQuery)
 })
 
-const handleOptionMouseEnter = (option: any, index: number) => {
+const handleOptionMouseMove = (option: any, index: number) => {
   if (isOptionDisabled(option) || isGroupHeaderOption(option)) return
   activeTarget = getOptionValue(option)
   focusedIndex.value = index
@@ -640,7 +648,6 @@ onUnmounted(() => {
   @apply px-4 py-2.5 text-sm;
   @apply text-gray-700 dark:text-gray-300;
   @apply cursor-pointer transition-colors duration-150;
-  @apply hover:bg-gray-50 dark:hover:bg-dark-700;
   pointer-events: auto !important;
 }
 
@@ -651,6 +658,8 @@ onUnmounted(() => {
 
 .select-dropdown-portal .select-option-focused {
   @apply bg-gray-100 dark:bg-dark-700;
+  outline: 2px solid var(--theme-focus, currentColor);
+  outline-offset: -2px;
 }
 
 .select-dropdown-portal .select-option-disabled {

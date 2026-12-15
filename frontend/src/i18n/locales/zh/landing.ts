@@ -5,6 +5,7 @@ export default {
   },
   // Home Page
   home: {
+    copyEndpoint: '复制 API 地址',
     viewOnGithub: '在 GitHub 上查看',
     viewDocs: '查看文档',
     docs: '文档',

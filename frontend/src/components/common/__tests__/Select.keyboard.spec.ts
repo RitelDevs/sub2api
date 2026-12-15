@@ -27,6 +27,22 @@ async function open(searchable: boolean | 'auto' = 'auto') {
 }
 
 describe('Select keyboard focus', () => {
+  it.each([false, true])('announces the highlighted enabled option (searchable: %s)', async searchable => {
+    await open(searchable)
+    const focused = document.activeElement!
+    const active = () => document.getElementById(focused.getAttribute('aria-activedescendant') ?? '')
+    expect(active()?.textContent).toContain('Alpha')
+    await press('ArrowDown')
+    expect(active()?.textContent).toContain('Beta')
+    expect(active()?.classList.contains('select-option-focused')).toBe(true)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    await wrapper.setProps({ options: [] })
+    await nextTick()
+    expect(focused.hasAttribute('aria-activedescendant')).toBe(false)
+    await press('Enter')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+
   it.each([false, 'auto'] as const)('selects an enabled option without a search input (%s)', async (searchable) => {
     await open(searchable)
     expect(document.activeElement).toBe(document.querySelector('[role="listbox"]'))
@@ -70,10 +86,19 @@ describe('Select keyboard focus', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([['beta']])
   })
 
+  it('keeps the keyboard target when a different option appears under a stationary cursor', async () => {
+    await open(false)
+    const menu = document.querySelector<HTMLElement>('.select-options')!
+    await press('ArrowDown')
+    menu.children[0].dispatchEvent(new MouseEvent('mouseenter'))
+    await press('Enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['beta']])
+  })
+
   it('keeps a hovered option and manual scroll position while more results arrive', async () => {
     await open(true)
     const menu = document.querySelector<HTMLElement>('.select-options')!
-    menu.children[2].dispatchEvent(new MouseEvent('mouseenter'))
+    menu.children[2].dispatchEvent(new MouseEvent('mousemove'))
     menu.scrollTop = 100
     await wrapper.setProps({ options: [...wrapper.props('options'), { value: 'new', label: 'New' }] })
     await nextTick()

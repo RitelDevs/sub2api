@@ -29,7 +29,7 @@ const directionLabel = computed(() => props.sortOrder === 'asc'
       class="workspace-sort-field"
       :model-value="sortKey"
       :options="options"
-      :placeholder="t('common.sort')"
+      :placeholder="t('common.sortDefault')"
       :aria-label="t('common.sort')"
       :searchable="false"
       :disabled="disabled"
@@ -43,7 +43,7 @@ const directionLabel = computed(() => props.sortOrder === 'asc'
       :title="directionLabel"
       :aria-label="directionLabel"
       data-test="mobile-sort-direction"
-      :disabled="disabled"
+      :disabled="disabled || !sortKey"
       @click="emit('toggle')"
     >
       <Icon :name="sortOrder === 'asc' ? 'arrowUp' : 'arrowDown'" size="sm" />

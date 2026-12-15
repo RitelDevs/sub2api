@@ -104,7 +104,7 @@
         </div>
       </section>
 
-      <aside v-if="focused" :id="`${uid}-detail`" class="kw-detail" :aria-label="copy.details">
+      <section v-if="focused" :id="`${uid}-detail`" class="kw-detail" :aria-label="copy.details">
         <div class="kw-credential" data-companion-ledge>
           <div class="kw-credential-meta">
             <Icon name="key" size="lg" aria-hidden="true" />
@@ -138,7 +138,7 @@
         </div>
         </div>
         <button v-if="usesFloatingConsole(direction) && detailRequested" type="button" class="kw-return kw-text-action" @click="returnToDirectory"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ copy.backToList }}</button>
-      </aside>
+      </section>
       <div v-else-if="loadingPrism" class="kw-detail kw-loading-detail" aria-hidden="true">
         <div class="kw-credential"></div>
         <div class="kw-optics"></div>
@@ -369,7 +369,7 @@ async function inspect(id: number) {
 .kw-metadata dd { margin: 0; font-size: .875rem; font-weight: 550; justify-self: end; text-align: end; overflow-wrap: anywhere; }
 .kw-amount { min-inline-size: 6ch; font-variant-numeric: tabular-nums; }
 .kw-detail-actions { justify-content: space-between; padding: .2rem .4rem 0; gap: 0 .75rem; }
-.kw-connect { width: 100%; justify-content: flex-start; color: var(--console-accent-ink); background: var(--console-selected); border-color: transparent; }
+.kw-connect { width: 100%; justify-content: flex-start; color: color-mix(in srgb, var(--console-accent-ink) 80%, var(--console-text)); background: var(--console-selected); border-color: transparent; }
 .kw-connect svg:last-child { margin-inline-start: auto; }
 .kw-return { display: inline-flex; justify-self: start; }
 .key-workbench button:is(:disabled, [aria-disabled='true']) { opacity: .5; cursor: not-allowed; }

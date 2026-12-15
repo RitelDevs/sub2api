@@ -342,6 +342,8 @@ export default {
       avgAmount: '平均金額',
       revenue: '收入',
       dailyRevenue: '每日收入',
+      dailyBreakdown: '每日收入與訂單明細',
+      revenueDate: '日期',
       paymentDistribution: '支付方式分佈',
       colUser: '用戶',
       topUsers: '消費排行',

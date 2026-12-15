@@ -477,7 +477,11 @@
           </template>
 
           <template #empty>
+            <p v-if="continuousList.error.value" role="alert" class="text-sm text-red-700 dark:text-red-300">
+              {{ t('admin.groups.failedToLoad') }}
+            </p>
             <EmptyState
+              v-else
               :title="t('admin.groups.noGroupsYet')"
               :description="t('admin.groups.createFirstGroup')"
               :action-text="t('admin.groups.createGroup')"
@@ -5817,7 +5821,12 @@ const cancelUnsupportedLive = () => {
   pendingLiveForm.value = null;
 };
 
+let listFailureToast: string | undefined
 async function fetchListPage(page: number, signal: AbortSignal) {
+  if (listFailureToast) {
+    appStore.hideToast(listFailureToast)
+    listFailureToast = undefined
+  }
   try {
     return await adminAPI.groups.list(page, 50, {
       platform: (filters.platform as GroupPlatform) || undefined,
@@ -5827,7 +5836,7 @@ async function fetchListPage(page: number, signal: AbortSignal) {
       sort_by: sortState.sort_by, sort_order: sortState.sort_order
     }, { signal })
   } catch (error: unknown) {
-    if (!signal.aborted) appStore.showError(t('admin.groups.failedToLoad'))
+    if (!signal.aborted) listFailureToast = appStore.showError(t('admin.groups.failedToLoad'))
     throw error
   }
 }

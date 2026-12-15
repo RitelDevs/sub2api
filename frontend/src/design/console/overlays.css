@@ -40,7 +40,7 @@
 .console-overlay-theme.select-dropdown-portal :is(.select-option, .select-search-input) {
   color: var(--console-text);
 }
-.console-overlay-theme.select-dropdown-portal :is(.select-option-focused, .select-option-selected, .select-option:hover) {
+.console-overlay-theme.select-dropdown-portal :is(.select-option-focused, .select-option-selected) {
   background: var(--console-selected);
   color: var(--console-accent-ink);
 }
@@ -49,7 +49,12 @@
   color: var(--console-muted);
 }
 .console-overlay-theme[data-direction="prism"].console-toast-stack {
-  top: 76px;
+  --toast-top: calc(76px + env(safe-area-inset-top));
+}
+@media (max-width: 760px) {
+  .console-overlay-theme[data-direction="prism"].console-toast-stack {
+    --toast-top: calc(116px + env(safe-area-inset-top));
+  }
 }
 .console-overlay-theme[data-direction="prism"] .console-toast-card {
   border: 1px solid var(--console-line);

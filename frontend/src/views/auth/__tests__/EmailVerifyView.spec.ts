@@ -89,6 +89,7 @@ vi.mock('@/stores', () => ({
   useAppStore: () => ({
     showSuccess: (...args: any[]) => showSuccessMock(...args),
     showError: (...args: any[]) => showErrorMock(...args),
+    hideToast: vi.fn(),
   }),
 }))
 
@@ -139,6 +140,43 @@ describe('EmailVerifyView', () => {
     sendVerifyCodeMock.mockResolvedValue({ countdown: 60 })
     sendPendingOAuthVerifyCodeMock.mockResolvedValue({ countdown: 60 })
     setTokenMock.mockResolvedValue({})
+  })
+
+  it('does not describe sending a code when the registration session expired', async () => {
+    const wrapper = mount(EmailVerifyView, {
+      global: { stubs: { AuthLayout: { template: '<div><slot /></div>' }, Icon: true, TurnstileWidget: true } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('auth.sessionExpired')
+    expect(wrapper.text()).not.toContain('auth.sendCodeDesc')
+    expect(wrapper.find('#code').exists()).toBe(false)
+    expect(sendVerifyCodeMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('keeps incomplete code feedback associated until editing without resending', async () => {
+    sessionStorage.setItem('register_data', JSON.stringify({ email: 'demo@example.invalid', password: 'example' }))
+    const wrapper = mount(EmailVerifyView, {
+      attachTo: document.body,
+      global: { stubs: { AuthLayout: { template: '<div><slot /></div>' }, Icon: true, TurnstileWidget: true } },
+    })
+    try {
+      await flushPromises()
+      const code = wrapper.get('#code')
+      await code.setValue('12345')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(document.activeElement).toBe(code.element)
+      expect(code.attributes('aria-describedby')).toBe('code-error')
+      expect(wrapper.get('#code-error').text()).toBe('auth.invalidCode')
+      await code.setValue('123456')
+      expect(code.attributes('aria-describedby')).toBe('code-hint')
+      expect(wrapper.find('#code-error').exists()).toBe(false)
+      expect(sendVerifyCodeMock).toHaveBeenCalledTimes(1)
+      expect(registerMock).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('acquires a fresh Tencent proof for each resend action', async () => {

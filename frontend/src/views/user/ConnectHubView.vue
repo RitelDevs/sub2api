@@ -57,7 +57,7 @@
         <a :href="guide.officialDocsUrl" target="_blank" rel="noopener noreferrer" class="text-sm text-primary-600 underline dark:text-primary-400">{{ t('connectHub.officialDocs') }}</a>
         <div v-for="tab in guide.installTabs" :key="tab.id" class="min-w-0">
           <p class="mb-1 text-xs text-gray-500">{{ tab.label }}</p>
-          <pre class="max-w-full overflow-x-auto rounded-lg bg-gray-900 p-3 text-xs text-gray-100"><code>{{ tab.command }}</code></pre>
+          <pre tabindex="0" class="max-w-full overflow-x-auto rounded-lg bg-gray-900 p-3 text-xs text-gray-100"><code>{{ tab.command }}</code></pre>
         </div>
         <p class="text-sm text-gray-600 dark:text-gray-400">{{ t('connectHub.launch') }} <code>{{ guide.launchCommand }}</code></p>
       </section>

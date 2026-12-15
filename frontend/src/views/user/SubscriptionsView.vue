@@ -16,7 +16,7 @@
         >
           <Icon name="creditCard" size="xl" class="text-gray-400" />
         </div>
-        <AppHeading variant="empty" as="h3" class="mb-2 text-gray-900 dark:text-white">
+        <AppHeading variant="empty" as="h2" class="mb-2 text-gray-900 dark:text-white">
           {{ t('userSubscriptions.noActiveSubscriptions') }}
         </AppHeading>
         <p class="text-gray-500 dark:text-dark-400">
@@ -39,7 +39,7 @@
               <div :class="['h-1.5 w-1.5 shrink-0 rounded-full', platformAccentDotClass(subscription.group?.platform || '')]" />
               <div>
                 <div class="flex items-center gap-2">
-                  <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">
+                  <AppHeading variant="subsection" as="h2" class="text-gray-900 dark:text-white">
                     {{ t('consoleFields.subscription', { id: subscription.id }) }}
                   </AppHeading>
                   <span :class="['rounded-md border px-2 py-0.5 text-2xs font-medium', platformBadgeClass(subscription.group?.platform || '')]">

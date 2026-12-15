@@ -3,6 +3,9 @@ import { mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
 
+const copyToClipboard = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: false, copyToClipboard }) }))
+
 const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
     cachedPublicSettings: {} as Record<string, unknown>,
@@ -77,6 +80,16 @@ describe('HomeView compact mode', () => {
     appStore.fetchPublicSettings.mockClear()
     localStorage.clear()
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+  })
+
+  it('copies only the displayed endpoint and omits the action in compact mode', async () => {
+    const endpoint = 'https://example.invalid/tenant/v1'
+    const wrapper = mountHome({ api_base_url: endpoint })
+    expect(wrapper.get('.home-api-address code').text()).toBe(endpoint)
+    await wrapper.get('.home-api-copy').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(endpoint)
+    wrapper.unmount()
+    expect(mountHome({ compact_home_enabled: true }).find('.home-api-copy').exists()).toBe(false)
   })
 
   it('renders custom HTML ahead of compact mode', () => {

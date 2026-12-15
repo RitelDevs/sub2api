@@ -5,7 +5,7 @@
       <button class="btn btn-secondary btn-sm" :disabled="loading || refreshing || summaryLoading" @click="refresh">{{ t('common.refresh') }}</button>
     </div>
     <p v-if="total !== undefined" class="text-sm text-gray-500">{{ t('common.total') }}: {{ total }}</p>
-    <p v-if="error || summaryError || detailError" role="alert" class="text-red-600">{{ t('securityRecords.loadFailed') }}</p>
+    <p v-if="error || summaryError || detailError" role="alert" class="text-red-700 dark:text-red-300">{{ t('securityRecords.loadFailed') }}</p>
     <p v-if="loading" role="status">{{ t('common.loading') }}</p>
     <template v-if="!admin && summary">
       <p :class="summary.restricted ? 'font-medium text-red-600' : 'text-emerald-600'" data-testid="restriction-status">

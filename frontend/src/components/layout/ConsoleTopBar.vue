@@ -1,5 +1,5 @@
 <template>
-  <header class="console-top-bar">
+  <header ref="header" class="console-top-bar">
     <div class="console-top-bar-inner">
       <router-link :to="homePath" class="console-wordmark" :aria-label="siteName" @click="handleNavigate(homePath)">
         <RitelLockup :name="siteName" :logo="siteLogo" />
@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAppStore } from '@/stores'
 import RitelLockup from '@/design/console/RitelLockup.vue'
 import { BRAND_LOGO, BRAND_NAME } from '@/utils/branding'
@@ -26,6 +26,25 @@ const app = useAppStore()
 const { homePath, handleNavigate } = useConsoleNav()
 const siteName = computed(() => app.siteName || BRAND_NAME)
 const siteLogo = computed(() => sanitizeUrl(app.siteLogo || '', { allowRelative: true, allowDataUrl: true }) || BRAND_LOGO)
+const header = ref<HTMLElement | null>(null)
+let observer: ResizeObserver | undefined
+
+onMounted(() => {
+  const element = header.value
+  const layout = element?.closest<HTMLElement>('.ritel-app')
+  if (!element || !layout) return
+  const updateHeight = () => layout.style.setProperty('--console-topbar-height', `${element.offsetHeight}px`)
+  updateHeight()
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(updateHeight)
+    observer.observe(element, { box: 'border-box' })
+  }
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  header.value?.closest<HTMLElement>('.ritel-app')?.style.removeProperty('--console-topbar-height')
+})
 </script>
 
 <style scoped>

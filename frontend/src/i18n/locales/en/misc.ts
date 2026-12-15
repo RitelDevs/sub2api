@@ -342,6 +342,8 @@ export default {
       avgAmount: 'Average Amount',
       revenue: 'Revenue',
       dailyRevenue: 'Daily Revenue',
+      dailyBreakdown: 'Daily revenue and order details',
+      revenueDate: 'Date',
       paymentDistribution: 'Payment Distribution',
       colUser: 'User',
       topUsers: 'Top Users',

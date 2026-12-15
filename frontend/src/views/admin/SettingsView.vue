@@ -20,7 +20,6 @@
           >
             <div class="settings-tabs">
               <div v-for="tab in settingsTabs" :key="tab.key" class="relative flex items-center">
-              <NewFeatureBadge v-if="tab.key === 'appearance'" :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" class="settings-tab-badge" />
               <button
                 :id="`settings-tab-${tab.key}`"
                 type="button"
@@ -40,67 +39,34 @@
                 <span class="settings-tab-label">{{
                   t(`admin.settings.tabs.${tab.key}`)
                 }}</span><span v-if="sectionDirty(tab.key)" aria-hidden="true">•</span>
+                <span v-if="pendingNotices(tab.key).length" class="settings-notice-count" :aria-label="`${t('common.newFeature')} ${pendingNotices(tab.key).length}`">{{ pendingNotices(tab.key).length }}</span>
               </button>
-              <NewFeatureBadge v-if="tab.key === 'features'" :notice-id="NEW_FEATURE_NOTICES.protocolFeatureSwitches" :user-id="authStore.user?.id" />
-                <NewFeatureBadge v-if="tab.key === 'features'" :notice-id="NEW_FEATURE_NOTICES.errorRequestInsights" :user-id="authStore.user?.id" class="settings-tab-badge" />
-                <NewFeatureBadge
-                  v-if="tab.key === 'features'"
-                  data-notice="api-key-multi-group" :notice-id="NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'email'"
-                  :notice-id="NEW_FEATURE_NOTICES.resendEmailProvider"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'security'"
-                  :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.deepSeekSearch"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.exaSearch"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.serverlessIPRouting"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.balanceMergeSettlement"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'payment'"
-                  :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
               </div>
             </div>
           </nav>
         </div>
+
+        <details
+          v-for="section in noticeSections"
+          v-show="activeTab === section && pendingNotices(section).length"
+          :key="section"
+          class="settings-notices"
+          :data-notices="section"
+        >
+          <summary class="cursor-pointer py-3 text-sm font-medium">{{ t('common.newFeature') }} · {{ pendingNotices(section).length }}</summary>
+          <ul>
+            <li v-for="notice in pendingNotices(section)" :key="notice.id" class="flex items-center justify-between gap-3 border-t py-2 text-sm" @click.capture="restoreNoticeFocus($event, section)">
+              <span>{{ notice.label }}</span>
+              <NewFeatureBadge
+                :notice-id="notice.id"
+                :user-id="authStore.user?.id"
+                :aria-label="`${t('common.dismissNewFeature')} · ${notice.label}`"
+                :data-notice="notice.id === NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy ? 'api-key-multi-group' : undefined"
+                class="min-h-8"
+              />
+            </li>
+          </ul>
+        </details>
 
         <!-- Tab: Security — Admin API Key -->
         <div v-show="activeTab === 'security'" class="space-y-6">
@@ -4041,8 +4007,8 @@
                     {{ t("admin.settings.defaults.platformQuotaNotice") }}
                   </p>
                 </div>
-                <div class="overflow-x-auto">
-                  <table class="min-w-full text-sm">
+                <div class="quota-container overflow-x-auto">
+                  <table class="platform-quota-table min-w-full text-sm">
                     <thead>
                       <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
                         <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.platform") }}</th>
@@ -4053,11 +4019,10 @@
                     </thead>
                     <tbody class="space-y-2">
                       <tr v-for="p in platformQuotaRows(form.default_platform_quotas)" :key="p" class="align-top">
+                        <th scope="row" :id="`quota-${fieldLabelScope}-${p}`" class="pr-4 py-1 text-left font-mono text-xs font-medium">{{ p }}</th>
                         <td class="pr-4 py-1">
-                          <span class="font-mono text-xs text-gray-700 dark:text-gray-300">{{ p }}</span>
-                        </td>
-                        <td class="pr-4 py-1">
-                          <input :aria-labelledby="'field-' + fieldLabelScope + '-83'"
+                          <span aria-hidden="true" class="quota-period">{{ t('admin.settings.platformQuota.daily') }}</span>
+                          <input :aria-labelledby="`quota-${fieldLabelScope}-${p} field-${fieldLabelScope}-83`"
                             v-model.number="form.default_platform_quotas[p]!.daily"
                             type="number"
                             step="0.01"
@@ -4067,7 +4032,8 @@
                           />
                         </td>
                         <td class="pr-4 py-1">
-                          <input :aria-labelledby="'field-' + fieldLabelScope + '-84'"
+                          <span aria-hidden="true" class="quota-period">{{ t('admin.settings.platformQuota.weekly') }}</span>
+                          <input :aria-labelledby="`quota-${fieldLabelScope}-${p} field-${fieldLabelScope}-84`"
                             v-model.number="form.default_platform_quotas[p]!.weekly"
                             type="number"
                             step="0.01"
@@ -4077,7 +4043,8 @@
                           />
                         </td>
                         <td class="py-1">
-                          <input :aria-labelledby="'field-' + fieldLabelScope + '-85'"
+                          <span aria-hidden="true" class="quota-period">{{ t('admin.settings.platformQuota.monthly') }}</span>
+                          <input :aria-labelledby="`quota-${fieldLabelScope}-${p} field-${fieldLabelScope}-85`"
                             v-model.number="form.default_platform_quotas[p]!.monthly"
                             type="number"
                             step="0.01"
@@ -4379,8 +4346,8 @@
                           {{ t("admin.settings.authSourceDefaults.platformQuotasOverrideHint") }}
                         </p>
                       </div>
-                      <div class="overflow-x-auto">
-                        <table class="min-w-full text-sm">
+                      <div class="quota-container overflow-x-auto">
+                        <table class="platform-quota-table min-w-full text-sm">
                           <thead>
                             <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
                               <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.platform") }}</th>
@@ -4391,11 +4358,10 @@
                           </thead>
                           <tbody>
                             <tr v-for="p in platformQuotaRows(authSourceDefaults[authSource.source].platform_quotas)" :key="`${authSource.source}-pq-${p}`" class="align-top">
+                              <th scope="row" :id="`quota-source-${fieldLabelScope}-${fieldIndex1}-${p}`" class="pr-4 py-1 text-left font-mono text-xs font-medium">{{ p }}</th>
                               <td class="pr-4 py-1">
-                                <span class="font-mono text-xs text-gray-700 dark:text-gray-300">{{ p }}</span>
-                              </td>
-                              <td class="pr-4 py-1">
-                                <input :aria-labelledby="'field-' + fieldLabelScope + '-90' + '-' + fieldIndex1"
+                                <span aria-hidden="true" class="quota-period">{{ t('admin.settings.platformQuota.daily') }}</span>
+                                <input :aria-labelledby="`quota-source-${fieldLabelScope}-${fieldIndex1}-${p} field-${fieldLabelScope}-90-${fieldIndex1}`"
                                   v-model.number="authSourceDefaults[authSource.source].platform_quotas[p]!.daily"
                                   type="number"
                                   step="0.01"
@@ -4405,7 +4371,8 @@
                                 />
                               </td>
                               <td class="pr-4 py-1">
-                                <input :aria-labelledby="'field-' + fieldLabelScope + '-91' + '-' + fieldIndex1"
+                                <span aria-hidden="true" class="quota-period">{{ t('admin.settings.platformQuota.weekly') }}</span>
+                                <input :aria-labelledby="`quota-source-${fieldLabelScope}-${fieldIndex1}-${p} field-${fieldLabelScope}-91-${fieldIndex1}`"
                                   v-model.number="authSourceDefaults[authSource.source].platform_quotas[p]!.weekly"
                                   type="number"
                                   step="0.01"
@@ -4415,7 +4382,8 @@
                                 />
                               </td>
                               <td class="py-1">
-                                <input :aria-labelledby="'field-' + fieldLabelScope + '-92' + '-' + fieldIndex1"
+                                <span aria-hidden="true" class="quota-period">{{ t('admin.settings.platformQuota.monthly') }}</span>
+                                <input :aria-labelledby="`quota-source-${fieldLabelScope}-${fieldIndex1}-${p} field-${fieldLabelScope}-92-${fieldIndex1}`"
                                   v-model.number="authSourceDefaults[authSource.source].platform_quotas[p]!.monthly"
                                   type="number"
                                   step="0.01"
@@ -6898,7 +6866,7 @@
                   {{ t("admin.settings.site.homeContentHint") }}
                 </p>
                 <!-- iframe CSP Warning -->
-                <p class="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                <p class="mt-2 text-xs text-amber-800 dark:text-amber-400">
                   {{ t("admin.settings.site.homeContentIframeWarning") }}
                 </p>
               </div>
@@ -9574,7 +9542,7 @@ import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
 import EncryptedHistory409Settings from "@/components/settings/EncryptedHistory409Settings.vue";
 import EncryptedHistory400Settings from "@/components/settings/EncryptedHistory400Settings.vue";
 import { excelBPSImageLimits } from "@/utils/excelBPSImageLimits";
-import { ref, reactive, computed, onMounted, onUnmounted, watch, provide } from "vue";
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch, provide } from "vue";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { useSettingsNavigation } from "@/composables/useSettingsNavigation";
@@ -9684,6 +9652,7 @@ import GroupQualityRoutingSettings from "@/components/admin/GroupQualityRoutingS
 import SmartOpsSidebarSettings from "@/components/settings/SmartOpsSidebarSettings.vue";
 import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue';
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
+import { useNewFeatureNoticeStore } from "@/stores/newFeatureNotices";
 import GroupSelector from "@/components/common/GroupSelector.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
 import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS } from "@/constants/smartOpsMenu";
@@ -9704,6 +9673,43 @@ import {
 const { t, locale } = useI18n();
 const appStore = useAppStore();
 const authStore = useAuthStore();
+const noticeStore = useNewFeatureNoticeStore();
+const noticeSections = ['general', 'appearance', 'features', 'gateway', 'email', 'security', 'payment'] as const;
+const groupedNotices = computed(() => ({
+  general: [{ id: NEW_FEATURE_NOTICES.oauthApplications, label: t('admin.settings.customMenu.title') }],
+  appearance: [{ id: NEW_FEATURE_NOTICES.customerThemes, label: t('admin.settings.tabs.appearance') }],
+  email: [{ id: NEW_FEATURE_NOTICES.resendEmailProvider, label: 'Resend' }],
+  security: [{ id: NEW_FEATURE_NOTICES.qqConnectLogin, label: 'QQ Connect' }],
+  payment: [{ id: NEW_FEATURE_NOTICES.bepusdtPayment, label: 'BEpusdt' }],
+  features: [
+    { id: NEW_FEATURE_NOTICES.protocolFeatureSwitches, label: t('consoleInline.protocolFeatures_782e70') },
+    { id: NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy, label: t('admin.settings.features.apiKeyMultiGroup.title') },
+  ],
+  gateway: [
+    { id: NEW_FEATURE_NOTICES.errorRequestInsights, label: t('admin.settings.user_error_view.label') },
+    { id: NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory, label: t('admin.settings.gatewayForwarding.omitEncryptedHistory409') },
+    { id: NEW_FEATURE_NOTICES.deepSeekSearch, label: `DeepSeek · ${t('admin.settings.webSearchEmulation.title')}` },
+    { id: NEW_FEATURE_NOTICES.exaSearch, label: `Exa · ${t('admin.settings.webSearchEmulation.title')}` },
+    { id: NEW_FEATURE_NOTICES.serverlessIPRouting, label: t('consoleInline.serverlessManagement_0f494d') },
+    { id: NEW_FEATURE_NOTICES.balanceMergeSettlement, label: t('admin.settings.balanceMergeSettlement.title') },
+  ],
+}));
+function pendingNotices(section: SettingsTab) {
+  const userId = authStore.user?.id;
+  if (userId == null) return [];
+  const key = noticeSections.find(name => name === section);
+  return key ? groupedNotices.value[key].filter(notice => !noticeStore.isDismissed(userId, notice.id)) : [];
+}
+function restoreNoticeFocus(event: MouseEvent, section: SettingsTab) {
+  if (!(event.target instanceof Element) || !event.target.closest('button')) return;
+  const item = event.currentTarget as HTMLElement;
+  const adjacent = item.nextElementSibling ?? item.previousElementSibling;
+  void nextTick(() => {
+    if (activeTab.value !== section) return;
+    const target = adjacent?.querySelector('button') ?? document.getElementById(`settings-tab-${section}`);
+    target?.focus();
+  });
+}
 // 关闭 step-up 开关是敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 码重试
 const settingsStepUp = useStepUp();
 const adminSettingsStore = useAdminSettingsStore();
@@ -14358,8 +14364,12 @@ const confirmation = useConfirmation(() => ({ active: true, identity: [activeTab
 </script>
 
 <style scoped>
-h2[id^="settings-section-"] {
-  scroll-margin-top: 6rem;
+.admin-settings-workspace {
+  --settings-sticky-top: var(--console-topbar-height, var(--console-header-height, 76px));
+}
+h2[id^="settings-section-"],
+.admin-settings-workspace :deep(:is(input, textarea, select, button):not([role="tab"])) {
+  scroll-margin-top: calc(var(--settings-sticky-top) + 64px);
 }
 h2[id^="settings-section-"]:target {
   outline: 2px solid var(--color-primary-500, #6366f1);
@@ -14378,7 +14388,7 @@ h2[id^="settings-section-"]:target {
 .settings-tabs-shell {
   position: sticky;
   z-index: 20;
-  top: 4.75rem;
+  top: var(--settings-sticky-top);
   border-bottom: 1px solid var(--ritel-border);
   background: var(--ritel-bg);
 }
@@ -14399,9 +14409,46 @@ h2[id^="settings-section-"]:target {
 }
 .settings-tab:hover { color: var(--ritel-fg); }
 .settings-tab-active { border-bottom-color: var(--ritel-fg); color: var(--ritel-fg); }
-.settings-tab:focus-visible { outline: 2px solid var(--ritel-focus); outline-offset: 3px; }
+.settings-tab:focus-visible { outline: 2px solid var(--ritel-focus); outline-offset: -3px; }
 .settings-tab-icon { display: flex; align-items: center; }
 .settings-tab-label { line-height: 1.4; }
+.settings-notice-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 4px;
+  border-radius: var(--ritel-radius-pill);
+  background: var(--ritel-surface-inset);
+  color: var(--ritel-fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.settings-notices { color: var(--ritel-fg); border-bottom: 1px solid var(--ritel-border); }
+.quota-container { container-type: inline-size; }
+.quota-period { display: none; }
+.platform-quota-table input { font-variant-numeric: tabular-nums; }
+@container (max-width: 539px) {
+  .platform-quota-table, .platform-quota-table tbody { display: block; }
+  .platform-quota-table thead { @apply sr-only; }
+  .platform-quota-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--ritel-border);
+  }
+  .platform-quota-table th[scope='row'] { padding: 0 0 4px; overflow-wrap: anywhere; }
+  .platform-quota-table td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(96px, 46%);
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+  }
+  .quota-period { display: block; color: var(--ritel-muted); overflow-wrap: anywhere; }
+  .platform-quota-table input { width: 100%; min-width: 0; font-size: 16px; }
+}
 </style>
 <style scoped>
 .admin-settings-workspace { width: 100%; }

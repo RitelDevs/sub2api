@@ -20,6 +20,7 @@ const {
   appStoreMock: {
     cachedPublicSettings: null as { promo_code_enabled?: boolean } | null,
     showError: (...args: unknown[]) => showErrorMock(...args),
+    hideToast: vi.fn(),
     showSuccess: vi.fn(),
     showWarning: vi.fn()
   }
@@ -386,6 +387,11 @@ describe('RegisterView', () => {
     // 校验失败通过 validationToastMessage watcher 弹 toast
     expect(showErrorMock).toHaveBeenCalledWith('auth.emailSuffixNotAllowedWithAllowed')
     expect(wrapper.get('#email').classes()).toContain('input-error')
+    expect(wrapper.get('#email').attributes('aria-describedby')).toBe('email-error')
+    expect(wrapper.get('#email-error').text()).toBe('auth.emailSuffixNotAllowedWithAllowed')
+    await wrapper.get('#email').setValue('first@allowed.com')
+    expect(wrapper.find('#email-error').exists()).toBe(false)
+    expect(wrapper.get('#email').attributes('aria-invalid')).toBeUndefined()
   })
 
   it('still submits whitelisted email domains when the domain quota switch is disabled', async () => {

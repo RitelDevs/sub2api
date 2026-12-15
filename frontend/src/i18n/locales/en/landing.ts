@@ -5,6 +5,7 @@ export default {
   },
   // Home Page
   home: {
+    copyEndpoint: 'Copy API endpoint',
     viewOnGithub: 'View on GitHub',
     viewDocs: 'View Documentation',
     docs: 'Docs',

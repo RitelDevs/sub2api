@@ -3,7 +3,7 @@
     <div class="space-y-6">
       <!-- Title -->
       <div class="text-center">
-        <AppHeading variant="auth" as="h2" class="text-gray-900 dark:text-white">
+        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
           {{ t('auth.forgotPasswordTitle') }}
         </AppHeading>
         <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
@@ -19,7 +19,7 @@
               <Icon name="checkCircle" size="lg" class="text-green-600 dark:text-green-400" />
             </div>
             <div>
-              <AppHeading variant="section" as="h3" class="text-green-800 dark:text-green-200">
+              <AppHeading variant="section" as="h2" class="text-green-800 dark:text-green-200">
                 {{ t('auth.resetEmailSent') }}
               </AppHeading>
               <p class="mt-2 text-sm text-green-700 dark:text-green-300">
@@ -61,9 +61,13 @@
               :disabled="isLoading"
               class="input pl-11"
               :class="{ 'input-error': errors.email }"
+              :aria-invalid="errors.email ? 'true' : undefined"
+              :aria-describedby="errors.email ? 'email-error' : undefined"
+              @input="errors.email = ''"
               :placeholder="t('auth.emailPlaceholder')"
             />
           </div>
+          <p v-if="errors.email" id="email-error" class="input-error-text">{{ errors.email }}</p>
         </div>
 
         <!-- Turnstile Widget -->
@@ -134,8 +138,9 @@
 
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, ref, reactive, onMounted, watch } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { focusInvalidField, useValidationToast } from './formFeedback'
 import { AuthLayout } from '@/components/layout'
 import Icon from '@/components/icons/Icon.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
@@ -197,11 +202,7 @@ const errors = reactive({
 
 const validationToastMessage = computed(() => errors.email || errors.turnstile || '')
 
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
+useValidationToast(validationToastMessage)
 
 // ==================== Lifecycle ====================
 
@@ -288,10 +289,11 @@ function validateForm(): boolean {
 
 // ==================== Form Handlers ====================
 
-async function handleSubmit(): Promise<void> {
+async function handleSubmit(event?: Event): Promise<void> {
   errorMessage.value = ''
 
   if (!validateForm()) {
+    await focusInvalidField(event)
     return
   }
 

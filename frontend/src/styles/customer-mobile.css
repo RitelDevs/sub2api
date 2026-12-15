@@ -44,6 +44,21 @@
   .modal-overlay .modal-footer { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
 }
 
+@media (max-height: 480px) {
+  .modal-overlay:not(.drawer-overlay) .modal-header,
+  .modal-overlay:not(.drawer-overlay) .modal-footer {
+    padding-block: 4px;
+    padding-inline: 16px;
+  }
+  .modal-overlay:not(.drawer-overlay) .modal-body { padding-block: 8px; }
+  .modal-overlay:not(.drawer-overlay) .modal-footer > .flex.pt-4 { padding-top: 0; }
+  .modal-overlay:not(.drawer-overlay) .modal-footer {
+    max-height: 40dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 @media (max-width: 639px), (pointer: coarse) {
   .customer-layout button,
   .customer-layout .btn,

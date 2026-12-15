@@ -21,6 +21,7 @@ describe('BaseDialog', () => {
     })
     await nextTick()
     const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog.querySelector('.modal-close')?.getAttribute('aria-label')).toBe('common.close')
     const field = dialog.querySelector('input')!
     field.value = 'Unsaved project'
     expect(dialog.dataset.direction).toBe('frost')

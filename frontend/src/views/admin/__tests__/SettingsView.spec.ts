@@ -1400,7 +1400,9 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(badges).toHaveLength(2);
     await badges[1]!.trigger("click");
     await flushPromises();
-    expect(badges.flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
+    expect(wrapper.findAllComponents(NewFeatureBadge)
+      .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.balanceMergeSettlement)
+      .flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
     wrapper.unmount();
     const reloaded = mountView();
     await flushPromises();
@@ -1429,27 +1431,38 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).not.toHaveBeenCalled();
   });
 
-  it("keeps tab badges in the normal tab flow so dismissing one reserves no space", async () => {
+  it("counts grouped notices and keeps each dismissal independent from settings and other tabs", async () => {
     const wrapper = mountView();
     await flushPromises();
-    const tabBadge = (tab: string) => wrapper.find(`#settings-tab-${tab} + [data-testid="new-feature-badge"]`);
+    const tabBadge = (tab: string) => wrapper.find(`details[data-notices="${tab}"] [data-testid="new-feature-badge"]`);
     const tabBar = wrapper.get(".settings-tabs").element;
 
-    expect(["features", "gateway", "payment", "email"].filter((tab) => tabBadge(tab).exists())).toHaveLength(4);
+    expect(wrapper.get('details[data-notices="general"]').text()).toContain('admin.settings.customMenu.title');
+    expect(wrapper.get('details[data-notices="gateway"]').text()).toContain('admin.settings.user_error_view.label');
+    expect(wrapper.get('#settings-tab-features .settings-notice-count').text()).toBe('2');
+    expect(wrapper.get('#settings-tab-gateway .settings-notice-count').text()).toBe('6');
     expect(tabBadge("email").exists()).toBe(true);
+    expect(tabBar.querySelector('button:not([role="tab"])')).toBeNull();
     expect(tabBar.querySelector("[style]")).toBeNull();
     expect(tabBar.querySelector(".absolute")).toBeNull();
 
-    await tabBadge("gateway").trigger("click");
+    await wrapper.get('#settings-tab-gateway').trigger('click');
     await flushPromises();
-
-    // The five gateway notices each occupy their own place in tab flow.
-    for (let remaining = 4; remaining > 0; remaining--) {
-      expect(tabBadge("gateway").exists()).toBe(true);
-      await tabBadge("gateway").trigger("click");
+    const group = wrapper.get('details[data-notices="gateway"]');
+    expect(wrapper.get('#settings-tab-gateway').attributes('aria-selected')).toBe('true');
+    expect((group.element as HTMLElement).style.display).not.toBe('none');
+    await group.get('summary').trigger('click');
+    for (let remaining = 6; remaining > 0; remaining--) {
+      expect(group.findAll('li')).toHaveLength(remaining);
+      expect(wrapper.get('#settings-tab-gateway .settings-notice-count').text()).toBe(String(remaining));
+      await group.get('[data-testid="new-feature-badge"]').trigger('click');
       await flushPromises();
     }
-    expect(tabBadge("gateway").exists()).toBe(false);
+    expect((group.element as HTMLElement).style.display).toBe('none');
+    expect(wrapper.find('#settings-tab-gateway .settings-notice-count').exists()).toBe(false);
+    expect(wrapper.get('#settings-tab-features .settings-notice-count').text()).toBe('2');
+    expect(tabBadge('general').exists()).toBe(true);
+    expect(updateSettings).not.toHaveBeenCalled();
     expect(tabBadge("payment").exists()).toBe(true);
     expect(tabBar.querySelector("[style]")).toBeNull();
   });
@@ -3776,6 +3789,28 @@ describe("admin SettingsView platform quota matrix", () => {
     expect(html).toContain("gemini");
     expect(html).toContain("antigravity");
     expect(html).toContain("typesafe");
+  });
+
+  it('labels each quota input with its platform and the matching visible period', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await openUsersTab(wrapper);
+    const tables = wrapper.findAll('.platform-quota-table');
+    expect(tables.length).toBeGreaterThan(0);
+    for (const table of tables) {
+      const rows = table.findAll('tbody tr');
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) {
+        const platform = row.get('th[scope="row"]').attributes('id');
+        const fields = row.findAll('td');
+        expect(fields).toHaveLength(3);
+        for (const field of fields) {
+          const [platformId, periodId] = field.get('input').attributes('aria-labelledby').split(' ');
+          expect(platformId).toBe(platform);
+          expect(table.get(`thead [id="${periodId}"]`).text()).toBe(field.get('.quota-period').text());
+        }
+      }
+    }
   });
 
   it("保存时 updateSettings payload 应包含嵌套 default_platform_quotas 对象（含全平台）", async () => {

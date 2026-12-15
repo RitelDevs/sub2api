@@ -46,7 +46,7 @@
         </div>
 
         <div v-if="showRechargeRebate || showAgentPanel" class="open-section p-6">
-          <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t(showAgentPanel ? 'agentReseller.title' : 'affiliate.title') }}</AppHeading>
+          <AppHeading variant="subsection" as="h2" class="text-gray-900 dark:text-white">{{ t(showAgentPanel ? 'agentReseller.title' : 'affiliate.title') }}</AppHeading>
           <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t(showAgentPanel ? 'agentReseller.description' : 'affiliate.description') }}</p>
 
           <div

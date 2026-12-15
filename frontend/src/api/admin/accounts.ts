@@ -716,6 +716,8 @@ export interface SyncUpstreamPreviewParams {
   upstream_kind?: 'sub2api' | 'new_api'
   account_id?: number
   base_url?: string
+  api_protocol?: string
+  api_base_urls?: Record<string, string>
   api_key: string
   proxy_id?: number
   model_mapping?: Record<string, string>

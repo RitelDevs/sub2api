@@ -1036,7 +1036,7 @@
         </div>
 
         <div
-          v-if="accountCategory === 'apikey' && isOfficialGeminiBaseUrl(apiKeyBaseUrl)"
+          v-if="accountCategory === 'apikey' && geminiUpstreamProtocol === 'gemini' && isOfficialGeminiBaseUrl(apiKeyBaseUrl)"
           data-testid="gemini-apikey-note"
           class="mt-3 rounded-lg theme-info-panel border px-3 py-2 text-xs"
         >
@@ -1710,7 +1710,7 @@
         </div>
         <MatureProviderImport v-if="providerImportMode && !authStore.isObserver" :platform="form.platform" @select="providerSelection = $event" />
         <template v-if="!providerImportMode">
-        <GeminiUpstreamProtocolSettings v-if="form.platform === 'gemini'" v-model="geminiUpstreamProtocol" v-model:urls="geminiUpstreamURLs" :user-id="authStore.user?.id" />
+        <GeminiUpstreamProtocolSettings v-if="form.platform === 'gemini'" v-model="geminiUpstreamProtocol" v-model:urls="geminiUpstreamURLs" v-model:base-url="apiKeyBaseUrl" :user-id="authStore.user?.id" />
         <div v-if="(!isMultiProtocolPlatform || apiProtocol !== 'adaptive') && !(form.platform === 'gemini' && geminiUpstreamProtocol === 'adaptive')">
           <label :id="'field-' + fieldLabelScope + '-14'" class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <input :aria-labelledby="'field-' + fieldLabelScope + '-14'"
@@ -1792,7 +1792,7 @@
         </div>
 
         <!-- Gemini API Key tier selection -->
-        <div v-if="form.platform === 'gemini' && isOfficialGeminiBaseUrl(apiKeyBaseUrl)">
+        <div v-if="form.platform === 'gemini' && geminiUpstreamProtocol === 'gemini' && isOfficialGeminiBaseUrl(apiKeyBaseUrl)">
           <label :id="'field-' + fieldLabelScope + '-17'" class="input-label">{{ t('admin.accounts.gemini.tier.label') }}</label>
           <select :aria-labelledby="'field-' + fieldLabelScope + '-17'" v-model="geminiTierAIStudio" class="input" data-testid="gemini-apikey-tier">
             <option value="aistudio_free">{{ t('admin.accounts.gemini.tier.aiStudio.free') }}</option>
@@ -4303,7 +4303,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { useConfirmation, useConfirmedAction } from '@/composables/useConfirmation'
 import GeminiUpstreamProtocolSettings from './GeminiUpstreamProtocolSettings.vue'
-import { applyGeminiUpstreamProtocol, emptyGeminiProtocolURLs, type GeminiUpstreamProtocol } from '@/utils/geminiUpstreamProtocol'
+import { applyGeminiUpstreamProtocol, emptyGeminiProtocolURLs, geminiUpstreamPreview, type GeminiUpstreamProtocol } from '@/utils/geminiUpstreamProtocol'
 import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice.vue'
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
 import QwenCacheSettings from './QwenCacheSettings.vue'
@@ -4488,14 +4488,14 @@ const withAccountExtraSettings = (extra?: Record<string, unknown>): Record<strin
 
 const baseUrlHint = computed(() => {
   if (form.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
-  if (form.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
+  if (form.platform === 'gemini') return t(geminiUpstreamProtocol.value === 'gemini' ? 'admin.accounts.gemini.baseUrlHint' : 'admin.accounts.upstream.pleaseEnterBaseUrl')
   if (form.platform === 'grok') return ''
   return t('admin.accounts.baseUrlHint')
 })
 
 const apiKeyHint = computed(() => {
   if (form.platform === 'openai') return t('admin.accounts.openai.apiKeyHint')
-  if (form.platform === 'gemini') return t('admin.accounts.gemini.apiKeyHint')
+  if (form.platform === 'gemini') return geminiUpstreamProtocol.value === 'gemini' ? t('admin.accounts.gemini.apiKeyHint') : ''
   // Grok 与多协议供应商没有对应的说明文案；通用文案指 Claude Console Key。
   if (form.platform === 'grok' || isMultiProtocolPlatform.value) return ''
   return t('admin.accounts.apiKeyHint')
@@ -4511,7 +4511,7 @@ const apiKeyBaseUrlPlaceholder = computed(() => {
     case 'openai':
       return 'https://api.openai.com'
     case 'gemini':
-      return 'https://generativelanguage.googleapis.com'
+      return geminiUpstreamProtocol.value === 'gemini' ? 'https://generativelanguage.googleapis.com' : 'https://api.example.com'
     case 'grok':
       return 'https://api.x.ai/v1'
     case 'typesafe':
@@ -4526,7 +4526,7 @@ const apiKeyValuePlaceholder = computed(() => {
     case 'openai':
       return 'sk-proj-...'
     case 'gemini':
-      return 'AQ.Ab...'
+      return geminiUpstreamProtocol.value === 'gemini' ? 'AQ.Ab...' : 'sk-...'
     case 'grok':
       return 'xai-...'
     case 'kimi':
@@ -4942,11 +4942,13 @@ function onCnPresetSelect(preset: { mode: CnAccountMode; protocol: CnApiProtocol
   apiKeyBaseUrl.value = preset.url
 }
 
-const previewBaseUrl = computed(() =>
-  isMultiProtocolPlatform.value && apiProtocol.value === 'adaptive'
+const geminiEndpoint = computed(() => geminiUpstreamPreview(geminiUpstreamProtocol.value, geminiUpstreamURLs.value, apiKeyBaseUrl.value))
+const previewBaseUrl = computed(() => {
+  if (form.platform === 'gemini' && geminiUpstreamProtocol.value === 'adaptive') return geminiUpstreamURLs.value.chat_completions.trim()
+  return isMultiProtocolPlatform.value && apiProtocol.value === 'adaptive'
     ? adaptiveBaseUrls.value.chat_completions.trim() || apiKeyBaseUrl.value.trim()
     : apiKeyBaseUrl.value.trim()
-)
+})
 
 const upstreamGroupSource = computed(() => {
   const antigravity = form.platform === 'antigravity'
@@ -4959,6 +4961,8 @@ const upstreamGroupSource = computed(() => {
 
 const syncPreviewCredentials = computed(() => {
   if (!apiKeyValue.value.trim()) return undefined
+  const endpoint = form.platform === 'gemini' ? geminiEndpoint.value : { base_url: previewBaseUrl.value || undefined }
+  if (!endpoint) return undefined
   const modelMapping = buildModelMappingObject(
     modelRestrictionMode.value,
     allowedModels.value,
@@ -4967,7 +4971,7 @@ const syncPreviewCredentials = computed(() => {
   return {
     platform: form.platform,
     type: form.type,
-    base_url: previewBaseUrl.value || undefined,
+    ...endpoint,
     api_key: apiKeyValue.value.trim(),
     proxy_id: authStore.isObserver ? undefined : form.proxy_id ?? undefined,
     ...(modelMapping ? { model_mapping: modelMapping } : {})
@@ -5564,6 +5568,8 @@ watch(
   () => form.platform,
   (newPlatform) => {
     openaiBPSOAuth.value = false
+    geminiUpstreamProtocol.value = 'gemini'
+    geminiUpstreamURLs.value = emptyGeminiProtocolURLs()
     // Reset base URL based on platform
     if (isMultiProtocolApiKeyPlatform(newPlatform)) {
       const mode = newPlatform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
@@ -6800,6 +6806,10 @@ const handleSubmit = async () => {
     appStore.showError(t('admin.accounts.pleaseEnterApiKey'))
     return
   }
+  if (!providerImportMode.value && form.platform === 'gemini' && !geminiEndpoint.value) {
+    appStore.showError(t('admin.accounts.upstream.pleaseEnterBaseUrl'))
+    return
+  }
 
   // Determine default base URL based on platform
   const defaultBaseUrl =
@@ -6910,7 +6920,7 @@ const handleSubmit = async () => {
     form.platform === 'gemini' && !isOfficialGeminiBaseUrl(apiKeyBaseUrl.value) && explicitCacheUpstreamEnabled.value,
     explicitCacheUpstreamMaxTTL.value
   )
-  if (form.platform === 'gemini') applyGeminiUpstreamProtocol(credentials, geminiUpstreamProtocol.value, geminiUpstreamURLs.value, apiKeyBaseUrl.value)
+  if (form.platform === 'gemini' && !providerImportMode.value) applyGeminiUpstreamProtocol(credentials, geminiUpstreamProtocol.value, geminiUpstreamURLs.value, apiKeyBaseUrl.value)
 
   // Add custom error codes if enabled
   if (customErrorCodesEnabled.value) {

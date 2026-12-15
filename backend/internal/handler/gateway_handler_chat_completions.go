@@ -463,6 +463,22 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				forwardBody = cappedBody
 			}
 		}
+		attemptCtx := c.Request.Context()
+		if isPoolRequest {
+			attemptCtx = compositePoolAttemptContext(attemptCtx, account)
+		}
+		if err := h.checkGeminiBridgePricing(attemptCtx, c, apiKey, account, billingChannelMapping, reqModel, forwardBody, pricingAt); err != nil {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			h.gatewayService.ReleaseAccountSession(context.Background(), account, selectionSessionHash)
+			if streamStarted {
+				h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "model_pricing_unavailable", "Model pricing is unavailable", true)
+			} else {
+				h.chatCompletionsErrorResponse(c, http.StatusServiceUnavailable, "model_pricing_unavailable", "Model pricing is unavailable")
+			}
+			return
+		}
 		var result *service.ForwardResult
 		// 池委派 OpenAI 网关链时的原始结果：按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
 		var delegatedResult *service.OpenAIForwardResult
@@ -487,12 +503,6 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 			defer probeResponse.close()
 			c.Writer = probeResponse
-		}
-		// 池请求的 attempt 局部 ctx 携带选中平台（不写回 c.Request）：forward 内的
-		// 渠道定价作用域与计费 QuotaPlatform 跟随实际平台，对齐 Messages 池 attempt 语义。
-		attemptCtx := c.Request.Context()
-		if isPoolRequest {
-			attemptCtx = compositePoolAttemptContext(attemptCtx, account)
 		}
 		if account.Platform == service.PlatformGemini {
 			if h.geminiCompatService == nil {
@@ -632,6 +642,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch action {
 				case FailoverContinue:
+					if groupPlatform == service.PlatformGemini {
+						c.Request = c.Request.WithContext(service.WithGeminiFailoverProtocol(c.Request.Context(), account, service.APIProtocolChatCompletions, forwardBody))
+					}
 					continue
 				case FailoverExhausted:
 					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
@@ -681,6 +694,16 @@ func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int
 			"message": message,
 		},
 	})
+}
+
+func (h *GatewayHandler) checkGeminiBridgePricing(ctx context.Context, c *gin.Context, key *service.APIKey, account *service.Account, mapping service.ChannelMappingResult, model string, body []byte, pricingAt time.Time) error {
+	if !account.UsesGeminiUpstreamBridge() {
+		return nil
+	}
+	forwardModel := gjson.GetBytes(body, "model").String()
+	upstreamModel := account.GetMappedModel(forwardModel)
+	return h.gatewayService.CheckGeminiTokenRequestPricing(ctx, key, forwardModel, upstreamModel, "generateContent", nil,
+		clientRequestedUsageFields(c, mapping, model, upstreamModel), pricingAt)
 }
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.

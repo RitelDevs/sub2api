@@ -245,6 +245,53 @@ func TestGeminiNativeModelsUnmappedAccountKeepsUpstream(t *testing.T) {
 	require.Equal(t, 2, f.upstream.calls)
 }
 
+func TestGeminiChatCatalogListAndDetail(t *testing.T) {
+	account := service.Account{ID: 11, Platform: service.PlatformGemini, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
+		"api_key": "fixture", "api_protocol": service.APIProtocolChatCompletions, "base_url": "https://chat.example/tenant",
+	}}
+	key := geminiMultigroupKey(1, service.PlatformGemini, []string{"gemini-public", "gemini-denied", "gemini-4-carbon"}, []string{"gemini-denied"})
+	repo := &geminiAllowlistAccountRepoStub{gatewayModelsAccountRepoStub: gatewayModelsAccountRepoStub{byGroup: map[int64][]service.Account{
+		1: {account},
+		2: {{ID: 12, Platform: service.PlatformGemini, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": map[string]any{"gemini-other": "model"}}}},
+	}}}
+	upstream := &geminiMixedModelsUpstream{status: 200, body: `{"data":[{"id":"gemini-public"},{"id":"gemini-hidden"},{"id":"gemini-denied"}]}`}
+	handler := &GatewayHandler{geminiCompatService: service.NewGeminiMessagesCompatService(repo, nil, nil, nil, nil, nil, upstream, nil, &config.Config{})}
+	request := func(model string, multi bool) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/v1beta/models?key=client-secret", nil)
+		ctx.Set(string(middleware.ContextKeyAPIKey), key)
+		if multi {
+			middleware.SetAPIKeyModelDiscoveryGroups(ctx, []*service.APIKey{key, geminiMultigroupKey(2, service.PlatformGemini, nil, nil)})
+		}
+		if model == "" {
+			handler.GeminiV1BetaListModels(ctx)
+		} else {
+			ctx.Params = gin.Params{{Key: "model", Value: model}}
+			handler.GeminiV1BetaGetModel(ctx)
+		}
+		return recorder
+	}
+	for _, multi := range []bool{false, true} {
+		list := request("", multi)
+		require.Equal(t, http.StatusOK, list.Code)
+		require.Contains(t, list.Body.String(), "models/gemini-public")
+		require.NotContains(t, list.Body.String(), "gemini-hidden")
+		require.NotContains(t, list.Body.String(), "gemini-denied")
+		require.Equal(t, multi, strings.Contains(list.Body.String(), "models/gemini-other"))
+		require.Equal(t, "https://chat.example/tenant/v1/models", upstream.lastReq.URL.String())
+		require.Equal(t, http.StatusOK, request("gemini-public", multi).Code)
+		require.Equal(t, http.StatusNotFound, request("gemini-4-carbon", multi).Code)
+	}
+	upstream.status, upstream.body = http.StatusForbidden, `{"error":{"message":"insufficient authentication scopes"}}`
+	for _, model := range []string{"", "gemini-public"} {
+		res := request(model, false)
+		require.Equal(t, http.StatusForbidden, res.Code)
+		require.Contains(t, res.Body.String(), `"status":"PERMISSION_DENIED"`)
+	}
+	require.Equal(t, 8, upstream.calls)
+}
+
 func TestGeminiV1BetaListModels_PaginationQueryForwarding(t *testing.T) {
 	newHandler := func(upstream *geminiMixedModelsUpstream, allowlist service.GroupModelAllowlist, includeMixedAG bool) (*GatewayHandler, *service.APIKey) {
 		id := int64(48)

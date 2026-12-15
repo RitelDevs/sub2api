@@ -15,6 +15,14 @@ import (
 // Chat Completions 请求体。model 来自 URL，Gemini 请求体本身不带 model。
 // 转换结果交给现有 Chat Completions 入口后，再由上游协议分流决定真正的上游端点。
 func GeminiGenerateContentToChatCompletions(model string, body []byte, stream bool) ([]byte, error) {
+	return geminiGenerateContentToChatCompletions(model, body, stream, false)
+}
+
+func GeminiGenerateContentToUpstreamChat(model string, body []byte, stream bool) ([]byte, error) {
+	return geminiGenerateContentToChatCompletions(model, body, stream, true)
+}
+
+func geminiGenerateContentToChatCompletions(model string, body []byte, stream, directChat bool) ([]byte, error) {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return nil, fmt.Errorf("model is required")
@@ -94,6 +102,12 @@ func GeminiGenerateContentToChatCompletions(model string, body []byte, stream bo
 	}
 	if err := applyGeminiGenerationConfig(body, out); err != nil {
 		return nil, err
+	}
+	if directChat {
+		cfg := geminiObject(gjson.ParseBytes(body), "generationConfig", "generation_config")
+		if err := applyGeminiUpstreamChatOptions(cfg, out); err != nil {
+			return nil, err
+		}
 	}
 
 	encoded, err := json.Marshal(out)
@@ -431,6 +445,33 @@ func geminiToolChoiceValue(mode string, allowed []string) any {
 	default:
 		return nil
 	}
+}
+
+func applyGeminiUpstreamChatOptions(cfg gjson.Result, out map[string]any) error {
+	if geminiObject(cfg, "topK", "top_k").Type != gjson.Null {
+		return fmt.Errorf("topK requires a Gemini native upstream")
+	}
+	for _, field := range []struct{ native, chat string }{
+		{"seed", "seed"}, {"presencePenalty", "presence_penalty"}, {"frequencyPenalty", "frequency_penalty"},
+	} {
+		if value := geminiObject(cfg, field.native, field.chat); value.Type != gjson.Null {
+			out[field.chat] = json.RawMessage(value.Raw)
+		}
+	}
+	thinking := geminiObject(cfg, "thinkingConfig", "thinking_config")
+	if geminiObject(thinking, "thinkingBudget", "thinking_budget").Type != gjson.Null {
+		return fmt.Errorf("thinkingBudget requires a Gemini native upstream; use thinkingLevel for Chat Completions")
+	}
+	if level := geminiObject(thinking, "thinkingLevel", "thinking_level"); level.Type != gjson.Null {
+		effort := strings.ToLower(strings.TrimSpace(level.String()))
+		switch effort {
+		case "minimal", "low", "medium", "high":
+			out["reasoning_effort"] = effort
+		default:
+			return fmt.Errorf("unsupported thinkingLevel for Chat Completions")
+		}
+	}
+	return nil
 }
 
 func applyGeminiGenerationConfig(body []byte, out map[string]any) error {

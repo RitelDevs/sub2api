@@ -1361,7 +1361,7 @@ func (s *GatewayService) isAccountSchedulableForSelection(account *Account) bool
 }
 
 func (s *GatewayService) isAccountSchedulableForModelSelection(ctx context.Context, account *Account, requestedModel string) bool {
-	if account == nil || !geminiResponsesAccountAllowed(ctx, account) {
+	if account == nil || !geminiResponsesAccountAllowed(ctx, account) || !geminiFailoverProtocolAllowed(ctx, account) {
 		return false
 	}
 	if account.IsGateway() {
@@ -1733,7 +1733,7 @@ func (s *GatewayService) isAccountBlockedBySchedulingThreshold(ctx context.Conte
 }
 
 func (s *GatewayService) hydrateSelectedAccount(ctx context.Context, account *Account, groups ...*int64) (*Account, error) {
-	if !geminiResponsesAccountAllowed(ctx, account) {
+	if !geminiResponsesAccountAllowed(ctx, account) || !geminiFailoverProtocolAllowed(ctx, account) {
 		return nil, ErrNoAvailableAccounts
 	}
 	var groupID *int64
@@ -1763,7 +1763,7 @@ func (s *GatewayService) hydrateSelectedAccount(ctx context.Context, account *Ac
 	if hydrated == nil {
 		return nil, fmt.Errorf("selected gateway account %d not found during hydration", account.ID)
 	}
-	if !accountAllowedByAPIKeyGroup(ctx, hydrated) || (s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(groupID)) {
+	if !accountAllowedByAPIKeyGroup(ctx, hydrated) || !geminiFailoverProtocolAllowed(ctx, hydrated) || (s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(groupID)) {
 		return nil, ErrNoAvailableAccounts
 	}
 	return hydrated, nil

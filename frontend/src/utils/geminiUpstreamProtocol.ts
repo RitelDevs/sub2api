@@ -7,7 +7,7 @@ export function emptyGeminiProtocolURLs(): GeminiProtocolURLs {
 }
 
 export function readGeminiUpstreamProtocol(credentials: Record<string, unknown>) {
-  const raw = credentials.api_protocol
+  const raw = typeof credentials.api_protocol === 'string' ? credentials.api_protocol.trim() : ''
   const protocol: GeminiUpstreamProtocol = raw === 'adaptive' || GEMINI_UPSTREAM_PROTOCOLS.includes(raw as typeof GEMINI_UPSTREAM_PROTOCOLS[number])
     ? raw as GeminiUpstreamProtocol : 'gemini'
   const urls = emptyGeminiProtocolURLs()
@@ -16,6 +16,12 @@ export function readGeminiUpstreamProtocol(credentials: Record<string, unknown>)
     if (typeof stored?.[key] === 'string') urls[key] = (stored[key] as string).trim()
   }
   return { protocol, urls }
+}
+
+export function geminiUpstreamPreview(protocol: GeminiUpstreamProtocol, urls: GeminiProtocolURLs, baseURL: string) {
+  const draft: { api_protocol?: GeminiUpstreamProtocol; base_url?: string; api_base_urls?: Record<string, string> } = {}
+  applyGeminiUpstreamProtocol(draft, protocol, urls, baseURL)
+  return draft.base_url || Object.keys(draft.api_base_urls ?? {}).length ? draft : undefined
 }
 
 export function applyGeminiUpstreamProtocol(credentials: Record<string, unknown>, protocol: GeminiUpstreamProtocol, urls: GeminiProtocolURLs, baseURL: string) {

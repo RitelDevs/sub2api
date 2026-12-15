@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
@@ -323,9 +325,35 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 		proxyURL = account.Proxy.URL()
 	}
 	upstreamReq = withDeepseekWireFiles(upstreamReq, account, APIProtocolChatCompletions, body)
+	var submitted *atomic.Bool
+	if account.UsesGeminiUpstreamBridge() {
+		submitted = &atomic.Bool{}
+		trace := &httptrace.ClientTrace{
+			WroteHeaders: func() { submitted.Store(true) },
+			WroteRequest: func(info httptrace.WroteRequestInfo) {
+				if info.Err == nil {
+					submitted.Store(true)
+				}
+			},
+		}
+		outbound := WithHTTPUpstreamRedirectsDisabled(upstreamReq.Context())
+		upstreamReq = upstreamReq.WithContext(httptrace.WithClientTrace(outbound, trace))
+	}
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
-		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+		failure := s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+		var failover *UpstreamFailoverError
+		if submitted != nil && errors.As(failure, &failover) && (submitted.Load() || failover.HeaderTimeoutSubmitted) {
+			terminal := *failover
+			terminal.NextAccountAction = NextAccountStop
+			return nil, &terminal
+		}
+		return nil, failure
+	}
+	if submitted != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		_ = resp.Body.Close()
+		setOpsUpstreamError(c, resp.StatusCode, "Gemini Chat upstream redirect rejected", "")
+		return nil, fmt.Errorf("Gemini Chat upstream redirect rejected (HTTP %d)", resp.StatusCode)
 	}
 	return resp, nil
 }

@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
@@ -202,6 +204,10 @@ func TestGeminiUpstreamCompatibleDropsSafetySettings(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, upstream.requests, 1)
 			require.False(t, gjson.GetBytes(upstream.lastBody, key).Exists())
+			restored, err := io.ReadAll(c.Request.Body)
+			require.NoError(t, err)
+			require.Equal(t, body, restored)
+			require.EqualValues(t, len(body), c.Request.ContentLength)
 		})
 	}
 	t.Run("native Gemini preserves safety settings", func(t *testing.T) {
@@ -267,7 +273,7 @@ func TestGeminiUpstreamAdaptiveOnlyEndpoint(t *testing.T) {
 func TestGeminiUpstreamResponseWriterInvalidSuccess(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	writer := NewGeminiChatResponseWriter(c.Writer, "gemini-fixture")
+	writer := NewGeminiChatResponseWriterForRequest(t.Context(), c.Writer, "gemini-fixture", nil)
 	writer.Header().Set("Content-Type", "application/json")
 	_, err := writer.Write([]byte(`{"unexpected":"not a completion"}`))
 	require.NoError(t, err)
@@ -293,5 +299,263 @@ func TestGeminiUpstreamResponsesContinuationCannotChangeOwner(t *testing.T) {
 		} else {
 			require.Equal(t, "unsupported_parameter", gjson.Get(rec.Body.String(), "error.code").String())
 		}
+	}
+}
+
+func TestGeminiChatUpstreamHTTP(t *testing.T) {
+	const chat = `{"model":"gemini-public","messages":[{"role":"developer","content":"policy"},{"role":"user","content":"weather"},{"role":"assistant","reasoning_content":"preserve","tool_calls":[{"id":"call_1","type":"function","function":{"name":"weather","arguments":"{}"},"extra_content":{"google":{"thought_signature":"original"}}}]},{"role":"tool","tool_call_id":"call_1","content":"clear"}],"tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],"tool_choice":"auto","parallel_tool_calls":false,"response_format":{"type":"json_object"},"vendor_extension":{"id":9007199254740993}`
+	for _, test := range []struct {
+		name   string
+		stream bool
+		status int
+	}{
+		{"buffered", false, 200}, {"stream", true, 200}, {"invalid", false, 400}, {"limited", true, 429}, {"overload", false, 503},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				attempts.Add(1)
+				payload, err := io.ReadAll(request.Body)
+				if err != nil || request.Method != http.MethodPost || request.URL.Path != "/tenant/v1/chat/completions" || request.Header.Get("Authorization") != "Bearer fixture-key" || request.Header.Get("x-goog-api-key") != "" || request.Header.Get("x-api-key") != "" {
+					t.Errorf("invalid upstream request: %s %s, read error %v", request.Method, request.URL.Path, err)
+				}
+				expected := strings.Replace(chat, "gemini-public", "gemini-upstream", 1)
+				if test.stream {
+					expected += `,"stream":true,"stream_options":{"include_usage":true,"include_obfuscation":false}`
+				}
+				if string(payload) != expected+"}" {
+					t.Errorf("unexpected Chat rewrite: %s", payload)
+				}
+				writer.Header().Set("x-request-id", "fixture-request")
+				if test.status != 200 {
+					writer.Header().Set("Content-Type", "application/json")
+					writer.WriteHeader(test.status)
+					_, _ = io.WriteString(writer, `{"error":{"message":"supplier rejected","type":"invalid_request_error"}}`)
+					return
+				}
+				const tool = `{"role":"assistant","tool_calls":[{"id":"call_2","index":0,"type":"function","function":{"name":"weather","arguments":"{}"},"extra_content":{"google":{"thought_signature":"reply"}}}]}`
+				const usage = `{"prompt_tokens":20,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":2},"total_tokens":25}`
+				if test.stream {
+					writer.Header().Set("Content-Type", "text/event-stream")
+					_, _ = fmt.Fprintf(writer, "data: {\"model\":\"gemini-upstream\",\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":\"tool_calls\"}]}\n\n", tool)
+					writer.(http.Flusher).Flush()
+					_, _ = fmt.Fprintf(writer, "data: {\"choices\":[],\"usage\":%s}\n\ndata: [DONE]\n\n", usage)
+					return
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(writer, `{"model":"gemini-upstream","choices":[{"index":0,"message":%s,"finish_reason":"tool_calls"}],"usage":%s}`, tool, usage)
+			}))
+			defer server.Close()
+			target, err := url.Parse(server.URL)
+			require.NoError(t, err)
+			upstream := &accountTestHTTPUpstream{target: target}
+			cfg := rawChatCompletionsTestConfig()
+			svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+			svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+			account := geminiBridgeAccount(APIProtocolChatCompletions)
+			account.Extra["openai_responses_supported"] = true
+			if test.status != 200 {
+				account.Credentials["api_protocol"] = APIProtocolAdaptive
+				account.Credentials["api_base_urls"] = map[string]any{APIProtocolChatCompletions: "https://supplier.example/tenant/v1", APIProtocolGemini: "https://native.example", APIProtocolResponses: "https://responses.example"}
+			}
+			body := chat
+			if test.stream {
+				body += `,"stream":true,"stream_options":{"include_usage":false,"include_obfuscation":false}`
+			}
+			body += "}"
+			rec := httptest.NewRecorder()
+			client, _ := gin.CreateTestContext(rec)
+			client.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+			client.Request.Header.Set("Authorization", "Bearer client-key")
+			client.Request.Header.Set("x-goog-api-key", "client-key")
+			result, err := svc.ForwardAsChatCompletions(context.Background(), client, account, []byte(body))
+			require.EqualValues(t, 1, attempts.Load())
+			require.Equal(t, "/v1/chat/completions", GetActualOpenAIUpstreamEndpoint(client))
+			if test.status != 200 {
+				require.Error(t, err)
+				require.Nil(t, result)
+				var failover *UpstreamFailoverError
+				if test.status == 400 {
+					require.False(t, errors.As(err, &failover))
+					require.Equal(t, test.status, rec.Code)
+				} else {
+					require.ErrorAs(t, err, &failover)
+					require.Equal(t, test.status, failover.StatusCode)
+					require.False(t, client.Writer.Written())
+				}
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "fixture-request", result.RequestID)
+			require.Equal(t, "gemini-public", result.Model)
+			require.Equal(t, "gemini-upstream", result.UpstreamModel)
+			require.Equal(t, 16, result.Usage.InputTokens)
+			require.Equal(t, 4, result.Usage.CacheReadInputTokens)
+			require.Equal(t, 5, result.Usage.OutputTokens)
+			require.Contains(t, rec.Body.String(), `"thought_signature":"reply"`)
+			require.Contains(t, rec.Body.String(), `"call_2"`)
+			require.Contains(t, rec.Body.String(), `"gemini-public"`)
+			require.NotContains(t, rec.Body.String(), "gemini-upstream")
+			require.Equal(t, test.stream, strings.Contains(rec.Body.String(), "[DONE]"))
+		})
+	}
+}
+
+func TestGeminiChatUpstreamMappedImageGuard(t *testing.T) {
+	for _, inbound := range []string{APIProtocolGemini, APIProtocolChatCompletions, APIProtocolResponses, APIProtocolAnthropic} {
+		t.Run(inbound, func(t *testing.T) {
+			upstream := &geminiBridgeUpstream{}
+			cfg := rawChatCompletionsTestConfig()
+			svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+			svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+			account := geminiBridgeAccount(APIProtocolChatCompletions)
+			account.Credentials["model_mapping"] = map[string]any{"alias": "gemini-3.1-flash-image"}
+			rec := httptest.NewRecorder()
+			client, _ := gin.CreateTestContext(rec)
+			client.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			withGeminiImageGateAPIKey(client, imageDisabledGroup())
+			var err error
+			googleStatus := ""
+			if inbound == APIProtocolGemini {
+				googleStatus = "INVALID_ARGUMENT"
+				_, err = svc.ForwardNative(context.Background(), client, account, "alias", "generateContent", false, []byte(`{"contents":[{"parts":[{"text":"image"}]}]}`))
+			} else {
+				_, err = svc.forwardGeminiCompatible(context.Background(), client, account, []byte(`{"model":"alias","messages":[{"role":"user","content":"image"}],"max_tokens":64}`), inbound)
+			}
+			require.Empty(t, upstream.requests)
+			require.Error(t, err)
+			requireGeminiImagePermissionError(t, rec, googleStatus)
+		})
+	}
+}
+
+func TestGeminiChatUpstreamUsagePresence(t *testing.T) {
+	for _, test := range []struct {
+		usage       string
+		unavailable bool
+	}{
+		{`null`, true}, {`{}`, true}, {`{"prompt_tokens":-1}`, true}, {`{"prompt_tokens":0,"completion_tokens":0}`, false},
+	} {
+		t.Run(test.usage, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			client, _ := gin.CreateTestContext(rec)
+			client.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			answer := `{"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":` + test.usage + `}`
+			upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(answer))}}
+			cfg := rawChatCompletionsTestConfig()
+			svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+			svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+			result, err := svc.ForwardAsChatCompletions(context.Background(), client, geminiBridgeAccount(APIProtocolChatCompletions), []byte(`{"model":"gemini-public","messages":[{"role":"user","content":"hello"}]}`))
+			require.NoError(t, err)
+			require.Len(t, upstream.requests, 1)
+			require.Equal(t, test.unavailable, result.UsageUnavailable)
+		})
+	}
+}
+
+func TestGeminiChatUpstreamResponsesShape(t *testing.T) {
+	for _, protocol := range []string{APIProtocolChatCompletions, APIProtocolAdaptive} {
+		for _, state := range []string{"", `,"previous_response_id":"resp_old"`, `,"conversation":"conv_old"`} {
+			t.Run(protocol+state, func(t *testing.T) {
+				upstream := &geminiBridgeUpstream{}
+				cfg := rawChatCompletionsTestConfig()
+				svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+				svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+				account := geminiBridgeAccount(protocol)
+				account.Credentials["api_base_urls"] = map[string]any{APIProtocolChatCompletions: "https://chat.example"}
+				rec := httptest.NewRecorder()
+				client, _ := gin.CreateTestContext(rec)
+				body := `{"model":"gemini-public","input":"turn"` + state + `}`
+				client.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+				_, err := svc.ForwardAsChatCompletions(context.Background(), client, account, []byte(body))
+				if state != "" {
+					require.Error(t, err)
+					require.Equal(t, http.StatusBadRequest, rec.Code)
+					require.Empty(t, upstream.requests)
+					return
+				}
+				require.NoError(t, err)
+				require.Len(t, upstream.requests, 1)
+				require.Equal(t, "turn", gjson.GetBytes(upstream.lastBody, "messages.0.content").String())
+				require.False(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
+			})
+		}
+	}
+}
+
+func TestGeminiChatUpstreamNativeOptions(t *testing.T) {
+	const contents = `"contents":[{"parts":[{"text":"hello"}]}]`
+	for _, test := range []struct {
+		name, action, body string
+		status             int
+	}{
+		{"mapped", "generateContent", `{` + contents + `,"generationConfig":{"seed":7,"presencePenalty":0.4,"frequency_penalty":0.5,"thinkingConfig":{"thinkingLevel":"HIGH"}}}`, 200},
+		{"mixed casing", "generateContent", `{` + contents + `,"generation_config":{"responseModalities":["IMAGE"]}}`, 400},
+		{"numeric text", "generateContent", `{` + contents + `,"generationConfig":{"responseModalities":[1]}}`, 200},
+		{"unsupported topK", "generateContent", `{` + contents + `,"generationConfig":{"topK":5}}`, 400},
+		{"token budget", "generateContent", `{` + contents + `,"generation_config":{"thinking_config":{"thinking_budget":1024}}}`, 400},
+		{"wrapped count", "countTokens", `{"generateContentRequest":{` + contents + `,"safetySettings":[{"category":"x"}]}}`, 200},
+		{"snake case count", "countTokens", `{"generate_content_request":{` + contents + `,"safety_settings":[{"category":"x"}]}}`, 200},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			upstream := &geminiBridgeUpstream{}
+			cfg := rawChatCompletionsTestConfig()
+			svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+			svc.upstreamBridge = &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+			rec := httptest.NewRecorder()
+			client, _ := gin.CreateTestContext(rec)
+			client.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-public:"+test.action, strings.NewReader(test.body))
+			result, err := svc.ForwardNative(context.Background(), client, geminiBridgeAccount(APIProtocolChatCompletions), "gemini-public", test.action, false, []byte(test.body))
+			require.Equal(t, test.status, rec.Code, rec.Body.String())
+			if test.status == 400 {
+				require.Error(t, err)
+				require.Empty(t, upstream.requests)
+				return
+			}
+			require.NoError(t, err)
+			if test.action == "countTokens" {
+				require.Empty(t, upstream.requests)
+				require.True(t, result.UsageUnavailable)
+				require.EqualValues(t, 5, gjson.Get(rec.Body.String(), "totalBillableCharacters").Int())
+				return
+			}
+			require.Len(t, upstream.requests, 1)
+			if test.name == "mapped" {
+				require.EqualValues(t, 7, gjson.GetBytes(upstream.lastBody, "seed").Int())
+				require.Equal(t, 0.4, gjson.GetBytes(upstream.lastBody, "presence_penalty").Float())
+				require.Equal(t, 0.5, gjson.GetBytes(upstream.lastBody, "frequency_penalty").Float())
+				require.Equal(t, "high", gjson.GetBytes(upstream.lastBody, "reasoning_effort").String())
+				require.NotNil(t, result.ReasoningEffort)
+				require.Equal(t, "high", *result.ReasoningEffort)
+			}
+		})
+	}
+}
+
+func TestGeminiChatUpstreamFailoverPin(t *testing.T) {
+	chat := geminiBridgeAccount(APIProtocolChatCompletions)
+	native := geminiBridgeAccount("")
+	adaptive := geminiBridgeAccount(APIProtocolAdaptive)
+	adaptive.Credentials["api_base_urls"] = map[string]any{
+		APIProtocolGemini: "https://native.example", APIProtocolChatCompletions: "https://chat.example", APIProtocolResponses: "https://responses.example",
+	}
+	for _, test := range []struct {
+		inbound, body string
+		matchesChat   bool
+	}{
+		{APIProtocolChatCompletions, `{"messages":[]}`, true},
+		{APIProtocolChatCompletions, `{"input":"turn"}`, false},
+		{APIProtocolGemini, "", false},
+		{APIProtocolAnthropic, "", true},
+		{APIProtocolResponses, "", false},
+	} {
+		ctx := WithGeminiFailoverProtocol(t.Context(), chat, test.inbound, []byte(test.body))
+		require.True(t, geminiFailoverProtocolAllowed(ctx, chat))
+		require.False(t, geminiFailoverProtocolAllowed(ctx, native))
+		require.Equal(t, test.matchesChat, geminiFailoverProtocolAllowed(ctx, adaptive))
+		require.True(t, geminiFailoverProtocolAllowed(t.Context(), native))
+		nativeCtx := WithGeminiFailoverProtocol(t.Context(), native, test.inbound, []byte(test.body))
+		require.Same(t, t.Context(), nativeCtx)
+		require.Same(t, t.Context(), WithGeminiFailoverProtocol(t.Context(), geminiBridgeAccount(APIProtocolResponses), test.inbound, []byte(test.body)))
 	}
 }

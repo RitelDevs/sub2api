@@ -136,6 +136,22 @@ describe('AccountTestModal', () => {
     expect(wrapper.find('[data-testid="upstream-evidence"]').exists()).toBe(false)
   })
 
+  it('loads Gemini aliases and probes the saved account without supplying credentials or overriding its protocol', async () => {
+    const account = { ...buildAccount(), platform: 'gemini', type: 'apikey', credentials: { api_protocol: 'chat_completions' } }
+    getAvailableModelsMock.mockResolvedValue([{ id: 'public-gemini', display_name: 'Public Gemini' }])
+    const wrapper = mount(AccountTestModal, {
+      props: { show: false, account },
+      global: { stubs: { BaseDialog: BaseDialogStub, Select: SelectStub, TextArea: TextAreaStub, Icon: true } }
+    })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(getAvailableModelsMock).toHaveBeenCalledWith(account.id)
+    await (wrapper.vm as any).startTest()
+    const [url, init] = vi.mocked(global.fetch).mock.calls[0]
+    expect(String(url)).toContain(`/admin/accounts/${account.id}/test`)
+    expect(JSON.parse(String(init?.body))).toEqual({ model_id: 'public-gemini', mode: 'default', prompt: '' })
+  })
+
   it('posts compact mode for OpenAI compact probe', async () => {
     const wrapper = mount(AccountTestModal, {
       props: {

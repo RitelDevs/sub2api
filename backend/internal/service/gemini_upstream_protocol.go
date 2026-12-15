@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -33,6 +34,41 @@ func (a *Account) GeminiUpstreamProtocol() string {
 
 func (a *Account) UsesGeminiUpstreamBridge() bool {
 	return a != nil && a.Platform == PlatformGemini && a.Type == AccountTypeAPIKey && a.GeminiUpstreamProtocol() != APIProtocolGemini
+}
+
+func (a *Account) BridgesGeminiNativeRequests() bool {
+	return a.UsesGeminiUpstreamBridge() && a.resolveGeminiUpstreamProtocol(APIProtocolGemini) != APIProtocolGemini
+}
+
+type geminiFailoverKey struct{}
+
+type geminiFailoverRoute struct {
+	inbound        string
+	responsesShape bool
+}
+
+func (route geminiFailoverRoute) resolve(account *Account) string {
+	protocol := account.resolveGeminiUpstreamProtocol(route.inbound)
+	if route.responsesShape && protocol != APIProtocolGemini {
+		return account.resolveGeminiUpstreamProtocol(APIProtocolResponses)
+	}
+	return protocol
+}
+
+func WithGeminiFailoverProtocol(ctx context.Context, account *Account, inbound string, body []byte) context.Context {
+	if !account.UsesGeminiUpstreamBridge() || ctx.Value(geminiFailoverKey{}) != nil {
+		return ctx
+	}
+	route := geminiFailoverRoute{inbound: inbound, responsesShape: inbound == APIProtocolChatCompletions && chatUsesResponsesShape(body)}
+	if route.resolve(account) != APIProtocolChatCompletions {
+		return ctx
+	}
+	return context.WithValue(ctx, geminiFailoverKey{}, route)
+}
+
+func geminiFailoverProtocolAllowed(ctx context.Context, account *Account) bool {
+	route, pinned := ctx.Value(geminiFailoverKey{}).(geminiFailoverRoute)
+	return !pinned || route.resolve(account) == APIProtocolChatCompletions
 }
 
 func ValidateGeminiUpstreamProtocol(platform, accountType string, credentials map[string]any) error {
@@ -151,8 +187,28 @@ func (s *GeminiMessagesCompatService) forwardGeminiCompatible(ctx context.Contex
 		}
 	}
 
-	if inbound == APIProtocolResponses && (gjson.GetBytes(body, "previous_response_id").String() != "" || gjson.GetBytes(body, "conversation").Exists()) {
-		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "unsupported_parameter", "previous_response_id", "Gemini compatible upstreams require full conversation history; previous_response_id and conversation are not supported")
+	model := gjson.GetBytes(body, "model").String()
+	if geminiImageGenerationDenied(c, nil, model, account.GetMappedModel(model)) {
+		message := ImageGenerationPermissionMessage()
+		switch inbound {
+		case APIProtocolAnthropic:
+			return nil, s.writeClaudeError(c, http.StatusBadRequest, "invalid_request_error", message)
+		case APIProtocolResponses:
+			return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "", "", message)
+		default:
+			return nil, s.writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", message)
+		}
+	}
+	if inbound == APIProtocolResponses || (inbound == APIProtocolChatCompletions && chatUsesResponsesShape(body)) {
+		param := ""
+		if gjson.GetBytes(body, "previous_response_id").String() != "" {
+			param = "previous_response_id"
+		} else if gjson.GetBytes(body, "conversation").Exists() {
+			param = "conversation"
+		}
+		if param != "" {
+			return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "unsupported_parameter", param, "Gemini compatible upstreams require full conversation history; previous_response_id and conversation are not supported")
+		}
 	}
 	if s.upstreamBridge == nil {
 		return nil, fmt.Errorf("gemini upstream protocol bridge is not configured")
@@ -176,7 +232,7 @@ func (s *GeminiMessagesCompatService) forwardGeminiCompatible(ctx context.Contex
 		adapted.Usage.InputTokens = max(0, result.Usage.InputTokens-result.Usage.CacheReadInputTokens-result.Usage.CacheCreationInputTokens)
 		adapted.Usage.CacheCreation5mTokens = result.Usage.CacheCreation5mTokens
 		adapted.Usage.CacheCreation1hTokens = result.Usage.CacheCreation1hTokens
-		adapted.UsageUnavailable = result.UsageUnavailable || result.SLAExcluded
+		adapted.UsageUnavailable = result.UsageUnavailable || result.SLAExcluded || (err != nil && !result.ObservedUsageOnError)
 	}
 	return adapted, err
 }
@@ -191,12 +247,25 @@ func (s *GeminiMessagesCompatService) forwardGeminiNativeViaCompatible(ctx conte
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
-	if account.resolveGeminiUpstreamProtocol(APIProtocolGemini) == APIProtocolGemini {
+	protocol := account.resolveGeminiUpstreamProtocol(APIProtocolGemini)
+	if protocol == APIProtocolGemini {
 		return s.ForwardNative(ctx, c, account.geminiNativeTransportView(), model, action, stream, body)
 	}
-	// safetySettings has no equivalent on compatible upstreams; drop it
-	// instead of rejecting, since clients that mimic the official API send
-	// it by default and the upstream applies its own safety policy.
+	originalBody := body
+	if action == "countTokens" {
+		for _, field := range []string{"generateContentRequest", "generate_content_request"} {
+			if nested := gjson.GetBytes(body, field); nested.Exists() {
+				if !nested.IsObject() || gjson.GetBytes(body, "contents").Exists() || !gjson.ValidBytes(body) {
+					return nil, s.writeGoogleError(c, http.StatusBadRequest, "Provide either contents or generateContentRequest")
+				}
+				body = []byte(nested.Raw)
+				break
+			}
+		}
+	}
+	if action != "countTokens" && geminiImageGenerationDenied(c, body, model, account.GetMappedModel(model)) {
+		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
+	}
 	for _, key := range []string{"safetySettings", "safety_settings"} {
 		if stripped, err := sjson.DeleteBytes(body, key); err == nil {
 			body = stripped
@@ -240,14 +309,18 @@ func (s *GeminiMessagesCompatService) forwardGeminiNativeViaCompatible(ctx conte
 			}
 		}
 	}
-	for _, key := range []string{"generationConfig.responseModalities", "generation_config.response_modalities"} {
+	for _, key := range []string{"generationConfig.responseModalities", "generation_config.response_modalities", "generationConfig.response_modalities", "generation_config.responseModalities"} {
 		for _, modality := range gjson.GetBytes(body, key).Array() {
-			if !strings.EqualFold(modality.String(), "TEXT") {
+			if !strings.EqualFold(modality.String(), "TEXT") && !(modality.Type == gjson.Number && modality.Num == 1) {
 				return nil, s.writeGoogleError(c, http.StatusBadRequest, "Generated image/audio output requires a Gemini native upstream")
 			}
 		}
 	}
-	chatBody, err := apicompat.GeminiGenerateContentToChatCompletions(model, body, stream)
+	convert := apicompat.GeminiGenerateContentToChatCompletions
+	if protocol == APIProtocolChatCompletions && action != "countTokens" {
+		convert = apicompat.GeminiGenerateContentToUpstreamChat
+	}
+	chatBody, err := convert(model, body, stream)
 	if err != nil {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, err.Error())
 	}
@@ -256,13 +329,23 @@ func (s *GeminiMessagesCompatService) forwardGeminiNativeViaCompatible(ctx conte
 		c.JSON(http.StatusOK, gin.H{"totalTokens": tokens, "totalBillableCharacters": characters})
 		return &ForwardResult{Model: model, UsageUnavailable: true}, nil
 	}
-	writer := NewGeminiChatResponseWriter(c.Writer, model)
-	previousWriter := c.Writer
+	maxLineSize := 0
+	if s.cfg != nil {
+		maxLineSize = s.cfg.Gateway.MaxLineSize
+	}
+	writer := NewGeminiChatResponseWriterForRequest(c.Request.Context(), c.Writer, model, chatBody, int(SSEFrameLimit(maxLineSize)))
+	previousWriter, previousRequest := c.Writer, c.Request
 	c.Writer = writer
+	c.Request = c.Request.WithContext(requesttiming.WithOuterDelivery(c.Request.Context()))
 	requestmodel.ResetRequestBody(c.Request, chatBody)
-	defer func() { c.Writer = previousWriter; requestmodel.ResetRequestBody(c.Request, body) }()
-	result, err := s.forwardGeminiCompatible(ctx, c, account, chatBody, APIProtocolChatCompletions)
-	writer.Finish()
+	defer func() {
+		c.Writer, c.Request = previousWriter, previousRequest
+		requestmodel.ResetRequestBody(c.Request, originalBody)
+	}()
+	result, err := s.forwardGeminiCompatible(requesttiming.WithOuterDelivery(ctx), c, account, chatBody, APIProtocolChatCompletions)
+	if err == nil || writer.Written() {
+		writer.Finish()
+	}
 	if err == nil {
 		err = writer.Err()
 	}

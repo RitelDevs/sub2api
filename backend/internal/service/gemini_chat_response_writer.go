@@ -2,18 +2,20 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/googleapi"
-	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
+	"io"
 	"net/http"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/googleapi"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
+	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 type GeminiChatResponseWriter struct {
-	conversionErr error
 	gin.ResponseWriter
 	model      string
 	status     int
@@ -23,13 +25,23 @@ type GeminiChatResponseWriter struct {
 	committed  bool
 	finished   bool
 	translator *apicompat.GeminiSSETranslator
+	ctx        context.Context
+	expected   int
+	wantStream bool
+	err        error
 }
 
-func NewGeminiChatResponseWriter(base gin.ResponseWriter, model string) *GeminiChatResponseWriter {
+func NewGeminiChatResponseWriterForRequest(ctx context.Context, base gin.ResponseWriter, model string, chatBody []byte, maxFrameBytes ...int) *GeminiChatResponseWriter {
+	translator := apicompat.NewGeminiSSETranslator(model, maxFrameBytes...)
+	expected := max(1, int(gjson.GetBytes(chatBody, "n").Int()))
+	translator.ExpectCandidates(expected)
 	return &GeminiChatResponseWriter{
 		ResponseWriter: base,
 		model:          model,
-		translator:     apicompat.NewGeminiSSETranslator(model),
+		translator:     translator,
+		ctx:            ctx,
+		expected:       expected,
+		wantStream:     gjson.GetBytes(chatBody, "stream").Bool(),
 	}
 }
 
@@ -51,26 +63,31 @@ func (w *GeminiChatResponseWriter) Size() int {
 }
 
 func (w *GeminiChatResponseWriter) Written() bool {
+	if w.streaming {
+		return w.committed || w.ResponseWriter.Written()
+	}
 	return w.sawWrite || w.committed || w.ResponseWriter.Written()
 }
 
 func (w *GeminiChatResponseWriter) WriteHeader(code int) {
-	if code > 0 {
+	if code > 0 && !w.committed {
 		w.status = code
 	}
 }
 
-func (w *GeminiChatResponseWriter) WriteHeaderNow() {
-	if w.streaming {
-		w.commitStreamHeader()
-	}
-}
+func (w *GeminiChatResponseWriter) WriteHeaderNow() {}
 
 func (w *GeminiChatResponseWriter) WriteString(s string) (int, error) {
 	return w.Write([]byte(s))
 }
 
 func (w *GeminiChatResponseWriter) Write(p []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	if w.finished {
+		return 0, io.ErrClosedPipe
+	}
 	if len(p) == 0 {
 		return 0, nil
 	}
@@ -78,21 +95,8 @@ func (w *GeminiChatResponseWriter) Write(p []byte) (int, error) {
 		w.streaming = true
 	}
 	if w.streaming {
-		w.commitStreamHeader()
-		converted := w.translator.Push(p)
-		if len(converted) == 0 {
-			w.sawWrite = true
-			return len(p), nil
-		}
-		_, err := w.ResponseWriter.Write(converted)
-		w.sawWrite = true
-		if err != nil {
-			return 0, err
-		}
-		if bytes.HasPrefix(converted, []byte(":")) || bytes.Contains(converted, []byte("\n:")) {
-			w.ResponseWriter.Flush()
-		}
-		return len(p), nil
+		w.convert(p, false)
+		return len(p), w.err
 	}
 	_, _ = w.buf.Write(p)
 	w.sawWrite = true
@@ -100,9 +104,79 @@ func (w *GeminiChatResponseWriter) Write(p []byte) (int, error) {
 }
 
 func (w *GeminiChatResponseWriter) Flush() {
-	if w.streaming && w.committed {
-		w.ResponseWriter.Flush()
+	_ = w.FlushError()
+}
+
+func (w *GeminiChatResponseWriter) FlushError() error {
+	if w.err == nil && w.streaming && w.committed {
+		w.err = FlushGatewayResponse(w.ResponseWriter)
+		if w.err != nil {
+			requesttiming.Mark(w.ctx, "downstream_flush_failed")
+		}
 	}
+	return w.err
+}
+
+func (w *GeminiChatResponseWriter) deliver(data []byte, stream bool) {
+	written, err := w.ResponseWriter.Write(data)
+	if written != len(data) && err == nil {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		w.err = err
+		requesttiming.Mark(w.ctx, "downstream_write_failed")
+		return
+	}
+	if stream {
+		requesttiming.DeliveredSSE(w.ctx, data)
+	} else {
+		requesttiming.Delivered(w.ctx, data)
+	}
+}
+
+func (w *GeminiChatResponseWriter) convert(data []byte, eof bool) {
+	if err := w.ctx.Err(); err != nil {
+		w.err = err
+		return
+	}
+	out, conversionErr := w.translator.Convert(data, eof)
+	if len(out) > 0 {
+		w.commitStreamHeader()
+		w.deliver(out, true)
+		if bytes.HasPrefix(out, []byte(":")) || bytes.Contains(out, []byte("\n:")) {
+			_ = w.FlushError()
+		}
+	}
+	if w.err != nil || conversionErr == nil {
+		return
+	}
+	body := googleErrorBody(http.StatusBadGateway, "Invalid upstream response stream")
+	if w.committed || w.ResponseWriter.Written() {
+		frame := append([]byte("data: "), body...)
+		frame = append(frame, '\n', '\n')
+		w.deliver(frame, true)
+		_ = w.FlushError()
+	} else {
+		w.status = http.StatusBadGateway
+		w.committed = true
+		w.Header().Del("Content-Length")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.ResponseWriter.WriteHeader(w.status)
+		w.deliver(body, false)
+	}
+	if w.err == nil {
+		w.err = conversionErr
+	}
+}
+
+func (w *GeminiChatResponseWriter) FinalizeGatewayStream() error {
+	if !w.finished && w.err == nil {
+		w.streaming = true
+		w.finished = true
+		w.convert(nil, true)
+		_ = w.FlushError()
+	}
+	return w.err
 }
 
 func (w *GeminiChatResponseWriter) commitStreamHeader() {
@@ -121,48 +195,52 @@ func (w *GeminiChatResponseWriter) Finish() {
 	if w == nil || w.finished {
 		return
 	}
-	w.finished = true
-	if w.streaming {
-		if extra := w.translator.Flush(); len(extra) > 0 {
-			w.commitStreamHeader()
-			_, _ = w.ResponseWriter.Write(extra)
-		}
-		if w.committed {
-			w.ResponseWriter.Flush()
-		}
+	if w.streaming || (!w.sawWrite && w.wantStream && w.Status() < 400) {
+		_ = w.FinalizeGatewayStream()
 		return
 	}
-	if !w.sawWrite {
-		if w.status != 0 {
-			w.ResponseWriter.WriteHeader(w.status)
-		}
-		return
+	_ = w.FinalizeGatewayBuffered()
+}
+
+func (w *GeminiChatResponseWriter) FinalizeGatewayBuffered() error {
+	if w.finished {
+		return w.err
+	}
+	w.finished = true
+	if w.err = w.ctx.Err(); w.err != nil {
+		return w.err
+	}
+	if !w.sawWrite && w.status >= 400 {
+		w.ResponseWriter.WriteHeader(w.status)
+		return nil
 	}
 	status := w.Status()
 	body := w.buf.Bytes()
 	header := w.Header()
 	header.Del("Content-Length")
-	out, status := geminiBodyFromChatResponse(status, body, w.model)
-	if status >= 400 && w.Status() < 400 {
-		w.conversionErr = errors.New("gemini upstream response conversion failed")
-	}
+	out, status, conversionErr := geminiBodyFromChatResponse(status, body, w.model, w.expected)
+	w.status = status
 	header.Set("Content-Type", "application/json; charset=utf-8")
 	w.ResponseWriter.WriteHeader(status)
-	_, _ = w.ResponseWriter.Write(out)
+	w.deliver(out, false)
+	if w.err == nil {
+		w.err = conversionErr
+	}
+	return w.err
 }
 
-func geminiBodyFromChatResponse(status int, body []byte, model string) ([]byte, int) {
-	if status >= 400 || gjson.GetBytes(body, "error").Exists() && !gjson.GetBytes(body, "choices").Exists() {
-		if status < 400 {
-			status = http.StatusBadGateway
-		}
-		return googleErrorBody(status, openAIErrorMessage(body)), status
+func geminiBodyFromChatResponse(status int, body []byte, model string, expected int) ([]byte, int, error) {
+	if status >= 400 {
+		return googleErrorBody(status, openAIErrorMessage(body)), status, nil
 	}
-	converted, err := apicompat.ChatCompletionsJSONToGemini(body, model)
+	if gjson.GetBytes(body, "error").IsObject() {
+		return googleErrorBody(http.StatusBadGateway, openAIErrorMessage(body)), http.StatusBadGateway, apicompat.ErrGeminiResponseConversion
+	}
+	converted, err := apicompat.ChatCompletionsJSONToGemini(body, model, expected)
 	if err != nil {
-		return googleErrorBody(http.StatusBadGateway, "Failed to convert upstream response"), http.StatusBadGateway
+		return googleErrorBody(http.StatusBadGateway, "Failed to convert upstream response"), http.StatusBadGateway, err
 	}
-	return converted, status
+	return converted, status, nil
 }
 
 func openAIErrorMessage(body []byte) string {
@@ -196,4 +274,4 @@ func googleErrorBody(status int, message string) []byte {
 	return encoded
 }
 
-func (w *GeminiChatResponseWriter) Err() error { return w.conversionErr }
+func (w *GeminiChatResponseWriter) Err() error { return w.err }

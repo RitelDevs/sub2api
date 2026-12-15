@@ -274,6 +274,10 @@ func (s *GeminiMessagesCompatService) ForwardListModelsWithQuery(ctx context.Con
 	if failure != nil {
 		return failure, nil
 	}
+	return geminiCatalogListResult(modelIDs)
+}
+
+func geminiCatalogListResult(modelIDs []string) (*UpstreamHTTPResult, error) {
 	models := make([]gemini.Model, 0, len(modelIDs))
 	for _, modelID := range modelIDs {
 		models = append(models, gemini.FallbackModel(modelID))
@@ -312,15 +316,62 @@ func (s *GeminiMessagesCompatService) ForwardGetModel(ctx context.Context, accou
 	if failure != nil {
 		return failure, nil
 	}
+	return geminiCatalogDetailResult(modelIDs, model)
+}
+
+func geminiCatalogDetailResult(modelIDs []string, model string) (*UpstreamHTTPResult, error) {
 	if slices.Contains(modelIDs, model) {
 		return geminiModelsJSONResult(http.StatusOK, gemini.FallbackModel(model))
 	}
-	return geminiModelsJSONResult(http.StatusNotFound, map[string]any{
-		"error": map[string]any{
-			"code":    http.StatusNotFound,
-			"message": fmt.Sprintf("models/%s is not found", model),
-			"status":  googleapi.HTTPStatusToGoogleStatus(http.StatusNotFound),
-		},
+	return geminiCatalogError(http.StatusNotFound, fmt.Sprintf("models/%s is not found", model))
+}
+
+func (s *GeminiMessagesCompatService) forwardGeminiBridgeCatalog(ctx context.Context, account *Account, suffix string, query url.Values) (*UpstreamHTTPResult, error) {
+	builder := AccountTestService{cfg: s.cfg}
+	req, err := builder.buildUpstreamModelsRequest(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	if !account.BridgesGeminiNativeRequests() {
+		req.URL.Path += suffix
+		req.URL.RawQuery = query.Encode()
+		return s.doGeminiModelsGET(req, account)
+	}
+	if query.Get("pageToken") != "" {
+		return geminiCatalogError(http.StatusBadRequest, "This model catalog does not expose Gemini page tokens")
+	}
+	res, err := s.doGeminiModelsGET(req, account)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= http.StatusBadRequest {
+		return geminiCatalogError(res.StatusCode, "Upstream model catalog request failed")
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, errors.New("unexpected upstream model catalog status")
+	}
+	if upstreamModelCatalogHasMore(res.Body) {
+		return nil, errors.New("incomplete upstream model catalog")
+	}
+	ids, err := extractUpstreamModelIDs(res.Body)
+	if err != nil {
+		return nil, errors.New("invalid upstream model catalog")
+	}
+	if len(ids) == 0 {
+		entries, err := extractUpstreamModelRawEntries(res.Body)
+		if err != nil || entries == nil || len(entries) != 0 {
+			return nil, errors.New("unrecognized upstream model catalog")
+		}
+	}
+	if suffix != "" {
+		return geminiCatalogDetailResult(ids, strings.TrimPrefix(suffix, "/"))
+	}
+	return geminiCatalogListResult(ids)
+}
+
+func geminiCatalogError(status int, message string) (*UpstreamHTTPResult, error) {
+	return geminiModelsJSONResult(status, map[string]any{
+		"error": map[string]any{"code": status, "message": message, "status": googleapi.HTTPStatusToGoogleStatus(status)},
 	})
 }
 
@@ -331,6 +382,9 @@ func (s *GeminiMessagesCompatService) forwardGeminiModelsGET(ctx context.Context
 	sanitizedPath, ok := sanitizedUpstreamPathSuffix(path)
 	if !ok || sanitizedPath == "" {
 		return nil, errors.New("invalid path")
+	}
+	if account.UsesGeminiUpstreamBridge() {
+		return s.forwardGeminiBridgeCatalog(ctx, account, strings.TrimPrefix(sanitizedPath, "/v1beta/models"), query)
 	}
 
 	baseURL := account.GetGeminiBaseURL(geminicli.AIStudioBaseURL)

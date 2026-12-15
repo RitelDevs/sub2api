@@ -501,8 +501,8 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		}
 		view.Credentials["api_protocol"] = protocol
 		view.Credentials["base_url"] = account.geminiProtocolBaseURL(protocol)
-		if modelID == "" {
-			modelID = "gemini-2.5-flash"
+		if strings.TrimSpace(modelID) == "" {
+			modelID = geminiDefaultTestModel(account)
 		}
 		switch protocol {
 		case APIProtocolGemini:

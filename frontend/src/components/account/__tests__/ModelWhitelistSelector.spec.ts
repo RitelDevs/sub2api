@@ -519,6 +519,22 @@ describe('ModelWhitelistSelector', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[['x-preview-f-free']]])
   })
 
+  it.each([
+    [{ api_protocol: 'gemini' }, { api_protocol: 'chat_completions' }],
+    [{ api_protocol: 'adaptive', api_base_urls: { chat_completions: 'https://old.example' } }, { api_protocol: 'adaptive', api_base_urls: { chat_completions: 'https://new.example' } }]
+  ])('ignores a Gemini catalog returned after switching protocol or endpoint', async (before, after) => {
+    const pending = deferred<{ models: string[]; discovery_source: string }>()
+    syncUpstreamModelsPreview.mockReturnValueOnce(pending.promise)
+    const credentials = { platform: 'gemini', type: 'apikey', api_key: 'test-key' }
+    const wrapper = mountSelector({ platform: 'gemini', syncCredentials: { ...credentials, ...before } })
+    await syncButton(wrapper).trigger('click')
+    await wrapper.setProps({ syncCredentials: { ...credentials, ...after } })
+    pending.resolve({ discovery_source: 'upstream', models: ['old-model'] })
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('upstream-synced')).toBeUndefined()
+  })
+
   it('shows structured API errors and retries with the latest unsaved credentials', async () => {
     syncUpstreamModelsPreview.mockRejectedValueOnce({
       status: 502,

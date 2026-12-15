@@ -471,6 +471,9 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		Stream:                        false,
 		Duration:                      requesttiming.Now(c.Request.Context()).Sub(startTime),
 	}
+	if account.UsesGeminiUpstreamBridge() {
+		result.UsageUnavailable = !rawChatUsageReported(gjson.GetBytes(respBody, "usage"))
+	}
 	if observationWriteErr != nil {
 		result.streamReadIncomplete = true
 		result.ClientDisconnect = !errors.Is(observationWriteErr, apicompat.ErrGeminiResponseConversion)

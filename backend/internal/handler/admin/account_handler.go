@@ -3570,6 +3570,8 @@ func (h *AccountHandler) SyncUpstreamModelsPreview(c *gin.Context) {
 		Type         string            `json:"type" binding:"required"`
 		BaseURL      string            `json:"base_url"`
 		APIKey       string            `json:"api_key"`
+		APIProtocol  string            `json:"api_protocol"`
+		APIBaseURLs  map[string]any    `json:"api_base_urls"`
 		AccountID    *int64            `json:"account_id" binding:"omitempty,gt=0"`
 		ProxyID      *int64            `json:"proxy_id" binding:"omitempty,gte=0"`
 		ModelMapping map[string]string `json:"model_mapping"`
@@ -3613,6 +3615,14 @@ func (h *AccountHandler) SyncUpstreamModelsPreview(c *gin.Context) {
 			"base_url":      req.BaseURL,
 			"model_mapping": modelMapping,
 		},
+	}
+	if tempAccount.Platform == service.PlatformGemini {
+		tempAccount.Credentials["api_protocol"] = req.APIProtocol
+		tempAccount.Credentials["api_base_urls"] = req.APIBaseURLs
+		if err := service.ValidateGeminiUpstreamProtocol(tempAccount.Platform, tempAccount.Type, tempAccount.Credentials); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
 	}
 
 	if h.accountTestService == nil {

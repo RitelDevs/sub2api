@@ -543,6 +543,23 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				forwardBody = cappedBody
 			}
 		}
+		attemptCtx := requestCtx
+		if isPoolRequest {
+			attemptCtx = compositePoolAttemptContext(attemptCtx, account)
+		}
+		if err := h.checkGeminiBridgePricing(attemptCtx, c, apiKey, account, billingChannelMapping, reqModel, forwardBody, pricingAt); err != nil {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			h.gatewayService.ReleaseAccountSession(context.Background(), account, selectionSessionHash)
+			if streamStarted {
+				service.MarkOpsStreamError(c, "model_pricing_unavailable", "Model pricing is unavailable", http.StatusServiceUnavailable)
+				writeResponsesFailedSSE(c, "model_pricing_unavailable", "", "Model pricing is unavailable")
+			} else {
+				h.responsesErrorResponse(c, http.StatusServiceUnavailable, "model_pricing_unavailable", "Model pricing is unavailable")
+			}
+			return
+		}
 		var result *service.ForwardResult
 		// 池委派 OpenAI 网关链时的原始结果：按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
 		var delegatedResult *service.OpenAIForwardResult
@@ -567,13 +584,6 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			}
 			defer probeResponse.close()
 			c.Writer = probeResponse
-		}
-		// 池请求的 attempt 局部 ctx 携带选中平台（不写回 requestCtx，否则下一轮
-		// 选号会被 resolved 平台截断池语义）：forward 内的渠道定价作用域与计费
-		// QuotaPlatform 跟随实际平台，对齐 Messages 池 attempt 语义。
-		attemptCtx := requestCtx
-		if isPoolRequest {
-			attemptCtx = compositePoolAttemptContext(attemptCtx, account)
 		}
 		if shouldUseAntigravityCompat(account) {
 			if h.antigravityGatewayService == nil {
@@ -725,6 +735,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				action := fs.HandleFailoverError(requestCtx, h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch action {
 				case FailoverContinue:
+					if groupPlatform == service.PlatformGemini {
+						requestCtx = service.WithGeminiFailoverProtocol(requestCtx, account, service.APIProtocolResponses, nil)
+						c.Request = c.Request.WithContext(requestCtx)
+					}
 					continue
 				case FailoverExhausted:
 					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, streamStarted)

@@ -3906,6 +3906,75 @@ describe('EditAccountModal gemini explicit cache upstream switch', () => {
     expect(wrapper.find('[data-testid="explicit-cache-upstream-section"]').exists()).toBe(false)
   })
 
+  it('round-trips a Gemini Chat account without changing its model mapping or resending a saved key', async () => {
+    const account = buildGeminiApiKeyAccount({ api_protocol: ' chat_completions ', base_url: 'https://relay.example/v1', model_mapping: { public: 'gemini-upstream' } })
+    delete account.credentials.api_key
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    expect((wrapper.get('#gemini-upstream-protocol-select').element as HTMLSelectElement).value).toBe('chat_completions')
+    expect(wrapper.find('[data-testid="explicit-cache-upstream-section"]').exists()).toBe(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials).toMatchObject({ api_protocol: 'chat_completions', base_url: 'https://relay.example/v1', model_mapping: { public: 'gemini-upstream' } })
+    expect(credentials).not.toHaveProperty('api_key')
+  })
+
+  it('never defaults a saved adaptive supplier key to Google when switching back to native Gemini', async () => {
+    const account = buildGeminiApiKeyAccount({ api_protocol: 'adaptive', api_base_urls: { chat_completions: 'https://relay.example' } })
+    delete account.credentials.api_key
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.get('#gemini-upstream-protocol-select').setValue('gemini')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('admin.accounts.upstream.pleaseEnterBaseUrl')
+    await wrapper.get('input[placeholder="https://generativelanguage.googleapis.com"]').setValue('https://relay.example/native')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials).toMatchObject({ api_protocol: 'gemini', base_url: 'https://relay.example/native' })
+    expect(credentials).not.toHaveProperty('api_key')
+  })
+
+  it.each(['gemini', 'chat_completions'])('still allows the official Gemini default for native keys or a replacement key: %s', async (protocol) => {
+    const account = buildGeminiApiKeyAccount(protocol === 'gemini' ? {} : { api_protocol: protocol, base_url: 'https://relay.example' })
+    delete account.credentials.api_key
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.get('#gemini-upstream-protocol-select').setValue('gemini')
+    await wrapper.get('input[placeholder="https://generativelanguage.googleapis.com"]').setValue(' ')
+    if (protocol !== 'gemini') {
+      await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+      expect(updateAccountMock).not.toHaveBeenCalled()
+      await wrapper.get('form#edit-account-form input[type="password"]').setValue('new-native-key')
+    }
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials).toMatchObject({ api_protocol: 'gemini', base_url: 'https://generativelanguage.googleapis.com' })
+    expect(credentials.api_key).toBe(protocol === 'gemini' ? undefined : 'new-native-key')
+  })
+
+  it('uses a new key for an unsaved Gemini Chat preview and never syncs the previous native endpoint', async () => {
+    const account = buildGeminiApiKeyAccount({ base_url: 'https://generativelanguage.googleapis.com' })
+    delete account.credentials.api_key
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const selector = wrapper.getComponent(ModelWhitelistSelectorStub)
+    expect(selector.attributes('account-id')).toBe('21')
+    const base = wrapper.get('input[placeholder="https://generativelanguage.googleapis.com"]')
+    await wrapper.get('#gemini-upstream-protocol-select').setValue('chat_completions')
+    expect((base.element as HTMLInputElement).value).toBe('')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    await base.setValue('https://custom.example/v1')
+    expect(selector.attributes('account-id')).toBeUndefined()
+    expect(selector.props('syncCredentials')).toBeUndefined()
+    await wrapper.get('form#edit-account-form input[type="password"]').setValue('new-test-key')
+    const connection = { api_protocol: 'chat_completions', base_url: 'https://custom.example/v1', api_key: 'new-test-key' }
+    expect(selector.props('syncCredentials')).toMatchObject({ platform: 'gemini', type: 'apikey', ...connection })
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject(connection)
+  })
+
   it('loads and saves the switch and ttl limit for a custom upstream', async () => {
     const account = buildGeminiApiKeyAccount({
       base_url: 'https://upstream.example.com',

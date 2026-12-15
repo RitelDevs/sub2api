@@ -2231,6 +2231,48 @@ describe('CreateAccountModal gemini explicit cache upstream switch', () => {
     syncUpstreamModelsMock.mockReset().mockResolvedValue({ models: [], metadata: {} })
   })
 
+  it('requires a supplier URL and uses Chat for both Gemini model preview and creation', async () => {
+    const wrapper = mountModal([], false, [], true)
+    await selectButtonByText(wrapper, 'Gemini')
+    await selectButtonByText(wrapper, 'admin.accounts.gemini.accountType.apiKeyTitle')
+    const base = wrapper.get('input[placeholder="https://generativelanguage.googleapis.com"]')
+    await wrapper.get('#gemini-upstream-protocol-select').setValue('chat_completions')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('chat relay')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-key')
+    expect((base.element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('[data-testid="gemini-apikey-tier"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="gemini-apikey-note"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sync-upstream-models"]').exists()).toBe(false)
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    expect(createAccountMock).not.toHaveBeenCalled()
+
+    await base.setValue(' https://relay.example/v1 ')
+    vi.mocked(accountsAPI.syncUpstreamModelsPreview).mockResolvedValueOnce({ discovery_source: 'upstream', models: ['gemini-chat'] })
+    await wrapper.get('[data-testid="sync-upstream-models"]').trigger('click')
+    await flushPromises()
+    const connection = { api_protocol: 'chat_completions', base_url: 'https://relay.example/v1', api_key: 'test-key' }
+    expect(accountsAPI.syncUpstreamModelsPreview).toHaveBeenCalledWith(expect.objectContaining({ platform: 'gemini', type: 'apikey', ...connection }))
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
+      platform: 'gemini', type: 'apikey', credentials: { ...connection, model_mapping: { 'gemini-chat': 'gemini-chat' } }
+    })
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials).not.toHaveProperty('tier_id')
+  })
+
+  it('previews only the configured adaptive Gemini URLs and never falls back to Google', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Gemini')
+    await selectButtonByText(wrapper, 'admin.accounts.gemini.accountType.apiKeyTitle')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-key')
+    await wrapper.get('#gemini-upstream-protocol-select').setValue('adaptive')
+    const selector = wrapper.getComponent(ModelWhitelistSelectorStub)
+    expect(selector.props('syncCredentials')).toBeUndefined()
+    await wrapper.findAll('[data-testid="gemini-upstream-protocol"] input')[1].setValue('https://chat.example')
+    expect(selector.props('syncCredentials')).toMatchObject({ api_protocol: 'adaptive', api_base_urls: { chat_completions: 'https://chat.example' } })
+    expect(selector.props('syncCredentials')).not.toHaveProperty('base_url')
+  })
+
   it('only offers the switch for a custom base url and sends it on create', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Gemini')

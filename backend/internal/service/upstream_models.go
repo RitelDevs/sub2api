@@ -293,11 +293,7 @@ func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, accou
 	} else if saveErr := s.saveGrokCatalogObservation(ctx, account, grokObservation); saveErr != nil {
 		return nil, newUpstreamModelSyncInternalError("Failed to save upstream model catalog", saveErr)
 	}
-	var page struct {
-		HasMore       bool   `json:"has_more"`
-		NextPageToken string `json:"nextPageToken"`
-	}
-	if len(body) > 0 && json.Unmarshal(body, &page) == nil && (page.HasMore || page.NextPageToken != "") {
+	if upstreamModelCatalogHasMore(body) {
 		return skippedUpstreamModelSync("unverified_catalog", nil), nil
 	}
 	models = visibleUpstreamModelIDs(account, models)
@@ -740,11 +736,21 @@ func reasoningLevelsFromModelsDevOptions(options []modelsDevReasoningOption) []s
 	return normalizeReasoningLevels(levels)
 }
 
+func upstreamModelCatalogHasMore(body []byte) bool {
+	var page struct {
+		HasMore       bool   `json:"has_more"`
+		NextPageToken string `json:"nextPageToken"`
+	}
+	return len(body) > 0 && json.Unmarshal(body, &page) == nil && (page.HasMore || page.NextPageToken != "")
+}
+
 func upstreamModelRegistryBaseURL(account *Account) string {
 	if account == nil {
 		return ""
 	}
 	switch {
+	case account.UsesGeminiUpstreamBridge():
+		return account.geminiProtocolBaseURL(account.resolveGeminiUpstreamProtocol(APIProtocolGemini))
 	case account.IsOpenAI() || account.IsMultiProtocolAPIKey():
 		return account.GetOpenAIFormatBaseURL()
 	case account.IsGrok():
@@ -1100,7 +1106,7 @@ func listVertexGeminiPublisherModels(location string, fetchPage func(page int, l
 func (s *AccountTestService) buildUpstreamModelsRequest(ctx context.Context, account *Account) (*http.Request, error) {
 	if account.UsesGeminiUpstreamBridge() {
 		if err := ValidateGeminiUpstreamProtocol(account.Platform, account.Type, account.Credentials); err != nil {
-			return nil, err
+			return nil, newUpstreamModelSyncConfigError("Invalid Gemini upstream protocol or base URL", err)
 		}
 		protocol := account.resolveGeminiUpstreamProtocol(APIProtocolGemini)
 		view := *account

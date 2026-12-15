@@ -143,6 +143,116 @@ func TestForwardListModels_APIKeyForwardsToBaseURL(t *testing.T) {
 	require.Equal(t, "sk-pool", upstream.lastReq.Header.Get("x-goog-api-key"))
 }
 
+func TestGeminiBridgeCatalogUsesConfiguredEndpoint(t *testing.T) {
+	for _, test := range []struct {
+		protocol string
+		endpoint string
+	}{
+		{APIProtocolChatCompletions, "https://supplier.example/tenant/v1/models"},
+		{APIProtocolResponses, "https://supplier.example/tenant/v1/models"},
+		{APIProtocolAnthropic, "https://supplier.example/tenant/v1/models"},
+		{APIProtocolAdaptive, "https://chat.example/prefix/v1/models"},
+	} {
+		t.Run(test.protocol, func(t *testing.T) {
+			account := geminiBridgeAccount(test.protocol)
+			delete(account.Credentials, "model_mapping")
+			if test.protocol == APIProtocolAdaptive {
+				delete(account.Credentials, "base_url")
+				account.Credentials["api_base_urls"] = map[string]any{APIProtocolChatCompletions: "https://chat.example/prefix/v1"}
+			}
+			const body = `{"data":[{"id":"gemini-public"},{"id":"models/gemini-public"}]}`
+			upstream := &httpUpstreamRecorder{responses: []*http.Response{
+				vertexModelsJSONResponse(http.StatusOK, body),
+				vertexModelsJSONResponse(http.StatusOK, body),
+				vertexModelsJSONResponse(http.StatusOK, body),
+			}}
+			svc := newGeminiModelsEndpointsTestService(nil, upstream)
+			list, err := svc.ForwardListModelsWithQuery(t.Context(), account, GeminiListModelsQuery{PageSize: 100})
+			require.NoError(t, err)
+			require.Equal(t, test.endpoint, upstream.lastReq.URL.String())
+			require.Equal(t, []string{"models/gemini-public"}, decodeGeminiModelNames(t, list.Body))
+			detail, err := svc.ForwardGetModel(t.Context(), account, "gemini-public")
+			require.NoError(t, err)
+			require.JSONEq(t, `{"name":"models/gemini-public","supportedGenerationMethods":["generateContent","streamGenerateContent"]}`, string(detail.Body))
+			missing, err := svc.ForwardGetModel(t.Context(), account, "gemini-unknown")
+			require.NoError(t, err)
+			require.Equal(t, http.StatusNotFound, missing.StatusCode)
+			require.Contains(t, string(missing.Body), "NOT_FOUND")
+			require.Len(t, upstream.requests, 3)
+			for _, req := range upstream.requests {
+				require.Equal(t, http.MethodGet, req.Method)
+				require.Equal(t, test.endpoint, req.URL.String())
+				require.Empty(t, req.Header.Get("x-goog-api-key"))
+				if test.protocol == APIProtocolAnthropic {
+					require.Equal(t, "fixture-key", req.Header.Get("x-api-key"))
+				} else {
+					require.Equal(t, "Bearer fixture-key", req.Header.Get("Authorization"))
+				}
+			}
+			require.Equal(t, test.protocol, account.GeminiUpstreamProtocol())
+		})
+	}
+}
+
+func TestGeminiBridgeCatalogAdaptiveNativePagination(t *testing.T) {
+	account := geminiBridgeAccount(APIProtocolAdaptive)
+	account.Credentials["api_base_urls"] = map[string]any{APIProtocolGemini: "https://native.example/tenant", APIProtocolChatCompletions: "https://chat.example"}
+	const body = `{"models":[{"name":"models/native","inputTokenLimit":5}],"nextPageToken":"more"}`
+	upstream := &httpUpstreamRecorder{responses: []*http.Response{
+		vertexModelsJSONResponse(http.StatusOK, body),
+		vertexModelsJSONResponse(http.StatusOK, `{"name":"models/native"}`),
+	}}
+	svc := newGeminiModelsEndpointsTestService(nil, upstream)
+	list, err := svc.ForwardListModelsWithQuery(t.Context(), account, GeminiListModelsQuery{PageSize: 3, PageToken: "abc+/="})
+	require.NoError(t, err)
+	require.JSONEq(t, body, string(list.Body))
+	require.Equal(t, "https://native.example/tenant/v1beta/models?pageSize=3&pageToken=abc%2B%2F%3D", upstream.lastReq.URL.String())
+	_, err = svc.ForwardGetModel(t.Context(), account, "native")
+	require.NoError(t, err)
+	require.Equal(t, "https://native.example/tenant/v1beta/models/native", upstream.lastReq.URL.String())
+	require.Equal(t, "fixture-key", upstream.lastReq.Header.Get("x-goog-api-key"))
+	require.Empty(t, upstream.lastReq.Header.Get("Authorization"))
+}
+
+func TestGeminiBridgeCatalogRejectsMissingAddress(t *testing.T) {
+	upstream := &httpUpstreamRecorder{resp: vertexModelsJSONResponse(http.StatusOK, `{"data":[]}`)}
+	svc := newGeminiModelsEndpointsTestService(nil, upstream)
+	for _, protocol := range []string{APIProtocolAdaptive, APIProtocolChatCompletions} {
+		account := geminiBridgeAccount(protocol)
+		delete(account.Credentials, "base_url")
+		_, err := svc.ForwardListModels(t.Context(), account)
+		require.Error(t, err)
+		_, err = svc.ForwardGetModel(t.Context(), account, "native")
+		require.Error(t, err)
+	}
+	require.Empty(t, upstream.requests)
+}
+
+func TestGeminiBridgeCatalogRejectsUnknownShapeAndNativeCursor(t *testing.T) {
+	account := geminiBridgeAccount(APIProtocolChatCompletions)
+	upstream := &httpUpstreamRecorder{responses: []*http.Response{
+		vertexModelsJSONResponse(http.StatusOK, `{"error":{"message":"not a catalog"}}`),
+		vertexModelsJSONResponse(http.StatusOK, `{"data":[{"id":"first"}],"has_more":true}`),
+		vertexModelsJSONResponse(http.StatusOK, `{"data":[{"id":"first"}],"nextPageToken":"next"}`),
+		vertexModelsJSONResponse(http.StatusOK, `{"data":[]}`),
+	}}
+	svc := newGeminiModelsEndpointsTestService(nil, upstream)
+	res, err := svc.ForwardListModelsPage(t.Context(), account, "native-token")
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, res.StatusCode)
+	require.Empty(t, upstream.requests)
+	_, err = svc.ForwardListModels(t.Context(), account)
+	require.Error(t, err)
+	_, err = svc.ForwardListModels(t.Context(), account)
+	require.ErrorContains(t, err, "incomplete")
+	_, err = svc.ForwardGetModel(t.Context(), account, "second")
+	require.ErrorContains(t, err, "incomplete")
+	res, err = svc.ForwardListModels(t.Context(), account)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"models":[]}`, string(res.Body))
+	require.Len(t, upstream.requests, 4)
+}
+
 func TestForwardGetModel_VertexServiceAccountLooksUpModelList(t *testing.T) {
 	listBody := `{"publisherModels":[{"name":"publishers/google/models/gemini-3.8-flash"}]}`
 

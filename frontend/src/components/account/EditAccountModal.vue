@@ -119,18 +119,19 @@
 
       <!-- API Key fields (only for apikey type) -->
       <div v-if="editingAccount.type === 'apikey'" class="space-y-4">
-        <GeminiUpstreamProtocolSettings v-if="editingAccount.platform === 'gemini'" v-model="geminiUpstreamProtocol" v-model:urls="geminiUpstreamURLs" :user-id="authStore.user?.id" />
+        <GeminiUpstreamProtocolSettings v-if="editingAccount.platform === 'gemini'" v-model="geminiUpstreamProtocol" v-model:urls="geminiUpstreamURLs" v-model:base-url="editBaseUrl" :user-id="authStore.user?.id" />
         <div v-if="(!isCNApiKeyAccount || editApiProtocol !== 'adaptive') && !(editingAccount.platform === 'gemini' && geminiUpstreamProtocol === 'adaptive')">
           <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <input :aria-labelledby="'field-' + fieldLabelScope + '-3'"
             v-model="editBaseUrl"
+            :required="requiresGeminiNativeBaseUrl"
             type="text"
             class="input"
             :placeholder="
               editingAccount.platform === 'openai'
                 ? 'https://api.openai.com'
                 : editingAccount.platform === 'gemini'
-                  ? 'https://generativelanguage.googleapis.com'
+                  ? (geminiUpstreamProtocol === 'gemini' ? 'https://generativelanguage.googleapis.com' : 'https://api.example.com')
                   : editingAccount.platform === 'antigravity'
                     ? 'https://cloudcode-pa.googleapis.com'
                     : editingAccount.platform === 'grok'
@@ -344,7 +345,7 @@
               editingAccount.platform === 'openai'
                 ? 'sk-proj-...'
                 : editingAccount.platform === 'gemini'
-                  ? 'AQ.Ab...'
+                  ? (geminiUpstreamProtocol === 'gemini' ? 'AQ.Ab...' : 'sk-...')
                   : editingAccount.platform === 'antigravity'
                     ? 'sk-...'
                     : editingAccount.platform === 'grok'
@@ -470,7 +471,8 @@
               v-model="allowedModels"
               v-model:model-mappings="modelMappings"
               :platform="editingAccount?.platform || 'anthropic'"
-              :account-id="platformChanged ? undefined : editingAccount?.id"
+              :account-id="platformChanged || geminiConnectionChanged ? undefined : editingAccount?.id"
+              :sync-credentials="geminiSyncCredentials"
               :show-sync-button="editingAccount.platform !== 'grok' || !editingAccount.id"
               @upstream-sync-finished="refreshGrokDiagnostics"
             />
@@ -3712,7 +3714,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { useConfirmation, useConfirmedAction } from '@/composables/useConfirmation'
 import GeminiUpstreamProtocolSettings from './GeminiUpstreamProtocolSettings.vue'
-import { applyGeminiUpstreamProtocol, emptyGeminiProtocolURLs, readGeminiUpstreamProtocol, type GeminiUpstreamProtocol } from '@/utils/geminiUpstreamProtocol'
+import { applyGeminiUpstreamProtocol, emptyGeminiProtocolURLs, geminiUpstreamPreview, readGeminiUpstreamProtocol, type GeminiUpstreamProtocol } from '@/utils/geminiUpstreamProtocol'
 import UpstreamCostGuardCard from './UpstreamCostGuardCard.vue'
 import { listPlatforms, platformDisplayName } from '@/constants/platformCatalog'
 import { platformAccountDraft } from './accountPlatformChange'
@@ -4078,7 +4080,7 @@ onMounted(() => {
 const baseUrlHint = computed(() => {
   if (!editingAccount.value) return t('admin.accounts.baseUrlHint')
   if (editingAccount.value.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
-  if (editingAccount.value.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
+  if (editingAccount.value.platform === 'gemini') return t(geminiUpstreamProtocol.value === 'gemini' && !requiresGeminiNativeBaseUrl.value ? 'admin.accounts.gemini.baseUrlHint' : 'admin.accounts.upstream.pleaseEnterBaseUrl')
   if (editingAccount.value.platform === 'grok') return ''
   return t('admin.accounts.baseUrlHint')
 })
@@ -5124,11 +5126,37 @@ const handleUpstreamBillingRateSyncChange = (enabled: boolean) => {
   }
 }
 
-const billingBaseUrl = computed(() => (
-  isCNApiKeyAccount.value && editApiProtocol.value === 'adaptive'
+const requiresGeminiNativeBaseUrl = computed(() =>
+  props.account?.platform === 'gemini' && props.account.type === 'apikey' && !platformChanged.value &&
+  geminiUpstreamProtocol.value === 'gemini' && !editApiKey.value.trim() &&
+  readGeminiUpstreamProtocol(props.account.credentials ?? {}).protocol !== 'gemini'
+)
+const geminiEndpoint = computed(() => {
+  if (requiresGeminiNativeBaseUrl.value && !editBaseUrl.value.trim()) return undefined
+  return geminiUpstreamPreview(geminiUpstreamProtocol.value, geminiUpstreamURLs.value, editBaseUrl.value)
+})
+const geminiConnectionChanged = computed(() => {
+  const account = editingAccount.value
+  if (account?.platform !== 'gemini' || account.type !== 'apikey') return false
+  const credentials = account.credentials ?? {}
+  const { protocol, urls } = readGeminiUpstreamProtocol(credentials)
+  const saved = geminiUpstreamPreview(protocol, urls, String(credentials.base_url || ''))
+  return !!editApiKey.value.trim() || form.proxy_id !== account.proxy_id || JSON.stringify(geminiEndpoint.value) !== JSON.stringify(saved)
+})
+const geminiSyncCredentials = computed(() => {
+  if (!geminiConnectionChanged.value || !editApiKey.value.trim() || !geminiEndpoint.value) return undefined
+  return {
+    platform: 'gemini', type: 'apikey', ...geminiEndpoint.value,
+    api_key: editApiKey.value.trim(), proxy_id: authStore.isObserver ? undefined : form.proxy_id ?? undefined,
+    model_mapping: buildModelRestrictionMapping() || undefined
+  }
+})
+const billingBaseUrl = computed(() => {
+  if (editingAccount.value?.platform === 'gemini' && geminiUpstreamProtocol.value === 'adaptive') return geminiUpstreamURLs.value.chat_completions.trim()
+  return (isCNApiKeyAccount.value && editApiProtocol.value === 'adaptive'
     ? editAdaptiveBaseUrls.value.chat_completions
-    : editBaseUrl.value
-).trim())
+    : editBaseUrl.value).trim()
+})
 const savedBillingBaseUrl = ref('')
 const upstreamGroupSource = computed(() => {
   const account = editingAccount.value
@@ -5673,7 +5701,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       newAccount.platform === 'openai'
         ? 'https://api.openai.com'
         : newAccount.platform === 'gemini'
-          ? 'https://generativelanguage.googleapis.com'
+          ? (geminiUpstreamProtocol.value === 'gemini' ? 'https://generativelanguage.googleapis.com' : '')
           : newAccount.platform === 'grok'
             ? 'https://api.x.ai/v1'
             : newAccount.platform === 'typesafe'
@@ -6569,6 +6597,10 @@ const handleSubmit = async () => {
   }
   if (bpsDefaults.loading.value) return
   if (!editingAccount.value) return
+  if (editingAccount.value.platform === 'gemini' && editingAccount.value.type === 'apikey' && !geminiEndpoint.value) {
+    appStore.showError(t('admin.accounts.upstream.pleaseEnterBaseUrl'))
+    return
+  }
   const accountID = editingAccount.value.id
   if (autoBPSSupported.value && proxyEditorMode.value === 'request' && !proxyList.value.length) {
     appStore.showError(t('admin.accounts.openai.proxyRequired'))

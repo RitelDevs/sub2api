@@ -26,12 +26,22 @@
 import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { isOfficialGeminiBaseUrl } from '@/utils/geminiExplicitCache'
 import { GEMINI_UPSTREAM_PROTOCOLS, type GeminiUpstreamProtocol, type GeminiProtocolURLs } from '@/utils/geminiUpstreamProtocol'
+const baseUrl = defineModel<string>('baseUrl')
 const props = defineProps<{ modelValue: GeminiUpstreamProtocol; urls: GeminiProtocolURLs; userId?: number }>()
 const emit = defineEmits<{ 'update:modelValue': [value: GeminiUpstreamProtocol]; 'update:urls': [value: GeminiProtocolURLs] }>()
 const { t } = useI18n()
 const labels = { gemini: 'Gemini GenerateContent', chat_completions: 'OpenAI Chat Completions', responses: 'OpenAI Responses', anthropic: 'Anthropic Messages' }
-function changeProtocol(event: Event) { emit('update:modelValue', (event.target as HTMLSelectElement).value as GeminiUpstreamProtocol) }
+function changeProtocol(event: Event) {
+  const next = (event.target as HTMLSelectElement).value as GeminiUpstreamProtocol
+  if (props.modelValue === 'adaptive' && next !== 'adaptive') {
+    baseUrl.value = props.urls[next]
+  } else if (props.modelValue === 'gemini' && isOfficialGeminiBaseUrl(baseUrl.value)) {
+    baseUrl.value = ''
+  }
+  emit('update:modelValue', next)
+}
 function changeURL(protocol: keyof GeminiProtocolURLs, event: Event) {
   emit('update:urls', { ...props.urls, [protocol]: (event.target as HTMLInputElement).value })
 }

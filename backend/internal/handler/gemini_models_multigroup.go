@@ -115,7 +115,7 @@ func (h *GatewayHandler) loadGeminiModels(ctx context.Context, key *service.APIK
 	if err != nil {
 		return nil, &geminiModelsFailure{status: http.StatusBadGateway, message: err.Error()}
 	}
-	if shouldFallbackGeminiModels(res) {
+	if !account.BridgesGeminiNativeRequests() && shouldFallbackGeminiModels(res) {
 		return staticResult(mergeGeminiModelLists(gemini.DefaultModels(), agModels)), nil
 	}
 	if complete && res.StatusCode == http.StatusOK {

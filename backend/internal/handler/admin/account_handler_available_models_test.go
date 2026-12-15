@@ -521,6 +521,74 @@ func TestAccountHandlerSyncUpstreamModelsPreviewReportsUpstreamAuthenticationFai
 	require.NotContains(t, rec.Body.String(), "synthetic-test-key")
 }
 
+func TestAccountHandlerGeminiModelDiscoveryUsesSelectedProtocol(t *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		protocol   string
+		bases      map[string]any
+		wantURL    string
+		wantNative bool
+	}{
+		{"legacy", "", nil, "https://supplier.example/tenant/v1beta/models", true},
+		{"pinned", "chat_completions", nil, "https://supplier.example/tenant/v1/models", false},
+		{"adaptive chat", "adaptive", map[string]any{"chat_completions": "https://chat.example/v1"}, "https://chat.example/v1/models", false},
+		{"adaptive native", "adaptive", map[string]any{"chat_completions": "https://chat.example/v1", "gemini": "https://native.example"}, "https://native.example/v1beta/models", true},
+		{"unknown protocol", "invalid", nil, "", false},
+		{"invalid url", "adaptive", map[string]any{"chat_completions": "https://chat.example/?key=secret"}, "", false},
+	} {
+		for _, state := range []string{"preview", "saved"} {
+			t.Run(scenario.name+"/"+state, func(t *testing.T) {
+				credentials := map[string]any{"api_key": "fixture-key", "base_url": "https://supplier.example/tenant"}
+				if scenario.protocol != "" {
+					credentials["api_protocol"] = scenario.protocol
+				}
+				if scenario.bases != nil {
+					credentials["api_base_urls"] = scenario.bases
+				}
+				admin := &availableModelsAdminService{stubAdminService: newStubAdminService(), account: service.Account{
+					ID: 417, Platform: service.PlatformGemini, Type: service.AccountTypeAPIKey, Credentials: credentials,
+				}}
+				upstream := &syncUpstreamHTTPUpstream{resp: &http.Response{StatusCode: http.StatusOK,
+					Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"gemini-live","reasoning":false,"input_modalities":["text"],"context_window":128000,"max_output_tokens":4096}]}`))}}
+				router := setupSyncUpstreamModelsRouter(admin, upstream)
+				path, body := "/api/v1/admin/accounts/417/models/sync-upstream", "{}"
+				if state == "preview" {
+					path = "/api/v1/admin/accounts/models/sync-upstream-preview"
+					payload := map[string]any{"platform": "gemini", "type": "apikey"}
+					for key, value := range credentials {
+						payload[key] = value
+					}
+					raw, err := json.Marshal(payload)
+					require.NoError(t, err)
+					body = string(raw)
+				}
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				recorder := httptest.NewRecorder()
+				router.ServeHTTP(recorder, req)
+				require.NotContains(t, recorder.Body.String(), "fixture-key")
+				if scenario.wantURL == "" {
+					require.Empty(t, upstream.requests)
+					require.Equal(t, http.StatusBadRequest, recorder.Code)
+					return
+				}
+				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+				require.Contains(t, recorder.Body.String(), "gemini-live")
+				require.Len(t, upstream.requests, 1)
+				outgoing := upstream.requests[0]
+				require.Equal(t, scenario.wantURL, outgoing.URL.String())
+				if scenario.wantNative {
+					require.Equal(t, "fixture-key", outgoing.Header.Get("x-goog-api-key"))
+					require.Empty(t, outgoing.Header.Get("Authorization"))
+				} else {
+					require.Equal(t, "Bearer fixture-key", outgoing.Header.Get("Authorization"))
+					require.Empty(t, outgoing.Header.Get("x-goog-api-key"))
+				}
+			})
+		}
+	}
+}
+
 func TestAccountHandlerSyncUpstreamModelsPreviewUsesUnsavedConnection(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

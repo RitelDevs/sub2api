@@ -180,7 +180,6 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
       { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
       { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
-      { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, noticeId: NEW_FEATURE_NOTICES.oauthApplications },
       {
         path: '/admin/channels',
         label: t('nav.channelManagement'),
@@ -208,6 +207,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
         { path: '/admin/usage-discount', label: t('usageDiscount.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.usageDiscountPreview, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
         { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, featureFlag: () => authStore.isAdmin },
         { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
+        { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, featureFlag: () => authStore.isAdmin },
       ] },
       { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
       { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },

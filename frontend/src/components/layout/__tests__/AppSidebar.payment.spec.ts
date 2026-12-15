@@ -505,7 +505,7 @@ describe('credential operations navigation', () => {
     authState.user = { id: 41, role: 'admin' }
     await nextTick()
     expect(view.findAll('a[href="/settings/app-grants"]')).toHaveLength(1)
-    expect(paths()).toContain('/admin/oauth-apps')
+    expect(paths().filter(path => path === '/admin/oauth-apps')).toHaveLength(1)
     expect(paths()).not.toContain('/admin/usage-discount')
     route.path = '/admin/usage-discount'
     authState.isSimpleMode = false
@@ -543,18 +543,22 @@ describe('credential operations navigation', () => {
   })
 })
 
-describe('merged QQ community navigation', () => {
-  it('hides QQ by default, honors explicit visibility, and keeps it admin-only', async () => {
+describe('optional smart operations navigation', () => {
+  it.each(['/admin/qqbot/overview', '/admin/oauth-apps'])('hides %s by default and exposes it once under smart operations for opted-in admins', async path => {
     adminState.smartOpsHiddenMenuItems = [...DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS]
     mountSidebar()
-    const hasQQ = () => tree('adminNavItems').some(item => item.children?.some(child => child.path === '/admin/qqbot/overview'))
-    expect(hasQQ()).toBe(false)
+    const hasEntry = () => tree('adminNavItems').find(item => item.path === '/admin/smart-ops')?.children?.some(child => child.path === path)
+    const matchingEntries = () => buildFeatureSearchEntries(navigation!.searchItems.value).filter(entry => entry.path === path)
+    expect(hasEntry()).toBe(false)
+    expect(matchingEntries()).toHaveLength(0)
     adminState.smartOpsHiddenMenuItems = []
     await nextTick()
-    expect(hasQQ()).toBe(true)
-    expect(navigation!.sections.value.some(section => section.tabs.some(tab => tab.path === '/admin/qqbot/overview' || tab.children?.some(child => child.path === '/admin/qqbot/overview')))).toBe(true)
+    expect(hasEntry()).toBe(true)
+    expect(matchingEntries()).toHaveLength(1)
+    expect(tree('adminNavItems').some(item => item.path === path)).toBe(false)
     authState.user = { id: 52, role: 'observer' }
     await nextTick()
-    expect(hasQQ()).toBe(false)
+    expect(hasEntry()).toBe(false)
+    expect(matchingEntries()).toHaveLength(0)
   })
 })

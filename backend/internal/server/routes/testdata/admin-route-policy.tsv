@@ -388,6 +388,7 @@ DELETE	/api/v1/admin/oauth-apps/:client	dangerous	admin	route	false	true	-
 PUT	/api/v1/admin/oauth-apps/:client	write	admin	route	false	true	-
 GET	/api/v1/admin/oauth-apps/:client/grants	read	admin	none	false	true	-
 DELETE	/api/v1/admin/oauth-apps/:client/grants/:id	dangerous	admin	route	false	true	-
+PUT	/api/v1/admin/oauth-apps/:client/icon	write	admin	route	false	true	-
 POST	/api/v1/admin/oauth-apps/:client/rotate	secret	admin	route	false	true	-
 GET	/api/v1/admin/ops/account-availability	read	admin	none	false	true	ops.read
 GET	/api/v1/admin/ops/advanced-settings	read	admin	none	false	true	-

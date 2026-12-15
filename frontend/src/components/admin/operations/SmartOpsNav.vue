@@ -40,5 +40,6 @@ const items = computed((): SmartOpsNavItem[] => [
   ...(authStore.isAdmin && !authStore.isSimpleMode ? [
     { path: '/admin/collaboration', label: 'companySites.adminTitle', noticeId: NEW_FEATURE_NOTICES.companyCollaboration },
   ] : []),
+  ...(authStore.isAdmin ? [{ path: '/admin/oauth-apps', label: 'apps.title' }] : []),
 ])
 </script>

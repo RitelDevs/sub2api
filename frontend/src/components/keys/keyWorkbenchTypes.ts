@@ -3,6 +3,7 @@ export interface KeyWorkbenchRow {
   id: number
   name: string
   maskedKey: string
+  managed?: boolean
   groupName: string
   statusLabel: string
   active: boolean

@@ -1,6 +1,19 @@
 // Route titles for feature search and the notification menu on personal pages.
 export default {
   affiliate: { title: 'Invitations' },
+  apps: { grants: 'Authorized apps', managed: 'App managed' },
+  usageDiscount: {
+    distribution: "Yesterday’s spending distribution",
+    topBand: "Around the top {percent}%",
+    lowSpend: "Lower spend",
+    highSpend: "Higher spend",
+    chartLegend: "Bars: payer distribution · Highlight: your band · Line & dots: indicative benefit levels",
+    chartAlt: "Your band is {bin} of {total}, from lower to higher spend.",
+    viewYesterday: "View yesterday's ranking",
+    rankSummary: 'Group #{group} · My rank yesterday: #{rank}',
+    siteRankSummary: 'My site-wide rank yesterday: #{rank}',
+    rateHint: 'See your group-specific rates on the API Keys page.',
+  },
   availableChannels: { title: 'Available Channels' },
   companySites: { title: "White-label sites" },
   mcp: { title: 'MCP Connection' },

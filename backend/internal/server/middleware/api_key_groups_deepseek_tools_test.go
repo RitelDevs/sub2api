@@ -119,6 +119,7 @@ func TestSelectAPIKeyRequestGroupDeepSeekToolsKeepsOtherRoutes(t *testing.T) {
 		name, path, body string
 		groupID          int64
 		singleGroup      bool
+		anthropicFiles   bool
 	}{
 		{name: "openai_model", path: "/v1/responses", body: `{"model":"gpt-test"}`, groupID: 12},
 		{name: "deepseek_model", path: "/v1/chat/completions", body: `{"model":"deepseek-test"}`, groupID: 17},
@@ -126,6 +127,8 @@ func TestSelectAPIKeyRequestGroupDeepSeekToolsKeepsOtherRoutes(t *testing.T) {
 		{name: "fetch_suffix", path: "/v1/tools/fetch-extra", body: `{"url":"https://example.com"}`, groupID: 12},
 		{name: "single_group_search", path: "/v1/tools/search", body: `{"query":"example"}`, groupID: 12, singleGroup: true},
 		{name: "single_group_fetch", path: "/v1/tools/fetch", body: `{"url":"https://example.com"}`, groupID: 12, singleGroup: true},
+		{name: "openai_files", path: "/v1/files", body: "upload", groupID: 12},
+		{name: "anthropic_files", path: "/v1/files", body: "upload", groupID: 17, anthropicFiles: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := &config.Config{RunMode: config.RunModeStandard}
@@ -145,6 +148,9 @@ func TestSelectAPIKeyRequestGroupDeepSeekToolsKeepsOtherRoutes(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body))
 			c.Request.Header.Set("Content-Type", "application/json")
+			if test.anthropicFiles {
+				c.Request.Header.Set("anthropic-beta", "files-api-2025-04-14")
+			}
 			selected, err := selectAPIKeyRequestGroup(c, keys, nil, cfg, key, false)
 			require.NoError(t, err)
 			require.False(t, c.IsAborted())

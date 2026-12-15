@@ -25,7 +25,12 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	requireContent, bridgeRoute := ctx.Value(deepseekSearchBridgeKey{}).(bool)
 	var fileOwner int64
 	if kind == DeepseekToolsGroupKind {
-		if group.Platform != PlatformDeepseek && group.Platform != PlatformComposite {
+		probe, _ := ctx.Value(openAIFileProbe{}).(bool)
+		if probe && group.Platform == PlatformOpenAI {
+			platform = PlatformOpenAI
+			capability = OpenAIEndpointCapabilityFiles
+			ctx = WithOpenAIFileScope(ctx)
+		} else if group.Platform != PlatformDeepseek && group.Platform != PlatformComposite {
 			return APIKeyGroupAvailability{}, nil
 		}
 		if bridgeRoute && group.Platform == PlatformDeepseek && s.cfg != nil && s.cfg.Gateway.DeepSeekTools.Enabled {
@@ -95,7 +100,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 			continue
 		}
 		if kind == DeepseekToolsGroupKind && (!accountSupportsOpenAICapabilitiesForRequestContext(ctx, account, model, capability, "") ||
-			!openAIStickyAccountMatchesGroup(account, &schedulingGroup.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
+			!account.matchesSchedulingGroup(&schedulingGroup.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
 			continue
 		}
 		if !s.isAccountSchedulableForSelection(account) || !s.isGatewayAccountProfitEligible(ctx, account) ||
@@ -138,24 +143,4 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		return APIKeyGroupAvailability{}, nil
 	}
 	return APIKeyGroupAvailability{Available: true, Busy: minLoad >= 1, Load: minLoad}, nil
-}
-
-func openAIStickyAccountMatchesGroup(account *Account, groupID *int64) bool {
-	if account == nil {
-		return false
-	}
-	if groupID == nil {
-		return len(account.AccountGroups) == 0 && len(account.GroupIDs) == 0
-	}
-	for _, accountGroupID := range account.GroupIDs {
-		if accountGroupID == *groupID {
-			return true
-		}
-	}
-	for _, accountGroup := range account.AccountGroups {
-		if accountGroup.GroupID == *groupID {
-			return true
-		}
-	}
-	return false
 }

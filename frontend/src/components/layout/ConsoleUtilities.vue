@@ -64,6 +64,10 @@
         <div class="py-1">
           <a v-if="centralAccountEnabled" :href="accountPageURL()" class="dropdown-item" @click="closeDropdown">{{ t('consoleExperience.accountLink') }}</a>
           <router-link v-else to="/profile" class="dropdown-item" @click="closeDropdown">{{ t('consoleExperience.accountLink') }}</router-link>
+          <div v-if="yesterdaySiteRank" class="dropdown-item" data-testid="yesterday-site-rank">
+            <Icon name="trophy" size="sm" aria-hidden="true" />
+            {{ t('common.yesterdaySiteRank', { rank: yesterdaySiteRank }) }}
+          </div>
           <slot name="account" :close="closeDropdown" />
         </div>
 
@@ -97,6 +101,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore } from '@/stores'
 import { SETTINGS_LEAVE_GUARD } from '@/composables/useSettingsDrafts'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
+import { yesterdaySiteRankKey } from '@/navigation/consoleNavigation'
 import { accountPageURL, centralAccountEnabled } from '@/utils/accountConfig'
 import { formatMoney } from '@/utils/consoleDisplay'
 import { consoleShellCopy } from '@/utils/consoleShellUi'
@@ -116,6 +121,7 @@ const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const { searchItems, workspace, canPurchase, handleNavigate } = useConsoleNav()
+const yesterdaySiteRank = inject(yesterdaySiteRankKey, null)
 const purchaseAttrs = computed(() => canPurchase.value ? {
   to: '/purchase', title: t('nav.recharge'), onClick: () => handleNavigate('/purchase'),
 } : {})

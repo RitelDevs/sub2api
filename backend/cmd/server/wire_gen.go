@@ -98,7 +98,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	teamService := service.ProvideTeamService(teamRepository, billingCacheService, settingService)
 	subsiteRepository := repository.NewSubsiteRepository(db)
 	subsiteService := service.NewSubsiteService(subsiteRepository, settingService)
-	apiKeyService, err := service.ProvideAPIKeyServiceWithGroupProtection(apiKeyRepository, userRepository, groupRepository, userSubscriptionRepository, userGroupRateRepository, apiKeyCache, configConfig, billingCacheService, concurrencyService, regionalAuthAuthority, autoCreditRepository, groupAntiDistillationService, settingRepository, teamService, subsiteService)
+	apiKeyService, err := service.ProvideAPIKeyServiceWithGroupProtection(apiKeyRepository, userRepository, groupRepository, userSubscriptionRepository, userGroupRateRepository, apiKeyCache, configConfig, billingCacheService, concurrencyService, regionalAuthAuthority, autoCreditRepository, groupAntiDistillationService, settingRepository, teamService, subsiteService, db)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +257,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	userHandler := handler.ProvideUserHandlerWithQQ(userService, authService, emailService, emailCache, affiliateService, serviceUserPlatformQuotaRepository, qqNotificationService, autoCreditRepository)
 	mcpoAuthHandler := handler.NewMCPOAuthHandler(mcpoAuthService, totpService, userService, settingService, configConfig)
 	apiKeyHandler := handler.NewAPIKeyHandler(apiKeyService)
-	usageService := service.NewUsageService(usageLogRepository, userRepository, client, apiKeyAuthCacheInvalidator)
+	usageService := service.ProvideUsageService(usageLogRepository, userRepository, client, apiKeyAuthCacheInvalidator, configConfig, timingWheelService)
 	opsRepository := repository.NewOpsRepository(db)
 	geminiMessagesCompatService := service.ProvideGeminiMessagesCompatService(accountRepository, groupRepository, gatewayCache, schedulerSnapshotService, geminiTokenProvider, rateLimitService, httpUpstream, antigravityGatewayService, configConfig, openAIGatewayService)
 	opsSystemLogSink := service.ProvideOpsSystemLogSink(opsRepository)

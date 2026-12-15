@@ -1,8 +1,8 @@
 <template>
-  <div class="open-section">
-    <AppHeading as="h3" variant="subsection" class="mb-4 text-gray-900 dark:text-white">
+  <div class="card p-4">
+    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
       {{ t('payment.admin.paymentDistribution') }}
-    </AppHeading>
+    </h3>
     <div
       v-if="!methods?.length"
       class="flex h-32 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
@@ -42,9 +42,6 @@
 </template>
 
 <script setup lang="ts">
-import { formatMoney as displayMoney } from '@/utils/consoleDisplay'
-
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { CurrencyAmounts, PaymentMethodStats } from '@/types/payment'
@@ -88,5 +85,7 @@ function barWidth(currency: string, amount: number): number {
   return Math.min((amount / (maxAmounts.value[currency] || 1)) * 100, 100)
 }
 
-function formatMoney(currency: string, amount: number): string { return displayMoney(amount, currency) }
+function formatMoney(currency: string, amount: number): string {
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount)
+}
 </script>

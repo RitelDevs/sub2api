@@ -147,7 +147,8 @@ func QuotaPlatform(ctx context.Context, apiKey *APIKey) string {
 }
 
 func (p *postUsageBillingParams) shouldDeductAPIKeyQuota() bool {
-	return p.Cost.ActualCost > 0 && p.APIKey.Quota > 0 && p.APIKeyService != nil
+	// Managed keys retain cumulative spend when an app later sets a cap.
+	return p.Cost.ActualCost > 0 && (p.APIKey.Quota > 0 || strings.HasPrefix(p.APIKey.Key, "app:")) && p.APIKeyService != nil
 }
 
 func (p *postUsageBillingParams) shouldUpdateRateLimits() bool {
@@ -767,13 +768,7 @@ func writeUsageLogBestEffort(ctx context.Context, repo UsageLogRepository, usage
 	}
 	usageCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
-	defer func() {
-		if recorder, ok := repo.(interface {
-			RecordRequestTiming(context.Context, string, int64)
-		}); ok {
-			recorder.RecordRequestTiming(ctx, usageLog.RequestID, usageLog.APIKeyID)
-		}
-	}()
+	defer recordDurableUsageTiming(ctx, repo, usageLog)
 
 	if writer, ok := repo.(usageLogBestEffortWriter); ok {
 		if err := writer.CreateBestEffort(usageCtx, usageLog); err != nil {
@@ -1002,24 +997,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	// 获取费率倍数（优先级：用户专属 > 分组默认 > 系统默认）
 	// Keep candidate fallback, response-model selection and Free Fast on one policy snapshot.
 	ctx = withModelBillingConfig(ctx, s.settingService)
-	multiplier := 1.0
-	if s.cfg != nil {
-		multiplier = s.cfg.Default.RateMultiplier
-	}
-	if rate, ok := subscriptionOverflowBaseRateFromKey(apiKey); ok {
-		multiplier = rate
-	} else if apiKey.GroupID != nil && apiKey.Group != nil {
-		groupDefault := apiKey.Group.RateMultiplier
-		multiplier = s.ResolveUserGroupRateMultiplier(ctx, user.ID, *apiKey.GroupID, groupDefault)
-	}
-	multiplier *= account.UserGroupRateMultiplier()
-	// token 倍率叠加高峰因子（token 计费含图片 token，图片按次倍率不受影响）。高峰因子按请求时刻现算，
-	// 不并入上面的 getUserGroupRateMultiplier，以免污染 user:group 倍率缓存。
-	pricingAt := input.PricingAt
-	if pricingAt.IsZero() {
-		pricingAt = timezone.Now()
-	}
-	multiplier, imageMultiplier := computePeakAwareMultipliers(apiKey, multiplier, pricingAt)
+	multiplier, imageMultiplier, pricingAt := s.recordUsageMultipliers(ctx, apiKey, user, input.PricingAt, account)
 
 	// Use the same model choice for billed usage and the preview helpers.
 	billingModel := s.recordUsageBillingModel(ctx, apiKey, result, input.ChannelUsageFields, account)
@@ -1062,6 +1040,10 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 				billingModel = responseModel
 			}
 		}
+	}
+
+	if subscription == nil && result.ImageCount == 0 && result.AudioUsage == nil && result.SearchCount == 0 && result.CacheStorageTokenHours == 0 && !result.ProbePenaltyEligible && s.resolver != nil {
+		multiplier = applyUsageDiscount(ctx, s.usageLogRepo, s.cfg, apiKey, user, account, pricingAt, cost, multiplier, func() bool { return s.resolveChannelPricing(ctx, billingModel, apiKey) != nil })
 	}
 
 	// Freeze the penalty before building the deduplicated ledger command. Raw

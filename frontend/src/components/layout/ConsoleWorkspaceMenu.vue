@@ -7,7 +7,6 @@ import Icon from '@/components/icons/Icon.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/components/common/ThemeSwitcher.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { ConsoleDirection } from '@/design/console/appearance'
 import { skipUnavailableEffect } from '@/design/console/prism/optionalEffect'
 import { authorizedPrismPages, supportsPrismPath, usePrismLabels } from '@/design/console/prism/workspace/navigation'
@@ -65,16 +64,6 @@ watch(() => open.value && groups.value.some(group => group.links.some(item => it
   const purifier = await import('dompurify').catch(skipUnavailableEffect)
   if (purifier) sanitizeSvg.value = createSvgSanitizer(purifier.default)
 })
-const notices: Record<string, string> = {
-  '/admin/settings': NEW_FEATURE_NOTICES.protocolFeatureSwitches,
-  '/settings/mcp': NEW_FEATURE_NOTICES.managementMCP,
-  '/admin/ai-ops': NEW_FEATURE_NOTICES.aiOpsCodex,
-  '/admin/auto-config': NEW_FEATURE_NOTICES.oauthInitialModelSelection,
-  '/admin/account-quality': NEW_FEATURE_NOTICES.qualityRetestRest,
-  '/admin/channel-operations': NEW_FEATURE_NOTICES.matureProviders,
-  '/admin/profit-operations': NEW_FEATURE_NOTICES.providerProfit,
-  '/admin/qqbot/overview': NEW_FEATURE_NOTICES.qqCommunity,
-}
 
 function destination(path: string) {
   if (props.direction !== 'prism' || !supportsPrismPath(path) ||
@@ -188,7 +177,7 @@ watch(open, (visible, _, cleanup) => {
               <span>{{ item.label }}</span>
               <span v-if="item.badge?.()" class="console-nav-badge" :aria-label="copy.unread(item.badge())">{{ formatNavBadge(item.badge()) }}</span>
             </router-link>
-            <NewFeatureBadge v-if="notices[item.path] && (item.path !== '/settings/mcp' || auth.isAdmin)" :notice-id="notices[item.path]!" :user-id="auth.user?.id" />
+            <NewFeatureBadge v-if="item.noticeId" :notice-id="item.noticeId" :user-id="auth.user?.id" />
           </div>
         </section>
       </div>

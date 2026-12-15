@@ -119,7 +119,7 @@ watch(() => props.show, (shown) => {
 const filteredKeys = computed<ApiKey[]>(() => {
   const q = search.value.trim().toLowerCase()
   return props.keys.filter((k) => {
-    if (k.group?.platform !== props.provider) return false
+    if (!k.key || k.group?.platform !== props.provider) return false
     if (!q) return true
     return (
       k.name.toLowerCase().includes(q) ||

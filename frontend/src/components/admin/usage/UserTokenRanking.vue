@@ -32,7 +32,7 @@
           <template #default="{ item: entry }">
             <template v-if="entry.kind === 'main'">
               <td class="py-4 pr-3 text-gray-500">{{ entry.rank }}</td>
-              <td class="px-3 py-4"><button type="button" class="max-w-full truncate text-left font-medium underline decoration-transparent underline-offset-4 hover:decoration-current" :title="entry.item.email" @click.stop="$emit('select-user', entry.item.user_id, entry.item.email)">{{ entry.item.email || `User #${entry.item.user_id}` }}</button><span class="ml-2 text-xs text-gray-500">#{{ entry.item.user_id }}</span></td>
+              <td class="px-3 py-4"><button type="button" class="max-w-full truncate text-left font-medium underline decoration-transparent underline-offset-4 hover:decoration-current" :title="rowHint || entry.item.email" @click.stop="$emit('select-user', entry.item.user_id, entry.item.email)">{{ entry.item.email || `User #${entry.item.user_id}` }}</button><span class="ml-2 text-xs text-gray-500">#{{ entry.item.user_id }}</span></td>
               <td class="px-3 py-4 text-right">{{ entry.item.requests.toLocaleString() }}</td>
               <td class="px-3 py-4 text-right">{{ fmtTokens(entry.item.total_tokens) }}</td>
               <td class="px-3 py-4 text-right font-medium">${{ fmtCost(entry.item.actual_cost) }}</td>
@@ -71,6 +71,8 @@ const props = defineProps<{
   filters: Record<string, unknown>
   model?: string
   refreshKey?: number
+  initialSort?: NonNullable<UserBreakdownParams['sort_by']>
+  rowHint?: string
 }>()
 
 defineEmits<{ (e: 'select-user', userId: number, email: string): void }>()
@@ -118,7 +120,7 @@ const rankingRowAttrs = (entry: typeof rankingRows.value[number]) => ({
 })
 const { analyticsRequests, analyticsErrors, loadSection } = useUsageSections<'ranking'>()
 const loading = computed(() => analyticsRequests.has('ranking'))
-const sortBy = ref<SortKey>('total_tokens')
+const sortBy = ref<SortKey>(props.initialSort ?? 'total_tokens')
 const limit = ref(50)
 
 const fmtTokens = (v: number) => formatCompactNumber(v)

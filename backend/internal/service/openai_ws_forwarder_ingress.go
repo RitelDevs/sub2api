@@ -430,7 +430,7 @@ func openAIWSGetIngressReader(c *gin.Context, conn *coderws.Conn) *openAIWSIngre
 		defer close(r.done)
 		for {
 			frameCtx, releaseFrame := pkghttputil.WithRequestBodyMemoryScope(clockCtx)
-			kind, payload, err := readOpenAIWSBudgetedFrame(frameCtx, conn)
+			kind, payload, err := readOpenAIWSMediaFrame(frameCtx, conn)
 			if err != nil {
 				releaseFrame()
 				r.err = err

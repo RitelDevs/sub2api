@@ -7,15 +7,19 @@
       :spending-days="spendingDays" @spending-range="changeSpendingRange"
       @range="changeRange" @refresh="refreshAll(undefined, true)" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys">
       <template #connection>
-        <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="recentKeys" :groups="groups" :now="now"
+        <UserDashboardQuickActions v-if="authStore.user" prism :recent-keys="connectableKeys" :groups="groups" :now="now"
           :loading="states.keys.loading" :error="states.keys.error" :groups-loading="states.groups.loading"
           :groups-error="states.groups.error" @retry="loadKeys" @retry-groups="loadGroups" @created="onKeyCreated" />
       </template>
       <template #recent>
         <UserDashboardRecentUsage prism :data="recentUsage" :errors="recentErrors" :loading="recentLoading" :error="recentError" @retry="retryRecent" />
       </template>
-      <template v-if="showReferral" #supplement>
-        <div class="dashboard-prism-links">
+      <template #supplement>
+        <details v-if="yesterdayRanks.length" id="dashboard-yesterday-rank" class="space-y-2">
+          <summary class="cursor-pointer">{{ t('usageDiscount.viewYesterday') }}</summary>
+          <PrivateUsageRankStrip v-for="rank in yesterdayRanks" :key="`${rank.group_id}:${rank.day}`" :snapshot="rank" />
+        </details>
+        <div v-if="showReferral" class="dashboard-prism-links">
           <router-link to="/affiliate"><span>{{ referralTitle }}</span><Icon name="arrowRight" size="xs" aria-hidden="true" /></router-link>
         </div>
       </template>
@@ -24,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleResume'
 import { centralChecking } from '@/utils/centralAccount'
 import { useRoute } from 'vue-router'
@@ -35,7 +39,9 @@ import { dailySummary, overviewDates, validDailyActivity, type OverviewKey, type
 import { useAuthStore } from '@/stores/auth'
 import { readProfileBalance } from '@/composables/useProfileBalance'
 import { useAppStore } from '@/stores/app'
-import { usageAPI } from '@/api/usage'
+import { usageAPI, type PrivateUsageRank } from '@/api/usage'
+import { yesterdaySiteRankKey } from '@/navigation/consoleNavigation'
+import PrivateUsageRankStrip from '@/components/user/dashboard/PrivateUsageRankStrip.vue'
 import { keysAPI } from '@/api/keys'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -50,7 +56,7 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 const route = useRoute()
 const dashboardRecord = route.matched.at(-1)
-const { locale } = useI18n()
+const { t, locale } = useI18n()
 const days = ref<OverviewRange>(7)
 const spendingDays = ref<SpendingRange>(7)
 const trendWindow = (value: OverviewRange | SpendingRange): OverviewRange => value === 14 ? 30 : value
@@ -77,11 +83,19 @@ const referralMoney = (value: number) => new Intl.NumberFormat('en-US', { style:
 const referralTitle = computed(() => referralPolicy.value.signup > 0 && referralPolicy.value.signup === referralPolicy.value.recharge
   ? copy.value.inviteBoth.replace('{bonus}', referralMoney(referralPolicy.value.signup)) : copy.value.invite)
 const stats = ref<OverviewStats | null>(null)
+const yesterday = computed(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now.value - 86_400_000))
+const currentRank = (entry: PrivateUsageRank) => Number.isSafeInteger(entry.rank) && entry.rank > 0 && entry.day === yesterday.value
+const yesterdayRanks = computed(() => stats.value?.usage_discount_ranks?.filter(currentRank) ?? [])
+provide(yesterdaySiteRankKey, computed(() => {
+  const entry = stats.value?.yesterday_site_rank
+  return entry && currentRank(entry) ? entry.rank : undefined
+}))
 const balance = computed(() => {
   const value = authStore.user?.balance
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 })
 const recentKeys = ref<ApiKey[]>([])
+const connectableKeys = computed(() => recentKeys.value.filter(key => key.key))
 const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
   id: key.id, name: key.name, status: key.status, expires_at: key.expires_at,
   quota: key.quota, quota_used: key.quota_used,
@@ -187,7 +201,7 @@ function retrySummary() {
 }
 const loadKeys = () => load('keys', signal => keysAPI.list(1, 3, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
   recentKeys.value = data.items.slice(0, 3)
-  if (!recentKeys.value.length) void loadGroups()
+  if (!connectableKeys.value.length) void loadGroups()
 })
 const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
 function loadTrend(range = rangeToFetch.value, force = false) {
@@ -376,7 +390,7 @@ function syncClock(reason?: ConsoleResume) {
     if (reason === 'online') {
       retrySummary()
       if (states.keys.error) void loadKeys()
-      else if (states.groups.error && !recentKeys.value.length) void loadGroups()
+      else if (states.groups.error && !connectableKeys.value.length) void loadGroups()
       retryRecent()
     }
   }

@@ -30,7 +30,16 @@ export interface PlatformDashboardStats {
   today_actual_cost: number
 }
 
+export interface PrivateUsageRank {
+  chart?: { top_percent: number; own_bin: number; bars: number[]; points: number[] }
+  group_id?: number
+  day: string
+  rank: number
+}
+
 export interface UserDashboardStats {
+  usage_discount_ranks?: PrivateUsageRank[]
+  yesterday_site_rank?: { day: string; rank: number }
   total_api_keys: number
   active_api_keys: number
   total_requests: number
@@ -274,7 +283,7 @@ export async function getDashboardStats(config: { signal?: AbortSignal } = {}): 
   return data
 }
 
-export type TodayStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost'>
+export type TodayStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost' | 'usage_discount_ranks' | 'yesterday_site_rank'>
 
 export async function getDashboardTodayStats(params: { timezone: string; nocache?: number }, config: { signal?: AbortSignal } = {}): Promise<TodayStats> {
   const { data } = await apiClient.get<TodayStats>('/usage/dashboard/stats', {

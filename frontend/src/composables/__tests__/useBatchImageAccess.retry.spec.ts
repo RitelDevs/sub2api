@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 
 const list = vi.hoisted(() => vi.fn())
+const eligible = { id: 101, key: 'sk-synthetic', status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }
 const auth = reactive({ isAuthenticated: true, isSimpleMode: false, user: { id: 1 } })
 vi.mock('@/api/keys', () => ({ keysAPI: { list } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
@@ -17,7 +18,7 @@ beforeEach(() => {
 describe('batch image access lookup', () => {
   it('retries a failed lookup when another consumer requests access', async () => {
     list.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
-      items: [{ status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }], pages: 1,
+      items: [eligible], pages: 1,
     })
     const { useBatchImageAccess } = await import('../useBatchImageAccess')
     const access = useBatchImageAccess()
@@ -38,11 +39,20 @@ describe('batch image access lookup', () => {
     expect(list).toHaveBeenCalledTimes(1)
   })
 
+  it('excludes app-managed keys from menu access and the credential directory', async () => {
+    const managed = { ...eligible, id: 102, key: '' }
+    list.mockResolvedValueOnce({ items: [managed], pages: 1 })
+      .mockResolvedValueOnce({ items: [managed, eligible], pages: 1 })
+    const { useBatchImageAccess } = await import('../useBatchImageAccess')
+    const access = useBatchImageAccess()
+    expect(await access.refreshBatchImageAccess()).toBe(false)
+    expect(await access.loadBatchImageDirectory(new AbortController().signal)).toEqual([eligible])
+  })
+
   it('rechecks both empty and positive decisions after the key directory changes', async () => {
     const { useBatchImageAccess } = await import('../useBatchImageAccess')
     const { keyAccessRevision } = await import('@/api/batchImageKeys')
     const access = useBatchImageAccess()
-    const eligible = { id: 101, status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }
     list.mockResolvedValueOnce({ items: [], pages: 1 })
       .mockResolvedValueOnce({ items: [{ status: 'inactive' }], pages: 3 })
       .mockResolvedValueOnce({ items: [eligible], pages: 3 })
@@ -71,7 +81,6 @@ describe('batch image access lookup', () => {
 
   it('publishes only complete directory results and supersedes an older menu lookup', async () => {
     let finish!: (page: unknown) => void
-    const eligible = { id: 101, status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }
     list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
       .mockResolvedValueOnce({ items: [eligible], pages: 1 })
       .mockResolvedValueOnce({ items: [], pages: 1 })
@@ -94,7 +103,7 @@ describe('batch image access lookup', () => {
     const { useBatchImageAccess } = await import('../useBatchImageAccess')
     const access = useBatchImageAccess()
     list.mockResolvedValueOnce({ items: [], pages: 1 })
-      .mockResolvedValueOnce({ items: [{ id: 1, status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }], pages: 2 })
+      .mockResolvedValueOnce({ items: [eligible], pages: 2 })
       .mockResolvedValueOnce({ pages: 2 })
     await access.refreshBatchImageAccess()
     await expect(access.loadBatchImageDirectory(new AbortController().signal)).rejects.toThrow()
@@ -103,7 +112,7 @@ describe('batch image access lookup', () => {
   })
 
   it('invalidates navigation access when the active account changes', async () => {
-    list.mockResolvedValueOnce({ items: [{ status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }], pages: 1 })
+    list.mockResolvedValueOnce({ items: [eligible], pages: 1 })
       .mockResolvedValueOnce({ items: [], pages: 1 })
     const { useBatchImageAccess } = await import('../useBatchImageAccess')
     const access = useBatchImageAccess()

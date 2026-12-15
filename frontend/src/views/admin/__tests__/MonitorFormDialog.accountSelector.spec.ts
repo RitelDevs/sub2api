@@ -396,6 +396,12 @@ describe('MonitorKeyPickerDialog selection access', () => {
     unmountWrapper = () => picker.unmount()
   })
 
+  it('excludes app-managed keys even when their provider matches', async () => {
+    await picker.setProps({ keys: [{ ...keys[0], id: 23, name: 'Managed app', key: '' }, ...keys] })
+    expect(picker.findAll('tbody tr')).toHaveLength(2)
+    expect(picker.text()).not.toContain('Managed app')
+  })
+
   it.each([{ key: 'Enter', code: 'Enter' }, { key: ' ', code: 'Space' }])('picks the exact named key once through a native $code button activation', async ({ key, code }) => {
     const button = picker.get('button[aria-label="Shared key name (#22)"]')
     expect(button.attributes('type')).toBe('button')

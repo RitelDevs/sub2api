@@ -22,6 +22,15 @@ import (
 // multiGroupModels filters each group's catalogue before merging. A denial in
 // one group must not hide the same model when another bound group permits it.
 func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIKey, codex bool) {
+	var app *service.AppPrincipal
+	if value, exists := c.Get("oauth.principal"); exists {
+		var ok bool
+		app, ok = value.(*service.AppPrincipal)
+		if !ok || app == nil || app.Key == nil || len(groups) != 1 || groups[0] == nil || groups[0].Group == nil || groups[0].Group.ID != app.App.GroupID {
+			writeOpenAIModelsError(c, http.StatusUnauthorized, "invalid_token", "Invalid application identity")
+			return
+		}
+	}
 	if codex && len(groups) > 0 && groups[0].ConcurrencyLimit > 0 {
 		release, err := h.concurrencyHelper.AcquireAPIKeySlot(c.Request.Context(), groups[0].ID, groups[0].ConcurrencyLimit)
 		if err != nil {
@@ -71,12 +80,19 @@ func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIK
 		for _, raw := range entries {
 			var entry map[string]json.RawMessage
 			var id string
-			if json.Unmarshal(raw, &entry) != nil || json.Unmarshal(entry[idField], &id) != nil || id == "" {
+			if json.Unmarshal(raw, &entry) != nil || json.Unmarshal(entry[idField], &id) != nil || strings.TrimSpace(id) == "" {
 				writeOpenAIModelsError(c, http.StatusBadGateway, "upstream_error", "Invalid model catalogue")
 				return
 			}
 			if !groupAllowsDiscoveryModel(key, id) {
 				continue
+			}
+			if app != nil {
+				if !app.Allows(id) {
+					continue
+				}
+				entry["protocol"], _ = json.Marshal(app.Protocol())
+				raw, _ = json.Marshal(entry)
 			}
 			if _, exists := byID[id]; !exists {
 				byID[id] = raw
@@ -142,11 +158,7 @@ func (h *GatewayHandler) discoveryGroupCatalogue(ctx context.Context, key *servi
 	if !codex {
 		ids, err = h.gatewayService.GetGroupModelCatalog(ctx, group.ID, platform)
 	} else if platform == service.PlatformComposite {
-		endpoint := ""
-		if codex {
-			endpoint = service.CompositeRouteEndpointResponses
-		}
-		ids, err = h.compositeAvailableModelsForDiscovery(ctx, &group.ID, endpoint, true)
+		ids, err = h.compositeAvailableModelsForDiscovery(ctx, &group.ID, service.CompositeRouteEndpointResponses, true)
 		if ids == nil {
 			ids = service.DefaultModelIDsForPlatform(platform)
 		}

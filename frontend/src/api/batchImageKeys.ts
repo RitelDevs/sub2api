@@ -22,7 +22,7 @@ export async function listBatchImageKeys(
     if (!Array.isArray(response.items)) throw new Error('Invalid key directory response')
     if (!response.items.length) break
     for (const key of response.items) {
-      if (key.status !== 'active' || key.group?.platform !== 'gemini' || key.group.allow_batch_image_generation !== true) continue
+      if (!key.key || key.status !== 'active' || key.group?.platform !== 'gemini' || key.group.allow_batch_image_generation !== true) continue
       if (firstMatchOnly) return [key]
       eligible.set(key.id, key)
     }

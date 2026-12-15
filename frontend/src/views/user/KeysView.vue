@@ -148,7 +148,8 @@
           </template>
 
           <template #cell-key="{ row }">
-            <button class="keys-key-copy" :class="{ 'is-copied': copiedKeyId === row.id }" :title="copiedKeyId === row.id ? t('common.copied') : t('keys.copyToClipboard')" :disabled="busyKeyIds.has(row.id)" :aria-label="`${t('keys.copyToClipboard')}: ${row.name}`" @click.stop="copyToClipboard(row.key, row.id)">
+            <span v-if="!row.key">{{ t('apps.managed') }}</span>
+            <button v-else class="keys-key-copy" :class="{ 'is-copied': copiedKeyId === row.id }" :title="copiedKeyId === row.id ? t('common.copied') : t('keys.copyToClipboard')" :disabled="busyKeyIds.has(row.id)" :aria-label="`${t('keys.copyToClipboard')}: ${row.name}`" @click.stop="copyToClipboard(row.key, row.id)">
               <span aria-live="polite">{{ copiedKeyId === row.id ? t('common.copied') : maskApiKey(row.key) }}</span><Icon :name="copiedKeyId === row.id ? 'check' : 'copy'" size="xs" />
             </button>
           </template>
@@ -166,7 +167,7 @@
 
           <template #cell-group="{ row }">
             <div class="group/dropdown">
-              <button :ref="el => setGroupButtonRef(row.id, el)" class="keys-group-button" :disabled="busyKeyIds.has(row.id)" :title="`${row.group?.name || t('keys.noGroup')} · ${t('keys.clickToChangeGroup')}`" @click.stop="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)">
+              <button :ref="el => setGroupButtonRef(row.id, el)" class="keys-group-button" :disabled="!row.key || busyKeyIds.has(row.id)" :title="`${row.group?.name || t('keys.noGroup')} · ${t('keys.clickToChangeGroup')}`" @click.stop="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)">
                 <span>{{ row.group?.name || t('keys.noGroup') }}</span><span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1">+{{ (row.group_ids?.length ?? 0) - 1 }}</span><Icon name="chevronDown" size="xs" />
               </button>
             </div>
@@ -295,8 +296,9 @@
           </template>
 
           <template #cell-status="{ row }">
+            <span v-if="!row.key">{{ t('keys.status.' + row.status) }}</span>
             <button
-              v-if="row.status === 'active' || row.status === 'inactive'"
+              v-else-if="row.status === 'active' || row.status === 'inactive'"
               type="button"
               role="switch"
               class="keys-status-switch"
@@ -330,7 +332,8 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="keys-row-actions">
+            <router-link v-if="!row.key" to="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</router-link>
+            <div v-else class="keys-row-actions">
               <button class="keys-use-button" data-testid="connect-key-row" :disabled="row.status !== 'active' || busyKeyIds.has(row.id)" :title="kw.use" :aria-label="kw.use" @click.stop="openConnection(row)"><Icon name="link" size="sm" /><span>{{ kw.use }}</span></button>
               <button :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="editKey(row)"><Icon name="edit" size="sm" /><span class="sr-only">{{ t('common.edit') }}</span></button>
               <button :title="kc.requests" :aria-label="kc.requests" @click.stop="viewKeyRequests(row)"><Icon name="document" size="sm" /><span class="sr-only">{{ kc.requests }}</span></button>
@@ -1021,7 +1024,10 @@
         <p v-if="connectionError" role="alert">{{ connectionError }}</p>
         <p v-if="connectionLoading" role="status">{{ t('common.loading') }}</p>
         <DocumentRows v-else as="ul" :items="connectionKeys" item-key="id" :estimate-height="48" class="divide-y divide-gray-200 dark:divide-dark-700">
-          <template #default="{ item: key }"><button class="flex w-full items-center justify-between gap-3 py-3 text-left" :data-testid="`choose-connection-key-${key.id}`" @click="openConnection(key)"><span>{{ key.name }}</span><code>{{ maskApiKey(key.key) }}</code></button></template>
+          <template #default="{ item: key }">
+            <router-link v-if="!key.key" to="/settings/app-grants" class="flex justify-between py-3">{{ key.name }} <span>{{ t('apps.managed') }}</span></router-link>
+            <button v-else class="flex w-full items-center justify-between gap-3 py-3 text-left" :data-testid="`choose-connection-key-${key.id}`" @click="openConnection(key)"><span>{{ key.name }}</span><code>{{ maskApiKey(key.key) }}</code></button>
+          </template>
         </DocumentRows>
         <p v-if="!connectionLoading && !connectionError && !connectionKeys.length">{{ t('keys.noKeysYet') }}</p>
         <div class="flex flex-wrap justify-between gap-3">
@@ -1273,7 +1279,7 @@ const showBulkEditModal = ref(false)
 const selectedApiKeys = computed(() => apiKeys.value.filter((key) => selectedIds.value.includes(key.id)))
 
 const handleSelectionChange = (ids: Array<string | number>) => {
-  const visibleIds = new Set(apiKeys.value.map((key) => key.id))
+  const visibleIds = new Set(apiKeys.value.filter(key => key.key).map(key => key.id))
   selectedIds.value = [...new Set(ids.map(Number))].filter((id) => visibleIds.has(id))
 }
 
@@ -1790,7 +1796,8 @@ function directoryRow(key: ApiKey): KeyWorkbenchRow {
   const row: KeyWorkbenchRow = {
     id: key.id,
     name: key.name,
-    maskedKey: maskApiKey(key.key),
+    managed: !key.key,
+    get maskedKey() { return key.key ? maskApiKey(key.key) : t('apps.managed') },
     get quotaUsed() { return key.quota_used },
     get quotaLimit() { return key.quota },
     get groupName() { return key.group?.name || t('keys.noGroup') },
@@ -1854,7 +1861,7 @@ function onWorkbenchAction(action: 'connect' | 'edit' | 'usage', id: number) {
     void viewKeyRequests(key)
     return
   }
-  if (busyKeyIds.value.has(id)) return
+  if (!key.key || busyKeyIds.value.has(id)) return
   if (action === 'edit') editKey(key)
   else if (key.status === 'active') openConnection(key)
 }
@@ -1924,6 +1931,10 @@ const openConnectionPicker = () => {
   void loadConnectionKeys()
 }
 const openConnection = (key: ApiKey) => {
+  if (!key.key) {
+    connectionRouteError.value = t('apps.managed')
+    return
+  }
   ++connectionRouteRequest
   connectionRouteLoading.value = false
   connectionPickerActive.value = false

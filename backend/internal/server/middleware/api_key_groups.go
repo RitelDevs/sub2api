@@ -54,10 +54,6 @@ func isDeepseekJSONToolRequest(c *gin.Context) bool {
 	return c.Request.Method == http.MethodPost && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch" || c.FullPath() == "/v1/tools/tts")
 }
 
-func GetModelListingGroups(c *gin.Context) ([]*service.APIKey, bool) {
-	return GetAPIKeyModelDiscoveryGroups(c)
-}
-
 // RefreshModelListingGroups runs synchronously after a queued directory request
 // acquires its key slot. Queue revalidation pins one billing group; discovery
 // must also recheck every other bound group's current permissions.
@@ -158,12 +154,13 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	}
 	balanceDenied := false
 	readToolPolicyBody := isDeepseekJSONToolRequest(c)
+	openAIFiles := toolsRoute && strings.HasPrefix(path, "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c)
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
 		if (path == "/v1/tools/search" || path == "/v1/tools/fetch") && group.Platform != service.PlatformDeepseek {
 			return false
 		}
-		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
+		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite && !(openAIFiles && group.Platform == service.PlatformOpenAI) {
 			return false
 		}
 		// Binding the restricted target must not make the normal cheapest-group
@@ -242,34 +239,32 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		}
 		ctx = service.WithDeepseekSearchBridge(ctx, requireContent)
 	}
+	if openAIFiles {
+		ctx = service.WithOpenAIFileProbe(ctx)
+	}
 	if toolsRoute && (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") {
 		ctx = service.WithDeepseekGroupFile(ctx, c.Param("file_id"))
 	}
 	var selected *service.APIKey
 	if isAPIKeyModelDiscoveryRequest(c) {
 		var groups []*service.APIKey
-		groups, err = keys.ModelDiscoveryGroups(ctx, key, accepts)
+		groups, err = keys.ModelListingGroups(ctx, key, accepts)
 		if err == nil {
-			if len(groups) == 0 {
-				err = infraerrors.Forbidden("NO_ELIGIBLE_API_KEY_GROUP", "No selected group permits model discovery")
-			} else {
-				SetAPIKeyModelDiscoveryGroups(c, groups)
-				if key.ConcurrencyLimit > 0 {
-					c.Set(modelListingRefreshKey, modelListingRefresh(func(ctx context.Context) ([]*service.APIKey, error) {
-						latest, err := keys.GetByKeyUncached(ctx, key.Key)
-						if err != nil {
-							return nil, err
-						}
-						if latest == nil || latest.ID != key.ID || latest.UserID != key.UserID || latest.User == nil ||
-							!latest.User.IsActive() || !latest.IsActive() || latest.IsExpired() || latest.IsQuotaExhausted() {
-							return nil, infraerrors.Forbidden("MODEL_LISTING_UNAVAILABLE", "Model listing authorization changed")
-						}
-						return keys.ModelDiscoveryGroups(ctx, latest, accepts)
-					}))
-				}
-
-				selected = groups[0]
+			SetAPIKeyModelDiscoveryGroups(c, groups)
+			if key.ConcurrencyLimit > 0 {
+				c.Set(modelListingRefreshKey, modelListingRefresh(func(ctx context.Context) ([]*service.APIKey, error) {
+					latest, err := keys.GetByKeyUncached(ctx, key.Key)
+					if err != nil {
+						return nil, err
+					}
+					if latest == nil || latest.ID != key.ID || latest.UserID != key.UserID || latest.User == nil ||
+						!latest.User.IsActive() || !latest.IsActive() || latest.IsExpired() || latest.IsQuotaExhausted() {
+						return nil, infraerrors.Forbidden("MODEL_LISTING_UNAVAILABLE", "Model listing authorization changed")
+					}
+					return keys.ModelListingGroups(ctx, latest, accepts)
+				}))
 			}
+			selected = groups[0]
 		}
 	} else {
 		// Group routing uses explicit identities, independently of account sticky keys.

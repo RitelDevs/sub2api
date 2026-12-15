@@ -52,6 +52,19 @@ function deferred<T>() {
 beforeEach(() => { matchViewport(true); localStorage.clear() })
 
 describe('KeyWorkspaceTable task interactions', () => {
+  it('excludes app-managed credentials from renaming and select-all', async () => {
+    const managed = { ...key(11, 'App'), key: '' }
+    const wrapper = mountTable({ data: [managed, key(29, 'Manual')] })
+    expect(wrapper.get('[data-test="select-row"][data-key-id="11"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="rename-key"][data-key-id="11"]').exists()).toBe(false)
+    await wrapper.get('[data-test="select-all"]').trigger('click')
+    expect(wrapper.emitted('update:selectedKeys')?.at(-1)).toEqual([[29]])
+    await wrapper.setProps({ selectedKeys: [29] })
+    expect(wrapper.get('[data-test="select-all"]').attributes('aria-checked')).toBe('true')
+    await wrapper.setProps({ data: [managed] })
+    expect(wrapper.get('[data-test="select-all"]').attributes('disabled')).toBeDefined()
+  })
+
   it('selects by stable key IDs while keeping selection separate from expansion', async () => {
     const wrapper = mountTable()
     await wrapper.get('[data-test="select-row"][data-key-id="11"]').trigger('click')

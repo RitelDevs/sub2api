@@ -59,7 +59,7 @@
             <template #default="{ item }">
               <div class="kw-row" :class="{ 'kw-current': focused?.id === item.id }" @click="inspectRow($event, item.id)">
                 <label class="kw-select">
-                  <input type="checkbox" :checked="selectedIds.includes(item.id)" :disabled="item.busy"
+                  <input type="checkbox" :checked="selectedIds.includes(item.id)" :disabled="item.managed || item.busy"
                     :aria-label="`${copy.select} ${item.name}`" @change="emit('toggle-selection', item.id)" />
                 </label>
                 <button type="button" class="kw-identity" :aria-pressed="focused?.id === item.id"
@@ -74,7 +74,7 @@
                   <template v-else>{{ item.usageLabel ?? '—' }}</template>
                 </span>
                 <span class="kw-state" :data-active="item.active"><i aria-hidden="true" />{{ item.statusLabel }}</span>
-                <button type="button" class="kw-row-connect" :disabled="!item.active || item.busy"
+                <button v-if="!item.managed" type="button" class="kw-row-connect" :disabled="!item.active || item.busy"
                   :aria-label="`${copy.connect} · ${item.name}`" :title="item.active ? copy.connect : item.statusLabel" @click="emit('connect', item.id)">
                   <Icon name="link" size="sm" aria-hidden="true" />
                 </button>
@@ -129,10 +129,11 @@
           <div v-if="focused.expiryLabel !== undefined"><dt>{{ copy.expires }}</dt><dd>{{ focused.expiryLabel }}</dd></div>
         </dl>
         <div class="kw-detail-actions">
-          <button type="button" class="kw-button kw-connect" :disabled="!focused.active || focused.busy" @click="emit('connect', focused.id)">
+          <router-link v-if="focused.managed" class="kw-button kw-connect" to="/settings/app-grants">{{ t('apps.grants') }}</router-link>
+          <button v-else type="button" class="kw-button kw-connect" :disabled="!focused.active || focused.busy" @click="emit('connect', focused.id)">
             <Icon name="terminal" size="sm" aria-hidden="true" />{{ copy.connect }}<Icon name="arrowRight" size="sm" aria-hidden="true" />
           </button>
-          <button type="button" class="kw-text-action" :disabled="focused.busy" @click="emit('edit', focused.id)"><Icon name="edit" size="sm" aria-hidden="true" />{{ copy.edit }}</button>
+          <button v-if="!focused.managed" type="button" class="kw-text-action" :disabled="focused.busy" @click="emit('edit', focused.id)"><Icon name="edit" size="sm" aria-hidden="true" />{{ copy.edit }}</button>
           <button type="button" class="kw-text-action" @click="emit('usage', focused.id)"><Icon name="document" size="sm" aria-hidden="true" />{{ copy.usage }}</button>
         </div>
         </div>

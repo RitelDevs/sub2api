@@ -87,6 +87,7 @@ export default {
     more: '更多',
     close: '關閉',
     toggleMenu: '切換菜單',
+    yesterdaySiteRank: '昨日消費：全站第 {rank} 名',
     userMenu: '用戶菜單',
     userId: '用戶 ID',
     copyUserId: '複製用戶 ID：{id}',

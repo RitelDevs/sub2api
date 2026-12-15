@@ -43,6 +43,18 @@ async function switchUser(wrapper: Awaited<ReturnType<typeof open>>) {
 }
 
 describe('user API key loading', () => {
+  it('labels app-managed keys and locks their group while keeping model settings available', async () => {
+    const ordinary = keys(17, 'ordinary').items[0]
+    getKeys.mockResolvedValueOnce({ items: [{ ...ordinary, id: 18, key: '', name: 'managed', group_id: 3 }, ordinary] })
+    const wrapper = await open()
+    await flushPromises()
+    expect(wrapper.text()).toContain('apps.managed')
+    const [managedGroup, ordinaryGroup] = wrapper.findAll('[data-test="edit-key-group"]')
+    expect(managedGroup.attributes('disabled')).toBeDefined()
+    expect(ordinaryGroup.attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-test="edit-key-model-policy"]').trigger('click')
+    expect(wrapper.getComponent({ name: 'ApiKeyModelPolicyDialog' }).props('apiKey').id).toBe(18)
+  })
   it('closes only the nested model dialog on Escape', async () => {
     getKeys.mockResolvedValueOnce(keys(17, 'selected-key'))
     const wrapper = mount(UserApiKeysModal, {

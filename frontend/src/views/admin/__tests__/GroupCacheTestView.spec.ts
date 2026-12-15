@@ -47,7 +47,7 @@ afterEach(() => wrapper?.unmount())
 
 describe('GroupCacheTestView', () => {
   it('requires a model and an owned, active key bound to the chosen group', async () => {
-    mocks.keys.mockResolvedValue(result([key, { ...key, id: 11, user_id: 2 }, { ...key, id: 12, group_id: 8 }, { ...key, id: 13, status: 'inactive' }]))
+    mocks.keys.mockResolvedValue(result([key, { ...key, id: 11, user_id: 2 }, { ...key, id: 12, group_id: 8 }, { ...key, id: 13, status: 'inactive' }, { ...key, id: 14, key: '' }]))
     wrapper = mountView()
     expect(wrapper.get('[data-testid="cache-start"]').attributes('disabled')).toBeDefined()
     await configure()

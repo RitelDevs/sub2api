@@ -1,8 +1,4 @@
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -241,10 +237,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="open-section">
+  <div class="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
     <div class="mb-4 flex items-start justify-between gap-4">
       <div>
-        <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('admin.ops.runtime.title') }}</AppHeading>
+        <h3 class="text-sm font-bold text-gray-900 dark:text-white">{{ t('admin.ops.runtime.title') }}</h3>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.runtime.description') }}</p>
       </div>
       <button
@@ -265,9 +261,9 @@ onMounted(() => {
     </div>
 
     <div v-else class="space-y-6">
-      <div class="open-section">
+      <div class="rounded-2xl bg-gray-50 p-4 dark:bg-dark-700/50">
         <div class="mb-3 flex items-center justify-between">
-          <AppHeading variant="minor" as="h4" class="text-gray-900 dark:text-white">{{ t('admin.ops.runtime.alertTitle') }}</AppHeading>
+          <h4 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.ops.runtime.alertTitle') }}</h4>
           <button class="btn btn-sm btn-secondary" @click="openAlertEditor">{{ t('common.edit') }}</button>
         </div>
         <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -284,10 +280,10 @@ onMounted(() => {
           </div>
 
           <details class="col-span-1 md:col-span-2">
-            <summary class="theme-action-link cursor-pointer text-xs font-medium">
+            <summary class="cursor-pointer text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400">
               {{ t('admin.ops.runtime.showAdvancedDeveloperSettings') }}
             </summary>
-            <div class="open-section mt-2 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div class="mt-2 grid grid-cols-1 gap-3 rounded-lg bg-gray-100 p-3 dark:bg-dark-800 md:grid-cols-2">
               <div class="text-xs text-gray-500 dark:text-gray-400">
                 {{ t('admin.ops.runtime.lockEnabled') }}:
                 <span class="ml-1 font-mono text-gray-700 dark:text-gray-300">{{ alertSettings.distributed_lock.enabled }}</span>
@@ -321,14 +317,14 @@ onMounted(() => {
 
       <div>
         <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.evalIntervalSeconds') }}</div>
-        <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.evaluationInterval') }}</span><input
+        <input
           v-model.number="draftAlert.evaluation_interval_seconds"
           type="number"
           min="1"
           max="86400"
           class="input"
           :aria-invalid="!alertValidation.valid"
-        /></label>
+        />
         <p class="mt-1 text-xs text-gray-500">{{ t('admin.ops.runtime.evalIntervalHint') }}</p>
       </div>
 
@@ -339,7 +335,7 @@ onMounted(() => {
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.slaMinPercent') }}</div>
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.slaMinimum') }}</span><input
+            <input
               v-model.number="draftAlert.thresholds.sla_percent_min"
               type="number"
               min="0"
@@ -347,7 +343,7 @@ onMounted(() => {
               step="0.1"
               class="input"
               placeholder="99.5"
-            /></label>
+            />
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.runtime.slaMinPercentHint') }}</p>
           </div>
 
@@ -355,20 +351,20 @@ onMounted(() => {
 
           <div>
             <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.ttftP99MaxMs') }}</div>
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.ttftMaximum') }}</span><input
+            <input
               v-model.number="draftAlert.thresholds.ttft_p99_ms_max"
               type="number"
               min="0"
               step="100"
               class="input"
               placeholder="500"
-            /></label>
+            />
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.runtime.ttftP99MaxMsHint') }}</p>
           </div>
 
           <div>
             <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.requestErrorRateMaxPercent') }}</div>
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.requestErrorMaximum') }}</span><input
+            <input
               v-model.number="draftAlert.thresholds.request_error_rate_percent_max"
               type="number"
               min="0"
@@ -376,13 +372,13 @@ onMounted(() => {
               step="0.1"
               class="input"
               placeholder="5"
-            /></label>
+            />
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.runtime.requestErrorRateMaxPercentHint') }}</p>
           </div>
 
           <div>
             <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.upstreamErrorRateMaxPercent') }}</div>
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.upstreamErrorMaximum') }}</span><input
+            <input
               v-model.number="draftAlert.thresholds.upstream_error_rate_percent_max"
               type="number"
               min="0"
@@ -390,7 +386,7 @@ onMounted(() => {
               step="0.1"
               class="input"
               placeholder="5"
-            /></label>
+            />
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.runtime.upstreamErrorRateMaxPercentHint') }}</p>
           </div>
         </div>
@@ -399,7 +395,7 @@ onMounted(() => {
       <div class="rounded-2xl bg-gray-50 p-4 dark:bg-dark-700/50">
         <div class="mb-2 text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.ops.runtime.silencing.title') }}</div>
 
-        <label :id="'field-' + fieldLabelScope + '-1'" class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+        <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
           <input v-model="draftAlert.silencing.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300" />
           <span>{{ t('admin.ops.runtime.silencing.enabled') }}</span>
         </label>
@@ -407,7 +403,7 @@ onMounted(() => {
         <div v-if="draftAlert.silencing.enabled" class="mt-4 space-y-4">
           <div>
             <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.globalUntil') }}</div>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+            <input
               v-model="draftAlert.silencing.global_until_rfc3339"
               type="text"
               class="input font-mono text-sm"
@@ -418,7 +414,7 @@ onMounted(() => {
 
           <div>
             <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.reason') }}</div>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+            <input
               v-model="draftAlert.silencing.global_reason"
               type="text"
               class="input"
@@ -430,7 +426,7 @@ onMounted(() => {
             <div class="flex items-start justify-between gap-4">
               <div>
                 <div class="text-xs font-bold text-gray-900 dark:text-white">{{ t('admin.ops.runtime.silencing.entries.title') }}</div>
-                <p class="text-2xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.runtime.silencing.entries.hint') }}</p>
+                <p class="text-[11px] text-gray-500 dark:text-gray-400">{{ t('admin.ops.runtime.silencing.entries.hint') }}</p>
               </div>
               <button class="btn btn-sm btn-secondary" type="button" @click="addSilenceEntry">
                 {{ t('admin.ops.runtime.silencing.entries.add') }}
@@ -457,53 +453,44 @@ onMounted(() => {
                 <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
                     <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.entries.ruleId') }}</div>
-                    <label class="block min-w-0">
-                      <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.entries.ruleId') }}</span>
-                      <input
+                    <input
                       :value="typeof (entry as any).rule_id === 'number' ? String((entry as any).rule_id) : ''"
                       type="text"
                       class="input font-mono text-sm"
                       :placeholder="t('admin.ops.runtime.silencing.entries.ruleIdPlaceholder')"
                       @input="updateSilenceEntryRuleId(idx, ($event.target as HTMLInputElement).value)"
                     />
-                    </label>
                   </div>
 
                   <div>
                     <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.entries.severities') }}</div>
-                    <label class="block min-w-0">
-                      <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.entries.severities') }}</span>
-                      <input
+                    <input
                       :value="Array.isArray((entry as any).severities) ? (entry as any).severities.join(', ') : ''"
                       type="text"
                       class="input font-mono text-sm"
                       :placeholder="t('admin.ops.runtime.silencing.entries.severitiesPlaceholder')"
                       @input="updateSilenceEntrySeverities(idx, ($event.target as HTMLInputElement).value)"
                     />
-                    </label>
                   </div>
 
                   <div>
                     <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.entries.until') }}</div>
-                    <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.silenceUntil') }}</span><input
+                    <input
                       v-model="(entry as any).until_rfc3339"
                       type="text"
                       class="input font-mono text-sm"
               placeholder="2026-01-05T00:00:00Z"
-                    /></label>
+                    />
                   </div>
 
                   <div>
                     <div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.entries.reason') }}</div>
-                    <label class="block min-w-0">
-                      <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.ops.runtime.silencing.reason') }}</span>
-                      <input
+                    <input
                       v-model="(entry as any).reason"
                       type="text"
                       class="input"
                       :placeholder="t('admin.ops.runtime.silencing.reasonPlaceholder')"
                     />
-                    </label>
                   </div>
                 </div>
               </div>
@@ -523,14 +510,14 @@ onMounted(() => {
           </div>
           <div class="md:col-span-2">
             <div class="mb-1 text-xs font-medium text-gray-500">{{ t('admin.ops.runtime.lockKey') }}</div>
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.lockKey') }}</span><input v-model="draftAlert.distributed_lock.key" type="text" class="input text-xs font-mono" /></label>
-            <p v-if="draftAlert.distributed_lock.enabled" class="mt-1 text-2xs text-gray-500 dark:text-gray-400">
+            <input v-model="draftAlert.distributed_lock.key" type="text" class="input text-xs font-mono" />
+            <p v-if="draftAlert.distributed_lock.enabled" class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
               {{ t('admin.ops.runtime.validation.lockKeyHint', { prefix: 'ops:' }) }}
             </p>
           </div>
           <div>
             <div class="mb-1 text-xs font-medium text-gray-500">{{ t('admin.ops.runtime.lockTTLSeconds') }}</div>
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.lockTtl') }}</span><input v-model.number="draftAlert.distributed_lock.ttl_seconds" type="number" min="1" max="86400" class="input text-xs font-mono" /></label>
+            <input v-model.number="draftAlert.distributed_lock.ttl_seconds" type="number" min="1" max="86400" class="input text-xs font-mono" />
           </div>
         </div>
       </details>

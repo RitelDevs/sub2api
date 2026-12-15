@@ -1,6 +1,19 @@
 // Route titles for feature search and the notification menu on personal pages.
 export default {
   affiliate: { title: '邀请返利' },
+  apps: { grants: '已授权应用', managed: '应用托管' },
+  usageDiscount: {
+    distribution: "昨日消费分布",
+    topBand: "约在前 {percent}%",
+    lowSpend: "较低消费",
+    highSpend: "较高消费",
+    chartLegend: "柱：人数分布 · 高亮：我的位置 · 点线：优惠档位走势（示意）",
+    chartAlt: "从低到高共 {total} 档，我在第 {bin} 档。",
+    viewYesterday: "查看昨日排名",
+    rankSummary: '分组 #{group} · 我的昨日排名：第 {rank} 名',
+    siteRankSummary: '我的昨日全站排名：第 {rank} 名',
+    rateHint: '分组专属倍率可在 API 密钥页查看。',
+  },
   availableChannels: { title: '可用渠道' },
   companySites: { title: "白标分站" },
   mcp: { title: 'MCP 接入' },

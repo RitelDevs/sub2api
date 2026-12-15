@@ -37,6 +37,15 @@ func nextWithAPIKeyAdmissionOwner(c *gin.Context, apiKeyService *service.APIKeyS
 			lookup = apiKeyService.GetByKeyUncached
 		}
 	}
+	if _, ok := c.Get("oauth.principal"); ok {
+		lookup = func(ctx context.Context, token string) (*service.APIKey, error) {
+			principal, err := apiKeyService.AppOAuth.Authenticate(ctx, token)
+			if err != nil || !principal.Has("inference:invoke") {
+				return nil, service.ErrAPIKeyNotFound
+			}
+			return principal.Key, nil
+		}
+	}
 	// Revalidate the selected authorization source, even when quota overflow
 	// has projected this request onto an unbound wallet billing group.
 	source := service.SubscriptionOverflowSourceAPIKey(key)

@@ -70,8 +70,6 @@ var codexVersionModelPrefixes = []struct {
 	prefix string
 	target string
 }{
-	{prefix: "gpt-6.2-sol", target: "gpt-6.2-sol"},
-	{prefix: "gpt-6.2-astra", target: "gpt-6.2-astra"},
 	{prefix: "gpt-6.1-terra", target: "gpt-6.1-terra"},
 	{prefix: "gpt-6.3-astra", target: "gpt-6.3-astra"},
 	{prefix: "gpt-6.2-sol", target: "gpt-6.2-sol"},
@@ -1594,6 +1592,10 @@ func filterCodexInput(input []any, preserveReferences bool) []any {
 }
 
 func normalizeCodexFilterCallID(itemType, id string, preserve bool) string {
+	// Video calls and their references use the opaque ID returned by the model.
+	if isCodexVideoCallItemType(itemType) {
+		return id
+	}
 	if preserve && len(id) <= codexCallIDMaxLength {
 		return id
 	}
@@ -1840,7 +1842,9 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 		}
 
 		if isCodexToolCallItemType(typ) {
-			if !isCodexExternalMessageOutputMap(m, typ) {
+			// A video item's id and call_id identify different objects. Never
+			// synthesize one from the other or apply function-call prefixes.
+			if !isCodexVideoCallItemType(typ) && !isCodexExternalMessageOutputMap(m, typ) {
 				callID, ok := m["call_id"].(string)
 				if !ok || strings.TrimSpace(callID) == "" {
 					if id, ok := m["id"].(string); ok && strings.TrimSpace(id) != "" {
@@ -1858,9 +1862,7 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 					}
 				}
 			}
-		}
-
-		if !isCodexToolCallItemType(typ) {
+		} else {
 			ensureCopy()
 			delete(newItem, "call_id")
 		}
@@ -1920,24 +1922,6 @@ func isCodexExternalMessageOutputMap(item map[string]any, typ string) bool {
 	}
 	name, ok := item["name"].(string)
 	return ok && strings.TrimSpace(name) != ""
-}
-
-func isCodexToolCallItemType(typ string) bool {
-	switch typ {
-	case "function_call",
-		"tool_call",
-		"local_shell_call",
-		"tool_search_call",
-		"custom_tool_call",
-		"mcp_tool_call",
-		"function_call_output",
-		"mcp_tool_call_output",
-		"custom_tool_call_output",
-		"tool_search_output":
-		return true
-	default:
-		return false
-	}
 }
 
 // isCodexToolCallInputType 仅匹配 call-input 类型（不含 output），这些类型的

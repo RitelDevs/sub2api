@@ -7,7 +7,7 @@ import type { CustomMenuItem } from '@/types'
 import type { ConsoleNavSource } from '@/navigation/useConsoleNavSource'
 import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS } from '@/constants/smartOpsMenu'
 
-const mocks = vi.hoisted(() => ({ getConfig: vi.fn(), fetchAdminSettings: vi.fn(), push: vi.fn() }))
+const mocks = vi.hoisted(() => ({ getConfig: vi.fn(), fetchAdminSettings: vi.fn(), push: vi.fn(), getRoutes: vi.fn() }))
 
 interface AuthState {
   user: { id: number; role: string } | null
@@ -49,7 +49,7 @@ vi.mock('@/stores', () => ({
 vi.mock('@/composables/useBatchImageAccess', () => ({
   useBatchImageAccess: () => ({ canUseBatchImage: computed(() => false), refreshBatchImageAccess: vi.fn() }),
 }))
-vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: mocks.push }) }))
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: mocks.push, getRoutes: mocks.getRoutes }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }), createI18n: () => ({}) }))
 vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<span />' } }))
 
@@ -85,6 +85,7 @@ function deferred<T>() {
 beforeEach(() => {
   navigation = undefined
   vi.clearAllMocks()
+  mocks.getRoutes.mockReturnValue([{ path: '/video-tasks' }])
   Object.defineProperty(window, 'innerWidth', { value: 390, writable: true, configurable: true })
   sessionStorage.clear()
   vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
@@ -489,6 +490,32 @@ describe('merged lottery navigation', () => {
 })
 
 describe('credential operations navigation', () => {
+  it('shows grants only for a registered route and keeps admin tools scoped to authorized workspaces', async () => {
+    route.path = '/keys'
+    authState.user = { id: 41, role: 'user' }
+    const view = mountSidebar()
+    expect(hasLink('/settings/app-grants')).toBe(false)
+    mocks.getRoutes.mockReturnValue([{ path: '/settings/app-grants' }])
+    authState.isSimpleMode = true
+    await nextTick()
+    const paths = () => buildFeatureSearchEntries(navigation!.searchItems.value).map(entry => entry.path)
+    expect(view.findAll('a[href="/settings/app-grants"]')).toHaveLength(1)
+    expect(paths()).not.toContain('/admin/oauth-apps')
+    expect(paths()).not.toContain('/admin/usage-discount')
+    authState.user = { id: 41, role: 'admin' }
+    await nextTick()
+    expect(view.findAll('a[href="/settings/app-grants"]')).toHaveLength(1)
+    expect(paths()).toContain('/admin/oauth-apps')
+    expect(paths()).not.toContain('/admin/usage-discount')
+    route.path = '/admin/usage-discount'
+    authState.isSimpleMode = false
+    await nextTick()
+    expect(paths()).toContain('/admin/usage-discount')
+    adminState.smartOpsHiddenMenuItems = ['/admin/usage-discount']
+    await nextTick()
+    expect(paths()).not.toContain('/admin/usage-discount')
+  })
+
   it('groups load balancing and collaboration under smart ops and preserves simple mode', async () => {
     route.path = '/admin/load-balancer'
     mountSidebar()

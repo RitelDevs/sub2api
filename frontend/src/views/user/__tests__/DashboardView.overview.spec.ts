@@ -50,6 +50,26 @@ beforeEach(() => {
 })
 
 describe('overview quick workflow', () => {
+  it('only presents current personal ranks returned on the existing summary, clearing them on account changes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-13T17:00:00Z'))
+      api.trend.mockResolvedValue({ trend: [] })
+      api.stats.mockResolvedValueOnce({ ...statistics, usage_discount_ranks: [
+        { day: '2026-12-13', group_id: 1, rank: 7 },
+        { day: '2026-12-12', group_id: 2, rank: 3 },
+        { day: '2026-12-13', group_id: 3, rank: 0 },
+      ] })
+      const wrapper = await render()
+      expect(wrapper.get('#dashboard-yesterday-rank summary').text()).toBe('usageDiscount.viewYesterday')
+      expect(wrapper.findAllComponents({ name: 'PrivateUsageRankStrip' }).map(item => item.props('snapshot').rank)).toEqual([7])
+      expect(api.stats).toHaveBeenCalledOnce()
+      auth.user = { id: 2, balance: 1 }
+      await flushPromises()
+      expect(wrapper.find('#dashboard-yesterday-rank').exists()).toBe(false)
+    } finally { vi.useRealTimers() }
+  })
+
   it('renders the personal dashboard in Spectrum by default', async () => {
     api.trend.mockResolvedValue({ trend: [] })
     const wrapper = await render('/dashboard')
@@ -77,8 +97,9 @@ describe('overview quick workflow', () => {
     return wrapper
   }
   it('connects an existing usable key, then links to its own requests without claiming success', async () => {
-    api.listKeys.mockResolvedValue({ total: 2, items: [key({ id: 8, status: 'expired' }), key({ id: 4, name: 'Live key' })] })
+    api.listKeys.mockResolvedValue({ total: 3, items: [key({ id: 7, name: 'App managed', key: '' }), key({ id: 8, status: 'expired' }), key({ id: 4, name: 'Live key' })] })
     const wrapper = await renderPrism()
+    expect(wrapper.get('.connect-strip').text()).not.toContain('App managed')
     const today = formatLocalDate(new Date())
     expect(wrapper.get('[data-summary="wallet"]').attributes('href')).toBe('/purchase')
     for (const name of ['cost', 'calls']) {

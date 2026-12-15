@@ -458,6 +458,25 @@ describe('user KeysView column settings', () => {
     expect(listKeys).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps app-managed keys read-only in the workspace and full table', async () => {
+    routeState.query = {}
+    setKeys({ ...createApiKey(), name: 'OAuth app', key: '' })
+    const wrapper = await mountView()
+    expect(wrapper.get('.kw-signature').text()).toContain('apps.managed')
+    expect(wrapper.get('input[aria-label="Select OAuth app"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.kw-row-connect').exists()).toBe(false)
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/settings/app-grants')
+    await wrapper.get('.kw-mode').trigger('click')
+    expect(wrapper.find('[data-testid="connect-key-row"]').exists()).toBe(false)
+    expect(wrapper.find('.keys-status-switch').exists()).toBe(false)
+    expect(wrapper.get('.keys-group-button').attributes('disabled')).toBeDefined()
+    const table = wrapper.getComponent({ name: 'DataTable' })
+    table.vm.$emit('update:selectedKeys', [1])
+    await nextTick()
+    expect(table.props('selectedKeys')).toEqual([])
+    expect(wrapper.text()).toContain('apps.grants')
+  })
+
   it('distinguishes a workbench search miss from a failed load and retries the original list', async () => {
     routeState.query = {}
     const wrapper = await mountView()
@@ -574,6 +593,14 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord')).toMatchObject({ id: 73, name: 'Other page key' })
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('apiKey')).toBe('sk-test-key')
+  })
+
+  it('never opens the setup modal for an app-managed key from a direct link', async () => {
+    routeState.query = { connect: '1', key_id: '73' }
+    getKeyById.mockResolvedValue({ ...createApiKey(), id: 73, key: '' })
+    const wrapper = await mountView()
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
+    expect(wrapper.get('[role="dialog"]').text()).toContain('apps.managed')
   })
 
   it('clears directed query state on direct modal close without reopening the old intermediary', async () => {

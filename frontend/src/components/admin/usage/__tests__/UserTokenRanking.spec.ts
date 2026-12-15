@@ -79,6 +79,16 @@ describe('UserTokenRanking', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(3)
   })
 
+  it('uses the discount preview sort and drill-down hint on the user button', async () => {
+    const wrapper = mountRanking({ initialSort: 'actual_cost', rowHint: 'Show discount details' })
+    await flushPromises()
+    expect(getUserBreakdown).toHaveBeenCalledWith(expect.objectContaining({ sort_by: 'actual_cost' }), signalConfig)
+    const trigger = wrapper.get('tbody tr td:nth-child(2) button')
+    expect(trigger.attributes('title')).toBe('Show discount details')
+    await trigger.trigger('click')
+    expect(wrapper.emitted('select-user')).toEqual([[1, 'u1@test.com']])
+  })
+
   it('reloads when shared filters change', async () => {
     const wrapper = mountRanking()
     await flushPromises()

@@ -81,7 +81,6 @@ import { supportsPrismPath } from '@/design/console/prism/workspace/navigation'
 import { usePrismPreferences } from '@/design/console/prism/preferences'
 import RitelLockup from '@/design/console/RitelLockup.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -114,22 +113,8 @@ const {
   switchWorkspace, handleNavigate,
 } = useConsoleNav()
 
-const tabNotices: Record<string, string> = {
-  '/admin/settings': NEW_FEATURE_NOTICES.protocolFeatureSwitches,
-  '/settings/mcp': NEW_FEATURE_NOTICES.managementMCP,
-  '/admin/ai-ops': NEW_FEATURE_NOTICES.aiOpsCodex,
-  '/admin/auto-config': NEW_FEATURE_NOTICES.oauthInitialModelSelection,
-  '/admin/account-quality': NEW_FEATURE_NOTICES.qualityRetestRest,
-  '/admin/channel-operations': NEW_FEATURE_NOTICES.matureProviders,
-  '/admin/profit-operations': NEW_FEATURE_NOTICES.providerProfit,
-  '/admin/qqbot/overview': NEW_FEATURE_NOTICES.qqCommunity,
-}
-
 function tabNoticeIds(tab: ConsoleTab): string[] {
-  return (tab.children ?? [tab]).flatMap(item => {
-    const noticeId = item.path === '/settings/mcp' && !isAdmin.value ? undefined : tabNotices[item.path]
-    return noticeId ? [noticeId] : []
-  })
+  return (tab.children ?? [tab.item]).flatMap(item => item.noticeId ?? [])
 }
 
 const sidebarRef = ref<HTMLElement | null>(null)

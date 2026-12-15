@@ -57,8 +57,9 @@ const mainColumns = computed(() => {
 })
 const detailColumns = computed(() => props.columns.filter(column => column.key !== 'id' && !(column.primary ?? mainKeys.has(column.key))))
 const sortableColumns = computed(() => props.columns.filter(column => column.sortable))
-const allSelected = computed(() => props.data.length > 0 && props.data.every(row => props.selectedKeys.includes(row.id)))
-const someSelected = computed(() => props.data.some(row => props.selectedKeys.includes(row.id)))
+const selectableIds = computed(() => props.data.filter(row => row.key).map(row => row.id))
+const allSelected = computed(() => selectableIds.value.length > 0 && selectableIds.value.every(id => props.selectedKeys.includes(id)))
+const someSelected = computed(() => selectableIds.value.some(id => props.selectedKeys.includes(id)))
 const selectionState = computed(() => allSelected.value ? true : someSelected.value ? 'mixed' : false)
 const fixedWidths: Record<string, number> = { id: 104, status: 112, actions: 188 }
 const columnWeights: Record<string, number> = { name: 1.7, key: 1.3, group: 1.5, usage: 1.4, current_concurrency: 1.3 }
@@ -84,7 +85,7 @@ function toggleSelected(id: number) {
     : [...props.selectedKeys, id])
 }
 function toggleAll() {
-  const visibleIds = new Set(props.data.map(row => row.id))
+  const visibleIds = new Set(selectableIds.value)
   emit('update:selectedKeys', allSelected.value
     ? props.selectedKeys.filter(id => !visibleIds.has(id as number))
     : [...new Set([...props.selectedKeys, ...visibleIds])])
@@ -220,7 +221,7 @@ watch(() => props.data.map(row => row.id), ids => {
   <div ref="host" class="key-workspace-table" :aria-busy="loading">
     <Teleport :to="resolvedToolbarTarget || 'body'" :disabled="!resolvedToolbarTarget">
     <div class="workspace-tools" :class="{ 'is-inline': resolvedToolbarTarget }">
-      <button type="button" class="workspace-id-button" role="checkbox" :aria-checked="selectionState" :aria-label="t('common.selectAll')" :disabled="loading || !data.length" data-test="select-all-mobile" @click="toggleAll">ID <span>{{ t('common.selectAll') }}</span></button>
+      <button type="button" class="workspace-id-button" role="checkbox" :aria-checked="selectionState" :aria-label="t('common.selectAll')" :disabled="loading || !selectableIds.length" data-test="select-all-mobile" @click="toggleAll">ID <span>{{ t('common.selectAll') }}</span></button>
       <TableSortControl v-if="sortableColumns.length" :columns="sortableColumns" :sort-key="sortKey" :sort-order="sortOrder" :disabled="loading" @select="changeMobileSort" @toggle="reverseMobileSort" />
     </div>
     </Teleport>
@@ -234,7 +235,7 @@ watch(() => props.data.map(row => row.id), ids => {
                 <button type="button" class="table-column-drag-handle" :aria-label="t('common.moveColumn', { column: column.label })" :title="t('common.moveColumn', { column: column.label })" :disabled="loading" @click.stop @keydown.left.prevent.stop="moveHeaderColumn(column.key, -1)" @keydown.up.prevent.stop="moveHeaderColumn(column.key, -1)" @keydown.right.prevent.stop="moveHeaderColumn(column.key, 1)" @keydown.down.prevent.stop="moveHeaderColumn(column.key, 1)" @keydown.home.prevent.stop="moveHeaderColumn(column.key, -mainColumns.length)" @keydown.end.prevent.stop="moveHeaderColumn(column.key, mainColumns.length)"><span aria-hidden="true">⋮⋮</span></button>
                 <button v-if="column.sortable" type="button" class="workspace-sort-button" :data-column-key="column.key" data-test="sort-column" :disabled="loading" @click="requestSort(column.key)">{{ column.label }}<Icon v-if="sortKey === column.key" :name="sortOrder === 'asc' ? 'chevronUp' : 'chevronDown'" size="xs" aria-hidden="true" /></button>
                 <span v-else>{{ column.label }}</span>
-                <button v-if="column.key === 'id'" type="button" class="workspace-select-all" role="checkbox" :aria-checked="selectionState" :aria-label="t('common.selectAll')" :title="t('common.selectAll')" :disabled="loading || !data.length" data-test="select-all" @click.stop="toggleAll"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path v-if="allSelected" d="m4 8 3 3 5-6"/><path v-else-if="someSelected" d="M4 8h8"/></svg></button>
+                <button v-if="column.key === 'id'" type="button" class="workspace-select-all" role="checkbox" :aria-checked="selectionState" :aria-label="t('common.selectAll')" :title="t('common.selectAll')" :disabled="loading || !selectableIds.length" data-test="select-all" @click.stop="toggleAll"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path v-if="allSelected" d="m4 8 3 3 5-6"/><path v-else-if="someSelected" d="M4 8h8"/></svg></button>
               </div>
             </th>
             <th scope="col" class="workspace-expand-heading"><span class="sr-only">{{ kw.details }}</span></th>
@@ -248,9 +249,10 @@ watch(() => props.data.map(row => row.id), ids => {
               <tr v-if="gapBefore" aria-hidden="true"><td :colspan="mainColumns.length + 1" :style="{ height: `${gapBefore}px`, padding: 0, border: 0 }" /></tr>
               <tr :ref="measureRow" :data-index="index" :aria-rowindex="index + 2" class="key-main-row" :data-key-id="row.id" :aria-busy="rowBusy(row)" :class="{ 'is-selected': selectedKeys.includes(row.id), 'is-expanded': expanded.has(row.id) }" @click="rowClick($event, row.id)">
                 <td v-for="column in mainColumns" :key="column.key" :data-column-key="column.key" :class="[`cell-${column.key}`, column.class]">
-                  <button v-if="column.key === 'id'" type="button" class="workspace-id-button" role="checkbox" :aria-checked="selectedKeys.includes(row.id)" :aria-label="t('keys.bulkEdit.selectKey', { name: row.name })" data-test="select-row" :data-key-id="row.id" @click.stop="toggleSelected(row.id)"><slot name="cell-id" :row="row" :value="row.id">{{ row.id }}</slot></button>
+                  <button v-if="column.key === 'id'" type="button" class="workspace-id-button" role="checkbox" :disabled="!row.key" :aria-checked="selectedKeys.includes(row.id)" :aria-label="t('keys.bulkEdit.selectKey', { name: row.name })" data-test="select-row" :data-key-id="row.id" @click.stop="toggleSelected(row.id)"><slot name="cell-id" :row="row" :value="row.id">{{ row.id }}</slot></button>
                   <template v-else-if="column.key === 'name'">
-                    <div v-if="nameSession?.id === row.id" class="workspace-name-editor" @click.stop>
+                    <span v-if="!row.key">{{ row.name }}</span>
+                    <div v-else-if="nameSession?.id === row.id" class="workspace-name-editor" @click.stop>
                       <label :for="`${componentId}-name-input-${row.id}`" class="mb-1 block text-2xs">{{ kw.rename }}</label><div class="workspace-name-controls"><input :id="`${componentId}-name-input-${row.id}`" v-model="nameSession.draft" class="workspace-name-input" :aria-label="`${kw.rename}: ${row.name}`" :aria-invalid="!!nameError" :aria-describedby="nameError ? `${componentId}-name-error` : undefined" :disabled="rowBusy(row)" :aria-busy="savingId === row.id" maxlength="100" data-test="rename-input" @input="nameError = ''" @blur="nameBlur($event, row)" @keydown.enter.prevent.stop="saveName(row, true)" @keydown.esc.prevent.stop="cancelName(row)"><button type="button" class="workspace-icon-button" :aria-label="t('common.save')" :disabled="rowBusy(row)" data-test="save-name" @click="saveName(row, true)"><Icon name="check" size="sm" aria-hidden="true" /></button><button type="button" class="workspace-icon-button" :aria-label="t('common.cancel')" :disabled="rowBusy(row)" data-test="cancel-name" @click="cancelName(row)"><Icon name="x" size="sm" aria-hidden="true" /></button></div>
                       <span v-if="savingId === row.id" class="sr-only" role="status">{{ kw.saving }}</span><p v-if="nameError" :id="`${componentId}-name-error`" class="workspace-name-error" role="alert">{{ nameError }}</p>
                     </div>

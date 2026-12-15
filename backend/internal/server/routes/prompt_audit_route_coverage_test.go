@@ -51,9 +51,9 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/tts":                      {"grok_audio.go"},
 		"/web_search":               {"gateway_web_search.go"},
 		"/x_search":                 {"gateway_web_search.go"},
-		"/tools/search":             {"deepseek_native_tools.go", "openai_alpha_search.go"},
-		"/tools/fetch":              {"deepseek_native_tools.go", "openai_alpha_search.go"},
-		"/tools/tts":                {"deepseek_native_tools.go"},
+		"/tools/search":             {"deepseek_tools.go", "openai_alpha_search.go"},
+		"/tools/fetch":              {"deepseek_tools.go", "openai_alpha_search.go"},
+		"/tools/tts":                {"deepseek_tools.go"},
 	}
 	excluded := map[string]string{
 		"/messages/count_tokens":     "tokenization only; it does not execute a model request",

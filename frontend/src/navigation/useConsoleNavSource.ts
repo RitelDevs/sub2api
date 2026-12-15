@@ -1,4 +1,5 @@
 import { filterSmartOpsSidebar } from '@/utils/smartOpsSidebar'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { getCustomMenuLabel } from '@/utils/customMenu'
 import { centralAccountEnabled } from '@/utils/accountConfig'
 import { computed, inject, provide, watch, type ComputedRef, type InjectionKey } from 'vue'
@@ -111,6 +112,15 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     : adminSettingsStore.paymentEnabled || merchantTestPaymentAccess.value
   const flagBatchImageAccess = () => pageAccess?.value ?? canUseBatchImage.value
 
+  function integrationItems(): NavItem[] {
+    const items: NavItem[] = []
+    if (router.getRoutes?.().some(record => record.path === '/settings/app-grants')) {
+      items.push({ path: '/settings/app-grants', label: t('apps.grants'), icon: KeyIcon, noticeId: isAdmin.value ? NEW_FEATURE_NOTICES.oauthApplications : undefined })
+    }
+    if (flagMCP()) items.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, noticeId: isAdmin.value ? NEW_FEATURE_NOTICES.managementMCP : undefined })
+    return items
+  }
+
   function buildSelfNavItems(): NavItem[] {
     return [
       { path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
@@ -133,7 +143,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliateOrAgent },
       { path: '/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketIcon, featureFlag: flagUserSupportTickets, badge: () => supportTicketStore.userUnread },
       { path: '/security-records', label: t('securityRecords.title'), icon: ShieldIcon },
-      { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
+      ...integrationItems(),
       { path: '/profile', label: centralAccountEnabled ? (t('consoleFields.businessNotifications')) : t('nav.profile'), icon: UserIcon },
       ...customMenuItemsForUser.value.map((item): NavItem => ({
         path: `/custom/${item.id}`,
@@ -170,6 +180,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
       { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
       { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
+      { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, noticeId: NEW_FEATURE_NOTICES.oauthApplications },
       {
         path: '/admin/channels',
         label: t('nav.channelManagement'),
@@ -185,15 +196,16 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
       { path: '/admin/smart-ops', label: t('accountOps.smartTitle'), icon: SmartOpsIcon, expandOnly: true, mergeTabs: true, children: [
         { path: '/admin/lottery', label: t('lottery.adminTitle'), icon: GiftIcon, hideInSimpleMode: true },
-        { path: '/admin/auto-config', label: t('autoConfig.title'), icon: AccountOpsIcon },
+        { path: '/admin/auto-config', label: t('autoConfig.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
         { path: '/admin/priority-scheduling', label: t('priorityScheduling.title'), icon: AccountOpsIcon },
-        { path: '/admin/qqbot/overview', label: t('qqbot.title'), icon: AccountOpsIcon, featureFlag: () => authStore.isAdmin },
-        { path: '/admin/channel-operations', label: t('channelOps.title'), icon: ChannelIcon },
-        { path: '/admin/profit-operations', label: t('profitOps.title'), icon: PriceTagIcon },
-        { path: '/admin/account-quality', label: t('qualityOps.title'), icon: QualityOpsIcon },
+        { path: '/admin/qqbot/overview', label: t('qqbot.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.qqCommunity, featureFlag: () => authStore.isAdmin },
+        { path: '/admin/channel-operations', label: t('channelOps.title'), icon: ChannelIcon, noticeId: NEW_FEATURE_NOTICES.matureProviders },
+        { path: '/admin/profit-operations', label: t('profitOps.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.providerProfit },
+        { path: '/admin/account-quality', label: t('qualityOps.title'), icon: QualityOpsIcon, noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
         { path: '/admin/account-ops', label: t('accountOps.title'), icon: AccountOpsIcon },
         { path: '/admin/token-guard-v2', label: t('tokenGuardV2.title'), icon: CredentialOpsIcon },
-        { path: '/admin/ai-ops', label: t('aiOps.title'), icon: SmartOpsIcon, featureFlag: () => authStore.isAdmin },
+        { path: '/admin/ai-ops', label: t('aiOps.title'), icon: SmartOpsIcon, noticeId: NEW_FEATURE_NOTICES.aiOpsCodex, featureFlag: () => authStore.isAdmin },
+        { path: '/admin/usage-discount', label: t('usageDiscount.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.usageDiscountPreview, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
         { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, featureFlag: () => authStore.isAdmin },
         { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
       ] },
@@ -248,8 +260,8 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
 
     return [
       ...filterSmartOpsSidebar(finalizeNav(baseItems), adminSettingsStore.smartOpsHiddenMenuItems),
-      ...(authStore.isSimpleMode && flagMCP() ? [{ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon }] : []),
-      { path: '/admin/settings', label: t('nav.settings'), icon: CogIcon },
+      ...(authStore.isSimpleMode ? integrationItems() : []),
+      { path: '/admin/settings', label: t('nav.settings'), icon: CogIcon, noticeId: NEW_FEATURE_NOTICES.protocolFeatureSwitches },
       ...customMenuItemsForAdmin.value.map((item): NavItem => ({
         path: `/custom/${item.id}`,
         label: getCustomMenuLabel(item, locale.value),

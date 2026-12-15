@@ -159,7 +159,7 @@ async function loadKeys() {
     for (let page = 1; ; page++) {
       const result = await keysAPI.list(page, 100, { group_id: id, status: 'active' }, { signal: controller.signal })
       if (!alive || controller.signal.aborted) return
-      all.push(...result.items.filter(k => k.user_id === userId && k.group_id === id && k.status === 'active').map(k => ({ id: k.id, name: k.name })))
+      all.push(...result.items.filter(k => k.key && k.user_id === userId && k.group_id === id && k.status === 'active').map(k => ({ id: k.id, name: k.name })))
       if (page >= result.pages || !result.items.length) break
     }
     keys.value = all

@@ -65,6 +65,7 @@ func buildPolicyRouteTreeWithAuth(t *testing.T, inspect gin.HandlerFunc, auth mi
 	h := policyHandlers()
 	v1 := r.Group("/api/v1")
 	RegisterAdminRoutes(v1, h, auth, audit, step, nil, nil)
+	RegisterAppOAuth(v1, &service.AppOAuthService{}, h, policyUserAuth, auth, audit, step, nil, nil, nil)
 	RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, policyUserAuth, auth, audit, nil, nil, nil)
 	handler.RegisterPageRoutes(v1, t.TempDir(), policyUserAuth, gin.HandlerFunc(auth), nil)
 	return r
@@ -260,6 +261,7 @@ func TestAdminRoutePolicyAuthenticationContract(t *testing.T) {
 				{"GET", "/api/v1/admin/accounts/1/cost-guard", false, false, true},
 				{"PUT", "/api/v1/admin/accounts/1/cost-guard", false, false, true},
 				{"GET", "/api/v1/admin/settings", false, false, true},
+				{"GET", "/api/v1/admin/oauth-apps", false, false, true},
 				{"GET", "/api/v1/admin/settings/admin-api-keys", false, false, false},
 				{"GET", "/api/v1/admin/accounts/data", true, false, true},
 				{"POST", "/api/v1/admin/system/restart", false, false, true},

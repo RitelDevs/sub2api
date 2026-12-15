@@ -73,6 +73,7 @@ describe('authenticated central login continuation', () => {
     '/keys',
     '/keys?group=2&search=a%2Fb#new-key',
     '/usage?range=week#requests',
+    '/app-oauth/authorize?client_id=editor&redirect_uri=https%3A%2F%2Fexample.test%2Fcallback&state=return',
     '/admin/accounts?status=active#table',
   ])('honors the safe explicit business target %s', async target => {
     expect(await loginRedirect(target)).toHaveBeenCalledWith(target)

@@ -1,12 +1,12 @@
 import type { ApiKey, TrendDataPoint } from '@/types'
-import type { UserDashboardStats } from '@/api/usage'
+import type { TodayStats } from '@/api/usage'
 import { formatLocalDate } from '@/utils/dateRange'
 
 export type OverviewRange = 7 | 30 | 90
 export const spendingRanges = [7, 14, 30] as const
 export type SpendingRange = typeof spendingRanges[number]
 export type OverviewTrend = Pick<TrendDataPoint, 'date' | 'requests' | 'total_tokens' | 'actual_cost'>
-export type OverviewStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost'>
+export type OverviewStats = TodayStats
 export type OverviewKey = Pick<ApiKey, 'id' | 'name' | 'quota' | 'quota_used'> & Partial<Pick<ApiKey,
   'status' | 'expires_at' | 'rate_limit_5h' | 'usage_5h' | 'rate_limit_1d' | 'usage_1d' |
   'rate_limit_7d' | 'usage_7d' | 'reset_5h_at' | 'reset_1d_at' | 'reset_7d_at'>>

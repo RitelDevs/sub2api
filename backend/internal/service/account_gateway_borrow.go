@@ -251,24 +251,6 @@ func CheckGatewayBorrowFinalSend(req *http.Request) error {
 	return check(req)
 }
 
-func (s *OpenAIGatewayService) withGatewayBorrowFinalSendCheck(req *http.Request, selected *Account, model string) *http.Request {
-	route := openAITurnRouteFingerprint(selected)
-	credential := gatewayBorrowCredentialFingerprint(selected)
-	ctx := WithGatewayBorrowFinalSendCheck(req.Context(), func(actual *http.Request) error {
-		latest, err := s.admitOpenAIHTTPRequest(actual, selected)
-		if err != nil {
-			return err
-		}
-		if !latest.RequiresGatewayBorrowUpstream(model) || openAITurnRouteFingerprint(latest) != route ||
-			gatewayBorrowCredentialFingerprint(latest) != credential ||
-			actual.Header.Get("Authorization") != "Bearer "+latest.GetOpenAIAccessToken() {
-			return denyOpenAITurn("account_binding_changed")
-		}
-		return nil
-	})
-	return req.WithContext(ctx)
-}
-
 // WithGatewayBorrowRequiredModel carries the canonical, service-owned outbound
 // model into the shared upstream transport. It is not a client header.
 func WithGatewayBorrowRequiredModel(ctx context.Context, model string) context.Context {

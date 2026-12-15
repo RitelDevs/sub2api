@@ -14,6 +14,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -69,7 +70,8 @@ func TestAdminRoutePolicyFullRouterParity(t *testing.T) {
 	pass := func(c *gin.Context) { c.Next() }
 	cfg := &config.Config{}
 	cfg.Pricing.DataDir = t.TempDir()
-	registerRoutes(r, h, pass, pass, adminPolicyMarker, pass, pass, pass, nil, nil, nil, nil, nil, cfg, nil)
+	keys := &service.APIKeyService{AppOAuth: &service.AppOAuthService{}}
+	registerRoutes(r, h, pass, pass, adminPolicyMarker, pass, pass, pass, keys, nil, nil, nil, nil, cfg, nil)
 	for _, route := range r.Routes() {
 		parts := strings.Split(route.Path, "/")
 		for i, p := range parts {

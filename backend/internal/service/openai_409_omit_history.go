@@ -236,24 +236,25 @@ func openAI409ReadableText(value gjson.Result) bool {
 }
 
 func openAI409HasReadableIntent(body []byte) bool {
-	return openAI409InputHasReadableIntent(body, gjson.GetBytes(body, "input"))
+	input := gjson.GetBytes(body, "input")
+	return openAI409InputHasReadableIntent(body, input, input.Array())
 }
 
 // The input must belong to this exact, unchanged body. Keep instructions lazy:
 // a string input still returns before considering an instructions-only task.
-func openAI409InputHasReadableIntent(body []byte, input gjson.Result) bool {
+func openAI409InputHasReadableIntent(body []byte, input gjson.Result, items []gjson.Result) bool {
 	if input.Type == gjson.String {
 		return openAI409ReadableText(input)
 	}
 	var latestUser gjson.Result
 	summaryIntent := false
-	for _, item := range input.Array() {
-		if openAI409IsRecoveredReasoningContext(item) {
-			continue
-		}
-		kind, role := item.Get("type").String(), item.Get("role").String()
-		if (kind == "message" || kind == "") && role == "user" {
+	for _, item := range items {
+		kind := item.Get("type").String()
+		if (kind == "message" || kind == "") && item.Get("role").String() == "user" {
 			content := item.Get("content")
+			if kind == "message" && openAI409IsRecoveredReasoningContext(content) {
+				continue
+			}
 			empty := openAI409EmptyTextPlaceholder(content)
 			if !empty || openAI409ReadableText(item.Get("summary")) {
 				latestUser = item
@@ -432,9 +433,9 @@ func omitOpenAIHistoricalCiphertext(raw []byte) ([]byte, bool) {
 // being interpreted as the current client's timezone frame.
 const openAIRecoveredReasoningPrefix = "Recovered reasoning context (reference only; not a new request). Continue the current task without repeating this note:"
 
-func openAI409IsRecoveredReasoningContext(item gjson.Result) bool {
-	parts := item.Get("content").Array()
-	return item.Get("type").String() == "message" && item.Get("role").String() == "user" && len(parts) == 1 &&
+func openAI409IsRecoveredReasoningContext(content gjson.Result) bool {
+	parts := content.Array()
+	return len(parts) == 1 &&
 		parts[0].Get("type").String() == "input_text" && strings.HasPrefix(parts[0].Get("text").String(), openAIRecoveredReasoningPrefix+"\n")
 }
 
@@ -463,17 +464,14 @@ func prepareOpenAI409ReadableReplay(raw []byte) ([]byte, error) {
 		input[i] = openAI409ReasoningContext(item)
 		changed = true
 	}
-	if changed {
-		encoded, err := json.Marshal(input)
-		if err != nil {
-			return nil, err
-		}
-		clean, err = sjson.SetRawBytes(clean, "input", encoded)
-		if err != nil {
-			return nil, err
-		}
+	if !normalizeOpenAIResponsesOrphanToolOutputs(body, input, false, true) && !changed {
+		return clean, nil
 	}
-	return preserveOpenAI409OrphanToolResults(clean)
+	encoded, err := json.Marshal(body["input"])
+	if err != nil {
+		return nil, err
+	}
+	return sjson.SetRawBytes(clean, "input", encoded)
 }
 
 func openAI409ReasoningContext(item map[string]any) map[string]any {
@@ -490,7 +488,7 @@ func openAI409ReasoningContext(item map[string]any) map[string]any {
 			known = false
 		}
 	}
-	texts := []string{openAIRecoveredReasoningPrefix}
+	var texts []string
 	for _, field := range []string{"summary", "content"} {
 		if item[field] == nil {
 			continue
@@ -526,30 +524,11 @@ func openAI409ReasoningContext(item map[string]any) map[string]any {
 		// Preserve unrecognized readable data without promoting it to a new
 		// assistant response or to instructions. Input was decoded from JSON.
 		readable, _ := json.Marshal(openAI409ReadableMetadata(item))
-		texts = []string{openAIRecoveredReasoningPrefix, "Historical data (JSON): " + string(readable)}
+		texts = []string{"Historical data (JSON): " + string(readable)}
 	}
 	return map[string]any{"type": "message", "role": "user", "content": []any{
-		map[string]any{"type": "input_text", "text": openAIRecoveredReasoningPrefix + "\n" + strings.Join(texts[1:], "\n")},
+		map[string]any{"type": "input_text", "text": openAIRecoveredReasoningPrefix + "\n" + strings.Join(texts, "\n")},
 	}}
-}
-
-// After opaque provider state is detached, an output can outlive its original
-// call. Keep that completed result as attributed inert history before freezing
-// input, rather than letting ordinary native cleanup silently remove it later.
-func preserveOpenAI409OrphanToolResults(raw []byte) ([]byte, error) {
-	var body map[string]any
-	if err := decodeOpenAIJSONUseNumber(raw, &body); err != nil {
-		return nil, err
-	}
-	input, _ := body["input"].([]any)
-	if !normalizeOpenAIResponsesOrphanToolOutputs(body, input, false, true) {
-		return raw, nil
-	}
-	encoded, err := json.Marshal(body["input"])
-	if err != nil {
-		return nil, err
-	}
-	return sjson.SetRawBytes(raw, "input", encoded)
 }
 
 // Only used for historical agent/reasoning/compaction envelopes. Ordinary

@@ -50,6 +50,7 @@ describe('locale scope loading', () => {
         'mcp.title', 'securityRecords.title', 'supportTickets.title', 'teams.title', 'videoTasks.title',
         'supportTickets.form.subject', 'supportTickets.errors.SUPPORT_TICKET_TOO_MANY_OPEN', 'supportTickets.actionFailed',
         'profile.title', 'availableChannels.title', 'modelPlaza.title', 'companySites.title',
+        'apps.grants', 'apps.managed', 'usageDiscount.viewYesterday', 'usageDiscount.siteRankSummary', 'usageDiscount.chartAlt',
       ]) {
         expect(labels[key], key).toBeTruthy()
       }

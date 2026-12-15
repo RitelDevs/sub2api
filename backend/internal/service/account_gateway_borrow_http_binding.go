@@ -22,13 +22,6 @@ func WithGatewayBorrowRequestWitness(ctx context.Context) (context.Context, *Gat
 	w := &GatewayBorrowRequestWitness{}
 	return context.WithValue(ctx, gatewayBorrowWitnessContextKey{}, w), w
 }
-func GatewayBorrowRequestWitnessFromContext(ctx context.Context) *GatewayBorrowRequestWitness {
-	if ctx == nil {
-		return nil
-	}
-	w, _ := ctx.Value(gatewayBorrowWitnessContextKey{}).(*GatewayBorrowRequestWitness)
-	return w
-}
 func (w *GatewayBorrowRequestWitness) Confirm(accountID int64, model, cookie, revision string, expires time.Time) {
 	if w == nil {
 		return
@@ -44,32 +37,6 @@ func (w *GatewayBorrowRequestWitness) snapshot() gatewayBorrowHTTPProof {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return gatewayBorrowHTTPProof{accountID: w.accountID, model: w.model, cookie: w.cookie, revision: w.revision, expires: w.expires}
-}
-
-type gatewayBorrowWireModelContextKey struct{}
-
-func WithGatewayBorrowWireModel(ctx context.Context, model string) context.Context {
-	return context.WithValue(ctx, gatewayBorrowWireModelContextKey{}, model)
-}
-func GatewayBorrowWireModelFromContext(ctx context.Context) (string, bool) {
-	if ctx == nil {
-		return "", false
-	}
-	if model, ok := ctx.Value(gatewayBorrowWireModelContextKey{}).(string); ok {
-		return model, model != ""
-	}
-	scope, ok := ctx.Value(openAIFinalSendScopeKey{}).(openAIFinalSendScope)
-	return scope.model, ok && scope.model != ""
-}
-
-type gatewayBorrowExpectedCookieContextKey struct{}
-
-func GatewayBorrowExpectedCookieFromContext(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	cookie, _ := ctx.Value(gatewayBorrowExpectedCookieContextKey{}).(string)
-	return cookie
 }
 
 type gatewayBorrowHTTPProof struct {

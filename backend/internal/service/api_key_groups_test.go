@@ -85,6 +85,29 @@ func TestAPIKeyMultiGroupSelectionPrefersReadyCapacityAndRejectsRevokedGroups(t 
 	require.Error(t, err)
 }
 
+func TestAppOAuthPinPreservesOnlyAuthorizedGroup(t *testing.T) {
+	groupID, fallback := int64(1), int64(2)
+	group := &Group{
+		ID:                              groupID,
+		Status:                          StatusActive,
+		FallbackGroupID:                 &fallback,
+		FallbackGroupIDOnInvalidRequest: &fallback,
+		SubscriptionFallbackGroupID:     &fallback,
+	}
+	keys := &APIKeyService{groupRepo: multiGroupRepoStub{groups: map[int64]*Group{groupID: group}}}
+	key, err := appOnlyGroup(&APIKey{Key: "app:managed", GroupID: &groupID, Group: group, User: &User{ID: 7}})
+	require.NoError(t, err)
+	pinned, err := keys.PinAPIKeyGroup(t.Context(), key, groupID)
+	require.NoError(t, err)
+	require.Equal(t, groupID, pinned.PrimaryOnlyGroupID())
+	require.Nil(t, pinned.Group.FallbackGroupID)
+	require.Nil(t, pinned.Group.FallbackGroupIDOnInvalidRequest)
+	require.Nil(t, pinned.Group.SubscriptionFallbackGroupID)
+	require.Equal(t, &fallback, group.SubscriptionFallbackGroupID)
+	_, err = keys.PinAPIKeyGroup(t.Context(), key, fallback)
+	require.Error(t, err)
+}
+
 func TestNormalizeAPIKeyGroupIDsCompatibilityAndValidation(t *testing.T) {
 	id := int64(7)
 	ids, err := normalizeAPIKeyGroupIDs(&id, nil)

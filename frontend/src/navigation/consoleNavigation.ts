@@ -4,6 +4,7 @@ import type { ComputedRef, InjectionKey } from 'vue'
 
 export const prepareConsoleMenuKey: InjectionKey<() => void> = Symbol('prepare-console-menu')
 export const batchImagePageAccessKey: InjectionKey<ComputedRef<boolean>> = Symbol('batch-image-page-access')
+export const yesterdaySiteRankKey: InjectionKey<ComputedRef<number | undefined>> = Symbol('yesterday-site-rank')
 
 export function consoleNavigationText(locale: string) {
   return consoleUiMessages(locale).navigation
@@ -76,6 +77,7 @@ const aliases: Record<string, string> = {
 export interface ConsoleNavItem extends SearchNavItem {
   icon: unknown
   iconSvg?: string
+  noticeId?: string
   children?: ConsoleNavItem[]
   badge?: () => number
   mergeTabs?: boolean
@@ -121,6 +123,7 @@ const personalTable: Record<string, SectionKey> = {
   '/support-tickets': 'support',
   '/monitor': 'support',
   '/profile': 'account',
+  '/settings/app-grants': 'access',
   '/settings/mcp': 'access',
   '/security-records': 'support',
 }
@@ -129,6 +132,7 @@ const managementTable: Record<string, SectionKey> = {
   '/admin/dashboard': 'overview',
   '/admin/accounts': 'resources',
   '/admin/groups': 'resources',
+  '/admin/oauth-apps': 'resources',
   '/admin/channels/pricing': 'resources',
   '/admin/proxies': 'resources',
   '/keys': 'resources',
@@ -139,6 +143,7 @@ const managementTable: Record<string, SectionKey> = {
   '/admin/ops': 'operations',
   '/admin/auto-config': 'operations',
   '/admin/ai-ops': 'operations',
+  '/admin/usage-discount': 'operations',
   '/admin/priority-scheduling': 'operations',
   '/admin/account-quality': 'operations',
   '/admin/controlled-experiments': 'operations',
@@ -165,6 +170,7 @@ const managementTable: Record<string, SectionKey> = {
   '/admin/settings': 'system',
   '/admin/load-balancer': 'system',
   '/admin/plugins': 'system',
+  '/settings/app-grants': 'system',
   '/settings/mcp': 'system',
   '/admin/audit-logs': 'system',
 }

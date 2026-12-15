@@ -1,8 +1,8 @@
 <template>
-  <div class="open-section">
-    <AppHeading as="h3" variant="subsection" class="mb-4 text-gray-900 dark:text-white">
+  <div class="card p-4">
+    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
       {{ t('payment.admin.topUsers') }}
-    </AppHeading>
+    </h3>
     <div
       v-if="!hasUsers(props.users)"
       class="flex h-32 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
@@ -38,9 +38,6 @@
 </template>
 
 <script setup lang="ts">
-import { formatMoney as displayMoney } from '@/utils/consoleDisplay'
-
-import AppHeading from '@/components/common/AppHeading.vue'
 import { useI18n } from 'vue-i18n'
 import type { TopUserPaymentStats } from '@/types/payment'
 
@@ -65,5 +62,7 @@ function sortedUsers(usersByCurrency: Record<string, TopUserPaymentStats[]>): [s
   return Object.entries(usersByCurrency).sort(([left], [right]) => left.localeCompare(right))
 }
 
-function formatMoney(currency: string, amount: number): string { return displayMoney(amount, currency) }
+function formatMoney(currency: string, amount: number): string {
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount)
+}
 </script>

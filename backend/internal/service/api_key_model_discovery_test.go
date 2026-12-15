@@ -32,6 +32,8 @@ func TestModelDiscoveryGroupsPermissionsOrderAndErrors(t *testing.T) {
 	}{
 		{name: "binding_order_and_denied_scope", want: []int64{3, 2, 1}},
 		{name: "current_permission_revoked_and_group_inactive", revoked: true, want: []int64{1}},
+		{name: "multi_group_disabled", want: []int64{3}},
+		{name: "disabled_owner", err: ErrUserNotActive},
 		{name: "repository_error_after_candidate", err: failure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -43,12 +45,22 @@ func TestModelDiscoveryGroupsPermissionsOrderAndErrors(t *testing.T) {
 			}
 			stale := &User{ID: 7, Status: StatusActive, AllowedGroups: []int64{2}, UserGroupDeniedModels: []string{"stale"}}
 			key := &APIKey{UserID: 7, User: stale, GroupID: &groups[3].ID, Group: groups[3], GroupIDs: []int64{3, 2, 1}}
+			groupRepo := discoveryGroupRepo{multiGroupRepoStub: multiGroupRepoStub{groups: groups}}
+			if tc.err == failure {
+				groupRepo.err = failure
+			}
 			svc := &APIKeyService{
 				userRepo:          &overflowUserRepo{user: owner},
-				groupRepo:         discoveryGroupRepo{multiGroupRepoStub: multiGroupRepoStub{groups: groups}, err: tc.err},
+				groupRepo:         groupRepo,
 				userGroupRateRepo: multiGroupRateStub{denied: map[int64][]string{1: {"one"}, 2: {"two"}, 3: {"three"}}},
 			}
-			got, err := svc.ModelDiscoveryGroups(context.Background(), key, nil)
+			switch tc.name {
+			case "multi_group_disabled":
+				svc.SetGroupPolicy(&issue1081Policy{enabled: false})
+			case "disabled_owner":
+				owner.Status = StatusDisabled
+			}
+			got, err := svc.ModelListingGroups(context.Background(), key, nil)
 			if tc.err != nil {
 				require.ErrorIs(t, err, tc.err)
 				require.Nil(t, got)

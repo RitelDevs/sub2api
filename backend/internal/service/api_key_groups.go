@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"sort"
+	"strings"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -144,6 +145,9 @@ func (s *APIKeyService) PinAPIKeyGroup(ctx context.Context, key *APIKey, id int6
 	if err != nil {
 		return nil, err
 	}
+	if strings.HasPrefix(key.Key, "app:") {
+		return appOnlyGroup(selected)
+	}
 	if !enabled {
 		return primaryGroupOnly(selected)
 	}
@@ -216,11 +220,21 @@ func (s *APIKeyService) ModelListingGroups(ctx context.Context, key *APIKey, acc
 	if policyErr != nil {
 		return nil, policyErr
 	}
-	if key == nil || key.User == nil || s.groupRepo == nil || s.userGroupRateRepo == nil || s.localAuth != nil {
+	if key == nil || s.userRepo == nil || s.groupRepo == nil || s.userGroupRateRepo == nil || s.localAuth != nil {
 		return nil, infraerrors.ServiceUnavailable("MODEL_LISTING_UNAVAILABLE", "Model listing authorization is unavailable")
 	}
-	var out []*APIKey
-	for _, id := range key.ConfiguredGroupIDs() {
+	owner, err := s.userRepo.GetByID(ctx, key.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if owner == nil || !owner.IsActive() {
+		return nil, ErrUserNotActive
+	}
+	snapshot := *key
+	snapshot.User = owner
+	ids := key.ConfiguredGroupIDs()
+	out := make([]*APIKey, 0, len(ids))
+	for _, id := range ids {
 		group, err := s.groupRepo.GetByIDLite(ctx, id)
 		if errors.Is(err, ErrGroupNotFound) {
 			continue
@@ -245,10 +259,10 @@ func (s *APIKeyService) ModelListingGroups(ctx context.Context, key *APIKey, acc
 			if sub == nil || !sub.IsActive() {
 				continue
 			}
-		} else if !key.User.CanBindGroup(id, group.IsExclusive) {
+		} else if !owner.CanBindGroup(id, group.IsExclusive) {
 			continue
 		}
-		candidate, err := s.apiKeyWithGroup(ctx, key, group)
+		candidate, err := s.apiKeyWithGroup(ctx, &snapshot, group)
 		if err != nil {
 			return nil, err
 		}
@@ -256,9 +270,8 @@ func (s *APIKeyService) ModelListingGroups(ctx context.Context, key *APIKey, acc
 			out = append(out, candidate)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Group.ID < out[j].Group.ID })
 	if len(out) == 0 {
-		return nil, infraerrors.Forbidden("NO_ELIGIBLE_API_KEY_GROUP", "No selected group permits model listing")
+		return nil, infraerrors.Forbidden("NO_ELIGIBLE_API_KEY_GROUP", "No selected group permits model discovery")
 	}
 	return out, nil
 }

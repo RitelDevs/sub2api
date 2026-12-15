@@ -1984,7 +1984,12 @@ func IsOpenAISharedPoolEmpty(err error) bool {
 	return errors.As(err, &empty)
 }
 
-func (stats openAISelectionFilterStats) noEligibleAccounts(req OpenAIAccountScheduleRequest) error {
+func (stats openAISelectionFilterStats) noEligibleAccounts(ctx context.Context, req OpenAIAccountScheduleRequest) error {
+	if blocked := stats.reasons["encrypted_message_unsupported"]; blocked > 0 && blocked+stats.reasons["not_schedulable"] == stats.pool {
+		if recovery := openAIAgentRecoveryFromContext(ctx); recovery != nil && recovery.owner != nil {
+			return &OpenAIAgentRecoveryError{Reason: "route_changed", noRebuildRoute: true}
+		}
+	}
 	err := noAvailableOpenAISelectionError(req.RequestedModel, false, stats.summary(""))
 	if req.RequiredTransport == OpenAIUpstreamTransportResponsesSharedIngress && stats.reasons["not_schedulable"] == stats.pool {
 		if unavailable, ok := err.(openAINoAvailableSelectionError); ok {
@@ -2060,7 +2065,7 @@ func (s *defaultOpenAIAccountScheduler) loadOpenAIEligibleAccounts(ctx context.C
 		return ctx, nil, nil, openAISelectionFilterStats{}, err
 	}
 	if len(accounts) == 0 {
-		return ctx, nil, nil, openAISelectionFilterStats{}, openAISelectionFilterStats{}.noEligibleAccounts(req)
+		return ctx, nil, nil, openAISelectionFilterStats{}, openAISelectionFilterStats{}.noEligibleAccounts(ctx, req)
 	}
 	// Local free-tier soft gate on the Grok scheduling path only (not admin probe).
 	accounts = s.filterGrokFreeQuotaAccounts(ctx, accounts)
@@ -2169,7 +2174,7 @@ func (s *defaultOpenAIAccountScheduler) loadOpenAIEligibleAccounts(ctx context.C
 		if rpmEligible > 0 && filterStats.reasons["oauth_rpm_exhausted"] == rpmEligible {
 			return ctx, nil, nil, openAISelectionFilterStats{}, fmt.Errorf("%w: %s", ErrOpenAIRPMExhausted, filterStats.summary("all eligible OAuth accounts are at their per-minute limit"))
 		}
-		return ctx, nil, nil, openAISelectionFilterStats{}, filterStats.noEligibleAccounts(req)
+		return ctx, nil, nil, openAISelectionFilterStats{}, filterStats.noEligibleAccounts(ctx, req)
 	}
 	// Keep native candidates available until BPS capacity has been checked.
 

@@ -24,9 +24,12 @@ func TestPriorityLatencyAvailabilityHandlerSlots(t *testing.T) {
 			cfg.LatencyPenaltyMode = service.PriorityLatencyStop
 			settings := service.NewSettingService(&penaltyModeSettings{}, nil)
 			require.NoError(t, settings.SavePrioritySchedulingConfig(context.Background(), cfg))
+			appCfg := &config.Config{RunMode: config.RunModeSimple}
+			appCfg.Gateway.Scheduling.FallbackWaitTimeout = time.Second
+			appCfg.Gateway.Scheduling.FallbackMaxWaiting = 1
 			slots := &penaltySlotCache{full: path != "acquired"}
 			account := service.Account{ID: 901, Name: "synthetic", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 2, GroupIDs: []int64{11}}
-			gateway := service.NewOpenAIGatewayService(openAIImagesFailoverAccountRepo{accounts: []service.Account{account}}, nil, penaltyModeUsage{}, nil, nil, nil, nil, nil, &config.Config{RunMode: config.RunModeSimple}, nil, service.NewConcurrencyService(slots), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, settings, nil)
+			gateway := service.NewOpenAIGatewayService(openAIImagesFailoverAccountRepo{accounts: []service.Account{account}}, nil, penaltyModeUsage{}, nil, nil, nil, nil, nil, appCfg, nil, service.NewConcurrencyService(slots), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, settings, nil)
 			t.Cleanup(func() { _ = gateway.CloseExcelBPSImages() })
 			group := int64(11)
 			ctx := service.WithPrioritySchedulingObservation(context.Background(), &group, "public-model", "/v1/responses")
@@ -63,6 +66,11 @@ func TestPriorityLatencyAvailabilityHandlerSlots(t *testing.T) {
 			if path == "acquired" {
 				require.Equal(t, 2, slots.releases)
 			} else {
+				wantCalls := 1
+				if path == "queued" {
+					wantCalls = 2
+				}
+				require.Equal(t, wantCalls, cache.calls)
 				require.Equal(t, 1, cache.releases)
 			}
 		})

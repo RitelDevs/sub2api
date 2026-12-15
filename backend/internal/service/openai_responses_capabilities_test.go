@@ -188,6 +188,45 @@ func TestOpenAIEncryptedMessageCapabilities_Pools(t *testing.T) {
 	}
 }
 
+func TestOpenAIEncryptedMessageCapabilities_RecoveryRefusal(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		knownOwner   bool
+		reasons      []string
+		routeChanged bool
+	}{
+		{"unknown_owner", false, []string{"encrypted_message_unsupported"}, false},
+		{"empty_pool", true, nil, false},
+		{"unavailable", true, []string{"not_schedulable"}, false},
+		{"mixed_cooldown", true, []string{"encrypted_message_unsupported", "runtime_blocked"}, false},
+		{"mixed_rpm", true, []string{"encrypted_message_unsupported", "oauth_rpm_exhausted"}, false},
+		{"mixed_excluded", true, []string{"encrypted_message_unsupported", "excluded"}, false},
+		{"incompatible", true, []string{"encrypted_message_unsupported"}, true},
+		{"incompatible_remaining", true, []string{"not_schedulable", "encrypted_message_unsupported"}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recovery := &openAIAgentRecoveryRequest{disableOwnerBinding: true}
+			if test.knownOwner {
+				recovery.owner = &openAIAgentRecoveryBinding{accountID: 1}
+			}
+			ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, recovery)
+			stats := openAISelectionFilterStats{pool: len(test.reasons)}
+			for _, reason := range test.reasons {
+				stats.exclude(reason)
+			}
+			err := stats.noEligibleAccounts(ctx, OpenAIAccountScheduleRequest{})
+			if !test.routeChanged {
+				require.ErrorIs(t, err, ErrNoAvailableAccounts)
+				return
+			}
+			var refusal *OpenAIAgentRecoveryError
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, "route_changed", refusal.Reason)
+			require.True(t, refusal.noRebuildRoute)
+		})
+	}
+}
+
 func TestOpenAIEncryptedMessageCapabilities_FreshConfiguration(t *testing.T) {
 	for _, engine := range encryptedMessageCapabilityEngines {
 		for _, sticky := range []bool{false, true} {

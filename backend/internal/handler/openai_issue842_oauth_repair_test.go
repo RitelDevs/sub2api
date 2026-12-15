@@ -235,8 +235,9 @@ func TestIssue842OAuthStatelessWS(t *testing.T) {
 }
 
 func TestIssue842BPSSearchRefusesBeforeAnySend(t *testing.T) {
-	for _, stream := range []bool{false, true} {
-		t.Run(fmt.Sprint(stream), func(t *testing.T) {
+	for _, scenario := range []struct{ stream, rebuild bool }{{}, {stream: true}, {rebuild: true}, {stream: true, rebuild: true}} {
+		stream := scenario.stream
+		t.Run(fmt.Sprintf("%t/rebuild=%t", stream, scenario.rebuild), func(t *testing.T) {
 			clients := issue805Redis(t)
 			u := &issue805Oracle{}
 			srv := u.server(t)
@@ -250,7 +251,7 @@ func TestIssue842BPSSearchRefusesBeforeAnySend(t *testing.T) {
 				accounts[i].Credentials = map[string]any{"access_token": []string{"fixture-ws-one", "fixture-ws-two"}[i]}
 			}
 			newNode := func(disabled bool) *OpenAIGatewayHandler {
-				settings := service.NewSettingService(&issue842Settings{values: map[string]string{"excel_bps_enabled": "true"}}, cfg)
+				settings := service.NewSettingService(&issue842Settings{beta: scenario.rebuild, values: map[string]string{"excel_bps_enabled": "true"}}, cfg)
 				h := newOpenAIResponsesFailoverTestHandlerWithSettings(t, transport, repository.NewGatewayCache(clients()), settings, accounts...)
 				h.cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 				issue805Policy(t, h.cfg, disabled)

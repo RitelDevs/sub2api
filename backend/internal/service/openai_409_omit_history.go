@@ -45,7 +45,7 @@ func (s *OpenAIGatewayService) TryRebuildOpenAI409History(ctx context.Context, c
 		return ctx, body, false, nil
 	}
 	var refusal *OpenAIAgentRecoveryError
-	if !errors.As(cause, &refusal) {
+	if !errors.As(cause, &refusal) || refusal.noRebuildRoute {
 		return ctx, body, false, nil
 	}
 	r := openAIAgentRecoveryFromContext(ctx)

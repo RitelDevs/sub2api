@@ -401,7 +401,7 @@ import { computed, ref, reactive, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useI18n } from 'vue-i18n'
-import { appAuthorizationRedirect } from '@/utils/embedded-url'
+import { registrationRedirect } from '@/utils/embedded-url'
 import { AuthLayout } from '@/components/layout'
 import LinuxDoOAuthSection from '@/components/auth/LinuxDoOAuthSection.vue'
 import OidcOAuthSection from '@/components/auth/OidcOAuthSection.vue'
@@ -442,7 +442,7 @@ const LOGIN_AGREEMENT_STORAGE_KEY = 'sub2api_login_agreement_consent'
 
 const router = useRouter()
 const route = useRoute()
-const appRedirect = computed(() => appAuthorizationRedirect(route.query?.redirect))
+const appRedirect = computed(() => registrationRedirect(route.query?.redirect))
 const authStore = useAuthStore()
 const lotteryVisitLoading = ref(false)
 const lotteryInviteNotice = ref(''), lotteryInviteName = ref('')

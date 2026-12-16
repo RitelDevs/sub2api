@@ -15,6 +15,7 @@ export default {
   endpoint: '調用端點', resolution: '輸出分辨率', requestedResolution: '請求分辨率',
   videoDuration: '視訊時長', requestedDuration: '請求時長', generationDuration: '總生成耗時', createdAt: '建立時間',
   durationHint: '缺少可信的上游生成計時證據時，總生成耗時顯示未知。首次查詢到狀態的時間和視訊本身的時長都不能用于推算生成耗時。',
+  precharged: '已預扣', review: '待核對', settling: '結算中', released: '已釋放', pending: '退款中', refunded: '已退款', holdAmount: '預扣金額', refundAmount: '退款金額',
   actualCost: '實際錢包扣費', settlement: '結算狀態', settled: '已結算', refund: '退款狀態', prompt: '提示詞脫敏摘要',
   costHint: '僅顯示有憑據的實際錢包扣費。訂閱或配額用量、缺少扣款憑據的費用保持未知，任務失敗不代表已退款。',
   refreshStatus: '讀取最新狀態', noMedia: '暫無可讀取的視訊輸出。任務狀態為完成并不代表文件已可播放。',

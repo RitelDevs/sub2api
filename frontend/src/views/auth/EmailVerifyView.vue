@@ -187,6 +187,7 @@ import { BRAND_NAME } from '@/utils/branding'
 import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useRouter } from 'vue-router'
+import { registrationRedirect } from '@/utils/embedded-url'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
 import Icon from '@/components/icons/Icon.vue'
@@ -781,7 +782,8 @@ function handleBack(): void {
   sessionStorage.removeItem('register_data')
 
   // Go back to registration
-  router.push('/register')
+  const redirect = registrationRedirect(pendingRedirect.value)
+  router.push(redirect ? { path: '/register', query: { redirect } } : '/register')
 }
 
 function buildEmailSuffixNotAllowedMessage(): string {

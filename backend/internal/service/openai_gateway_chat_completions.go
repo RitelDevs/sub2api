@@ -569,6 +569,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// 8. Handle error response with failover
 	if resp.StatusCode >= 400 {
 		respBody, upstreamMsg, completeErrorBody := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if completeErrorBody {
+			if failure := s.observeMediaRejection(ctx, c, account, responsesBody, resp.StatusCode, resp.Header, respBody, true); failure != nil {
+				return nil, failure
+			}
+		}
 		if s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 			return nil, finishOpenAITransportRejection(c, errors.New("upstream rejected the selected identity task"))
 		}

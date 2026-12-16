@@ -111,8 +111,9 @@ FRONTEND_CRITICAL_VITEST := \
 	src/utils/__tests__/accountAutoBPS.spec.ts \
 	src/components/admin/operations/__tests__/QualityProbeSchedule.spec.ts \
 	src/components/admin/operations/__tests__/SmartOpsNav.spec.ts \
-	src/components/layout/__tests__/AppSidebar.spec.ts \
-	src/components/layout/__tests__/CustomerSidebarSummary.spec.ts \
+	src/components/layout/__tests__/AppSidebar.payment.spec.ts \
+	src/navigation/__tests__/consoleNavigation.spec.ts \
+	src/components/layout/__tests__/ConsoleTopBar.spec.ts \
 	src/components/account/__tests__/CreateAccountModal.autoBPS.spec.ts \
 	src/components/account/__tests__/EditAccountModal.autoBPS.spec.ts \
 	src/stores/__tests__/accountQuality.spec.ts \

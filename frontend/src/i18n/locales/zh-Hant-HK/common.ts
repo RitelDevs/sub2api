@@ -211,18 +211,6 @@ export default {
 
   // Navigation
   nav: {
-    customerSummary: {
-      knownDayBoundary: '自然日 · {timezone} {offset}',
-      title: '帳戶摘要',
-      balance: '餘額',
-      today: '今日已用',
-      usage: '用量',
-      dayBoundary: '伺服器端統計時區自然日（具體時區未返回）',
-      updated: '摘要更新於 {time}',
-      notLoaded: '摘要尚未載入',
-      refresh: '重新整理消費摘要',
-      stale: '保留上次成功結果，待重新整理。',
-    },
     customerWorkspace: '工作台',
     customerTools: '接入與工具',
     customerAccount: '儲值與帳單',

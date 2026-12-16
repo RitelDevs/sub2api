@@ -457,7 +457,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			ctx = withOpenAIHTTPRejectedBearer(ctx, account, resp)
 			// Peek only to identify an invalid task. Restore the body so the existing
 			// passthrough error handling sees the same response after recovery fails.
-			probeBody := s.readUpstreamErrorBody(resp)
+			probeBody, completeErrorBody := s.readUpstreamErrorBodyWithIntegrity(resp)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
 			if account.IsCopilotSDKEnabled() {
@@ -465,6 +465,11 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				// reason to fail over or rewrite fields and retry the request.
 				c.Data(resp.StatusCode, "application/json", probeBody)
 				return nil, fmt.Errorf("copilot sidecar rejected request: %d", resp.StatusCode)
+			}
+			if completeErrorBody {
+				if failure := s.observeMediaRejection(ctx, c, account, body, resp.StatusCode, resp.Header, probeBody, true); failure != nil {
+					return nil, failure
+				}
 			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize passthrough rejected Responses field retry body: %w", retryErr)
@@ -2886,6 +2891,11 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 				}
 				outputStarted := openAIStreamClientOutputStarted(c, clientOutputStarted)
 				if !outputStarted && !cyberHit && !evidence.noReplay {
+					if eventType == "response.failed" && !semanticOutputSeen && usage.InputTokens == 0 && usage.OutputTokens == 0 {
+						if failure := s.observeMediaEvent(ctx, c, account, mappedModel, resp.Header, dataBytes, true); failure != nil {
+							return resultWithUsage(), failure
+						}
+					}
 					if compactErr := newOpenAICompactFallbackSignal(c, dataBytes, failedMessage); compactErr != nil {
 						return resultWithUsage(), compactErr
 					}

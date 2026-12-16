@@ -13,7 +13,15 @@
       @connect="onWorkbenchAction('connect', $event)" @edit="onWorkbenchAction('edit', $event)" @usage="onWorkbenchAction('usage', $event)"
       @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @load-more="loadMoreKeys"
       @create="showCreateModal = true" @toggle-advanced="toggleManagement">
-      <template #notices><UserKeyRiskNotices hide-when-empty /></template>
+      <template #notices>
+        <UserKeyRiskNotices hide-when-empty />
+        <section v-if="appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode" :aria-label="t('teams.workspace.teamKeys')" class="inline-flex items-center gap-2">
+          <RouterLink to="/teams?tab=keys" class="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="team-keys-shortcut">
+            {{ t('teams.workspace.teamKeys') }} →
+          </RouterLink>
+          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
+        </section>
+      </template>
     </KeyWorkbench>
     <TablePageLayout v-if="managementVisible" open>
       <template #filters>
@@ -1146,7 +1154,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import type { CodexQuickConfigSelection } from '@/components/keys/keyConnection'
 import { useKeyWorkspaceCopy } from '@/components/keys/keyWorkspaceCopy'

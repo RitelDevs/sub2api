@@ -6,6 +6,12 @@
       <header v-if="!prismAnalysis" class="usage-top-heading"><AppHeading variant="page" as="h1">{{ consoleCopy[usageView] }}</AppHeading>
         <button type="button" class="usage-prism-link" @click="openPrismAnalysis"><Icon name="arrowLeft" size="xs" /> {{ prismText.title }}</button>
       </header>
+      <span v-if="showUsageControls && appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode" class="inline-flex items-center gap-2">
+        <RouterLink to="/teams?tab=usage" class="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="team-usage-shortcut">
+          {{ t('teams.workspace.teamUsage') }} →
+        </RouterLink>
+        <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamReports" :user-id="authStore.user?.id" />
+      </span>
       <details v-if="showUsageControls" class="usage-filters" @toggle="onFilterToggle">
         <summary><Icon name="filter" size="xs" /> {{ prismText.filters }} <small v-if="prismScope">{{ prismScope }}</small><Icon name="chevronDown" size="xs" /></summary>
         <div v-if="filterFailures.length" class="flex flex-wrap items-center gap-2 text-sm" role="alert">
@@ -247,7 +253,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { prismUsageText, usageMetrics, type PrismAnalyticsSections, type PrismRecordFilter, type PrismUsageMetric, type PrismUsagePreset } from '@/design/console/prism/workspace/analytics'
 import { usageTrendRecordRange } from '@/utils/usageRate'
 import { useI18n } from 'vue-i18n'
-import { routeLocationKey, routerKey } from 'vue-router'
+import { RouterLink, routeLocationKey, routerKey } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { isErrorLocation, isUsageDetailChange, usageViewForQuery } from '@/router/usageNavigation'
 import { errorCategories, parseUsageLocation, usageIdFromQuery, usageLocationQuery } from './usageLocation'

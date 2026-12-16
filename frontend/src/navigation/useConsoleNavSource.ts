@@ -126,7 +126,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
       { path: '/my-sites', label: t('companySites.title'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.subsites_enabled === true && !appStore.cachedPublicSettings?.subsite_id },
-      { path: '/teams', label: t('teams.title'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.teams_enabled === true },
+      { path: '/teams', label: t('teams.title'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.teams_enabled === true, noticeId: isAdmin.value ? NEW_FEATURE_NOTICES.teamWorkspace : undefined },
       { path: '/video-tasks', label: t('videoTasks.title'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: () => !authStore.isAdmin && !authStore.isObserver && (typeof router.getRoutes !== 'function' || router.getRoutes().some(record => record.path === '/video-tasks')) },
       { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
       { path: '/model-plaza?embedded=1', label: navText.value.models, icon: GalleryIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },

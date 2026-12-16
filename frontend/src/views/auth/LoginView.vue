@@ -243,7 +243,7 @@ import { computed, ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useI18n } from 'vue-i18n'
-import { appAuthorizationRedirect } from '@/utils/embedded-url'
+import { registrationRedirect } from '@/utils/embedded-url'
 import { AuthLayout } from '@/components/layout'
 import LinuxDoOAuthSection from '@/components/auth/LinuxDoOAuthSection.vue'
 import DingTalkOAuthSection from '@/components/auth/DingTalkOAuthSection.vue'
@@ -278,7 +278,7 @@ const LOGIN_AGREEMENT_STORAGE_KEY = 'sub2api_login_agreement_consent'
 // ==================== Router & Stores ====================
 
 const router = useRouter()
-const appRedirect = computed(() => appAuthorizationRedirect(router.currentRoute?.value?.query?.redirect))
+const appRedirect = computed(() => registrationRedirect(router.currentRoute?.value?.query?.redirect))
 const authStore = useAuthStore()
 const appStore = useAppStore()
 

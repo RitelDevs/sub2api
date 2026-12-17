@@ -16,7 +16,10 @@ import (
 
 // Only hashes and delivery/route metadata; never tool arguments/results. A
 // separate bounded namespace prevents client history from minting call grants.
-const OpenAIToolProvenanceMaxBytes = 32 * 1024
+const (
+	OpenAIToolProvenanceMaxBytes = 32 * 1024
+	openAIToolProvenanceTTL      = 7 * 24 * time.Hour
+)
 
 type OpenAIToolProvenanceCache interface {
 	GetOpenAIToolProvenance(context.Context, string) (string, error)
@@ -138,7 +141,7 @@ func (s *OpenAIGatewayService) toolProofGet(ctx context.Context, key string) (st
 
 func (s *OpenAIGatewayService) toolProofReserve(ctx context.Context, key, token string) error {
 	if cache, ok := s.cache.(OpenAIToolProvenanceCache); ok {
-		return cache.ReserveOpenAIToolProvenance(ctx, key, token, OpenAIReadableShadowTTL)
+		return cache.ReserveOpenAIToolProvenance(ctx, key, token, openAIToolProvenanceTTL)
 	}
 	if s.cache != nil {
 		return openAIAgentRecoveryError("store_unavailable")
@@ -163,13 +166,13 @@ func (s *OpenAIGatewayService) toolProofReserve(ctx context.Context, key, token 
 	if old.raw != "" && old.raw != token {
 		token = "conflict"
 	}
-	state.toolProofs[key] = openAIToolLocalRecord{raw: token, until: time.Now().Add(OpenAIReadableShadowTTL)}
+	state.toolProofs[key] = openAIToolLocalRecord{raw: token, until: time.Now().Add(openAIToolProvenanceTTL)}
 	return nil
 }
 
 func (s *OpenAIGatewayService) toolProofFinish(ctx context.Context, key, token, record string, completed bool) {
 	if cache, ok := s.cache.(OpenAIToolProvenanceCache); ok {
-		_ = cache.FinishOpenAIToolProvenance(ctx, key, token, record, completed, OpenAIReadableShadowTTL)
+		_ = cache.FinishOpenAIToolProvenance(ctx, key, token, record, completed, openAIToolProvenanceTTL)
 		return
 	}
 	if s.cache != nil {
@@ -236,7 +239,7 @@ func (s *OpenAIGatewayService) localToolEpoch(key, token string, finish, complet
 			value = "conflict"
 		}
 	}
-	state.toolEpochs[key] = openAIToolLocalRecord{raw: value, until: time.Now().Add(OpenAIReadableShadowTTL)}
+	state.toolEpochs[key] = openAIToolLocalRecord{raw: value, until: time.Now().Add(openAIToolProvenanceTTL)}
 }
 
 // Snapshot the original task associations before a generation is sent. Missing
@@ -545,9 +548,29 @@ func (s *OpenAIGatewayService) verifyOpenAIToolInputProofs(ctx context.Context, 
 		if err != nil {
 			return openAIRecoveryDiagnosticError("store_unavailable", "tool_provenance_unavailable", r)
 		}
+		discoveryDigest := ""
+		if kind == "tool_search_call" {
+			digOK := false
+			for _, result := range gjson.GetBytes(body, "input").Array() {
+				if result.Get("type").String() == "tool_search_output" && result.Get("call_id").String() == item.Get("call_id").String() {
+					discoveryDigest, digOK = openAIDiscoveryFingerprint(result, true)
+				}
+			}
+			if !digOK || discoveryDigest == "" {
+				return openAIRecoveryDiagnosticError("owner_conflict", "tool_provenance_changed", r)
+			}
+		}
 		var proof openAIToolProof
 		if raw == "" {
+			if discoveryOnly {
+				logger.FromContext(ctx).Warn("openai.tool_provenance_http_discovery_degraded_skip", zap.String("reason", "record_missing"))
+				continue
+			}
 			return openAIToolProvenanceRefusal(ctx, r, "record_missing")
+		}
+		if discoveryOnly && raw == "failed" {
+			logger.FromContext(ctx).Warn("openai.tool_provenance_http_discovery_degraded_skip", zap.String("reason", "record_failed"))
+			continue
 		}
 		if len(raw) > OpenAIToolProvenanceMaxBytes || json.Unmarshal([]byte(raw), &proof) != nil {
 			return openAIToolProvenanceRefusal(ctx, r, "record_unusable")
@@ -560,9 +583,11 @@ func (s *OpenAIGatewayService) verifyOpenAIToolInputProofs(ctx context.Context, 
 			handoffValid = h.input == openAIAgentRecoveryInputDigest(body) && h.controls == openAI409ControlsDigest(body) &&
 				h.scope.userID == r.userID && h.scope.keyID == r.keyID && h.scope.groupID == r.groupID && h.scope.model == r.model && h.scope.session == r.session && h.proofs[key].raw == raw
 		}
-		for anchor := range proof.Anchors {
-			if !available[anchor] && !handoffValid {
-				return openAIRecoveryDiagnosticError("owner_conflict", "tool_provenance_task_changed", r)
+		if !discoveryOnly {
+			for anchor := range proof.Anchors {
+				if !available[anchor] && !handoffValid {
+					return openAIRecoveryDiagnosticError("owner_conflict", "tool_provenance_task_changed", r)
+				}
 			}
 		}
 		if err := s.checkToolProof(ctx, proof); err != nil {
@@ -571,16 +596,8 @@ func (s *OpenAIGatewayService) verifyOpenAIToolInputProofs(ctx context.Context, 
 		if r.toolProofs == nil {
 			r.toolProofs = make(map[string]openAIToolProofSnapshot)
 		}
-		snapshot := openAIToolProofSnapshot{raw: raw, proof: proof}
+		snapshot := openAIToolProofSnapshot{raw: raw, proof: proof, discoveryDigest: discoveryDigest}
 		if kind == "tool_search_call" {
-			for _, result := range gjson.GetBytes(body, "input").Array() {
-				if result.Get("type").String() == "tool_search_output" && result.Get("call_id").String() == item.Get("call_id").String() {
-					snapshot.discoveryDigest, ok = openAIDiscoveryFingerprint(result, true)
-				}
-			}
-			if !ok || snapshot.discoveryDigest == "" {
-				return openAIRecoveryDiagnosticError("owner_conflict", "tool_provenance_changed", r)
-			}
 			if err := s.checkDiscoveryReceipt(ctx, proof, snapshot.discoveryDigest); err != nil {
 				return withOpenAIRecoveryDiagnostics(err, r, "tool_provenance_changed")
 			}
@@ -638,6 +655,8 @@ func openAIDiscoveryFingerprint(item gjson.Result, result bool) (string, bool) {
 			valid = result && value.IsArray()
 		case "output":
 			valid = result && value.Type != gjson.Null
+		case "internal_chat_message_metadata_passthrough":
+			valid = value.Type == gjson.Null || value.IsObject()
 		default:
 			valid = false
 		}
@@ -652,6 +671,7 @@ func openAIDiscoveryFingerprint(item gjson.Result, result bool) (string, bool) {
 	}
 	delete(fields, "id")
 	delete(fields, "status")
+	delete(fields, "internal_chat_message_metadata_passthrough")
 	return openAIToolHash(fields), true
 }
 
@@ -672,7 +692,7 @@ func (s *OpenAIGatewayService) compareAndSwapToolProof(ctx context.Context, key,
 		return false, openAIAgentRecoveryError("store_unavailable")
 	}
 	if cache, ok := s.cache.(OpenAIDiscoveryProvenanceCache); ok {
-		return cache.CompareAndSwapOpenAIToolProvenance(ctx, key, old, next, OpenAIReadableShadowTTL)
+		return cache.CompareAndSwapOpenAIToolProvenance(ctx, key, old, next, openAIToolProvenanceTTL)
 	}
 	if s.cache != nil {
 		return false, openAIAgentRecoveryError("store_unavailable")

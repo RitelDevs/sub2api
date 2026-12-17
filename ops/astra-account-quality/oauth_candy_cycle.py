@@ -42,6 +42,7 @@ ALGORITHM = 'ranxi-candy-sequential-four-v1'
 OVERLOAD_MESSAGE = 'Our servers are currently overloaded. Please try again later.'
 ASTRA_CANDY_MODEL = 'gpt-6.3-astra'
 ASTRA_CANDY_EFFORT = 'high'
+ASTRA_DINGDONG_ALGORITHM = 'astra-dingdong-substring-v1'
 SOL_LOW_MODEL = 'gpt-6.2-sol'
 SOL_LOW_EFFORT = 'low'
 SOL_LOW_PROMPT = '叮咚鸡'
@@ -131,6 +132,10 @@ WHERE a.platform='openai' AND a.type='oauth' AND a.deleted_at IS NULL ORDER BY a
     return [json.loads(row) for row in process.stdout.splitlines()]
 
 
+def uses_dingdong(model, expected_answer):
+    return model in (ASTRA_CANDY_MODEL, SOL_LOW_MODEL) and expected_answer == SOL_LOW_ANSWER
+
+
 def sample_class(sample, requested_model, expected_answer):
     if sample.get('overload_wrong_answer') and sample.get('response_model') in (None, requested_model):
         return 'degraded'
@@ -140,7 +145,7 @@ def sample_class(sample, requested_model, expected_answer):
             or sample.get('response_model') != requested_model
             or (not sol_low and not str(sample.get('text') or '').strip())):
         return 'inconclusive'
-    if sol_low:
+    if uses_dingdong(requested_model, expected_answer):
         return 'healthy' if expected_answer in (sample.get('text') or '') else 'degraded'
     return 'healthy' if sample['text'].strip() == expected_answer else 'degraded'
 
@@ -227,7 +232,7 @@ def probe(account, model, reasoning, expected_answer):
     token = credentials.get('access_token')
     if not token:
         return {**result, 'error': 'missing_token', 'seconds': 0}
-    prompt = SOL_LOW_PROMPT if model == SOL_LOW_MODEL and expected_answer == SOL_LOW_ANSWER else PROMPT
+    prompt = SOL_LOW_PROMPT if uses_dingdong(model, expected_answer) else PROMPT
     body = {'model': model, 'instructions': '',
             'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': prompt}]}],
             'stream': True, 'store': False, 'tools': [], 'reasoning': {'effort': reasoning}}

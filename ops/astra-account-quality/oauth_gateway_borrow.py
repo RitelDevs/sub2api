@@ -134,10 +134,16 @@ def reusable_classification(account, reasoning, answer, run_id):
         'sampling_mode': 'migration', 'action': 'reuse_classification'}
 
 
+def probe_metadata(model):
+    if model == candy.ASTRA_CANDY_MODEL:
+        return candy.ASTRA_DINGDONG_ALGORITHM, candy.SOL_LOW_PROMPT_SHA256
+    if model == candy.SOL_LOW_MODEL:
+        return candy.SOL_LOW_ALGORITHM, candy.SOL_LOW_PROMPT_SHA256
+    return candy.ALGORITHM, candy.PROMPT_SHA256
+
+
 def classified(prior, model, reasoning, answer):
-    sol_low = model == candy.SOL_LOW_MODEL
-    algorithm = candy.SOL_LOW_ALGORITHM if sol_low else candy.ALGORITHM
-    prompt_sha = candy.SOL_LOW_PROMPT_SHA256 if sol_low else candy.PROMPT_SHA256
+    algorithm, prompt_sha = probe_metadata(model)
     return bool(isinstance(prior, dict) and type(prior.get('version')) is int and prior['version'] == 1
         and re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-[-_a-zA-Z0-9]{1,64}', str(prior.get('run_id') or ''))
         and prior.get('algorithm') == algorithm
@@ -242,11 +248,10 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
 
 
 def evidence(result):
-    sol_low = result['model'] == candy.SOL_LOW_MODEL
+    algorithm, prompt_sha = probe_metadata(result['model'])
     return {key: result[key] for key in ('state', 'model', 'reasoning_effort', 'expected_answer',
                                        'correct', 'total', 'checked_at', 'run_id')} | {
-        'algorithm': candy.SOL_LOW_ALGORITHM if sol_low else candy.ALGORITHM,
-        'prompt_sha256': candy.SOL_LOW_PROMPT_SHA256 if sol_low else candy.PROMPT_SHA256}
+        'algorithm': algorithm, 'prompt_sha256': prompt_sha}
 
 
 def legacy_borrow_seed(account):
@@ -561,16 +566,15 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
     if reasoning != 'medium' or expected_answer != '21':
         raise ValueError('account-quality mode requires Astra medium and answer 21')
     detection_models = DETECTION_MODELS
-    algorithm, prompt_sha256 = candy.ALGORITHM, candy.PROMPT_SHA256
     if (sol_low and astra_candy) or ((sol_low or astra_candy) and not isolation):
         raise ValueError('Select one low quality probe in isolation mode')
     if astra_candy:
         detection_models = (candy.ASTRA_CANDY_MODEL,)
-        reasoning = candy.ASTRA_CANDY_EFFORT
+        reasoning, expected_answer = candy.ASTRA_CANDY_EFFORT, candy.SOL_LOW_ANSWER
     elif sol_low:
         detection_models = (candy.SOL_LOW_MODEL,)
         reasoning, expected_answer = candy.SOL_LOW_EFFORT, candy.SOL_LOW_ANSWER
-        algorithm, prompt_sha256 = candy.SOL_LOW_ALGORITHM, candy.SOL_LOW_PROMPT_SHA256
+    algorithm, prompt_sha256 = probe_metadata(detection_models[0])
     if apply_record:
         raise ValueError('borrow mode requires fresh native probes; replay is disabled')
     os.umask(0o077)

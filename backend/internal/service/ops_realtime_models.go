@@ -72,6 +72,7 @@ type GroupAvailability struct {
 type AccountAvailability struct {
 	AccountID   int64  `json:"account_id"`
 	AccountName string `json:"account_name"`
+	AccountType string `json:"account_type,omitempty"`
 	Platform    string `json:"platform"`
 	GroupID     int64  `json:"group_id"`
 	GroupName   string `json:"group_name"`

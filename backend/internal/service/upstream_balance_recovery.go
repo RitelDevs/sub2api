@@ -5,12 +5,26 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 )
 
 // This exact, application-owned reason separates recoverable balance failures
 // from authentication failures and legacy errors whose scheduling intent is unknown.
 const UpstreamBalanceExhaustedError = "Upstream balance exhausted (403): waiting for a fresh positive balance"
+
+func isUpstreamBalanceExhaustedMessage(msg string) bool {
+	if msg == "" {
+		return false
+	}
+	if msg == UpstreamBalanceExhaustedError {
+		return true
+	}
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "balance exhausted") ||
+		strings.Contains(lower, "insufficient account balance") ||
+		strings.Contains(lower, "insufficient balance")
+}
 
 func IsUpstreamBalanceRecoveryPending(a *Account) bool {
 	return a != nil && a.Type == AccountTypeAPIKey && a.Status == StatusError &&

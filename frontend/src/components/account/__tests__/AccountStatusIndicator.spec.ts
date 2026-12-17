@@ -348,6 +348,25 @@ describe('AccountStatusIndicator', () => {
 })
 
 describe('Borrowing quality requirement labels', () => {
+  it('shows a confirmed account degradation from the 6.3 Astra high probe on both borrowed routes', () => {
+    const record = { version: 1, model: 'gpt-6.3-astra', reasoning_effort: 'high', state: 'degraded', correct: 2, total: 4 }
+    const account = makeAccount({ platform: 'openai', extra: {
+      openai_gateway_borrow_quality_mode: 'astra_controls_sol_v2',
+      openai_gateway_borrow_quality_pending: false,
+      openai_gateway_borrow_models: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol'],
+      quality_candy: record,
+      quality_candy_models: { 'gpt-6.3-astra': record, 'gpt-6.1-sol': { state: 'healthy' } },
+    } })
+    const wrapper = mount(AccountStatusIndicator, { props: { account }, global: { stubs: { Icon: true } } })
+    const badges = wrapper.findAll('[data-testid="borrow-required-badge"]')
+    expect(badges).toHaveLength(2)
+    expect(badges[0].text()).toContain('Astra')
+    expect(badges[1].text()).toContain('6.1 Sol')
+    for (const badge of badges) expect(badge.attributes('title')).toBe('admin.astraGateway.borrowRequiredDegradedHint')
+    for (const route of wrapper.findAll('[data-testid="borrow-route-badge"]')) expect(route.text()).toContain('routeStates.unknown')
+    wrapper.unmount()
+  })
+
   it('shows only models requiring borrowing and does not imply current route readiness', () => {
     const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { openai_gateway_borrow_models: ['gpt-6.1-sol'], quality_candy_models: { 'gpt-6-astra': { state: 'healthy' }, 'gpt-6.1-sol': { state: 'degraded' } } } }) }, global: { stubs: { Icon: true } } })
     const badges = w.findAll('[data-testid="borrow-required-badge"]')

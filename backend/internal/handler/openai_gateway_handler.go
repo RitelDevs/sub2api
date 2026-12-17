@@ -736,7 +736,7 @@ func NewOpenAIGatewayHandler(
 		errorPassthroughService:  errorPassthroughService,
 		contentModerationService: contentModerationService,
 		opsService:               opsService,
-		concurrencyHelper:        NewConcurrencyHelper(concurrencyService, SSEPingFormatComment, pingInterval),
+		concurrencyHelper:        newOpenAIConcurrencyHelper(concurrencyService, pingInterval),
 		imageLimiter:             &imageConcurrencyLimiter{},
 		maxAccountSwitches:       maxAccountSwitches,
 		cfg:                      cfg,
@@ -1175,6 +1175,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	var lastAdmissionErr error
 	var rpmAdmission openAIRPMAdmission
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
+	var route429Budget openAIRitelRoute429Budget
 	var passthroughFailoverState openAIPassthroughFailoverState
 	omittedEncryptedHistory := false
 	upstreamAttempted := false
@@ -1286,7 +1287,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			requestPlatform,
 		)
 		if err != nil {
-			if !omittedEncryptedHistory && !upstreamAttempted && !streamStarted && !c.Writer.Written() && requestPlatform == service.PlatformOpenAI {
+			if !omittedEncryptedHistory && !upstreamAttempted && !service.OpenAIStreamSemanticOutputStarted(c) && requestPlatform == service.PlatformOpenAI {
 				if next, clean, changed, rebuildErr := h.gatewayService.TryRebuildOpenAI409History(c.Request.Context(), c, body, sessionHash, forwardModel, err); rebuildErr != nil {
 					err = rebuildErr
 				} else if changed {
@@ -1312,6 +1313,29 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				rpmAdmission.retryAfter(c, err)
 				cls := classifySelectionFailureError(err, noAccountErrorClassification{Status: http.StatusServiceUnavailable, ErrType: "api_error", Message: "OpenAI OAuth RPM protection is temporarily unavailable. Please retry later."})
 				h.handleStreamingAwareErrorWithCode(c, cls.Status, cls.ErrType, cls.Code, cls.Message, streamStarted, false)
+				return
+			}
+			if isSameAccountRetryOwnerUnavailableErr(err) && route429Budget.lastPinnedFailoverErr != nil {
+				pinnedAccount := route429Budget.lastPinnedAccount
+				pinnedErr := route429Budget.lastPinnedFailoverErr
+				route429Budget.clearPinned()
+				c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), 0, nil))
+				if !route429Budget.apiEscapeUsed && switchCount < maxAccountSwitches && pinnedAccount != nil &&
+					h.gatewayService.ShouldEscapePinnedOpenAIRoute429ToAPI(c.Request.Context(), c, pinnedAccount, body, forwardModel, pinnedErr, failedAccountIDs) {
+					route429Budget.apiEscapeUsed = true
+					c.Request = c.Request.WithContext(service.WithOpenAIRoute429PreferAPI(c.Request.Context(), true))
+					h.gatewayService.RecordOpenAIAccountSwitch()
+					failedAccountIDs[pinnedAccount.ID] = struct{}{}
+					lastFailoverErr = pinnedErr
+					switchCount++
+					reqLog.Warn("openai.same_account_retry_owner_escaped_to_api",
+						zap.Int64("account_id", pinnedAccount.ID),
+						zap.Int("upstream_status", pinnedErr.StatusCode),
+						zap.Int("switch_count", switchCount),
+					)
+					continue
+				}
+				h.handleFailoverExhausted(c, pinnedErr, streamStarted)
 				return
 			}
 			reqLog.Warn("openai.account_select_failed",
@@ -1512,6 +1536,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 		}
 
+		// Consume any single-attempt route-429 API preference once an account is acquired.
+		c.Request = c.Request.WithContext(service.WithOpenAIRoute429PreferAPI(c.Request.Context(), false))
+		route429Budget.clearPinned()
 		// Omission is only allowed before this request has attempted any forward.
 		upstreamAttempted = true
 		// Forward request
@@ -1711,34 +1738,69 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
-					// 池模式：同账号重试
+					// 池模式：同账号重试（含安全可迁移 route_rate_limit_exceeded 优先转 API 及退避后权威复核）
+					route429SafeAPIEscape := false
 					if failoverErr.RetryableOnSameAccount {
-						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
-						if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
-							c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), account.ID, failoverErr))
-							sameAccountRetryCount[account.ID]++
-							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
-							retryFields := appendUpstreamRetryAfterField([]zap.Field{
+						if !route429Budget.apiEscapeUsed && switchCount < maxAccountSwitches &&
+							h.gatewayService.ShouldMoveOpenAIRoute429BeforePin(c.Request.Context(), c, account, body, forwardModel, failoverErr, failedAccountIDs) {
+							route429Budget.apiEscapeUsed = true
+							route429SafeAPIEscape = true
+							c.Request = c.Request.WithContext(service.WithOpenAIRoute429PreferAPI(c.Request.Context(), true))
+							reqLog.Warn("openai.route_429_safe_api_escape",
 								zap.Int64("account_id", account.ID),
 								zap.Int("upstream_status", failoverErr.StatusCode),
-								zap.Int("retry_limit", sameAccountRetryLogLimit(failoverErr, retryLimit)),
-								zap.Int("retry_count", sameAccountRetryCount[account.ID]),
-								zap.Duration("retry_delay", retryDelay),
-								zap.Duration("retry_budget_remaining", sameAccountRetryBudgetRemaining(failoverErr)),
-							}, failoverErr)
-							reqLog.Warn("openai.pool_mode_same_account_retry", retryFields...)
-							select {
-							case <-c.Request.Context().Done():
-								return
-							case <-time.After(retryDelay):
+								zap.Int("switch_count", switchCount),
+							)
+						} else {
+							retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
+							if route429Budget.allowSameAccountRetry(failoverErr) &&
+								sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
+								c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), account.ID, failoverErr))
+								route429Budget.recordSameAccountRetry(account, failoverErr)
+								sameAccountRetryCount[account.ID]++
+								retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
+								retryFields := appendUpstreamRetryAfterField([]zap.Field{
+									zap.Int64("account_id", account.ID),
+									zap.Int("upstream_status", failoverErr.StatusCode),
+									zap.Int("retry_limit", sameAccountRetryLogLimit(failoverErr, retryLimit)),
+									zap.Int("retry_count", sameAccountRetryCount[account.ID]),
+									zap.Duration("retry_delay", retryDelay),
+									zap.Duration("retry_budget_remaining", sameAccountRetryBudgetRemaining(failoverErr)),
+								}, failoverErr)
+								reqLog.Warn("openai.pool_mode_same_account_retry", retryFields...)
+								select {
+								case <-c.Request.Context().Done():
+									return
+								case <-time.After(retryDelay):
+								}
+								if !h.gatewayService.RecheckOpenAISameAccountRetryOwner(c.Request.Context(), apiKey.GroupID, account, forwardModel) {
+									route429Budget.clearPinned()
+									c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), 0, nil))
+									if !route429Budget.apiEscapeUsed && switchCount < maxAccountSwitches &&
+										h.gatewayService.ShouldEscapePinnedOpenAIRoute429ToAPI(c.Request.Context(), c, account, body, forwardModel, failoverErr, failedAccountIDs) {
+										route429Budget.apiEscapeUsed = true
+										route429SafeAPIEscape = true
+										c.Request = c.Request.WithContext(service.WithOpenAIRoute429PreferAPI(c.Request.Context(), true))
+										reqLog.Warn("openai.same_account_retry_recheck_escaped_to_api",
+											zap.Int64("account_id", account.ID),
+											zap.Int("upstream_status", failoverErr.StatusCode),
+											zap.Int("retry_count", sameAccountRetryCount[account.ID]),
+										)
+									} else {
+										h.handleFailoverExhausted(c, failoverErr, streamStarted)
+										return
+									}
+								} else {
+									continue
+								}
 							}
-							continue
 						}
 					}
 					if failoverErr.SameAccountRetryOnly() {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
+					route429Budget.clearPinned()
 					c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), 0, nil))
 					h.gatewayService.RecordOpenAIAccountSwitch()
 					failedAccountIDs[account.ID] = struct{}{}
@@ -1748,7 +1810,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						return
 					}
 					switchCount++
-					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+					if !route429SafeAPIEscape && h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
@@ -5591,6 +5653,12 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 	}
 	// 使用默认的错误映射
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
+	if streamStarted && inboundIsResponses(c) {
+		if retryCode := responsesRetryableStreamErrorCode(statusCode); retryCode != "" {
+			h.handleStreamingAwareErrorWithCode(c, status, errType, retryCode, errMsg, streamStarted, false)
+			return
+		}
+	}
 	h.handleStreamingAwareError(c, status, errType, errMsg, streamStarted)
 }
 

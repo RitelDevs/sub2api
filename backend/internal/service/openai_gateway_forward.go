@@ -1377,7 +1377,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				break
 			}
 			var capacityFailover *UpstreamFailoverError
-			if errors.As(wsErr, &capacityFailover) && !c.Writer.Written() {
+			if errors.As(wsErr, &capacityFailover) && !openAIStreamClientOutputStarted(c, false) {
 				if capacityFailover.Reason != OpenAIWSSSEQuotaRejectedReason {
 					return nil, wsErr
 				}
@@ -1391,7 +1391,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				return nil, wsErr
 			}
 			streamRejectedEncryptedContent := takeOpenAIStreamInvalidEncryptedContent(c)
-			if (c != nil && c.Writer != nil && c.Writer.Written()) || accelerateHTTPSSE {
+			if openAIStreamClientOutputStarted(c, false) || accelerateHTTPSSE {
 				// 下方的剥离重试在这里不可达，只补记 lineage 供下一轮进场预剥离。
 				if streamRejectedEncryptedContent && codexWSAnchorFromContext(ctx) == nil {
 					markInvalidEncryptedContentLineage("ws", openAIEncryptedAttemptBody(wsReqBody), openAIStreamEncryptedRejection(c))
@@ -1860,6 +1860,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					!shouldDisable && account.IsPoolMode() && (account.IsPoolModeRetryableStatus(resp.StatusCode) || isOpenAITransientProcessingError(resp.StatusCode, upstreamMsg, respBody)),
 				)
 				failover.QuotaRejectedBeforeExecution = quotaRejected
+				failover.ErrorBodyTruncated = !errorBodyComplete
 				return nil, failover
 			}
 			return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))

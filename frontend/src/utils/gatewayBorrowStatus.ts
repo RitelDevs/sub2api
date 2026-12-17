@@ -20,9 +20,10 @@ export function nativeBorrowQuality(account: Pick<Account, 'extra'>, model: stri
     if (account.extra.openai_gateway_borrow_quality_pending === true || !gatewayBorrowModels.includes(canonicalBorrowModel(model) as typeof gatewayBorrowModels[number])) return undefined
     const record = account.extra.quality_candy as Record<string, unknown> | undefined
     // This is a classification label; freshness, identity and route admission
-    // remain server decisions. Only display a complete, coherent Astra result.
-    if (!record || typeof record !== 'object' || record.model !== 'gpt-6-astra' || record.total !== 4 ||
+    // remain server decisions.
+    if (!record || typeof record !== 'object' || record.total !== 4 ||
       typeof record.correct !== 'number' || !Number.isInteger(record.correct) || record.correct < 0 || record.correct > 4) return undefined
+    if (record.version !== 1 && record.model !== 'gpt-6-astra') return undefined
     if (record.correct >= 3 && record.state === 'healthy') return 'healthy'
     if (record.correct < 3 && record.state === 'degraded') return 'degraded'
     return undefined

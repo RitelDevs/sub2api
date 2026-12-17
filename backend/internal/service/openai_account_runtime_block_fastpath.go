@@ -375,6 +375,7 @@ func (s *OpenAIGatewayService) shouldRetryOpenAIOAuth429OnSameAccountWithRespons
 	if s.isOpenAIAccountRuntimeBlocked(account) {
 		return false
 	}
+	s.recordOpenAIOAuthTransient429Burst(account)
 	return s.openAIOAuth429RetryWindowActive(account)
 }
 

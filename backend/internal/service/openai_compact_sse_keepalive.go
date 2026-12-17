@@ -217,6 +217,21 @@ func StopOpenAICompactSSEKeepaliveCommitted(c *gin.Context) bool {
 // （变化则放弃 failover 换号），该判定不得被心跳污染，否则 compact 请求
 // 一旦在上游等待期间发过心跳，上游 429/5xx 就不再换号（#3887 加固审计）。
 // 仅心跳字节时归一化为 -1（gin 的"未写出"哨兵值），与提交前的快照可比。
+// RecordOpenAIStreamKeepaliveBytes records non-semantic SSE heartbeat bytes
+// written before or during upstream waits (such as ConcurrencyHelper slot-wait
+// comments) so OpenAICompactKeepaliveAdjustedWrittenSize and
+// OpenAIStreamSemanticOutputStarted do not mistake transport pings for client
+// model output.
+func RecordOpenAIStreamKeepaliveBytes(c *gin.Context, written int) {
+	recordOpenAIStreamKeepaliveBytes(c, written)
+}
+
+// OpenAIStreamSemanticOutputStarted reports whether non-keepalive semantic
+// response bytes have already been written to the client.
+func OpenAIStreamSemanticOutputStarted(c *gin.Context) bool {
+	return openAIStreamClientOutputStarted(c, false)
+}
+
 func OpenAICompactKeepaliveAdjustedWrittenSize(c *gin.Context) int {
 	if c == nil || c.Writer == nil {
 		return -1

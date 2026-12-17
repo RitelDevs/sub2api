@@ -120,6 +120,7 @@ func (s *OpsService) GetAccountAvailabilityStats(ctx context.Context, platformFi
 		item := &AccountAvailability{
 			AccountID:   acc.ID,
 			AccountName: acc.Name,
+			AccountType: acc.Type,
 			Platform:    acc.Platform,
 			GroupID:     displayGroupID,
 			GroupName:   displayGroupName,

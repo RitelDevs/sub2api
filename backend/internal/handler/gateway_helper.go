@@ -34,6 +34,7 @@ func recordGatewayStreamHeartbeat(c *gin.Context, written int) {
 	total, _ := c.Get(gatewayStreamHeartbeatBytesKey)
 	bytes, _ := total.(int)
 	c.Set(gatewayStreamHeartbeatBytesKey, bytes+written)
+	service.RecordOpenAIStreamKeepaliveBytes(c, written)
 }
 
 func gatewayStreamHasOnlyHeartbeats(c *gin.Context) bool {
@@ -129,6 +130,8 @@ func claudeCodeBodyMapFromParsedRequest(parsedReq *service.ParsedRequest) map[st
 const (
 	// maxConcurrencyWait 等待并发槽位的最大时间
 	maxConcurrencyWait = 30 * time.Second
+	// defaultPingInitialDelay 流式等待首次发送空心跳的默认延迟（保留短失败返回标准 HTTP 状态码与 Retry-After 的窗口）
+	defaultPingInitialDelay = 15 * time.Second
 	// defaultPingInterval 流式响应等待时发送 ping 的默认间隔
 	defaultPingInterval = 10 * time.Second
 	// initialBackoff 初始退避时间
@@ -177,6 +180,17 @@ type ConcurrencyHelper struct {
 	concurrencyService *service.ConcurrencyService
 	pingFormat         SSEPingFormat
 	pingInterval       time.Duration
+	initialPingDelay   time.Duration
+}
+
+// WithInitialPingDelay configures a distinct delay before the first wait
+// heartbeat is flushed; subsequent heartbeats continue at pingInterval.
+func (h *ConcurrencyHelper) WithInitialPingDelay(delay time.Duration) *ConcurrencyHelper {
+	if h == nil || delay <= 0 {
+		return h
+	}
+	h.initialPingDelay = delay
+	return h
 }
 
 // NewConcurrencyHelper creates a new ConcurrencyHelper
@@ -635,13 +649,28 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 		}
 	}
 
-	// Only create ping ticker if ping is needed
+	// Only create ping timer/ticker if ping is needed. When initialPingDelay
+	// is set (e.g. 15s before first keepalive, then every 10s), short failures
+	// retain the ability to return standard HTTP 429/503 + Retry-After headers.
 	var pingCh <-chan time.Time
+	var initialPingTimer *time.Timer
+	var pingTicker *time.Ticker
 	if needPing {
-		pingTicker := time.NewTicker(h.pingInterval)
-		defer pingTicker.Stop()
-		pingCh = pingTicker.C
+		if h.initialPingDelay > 0 && h.initialPingDelay != h.pingInterval {
+			initialPingTimer = time.NewTimer(h.initialPingDelay)
+			defer initialPingTimer.Stop()
+			pingCh = initialPingTimer.C
+		} else {
+			pingTicker = time.NewTicker(h.pingInterval)
+			defer pingTicker.Stop()
+			pingCh = pingTicker.C
+		}
 	}
+	defer func() {
+		if pingTicker != nil {
+			pingTicker.Stop()
+		}
+	}()
 
 	backoff := initialBackoff
 	timer := time.NewTimer(backoff)
@@ -653,6 +682,10 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 			return nil, slotWaitError(parent, ctx, slotType)
 
 		case <-pingCh:
+			if initialPingTimer != nil && pingTicker == nil {
+				pingTicker = time.NewTicker(h.pingInterval)
+				pingCh = pingTicker.C
+			}
 			// Send ping to keep connection alive
 			if !*streamStarted {
 				c.Header("Content-Type", "text/event-stream")

@@ -30,6 +30,19 @@ describe('Gateway borrowing presentation', () => {
 
 const completeAstra = { state: 'degraded', model: 'gpt-6-astra', correct: 1, total: 4 }
 describe('Account quality presentation', () => {
+  it.each(['gpt-6.3-astra', 'gpt-6.1-sol', 'future-model'])('reads the account verdict independently of the v1 probe model %s', model => {
+    const record = { ...completeAstra, version: 1, model, reasoning_effort: 'high' }
+    const extra = { openai_gateway_borrow_quality_mode: 'astra_controls_sol_v2', quality_candy: record }
+    for (const target of ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol']) {
+      expect(nativeBorrowQuality({ extra }, target)).toBe('degraded')
+    }
+    expect(nativeBorrowQuality({ extra }, 'gpt-6.3-astra')).toBeUndefined()
+    expect(nativeBorrowQuality({ extra: { ...extra, openai_gateway_borrow_quality_pending: true } }, 'gpt-6-astra')).toBeUndefined()
+    expect(nativeBorrowQuality({ extra: { ...extra, quality_candy: { ...record, total: 1 } } }, 'gpt-6-astra')).toBeUndefined()
+    expect(nativeBorrowQuality({ extra: { ...extra, quality_candy: { ...record, correct: 3 } } }, 'gpt-6-astra')).toBeUndefined()
+    expect(nativeBorrowQuality({ extra: { ...extra, quality_candy: { ...record, correct: 3, state: 'healthy' } } }, 'gpt-6-astra')).toBe('healthy')
+  })
+
   it('uses complete Astra classification for both models and ignores stale independent Sol results', () => {
     const account = { extra: { openai_gateway_borrow_quality_mode: 'astra_controls_sol_v2', quality_candy: completeAstra, quality_candy_models: { 'gpt-6.1-sol': { state: 'healthy' } } } }
     for (const model of ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol']) expect(nativeBorrowQuality(account, model)).toBe('degraded')

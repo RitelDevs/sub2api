@@ -2245,8 +2245,22 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalanceCandidates(
 	budget *openAISelectionProbeBudget,
 	filterStats openAISelectionFilterStats,
 ) (*AccountSelectionResult, int, int, float64, error) {
+	if openAIRoute429PreferAPIFromContext(ctx) {
+		if escapeAPI := filterEligibleSameModelOpenAIAPIAccounts(filtered, req.RequestedModel); len(escapeAPI) > 0 {
+			escapeAttempt := s.trySelectByLoadBalancePool(ctx, req, escapeAPI, loadMap, budget)
+			if escapeAttempt.err == nil && escapeAttempt.result != nil {
+				return escapeAttempt.result, escapeAttempt.candidateCount, escapeAttempt.topK, escapeAttempt.loadSkew, nil
+			}
+		}
+	}
 	if req.SubscriptionPriority {
 		subscriptionAccounts, regularAccounts := partitionOpenAIChatGPTSubscriptionAccounts(filtered)
+		if spilloverAPI := s.service.selectSpilloverOpenAIAPIAccounts(ctx, req, subscriptionAccounts, regularAccounts); len(spilloverAPI) > 0 {
+			spillAttempt := s.trySelectByLoadBalancePool(ctx, req, spilloverAPI, loadMap, budget)
+			if spillAttempt.err == nil && spillAttempt.result != nil {
+				return spillAttempt.result, spillAttempt.candidateCount, spillAttempt.topK, spillAttempt.loadSkew, nil
+			}
+		}
 		if len(subscriptionAccounts) > 0 {
 			attempt := s.trySelectByLoadBalancePool(ctx, req, subscriptionAccounts, loadMap, budget)
 			if attempt.err != nil && (!attempt.noCompactCandidates || len(regularAccounts) <= 0) {
@@ -3547,6 +3561,7 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 	}
 	if success {
 		s.openaiOAuth429RetryStartedAt.Delete(accountID)
+		s.clearOpenAIOAuthTransient429Burst(accountID)
 		s.clearOpenAIAccountModelTransientState(accountID, normalizeOpenAIAccountModelTransientModel(model))
 	}
 	scheduler := s.getOpenAIAccountScheduler(context.Background(), s.prioritySchedulingRuntimeConfig().Enabled)

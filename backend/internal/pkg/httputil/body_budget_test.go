@@ -801,3 +801,48 @@ func TestReadRequestBodyStageAndContextBudgetsShareAllocations(t *testing.T) {
 		})
 	}
 }
+
+func TestLargeCompressedBodyHonorsRouteAndLenientLimits(t *testing.T) {
+	const payloadSize = (65 << 20)
+	var compressed bytes.Buffer
+	encoder := gzip.NewWriter(&compressed)
+	_, _ = encoder.Write([]byte(`{"input":"`))
+	chunk := bytes.Repeat([]byte{'a'}, 1<<20)
+	for range 65 {
+		_, _ = encoder.Write(chunk)
+	}
+	_, _ = encoder.Write([]byte(`"}`))
+	if err := encoder.Close(); err != nil {
+		t.Fatal(err)
+	}
+	expectedLen := payloadSize + len(`{"input":""}`)
+
+	t.Run("ReadRequestBodyWithPrealloc uses WithDecodedBodyLimit", func(t *testing.T) {
+		budget := NewBodyMemoryBudget(256 << 20)
+		ctx, release := WithRequestBodyMemoryBudget(context.Background(), budget)
+		defer release()
+		ctx = WithDecodedBodyLimit(ctx, 256<<20)
+		req := newRequestWithBody(t, compressed.Bytes(), "gzip").WithContext(ctx)
+		decoded, err := ReadRequestBodyWithPrealloc(req)
+		if err != nil {
+			t.Fatalf("expected >64MiB compressed body to succeed with 256MiB route limit, got err=%v", err)
+		}
+		if len(decoded) != expectedLen {
+			t.Fatalf("len(decoded)=%d want=%d", len(decoded), expectedLen)
+		}
+	})
+
+	t.Run("ReadLenientJSONRequestBodyWithPrealloc honors maxNormalizedBytes", func(t *testing.T) {
+		budget := NewBodyMemoryBudget(256 << 20)
+		ctx, release := WithRequestBodyMemoryBudget(context.Background(), budget)
+		defer release()
+		req := newRequestWithBody(t, compressed.Bytes(), "gzip").WithContext(ctx)
+		decoded, err := ReadLenientJSONRequestBodyWithPrealloc(req, 256<<20)
+		if err != nil {
+			t.Fatalf("expected >64MiB compressed JSON to succeed with 256MiB limit, got err=%v", err)
+		}
+		if len(decoded) != expectedLen {
+			t.Fatalf("len(decoded)=%d want=%d", len(decoded), expectedLen)
+		}
+	})
+}

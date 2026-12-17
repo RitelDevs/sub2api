@@ -22,7 +22,7 @@ import (
 
 const (
 	minUpstreamCompressionSize = 2 << 10
-	maxUpstreamCompressionSize = 32 << 20
+	maxUpstreamCompressionSize = 256 << 20
 )
 
 type upstreamRequestCompressionTransport struct {

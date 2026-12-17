@@ -71,6 +71,14 @@ func WithDecodedBodyLimit(ctx context.Context, maxBytes int64) context.Context {
 	return context.WithValue(ctx, decodedBodyLimitKey{}, maxBytes)
 }
 
+func decodedBodyLimitFromContext(ctx context.Context) (int64, bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	limit, ok := ctx.Value(decodedBodyLimitKey{}).(int64)
+	return limit, ok && limit > 0
+}
+
 // NewPrereadBody 包装一段已读取的请求体。
 func NewPrereadBody(body []byte) *PrereadBody {
 	return &PrereadBody{body: body, reader: bytes.NewReader(body)}
@@ -101,7 +109,13 @@ func (p *PrereadBody) Bytes() []byte {
 // 已由 PrereadBody 回填的请求体直接返回其完整切片（零拷贝），不检查内部
 // reader 是否已被消费——见 PrereadBody 的文档说明。
 func ReadRequestBodyWithPrealloc(req *http.Request) ([]byte, error) {
-	body, err := readRequestBodyWithBudget(req, maxDecompressedBodySize, nil)
+	maxDecoded := int64(maxDecompressedBodySize)
+	if req != nil {
+		if limit, ok := decodedBodyLimitFromContext(req.Context()); ok {
+			maxDecoded = limit
+		}
+	}
+	body, err := readRequestBodyWithBudget(req, maxDecoded, nil)
 	return body.data, err
 }
 
@@ -336,7 +350,7 @@ func ReadLenientJSONRequestBodyWithPrealloc(req *http.Request, maxNormalizedByte
 	if req == nil {
 		return nil, nil
 	}
-	body, err := readRequestBodyWithBudget(req, maxDecompressedBodySize, nil)
+	body, err := readRequestBodyWithBudget(req, maxNormalizedBytes, nil)
 	if err != nil {
 		return nil, err
 	}

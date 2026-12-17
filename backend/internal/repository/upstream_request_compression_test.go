@@ -355,3 +355,17 @@ func TestUpstreamRequestCompressionSkipsIneligibleBodies(t *testing.T) {
 		})
 	}
 }
+
+func TestCanCompressUpstreamRequestUpTo256MiB(t *testing.T) {
+	newReq := func(contentLen int64) *http.Request {
+		req, err := http.NewRequest(http.MethodPost, "https://chatgpt.com/backend-api/codex/responses", bytes.NewReader([]byte(`{}`)))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.ContentLength = contentLen
+		req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader([]byte(`{}`))), nil }
+		return req
+	}
+	require.True(t, canCompressUpstreamRequest(newReq(120<<20)))
+	require.True(t, canCompressUpstreamRequest(newReq(256<<20)))
+	require.False(t, canCompressUpstreamRequest(newReq((256<<20)+1)))
+}

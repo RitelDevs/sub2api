@@ -90,6 +90,7 @@ func accountToPluginInfo(account *Account) PluginAccountInfo {
 // later flows through automatically with no host change. Sensitive credentials,
 // internal scheduling state and cyclic relational graphs are stripped:
 //
+//   - Internal creation policy, scheduler-only hints and private Codex tickets.
 //   - Credentials: holds the refresh_token (and possibly api_key), a long-lived
 //     credential that ResolveOutboundIdentity does NOT hand out (that channel only
 //     mints a short-lived access token). Keeping it out of this list keeps the
@@ -116,6 +117,7 @@ func accountReadableSnapshotJSON(account *Account) []byte {
 	clone.InitialQualityPlan = nil
 	clone.SchedulerCredentialSHA256 = ""
 	clone.InitialAdmissionPlan = nil
+	clone.SchedulerCodexVideoReadEligible = false
 	clone.Credentials = nil
 	clone.Groups = nil
 	clone.AccountGroups = nil

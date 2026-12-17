@@ -3,7 +3,11 @@ package service
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/sse"
+	"go.uber.org/zap"
 	"io"
 	"math"
 	"net/http"
@@ -179,9 +183,12 @@ func (st *rawChatObservation) observe(f *rawChatFrame, payload string, ctx conte
 	st.terminal.sawUsage = st.usagePayload != nil
 	ObserveOperationProtocol(ctx, "chat", []byte(payload), f.name)
 	observer.ObserveOpenAI([]byte(payload), gjson.Get(payload, "type").String())
-	if st.firstTokenMs == nil && !isOpenAIChatUsageOnlyStreamChunk(payload) {
-		ms := int(requesttiming.Now(c.Request.Context()).Sub(start).Milliseconds())
-		st.firstTokenMs = &ms
+	if st.firstTokenMs == nil {
+		var chunk apicompat.ChatCompletionsChunk
+		if json.Unmarshal([]byte(payload), &chunk) == nil && openAIChatChunkStartsTTFT(chunk) {
+			ms := int(requesttiming.Now(c.Request.Context()).Sub(start).Milliseconds())
+			st.firstTokenMs = &ms
+		}
 	}
 }
 
@@ -234,7 +241,24 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(c *gin.Context, resp *ht
 	sink := rawChatSink{writer: c.Writer, headers: s.newStreamHeaderWriter(c, resp.Header)}
 	var obs rawChatObservation
 	flush := func() { sink.flush(ctx) }
-	scanner, afterWrite := s.rawChatFrameSource(resp.Body, account, upstreamModel, flush)
+	streamInterval := anthropicNativeStreamInterval(s.cfg)
+	var scanner rawChatLines
+	var afterWrite func()
+	var intervalPump *anthropicNativeLinePump
+	if streamInterval <= 0 {
+		scanner, afterWrite = s.rawChatFrameSource(resp.Body, account, upstreamModel, flush)
+	} else {
+		baseScanner := s.newUpstreamSSEScanner(resp.Body)
+		baseScanner.Split(sse.SplitLines())
+		intervalPump = newAnthropicNativeLinePump(newDeepSeekChatSSEPrefixScanner(baseScanner, account, upstreamModel), streamInterval)
+		defer intervalPump.stop()
+		scanner = &rawChatIntervalLines{pump: intervalPump, flush: flush}
+		afterWrite = func() {
+			if len(intervalPump.events) == 0 {
+				flush()
+			}
+		}
+	}
 	var sourceErr error
 	var drainTimer *time.Timer
 	defer func() {
@@ -304,6 +328,21 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(c *gin.Context, resp *ht
 	}
 	if sink.started {
 		flush()
+	}
+	if errors.Is(sourceErr, errAnthropicNativeStreamIdle) {
+		_ = resp.Body.Close()
+		if obs.terminal.Terminated() {
+			sourceErr = nil
+		} else if !sink.disconnected() {
+			logger.L().Warn("openai chat_completions raw: data interval timeout",
+				zap.String("request_id", id),
+				zap.String("model", originalModel),
+				zap.Duration("interval", streamInterval),
+			)
+			if s.rateLimitService != nil && c.Request != nil {
+				s.rateLimitService.HandleStreamTimeout(c.Request.Context(), account, originalModel)
+			}
+		}
 	}
 	clientAborted := sink.disconnected() || errors.Is(sourceErr, context.Canceled) || errors.Is(sourceErr, context.DeadlineExceeded)
 	if !clientAborted && !sink.started && !obs.terminal.Terminated() && obs.usagePayload == nil {
@@ -381,3 +420,31 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(c *gin.Context, resp *ht
 	}
 	return result, failure
 }
+
+type rawChatIntervalLines struct {
+	pump  *anthropicNativeLinePump
+	flush func()
+	line  string
+	err   error
+}
+
+func (l *rawChatIntervalLines) Scan() bool {
+	if l.err != nil {
+		return false
+	}
+	if len(l.pump.events) == 0 && l.flush != nil {
+		l.flush()
+	}
+	line, err := l.pump.next()
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			l.err = err
+		}
+		return false
+	}
+	l.line = line
+	return true
+}
+
+func (l *rawChatIntervalLines) Text() string { return l.line }
+func (l *rawChatIntervalLines) Err() error   { return l.err }

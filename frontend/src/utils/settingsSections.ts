@@ -288,6 +288,8 @@ export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = {
     "subscription_enabled"
   ],
   "payment": [
+    "catfk_enabled",
+    "catfk_shop_url",
     "payment_enabled",
     "payment_product_name_prefix",
     "payment_product_name_suffix",

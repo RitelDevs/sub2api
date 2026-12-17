@@ -114,6 +114,7 @@ const personalTable: Record<string, SectionKey> = {
   '/pelican-showcase': 'access',
   '/usage?view=analysis': 'usage',
   '/usage?view=records': 'usage',
+  '/catfk': 'billing',
   '/purchase': 'billing',
   '/subscriptions': 'billing',
   '/orders': 'billing',
@@ -131,6 +132,7 @@ const personalTable: Record<string, SectionKey> = {
 const managementTable: Record<string, SectionKey> = {
   '/admin/dashboard': 'overview',
   '/admin/accounts': 'resources',
+  '/admin/media-generation': 'resources',
   '/admin/groups': 'resources',
   '/admin/channels/pricing': 'resources',
   '/admin/proxies': 'resources',

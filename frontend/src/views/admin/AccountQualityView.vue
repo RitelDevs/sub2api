@@ -2,10 +2,17 @@
   <AppLayout :show-page-title="false">
     <ConsoleObjectLinks v-if="contextAccountId" kind="account" :id="contextAccountId" context class="mb-4" />
     <div class="open-page quality-workspace">
-      <div class="workspace-heading">
-        <div><AppHeading variant="page" as="h1">{{ t('qualityOps.workspaceTitle') }}</AppHeading><p class="workspace-subtitle">{{ t('qualityOps.workspaceHint') }}</p></div>
-        <div class="heading-actions"><span class="updated-label" aria-live="polite">{{ store.updatedAt ? t('qualityOps.updatedAt', { time: clock(store.updatedAt) }) : t('qualityOps.loading') }}</span><button class="btn btn-secondary" :disabled="refreshing" @click="load"><Icon name="refresh" size="sm" :class="{ 'animate-spin': refreshing }" />{{ t('qualityOps.refresh') }}</button><button class="btn btn-primary" data-testid="quality-create-rule" @click="newPlan"><Icon name="plus" size="sm" />{{ t('qualityOps.create') }}</button></div>
-      </div>
+      <SmartOpsPageHeader :title="t('qualityOps.title')" :description="t('qualityOps.workspaceHint')">
+        <template #actions>
+          <span class="updated-label" aria-live="polite">{{ store.updatedAt ? t('qualityOps.updatedAt', { time: clock(store.updatedAt) }) : t('qualityOps.loading') }}</span>
+          <button class="btn inline-flex items-center gap-2 btn-secondary" :disabled="refreshing" @click="load">
+            <Icon name="refresh" size="sm" :class="{ 'animate-spin': refreshing }" />{{ t('qualityOps.refresh') }}
+          </button>
+          <button class="btn inline-flex items-center gap-2 btn-primary" data-testid="quality-create-rule" @click="newPlan">
+            <Icon name="plus" size="sm" />{{ t('qualityOps.create') }}
+          </button>
+        </template>
+      </SmartOpsPageHeader>
       <div v-if="error || notice" class="workspace-message" :class="error ? 'message-error' : 'message-success'" :role="error ? 'alert' : 'status'">{{ error || notice }}<button :aria-label="t('qualityOps.dismiss')" @click="error = ''; notice = ''"><Icon name="x" size="sm" /></button></div>
       <div class="workspace-summary">
         <div class="summary-cell"><span class="summary-icon"><Icon name="users" size="md" /></span><div><span>{{ t('qualityOps.rulesTotal') }}</span><strong>{{ store.rulesLoaded ? contextPlans.length : '—' }}</strong></div></div>
@@ -321,6 +328,7 @@ import { useInfiniteList } from '@/composables/useInfiniteList'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import QualityAccountSelector from '@/components/admin/operations/QualityAccountSelector.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import Icon from '@/components/icons/Icon.vue'
 import QualityBPSSettings from '@/components/admin/operations/QualityBPSSettings.vue'
 import QualityBPSRestoreOptions from '@/components/admin/operations/QualityBPSRestoreOptions.vue'
@@ -1326,12 +1334,7 @@ onBeforeUnmount(() => { alive = false; accountSelectionRequest++; detailRequest+
 <style scoped>
 .quality-workspace { height: auto; min-height: 0; @apply flex w-full min-w-0 flex-col gap-4 text-gray-900 dark:text-gray-100; }
 .quality-workspace > :not(.workspace-columns) { flex-shrink: 0; }
-.quality-workspace > nav { margin-bottom: 0; max-width: 100%; }
-.workspace-heading { @apply flex flex-wrap items-center justify-between gap-4; }
-.workspace-eyebrow { @apply mb-1 text-2xs font-semibold tracking-widest text-primary-600 dark:text-primary-400; }
-.workspace-subtitle { @apply mt-1.5 text-sm text-gray-500 dark:text-gray-400; }
-.heading-actions { @apply flex flex-wrap items-center gap-2; }
-.heading-actions .btn, .detail-footer .btn { @apply inline-flex items-center gap-2; }
+.detail-footer .btn { @apply inline-flex items-center gap-2; }
 .updated-label { @apply mr-2 hidden text-xs tabular-nums text-gray-400 xl:block; }
 .workspace-message { @apply flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-sm; }
 .message-error, .editor-error { @apply border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300; }
@@ -1496,7 +1499,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 @keyframes quality-pulse { 50% { opacity: .45; } }
 @media (min-width: 1280px) and (max-height: 900px) {
   .quality-workspace { gap: 12px; }
-  .workspace-eyebrow, .workspace-subtitle { display: none; }
   .summary-cell { padding-top: 10px; padding-bottom: 10px; }
   .summary-cell strong { font-size: 20px; }
   .panel-heading { padding-top: 12px; padding-bottom: 12px; }

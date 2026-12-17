@@ -77,7 +77,7 @@ func (e openAIResponsesAttemptEvidence) applyPartial(r *OpenAIForwardResult) {
 
 // Buffered Responses requests can also receive an SSE stream. A terminal
 // failure must consider all preceding events before authorizing another call.
-func (s *OpenAIGatewayService) bufferedResponsesFailure(body string) *openaiNonStreamingResult {
+func (s *OpenAIGatewayService) bufferedResponsesPartialResult(body string) *openaiNonStreamingResult {
 	usage := &OpenAIUsage{}
 	r := &openaiNonStreamingResult{usage: usage, OpenAIUsage: usage}
 	images := newOpenAIImageOutputCounter()

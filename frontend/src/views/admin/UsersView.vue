@@ -770,6 +770,17 @@
                 <Icon name="dollar" size="sm" class="text-gray-400" :stroke-width="2" />
                 {{ t('admin.users.balanceHistory') }}
               </button>
+              <div v-if="canReviewTeamDeposits" class="flex items-center gap-1 pr-3 hover:bg-gray-100 dark:hover:bg-dark-700">
+                <button
+                  type="button"
+                  @click="reviewUser = user; closeActionMenu()"
+                  class="flex min-w-0 flex-1 items-center gap-2 py-2 pl-4 text-left text-sm text-gray-700 dark:text-gray-300"
+                >
+                  <Icon name="users" size="sm" class="shrink-0 text-gray-400" :stroke-width="2" />
+                  {{ t('teams.billing.holdReview.title') }}
+                </button>
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.teamDepositReview" :user-id="creditAuth.user?.id" compact />
+              </div>
 
               <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
 
@@ -817,6 +828,7 @@
     <UserAutoCreditModal :show="!!autoCreditUser" :user="autoCreditUser" @close="autoCreditUser = null" @success="loadUsers" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="handleBalanceSuccess" />
     <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
+    <TeamDepositReviewModal v-if="reviewUser" :key="reviewUser.id" :user="reviewUser" @close="reviewUser = null" />
     <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
     <UserAttributesConfigModal :show="showAttributesModal" @close="handleAttributesModalClose" />
   </AppLayout>
@@ -872,11 +884,13 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
+import TeamDepositReviewModal from '@/components/admin/user/TeamDepositReviewModal.vue'
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
 const attributeDefinitions = ref<UserAttributeDefinition[]>([])
 const creditAuth = useAuthStore()
+const canReviewTeamDeposits = computed(() => creditAuth.isAdmin && appStore.cachedPublicSettings?.teams_enabled === true)
 const autoCreditUser = ref<AdminUser | null>(null)
 
 // Generate dynamic attribute columns from enabled definitions
@@ -1432,6 +1446,7 @@ const balanceOperation = ref<'add' | 'subtract'>('add')
 // Balance History modal state
 const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
+const reviewUser = ref<AdminUser | null>(null)
 
 // 计算剩余天数
 const getDaysRemaining = (expiresAt: string): number => {

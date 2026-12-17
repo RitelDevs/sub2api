@@ -1,10 +1,11 @@
 <template>
   <AppLayout :show-page-title="false">
     <div class="open-page space-y-6">
-      <header class="flex flex-wrap items-start justify-between gap-4">
-        <div><AppHeading variant="page" as="h1" class="text-gray-900 dark:text-gray-100">{{ t('controlledExperiments.title') }}</AppHeading><p class="mt-2 max-w-4xl text-sm leading-6 text-gray-500">{{ t('controlledExperiments.intro') }}</p></div>
-        <button class="btn btn-secondary" :disabled="loading || busy" @click="refresh">{{ t('controlledExperiments.refresh') }}</button>
-      </header>
+      <SmartOpsPageHeader :title="t('controlledExperiments.title')" :description="t('controlledExperiments.intro')">
+        <template #actions>
+          <button class="btn btn-secondary" :disabled="loading || busy" @click="refresh">{{ t('controlledExperiments.refresh') }}</button>
+        </template>
+      </SmartOpsPageHeader>
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
 
       <details class="open-section" :open="!report">
@@ -134,6 +135,7 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import { list as listAccounts } from '@/api/admin/accounts'
 import { controlledExperimentsAPI, type ExperimentChannel, type ExperimentInput, type ExperimentReport, type ExperimentRun, type ExperimentTask } from '@/api/admin/controlledExperiments'
 

@@ -209,6 +209,7 @@ export default {
   adminAccessKeys,
   apps: {
     ...personal.apps,
+    adminDescription: 'Manage OAuth apps and user grants, and review requests and costs for each app.',
     accountChanged: 'Your account changed. Reopen the app.',
     group_unavailable: 'Group unavailable. Check your access or subscription.',
     model_unavailable: 'Default model unavailable. Contact your administrator.',

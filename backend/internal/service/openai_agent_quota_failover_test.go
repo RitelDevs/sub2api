@@ -92,7 +92,7 @@ func TestAgentQuotaFailoverRetainsOtherReplayRestrictions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, &tc.request)
-			require.Equal(t, tc.allowed, openAIAgentQuotaFailoverAllowed(ctx, tc.status, tc.body))
+			require.Equal(t, tc.allowed, openAIAgentQuotaFailoverAllowed(ctx, &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, tc.status, tc.body))
 		})
 	}
 }
@@ -106,15 +106,15 @@ func TestAgentQuotaFailoverRebuiltHistory(test *testing.T) {
 		delivery:            &openAIAgentRecoveryDelivery{},
 	}
 	ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, &base)
-	require.True(test, openAIAgentQuotaFailoverAllowed(ctx, 429, quota))
-	require.False(test, openAIAgentQuotaFailoverAllowed(context.WithValue(ctx, openAIWSAgentRecoveryRetryKey{}, true), 429, quota))
+	require.True(test, openAIAgentQuotaFailoverAllowed(ctx, &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}, 429, quota))
+	require.False(test, openAIAgentQuotaFailoverAllowed(context.WithValue(ctx, openAIWSAgentRecoveryRetryKey{}, true), &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}, 429, quota))
 	for _, reply := range []string{
 		`{"error":{"type":"usage_limit_reached"}`,
 		`{"error":{"type":"usage_limit_reached"},"error":{"type":"server_error"}}`,
 		`{"response":{"error":{"type":"usage_limit_reached"}}}`,
 		`{"error":{"type":"usage_limit_reached"},"response":{"output":[{"type":"message"}]}}`,
 	} {
-		require.False(test, openAIAgentQuotaFailoverAllowed(ctx, 429, []byte(reply)), reply)
+		require.False(test, openAIAgentQuotaFailoverAllowed(ctx, &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}, 429, []byte(reply)), reply)
 	}
 	for name, change := range map[string]func(*openAIAgentRecoveryRequest){
 		"unverified_source": func(request *openAIAgentRecoveryRequest) { request.omittedSource = nil },
@@ -131,7 +131,7 @@ func TestAgentQuotaFailoverRebuiltHistory(test *testing.T) {
 			request := base
 			change(&request)
 			ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, &request)
-			require.False(test, openAIAgentQuotaFailoverAllowed(ctx, 429, quota))
+			require.False(test, openAIAgentQuotaFailoverAllowed(ctx, &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}, 429, quota))
 		})
 	}
 }

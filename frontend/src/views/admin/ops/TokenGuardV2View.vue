@@ -1,18 +1,17 @@
 <template>
   <AppLayout :show-page-title="false">
     <div class="open-page guard-v2">
-      <header class="page-heading">
-        <div>
-          <AppHeading variant="page" as="h1" class="flex items-center gap-2"><Icon name="credentialOps" size="lg" class="shrink-0" aria-hidden="true" />{{ t('tokenGuardV2.title') }}</AppHeading>
-          <p class="subtitle">{{ t('tokenGuardV2.description') }}</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
+      <SmartOpsPageHeader class="mb-5" :title="t('tokenGuardV2.title')" :description="t('tokenGuardV2.description')">
+        <template #icon>
+          <Icon name="credentialOps" size="lg" class="shrink-0" aria-hidden="true" />
+        </template>
+        <template #actions>
           <button class="btn btn-secondary inline-flex items-center gap-2" :disabled="loading || mutationBusy" @click="load()">
             <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />{{ t('tokenGuardV2.refresh') }}
           </button>
           <button class="btn btn-primary" :disabled="!encryptionReady || mutationBusy" @click="openCreate">{{ t('tokenGuardV2.addAccount') }}</button>
-        </div>
-      </header>
+        </template>
+      </SmartOpsPageHeader>
 
       <p v-if="error && !editorOpen" role="alert" class="error-banner">{{ error }}</p>
       <p v-if="notice" role="status" class="success-banner">{{ notice }}</p>
@@ -214,6 +213,7 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import CredentialEncryptionSetup from '@/components/account/CredentialEncryptionSetup.vue'
 import OpenAITOTPDialog from '@/components/account/OpenAITOTPDialog.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { BaseDialog } from '@/components/common'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
@@ -658,9 +658,6 @@ const openRecordColumns = computed(() => [{ key: 'account', label: t('tokenGuard
 
 <style scoped>
 .guard-v2 { @apply w-full min-w-0 text-gray-900 dark:text-gray-100; }
-.page-heading { @apply mb-6 flex flex-wrap items-center justify-between gap-4; }
-.eyebrow { @apply mb-1 text-2xs font-semibold tracking-widest text-primary-600 dark:text-primary-400; }
-.subtitle { @apply mt-2 max-w-3xl text-sm leading-6 text-gray-500 dark:text-gray-400; }
 .summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:20px; @apply mb-5; }
 .summary-card,.table-card,.rules-card { @apply min-w-0 border-t border-gray-200 dark:border-dark-700; }
 .summary-card { @apply p-5; }

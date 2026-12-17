@@ -1,10 +1,11 @@
 <template>
   <AppLayout :show-page-title="false">
-    <div class="open-page">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div><AppHeading variant="page" as="h1" class="text-gray-900 dark:text-white">{{ t('admin.requestCapture.title') }}</AppHeading><p class="mt-1 text-sm text-gray-500">{{ t('admin.requestCapture.description') }}</p></div>
-        <button class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t('admin.requestCapture.refresh') }}</button>
-      </div>
+    <div class="open-page space-y-5">
+      <SmartOpsPageHeader :title="t('admin.requestCapture.title')" :description="t('admin.requestCapture.description')">
+        <template #actions>
+          <button class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t('admin.requestCapture.refresh') }}</button>
+        </template>
+      </SmartOpsPageHeader>
       <p :id="'field-' + fieldLabelScope + '-1'" class="rounded-lg bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ t('admin.requestCapture.privacy') }}</p>
       <p v-if="error || listError" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ error || requestErrorMessage(listError) }}</p>
       <div v-if="stats" class="open-section flex flex-wrap gap-5 text-sm">
@@ -100,6 +101,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import { adminAPI } from '@/api'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import * as api from '@/api/admin/requestCaptures'

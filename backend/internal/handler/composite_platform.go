@@ -163,7 +163,7 @@ func anthropicCompatibleReasoningEffortPolicy(maxEffort string, mappings []servi
 }
 
 func bindRequestedReasoningEffort(c *gin.Context, body []byte, model string) {
-	if c == nil || c.Request == nil {
+	if c == nil || c.Request == nil || service.RequestedReasoningEffortFromContext(c.Request.Context()) != nil {
 		return
 	}
 	effort := service.CanonicalRequestedReasoningEffort(body, model)
@@ -174,7 +174,7 @@ func bindRequestedReasoningEffort(c *gin.Context, body []byte, model string) {
 }
 
 func bindRequestedReasoningEffortWithFields(c *gin.Context, body []byte, model, reasoningEffort, reasoningEffortTop, outputConfigEffort string) {
-	if c == nil || c.Request == nil {
+	if c == nil || c.Request == nil || service.RequestedReasoningEffortFromContext(c.Request.Context()) != nil {
 		return
 	}
 	effort := service.CanonicalRequestedReasoningEffortWithFields(body, reasoningEffort, reasoningEffortTop, outputConfigEffort, model)

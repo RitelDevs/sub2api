@@ -60,7 +60,13 @@ func (s *OpenAIGatewayService) handleStreamingResponse(ctx context.Context, resp
 	return s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, mappedModel, "")
 }
 
-func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel, reasoningEffort string) (*openaiStreamingResult, error) {
+func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel, reasoningEffort string) (streamResult *openaiStreamingResult, streamErr error) {
+	defer func() {
+		var failover *UpstreamFailoverError
+		if streamResult != nil && errors.As(streamErr, &failover) {
+			streamResult.firstTokenMs = nil
+		}
+	}()
 	upstreamTerminal := beginOpsUpstreamSSETerminal(c)
 	ctx = bindOpenAI429ResponseObservation(ctx, resp, c)
 	observer := upstreamResponseModelObserverFromContext(c)
@@ -299,7 +305,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	failedMessage := ""
 	var grokScopedFailure error
 	clientOutputStarted := false
-	codexFailureTerminal := account != nil && account.IsOpenAIOAuthLike()
+	// Raw audio requests can receive a provisional error on either OAuth or
+	// an API key relay. Wait for the actual terminal before switching accounts.
+	media, _ := ctx.Value(mediaRouteKey{}).(*mediaRoute)
+	codexFailureTerminal := account != nil && (account.IsOpenAIOAuthLike() ||
+		(account.IsOpenAI() && media != nil && media.required&mediaAudio != 0))
 	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
 	var streamEarlyErr error
 	terminalFailurePending := false
@@ -485,12 +495,21 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		clientOutputStarted = true
 		lastDownstreamWriteAt = time.Now()
 	}
-	finalizeStream := func() (*openaiStreamingResult, error) {
+	finalizeStream := func(cleanEOF bool) (*openaiStreamingResult, error) {
 		discardIncompletePluginEvent()
 		if stageFirstOutput && eventInProgress {
 			// Preserve legacy EOF handling, but an omitted blank line cannot
 			// grant the plugin metadata early-delivery capability.
 			completeGuardedEvent(true, false)
+		}
+		// Codex may follow an error with an authoritative terminal (including
+		// usage or even success). Only classify a lone error at end of stream.
+		if cleanEOF && codexFailureTerminal && sawBareError && !sawResponseFailed && bareErrorAccountSideEffectsPending &&
+			!clientDisconnected && !openAIStreamClientOutputStarted(c, clientOutputStarted) &&
+			!responsesSemanticOutputSeen && !mediaStreamHasUsage(usage) {
+			if failure := s.observeMediaEvent(ctx, c, account, mappedModel, resp.Header, bareErrorPayload, true); failure != nil {
+				return resultWithUsage(), failure
+			}
 		}
 		if codexFailureTerminal && sawBareError && !sawResponseFailed && bareErrorAccountSideEffectsPending {
 			s.handleOpenAIStreamTerminalAccountSideEffects(c, account, bareErrorPayload, failedMessage, resp.Header, mappedModel)
@@ -578,7 +597,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				s.clearOpenAIProxyStreamDisconnect(account, resp)
 				logger.LegacyPrintf("service.openai_gateway", "Upstream scan ended after terminal event: %v", scanErr)
 			}
-			result, err := finalizeStream()
+			result, err := finalizeStream(false)
 			return result, err, true
 		}
 		if errors.Is(scanErr, errOpenAISSEPanic) {
@@ -650,6 +669,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	processSSELineRaw := func(line string, eventType string, opaque, queueDrained bool) {
 		if streamEarlyErr != nil {
 			return
+		}
+		if _, dataLine := extractOpenAISSEDataLine(line); !dataLine {
+			metricEvent.observeLine(line)
 		}
 		if _, ok := extractOpenAISSEEventLine(line); ok {
 			if forwardsKeepaliveDirect(eventType) {
@@ -767,8 +789,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					}
 				}
 				if !evidence.noReplay && !outputStarted && !cyberHit {
-					if eventType == "response.failed" && !responsesSemanticOutputSeen && usage.InputTokens == 0 && usage.OutputTokens == 0 {
-						if failure := s.observeMediaEvent(ctx, c, account, mappedModel, resp.Header, dataBytes, true); failure != nil {
+					if eventType == "response.failed" && !responsesSemanticOutputSeen && !mediaStreamHasUsage(usage) {
+						if failure := s.observeMediaEvent(ctx, c, account, mappedModel, resp.Header, mediaFailurePayload(dataBytes, bareErrorPayload), true); failure != nil {
 							sawFailedEvent = true
 							streamEarlyErr = failure
 							return
@@ -801,7 +823,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 				if !outputStarted {
 					shouldFailover := false
-					if !cyberHit {
+					if !cyberHit && !mediaStreamReplayBlocked(ctx, usage, responsesSemanticOutputSeen) {
 						if eventType == "error" {
 							shouldFailover = openAIStreamErrorEventShouldFailover(dataBytes, failedMessage)
 						} else {
@@ -947,8 +969,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if !steadyStreaming {
 				startsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
 				startsVisibleOutput = openAIStreamDataStartsVisibleOutput(data, eventType)
-				startsTTFTOutput = openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
 				metricPayload, metricType = metricEvent.observeLine("data: " + data)
+				if firstTokenMs == nil && ttftMode != OpenAITTFTModeVisible && openAIResponseStartsThinking(metricType) {
+					ms := int(time.Since(startTime).Milliseconds())
+					firstTokenMs = &ms
+				}
 				if earlyPluginEvents && !forceFlushFailedEvent {
 					// A partial multiline JSON value is not structural output. Wait
 					// until its full payload is known before releasing metadata.
@@ -957,6 +982,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				deliveryObservation.data(metricPayload, metricType)
 				pluginMetadataEvent.data(metricPayload, metricType)
 				startsSemanticOutput = openAIStreamDataStartsSemanticTTFT(string(metricPayload), metricType)
+				startsTTFTOutput = startsVisibleOutput
 				if ttftMode != OpenAITTFTModeVisible {
 					startsTTFTOutput = startsSemanticOutput
 				}
@@ -1178,7 +1204,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 			}
 		}
-		suppressCurrentEvent = codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed && eventType != "response.failed"))
+		suppressCurrentEvent = codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed &&
+			eventType != "response.failed" && eventType != "response.completed" && eventType != "response.done"))
 		if opaque && frame.delimited && strings.TrimSpace(payload) != "" && !openAIStreamEventIsMetadata(eventType) {
 			eventStartsClientOutput = true
 			eventShouldFlush = true
@@ -1231,7 +1258,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Codex bare error 序列（error 后可能跟 response.failed 或翻盘的 completed）
 			// 必须继续读取，不适用提前结束。
 			if sawTerminalEvent && !eventInProgress && (!codexFailureTerminal || !sawBareError) {
-				return finalizeStream()
+				return finalizeStream(false)
 			}
 		}
 		finishInput(documentScanner.Err() == nil)
@@ -1241,7 +1268,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if result, err, done := handleScanErr(documentScanner.Err()); done {
 			return result, err
 		}
-		return finalizeStream()
+		return finalizeStream(true)
 	}
 
 	type scanEvent struct {
@@ -1313,7 +1340,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				if streamEarlyErr != nil {
 					return resultWithUsage(), streamEarlyErr
 				}
-				return finalizeStream()
+				return finalizeStream(true)
 			}
 			if ev.err != nil {
 				finishInput(false)
@@ -1334,7 +1361,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// 必须继续读取，不适用提前结束。
 			if sawTerminalEvent && !eventInProgress && (!codexFailureTerminal || !sawBareError) {
 				_ = resp.Body.Close()
-				return finalizeStream()
+				return finalizeStream(false)
 			}
 
 		case <-intervalCh:
@@ -1353,7 +1380,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			frames.finish(false, observeUndelivered)
 			if codexFailureTerminal && sawBareError && !sawResponseFailed {
 				_ = resp.Body.Close()
-				return finalizeStream()
+				return finalizeStream(false)
 			}
 			if clientDisconnected {
 				return resultWithUsage(), fmt.Errorf("stream usage incomplete after timeout")
@@ -1397,7 +1424,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			if codexFailureTerminal && sawBareError && !sawResponseFailed && len(events) == 0 {
 				_ = resp.Body.Close()
-				return finalizeStream()
+				return finalizeStream(false)
 			}
 			_ = resp.Body.Close()
 			for ev := range events {
@@ -2280,7 +2307,7 @@ func (s *OpenAIGatewayService) readBufferedResponsesBody(resp *http.Response, c 
 		}
 	}
 	if last > 0 {
-		return nil, s.bufferedResponsesFailure(string(body[:last])), err
+		return nil, s.bufferedResponsesPartialResult(string(body[:last])), err
 	}
 	return nil, nil, err
 }
@@ -2448,7 +2475,13 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 		if msg == "" {
 			msg = "Upstream compact response failed"
 		}
-		partial := s.bufferedResponsesFailure(bodyText)
+		if isBufferedMediaAudioRoute(c) {
+			if compactErr := newOpenAICompactFallbackSignal(c, terminalPayload, msg); compactErr != nil {
+				return nil, compactErr
+			}
+			return nil, s.bufferedResponsesFailure(c, resp, account, false, bodyText, terminalType, terminalPayload, msg, mappedModel)
+		}
+		partial := s.bufferedResponsesPartialResult(bodyText)
 		if account != nil && account.IsGrok() && isGrokContentPolicyRejection(http.StatusForbidden, terminalPayload) {
 			_ = s.writeOpenAINonStreamingProtocolError(resp, c, msg)
 			return partial, &grokContentPolicyError{message: msg}
@@ -2457,18 +2490,13 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 			if compactErr := newOpenAICompactFallbackSignal(c, terminalPayload, msg); compactErr != nil {
 				return nil, compactErr
 			}
-			if failoverErr := s.nonStreamingTerminalFailureFailover(c, resp, account, false, terminalType, terminalPayload, msg, mappedModel); failoverErr != nil {
-				return nil, failoverErr
-			}
+			return nil, s.bufferedResponsesFailure(c, resp, account, false, bodyText, terminalType, terminalPayload, msg, mappedModel)
 		}
-		if s.writeOpenAIContextLimitError(resp, c, account, terminalPayload, false) {
-			return partial, fmt.Errorf("non-streaming openai context limit: %s", msg)
-		}
-		return partial, s.writeOpenAINonStreamingProtocolError(resp, c, msg)
+		return partial, s.writeBufferedResponsesError(c, resp, account, false, terminalPayload, msg)
 	}
 	finalResponse, ok := openAIBufferedTerminalResponse(terminalType, terminalPayload)
 	if !ok {
-		return s.bufferedResponsesFailure(bodyText), s.writeOpenAINonStreamingProtocolError(resp, c, "Upstream stream ended without a valid terminal response")
+		return s.bufferedResponsesPartialResult(bodyText), s.writeOpenAINonStreamingProtocolError(resp, c, "Upstream stream ended without a valid terminal response")
 	}
 
 	usage := s.parseSSEUsageFromBody(bodyText)

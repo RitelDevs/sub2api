@@ -8944,6 +8944,37 @@
             </div>
           </div>
 
+          <div class="card space-y-4 p-6">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 id="catfk-enabled-label" class="font-medium text-gray-900 dark:text-white">
+                    {{ t("admin.settings.payment.catfkEnabled") }}
+                  </h2>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catfkRecharge" :user-id="authStore.user?.id" />
+                </div>
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.payment.catfkHint") }}
+                </p>
+              </div>
+              <Toggle
+                v-model="form.catfk_enabled"
+                aria-labelledby="catfk-enabled-label"
+                data-testid="catfk-enabled-toggle"
+              />
+            </div>
+            <div v-if="form.catfk_enabled">
+              <label class="input-label" for="catfk-shop-url">{{ t("admin.settings.payment.catfkShop") }}</label>
+              <input
+                id="catfk-shop-url"
+                v-model.trim="form.catfk_shop_url"
+                class="input"
+                type="url"
+                placeholder="https://catfk.com/shop/store/category"
+              />
+            </div>
+          </div>
+
           <!-- 充值优惠阶梯（独立卡片，与服务商管理同级） -->
           <RechargeBonusTierEditor
             v-if="form.payment_enabled"
@@ -9680,7 +9711,10 @@ const groupedNotices = computed(() => ({
   appearance: [{ id: NEW_FEATURE_NOTICES.customerThemes, label: t('admin.settings.tabs.appearance') }],
   email: [{ id: NEW_FEATURE_NOTICES.resendEmailProvider, label: 'Resend' }],
   security: [{ id: NEW_FEATURE_NOTICES.qqConnectLogin, label: 'QQ Connect' }],
-  payment: [{ id: NEW_FEATURE_NOTICES.bepusdtPayment, label: 'BEpusdt' }],
+  payment: [
+    { id: NEW_FEATURE_NOTICES.bepusdtPayment, label: 'BEpusdt' },
+    { id: NEW_FEATURE_NOTICES.catfkRecharge, label: t('admin.settings.payment.catfkEnabled') },
+  ],
   features: [
     { id: NEW_FEATURE_NOTICES.protocolFeatureSwitches, label: t('consoleInline.protocolFeatures_782e70') },
     { id: NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy, label: t('admin.settings.features.apiKeyMultiGroup.title') },
@@ -10375,6 +10409,7 @@ type SettingsForm = Omit<
   quick_key_default_groups: Record<string, number>;
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
+  catfk_enabled: boolean;
   api_key_group_quality_routing_enabled: boolean;
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
@@ -10495,6 +10530,8 @@ const form = reactive<SettingsForm>({
   hide_ccs_import_button: false,
   ccs_import_config: createDefaultCcSwitchImportConfig(),
   quick_key_default_groups: {},
+  catfk_enabled: false,
+  catfk_shop_url: "",
   payment_enabled: false,
   risk_control_enabled: false,
   cyber_policy_user_allowlist: "",
@@ -12530,6 +12567,8 @@ async function saveSettings(section: SettingsTab = activeTab.value): Promise<boo
         codexWhitelistRows.value,
       ),
       // Payment configuration
+      catfk_enabled: form.catfk_enabled,
+      catfk_shop_url: form.catfk_shop_url,
       payment_enabled: form.payment_enabled,
       risk_control_enabled: form.risk_control_enabled,
       cyber_policy_user_allowlist: form.cyber_policy_user_allowlist,

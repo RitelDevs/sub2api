@@ -145,7 +145,7 @@
         </div>
 
         <!-- Native compaction is independent of the transport request type. -->
-        <div v-if="mode !== 'errors' && mode !== 'connections' && mode !== 'latency'" class="usage-filter-field">
+        <div v-if="mode === 'usage' || mode === 'ranking'" class="usage-filter-field">
           <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('usage.compactionFilter') }}</label>
           <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.compactionFilter')" v-model="filters.native_compaction_v2" :options="compactionOptions" @change="emitChange" />
         </div>
@@ -248,8 +248,9 @@ interface Props {
    * errors 模式:隐藏用量专属字段/按钮,显示错误类型+状态码(错误请求 tab 用)
    * ranking 模式:保留共享筛选，隐藏清理/导出按钮(用户排行 tab 用)
    * latency 模式:仅保留延迟报告接口支持的共享筛选
+   * cleanup 模式:只显示清理接口支持的筛选项(清理弹窗用)
    */
-  mode?: 'usage' | 'errors' | 'ranking' | 'connections' | 'latency'
+  mode?: 'usage' | 'errors' | 'ranking' | 'connections' | 'latency' | 'cleanup'
   /** Match the parent page spacing when embedded. */
   flat?: boolean
 }

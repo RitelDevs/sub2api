@@ -489,6 +489,28 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 		return nil, err
 	}
 
+	firstRechargeReward, err := s.applyRedeemTx(txCtx, userID, redeemCode)
+	if err != nil {
+		return nil, err
+	}
+
+	// 提交事务
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit transaction: %w", err)
+	}
+
+	s.afterRedeem(ctx, userID, redeemCode, firstRechargeReward)
+
+	// 重新获取更新后的兑换码
+	redeemCode, err = s.redeemRepo.GetByID(ctx, redeemCode.ID)
+	if err != nil {
+		return nil, fmt.Errorf("get updated redeem code: %w", err)
+	}
+
+	return redeemCode, nil
+}
+
+func (s *RedeemService) applyRedeemTx(txCtx context.Context, userID int64, redeemCode *RedeemCode) (*AffiliateFirstRechargeResult, error) {
 	// 【关键】先标记兑换码为已使用，确保并发安全
 	// 利用数据库乐观锁（WHERE status = 'unused'）保证原子性
 	if err := s.redeemRepo.Use(txCtx, redeemCode.ID, userID); err != nil {
@@ -516,6 +538,7 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 		if amount > 0 && s.affiliateService != nil {
 			recharge := AffiliateFirstRecharge{InviteeUserID: userID, RedeemCodeID: redeemCode.ID, Amount: amount}
 			if guard, ok := txCtx.Value(paymentRedeemGuardKey{}).(paymentRedeemGuard); ok {
+				tx := dbent.TxFromContext(txCtx)
 				order, err := tx.PaymentOrder.Get(txCtx, guard.OrderID)
 				if err != nil {
 					return nil, fmt.Errorf("read first recharge order: %w", err)
@@ -524,6 +547,7 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 				recharge.Amount = paymentOrderAmountWithoutBonus(order)
 			}
 			if recharge.Amount > 0 {
+				var err error
 				firstRechargeReward, err = s.affiliateService.recordFirstRecharge(txCtx, recharge)
 				if err != nil {
 					return nil, fmt.Errorf("apply inviter first recharge bonus: %w", err)
@@ -576,30 +600,22 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 			return nil, fmt.Errorf("record lottery recharge: %w", err)
 		}
 	}
+	return firstRechargeReward, nil
+}
 
-	// 提交事务
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit transaction: %w", err)
-	}
-
+func (s *RedeemService) afterRedeem(ctx context.Context, userID int64, redeemCode *RedeemCode, rewards ...*AffiliateFirstRechargeResult) {
 	// 事务提交成功后失效缓存
 	s.invalidateRedeemCaches(ctx, userID, redeemCode)
-	if firstRechargeReward != nil && firstRechargeReward.Amount > 0 {
-		s.affiliateService.invalidateAffiliateCaches(ctx, firstRechargeReward.InviterUserID)
+	for _, firstRechargeReward := range rewards {
+		if firstRechargeReward != nil && firstRechargeReward.Amount > 0 && s.affiliateService != nil {
+			s.affiliateService.invalidateAffiliateCaches(ctx, firstRechargeReward.InviterUserID)
+		}
 	}
 
 	// 余额类正数兑换码触发邀请返利（best-effort，失败不影响兑换结果）
 	if redeemCode.Type == RedeemTypeBalance && redeemCode.Value > 0 {
 		s.tryAccrueAffiliateRebateForRedeem(ctx, userID, redeemCode.Value)
 	}
-
-	// 重新获取更新后的兑换码
-	redeemCode, err = s.redeemRepo.GetByID(ctx, redeemCode.ID)
-	if err != nil {
-		return nil, fmt.Errorf("get updated redeem code: %w", err)
-	}
-
-	return redeemCode, nil
 }
 
 // invalidateRedeemCaches 失效兑换相关的缓存

@@ -34,6 +34,7 @@ const (
 // PaymentOrderExpiryService periodically expires timed-out payment orders.
 type PaymentOrderExpiryService struct {
 	paymentSvc  *PaymentService
+	catfk       *CatfkService
 	interval    time.Duration
 	stopCh      chan struct{}
 	lifecycleMu sync.Mutex
@@ -188,9 +189,7 @@ func (s *PaymentOrderExpiryService) runOnce() {
 	expired, err := s.paymentSvc.ExpireTimedOutOrders(expireCtx)
 	if err != nil {
 		slog.Error("[PaymentOrderExpiry] failed to expire orders", "error", err)
-		return
-	}
-	if expired > 0 {
+	} else if expired > 0 {
 		slog.Info("[PaymentOrderExpiry] expired timed-out orders", "count", expired)
 	}
 	// A slow partner must not delay the existing channels' reconcile/expiry work.
@@ -199,5 +198,12 @@ func (s *PaymentOrderExpiryService) runOnce() {
 	gelvCancel()
 	if gelvErr != nil {
 		slog.Warn("[PaymentOrderExpiry] mini-program reconciliation incomplete", "error", gelvErr)
+	}
+	if s.catfk != nil {
+		ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
+		defer stop()
+		if err := s.catfk.reconcile(ctx); err != nil {
+			slog.Warn("[PaymentOrderExpiry] failed to reconcile Catfk orders", "error", err)
+		}
 	}
 }

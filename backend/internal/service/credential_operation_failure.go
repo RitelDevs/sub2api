@@ -91,33 +91,64 @@ func refreshOperationFailure(err error, at *time.Time) *CredentialOperationFailu
 // Keep provider aliases at the input boundary; only canonical codes are stored.
 func credentialOperationCode(code string) string {
 	switch code {
-	case "phone_verification_required", "phone_number_required":
+	case "phone_verification_required", "phone_number_required", "phone_required", "phone_binding_required",
+		"phone_verification_failed", "phone_number_submit_failed", "phone_code_send_failed", "phone_code_verify_failed",
+		"phone_otp_incorrect", "phone_otp_invalid", "phone_code_invalid", "phone_channel_unsupported",
+		"phone_request_rejected", "phone_number_unsupported", "phone_country_unsupported",
+		"phone_region_not_supported", "phone_country_not_supported", "unsupported_phone_country",
+		"unsupported_phone_region", "phone_failed", "invalid_phone_otp", "invalid_phone_otp_code",
+		"wrong_phone_otp", "wrong_phone_otp_code":
 		return "phone_verification_required"
-	case "account_deactivated", "account_banned", "account_disabled":
+	case "account_deactivated", "account_banned", "account_disabled", "account_suspended", "user_suspended",
+		"user_deactivated", "user_disabled", "account_blocked", "account_locked", "user_blocked", "user_locked":
 		return "account_deactivated"
-	case "account_deleted":
+	case "account_deleted", "user_deleted", "deleted_account", "deleted_user", "account_not_found",
+		"user_not_found", "email_not_found", "email_does_not_exist", "no_such_account", "unknown_account", "unknown_user":
 		return "account_deleted"
 	case "account_retired":
 		return "account_retired"
 	case "auth_failed", "invalid_token", "token_invalid", "requires_relogin", "invalid_grant", "revoked",
 		"token_invalidated", "token_revoked", "refresh_token_reused", "refresh_token_invalidated",
-		"invalid_refresh_token", "token_expired", "app_session_terminated", "session_unavailable":
+		"invalid_refresh_token", "token_expired", "app_session_terminated", "session_unavailable",
+		"session_invalid", "oauth_login_required":
 		return "requires_relogin"
-	case "password_rejected", "invalid_password", "incorrect_password":
+	case "password_rejected", "invalid_password", "incorrect_password", "password_verification_failed",
+		"password_incorrect", "password_invalid", "password_mismatch", "bad_password", "password_failed",
+		"credentials_rejected", "credentials_invalid", "invalid_credentials", "incorrect_credentials",
+		"bad_credentials", "password_reset_required", "password_change_required":
 		return "password_rejected"
-	case "totp_rejected", "mfa_required", "otp_required", "email_verification_required", "interaction_required":
+	case "totp_rejected", "mfa_required", "otp_required", "email_verification_required", "interaction_required",
+		"mfa_verification_failed", "mfa_code_incorrect", "mfa_code_invalid", "mfa_code_expired", "mfa_failed",
+		"invalid_mfa_code", "incorrect_mfa_code", "wrong_mfa_code", "expired_mfa_code",
+		"invalid_totp", "invalid_totp_code", "incorrect_totp", "wrong_totp", "wrong_totp_code",
+		"totp_invalid", "totp_expired", "expired_totp", "oauth_mfa_challenge_invalid",
+		"email_otp_incorrect", "email_otp_expired", "email_otp_verification_failed", "email_otp_flow_incomplete",
+		"email_code_invalid", "email_code_expired", "email_code_failed", "email_flow_incomplete",
+		"oauth_email_verification_required", "wrong_email_otp_code", "expired_email_otp_code":
 		return "mfa_required"
-	case "security_check", "security_check_required", "challenge_required", "session_blocked_by_cyber_policy", "cyber_policy":
+	case "security_check", "security_check_required", "challenge_required", "security_challenge_required",
+		"security_challenge", "human_verification", "human_verification_required", "captcha_required",
+		"session_blocked_by_cyber_policy", "cyber_policy":
 		return "security_check"
 	case "access_denied", "authorization_denied", "permission_denied":
 		return "authorization_denied"
-	case "rate_limit_exceeded", "rate_limit_error", "rate_limited", "too_many_requests":
+	case "rate_limit_exceeded", "rate_limit_error", "rate_limited", "too_many_requests",
+		"local_rate_limited", "local_verification_rate_limited", "local_rate_wait_timeout",
+		"too_many_attempts", "service_busy", "server_busy", "pending_limit", "queue_full", "queue_timeout":
 		return "rate_limited"
-	case "timeout", "request_timeout", "worker_timeout", "idle_timeout":
+	case "timeout", "request_timeout", "worker_timeout", "idle_timeout", "upstream_timeout", "task_timeout", "timed_out":
 		return "timeout"
-	case "transport_error", "connection_error", "proxy_unavailable":
+	case "transport_error", "connection_error", "proxy_unavailable", "upstream_network_error", "network_error":
 		return "transport_error"
-	case "server_error", "service_unavailable", "service_error":
+	case "server_error", "service_unavailable", "service_error", "session_fetch_failed", "session_failed",
+		"upstream_unavailable", "upstream_error", "upstream_rejected", "runtime_unavailable",
+		"storage_unavailable", "temporary_storage_unavailable", "authorization_failed",
+		"workspace_selection_failed", "workspace_failed", "callback_failed",
+		"oauth_authorization_incomplete", "oauth_failed", "oauth_token_exchange_failed", "oauth_output_missing",
+		"oauth_workspace_selection_failed", "oauth_organization_selection_failed", "oauth_account_selection_failed",
+		"oauth_callback_code_missing", "oauth_state_mismatch", "oauth_pkce_missing", "oauth_redirect_limit",
+		"oauth_page_unhandled", "oauth_request_rejected", "oauth_response_invalid",
+		"oauth_additional_step_required", "oauth_upstream_error", "invalid_response":
 		return "service_error"
 	}
 	return "unknown"

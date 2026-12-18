@@ -413,8 +413,9 @@ class ReauthEngineTests(unittest.TestCase):
             worker.process_password_claim(api, claim)
         request = opener.call_args.args[0]
         payload = json.loads(request.data)
+        self.assertEqual(payload['account_id'], 'workspace-original')
         self.assertEqual(payload['expected_workspace'], 'workspace-original')
-        self.assertEqual(set(payload), {'action', 'auth_mode', 'email', 'password', 'mfa_secret', 'expected_workspace'})
+        self.assertEqual(set(payload), {'action', 'auth_mode', 'email', 'password', 'mfa_secret', 'account_id', 'expected_workspace'})
         self.assertNotIn('internal-snapshot-not-for-provider', request.data.decode())
         opener.assert_called_once()
         api.credentials.assert_called_once_with(7, self.credentials(), {})
@@ -482,6 +483,89 @@ class ReauthEngineTests(unittest.TestCase):
         cfg=worker.WorkerConfig('http://127.0.0.1','x'*32,'test',None,concurrency=3)
         with patch('sys.argv',['worker','--once']),patch.object(worker.WorkerConfig,'from_env',return_value=cfg),patch.object(worker.shutil,'which',return_value='node'),patch.object(worker,'run_once',return_value=False) as run,patch.object(worker,'run_worker_pool') as pool:
             self.assertEqual(worker.main(),0);run.assert_called_once();pool.assert_not_called()
+
+
+    def test_session_studio_maps_live_provider_error_codes_and_challenges(self):
+        cases = (
+            ({'status': 'failed', 'error_code': 'password_verification_failed',
+              'error': {'code': 'password_verification_failed', 'error_code': 'password_verification_failed', 'message': 'synthetic-private'}},
+             'password_rejected'),
+            ({'status': 'failed', 'error': {'code': 'session_fetch_failed', 'message': 'synthetic-private'}},
+             'service_error'),
+            ({'status': 'failed', 'error': {'code': 'account_suspended', 'message': 'synthetic-private'}},
+             'account_deactivated'),
+            ({'status': 'failed', 'error': {'code': 'account_not_found', 'message': 'synthetic-private'}},
+             'account_deleted'),
+            ({'status': 'failed', 'error': {'code': 'mfa_verification_failed', 'message': 'synthetic-private'}},
+             'mfa_required'),
+            ({'status': 'failed', 'error': {'code': 'phone_required', 'message': 'synthetic-private'}},
+             'phone_verification_required'),
+            ({'status': 'failed', 'error': {'code': 'security_challenge_required', 'message': 'synthetic-private'}},
+             'security_check'),
+            ({'status': 'failed', 'error_code': 'queue_full'},
+             'rate_limited'),
+            ({'status': 'challenge_required', 'challenge': {'id': 'ch-1', 'type': 'phone_number'}},
+             'phone_verification_required'),
+            ({'status': 'challenge_required', 'challenge': {'id': 'ch-2', 'type': 'email_otp'}},
+             'mfa_required'),
+            ({'status': 'challenge_required', 'challenge': {'id': 'ch-3', 'type': 'captcha'}},
+             'security_check'),
+        )
+        for payload, expected_reason in cases:
+            with self.subTest(expected_reason=expected_reason, payload=payload):
+                api = self.api()
+                raw = json.dumps({'type': 'result', 'payload': payload}).encode()
+                with patch.object(worker.NO_REDIRECT_OPENER, 'open', return_value=ChunkResponse([raw])), self.assertRaises(
+                    worker.SessionStudioError
+                ) as failure:
+                    worker.process_password_claim(api, self.claim())
+                self.assertEqual(failure.exception.stage, 'terminal_result')
+                self.assertEqual(failure.exception.reason, expected_reason)
+                self.assertNotIn('synthetic', failure.exception.diagnostic())
+                api.credentials.assert_not_called()
+
+    def test_session_studio_paces_only_explicit_not_started_local_rate_limit(self):
+        not_started = json.dumps({
+            'type': 'result',
+            'payload': {
+                'status': 'failed',
+                'error': {
+                    'code': 'local_rate_limited',
+                    'rate_limit': {'source': 'site', 'scope': 'ip', 'retry_after_seconds': 2, 'not_started': True},
+                },
+            },
+        }).encode()
+        started_rl = json.dumps({
+            'type': 'result',
+            'payload': {
+                'status': 'failed',
+                'error': {
+                    'code': 'local_rate_limited',
+                    'rate_limit': {'source': 'site', 'scope': 'ip', 'retry_after_seconds': 2, 'not_started': False},
+                },
+            },
+        }).encode()
+        api = self.api()
+        with patch.object(
+            worker.NO_REDIRECT_OPENER, 'open',
+            side_effect=[ChunkResponse([not_started]), ChunkResponse([self.fixture('progress-success.ndjson')])],
+        ) as opener, patch.object(worker.time, 'sleep') as sleep:
+            worker.process_password_claim(api, self.claim())
+        self.assertEqual(opener.call_count, 2)
+        sleep.assert_called_once_with(2.5)
+        api.credentials.assert_called_once_with(7, self.credentials(), {})
+
+        # When not_started is False, do not retry automatically; fail with rate_limited.
+        api2 = self.api()
+        with patch.object(
+            worker.NO_REDIRECT_OPENER, 'open',
+            side_effect=[ChunkResponse([started_rl])],
+        ) as opener2, patch.object(worker.time, 'sleep') as sleep2, self.assertRaises(worker.SessionStudioError) as failure:
+            worker.process_password_claim(api2, self.claim())
+        self.assertEqual(opener2.call_count, 1)
+        sleep2.assert_not_called()
+        self.assertEqual(failure.exception.reason, 'rate_limited')
+        api2.credentials.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

@@ -67,23 +67,74 @@ CONTEXT_CODE_RE = re.compile(
 # Canonical labels only; arbitrary provider text never enters task storage/logs.
 OPERATION_CODES = {
     "phone_verification_required": "phone_verification_required", "phone_number_required": "phone_verification_required",
+    "phone_required": "phone_verification_required", "phone_binding_required": "phone_verification_required",
+    "phone_verification_failed": "phone_verification_required", "phone_number_submit_failed": "phone_verification_required",
+    "phone_code_send_failed": "phone_verification_required", "phone_code_verify_failed": "phone_verification_required",
+    "phone_otp_incorrect": "phone_verification_required", "phone_otp_invalid": "phone_verification_required",
+    "phone_code_invalid": "phone_verification_required", "phone_channel_unsupported": "phone_verification_required",
+    "phone_request_rejected": "phone_verification_required", "phone_number_unsupported": "phone_verification_required",
+    "phone_country_unsupported": "phone_verification_required", "phone_region_not_supported": "phone_verification_required",
+    "phone_country_not_supported": "phone_verification_required", "unsupported_phone_country": "phone_verification_required",
+    "unsupported_phone_region": "phone_verification_required", "phone_failed": "phone_verification_required",
+    "invalid_phone_otp": "phone_verification_required", "invalid_phone_otp_code": "phone_verification_required",
+    "wrong_phone_otp": "phone_verification_required", "wrong_phone_otp_code": "phone_verification_required",
     "account_deactivated": "account_deactivated", "account_disabled": "account_deactivated", "account_banned": "account_deactivated",
-    "account_deleted": "account_deleted", "account_retired": "account_retired",
+    "account_suspended": "account_deactivated", "user_suspended": "account_deactivated", "user_deactivated": "account_deactivated",
+    "user_disabled": "account_deactivated", "account_blocked": "account_deactivated", "account_locked": "account_deactivated",
+    "user_blocked": "account_deactivated", "user_locked": "account_deactivated",
+    "account_deleted": "account_deleted", "user_deleted": "account_deleted", "deleted_account": "account_deleted", "deleted_user": "account_deleted",
+    "account_not_found": "account_deleted", "user_not_found": "account_deleted", "email_not_found": "account_deleted",
+    "email_does_not_exist": "account_deleted", "no_such_account": "account_deleted", "unknown_account": "account_deleted", "unknown_user": "account_deleted",
+    "account_retired": "account_retired",
     "auth_failed": "requires_relogin", "invalid_token": "requires_relogin", "token_invalid": "requires_relogin",
     "requires_relogin": "requires_relogin", "invalid_grant": "requires_relogin", "revoked": "requires_relogin",
     "token_invalidated": "requires_relogin", "token_revoked": "requires_relogin", "refresh_token_reused": "requires_relogin",
     "refresh_token_invalidated": "requires_relogin", "invalid_refresh_token": "requires_relogin",
     "token_expired": "requires_relogin", "app_session_terminated": "requires_relogin", "session_unavailable": "requires_relogin",
+    "session_invalid": "requires_relogin", "oauth_login_required": "requires_relogin",
     "password_rejected": "password_rejected", "invalid_password": "password_rejected", "incorrect_password": "password_rejected",
+    "password_verification_failed": "password_rejected", "password_incorrect": "password_rejected", "password_invalid": "password_rejected",
+    "password_mismatch": "password_rejected", "bad_password": "password_rejected", "password_failed": "password_rejected",
+    "credentials_rejected": "password_rejected", "credentials_invalid": "password_rejected", "invalid_credentials": "password_rejected",
+    "incorrect_credentials": "password_rejected", "bad_credentials": "password_rejected",
+    "password_reset_required": "password_rejected", "password_change_required": "password_rejected",
     "totp_rejected": "mfa_required", "mfa_required": "mfa_required", "otp_required": "mfa_required",
     "email_verification_required": "mfa_required", "interaction_required": "mfa_required",
+    "mfa_verification_failed": "mfa_required", "mfa_code_incorrect": "mfa_required", "mfa_code_invalid": "mfa_required",
+    "mfa_code_expired": "mfa_required", "mfa_failed": "mfa_required", "invalid_mfa_code": "mfa_required",
+    "incorrect_mfa_code": "mfa_required", "wrong_mfa_code": "mfa_required", "expired_mfa_code": "mfa_required",
+    "invalid_totp": "mfa_required", "invalid_totp_code": "mfa_required", "incorrect_totp": "mfa_required",
+    "wrong_totp": "mfa_required", "wrong_totp_code": "mfa_required", "totp_invalid": "mfa_required",
+    "totp_expired": "mfa_required", "expired_totp": "mfa_required", "oauth_mfa_challenge_invalid": "mfa_required",
+    "email_otp_incorrect": "mfa_required", "email_otp_expired": "mfa_required", "email_otp_verification_failed": "mfa_required",
+    "email_otp_flow_incomplete": "mfa_required", "email_code_invalid": "mfa_required", "email_code_expired": "mfa_required",
+    "email_code_failed": "mfa_required", "email_flow_incomplete": "mfa_required", "oauth_email_verification_required": "mfa_required",
+    "wrong_email_otp_code": "mfa_required", "expired_email_otp_code": "mfa_required",
     "security_check": "security_check", "security_check_required": "security_check", "challenge_required": "security_check",
+    "security_challenge_required": "security_check", "security_challenge": "security_check",
+    "human_verification": "security_check", "human_verification_required": "security_check", "captcha_required": "security_check",
     "session_blocked_by_cyber_policy": "security_check", "cyber_policy": "security_check",
     "access_denied": "authorization_denied", "authorization_denied": "authorization_denied", "permission_denied": "authorization_denied",
     "rate_limit_exceeded": "rate_limited", "rate_limit_error": "rate_limited", "rate_limited": "rate_limited", "too_many_requests": "rate_limited",
+    "local_rate_limited": "rate_limited", "local_verification_rate_limited": "rate_limited", "local_rate_wait_timeout": "rate_limited",
+    "too_many_attempts": "rate_limited", "service_busy": "rate_limited", "server_busy": "rate_limited",
+    "pending_limit": "rate_limited", "queue_full": "rate_limited", "queue_timeout": "rate_limited",
     "timeout": "timeout", "request_timeout": "timeout", "worker_timeout": "timeout", "idle_timeout": "timeout",
+    "upstream_timeout": "timeout", "task_timeout": "timeout", "timed_out": "timeout",
     "transport_error": "transport_error", "connection_error": "transport_error", "proxy_unavailable": "transport_error",
+    "upstream_network_error": "transport_error", "network_error": "transport_error",
     "server_error": "service_error", "service_unavailable": "service_error", "service_error": "service_error",
+    "session_fetch_failed": "service_error", "session_failed": "service_error",
+    "upstream_unavailable": "service_error", "upstream_error": "service_error", "upstream_rejected": "service_error",
+    "runtime_unavailable": "service_error", "storage_unavailable": "service_error", "temporary_storage_unavailable": "service_error",
+    "authorization_failed": "service_error", "workspace_selection_failed": "service_error", "workspace_failed": "service_error",
+    "callback_failed": "service_error", "oauth_authorization_incomplete": "service_error", "oauth_failed": "service_error",
+    "oauth_token_exchange_failed": "service_error", "oauth_output_missing": "service_error",
+    "oauth_workspace_selection_failed": "service_error", "oauth_organization_selection_failed": "service_error",
+    "oauth_account_selection_failed": "service_error", "oauth_callback_code_missing": "service_error",
+    "oauth_state_mismatch": "service_error", "oauth_pkce_missing": "service_error", "oauth_redirect_limit": "service_error",
+    "oauth_page_unhandled": "service_error", "oauth_request_rejected": "service_error", "oauth_response_invalid": "service_error",
+    "oauth_additional_step_required": "service_error", "oauth_upstream_error": "service_error", "invalid_response": "service_error",
 }
 OPERATION_TEXTS = {
     "You must provide a phone number to continue.": "phone_verification_required",
@@ -97,19 +148,30 @@ SESSION_STUDIO_PHASE_REASONS["terminal_result"].update(OPERATION_CODES.values())
 
 
 def credential_operation_reason(payload):
-    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return "unknown"
+    error = payload.get("error")
     if isinstance(error, str):
         return OPERATION_CODES.get(error, "unknown")
-    if not isinstance(error, dict):
-        return "unknown"
-    if "code" in error:
-        code = error["code"]
-        return OPERATION_CODES.get(code, "unknown") if isinstance(code, str) else "unknown"
-    kind = error.get("type")
-    if isinstance(kind, str) and kind in OPERATION_CODES:
-        return OPERATION_CODES[kind]
-    message = error.get("message")
-    return OPERATION_TEXTS.get(message, "unknown") if isinstance(message, str) else "unknown"
+    if isinstance(error, dict):
+        if "code" in error or "error_code" in error:
+            for field in ("code", "error_code"):
+                code = error.get(field)
+                if isinstance(code, str) and code in OPERATION_CODES:
+                    return OPERATION_CODES[code]
+            return "unknown"
+        kind = error.get("type")
+        if isinstance(kind, str) and kind in OPERATION_CODES:
+            return OPERATION_CODES[kind]
+        message = error.get("message")
+        return OPERATION_TEXTS.get(message, "unknown") if isinstance(message, str) else "unknown"
+    for field in ("error_code", "code"):
+        if field in payload:
+            code = payload[field]
+            if isinstance(code, str) and code in OPERATION_CODES:
+                return OPERATION_CODES[code]
+            return "unknown"
+    return "unknown"
 
 
 class WorkerError(RuntimeError):
@@ -1138,7 +1200,7 @@ def _session_studio_result(response: Any) -> dict[str, Any]:
             # Keep the legacy, unwrapped JSON result contract. An active status
             # or a null error alone does not establish that login has finished.
             if "credential" in event or event.get("error") or str(event.get("status", "")).lower() in {
-                "ok", "success", "succeeded", "failed", "error", "auth_failed"
+                "ok", "success", "succeeded", "failed", "error", "auth_failed", "challenge_required"
             }:
                 return event
         if time.monotonic() >= deadline:
@@ -1198,44 +1260,87 @@ def process_session_studio_claim(api: WorkerAPI, claim: dict[str, Any]) -> None:
         "action": "start", "auth_mode": "password_2fa", "email": email,
         "password": password, "mfa_secret": str(claim.get("totp_secret") or ""),
     }
-    # Same target as the local worker. A remote service may reject or ignore
-    # this hint, so the backend still checks the actual returned token identity.
+    # Session Studio selects the target workspace via account_id; keep
+    # expected_workspace for backward compatibility with custom endpoints.
+    # The backend still enforces exact returned token identity.
     expected_workspace = claim.get("expected_workspace")
     if expected_workspace:
         if not isinstance(expected_workspace, str) or len(expected_workspace) > 256:
             raise WorkerError("Session Studio workspace target is invalid")
+        request_payload["account_id"] = expected_workspace
         request_payload["expected_workspace"] = expected_workspace
-    request = Request(endpoint, method="POST", headers=headers,
-                      data=json.dumps(request_payload).encode("utf-8"))
+    body_bytes = json.dumps(request_payload).encode("utf-8")
     LOGGER.info("task=%s account=%s started (session_studio)", task_id, account_id)
     started = time.monotonic()
     _best_effort_progress(api, task_id, "starting")
     _best_effort_progress(api, task_id, "protocol_connecting")
-    stage = "http_request"
-    try:
-        # No redirects: credentials must never be forwarded to another target.
-        with NO_REDIRECT_OPENER.open(request, timeout=60) as response:
-            stage = "event_stream"
-            payload = _session_studio_result(response)
-    except SessionStudioError as exc:
-        exc.elapsed_ms = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
-        raise
-    except HTTPError as exc:
-        failure = SessionStudioError(f"Session Studio HTTP {exc.code}", stage, "http_rejected", exc.code)
-        failure.elapsed_ms = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
-        raise failure from None
-    except (URLError, TimeoutError, OSError, ValueError):
-        failure = SessionStudioError("Session Studio request failed", stage, "transport_error")
-        failure.elapsed_ms = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
-        raise failure from None
+
+    def _local_rate_limit_wait(res_payload: Any) -> float | None:
+        # Only wait and retry when Session Studio explicitly confirms the login
+        # attempt was NOT started due to local site pacing limits.
+        if not isinstance(res_payload, dict):
+            return None
+        err_obj = res_payload.get("error") if isinstance(res_payload.get("error"), dict) else {}
+        err_code = str(
+            err_obj.get("error_code") or err_obj.get("code")
+            or res_payload.get("error_code") or res_payload.get("code") or ""
+        ).strip().lower()
+        if err_code != "local_rate_limited":
+            return None
+        rl = err_obj.get("rate_limit") or res_payload.get("rate_limit") or res_payload.get("rateLimit")
+        if not isinstance(rl, dict) or rl.get("source") != "site" or rl.get("not_started") is not True:
+            return None
+        retry_after = rl.get("retry_after_seconds")
+        if not isinstance(retry_after, int) or isinstance(retry_after, bool) or not (1 <= retry_after <= 60):
+            return None
+        return float(retry_after) + 0.5
+
+    payload: dict[str, Any] = {}
+    for attempt in range(3):
+        request = Request(endpoint, method="POST", headers=headers, data=body_bytes)
+        stage = "http_request"
+        try:
+            # No redirects: credentials must never be forwarded to another target.
+            with NO_REDIRECT_OPENER.open(request, timeout=60) as response:
+                stage = "event_stream"
+                payload = _session_studio_result(response)
+        except SessionStudioError as exc:
+            exc.elapsed_ms = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
+            raise
+        except HTTPError as exc:
+            failure = SessionStudioError(f"Session Studio HTTP {exc.code}", stage, "http_rejected", exc.code)
+            failure.elapsed_ms = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
+            raise failure from None
+        except (URLError, TimeoutError, OSError, ValueError):
+            failure = SessionStudioError("Session Studio request failed", stage, "transport_error")
+            failure.elapsed_ms = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
+            raise failure from None
+        wait_seconds = _local_rate_limit_wait(payload)
+        if wait_seconds is not None and attempt < 2:
+            LOGGER.warning("task=%s account=%s session_studio local_rate_limited not_started=true wait=%.1fs attempt=%d/3",
+                           task_id, account_id, wait_seconds, attempt + 1)
+            time.sleep(wait_seconds)
+            continue
+        break
 
     def fail(message: str, phase: str, reason: str) -> SessionStudioError:
         failure = SessionStudioError(message, phase, reason)
         failure.elapsed_ms = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
         return failure
 
+    status_lower = str(payload.get("status", "")).lower()
+    if status_lower == "challenge_required":
+        challenge = payload.get("challenge") if isinstance(payload.get("challenge"), dict) else {}
+        ctype = str(challenge.get("type", "")).strip().lower()
+        if ctype in {"phone_number", "phone_otp", "phone"}:
+            reason = "phone_verification_required"
+        elif ctype in {"email_otp", "email_code", "email_verification", "mfa", "totp"}:
+            reason = "mfa_required"
+        else:
+            reason = "security_check"
+        raise fail("Session Studio login failed", "terminal_result", reason)
     credentials = payload.get("credential")
-    if payload.get("error") or str(payload.get("status", "")).lower() in {"failed", "error", "auth_failed"}:
+    if payload.get("error") or status_lower in {"failed", "error", "auth_failed"}:
         # Provider errors may echo secrets. Do not relay their message or code.
         code = credential_operation_reason(payload)
         raise fail("Session Studio login failed", "terminal_result", code if code != "unknown" else "provider_failed")

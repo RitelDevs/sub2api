@@ -76,7 +76,7 @@ console.log = console.warn = console.error = () => {};''')
         ('      screen_hint: "login_or_signup",\n      login_hint: email,', '      screen_hint: "login",'),
         ('  const authPage = await client.follow(signin.url, { referer: `${chatgptBase}/` });\n  console.log(`[info] Auth page: ${safeUrl(authPage.finalUrl)}`);',
          '''  let authPage = await client.follow(signin.url, { referer: `${chatgptBase}/` });
-  authPage = await resolveCodexLoginPage(client, authPage, {authBase, email, deviceId},
+  authPage = await resolveCodexLoginPage(client, authPage, {authBase, email, deviceId, hasPassword: Boolean(password)},
     {createSentinelHeaders, authJsonStep, getContinueUrl});'''),
         ('      console.log("[ok] Password accepted");', '      protocolDiagnostic.mark("password_accepted");'),
         ('  console.log("[mfa] TOTP 2FA challenge reached.");', '  protocolDiagnostic.mark("mfa_challenge");'),

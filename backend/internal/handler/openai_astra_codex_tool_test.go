@@ -89,3 +89,43 @@ func TestResponsesAstraCodexToolOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestResponsesAstraCodexToolOutputSubsequentRetrySkipsRejectedAccount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const body = `{"model":"gpt-6.3-astra","stream":true,"store":false,"tool_choice":"auto","parallel_tool_calls":false,"input":` + astraCodexToolInput + "}"
+	const success = "event: response.completed\ndata: " + `{"type":"response.completed","response":` + astraMediaSuccess + `}` + "\n\n"
+	const rejection = "event: response.failed\ndata: " + `{"type":"response.failed","response":{"status":"failed","error":{"message":"Audio input is not supported by this model.","type":"invalid_request_error","param":"input","code":"invalid_value"}}}` + "\n\n"
+
+	accounts, _ := astraMediaAccounts(service.AccountTypeOAuth, false)
+	upstream := &astraCodexToolUpstream{astraProCapturedUpstream: newAstraProCapturedUpstream(
+		preContentSSEResponse(io.NopCloser(strings.NewReader(rejection))),
+		preContentSSEResponse(io.NopCloser(strings.NewReader(success))),
+	)}
+	h, _ := newSolToolsFailoverHandler(t, accounts, upstream)
+
+	// First client attempt hits account 1, learns that account 1 rejects
+	// input_audio for gpt-6.3-astra, and stops without silently replaying a
+	// delivered tool result within the same request.
+	c1, rec1 := newAstraProFailoverContext(t, body)
+	allowMediaInput(t, c1)
+	c1.Request.Header.Set(astraCodexLiteHeader, "true")
+	h.Responses(c1)
+
+	_, ids1, _ := upstream.snapshot()
+	require.Equal(t, []int64{accounts[0].ID}, ids1, rec1.Body.String())
+	require.Equal(t, http.StatusBadRequest, rec1.Code, rec1.Body.String())
+	require.Equal(t, string(service.OpenAIMediaUnsupportedReason), gjson.GetBytes(rec1.Body.Bytes(), "error.code").Str)
+
+	// Second client attempt (automatic client retry) with the same stateless
+	// multi-turn Codex payload skips the rejected account 1 and succeeds on account 2.
+	c2, rec2 := newAstraProFailoverContext(t, body)
+	allowMediaInput(t, c2)
+	c2.Request.Header.Set(astraCodexLiteHeader, "true")
+	h.Responses(c2)
+
+	_, ids2, _ := upstream.snapshot()
+	require.Equal(t, []int64{accounts[0].ID, accounts[1].ID}, ids2, rec2.Body.String())
+	require.Equal(t, http.StatusOK, rec2.Code, rec2.Body.String())
+	require.Contains(t, rec2.Body.String(), "response.completed")
+	require.Contains(t, rec2.Body.String(), "clip answer")
+}

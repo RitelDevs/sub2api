@@ -144,3 +144,71 @@ func TestOpenAIMediaEventFailoverBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAIMediaMultiTurnCandidateFiltering(t *testing.T) {
+	s := &OpenAIGatewayService{}
+	account := &Account{ID: 418, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	healthy := &Account{ID: 415, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	ctx := context.Background()
+
+	multiTurnAudio := []byte(`{"model":"gpt-6.3-astra","store":false,"input":[` +
+		`{"type":"message","role":"user","content":[{"type":"input_text","text":"listen"},{"type":"input_audio","audio_url":"data:audio/wav;base64,AA=="}]},` +
+		`{"type":"reasoning","encrypted_content":"gAAAAAB_stateless_reasoning","summary":[]},` +
+		`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"working"}]},` +
+		`{"type":"custom_tool_call","name":"exec","call_id":"call_1","input":"ls"},` +
+		`{"type":"custom_tool_call_output","call_id":"call_1","output":[{"type":"input_audio","audio_url":"data:audio/wav;base64,AA=="}]}]}`)
+
+	// Single-request rejection still stops replay on multi-turn tool history,
+	// while remembering the incompatible account in mediaCapabilities.
+	rejection := []byte(`{"error":{"type":"invalid_request_error","code":"invalid_value","param":"input","message":"Audio input is not supported by this model."}}`)
+	failErr := s.observeMediaRejection(ctx, nil, account, multiTurnAudio, 400, nil, rejection, true)
+	require.NotNil(t, failErr)
+	require.Equal(t, OpenAIMediaUnsupportedReason, failErr.Reason)
+	require.False(t, failErr.ShouldRetryNextAccount())
+
+	// Subsequent requests or client retries carrying stateless multi-turn audio
+	// must skip the remembered account during initial candidate selection.
+	routeCtx := s.WithOpenAIMediaRequest(ctx, multiTurnAudio)
+	require.False(t, mediaRouteAllows(routeCtx, account, "gpt-6.3-astra"))
+	require.True(t, openAIMediaRouteExcluded(routeCtx))
+	require.True(t, mediaRouteAllows(routeCtx, healthy, "gpt-6.3-astra"))
+	require.True(t, mediaRouteAllows(routeCtx, account, "gpt-6-luna"))
+
+	// Requests carrying provider-owned state must NOT filter candidates away.
+	for name, stateful := range map[string]string{
+		"previous_response_id": `{"model":"gpt-6.3-astra","previous_response_id":"resp_1","input":[{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/wav;base64,AA=="}]}]}`,
+		"conversation":         `{"model":"gpt-6.3-astra","conversation":"conv_1","input":[{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/wav;base64,AA=="}]}]}`,
+		"file_id":              `{"model":"gpt-6.3-astra","input":[{"role":"user","content":[{"type":"input_audio","file_id":"file_abc"}]}]}`,
+		"video_read_output":    `{"model":"gpt-6.3-astra","input":[{"type":"video_read_call_output","call_id":"v1","output":{"audio":{"audio_url":"data:audio/wav;base64,AA=="}}},{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/wav;base64,AA=="}]}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := s.WithOpenAIMediaRequest(ctx, []byte(stateful))
+			require.True(t, mediaRouteAllows(r, account, "gpt-6.3-astra"))
+		})
+	}
+
+	// Strict encrypted-owner binding (when 409 omission is disabled) keeps the
+	// pinned owner eligible; non-owner accounts are still filtered.
+	strictCtx := context.WithValue(routeCtx, openAIAgentRecoveryContextKey{}, &openAIAgentRecoveryRequest{
+		owner: &openAIAgentRecoveryBinding{accountID: account.ID},
+	})
+	require.True(t, mediaRouteAllows(strictCtx, account, "gpt-6.3-astra"))
+	// When 409 readable-history omission is enabled, filtering the owner allows
+	// TryRebuildOpenAI409History to detach unreadable ciphertext and recover.
+	omitRoute, _ := routeCtx.Value(mediaRouteKey{}).(*mediaRoute)
+	omitRoute.allowOwnerOmit = true
+	require.False(t, mediaRouteAllows(strictCtx, account, "gpt-6.3-astra"))
+
+	// Model mapping consistency: observeMediaRejection remembers under the
+	// normalized upstream model so mediaRouteAllows matches it.
+	mapped := &Account{
+		ID:          419,
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeAPIKey,
+		Credentials: map[string]any{"model_mapping": map[string]any{"astra-alias": "gpt-6.3-astra"}},
+	}
+	aliasBody := []byte(`{"model":"astra-alias","input":[{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/wav;base64,AA=="}]}]}`)
+	aliasErr := s.observeMediaRejection(ctx, nil, mapped, aliasBody, 400, nil, rejection, true)
+	require.NotNil(t, aliasErr)
+	require.False(t, mediaRouteAllows(s.WithOpenAIMediaRequest(ctx, aliasBody), mapped, "astra-alias"))
+}

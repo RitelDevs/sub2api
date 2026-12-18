@@ -35,10 +35,12 @@ const mediaCapabilityTTL = 15 * time.Minute
 
 type mediaRouteKey struct{}
 type mediaRoute struct {
-	replayable bool
-	required   openAIMediaCapability
-	cache      *openAIMediaCapabilityCache
-	skipped    atomic.Bool
+	replayable     bool
+	filterable     bool
+	allowOwnerOmit bool
+	required       openAIMediaCapability
+	cache          *openAIMediaCapabilityCache
+	skipped        atomic.Bool
 }
 type openAIMediaCapabilityCache struct {
 	mu    sync.RWMutex
@@ -68,12 +70,66 @@ func (s *OpenAIGatewayService) WithOpenAIMediaRequest(ctx context.Context, body 
 	route := &mediaRoute{required: required, cache: &s.mediaCapabilities}
 	if required != 0 {
 		route.replayable = openAIWSInitialInputCanReplay(ctx, body, true)
+		route.filterable = route.replayable || openAIMediaCanFilterCandidates(ctx, body)
+		route.allowOwnerOmit = s != nil && s.settingService != nil && s.settingService.IsOpenAI409OmitEncryptedHistoryEnabled(ctx)
 	}
 	return context.WithValue(ctx, mediaRouteKey{}, route)
 }
 
+// openAIMediaCanFilterCandidates reports whether initial account selection may
+// skip accounts already known to reject a required media capability. Unlike
+// same-request replay, stateless multi-turn history (such as Codex threads or
+// tool outputs with inline data URLs) is not pinned to a broken upstream
+// account unless it carries server-side state, uploaded file references,
+// video_read call outputs, or an active WebSocket anchor.
+func openAIMediaCanFilterCandidates(ctx context.Context, body []byte) bool {
+	if codexWSAnchorFromContext(ctx) != nil || !openAIEncryptedJSONUnambiguous(body) {
+		return false
+	}
+	root := parseRawJSONView(body)
+	if !root.IsObject() {
+		return false
+	}
+	for _, key := range []string{"previous_response_id", "conversation", "conversation_id"} {
+		if value := root.Get(key); value.Exists() && value.Type != gjson.Null && value.String() != "" {
+			return false
+		}
+	}
+	if len(openAIMediaFileIDs(body)) > 0 {
+		return false
+	}
+	for _, field := range []string{"input", "messages"} {
+		blocked := false
+		eachFilePart(root.Get(field), func(item gjson.Result) {
+			if blocked {
+				return
+			}
+			switch item.Get("type").String() {
+			case "video_read_call_output", "video_metadata_call_output":
+				blocked = true
+				return
+			}
+			checkPart := func(part gjson.Result) {
+				if blocked {
+					return
+				}
+				if id := part.Get("file_id"); id.Exists() && id.Type != gjson.Null && id.String() != "" {
+					blocked = true
+				}
+			}
+			checkPart(item)
+			eachFilePart(item.Get("content"), checkPart)
+			eachFilePart(item.Get("output"), checkPart)
+		})
+		if blocked {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *OpenAIGatewayService) WithOpenAIFileUpload(ctx context.Context) context.Context {
-	return context.WithValue(ctx, mediaRouteKey{}, &mediaRoute{required: mediaUpload, replayable: true, cache: &s.mediaCapabilities})
+	return context.WithValue(ctx, mediaRouteKey{}, &mediaRoute{required: mediaUpload, replayable: true, filterable: true, cache: &s.mediaCapabilities})
 }
 
 func mediaRouteAllows(ctx context.Context, a *Account, model string) bool {
@@ -84,12 +140,19 @@ func mediaRouteAllows(ctx context.Context, a *Account, model string) bool {
 	if route == nil || route.required == 0 {
 		return true
 	}
+	// When strict encrypted-history ownership pins a request to a single owner
+	// without readable-history omission enabled, keep that owner eligible so
+	// media refusal stays a 400 instead of turning into a 409 owner_unavailable.
+	if recovery := openAIAgentRecoveryFromContext(ctx); recovery.ownerBindingRequired() &&
+		recovery.owner.accountID == a.ID && !route.allowOwnerOmit {
+		return true
+	}
 	model = normalizeOpenAIModelForUpstream(a, a.GetMappedModel(model))
 	return route.allows(a, model)
 }
 
 func (route *mediaRoute) allows(a *Account, model string) bool {
-	if route == nil || route.required == 0 || !route.replayable {
+	if route == nil || route.required == 0 || !route.filterable {
 		return true
 	}
 	// SIWC validates its hosted-tool list locally before sending.
@@ -302,5 +365,6 @@ func (s *OpenAIGatewayService) observeMediaRejection(ctx context.Context, c *gin
 	// its original provider. Only a self-contained initial turn may move.
 	root := parseRawJSONView(body)
 	retry = retry && openAIWSInitialInputCanReplay(ctx, body, true)
-	return s.mediaFailover(ctx, c, a, root.Get("model").Str, cap, status, headers, retry)
+	model := normalizeOpenAIModelForUpstream(a, a.GetMappedModel(root.Get("model").Str))
+	return s.mediaFailover(ctx, c, a, model, cap, status, headers, retry)
 }

@@ -1253,6 +1253,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		body, forwardBody = clean, mapped
 		previousResponseID = ""
 		omittedEncryptedHistory = true
+		if !videoRead {
+			next = h.gatewayService.WithOpenAIMediaRequest(next, clean)
+		}
 		c.Request = c.Request.WithContext(next)
 		reqLog.Info("openai.encrypted_history_409_omitted", zap.Bool("context_loss", true))
 		return nil
@@ -4213,6 +4216,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		return
 	} else if changed {
 		ctx, firstMessage, previousResponseID = next, clean, ""
+		ctx = h.gatewayService.WithOpenAIMediaRequest(ctx, clean)
 		ctx = service.ResetOpenAIWSReadableProviderSession(ctx, c)
 		c.Request = c.Request.WithContext(ctx)
 	}

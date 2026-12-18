@@ -8,6 +8,7 @@ take one sample and, on a classification mismatch, three further samples.
 """
 
 import argparse
+import base64
 import concurrent.futures
 import copy
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ from email.utils import parsedate_to_datetime
 import fcntl
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+import wave
 
 _spec = importlib.util.spec_from_file_location(
     'legacy_quality_cycle', Path(__file__).with_name('oauth_quality_cycle.py'))
@@ -43,6 +46,28 @@ OVERLOAD_MESSAGE = 'Our servers are currently overloaded. Please try again later
 ASTRA_CANDY_MODEL = 'gpt-6.3-astra'
 ASTRA_CANDY_EFFORT = 'high'
 ASTRA_DINGDONG_ALGORITHM = 'astra-dingdong-substring-v1'
+ASTRA_AUDIO_MODEL = 'gpt-6.3-astra'
+ASTRA_AUDIO_EFFORT = 'low'
+ASTRA_AUDIO_PROMPT = 'Reply OK only.'
+ASTRA_AUDIO_ANSWER = 'audio_input_supported'
+ASTRA_AUDIO_ALGORITHM = 'astra-audio-capability-v1'
+ASTRA_AUDIO_PROMPT_SHA256 = hashlib.sha256(
+    (ASTRA_AUDIO_ALGORITHM + ':' + ASTRA_AUDIO_PROMPT).encode()
+).hexdigest()
+ASTRA_AUDIO_UNSUPPORTED_MESSAGE = 'audio input is not supported by this model'
+
+
+def _build_silent_wav_data_url():
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b'\x00\x00' * 1600)
+    return 'data:audio/wav;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
+
+
+ASTRA_AUDIO_DATA_URL = _build_silent_wav_data_url()
 SOL_LOW_MODEL = 'gpt-6.2-sol'
 SOL_LOW_EFFORT = 'low'
 SOL_LOW_PROMPT = '叮咚鸡'
@@ -136,7 +161,19 @@ def uses_dingdong(model, expected_answer):
     return model in (ASTRA_CANDY_MODEL, SOL_LOW_MODEL) and expected_answer == SOL_LOW_ANSWER
 
 
+def uses_audio_probe(model, expected_answer):
+    return model == ASTRA_AUDIO_MODEL and expected_answer == ASTRA_AUDIO_ANSWER
+
+
 def sample_class(sample, requested_model, expected_answer):
+    if uses_audio_probe(requested_model, expected_answer):
+        if sample.get('audio_unsupported') and sample.get('response_model') in (None, requested_model):
+            return 'degraded'
+        if (sample.get('completed') is True and sample.get('http_status') == '200'
+                and sample.get('curl_exit') == 0 and not sample.get('error')
+                and sample.get('response_model') == requested_model):
+            return 'healthy'
+        return 'inconclusive'
     if sample.get('overload_wrong_answer') and sample.get('response_model') in (None, requested_model):
         return 'degraded'
     sol_low = requested_model == SOL_LOW_MODEL and expected_answer == SOL_LOW_ANSWER
@@ -176,11 +213,19 @@ def failure_metadata(error, payload, http_status, curl_exit):
             and (code == 'server_is_overloaded' or str(error.get('message') or '').strip() == OVERLOAD_MESSAGE
                  or payload.strip() == OVERLOAD_MESSAGE)):
         metadata['overload_wrong_answer'] = True
+    err_msg = str(error.get('message') or '').strip().rstrip('.').lower()
+    if (curl_exit == 0 and http_status in ('200', '400')
+            and code == 'invalid_value'
+            and str(error.get('type') or '') == 'invalid_request_error'
+            and str(error.get('param') or '') == 'input'
+            and err_msg == ASTRA_AUDIO_UNSUPPORTED_MESSAGE):
+        metadata['audio_unsupported'] = True
     return metadata
 
 
 def parse_response(payload, http_status, curl_exit, model, expected_answer):
     sol_low = model == SOL_LOW_MODEL and expected_answer == SOL_LOW_ANSWER
+    audio_probe = uses_audio_probe(model, expected_answer)
     parts, completed, response_model, error = [], False, None, None
     for line in payload.splitlines():
         if not line.startswith('data:'):
@@ -216,9 +261,9 @@ def parse_response(payload, http_status, curl_exit, model, expected_answer):
         result.update(failure_metadata(error, payload, http_status, curl_exit))
     elif response_model != model:
         result['error'] = 'response_model_mismatch'
-    elif not sol_low and len(text) > 12000:
+    elif not sol_low and not audio_probe and len(text) > 12000:
         result['error'] = 'response_text_limit'
-    elif not sol_low and not text.strip():
+    elif not sol_low and not audio_probe and not text.strip():
         result['error'] = 'empty_response'
     result['class'] = sample_class(result, model, expected_answer)
     return result
@@ -232,9 +277,16 @@ def probe(account, model, reasoning, expected_answer):
     token = credentials.get('access_token')
     if not token:
         return {**result, 'error': 'missing_token', 'seconds': 0}
-    prompt = SOL_LOW_PROMPT if uses_dingdong(model, expected_answer) else PROMPT
+    if uses_audio_probe(model, expected_answer):
+        content = [
+            {'type': 'input_audio', 'audio_url': ASTRA_AUDIO_DATA_URL},
+            {'type': 'input_text', 'text': ASTRA_AUDIO_PROMPT},
+        ]
+    else:
+        prompt = SOL_LOW_PROMPT if uses_dingdong(model, expected_answer) else PROMPT
+        content = [{'type': 'input_text', 'text': prompt}]
     body = {'model': model, 'instructions': '',
-            'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': prompt}]}],
+            'input': [{'role': 'user', 'content': content}],
             'stream': True, 'store': False, 'tools': [], 'reasoning': {'effort': reasoning}}
     # Secrets travel on curl stdin, not argv; redirects and automatic retries
     # are intentionally disabled. This direct URL cannot invoke Sub2API BPS.
@@ -535,7 +587,7 @@ def recover_one(result, key, backup_dir):
         return skipped('no_future_native_cooldown')
     samples = result.get('samples') or []
     if (len(samples) not in (1, 4) or result.get('total') != len(samples)
-            or any(sample.get('overload_wrong_answer')
+            or any(sample.get('overload_wrong_answer') or sample.get('audio_unsupported')
                    or sample_class(sample, result['model'], result['expected_answer'])
                    not in ('healthy', 'degraded') for sample in samples)):
         return skipped('incomplete_probe_set')
@@ -660,8 +712,8 @@ def compact(summary):
 def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(),
         model=DEFAULT_MODEL, reasoning=DEFAULT_REASONING, expected_answer=DEFAULT_ANSWER,
         apply_record=None, max_age_minutes=180, workers=4, route_mode="bps", pending_only=False,
-        sol_low=False, astra_candy=False):
-    if (sol_low or astra_candy) and route_mode != 'isolate':
+        sol_low=False, astra_candy=False, astra_audio=False):
+    if (sol_low or astra_candy or astra_audio) and route_mode != 'isolate':
         raise ValueError('Low quality probes require isolate route mode')
     if route_mode in ("borrow", "isolate"):
         import sys
@@ -674,7 +726,8 @@ def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(
         return borrow.run_borrow(state_dir=state_dir, initial=initial, apply=apply, account_ids=account_ids,
                           reasoning=reasoning, expected_answer=expected_answer,
                           apply_record=apply_record, max_age_minutes=max_age_minutes, workers=workers,
-                          pending_only=pending_only, isolation=route_mode == "isolate", sol_low=sol_low, astra_candy=astra_candy)
+                          pending_only=pending_only, isolation=route_mode == "isolate",
+                          sol_low=sol_low, astra_candy=astra_candy, astra_audio=astra_audio)
     if pending_only:
         raise ValueError('pending-only requires borrow route mode')
     if route_mode != "bps":
@@ -791,6 +844,7 @@ if __name__ == '__main__':
     detector = parser.add_mutually_exclusive_group()
     detector.add_argument('--sol-low', action='store_true')
     detector.add_argument('--astra-candy', action='store_true')
+    detector.add_argument('--astra-audio', action='store_true')
     parser.add_argument('--initial', action='store_true')
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--apply-record', type=Path)

@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import uuid
 # The CLI can run under python -I; never depend on cwd/scriptdir in sys.path.
 if 'candy' not in globals():
@@ -134,7 +135,9 @@ def reusable_classification(account, reasoning, answer, run_id):
         'sampling_mode': 'migration', 'action': 'reuse_classification'}
 
 
-def probe_metadata(model):
+def probe_metadata(model, expected_answer=None):
+    if candy.uses_audio_probe(model, expected_answer):
+        return candy.ASTRA_AUDIO_ALGORITHM, candy.ASTRA_AUDIO_PROMPT_SHA256
     if model == candy.ASTRA_CANDY_MODEL:
         return candy.ASTRA_DINGDONG_ALGORITHM, candy.SOL_LOW_PROMPT_SHA256
     if model == candy.SOL_LOW_MODEL:
@@ -143,7 +146,7 @@ def probe_metadata(model):
 
 
 def classified(prior, model, reasoning, answer):
-    algorithm, prompt_sha = probe_metadata(model)
+    algorithm, prompt_sha = probe_metadata(model, answer)
     return bool(isinstance(prior, dict) and type(prior.get('version')) is int and prior['version'] == 1
         and re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-[-_a-zA-Z0-9]{1,64}', str(prior.get('run_id') or ''))
         and prior.get('algorithm') == algorithm
@@ -248,7 +251,7 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
 
 
 def evidence(result):
-    algorithm, prompt_sha = probe_metadata(result['model'])
+    algorithm, prompt_sha = probe_metadata(result['model'], result.get('expected_answer'))
     return {key: result[key] for key in ('state', 'model', 'reasoning_effort', 'expected_answer',
                                        'correct', 'total', 'checked_at', 'run_id')} | {
         'algorithm': algorithm, 'prompt_sha256': prompt_sha}
@@ -362,7 +365,7 @@ def apply_account(account, results, key, backup_dir):
 def complete_native(result, *, allow_overload=False):
     samples = result.get('samples') or []
     return len(samples) in (1, 4) and result['total'] == len(samples) and all(
-        (allow_overload or not sample.get('overload_wrong_answer'))
+        (allow_overload or (not sample.get('overload_wrong_answer') and not sample.get('audio_unsupported')))
         and candy.sample_class(sample, result['model'], result['expected_answer']) in ('healthy', 'degraded')
         for sample in samples)
 
@@ -558,23 +561,50 @@ def compact(summary):
     return output
 
 
+CANDY_RUNS_KEEP = 300
+_RUN_DIR_PATTERN = re.compile(r'^[0-9]{8}T[0-9]{6}Z-[-_a-zA-Z0-9]{1,64}$')
+
+
+def prune_old_run_dirs(runs_root, keep=CANDY_RUNS_KEEP):
+    if keep <= 0 or not runs_root.is_dir():
+        return 0
+    entries = sorted(
+        (entry for entry in runs_root.iterdir()
+         if entry.is_dir() and not entry.is_symlink() and _RUN_DIR_PATTERN.fullmatch(entry.name)),
+        key=lambda entry: entry.name,
+        reverse=True,
+    )
+    removed = 0
+    for stale in entries[keep:]:
+        try:
+            shutil.rmtree(stale)
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoning='medium',
                expected_answer='21', apply_record=None, max_age_minutes=180, workers=4,
-               pending_only=False, isolation=False, sol_low=False, astra_candy=False):
+               pending_only=False, isolation=False, sol_low=False, astra_candy=False, astra_audio=False):
     if workers not in range(1, 5) or not re.fullmatch(r'\d+', expected_answer):
         raise ValueError('invalid candy run arguments')
     if reasoning != 'medium' or expected_answer != '21':
         raise ValueError('account-quality mode requires Astra medium and answer 21')
     detection_models = DETECTION_MODELS
-    if (sol_low and astra_candy) or ((sol_low or astra_candy) and not isolation):
+    if sum(bool(x) for x in (sol_low, astra_candy, astra_audio)) > 1 or (
+            (sol_low or astra_candy or astra_audio) and not isolation):
         raise ValueError('Select one low quality probe in isolation mode')
-    if astra_candy:
+    if astra_audio:
+        detection_models = (candy.ASTRA_AUDIO_MODEL,)
+        reasoning, expected_answer = candy.ASTRA_AUDIO_EFFORT, candy.ASTRA_AUDIO_ANSWER
+    elif astra_candy:
         detection_models = (candy.ASTRA_CANDY_MODEL,)
         reasoning, expected_answer = candy.ASTRA_CANDY_EFFORT, candy.SOL_LOW_ANSWER
     elif sol_low:
         detection_models = (candy.SOL_LOW_MODEL,)
         reasoning, expected_answer = candy.SOL_LOW_EFFORT, candy.SOL_LOW_ANSWER
-    algorithm, prompt_sha256 = probe_metadata(detection_models[0])
+    algorithm, prompt_sha256 = probe_metadata(detection_models[0], expected_answer)
     if apply_record:
         raise ValueError('borrow mode requires fresh native probes; replay is disabled')
     os.umask(0o077)
@@ -629,7 +659,7 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
             stop_reason = None
             for model in detection_models:
                 path = run_dir / f"account-{account['id']}-{model}.json"
-                result = None if initial or sol_low or astra_candy else reusable_classification(account, reasoning, expected_answer, run_id)
+                result = None if initial or sol_low or astra_candy or astra_audio else reusable_classification(account, reasoning, expected_answer, run_id)
                 if result is None:
                     result = assess_model(account, model, initial=initial or pending_only, reasoning=reasoning,
                         expected_answer=expected_answer, run_id=run_id, skip_reason=stop_reason,
@@ -698,6 +728,7 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
         summary['completed_at'] = candy.utcnow()
         candy.legacy.save_private(run_dir / ('applied.json' if apply else 'result.json'), summary)
         candy.legacy.save_private(state_dir / ('pending-last-run.json' if pending_only else 'last-run.json'), summary)
+        prune_old_run_dirs(state_dir / 'candy-runs')
         output = compact(summary)
         if isolation:
             output['route_mode'] = 'isolate'

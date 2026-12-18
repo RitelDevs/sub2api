@@ -44,6 +44,7 @@ def codex_source(source):
                       '      if (!isRejectedTotpError(error)) throw error;')
     source = replace_exact(source, 'import crypto from "node:crypto";', '''import crypto from "node:crypto";
 import {createProtocolDiagnostics, validateCodexCallback, observeProtocolResponse, prepareCodexProxy} from "./openai_codex_diagnostics.mjs";
+import {resolveCodexLoginPage} from "./openai_codex_login.mjs";
 const protocolDiagnostic = createProtocolDiagnostics(process.env.SUB2API_PROTOCOL_DIAGNOSTIC_PATH,
   Number(process.env.SUB2API_PROTOCOL_TASK_ID));
 console.log = console.warn = console.error = () => {};''')
@@ -72,6 +73,11 @@ console.log = console.warn = console.error = () => {};''')
         ('    assertOk(result, `${method} ${url}`);', '    observeProtocolResponse(result);\n    assertOk(result, `${method} ${url}`);'),
         ('async function loginChatgptWeb(client, { chatgptBase, authBase, email, rl, password, totpSecret }) {',
          'async function loginChatgptWeb(client, { chatgptBase, authBase, email, rl, password, totpSecret }) {\n  protocolDiagnostic.mark("web_login");'),
+        ('      screen_hint: "login_or_signup",\n      login_hint: email,', '      screen_hint: "login",'),
+        ('  const authPage = await client.follow(signin.url, { referer: `${chatgptBase}/` });\n  console.log(`[info] Auth page: ${safeUrl(authPage.finalUrl)}`);',
+         '''  let authPage = await client.follow(signin.url, { referer: `${chatgptBase}/` });
+  authPage = await resolveCodexLoginPage(client, authPage, {authBase, email, deviceId},
+    {createSentinelHeaders, authJsonStep, getContinueUrl});'''),
         ('      console.log("[ok] Password accepted");', '      protocolDiagnostic.mark("password_accepted");'),
         ('  console.log("[mfa] TOTP 2FA challenge reached.");', '  protocolDiagnostic.mark("mfa_challenge");'),
         ('      console.log("[ok] 2FA verification accepted");', '      protocolDiagnostic.mark("mfa_accepted");'),
@@ -163,6 +169,7 @@ def prepare_codex_runtime(root: Path, temporary: Path) -> Path:
     script = staged / 'src/protocol-login.mjs'
     script.write_text(patched)
     shutil.copy2(Path(__file__).with_name('openai_codex_diagnostics.mjs'), script.parent)
+    shutil.copy2(Path(__file__).with_name('openai_codex_login.mjs'), script.parent)
     return script
 
 

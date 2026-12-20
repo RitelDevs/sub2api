@@ -2,6 +2,7 @@ import personal from './personal'
 import overview from './admin/overview'
 import resources from './admin/resources'
 import batchImage from './batchImage'
+import publicTransit from './publicTransit'
 import companySites from './companySites'
 import connections from './connections'
 import consoleInline from './consoleInline'
@@ -27,6 +28,7 @@ import accountTestTiming from './accountTestTiming'
 import openaiAuth from './openaiAuth'
 import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
+import priceCatalog from './priceCatalog'
 import mediaGeneration from './mediaGeneration'
 import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
@@ -92,6 +94,7 @@ export default {
   channelOps,
   upstreamOps,
   channelConfig,
+  priceCatalog,
   mediaGeneration,
   profitOps,
   controlledExperiments,
@@ -250,7 +253,7 @@ export default {
     scope_required: '启用前至少选择一项权限。', parent_origin_required: '内嵌应用必须设置至少一个允许的父来源。',
     scopes: { profile: '读取用户标识与昵称', email: '读取邮箱', 'balance:read': '查询余额或订阅', 'usage:read': '查询应用消费', 'models:read': '查看模型', 'inference:invoke': '调用模型', offline_access: '离线刷新授权' }
   },
-  ...landing,
+  ...landing, ...publicTransit,
   ...common,
   ...channelMonitorV2,
   ...channelMonitorV3,

@@ -130,7 +130,7 @@ func TestSetUpstreamBalanceErrorCommitsOnlyAppliedObservation(t *testing.T) {
 					regexp.QuoteMeta("AND (status = 'active' OR (status = 'error' AND error_message = $2))")+`.*`+
 					regexp.QuoteMeta("INSERT INTO scheduler_outbox (event_type, account_id)")+`.*`+
 					regexp.QuoteMeta("SELECT $6, id FROM changed")).
-					WithArgs(a.ID, service.UpstreamBalanceExhaustedError, a.Platform, `{"api_key":"fixture-key"}`, proxyID, service.SchedulerOutboxEventAccountChanged)
+					WithArgs(a.ID, service.UpstreamBalanceExhaustedError, a.Platform, `{"api_key":"fixture-key"}`, proxyID, service.SchedulerOutboxEventAccountChanged, false)
 				if tc.writeErr != nil {
 					write.WillReturnError(tc.writeErr)
 				} else {
@@ -155,6 +155,53 @@ func TestSetUpstreamBalanceErrorCommitsOnlyAppliedObservation(t *testing.T) {
 			}
 			require.Equal(t, tc.wantApplied, applied)
 			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestUpdateUpstreamBillingProbeSnapshotRollsBackBalanceTransition(t *testing.T) {
+	for _, scenario := range []string{"block then identity conflict", "recover then outbox failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			repo, mock := newExcelBPSCooldownMock(t)
+			now := time.Now().UTC()
+			freshUntil := now.Add(time.Minute)
+			account := &service.Account{
+				ID: 41, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Status: service.StatusActive, Schedulable: true, UpdatedAt: now.Add(-time.Minute),
+				Credentials: map[string]any{"api_key": "fixture-key", "base_url": "https://relay.example"},
+				Extra:       map[string]any{service.UpstreamBillingProbeEnabledExtraKey: true},
+			}
+			amount := 0.0
+			nextStatus := service.StatusError
+			if scenario == "recover then outbox failure" {
+				account.Status = service.StatusError
+				account.ErrorMessage = service.UpstreamBalanceExhaustedError
+				amount = 10
+				nextStatus = service.StatusActive
+			}
+			snapshot := &service.UpstreamBillingProbeSnapshot{
+				Status: service.UpstreamBillingProbeStatusOK, LastAttemptAt: now,
+				Balance: &service.UpstreamBalanceSnapshot{
+					Status: service.UpstreamBillingProbeStatusOK, HTTPStatus: 200, LastAttemptAt: now, ReceivedAt: &now, FreshUntil: &freshUntil,
+					Data: map[string]any{"is_valid": true, "mode": "unrestricted", "unit": "USD", "remaining": amount, "wallet_balance": amount},
+				},
+			}
+			mock.ExpectBegin()
+			mock.ExpectExec(regexp.QuoteMeta("UPDATE accounts SET status = '"+nextStatus+"'")).
+				WithArgs(account.ID, account.Platform, service.UpstreamBalanceExhaustedError, account.UpdatedAt).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			write := mock.ExpectExec("UPDATE accounts SET extra = COALESCE")
+			var failure error = service.ErrUpstreamBillingProbeIdentityChanged
+			if scenario == "recover then outbox failure" {
+				failure = errors.New("outbox unavailable")
+				write.WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectExec("INSERT INTO scheduler_outbox").WillReturnError(failure)
+			} else {
+				write.WillReturnResult(sqlmock.NewResult(0, 0))
+			}
+			mock.ExpectRollback()
+			err := repo.UpdateUpstreamBillingProbeSnapshot(context.Background(), account, snapshot, nil, service.BillingGroupInfo{})
+			require.ErrorIs(t, err, failure)
 		})
 	}
 }

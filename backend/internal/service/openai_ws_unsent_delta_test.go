@@ -14,7 +14,7 @@ import (
 )
 
 func TestOpenAIWSUnsentDeltaDeliveryScope(t *testing.T) {
-	for _, mutation := range []string{"valid", "pending", "failed_write", "terminal_excludes", "unknown_call", "changed_call", "wrong_pointer", "wrong_key", "wrong_model", "sent_error", "oversize"} {
+	for _, mutation := range []string{"valid", "pending", "failed_write", "terminal_excludes", "unknown_call", "changed_call", "wrong_pointer", "wrong_key", "wrong_model", "sent_error", "oversize", "injected_pair", "unobserved_reply", "conflicted_proof", "prior_conflict", "prior_failed", "prior_pending", "prior_reappears", "prior_scope_change", "prior_unverified", "prior_declaration", "prior_conversation_id", "prior_source_pointer", "prior_incomplete"} {
 		t.Run(mutation, func(t *testing.T) {
 			before := openAIWSLocalHistoryBytes.Load()
 			svc := &OpenAIGatewayService{cfg: &config.Config{}, settingService: NewSettingService(&codexPolicyMigrationRepoStub{values: map[string]string{SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true"}}, nil)}
@@ -25,7 +25,20 @@ func TestOpenAIWSUnsentDeltaDeliveryScope(t *testing.T) {
 				require.Equal(t, before, openAIWSLocalHistoryBytes.Load(), "socket teardown must release retained history")
 			}()
 			source := `{"model":"gpt-6-astra","input":[{"role":"user","content":"fixture original task"}]}`
+			if strings.HasPrefix(mutation, "prior_") {
+				svc.cfg.Gateway.OpenAIWS.ClientHistoryRecoveryEnabled = true
+				source = strings.TrimSuffix(source, `]}`) + `,{"type":"function_call","call_id":"prior","name":"fixture","arguments":"{}"},{"type":"function_call_output","call_id":"prior","output":"reported only"}]}`
+				switch mutation {
+				case "prior_declaration":
+					source = strings.TrimSuffix(source, `]}`) + `,{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"historic"}]}]}`
+				case "prior_source_pointer":
+					source = `{"conversation_id":"existing",` + source[1:]
+				case "prior_incomplete":
+					source = strings.TrimSuffix(source, `]}`) + `,{"type":"reasoning","status":"in_progress","summary":[]}]}`
+				}
+			}
 			require.NoError(t, issue715WSBegin(t, manager, a, source, "ctx_pool"))
+			priorKey := manager.request.toolKey("prior")
 			call := `{"type":"function_call","call_id":"call_fixture_delta","name":"fixture","arguments":"{}","status":"completed"}`
 			if mutation == "pending" || mutation == "terminal_excludes" {
 				delivered := false
@@ -55,6 +68,20 @@ func TestOpenAIWSUnsentDeltaDeliveryScope(t *testing.T) {
 			current := `{"type":"response.create","model":"gpt-6-astra","previous_response_id":"resp_fixture_delta","input":[{"type":"function_call_output","call_id":"call_fixture_delta","output":"fixture executed once"}]}`
 			model := "gpt-6-astra"
 			switch mutation {
+			case "prior_conversation_id":
+				current = `{"conversation_id":"existing",` + current[1:]
+			case "prior_conflict", "prior_failed", "prior_pending":
+				raw := map[string]string{"prior_conflict": "conflict", "prior_failed": "failed", "prior_pending": "pending:other"}[mutation]
+				require.NoError(t, svc.toolProofReserve(manager.ctx, priorKey, raw))
+			case "injected_pair":
+				svc.cfg.Gateway.OpenAIWS.ClientHistoryRecoveryEnabled = true
+				current = strings.TrimSuffix(current, `]}`) + `,{"type":"function_call","call_id":"added","name":"extra","arguments":"{}"},{"type":"function_call_output","call_id":"added","output":"unexpected"}]}`
+			case "unobserved_reply":
+				svc.cfg.Gateway.OpenAIWS.ClientHistoryRecoveryEnabled = true
+				delete(manager.deliveredTools, model+"\x00call_fixture_delta")
+			case "conflicted_proof":
+				svc.cfg.Gateway.OpenAIWS.ClientHistoryRecoveryEnabled = true
+				manager.deliveredTools[model+"\x00call_fixture_delta"] = openAIWSDeliveredTool{conflicted: true}
 			case "unknown_call":
 				current = strings.Replace(current, "call_fixture_delta", "call_unknown", 1)
 			case "changed_call":
@@ -74,6 +101,36 @@ func TestOpenAIWSUnsentDeltaDeliveryScope(t *testing.T) {
 			}
 			got := manager.restoreUnsentHistory(cause)
 			var restored *openAIWSRestoredUnsentError
+			if mutation == "prior_reappears" || mutation == "prior_scope_change" || mutation == "prior_unverified" {
+				require.ErrorAs(t, got, &restored)
+				require.Contains(t, string(restored.body), "unverified data")
+				require.Contains(t, string(restored.body), "reported only")
+				if mutation == "prior_scope_change" {
+					SetOpenAIWSRecoveryPrincipal(c, 716, 715)
+				}
+				next, clean, changed, err := svc.RebuildOpenAIWSUnsentTurn(WithOpenAIWSUnsentOwnerProof(manager.ctx, got), c, restored.body, "fixture-session", model)
+				if mutation == "prior_scope_change" {
+					require.Error(t, err)
+					require.False(t, changed)
+					return
+				}
+				require.NoError(t, err)
+				require.True(t, changed)
+				replacement := newOpenAIWSAgentRecovery(svc, next, c)
+				defer replacement.abort()
+				wire, err := replacement.prepareReadable(a, clean)
+				require.NoError(t, err)
+				if mutation == "prior_reappears" {
+					require.NoError(t, svc.toolProofReserve(next, priorKey, "pending:other"))
+				}
+				err = issue715WSBegin(t, replacement, a, string(wire), "ctx_pool")
+				if mutation == "prior_reappears" {
+					require.Error(t, err)
+				} else {
+					require.NoError(t, err)
+				}
+				return
+			}
 			if mutation == "valid" {
 				require.ErrorAs(t, got, &restored)
 				require.Contains(t, string(restored.body), "fixture original task")

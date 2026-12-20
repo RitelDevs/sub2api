@@ -65,7 +65,10 @@ func (s *OpsService) GetAccountAvailabilityStats(ctx context.Context, platformFi
 			isOverloaded = false
 		}
 
-		isAvailable := acc.Status == StatusActive && acc.Schedulable && !isRateLimited && !isOverloaded && !isTempUnsched
+		expired := acc.AutoPauseOnExpired && acc.ExpiresAt != nil && !now.Before(*acc.ExpiresAt)
+		isAvailable := acc.Status == StatusActive && acc.Schedulable && !expired && !isRateLimited && !isOverloaded && !isTempUnsched
+		walletExhausted := acc.Type == AccountTypeAPIKey && ((hasError && acc.ErrorMessage == UpstreamBalanceExhaustedError) ||
+			(acc.Platform == PlatformOpenAI && isTempUnsched && acc.TempUnschedulableReason == string(OpenAIWalletExhaustedReason)))
 
 		if acc.Platform != "" {
 			if _, ok := platform[acc.Platform]; !ok {
@@ -126,10 +129,11 @@ func (s *OpsService) GetAccountAvailabilityStats(ctx context.Context, platformFi
 			GroupName:   displayGroupName,
 			Status:      acc.Status,
 
-			IsAvailable:   isAvailable,
-			IsRateLimited: isRateLimited,
-			IsOverloaded:  isOverloaded,
-			HasError:      hasError,
+			IsAvailable:     isAvailable,
+			IsRateLimited:   isRateLimited,
+			IsOverloaded:    isOverloaded,
+			HasError:        hasError,
+			WalletExhausted: walletExhausted,
 
 			ErrorMessage: acc.ErrorMessage,
 		}

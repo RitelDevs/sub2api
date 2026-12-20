@@ -212,9 +212,20 @@ func NewOpenAIQuotaService(
 // OAuth account. Returns infraerrors so the handler layer can map them to
 // stable error codes / HTTP statuses.
 func (s *OpenAIQuotaService) QueryUsage(ctx context.Context, accountID int64) (*OpenAIQuotaUsage, error) {
-	accessToken, chatGPTAccountID, proxyURL, fedRAMP, err := s.prepareUpstreamCall(ctx, accountID)
+	account, err := s.loadQuotaAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
+	}
+	observed := observeOpenAIQuotaRecovery(account, time.Now())
+	if observed != nil && strings.TrimSpace(account.GetChatGPTAccountID()) == "" {
+		observed.FallbackOrganizationSHA256 = hashToken(account.GetCredential("organization_id"))
+	}
+	accessToken, chatGPTAccountID, proxyURL, fedRAMP, err := s.prepareQuotaAccountCall(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	if observed != nil && (observed.accountID != accountID || observed.AccessTokenSHA256 != hashToken(accessToken) || !observed.matchesProxy(account, proxyURL)) {
+		observed = nil
 	}
 
 	client, err := s.privacyClientFactory(proxyURL)
@@ -225,12 +236,9 @@ func (s *OpenAIQuotaService) QueryUsage(ctx context.Context, accountID int64) (*
 	callCtx, cancel := context.WithTimeout(ctx, openaiQuotaUpstreamTimeout)
 	defer cancel()
 	agentIdentity := s.isAgentIdentityAccount(ctx, accountID)
-	// Observe before querying upstream; a concurrent 429 must survive recovery.
-	var observed *openAIQuotaRecoveryObservation
 	var queriedAccount *Account
 	if account, readErr := s.accountRepo.GetByID(callCtx, accountID); readErr == nil {
 		queriedAccount = account
-		observed = observeOpenAIQuotaRecovery(account, time.Now())
 	}
 
 	var payload OpenAIQuotaUsage
@@ -291,10 +299,10 @@ func (s *OpenAIQuotaService) QueryUsage(ctx context.Context, accountID int64) (*
 			payload.UsageCachePersisted = written && writeErr == nil
 			if writeErr != nil {
 				slog.Warn("openai_quota_usage_snapshot_failed", "account_id", accountID, "error_code", "snapshot_persistence_failed")
-			} else if written && !queriedAccount.IsShadow() {
+			} else if written && observed != nil && !queriedAccount.IsShadow() && expectedTaskID == "" && decodeErr == nil && openAIQuotaRecoveryHeadersValid(resp.Header, false) {
 				// Recovery still requires the original complete-zero payload and
 				// observed generation; nonzero/partial data never clears a 429.
-				recoverOpenAIQuotaRateLimit(callCtx, s.accountRepo, observed, openAIQuotaRecoveryUsageUpdates(resp.Bytes(), time.Now()))
+				recoverOpenAIQuotaRateLimit(callCtx, s.accountRepo, observed, openAIQuotaRecoveryUsageUpdates(resp.Bytes(), queryStartedAt))
 			}
 		}
 		if decodeErr != nil {
@@ -539,24 +547,35 @@ func (s *OpenAIQuotaService) resetCredit(ctx context.Context, accountID int64, c
 // token via the shared TokenProvider, and resolves the chatgpt-account-id and
 // proxy URL. Centralized so QueryUsage / ResetCredit share validation.
 func (s *OpenAIQuotaService) prepareUpstreamCall(ctx context.Context, accountID int64) (accessToken, chatGPTAccountID, proxyURL string, fedRAMP bool, err error) {
+	account, err := s.loadQuotaAccount(ctx, accountID)
+	if err != nil {
+		return "", "", "", false, err
+	}
+	return s.prepareQuotaAccountCall(ctx, account)
+}
+
+func (s *OpenAIQuotaService) loadQuotaAccount(ctx context.Context, accountID int64) (*Account, error) {
 	if s == nil || s.accountRepo == nil || s.privacyClientFactory == nil {
-		return "", "", "", false, infraerrors.New(http.StatusInternalServerError, "OPENAI_QUOTA_NOT_CONFIGURED", "openai quota service is not configured")
+		return nil, infraerrors.New(http.StatusInternalServerError, "OPENAI_QUOTA_NOT_CONFIGURED", "openai quota service is not configured")
 	}
 
 	account, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil {
-		return "", "", "", false, infraerrors.Newf(http.StatusNotFound, "OPENAI_QUOTA_ACCOUNT_NOT_FOUND", "account not found: %v", err)
+		return nil, infraerrors.Newf(http.StatusNotFound, "OPENAI_QUOTA_ACCOUNT_NOT_FOUND", "account not found: %v", err)
 	}
 	if account == nil {
-		return "", "", "", false, infraerrors.New(http.StatusNotFound, "OPENAI_QUOTA_ACCOUNT_NOT_FOUND", "account not found")
+		return nil, infraerrors.New(http.StatusNotFound, "OPENAI_QUOTA_ACCOUNT_NOT_FOUND", "account not found")
 	}
 	if account.Platform != PlatformOpenAI {
-		return "", "", "", false, infraerrors.New(http.StatusBadRequest, "OPENAI_QUOTA_INVALID_PLATFORM", "account is not an OpenAI account")
+		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_QUOTA_INVALID_PLATFORM", "account is not an OpenAI account")
 	}
 	if account.Type != AccountTypeOAuth {
-		return "", "", "", false, infraerrors.New(http.StatusBadRequest, "OPENAI_QUOTA_INVALID_TYPE", "account is not an OAuth account")
+		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_QUOTA_INVALID_TYPE", "account is not an OAuth account")
 	}
+	return account, nil
+}
 
+func (s *OpenAIQuotaService) prepareQuotaAccountCall(ctx context.Context, account *Account) (accessToken, chatGPTAccountID, proxyURL string, fedRAMP bool, err error) {
 	// Spark shadow accounts do not hold their own credentials; resolve to the
 	// parent account so that chatgpt_account_id / access_token / proxy all come
 	// from the parent. This must happen BEFORE the chatgpt_account_id check.

@@ -12,6 +12,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestOpenAIDiscoveryProofRedisExpiry(t *testing.T) {
+	cache, redis := newHTTPResponseOwnerTestCache(t)
+	ctx := context.Background()
+	scope := strings.Repeat("a", 64) + ":" + strings.Repeat("b", 64)
+	key, _, err := openAIToolProvenanceKeys(scope)
+	require.NoError(t, err)
+	const requested = 7 * 24 * time.Hour
+	require.NoError(t, cache.ReserveOpenAIToolProvenance(ctx, scope, "pending:held", requested))
+	require.Equal(t, 30*time.Minute, redis.TTL(key))
+	require.NoError(t, cache.FinishOpenAIToolProvenance(ctx, scope, "pending:held", "delivered", true, requested))
+	require.Equal(t, 30*time.Minute, redis.TTL(key))
+	redis.FastForward(31 * time.Minute)
+	require.False(t, redis.Exists(key))
+}
+
 func TestOpenAIDiscoveryProofCAS(t *testing.T) {
 	cache, redis := newHTTPResponseOwnerTestCache(t)
 	ctx := context.Background()

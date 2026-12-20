@@ -25,7 +25,9 @@ vi.mock('@/utils/featureFlags', () => ({ FeatureFlags: { subscription: {} }, isF
 vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('@/components/common/LocaleSwitcher.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('@/components/common/SubscriptionProgressMini.vue', () => ({ default: { template: '<span />' } }))
-vi.mock('@/components/common/AnnouncementBell.vue', () => ({ default: { template: '<span />' } }))
+const openDetail = vi.hoisted(() => vi.fn())
+vi.mock('@/components/common/AnnouncementBell.vue', () => ({ default: { name: 'AnnouncementBell', methods: { openDetail }, template: '<span />' } }))
+vi.mock('@/components/common/AnnouncementTicker.vue', () => ({ default: { name: 'AnnouncementTicker', emits: ['open'], template: '<span />' } }))
 vi.mock('../FeatureSearch.vue', () => ({ default: { name: 'FeatureSearch', template: '<span />' } }))
 
 let wrapper: VueWrapper
@@ -34,12 +36,27 @@ afterEach(() => { wrapper?.unmount() })
 function mountBar(guard?: () => Promise<boolean>) {
   wrapper = shallowMount(ConsoleTopBar, { attachTo: document.body, global: {
     provide: guard ? { [SETTINGS_LEAVE_GUARD as symbol]: guard } : {},
-    stubs: { ConsoleUtilities: false, ConsoleWorkspaceMenu: false, RitelLockup: false, transition: false,
+    stubs: { ConsoleUtilities: false, ConsoleWorkspaceMenu: false, RitelLockup: false, AnnouncementBell: false, AnnouncementTicker: false, transition: false,
       RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
   } })
   return wrapper
 }
 describe('console configured title', () => {
+  it('opens ticker details in the active bell and reserves the preview shortcut for admins', async () => {
+    const view = mountBar()
+    const notice = { id: 41, title: 'Synthetic' }
+    view.getComponent({ name: 'AnnouncementTicker' }).vm.$emit('open', notice)
+    expect(openDetail).toHaveBeenCalledWith(notice)
+    expect(view.find('a[href="/admin/public-transit"]').exists()).toBe(false)
+    auth.isAdmin = true
+    try {
+      await nextTick()
+      expect(view.find('a[href="/admin/public-transit"]').exists()).toBe(true)
+    } finally {
+      auth.isAdmin = false
+    }
+  })
+
   it('renders and reactively updates the saved site name and accessible label', async () => {
     const view = mountBar()
     expect(view.get('.ritel-lockup-name').text()).toBe('Ritel.SI API')

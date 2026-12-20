@@ -6,6 +6,14 @@
 
 重建不再把最后一个 agent_message 的位置视为任务可恢复性的依据。现有可读任务在旧 opaque agent 之前也能继续；全部没有可读意图时返回明确的 422 缺失错误，不编造任务或返回假成功。空白 user 占位不覆盖此前任务；仅 system 通用指导和 agent 路由 envelope 不作为任务。较晚的完全 opaque user 任务不能借用此前不相关摘要。
 
+### 当前 Codex 协作正文
+
+刚收到的 `agent_message` 若以 `Message Type: NEW_TASK` 或 `Message Type: MESSAGE` 开头，必须区分 `Payload:` 之后的正文和路由信封。已确认且可用的原生归属仍可接收完整消息；只有需要有损重建时才检查能否保留正文。旧 user、通用 instructions、独立摘要、历史占位符、密文分片后的尾注和之前请求的 shadow 都不能替代当前加密正文。不解密、不猜测密文字段、不跨会话借用归属。
+
+按原请求整轮识别，不能把每一条旧信封单独当作当前任务。推理、工具尾项、进度消息、空白 user 和独立环境块不会使新信封变成历史。当前组内任一此类加密信封没有可读正文，就停止省略。明确可读的新任务或已完成的回复之后，旧信封仍可按历史处理。当前可读协作正文保留来源，不标为旧指令；不得越过更新的图片或密文 user 借用先前任务。
+
+拒绝重建时，未提交响应的 HTTP JSON 和 `stream:true` 请求返回 422 `encrypted_agent_recovery_readable_history_unsupported`，内部原因 `agent_payload_unreadable`，不向供应商发送空任务。若 SSE 已开始，只能发送失败终态，不能改写已发送的 HTTP 状态。已被省略的历史正文无法从占位符恢复，须从原会话保留的完整消息或客户端可读正文继续。不要据此重放历史工具。
+
 旧 agent/reasoning/compaction 的可读内容仍带来源说明，已识别的密文标记为不可用；未知历史 reasoning 结构保留成可读 JSON，而不是作为可执行协议节点发出。工具参数、已完成结果和关联不能因此丢弃。previous_response_id / conversation 同时从 body、映射后的 forwardBody、选号参数和 recovery context 清除。已有异租户 response 归属和 store error 继续拒绝；只有无归属记录的旧指针才可在显式模式下丢弃，且仅使用调用者提供的可读意图。
 
 最终发送仍精确校验 input，并新增 tools/schema、tool_choice、parallel_tool_calls 和有效 instructions 的摘要保护。原生 OAuth 在验证原快照后，仅派生 system 指导保留/提升、原生工具声明格式和保留名映射的预期快照；原快照不改写，普通 input 过滤器不能再次丢数据。最终 wire 必须匹配派生预期且无旧 provider pointer。

@@ -25,12 +25,16 @@ export function parseLocalMinute(value: string): Date | null {
   return Number.isFinite(date.getTime()) && formatLocalMinute(date) === value ? date : null
 }
 
+export function getRolling24HourRange(end = new Date()): DateRange {
+  return { start: new Date(end.getTime() - 86_400_000).toISOString(), end: end.toISOString() }
+}
+
 export function getDatePresetRange(preset: string, now = new Date()): DateRange | null {
   const end = new Date(now)
   if (preset === 'last24Hours') {
     // Include requests in the current partial minute; exact minutes stay exact.
     end.setTime(Math.ceil(end.getTime() / 60000) * 60000)
-    return { start: new Date(end.getTime() - 86400000).toISOString(), end: end.toISOString() }
+    return getRolling24HourRange(end)
   }
   const start = new Date(now)
   switch (preset) {

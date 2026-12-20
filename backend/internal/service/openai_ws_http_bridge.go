@@ -963,8 +963,13 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if errors.Is(context.Cause(upstreamCtx), errOpenAIWSTurnCanceled) {
 			return earlyCancellation()
 		}
+		complete := readErr == nil && len(respBody) < openAIWSHTTPBridgeErrorBodyLimitBytes
+		respBody = guardIncompleteWallet403(account, resp.StatusCode, respBody, complete)
+		if account.IsOpenAIApiKey() && isIncompleteWallet403(resp.StatusCode, respBody) {
+			return nil, s.newOpenAIHTTPAccountFailoverError(account, resp.StatusCode, resp.Header, respBody, "", false, false)
+		}
 		markOpenAICyberPolicyEvent(c, respBody, resp.StatusCode, nil)
-		if readErr == nil && len(respBody) < openAIWSHTTPBridgeErrorBodyLimitBytes {
+		if complete {
 			if failure := s.observeMediaRejection(ctx, c, account, body, resp.StatusCode, resp.Header, respBody, turn == 1 && !strictSession && !preserveAgentHistory); failure != nil && failure.ShouldRetryNextAccount() {
 				return nil, failure
 			}

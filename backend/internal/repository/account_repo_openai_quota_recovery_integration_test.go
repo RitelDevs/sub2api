@@ -18,7 +18,7 @@ func TestOpenAIQuotaRecoveryRepository(t *testing.T) {
 	cache := &schedulerCacheRecorder{}
 	repo.schedulerCache = cache
 	group := mustCreateGroup(t, tx.Client(), &service.Group{Name: "issue123-single-account"})
-	account := mustCreateAccount(t, tx.Client(), &service.Account{Name: "issue123-oauth", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Schedulable: true})
+	account := mustCreateAccount(t, tx.Client(), &service.Account{Name: "issue123-oauth", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Schedulable: true, Credentials: map[string]any{"access_token": "test-token"}})
 	mustBindAccountToGroup(t, tx.Client(), account.ID, group.ID, 1)
 	require.NoError(t, repo.SetRateLimited(ctx, account.ID, time.Now().Add(4*24*time.Hour)))
 	observed, err := repo.GetByID(ctx, account.ID)
@@ -31,7 +31,8 @@ func TestOpenAIQuotaRecoveryRepository(t *testing.T) {
 	require.NoError(t, err)
 	var before int
 	require.NoError(t, scanSingleRow(ctx, repo.sql, "SELECT COUNT(*) FROM scheduler_outbox WHERE account_id = $1", []any{account.ID}, &before))
-	cleared, err := repo.ClearOpenAIRateLimitIfObserved(ctx, account.ID, *observed.RateLimitedAt, *observed.RateLimitResetAt)
+	observation := nativeRateLimitObservationForTest(observed)
+	cleared, err := repo.ClearNativeRateLimitIfObserved(ctx, account.ID, observation)
 	require.NoError(t, err)
 	require.True(t, cleared)
 	candidates, err = repo.ListSchedulableByGroupID(ctx, group.ID)
@@ -45,18 +46,22 @@ func TestOpenAIQuotaRecoveryRepository(t *testing.T) {
 
 	// A new 429 with the same deadline is still a different generation.
 	require.NoError(t, repo.SetRateLimited(ctx, account.ID, *observed.RateLimitResetAt))
-	cleared, err = repo.ClearOpenAIRateLimitIfObserved(ctx, account.ID, *observed.RateLimitedAt, *observed.RateLimitResetAt)
+	cleared, err = repo.ClearNativeRateLimitIfObserved(ctx, account.ID, observation)
 	require.NoError(t, err)
 	require.False(t, cleared)
 	require.NotNil(t, cache.accounts[account.ID].RateLimitResetAt)
+	rearmed, err := repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
 
 	// A shorter reset after re-arming must survive too.
 	require.NoError(t, repo.SetRateLimited(ctx, account.ID, time.Now().Add(time.Hour)))
-	cleared, err = repo.ClearOpenAIRateLimitIfObserved(ctx, account.ID, *observed.RateLimitedAt, *observed.RateLimitResetAt)
+	cleared, err = repo.ClearNativeRateLimitIfObserved(ctx, account.ID, nativeRateLimitObservationForTest(rearmed))
 	require.NoError(t, err)
 	require.False(t, cleared)
 	current, err := repo.GetByID(ctx, account.ID)
 	require.NoError(t, err)
+	require.True(t, current.RateLimitedAt.After(*rearmed.RateLimitedAt))
+	require.True(t, current.RateLimitResetAt.Equal(*rearmed.RateLimitResetAt))
 
 	// Quota recovery must preserve independent overload, error, manual disable,
 	// temporary unschedulability and model cooldown state.
@@ -67,14 +72,26 @@ func TestOpenAIQuotaRecoveryRepository(t *testing.T) {
 		SetErrorMessage("unrelated error").SetSchedulable(false).
 		SetExtra(map[string]any{"model_rate_limits": map[string]any{"gpt-test": "keep"}}).Save(ctx)
 	require.NoError(t, err)
-	cleared, err = repo.ClearOpenAIRateLimitIfObserved(ctx, account.ID, *current.RateLimitedAt, *current.RateLimitResetAt)
+	cleared, err = repo.ClearNativeRateLimitIfObserved(ctx, account.ID, nativeRateLimitObservationForTest(current))
+	require.NoError(t, err)
+	require.False(t, cleared)
+	current, err = repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	require.NotNil(t, current.RateLimitResetAt)
+	require.Equal(t, service.StatusError, current.Status)
+	require.False(t, current.Schedulable)
+	require.Equal(t, "unrelated error", current.ErrorMessage)
+	_, err = tx.Client().Account.UpdateOneID(account.ID).SetStatus(service.StatusActive).SetSchedulable(true).Save(ctx)
+	require.NoError(t, err)
+	current, err = repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	cleared, err = repo.ClearNativeRateLimitIfObserved(ctx, account.ID, nativeRateLimitObservationForTest(current))
 	require.NoError(t, err)
 	require.True(t, cleared)
 	current, err = repo.GetByID(ctx, account.ID)
 	require.NoError(t, err)
+	require.Nil(t, current.RateLimitedAt)
 	require.Nil(t, current.RateLimitResetAt)
-	require.Equal(t, service.StatusError, current.Status)
-	require.False(t, current.Schedulable)
 	require.Equal(t, "unrelated error", current.ErrorMessage)
 	require.Equal(t, "unrelated", current.TempUnschedulableReason)
 	require.True(t, current.OverloadUntil.Equal(until))
@@ -88,7 +105,7 @@ func TestOpenAIQuotaRecoveryRepositoryScope(t *testing.T) {
 			ctx := context.Background()
 			tx := testEntTx(t)
 			repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
-			account := mustCreateAccount(t, tx.Client(), &service.Account{Name: "scope", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth})
+			account := mustCreateAccount(t, tx.Client(), &service.Account{Name: "scope", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Credentials: map[string]any{"access_token": "scope-token"}})
 			require.NoError(t, repo.SetRateLimited(ctx, account.ID, time.Now().Add(time.Hour)))
 			observed, err := repo.GetByID(ctx, account.ID)
 			require.NoError(t, err)
@@ -106,7 +123,7 @@ func TestOpenAIQuotaRecoveryRepositoryScope(t *testing.T) {
 			}
 			_, err = update.Save(ctx)
 			require.NoError(t, err)
-			cleared, err := repo.ClearOpenAIRateLimitIfObserved(ctx, account.ID, *observed.RateLimitedAt, *observed.RateLimitResetAt)
+			cleared, err := repo.ClearNativeRateLimitIfObserved(ctx, account.ID, nativeRateLimitObservationForTest(observed))
 			require.NoError(t, err)
 			require.False(t, cleared)
 			var storedReset time.Time

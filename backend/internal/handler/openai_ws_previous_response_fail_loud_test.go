@@ -142,6 +142,8 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyMissFailsLoudlyWithPreviousRes
 	require.Equal(t, "error", gjson.GetBytes(rawEvent, "type").String())
 	require.Equal(t, "invalid_request_error", gjson.GetBytes(rawEvent, "error.type").String())
 	require.Equal(t, "previous_response_not_found", gjson.GetBytes(rawEvent, "error.code").String())
+	require.Equal(t, "before_dispatch", gjson.GetBytes(rawEvent, "phase").String())
+	require.Equal(t, gjson.False, gjson.GetBytes(rawEvent, "request_written").Type)
 
 	readCloseCtx, cancelReadClose := context.WithTimeout(context.Background(), 3*time.Second)
 	_, _, closeReadErr := clientConn.Read(readCloseCtx)

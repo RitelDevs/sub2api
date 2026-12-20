@@ -312,7 +312,7 @@ import { useId as useFieldLabelId } from 'vue'
 const fieldLabelScope = useFieldLabelId()
 
 import AppHeading from '@/components/common/AppHeading.vue'
-import { getDatePresetRange, getGranularityForRange } from '@/utils/dateRange'
+import { getDatePresetRange, getGranularityForRange, getRolling24HourRange as getLast24HoursRangeDates } from '@/utils/dateRange'
 import { useChartTheme } from '@/utils/chartTheme'
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -395,10 +395,6 @@ const rankingLimit = 12
 // Date range
 const granularity = ref<'day' | 'hour'>('hour')
 const selectedPreset = ref<string | null>('last24Hours')
-const getLast24HoursRangeDates = () => {
-  const end = new Date()
-  return { start: new Date(end.getTime() - 86_400_000).toISOString(), end: end.toISOString() }
-}
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)

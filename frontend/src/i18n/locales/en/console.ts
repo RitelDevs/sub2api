@@ -2,6 +2,7 @@ import personal from './personal'
 import overview from './admin/overview'
 import resources from './admin/resources'
 import batchImage from './batchImage'
+import publicTransit from './publicTransit'
 import companySites from './companySites'
 import connections from './connections'
 import consoleInline from './consoleInline'
@@ -27,6 +28,7 @@ import accountTestTiming from './accountTestTiming'
 import openaiAuth from './openaiAuth'
 import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
+import priceCatalog from './priceCatalog'
 import mediaGeneration from './mediaGeneration'
 import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
@@ -92,6 +94,7 @@ export default {
   channelOps,
   upstreamOps,
   channelConfig,
+  priceCatalog,
   mediaGeneration,
   profitOps,
   controlledExperiments,
@@ -250,7 +253,7 @@ export default {
     scope_required: 'Allow at least one permission before activation.', parent_origin_required: 'Embedded apps need at least one allowed parent origin.',
     scopes: { profile: 'Read ID and name', email: 'Read email', 'balance:read': 'Read balance or subscription', 'usage:read': 'Read app spend', 'models:read': 'List models', 'inference:invoke': 'Run models', offline_access: 'Refresh access offline' }
   },
-  ...landing,
+  ...landing, ...publicTransit,
   ...common,
   ...channelMonitorV2,
   ...channelMonitorV3,

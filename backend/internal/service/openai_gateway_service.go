@@ -376,6 +376,7 @@ type OpenAIForwardResult struct {
 	// Local stream-read timeout is not an observed upstream terminal event.
 	// Keep observed partial usage without reporting a successful generation.
 	streamReadIncomplete      bool
+	sessionDelivered          bool
 	antiDistillationRequestID string
 }
 
@@ -552,6 +553,7 @@ var ErrNoAvailableCompactAccounts = errors.New("no available accounts support /r
 
 // OpenAIGatewayService handles OpenAI API gateway operations
 type OpenAIGatewayService struct {
+	ritelSessions           openAIRitelSessions
 	agentMessageRecovery    openAIAgentRecoveryState
 	groupAntiDistillation   *GroupAntiDistillationService
 	smartProtocolHistory    openAISmartProtocolHistory

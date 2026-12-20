@@ -197,17 +197,18 @@ func (r *newAPIAuthorizationRepository) WriteSnapshot(ctx context.Context, a *se
 	if e = matchNewAPIAccountTx(ctx, tx, a); e != nil {
 		return e
 	}
-	updates := map[string]any{service.UpstreamBillingProbeExtraKey: snap}
+	old, e := json.Marshal(a.Extra[service.UpstreamBillingProbeExtraKey])
+	if e != nil {
+		return e
+	}
+	stored, evidence := walletMonitorPriceSnapshot(a, old, snap)
+	updates := map[string]any{service.UpstreamBillingProbeExtraKey: stored}
 	if service.NewAPICostSyncEnabled(a) {
 		if cost, ok := service.NewAPICostToSync(snap, service.NewAPICostScale(a)); ok {
 			updates[service.AccountCostMultiplierExtraKey] = cost
 		}
 	}
 	payload, e := json.Marshal(updates)
-	if e != nil {
-		return e
-	}
-	old, e := json.Marshal(a.Extra[service.UpstreamBillingProbeExtraKey])
 	if e != nil {
 		return e
 	}
@@ -219,10 +220,10 @@ func (r *newAPIAuthorizationRepository) WriteSnapshot(ctx context.Context, a *se
 	if e != nil {
 		return e
 	}
-	if e = recoverUpstreamBalanceInTx(ctx, tx, a, snap); e != nil {
+	if e = applyUpstreamBalanceInTx(ctx, tx, a, evidence); e != nil {
 		return e
 	}
-	result, e := tx.ExecContext(ctx, `UPDATE accounts a SET extra=COALESCE(extra,'{}'::jsonb)||(CASE WHEN extra @> '{"cost_multiplier_auto_sync":false}'::jsonb THEN $1::jsonb-'cost_multiplier' ELSE $1::jsonb END),updated_at=NOW() WHERE a.id=$2 AND COALESCE(extra->'upstream_billing_probe','null'::jsonb)=$3::jsonb AND COALESCE(extra->'upstream_billing_probe_enabled','null'::jsonb)=$4::jsonb AND COALESCE(extra->'new_api_apply_usd_rate','null'::jsonb)=$8::jsonb AND EXISTS(SELECT 1 FROM new_api_account_bindings b WHERE b.account_id=a.id AND b.authorization_id=$5 AND b.upstream_token_id=$6 AND b.account_fingerprint=$7)`, string(payload), a.ID, string(old), string(enabled), b.Profile.ID, b.TokenID, b.Fingerprint, string(expectedUSDRate))
+	result, e := tx.ExecContext(ctx, `UPDATE accounts a SET extra=COALESCE(extra,'{}'::jsonb)||(CASE WHEN extra @> '{"cost_multiplier_auto_sync":false}'::jsonb THEN $1::jsonb-'cost_multiplier' ELSE $1::jsonb END),updated_at=clock_timestamp() WHERE a.id=$2 AND COALESCE(extra->'upstream_billing_probe','null'::jsonb)=$3::jsonb AND COALESCE(extra->'upstream_billing_probe_enabled','null'::jsonb)=$4::jsonb AND COALESCE(extra->'new_api_apply_usd_rate','null'::jsonb)=$8::jsonb AND EXISTS(SELECT 1 FROM new_api_account_bindings b WHERE b.account_id=a.id AND b.authorization_id=$5 AND b.upstream_token_id=$6 AND b.account_fingerprint=$7)`, string(payload), a.ID, string(old), string(enabled), b.Profile.ID, b.TokenID, b.Fingerprint, string(expectedUSDRate))
 	if e != nil {
 		return e
 	}

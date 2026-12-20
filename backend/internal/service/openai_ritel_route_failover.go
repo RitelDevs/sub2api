@@ -121,19 +121,21 @@ func (s *OpenAIGatewayService) canSafelyMoveUnsentOpenAIRoute429(
 	if requireUnpinned && openAISameAccountRetryFromContext(ctx).accountID != 0 {
 		return 0, false
 	}
-	if scope, _ := resolveOpenAIWSExecutionScope(c, body, getAPIKeyIDFromContext(c)); scope != "" {
-		if store := s.getOpenAIWSStateStore(); store != nil {
-			_, turnBound := store.GetSessionTurnState(groupID, scope)
-			_, connectionBound := store.GetSessionConn(groupID, scope)
-			if turnBound || connectionBound {
-				return 0, false
-			}
-		}
-	}
-	if !IsOpenAIRouteRateLimitExceededBody(failure.ResponseBody) {
+	if s.openAIExecutionScopeBound(c, body, groupID) || !IsOpenAIRouteRateLimitExceededBody(failure.ResponseBody) {
 		return 0, false
 	}
 	return groupID, true
+}
+
+func (s *OpenAIGatewayService) openAIExecutionScopeBound(request *gin.Context, body []byte, groupID int64) bool {
+	if scope, _ := resolveOpenAIWSExecutionScope(request, body, getAPIKeyIDFromContext(request)); scope != "" {
+		if store := s.getOpenAIWSStateStore(); store != nil {
+			_, turnBound := store.GetSessionTurnState(groupID, scope)
+			_, connectionBound := store.GetSessionConn(groupID, scope)
+			return turnBound || connectionBound
+		}
+	}
+	return false
 }
 
 func (s *OpenAIGatewayService) isEligibleSameModelOpenAIAPIFallback(

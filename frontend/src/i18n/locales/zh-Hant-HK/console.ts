@@ -26,6 +26,7 @@ import accountPerformance from './accountPerformance'
 import accountTestTiming from './accountTestTiming'
 import openaiAuth from './openaiAuth'
 import upstreamEntities from './upstreamEntities'
+import priceCatalog from './priceCatalog'
 import channelConfig from './channelConfig'
 import mediaGeneration from './mediaGeneration'
 import profitOps from './profitOps'
@@ -47,6 +48,7 @@ import adminAccessKeys from './adminAccessKeys'
 import gelv from './gelv'
 import paymentRetail from './paymentRetail'
 import squarespaceProvider from './squarespaceProvider'
+import publicTransit from './publicTransit'
 import landing from './landing'
 import common from './common'
 import channelMonitorV2 from './channelMonitorV2'
@@ -91,6 +93,7 @@ export default {
   qualityOps,
   channelOps,
   upstreamOps,
+  priceCatalog,
   channelConfig,
   mediaGeneration,
   profitOps,
@@ -209,6 +212,7 @@ export default {
   adminAccessKeys,
   apps: {
     ...personal.apps,
+    adminDescription: '管理 OAuth 應用和用戶授權，查看各應用的調用量與費用。',
     accountChanged: '登入帳戶已變更，請重新開啟應用程式。',
     group_unavailable: '分組無法使用，請確認分組權限或訂閱狀態。',
     model_unavailable: '預設模型無法使用，請聯絡管理員。',
@@ -249,7 +253,7 @@ export default {
     scope_required: '啟用前至少選擇一項權限。', parent_origin_required: '內嵌應用程式必須設定至少一個允許的父來源。',
     scopes: { profile: '讀取用戶識別碼與暱稱', email: '讀取電郵', 'balance:read': '查詢餘額或訂閱', 'usage:read': '查詢應用程式消費', 'models:read': '查看模型', 'inference:invoke': '呼叫模型', offline_access: '離線重新整理授權' }
   },
-  ...landing,
+  ...landing, ...publicTransit,
   ...common,
   ...channelMonitorV2,
   ...channelMonitorV3,

@@ -91,15 +91,8 @@ func (s *OpenAIGatewayService) readOpenAIUpstreamError(resp *http.Response) ([]b
 }
 
 func (s *OpenAIGatewayService) readOpenAIUpstreamErrorWithCompleteness(resp *http.Response) ([]byte, string, bool) {
-	limit := openAIUpstreamErrorBodyReadLimitForConfig(nil)
-	if s != nil {
-		limit = openAIUpstreamErrorBodyReadLimitForConfig(s.cfg)
-	}
-	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	complete := readErr == nil && int64(len(respBody)) <= limit
-	if int64(len(respBody)) > limit {
-		respBody = respBody[:limit]
-	}
+	respBody, complete := s.readUpstreamErrorBodyWithIntegrity(resp)
+	respBody = guardIncompleteWalletBody(resp.StatusCode, respBody, complete)
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
@@ -138,6 +131,9 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 	upstreamMsg string,
 	upstreamModel string,
 ) *UpstreamFailoverError {
+	if account != nil && account.IsOpenAIApiKey() && isIncompleteWallet403(resp.StatusCode, respBody) {
+		return s.newOpenAIHTTPAccountFailoverError(account, resp.StatusCode, resp.Header, respBody, "", false, false)
+	}
 	if IsUpstreamContextRejection(resp.StatusCode, respBody) {
 		return nil
 	}
@@ -198,6 +194,13 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 		shouldDisable,
 		!shouldDisable && account.IsPoolMode() && (account.IsPoolModeRetryableStatus(resp.StatusCode) || isOpenAITransientProcessingError(resp.StatusCode, upstreamMsg, respBody)),
 	).WithGrokForbiddenPolicy(account)
+}
+
+func (s *OpenAIGatewayService) auxiliaryWalletRejection(ctx context.Context, c *gin.Context, account *Account, resp *http.Response, body []byte, message, model string) *UpstreamFailoverError {
+	if account == nil || !account.IsOpenAIApiKey() || !isIncompleteWallet403(resp.StatusCode, body) && !isOpenAIWallet403(account, resp.StatusCode, body) {
+		return nil
+	}
+	return s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, body, message, model)
 }
 
 // openAIChatCompletionsTargetURL 解析账号的（非 Grok）Chat Completions 上游端点。

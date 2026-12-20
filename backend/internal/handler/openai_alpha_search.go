@@ -335,6 +335,10 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			)
 			return
 		}
+		if !failoverErr.ShouldRetryNextAccount() {
+			h.handleAlphaSearchFailoverExhausted(c, failoverErr, false, bridge)
+			return
+		}
 		if failoverErr.RetryableOnSameAccount {
 			retryLimit := account.GetPoolModeRetryCount()
 			if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {

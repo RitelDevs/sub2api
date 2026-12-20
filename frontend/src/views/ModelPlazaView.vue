@@ -1,14 +1,14 @@
 <template>
   <!-- 后台内嵌形态:?embedded=1 且已登录,套完整后台布局 -->
   <AppLayout :show-page-title="false" v-if="isEmbedded">
-    <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" embedded />
+    <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded />
   </AppLayout>
 
   <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
   <div v-else class="min-h-screen bg-gray-50 dark:bg-dark-950">
     <PlazaNavBar />
     <main class="open-page mx-auto max-w-[1600px] px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
-      <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" />
+      <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" />
     </main>
   </div>
 </template>
@@ -31,6 +31,7 @@ const authStore = useAuthStore()
 const isEmbedded = computed(() => route.query.embedded === '1' && authStore.isAuthenticated)
 
 const data = ref<ModelPlazaResponse | null>(null)
+const mode = computed(() => (data.value?.mode ?? appStore.cachedPublicSettings?.model_plaza_mode) === 'v2' ? 'v2' : 'v1')
 const loading = ref(true)
 const loadFailed = ref(false)
 

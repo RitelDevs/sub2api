@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 )
 
 const (
@@ -32,16 +34,19 @@ const (
 // balance with it. Status reuses the probe status values and is tracked apart
 // from the rate status because either endpoint can be missing on its own.
 type UpstreamBalanceSnapshot struct {
-	Status        string         `json:"status"`
-	Data          map[string]any `json:"data,omitempty"`
-	ReceivedAt    *time.Time     `json:"received_at,omitempty"`
-	FreshUntil    *time.Time     `json:"fresh_until,omitempty"`
-	LastAttemptAt time.Time      `json:"last_attempt_at"`
-	HTTPStatus    int            `json:"http_status,omitempty"`
-	LastError     string         `json:"last_error,omitempty"`
+	Status           string         `json:"status"`
+	Data             map[string]any `json:"data,omitempty"`
+	ReceivedAt       *time.Time     `json:"received_at,omitempty"`
+	FreshUntil       *time.Time     `json:"fresh_until,omitempty"`
+	LastAttemptAt    time.Time      `json:"last_attempt_at"`
+	MonitorAttemptAt *time.Time     `json:"monitor_attempt_at,omitempty"`
+	HTTPStatus       int            `json:"http_status,omitempty"`
+	LastError        string         `json:"last_error,omitempty"`
 }
 
 type upstreamUsageBalanceResponse struct {
+	Error        json.RawMessage                   `json:"error"`
+	Success      *bool                             `json:"success"`
 	Mode         *string                           `json:"mode"`
 	IsValid      *bool                             `json:"isValid"`
 	Status       *string                           `json:"status"`
@@ -172,14 +177,32 @@ func upstreamBalanceSnapshotFromResult(
 //   - quota_limited: remaining is the key's own quota headroom, and rate
 //     limits may add 5h/1d/7d windows.
 func parseUpstreamBalanceResponse(body []byte) (map[string]any, error) {
+	if !apicompat.HasUniqueJSONMembers(body) {
+		return nil, fmt.Errorf("invalid or ambiguous usage response")
+	}
 	var response upstreamUsageBalanceResponse
 	if err := json.Unmarshal(body, &response); err != nil {
 		return nil, err
 	}
 	// isValid is part of the usage contract in every mode. Requiring it keeps an
 	// arbitrary JSON object from a non-Sub2API upstream from reading as a balance.
-	if response.IsValid == nil {
+	if response.IsValid == nil || (response.Success != nil && !*response.Success) ||
+		(response.Error != nil && string(response.Error) != "null") {
 		return nil, fmt.Errorf("unexpected usage response schema")
+	}
+	if *response.IsValid {
+		if response.Mode != nil && *response.Mode != "unrestricted" && *response.Mode != "quota_limited" {
+			return nil, fmt.Errorf("unsupported usage balance mode")
+		}
+		if _, ok := upstreamBalanceToken(response.Status); response.Status != nil && !ok {
+			return nil, fmt.Errorf("invalid usage key status")
+		}
+		if response.Subscription != nil && (response.Balance != nil || response.Quota != nil || response.ExpiresAt != nil) {
+			return nil, fmt.Errorf("conflicting usage balance sources")
+		}
+		if response.Quota != nil && response.Quota.Remaining != nil && response.Remaining != nil && *response.Quota.Remaining != *response.Remaining {
+			return nil, fmt.Errorf("conflicting usage quota remaining")
+		}
 	}
 	data := map[string]any{"is_valid": *response.IsValid}
 	if response.Mode != nil && (*response.Mode == "unrestricted" || *response.Mode == "quota_limited") {
@@ -267,12 +290,14 @@ func parseUpstreamBalanceResponse(body []byte) (map[string]any, error) {
 
 	// quota_limited reports the key's expiry at the top level; a subscription
 	// reports its own expiry. The two never appear in the same response.
-	if expiresAt, ok := normalizeUpstreamBalanceTime(response.ExpiresAt); ok {
+	expiry := response.ExpiresAt
+	if expiry == nil && response.Subscription != nil {
+		expiry = response.Subscription.ExpiresAt
+	}
+	if expiresAt, ok := normalizeUpstreamBalanceTime(expiry); ok {
 		data["expires_at"] = expiresAt
-	} else if response.Subscription != nil {
-		if expiresAt, ok := normalizeUpstreamBalanceTime(response.Subscription.ExpiresAt); ok {
-			data["expires_at"] = expiresAt
-		}
+	} else if expiry != nil && *response.IsValid {
+		return nil, fmt.Errorf("invalid usage expiry")
 	}
 	return data, nil
 }

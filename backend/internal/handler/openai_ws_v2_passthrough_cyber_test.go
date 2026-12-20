@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -64,6 +65,10 @@ func newOpenAIWSPassthroughHandlerHarnessWithAudit(t *testing.T, upstreamURL str
 }
 
 func newOpenAIWSPassthroughHandlerHarnessWithAuth(t *testing.T, upstreamURL string, clientHeaders http.Header, extraSettings map[string]string, gatewayCache service.GatewayCache, configureKey func(*service.APIKey), configureHandler func(*OpenAIGatewayHandler), authSetup func(*service.APIKey, *config.Config) *service.APIKeyService, configure ...func(*service.Account, *config.Config, *service.HTTPUpstream, *service.AccountRepository)) *openAIWSPassthroughHandlerHarness {
+	return newOpenAIWSPassthroughHandlerHarnessWithBudget(t, upstreamURL, clientHeaders, extraSettings, gatewayCache, configureKey, configureHandler, authSetup, nil, configure...)
+}
+
+func newOpenAIWSPassthroughHandlerHarnessWithBudget(t *testing.T, upstreamURL string, clientHeaders http.Header, extraSettings map[string]string, gatewayCache service.GatewayCache, configureKey func(*service.APIKey), configureHandler func(*OpenAIGatewayHandler), authSetup func(*service.APIKey, *config.Config) *service.APIKeyService, budget *pkghttputil.BodyMemoryBudget, configure ...func(*service.Account, *config.Config, *service.HTTPUpstream, *service.AccountRepository)) *openAIWSPassthroughHandlerHarness {
 	t.Helper()
 	if gatewayCache == nil {
 		gatewayCache = testutil.NewRedisGatewayCache(t)
@@ -170,6 +175,9 @@ func newOpenAIWSPassthroughHandlerHarnessWithAuth(t *testing.T, upstreamURL stri
 	requestCore, requestLogs := observer.New(zap.WarnLevel)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
+		ctx, release := pkghttputil.WithRequestBodyMemoryBudget(c.Request.Context(), budget)
+		defer release()
+		c.Request = c.Request.WithContext(ctx)
 		// Observe the real handler error boundary without replacing its logger
 		// or changing the client-visible close frame.
 		base := logger.FromContext(c.Request.Context())

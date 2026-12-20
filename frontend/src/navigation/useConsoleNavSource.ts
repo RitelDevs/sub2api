@@ -189,6 +189,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
         expandOnly: true,
         children: [
           { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
+          { path: '/admin/price-catalog', label: t('priceCatalog.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.globalPriceCatalog },
           { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
         ],
       },
@@ -212,7 +213,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
         { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, featureFlag: () => authStore.isAdmin },
       ] },
       { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
-      { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
+      { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon, noticeId: NEW_FEATURE_NOTICES.announcementHeader },
       { path: '/admin/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketInboxIcon, featureFlag: flagSupportTickets, badge: () => supportTicketStore.adminPending },
       { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
       {

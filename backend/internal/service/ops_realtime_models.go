@@ -79,10 +79,11 @@ type AccountAvailability struct {
 
 	Status string `json:"status"`
 
-	IsAvailable   bool `json:"is_available"`
-	IsRateLimited bool `json:"is_rate_limited"`
-	IsOverloaded  bool `json:"is_overloaded"`
-	HasError      bool `json:"has_error"`
+	IsAvailable     bool `json:"is_available"`
+	IsRateLimited   bool `json:"is_rate_limited"`
+	IsOverloaded    bool `json:"is_overloaded"`
+	HasError        bool `json:"has_error"`
+	WalletExhausted bool `json:"-"`
 
 	RateLimitResetAt       *time.Time `json:"rate_limit_reset_at"`
 	RateLimitRemainingSec  *int64     `json:"rate_limit_remaining_sec"`

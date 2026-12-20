@@ -23,6 +23,7 @@
             <span class="input-label">{{ t('admin.dashboard.timeRange') }}</span>
             <DateRangePicker data-field-role="filter" :aria-label="t('admin.dashboard.timeRange')"
               enable-time
+              rolling24-hours
               :preset="selectedPreset"
               :start-date="startDate"
               :end-date="endDate"
@@ -243,7 +244,7 @@ import { useId as useFieldLabelId } from 'vue'
 const fieldLabelScope = useFieldLabelId()
 
 import AppHeading from '@/components/common/AppHeading.vue'
-import { getLast24HourRange as getLast24HoursRangeDates, getDatePresetRange, getGranularityForRange, parseDateBoundary } from '@/utils/dateRange'
+import { getRolling24HourRange as getLast24HoursRangeDates, getDatePresetRange as calendarRange, getGranularityForRange, parseDateBoundary } from '@/utils/dateRange'
 import { browserTimezone } from '@/utils/consoleDisplay'
 import { useConsoleResume, type ConsoleResume } from '@/composables/useConsoleResume'
 import { useUsageSections } from '@/composables/useUsageSections'
@@ -395,6 +396,7 @@ const errorStatusOptions = computed<SelectOption[]>(() => [
 
 const selectedPreset = ref<string | null>('last24Hours')
 const viewerTimezone = ref(browserTimezone())
+const getDatePresetRange = (preset: string) => preset === 'last24Hours' ? getLast24HoursRangeDates() : calendarRange(preset)
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
@@ -556,7 +558,7 @@ watch(logsError, error => { if (error && displayUsageLogs.value.length) appStore
 const loadStats = (force = false) => {
   // Historical reads share the initiating HTTP request across tabs. Pin live
   // reads to bypass even when the minute boundary passes during transit.
-  const live = force || parseDateBoundary(endDate.value, true).getTime() > Date.now()
+  const live = force || selectedPreset.value === 'last24Hours' || parseDateBoundary(endDate.value, true).getTime() > Date.now()
   const params = normalizedFilters.value
   return loadSection('stats', signal => live
     ? usageAPI.getStats({ ...params, nocache: 1 }, undefined, { signal })
@@ -695,6 +697,8 @@ function refreshData(source: 'manual' | ConsoleResume) {
   const range = selectedPreset.value ? getDatePresetRange(selectedPreset.value) : null
   const timezone = browserTimezone()
   const zoneChanged = timezone !== viewerTimezone.value
+  if (source === 'resume' && !zoneChanged && selectedPreset.value === 'last24Hours' && range &&
+      Math.floor(Date.parse(range.end) / 60000) === Math.floor(Date.parse(endDate.value) / 60000)) return
   const rangeChanged = range && (range.start !== startDate.value || range.end !== endDate.value)
   if (!rangeChanged && !zoneChanged) {
     if (source === 'resume') return
@@ -926,7 +930,7 @@ const exportToCSV = async () => {
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `usage_${exportParams.start_date}_to_${exportParams.end_date}.csv`
+    link.download = `usage_${exportParams.start_date?.replace(/:/g, '-')}_to_${exportParams.end_date?.replace(/:/g, '-')}.csv`
     link.click()
     window.URL.revokeObjectURL(url)
     appStore.showSuccess(t('usage.exportSuccess'))

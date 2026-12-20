@@ -48,14 +48,26 @@ func WithRequestBodyProcessing(ctx context.Context, body []byte, copies int64) (
 	if ctx.Value(bodyMemoryReservationKey{}) == nil {
 		return ctx, func() {}, nil
 	}
+	return withProcessingAmount(ctx, RequestBodyProcessingEstimate(body, copies), 0)
+}
+
+func WithOpenAIHTTPProcessing(ctx context.Context, body []byte, chat bool) (context.Context, func(), error) {
+	if ctx.Value(bodyMemoryReservationKey{}) == nil {
+		return ctx, func() {}, nil
+	}
+	estimate, spare := openAIHTTPBodyCost(body, chat)
+	return withProcessingAmount(ctx, estimate, spare)
+}
+
+func withProcessingAmount(ctx context.Context, estimate, spare int64) (context.Context, func(), error) {
 	if _, ok := ctx.Value(processingMemoryKey{}).(*processingMemory); ok {
-		return ctx, func() {}, EnsureRequestBodyProcessingMemory(ctx, RequestBodyProcessingEstimate(body, copies))
+		return ctx, func() {}, ensureProcessingKeeping(ctx, estimate, spare)
 	}
 	scope, release := WithRequestBodyMemoryScope(ctx)
 	m := &processingMemory{ctx: scope}
 	ctx = context.WithValue(scope, processingMemoryKey{}, m)
 	releaseOwned := func() { m.mu.Lock(); defer m.mu.Unlock(); m.closed = true; release() }
-	if err := EnsureRequestBodyProcessingMemory(ctx, RequestBodyProcessingEstimate(body, copies)); err != nil {
+	if err := ensureProcessingKeeping(ctx, estimate, spare); err != nil {
 		release()
 		return ctx, func() {}, err
 	}
@@ -66,6 +78,10 @@ func WithRequestBodyProcessing(ctx context.Context, body []byte, copies int64) (
 // transformation. Keep its high-water reservation until its owner returns:
 // old payloads can still be referenced by retry, audit or WS history state.
 func EnsureRequestBodyProcessingMemory(ctx context.Context, bytes int64) error {
+	return ensureProcessingKeeping(ctx, bytes, 0)
+}
+
+func ensureProcessingKeeping(ctx context.Context, bytes, spare int64) error {
 	m, _ := ctx.Value(processingMemoryKey{}).(*processingMemory)
 	if m == nil {
 		return nil
@@ -78,7 +94,7 @@ func EnsureRequestBodyProcessingMemory(ctx context.Context, bytes int64) error {
 	if bytes <= m.reserved {
 		return nil
 	}
-	if err := ReserveRequestBodyMemory(m.ctx, bytes-m.reserved); err != nil {
+	if err := reserveBodyMemoryKeeping(m.ctx, bytes-m.reserved, spare); err != nil {
 		return err
 	}
 	m.reserved = bytes

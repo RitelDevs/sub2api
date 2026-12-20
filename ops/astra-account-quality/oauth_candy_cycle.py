@@ -89,18 +89,22 @@ def response_quota_headers(raw, fallback_at):
     """Keep only the final response's quota headers, never cookies or proxy headers."""
     selected = {}
     response_date = None
+    ambiguous = False
     for line in raw.splitlines():
         if line.startswith('HTTP/'):
             selected = {}
             response_date = None
+            ambiguous = False
         elif ':' in line:
             name, value = line.split(':', 1)
             name = name.strip().lower()
             if name in QUOTA_HEADERS:
+                ambiguous |= name in selected
                 selected[name] = value.strip()
             elif name == 'date':
+                ambiguous |= response_date is not None
                 response_date = value.strip()
-    if not selected:
+    if not selected or ambiguous:
         return {}
     observed = fallback_at
     if response_date:
@@ -135,6 +139,7 @@ def inventory():
     # mutate account scheduling or classification. No raw inventory is logged.
     query = """
 SELECT json_build_object('id',a.id,'type',a.type,'platform',a.platform,
+       'parent_account_id',a.parent_account_id,
        'credentials',a.credentials,'extra',a.extra,'proxy',row_to_json(p),
        'status',a.status,'schedulable',a.schedulable,'proxy_id',a.proxy_id,
        'concurrency',a.concurrency,'load_factor',a.load_factor,'priority',a.priority,
@@ -167,7 +172,8 @@ def uses_audio_probe(model, expected_answer):
 
 def sample_class(sample, requested_model, expected_answer):
     if uses_audio_probe(requested_model, expected_answer):
-        if sample.get('audio_unsupported') and sample.get('response_model') in (None, requested_model):
+        if (sample.get('audio_unsupported') and sample.get('response_model') in (None, requested_model)
+                and sample.get('curl_exit') == 0 and sample.get('http_status') in ('200', '400')):
             return 'degraded'
         if (sample.get('completed') is True and sample.get('http_status') == '200'
                 and sample.get('curl_exit') == 0 and not sample.get('error')
@@ -241,6 +247,10 @@ def parse_response(payload, http_status, curl_exit, model, expected_answer):
             parts.append(str(event.get('delta') or ''))
         elif kind == 'response.completed':
             final = event.get('response') or {}
+            if audio_probe and (not isinstance(final, dict) or completed or final.get('error')
+                                or final.get('status') != 'completed'):
+                error = {'code': 'invalid_audio_completion'}
+                continue
             completed = final.get('status', 'completed') == 'completed'
             response_model = final.get('model')
             # Prefer the completed response's authoritative text if provided.
@@ -269,7 +279,7 @@ def parse_response(payload, http_status, curl_exit, model, expected_answer):
     return result
 
 
-def probe(account, model, reasoning, expected_answer):
+def probe(account, model, reasoning, expected_answer, *, timeout_seconds=100):
     started = time.monotonic()
     result = {'id': account['id'], 'model': model, 'protocol': 'native_codex_responses',
               'at': utcnow(), 'class': 'inconclusive', 'completed': False}
@@ -291,7 +301,7 @@ def probe(account, model, reasoning, expected_answer):
     # Secrets travel on curl stdin, not argv; redirects and automatic retries
     # are intentionally disabled. This direct URL cannot invoke Sub2API BPS.
     config = ['url = "https://chatgpt.com/backend-api/codex/responses"',
-              'request = "POST"', 'max-time = 100', 'silent', 'show-error',
+              'request = "POST"', f'max-time = {timeout_seconds}', 'silent', 'show-error',
               'header = "Content-Type: application/json"',
               'header = ' + json.dumps('Authorization: Bearer ' + token),
               # curl config does not interpret JSON Unicode escapes.
@@ -307,9 +317,9 @@ def probe(account, model, reasoning, expected_answer):
     try:
         with tempfile.TemporaryDirectory(prefix='candy-headers-') as folder:
             header_path = Path(folder) / 'response.headers'
-            response = subprocess.run(['curl', '--config', '-', '--dump-header', str(header_path),
+            response = subprocess.run(['curl', '-q', '--config', '-', '--dump-header', str(header_path),
                 '--write-out', '\n__HTTP_STATUS__:%{http_code}'],
-                input='\n'.join(config), capture_output=True, encoding='utf-8', timeout=110, check=False)
+                input='\n'.join(config), capture_output=True, encoding='utf-8', timeout=timeout_seconds + 10, check=False)
             if header_path.exists():
                 result.update(response_quota_headers(header_path.read_text(errors='replace'), result['at']))
         payload, marker, status = response.stdout.rpartition('\n__HTTP_STATUS__:')
@@ -557,9 +567,14 @@ def recovery_snapshot(account):
         parsed = timestamp(fields[key])
         if parsed is not None:
             fields[key] = parsed.astimezone(timezone.utc).isoformat(timespec='microseconds')
+    token = identity['access_token']
+    account_id = identity['chatgpt_account_id']
     return {'version': 1, **fields,
             'credential_sha256': hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest(),
-            'access_token_sha256': hashlib.sha256(str(credentials.get('access_token') or '').encode()).hexdigest()}
+            'access_token_sha256': hashlib.sha256(token.encode()).hexdigest()
+                if isinstance(token, str) and token.strip() else None,
+            'chatgpt_account_id_sha256': hashlib.sha256((account_id or '').encode()).hexdigest()
+                if account_id is None or isinstance(account_id, str) else None}
 
 
 def recovery_matches(account, baseline):
@@ -569,7 +584,27 @@ def recovery_matches(account, baseline):
     keys = set(baseline)
     if not (account.get('credentials') or {}).get('access_token'):
         keys -= {'credential_sha256', 'access_token_sha256'}
+    if 'chatgpt_account_id' not in (account.get('credentials') or {}):
+        keys.discard('chatgpt_account_id_sha256')
     return all(actual.get(key) == baseline[key] for key in keys)
+
+
+def audio_quality_verified(account, result):
+    extra = account.get('extra') or {}
+    record = extra.get('quality_candy') or {}
+    baseline = result['baseline_recovery']
+    return (isinstance(record, dict) and record.get('state') == result.get('state') == 'healthy'
+            and record.get('algorithm') == ASTRA_AUDIO_ALGORITHM
+            and record.get('prompt_sha256') == ASTRA_AUDIO_PROMPT_SHA256
+            and record.get('expected_answer') == result.get('expected_answer') == ASTRA_AUDIO_ANSWER
+            and record.get('model') == result['model'] == ASTRA_AUDIO_MODEL
+            and record.get('reasoning_effort') == result.get('reasoning_effort') == ASTRA_AUDIO_EFFORT
+            and timestamp(record.get('latest_probe_at')) == timestamp(result['checked_at'])
+            and record.get('latest_probe_credential_sha256') == baseline['credential_sha256']
+            and 'latest_probe_proxy_id' in record and record['latest_probe_proxy_id'] == baseline['proxy_id']
+            and not extra.get('openai_gateway_borrow_quality_pending')
+            and not extra.get('openai_gateway_borrow_models') and not extra.get('openai_excel_bps')
+            and extra.get('quality_group_isolation') is None)
 
 
 def recover_one(result, key, backup_dir):
@@ -577,7 +612,8 @@ def recover_one(result, key, backup_dir):
     account_id = result['id']
     skipped = lambda reason: {'id': account_id, 'recovered': False, 'skipped': reason}
     baseline = result.get('baseline_recovery')
-    if not isinstance(baseline, dict) or baseline.get('version') != 1:
+    if (not isinstance(baseline, dict) or baseline.get('version') != 1 or 'proxy_id' not in baseline
+            or not baseline.get('access_token_sha256') or not baseline.get('chatgpt_account_id_sha256')):
         return skipped('no_recovery_baseline')
     if baseline.get('status') != 'active' or baseline.get('schedulable') is not True:
         return skipped('paused_or_inactive_before_probe')
@@ -594,16 +630,20 @@ def recover_one(result, key, backup_dir):
     checked = timestamp(result.get('checked_at'))
     started = timestamp(result.get('probe_started_at'))
     if (checked is None or started is None or started > checked
-            or not 0 <= (now - checked).total_seconds() <= RECOVERY_MAX_AGE_SECONDS):
+            or not 0 <= (now - checked).total_seconds() <= RECOVERY_MAX_AGE_SECONDS
+            or (result.get('limited_audio') and (now - started).total_seconds() > RECOVERY_MAX_AGE_SECONDS)):
         return skipped('stale_or_invalid_recovery_evidence')
     limited = timestamp(baseline.get('rate_limited_at'))
     if limited is None or limited > started:
         return skipped('cooldown_not_proven_before_probe')
     current = legacy.admin('GET', f'/admin/accounts/{account_id}', key)
-    if current.get('platform') != 'openai' or current.get('type') != 'oauth':
+    if (current.get('id') != account_id or current.get('platform') != 'openai'
+            or current.get('type') != 'oauth' or current.get('parent_account_id') is not None):
         return skipped('not_openai_oauth')
     if not recovery_matches(current, baseline):
         return skipped('concurrent_gate_or_identity_change')
+    if result.get('limited_audio') and not audio_quality_verified(current, result):
+        return skipped('audio_quality_not_verified')
     if current.get('status') != 'active' or current.get('schedulable') is not True:
         return skipped('paused_or_inactive_now')
     # A native probe proves nothing about independently imposed restrictions.
@@ -613,13 +653,17 @@ def recover_one(result, key, backup_dir):
             return skipped('other_restriction_present')
     legacy.save_private(backup_dir / f'account-{account_id}.recovery-before.json', current)
     fresh = legacy.admin('GET', f'/admin/accounts/{account_id}', key)
-    if not recovery_matches(fresh, baseline):
+    if (fresh.get('id') != account_id or fresh.get('platform') != 'openai' or fresh.get('type') != 'oauth'
+            or fresh.get('parent_account_id') is not None or not recovery_matches(fresh, baseline)):
         return skipped('concurrent_gate_or_identity_change')
+    if result.get('limited_audio') and not audio_quality_verified(fresh, result):
+        return skipped('audio_quality_not_verified')
     outcome = legacy.admin('POST', f'/admin/accounts/{account_id}/clear-native-rate-limit', key,
         {'observed_rate_limited_at': baseline['rate_limited_at'],
          'observed_rate_limit_reset_at': baseline['rate_limit_reset_at'],
          'observed_proxy_id': baseline['proxy_id'],
-         'observed_access_token_sha256': baseline['access_token_sha256']})
+         'observed_access_token_sha256': baseline['access_token_sha256'],
+         'observed_chatgpt_account_id_sha256': baseline['chatgpt_account_id_sha256']})
     if outcome.get('id') != account_id:
         raise RuntimeError(f'account {account_id} unexpected recovery response identity')
     if outcome.get('cleared') is not True:

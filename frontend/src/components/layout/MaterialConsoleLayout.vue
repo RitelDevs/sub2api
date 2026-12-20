@@ -94,7 +94,7 @@ const routeLookupIcons: Record<string, ConsoleDestination['icon']> = {
 }
 const lookup = computed<ConsoleDestination[]>(() => {
   if (props.direction !== 'prism') return destinations.value
-  const entries = buildFeatureSearchEntries(withSettingsSearch(searchItems.value, t, locale.value))
+  const entries = buildFeatureSearchEntries(withSettingsSearch(searchItems.value, t, locale.value, app.cachedPublicSettings?.model_plaza_mode))
   const icons = new Map<string, ConsoleDestination['icon']>()
   for (const section of sections.value) {
     const icon = consoleSectionIcon(section.key)

@@ -28,6 +28,10 @@ if 'candy' not in globals():
 SOURCE_POOL_LIMIT = 12
 PENDING_RETRY_SECONDS = 300
 PENDING_MAX_RETRY_SECONDS = 7 * 24 * 3600
+LIMITED_FAST_SECONDS = 10 * 60
+LIMITED_SLOW_SECONDS = 30 * 60
+LIMITED_QUOTA_FRESHNESS = timedelta(hours=2)
+QUALITY_TICK_SECONDS = 3 * 60
 
 QUALITY_MODE = 'astra_controls_sol_v2'
 DETECTION_MODELS = ('gpt-6-astra',)
@@ -175,7 +179,160 @@ def exhausted_quota(sample):
     return False
 
 
-def probe_skip_reason(account):
+def quota_identity_matches(account):
+    credentials, extra = account['credentials'], account.get('extra') or {}
+    for names in (('email', 'email_address'), ('chatgpt_account_id', 'account_id'),
+                  ('workspace_id', 'chatgpt_workspace_id', 'organization_id', 'org_id')):
+        values = {str(source[name]).strip().casefold() for source in (credentials, extra)
+                  for name in names if source.get(name)}
+        if len(values) > 1:
+            return False
+    return True
+
+
+def limited_probe_interval(account, now, receipt=None):
+    extra = account.get('extra') or {}
+    limited = candy.timestamp(account.get('rate_limited_at'))
+    reset = candy.timestamp(account.get('rate_limit_reset_at'))
+    observed = candy.timestamp(extra.get('codex_usage_updated_at'))
+    if (not limited or not reset or reset <= now or not observed
+            or not limited <= observed <= now or now - observed >= LIMITED_QUOTA_FRESHNESS
+            or not quota_identity_matches(account)):
+        return LIMITED_FAST_SECONDS
+    invalid_key = 'codex_7d_permanent_disable_invalid_at'
+    if invalid_key in extra:
+        invalid = candy.timestamp(extra[invalid_key])
+        if not invalid or invalid >= observed:
+            return LIMITED_FAST_SECONDS
+    if isinstance(receipt, dict) and receipt.get('codex_usage_updated_at') == extra['codex_usage_updated_at']:
+        if any(extra.get(key) != value for key, value in receipt.items()):
+            return LIMITED_FAST_SECONDS
+        packet = receipt
+    else:
+        versions = extra.get('codex_usage_field_versions')
+        stamp = str(extra.get('codex_usage_observed_at_ns', ''))
+        if (not isinstance(versions, dict) or not re.fullmatch(r'[1-9][0-9]{0,18}', stamp)
+                or int(stamp) // 1000 != int(observed.timestamp()) * 1000000 + observed.microsecond):
+            return LIMITED_FAST_SECONDS
+        packet = {key: value for key, value in extra.items() if str(versions.get(key)) == stamp}
+    exhausted = False
+    for window, minutes in (('5h', 300), ('7d', 10080)):
+        prefix = f'codex_{window}_'
+        if packet.get(prefix + 'used_percent') != 100:
+            continue
+        if packet.get(prefix + 'window_minutes') != minutes:
+            return LIMITED_FAST_SECONDS
+        relative_key, absolute_key = prefix + 'reset_after_seconds', prefix + 'reset_at'
+        if any(key in extra and key not in packet for key in (relative_key, absolute_key)):
+            return LIMITED_FAST_SECONDS
+        deadline = candy.timestamp(packet.get(absolute_key))
+        if absolute_key in packet and not deadline:
+            return LIMITED_FAST_SECONDS
+        if relative_key in packet:
+            seconds = packet[relative_key]
+            if type(seconds) is not int or not 0 < seconds <= minutes * 60:
+                return LIMITED_FAST_SECONDS
+            relative = observed + timedelta(seconds=seconds)
+            if deadline and deadline != relative and deadline != relative.replace(microsecond=0):
+                return LIMITED_FAST_SECONDS
+            deadline = deadline or relative
+        if not deadline or not now < deadline <= observed + timedelta(minutes=minutes):
+            return LIMITED_FAST_SECONDS
+        matching = [source for source in ('codex_primary_', 'codex_secondary_')
+                    if packet.get(source + 'window_minutes') == minutes]
+        if len(matching) > 1 or any(packet.get(source + 'used_percent') != 100 or
+                packet.get(source + 'reset_after_seconds') != packet.get(relative_key) for source in matching):
+            return LIMITED_FAST_SECONDS
+        if window == '7d' and 'codex_7d_permanent_disable_evidence' in packet:
+            proof = packet['codex_7d_permanent_disable_evidence']
+            if (not isinstance(proof, dict) or candy.timestamp(proof.get('observed_at')) != observed
+                    or proof.get('used_percent') != 100 or proof.get('window_minutes') != minutes
+                    or proof.get('reset_after_seconds') != packet.get(relative_key)):
+                return LIMITED_FAST_SECONDS
+        exhausted = True
+    return LIMITED_SLOW_SECONDS if exhausted else LIMITED_FAST_SECONDS
+
+
+def limited_probe_plan(account, directory, now):
+    path = directory / f"{account['id']}.json"
+    previous = None
+    if path.exists():
+        previous = json.loads(path.read_text())
+        if not isinstance(previous, dict) or previous.get('version') != 1:
+            raise ValueError('invalid limited probe state')
+    baseline = candy.recovery_snapshot(account)
+    binding = {key: baseline[key] for key in ('credential_sha256', 'proxy_id', 'rate_limited_at', 'rate_limit_reset_at')}
+    receipt = None
+    target, missed = now, 0
+    if previous is not None:
+        target = candy.timestamp(previous.get('target_at'))
+        attempted = candy.timestamp(previous.get('attempted_at'))
+        if not target or not attempted or not target <= attempted <= now:
+            raise ValueError('invalid limited probe clock')
+        if previous.get('binding') == binding:
+            receipt = previous.get('quota')
+    interval = limited_probe_interval(account, now, receipt)
+    if previous is None:
+        limited = candy.timestamp(account.get('rate_limited_at'))
+        if not limited or now - limited < timedelta(seconds=interval):
+            return None
+        target = now - (now - limited) % timedelta(seconds=interval)
+    else:
+        slots = (now - target) // timedelta(seconds=interval)
+        if slots < 1 or (now - attempted).total_seconds() < interval - QUALITY_TICK_SECONDS:
+            return None
+        target += timedelta(seconds=slots * interval)
+        missed = slots - 1
+    return {'version': 1, 'target_at': target.isoformat(), 'interval_seconds': interval,
+            'missed_slots': missed, 'binding': binding}
+
+
+def reserve_limited_probe(account, directory, plan, now):
+    lag = (now - candy.timestamp(plan['target_at'])).total_seconds()
+    if lag < 0:
+        raise ValueError('invalid limited probe clock')
+    record = {**plan, 'attempted_at': now.isoformat(), 'lag_seconds': lag}
+    directory.mkdir(mode=0o700, exist_ok=True)
+    candy.legacy.save_private(directory / f"{account['id']}.json", record)
+    return record
+
+
+def limited_probe_blocker(account, now):
+    extra = account.get('extra') or {}
+    credentials = account.get('credentials') or {}
+    if (type(account.get('id')) is not int or account['id'] <= 0
+            or account.get('platform') != 'openai' or account.get('type') != 'oauth'
+            or account.get('parent_account_id') is not None or account.get('status') != 'active'
+            or str(credentials.get('auth_mode', '')).strip().lower() == 'agentidentity'
+            or account.get('schedulable') is not True or extra.get('openai_excel_bps') is True
+            or extra.get('openai_gateway_borrow_quality_pending') is True):
+        return 'ineligible_limited_account'
+    limited = candy.timestamp(account.get('rate_limited_at'))
+    baseline = candy.recovery_snapshot(account)
+    if (not limited or limited > now or not candy.timestamp(account.get('rate_limit_reset_at'))
+            or not baseline['access_token_sha256'] or not baseline['chatgpt_account_id_sha256']
+            or 'proxy_id' not in account or (account.get('proxy') or {}).get('id') != account['proxy_id']):
+        return 'invalid_limited_identity_or_time'
+    limits = extra.get('model_rate_limits') or {}
+    if not isinstance(limits, dict):
+        return 'invalid_model_limits'
+    for model in (candy.ASTRA_AUDIO_MODEL, *DETECTION_MODELS):
+        if model in limits:
+            entry = limits[model]
+            until = candy.timestamp(entry.get('rate_limit_reset_at')) if isinstance(entry, dict) else None
+            if not until or until > now:
+                return 'active_model_rate_limit'
+    return None
+
+
+def limited_gate_unchanged(account, current, baseline):
+    return (isinstance(current, dict) and current.get('id') == account['id'] and current.get('platform') == 'openai'
+            and current.get('type') == 'oauth' and current.get('parent_account_id') is None
+            and candy.recovery_matches(current, baseline) and owned_policy(current) == owned_policy(account)
+            and (current.get('extra') or {}).get('model_rate_limits') == (account.get('extra') or {}).get('model_rate_limits'))
+
+
+def probe_skip_reason(account, *, limited_audio=False):
     extra = account.get('extra') or {}
     if (extra.get('openai_gateway_borrow_quality_pending') is True
             and extra.get('openai_gateway_borrow_initial_ready') is not True):
@@ -184,7 +341,11 @@ def probe_skip_reason(account):
         return 'paused_or_inactive'
     now = datetime.now(timezone.utc)
     for field in ('rate_limit_reset_at', 'overload_until', 'temp_unschedulable_until'):
+        if field == 'rate_limit_reset_at' and limited_audio:
+            continue
         until = candy.timestamp(account.get(field))
+        if limited_audio and account.get(field) is not None and not until:
+            return 'active_' + field
         if until and until > now:
             # A bounded near-expiry sample can still establish the existing safe native recovery proof.
             if field == 'rate_limit_reset_at' and (until - now).total_seconds() <= 120:
@@ -194,7 +355,7 @@ def probe_skip_reason(account):
 
 
 def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
-                 probe_fn=None, on_sample=None, skip_reason=None):
+                 probe_fn=None, on_sample=None, skip_reason=None, limited_dir=None, limited_key=None):
     prior = sampling_classification(account, model, reasoning, expected_answer)
     valid_prior = prior is not None
     previous = prior['state'] if valid_prior else None
@@ -204,19 +365,48 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
         'probe_started_at': candy.utcnow(), 'samples': [], 'run_id': run_id, 'model': model,
         'reasoning_effort': reasoning, 'expected_answer': expected_answer,
         'sampling_mode': 'initial' if initial else 'bootstrap' if bootstrap else 'periodic'}
-    skip_reason = skip_reason or probe_skip_reason(account)
+    now = datetime.now(timezone.utc)
+    reset = candy.timestamp(account.get('rate_limit_reset_at'))
+    limited_audio = (candy.uses_audio_probe(model, expected_answer) and account.get('rate_limit_reset_at') is not None
+                     and (not reset or reset > now))
+    skip_reason = skip_reason or probe_skip_reason(account, limited_audio=limited_audio)
+    if limited_audio:
+        result['limited_audio'] = True
+        skip_reason = skip_reason or limited_probe_blocker(account, now)
+        if initial or limited_dir is None or not limited_key:
+            skip_reason = skip_reason or 'active_rate_limit_reset_at'
+    if not skip_reason and (model not in (*DETECTION_MODELS, candy.SOL_LOW_MODEL, candy.ASTRA_CANDY_MODEL)
+                            or not model_supported(account, model)):
+        skip_reason = 'unsupported_model'
+    if limited_audio and not skip_reason:
+        try:
+            plan = limited_probe_plan(account, limited_dir, now)
+            if not plan:
+                skip_reason = 'limited_probe_not_due'
+            else:
+                current = candy.legacy.admin('GET', f"/admin/accounts/{account['id']}", limited_key)
+                started = datetime.now(timezone.utc)
+                if not limited_gate_unchanged(account, current, result['baseline_recovery']) or reset <= started:
+                    skip_reason = 'concurrent_gate_or_identity_change'
+                else:
+                    result['limited_probe'] = reserve_limited_probe(account, limited_dir, plan, started)
+                    result['probe_started_at'] = started.isoformat()
+        except (ValueError, OSError):
+            skip_reason = 'invalid_limited_probe_state'
+        except RuntimeError:
+            skip_reason = 'limited_preflight_failed'
     if skip_reason:
         result.update(state='inconclusive', action='preserve', total=0, correct=0,
                       checked_at=candy.utcnow(), skipped=skip_reason)
         return result
-    if model not in (*DETECTION_MODELS, candy.SOL_LOW_MODEL, candy.ASTRA_CANDY_MODEL) or not model_supported(account, model):
-        result.update(state='inconclusive', action='preserve', total=0, correct=0,
-                      checked_at=candy.utcnow(), skipped='unsupported_model')
-        return result
     target = 4 if initial or bootstrap else 1
     probe_fn = probe_fn or candy.probe
     while len(result['samples']) < target:
-        sample = probe_fn(account, model, reasoning, expected_answer)
+        options = {'timeout_seconds': 30} if limited_audio and not result['samples'] else {}
+        sample = probe_fn(account, model, reasoning, expected_answer, **options)
+        if limited_audio and (sample.get('protocol') != 'native_codex_responses'
+                or sample.get('id') != account['id'] or sample.get('model') != model):
+            sample = {'completed': False, 'error': 'invalid_native_probe_identity'}
         sample.update(number=len(result['samples']) + 1)
         sample['class'] = candy.sample_class(sample, model, expected_answer)
         result['samples'].append(sample)
@@ -294,6 +484,9 @@ def initial_configuration(account):
 def apply_account(account, results, key, backup_dir):
     account_id = account['id']
     current = candy.legacy.admin('GET', f'/admin/accounts/{account_id}', key)
+    if any(result.get('limited_audio') and not limited_gate_unchanged(account, current, result['baseline_recovery'])
+           for result in results):
+        return {'id': account_id, 'applied': False, 'skipped': 'concurrent_gate_or_identity_change'}
     if owned_policy(current) != owned_policy(account) or current.get('proxy_id') != account.get('proxy_id'):
         return {'id': account_id, 'applied': False, 'skipped': 'concurrent_policy_change'}
     if current.get('status') != 'active' or current.get('schedulable') is not True:
@@ -546,6 +739,10 @@ def compact(summary):
         'models': {model: {state: sum(r['model'] == model and r['state'] == state for r in results)
             for state in ('healthy', 'degraded', 'inconclusive')} for model in models},
         'changed': sum(bool(c.get('applied')) for c in summary.get('changes', [])),
+        'limited_attempts': sum(bool(result.get('limited_probe')) for result in results),
+        'limited_missed_slots': sum(result.get('limited_probe', {}).get('missed_slots', 0) for result in results),
+        'limited_schedule_errors': [result['id'] for result in results if result.get('skipped') in (
+            'invalid_limited_probe_state', 'limited_preflight_failed')],
         'apply_errors': [c['id'] for c in summary.get('changes', []) if c.get('error')],
         'skipped_concurrent': [c['id'] for c in summary.get('changes', []) if c.get('skipped') in (
             'concurrent_policy_change', 'policy_or_identity_changed', 'stale_observation', 'stale_model_result')],
@@ -626,6 +823,8 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
             spec.loader.exec_module(isolator)
         accounts = candy.inventory()
         selected = [a for a in accounts if not account_ids or a['id'] in account_ids]
+        if len({account['id'] for account in selected}) != len(selected):
+            raise ValueError('duplicate account in quality inventory')
         retry_path = state_dir / 'pending-retry.json'
         pending_retries = json.loads(retry_path.read_text()) if retry_path.exists() else {}
         if not isinstance(pending_retries, dict):
@@ -646,6 +845,11 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                 return output
             raise ValueError('empty OAuth inventory')
         key = (state_dir / 'admin-key').read_text().strip()
+        if apply and not key:
+            raise ValueError('missing quality writer authorization')
+        limited_dir = None
+        if apply and isolation and astra_audio and not (pending_only or initial or account_ids):
+            limited_dir = state_dir / 'native-limit-probes'
         run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
         run_dir = state_dir / 'candy-runs' / run_id
         run_dir.mkdir(mode=0o700, parents=True)
@@ -663,6 +867,7 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                 if result is None:
                     result = assess_model(account, model, initial=initial or pending_only, reasoning=reasoning,
                         expected_answer=expected_answer, run_id=run_id, skip_reason=stop_reason,
+                        limited_dir=limited_dir, limited_key=key if limited_dir else None,
                         on_sample=lambda partial: candy.legacy.save_private(path, partial))
                 candy.legacy.save_private(path, result)
                 out.append(result)
@@ -670,9 +875,14 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                     stop_reason = result['stopped']
             return out
         def apply_fresh(account, results):
+            limited = results[0].get('limited_audio')
             try:
-                change = apply_account(account, results, key, run_dir)
-                if isolation:
+                if limited and results[0]['state'] == 'inconclusive':
+                    change = {'id': account['id'], 'applied': False,
+                              'skipped': results[0].get('skipped') or 'incomplete_probe_set'}
+                else:
+                    change = apply_account(account, results, key, run_dir)
+                if isolation and (not limited or change.get('applied') or change.get('skipped') == 'unchanged'):
                     # Also reconcile an existing classification after an inconclusive
                     # probe; failed probes must never return a degraded account to service.
                     change['isolation'] = isolator.reconcile_account(account['id'], key, state_dir, run_dir)
@@ -684,6 +894,10 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                 change = {'id': account['id'], 'error': type(exc).__name__}
             summary['changes'].append(change)
             verified = change.get('applied') or change.get('skipped') == 'unchanged'
+            if limited and verified:
+                isolation_result = change['isolation']
+                verified = isolation_result.get('applied') or isolation_result.get('skipped') in (
+                    'unchanged', 'no_isolation_transition')
             retry_key = str(account['id'])
             if verified and retry_key in pending_retries:
                 pending_retries.pop(retry_key)
@@ -695,7 +909,18 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                 # Quota headers have their own token/proxy/freshness CAS and do not
                 # depend on generation completion or a quality-policy mutation.
                 try:
-                    summary['quota_updates'].append(candy.persist_quota_one(result, key, run_dir))
+                    observed = result
+                    if limited and result['state'] == 'inconclusive':
+                        observed = {**result, 'samples': result['samples'][-1:]}
+                    quota = candy.persist_quota_one(observed, key, run_dir)
+                    if (result.get('limited_probe') and quota.get('updated') and quota.get('readback') == 'matched'
+                            and result['samples'][-1].get('http_status') == '429'):
+                        receipt = {name: value for name, value in quota['quota'].items()
+                                   if name == 'codex_usage_updated_at' or name.startswith(('codex_5h_', 'codex_7d_',
+                                                                                        'codex_primary_', 'codex_secondary_'))}
+                        candy.legacy.save_private(limited_dir / f"{account['id']}.json",
+                                                  {**result['limited_probe'], 'quota': receipt})
+                    summary['quota_updates'].append(quota)
                 except Exception as exc:
                     summary['quota_updates'].append({'id': account['id'], 'error': type(exc).__name__})
             # Preserve the previously authorized narrow native recovery proof; borrowed success is never evidence.
@@ -738,6 +963,7 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
             history.append({'at': summary['at'], **output})
             candy.legacy.save_private(history_path, history[-96:])
         print(json.dumps(output, sort_keys=True), flush=True)
-        if output['apply_errors'] or output['skipped_concurrent'] or output['recovery_errors'] or output['quota_errors'] or (summary.get('routing') or {}).get('error'):
+        if (output['apply_errors'] or output['skipped_concurrent'] or output['recovery_errors']
+                or output['quota_errors'] or output['limited_schedule_errors'] or (summary.get('routing') or {}).get('error')):
             raise RuntimeError('borrow cycle operations need reconciliation')
         return summary

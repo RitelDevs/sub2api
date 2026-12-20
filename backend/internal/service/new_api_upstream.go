@@ -115,6 +115,10 @@ func matchNewAPITokens(a *Account, tokens []NewAPIToken) []NewAPIToken {
 // User credentials are applied last, so account relay-key header overrides
 // cannot impersonate a different management user.
 func (s *UpstreamBillingProbeService) newAPIRequest(ctx context.Context, a *Account, site string, userID int64, secret, method, path string, out any) error {
+	observation, _ := ctx.Value(walletMonitorHTTPKey).(*walletMonitorHTTP)
+	if observation != nil && (method != http.MethodGet || observation.profile.blocked()) {
+		return newAPIError("http_error")
+	}
 	if s.accountTestService == nil || s.accountTestService.httpUpstream == nil {
 		return newAPIError("transport_unavailable")
 	}
@@ -155,6 +159,9 @@ func (s *UpstreamBillingProbeService) newAPIRequest(ctx context.Context, a *Acco
 	if e != nil {
 		return newAPIError("request_failed")
 	}
+	if observation != nil && resp != nil {
+		observation.observe(resp.StatusCode, resp.Header)
+	}
 	if resp == nil || resp.Body == nil {
 		return newAPIError("empty_response")
 	}
@@ -166,12 +173,24 @@ func (s *UpstreamBillingProbeService) newAPIRequest(ctx context.Context, a *Acco
 	if e != nil || len(b) > 2*1024*1024 {
 		return newAPIError("invalid_body")
 	}
+	if observation != nil && (observation.wallet || strings.HasPrefix(path, "/api/token/?")) &&
+		(resp.StatusCode != http.StatusOK || !walletMonitorNewAPIEnvelope(path, userID, b)) {
+		return newAPIError("invalid_response")
+	}
 	if e = json.Unmarshal(b, out); e != nil {
 		return newAPIError("invalid_response")
 	}
 	return nil
 }
-func (s *UpstreamBillingProbeService) fetchNewAPI(ctx context.Context, a *Account, site string, userID int64, secret string) (*newAPIData, error) {
+func (probe *UpstreamBillingProbeService) fetchNewAPI(ctx context.Context, account *Account, site string, userID int64, secret string) (*newAPIData, error) {
+	wallet, err := probe.fetchNewAPIWallet(ctx, account, site, userID, secret)
+	if err != nil {
+		return nil, err
+	}
+	return probe.fetchNewAPIRateAndTokens(ctx, account, site, userID, secret, *wallet)
+}
+
+func (probe *UpstreamBillingProbeService) fetchNewAPIWallet(ctx context.Context, account *Account, site string, userID int64, secret string) (*newAPIData, error) {
 	if userID <= 0 || secret == "" {
 		return nil, ErrNewAPIConfiguration
 	}
@@ -179,12 +198,19 @@ func (s *UpstreamBillingProbeService) fetchNewAPI(ctx context.Context, a *Accoun
 		Success bool                 `json:"success"`
 		Data    newAPIWalletSettings `json:"data"`
 	}
-	if e := s.newAPIRequest(ctx, a, site, userID, secret, "GET", "/api/status", &status); e != nil {
-		return nil, e
+	if err := probe.newAPIRequest(ctx, account, site, userID, secret, "GET", "/api/status", &status); err != nil {
+		return nil, err
 	}
 	unit := status.Data.QuotaPerUnit
 	if !status.Success || unit == nil || !newAPIFinite(*unit) || *unit <= 0 || *unit > 1e15 {
 		return nil, newAPIError("invalid_quota_conversion")
+	}
+	observation, _ := ctx.Value(walletMonitorHTTPKey).(*walletMonitorHTTP)
+	if observation != nil && observation.wallet {
+		_, displayUnit, _ := status.Data.displayWallet(1)
+		if !walletMonitorCurrencyKnown(status.Data, displayUnit) {
+			return nil, newAPIError("unknown_wallet_unit")
+		}
 	}
 	var user struct {
 		Success bool `json:"success"`
@@ -193,8 +219,8 @@ func (s *UpstreamBillingProbeService) fetchNewAPI(ctx context.Context, a *Accoun
 			Quota *float64 `json:"quota"`
 		} `json:"data"`
 	}
-	if e := s.newAPIRequest(ctx, a, site, userID, secret, "GET", "/api/user/self", &user); e != nil {
-		return nil, e
+	if err := probe.newAPIRequest(ctx, account, site, userID, secret, "GET", "/api/user/self", &user); err != nil {
+		return nil, err
 	}
 	if !user.Success || user.Data.ID != userID || user.Data.Quota == nil || !newAPIFinite(*user.Data.Quota) || math.Abs(*user.Data.Quota) > 1e18 {
 		return nil, newAPIError("invalid_user_wallet")
@@ -204,19 +230,56 @@ func (s *UpstreamBillingProbeService) fetchNewAPI(ctx context.Context, a *Accoun
 		return nil, newAPIError("invalid_user_wallet")
 	}
 	amount, currency, exchangeRate := status.Data.displayWallet(wallet)
-	result := &newAPIData{wallet: amount, walletUnit: currency, rawWallet: wallet, walletRate: exchangeRate, ratios: map[string]float64{}, tokens: []NewAPIToken{}}
+	if observation != nil && observation.wallet && (!walletMonitorCurrencyKnown(status.Data, currency) || (*user.Data.Quota != 0 && amount == 0)) {
+		return nil, newAPIError("invalid_wallet_conversion")
+	}
+	return &newAPIData{wallet: amount, walletUnit: currency, rawWallet: wallet, walletRate: exchangeRate}, nil
+}
+
+func (probe *UpstreamBillingProbeService) fetchNewAPIRateAndTokens(ctx context.Context, account *Account, site string, userID int64, secret string, wallet newAPIData) (*newAPIData, error) {
+	if userID <= 0 || secret == "" {
+		return nil, ErrNewAPIConfiguration
+	}
+	result := &wallet
+	result.ratios = map[string]float64{}
 	// A missing pricing endpoint does not erase a successfully verified wallet.
 	var pricing struct {
 		Success bool               `json:"success"`
 		Ratios  map[string]float64 `json:"group_ratio"`
 	}
-	if e := s.newAPIRequest(ctx, a, site, userID, secret, "GET", "/api/pricing", &pricing); e == nil && pricing.Success {
+	if err := probe.newAPIRequest(ctx, account, site, userID, secret, "GET", "/api/pricing", &pricing); err == nil && pricing.Success {
 		for g, r := range pricing.Ratios {
 			if g != "" && g != "auto" && len(g) <= 128 && newAPIFinite(r) && r >= 0 && r <= 1000000 {
 				result.ratios[g] = r
 			}
 		}
 	}
+	tokens, err := probe.fetchNewAPITokens(ctx, account, site, userID, secret)
+	if err != nil {
+		return nil, err
+	}
+	result.tokens = tokens
+	return result, nil
+}
+
+func (probe *UpstreamBillingProbeService) fetchNewAPITokens(ctx context.Context, account *Account, site string, userID int64, secret string) ([]NewAPIToken, error) {
+	observation, _ := ctx.Value(walletMonitorHTTPKey).(*walletMonitorHTTP)
+	if observation == nil {
+		return probe.readNewAPIInventory(ctx, account, site, userID, secret)
+	}
+	profile := observation.profile
+	if profile.blocked() {
+		return nil, newAPIError("http_error")
+	}
+	profile.inventoryOnce.Do(func() {
+		profile.inventoryAt = observation.now
+		profile.inventory, profile.inventoryErr = probe.readNewAPIInventory(ctx, account, site, userID, secret)
+	})
+	return profile.inventory, profile.inventoryErr
+}
+
+func (probe *UpstreamBillingProbeService) readNewAPIInventory(ctx context.Context, account *Account, site string, userID int64, secret string) ([]NewAPIToken, error) {
+	tokens := []NewAPIToken{}
 	seen := map[int64]bool{}
 	queryPage := 0
 	expectedTotal := -1
@@ -227,8 +290,8 @@ func (s *UpstreamBillingProbeService) fetchNewAPI(ctx context.Context, a *Accoun
 			Success bool            `json:"success"`
 			Data    json.RawMessage `json:"data"`
 		}
-		if e := s.newAPIRequest(ctx, a, site, userID, secret, "GET", fmt.Sprintf("/api/token/?p=%d&page_size=100", p), &inventory); e != nil {
-			return nil, e
+		if err := probe.newAPIRequest(ctx, account, site, userID, secret, "GET", fmt.Sprintf("/api/token/?p=%d&page_size=100", p), &inventory); err != nil {
+			return nil, err
 		}
 		if !inventory.Success {
 			return nil, newAPIError("invalid_inventory")
@@ -269,46 +332,70 @@ func (s *UpstreamBillingProbeService) fetchNewAPI(ctx context.Context, a *Accoun
 				return nil, newAPIError("invalid_inventory_pagination")
 			}
 			seen[t.ID] = true
-			result.tokens = append(result.tokens, t)
+			tokens = append(tokens, t)
 		}
 		if total >= 0 {
-			if len(result.tokens) == total {
-				return result, nil
+			if len(tokens) == total {
+				return tokens, nil
 			}
-			if len(result.tokens) > total || len(items) == 0 {
+			if len(tokens) > total || len(items) == 0 {
 				return nil, newAPIError("incomplete_inventory")
 			}
 		} else if len(items) == 0 {
-			return result, nil
+			return tokens, nil
 		}
-		if len(result.tokens) > 10000 {
+		if len(tokens) > 10000 {
 			return nil, newAPIError("inventory_limit")
 		}
 	}
 	return nil, newAPIError("incomplete_inventory")
 }
 func newAPIFinite(n float64) bool { return !math.IsNaN(n) && !math.IsInf(n, 0) }
-func newAPISnapshot(a *Account, t NewAPIToken, d *newAPIData, interval int, now time.Time) *UpstreamBillingProbeSnapshot {
-	fresh := now.Add(2 * time.Duration(interval) * time.Minute)
-	unit := d.walletUnit
+func newAPIWalletBalanceData(wallet *newAPIData) map[string]any {
+	unit := wallet.walletUnit
 	if unit == "" {
 		unit = "USD"
 	}
-	balance := map[string]any{"is_valid": true, "mode": "unrestricted", "wallet_balance": d.wallet, "remaining": d.wallet, "unit": unit, "source": "new_api"}
+	balance := map[string]any{"is_valid": true, "mode": "unrestricted", "wallet_balance": wallet.wallet, "remaining": wallet.wallet, "unit": unit, "source": "new_api"}
+	if wallet.walletRate > 0 {
+		balance["raw_wallet_balance"] = wallet.rawWallet
+		balance["raw_unit"] = "USD"
+		balance["display_exchange_rate"] = wallet.walletRate
+	}
+	return balance
+}
+
+func newAPISnapshot(a *Account, t NewAPIToken, d *newAPIData, interval int, now time.Time) *UpstreamBillingProbeSnapshot {
+	fresh := now.Add(2 * time.Duration(interval) * time.Minute)
+	balance := newAPIWalletBalanceData(d)
+	applyNewAPITokenEvidence(balance, t, now)
+	return newAPIRateSnapshot(a, t, d, interval, now, &UpstreamBalanceSnapshot{Status: UpstreamBillingProbeStatusOK, LastAttemptAt: now, ReceivedAt: probeTimePtr(now), FreshUntil: probeTimePtr(fresh), Data: balance})
+}
+
+func applyNewAPITokenEvidence(balance map[string]any, token NewAPIToken, now time.Time) {
 	// Wallet collection and key eligibility are independent. Missing token fields
 	// keep the balance visible but cannot automatically reopen a blocked account.
-	if t.Status != nil && *t.Status == 1 &&
-		t.ExpiredTime != nil && (*t.ExpiredTime == -1 || *t.ExpiredTime > now.Unix()) &&
-		t.UnlimitedQuota != nil && (*t.UnlimitedQuota || (t.RemainQuota != nil && newAPIFinite(*t.RemainQuota) && *t.RemainQuota > 0)) {
-		balance["recovery_ready"] = true
+	if token.Status != nil && *token.Status == 1 && token.UnlimitedQuota != nil &&
+		token.ExpiredTime != nil && (*token.ExpiredTime == -1 || *token.ExpiredTime > now.Unix()) {
+		if *token.ExpiredTime != -1 {
+			balance["expires_at"] = time.Unix(*token.ExpiredTime, 0).UTC().Format(time.RFC3339)
+		}
+		if *token.UnlimitedQuota {
+			balance["recovery_ready"] = true
+		} else if token.RemainQuota != nil && newAPIFinite(*token.RemainQuota) {
+			if *token.RemainQuota > 0 {
+				balance["recovery_ready"] = true
+			} else {
+				balance["token_quota_exhausted"] = true
+			}
+		}
 	}
-	if d.walletRate > 0 {
-		balance["raw_wallet_balance"] = d.rawWallet
-		balance["raw_unit"] = "USD"
-		balance["display_exchange_rate"] = d.walletRate
-	}
-	snap := &UpstreamBillingProbeSnapshot{Status: UpstreamBillingProbeStatusUnsupported, LastAttemptAt: now, NextProbeAt: now.Add(nextProbeDelay(interval, 0)), LastError: "unsupported_group", Data: map[string]any{"provider": "new_api", "group": sanitizeUpstreamBalanceText(t.Group, 128), "token_id": t.ID, "object": "new_api.group_billing", "schema_version": 1, "billing_scope": "group"}, Balance: &UpstreamBalanceSnapshot{Status: UpstreamBillingProbeStatusOK, LastAttemptAt: now, ReceivedAt: probeTimePtr(now), FreshUntil: probeTimePtr(fresh), Data: balance}}
-	if rate, ok := d.ratios[t.Group]; ok && t.Group != "auto" && !t.CrossGroupRetry && len(t.RouteGroups) <= 1 {
+}
+
+func newAPIRateSnapshot(account *Account, token NewAPIToken, data *newAPIData, interval int, now time.Time, balance *UpstreamBalanceSnapshot) *UpstreamBillingProbeSnapshot {
+	fresh := now.Add(2 * time.Duration(interval) * time.Minute)
+	snap := &UpstreamBillingProbeSnapshot{Status: UpstreamBillingProbeStatusUnsupported, LastAttemptAt: now, NextProbeAt: now.Add(nextProbeDelay(interval, 0)), LastError: "unsupported_group", Data: map[string]any{"provider": "new_api", "group": sanitizeUpstreamBalanceText(token.Group, 128), "token_id": token.ID, "object": "new_api.group_billing", "schema_version": 1, "billing_scope": "group"}, Balance: balance}
+	if rate, ok := data.ratios[token.Group]; ok && token.Group != "auto" && !token.CrossGroupRetry && len(token.RouteGroups) <= 1 {
 		snap.Status = UpstreamBillingProbeStatusOK
 		snap.LastError = ""
 		snap.ReceivedAt = probeTimePtr(now)
@@ -318,7 +405,7 @@ func newAPISnapshot(a *Account, t NewAPIToken, d *newAPIData, interval int, now 
 		}
 		snap.Data["peak_rate_enabled"] = false
 	}
-	if scale := NewAPICostScale(a); NewAPICostSyncEnabled(a) {
+	if scale := NewAPICostScale(account); NewAPICostSyncEnabled(account) {
 		if cost, ok := NewAPICostToSync(snap, scale); ok {
 			snap.Data["cost_multiplier_scale"] = scale
 			snap.Data["cost_multiplier"] = cost

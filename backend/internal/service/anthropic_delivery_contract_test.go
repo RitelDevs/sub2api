@@ -25,7 +25,7 @@ func TestAnthropicTerminalDeliveryContract(t *testing.T) {
 			}{
 				{"ordinary", start + text + final + stop, true, 2},
 				{"bare-cr", strings.ReplaceAll(start+text+final+stop, "\n", "\r"), true, 2},
-				{"empty-end-turn", start + final + stop, true, 2},
+				{"empty-end-turn", start + final + stop, false, 2},
 				{"known-final-zero", start + text + strings.Replace(final, `"output_tokens":2`, `"output_tokens":0`, 1) + stop, true, 0},
 				{"stop-then-error", start + text + final + stop + compatOverloadedErrorEvent, true, 2},
 				{"error-before-stop", start + text + final + compatOverloadedErrorEvent, false, 2},

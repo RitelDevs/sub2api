@@ -103,6 +103,74 @@ func TestReadOpenAIWSClientMessage_ControlCloseFrames(t *testing.T) {
 	}
 }
 
+func TestReadOpenAIWSClientMessage_FirstMessageIdle(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		total, idle time.Duration
+		fragments   int
+		wantClose   string
+	}{
+		{"stalled partial upload", 3 * time.Second, 100 * time.Millisecond, 1, "first response.create message idle timeout"},
+		{"progress across idle intervals", 3 * time.Second, 400 * time.Millisecond, 6, ""},
+		{"progress cannot extend total", 700 * time.Millisecond, 400 * time.Millisecond, 6, "total timeout"},
+		{"idle equal to total is disabled", 50 * time.Millisecond, 50 * time.Millisecond, 0, "total timeout"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result := make(chan openAIWSClientReadResult, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				conn, err := coderws.Accept(writer, request, nil)
+				if err != nil {
+					result <- openAIWSClientReadResult{err: err}
+					return
+				}
+				defer conn.CloseNow()
+				conn.SetReadLimit(1 << 20)
+				_, payload, arrival, err := ReadOpenAIWSClientMessageWithArrival(request.Context(), conn, test.total,
+					coderws.StatusPolicyViolation, "total timeout", test.idle)
+				result <- openAIWSClientReadResult{receivedAt: arrival, payload: payload, err: err}
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			client, _, err := coderws.Dial(ctx, server.URL, nil)
+			require.NoError(t, err)
+			defer client.CloseNow()
+			message, err := client.Writer(ctx, coderws.MessageText)
+			require.NoError(t, err)
+			fragment := strings.Repeat("x", 16<<10)
+			for index := range test.fragments {
+				if index > 0 {
+					time.Sleep(100 * time.Millisecond)
+				}
+				_, err = message.Write([]byte(fragment))
+				require.NoError(t, err)
+			}
+			if test.wantClose == "" {
+				require.NoError(t, message.Close())
+			} else {
+				_, _, err = client.Read(ctx)
+				var closed coderws.CloseError
+				require.ErrorAs(t, err, &closed)
+				require.Equal(t, coderws.StatusPolicyViolation, closed.Code)
+				require.Equal(t, test.wantClose, closed.Reason)
+			}
+			select {
+			case got := <-result:
+				if test.wantClose == "" {
+					require.NoError(t, got.err)
+					require.False(t, got.receivedAt.IsZero())
+					require.Equal(t, strings.Repeat(fragment, test.fragments), string(got.payload))
+				} else {
+					require.ErrorIs(t, got.err, context.DeadlineExceeded)
+					require.True(t, got.receivedAt.IsZero())
+				}
+			case <-ctx.Done():
+				t.Fatal("first message reader did not exit")
+			}
+		})
+	}
+}
+
 func TestReadOpenAIWSClientMessage_ParentCancellationStillJoinsRead(t *testing.T) {
 	controlCtx, cancelControl := context.WithCancelCause(context.Background())
 	serverResult := make(chan error, 1)

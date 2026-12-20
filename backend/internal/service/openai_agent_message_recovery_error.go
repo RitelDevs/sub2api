@@ -57,6 +57,9 @@ func (e *OpenAIAgentRecoveryError) ClientMessage() string {
 	case "readable_intent_missing":
 		return "The current request has no readable task or summary from which a new provider conversation can be built. Continue in this conversation with a brief description of the current task and completed work. Do not repeat completed tools. The opaque contents are unavailable; no generation or tool was replayed."
 	case "readable_history_unsupported":
+		if e.InternalSubreason() == "agent_payload_unreadable" {
+			return "The current agent message has a header but no readable payload. Keep the original conversation and use its compatible route or supply the actual task or reply as readable text. Do not repeat completed tools."
+		}
 		return "The supplied history has an unsupported readable representation. Preserve this conversation and provide a readable task summary with completed tool results. No provider state was transferred and no generation or tool was replayed."
 	case "http_previous_response_unsupported":
 		reason = "HTTP previous_response_id continuation is unsupported for this encrypted agent owner."
@@ -68,6 +71,10 @@ func (e *OpenAIAgentRecoveryError) ClientMessage() string {
 		}
 		action = "Wait until " + e.RetryAt.UTC().Format(time.RFC3339) + " (estimated), then resume this same conversation with its complete history. Compatibility records are retained through that window; current permissions and route compatibility will be checked again. Do not resubmit tool results while an earlier delivery is uncertain."
 	case "owner_conflict":
+		switch e.InternalSubreason() {
+		case "tool_provenance_unknown", "tool_provenance_changed", "tool_provenance_task_changed":
+			return "The gateway could not verify the tool history for this task. Preserve the original conversation and completed results. If the problem persists, start a new conversation with a summary of the work. Do not replay tools."
+		}
 		reason = "The encrypted agent items have conflicting compatible owners."
 		action = "Ask the administrator to verify the original compatible owner; do not switch accounts or replay tool results."
 	case "route_changed":

@@ -438,16 +438,29 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 	customErrorCodesEnabled := account.IsCustomErrorCodesEnabled()
 
 	// Explicit wallet exhaustion is temporary, including on pooled relay keys.
-	// Respect configured cooldown thresholds and never escalate it to an auth ban.
-	if account.ShouldHandleErrorCode(statusCode) && isOpenAIWallet403(account, statusCode, responseBody) {
-		if stop, triggered := s.consumeTempUnschedAttempt(ctx, account, statusCode, responseBody); stop {
-			return triggered
+	if account.IsOpenAIApiKey() && isIncompleteWallet403(statusCode, responseBody) {
+		return false
+	}
+	if isOpenAIWallet403(account, statusCode, responseBody) {
+		if UpstreamBalanceProtectionEnabled(account) && s.handleUpstreamBalance403(ctx, account, responseBody) {
+			return true
 		}
 		until := time.Now().Add(time.Duration(openAI403CooldownMinutesDefault) * time.Minute)
 		const reason = string(OpenAIWalletExhaustedReason)
-		s.notifyAccountSchedulingBlocked(account, until, reason)
-		if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); err != nil {
+		var applied bool
+		var err error
+		if writer, ok := s.accountRepo.(interface {
+			SetOpenAIWalletCooldownIfMatch(context.Context, *Account, time.Time) (bool, error)
+		}); ok {
+			applied, err = writer.SetOpenAIWalletCooldownIfMatch(ctx, account, until)
+		} else {
+			err = s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason)
+			applied = err == nil
+		}
+		if err != nil {
 			slog.Warn("openai_wallet_cooldown_failed", "account_id", account.ID, "error", err)
+		} else if applied {
+			s.notifyAccountSchedulingBlocked(account, until, reason)
 		}
 		return true
 	}

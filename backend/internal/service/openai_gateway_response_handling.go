@@ -35,6 +35,7 @@ import (
 // openaiStreamingResult streaming response result
 type openaiStreamingResult struct {
 	evidence         openAIResponsesAttemptEvidence
+	terminalIDKnown  bool
 	agentCompleted   bool
 	clientDisconnect bool
 	usage            *OpenAIUsage
@@ -46,8 +47,9 @@ type openaiStreamingResult struct {
 }
 
 type openaiNonStreamingResult struct {
-	evidence       openAIResponsesAttemptEvidence
-	agentCompleted bool
+	evidence        openAIResponsesAttemptEvidence
+	terminalIDKnown bool
+	agentCompleted  bool
 	*OpenAIUsage
 	usage            *OpenAIUsage
 	responseID       string
@@ -299,6 +301,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	terminalEventType := ""
 	terminalSuccessful := false
 	agentCompleted := false
+	terminalIDKnown := false
 	protectionTerminalSuccessful := false
 	responsesSemanticOutputSeen := false
 	capacityFailoverSuppressedLogged := false
@@ -474,6 +477,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		return &openaiStreamingResult{
 			evidence:         evidence,
 			agentCompleted:   agentCompleted && !sawFailedEvent && !clientDisconnected,
+			terminalIDKnown:  terminalIDKnown,
 			usage:            usage,
 			clientDisconnect: clientDisconnected,
 			firstTokenMs:     firstTokenMs,
@@ -715,6 +719,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				switch eventType {
 				case "response.completed":
 					agentCompleted = openAIAgentCompletedResponse(dataBytes, true)
+					terminalIDKnown = agentCompleted && ritelTerminalIDKnown(dataBytes, "response.id", responseID)
 				case "error", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
 					agentCompleted = false
 				}
@@ -2430,6 +2435,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 
 	result := &openaiNonStreamingResult{
 		agentCompleted:   openAIAgentCompletedResponse(body, false),
+		terminalIDKnown:  ritelTerminalIDKnown(body, "id", ""),
 		OpenAIUsage:      usage,
 		usage:            usage,
 		responseID:       extractOpenAIResponseIDFromJSONBytes(body),
@@ -2555,6 +2561,7 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 
 	result := &openaiNonStreamingResult{
 		agentCompleted:   terminalOK && terminalType == "response.completed" && openAIAgentCompletedResponse(terminalPayload, true),
+		terminalIDKnown:  terminalOK && ritelTerminalIDKnown(terminalPayload, "response.id", extractOpenAIResponseIDFromJSONBytes(body)),
 		OpenAIUsage:      usage,
 		usage:            usage,
 		responseID:       extractOpenAIResponseIDFromJSONBytes(body),

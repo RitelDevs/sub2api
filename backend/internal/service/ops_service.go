@@ -84,6 +84,7 @@ type OpsService struct {
 	// Published snapshots are immutable. Gateway reads are lock-free; the mutex
 	// only serializes startup and administrative updates.
 	runtimeSettings   atomic.Pointer[opsRuntimeSettingsSnapshot]
+	impactPending     opsImpactQueue
 	runtimeSettingsMu sync.Mutex
 
 	runtimeRefreshMu             sync.Mutex

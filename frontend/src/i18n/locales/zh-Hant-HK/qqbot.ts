@@ -956,6 +956,7 @@ export default { qqbot: {
   "invalidTransferMax": "最大轉帳金額不能為負數。",
   "invalidTransferRange": "最大轉帳金額不能小於最小轉帳金額。",
 
+  "adminDescription": "管理機器人連接、群聊功能、成員綁定與活動獎勵，查看運行記錄。",
   "title": "QQ 機器人",
   "description": "羣內聊天與生圖免費，調用費用由站長配置的 API Key 承擔。",
   "connection": "QQ 接入",

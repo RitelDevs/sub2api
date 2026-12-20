@@ -31,6 +31,83 @@ func TestAccountOpsFreshBalanceBoundary(t *testing.T) {
 	require.Nil(t, opsBalanceAccount(a, now).Balance)
 }
 
+func TestAccountOpsBalanceThresholdRequiresCurrentCollection(t *testing.T) {
+	now := time.Now().UTC()
+	previous := now.Add(-time.Minute)
+	until := now.Add(time.Hour)
+	account := &Account{ID: 326, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Extra: map[string]any{
+		UpstreamBillingProbeEnabledExtraKey: true,
+	}}
+	config := defaultAccountOpsConfig()
+	config.BalanceThresholds = []AccountOpsBalanceRule{{AccountID: account.ID, Enabled: true, Threshold: 5, Unit: "USD"}}
+	repo := &opsOnceRepoStub{}
+	service := NewAccountOpsService(&accountOpsSettingsStub{}, repo, nil)
+	observe := func(snapshot *UpstreamBillingProbeSnapshot, expected string) {
+		t.Helper()
+		account.Extra[UpstreamBillingProbeExtraKey] = snapshot
+		require.NoError(t, service.observeThreshold(context.Background(), account, account.ID, "balance_threshold", config, now, false))
+		require.Equal(t, expected, repo.observations[len(repo.observations)-1])
+		if expected == "unknown" {
+			require.Nil(t, repo.events[len(repo.events)-1].Details)
+		}
+	}
+	for _, amount := range []float64{0, 5, 8} {
+		balance := &UpstreamBalanceSnapshot{Status: "ok", ReceivedAt: &previous, FreshUntil: &until, LastAttemptAt: previous,
+			Data: map[string]any{"remaining": amount, "unit": "USD", "is_valid": true}}
+		original := &UpstreamBillingProbeSnapshot{Status: "ok", LastAttemptAt: previous, Balance: balance}
+		account.Extra[UpstreamBillingProbeExtraKey] = original
+		retained := upstreamBillingProbeFailureSnapshot(account, 30, now, 429, "http_error", 0)
+		observe(retained, "unknown")
+		item := opsBalanceAccount(account, now)
+		require.Equal(t, "stale", item.BalanceStatus)
+		require.Nil(t, item.Balance)
+		require.NotNil(t, item.LastKnownBalance)
+		require.Equal(t, amount, *item.LastKnownBalance)
+		retained.Status = "ok"
+		observe(retained, "unknown")
+		retained.Balance.LastAttemptAt = now
+		observe(retained, "unknown")
+		retained.Balance = upstreamBalanceSnapshotFromResult(upstreamBillingProbeHTTPResult{statusCode: 503}, balance, 30, now)
+		observe(retained, "unknown")
+		retained.Balance = upstreamBalanceSnapshotFromResult(upstreamBillingProbeHTTPResult{statusCode: 404}, balance, 30, now)
+		observe(retained, "unknown")
+		retained.Status = "unsupported"
+		retained.Balance = balance
+		balance.ReceivedAt, balance.LastAttemptAt = &now, now
+		if amount <= 5 {
+			observe(retained, "active")
+		} else {
+			observe(retained, "resolved")
+		}
+		balance.FreshUntil = &now
+		observe(retained, "unknown")
+	}
+}
+
+func TestAccountOpsSharedWalletIgnoresRetainedMemberProbe(t *testing.T) {
+	now := time.Now().UTC()
+	previous, until := now.Add(-time.Minute), now.Add(time.Hour)
+	member := &Account{ID: 326, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Extra: map[string]any{
+		UpstreamBillingProbeExtraKey: &UpstreamBillingProbeSnapshot{Status: "failed", LastAttemptAt: now, Balance: &UpstreamBalanceSnapshot{
+			Status: "ok", ReceivedAt: &previous, LastAttemptAt: previous, FreshUntil: &until, Data: map[string]any{"remaining": 99.0, "unit": "USD"},
+		}},
+	}}
+	amount := 2.0
+	provider := MatureProvider{ID: 7, Status: "connected", Metrics: ProviderMetrics{Balance: &amount, Currency: "USD"}, ObservedAt: &now}
+	accounts := &opsProviderAccounts{providers: []MatureProvider{provider}}
+	service := NewAccountOpsService(&accountOpsSettingsStub{}, &accountOpsRepoStub{}, nil)
+	service.SetNotificationDependencies(accounts, nil, false, "UTC")
+	config := defaultAccountOpsConfig()
+	config.Groups = []AccountOpsGroup{{ID: "wallet", ProviderID: 7, AccountIDs: []int64{member.ID}}}
+	config.BalanceThresholds = []AccountOpsBalanceRule{{AccountID: member.ID, Enabled: true, Threshold: 5, Unit: "USD"}}
+	event, state := service.assessThreshold(context.Background(), member, "balance_threshold", config, now)
+	require.Equal(t, "active", state)
+	require.Equal(t, amount, *event.Details.Balance)
+	accounts.providers[0].Status = "disconnected"
+	_, state = service.assessThreshold(context.Background(), member, "balance_threshold", config, now)
+	require.Equal(t, "suppressed", state)
+}
+
 func TestAccountOpsDisabledProbeDoesNotExposeHistoricalFailure(t *testing.T) {
 	now := time.Now()
 	received := now.Add(-time.Hour)

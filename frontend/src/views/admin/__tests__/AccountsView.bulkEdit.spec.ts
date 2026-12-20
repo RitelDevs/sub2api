@@ -331,8 +331,7 @@ describe('admin AccountsView bulk edit scope', () => {
     }
   })
 
-  it('freezes filtered results as explicit IDs before opening bulk edit', async () => {
-    listAccounts.mockResolvedValue(probePage([7, 11]))
+  async function openFilteredEdit() {
     const wrapper = mount(AccountsView, {
       global: {
         stubs: {
@@ -375,6 +374,12 @@ describe('admin AccountsView bulk edit scope', () => {
     await wrapper.get('[title="admin.accounts.moreActions"]').trigger('click')
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     await flushPromises()
+    return wrapper
+  }
+
+  it('freezes filtered results as explicit IDs before opening bulk edit', async () => {
+    listAccounts.mockResolvedValue(probePage([7, 11]))
+    const wrapper = await openFilteredEdit()
 
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('true')
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-mode')).toBe('selected')
@@ -390,12 +395,11 @@ describe('admin AccountsView bulk edit scope', () => {
         ...item, type: 'oauth', extra: { openai_connections_managed: !direct && item.id === 11 }
       }))
     })
-    const wrapper = mountProbeView({ BulkEditAccountModal: BulkEditAccountModalStub })
-    await flushPromises()
-    await wrapper.get('[data-test="edit-filtered"]').trigger('click')
-    await flushPromises()
+    const wrapper = await openFilteredEdit()
     const modal = wrapper.get('[data-test="bulk-edit-modal"]')
     expect(modal.attributes('data-show')).toBe('true')
+    expect(modal.attributes('data-filter-preview')).toBe('true')
+    expect(modal.attributes('data-target-ids')).toBe('[7,11]')
     expect(modal.attributes('data-direct-video')).toBe(String(direct))
     wrapper.unmount()
   })

@@ -832,7 +832,7 @@ func buildOpsAlertEventsWhere(filter *service.OpsAlertEventFilter) (string, []an
 	}
 	if filter.GroupID != nil && *filter.GroupID > 0 {
 		args = append(args, fmt.Sprintf("%d", *filter.GroupID))
-		clauses = append(clauses, "(dimensions->>'group_id') = $"+itoa(len(args)))
+		clauses = append(clauses, fmt.Sprintf("(dimensions->>'group_id' = $%[1]d OR dimensions->'group_ids' @> jsonb_build_array($%[1]d::text::bigint))", len(args)))
 	}
 
 	return "WHERE " + strings.Join(clauses, " AND "), args

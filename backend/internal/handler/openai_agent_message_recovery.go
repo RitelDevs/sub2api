@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -40,28 +41,47 @@ func (h *OpenAIGatewayHandler) handleOpenAIAgentRecoveryError(c *gin.Context, er
 	return true
 }
 
+type openAIWSRecoveryBoundary struct {
+	request *gin.Context
+	phase   string
+}
+
+func (boundary *openAIWSRecoveryBoundary) observeAttempt(unsent bool) {
+	if !unsent {
+		boundary.phase = "forwarding"
+	} else if boundary.phase == "before_dispatch" {
+		boundary.phase = "before_upstream_write"
+	}
+}
+
+func (boundary openAIWSRecoveryBoundary) addWriteState(event map[string]any) *bool {
+	if boundary.phase != "before_dispatch" && boundary.phase != "before_upstream_write" {
+		return nil
+	}
+	switch event["status"] {
+	case http.StatusConflict, http.StatusBadRequest, http.StatusUnprocessableEntity:
+		event["phase"], event["request_written"] = boundary.phase, false
+	}
+	return boolPointer(false)
+}
+
 // The socket has already upgraded when initial scheduling runs. Send the full
 // recovery guidance as an error event; close reasons alone are length limited.
-func (h *OpenAIGatewayHandler) handleOpenAIWSAgentRecoveryError(ctx context.Context, conn *coderws.Conn, err error, contexts ...*gin.Context) bool {
+func (h *OpenAIGatewayHandler) handleOpenAIWSAgentRecoveryError(ctx context.Context, conn *coderws.Conn, err error, boundaries ...openAIWSRecoveryBoundary) bool {
 	var recovery *service.OpenAIAgentRecoveryError
 	if !errors.As(err, &recovery) {
 		return false
 	}
-	if len(contexts) > 0 && contexts[0] != nil {
-		phase, written := "before_dispatch", boolPointer(false)
-		var closeErr *service.OpenAIWSClientCloseError
-		if errors.As(err, &closeErr) {
-			phase, written = "forwarding", nil
-		}
-		if service.OpenAIWSAgentRecoveryBeforeSend(err) {
-			phase, written = "before_upstream_write", boolPointer(false)
-		}
-		markOpenAIRecoveryFailure(contexts[0], recovery, "websocket", phase, written)
-	}
-	payload, _ := json.Marshal(map[string]any{
+	event := map[string]any{
 		"type": "error", "status": recovery.HTTPStatus(),
 		"error": map[string]string{"type": recovery.ClientType(), "code": recovery.ClientCode(), "message": recovery.ClientMessage()},
-	})
+	}
+	if len(boundaries) > 0 && boundaries[0].request != nil {
+		boundary := boundaries[0]
+		written := boundary.addWriteState(event)
+		markOpenAIRecoveryFailure(boundary.request, recovery, "websocket", boundary.phase, written)
+	}
+	payload, _ := json.Marshal(event)
 	writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_ = service.WriteCapturedWSClient(writeCtx, conn, coderws.MessageText, payload)

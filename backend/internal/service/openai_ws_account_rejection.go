@@ -255,8 +255,14 @@ func PreserveOpenAIWSHandshakeClientSource(c *gin.Context, raw []byte) {
 // WithOpenAIWSHandshakeClientSource preserves the same proof for an ingress
 // WebSocket, whose forwarding context follows the upgraded connection.
 func WithOpenAIWSHandshakeClientSource(ctx context.Context, raw []byte) context.Context {
-	handshake, fullHistory := openAIWSClientSourcePortability(raw)
-	portability := openAIWSPayloadPortability(raw)
+	handshake, fullHistory := false, false
+	portability := openAIWSAccountBound
+	if openAIEncryptedJSONUnambiguous(raw) {
+		root := gjson.ParseBytes(raw)
+		handshake = openAIWSHandshakeRootPortable(root)
+		fullHistory = openAIWSFullHistoryRootPortable(root)
+		portability = openAIWSPortabilityFromRoot(raw, root)
+	}
 	ctx = context.WithValue(ctx, openAIWSHandshakeClientSourceKey{}, handshake)
 	ctx = context.WithValue(ctx, openAIWSFullHistoryClientSourceKey{}, fullHistory)
 	return context.WithValue(ctx, openAIWSPortabilityClientSourceKey{}, portability)

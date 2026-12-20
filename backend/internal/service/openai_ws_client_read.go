@@ -67,15 +67,26 @@ func ReadOpenAIWSClientMessage(
 
 type openAIWSFrameArrivalKey struct{}
 
+type openAIWSFrameArrival struct {
+	receivedAt  time.Time
+	idleTimer   *time.Timer
+	idleTimeout time.Duration
+}
+
 // ReadOpenAIWSClientMessageWithArrival samples receipt before capture/preflight
 // work. Existing callers keep the original read API and legacy timer baseline.
-func ReadOpenAIWSClientMessageWithArrival(controlCtx context.Context, conn *coderws.Conn, timeout time.Duration, status coderws.StatusCode, reason string) (coderws.MessageType, []byte, time.Time, error) {
+func ReadOpenAIWSClientMessageWithArrival(controlCtx context.Context, conn *coderws.Conn, timeout time.Duration, status coderws.StatusCode, reason string, idleTimeout ...time.Duration) (coderws.MessageType, []byte, time.Time, error) {
 	if controlCtx == nil {
 		controlCtx = context.Background()
 	}
-	var arrival time.Time
+	var arrival openAIWSFrameArrival
+	if len(idleTimeout) == 1 && idleTimeout[0] > 0 && idleTimeout[0] < timeout {
+		arrival.idleTimeout = idleTimeout[0]
+		arrival.idleTimer = time.NewTimer(arrival.idleTimeout)
+		defer arrival.idleTimer.Stop()
+	}
 	kind, payload, err := ReadOpenAIWSClientMessage(context.WithValue(controlCtx, openAIWSFrameArrivalKey{}, &arrival), conn, timeout, status, reason)
-	return kind, payload, arrival, err
+	return kind, payload, arrival.receivedAt, err
 }
 
 // readOpenAIWSClientMessageWithTimeoutStart supports readers whose timeout
@@ -97,6 +108,11 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 		controlCtx = context.Background()
 	}
 
+	arrival, _ := controlCtx.Value(openAIWSFrameArrivalKey{}).(*openAIWSFrameArrival)
+	var idleCh <-chan time.Time
+	if arrival != nil && arrival.idleTimer != nil {
+		idleCh = arrival.idleTimer.C
+	}
 	readDone := make(chan openAIWSClientReadResult, 1)
 	go func() {
 		messageType, payload, err := readOpenAIWSMediaFrame(controlCtx, conn)
@@ -153,8 +169,8 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 				return 0, nil, openAIWSMemoryError(result.err)
 			}
 			if result.err == nil {
-				if arrival, ok := controlCtx.Value(openAIWSFrameArrivalKey{}).(*time.Time); ok {
-					*arrival = result.receivedAt
+				if arrival != nil {
+					arrival.receivedAt = result.receivedAt
 				}
 				capture := requestcapture.FromContext(controlCtx)
 				capture.SetProtocol("websocket")
@@ -165,6 +181,8 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 			startTimeout()
 		case <-timeoutCh:
 			return closeAndJoin(timeoutStatus, timeoutReason, context.DeadlineExceeded)
+		case <-idleCh:
+			return closeAndJoin(timeoutStatus, "first response.create message idle timeout", context.DeadlineExceeded)
 		case <-controlCtx.Done():
 			cause := context.Cause(controlCtx)
 			if errors.Is(cause, ErrOpenAIWSIngressLeaseLost) || errors.Is(cause, ErrAPIKeySlotLeaseLost) {

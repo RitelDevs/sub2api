@@ -67,6 +67,9 @@ func classifyAccountOpsFailure(platform string, status int, headers http.Header,
 	case "weekly_limit_exceeded", "weekly_quota_exceeded", "weekly_quota_exhausted", "weekly_usage_limit_reached":
 		return "weekly_quota", "weekly_error_code"
 	}
+	if platform == PlatformOpenAI && status == http.StatusForbidden && isOpenAIWallet403Body(body) {
+		return "balance_low", "balance_error_message"
+	}
 	text := strings.ToLower(message)
 	// Window quotas are distinct from wallet balance, including relay messages.
 	weekly := false

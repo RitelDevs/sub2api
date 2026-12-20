@@ -2,11 +2,25 @@ package service
 
 import (
 	"context"
+	"io"
 
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 )
+
+type openAIWSProgressReader struct {
+	io.Reader
+	arrival *openAIWSFrameArrival
+}
+
+func (reader openAIWSProgressReader) Read(buffer []byte) (int, error) {
+	count, err := reader.Reader.Read(buffer)
+	if count > 0 {
+		reader.arrival.idleTimer.Reset(reader.arrival.idleTimeout)
+	}
+	return count, err
+}
 
 // Reader preserves coder/websocket's configured per-message limit, including
 // compressed messages. Keep the existing control-close/usage-drain policy;
@@ -15,6 +29,9 @@ func readOpenAIWSBudgetedFrame(ctx context.Context, conn *coderws.Conn) (coderws
 	kind, reader, err := conn.Reader(context.Background())
 	if err != nil {
 		return kind, nil, err
+	}
+	if arrival, _ := ctx.Value(openAIWSFrameArrivalKey{}).(*openAIWSFrameArrival); arrival != nil && arrival.idleTimer != nil {
+		reader = openAIWSProgressReader{Reader: reader, arrival: arrival}
 	}
 	payload, err := pkghttputil.ReadBodyWithMemoryBudget(context.WithoutCancel(ctx), reader)
 	return kind, payload, err

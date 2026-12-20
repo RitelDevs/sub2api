@@ -698,6 +698,8 @@ func runReadableWSFixture(t *testing.T, mode, scenario string, option readableWS
 		require.EqualValues(t, wantTurn, gjson.Get(entry.ErrorBody, "error.turn").Int())
 		require.Equal(t, wantPhase, gjson.Get(entry.ErrorBody, "error.phase").String())
 		require.Equal(t, gjson.False, gjson.Get(entry.ErrorBody, "error.request_written").Type)
+		require.Equal(t, wantPhase, gjson.GetBytes(secondRaw, "phase").String())
+		require.Equal(t, gjson.False, gjson.GetBytes(secondRaw, "request_written").Type)
 		require.NotContains(t, entry.ErrorBody, "fixture-opaque-A")
 		require.Equal(t, "encrypted_agent_recovery_owner_unavailable", gjson.GetBytes(secondRaw, "error.code").String())
 		require.Equal(t, wantSends, sends, "failed turn cannot reach either upstream")

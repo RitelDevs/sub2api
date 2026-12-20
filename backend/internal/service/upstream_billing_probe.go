@@ -105,8 +105,9 @@ const (
 
 // UpstreamBillingProbeSettings controls the periodic probe runner.
 type UpstreamBillingProbeSettings struct {
-	Enabled         bool `json:"enabled"`
-	IntervalMinutes int  `json:"interval_minutes"`
+	Enabled         bool                 `json:"enabled"`
+	IntervalMinutes int                  `json:"interval_minutes"`
+	WalletMonitor   *WalletMonitorPolicy `json:"wallet_monitor,omitempty"`
 }
 
 // UpstreamBillingProbeSnapshot is persisted in accounts.extra. Data is kept as
@@ -121,6 +122,7 @@ type UpstreamBillingProbeSnapshot struct {
 	FailureCount  int            `json:"failure_count,omitempty"`
 	HTTPStatus    int            `json:"http_status,omitempty"`
 	LastError     string         `json:"last_error,omitempty"`
+	WalletRetryAt *time.Time     `json:"wallet_retry_at,omitempty"`
 	// SyncedRateMultiplier records the value this probe wrote into
 	// accounts.rate_multiplier. It is only set when the account opted into rate
 	// sync and the declared value passed the write-back range check, so the
@@ -212,6 +214,9 @@ func (s *SettingService) GetUpstreamBillingProbeSettings(ctx context.Context) (*
 	if settings.IntervalMinutes == 0 {
 		settings.IntervalMinutes = defaults.IntervalMinutes
 	}
+	if !settings.WalletMonitor.valid() {
+		return nil, fmt.Errorf("invalid wallet monitor policy")
+	}
 	normalizeUpstreamBillingProbeSettings(&settings)
 	return &settings, nil
 }
@@ -230,8 +235,18 @@ func (s *SettingService) SetUpstreamBillingProbeSettings(ctx context.Context, se
 			fmt.Sprintf("interval_minutes must be between %d and %d", upstreamBillingProbeMinIntervalMinutes, upstreamBillingProbeMaxIntervalMinutes),
 		)
 	}
-	normalizeUpstreamBillingProbeSettings(settings)
-	data, err := json.Marshal(settings)
+	updated := *settings
+	if updated.WalletMonitor == nil {
+		current, readErr := s.GetUpstreamBillingProbeSettings(ctx)
+		if readErr != nil {
+			return readErr
+		}
+		updated.WalletMonitor = current.WalletMonitor
+	} else if !updated.WalletMonitor.valid() {
+		return infraerrors.BadRequest("INVALID_WALLET_MONITOR_POLICY", "invalid wallet monitor policy")
+	}
+	normalizeUpstreamBillingProbeSettings(&updated)
+	data, err := json.Marshal(&updated)
 	if err != nil {
 		return fmt.Errorf("marshal upstream billing probe settings: %w", err)
 	}
@@ -395,6 +410,11 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 			return nil
 		}
 	}
+	if settings.Enabled && settings.WalletMonitor != nil && settings.WalletMonitor.Enabled {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, upstreamBillingProbeLeaderLockTTL-upstreamBillingProbeRequestTimeout)
+		defer cancel()
+	}
 	runRelease, acquired, lockErr := s.tryAcquireLeaderLock(ctx, upstreamBillingProbeLeaderLockKey)
 	if lockErr != nil {
 		return fmt.Errorf("acquire upstream billing probe leader lock: %w", lockErr)
@@ -424,6 +444,10 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 	}
 
 	now := s.currentTime()
+	var walletErr error
+	if settings.WalletMonitor != nil && settings.WalletMonitor.Enabled {
+		ctx, walletErr = s.runWalletMonitor(ctx, settings.WalletMonitor, now.UTC())
+	}
 	accounts, err := s.listDueAccounts(ctx, now)
 	if err != nil {
 		return fmt.Errorf("list enabled upstream billing probes: %w", err)
@@ -432,6 +456,9 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 	for i := range accounts {
 		account := accounts[i]
 		if !isUpstreamBillingProbeAccount(&account) || !upstreamBillingProbeCollectible(&account) || !upstreamBillingProbeEnabled(&account) {
+			continue
+		}
+		if cycle, _ := ctx.Value(walletCycleKey{}).(*walletCycle); cycle != nil && cycle.rateBlocked(&account, now) {
 			continue
 		}
 		snapshot := decodeUpstreamBillingProbeSnapshot(account.Extra)
@@ -461,21 +488,32 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 	}
 
 	var group errgroup.Group
-	for i := range due {
-		accountID := due[i].ID
+	for _, queue := range walletPriceQueues(ctx, due) {
 		group.Go(func() error {
-			if _, probeErr := s.probeScheduledAccount(ctx, accountID, settings.IntervalMinutes); probeErr != nil {
-				logger.LegacyPrintf("service.upstream_billing_probe", "probe_due_failed: account_id=%d err=%v", accountID, probeErr)
+			for _, accountID := range queue {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if _, probeErr := s.probeScheduledAccount(ctx, accountID, settings.IntervalMinutes); probeErr != nil {
+					logger.LegacyPrintf("service.upstream_billing_probe", "probe_due_failed: account_id=%d err=%v", accountID, probeErr)
+				}
 			}
 			return nil
 		})
 	}
-	return group.Wait()
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return walletErr
 }
 
 func (s *UpstreamBillingProbeService) listDueAccounts(ctx context.Context, now time.Time) ([]Account, error) {
 	if lister, ok := s.accountRepo.(upstreamBillingProbeDueAccountLister); ok {
-		return lister.ListDueUpstreamBillingProbeAccounts(ctx, now, upstreamBillingProbeMaxPerCycle)
+		limit := upstreamBillingProbeMaxPerCycle
+		if cycle, _ := ctx.Value(walletCycleKey{}).(*walletCycle); cycle != nil {
+			limit += cycle.blockedAccounts
+		}
+		return lister.ListDueUpstreamBillingProbeAccounts(ctx, now, limit)
 	}
 	// Non-production repositories and older adapters keep the generic path. The
 	// runner still truncates before issuing network requests.
@@ -773,8 +811,20 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 			return nil, newAPIError("storage_unavailable")
 		}
 		if binding != nil && binding.Fingerprint == NewAPIAccountFingerprint(account) {
+			var allowed bool
+			ctx, allowed = walletRateContext(ctx, account, binding, now)
+			if !allowed {
+				return nil, nil
+			}
 			return s.probeNewAPIAccount(ctx, account, binding, intervalMinutes)
 		}
+		if binding != nil && ctx.Value(walletCycleKey{}) != nil && account.IsOpenAIApiKey() {
+			return nil, ErrUpstreamBillingProbeIdentityChanged
+		}
+	}
+	ctx, allowed := walletRateContext(ctx, account, nil, now)
+	if !allowed {
+		return nil, nil
 	}
 	if account.IsGateway() && account.GetCredential(GatewayUpstreamKindCredentialKey) == "new_api" {
 		return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "new_api_authorization_required", 0)
@@ -792,10 +842,20 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 	rateResult := s.fetchUpstreamProbeBody(ctx, account, target, billingURL, upstreamBillingProbeMaxBodyBytes, upstreamBillingProbeRequestTimeout)
 	previousRate := account.BillingRateMultiplier()
 	snapshot, syncRate := upstreamBillingRateSnapshotFromResult(account, intervalMinutes, now, rateResult, previousRate)
-	if ctx.Err() == nil && upstreamBalanceProbeAllowed(normalizedBaseURL, rateResult) {
+	if rateResult.statusCode >= 300 {
+		walletPriceLimit(ctx, account, snapshot, walletMonitorNotBefore(rateResult.header, s.currentTime().UTC()))
+	}
+	if snapshot.WalletRetryAt == nil && ctx.Value(walletMonitorRateOnlyKey) != true && ctx.Err() == nil && upstreamBalanceProbeAllowed(normalizedBaseURL, rateResult) {
 		balanceResult := s.fetchUpstreamProbeBody(ctx, account, target,
 			upstreamBalanceProbeURL(normalizedBaseURL, now), upstreamBalanceProbeMaxBodyBytes, upstreamBalanceProbeTimeout)
 		snapshot.Balance = upstreamBalanceSnapshotFromResult(balanceResult, snapshot.Balance, intervalMinutes, now)
+		if balanceResult.statusCode >= 300 {
+			deadline := walletMonitorNotBefore(balanceResult.header, s.currentTime().UTC())
+			if deadline.IsZero() && balanceResult.statusCode == 429 {
+				deadline = snapshot.NextProbeAt
+			}
+			walletPriceLimit(ctx, account, snapshot, deadline)
+		}
 		// Sub2API upstreams that predate /v1/sub2api/billing still answer
 		// /v1/usage. The stretched unsupported delay is for upstreams that return
 		// nothing useful; stretching one with a readable balance would leave that

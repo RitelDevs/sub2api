@@ -189,13 +189,6 @@ func (s *OpenAIGatewayService) RebuildOpenAIWSUnsentTurn(ctx context.Context, c 
 	ctx = context.WithValue(ctx, openAIWSUnsentAdmissionKey{}, (*openAIWSUnsentTurnError)(nil))
 	defer func() {
 		if resultErr != nil {
-			if restarter, available := any(s).(interface {
-				restartOpenAIWSClientReadableHistory(context.Context, *gin.Context, []byte, string, string, error) (context.Context, []byte, bool)
-			}); available {
-				if next, clean, ok := restarter.restartOpenAIWSClientReadableHistory(ctx, c, originalBody, session, model, resultErr); ok {
-					nextCtx, nextBody, changed, resultErr = next, clean, true, nil
-				}
-			}
 			// A result-only delta is valid while its response anchor is alive.
 			// Once unsent admission loses that lane and local history cannot be
 			// rebuilt, ask the client for its full canonical input. Codex handles
@@ -246,6 +239,16 @@ func (s *OpenAIGatewayService) RebuildOpenAIWSUnsentTurn(ctx context.Context, c 
 	}
 	next := s.WithOpenAIWSAgentRecovery(ctx, c, body, session, model)
 	r := openAIAgentRecoveryFromContext(next)
+	handoff, _ := ctx.Value(openAIWSDiscoveryHandoffKey{}).(*openAIWSDiscoveryHandoff)
+	if handoff != nil && handoff.scope.clientProjection != nil {
+		if unsent == nil || !s.cfg.OpenAIWSClientHistoryRecoveryEnabled() || !handoff.scope.matchesProjectionScope(r) ||
+			handoff.input != openAIAgentRecoveryInputDigest(body) || handoff.controls != openAI409ControlsDigest(body) ||
+			r.shadowObservation != nil || len(r.items) != 0 || openAI409HasProviderState(body) || !openAIWSClientControlsSafe(parseRawJSONView(body)) {
+			return ctx, body, false, openAIAgentRecoveryRefusal(next, "route_identity")
+		}
+		r.clientProjection = handoff.scope.clientProjection
+		r.shadowReadableIntent = false
+	}
 	if proof != nil {
 		if r.lookupErr != nil {
 			return ctx, body, false, r.lookupErr
@@ -282,6 +285,9 @@ func (s *OpenAIGatewayService) RebuildOpenAIWSUnsentTurn(ctx context.Context, c 
 		}
 		if err := s.verifyOpenAIToolInputs(next, r, body); err != nil {
 			return ctx, body, false, err
+		}
+		if r.clientProjection != nil {
+			next = context.WithValue(next, openAIWSDiscoveryHandoffKey{}, (*openAIWSDiscoveryHandoff)(nil))
 		}
 		clean, err := prepareOpenAI409ReadableReplay(body)
 		if err != nil {

@@ -344,7 +344,22 @@ func (s *UpstreamBillingProbeService) probeNewAPIAccount(ctx context.Context, a 
 		return nil, newAPIError("authorization_unavailable")
 	}
 	now := s.currentTime().UTC()
-	data, e := s.fetchNewAPI(ctx, a, site, b.Profile.UserID, secret)
+	observation, err := walletMonitorRateObservation(ctx, a, b, now)
+	if err != nil {
+		return nil, err
+	}
+	var data *newAPIData
+	if observation == nil {
+		data, e = s.fetchNewAPI(ctx, a, site, b.Profile.UserID, secret)
+	} else {
+		observation.clock = s.currentTime
+		ctx = context.WithValue(ctx, walletMonitorHTTPKey, observation)
+		var wallet newAPIData
+		if observation.sample != nil {
+			wallet = *observation.sample.wallet
+		}
+		data, e = s.fetchNewAPIRateAndTokens(ctx, a, site, b.Profile.UserID, secret, wallet)
+	}
 	var snap *UpstreamBillingProbeSnapshot
 	if e != nil {
 		snap = upstreamBillingProbeFailureSnapshot(a, interval, now, 0, "new_api_request_failed", 0)
@@ -358,7 +373,7 @@ func (s *UpstreamBillingProbeService) probeNewAPIAccount(ctx context.Context, a 
 				matched = &matches[i]
 			}
 		}
-		if matched == nil {
+		if matched == nil || (observation != nil && len(matches) != 1) {
 			return s.persistNewAPIFailure(ctx, a, b, interval, now, "new_api_bound_key_not_owned")
 		}
 		if len(matches) > 1 {
@@ -372,8 +387,16 @@ func (s *UpstreamBillingProbeService) probeNewAPIAccount(ctx context.Context, a 
 				return s.persistNewAPIFailure(ctx, a, b, interval, now, "new_api_bound_key_not_owned")
 			}
 		}
-		snap = newAPISnapshot(a, *matched, data, interval, now)
+		if observation != nil && observation.sample == nil {
+			snap = newAPIRateSnapshot(a, *matched, data, interval, now, nil)
+		} else {
+			snap = newAPISnapshot(a, *matched, data, interval, now)
+		}
 	}
+	if err := walletMonitorFinishRate(ctx, a, snap); err != nil {
+		return nil, err
+	}
+	walletPriceLimit(ctx, a, snap, walletMonitorRetryAfter(ctx, b))
 	if e = s.newAPIRepo.WriteSnapshot(ctx, a, b, snap); e != nil {
 		return nil, ErrUpstreamBillingProbeIdentityChanged
 	}
@@ -384,6 +407,10 @@ func (s *UpstreamBillingProbeService) persistNewAPIFailure(ctx context.Context, 
 	snap := upstreamBillingProbeFailureSnapshot(a, interval, now, 0, reason, 0)
 	snap.Data = nil
 	snap.Balance = &UpstreamBalanceSnapshot{Status: UpstreamBillingProbeStatusFailed, LastAttemptAt: now, LastError: reason}
+	if err := walletMonitorFinishRate(ctx, a, snap); err != nil {
+		return nil, err
+	}
+	walletPriceLimit(ctx, a, snap, walletMonitorRetryAfter(ctx, b))
 	if err := s.newAPIRepo.WriteSnapshot(ctx, a, b, snap); err != nil {
 		return nil, ErrUpstreamBillingProbeIdentityChanged
 	}

@@ -5,7 +5,12 @@
     @navigate="handleNavigate"
   />
   <slot name="caption" />
-  <AnnouncementBell v-if="user" />
+  <AnnouncementTicker v-if="user" class="!flex-none w-[clamp(10rem,16vw,20rem)] max-lg:!hidden" @open="announcementBell?.openDetail($event)" />
+  <router-link v-if="isAdmin" to="/admin/public-transit" class="console-icon-btn" :aria-label="t('publicTransit.nav')" :title="t('publicTransit.nav')">
+    <Icon name="globe" size="sm" aria-hidden="true" />
+  </router-link>
+  <NewFeatureBadge v-if="isAdmin" class="hidden sm:inline-flex" :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="user?.id" />
+  <AnnouncementBell v-if="user" ref="announcementBell" />
   <a
     v-if="docUrl && !compact"
     :href="docUrl"
@@ -108,6 +113,9 @@ import { consoleShellCopy } from '@/utils/consoleShellUi'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { sanitizeUrl } from '@/utils/url'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
+import AnnouncementTicker from '@/components/common/AnnouncementTicker.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import ThemeSwitcher from '@/components/common/ThemeSwitcher.vue'
@@ -129,6 +137,7 @@ const shellCopy = computed(() => consoleShellCopy(locale.value))
 const siteVersion = computed(() => appStore.siteVersion)
 const isAdmin = computed(() => authStore.isAdmin)
 const user = computed(() => authStore.user)
+const announcementBell = ref<InstanceType<typeof AnnouncementBell> | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')

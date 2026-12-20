@@ -66,6 +66,8 @@ export default {
   "authorizeMigrationWrite": "確認套用已列出的數據庫遷移。即使只升級部分節點，也會修改本站共用的數據庫。回復舊版程式無法撤銷這些變更。",
   "migrationWriteDisabled": "root 控制器清單已停用遷移寫入。請先在清單中啟用 migration_write_enabled，再套用遷移。",
   "upgradeSchemaWarning": "確認升級即授權主節點按需要套用目標版本的遷移。即使只選取部分節點，遷移也會影響本站所有節點。回復舊版程式無法撤銷數據庫變更。",
+  "updateMigrationController": "當前控制器不支持用只讀預覽提交升級。請先更新站點控制器，無需為此開啟遷移寫入。",
+  "autoApplyMigrations": "本站已啟用遷移寫入：升級時將自動檢查並應用目標版本的待處理遷移（影響本站共享資料庫，回退程序無法撤銷），無需先手動檢查或勾選授權。",
   "appliedSchema": "已套用並覆核的遷移：",
   "decisionUnknown": "未能確認操作。請重新整理頁面，核對目前節點和等待輪次。",
   "timeoutHint": "已達本輪上限，節點仍暫停接收新請求。處理中的請求全部完成後，任務會自動繼續，系統不會自動強制重新啟動。",

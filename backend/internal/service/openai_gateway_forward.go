@@ -116,8 +116,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
 	}
+	backup, walletBackup := ctx.Value(openAIWalletBackupKey{}).(*openAIWalletBackup)
 	portable := openAIWSAccountBound
-	if OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil {
+	if !walletBackup && OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil {
 		portable = s.openAIWSHTTPReplayPortability(body)
 		if original, ok := ctx.Value(openAIWSPortabilityClientSourceKey{}).(openAIWSPortability); ok {
 			portable = min(portable, original)
@@ -220,6 +221,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, markOpenAIInitialAdmissionError(admissionErr)
 	}
 	account = latest
+	if walletBackup && !s.walletBackupRouteCompatible(ctx, account, gjson.GetBytes(body, "model").String(), backup.model, body) {
+		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("account_binding_changed"))
+	}
 	body = normalizeQwenRequestEffort(account, body, "", "reasoning.effort")
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
@@ -494,9 +498,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// instead of letting a later WS preference change its continuation.
 		wsDecision = openAIWSHTTPDecision("encrypted_agent_continuation")
 	}
+	if walletBackup {
+		wsDecision = openAIWSHTTPDecision("wallet_backup")
+	}
 	accelerateHTTPSSE := wsDecision.Reason == openAIOAuthWSSSEAccelerationReason
 	var anchorFinish func(*OpenAIForwardResult, error)
-	if !openAIAgentRecoveryBound(ctx) && !account.OpenAIRequestProxyEnabled() {
+	if !walletBackup && !openAIAgentRecoveryBound(ctx) && !account.OpenAIRequestProxyEnabled() {
 		anchorCtx, finish, anchorErr := s.prepareCodexWSAnchor(ctx, c, account, body)
 		if anchorErr != nil {
 			return nil, anchorErr
@@ -1294,6 +1301,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		imageSizeTier = imageCfg.SizeTier
 		imageInputSize = imageCfg.InputSize
 	}
+	if walletBackup && (upstreamModel != backup.model || requestView.Model != backup.model || !backup.preservesControls(body) ||
+		(!openAIAgentRecoveryPreservesHistory(ctx) && openAIWSPayloadPortability(body) != openAIWSQuotaPortable)) {
+		return nil, denyOpenAITurn("wallet_backup_incompatible")
+	}
 	// Get access token. Non-WS attempts re-read the authoritative account and
 	// refresh this token immediately before building the request below.
 	token, _, err := s.GetAccessToken(ctx, account)
@@ -1620,14 +1631,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
 	}
 
-	httpInvalidEncryptedContentRetryTried := false
+	httpInvalidEncryptedContentRetryTried := walletBackup
 	nativeHTTPAttempts := 0
-	compactModelFallbackRetried := false
-	agentTaskRecoveryTried := false
+	compactModelFallbackRetried := walletBackup
+	agentTaskRecoveryTried := walletBackup
 	// #8933: the whole request gets at most one extra attempt after an upstream
 	// connection reset that happened before any byte reached the client. The
 	// retry stays on the same account and is invisible to failover accounting.
-	connectionResetRetryUsed := false
+	connectionResetRetryUsed := walletBackup
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	// HTTP 400 and pre-output SSE rejection share one same-account retry.
 	recoverInvalidEncryptedContentHTTP := func(resp *http.Response, rejection []byte) (bool, error) {
@@ -1670,6 +1681,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if admissionErr != nil {
 			return nil, admissionErr
 		}
+		if walletBackup && (OpenAIStreamSemanticOutputStarted(c) || latest.Type != account.Type || latest.AuthConnectionID != account.AuthConnectionID ||
+			!s.walletBackupRouteCompatible(ctx, latest, requestedModel, backup.model, body)) {
+			return nil, denyOpenAITurn("account_binding_changed")
+		}
 		account = latest
 		token, _, err = s.GetAccessToken(ctx, account)
 		if err != nil {
@@ -1678,6 +1693,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 		// Build upstream request
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		if walletBackup {
+			upstreamCtx = WithHTTPUpstreamRedirectsDisabled(upstreamCtx)
+		}
 		var headerGuard *openAIFirstOutputHeaderGuard
 		if firstOutputTimeout > 0 {
 			upstreamCtx, headerGuard = newOpenAIFirstOutputHeaderGuard(
@@ -1785,6 +1803,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if headerGuard != nil {
 			resp.Body = &openAIRequestContextReadCloser{ReadCloser: resp.Body, cleanup: headerGuard.close}
 		}
+		if walletBackup && resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
+			_ = resp.Body.Close()
+			return nil, errors.New("upstream redirect refused for wallet backup")
+		}
 
 		// Handle error response
 		if resp.StatusCode >= 400 {
@@ -1807,7 +1829,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			respBody = s.redactAgentIdentitySensitiveBody(ctx, account, respBody)
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-			if resp.StatusCode == http.StatusBadRequest && isOpenAIInvalidEncryptedContentError(upstreamCode, extractUpstreamErrorMessage(respBody)) {
+			if !walletBackup && resp.StatusCode == http.StatusBadRequest && isOpenAIInvalidEncryptedContentError(upstreamCode, extractUpstreamErrorMessage(respBody)) {
 				markInvalidEncryptedContentLineage("http", body, respBody)
 				if retry, retryErr := recoverInvalidEncryptedContentHTTP(resp, respBody); retryErr != nil {
 					return nil, retryErr
@@ -1848,7 +1870,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, respBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize rejected Responses field retry body: %w", retryErr)
-			} else if !isControlledExperiment(ctx) && changed && rejectedFieldRetryState.Allow(retryBody) {
+			} else if !walletBackup && !isControlledExperiment(ctx) && changed && rejectedFieldRetryState.Allow(retryBody) {
 				body = retryBody
 				requestView = newOpenAIRequestView(body)
 				reqBody = nil
@@ -1917,6 +1939,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				)
 				failover.QuotaRejectedBeforeExecution = quotaRejected
 				failover.ErrorBodyTruncated = !errorBodyComplete
+				if !walletBackup && failover.Reason == OpenAIWalletExhaustedReason && errorBodyComplete && upstreamModel != "" &&
+					s.walletRetryPermitted(ctx, c, account, body, nativeHTTPAttempts, quotaRejected) {
+					failover.WalletRetryModel = upstreamModel
+					failover.NextAccountAction = NextAccountRetry
+				}
 				return nil, failover
 			}
 			return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
@@ -1942,6 +1969,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		var downstreamDeliveryErr error
 		var partialEvidence openAIResponsesAttemptEvidence
 		agentCompleted := false
+		terminalIDKnown := false
 		responseID := ""
 		imageCount := 0
 		searchCount := 0
@@ -2053,6 +2081,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			clientDisconnected = streamResult.clientDisconnect
 			agentCompleted = streamResult.agentCompleted
+			terminalIDKnown = streamResult.terminalIDKnown
 			usage = streamResult.usage
 			firstTokenMs = streamResult.firstTokenMs
 			responseID = strings.TrimSpace(streamResult.responseID)
@@ -2096,6 +2125,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			usage = nonStreamResult.usage
 			agentCompleted = nonStreamResult.agentCompleted
+			terminalIDKnown = nonStreamResult.terminalIDKnown
 			responseID = strings.TrimSpace(nonStreamResult.responseID)
 			imageCount = nonStreamResult.imageCount
 			imageOutputSizes = nonStreamResult.imageOutputSizes
@@ -2104,7 +2134,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if !partialEvidence.noReplay {
 			s.bindHTTPResponseAccount(ctx, c, account, responseID)
 		}
-		completeAgentRecovery(agentCompleted && !clientDisconnected && c.Request.Context().Err() == nil && !OpenAIHeaderWaitDisconnected(c))
+		delivered := agentCompleted && !clientDisconnected && c.Request.Context().Err() == nil && !OpenAIHeaderWaitDisconnected(c)
+		completeAgentRecovery(delivered)
 
 		// Extract and save Codex usage snapshot from response headers (for OAuth accounts).
 		// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
@@ -2121,6 +2152,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 
 		forwardResult := &OpenAIForwardResult{
+			sessionDelivered:              delivered && terminalIDKnown && !partialEvidence.noReplay,
 			RequestID:                     resp.Header.Get("x-request-id"),
 			UpstreamHeaders:               resp.Header,
 			ResponseID:                    responseID,

@@ -461,6 +461,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			probeBody = guardIncompleteWallet403(account, resp.StatusCode, probeBody, completeErrorBody)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
+			if account.IsOpenAIApiKey() && isIncompleteWallet403(resp.StatusCode, probeBody) {
+				return nil, s.newOpenAIHTTPAccountFailoverError(account, resp.StatusCode, resp.Header, probeBody, "", false, false)
+			}
 			if account.IsCopilotSDKEnabled() {
 				// In particular, 409 means a lost/foreign pending SDK turn, not a
 				// reason to fail over or rewrite fields and retry the request.

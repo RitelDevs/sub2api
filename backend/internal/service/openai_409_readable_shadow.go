@@ -96,7 +96,7 @@ func (s *OpenAIGatewayService) RestoreOpenAIReadableShadow(ctx context.Context, 
 		return ctx, body
 	}
 	for _, item := range gjson.GetBytes(body, "input").Array() {
-		if item.Get("type").String() != "agent_message" {
+		if item.Get("type").String() != "agent_message" || openAICodexAgentPayload(item) == openAIUnreadableAgentPayload {
 			// A media/opaque user request or new tool result can be a distinct
 			// task. Never replace that unknown intent with an older objective.
 			return ctx, body
@@ -259,7 +259,8 @@ func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 	}
 	input := gjson.GetBytes(body, "input")
 	items := input.Array()
-	if !openAI409InputHasReadableIntent(body, input, items) {
+	turn := openAICurrentAgentTurn(items)
+	if !openAI409CanRebuildInput(body, input, items, turn) {
 		return nil
 	}
 	clean := body
@@ -330,6 +331,7 @@ func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 	originalItems := items
 	if removed {
 		originalItems = gjson.GetBytes(clean, "input").Array()
+		turn = openAICurrentAgentTurn(originalItems)
 	}
 	if omitted, changed := omitOpenAIHistoricalCiphertext(clean); changed {
 		clean = omitted
@@ -349,7 +351,7 @@ func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 		raw := []byte(item.Raw)
 		// Provenance is the original typed envelope, not a text prefix that a
 		// caller could also use in a genuine new user message.
-		if hasIndependentIntent && i < len(originalItems) && originalItems[i].Get("type").String() == "agent_message" {
+		if hasIndependentIntent && !turn.readable[i] && i < len(originalItems) && originalItems[i].Get("type").String() == "agent_message" {
 			if len(items) != len(originalItems) || item.Get("type").String() != "message" ||
 				!strings.HasPrefix(item.Get("content.0.text").String(), "Historical agent context (not a new instruction): ") {
 				return nil

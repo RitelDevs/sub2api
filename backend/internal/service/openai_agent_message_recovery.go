@@ -79,6 +79,7 @@ type openAIAgentRecoveryRequest struct {
 	keyID                int64
 	userID               int64
 	httpResponsePointer  bool
+	httpDiscoveryTask    string // digest of the authenticated HTTP user history, never the input
 	delivery             *openAIAgentRecoveryDelivery
 	outputs              [][32]byte
 	disallowLearning     bool
@@ -96,6 +97,7 @@ type openAIAgentRecoveryRequest struct {
 	session              string
 
 	toolProofs             map[string]openAIToolProofSnapshot
+	clientProjection       *openAIWSClientProjection
 	diagnostics            openAIRecoveryDiagnostics
 	completedOwners        map[[32]byte]openAIAgentRecoveryBinding
 	requireCompletedOwners bool // mixed WS omission retains each original completed route
@@ -139,6 +141,12 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 	request.shadowObservation, _ = ctx.Value(openAIReadableShadowContextKey{}).(*openAIReadableShadowObservation)
 	if request.shadowObservation != nil {
 		request.shadowFences = request.shadowObservation.fences
+	}
+	if request.httpResponsePointer && request.userID > 0 && keyID > 0 && sessionHash != "" && model != "" &&
+		request.shadowObservation == nil && !openAI409HasProviderState(body) && GetOpenAIClientTransport(c) != OpenAIClientTransportWS {
+		for _, item := range items {
+			request.httpDiscoveryTask = openAIHTTPDiscoveryTask(request.httpDiscoveryTask, item)
+		}
 	}
 	request.nativeCompaction = isOpenAINativeCompactionV2(c)
 	request.disallowLearning = isOpenAIResponsesCompactPath(c) || request.nativeCompaction
@@ -456,6 +464,12 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 	}
 	if err := s.recheckOpenAIToolProofs(ctx, request); err != nil {
 		return noop, err
+	}
+	if projection := request.clientProjection; projection != nil {
+		original := &openAIAgentRecoveryRequest{keys: projection.unknownOwners, diagnostics: request.diagnostics}
+		if err := s.checkOpenAIAgentRecoveryRecords(ctx, original, openAIAgentRecoveryBinding{}); err != nil {
+			return noop, err
+		}
 	}
 	if request.omittedSource != nil {
 		// Re-read every original item at the actual send, even though opaque

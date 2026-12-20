@@ -68,7 +68,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to read request body")
 		return
 	}
-	memoryCtx, releaseMemory, memoryErr := pkghttputil.WithRequestBodyProcessing(c.Request.Context(), body, service.OpenAINativeProcessingCopies)
+	memoryCtx, releaseMemory, memoryErr := pkghttputil.WithOpenAIHTTPProcessing(c.Request.Context(), body, false)
 	if middleware2.RejectRequestBodyReadError(c, memoryErr) {
 		return
 	}

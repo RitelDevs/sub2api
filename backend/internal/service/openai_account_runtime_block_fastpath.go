@@ -43,43 +43,70 @@ const (
 // Only a complete, explicit upstream wallet rejection can authorize replay.
 // Do not search arbitrary text: relays may echo input or a prior error.
 func isOpenAIWallet403(account *Account, status int, body []byte) bool {
-	if status != http.StatusForbidden || account == nil || account.Platform != PlatformOpenAI ||
-		account.Type != AccountTypeAPIKey || len(body) > 32*1024 || !openAIEncryptedJSONUnambiguous(body) {
+	return status == http.StatusForbidden && account != nil && account.Platform == PlatformOpenAI &&
+		account.Type == AccountTypeAPIKey && isOpenAIWallet403Body(body) &&
+		!isOpenAIRequestScoped403(account, status, body) && !isCloudflareBotBlockResponse(body)
+}
+
+func isOpenAIWallet403Body(body []byte) bool {
+	if len(body) > 32*1024 || !openAIEncryptedJSONUnambiguous(body) {
 		return false
 	}
 	envelope := gjson.ParseBytes(body)
-	if !envelope.IsObject() || envelope.Get("response").Exists() || envelope.Get("output").Exists() || envelope.Get("usage").Exists() {
+	if !envelope.IsObject() {
 		return false
 	}
-	for _, path := range []string{"status", "id", "result", "completed_at", "choices", "response_id", "input", "data"} {
-		if envelope.Get(path).Exists() {
+	if detail := envelope.Get("error"); detail.Exists() {
+		for field, value := range envelope.Map() {
+			if field == "error" || (field == "type" && value.String() == "error") || (field == "request_id" && value.Type == gjson.String) {
+				continue
+			}
 			return false
 		}
+		envelope = detail
 	}
-	for _, path := range []string{"error.code", "code", "error.type", "type"} {
-		switch strings.ToLower(strings.TrimSpace(envelope.Get(path).String())) {
-		case "", "insufficient_balance", "account_balance_insufficient", "insufficient_account_balance", "billing_error", "insufficient_quota", "permission_error", "forbidden", "error", "invalid_request_error", "upstream_error":
+	message := envelope
+	if envelope.IsObject() {
+		message = envelope.Get("message")
+	}
+	if message.Type != gjson.String {
+		return false
+	}
+	text := strings.TrimSpace(message.String())
+	userBalance := strings.EqualFold(text, InsufficientUserBalanceMessage) || strings.EqualFold(text, "insufficient user balance")
+	if !userBalance && !strings.EqualFold(text, "insufficient account balance") && !strings.EqualFold(text, "insufficient balance") {
+		return false
+	}
+	for field, value := range envelope.Map() {
+		switch field {
+		case "message":
+		case "param":
+			if value.Type != gjson.Null {
+				return false
+			}
+		case "request_id":
+			if value.Type != gjson.String {
+				return false
+			}
+		case "code", "type":
+			switch strings.ToLower(strings.TrimSpace(value.String())) {
+			case "", "insufficient_balance", "account_balance_insufficient", "insufficient_account_balance", "billing_error", "permission_error", "forbidden", "error", "invalid_request_error", "upstream_error":
+			case "api_error":
+				if field != "type" {
+					return false
+				}
+			case "insufficient_quota":
+				if userBalance {
+					return false
+				}
+			default:
+				return false
+			}
 		default:
 			return false
 		}
 	}
-	detail := envelope.Get("error")
-	msg := envelope.Get("message")
-	if detail.Exists() {
-		if detail.IsObject() {
-			msg = detail.Get("message")
-		} else {
-			msg = detail
-		}
-	}
-	if msg.Type != gjson.String {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(msg.String())) {
-	case "insufficient account balance", "insufficient balance":
-		return !isOpenAIRequestScoped403(account, status, body) && !isCloudflareBotBlockResponse(body)
-	}
-	return false
+	return true
 }
 
 // isOpenAIQuotaExhaustedResponse recognizes explicit quota codes even when the
@@ -181,6 +208,9 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		if disabledOn429 {
 			defer func() { shouldDisable = true }()
 		}
+	}
+	if account != nil && account.IsOpenAIApiKey() && isIncompleteWallet403(statusCode, responseBody) {
+		return false
 	}
 	if isOpenAIUpstreamSessionBlocked(responseBody) {
 		return false
@@ -306,7 +336,7 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 	// Isolate a custom temporary-unschedulable match to the known upstream
 	// model before entering the generic account error path. This keeps the
 	// account available to other models and avoids the account runtime blocker.
-	if s.rateLimitService != nil && len(canonicalModel) > 0 && strings.TrimSpace(canonicalModel[0]) != "" &&
+	if s.rateLimitService != nil && !isOpenAIWallet403(account, statusCode, responseBody) && len(canonicalModel) > 0 && strings.TrimSpace(canonicalModel[0]) != "" &&
 		tempUnschedRulesApply(account, statusCode, responseBody, canonicalModel[0]) &&
 		s.rateLimitService.HandleTempUnschedulable(stateCtx, account, statusCode, responseBody, canonicalModel[0]) {
 		return true
@@ -331,7 +361,7 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 	tempModel := tempUnschedulableModel(stateCtx, nil)
 	modelTempMatched := tempModel != "" && tempUnschedRulesApply(account, statusCode, responseBody, tempModel) &&
 		len(matchTempUnschedulableRules(account, statusCode, responseBody)) > 0
-	if shouldDisable && !modelTempMatched && !versionedCredentialHold {
+	if shouldDisable && !modelTempMatched && !versionedCredentialHold && !isOpenAIWallet403(account, statusCode, responseBody) {
 		s.BlockAccountScheduling(account, time.Time{}, "upstream_disable")
 	}
 	// Pool-mode retryable upstream errors are already bounded by the request-local
@@ -783,8 +813,8 @@ func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account
 // A complete JSON prefix followed by a transport error cannot prove rejection.
 // Keep a generic 403 for the existing policy without trusting the wallet signal.
 func guardIncompleteWallet403(account *Account, status int, body []byte, complete bool) []byte {
-	if !complete && isOpenAIWallet403(account, status, body) {
-		return []byte(`{"error":{"message":"Upstream request failed"}}`)
+	if account != nil && account.IsOpenAIApiKey() {
+		return guardIncompleteWalletBody(status, body, complete)
 	}
 	return body
 }

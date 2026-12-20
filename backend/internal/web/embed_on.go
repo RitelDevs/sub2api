@@ -35,6 +35,11 @@ type PublicSettingsProvider interface {
 	GetPublicSettingsForInjection(ctx context.Context) (any, error)
 }
 
+type PublicTransitPageSettingsProvider interface {
+	PublicSettingsProvider
+	GetPublicTransitRuntime(ctx context.Context) service.PublicTransitRuntime
+}
+
 // FrontendServer serves the embedded frontend with settings injection
 type FrontendServer struct {
 	distFS      fs.FS
@@ -95,6 +100,20 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			return
 		}
 
+		if strings.TrimRight(path, "/") == service.PublicTransitPagePath {
+			c.Header("Cache-Control", "no-store")
+			if !s.publicTransitPageEnabled(c.Request.Context()) {
+				c.AbortWithStatus(http.StatusNotFound)
+				return
+			}
+			// Do not expose the general SPA config or use its shared HTML cache.
+			config := []byte(`{"public_transit_enabled":true,"public_transit_page_enabled":true}`)
+			page := replaceNoncePlaceholder(s.injectSettings(config), middleware.GetNonceFromContext(c))
+			c.Data(http.StatusOK, "text/html; charset=utf-8", page)
+			c.Abort()
+			return
+		}
+
 		cleanPath := strings.TrimPrefix(path, "/")
 		if cleanPath == "" {
 			cleanPath = "index.html"
@@ -123,6 +142,17 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 		s.fileServer.ServeHTTP(c.Writer, c.Request)
 		c.Abort()
 	}
+}
+
+func (s *FrontendServer) publicTransitPageEnabled(ctx context.Context) bool {
+	if s == nil || s.settings == nil {
+		return false
+	}
+	provider, ok := s.settings.(PublicTransitPageSettingsProvider)
+	if !ok {
+		return false
+	}
+	return provider.GetPublicTransitRuntime(ctx).PageEnabled
 }
 
 func (s *FrontendServer) fileExists(path string) bool {
@@ -333,6 +363,10 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
+		if strings.TrimRight(path, "/") == service.PublicTransitPagePath {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
 
 		if shouldBypassEmbeddedFrontend(path) {
 			c.Next()
@@ -386,6 +420,7 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		trimmed == "/.well-known/oauth-protected-resource" ||
 		trimmed == "/.well-known/oauth-protected-resource/api/v1/mcp" ||
 		trimmed == "/.well-known/oauth-authorization-server" ||
+		trimmed == service.PublicTransitWellKnownPath ||
 		strings.HasPrefix(trimmed, "/v1/") ||
 		strings.HasPrefix(trimmed, "/v1beta/") ||
 		strings.HasPrefix(trimmed, "/v3/") ||
@@ -410,8 +445,6 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		strings.HasPrefix(trimmed, "/custom-voices/") ||
 		trimmed == "/contents/generations/tasks" ||
 		strings.HasPrefix(trimmed, "/contents/generations/tasks/") ||
-		trimmed == "/v3/contents/generations/tasks" ||
-		strings.HasPrefix(trimmed, "/v3/contents/generations/tasks/") ||
 		strings.HasPrefix(trimmed, "/images/") ||
 		trimmed == "/videos" ||
 		strings.HasPrefix(trimmed, "/videos/")

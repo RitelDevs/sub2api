@@ -140,6 +140,10 @@ func reserveRequestBodyMemory(ctx context.Context, n int64) error {
 }
 
 func reserveBodyMemory(ctx context.Context, n int64) error {
+	return reserveBodyMemoryKeeping(ctx, n, 0)
+}
+
+func reserveBodyMemoryKeeping(ctx context.Context, n, spare int64) error {
 	r, _ := ctx.Value(bodyMemoryReservationKey{}).(*bodyMemoryReservation)
 	if r == nil || n <= 0 {
 		return nil
@@ -151,7 +155,7 @@ func reserveBodyMemory(ctx context.Context, n int64) error {
 	}
 	r.budget.mu.Lock()
 	defer r.budget.mu.Unlock()
-	if n > r.budget.limit-r.budget.used {
+	if n > r.budget.limit-r.budget.used-spare {
 		r.budget.rejected++
 		return ErrRequestBodyMemoryBudget
 	}
@@ -211,4 +215,38 @@ func RequestBodyMemorySnapshot(ctx context.Context) BodyMemoryBudgetSnapshot {
 		return BodyMemoryBudgetSnapshot{}
 	}
 	return r.budget.Snapshot()
+}
+
+func openAIHTTPBodyCost(body []byte, chat bool) (int64, int64) {
+	weight := int64(len(body))
+	var structure int64
+	quoted, escaped := false, false
+	for _, token := range body {
+		if quoted {
+			if escaped {
+				escaped = false
+			} else if token == '\\' {
+				escaped = true
+			} else if token == '"' {
+				quoted = false
+			} else if chat && (token == '<' || token == '>' || token == '&') {
+				weight += 5
+			}
+			continue
+		}
+		switch token {
+		case '"':
+			quoted = true
+		case '{', '[', ':', ',':
+			structure += 128
+		}
+	}
+	charge := 6*weight + structure
+	if chat {
+		charge += min(8*weight, 256<<20)
+	}
+	if len(body) > 1<<20 {
+		return charge, 16 << 20
+	}
+	return charge, 0
 }

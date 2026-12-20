@@ -565,7 +565,7 @@
           <template #row-details="{ row, columns, renderCell }">
             <AccountRowDetails :columns="columns" :render-cell="renderCell">
               <template #actions>
-                <AccountActionMenu inline :account="row" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @delete="handleDelete" />
+                <AccountActionMenu inline :account="row" @acceptance="openAcceptance" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @delete="handleDelete" />
               </template>
               <template v-if="row.platform === 'openai' && row.type === 'oauth'" #supplementary>
                 <OpenAIQuotaResetCell mode="supplementary" :account="row" @account-updated="handleAccountUpdated" />
@@ -579,12 +579,13 @@
         <InfiniteListSentinel :loading="loading" :error="listError" :has-more="hasMore" @load-more="loadMoreAccounts" @retry="retryAccounts" />
       </template>
     </TablePageLayout>
-    <AccountActionMenu v-if="rowActionAccount" :show="true" :account="rowActionAccount" :anchor-rect="rowActionAnchor" @close="closeRowActions" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @delete="handleDelete" />
+    <AccountActionMenu v-if="rowActionAccount" :show="true" :account="rowActionAccount" :anchor-rect="rowActionAnchor" @close="closeRowActions" @acceptance="openAcceptance" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @delete="handleDelete" />
     <NewAPIUpstreamConfigDialog v-if="authStore.isAdmin" :show="newAPIConfigAccount !== null" :account="newAPIConfigAccount" @close="newAPIConfigAccount = null" @saved="reload" />
     <CreateAccountModal :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
+    <AccountAcceptanceModal v-if="acceptanceId" :key="acceptanceId" :account-id="acceptanceId" @close="acceptanceId = null" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <IQTestModal :show="showIQTest" :account="iqTestingAcc" :accounts="accounts" @close="closeIQTestModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
@@ -676,6 +677,7 @@ import OpenAIQuotaResetCell from '@/components/account/OpenAIQuotaResetCell.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
+import AccountAcceptanceModal from '@/components/admin/account/AccountAcceptanceModal.vue'
 import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
 import IQTestModal from '@/components/admin/account/IQTestModal.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
@@ -805,6 +807,8 @@ const showDeleteDialog = ref(false)
 const showCreateShadowDialog = ref(false)
 const showReAuth = ref(false)
 const showTest = ref(false)
+const acceptanceId = ref<number | null>(null)
+const openAcceptance = (account: AccountListItem) => { acceptanceId.value = account.id }
 const showStats = ref(false)
 const showIQTest = ref(false)
 const showErrorPassthrough = ref(false)
@@ -1882,6 +1886,7 @@ const isAnyModalOpen = computed(() => {
     showDeleteDialog.value ||
     showReAuth.value ||
     showTest.value ||
+    acceptanceId.value !== null ||
     showStats.value ||
     showSchedulePanel.value ||
     showErrorPassthrough.value ||

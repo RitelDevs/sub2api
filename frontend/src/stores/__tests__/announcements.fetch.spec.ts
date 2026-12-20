@@ -43,15 +43,34 @@ describe('announcement fetch ownership', () => {
     expect(store.announcements).toEqual([])
   })
 
+  it('keeps opted-in titles in ID order across read states and beyond the bell limit', async () => {
+    const store = useAnnouncementStore()
+    const ordinary = Array.from({ length: 20 }, (_, i) => notice(i + 10))
+    list.mockResolvedValueOnce([
+      ...ordinary,
+      { ...notice(1), show_in_header: true },
+      { ...notice(2), show_in_header: true, read_at: '2026-09-19T00:00:00Z' }
+    ])
+    await store.fetchAnnouncements()
+    expect(store.announcements).toHaveLength(20)
+    expect(store.headerAnnouncements.map(a => a.id)).toEqual([2, 1])
+    await store.markAsRead(1)
+    expect(store.headerAnnouncements[1].read_at).toBeTruthy()
+    expect(store.unreadCount).toBe(20)
+    store.reset()
+    expect(store.headerAnnouncements).toEqual([])
+  })
+
   it('does not restore announcements or popups after logout resets the store', async () => {
     const store = useAnnouncementStore()
     const old = pendingList()
     list.mockReturnValueOnce(old.promise)
     const request = store.fetchAnnouncements()
     store.reset()
-    old.resolve([notice(1)])
+    old.resolve([{ ...notice(1), show_in_header: true }])
     await request
     expect(store.announcements).toEqual([])
+    expect(store.headerAnnouncements).toEqual([])
     expect(store.currentPopup).toBeNull()
     expect(store.loading).toBe(false)
   })

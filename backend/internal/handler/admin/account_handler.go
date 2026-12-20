@@ -51,6 +51,7 @@ func NewOAuthHandler(oauthService *service.OAuthService) *OAuthHandler {
 
 // AccountHandler handles admin account management
 type AccountHandler struct {
+	acceptance              *service.AccountAcceptance
 	providerCatalog         *ChannelHandler
 	performance             *service.AccountPerformanceService
 	upstreamChannels        *service.ChannelService
@@ -2976,19 +2977,21 @@ func (h *AccountHandler) ClearNativeRateLimit(c *gin.Context) {
 		return
 	}
 	var req struct {
-		RateLimitedAt     time.Time       `json:"observed_rate_limited_at" binding:"required"`
-		RateLimitResetAt  time.Time       `json:"observed_rate_limit_reset_at" binding:"required"`
-		ProxyID           json.RawMessage `json:"observed_proxy_id"`
-		AccessTokenSHA256 string          `json:"observed_access_token_sha256"`
+		RateLimitedAt          time.Time       `json:"observed_rate_limited_at" binding:"required"`
+		RateLimitResetAt       time.Time       `json:"observed_rate_limit_reset_at" binding:"required"`
+		ProxyID                json.RawMessage `json:"observed_proxy_id"`
+		AccessTokenSHA256      string          `json:"observed_access_token_sha256" binding:"required"`
+		ChatGPTAccountIDSHA256 string          `json:"observed_chatgpt_account_id_sha256" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || len(req.ProxyID) == 0 {
 		response.BadRequest(c, "Invalid native rate-limit observation")
 		return
 	}
 	observed := service.NativeRateLimitClearObservation{
-		RateLimitedAt:     req.RateLimitedAt,
-		RateLimitResetAt:  req.RateLimitResetAt,
-		AccessTokenSHA256: req.AccessTokenSHA256,
+		RateLimitedAt:          req.RateLimitedAt,
+		RateLimitResetAt:       req.RateLimitResetAt,
+		AccessTokenSHA256:      req.AccessTokenSHA256,
+		ChatGPTAccountIDSHA256: req.ChatGPTAccountIDSHA256,
 	}
 	if err := json.Unmarshal(req.ProxyID, &observed.ProxyID); err != nil {
 		response.BadRequest(c, "Invalid observed proxy ID")

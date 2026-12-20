@@ -57,6 +57,9 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 	if current < 0 {
 		return raw, false, "current_task_missing"
 	}
+	if openAIHasUnreadableAgentPayload(raw) {
+		return raw, false, "current_agent_ciphertext"
+	}
 	if omitReasoning {
 		task, _ := input[current].(map[string]any)
 		if !openAI400CurrentTaskReadable(task) {

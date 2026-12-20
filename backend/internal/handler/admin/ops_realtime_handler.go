@@ -146,6 +146,20 @@ func (h *OpsHandler) GetAccountAvailability(c *gin.Context) {
 		groupID = &id
 	}
 
+	if raw, provided := c.GetQuery("capacity_rule_id"); provided {
+		ruleID, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || ruleID <= 0 || (platform != "" && platform != service.PlatformOpenAI) {
+			response.BadRequest(c, "Invalid capacity rule scope")
+			return
+		}
+		report, err := h.opsService.GetOpsCapacityReport(c.Request.Context(), ruleID, groupID)
+		if err != nil {
+			response.Error(c, http.StatusServiceUnavailable, "Service capacity observation unavailable")
+			return
+		}
+		response.Success(c, report)
+		return
+	}
 	platformStats, groupStats, accountStats, collectedAt, err := h.opsService.GetAccountAvailabilityStats(c.Request.Context(), platform, groupID)
 	if err != nil {
 		if isOpsRealtimeRequestCanceled(c, err) {

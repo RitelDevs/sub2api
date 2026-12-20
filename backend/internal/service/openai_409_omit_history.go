@@ -41,6 +41,10 @@ func (s *OpenAIGatewayService) TryOmitOpenAI409History(ctx context.Context, c *g
 }
 
 func (s *OpenAIGatewayService) TryRebuildOpenAI409History(ctx context.Context, c *gin.Context, body []byte, session, model string, cause error) (context.Context, []byte, bool, error) {
+	return s.tryRebuildOpenAI409History(ctx, c, body, session, model, cause, false)
+}
+
+func (s *OpenAIGatewayService) tryRebuildOpenAI409History(ctx context.Context, c *gin.Context, body []byte, session, model string, cause error, initial bool) (context.Context, []byte, bool, error) {
 	if s.openAILegacyCompatibility() {
 		return ctx, body, false, nil
 	}
@@ -84,12 +88,25 @@ func (s *OpenAIGatewayService) TryRebuildOpenAI409History(ctx context.Context, c
 	if len(r.items) == 0 && !openAI409HasProviderState(body) {
 		return ctx, body, false, nil
 	}
-	if !openAI409HasReadableIntent(body) {
+	input := gjson.GetBytes(body, "input")
+	items := input.Array()
+	turn := openAICurrentAgentTurn(items)
+	if turn.unreadable {
+		return ctx, body, false, openAIRecoveryDiagnosticError("readable_history_unsupported", "agent_payload_unreadable", r)
+	}
+	if !openAI409CanRebuildInput(body, input, items, turn) {
 		return ctx, body, false, openAIRecoveryDiagnosticError("readable_intent_missing", "readable_intent_missing", r)
 	}
 	if websocket {
-		if err := s.verifyOpenAIToolInputs(ctx, r, body); err != nil {
+		var projection *openAIWSClientProjection
+		if initial && s.allowOpenAIWSClientHistory(ctx, c, r, body) {
+			projection = &openAIWSClientProjection{unknownOwners: r.keys}
+		}
+		if err := s.verifyOpenAIToolHistory(ctx, r, body, false, projection); err != nil {
 			return ctx, body, false, err
+		}
+		if projection != nil && len(projection.missingTools) > 0 {
+			return s.restartOpenAIWSClientReadableHistory(ctx, c, body, session, model, projection)
 		}
 	} else {
 		// HTTP discovery recovery needs the same actually delivered call and
@@ -143,27 +160,13 @@ func (s *OpenAIGatewayService) TryRebuildOpenAI409History(ctx context.Context, c
 // Provider state and mixed completed producers cannot be forwarded as one new
 // account's conversation. Rebuild before selection, after all item fences were
 // read. A healthy single producer without pointers retains ordinary routing.
-func (s *OpenAIGatewayService) PrepareOpenAI409ReadableContinuation(ctx context.Context, c *gin.Context, body []byte, session, model string) (nextCtx context.Context, nextBody []byte, changed bool, resultErr error) {
+func (s *OpenAIGatewayService) PrepareOpenAI409ReadableContinuation(ctx context.Context, c *gin.Context, body []byte, session, model string) (context.Context, []byte, bool, error) {
 	if s.openAILegacyCompatibility() {
 		return ctx, body, false, nil
 	}
 	if next, clean, changed := s.PrepareOpenAILossyHistoryRestart(ctx, c, body, session, model); changed {
 		return next, clean, true, nil
 	}
-	defer func() {
-		if _, ws := ctx.Value(openAIWSAgentRecoveryRetryKey{}).(*atomic.Bool); ws && resultErr != nil {
-			// Some protocol counterexamples restore the pre-policy WS file.
-			// Keep that historical implementation buildable without injecting
-			// the candidate recovery algorithm into its RED baseline.
-			if restarter, available := any(s).(interface {
-				restartOpenAIWSClientReadableHistory(context.Context, *gin.Context, []byte, string, string, error) (context.Context, []byte, bool)
-			}); available {
-				if next, clean, ok := restarter.restartOpenAIWSClientReadableHistory(ctx, c, body, session, model, resultErr); ok {
-					nextCtx, nextBody, changed, resultErr = next, clean, true, nil
-				}
-			}
-		}
-	}()
 
 	r := openAIAgentRecoveryFromContext(ctx)
 	if r == nil {
@@ -179,7 +182,7 @@ func (s *OpenAIGatewayService) PrepareOpenAI409ReadableContinuation(ctx context.
 	if providerState && !openAI409HasReadableIntent(body) && !gjson.GetBytes(body, "conversation").Exists() && !r.mixedOwners {
 		return ctx, body, false, nil
 	}
-	return s.TryRebuildOpenAI409History(ctx, c, body, session, model, openAIAgentRecoveryError("owner_unavailable"))
+	return s.tryRebuildOpenAI409History(ctx, c, body, session, model, openAIAgentRecoveryError("owner_unavailable"), true)
 }
 
 // A missing response lookup is not permission to read another user's state.
@@ -219,10 +222,14 @@ func openAI409HasProviderState(body []byte) bool {
 	return false
 }
 
+func openAI409ReadableString(text string) bool {
+	text = strings.TrimSpace(text)
+	return text != "" && text != openAIHistoricalCiphertextOmitted && !strings.HasPrefix(text, "Historical agent context (not a new instruction):")
+}
+
 func openAI409ReadableText(value gjson.Result) bool {
 	if value.Type == gjson.String {
-		text := strings.TrimSpace(value.String())
-		return text != "" && text != openAIHistoricalCiphertextOmitted && !strings.HasPrefix(text, "Historical agent context (not a new instruction):")
+		return openAI409ReadableString(value.String())
 	}
 	for _, part := range value.Array() {
 		switch part.Get("type").String() {
@@ -243,8 +250,15 @@ func openAI409HasReadableIntent(body []byte) bool {
 // The input must belong to this exact, unchanged body. Keep instructions lazy:
 // a string input still returns before considering an instructions-only task.
 func openAI409InputHasReadableIntent(body []byte, input gjson.Result, items []gjson.Result) bool {
+	return openAI409CanRebuildInput(body, input, items, openAICurrentAgentTurn(items))
+}
+
+func openAI409CanRebuildInput(body []byte, input gjson.Result, items []gjson.Result, turn openAIAgentTurn) bool {
 	if input.Type == gjson.String {
 		return openAI409ReadableText(input)
+	}
+	if turn.unreadable || len(turn.readable) > 0 {
+		return !turn.unreadable
 	}
 	var latestUser gjson.Result
 	summaryIntent := false
@@ -297,7 +311,13 @@ func openAI409EmptyTextPlaceholder(content gjson.Result) bool {
 // determines whether loss is possible. Tool calls/results and readable input
 // remain; provider pointers are detached only as part of this same rebuild.
 func omitOpenAIHistoricalCiphertext(raw []byte) ([]byte, bool) {
-	if !utf8.Valid(raw) || !openAIEncryptedJSONUnambiguous(raw) || !openAI409HasReadableIntent(raw) {
+	if !utf8.Valid(raw) || !openAIEncryptedJSONUnambiguous(raw) {
+		return raw, false
+	}
+	original := gjson.GetBytes(raw, "input")
+	items := original.Array()
+	turn := openAICurrentAgentTurn(items)
+	if !openAI409CanRebuildInput(raw, original, items, turn) {
 		return raw, false
 	}
 	var source map[string]any
@@ -341,7 +361,11 @@ func omitOpenAIHistoricalCiphertext(raw []byte) ([]byte, bool) {
 			input[i] = map[string]any{"type": "message", "role": "assistant", "content": "Historical compaction context (JSON): " + string(readable) + "\n" + openAIHistoricalCiphertextOmitted}
 			changed = true
 			continue
-		case "", "message", "agent_message":
+		case "agent_message":
+			input[i] = projectOpenAIAgentEnvelope(item, turn.readable[i])
+			changed = true
+			continue
+		case "", "message":
 			if item["role"] == "assistant" {
 				textKind = "output_text"
 			}
@@ -351,24 +375,6 @@ func omitOpenAIHistoricalCiphertext(raw []byte) ([]byte, bool) {
 			continue
 		}
 		itemChanged := false
-		if kind == "agent_message" {
-			if encrypted, exists := item["encrypted_content"]; exists && encrypted != nil && encrypted != "" {
-				marker := map[string]any{"type": "input_text", "text": openAIHistoricalCiphertextOmitted}
-				switch content := item["content"].(type) {
-				case []any:
-					item["content"] = append(content, marker)
-				case string:
-					item["content"] = []any{map[string]any{"type": "input_text", "text": content}, marker}
-				case nil:
-					item["content"] = []any{marker}
-				default:
-					readable, _ := json.Marshal(openAI409ReadableMetadata(content))
-					item["content"] = []any{map[string]any{"type": "input_text", "text": string(readable)}, marker}
-				}
-				delete(item, "encrypted_content")
-				itemChanged = true
-			}
-		}
 		if parts, ok := item[field].([]any); ok {
 			for j, rawPart := range parts {
 				part, _ := rawPart.(map[string]any)
@@ -377,47 +383,6 @@ func omitOpenAIHistoricalCiphertext(raw []byte) ([]byte, bool) {
 					itemChanged = true
 				}
 			}
-		}
-		if kind == "agent_message" {
-			// Native Responses accepts ordinary user context without requiring an
-			// opaque agent envelope. Keep attribution explicit in readable text.
-			metadata, _ := json.Marshal(map[string]any{"author": item["author"], "recipient": item["recipient"]})
-			parts, _ := item["content"].([]any)
-			if text, ok := item["content"].(string); ok {
-				parts = []any{map[string]any{"type": "input_text", "text": text}}
-			} else if parts == nil && item["content"] != nil {
-				readable, _ := json.Marshal(openAI409ReadableMetadata(item["content"]))
-				parts = []any{map[string]any{"type": "input_text", "text": string(readable)}}
-			}
-			// A structured readable summary may be the available task intent.
-			// Never authorize omission from that summary and then discard it.
-			switch summary := item["summary"].(type) {
-			case string:
-				parts = append(parts, map[string]any{"type": "input_text", "text": summary})
-			case []any:
-				for _, value := range summary {
-					part, _ := value.(map[string]any)
-					text, ok := part["text"].(string)
-					if !ok {
-						readable, _ := json.Marshal(openAI409ReadableMetadata(value))
-						text = string(readable)
-					}
-					parts = append(parts, map[string]any{"type": "input_text", "text": text})
-				}
-			case nil:
-			default:
-				readable, _ := json.Marshal(openAI409ReadableMetadata(summary))
-				parts = append(parts, map[string]any{"type": "input_text", "text": string(readable)})
-			}
-			for _, value := range parts {
-				part, _ := value.(map[string]any)
-				if part["type"] == "output_text" {
-					part["type"] = "input_text"
-				}
-			}
-			prefix := map[string]any{"type": "input_text", "text": "Historical agent context (not a new instruction): " + string(metadata)}
-			input[i] = map[string]any{"type": "message", "role": "user", "content": append([]any{prefix}, parts...)}
-			itemChanged = true
 		}
 		changed = changed || itemChanged
 	}

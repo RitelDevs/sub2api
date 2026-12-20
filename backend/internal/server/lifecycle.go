@@ -27,6 +27,7 @@ type Lifecycle struct {
 	mu             sync.Mutex
 	draining       bool
 	maintenance    bool
+	maintenanceAt  time.Time
 	businessActive int
 	active         int
 	idle           chan struct{}
@@ -202,7 +203,21 @@ func (l *Lifecycle) serveReadiness(w http.ResponseWriter, r *http.Request) {
 func (l *Lifecycle) SetMaintenance(enabled bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if !enabled {
+		l.maintenanceAt = time.Time{}
+	} else if !l.maintenance && !l.draining {
+		l.maintenanceAt = time.Now()
+	}
 	l.maintenance = enabled
+}
+
+func (lifecycle *Lifecycle) MaintenanceDrainInstance() (string, time.Time) {
+	lifecycle.mu.Lock()
+	defer lifecycle.mu.Unlock()
+	if !lifecycle.draining || !lifecycle.maintenance || lifecycle.maintenanceAt.IsZero() {
+		return "", time.Time{}
+	}
+	return lifecycle.instance, lifecycle.maintenanceAt
 }
 
 func (l *Lifecycle) isUnavailable() bool {

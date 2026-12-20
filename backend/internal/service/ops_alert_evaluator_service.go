@@ -211,6 +211,8 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 	// Cleanup stale state for removed rules.
 	s.pruneRuleStates(rules)
 
+	capacityWindows := make(map[time.Time]opsCapacityWindow)
+	capacityFailed := false
 	for _, rule := range rules {
 		if rule == nil || !rule.Enabled || rule.ID <= 0 {
 			continue
@@ -225,6 +227,31 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 		}
 		windowStart := safeEnd.Add(-time.Duration(windowMinutes) * time.Minute)
 		windowEnd := safeEnd
+
+		if isOpsCapacityRule(rule) {
+			if isOpsAlertSilenced(now, rule, &OpsAlertEvent{Severity: rule.Severity}, runtimeCfg.Silencing) {
+				continue
+			}
+			filter := OpsDashboardFilter{StartTime: windowStart, EndTime: windowEnd, Platform: PlatformOpenAI, GroupID: scopeGroupID}
+			events, capacityErr := s.evaluateCapacity(ctx, capacityWindows, rule, filter, now, interval)
+			if capacityErr != nil {
+				capacityFailed = true
+				logger.LegacyPrintf("service.ops_alert_evaluator", "[OpsAlertEvaluator] capacity observation unavailable (rule=%d)", rule.ID)
+				continue
+			}
+			rulesEvaluated++
+			for _, event := range events {
+				if event.Status == OpsAlertStatusResolved {
+					eventsResolved++
+					continue
+				}
+				eventsCreated++
+				if s.maybeSendAlertEmail(ctx, runtimeCfg, rule, event, filter) {
+					emailsSent++
+				}
+			}
+			continue
+		}
 
 		metricValue, ok := s.computeRuleMetric(ctx, rule, systemMetrics, windowStart, windowEnd, scopePlatform, scopeGroupID)
 		if !ok {
@@ -310,6 +337,21 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 		}
 	}
 
+	if transitions, impactErr := s.evaluateServiceImpact(ctx, rules, capacityWindows, runtimeCfg, now, interval); impactErr != nil {
+		capacityFailed = true
+	} else {
+		for _, transition := range transitions {
+			if transition.Status == OpsAlertStatusResolved {
+				eventsResolved++
+			} else {
+				eventsCreated++
+			}
+		}
+	}
+	if capacityFailed {
+		s.recordHeartbeatError(runAt, time.Since(startedAt), errOpsCapacityUnavailable)
+		return
+	}
 	result := truncateString(fmt.Sprintf("rules=%d enabled=%d evaluated=%d created=%d resolved=%d emails_sent=%d", rulesTotal, rulesEnabled, rulesEvaluated, eventsCreated, eventsResolved, emailsSent), 2048)
 	s.recordHeartbeatSuccess(runAt, time.Since(startedAt), result)
 }
@@ -594,7 +636,7 @@ func (s *OpsAlertEvaluatorService) computeRuleMetric(
 			return 0, false
 		}
 		return float64(countAccountsByCondition(availability.Accounts, func(acc *AccountAvailability) bool {
-			return acc.AccountType == AccountTypeAPIKey && acc.HasError && isUpstreamBalanceExhaustedMessage(acc.ErrorMessage)
+			return acc.AccountType == AccountTypeAPIKey && (acc.WalletExhausted || (acc.HasError && isUpstreamBalanceExhaustedMessage(acc.ErrorMessage)))
 		})), true
 	case "proxy_expired_count":
 		if s == nil || s.proxyRepo == nil {

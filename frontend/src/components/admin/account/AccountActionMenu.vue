@@ -18,6 +18,10 @@
               <Icon name="play" size="sm" :stroke-width="2" />
               {{ t('admin.accounts.testConnection') }}
             </button>
+            <button v-if="account.platform === 'openai' && account.type === 'apikey' && !isShadow" @click="$emit('acceptance', account); $emit('close')" :class="itemClass">
+              <Icon name="check" size="sm" />
+              {{ locale.startsWith('en') ? 'Capability check' : '标准验收' }}
+            </button>
             <button @click="$emit('stats', account); $emit('close')" :class="itemClass">
               <Icon name="chart" size="sm" />
               {{ t('admin.accounts.viewStats') }}
@@ -89,8 +93,8 @@ import type { Account } from '@/types'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 
 const props = withDefaults(defineProps<{ inline?: boolean; show?: boolean; account: Account | null; anchorRect?: DOMRect | null }>(), { inline: false, show: false, anchorRect: null })
-const emit = defineEmits(['close', 'test', 'stats', 'schedule', 'iq-test', 'duplicate', 'reauth', 'refresh-token', 'recover-state', 'reset-quota', 'set-privacy', 'create-spark-shadow', 'delete'])
-const { t } = useI18n()
+const emit = defineEmits(['close', 'test', 'acceptance', 'stats', 'schedule', 'iq-test', 'duplicate', 'reauth', 'refresh-token', 'recover-state', 'reset-quota', 'set-privacy', 'create-spark-shadow', 'delete'])
+const { t, locale } = useI18n()
 const itemClass = computed(() => props.inline ? 'theme-action-button account-inline-action' : 'theme-action-button flex w-full items-center gap-2 px-4 py-2 text-sm')
 const menuRef = ref<HTMLElement | null>(null)
 const { width: viewportWidth, height: viewportHeight } = useWindowSize()

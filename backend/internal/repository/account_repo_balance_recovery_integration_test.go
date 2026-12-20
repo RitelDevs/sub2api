@@ -181,13 +181,231 @@ func recoveryBalanceSnapshot() *service.UpstreamBillingProbeSnapshot {
 	}}
 }
 
+func emptyWalletProbeSnapshot() *service.UpstreamBillingProbeSnapshot {
+	snapshot := recoveryBalanceSnapshot()
+	snapshot.Balance.HTTPStatus = 200
+	snapshot.Balance.Data = map[string]any{
+		"is_valid": true, "mode": "unrestricted", "unit": "USD", "remaining": 0.0, "wallet_balance": 0.0,
+	}
+	return snapshot
+}
+
+func TestUpstreamBalanceProbeProtectsAndRecoversWithoutClearingIndependentLimits(t *testing.T) {
+	tx := testEntTx(t)
+	ctx := dbent.NewTxContext(context.Background(), tx)
+	repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+	until := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+	account := mustCreateAccount(t, tx.Client(), &service.Account{
+		Name: "wallet-synthetic", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+		Credentials:      map[string]any{"api_key": "fixture-key", "base_url": "https://relay.example"},
+		Extra:            map[string]any{service.UpstreamBillingProbeEnabledExtraKey: true, "quality_state": "isolated"},
+		RateLimitResetAt: &until, OverloadUntil: &until,
+	})
+	require.NoError(t, repo.SetTempUnschedulable(ctx, account.ID, until, string(service.OpenAIWalletExhaustedReason)))
+	before, err := repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	write := func(observed *service.Account, snapshot *service.UpstreamBillingProbeSnapshot) *service.Account {
+		t.Helper()
+		require.NoError(t, repo.UpdateUpstreamBillingProbeSnapshot(ctx, observed, snapshot, nil, service.BillingGroupInfo{}))
+		current, err := repo.GetByID(ctx, observed.ID)
+		require.NoError(t, err)
+		require.True(t, current.Schedulable)
+		require.Equal(t, before.Credentials, current.Credentials)
+		require.Equal(t, before.RateMultiplier, current.RateMultiplier)
+		require.Equal(t, "isolated", current.Extra["quality_state"])
+		require.Equal(t, before.RateLimitResetAt, current.RateLimitResetAt)
+		require.Equal(t, before.OverloadUntil, current.OverloadUntil)
+		require.Equal(t, before.TempUnschedulableUntil, current.TempUnschedulableUntil)
+		require.Equal(t, before.TempUnschedulableReason, current.TempUnschedulableReason)
+		return current
+	}
+	blocked := write(before, emptyWalletProbeSnapshot())
+	require.True(t, service.IsUpstreamBalanceRecoveryPending(blocked))
+	failed := recoveryBalanceSnapshot()
+	failed.Balance.Status = service.UpstreamBillingProbeStatusFailed
+	blocked = write(blocked, failed)
+	require.True(t, service.IsUpstreamBalanceRecoveryPending(blocked))
+	prior := blocked
+	blocked = write(blocked, emptyWalletProbeSnapshot())
+	require.ErrorIs(t, repo.UpdateUpstreamBillingProbeSnapshot(ctx, prior, recoveryBalanceSnapshot(), nil, service.BillingGroupInfo{}), service.ErrUpstreamBillingProbeIdentityChanged)
+	refilled := write(blocked, recoveryBalanceSnapshot())
+	require.Equal(t, service.StatusActive, refilled.Status)
+	require.Empty(t, refilled.ErrorMessage)
+	require.False(t, refilled.IsSchedulable())
+}
+
+func TestUpstreamBalanceProbeExhaustionGuard(t *testing.T) {
+	for _, scenario := range []string{"active", "manual probe only", "official provider", "non-OpenAI", "manual pause", "other error", "old observation", "unknown", "stale revision", "probe disabled during query"} {
+		t.Run(scenario, func(t *testing.T) {
+			tx := testEntTx(t)
+			ctx := dbent.NewTxContext(context.Background(), tx)
+			repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+			fixture := &service.Account{
+				Name: "wallet-" + scenario, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Credentials: map[string]any{"api_key": "fixture-key", "base_url": "https://relay.example"},
+				Extra:       map[string]any{service.UpstreamBillingProbeEnabledExtraKey: scenario != "manual probe only"},
+			}
+			if scenario == "official provider" {
+				fixture.Credentials["base_url"] = "https://api.openai.com/v1"
+			}
+			if scenario == "non-OpenAI" {
+				fixture.Platform = service.PlatformAnthropic
+			}
+			created := mustCreateAccount(t, tx.Client(), fixture)
+			observed, err := repo.GetByID(ctx, created.ID)
+			require.NoError(t, err)
+			snapshot := emptyWalletProbeSnapshot()
+			switch scenario {
+			case "manual pause":
+				require.NoError(t, repo.SetSchedulable(ctx, created.ID, false))
+			case "other error":
+				require.NoError(t, repo.SetError(ctx, created.ID, "authentication failed"))
+			case "stale revision":
+				require.NoError(t, tx.Client().Account.UpdateOneID(created.ID).SetUpdatedAt(observed.UpdatedAt.Add(time.Second)).Exec(ctx))
+			case "old observation":
+				old := observed.UpdatedAt.Add(-time.Minute)
+				snapshot.LastAttemptAt, snapshot.Balance.LastAttemptAt, snapshot.Balance.ReceivedAt = old, old, &old
+			case "unknown":
+				snapshot.Balance.Status = service.UpstreamBillingProbeStatusUnsupported
+			case "probe disabled during query":
+				require.NoError(t, repo.UpdateExtra(ctx, created.ID, map[string]any{service.UpstreamBillingProbeEnabledExtraKey: false}))
+			}
+			before, err := repo.GetByID(ctx, created.ID)
+			require.NoError(t, err)
+			err = repo.UpdateUpstreamBillingProbeSnapshot(ctx, observed, snapshot, nil, service.BillingGroupInfo{})
+			if scenario == "probe disabled during query" {
+				require.ErrorIs(t, err, service.ErrUpstreamBillingProbeIdentityChanged)
+			} else {
+				require.NoError(t, err)
+			}
+			got, err := repo.GetByID(ctx, created.ID)
+			require.NoError(t, err)
+			if scenario == "active" {
+				require.True(t, service.IsUpstreamBalanceRecoveryPending(got))
+				require.False(t, got.IsSchedulable())
+				var changed int
+				require.NoError(t, scanSingleRow(ctx, tx, `SELECT count(*) FROM scheduler_outbox WHERE account_id=$1 AND event_type=$2`, []any{got.ID, service.SchedulerOutboxEventAccountChanged}, &changed))
+				require.Equal(t, 1, changed)
+				return
+			}
+			require.Equal(t, before.Status, got.Status)
+			require.Equal(t, before.ErrorMessage, got.ErrorMessage)
+			require.Equal(t, before.Schedulable, got.Schedulable)
+		})
+	}
+}
+
+func TestNewAPIUpstreamBalanceProbeExhaustionAndRecovery(t *testing.T) {
+	ctx := context.Background()
+	account, _, site := newAPIIntegrationAccounts(t)
+	auth := NewNewAPIAuthorizationRepository(integrationDB)
+	require.NoError(t, auth.Save(ctx, &service.NewAPISiteAuthorization{SiteURL: site, UserID: 7, Ciphertext: "fixture-encrypted"}, []service.NewAPIBindingSave{{Account: account, TokenID: 3, Group: "default"}}))
+	repo := newAccountRepositoryWithSQL(testEntClient(t), integrationDB, nil)
+	binding, err := auth.GetBinding(ctx, account.ID)
+	require.NoError(t, err)
+	observed, err := repo.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	for _, step := range []string{"empty", "top-up with ineligible key", "eligible"} {
+		snapshot := recoveryBalanceSnapshot()
+		if step == "empty" {
+			snapshot = emptyWalletProbeSnapshot()
+		}
+		snapshot.Balance.Data["source"] = "new_api"
+		snapshot.Balance.Data["recovery_ready"] = step != "top-up with ineligible key"
+		require.NoError(t, auth.WriteSnapshot(ctx, observed, binding, snapshot))
+		observed, err = repo.GetByID(ctx, account.ID)
+		require.NoError(t, err)
+		require.Equal(t, step == "eligible", observed.IsSchedulable(), step)
+		require.Equal(t, step != "eligible", service.IsUpstreamBalanceRecoveryPending(observed), step)
+	}
+}
+
+func TestOpenAIWalletCooldownIfMatchPreservesOtherBlocksAndNewerState(t *testing.T) {
+	for _, scenario := range []string{
+		"active", "expired other hold", "extend own hold", "official provider", "probe enabled",
+		"shorter active other hold", "longer own hold", "new other hold", "new wallet hold",
+		"manual pause", "credentials changed", "probe switched on", "new auth error",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			tx := testEntTx(t)
+			ctx := dbent.NewTxContext(context.Background(), tx)
+			repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			until := now.Add(10 * time.Minute)
+			baseURL := "https://relay.example"
+			if scenario == "official provider" {
+				baseURL = "https://api.openai.com/v1"
+			}
+			created := mustCreateAccount(t, tx.Client(), &service.Account{
+				Name: "wallet-cooldown", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Credentials: map[string]any{"api_key": "fixture-key", "base_url": baseURL},
+				Extra:       map[string]any{service.UpstreamBillingProbeEnabledExtraKey: scenario == "probe enabled" || scenario == "official provider"},
+			})
+			const reason = string(service.OpenAIWalletExhaustedReason)
+			switch scenario {
+			case "expired other hold":
+				require.NoError(t, repo.SetTempUnschedulable(ctx, created.ID, now.Add(-time.Minute), "expired"))
+			case "shorter active other hold":
+				require.NoError(t, repo.SetTempUnschedulable(ctx, created.ID, now.Add(time.Minute), "independent"))
+			case "extend own hold":
+				require.NoError(t, repo.SetTempUnschedulable(ctx, created.ID, now.Add(time.Minute), reason))
+			case "longer own hold":
+				require.NoError(t, repo.SetTempUnschedulable(ctx, created.ID, now.Add(time.Hour), reason))
+			}
+			inFlight, err := repo.GetByID(ctx, created.ID)
+			require.NoError(t, err)
+			switch scenario {
+			case "new other hold":
+				require.NoError(t, repo.SetTempUnschedulable(ctx, created.ID, now.Add(time.Minute), "quality hold"))
+			case "new wallet hold":
+				require.NoError(t, repo.SetTempUnschedulable(ctx, created.ID, now.Add(time.Minute), reason))
+			case "manual pause":
+				require.NoError(t, repo.SetSchedulable(ctx, created.ID, false))
+			case "credentials changed":
+				require.NoError(t, tx.Client().Account.UpdateOneID(created.ID).SetCredentials(map[string]any{"api_key": "other"}).Exec(ctx))
+			case "probe switched on":
+				require.NoError(t, repo.UpdateExtra(ctx, created.ID, map[string]any{service.UpstreamBillingProbeEnabledExtraKey: true}))
+			case "new auth error":
+				require.NoError(t, repo.SetError(ctx, created.ID, "Authentication failed"))
+			}
+			before, err := repo.GetByID(ctx, created.ID)
+			require.NoError(t, err)
+			outboxCount := func() int {
+				t.Helper()
+				var count int
+				require.NoError(t, scanSingleRow(ctx, tx, "SELECT count(*) FROM scheduler_outbox WHERE account_id = $1", []any{created.ID}, &count))
+				return count
+			}
+			beforeEvents := outboxCount()
+			applied, err := repo.SetOpenAIWalletCooldownIfMatch(ctx, inFlight, until)
+			require.NoError(t, err)
+			wantApplied := scenario == "active" || scenario == "expired other hold" || scenario == "extend own hold" || scenario == "official provider"
+			require.Equal(t, wantApplied, applied)
+			got, err := repo.GetByID(ctx, created.ID)
+			require.NoError(t, err)
+			if !wantApplied {
+				require.Equal(t, before, got)
+				require.Equal(t, beforeEvents, outboxCount())
+				return
+			}
+			require.Equal(t, beforeEvents+1, outboxCount())
+			require.Equal(t, before.Status, got.Status)
+			require.Equal(t, before.Schedulable, got.Schedulable)
+			require.False(t, got.IsSchedulable())
+			require.Equal(t, reason, got.TempUnschedulableReason)
+			require.NotNil(t, got.TempUnschedulableUntil)
+			require.True(t, got.TempUnschedulableUntil.Equal(until))
+		})
+	}
+}
+
 func TestSetUpstreamBalanceErrorRejectsStaleRequestIdentity(t *testing.T) {
 	for _, scenario := range []string{
 		"fresh direct 403", "fresh proxied 403", "proxy ID changed",
 		"proxy protocol changed", "proxy host changed", "proxy port changed",
 		"proxy username changed", "proxy password changed", "proxy status changed",
 		"proxy added", "proxy removed", "manual pause", "credentials changed",
-		"platform changed", "type changed", "new auth error",
+		"platform changed", "type changed", "new auth error", "probe switched off", "expired during request",
 	} {
 		t.Run(scenario, func(t *testing.T) {
 			tx := testEntTx(t)
@@ -200,7 +418,7 @@ func TestSetUpstreamBalanceErrorRejectsStaleRequestIdentity(t *testing.T) {
 			a := &service.Account{
 				Name: "balance-request", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
 				Credentials: map[string]any{"api_key": "fixture-key", "base_url": "https://relay.example"},
-				Extra:       map[string]any{service.UpstreamBillingProbeEnabledExtraKey: false},
+				Extra:       map[string]any{service.UpstreamBillingProbeEnabledExtraKey: scenario == "probe switched off" || scenario == "expired during request"},
 			}
 			if scenario != "fresh direct 403" && scenario != "proxy added" {
 				a.ProxyID = &proxy.ID
@@ -242,6 +460,10 @@ func TestSetUpstreamBalanceErrorRejectsStaleRequestIdentity(t *testing.T) {
 			case "new auth error":
 				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetStatus(service.StatusError).
 					SetErrorMessage("Authentication failed (401)").Exec(ctx))
+			case "probe switched off":
+				require.NoError(t, repo.UpdateExtra(ctx, a.ID, map[string]any{service.UpstreamBillingProbeEnabledExtraKey: false}))
+			case "expired during request":
+				require.NoError(t, tx.Client().Account.UpdateOneID(a.ID).SetAutoPauseOnExpired(true).SetExpiresAt(time.Now().Add(-time.Hour)).Exec(ctx))
 			}
 			before, err := repo.GetByID(ctx, a.ID)
 			require.NoError(t, err)

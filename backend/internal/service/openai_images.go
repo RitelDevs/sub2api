@@ -963,6 +963,9 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
 		upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
 		upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
+		if failure := s.auxiliaryWalletRejection(upstreamCtx, c, account, resp, respBody, upstreamMsg, upstreamModel); failure != nil {
+			return nil, failure
+		}
 		if isOpenAIImagesInsufficientBalance(respBody) {
 			if s.rateLimitService != nil {
 				s.rateLimitService.accountOps.Observe(account, resp.StatusCode, resp.Header, respBody)

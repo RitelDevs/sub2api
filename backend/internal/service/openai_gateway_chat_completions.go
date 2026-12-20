@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
@@ -98,7 +99,18 @@ func (s *OpenAIGatewayService) ForwardAsChatCompletions(
 	promptCacheKey string,
 	defaultMappedModel string,
 ) (*OpenAIForwardResult, error) {
-	memoryCtx, releaseMemory, memoryErr := beginOpenAIRequestMemory(ctx, body, true)
+	var memoryCtx context.Context
+	var releaseMemory func()
+	var memoryErr error
+	if c != nil && (c.FullPath() == "/v1/chat/completions" || c.FullPath() == "/chat/completions") &&
+		account != nil && account.IsOpenAIApiKey() && !account.gatewayProtocolsPending() &&
+		!account.HasManagedOpenAIConnections() && !account.IsAdaptiveAPIProtocol() && !account.routesByModel() &&
+		!account.IsMultiProtocolAPIKey() && !account.IsOpenAIPassthroughEnabled() &&
+		account.Extra["openai_responses_supported"] == true && openai_compat.ShouldUseResponsesAPI(account.Extra) && !chatUsesResponsesShape(body) {
+		memoryCtx, releaseMemory, memoryErr = pkghttputil.WithOpenAIHTTPProcessing(ctx, body, true)
+	} else {
+		memoryCtx, releaseMemory, memoryErr = beginOpenAIRequestMemory(ctx, body, true)
+	}
 	if memoryErr != nil {
 		return nil, memoryErr
 	}

@@ -404,9 +404,12 @@ export default {
       },
       statusLabels: {
         draft: '草稿',
+        scheduled: '待生效',
+        expired: '已過期',
         active: '展示中',
         archived: '已歸檔'
       },
+      headerBadge: '滾動中',
       notifyModeLabels: {
         silent: '靜默',
         popup: '彈窗'
@@ -416,6 +419,8 @@ export default {
         content: '內容（支持 Markdown）',
         status: '狀態',
         notifyMode: '通知方式',
+        showInHeader: '頂部滾動展示',
+        showInHeaderHint: '在頁面頂部展示標題和首行摘要，僅對符合展示條件的用戶可見。',
         notifyModeHint: '彈窗模式會自動彈出通知給用戶',
         startsAt: '開始時間',
         endsAt: '結束時間',

@@ -99,7 +99,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useOwnedPopover } from '@/composables/overlayLifecycle'
 import { popoverLayout } from '@/utils/floatingPanel'
-import { formatLocalDate, formatLocalMinute, getDatePresetRange, parseDateBoundary, parseLocalMinute } from '@/utils/dateRange'
+import { formatLocalDate, formatLocalMinute, getDatePresetRange, getRolling24HourRange, parseDateBoundary, parseLocalMinute } from '@/utils/dateRange'
 
 defineOptions({ inheritAttrs: false })
 
@@ -160,8 +160,7 @@ const tomorrow = () => {
 
 const presetRange = (preset: string) => {
   if (props.rolling24Hours && preset === 'last24Hours') {
-    const end = new Date()
-    return { start: new Date(end.getTime() - 86_400_000).toISOString(), end: end.toISOString() }
+    return getRolling24HourRange()
   }
   const range = getDatePresetRange(preset)!
   // Date-only consumers retain their original API contract.

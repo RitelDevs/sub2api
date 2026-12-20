@@ -342,8 +342,6 @@ export default {
   "details": "詳情",
   "loadMore": "載入更多",
   "groupsRestored": "已恢復原分組",
-  "workspaceLabel": "智能運維 / 質量檢測",
-  "workspaceTitle": "檢測工作台",
   "workspaceHint": "關注回答質量，也看清每一次帳戶處理。",
   "updatedAt": "更新於 {time}",
   "loading": "載入中…",

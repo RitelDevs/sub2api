@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"log/slog"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -17,7 +16,7 @@ func isUpstreamBalanceExhaustedMessage(msg string) bool {
 	if msg == "" {
 		return false
 	}
-	if msg == UpstreamBalanceExhaustedError {
+	if msg == UpstreamBalanceExhaustedError || strings.EqualFold(strings.TrimSpace(msg), InsufficientUserBalanceMessage) || strings.EqualFold(strings.TrimSpace(msg), "insufficient user balance") {
 		return true
 	}
 	lower := strings.ToLower(msg)
@@ -46,8 +45,11 @@ func (s *RateLimitService) handleUpstreamBalance403(ctx context.Context, a *Acco
 	if a == nil || a.Type != AccountTypeAPIKey || upstreamBillingProbeTargetIsOfficialAPI(a.GetCredential("base_url")) {
 		return false
 	}
-	kind, _ := classifyAccountOpsFailure(a.Platform, http.StatusForbidden, nil, body)
-	if kind != "balance_low" {
+	if a.Platform == PlatformOpenAI {
+		if !UpstreamBalanceProtectionEnabled(a) || !isOpenAIWallet403(a, http.StatusForbidden, body) {
+			return false
+		}
+	} else if kind, _ := classifyAccountOpsFailure(a.Platform, http.StatusForbidden, nil, body); kind != "balance_low" {
 		return false
 	}
 	writer, ok := s.accountRepo.(upstreamBalanceFailureWriter)
@@ -66,49 +68,122 @@ func (s *RateLimitService) handleUpstreamBalance403(ctx context.Context, a *Acco
 // this collection attempt. Rate-card success and retained historical data are
 // insufficient. Positive wallet funds cannot override a depleted key quota.
 func UpstreamBalanceAllowsRecovery(s *UpstreamBillingProbeSnapshot, now time.Time) bool {
-	if s == nil || s.Balance == nil || s.LastAttemptAt.IsZero() {
-		return false
+	return upstreamBalanceEvidence(s, now) == upstreamBalanceFunded
+}
+
+func UpstreamBalanceConfirmsExhaustion(snapshot *UpstreamBillingProbeSnapshot, now time.Time) bool {
+	return upstreamBalanceEvidence(snapshot, now) == upstreamBalanceDepleted
+}
+
+type upstreamBalanceState uint8
+
+const (
+	upstreamBalanceUnknown upstreamBalanceState = iota
+	upstreamBalanceFunded
+	upstreamBalanceDepleted
+)
+
+func upstreamBalanceEvidence(snapshot *UpstreamBillingProbeSnapshot, now time.Time) upstreamBalanceState {
+	if snapshot == nil || snapshot.Balance == nil || snapshot.LastAttemptAt.IsZero() {
+		return upstreamBalanceUnknown
 	}
-	b := s.Balance
-	if b.Status != UpstreamBillingProbeStatusOK || b.ReceivedAt == nil || b.FreshUntil == nil ||
-		!b.ReceivedAt.Equal(s.LastAttemptAt) || !b.LastAttemptAt.Equal(s.LastAttemptAt) ||
-		!now.Before(*b.FreshUntil) || b.ReceivedAt.After(now) {
-		return false
+	balance := snapshot.Balance
+	if balance.Status != UpstreamBillingProbeStatusOK || balance.LastError != "" ||
+		(balance.HTTPStatus != 0 && (balance.HTTPStatus < 200 || balance.HTTPStatus >= 300)) ||
+		!opsFresh(balance.ReceivedAt, balance.FreshUntil, now) || !balance.ReceivedAt.Equal(snapshot.LastAttemptAt) ||
+		!balance.LastAttemptAt.Equal(snapshot.LastAttemptAt) {
+		return upstreamBalanceUnknown
 	}
-	if valid, _ := b.Data["is_valid"].(bool); !valid {
-		return false
+	data := balance.Data
+	if data["is_valid"] != true || (data["unlimited"] != nil && data["unlimited"] != false) {
+		return upstreamBalanceUnknown
 	}
-	if status, _ := b.Data["key_status"].(string); status != "" && status != "active" {
-		return false
-	}
-	if expires, _ := b.Data["expires_at"].(string); expires != "" {
+	if value, exists := data["expires_at"]; exists {
+		expires, _ := value.(string)
 		until, err := time.Parse(time.RFC3339, expires)
 		if err != nil || !now.Before(until) {
-			return false
+			return upstreamBalanceUnknown
 		}
 	}
-	// The parser has already normalized these windows. A wallet top-up must
-	// not override a separate quota window that is still exhausted.
-	if windows, ok := b.Data["windows"].([]map[string]any); ok {
+	remaining, valid := opsNumber(data["remaining"])
+	if !valid {
+		return upstreamBalanceUnknown
+	}
+	if _, hasQuota := data["quota_limit"]; hasQuota || data["quota_used"] != nil {
+		limit, hasLimit := opsNumber(data["quota_limit"])
+		used, hasUsed := opsNumber(data["quota_used"])
+		if !hasLimit || !hasUsed || limit <= 0 || used < 0 || data["mode"] != "quota_limited" ||
+			data["wallet_balance"] != nil || data["source"] != nil || remaining < 0 || (remaining == 0) != (used >= limit) {
+			return upstreamBalanceUnknown
+		}
+		if remaining == 0 && (data["key_status"] == nil || data["key_status"] == StatusAPIKeyActive || data["key_status"] == StatusAPIKeyQuotaExhausted) {
+			return upstreamBalanceDepleted
+		}
+	}
+	if data["key_status"] != nil && data["key_status"] != StatusAPIKeyActive {
+		return upstreamBalanceUnknown
+	}
+	if data["mode"] != nil && data["mode"] != "unrestricted" && data["mode"] != "quota_limited" {
+		return upstreamBalanceUnknown
+	}
+	if value, exists := data["wallet_balance"]; exists {
+		wallet, ok := opsNumber(value)
+		if !ok || wallet != remaining || data["mode"] == "quota_limited" {
+			return upstreamBalanceUnknown
+		}
+		if data["source"] != nil {
+			if data["source"] != "new_api" {
+				return upstreamBalanceUnknown
+			}
+			if raw, hasRaw := data["raw_wallet_balance"]; hasRaw {
+				amount, finite := opsNumber(raw)
+				if !finite || (amount > 0) != (wallet > 0) {
+					return upstreamBalanceUnknown
+				}
+			}
+			if data["token_quota_exhausted"] == true && data["recovery_ready"] == nil {
+				return upstreamBalanceDepleted
+			}
+			if data["recovery_ready"] != true || data["token_quota_exhausted"] != nil {
+				return upstreamBalanceUnknown
+			}
+		}
+		if wallet <= 0 {
+			return upstreamBalanceDepleted
+		}
+	} else if data["source"] != nil || remaining <= 0 || data["quota_limit"] == nil {
+		return upstreamBalanceUnknown
+	}
+	if !upstreamBalanceWindowsAvailable(data["windows"]) {
+		return upstreamBalanceUnknown
+	}
+	return upstreamBalanceFunded
+}
+
+func upstreamBalanceWindowsAvailable(value any) bool {
+	available := func(window map[string]any) bool {
+		limit, hasLimit := opsNumber(window["limit"])
+		used, hasUsed := opsNumber(window["used"])
+		return hasLimit && hasUsed && used >= 0 && used < limit
+	}
+	switch windows := value.(type) {
+	case nil:
+		return true
+	case []map[string]any:
 		for _, window := range windows {
-			limit, hasLimit := window["limit"].(float64)
-			used, hasUsed := window["used"].(float64)
-			if !hasLimit || !hasUsed || used >= limit {
+			if !available(window) {
 				return false
 			}
 		}
-	}
-	if source, _ := b.Data["source"].(string); source == "new_api" {
-		if ready, _ := b.Data["recovery_ready"].(bool); !ready {
-			return false
+	case []any:
+		for _, item := range windows {
+			window, _ := item.(map[string]any)
+			if !available(window) {
+				return false
+			}
 		}
-	}
-	positive := func(key string) bool {
-		v, ok := b.Data[key].(float64)
-		return ok && !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0
-	}
-	if _, hasWallet := b.Data["wallet_balance"]; hasWallet && !positive("wallet_balance") {
+	default:
 		return false
 	}
-	return positive("remaining")
+	return true
 }

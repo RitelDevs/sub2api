@@ -85,12 +85,72 @@ func opsTime(v any) *time.Time {
 func opsFresh(observed, until *time.Time, now time.Time) bool {
 	return observed != nil && until != nil && !observed.IsZero() && !observed.After(now) && until.After(*observed) && until.After(now)
 }
+
+func opsBalanceProbeSnapshot(extra map[string]any) *UpstreamBillingProbeSnapshot {
+	if snapshot := decodeUpstreamBillingProbeSnapshot(extra); snapshot != nil {
+		return snapshot
+	}
+	envelope, _ := extra[UpstreamBillingProbeExtraKey].(map[string]any)
+	if len(envelope) != 1 || envelope["balance"] == nil {
+		return nil
+	}
+	var balance UpstreamBalanceSnapshot
+	raw, err := json.Marshal(envelope["balance"])
+	if err != nil || json.Unmarshal(raw, &balance) != nil || balance.MonitorAttemptAt == nil {
+		return nil
+	}
+	return &UpstreamBillingProbeSnapshot{Balance: &balance}
+}
+
+func opsMonitorBalanceObservation(balance *UpstreamBalanceSnapshot, now time.Time) *UpstreamBillingProbeSnapshot {
+	if balance == nil || balance.MonitorAttemptAt == nil || balance.Status != UpstreamBillingProbeStatusOK ||
+		balance.HTTPStatus != 200 || balance.LastError != "" || !opsFresh(balance.ReceivedAt, balance.FreshUntil, now) ||
+		!balance.MonitorAttemptAt.Equal(balance.LastAttemptAt) || !balance.MonitorAttemptAt.Equal(*balance.ReceivedAt) {
+		return nil
+	}
+	data := balance.Data
+	amount, _, valid := walletAmount(data)
+	if !valid {
+		return nil
+	}
+	observation := &UpstreamBillingProbeSnapshot{LastAttemptAt: *balance.MonitorAttemptAt, Balance: balance}
+	if data["source"] == "new_api" {
+		raw, known := opsNumber(data["raw_wallet_balance"])
+		if !known || data["raw_unit"] != "USD" || (amount > 0) != (raw > 0) {
+			return nil
+		}
+		if data["recovery_ready"] == nil && data["token_quota_exhausted"] == nil && data["expires_at"] == nil && data["key_status"] == nil {
+			return observation
+		}
+	} else if data["source"] != nil || data["recovery_ready"] != nil || data["token_quota_exhausted"] != nil || data["raw_wallet_balance"] != nil {
+		return nil
+	}
+	if upstreamBalanceEvidence(observation, now) == upstreamBalanceUnknown {
+		return nil
+	}
+	return observation
+}
+
+func opsFreshBillingBalance(snapshot *UpstreamBillingProbeSnapshot, now time.Time) bool {
+	balance := snapshot.Balance
+	if balance.MonitorAttemptAt != nil {
+		return opsMonitorBalanceObservation(balance, now) != nil
+	}
+	if !opsFresh(balance.ReceivedAt, balance.FreshUntil, now) {
+		return false
+	}
+	if snapshot.LastAttemptAt.IsZero() && balance.LastAttemptAt.IsZero() {
+		return snapshot.Status == UpstreamBillingProbeStatusOK
+	}
+	return balance.LastAttemptAt.Equal(snapshot.LastAttemptAt) && balance.ReceivedAt.Equal(snapshot.LastAttemptAt)
+}
+
 func opsBalanceAccount(a *Account, now time.Time) AccountOpsBalanceAccount {
 	item := opsBillingBalanceAccount(a, now)
 	if item.Balance == nil {
 		if snap := decodeUpstreamBillingProbeSnapshot(a.Extra); snap != nil && snap.Balance != nil {
 			b := snap.Balance
-			if unlimited, _ := b.Data["unlimited"].(bool); unlimited && b.Status == "ok" && opsFresh(b.ReceivedAt, b.FreshUntil, now) {
+			if unlimited, _ := b.Data["unlimited"].(bool); unlimited && b.Status == "ok" && opsFreshBillingBalance(snap, now) {
 				return item
 			}
 		}
@@ -109,7 +169,7 @@ func opsBillingBalanceAccount(a *Account, now time.Time) AccountOpsBalanceAccoun
 		return item
 	}
 	item.ProbeEnabled = upstreamBillingProbeEnabled(a)
-	snap := decodeUpstreamBillingProbeSnapshot(a.Extra)
+	snap := opsBalanceProbeSnapshot(a.Extra)
 	if snap == nil || snap.Balance == nil {
 		return item
 	}
@@ -136,7 +196,7 @@ func opsBillingBalanceAccount(a *Account, now time.Time) AccountOpsBalanceAccoun
 		item.BalanceStatus = "unsupported"
 		return item
 	}
-	if !opsFresh(b.ReceivedAt, b.FreshUntil, now) {
+	if !opsFreshBillingBalance(snap, now) {
 		if n, ok := opsNumber(b.Data["remaining"]); ok && b.ReceivedAt != nil && !b.ReceivedAt.After(now) {
 			item.LastKnownBalance = &n
 		}

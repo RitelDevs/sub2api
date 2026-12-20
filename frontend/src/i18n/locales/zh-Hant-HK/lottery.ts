@@ -52,6 +52,7 @@ export default {
   "invite_visitSource": "邀請訪問",
   "invite_signupSource": "邀請註冊",
   "invite_rechargeSource": "受邀充值",
+  adminDescription: '配置獎池、獎品和抽獎規則，查看抽獎與發放記錄。',
   "adminTitle": "抽獎管理",
   "choosePool": "選擇獎池",
   "textPrize": "心意好禮",

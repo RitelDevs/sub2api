@@ -12,7 +12,7 @@ func TestRangeEndDateMetadata(t *testing.T) {
 		{"2026-09-10T06:30:00.123456789Z", "", "2026-09-10"},
 		{"2026-09-10T00:00:00Z", "", "2026-09-09"},
 	} {
-		end, err := ParseRangeBoundary(tc.raw, tc.tz, true)
+		end, err := ParseUsageDateBoundary(tc.raw, tc.tz, true)
 		if err != nil {
 			t.Fatal(err)
 		}

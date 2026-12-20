@@ -987,6 +987,9 @@ func (s *AccountUsageService) probeOpenAICodexSnapshot(ctx context.Context, acco
 	if !requiredProxy && account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
+	if observed != nil && !observed.matchesProxy(account, proxyURL) {
+		observed = nil
+	}
 	client, err := httppool.GetClient(httppool.Options{
 		ProxyURL:              proxyURL,
 		Timeout:               15 * time.Second,
@@ -1012,7 +1015,7 @@ func (s *AccountUsageService) persistOpenAICodexProbeResponse(accountID int64, r
 	if hasOpenAIQuotaObservation(updates) {
 		// Error responses can carry zero-usage headers too. Keep their display
 		// snapshot, but never use them to undo the account's cooldown.
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if observed != nil && (resp.StatusCode < 200 || resp.StatusCode >= 300 || observed.accountID != accountID || !openAIQuotaRecoveryHeadersValid(resp.Header, true)) {
 			observed = nil
 		}
 		s.persistOpenAICodexProbeSnapshot(accountID, updates, observed)

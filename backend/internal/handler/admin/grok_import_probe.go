@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"sync"
 	"time"
@@ -212,6 +213,7 @@ func ProvideAccountHandler(
 	tokenCacheInvalidator service.TokenCacheInvalidator,
 	grokQuotaService *service.GrokQuotaService,
 	performance *service.AccountPerformanceService,
+	db *sql.DB,
 ) *AccountHandler {
 	handler := NewAccountHandler(
 		adminService,
@@ -232,5 +234,8 @@ func ProvideAccountHandler(
 	handler.grokImportProber = grokQuotaService
 	handler.cfg = cfg
 	handler.performance = performance
+	if cfg != nil {
+		handler.acceptance = service.NewAccountAcceptance(db, accountTestService, cfg.JWT.Secret)
+	}
 	return handler
 }

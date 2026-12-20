@@ -8,6 +8,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
+	"github.com/tidwall/gjson"
 )
 
 func openAIToolProvenanceKeys(scope string) (string, string, error) {
@@ -17,11 +18,18 @@ func openAIToolProvenanceKeys(scope string) (string, string, error) {
 
 // A call ID cannot be reissued by another delivery and inherit its old grant.
 // Budget/TTL eviction loses recoverability, never creates proof.
-var reserveOpenAIToolProvenance = redis.NewScript(`
+// Keep one key per call and one 128-entry budget. Order verified discovery
+// records after ordinary tools in the same sorted set. The upper band still
+// uses exact millisecond scores and never extends the actual proof TTL.
+const toolProvenanceScoreBands = `local discovery = 1e13
+`
+
+var reserveOpenAIToolProvenance = redis.NewScript(toolProvenanceScoreBands + `
 local now = redis.call('TIME')
 local millis = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
 local expired = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', millis)
 for _, key in ipairs(expired) do redis.call('DEL', key); redis.call('ZREM', KEYS[2], key) end
+redis.call('ZREMRANGEBYSCORE', KEYS[2], discovery, discovery + millis)
 local old = redis.call('GET', KEYS[1])
 local ttl = math.max(tonumber(ARGV[2]), redis.call('PTTL', KEYS[1]))
 if old == ARGV[1] then return 1 end
@@ -39,7 +47,7 @@ redis.call('PEXPIRE', KEYS[2], math.max(ttl, redis.call('PTTL', KEYS[2])))
 return 1
 `)
 
-var finishOpenAIToolProvenance = redis.NewScript(`
+var finishOpenAIToolProvenance = redis.NewScript(toolProvenanceScoreBands + `
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 local value = 'failed'
 if ARGV[3] == '1' then value = ARGV[2] end
@@ -47,7 +55,15 @@ local ttl = math.max(tonumber(ARGV[4]), redis.call('PTTL', KEYS[1]))
 redis.call('SET', KEYS[1], value, 'PX', ttl)
 local now = redis.call('TIME')
 local millis = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
-redis.call('ZADD', KEYS[2], millis + ttl, KEYS[1])
+local score = millis + ttl
+if ARGV[5] == '1' then score = score + discovery end
+redis.call('ZADD', KEYS[2], score, KEYS[1])
+-- Reserve at most a quarter of the budget for priority. Demotion restores
+-- the original expiry score; it does not change the proof or its TTL.
+if ARGV[5] == '1' and redis.call('ZCOUNT', KEYS[2], discovery, '+inf') > 32 then
+  local oldest = redis.call('ZRANGEBYSCORE', KEYS[2], discovery, '+inf', 'LIMIT', 0, 1)
+  redis.call('ZINCRBY', KEYS[2], -discovery, oldest[1])
+end
 redis.call('PEXPIRE', KEYS[2], math.max(ttl, redis.call('PTTL', KEYS[2])))
 return 1
 `)
@@ -63,6 +79,48 @@ func (c *gatewayCache) GetOpenAIToolProvenance(ctx context.Context, scope string
 	}
 	return value, err
 }
+
+func (c *gatewayCache) GetOpenAIToolProvenanceBatch(ctx context.Context, scopes []string) ([]string, error) {
+	if len(scopes) == 0 {
+		return []string{}, nil
+	}
+	if len(scopes) > 64 {
+		return nil, errors.New("tool provenance batch exceeds limit")
+	}
+	pipe := c.rdb.Pipeline()
+	commands := make([]*redis.StringCmd, len(scopes))
+	var principalIndex string
+	for index, scope := range scopes {
+		key, indexKey, err := openAIToolProvenanceKeys(scope)
+		if err != nil {
+			return nil, err
+		}
+		if index > 0 && indexKey != principalIndex {
+			return nil, errors.New("mixed tool provenance principals")
+		}
+		principalIndex = indexKey
+		commands[index] = pipe.Get(ctx, key)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	values := make([]string, len(commands))
+	for index, command := range commands {
+		value, err := command.Result()
+		if errors.Is(err, redis.Nil) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if value == "" || len(value) > service.OpenAIToolProvenanceMaxBytes {
+			return nil, errors.New("invalid tool provenance record size")
+		}
+		values[index] = value
+	}
+	return values, nil
+}
+
 func (c *gatewayCache) ReserveOpenAIToolProvenance(ctx context.Context, scope, token string, ttl time.Duration) error {
 	key, index, err := openAIToolProvenanceKeys(scope)
 	if err != nil {
@@ -85,7 +143,8 @@ func (c *gatewayCache) FinishOpenAIToolProvenance(ctx context.Context, scope, to
 	if completed {
 		flag = 1
 	}
-	return finishOpenAIToolProvenance.Run(ctx, c.rdb, []string{key, index}, token, record, flag, min(ttl, service.OpenAIReadableShadowTTL).Milliseconds()).Err()
+	priority := completed && gjson.Get(record, "search").Bool()
+	return finishOpenAIToolProvenance.Run(ctx, c.rdb, []string{key, index}, token, record, flag, min(ttl, service.OpenAIReadableShadowTTL).Milliseconds(), priority).Err()
 }
 
 var _ service.OpenAIToolProvenanceCache = (*gatewayCache)(nil)

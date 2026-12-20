@@ -41,7 +41,7 @@ func (r *quotaRecoveryTestRepo) UpdateExtra(_ context.Context, _ int64, updates 
 	r.account.Extra = updates
 	return nil
 }
-func (r *quotaRecoveryTestRepo) ClearOpenAIRateLimitIfObserved(_ context.Context, id int64, limitedAt, resetAt time.Time) (bool, error) {
+func (r *quotaRecoveryTestRepo) ClearNativeRateLimitIfObserved(_ context.Context, id int64, observed NativeRateLimitClearObservation) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.clears++
@@ -49,19 +49,27 @@ func (r *quotaRecoveryTestRepo) ClearOpenAIRateLimitIfObserved(_ context.Context
 		return false, r.clearErr
 	}
 	a := &r.account
-	if a.ID != id || a.RateLimitedAt == nil || a.RateLimitResetAt == nil || !a.RateLimitedAt.Equal(limitedAt) || !a.RateLimitResetAt.Equal(resetAt) {
+	if !observed.Valid() || a.ID != id || a.Status != StatusActive || !a.Schedulable || a.RateLimitedAt == nil || a.RateLimitResetAt == nil ||
+		!a.RateLimitedAt.Equal(observed.RateLimitedAt) || !a.RateLimitResetAt.Equal(observed.RateLimitResetAt) ||
+		!sameOptionalInt64(a.ProxyID, observed.ProxyID) || hashToken(a.GetOpenAIAccessToken()) != observed.AccessTokenSHA256 ||
+		hashToken(a.GetChatGPTAccountID()) != observed.ChatGPTAccountIDSHA256 ||
+		(observed.FallbackOrganizationSHA256 != "" && hashToken(a.GetCredential("organization_id")) != observed.FallbackOrganizationSHA256) {
 		return false, nil
 	}
 	a.RateLimitedAt, a.RateLimitResetAt = nil, nil
 	return true, nil
 }
 func quotaRecoveryAccount() Account {
-	now := time.Now()
+	now := time.Now().Truncate(time.Microsecond)
 	limited, reset := now.Add(-time.Hour), now.Add(4*24*time.Hour)
 	return Account{ID: 123, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, RateLimitedAt: &limited, RateLimitResetAt: &reset, Credentials: map[string]any{"access_token": "fake-token", "chatgpt_account_id": "test-account"}}
 }
 func zeroQuotaUpdates() map[string]any {
-	return map[string]any{"codex_5h_used_percent": float64(0), "codex_7d_used_percent": float64(0), "codex_usage_updated_at": time.Now().UTC().Format(time.RFC3339)}
+	return map[string]any{
+		"codex_5h_used_percent": float64(0), "codex_7d_used_percent": float64(0),
+		"codex_5h_window_minutes": 300, "codex_7d_window_minutes": 10080,
+		"codex_usage_updated_at": time.Now().UTC().Format(time.RFC3339Nano),
+	}
 }
 
 func TestOpenAIQuotaRecoverySnapshotGuards(t *testing.T) {
@@ -71,6 +79,9 @@ func TestOpenAIQuotaRecoverySnapshotGuards(t *testing.T) {
 		want   bool
 	}{
 		{"fresh zero", func(map[string]any) {}, true},
+		{"missing 5h window", func(updates map[string]any) { delete(updates, "codex_5h_window_minutes") }, false},
+		{"wrong weekly window", func(updates map[string]any) { updates["codex_7d_window_minutes"] = 1440 }, false},
+		{"invalid weekly proof", func(updates map[string]any) { updates[openAI429WeeklyInvalidAtKey] = time.Now() }, false},
 		{"partial", func(m map[string]any) { delete(m, "codex_7d_used_percent") }, false},
 		{"exhausted", func(m map[string]any) { m["codex_7d_used_percent"] = float64(100) }, false},
 		{"nonzero", func(m map[string]any) { m["codex_5h_used_percent"] = 0.1 }, false},
@@ -109,6 +120,14 @@ func TestOpenAIQuotaRecoveryObservationGuards(t *testing.T) {
 		{"api key", func(a *Account) { a.Type = AccountTypeAPIKey }},
 		{"other platform", func(a *Account) { a.Platform = PlatformGrok }},
 		{"shadow", func(a *Account) { id := int64(999); a.ParentAccountID = &id }},
+		{"human pause", func(account *Account) { account.Schedulable = false }},
+		{"inactive", func(account *Account) { account.Status = StatusDisabled }},
+		{"invalid proxy", func(account *Account) { account.ProxyID = new(int64) }},
+		{"missing credentials", func(account *Account) { account.Credentials = map[string]any{} }},
+		{"empty token", func(account *Account) { account.Credentials["access_token"] = " \t" }},
+		{"invalid token type", func(account *Account) { account.Credentials["access_token"] = 123 }},
+		{"invalid workspace type", func(account *Account) { account.Credentials["chatgpt_account_id"] = false }},
+		{"agent identity", func(account *Account) { account.Credentials[openAIAuthModeCredentialKey] = OpenAIAuthModeAgentIdentity }},
 		{"no generation", func(a *Account) { a.RateLimitedAt = nil }},
 		{"expired", func(a *Account) { ts := time.Now().Add(-time.Minute); a.RateLimitResetAt = &ts }},
 		{"future generation", func(a *Account) { ts := time.Now().Add(time.Minute); a.RateLimitedAt = &ts }},
@@ -122,7 +141,99 @@ func TestOpenAIQuotaRecoveryObservationGuards(t *testing.T) {
 	require.Nil(t, observeOpenAIQuotaRecovery(nil, time.Now()))
 }
 
+func TestOpenAIQuotaRecoveryCapturesRequestIdentity(t *testing.T) {
+	account := quotaRecoveryAccount()
+	account.Proxy = &Proxy{ID: 25, Protocol: "http", Host: "127.0.0.1", Port: 8123}
+	account.ProxyID = &account.Proxy.ID
+	account.Credentials["chatgpt_account_id"] = " 工作区 "
+	observed := observeOpenAIQuotaRecovery(&account, time.Now())
+	require.NotNil(t, observed)
+	require.True(t, observed.matchesProxy(&account, account.Proxy.URL()))
+	require.False(t, observed.matchesProxy(&account, ""))
+	require.False(t, observed.matchesProxy(&account, "http://127.0.0.1:8822"))
+	account.Proxy.ID++
+	account.Credentials["access_token"] = "rotated"
+	delete(account.Credentials, "chatgpt_account_id")
+	require.Equal(t, int64(25), *observed.ProxyID)
+	require.False(t, observed.matchesProxy(&account, account.Proxy.URL()))
+	require.Equal(t, hashToken("fake-token"), observed.AccessTokenSHA256)
+	require.Equal(t, hashToken(" 工作区 "), observed.ChatGPTAccountIDSHA256)
+	account.ProxyID, account.Proxy = nil, nil
+	observed = observeOpenAIQuotaRecovery(&account, time.Now())
+	require.NotNil(t, observed)
+	require.True(t, observed.matchesProxy(&account, ""))
+	require.False(t, observed.matchesProxy(&account, "http://127.0.0.1:8123"))
+	require.Equal(t, hashToken(""), observed.ChatGPTAccountIDSHA256)
+}
+
 const recoveredQuotaBody = "{\"rate_limit\":{\"allowed\":true,\"limit_reached\":false,\"primary_window\":{\"used_percent\":0,\"limit_window_seconds\":18000},\"secondary_window\":{\"used_percent\":0,\"limit_window_seconds\":604800}}}"
+
+func TestOpenAIQuotaRecoveryRejectsAmbiguousPayload(t *testing.T) {
+	for _, replacement := range []string{
+		`"used_percent":99,"used_percent":0`, `"used_percent":0,"USED_PERCENT":99`, `"used_percent":1e-999`, `"used_percent":"0"`,
+		`"used_percent":0,"reset_after_seconds":-1`, `"used_percent":0,"reset_after_seconds":18001`,
+		`"used_percent":0,"reset_at":1`, `"used_percent":0,"reset_at":null`,
+	} {
+		body := strings.Replace(recoveredQuotaBody, `"used_percent":0`, replacement, 1)
+		require.Nil(t, openAIQuotaRecoveryUsageUpdates([]byte(body), time.Now()), replacement)
+	}
+	for _, body := range []string{
+		strings.Replace(recoveredQuotaBody, `"allowed":true`, `"allowed":false,"allowed":true`, 1),
+		strings.Replace(recoveredQuotaBody, `"allowed":true`, `"allowed":true,"ALLOWED":false`, 1),
+		strings.Replace(recoveredQuotaBody, `"rate_limit":`, `"rate_limit":null,"rate_limit":`, 1),
+		strings.Replace(recoveredQuotaBody, `"rate_limit":`, `"error":{"code":"usage_limit_reached"},"rate_limit":`, 1),
+	} {
+		require.Nil(t, openAIQuotaRecoveryUsageUpdates([]byte(body), time.Now()))
+	}
+}
+
+func TestOpenAIQuotaRecoveryRawHeaderEvidence(t *testing.T) {
+	base := make(http.Header)
+	base.Set("X-Codex-Primary-Used-Percent", "0.00")
+	base.Set("X-Codex-Primary-Window-Minutes", "300")
+	base.Set("X-Codex-Secondary-Used-Percent", "0")
+	base.Set("X-Codex-Secondary-Window-Minutes", "10080")
+	require.True(t, openAIQuotaRecoveryHeadersValid(base, true))
+	require.False(t, openAIQuotaRecoveryHeadersValid(nil, true))
+	require.True(t, openAIQuotaRecoveryHeadersValid(nil, false))
+	swapped := base.Clone()
+	swapped.Set("X-Codex-Primary-Window-Minutes", "10080")
+	swapped.Set("X-Codex-Secondary-Window-Minutes", "300")
+	swapped.Set("X-Codex-Secondary-Reset-After-Seconds", "18000")
+	require.True(t, openAIQuotaRecoveryHeadersValid(swapped, true))
+	for _, test := range []struct {
+		name   string
+		key    string
+		values []string
+	}{
+		{"zero length", "X-Codex-Primary-Window-Minutes", []string{"0"}},
+		{"daily", "X-Codex-Secondary-Window-Minutes", []string{"1440"}},
+		{"duplicate window", "X-Codex-Secondary-Window-Minutes", []string{"300"}},
+		{"ambiguous window", "X-Codex-Secondary-Window-Minutes", []string{"10080", "300"}},
+		{"missing window", "X-Codex-Primary-Window-Minutes", nil},
+		{"missing usage", "X-Codex-Secondary-Used-Percent", nil},
+		{"nonzero", "X-Codex-Primary-Used-Percent", []string{"0.01"}},
+		{"underflow", "X-Codex-Primary-Used-Percent", []string{"1e-999"}},
+		{"mixed usage", "X-Codex-Primary-Used-Percent", []string{"0", "100"}},
+		{"joined usage", "X-Codex-Primary-Used-Percent", []string{"0, 100"}},
+		{"invalid short reset", "X-Codex-Primary-Reset-After-Seconds", []string{"18001"}},
+		{"invalid weekly reset", "X-Codex-Secondary-Reset-After-Seconds", []string{"0"}},
+		{"conflicting reset", "X-Codex-Primary-Reset-After-Seconds", []string{"100", "200"}},
+		{"conflicting retry", "Retry-After", []string{"90"}},
+		{"disallowed", "X-Codex-Allowed", []string{"false"}},
+		{"reached", "X-Codex-Secondary-Limit-Reached", []string{"true"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			headers := base.Clone()
+			headers.Del(test.key)
+			for _, value := range test.values {
+				headers.Add(test.key, value)
+			}
+			require.False(t, openAIQuotaRecoveryHeadersValid(headers, true))
+			require.False(t, openAIQuotaRecoveryHeadersValid(headers, false))
+		})
+	}
+}
 
 func TestOpenAIQuotaRecoveryUsagePayloadPresence(t *testing.T) {
 	for _, mode := range []string{"complete", "missing usage", "null usage", "missing allowed", "disallowed", "limited", "missing limit flag", "duplicate window", "unknown window", "nonzero", "empty", "invalid", "swapped"} {
@@ -168,9 +279,17 @@ func TestOpenAIQuotaRecoveryUsagePayloadPresence(t *testing.T) {
 }
 
 func TestOpenAIQuotaRecoveryQueryUsage(t *testing.T) {
-	for _, mode := range []string{"recovered", "rearmed", "same deadline rearmed", "write failed", "clear failed", "429", "missing data"} {
+	for _, mode := range []string{"recovered", "rearmed", "same deadline rearmed", "write failed", "clear failed", "429", "missing data", "token rotated", "workspace changed", "proxy changed", "proxy unresolved", "legacy recovered", "legacy org changed", "paused"} {
 		t.Run(mode, func(t *testing.T) {
 			repo := &quotaRecoveryTestRepo{account: quotaRecoveryAccount()}
+			if strings.HasPrefix(mode, "legacy") {
+				delete(repo.account.Credentials, "chatgpt_account_id")
+				repo.account.Credentials["organization_id"] = "old-org"
+			}
+			if mode == "proxy unresolved" {
+				proxyID := int64(25)
+				repo.account.ProxyID = &proxyID
+			}
 			if mode == "write failed" {
 				repo.writeErr = errors.New("write failed")
 			}
@@ -203,6 +322,21 @@ func TestOpenAIQuotaRecoveryQueryUsage(t *testing.T) {
 					_, _ = w.Write([]byte("{}"))
 					return
 				}
+				repo.mu.Lock()
+				switch mode {
+				case "token rotated":
+					repo.account.Credentials["access_token"] = "new-token"
+				case "workspace changed":
+					repo.account.Credentials["chatgpt_account_id"] = "new-workspace"
+				case "legacy org changed":
+					repo.account.Credentials["organization_id"] = "new-org"
+				case "proxy changed":
+					proxyID := int64(25)
+					repo.account.ProxyID = &proxyID
+				case "paused":
+					repo.account.Schedulable = false
+				}
+				repo.mu.Unlock()
 				_, _ = w.Write([]byte(recoveredQuotaBody))
 			}))
 			defer srv.Close()
@@ -215,8 +349,8 @@ func TestOpenAIQuotaRecoveryQueryUsage(t *testing.T) {
 			}
 			current, err := repo.GetByID(context.Background(), 123)
 			require.NoError(t, err)
-			require.Equal(t, mode == "recovered", current.RateLimitResetAt == nil)
-			if mode == "write failed" || mode == "429" || mode == "missing data" {
+			require.Equal(t, mode == "recovered" || mode == "legacy recovered", current.RateLimitResetAt == nil)
+			if mode == "write failed" || mode == "429" || mode == "missing data" || mode == "proxy unresolved" {
 				require.Zero(t, repo.clears)
 			}
 		})

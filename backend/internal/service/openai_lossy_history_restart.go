@@ -63,7 +63,7 @@ func discardOpenAIProviderHistory(body []byte) ([]byte, bool) {
 	// A delta can inherit tools and task context through its provider pointer
 	// without repeating either in this frame. Only the ordinary recovery path
 	// can resolve that state; absence of local declarations is not text-only.
-	if openAI409HasProviderState(body) {
+	if openAI409HasProviderState(body) || openAIHasUnreadableAgentPayload(body) {
 		return body, false
 	}
 	for _, field := range []string{"tools", "additional_tools"} {

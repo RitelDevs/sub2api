@@ -36,6 +36,7 @@ export default {
     "suspended": "已暫停",
     "closed": "已關閉"
   },
+  "adminDescription": "設定團隊和分站功能，管理分站費率與結算。",
   "adminTitle": "團隊分站",
   "teamsEnabled": "啟用團隊帳戶",
   "subsitesEnabled": "啟用白標分站",

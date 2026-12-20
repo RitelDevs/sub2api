@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -187,6 +188,158 @@ func TestNewAPIBalanceRecoveryRequiresUsableToken(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			snap := newAPISnapshot(&Account{}, tc.token, &newAPIData{wallet: 10}, 30, now)
 			require.Equal(t, tc.want, UpstreamBalanceAllowsRecovery(snap, now))
+		})
+	}
+}
+
+func TestUpstreamBalanceProtectionProbeEvidence(t *testing.T) {
+	now := time.Date(2026, 12, 19, 20, 0, 0, 0, time.UTC)
+	for _, scenario := range []struct {
+		name string
+		body string
+		want upstreamBalanceState
+	}{
+		{"wallet empty", `{"mode":"unrestricted","isValid":true,"balance":0,"remaining":0}`, upstreamBalanceDepleted},
+		{"wallet overdrawn", `{"mode":"unrestricted","isValid":true,"balance":-1,"remaining":-1}`, upstreamBalanceDepleted},
+		{"wallet low but funded", `{"isValid":true,"balance":0.01,"remaining":0.01}`, upstreamBalanceFunded},
+		{"key quota empty", `{"mode":"quota_limited","isValid":true,"status":"quota_exhausted","quota":{"limit":10,"used":10,"remaining":0}}`, upstreamBalanceDepleted},
+		{"key quota funded", `{"mode":"quota_limited","isValid":true,"status":"active","quota":{"limit":10,"used":9,"remaining":1}}`, upstreamBalanceFunded},
+		{"quota contradiction", `{"mode":"quota_limited","isValid":true,"remaining":0,"quota":{"limit":10,"used":9,"remaining":1}}`, upstreamBalanceUnknown},
+		{"inconsistent quota usage", `{"mode":"quota_limited","isValid":true,"remaining":1,"quota":{"limit":10,"used":10}}`, upstreamBalanceUnknown},
+		{"window only", `{"mode":"quota_limited","isValid":true,"remaining":0,"rate_limits":[{"window":"5h","limit":1,"used":1}]}`, upstreamBalanceUnknown},
+		{"wallet topped up but window blocked", `{"isValid":true,"balance":1,"remaining":1,"rate_limits":[{"window":"7d","limit":1,"used":1}]}`, upstreamBalanceUnknown},
+		{"subscription exhausted", `{"isValid":true,"remaining":0,"subscription":{"daily_usage_usd":3,"daily_limit_usd":3}}`, upstreamBalanceUnknown},
+		{"subscription unlimited", `{"isValid":true,"remaining":-1,"subscription":{}}`, upstreamBalanceUnknown},
+		{"missing wallet", `{"isValid":true,"remaining":0}`, upstreamBalanceUnknown},
+		{"unidentified positive", `{"isValid":true,"remaining":1}`, upstreamBalanceUnknown},
+		{"missing remaining", `{"isValid":true,"balance":0}`, upstreamBalanceUnknown},
+		{"explicit disagreement", `{"isValid":true,"balance":0,"remaining":1}`, upstreamBalanceUnknown},
+		{"disabled", `{"isValid":true,"status":"disabled","balance":0,"remaining":0}`, upstreamBalanceUnknown},
+		{"invalid", `{"isValid":false,"balance":0,"remaining":0}`, upstreamBalanceUnknown},
+		{"bad expiry", `{"isValid":true,"balance":2,"remaining":2,"expires_at":"invalid"}`, upstreamBalanceUnknown},
+		{"error envelope", `{"error":{"code":"unsupported"},"isValid":true,"balance":0,"remaining":0}`, upstreamBalanceUnknown},
+		{"duplicate member", `{"isValid":true,"balance":1,"balance":0,"remaining":0}`, upstreamBalanceUnknown},
+		{"unknown mode", `{"isValid":true,"mode":"other","balance":2,"remaining":2}`, upstreamBalanceUnknown},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			response := upstreamBillingProbeHTTPResult{statusCode: http.StatusOK, body: []byte(scenario.body)}
+			snapshot := &UpstreamBillingProbeSnapshot{
+				Status: UpstreamBillingProbeStatusUnsupported, LastAttemptAt: now,
+				Balance: upstreamBalanceSnapshotFromResult(response, nil, 30, now),
+			}
+			require.Equal(t, scenario.want, upstreamBalanceEvidence(snapshot, now))
+			encoded, err := json.Marshal(snapshot)
+			require.NoError(t, err)
+			var persisted UpstreamBillingProbeSnapshot
+			require.NoError(t, json.Unmarshal(encoded, &persisted))
+			require.Equal(t, scenario.want == upstreamBalanceDepleted, UpstreamBalanceConfirmsExhaustion(&persisted, now))
+			require.Equal(t, scenario.want == upstreamBalanceFunded, UpstreamBalanceAllowsRecovery(&persisted, now))
+		})
+	}
+}
+
+type walletProtectionRepo struct {
+	balanceFailureRepo
+	cooldownCalls int
+}
+
+func (repo *walletProtectionRepo) SetOpenAIWalletCooldownIfMatch(context.Context, *Account, time.Time) (bool, error) {
+	repo.cooldownCalls++
+	return repo.balanceApplied, repo.balanceErr
+}
+
+func TestOpenAIWalletProtectionDispatch(test *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		for _, scenario := range []struct {
+			name    string
+			applied bool
+			err     error
+		}{
+			{"committed", true, nil},
+			{"conflict", false, nil},
+			{"failed", false, errors.New("offline failure")},
+		} {
+			test.Run(scenario.name, func(test *testing.T) {
+				repo := &walletProtectionRepo{balanceFailureRepo: balanceFailureRepo{balanceApplied: scenario.applied, balanceErr: scenario.err}}
+				gateway := &OpenAIGatewayService{rateLimitService: &RateLimitService{accountRepo: repo}}
+				gateway.rateLimitService.runtimeBlocker = gateway
+				account := &Account{ID: 326, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+					Credentials: map[string]any{"base_url": "https://fixture.invalid/v1", "pool_mode": true},
+					Extra:       map[string]any{UpstreamBillingProbeEnabledExtraKey: enabled}}
+				require.Equal(test, enabled, UpstreamBalanceProtectionEnabled(account))
+				body := []byte(`{"error":{"message":"Insufficient user balance"}}`)
+				require.True(test, gateway.handleOpenAIAccountUpstreamError(context.Background(), account, 403, nil, body))
+				require.Equal(test, 1, repo.cooldownCalls+repo.balanceCalls)
+				require.Equal(test, enabled, repo.balanceCalls == 1)
+				require.Equal(test, scenario.applied, gateway.peekOpenAIAccountRuntimeBlock(account).blocked)
+				require.Zero(test, repo.setErrorCalls)
+			})
+		}
+	}
+}
+
+func TestUpstreamBalanceProtectionUnknownEvidence(t *testing.T) {
+	now := time.Date(2026, 12, 19, 20, 0, 0, 0, time.UTC)
+	for _, scenario := range []struct {
+		name   string
+		change func(*UpstreamBillingProbeSnapshot)
+	}{
+		{"missing balance", func(snapshot *UpstreamBillingProbeSnapshot) { snapshot.Balance = nil }},
+		{"expired", func(snapshot *UpstreamBillingProbeSnapshot) { snapshot.Balance.FreshUntil = probeTimePtr(now) }},
+		{"future", func(snapshot *UpstreamBillingProbeSnapshot) {
+			snapshot.LastAttemptAt = now.Add(time.Minute)
+			snapshot.Balance.LastAttemptAt = snapshot.LastAttemptAt
+			snapshot.Balance.ReceivedAt = probeTimePtr(snapshot.LastAttemptAt)
+		}},
+		{"skipped usage probe", func(snapshot *UpstreamBillingProbeSnapshot) { snapshot.LastAttemptAt = now.Add(time.Second) }},
+		{"failed with retained data", func(snapshot *UpstreamBillingProbeSnapshot) {
+			snapshot.Balance = upstreamBalanceSnapshotFromResult(upstreamBillingProbeHTTPResult{failure: "request_failed"}, snapshot.Balance, 30, now)
+		}},
+		{"unsupported", func(snapshot *UpstreamBillingProbeSnapshot) {
+			snapshot.Balance.Status = UpstreamBillingProbeStatusUnsupported
+		}},
+		{"non-success HTTP", func(snapshot *UpstreamBillingProbeSnapshot) { snapshot.Balance.HTTPStatus = http.StatusForbidden }},
+		{"nonfinite", func(snapshot *UpstreamBillingProbeSnapshot) { snapshot.Balance.Data["wallet_balance"] = math.NaN() }},
+		{"unknown source", func(snapshot *UpstreamBillingProbeSnapshot) { snapshot.Balance.Data["source"] = "custom" }},
+		{"unlimited", func(snapshot *UpstreamBillingProbeSnapshot) { snapshot.Balance.Data["unlimited"] = true }},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			for _, amount := range []float64{0, 1} {
+				snapshot := &UpstreamBillingProbeSnapshot{LastAttemptAt: now, Balance: &UpstreamBalanceSnapshot{
+					Status: UpstreamBillingProbeStatusOK, LastAttemptAt: now, ReceivedAt: probeTimePtr(now), FreshUntil: probeTimePtr(now.Add(time.Hour)),
+					Data: map[string]any{"is_valid": true, "wallet_balance": amount, "remaining": amount},
+				}}
+				scenario.change(snapshot)
+				require.False(t, UpstreamBalanceConfirmsExhaustion(snapshot, now))
+				require.False(t, UpstreamBalanceAllowsRecovery(snapshot, now))
+			}
+		})
+	}
+}
+
+func TestUpstreamBalanceProtectionNewAPI(t *testing.T) {
+	now := time.Date(2026, 12, 19, 20, 0, 0, 0, time.UTC)
+	active, disabled := 1, 2
+	never, soon := int64(-1), now.Add(time.Minute).Unix()
+	unlimited, limited := true, false
+	zero, positive := 0.0, 1.0
+	for _, scenario := range []struct {
+		name   string
+		wallet float64
+		token  NewAPIToken
+		want   upstreamBalanceState
+	}{
+		{"wallet exhausted", 0, NewAPIToken{Status: &active, ExpiredTime: &never, UnlimitedQuota: &unlimited}, upstreamBalanceDepleted},
+		{"token exhausted", 1, NewAPIToken{Status: &active, ExpiredTime: &never, UnlimitedQuota: &limited, RemainQuota: &zero}, upstreamBalanceDepleted},
+		{"unlimited token ignores unused quota field", 1, NewAPIToken{Status: &active, ExpiredTime: &never, UnlimitedQuota: &unlimited, RemainQuota: &zero}, upstreamBalanceFunded},
+		{"unknown token", 0, NewAPIToken{}, upstreamBalanceUnknown},
+		{"disabled token", 0, NewAPIToken{Status: &disabled, ExpiredTime: &never, UnlimitedQuota: &limited, RemainQuota: &zero}, upstreamBalanceUnknown},
+		{"missing finite quota", 1, NewAPIToken{Status: &active, ExpiredTime: &never, UnlimitedQuota: &limited}, upstreamBalanceUnknown},
+		{"token expired after collection", 1, NewAPIToken{Status: &active, ExpiredTime: &soon, UnlimitedQuota: &limited, RemainQuota: &positive}, upstreamBalanceUnknown},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			snapshot := newAPISnapshot(&Account{}, scenario.token, &newAPIData{wallet: scenario.wallet}, 30, now)
+			require.Equal(t, scenario.want, upstreamBalanceEvidence(snapshot, now.Add(time.Minute)))
 		})
 	}
 }

@@ -238,7 +238,9 @@ func serveUntilStop(termination context.Context, serve func() error, restart <-c
 }
 
 func runMainServer() {
-	bepusdt.SetDataDir(setup.GetDataDir())
+	dataDir := setup.GetDataDir()
+	handoff := takeRitelSessionHandoff(dataDir)
+	bepusdt.SetDataDir(dataDir)
 	defer bepusdt.Stop()
 	cfg, err := config.LoadForBootstrap()
 	if err != nil {
@@ -284,7 +286,12 @@ func runMainServer() {
 
 	trafficCtx, stopTrafficControl := context.WithCancel(context.Background())
 	defer stopTrafficControl()
-	app.Lifecycle.WatchTrafficControl(trafficCtx, setup.GetDataDir())
+	app.Lifecycle.WatchTrafficControl(trafficCtx, dataDir)
+	if len(handoff) > 0 && termination.Err() == nil {
+		if count, err := app.OpenAIGateway.ImportRitelSessionHandoff(handoff); err == nil {
+			log.Printf("Imported %d session preferences", count)
+		}
+	}
 
 	log.Printf("Server started on %s", app.Server.Addr)
 	if err := serveUntilStop(termination, app.Server.ListenAndServe, sysutil.RestartRequests()); err != nil {
@@ -294,18 +301,24 @@ func runMainServer() {
 	log.Println("Shutting down server...")
 
 	app.Lifecycle.BeginDrain()
+	grant := takeRitelSessionGrant(dataDir, app.Lifecycle.MaintenanceDrainInstance)
 	if delay := time.Duration(cfg.Server.ShutdownDrainDelay) * time.Second; delay > 0 {
 		time.Sleep(delay)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout())
 	defer cancel()
 
-	if err := app.Server.Shutdown(ctx); err != nil {
-		log.Printf("Server forced to shutdown: %v", err)
+	shutdownErr := app.Server.Shutdown(ctx)
+	if shutdownErr != nil {
+		log.Printf("Server forced to shutdown: %v", shutdownErr)
 	}
 
-	if err := app.Lifecycle.Wait(ctx); err != nil {
-		log.Printf("Active request drain deadline reached: %v", err)
+	waitErr := app.Lifecycle.Wait(ctx)
+	if waitErr != nil {
+		log.Printf("Active request drain deadline reached: %v", waitErr)
+	}
+	if grant.export(ctx, shutdownErr, waitErr, app.OpenAIGateway.ExportRitelSessionHandoff) {
+		log.Println("Session preference handoff published")
 	}
 	if err := app.Server.Close(); err != nil {
 		log.Printf("Closing server connections: %v", err)

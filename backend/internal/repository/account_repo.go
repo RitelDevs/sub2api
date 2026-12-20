@@ -661,7 +661,7 @@ func (r *accountRepository) updateAccount(
 	account.Schedulable = updated.Schedulable
 	account.Status = updated.Status
 	account.ErrorMessage = derefString(updated.ErrorMessage)
-	if account.IsGrokOAuth() && !service.AccountPlatformChanging(ctx) {
+	if preserveRuntimeRateLimit(ctx, account) {
 		account.RateLimitedAt = updated.RateLimitedAt
 		account.RateLimitResetAt = updated.RateLimitResetAt
 	}
@@ -671,6 +671,10 @@ func (r *accountRepository) updateAccount(
 		r.syncSchedulerAccountSnapshot(baseCtx, account.ID)
 	}
 	return nil
+}
+
+func preserveRuntimeRateLimit(ctx context.Context, account *service.Account) bool {
+	return !service.AccountPlatformChanging(ctx) && (account.IsGrokOAuth() || (account.IsOpenAIOAuth() && !account.IsShadow()))
 }
 
 func (r *accountRepository) updateLockedAccount(
@@ -787,7 +791,7 @@ func (r *accountRepository) updateLockedAccount(
 	// The row is locked and its history was merged above; leave the matching
 	// timestamps in that row intact. Explicit runtime setters/clears and platform
 	// transitions retain their separate write paths.
-	if !account.IsGrokOAuth() || service.AccountPlatformChanging(ctx) {
+	if !preserveRuntimeRateLimit(ctx, account) {
 		if account.RateLimitedAt != nil {
 			builder.SetRateLimitedAt(*account.RateLimitedAt)
 		} else {
@@ -1721,14 +1725,18 @@ func (r *accountRepository) ListOpsAccountsForStats(ctx context.Context, platfor
 			dbaccount.FieldID,
 			dbaccount.FieldName,
 			dbaccount.FieldPlatform,
+			dbaccount.FieldType,
 			dbaccount.FieldConcurrency,
 			dbaccount.FieldLoadFactor,
 			dbaccount.FieldStatus,
 			dbaccount.FieldErrorMessage,
 			dbaccount.FieldSchedulable,
+			dbaccount.FieldExpiresAt,
+			dbaccount.FieldAutoPauseOnExpired,
 			dbaccount.FieldRateLimitResetAt,
 			dbaccount.FieldOverloadUntil,
 			dbaccount.FieldTempUnschedulableUntil,
+			dbaccount.FieldTempUnschedulableReason,
 		).
 		Order(dbent.Asc(dbaccount.FieldID)).
 		All(ctx)
@@ -3065,23 +3073,26 @@ func (r *accountRepository) ListModelAvailabilityCandidates(
 }
 
 func (r *accountRepository) SetRateLimited(ctx context.Context, id int64, resetAt time.Time) error {
-	now := time.Now()
-	affected, err := r.client.Account.Update().
-		Where(
-			dbaccount.IDEQ(id),
-			dbaccount.Or(
-				dbaccount.RateLimitResetAtIsNil(),
-				dbaccount.RateLimitResetAtLT(resetAt),
-			),
-		).
-		SetRateLimitedAt(now).
-		SetRateLimitResetAt(resetAt).
-		Save(ctx)
+	if scoped := r.accountTransactionScope(ctx); scoped != r {
+		return scoped.SetRateLimited(ctx, id, resetAt)
+	}
+	result, err := r.sql.ExecContext(ctx, `
+		UPDATE accounts
+		SET rate_limited_at = CASE WHEN platform = $4 AND type = $5 AND parent_account_id IS NULL
+			THEN GREATEST(clock_timestamp(), rate_limited_at + INTERVAL '1 microsecond')
+			ELSE $3::timestamptz END,
+			rate_limit_reset_at = GREATEST(rate_limit_reset_at, $2::timestamptz),
+			updated_at = $3
+		WHERE id = $1 AND deleted_at IS NULL
+			AND (rate_limit_reset_at IS NULL OR rate_limit_reset_at < $2
+				OR (platform = $4 AND type = $5 AND parent_account_id IS NULL))`,
+		id, resetAt, time.Now(), service.PlatformOpenAI, service.AccountTypeOAuth)
 	if err != nil {
 		return err
 	}
-	if affected == 0 {
-		return nil
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return err
 	}
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue rate limit failed: account=%d err=%v", id, err)
@@ -3674,7 +3685,12 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 	rateMultiplier *float64,
 	group service.BillingGroupInfo,
 ) error {
-	updates := map[string]any{service.UpstreamBillingProbeExtraKey: snapshot}
+	expectedSnapshotJSON, err := json.Marshal(account.Extra[service.UpstreamBillingProbeExtraKey])
+	if err != nil {
+		return err
+	}
+	stored, evidence := walletMonitorPriceSnapshot(account, expectedSnapshotJSON, snapshot)
+	updates := map[string]any{service.UpstreamBillingProbeExtraKey: stored}
 	if service.IsUpstreamBillingProbeIdentity(account.Platform, account.Type) {
 		if cost, ok := snapshot.CostMultiplierToSync(); ok {
 			updates[service.AccountCostMultiplierExtraKey] = cost
@@ -3685,14 +3701,6 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 		return err
 	}
 	credentials, err := json.Marshal(account.Credentials)
-	if err != nil {
-		return err
-	}
-	var expectedSnapshot any
-	if account.Extra != nil {
-		expectedSnapshot = account.Extra[service.UpstreamBillingProbeExtraKey]
-	}
-	expectedSnapshotJSON, err := json.Marshal(expectedSnapshot)
 	if err != nil {
 		return err
 	}
@@ -3724,7 +3732,7 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 	if account.ProxyID != nil {
 		proxyID = *account.ProxyID
 	}
-	if err := recoverUpstreamBalanceInTx(ctx, client, account, snapshot); err != nil {
+	if err := applyUpstreamBalanceInTx(ctx, client, account, evidence); err != nil {
 		return err
 	}
 	result, err := client.ExecContext(ctx, `
@@ -3746,7 +3754,7 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 				THEN COALESCE(NULLIF($11, ''), name) ELSE name END,
 			notes = CASE WHEN extra @> '{"upstream_billing_group_sync_enabled": true, "upstream_billing_probe_enabled": true}'::jsonb
 				THEN COALESCE(NULLIF($12, ''), notes) ELSE notes END,
-			updated_at = NOW()
+			updated_at = clock_timestamp()
 		WHERE id = $2
 			AND platform = $3
 			AND type = $4

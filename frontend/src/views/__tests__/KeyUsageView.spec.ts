@@ -195,9 +195,11 @@ describe('KeyUsageView daily detail', () => {
     await wrapper.find('input').setValue('sk-test-key')
     await wrapper.find('input').trigger('keydown.enter')
     await flushPromises()
+    await vi.dynamicImportSettled()
+    await nextTick()
     vi.advanceTimersByTime(elapsed)
     await nextTick()
-    const percentage = wrapper.text().match(/(\d+)%/)?.[1]
+    const percentage = wrapper.get('[role="meter"] + p').text().match(/^(\d+)%/)?.[1]
     wrapper.unmount()
 
     if (elapsed === 250) {

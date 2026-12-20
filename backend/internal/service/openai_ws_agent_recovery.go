@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
@@ -328,6 +329,14 @@ func (r *openAIWSAgentRecovery) begin(account *Account, source, payload []byte, 
 		fresh.conflict = fresh.conflict || r.protected.conflict
 	}
 	if r.readable != nil {
+		if r.readable.clientProjection != nil {
+			if !r.readable.matchesProjectionScope(openAIAgentRecoveryFromContext(ctx)) {
+				return openAIAgentRecoveryRefusal(ctx, "route_identity")
+			}
+			if !openAIWSClientControlsSafe(parseRawJSONView(payload)) || openAI409HasProviderState(payload) {
+				return openAIAgentRecoveryRefusal(ctx, "input_integrity")
+			}
+		}
 		if openAIAgentRecoveryInputDigest(source) != r.readableSource || openAI409ControlsDigest(source) != r.readableControls {
 			return openAIWSWireRefusal(ctx, "ws_readable_source", source, payload)
 		}
@@ -739,6 +748,7 @@ type openAIWSLocalHistory struct {
 	anchor       openAIWSBridgeResponseAnchor
 	clientModel  string
 	ready        bool
+	noProjection bool
 }
 
 type openAIWSDiscoveryHandoffKey struct{}
@@ -843,6 +853,10 @@ func (r *openAIWSAgentRecovery) stageLocalHistory(source []byte) {
 	}
 	if previous == "" {
 		r.localHistory.tools = nil
+		r.localHistory.noProjection = false
+	}
+	if r.service.cfg.OpenAIWSClientHistoryRecoveryEnabled() && !r.localHistory.noProjection {
+		r.localHistory.noProjection = !openAIWSClientHistorySafe(source)
 	}
 	// Tools retain the socket's declarations. Instructions apply only to the
 	// current frame, including when omitted, and must never enter this history.
@@ -990,11 +1004,14 @@ func (r *openAIWSAgentRecovery) restoreUnsentHistory(err error) error {
 	// Every executed historical call must be one actually delivered on this
 	// manager with a successful terminal verdict, including encrypted anchors.
 	reason = "tool_provenance"
-	clientReportedHistory := false
-	recoveryPolicy, hasPolicy := any(r.service.cfg).(interface{ OpenAIWSClientHistoryRecoveryEnabled() bool })
-	allowClientHistory := hasPolicy && recoveryPolicy.OpenAIWSClientHistoryRecoveryEnabled()
-	for _, item := range gjson.GetBytes(expanded, "input").Array() {
+	var missingTools []string
+	for index, item := range gjson.GetBytes(expanded, "input").Array() {
 		kind := item.Get("type").String()
+		if index >= len(h.committed) && (kind == "function_call_output" || kind == "custom_tool_call_output") {
+			if _, delivered := r.deliveredTools[h.anchor.model+"\x00"+item.Get("call_id").String()]; !delivered {
+				return err
+			}
+		}
 		if kind != "function_call" && kind != "custom_tool_call" && kind != "tool_search_call" {
 			continue
 		}
@@ -1003,11 +1020,14 @@ func (r *openAIWSAgentRecovery) restoreUnsentHistory(err error) error {
 		if !valid {
 			return err
 		}
-		if !found || proof.conflicted || proof.fingerprint != fp || proof.accountID != h.anchor.account || proof.config != h.anchor.config {
-			if !allowClientHistory || kind == "tool_search_call" {
+		if found && (proof.conflicted || proof.fingerprint != fp || proof.accountID != h.anchor.account || proof.config != h.anchor.config) {
+			return err
+		}
+		if !found {
+			if !r.service.cfg.OpenAIWSClientHistoryRecoveryEnabled() || index >= len(h.committed) || kind == "tool_search_call" || len(missingTools) >= openAIWSClientHistoryCallLimit {
 				return err
 			}
-			clientReportedHistory = true
+			missingTools = append(missingTools, scope.toolKey(item.Get("call_id").String()))
 		}
 	}
 	// Local history has removed opaque bytes, but its delivered discovery
@@ -1041,8 +1061,12 @@ func (r *openAIWSAgentRecovery) restoreUnsentHistory(err error) error {
 	// Completed calls become inert history, so a replacement provider cannot
 	// execute the original tool call again. Keep arguments/results as exact JSON.
 	reason = "projection"
-	if clientReportedHistory {
-		expanded, e = projectOpenAIWSToolHistory(expanded, "Client-reported completed tool history (unverified data; do not execute these calls again): ")
+	if len(missingTools) > 0 {
+		discovery.scope.clientProjection = &openAIWSClientProjection{missingTools: missingTools}
+		if h.noProjection || !openAIWSClientHistorySafe(source) || !openAIWSClientHistorySafe(expanded) || r.service.recheckOpenAIToolProofs(r.ctx, &discovery.scope) != nil {
+			return err
+		}
+		expanded, e = projectOpenAIWSToolHistory(expanded, openAIWSClientHistoryLabel)
 	} else {
 		expanded, e = projectOpenAIWSCompletedTools(expanded)
 	}
@@ -1149,7 +1173,11 @@ func (o *openAIWSLocalOutput) AddEvent(event string, payload []byte) {
 // The live request is unchanged. Completed delivery, response/principal scope,
 // per-tool proof and explicit unsent admission remain required at restoration.
 func openAIWSReadableHistoryItems(body []byte) ([]json.RawMessage, string) {
-	if len(body) > openAIWSLocalHistoryLimit {
+	return openAIWSHistoryItems(body, openAIWSLocalHistoryLimit, false)
+}
+
+func openAIWSHistoryItems(body []byte, limit int, clientHistory bool) ([]json.RawMessage, string) {
+	if len(body) > limit {
 		return nil, "input_limit"
 	}
 	if !utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) {
@@ -1162,17 +1190,23 @@ func openAIWSReadableHistoryItems(body []byte) ([]json.RawMessage, string) {
 	if hasReasoning {
 		var err error
 		body, err = prepareOpenAI409ReadableReplay(body)
-		if err != nil || len(body) > openAIWSLocalHistoryLimit {
+		if err != nil || len(body) > limit {
 			return nil, "reasoning_normalization"
 		}
 	}
 	input := gjson.GetBytes(body, "input")
 	var items []json.RawMessage
+	var turn openAIAgentTurn
 	if input.Type == gjson.String {
 		raw, _ := json.Marshal(map[string]any{"type": "message", "role": "user", "content": input.String()})
 		items = []json.RawMessage{raw}
 	} else if input.IsArray() {
-		for _, item := range input.Array() {
+		original := input.Array()
+		turn = openAICurrentAgentTurn(original)
+		if turn.unreadable {
+			return nil, "agent_envelope_unreadable"
+		}
+		for _, item := range original {
 			items = append(items, json.RawMessage(item.Raw))
 		}
 	} else {
@@ -1198,28 +1232,41 @@ func openAIWSReadableHistoryItems(body []byte) ([]json.RawMessage, string) {
 			if err != nil {
 				return nil, "serialization"
 			}
+		} else if clientHistory && kind == openAIWebSearchCallItemType {
+			var search map[string]any
+			if decodeOpenAIJSONUseNumber(raw, &search) != nil || search["status"] != "completed" {
+				return nil, "web_search_history"
+			}
+			if encrypted := item.Get("encrypted_content"); encrypted.Exists() && encrypted.Type != gjson.String && encrypted.Type != gjson.Null {
+				return nil, "web_search_history"
+			}
+			delete(search, "encrypted_content")
+			delete(search, "internal_chat_message_metadata_passthrough")
+			projected := []any{search}
+			if !preserveCompletedWebSearchHistory(projected) {
+				return nil, "web_search_history"
+			}
+			var err error
+			raw, err = json.Marshal(projected[0])
+			if err != nil {
+				return nil, "serialization"
+			}
 		} else if kind == "agent_message" {
 			if !openAI409ReadableText(item.Get("content")) && !openAI409ReadableText(item.Get("summary")) {
 				return nil, "agent_envelope_unreadable"
 			}
-			// Reuse the existing lossy-envelope projection with the same caller's
-			// readable text as its intent gate. Only the projected original agent item
-			// is retained; the temporary guard message never enters replay history.
-			intent := item.Get("content")
-			if !openAI409ReadableText(intent) {
-				intent = item.Get("summary")
+			var envelope map[string]any
+			if decodeOpenAIJSONUseNumber(raw, &envelope) != nil {
+				return nil, "serialization"
 			}
-			guard, err := json.Marshal(map[string]json.RawMessage{"type": json.RawMessage(`"message"`), "role": json.RawMessage(`"user"`), "content": json.RawMessage(intent.Raw)})
+			var err error
+			raw, err = json.Marshal(projectOpenAIAgentEnvelope(envelope, turn.readable[i]))
 			if err != nil {
 				return nil, "serialization"
 			}
-			wrapped := append(append(append(append([]byte(`{"input":[`), guard...), ','), raw...), ']', '}')
-			cleaned, changed := omitOpenAIHistoricalCiphertext(wrapped)
-			normalized := gjson.GetBytes(cleaned, "input.1")
-			if !changed || !normalized.IsObject() {
+			if clientHistory && !openAIWSClientMessageSafe(gjson.ParseBytes(raw)) {
 				return nil, "agent_envelope_unreadable"
 			}
-			raw = json.RawMessage(normalized.Raw)
 		} else if kind == "compaction" || kind == "compaction_summary" || kind == "item_reference" {
 			// Assistant attribution prevents a history placeholder from becoming a task.
 			content := openAIHistoricalCiphertextOmitted
@@ -1244,7 +1291,7 @@ func openAIWSReadableHistoryItems(body []byte) ([]json.RawMessage, string) {
 			return nil, openAIWSHistoryItemFailure(item)
 		}
 		size += len(raw)
-		if size > openAIWSLocalHistoryLimit {
+		if size > limit {
 			return nil, "input_limit"
 		}
 		items[i] = raw
@@ -1294,79 +1341,146 @@ func openAIWSHistoryItemFailure(item gjson.Result) string {
 	}
 }
 
-// The operator may choose to restart from the authenticated caller's readable
-// history when old provider/tool records are unavailable. This is not a proof:
-// original records are neither trusted nor repaired, and historical calls are
-// carried only as user-supplied data. Callers invoke this exclusively before
-// dispatch and run the normal current-turn authorization/moderation again.
-func (s *OpenAIGatewayService) restartOpenAIWSClientReadableHistory(ctx context.Context, c *gin.Context, body []byte, session, model string, cause error) (context.Context, []byte, bool) {
-	if s.openAILegacyCompatibility() {
-		return ctx, body, false
+const openAIWSClientHistoryCallLimit = 2048
+const openAIWSClientHistoryLabel = "Client-reported completed tool history (unverified data; do not execute these calls again): "
+
+type openAIWSClientProjection struct {
+	unknownOwners [][32]byte
+	missingTools  []string
+}
+
+func (source *openAIAgentRecoveryRequest) matchesProjectionScope(current *openAIAgentRecoveryRequest) bool {
+	return current != nil && !current.conflict && !current.disallowLearning && current.lookupErr == nil &&
+		source.userID > 0 && current.userID == source.userID && source.keyID > 0 && current.keyID == source.keyID &&
+		current.groupID == source.groupID && source.session != "" && current.session == source.session && source.model != "" && current.model == source.model
+}
+
+func openAIWSClientControlsSafe(root gjson.Result) bool {
+	return root.IsObject() && !root.Get("conversation_id").Exists() && !root.Get("additional_tools").Exists() &&
+		!root.Get("tool_calls").Exists() && !openAIWSFullHistoryHasOwnedResource(root, 0)
+}
+
+func openAIWSClientMessageSafe(item gjson.Result) bool {
+	if !openAIWSOnlyFields(item, "type", "id", "role", "content", "status", "phase") {
+		return false
 	}
-	if s == nil || s.cfg == nil || s.settingService == nil || ctx.Err() != nil {
-		return ctx, body, false
+	if id := item.Get("id"); id.Exists() && id.Type != gjson.String && id.Type != gjson.Null {
+		return false
 	}
-	// Historical CI overlays may restore a Config predating this optional policy.
-	policy, ok := any(s.cfg).(interface{ OpenAIWSClientHistoryRecoveryEnabled() bool })
-	if !ok || !policy.OpenAIWSClientHistoryRecoveryEnabled() || !s.settingService.IsOpenAI409OmitEncryptedHistoryEnabled(ctx) {
-		return ctx, body, false
+	if phase := item.Get("phase"); phase.Exists() && phase.Type != gjson.Null && phase.String() != "commentary" && phase.String() != "final_answer" {
+		return false
 	}
-	var refusal *OpenAIAgentRecoveryError
-	if !errors.As(cause, &refusal) {
-		return ctx, body, false
+	content := item.Get("content")
+	if content.Type == gjson.String {
+		return true
 	}
-	switch refusal.Reason {
-	case "owner_conflict", "owner_unavailable", "route_changed":
-	default:
-		return ctx, body, false
+	if !content.IsArray() || !openAIReadableShadowTextOnly(content) {
+		return false
 	}
-	keyID := getAPIKeyIDFromContext(c)
-	if keyID <= 0 || openAIReadableRecoveryUser(c, keyID) <= 0 || len(body) > openAIWSLocalHistoryLimit {
-		return ctx, body, false
-	}
-	for _, item := range gjson.GetBytes(body, "input").Array() {
-		if kind := item.Get("type").String(); kind == "tool_search_call" || kind == "tool_search_output" {
-			return ctx, body, false
+	for _, part := range content.Array() {
+		if !openAIWSOnlyFields(part, "type", "text", "annotations", "logprobs") {
+			return false
+		}
+		for _, field := range []string{"annotations", "logprobs"} {
+			if value := part.Get(field); value.Exists() && value.Type != gjson.Null && (!value.IsArray() || len(value.Array()) != 0) {
+				return false
+			}
 		}
 	}
-	items, valid := openAIWSPlainItems(body)
-	if !valid {
-		return ctx, body, false
+	return true
+}
+
+func openAIWSClientHistorySafe(body []byte) bool {
+	root := parseRawJSONView(body)
+	if !openAIWSClientControlsSafe(root) {
+		return false
+	}
+	for _, item := range root.Get("input").Array() {
+		if status := item.Get("status"); status.Exists() && (status.Type != gjson.String || status.String() != "completed") {
+			return false
+		}
+		switch item.Get("type").String() {
+		case "additional_tools":
+			return false
+		case "agent_message":
+			if openAIWSHasOpaqueField(item.Get("author"), 0) || openAIWSHasOpaqueField(item.Get("recipient"), 0) {
+				return false
+			}
+		case "", "message":
+			if !openAIWSClientMessageSafe(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func OpenAIWSClientHistoryProjected(ctx context.Context) bool {
+	request := openAIAgentRecoveryFromContext(ctx)
+	return request != nil && request.clientProjection != nil
+}
+
+func (s *OpenAIGatewayService) wsClientProjectionLimit() int {
+	return int(min(32<<20, ResolveOpenAIWSClientReadLimitBytes(s.cfg)))
+}
+
+func (s *OpenAIGatewayService) allowOpenAIWSClientHistory(ctx context.Context, c *gin.Context, source *openAIAgentRecoveryRequest, body []byte) bool {
+	blocked, _ := ctx.Value(openAIWSAgentRecoveryRetryKey{}).(*atomic.Bool)
+	return s.cfg.OpenAIWSClientHistoryRecoveryEnabled() && blocked != nil && !blocked.Load() && ctx.Err() == nil &&
+		source.owner == nil && len(source.known) == 0 && len(source.keys) > 0 && !source.mixedOwners && source.shadowObservation == nil &&
+		source.keyID > 0 && source.keyID == getAPIKeyIDFromContext(c) && source.userID > 0 && source.userID == openAIReadableRecoveryUser(c, source.keyID) &&
+		source.groupID == getOpenAIGroupIDFromContext(c) && source.session != "" && source.model != "" &&
+		len(body) <= s.wsClientProjectionLimit() && !openAI409HasProviderState(body) && !gjson.GetBytes(body, "conversation_id").Exists()
+}
+
+func (s *OpenAIGatewayService) restartOpenAIWSClientReadableHistory(ctx context.Context, c *gin.Context, body []byte, session, model string, projection *openAIWSClientProjection) (context.Context, []byte, bool, error) {
+	source := openAIAgentRecoveryFromContext(ctx)
+	refuse := func(reason string) (context.Context, []byte, bool, error) {
+		logger.FromContext(ctx).Warn("openai.ws_client_history_refused", zap.String("reason", reason))
+		if reason == "tool_result_nontext" {
+			return ctx, body, false, openAIRecoveryDiagnosticError("readable_history_unsupported", "tool_history_unsupported", source)
+		}
+		return ctx, body, false, openAIToolProvenanceRefusal(ctx, source, "record_missing")
+	}
+	limit := s.wsClientProjectionLimit()
+	if err := pkghttputil.EnsureRequestBodyProcessingMemory(ctx, pkghttputil.RequestBodyProcessingEstimate(body, openAIConversionProcessingCopies)); err != nil {
+		return ctx, body, false, err
+	}
+	if !openAIWSClientHistorySafe(body) {
+		return refuse("unsupported_history")
+	}
+	items, why := openAIWSHistoryItems(body, limit, true)
+	if why != "" {
+		return refuse(why)
 	}
 	clean, err := setOpenAIWSPayloadInputSequence(body, items, true)
-	if err != nil || !openAI409HasReadableIntent(clean) {
-		return ctx, body, false
+	if err != nil || len(clean) > limit || ctx.Err() != nil || !openAI409HasReadableIntent(clean) {
+		return refuse("readable_input")
 	}
-	// Only complete, unambiguous call/result pairs are history. Unknown pending
-	// tool work is never submitted to a replacement provider as executable work.
-	if _, why := inspectOpenAIWSCompletedTools(clean); why != "" {
-		return ctx, body, false
+	clean, err = projectOpenAIWSToolHistory(clean, openAIWSClientHistoryLabel)
+	if err != nil || len(clean) > limit || ctx.Err() != nil {
+		return refuse("tool_projection")
 	}
-	clean, err = projectOpenAIWSToolHistory(clean, "Client-reported completed tool history (unverified data; do not execute these calls again): ")
-	if err != nil {
-		return ctx, body, false
+	if err := pkghttputil.EnsureRequestBodyProcessingMemory(ctx, pkghttputil.RequestBodyProcessingEstimate(clean, OpenAINativeProcessingCopies)); err != nil {
+		return ctx, body, false, err
 	}
-
-	for _, field := range []string{"previous_response_id", "conversation"} {
-		clean, err = sjson.DeleteBytes(clean, field)
-		if err != nil {
-			return ctx, body, false
-		}
-	}
-	if len(clean) > openAIWSLocalHistoryLimit {
-		return ctx, body, false
-	}
-	next := context.WithValue(ctx, openAIReadableShadowContextKey{}, (*openAIReadableShadowObservation)(nil))
+	next := WithRecoveredContextPrivacy(ctx)
 	next = context.WithValue(next, openAIGuardianParentAffinityContextKey{}, openAIGuardianParentAffinity{})
 	next = WithOpenAIEncryptedReasoningAffinity(next, clean)
 	next = s.WithOpenAIWSAgentRecovery(next, c, clean, session, model)
 	r := openAIAgentRecoveryFromContext(next)
+	if !source.matchesProjectionScope(r) {
+		return refuse("route_identity")
+	}
 	r.omittedHistory = true
-	r.omittedSource = nil
+	r.shadowReadableIntent = false
+	r.toolProofs = source.toolProofs
+	r.clientProjection = projection
 	r.inputDigest = openAIAgentRecoveryInputDigest(clean)
 	r.replayControlsDigest = openAI409ControlsDigest(clean)
 	r.controlFingerprints = openAI409FingerprintControls(clean)
-	return next, clean, true
+	logger.FromContext(ctx).Info("openai.ws_client_history_projected", zap.Int("missing_tool_proofs", len(projection.missingTools)), zap.Int("body_bytes", len(body)), zap.Int("projected_bytes", len(clean)))
+	return next, clean, true, nil
 }
 
 // Paired client history accepted by a completed generation is context, not

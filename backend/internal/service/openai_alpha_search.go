@@ -112,6 +112,9 @@ func (s *OpenAIGatewayService) ForwardAlphaSearch(ctx context.Context, c *gin.Co
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		upstreamMessage := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody)))
+		if failure := s.auxiliaryWalletRejection(ctx, c, account, resp, respBody, upstreamMessage, upstreamModel); failure != nil {
+			return nil, failure
+		}
 		failover := s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMessage, respBody)
 		unsupported := isOpenAIAlphaSearchEndpointUnsupported(account, resp.StatusCode, upstreamMessage)
 		accessState := isOpenAIHTTPUpstreamAccessStateError(resp.StatusCode, upstreamMessage, respBody)

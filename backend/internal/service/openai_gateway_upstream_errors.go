@@ -485,12 +485,7 @@ func (s *OpenAIGatewayService) newOpenAIHTTPAccountFailoverError(
 	retryableOnSameAccount bool,
 ) *UpstreamFailoverError {
 	failoverErr := s.newOpenAIAccountFailoverError(account, statusCode, responseHeaders, responseBody, upstreamMsg, shouldDisable, retryableOnSameAccount)
-	if isOpenAIWallet403(account, statusCode, responseBody) {
-		// Even if a local cooldown is disabled, replaying this key cannot refill its wallet.
-		failoverErr.Reason = OpenAIWalletExhaustedReason
-		failoverErr.NextAccountAction = NextAccountRetry
-		failoverErr.Scope = GatewayFailureScopeAccount
-		failoverErr.RetryableOnSameAccount = false
+	if !failoverErr.ShouldRetryNextAccount() {
 		return failoverErr
 	}
 	if shouldDisable || !usesOpenAIOAuthRetryAffinity(account) || failoverErr.Scope != "" {
@@ -536,6 +531,18 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 		upstreamMsg,
 		retryableOnSameAccount || oauth429Retry,
 	)
+	if isOpenAIWallet403(account, statusCode, responseBody) {
+		failoverErr.Reason = OpenAIWalletExhaustedReason
+		failoverErr.Scope = GatewayFailureScopeAccount
+		failoverErr.NextAccountAction = NextAccountStop
+		failoverErr.RetryableOnSameAccount = false
+		return failoverErr
+	}
+	if account != nil && account.IsOpenAIApiKey() && isIncompleteWallet403(statusCode, responseBody) {
+		failoverErr.NextAccountAction = NextAccountStop
+		failoverErr.RetryableOnSameAccount = false
+		return failoverErr
+	}
 	if statusCode == http.StatusTooManyRequests &&
 		(isOpenAIQuotaExhaustedResponse(responseBody) || isOpenAITerminalQuotaExhaustedResponse(responseBody)) {
 		// Exhausted quota cannot recover within a pool-mode retry budget either.
@@ -654,7 +661,10 @@ func openAIUpstreamErrorBodyReadLimitForConfig(cfg *config.Config) int64 {
 }
 
 func (s *OpenAIGatewayService) readUpstreamErrorBody(resp *http.Response) []byte {
-	body, _ := s.readUpstreamErrorBodyWithIntegrity(resp)
+	body, complete := s.readUpstreamErrorBodyWithIntegrity(resp)
+	if resp != nil {
+		return guardIncompleteWalletBody(resp.StatusCode, body, complete)
+	}
 	return body
 }
 
@@ -901,6 +911,9 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 		Detail:             upstreamDetail,
 	})
 	if shouldDisable {
+		if isOpenAIWallet403(account, resp.StatusCode, body) {
+			return nil, s.newOpenAIHTTPAccountFailoverError(account, resp.StatusCode, resp.Header, body, upstreamMsg, true, false)
+		}
 		return nil, &UpstreamFailoverError{
 			StatusCode:             resp.StatusCode,
 			ResponseBody:           body,
@@ -1148,6 +1161,9 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 		Detail:             upstreamDetail,
 	})
 	if shouldDisable {
+		if isOpenAIWallet403(account, resp.StatusCode, body) {
+			return nil, s.newOpenAIHTTPAccountFailoverError(account, resp.StatusCode, resp.Header, body, upstreamMsg, true, false)
+		}
 		return nil, &UpstreamFailoverError{
 			StatusCode:             resp.StatusCode,
 			ResponseBody:           body,

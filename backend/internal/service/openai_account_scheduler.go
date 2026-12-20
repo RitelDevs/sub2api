@@ -334,11 +334,12 @@ type defaultOpenAIAccountScheduler struct {
 }
 
 type openAISelectionProbeBudget struct {
-	acquires      int
-	rechecks      int
-	attempted     map[int64]struct{}
-	limited       bool
-	latencyDenied error
+	acquires       int
+	rechecks       int
+	attempted      map[int64]struct{}
+	limited        bool
+	latencyDenied  error
+	sessionAttempt *openAIRitelSessionAttempt
 }
 
 // Keep a late policy rejection while trying healthy alternatives. It takes
@@ -780,6 +781,7 @@ func (s *defaultOpenAIAccountScheduler) Select(
 			}
 			return nil, decision, recoveryErr
 		}
+		recordOpenAIRitelTrustedSource(ctx, ownerID)
 		decision.Layer = openAIAccountScheduleLayerSessionSticky
 		decision.StickySessionHit = true
 		decision.SelectedAccountID = selection.Account.ID
@@ -872,7 +874,8 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	// For a new Qwen session, retain the original empty observation until the
 	// atomic claim. Learning a concurrent first turn's owner here would turn a
 	// capacity escape into an authorized overwrite of that fresh binding.
-	if !req.StickyWeighted && (req.Platform != PlatformQwen || req.StickyAccountID != 0 || !stickyKnown) {
+	sessionAttempt, skipSoftSticky := s.prepareRitelSessionSelection(ctx, &req)
+	if !skipSoftSticky && !req.StickyWeighted && (req.Platform != PlatformQwen || req.StickyAccountID != 0 || !stickyKnown) {
 		selection, _, err := s.selectBySessionHash(ctx, req)
 		if err != nil {
 			return nil, decision, err
@@ -892,7 +895,10 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		// explicit ownership; a failed escape leaves the old binding untouched.
 	}
 
-	selection, candidateCount, topK, loadSkew, err := s.selectByLoadBalance(ctx, req)
+	selection, candidateCount, topK, loadSkew, err := s.selectByLoadBalanceForSession(ctx, req, sessionAttempt)
+	if sessionAttempt != nil {
+		recordOpenAIRitelSessionSelection(ctx, sessionAttempt.reason)
+	}
 	decision.Layer = openAIAccountScheduleLayerLoadBalance
 	decision.CandidateCount = candidateCount
 	decision.TopK = topK
@@ -2192,7 +2198,16 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 	ctx context.Context,
 	req OpenAIAccountScheduleRequest,
 ) (*AccountSelectionResult, int, int, float64, error) {
+	return s.selectByLoadBalanceForSession(ctx, req, nil)
+}
+
+func (s *defaultOpenAIAccountScheduler) selectByLoadBalanceForSession(
+	ctx context.Context,
+	req OpenAIAccountScheduleRequest,
+	sessionAttempt *openAIRitelSessionAttempt,
+) (*AccountSelectionResult, int, int, float64, error) {
 	budget := newOpenAISelectionProbeBudget()
+	budget.sessionAttempt = sessionAttempt
 	ctx, filtered, loadMap, filterStats, err := s.loadOpenAIEligibleAccounts(ctx, req)
 	if err != nil {
 		return nil, 0, 0, 0, err
@@ -2255,6 +2270,11 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalanceCandidates(
 	}
 	if req.SubscriptionPriority {
 		subscriptionAccounts, regularAccounts := partitionOpenAIChatGPTSubscriptionAccounts(filtered)
+		if budget != nil && budget.sessionAttempt != nil {
+			if selected := s.tryRitelSessionAPI(ctx, req, regularAccounts, loadMap, budget); selected != nil {
+				return selected, len(filtered), 1, 0, nil
+			}
+		}
 		if spilloverAPI := s.service.selectSpilloverOpenAIAPIAccounts(ctx, req, subscriptionAccounts, regularAccounts); len(spilloverAPI) > 0 {
 			spillAttempt := s.trySelectByLoadBalancePool(ctx, req, spilloverAPI, loadMap, budget)
 			if spillAttempt.err == nil && spillAttempt.result != nil {

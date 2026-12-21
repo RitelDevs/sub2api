@@ -219,6 +219,10 @@ func (c *Collector) snapshot() Snapshot {
 	for i := range d.Attempts {
 		d.Attempts[i].Events = cloneEvents(d.Attempts[i].Events)
 		if stream := d.Attempts[i].ResponsesSSE; stream != nil {
+			if _, parsed := d.Attempts[i].Events["sse_parsed_first"]; !parsed && d.Attempts[i].Route.ResponseFormat != "sse" {
+				d.Attempts[i].ResponsesSSE = nil
+				continue
+			}
 			copyStream := *stream
 			copyStream.BytesPerSecond = append([]int64(nil), stream.BytesPerSecond...)
 			d.Attempts[i].ResponsesSSE = &copyStream

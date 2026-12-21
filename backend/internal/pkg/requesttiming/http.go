@@ -125,7 +125,7 @@ func (t *Trace) Response(resp *http.Response, err error) {
 		if resp != nil {
 			a.Status = resp.StatusCode
 			a.Route.ResponseFormat = transportdiag.ResponseFormat(resp.Header)
-			if a.Kind == "http" && a.Route.Endpoint == "responses" && a.Route.ResponseFormat == "sse" {
+			if a.Kind == "http" && a.Route.Endpoint == "responses" && a.Route.ResponseFormat != "json" {
 				a.ResponsesSSE = newResponsesSSE(resp.Header)
 			}
 			if _, ok := a.Events["response_headers"]; !ok {

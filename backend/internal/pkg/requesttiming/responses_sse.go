@@ -19,8 +19,16 @@ type ResponsesSSE struct {
 }
 
 func newResponsesSSE(header http.Header) *ResponsesSSE {
-	stream := &ResponsesSSE{BufferingHeader: "absent", FasterModelHeaderPresent: len(header.Values("X-Codex-Safety-Buffering-Faster-Model")) > 0}
-	values := header.Values("X-Codex-Safety-Buffering-Enabled")
+	stream := &ResponsesSSE{BufferingHeader: "absent"}
+	var values []string
+	for name, entries := range header {
+		switch {
+		case strings.EqualFold(name, "X-Codex-Safety-Buffering-Enabled"):
+			values = append(values, entries...)
+		case strings.EqualFold(name, "X-Codex-Safety-Buffering-Faster-Model"):
+			stream.FasterModelHeaderPresent = true
+		}
+	}
 	if len(values) > 0 {
 		stream.BufferingHeader = "invalid"
 		if len(values) == 1 {

@@ -20,15 +20,15 @@ func TestResponsesSSEPrivateBoundedTimeline(t *testing.T) {
 	request, _ = StartAttempt(request, 1, 2)
 	now = now.Add(3 * time.Second)
 	request, trace := StartTransport(request)
-	header := http.Header{"Content-Type": {"text/event-stream; charset=utf-8"}}
-	header.Set("X-Codex-Safety-Buffering-Enabled", "false")
-	header.Set("X-Codex-Safety-Buffering-Faster-Model", "private-model")
+	header := http.Header{"x-codex-safety-buffering-enabled": {"false"}, "x-codex-safety-buffering-faster-model": {"private-model"}}
 	response := &http.Response{Header: header, Body: io.NopCloser(strings.NewReader("abcdef"))}
 	trace.Response(response, nil)
 	defer response.Body.Close()
 	_, err := io.ReadFull(response.Body, make([]byte, 2))
 	require.NoError(t, err)
 	ctx := request.Context()
+	require.Nil(t, collector.snapshot().Attempts[1].ResponsesSSE)
+	Stage(ctx, "sse_parsed_first")
 	ObserveResponsesSSE(ctx, []byte(`{"delta":"safety_buffering","metadata":{"type":"safety_buffering"}}`), "response.output_text.delta")
 	ObserveResponsesSSE(ctx, []byte(`{"response":{"safety_buffering":{}}}`), "response.created")
 	ObserveResponsesSSE(ctx, []byte(`{"safety_buffering":false}`), "response.created")

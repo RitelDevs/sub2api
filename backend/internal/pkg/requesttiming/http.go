@@ -125,6 +125,9 @@ func (t *Trace) Response(resp *http.Response, err error) {
 		if resp != nil {
 			a.Status = resp.StatusCode
 			a.Route.ResponseFormat = transportdiag.ResponseFormat(resp.Header)
+			if a.Kind == "http" && a.Route.Endpoint == "responses" && a.Route.ResponseFormat == "sse" {
+				a.ResponsesSSE = newResponsesSSE(resp.Header)
+			}
 			if _, ok := a.Events["response_headers"]; !ok {
 				a.Events["response_headers"] = t.c.offset(t.c.now())
 			}
@@ -163,6 +166,10 @@ func (b *responseBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.trace.update(func(a *Attempt) {
 		a.ResponseBytes += int64(n)
+		if n > 0 && a.ResponsesSSE != nil {
+			collector := b.trace.c
+			a.ResponsesSSE.addRead(collector, collector.offset(collector.now())-a.StartMS, n)
+		}
 		if err == io.EOF {
 			a.BodyEOF = true
 		} else if err != nil {

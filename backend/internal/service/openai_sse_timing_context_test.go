@@ -172,16 +172,19 @@ func TestOpenAINativeSSETimingEventContext(t *testing.T) {
 				req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil).WithContext(ctx)
 				req, _ = requesttiming.StartAttempt(req, 1, 0)
 				stale, _ := requesttiming.StartTransport(req)
-				actual, _ := requesttiming.StartTransport(req)
+				actual, transport := requesttiming.StartTransport(req)
 				delta := `{"delta":"hello"}`
 				if jsonType {
 					delta = `{"type":"response.output_text.delta","delta":"hello"}`
 				}
 				wire := "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_timing\",\"created_at\":1}}\n\n" +
+					"event: response.metadata\ndata: {\"metadata\":\ndata: {\"type\":\"safety_buffering\"}}\n\n" +
 					"event: response.output_text.delta\ndata: " + delta + "\n\n" +
+					"data: {\"type\":\"response.metadata\",\"metadata\":{\"type\":\"safety_buffering_released\"}}\n\n" +
 					"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_timing\",\"created_at\":1,\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}}\n\n"
-				resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: actual,
+				resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Request: actual,
 					Body: io.NopCloser(iotest.OneByteReader(strings.NewReader(wire)))}
+				transport.Response(resp, nil)
 				recorder := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(recorder)
 				c.Request = req
@@ -199,6 +202,15 @@ func TestOpenAINativeSSETimingEventContext(t *testing.T) {
 				collector.WhenFinished(func(snapshot requesttiming.Snapshot) {
 					require.Len(t, snapshot.Attempts, 3)
 					parent, staleAttempt, physical := snapshot.Attempts[0], snapshot.Attempts[1], snapshot.Attempts[2]
+					require.Nil(t, parent.ResponsesSSE)
+					require.Nil(t, staleAttempt.ResponsesSSE)
+					require.NotNil(t, physical.ResponsesSSE)
+					require.Equal(t, int64(len(wire)), physical.ResponseBytes)
+					require.Contains(t, physical.Events, "safety_buffering")
+					require.Contains(t, physical.Events, "safety_buffering_released")
+					require.Contains(t, physical.Events, "last_text_delta")
+					require.LessOrEqual(t, physical.Events["safety_buffering"], physical.Events["last_text_delta"])
+					require.LessOrEqual(t, physical.Events["last_text_delta"], physical.Events["safety_buffering_released"])
 					for _, key := range []string{"sse_parsed_first", "sse_visible_first"} {
 						require.Contains(t, physical.Events, key, "native scanner must record the SSE visible stage on the response attempt")
 						require.Equal(t, physical.Events[key], parent.Events[key])

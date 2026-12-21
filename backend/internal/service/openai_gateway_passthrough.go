@@ -3094,6 +3094,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 			}
 			ObserveOperationProtocol(ctx, "responses", metricPayload, metricType)
 			requesttiming.Content(ctx, metricPayload, metricType)
+			requesttiming.ObserveResponsesSSE(ctx, metricPayload, metricType)
 			requesttiming.Output(ctx, startsSemanticOutput, openAIStreamDataStartsVisibleOutput(trimmedData, eventType), timingTerminal(eventType))
 			if firstTokenMs == nil && startsTTFTOutput {
 				ms := int(time.Since(startTime).Milliseconds())

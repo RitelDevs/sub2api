@@ -36,6 +36,7 @@ type Attempt struct {
 	Reused           *bool               `json:"reused"`
 	RequestBytes     int64               `json:"request_bytes"`
 	ResponseBytes    int64               `json:"response_bytes"`
+	ResponsesSSE     *ResponsesSSE       `json:"responses_sse,omitempty"`
 	BodyEOF          bool                `json:"body_eof"`
 	Events           map[string]float64  `json:"events"`
 }
@@ -73,13 +74,14 @@ type Snapshot struct {
 	Attempts          []Attempt          `json:"attempts"`
 }
 type Collector struct {
-	operation *operationState
-	mu        sync.Mutex
-	start     time.Time
-	now       func() time.Time
-	data      Snapshot
-	finished  bool
-	callbacks []func(Snapshot)
+	sseBuckets int
+	operation  *operationState
+	mu         sync.Mutex
+	start      time.Time
+	now        func() time.Time
+	data       Snapshot
+	finished   bool
+	callbacks  []func(Snapshot)
 }
 
 func New(start time.Time, expected int64) *Collector {
@@ -216,6 +218,11 @@ func (c *Collector) snapshot() Snapshot {
 	d.Attempts = append([]Attempt{}, d.Attempts...)
 	for i := range d.Attempts {
 		d.Attempts[i].Events = cloneEvents(d.Attempts[i].Events)
+		if stream := d.Attempts[i].ResponsesSSE; stream != nil {
+			copyStream := *stream
+			copyStream.BytesPerSecond = append([]int64(nil), stream.BytesPerSecond...)
+			d.Attempts[i].ResponsesSSE = &copyStream
+		}
 	}
 	latency := DeriveLatency(d)
 	d.Latency = &latency

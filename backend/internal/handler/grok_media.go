@@ -12,6 +12,7 @@ import (
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -26,6 +27,16 @@ func (h *OpenAIGatewayHandler) GrokImages(c *gin.Context) {
 		endpoint = service.GrokMediaEndpointImagesEdits
 	}
 	h.handleGrokMedia(c, endpoint, "")
+}
+
+func (h *OpenAIGatewayHandler) rejectsIsolatedGrokImage(c *gin.Context, body []byte) bool {
+	if h.cfg == nil || !h.cfg.Gateway.Image26IsolationEnabled {
+		return false
+	}
+	if public, ok := service.RequestedPublicModelFromContext(c.Request.Context()); ok {
+		return service.IsImage26IsolationTarget(public)
+	}
+	return service.IsImage26IsolationTarget(requestmodel.RawImagesModel(c.GetHeader("Content-Type"), body))
 }
 
 // GrokVideoGeneration handles xAI video generation through Grok groups.
@@ -125,6 +136,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	}
 
 	contentType := c.GetHeader("Content-Type")
+	if (endpoint == service.GrokMediaEndpointImagesGenerations || endpoint == service.GrokMediaEndpointImagesEdits) && h.rejectsIsolatedGrokImage(c, body) {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "This image model requires an authorized OpenAI Images group")
+		return
+	}
 	var requestInfo service.GrokMediaRequestInfo
 	var wanUnitPrice *float64
 	if platform == service.PlatformQwen && endpoint == service.OpenAIVideoEndpointCreate {

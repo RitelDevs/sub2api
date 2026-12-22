@@ -174,6 +174,9 @@ func CompositeAccountClaimsModel(account *Account, model string) bool {
 // 强声明平台时只有强声明账号可承接，通配 catch-all 账号不得冒领显式绑定的公开模型；
 // ctx 无层级信息时任意强度均可（等价 CompositeAccountClaimsModel）。
 func CompositeAccountMeetsClaimTier(ctx context.Context, account *Account, model string) bool {
+	if scope, isolated := image26Scope(ctx); isolated {
+		account = scope.modelView(ctx, account, model)
+	}
 	strength := CompositeAccountClaimStrength(account, model)
 	if strength == CompositeClaimNone {
 		return false

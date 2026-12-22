@@ -173,22 +173,35 @@ func sessionModelCandidates(rawSessions []string) []string {
 // multipartModelCandidates 返回 multipart 表单中全部 "model" 字段值与全部
 // "session" 字段原始值，按出现顺序保留重复，覆盖取首个或末个字段的两类 handler。
 func multipartModelCandidates(contentType string, body []byte) (models, sessions []string) {
+	models, sessions, _ = multipartModelFields(contentType, body)
+	return models, sessions
+}
+
+func RawImagesModel(contentType string, body []byte) string {
+	if isMultipartContentType(contentType) {
+		_, _, raw := multipartModelFields(contentType, body)
+		return raw
+	}
+	return gjson.GetBytes(body, "model").String()
+}
+
+func multipartModelFields(contentType string, body []byte) (models, sessions []string, rawModel string) {
 	mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(contentType))
 	if err != nil || !strings.EqualFold(mediaType, "multipart/form-data") {
-		return nil, nil
+		return nil, nil, ""
 	}
 	boundary := strings.TrimSpace(params["boundary"])
 	if boundary == "" {
-		return nil, nil
+		return nil, nil, ""
 	}
 	reader := multipart.NewReader(bytes.NewReader(body), boundary)
 	for {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
-			return models, sessions
+			return models, sessions, rawModel
 		}
 		if err != nil {
-			return models, sessions
+			return models, sessions, rawModel
 		}
 		fieldName := strings.TrimSpace(part.FormName())
 		if part.FileName() != "" || (fieldName != "model" && fieldName != "session") {
@@ -198,7 +211,11 @@ func multipartModelCandidates(contentType string, body []byte) (models, sessions
 		if err != nil {
 			continue
 		}
-		if value := strings.TrimSpace(string(data)); value != "" {
+		raw := string(data)
+		if fieldName == "model" {
+			rawModel = raw
+		}
+		if value := strings.TrimSpace(raw); value != "" {
 			if fieldName == "model" {
 				models = append(models, value)
 			} else {

@@ -1451,6 +1451,7 @@ type GatewayConfig struct {
 	// CodexImageGenerationBridgeEnabled: 是否为 Codex `/v1/responses` 自动注入 image_generation 工具和桥接指令。
 	// 默认关闭，避免纯文本 Codex 请求被意外改写；显式携带 image_generation 工具的请求仍按分组能力转发。
 	CodexImageGenerationBridgeEnabled bool `mapstructure:"codex_image_generation_bridge_enabled"`
+	Image26IsolationEnabled           bool `mapstructure:"image26_isolation_enabled"`
 	// CodexVideoReadBridgeEnabled: 是否启用基于 OpenAI OAuth 的进程内内存 MP4 暂存（/v1/files）与 `/v1/responses` video_read 服务端桥接。
 	// 默认关闭（需显式开启）。暂存文件仅驻留当前实例内存（不落盘、不写入 Redis），多副本部署需在网关/负载均衡层按 Authorization 头保持副本亲和。
 	CodexVideoReadBridgeEnabled bool `mapstructure:"codex_video_read_bridge_enabled"`
@@ -3066,6 +3067,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.disable_codex_identity_enforcement", false)
 	viper.SetDefault("gateway.disable_codex_originator_normalization", false)
 	viper.SetDefault("gateway.codex_image_generation_bridge_enabled", false)
+	viper.SetDefault("gateway.image26_isolation_enabled", false)
 	viper.SetDefault("gateway.codex_video_read_bridge_enabled", false)
 	viper.SetDefault("gateway.openai_passthrough_allow_timeout_headers", false)
 	viper.SetDefault("gateway.openai_compact_model", "gpt-5.5")
@@ -3401,6 +3403,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.NetworkTools.Enabled && c.RunMode == RunModeSimple {
 		return fmt.Errorf("gateway.network_tools requires standard run mode for group-isolated scheduling")
+	}
+	if c.Gateway.Image26IsolationEnabled && c.RunMode == RunModeSimple {
+		return fmt.Errorf("gateway.image26_isolation_enabled requires standard run mode")
 	}
 	if _, err := upstreamroute.New(c.Gateway.UpstreamRouting); err != nil {
 		return fmt.Errorf("gateway.upstream_routing: %w", err)

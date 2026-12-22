@@ -379,6 +379,12 @@ func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Accoun
 // 谓词 CompositeAccountClaimsModel 保持严格——passthrough 不得据此在构建候选池
 // 时 claim 所有模型。
 func openAISchedulingModelSupported(ctx context.Context, account *Account, requestedModel string, compact ...bool) bool {
+	if scope, isolated := image26Scope(ctx); isolated {
+		account = scope.modelView(ctx, account, requestedModel)
+		if account == nil {
+			return false
+		}
+	}
 	if account == nil || requestedModel == "" {
 		return true
 	}

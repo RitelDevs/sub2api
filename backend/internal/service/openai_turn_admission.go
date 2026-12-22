@@ -262,6 +262,10 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 	if !accountAllowedByAPIKeyGroup(ctx, selected) {
 		return nil, denyOpenAITurn("group_membership_changed")
 	}
+	scope, isolated := image26Scope(ctx)
+	if isolated && (!enforceGroup || groupID != image26PoolID || !selected.hasDedicatedQualityGroupIsolation()) {
+		return nil, denyOpenAITurn("image_isolation_policy")
+	}
 	gatewayView := selected.gatewayProtocolSource != nil
 	gatewayModel := selected.gatewayProtocolModel
 	if gatewayView {
@@ -296,6 +300,9 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 		authoritativeRead = true
 	} else {
 		cacheTTL := s.openAITurnAdmissionCacheTTL()
+		if isolated {
+			cacheTTL = 0
+		}
 		// A rotation can narrow model access in the same transaction. Recheck
 		// these accounts even on an established connection with an old bearer.
 		if selected.IsOpenAIOAuth() && selected.GetOpenAIRefreshToken() != "" && !selected.IsOpenAIPersonalAccessToken() && !selected.IsOpenAIAgentIdentity() {
@@ -337,6 +344,9 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 			// can exercise the pure supplied-account predicate without a database.
 			return nil, denyOpenAITurn("latest_state_unavailable")
 		}
+	}
+	if isolated && (!authoritativeRead || openAIImageRequestRejection(ctx, latest, scope.model) != "") {
+		return nil, denyOpenAITurn("image_isolation_policy")
 	}
 	if latest.Platform != selected.Platform || (latest.Type != selected.Type && selected.AuthConnectionID == "") {
 		return nil, denyOpenAITurn("account_binding_changed")
@@ -430,7 +440,7 @@ func (s *OpenAIGatewayService) admitOpenAITurn(ctx context.Context, c *gin.Conte
 		}
 		ctx = WithOpenAIImageGenerationRequest(ctx, outboundModel, payload[0])
 	}
-	groupID, enforceGroup := openAITurnAdmissionGroupFromContext(c)
+	groupID, enforceGroup := image26ExecutionGroup(ctx, c)
 	latest, err := s.admitOpenAITurnWithGroup(ctx, selected, outboundModel, groupID, enforceGroup)
 	if err != nil {
 		return nil, err

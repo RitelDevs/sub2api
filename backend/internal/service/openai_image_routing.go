@@ -62,6 +62,12 @@ func openAIImageRequestModel(ctx context.Context, requestedModel string) string 
 // A Responses-capable text account does not necessarily serve the hosted image
 // model. Apply the same account model allowlist and image cooldown as /images.
 func openAIImageRequestRejection(ctx context.Context, account *Account, requestedModel string) string {
+	if scope, isolated := image26Scope(ctx); isolated {
+		account = scope.modelView(ctx, account, requestedModel)
+		if account == nil {
+			return "image_isolation_policy"
+		}
+	}
 	if account == nil || !account.IsOpenAI() {
 		return ""
 	}

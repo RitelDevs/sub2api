@@ -67,7 +67,8 @@ func ValidateOpenAIImagesRequestCapabilities(account *Account, parsed *OpenAIIma
 		model = "gpt-image-2"
 	}
 	upstreamModel := account.GetMappedModel(model)
-	if isOpenAIImage26Model(upstreamModel) {
+	validate26 := isOpenAIImage26Model(upstreamModel) || parsed.isolateImage26
+	if validate26 {
 		if err := validateOpenAIImage26Options(parsed); err != nil {
 			return err
 		}
@@ -78,10 +79,10 @@ func ValidateOpenAIImagesRequestCapabilities(account *Account, parsed *OpenAIIma
 	if err := validateOpenAIImagesOAuth25Options(account, parsed, upstreamModel); err != nil {
 		return err
 	}
-	if isOpenAIImage26Model(upstreamModel) && parsed.UnsupportedOAuth26Option != "" {
+	if validate26 && parsed.UnsupportedOAuth26Option != "" {
 		return &OpenAIImagesRequestValidationError{Code: "unsupported_image_option", Param: parsed.UnsupportedOAuth26Option, Message: "This image option requires an API-key Images provider; its OAuth backend contract is not verified."}
 	}
-	if isOpenAIImage26Model(upstreamModel) && parsed.HasPromptRewriter {
+	if validate26 && parsed.HasPromptRewriter {
 		return &OpenAIImagesRequestValidationError{Code: "unsupported_image_option", Param: "prompt_rewriter", Message: "prompt_rewriter requires an API-key Images provider; its OAuth backend contract is not verified."}
 	}
 	if usesCodexDirectImages(upstreamModel) {
@@ -1941,8 +1942,8 @@ func (s *OpenAIGatewayService) handleOpenAIImagesOAuthStreamingResponse(
 
 // A generation with an unreadable/missing result may already have consumed
 // quota. Keep these OAuth image requests terminal instead of scanning accounts.
-func finishOpenAIImage25ForwardError(c *gin.Context, account *Account, resp *http.Response, model string, err error) (error, bool) {
-	if !preservesOpenAIImagesOutcome(model) || err == nil {
+func finishOpenAIImagesForwardError(c *gin.Context, account *Account, resp *http.Response, model string, err error, preserveOutcome bool) (error, bool) {
+	if !preserveOutcome || err == nil {
 		return err, false
 	}
 	var source *OpenAIImagesUpstreamError
@@ -1951,6 +1952,10 @@ func finishOpenAIImage25ForwardError(c *gin.Context, account *Account, resp *htt
 	if source != nil && source.clientStatusCode() < 500 && !adapterError {
 		return err, false
 	}
+	return writeOpenAIImagesTerminalError(c, account, resp, source, adapterError), true
+}
+
+func writeOpenAIImagesTerminalError(c *gin.Context, account *Account, resp *http.Response, source *OpenAIImagesUpstreamError, adapterError bool) error {
 	terminal := &OpenAIImagesUpstreamError{
 		StatusCode: http.StatusBadGateway, ErrorType: "upstream_error", Code: "image_result_unknown",
 		Message: "The image request outcome is unknown. Do not automatically resubmit; check the request result first.",
@@ -1967,10 +1972,14 @@ func finishOpenAIImage25ForwardError(c *gin.Context, account *Account, resp *htt
 		terminal.UpstreamRequestID = source.UpstreamRequestID
 	}
 	c.Header("x-should-retry", "false")
-	setOpsUpstreamError(c, terminal.StatusCode, terminal.Message, "")
+	upstreamStatus := terminal.StatusCode
+	if resp != nil && resp.StatusCode >= 400 && resp.StatusCode < 500 && !adapterError {
+		upstreamStatus = resp.StatusCode
+	}
+	setOpsUpstreamError(c, upstreamStatus, terminal.Message, "")
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 		Platform: account.Platform, AccountID: account.ID, AccountName: account.Name,
-		UpstreamStatusCode: terminal.StatusCode, UpstreamRequestID: terminal.UpstreamRequestID,
+		UpstreamStatusCode: upstreamStatus, UpstreamRequestID: terminal.UpstreamRequestID,
 		Kind: "http_error", Message: terminal.Message,
 	})
 	if terminal.Code == "image_result_unknown" && source == nil && c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
@@ -1983,7 +1992,78 @@ func finishOpenAIImage25ForwardError(c *gin.Context, account *Account, resp *htt
 	} else {
 		writeOpenAIImagesUpstreamErrorResponse(c, terminal)
 	}
-	return terminal, true
+	return terminal
+}
+
+func image26TerminalHTTPError(c *gin.Context, account *Account, resp *http.Response, body []byte) error {
+	upstream := openAIImagesUpstreamErrorFromHTTP(resp.StatusCode, resp.Header, body)
+	if IsOpenAIImagesSafetyRefusal(upstream) {
+		c.Header("x-should-retry", "false")
+		setOpsUpstreamError(c, upstream.StatusCode, upstream.Message, "")
+		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+			Platform: account.Platform, AccountID: account.ID, AccountName: account.Name,
+			UpstreamStatusCode: upstream.StatusCode, UpstreamRequestID: upstream.UpstreamRequestID,
+			Kind: "http_error", Message: upstream.Message,
+		})
+		writeOpenAIImagesUpstreamErrorResponse(c, upstream)
+		return upstream
+	}
+	if image26AmbiguousHTTPResult(upstream, body) {
+		return writeOpenAIImagesTerminalError(c, account, resp, nil, false)
+	}
+	return nil
+}
+
+func image26AmbiguousHTTPResult(upstream *OpenAIImagesUpstreamError, body []byte) bool {
+	status := upstream.StatusCode
+	switch status {
+	case http.StatusRequestTimeout:
+		return true
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed:
+	default:
+		return false
+	}
+	message := strings.TrimSpace(string(body))
+	if gjson.ValidBytes(body) {
+		root := gjson.ParseBytes(body)
+		if !root.IsObject() || len(root.Get("@keys").Array()) != 1 {
+			return true
+		}
+		if rejection := root.Get("error"); rejection.IsObject() && status != http.StatusMethodNotAllowed {
+			if isOpenAITransientProcessingError(status, upstream.Message, body) {
+				return true
+			}
+			seen := make(map[string]bool)
+			for _, field := range rejection.Get("@keys").Array() {
+				name := field.String()
+				if seen[name] || (name != "type" && name != "code" && name != "message" && name != "param") {
+					return true
+				}
+				seen[name] = true
+			}
+			if upstream.Code == "model_not_found" {
+				return false
+			}
+			if status == http.StatusBadRequest {
+				switch upstream.Code {
+				case "invalid_value", "invalid_parameter", "missing_required_parameter", "unsupported_parameter", "no_available_accounts":
+					return false
+				}
+				return !isOpenAIUpstreamAccessStateCode(upstream.Code) && !strings.EqualFold(upstream.Message, "No available accounts") &&
+					!(rejection.Get("type").String() == "invalid_request_error" && upstream.Param != "")
+			}
+			return true
+		}
+		message = strings.TrimSpace(root.Get("detail").String())
+	}
+	switch status {
+	case http.StatusNotFound:
+		return !strings.EqualFold(message, "Not Found") && message != "404 page not found"
+	case http.StatusMethodNotAllowed:
+		return !strings.EqualFold(message, "Method Not Allowed")
+	default:
+		return true
+	}
 }
 
 func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
@@ -2012,6 +2092,13 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 		return nil, err
 	}
 	direct := usesCodexDirectImages(upstreamModel) && !isOpenAIImagesForceResponses(ctx)
+	preserveOutcome := preservesOpenAIImagesOutcome(upstreamModel) || parsed.isolateImage26
+	if parsed.isolateImage26 {
+		if scope, ok := image26Scope(ctx); !ok || !direct || scope.model != upstreamModel {
+			return nil, denyOpenAITurn("image_isolation_policy")
+		}
+		ctx = WithHTTPUpstreamRedirectsDisabled(ctx)
+	}
 	if !direct {
 		if err := validateOpenAIImagesResponsesCount(parsed); err != nil {
 			return nil, err
@@ -2106,7 +2193,13 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 	upstreamStart := time.Now()
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+	if parsed.isolateImage26 && IsOpenAITurnAdmissionError(err) {
+		return nil, err
+	}
 	if rejection := rejectOpenAITransportChallenge(resp); rejection != nil {
+		if parsed.isolateImage26 {
+			c.Header("x-should-retry", "false")
+		}
 		return nil, finishOpenAITransportRejection(c, rejection)
 	}
 	if err != nil {
@@ -2127,7 +2220,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 			Message:            safeErr,
 		})
 		forwardErr := fmt.Errorf("upstream request failed: %s", safeErr)
-		if terminal, handled := finishOpenAIImage25ForwardError(c, account, nil, upstreamModel, forwardErr); handled {
+		if terminal, handled := finishOpenAIImagesForwardError(c, account, nil, upstreamModel, forwardErr, preserveOutcome); handled {
 			return nil, terminal
 		}
 		return nil, forwardErr
@@ -2136,6 +2229,11 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 		respBody := s.readUpstreamErrorBody(resp)
 		_ = resp.Body.Close()
 		respBody = s.redactAgentIdentitySensitiveBody(upstreamCtx, account, respBody)
+		if parsed.isolateImage26 {
+			if terminal := image26TerminalHTTPError(c, account, resp, respBody); terminal != nil {
+				return nil, terminal
+			}
+		}
 		endpointUnavailable := resp.StatusCode == http.StatusMethodNotAllowed ||
 			(resp.StatusCode == http.StatusNotFound && !isOpenAICompatibleModelNotFoundBody(respBody))
 		if direct && parsed.IsEdits() && !isOpenAIImagesForceUnifiedGenerations(upstreamCtx) && endpointUnavailable {
@@ -2149,7 +2247,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 		}
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
 		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode >= http.StatusInternalServerError {
-			if terminal, handled := finishOpenAIImage25ForwardError(c, account, resp, upstreamModel, openAIImagesUpstreamErrorFromHTTP(resp.StatusCode, resp.Header, respBody)); handled {
+			if terminal, handled := finishOpenAIImagesForwardError(c, account, resp, upstreamModel, openAIImagesUpstreamErrorFromHTTP(resp.StatusCode, resp.Header, respBody), preserveOutcome); handled {
 				return nil, terminal
 			}
 		}
@@ -2197,7 +2295,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 	// for scheduling and billing.
 	responseParsed := parsed
 	responseFallbackModel := requestModel
-	if preservesOpenAIImagesOutcome(upstreamModel) {
+	if preserveOutcome {
 		copy := *parsed
 		copy.Model = ""
 		responseParsed = &copy
@@ -2237,7 +2335,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 					ImageOutputSizes:              imageOutputSizes,
 				}, err
 			}
-			if terminal, handled := finishOpenAIImage25ForwardError(c, account, resp, upstreamModel, err); handled {
+			if terminal, handled := finishOpenAIImagesForwardError(c, account, resp, upstreamModel, err, preserveOutcome); handled {
 				return nil, terminal
 			}
 			return nil, s.handleOpenAIImagesOAuthResponseError(
@@ -2258,7 +2356,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 			usage, imageCount, imageOutputSizes, err = s.handleOpenAIImagesOAuthNonStreamingResponse(resp, c, parsed.ResponseFormat, responseFallbackModel)
 		}
 		if err != nil {
-			if terminal, handled := finishOpenAIImage25ForwardError(c, account, resp, upstreamModel, err); handled {
+			if terminal, handled := finishOpenAIImagesForwardError(c, account, resp, upstreamModel, err, preserveOutcome); handled {
 				return nil, terminal
 			}
 			return nil, s.handleOpenAIImagesOAuthResponseError(
@@ -2400,6 +2498,16 @@ func (s *OpenAIGatewayService) handleOpenAIImagesOAuthResponseError(
 	}
 	var upstreamErr *OpenAIImagesUpstreamError
 	if !errors.As(err, &upstreamErr) {
+		return err
+	}
+	if _, isolated := image26Scope(ctx); isolated {
+		if responseWritten {
+			return err
+		}
+		if upstreamErr.Code == "image_generation_unavailable" {
+			return writeOpenAIImagesTerminalError(c, account, resp, upstreamErr, false)
+		}
+		writeOpenAIImagesUpstreamErrorResponse(c, upstreamErr)
 		return err
 	}
 	if isOpenAIImagesMainModelError(upstreamErr.StatusCode, openAIImagesUpstreamErrorResponseBody(upstreamErr)) {

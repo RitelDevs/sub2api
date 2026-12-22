@@ -291,6 +291,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		ctx, routeRequest = service.WithGroupRouteRequest(ctx, service.ExtractOpenAIClientSessionID(c, body), c.FullPath()+":"+c.Request.Method+":"+gjson.GetBytes(body, "service_tier").String())
 		routeRequest.PreserveOwner = gjson.GetBytes(body, "previous_response_id").String() != "" || strings.HasPrefix(path, "/v1/files")
 		selectionCtx := ctx
+		if cfg.Gateway.Image26IsolationEnabled && kind == "image" && len(models) > 0 && service.IsImage26IsolationTarget(models[0]) {
+			selectionCtx = service.WithImage26Probe(ctx, path, requestmodel.RawImagesModel(c.GetHeader("Content-Type"), body))
+		}
 		if probeNetwork {
 			selectionCtx = service.WithNetworkToolProbe(ctx, key.ID, operation, gjson.GetBytes(body, "need_content").Type == gjson.True)
 		}

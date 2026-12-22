@@ -168,7 +168,7 @@ func TestOAuthImage25KnownClientErrorsKeepTheirMeaning(t *testing.T) {
 	for _, status := range []int{400, 401, 403, 404, 429} {
 		c, rec := newOpenAIImagesTestContext(t, nil)
 		original := &OpenAIImagesUpstreamError{StatusCode: status, ErrorType: "invalid_request_error", Code: "original_error", Message: "original message"}
-		err, handled := finishOpenAIImage25ForwardError(c, directImagesTestAccount(), nil, "gpt-image-2.5", original)
+		err, handled := finishOpenAIImagesForwardError(c, directImagesTestAccount(), nil, "gpt-image-2.5", original, preservesOpenAIImagesOutcome("gpt-image-2.5"))
 		require.False(t, handled)
 		require.Same(t, original, err)
 		require.Empty(t, rec.Body.String())

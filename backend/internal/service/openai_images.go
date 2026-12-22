@@ -116,6 +116,8 @@ type OpenAIImagesRequest struct {
 	bodyHash                 string
 
 	clientModel           string
+	rawModel              string
+	isolateImage26        bool
 	authorizationAccounts []Account
 	authorizationLoaded   bool
 }
@@ -274,6 +276,12 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 	if publicModel, ok := RequestedPublicModelFromContext(c.Request.Context()); ok {
 		req.clientModel = publicModel
 	}
+	if s != nil && s.cfg != nil && s.cfg.Gateway.Image26IsolationEnabled && req.ExplicitModel && IsImage26IsolationTarget(req.clientModel) {
+		if req.Model != req.clientModel {
+			return nil, ErrImageModelAuthorizationUnavailable
+		}
+		req.isolateImage26 = req.rawModel == req.clientModel
+	}
 	// Composite middleware preserves multipart bodies, including their public
 	// alias. Validate and forward the resolved model without altering uploads.
 	if platform, _ := ResolvedTargetPlatformFromContext(c.Request.Context()); platform == PlatformOpenAI {
@@ -300,6 +308,7 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 
 func parseOpenAIImagesJSONRequest(body []byte, req *OpenAIImagesRequest) error {
 	if modelResult := gjson.GetBytes(body, "model"); modelResult.Exists() {
+		req.rawModel = modelResult.String()
 		req.Model = strings.TrimSpace(modelResult.String())
 		req.ExplicitModel = req.Model != ""
 	}
@@ -557,6 +566,7 @@ func parseOpenAIImagesMultipartRequest(body []byte, contentType string, req *Ope
 		value := strings.TrimSpace(string(data))
 		switch name {
 		case "model":
+			req.rawModel = string(data)
 			req.Model = value
 			req.ExplicitModel = value != ""
 		case "prompt":

@@ -218,6 +218,9 @@ func (h *AsyncImageHandler) validateRequest(c *gin.Context, platform string, bod
 		return nil
 	}
 	if platform == service.PlatformGrok {
+		if h.openAI.rejectsIsolatedGrokImage(c, body) {
+			return errors.New("this image model requires an authorized OpenAI Images group")
+		}
 		parsed := service.ParseGrokMediaRequest(c.GetHeader("Content-Type"), body)
 		if strings.TrimSpace(parsed.Model) == "" {
 			return errors.New("model is required")

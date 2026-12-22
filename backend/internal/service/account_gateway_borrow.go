@@ -292,7 +292,7 @@ type openAIFinalSendScope struct {
 // Image multipart payloads are already parsed and mapped by their protocol
 // handler; preserve their wire model without reinterpreting binary media as JSON.
 func withOpenAIFinalSendModel(ctx context.Context, c *gin.Context, model string) context.Context {
-	groupID, enforce := openAITurnAdmissionGroupFromContext(c)
+	groupID, enforce := image26ExecutionGroup(ctx, c)
 	return context.WithValue(ctx, openAIFinalSendScopeKey{}, openAIFinalSendScope{groupID: groupID, enforceGroup: enforce, model: model, keyID: getAPIKeyIDFromContext(c)})
 }
 
@@ -309,12 +309,20 @@ func (s *OpenAIGatewayService) admitOpenAIHTTPRequest(req *http.Request, a *Acco
 	}
 	_, hasReader := s.accountRepo.(OpenAITurnAdmissionReader)
 	if !hasReader && !s.requireLatestTurnAdmission && !a.gatewayBorrowPolicyActive() && !a.gatewayBorrowAccountQualityPending() {
+		if req != nil {
+			if _, isolated := image26Scope(req.Context()); isolated {
+				return nil, denyOpenAITurn("latest_state_unavailable")
+			}
+		}
 		return a, nil
 	}
 	if req == nil {
 		return nil, denyOpenAITurn("request_model_unavailable")
 	}
 	scope, _ := req.Context().Value(openAIFinalSendScopeKey{}).(openAIFinalSendScope)
+	if pool, isolated := image26Scope(req.Context()); isolated && scope.model != pool.model {
+		return nil, denyOpenAITurn("image_isolation_policy")
+	}
 	model := scope.model
 	if model == "" {
 		if req.GetBody == nil {

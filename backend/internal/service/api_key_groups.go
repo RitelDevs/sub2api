@@ -423,7 +423,11 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 		if len(models) > 0 {
 			model = models[0]
 		}
-		availability, err := s.groupRouter.ProbeAPIKeyGroup(ctx, candidate.billingKey.Group, model, kind)
+		probeCtx := ctx
+		if original, ok := ctx.Value(image26ProbeModelKey{}).(string); ok && kind == "image" && original == model {
+			probeCtx = context.WithValue(ctx, image26ProbeKey{}, candidate.billingKey)
+		}
+		availability, err := s.groupRouter.ProbeAPIKeyGroup(probeCtx, candidate.billingKey.Group, model, kind)
 		if err != nil {
 			lastErr = err
 			continue

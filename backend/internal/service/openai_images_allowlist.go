@@ -95,6 +95,9 @@ func (r *OpenAIImagesRequest) ValidateAccountModels(account *Account, channelMod
 // includes active but currently unavailable accounts: lack of capacity must not
 // turn an explicitly authorized request into a model-validation error.
 func (s *OpenAIGatewayService) ValidateImagesRouting(c *gin.Context, r *OpenAIImagesRequest, channelModel string) error {
+	if r.isolateImage26 && (r.clientModel != r.Model || r.rawModel != r.clientModel || channelModel != r.clientModel) {
+		return ErrImageModelAuthorizationUnavailable
+	}
 	if !r.needsExtraImageAuthorization(channelModel) {
 		return nil
 	}

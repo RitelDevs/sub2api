@@ -217,6 +217,12 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	requestCtx := service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(c.Request.Context()))
 	requestCtx = parsed.WithModelAuthorization(requestCtx, channelMapping.MappedModel)
 	requestCtx = service.WithImageBillingModel(requestCtx, clientRequestedUsageFields(c, channelMapping, requestModel, ""))
+	requestCtx, executionGroupID, err := h.gatewayService.ImagesSchedulingContext(requestCtx, apiKey, parsed, routingModel)
+	if err != nil {
+		h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Image execution pool unavailable")
+		return
+	}
+	crossPool := executionGroupID != nil && apiKey.GroupID != nil && *executionGroupID != *apiKey.GroupID
 
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
@@ -234,7 +240,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		reqLog.Debug("openai.images.account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
 		selection, scheduleDecision, err := h.gatewayService.SelectAccountWithSchedulerForImages(
 			requestCtx,
-			apiKey.GroupID,
+			executionGroupID,
 			sessionHash,
 			routingModel,
 			failedAccountIDs,
@@ -257,6 +263,11 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
 			if len(failedAccountIDs) == 0 {
+				if crossPool {
+					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available compatible accounts", streamStarted)
+					return
+				}
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, clientRequestModel, routingModel, service.PlatformOpenAI)
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
@@ -276,6 +287,11 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 			return
 		}
 		if selection == nil || selection.Account == nil {
+			if crossPool {
+				markOpsRoutingCapacityLimited(c)
+				h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available compatible accounts", streamStarted)
+				return
+			}
 			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, clientRequestModel, routingModel, service.PlatformOpenAI)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimited(c)
@@ -316,7 +332,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 			return
 		}
 
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, parsed.Stream, &streamStarted, reqLog)
+		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, executionGroupID, sessionHash, selection, parsed.Stream, &streamStarted, reqLog)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// Images 调度不装利润门，此分支实际不可达；防御性排除重选并受同一否决上限约束。
 			if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {
@@ -327,6 +343,9 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		}
 		if slotResult != openAISlotAcquireOK {
 			return
+		}
+		if crossPool {
+			account = selection.Account
 		}
 		retryRPM, rpmErr := rpmAdmission.acquire(c.Request.Context(), h.gatewayService, account, accountReleaseFunc, failedAccountIDs)
 		if retryRPM {
@@ -354,6 +373,11 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 			return h.gatewayService.ForwardImages(rpmAdmission.forwardContext(requestCtx, account), c, account, body, parsed, channelMapping.MappedModel)
 		}()
 		if service.IsUpstreamModerationDenied(err) {
+			return
+		}
+		if crossPool && service.IsOpenAITurnAdmissionError(err) {
+			stopJSONKeepalive()
+			h.handleTurnAdmissionError(c, err, streamStarted)
 			return
 		}
 		if h.handleOpenAIRPMForwardError(c, err, streamStarted, false) {
@@ -560,6 +584,8 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 			QuotaPlatform:      quotaPlatform,
 			SessionID:          sessionID,
 			ChannelUsageFields: clientRequestedUsageFields(c, channelMapping, requestModel, upstreamModel),
+
+			PreserveCallerGroupMultiplier: crossPool,
 		}
 		if billingResponse != nil {
 			stopJSONKeepalive()

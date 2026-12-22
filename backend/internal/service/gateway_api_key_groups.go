@@ -53,6 +53,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	if group == nil {
 		return APIKeyGroupAvailability{}, nil
 	}
+	publicModel := model
 	capability := OpenAIEndpointCapabilityDeepseekTools
 	var fileOwner int64
 	if kind == DeepseekToolsGroupKind {
@@ -95,6 +96,16 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 			}
 			ctx = WithCompositeRouteDecision(ctx, decision)
 		}
+	}
+	if key, ok := ctx.Value(image26ProbeKey{}).(*APIKey); ok && kind == "image" {
+		if model != publicModel || platform != PlatformOpenAI || key.Group != group {
+			return APIKeyGroupAvailability{}, nil
+		}
+		poolCtx, pool, err := image26PoolContext(ctx, s.cfg, s.channelService, s.accountRepo, key, model)
+		if err != nil {
+			return APIKeyGroupAvailability{}, nil
+		}
+		return s.probeGroupCapacity(poolCtx, pool, PlatformOpenAI, true, model, kind, "", false, 0)
 	}
 	if kind == "token" {
 		ctx, _ = WithGatewayTokenRequestPricing(ctx)
@@ -161,8 +172,15 @@ func (s *GatewayService) probeGroupCapacity(ctx context.Context, schedulingGroup
 	ctx = s.withWindowCostPrefetch(ctx, accounts)
 	ctx = s.withRPMPrefetch(ctx, accounts)
 	eligible := make([]AccountWithConcurrency, 0, len(accounts))
+	scope, isolated := image26Scope(ctx)
 	for i := range accounts {
 		account := &accounts[i]
+		if isolated {
+			account = scope.modelView(ctx, account, model)
+			if account == nil || !isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, account, &schedulingGroup.ID, platform, model, false, "") {
+				continue
+			}
+		}
 		if capability == OpenAIEndpointCapabilityAlphaSearch && requireContent && account.IsOpenAIPersonalAccessToken() {
 			continue
 		}

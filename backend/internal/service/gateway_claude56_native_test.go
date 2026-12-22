@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 type claude56NativeRecorder struct {
@@ -112,4 +113,29 @@ func TestClaude56NativeCompressedEntityMustMatchAdmission(t *testing.T) {
 	rewritten := bytes.Replace(body, []byte(`"max"`), []byte(`"low"`), 1)
 	_, _, err = svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(inbound.Context(), c, account, rewritten, "synthetic-key")
 	require.ErrorContains(t, err, "rewritten request entity")
+}
+
+func TestClaude56CountTokensRetainsExistingBetaPolicy(t *testing.T) {
+	cfg := &config.Config{}
+	for _, model := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+		t.Run(model, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages/count_tokens", nil)
+			c.Request.Header.Set("Anthropic-Beta", "fast-mode-2026-02-01,kept-fixture")
+			c.Set(betaPolicyFilterSetKey, map[string]struct{}{"fast-mode-2026-02-01": {}})
+			account := newAnthropicAPIKeyAccountForTest()
+			account.Extra = nil
+			account.Credentials["model_mapping"] = map[string]any{model: model}
+			upstream := &claude56NativeRecorder{}
+			upstream.resp = &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"input_tokens":11}`))}
+			svc := &GatewayService{cfg: cfg, httpUpstream: upstream, rateLimitService: &RateLimitService{}}
+			body := []byte(fmt.Sprintf(`{"model":%q,"max_tokens":100,"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"fixture"},{"type":"text","text":""}]}]}`, model))
+			err := svc.ForwardCountTokens(context.Background(), c, account, &ParsedRequest{Body: NewRequestBodyRef(body), Model: model})
+			require.NoError(t, err)
+			require.Equal(t, 1, upstream.calls)
+			require.Equal(t, "kept-fixture", getHeaderRaw(upstream.lastReq.Header, "anthropic-beta"))
+			require.Equal(t, gjson.GetBytes(body, "messages").Raw, gjson.GetBytes(upstream.lastBody, "messages").Raw)
+			require.False(t, gjson.GetBytes(upstream.lastBody, "max_tokens").Exists())
+		})
+	}
 }

@@ -173,7 +173,8 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 	body []byte,
 	token string,
 ) (*http.Request, []byte, error) {
-	if !account.IsAnthropicPayloadPassthroughEnabled() {
+	model := gjson.GetBytes(bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf}), "model").String()
+	if !account.IsAnthropicPayloadPassthroughEnabled() && !account.hasClaude56NativeModel(model) {
 		return s.buildUpstreamRequestAnthropicAPIKeyCompatibility(ctx, c, account, body, token)
 	}
 	targetURL := claudeAPIURL

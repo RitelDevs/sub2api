@@ -1,0 +1,85 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+type claude56NativeRecorder struct {
+	anthropicHTTPUpstreamRecorder
+	calls int
+}
+
+func (u *claude56NativeRecorder) DoWithTLS(req *http.Request, proxy string, accountID int64, concurrency int, profile *tlsfingerprint.Profile) (*http.Response, error) {
+	u.calls++
+	return u.anthropicHTTPUpstreamRecorder.DoWithTLS(req, proxy, accountID, concurrency, profile)
+}
+
+func TestClaude56NativeSignedHistory(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, model := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+		t.Run(model, func(t *testing.T) {
+			const history = `"system":[{"type":"text","text":"keep exactly"}],"tools":[{"name":"watch","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"start"},{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"opaque-fixture"},{"type":"redacted_thinking","data":"opaque-data"},{"type":"tool_use","id":"toolu_fixture","name":"watch","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fixture","content":"result","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]`
+			body := []byte(fmt.Sprintf(`{ "model":%q,"max_tokens":2048,"output_config":{"effort":"max"},%s }`, model, history))
+			account := newAnthropicAPIKeyAccountForTest()
+			account.Extra = nil
+			account.Credentials["model_mapping"] = map[string]any{model: model, "claude-opus-5-5": "claude-opus-5-5"}
+
+			cfg := &config.Config{}
+			upstream := &claude56NativeRecorder{}
+			svc := &GatewayService{cfg: cfg, responseHeaderFilter: compileResponseHeaderFilter(cfg), httpUpstream: upstream, rateLimitService: &RateLimitService{}, deferredService: &DeferredService{}}
+			enabled, err := svc.ResolveAnthropicMessagesPassthrough(context.Background(), account, model)
+			require.NoError(t, err)
+			require.True(t, enabled)
+			require.False(t, account.hasClaude56NativeModel("claude-opus-5-5"))
+			require.False(t, account.hasClaude56NativeModel("anthropic/"+model))
+			require.False(t, account.hasClaude56NativeModel(model+"-other"))
+			groupID := int64(18)
+			require.Contains(t, availableModelsFromAccounts([]Account{*account}, &groupID, PlatformAnthropic), model)
+			account.Extra = map[string]any{"anthropic_strip_claude_code_identity": true}
+			enabled, err = svc.ResolveAnthropicMessagesPassthrough(context.Background(), account, model)
+			require.Error(t, err)
+			require.False(t, enabled)
+			account.Extra = nil
+
+			for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+				c.Request.Header.Set("X-Api-Key", "fixture-client-key")
+				reply := fmt.Sprintf(`{"type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":9,"output_tokens":3,"cache_read_input_tokens":2,"cache_creation_input_tokens":11,"cache_creation":{"ephemeral_5m_input_tokens":4,"ephemeral_1h_input_tokens":7}}}`, model)
+				if status == http.StatusBadRequest {
+					reply = `{"type":"error","error":{"type":"invalid_request_error","message":"thinking block is bound to a different conversation"}}`
+				}
+				upstream.resp = &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(reply))}
+				before := upstream.calls
+				result, err := svc.Forward(context.Background(), c, account, &ParsedRequest{Body: NewRequestBodyRef(body), Model: model})
+				require.Equal(t, before+1, upstream.calls)
+				require.Equal(t, body, upstream.lastBody)
+				require.Nil(t, upstream.lastReq.GetBody)
+				require.Equal(t, "upstream-anthropic-key", getHeaderRaw(upstream.lastReq.Header, "x-api-key"))
+				require.Equal(t, status, rec.Code)
+				require.Equal(t, reply, rec.Body.String())
+				if status == http.StatusBadRequest {
+					require.Error(t, err)
+					continue
+				}
+				require.NoError(t, err)
+				require.Equal(t, model, result.UpstreamModel)
+				require.Equal(t, model, result.UpstreamResponseModel)
+				require.Equal(t, 7, result.Usage.CacheCreation1hTokens)
+				require.Equal(t, 4, result.Usage.CacheCreation5mTokens)
+			}
+		})
+	}
+}

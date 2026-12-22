@@ -55,6 +55,13 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	}
 	parsed = prepared
 
+	if account.hasClaude56NativeModel(parsed.Model) {
+		if _, err := s.ResolveAnthropicMessagesPassthrough(ctx, account, parsed.Model); err != nil {
+			s.countTokensError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return err
+		}
+		return s.forwardCountTokensAnthropicAPIKeyPassthrough(ctx, c, account, parsed.Body.Bytes(), parsed.Model)
+	}
 	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() {
 		passthroughBody := parsed.Body.Bytes()
 		passthroughModel := parsed.Model
@@ -440,7 +447,10 @@ func (s *GatewayService) buildCountTokensRequestAnthropicAPIKeyPassthrough(
 	body []byte,
 	token string,
 ) (*http.Request, error) {
-	body = stripDeferredToolCacheControl(body)
+	native56 := account.hasClaude56NativeModel(gjson.GetBytes(body, "model").String())
+	if !native56 {
+		body = stripDeferredToolCacheControl(body)
+	}
 	// 与 buildUpstreamRequestAnthropicAPIKeyPassthrough 同源的 base 协议化：
 	// CN/多协议账号按协议 base 拼 /v1/messages/count_tokens（无 ?beta=true）；
 	// classic anthropic 保持 GetBaseURL()+"/v1/messages/count_tokens?beta=true"。
@@ -473,8 +483,10 @@ func (s *GatewayService) buildCountTokensRequestAnthropicAPIKeyPassthrough(
 	if beta, ok := account.HeaderOverrideValue("anthropic-beta"); ok {
 		clientBeta = beta
 	}
-	if sanitized, changed := sanitizeAnthropicBodyForBetaTokens(body, clientBeta); changed {
-		body = sanitized
+	if !native56 {
+		if sanitized, changed := sanitizeAnthropicBodyForBetaTokens(body, clientBeta); changed {
+			body = sanitized
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))

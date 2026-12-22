@@ -170,7 +170,19 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, err
 	}
 	s.BindAnthropicRefusalSession(ctx, c, parsed.Body.Bytes())
-	if account.IsAnthropicPayloadPassthroughEnabled() {
+	native56 := account.hasClaude56NativeModel(parsed.Model)
+	if native56 {
+		if _, err := s.ResolveAnthropicMessagesPassthrough(ctx, account, parsed.Model); err != nil {
+			return nil, err
+		}
+		if err := validateClaude55Request(parsed.Body.Bytes(), parsed.Model); err != nil {
+			if c != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"type": "error", "error": gin.H{"type": "invalid_request_error", "message": err.Error()}})
+			}
+			return nil, err
+		}
+	}
+	if account.IsAnthropicPayloadPassthroughEnabled() || native56 {
 		// Authentication, group admission and moderation above still apply. Body
 		// preparation, model aliases and emulation belong only to compatibility mode.
 		if c != nil {
@@ -1105,6 +1117,9 @@ func anthropicSpeedServiceTier(account *Account, speed, model string) *string {
 func modelSupportsAnthropicFastMode(model string) bool {
 	if claude.IsFable52(model) || claude.IsMythos52(model) {
 		return true
+	}
+	if claude.Claude56ModelID(model) != "" {
+		return false
 	}
 	modelLower := strings.ToLower(strings.TrimSpace(model))
 	if !strings.Contains(modelLower, "opus") {

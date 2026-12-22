@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 )
 
@@ -18,12 +20,30 @@ func (a *Account) IsAnthropicPayloadPassthroughEnabled() bool {
 	return true
 }
 
+// A new 5.6 model must be explicitly mapped to itself on a native API-key
+// account. Wildcards and aliases do not enable byte-preserving transport.
+func (a *Account) hasClaude56NativeModel(model string) bool {
+	return a != nil && a.Platform == PlatformAnthropic && a.Type == AccountTypeAPIKey &&
+		a.gatewayProtocolSource == nil && !a.gatewayProtocolsPending() && model != "" &&
+		claude.Claude56ModelID(model) == model && a.GetModelMapping()[model] == model
+}
+
 // ResolveAnthropicMessagesPassthrough checks the authorized routing view only
 // for explicitly opted-in Gateway sources. Unflagged gateways retain their
 // existing model mapping, warmup and final protocol-admission behavior.
 func (s *GatewayService) ResolveAnthropicMessagesPassthrough(ctx context.Context, account *Account, model string) (bool, error) {
 	if account == nil {
 		return false, nil
+	}
+	if account.hasClaude56NativeModel(model) {
+		// A required rewrite cannot coexist with the upstream's append-only
+		// conversation contract. Keep such configurations out of the raw path.
+		if _, forced := account.GetRequestCacheTTLOverrideTarget(); forced ||
+			account.IsAnthropicStripClaudeCodeIdentityEnabled() ||
+			account.IsAnthropicMimicClaudeCodeEnabled() {
+			return false, errors.New("Claude 5.6 native passthrough conflicts with an account request rewrite policy")
+		}
+		return true, nil
 	}
 	if !account.gatewayProtocolsPending() {
 		return account.IsAnthropicPayloadPassthroughEnabled(), nil

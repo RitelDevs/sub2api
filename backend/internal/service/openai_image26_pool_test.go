@@ -27,7 +27,7 @@ func TestImage26IsolationScopedScheduler(t *testing.T) {
 	poolID := image26PoolID
 	service := &OpenAIGatewayService{cfg: &config.Config{RunMode: config.RunModeStandard}}
 	scheduler := newDefaultOpenAIAccountScheduler(service, nil).(*defaultOpenAIAccountScheduler)
-	for _, model := range []string{image26Bare, image26Flare} {
+	for _, model := range []string{image2Bare, image25Flare, image26Bare, image26Flare} {
 		t.Run(model, func(t *testing.T) {
 			account := image26Fixture()
 			account.PrepareSharedSnapshot()
@@ -53,6 +53,46 @@ func TestImage26IsolationScopedScheduler(t *testing.T) {
 			require.NotEmpty(t, openAIImageRequestRejection(WithOpenAIImageGenerationRequest(t.Context(), "gpt-6-astra", []byte(`{"tools":[{"type":"image_generation","model":"`+model+`"}]}`)), &account, "gpt-6-astra"))
 			for _, other := range []string{"gpt-image-2.6-sunburst", "gpt-image-2.6-flare-2026-01-01", "GPT-IMAGE-2.6", "gpt-6-astra", "", "gpt-image-2.5"} {
 				require.Nil(t, scope.modelView(ctx, &account, other))
+			}
+		})
+	}
+}
+
+func TestImagesPoolOriginalName(t *testing.T) {
+	for _, test := range []struct {
+		body              string
+		isolated, invalid bool
+	}{
+		{`{"prompt":"test"}`, true, false},
+		{`{"model":"gpt-image-2"}`, true, false},
+		{`{"model":"gpt-image-2.5"}`, true, false},
+		{`{"model":"gpt-image-2.5-flare"}`, true, false},
+		{`{"model":"gpt-image-2.5-flare-2026-09-08"}`, false, false},
+		{`{"model":"gpt-image-2.5-sunburst"}`, false, false},
+		{`{"model":"gpt-image-2.6-sunburst"}`, false, false},
+		{`{"model":"gpt-image-2.7"}`, false, false},
+		{`{"model":"GPT-IMAGE-2"}`, false, false},
+		{`{"model":" gpt-image-2 "}`, false, false},
+		{`{"model":""}`, false, false},
+		{`{"model":"  "}`, false, false},
+		{`{"model":null}`, false, false},
+		{`{"model":123}`, false, true},
+		{`{"model":{}}`, false, true},
+	} {
+		t.Run(test.body, func(t *testing.T) {
+			body := []byte(test.body)
+			request, _ := newOpenAIImagesTestContext(t, body)
+			gateway := newOpenAIImagesTestService(nil)
+			before, oldErr := gateway.ParseOpenAIImagesRequest(request, body)
+			gateway.cfg.Gateway.Image26IsolationEnabled = true
+			after, err := gateway.ParseOpenAIImagesRequest(request, body)
+			require.Equal(t, test.invalid, err != nil)
+			require.Equal(t, oldErr != nil, err != nil)
+			if err == nil {
+				require.Equal(t, before.Model, after.Model)
+				require.Equal(t, before.ExplicitModel, after.ExplicitModel)
+				require.False(t, before.UsesIsolatedImagePool())
+				require.Equal(t, test.isolated, after.UsesIsolatedImagePool())
 			}
 		})
 	}
@@ -116,6 +156,10 @@ func TestImage26IsolationFailClosed(t *testing.T) {
 
 type image26ProbeRepo struct{ *groupAwareMockAccountRepo }
 
+func (repo image26ProbeRepo) ListByGroup(ctx context.Context, groupID int64) ([]Account, error) {
+	return repo.ListModelAvailabilityCandidates(ctx, &groupID, []string{PlatformOpenAI}, false)
+}
+
 func (repo image26ProbeRepo) ListModelAvailabilityCandidates(_ context.Context, groupID *int64, _ []string, _ bool) ([]Account, error) {
 	var candidates []Account
 	for _, account := range repo.allAccounts {
@@ -135,16 +179,20 @@ func TestImage26IsolationMultiGroup(t *testing.T) {
 	pool := &Group{ID: 25, Platform: PlatformOpenAI, Status: StatusActive, AllowImageGeneration: true, RateMultiplier: 0.05, Hydrated: true}
 	groups := multiGroupRepoStub{groups: map[int64]*Group{12: caller, 25: pool}}
 	supplier := issue1081RoutingAccount(123, 12, 1)
-	supplier.Credentials["model_mapping"] = map[string]any{image26Flare: image26Flare}
+	supplier.Credentials["model_mapping"] = map[string]any{image26Flare: image26Flare, image25Flare: image25Flare}
+	supplier.Schedulable = false
+	native := issue1081RoutingAccount(124, 12, 1)
+	native.Type = AccountTypeOAuth
+	native.Credentials["model_mapping"] = map[string]any{image26NativeGrant: image26NativeGrant}
 	until := time.Now().Add(time.Hour)
-	supplier.RateLimitResetAt = &until
-	repo := image26ProbeRepo{newGroupAwareMockRepo([]Account{supplier, image26Fixture()})}
+	native.RateLimitResetAt = &until
+	repo := image26ProbeRepo{newGroupAwareMockRepo([]Account{supplier, native, image26Fixture()})}
 	cfg := &config.Config{RunMode: config.RunModeStandard}
 	cfg.Gateway.Image26IsolationEnabled = true
 	gateway := &GatewayService{cfg: cfg, groupRepo: groups, channelService: NewChannelService(networkToolChannels{}, groups, nil, nil, nil), accountRepo: repo}
 	keys := &APIKeyService{groupRepo: groups, groupRouter: gateway, userGroupRateRepo: multiGroupRateStub{}}
 	key := &APIKey{ID: 17, UserID: 7, GroupID: &caller.ID, Group: caller, GroupIDs: []int64{25, 12}, User: &User{ID: 7, Balance: 10}}
-	for _, model := range []string{image26Bare, image26Flare} {
+	for _, model := range []string{image2Bare, image25Flare, image26Bare, image26Flare} {
 		ctx := WithImage26Probe(t.Context(), "/v1/images/generations/async", model)
 		selected, err := keys.SelectRequestGroup(ctx, key, []string{model}, "image", nil, nil, true)
 		require.NoError(t, err)
@@ -156,6 +204,10 @@ func TestImage26IsolationMultiGroup(t *testing.T) {
 	_, err := keys.SelectRequestGroup(ctx, key, []string{image26Bare}, "image", nil, nil, true)
 	require.Error(t, err)
 	keys.userGroupRateRepo = multiGroupRateStub{}
+	key.GroupIDs = []int64{12, 14}
+	selected, err := keys.SelectRequestGroup(WithImage26Probe(t.Context(), "/images/edits", image26NativeGrant), key, []string{image26NativeGrant}, "image", nil, nil, true)
+	require.NoError(t, err)
+	require.Equal(t, caller.ID, *selected.GroupID)
 	for _, path := range []string{"/v1/images/batches", "/v1/responses", "/v1/tools/search", "/images/generations/other"} {
 		require.Same(t, t.Context(), WithImage26Probe(t.Context(), path, image26Bare))
 	}

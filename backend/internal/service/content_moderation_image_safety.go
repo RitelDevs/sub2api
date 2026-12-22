@@ -31,21 +31,25 @@ func IsOpenAIImagesSafetyRefusal(err *OpenAIImagesUpstreamError) bool {
 	if err == nil || err.StatusCode != http.StatusBadRequest {
 		return false
 	}
-	code := strings.ToLower(strings.TrimSpace(err.Code))
-	if code == "response_incomplete" ||
-		code == "moderation_blocked" ||
-		code == "contentfilter" ||
-		strings.Contains(code, "content_filter") ||
-		strings.Contains(code, "content_policy") ||
-		strings.Contains(code, "policy_violation") ||
-		strings.Contains(code, "safety_violation") ||
-		strings.Contains(code, "responsibleaipolicyviolation") {
+	if isImageSafetyRefusalCode(err.Code) {
 		return true
 	}
 	if strings.TrimSpace(err.Param) != "" {
 		return false
 	}
 	return isImageSafetyRefusalMessage(err.Message)
+}
+
+func isImageSafetyRefusalCode(code string) bool {
+	code = strings.ToLower(strings.TrimSpace(code))
+	return code == "response_incomplete" ||
+		code == "moderation_blocked" ||
+		code == "contentfilter" ||
+		strings.Contains(code, "content_filter") ||
+		strings.Contains(code, "content_policy") ||
+		strings.Contains(code, "policy_violation") ||
+		strings.Contains(code, "safety_violation") ||
+		strings.Contains(code, "responsibleaipolicyviolation")
 }
 
 var imageSafetyParameterErrorMarkers = []string{

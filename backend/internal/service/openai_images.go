@@ -24,6 +24,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/imageeditcompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/imroc/req/v3"
@@ -276,11 +277,14 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 	if publicModel, ok := RequestedPublicModelFromContext(c.Request.Context()); ok {
 		req.clientModel = publicModel
 	}
-	if s != nil && s.cfg != nil && s.cfg.Gateway.Image26IsolationEnabled && req.ExplicitModel && IsImage26IsolationTarget(req.clientModel) {
+	if s != nil && s.cfg != nil && s.cfg.Gateway.Image26IsolationEnabled && c.Request.Method == http.MethodPost && IsDirectImagesPath(c.Request.URL.Path) && IsImage26IsolationTarget(req.clientModel) {
 		if req.Model != req.clientModel {
 			return nil, ErrImageModelAuthorizationUnavailable
 		}
 		req.isolateImage26 = req.rawModel == req.clientModel
+		if !req.ExplicitModel && req.clientModel == image2Bare {
+			_, req.isolateImage26 = requestmodel.ImagesModelField(contentType, body)
+		}
 	}
 	// Composite middleware preserves multipart bodies, including their public
 	// alias. Validate and forward the resolved model without altering uploads.
@@ -675,7 +679,7 @@ func applyOpenAIImagesDefaults(req *OpenAIImagesRequest) {
 		req.Model = strings.TrimSpace(req.Model)
 		return
 	}
-	req.Model = "gpt-image-2"
+	req.Model = image2Bare
 }
 
 func isOpenAIImageGenerationModel(model string) bool {

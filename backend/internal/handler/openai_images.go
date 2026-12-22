@@ -103,6 +103,11 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		}()
 	}
 	requestModel := parsed.Model
+	if !parsed.ExplicitModel && parsed.UsesIsolatedImagePool() {
+		permissions := service.APIKeyQueueRequestPermissionsFromContext(c.Request.Context())
+		permissions.Models = append([]string{requestModel}, permissions.Models...)
+		c.Request = c.Request.WithContext(service.WithAPIKeyQueueRequestPermissions(c.Request.Context(), permissions))
+	}
 	ensureCompositeTargetPlatform(c, apiKey, requestModel)
 	if !compositeTargetPlatformAllowed(c, apiKey, requestModel, service.PlatformOpenAI) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by this OpenAI-compatible endpoint for composite groups")

@@ -449,9 +449,9 @@ gateway:
   # 默认 false：保持纯文本 Codex 请求不被改写；客户端显式提供 image_generation tool 时，
   # 仍会在分组允许图片生成的情况下正常转发。
   codex_image_generation_bridge_enabled: false
-  # Direct Images only, exact gpt-image-2.6 and gpt-image-2.6-flare. Existing caller
-  # grants only (bare also accepts a permitted Flare grant). Dedicated group 25 OAuth
-  # with native gpt-image-2.5 receives a request-only identity mapping. No fallback.
+  # Direct Images only: gpt-image-2 (including omission), gpt-image-2.5, gpt-image-2.5-flare,
+  # gpt-image-2.6 and gpt-image-2.6-flare. Caller grants and original billing still apply.
+  # Dedicated group 25 OAuth only, no provider or Responses fallback. Sunburst is unchanged.
   image26_isolation_enabled: false
   # Enable opt-in temporary MP4 staging (/v1/files) and server-side video_read bridging
   # for non-streaming /v1/responses requests backed by direct OpenAI OAuth credentials.

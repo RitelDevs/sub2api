@@ -67,7 +67,7 @@ func ValidateOpenAIImagesRequestCapabilities(account *Account, parsed *OpenAIIma
 		model = "gpt-image-2"
 	}
 	upstreamModel := account.GetMappedModel(model)
-	validate26 := isOpenAIImage26Model(upstreamModel) || parsed.isolateImage26
+	validate26 := isOpenAIImage26Model(upstreamModel) || (parsed.isolateImage26 && upstreamModel == image26Bare)
 	if validate26 {
 		if err := validateOpenAIImage26Options(parsed); err != nil {
 			return err
@@ -79,10 +79,10 @@ func ValidateOpenAIImagesRequestCapabilities(account *Account, parsed *OpenAIIma
 	if err := validateOpenAIImagesOAuth25Options(account, parsed, upstreamModel); err != nil {
 		return err
 	}
-	if validate26 && parsed.UnsupportedOAuth26Option != "" {
+	if (validate26 || parsed.isolateImage26) && parsed.UnsupportedOAuth26Option != "" {
 		return &OpenAIImagesRequestValidationError{Code: "unsupported_image_option", Param: parsed.UnsupportedOAuth26Option, Message: "This image option requires an API-key Images provider; its OAuth backend contract is not verified."}
 	}
-	if validate26 && parsed.HasPromptRewriter {
+	if (validate26 || parsed.isolateImage26) && parsed.HasPromptRewriter {
 		return &OpenAIImagesRequestValidationError{Code: "unsupported_image_option", Param: "prompt_rewriter", Message: "prompt_rewriter requires an API-key Images provider; its OAuth backend contract is not verified."}
 	}
 	if usesCodexDirectImages(upstreamModel) {
@@ -1997,7 +1997,8 @@ func writeOpenAIImagesTerminalError(c *gin.Context, account *Account, resp *http
 
 func image26TerminalHTTPError(c *gin.Context, account *Account, resp *http.Response, body []byte) error {
 	upstream := openAIImagesUpstreamErrorFromHTTP(resp.StatusCode, resp.Header, body)
-	if IsOpenAIImagesSafetyRefusal(upstream) {
+	modelRejected := (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusNotFound) && isOpenAICompatibleModelNotFoundBody(body)
+	if IsOpenAIImagesSafetyRefusal(upstream) || isImageSafetyRefusalCode(upstream.Code) || modelRejected {
 		c.Header("x-should-retry", "false")
 		setOpsUpstreamError(c, upstream.StatusCode, upstream.Message, "")
 		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
@@ -2131,7 +2132,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 	defer releaseProxy()
 	upstreamCtx = proxyCtx
 
-	if direct && account.IsExcelBPSImagesEnabledForModel(requestModel) && s.excelBPSGloballyEnabled(ctx) {
+	if direct && !parsed.isolateImage26 && account.IsExcelBPSImagesEnabledForModel(requestModel) && s.excelBPSGloballyEnabled(ctx) {
 		if reason := excelBPSImagesUnsupportedReason(parsed); reason != "" {
 			logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Images request stays on Codex: account_id=%d bps_unsupported=%s", account.ID, reason)
 		} else {
@@ -2239,7 +2240,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 		if direct && parsed.IsEdits() && !isOpenAIImagesForceUnifiedGenerations(upstreamCtx) && endpointUnavailable {
 			return s.forwardOpenAIImagesOAuth(withOpenAIImagesForceUnifiedGenerations(upstreamCtx), c, account, parsed, channelMappedModel)
 		}
-		if direct && !isOpenAIImage26Model(upstreamModel) && !requiresCodexDirectImages(upstreamModel) && canFallbackOpenAIImagesToResponses(parsed, resp.StatusCode, respBody) {
+		if direct && !parsed.isolateImage26 && !isOpenAIImage26Model(upstreamModel) && !requiresCodexDirectImages(upstreamModel) && canFallbackOpenAIImagesToResponses(parsed, resp.StatusCode, respBody) {
 			return s.forwardOpenAIImagesOAuth(withOpenAIImagesForceResponses(upstreamCtx), c, account, parsed, channelMappedModel)
 		}
 		if s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {

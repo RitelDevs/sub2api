@@ -169,6 +169,15 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	}
 	balanceDenied := false
 	operation := networkToolOperation(c)
+	isolationModel := ""
+	defaultImage := false
+	if cfg.Gateway.Image26IsolationEnabled && c.Request.Method == http.MethodPost && service.IsDirectImagesPath(path) {
+		isolationModel, defaultImage = requestmodel.ImagesModelField(c.GetHeader("Content-Type"), body)
+		if defaultImage {
+			isolationModel = "gpt-image-2"
+			models = append([]string{isolationModel}, models...)
+		}
+	}
 	sharedTool := operation != "" && cfg.Gateway.NetworkTools.EnabledForKey(key.ID)
 	legacyTool := operation == "search" || operation == "fetch"
 	probeNetwork := sharedTool || (legacyTool && cfg.Gateway.DeepSeekTools.Enabled)
@@ -176,6 +185,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	openAIFiles := toolsRoute && strings.HasPrefix(path, "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c)
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
+		if service.IsImage26IsolationTarget(isolationModel) && group.Platform == service.PlatformComposite && (defaultImage || strings.HasSuffix(path, "/async")) {
+			return false
+		}
 		if sharedTool {
 			if !domain.IsGroupPlatform(group.Platform) {
 				return false
@@ -291,8 +303,8 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		ctx, routeRequest = service.WithGroupRouteRequest(ctx, service.ExtractOpenAIClientSessionID(c, body), c.FullPath()+":"+c.Request.Method+":"+gjson.GetBytes(body, "service_tier").String())
 		routeRequest.PreserveOwner = gjson.GetBytes(body, "previous_response_id").String() != "" || strings.HasPrefix(path, "/v1/files")
 		selectionCtx := ctx
-		if cfg.Gateway.Image26IsolationEnabled && kind == "image" && len(models) > 0 && service.IsImage26IsolationTarget(models[0]) {
-			selectionCtx = service.WithImage26Probe(ctx, path, requestmodel.RawImagesModel(c.GetHeader("Content-Type"), body))
+		if isolationModel != "" {
+			selectionCtx = service.WithImage26Probe(ctx, path, isolationModel)
 		}
 		if probeNetwork {
 			selectionCtx = service.WithNetworkToolProbe(ctx, key.ID, operation, gjson.GetBytes(body, "need_content").Type == gjson.True)

@@ -13,7 +13,9 @@ import (
 
 const (
 	image26PoolID      int64 = 25
+	image2Bare               = "gpt-image-2"
 	image26NativeGrant       = "gpt-image-2.5"
+	image25Flare             = "gpt-image-2.5-flare"
 	image26Bare              = "gpt-image-2.6"
 	image26Flare             = "gpt-image-2.6-flare"
 )
@@ -29,15 +31,37 @@ type image26PoolScope struct {
 }
 
 func IsImage26IsolationTarget(model string) bool {
-	return model == image26Bare || model == image26Flare
+	switch model {
+	case image2Bare, image26NativeGrant, image25Flare, image26Bare, image26Flare:
+		return true
+	}
+	return false
+}
+
+func (request *OpenAIImagesRequest) UsesIsolatedImagePool() bool {
+	return request != nil && request.isolateImage26
+}
+
+func imagePoolAlternateGrant(model string) string {
+	switch model {
+	case image2Bare, image25Flare:
+		return image26NativeGrant
+	case image26Bare:
+		return image26Flare
+	}
+	return ""
+}
+
+func IsDirectImagesPath(path string) bool {
+	switch strings.TrimSuffix(path, "/async") {
+	case "/images/generations", "/images/edits", openAIImagesGenerationsEndpoint, openAIImagesEditsEndpoint:
+		return true
+	}
+	return false
 }
 
 func WithImage26Probe(ctx context.Context, path, model string) context.Context {
-	if !IsImage26IsolationTarget(model) {
-		return ctx
-	}
-	switch strings.TrimSuffix(path, "/async") {
-	case "/images/generations", "/images/edits", openAIImagesGenerationsEndpoint, openAIImagesEditsEndpoint:
+	if IsImage26IsolationTarget(model) && IsDirectImagesPath(path) {
 		return context.WithValue(ctx, image26ProbeModelKey{}, model)
 	}
 	return ctx
@@ -113,7 +137,7 @@ func image26GroupAllows(ctx context.Context, channels *ChannelService, group *Gr
 }
 
 func image26CallerAuthorized(ctx context.Context, accounts AccountRepository, channels *ChannelService, key *APIKey, model string) (requirePrivacy bool, authorized bool) {
-	if key == nil || key.GroupID == nil || key.Group == nil || *key.GroupID != key.Group.ID || *key.GroupID == image26PoolID || accounts == nil {
+	if key == nil || key.GroupID == nil || key.Group == nil || *key.GroupID != key.Group.ID || (*key.GroupID == image26PoolID && model != image26NativeGrant) || accounts == nil {
 		return false, false
 	}
 	caller, err := channels.groupRepo.GetByIDLite(ctx, *key.GroupID)
@@ -123,16 +147,23 @@ func image26CallerAuthorized(ctx context.Context, accounts AccountRepository, ch
 		return false, false
 	}
 	requirePrivacy = caller.RequirePrivacySet || key.Group.RequirePrivacySet
-	candidates, err := accounts.ListModelAvailabilityCandidates(ctx, &caller.ID, []string{PlatformOpenAI}, false)
+	configuredGrant := model == image26Bare || model == image26Flare
+	var candidates []Account
+	if configuredGrant {
+		candidates, err = accounts.ListByGroup(ctx, caller.ID)
+	} else {
+		candidates, err = accounts.ListModelAvailabilityCandidates(ctx, &caller.ID, []string{PlatformOpenAI}, false)
+	}
 	if err != nil || excelBPSGroupRequiresProtocol(candidates, &caller.ID, model) {
 		return false, false
 	}
-	allowFlareGrant := model == image26Bare && !UserGroupDeniesModel(key.DeniedModelsInGroup(), image26Flare) &&
-		image26GroupAllows(ctx, channels, key.Group, image26Flare) && image26GroupAllows(ctx, channels, caller, image26Flare) &&
-		!excelBPSGroupRequiresProtocol(candidates, &caller.ID, image26Flare)
+	alternate := imagePoolAlternateGrant(model)
+	allowAlternate := alternate != "" && !UserGroupDeniesModel(key.DeniedModelsInGroup(), alternate) &&
+		image26GroupAllows(ctx, channels, key.Group, alternate) && image26GroupAllows(ctx, channels, caller, alternate) &&
+		!excelBPSGroupRequiresProtocol(candidates, &caller.ID, alternate)
 	for index := range candidates {
 		candidate := &candidates[index]
-		if !candidate.IsOpenAI() || !candidate.IsActive() || !candidate.Schedulable || candidate.PerformancePaused ||
+		if !candidate.IsOpenAI() || !candidate.IsActive() || (!configuredGrant && !candidate.Schedulable) || candidate.PerformancePaused ||
 			!candidate.matchesSchedulingGroup(&caller.ID) || !accountAllowedByAPIKeyGroup(ctx, candidate) ||
 			(requirePrivacy && !candidate.IsPrivacySet()) || candidate.IsSIWCEnabled() || candidate.IsExcelOAuth() ||
 			candidate.IsOpenAIPersonalAccessToken() || candidate.IsOpenAIAgentIdentity() || !candidate.SupportsOpenAIImageCapability(OpenAIImagesCapabilityNative) ||
@@ -142,7 +173,7 @@ func image26CallerAuthorized(ctx context.Context, accounts AccountRepository, ch
 		if candidate.GetModelMapping()[model] == model && candidate.IsModelSupported(model) {
 			return requirePrivacy, true
 		}
-		if allowFlareGrant && candidate.GetModelMapping()[image26Flare] == image26Flare && candidate.IsModelSupportedInGroup(&caller.ID, image26Flare) {
+		if allowAlternate && candidate.GetModelMapping()[alternate] == alternate && candidate.IsModelSupportedInGroup(&caller.ID, alternate) {
 			return requirePrivacy, true
 		}
 	}

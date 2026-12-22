@@ -173,37 +173,58 @@ func sessionModelCandidates(rawSessions []string) []string {
 // multipartModelCandidates 返回 multipart 表单中全部 "model" 字段值与全部
 // "session" 字段原始值，按出现顺序保留重复，覆盖取首个或末个字段的两类 handler。
 func multipartModelCandidates(contentType string, body []byte) (models, sessions []string) {
-	models, sessions, _ = multipartModelFields(contentType, body)
+	models, sessions, _, _ = multipartModelFields(contentType, body)
 	return models, sessions
 }
 
 func RawImagesModel(contentType string, body []byte) string {
-	if isMultipartContentType(contentType) {
-		_, _, raw := multipartModelFields(contentType, body)
-		return raw
-	}
-	return gjson.GetBytes(body, "model").String()
+	model, _ := ImagesModelField(contentType, body)
+	return model
 }
 
-func multipartModelFields(contentType string, body []byte) (models, sessions []string, rawModel string) {
+func ImagesModelField(contentType string, body []byte) (rawModel string, omitted bool) {
+	if isMultipartContentType(contentType) {
+		_, _, raw, omitted := multipartModelFields(contentType, body)
+		return raw, omitted
+	}
+	if field := gjson.GetBytes(body, "model"); field.Exists() {
+		return field.String(), false
+	}
+	if !gjson.ValidBytes(body) {
+		return "", false
+	}
+	root := gjson.ParseBytes(body)
+	omitted = root.IsObject()
+	root.ForEach(func(key, _ gjson.Result) bool {
+		omitted = omitted && !strings.EqualFold(key.String(), "model")
+		return omitted
+	})
+	return "", omitted
+}
+
+func multipartModelFields(contentType string, body []byte) (models, sessions []string, rawModel string, omitted bool) {
 	mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(contentType))
 	if err != nil || !strings.EqualFold(mediaType, "multipart/form-data") {
-		return nil, nil, ""
+		return nil, nil, "", false
 	}
 	boundary := strings.TrimSpace(params["boundary"])
 	if boundary == "" {
-		return nil, nil, ""
+		return nil, nil, "", false
 	}
 	reader := multipart.NewReader(bytes.NewReader(body), boundary)
+	omitted = true
 	for {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
-			return models, sessions, rawModel
+			return models, sessions, rawModel, omitted
 		}
 		if err != nil {
-			return models, sessions, rawModel
+			return models, sessions, rawModel, false
 		}
 		fieldName := strings.TrimSpace(part.FormName())
+		if strings.EqualFold(fieldName, "model") {
+			omitted = false
+		}
 		if part.FileName() != "" || (fieldName != "model" && fieldName != "session") {
 			continue
 		}

@@ -34,6 +34,8 @@ func TestDeepseekToolsBodyLimits(t *testing.T) {
 		anthropic bool
 	}{
 		{"/v1/tools/search", textLimit, false}, {"/v1/tools/fetch", textLimit, false},
+		{"/v1/tools/find_in_page", textLimit, false}, {"/v1/tools/image_search", textLimit, false},
+		{"/v1/tools/weather", textLimit, false}, {"/v1/tools/finance", textLimit, false},
 		{"/v1/tools/tts", textLimit, false}, {"/v1/tools/asr", 9 << 20, false},
 		{"/v1/tools/ocr", 101 << 20, false}, {"/v1/files", 101 << 20, false}, {"/v1/files", 101 << 20, true},
 	} {

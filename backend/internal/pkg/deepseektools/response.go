@@ -103,6 +103,12 @@ func adaptResponse(raw []byte, r *Request, backend ResponseBackend) ([]byte, boo
 		}
 		explicitEmpty = len(entries) == 0
 	}
+	if r.Operation != "search" && r.Operation != "fetch" {
+		if backend == BackendResponsesWebSearch {
+			return nil, false, errors.New("network tool requires native alpha search")
+		}
+		return adaptNetworkTool(r, output, entries, jsonBool(obj, "truncated"))
+	}
 	sources := make([]source, 0)
 	pat := false
 	clipped := jsonBool(obj, "truncated")
@@ -303,7 +309,8 @@ func upstreamFailed(obj map[string]json.RawMessage) bool {
 func mergeSource(list []source, s source) []source {
 	for i := range list {
 		dst := &list[i]
-		if (s.url != "" && dst.url == s.url) || (s.ref != "" && dst.ref == s.ref) {
+		sameRef := s.ref != "" && dst.ref == s.ref && (s.url == "" || dst.url == "" || samePage(s.url, dst.url))
+		if (s.url != "" && dst.url == s.url) || sameRef {
 			if dst.url == "" {
 				dst.url = s.url
 			}
@@ -358,8 +365,11 @@ func marshalBounded(v any) ([]byte, error) {
 
 func samePage(a, b string) bool {
 	// Fragments and a bare trailing slash do not identify another fetched page.
-	a = strings.SplitN(a, "#", 2)[0]
-	b = strings.SplitN(b, "#", 2)[0]
+	a, _, _ = strings.Cut(a, "#")
+	b, _, _ = strings.Cut(b, "#")
+	if strings.Contains(a, "?") || strings.Contains(b, "?") {
+		return a == b
+	}
 	return strings.TrimSuffix(a, "/") == strings.TrimSuffix(b, "/")
 }
 

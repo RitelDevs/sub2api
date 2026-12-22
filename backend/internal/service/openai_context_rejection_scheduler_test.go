@@ -30,6 +30,7 @@ func TestReportOpenAIAccountScheduleResult_ContextRejectionSkipsFeedback(t *test
 		err  error
 	}{
 		{"canonical", errGatewayContextRejection},
+		{"independent_network_tool", ErrNetworkToolTurn},
 		{"wrapped", fmt.Errorf("forward: %w", errGatewayContextRejection)},
 		// The request sentinel must win before even otherwise eligible health feedback.
 		{"joined_provider", errors.Join(errGatewayContextRejection, &UpstreamFailoverError{StatusCode: http.StatusBadGateway})},

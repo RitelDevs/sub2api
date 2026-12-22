@@ -41,6 +41,13 @@ func openAIConnectionCapabilityFromContext(ctx context.Context) (string, bool) {
 // prepareAuthConnection. A video candidate may use a redacted metadata hint.
 // The send path always calls SupportsOpenAIEndpointCapability directly.
 func (a *Account) supportsOpenAIEndpointCapabilityForRequest(ctx context.Context, capability OpenAIEndpointCapability) bool {
+	if capability == OpenAIEndpointCapabilityDeepseekTools && ctx != nil && ctx.Value(nativeNetworkFetchKey{}) == true {
+		if a == nil || !a.SupportsOpenAIEndpointCapability(capability) {
+			return false
+		}
+		base, _ := deepseekToolsBase(a, false)
+		return isDeepseekOfficialHost(base) || a.GetExtraString(deepseekToolsModeExtraKey) == deepseekToolsModeForceSupported
+	}
 	if capability == OpenAIEndpointCapabilityCodexVideoRead && a != nil &&
 		a.SchedulerCodexVideoReadEligible && a.IsOpenAIOAuth() && a.GetChatGPTAccountID() == "" {
 		return true

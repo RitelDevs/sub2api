@@ -3,12 +3,39 @@ package service
 import (
 	"context"
 	"fmt"
-	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/gin-gonic/gin"
 	"net/http"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/gin-gonic/gin"
 )
 
 type alphaSearchResponseTransformKey struct{}
+
+type networkToolParent struct{ context.Context }
+
+func (parent networkToolParent) Value(key any) any {
+	switch key.(type) {
+	case apiKeyGroupConstraintKey, apiKeyAccountConstraintKey, teamRequestContextKey:
+		return parent.Context.Value(key)
+	}
+	return nil
+}
+
+func NetworkToolChildContext(parent context.Context, key *APIKey, requestID string) context.Context {
+	ctx := WithAPIKeyGroupConstraint(networkToolParent{parent}, key)
+	ctx = context.WithValue(ctx, ctxkey.UserID, key.UserID)
+	ctx = context.WithValue(ctx, ctxkey.Group, key.Group)
+	ctx = context.WithValue(ctx, ctxkey.RequestID, requestID)
+	ctx = context.WithValue(ctx, ctxkey.ClientRequestID, requestID)
+	if pricingAt := RequestPricingAtFromContext(parent); !pricingAt.IsZero() {
+		ctx = context.WithValue(ctx, openAIPricingAtCtxKey{}, pricingAt)
+	}
+	if key.AgentPricing != nil {
+		ctx = WithAgentBillingTerms(ctx, key.AgentPricing)
+	}
+	return ctx
+}
 
 type AlphaSearchResponseTransform func([]byte) ([]byte, bool, error)
 
@@ -38,22 +65,34 @@ func transformAlphaSearchResponse(ctx context.Context, body []byte) ([]byte, int
 	return adapted, 1, nil
 }
 
-// DeepSeekToolsSchedulingContext selects an explicitly configured OpenAI pool
-// without replacing the caller's API key, billing group, or quota platform.
-func (s *OpenAIGatewayService) DeepSeekToolsSchedulingContext(ctx context.Context, groupID int64) (context.Context, error) {
+func (s *APIKeyService) NativeNetworkToolsAvailable(ctx context.Context, group *Group) (bool, error) {
+	if s == nil || s.groupRouter == nil {
+		return false, fmt.Errorf("native tool availability service unavailable")
+	}
+	availability, err := s.groupRouter.ProbeAPIKeyGroup(ctx, group, "", DeepseekToolsGroupKind)
+	return availability.Available, err
+}
+
+func (s *OpenAIGatewayService) NetworkToolSchedulingContext(ctx context.Context, groupID int64, model string) (context.Context, error) {
 	if s != nil && s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		return nil, fmt.Errorf("search bridge requires group-isolated scheduling")
 	}
-	if groupID <= 0 || s == nil || s.channelService == nil || s.channelService.groupRepo == nil {
+	if groupID <= 0 || model == "" || s == nil || s.channelService == nil || s.channelService.groupRepo == nil {
 		return nil, fmt.Errorf("search pool is not configured")
 	}
+	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted && primary != groupID {
+		return nil, ErrAPIKeyPrimaryGroupRequired
+	}
+	if _, err := s.channelService.GetChannelForGroupStrict(ctx, groupID); err != nil {
+		return nil, fmt.Errorf("search pool policy unavailable: %w", err)
+	}
 	group, err := s.channelService.groupRepo.GetByIDLite(ctx, groupID)
-	if err != nil || group == nil || group.Platform != PlatformOpenAI || group.Status != StatusActive {
+	if err != nil || !networkToolPoolAllowed(group, groupID, model) || s.checkChannelPricingRestriction(ctx, &groupID, model) {
 		return nil, fmt.Errorf("search pool is unavailable")
 	}
 	// The scheduler receives the pool ID separately. ctxkey.Group must stay
 	// the authenticated caller group: profit pricing and quotas use it.
-	return ctx, nil
+	return s.withOpenAIProfitControlGate(ctx, &groupID), nil
 }
 
 func writeAdaptedAlphaSearchError(ctx context.Context, c *gin.Context, status int) bool {

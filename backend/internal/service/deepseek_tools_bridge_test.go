@@ -36,11 +36,11 @@ func TestAlphaSearchResponseTransformControlsChargeBeforeWrite(t *testing.T) {
 	require.Zero(t, calls)
 }
 
-func TestDeepSeekToolsSchedulingContextRejectsUnavailablePool(t *testing.T) {
+func TestNetworkToolSchedulingContextRejectsUnavailablePool(t *testing.T) {
 	caller := &Group{ID: 17, Platform: PlatformDeepseek}
 	ctx := context.WithValue(context.Background(), ctxkey.Group, caller)
 	s := &OpenAIGatewayService{}
-	selected, err := s.DeepSeekToolsSchedulingContext(ctx, 12)
+	selected, err := s.NetworkToolSchedulingContext(ctx, 12, "gpt-6.3-astra")
 	require.Error(t, err)
 	require.Nil(t, selected)
 	require.Same(t, caller, ctx.Value(ctxkey.Group))

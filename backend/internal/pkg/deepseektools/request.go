@@ -1,4 +1,4 @@
-// Package deepseektools adapts DeepSeek search/fetch requests to standalone
+// Package deepseektools adapts standalone network tool requests to
 // OpenAI alpha/search. It has no transport, service or third-party dependencies.
 package deepseektools
 
@@ -23,8 +23,8 @@ const (
 	maxURLBytes   = 8192
 )
 
-// Request is a validated DeepSeek tools request. Operation is "search" or
-// "fetch". Count defaults to 10; NeedContent defaults to false for search and true for fetch. An absent or
+// Request is a validated network tool request.
+// Count defaults to 10; NeedContent defaults to false for search and true for fetch. An absent or
 // null ori_question is represented by an empty OriginalQuestion.
 type Request struct {
 	Operation        string
@@ -34,19 +34,23 @@ type Request struct {
 	URL              string
 	OriginalQuestion string
 	Localization     string
+	Pattern          string
+	Location         string
+	Ticker           string
+	Type             string
+	Market           string
 }
 
-// ParseRequest accepts one JSON object. Unknown fields are ignored; known fields
-// are strictly typed, even when irrelevant to the selected operation.
+// ParseRequest accepts one JSON object. Only legacy search/fetch ignore unknown fields.
 func ParseRequest(operation string, raw []byte) (*Request, error) {
-	if operation != "search" && operation != "fetch" {
-		return nil, errors.New("operation must be search or fetch")
-	}
 	obj, err := object(raw)
 	if err != nil {
 		return nil, fmt.Errorf("invalid request: %w", err)
 	}
 	r := &Request{Operation: operation, Count: 10, NeedContent: operation == "fetch"}
+	if operation != "search" && operation != "fetch" {
+		return parseNetworkTool(r, obj)
+	}
 	for _, field := range []struct {
 		name     string
 		dst      *string
@@ -94,7 +98,7 @@ func (r *Request) validate() error {
 		return errors.New("request is nil")
 	}
 	if r.Operation != "search" && r.Operation != "fetch" {
-		return errors.New("operation must be search or fetch")
+		return r.validateNetworkTool()
 	}
 	if r.Count < 1 || r.Count > 50 {
 		return errors.New("count must be an integer from 1 to 50")
@@ -233,13 +237,25 @@ func (r *Request) AlphaBody(model string) ([]byte, error) {
 	uuid := h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 	commands := map[string]any{"response_length": "long"}
 	text := r.Query
-	if r.Operation == "search" {
+	switch r.Operation {
+	case "search":
 		commands["search_query"] = []any{map[string]string{"q": r.Query}}
-	} else {
+	case "fetch":
 		commands["open"] = []any{map[string]string{"ref_id": r.URL}}
 		text = "Open the requested URL and return the readable page text with its source title and URL: " + r.URL
+	case "find_in_page":
+		commands["find"] = []any{map[string]string{"ref_id": r.URL, "pattern": r.Pattern}}
+		text = "Find " + r.Pattern + " on " + r.URL
+	case "image_search":
+		commands["image_query"] = []any{map[string]string{"q": r.Query}}
+	case "weather":
+		commands["weather"] = []any{map[string]string{"location": r.Location}}
+		text = "Weather for " + r.Location
+	case "finance":
+		commands["finance"] = []any{map[string]string{"ticker": r.Ticker, "type": r.Type, "market": r.Market}}
+		text = "Quote for " + r.Ticker + " " + r.Market
 	}
-	if r.OriginalQuestion != "" {
+	if r.OriginalQuestion != "" && (r.Operation == "search" || r.Operation == "fetch") {
 		text += "\nOriginal question: " + r.OriginalQuestion
 	}
 	return json.Marshal(map[string]any{

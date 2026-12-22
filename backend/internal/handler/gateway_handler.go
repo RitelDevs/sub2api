@@ -24,6 +24,7 @@ import (
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/networkchat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/typesafe"
@@ -598,21 +599,18 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
 			writerSizeBeforeForward := c.Writer.Size()
-			if account.Platform == service.PlatformAntigravity {
-				result, err = h.antigravityGatewayService.ForwardGemini(
-					requestCtx,
-					c,
-					account,
-					reqModel,
-					"generateContent",
-					reqStream,
-					body,
-					hasBoundSession,
-					service.WithForwardGeminiSession(derefGroupID(apiKey.GroupID), sessionKey),
-				)
-			} else {
-				result, err = h.geminiCompatService.Forward(requestCtx, c, account, body)
-			}
+			attempt := h.networkChatAttempt(apiKey, subscription, account, channelMapping, reqModel, networkchat.Messages, reqStream)
+			attempt.forceCache = fs.ForceCacheBillingFor(account.ID)
+			result, err = forwardNetworkChat(attempt, requestCtx, c, body, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+				if account.Platform == service.PlatformAntigravity {
+					if !bytes.Equal(payload, body) {
+						return h.antigravityGatewayService.Forward(ctx, turn, account, payload, hasBoundSession)
+					}
+					return h.antigravityGatewayService.ForwardGemini(ctx, turn, account, reqModel, "generateContent", reqStream, payload, hasBoundSession,
+						service.WithForwardGeminiSession(derefGroupID(apiKey.GroupID), sessionKey))
+				}
+				return h.geminiCompatService.Forward(ctx, turn, account, payload)
+			})
 			if accountReleaseFunc != nil {
 				accountReleaseFunc()
 			}
@@ -1308,15 +1306,20 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				defer probeResponse.close()
 				c.Writer = probeResponse
 			}
+			attempt := h.networkChatAttempt(currentAPIKey, currentSubscription, account, billingChannelMapping, reqModel, networkchat.Messages, reqStream)
 			if account.Platform == service.PlatformAntigravity && account.Type != service.AccountTypeAPIKey {
-				result, err = h.antigravityGatewayService.Forward(requestCtx, c, account, attemptBody, hasBoundSession)
+				result, err = forwardNetworkChat(attempt, requestCtx, c, attemptBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+					return h.antigravityGatewayService.Forward(ctx, turn, account, payload, hasBoundSession)
+				})
 			} else if canCrossFamilyDispatch && account.Platform == service.PlatformGemini {
 				// Gemini 账号经 Gemini 兼容链转换（与非池 gemini 分支同一实现）；generic
 				// Forward 只能发往 Anthropic 协议上游，会把 Google 凭据发错主机。
 				if h.geminiCompatService == nil {
 					err = errors.New("gemini compatibility service is not configured")
 				} else {
-					result, err = h.geminiCompatService.Forward(requestCtx, c, account, attemptBody)
+					result, err = forwardNetworkChat(attempt, requestCtx, c, attemptBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+						return h.geminiCompatService.Forward(ctx, turn, account, payload)
+					})
 				}
 			} else if canCrossFamilyDispatch && compositePoolAccountDelegatesToOpenAI(account) {
 				// 纯 OpenAI 族账号（无 Anthropic 协议能力）在池激活或跨组切入 composite 时委派 OpenAI 网关的
@@ -1324,15 +1327,20 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// failover 错误信封都由该链完成，错误信封已是 Anthropic 风格，不再二次包装。
 				// promptCacheKey 传 ""（内部按 cache_control / metadata 会话种子兜底）；
 				// defaultMappedModel 与 OpenAI handler Messages 路径同源。
-				openAIResult, delegateErr := h.openAIGatewayService.ForwardAsAnthropic(
-					requestCtx, c, account, attemptBody, "",
-					strings.TrimSpace(resolveOpenAIMessagesDispatchMappedModel(c, schedAPIKey, reqModel)))
+				defaultModel := strings.TrimSpace(resolveOpenAIMessagesDispatchMappedModel(c, schedAPIKey, reqModel))
+				openAIResult, delegateErr := forwardNetworkChat(attempt, requestCtx, c, attemptBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.OpenAIForwardResult, error) {
+					return h.openAIGatewayService.ForwardAsAnthropic(ctx, turn, account, payload, "", defaultModel)
+				})
 				delegated = true
 				delegatedResult = openAIResult
 				result = adaptOpenAIForwardResultToForwardResult(openAIResult)
 				err = delegateErr
-			} else {
+			} else if truePassthrough {
 				result, err = h.gatewayService.Forward(requestCtx, c, account, attemptParsedReq)
+			} else {
+				result, err = forwardNetworkChat(attempt, requestCtx, c, attemptBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+					return h.gatewayService.Forward(ctx, turn, account, networkTurnParsed(attemptParsedReq, payload))
+				})
 			}
 			nonStreamDrain.noteForward(account, result, err)
 

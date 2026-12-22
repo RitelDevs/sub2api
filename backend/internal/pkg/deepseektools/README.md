@@ -1,4 +1,4 @@
-# DeepSeek tools protocol adapter
+# Standalone network tools protocol adapter
 
 This standard-library-only package contains no service, transport, database or
 account-selection dependencies. Its public API is:
@@ -7,9 +7,12 @@ account-selection dependencies. Its public API is:
 ParseRequest(operation string, raw []byte) (*Request, error)
 (*Request).AlphaBody(model string) ([]byte, error)
 AdaptResponse(raw []byte, request *Request) ([]byte, bool, error)
+AdaptResponseFrom(raw []byte, request *Request, backend ResponseBackend) ([]byte, bool, error)
 ```
 
-`operation` is exactly `search` or `fetch`. `Request` has exported fields
+## Search and fetch
+
+For the existing `search` and `fetch` operations `Request` has exported fields
 `Operation`, `Query`, `Count`, `NeedContent`, `URL`, `OriginalQuestion`, and
 `Localization`. Count defaults to 10. NeedContent defaults to false for search and
 true for fetch; explicit false always produces an empty content field. Absent or
@@ -48,12 +51,29 @@ to the transport; this package performs no network requests. Fetch matches the
 requested page URL (ignoring fragment and bare trailing slash); an unrelated source
 is never substituted. No response headers or error-body secrets are propagated.
 
+## Native network commands
+
+These operations use `BackendNativeAlpha`, not `BackendResponsesWebSearch`.
+They reject unknown fields and nulls and never forward raw commands. Text arguments
+are 1–128 nonblank Unicode characters without control characters.
+
+| Operation | Request fields | Generated Alpha command | Readable response |
+| --- | --- | --- | --- |
+| `find_in_page` | `url`, `pattern` | `find` | `url`, `matches: [{line, text}]`; line numbers are upstream's, match is case-insensitive and literal |
+| `image_search` | `query`, optional `count` (1–50, default 10) | `image_query` | `results: [{title, url, image_url, snippet}]`; `url` is the source page, not the image |
+| `weather` | `location` | `weather` | `content`, forecast text containing a temperature |
+| `finance` | `ticker`, `type` (`equity`, `fund`, `index`, `crypto`), `market` (2–12 alphanumerics) | `finance` | `content`, quote text containing the requested ticker and price |
+
+All include `provider` and `truncated`. Image and page results are `partial`:
+no matches in a returned excerpt does not prove absence in the whole page.
+An empty match list or confirmed empty image search is not billable. A native
+`results: []` alone is not evidence of absence: these commands return their
+usable output in `output`. Unrecognized, failed, or citation-only payloads
+are rejected; no model answer is substituted for an actual tool result.
+The adapter does not download images or make claims about quote freshness.
+
 Normal integration test, with the repository's required Go toolchain:
 
 ```sh
 go test -mod=readonly ./internal/pkg/deepseektools
 ```
-
-To test this self-contained package on the installed Go 1.27.0 while the parent
-module requires 1.27.3, run inside this directory with GO111MODULE=off. Set GOCACHE
-and GOTMPDIR explicitly inside this directory if writes must remain here.

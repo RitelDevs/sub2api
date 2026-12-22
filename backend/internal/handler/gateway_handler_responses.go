@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/networkchat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -596,6 +597,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			defer probeResponse.close()
 			c.Writer = probeResponse
 		}
+		attempt := h.networkChatAttempt(apiKey, subscription, account, billingChannelMapping, reqModel, networkchat.Responses, reqStream)
 		if shouldUseAntigravityCompat(account) {
 			if h.antigravityGatewayService == nil {
 				h.responsesErrorResponse(c, http.StatusBadGateway, "upstream_error", "Antigravity compatibility service is not configured")
@@ -605,7 +607,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				return
 			}
 			setActualUpstreamEndpoint(c, EndpointAntigravityGenerateContent)
-			result, err = h.antigravityGatewayService.ForwardAsResponses(attemptCtx, c, account, forwardBody, parsedReq)
+			result, err = forwardNetworkChat(attempt, attemptCtx, c, forwardBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+				return h.antigravityGatewayService.ForwardAsResponses(ctx, turn, account, payload, networkTurnParsed(parsedReq, payload))
+			})
 		} else if account.Platform == service.PlatformGemini {
 			if h.geminiCompatService == nil {
 				message := "Gemini compatibility service is not configured"
@@ -622,20 +626,26 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				return
 			}
 			setActualUpstreamEndpoint(c, EndpointGeminiModels)
-			result, err = h.geminiCompatService.ForwardAsResponses(attemptCtx, c, account, forwardBody)
+			result, err = forwardNetworkChat(attempt, attemptCtx, c, forwardBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+				return h.geminiCompatService.ForwardAsResponses(ctx, turn, account, payload)
+			})
 		} else if compositeOrPoolDispatchActive(isPoolRequest, schedAPIKey) && compositePoolAccountDelegatesResponsesToOpenAI(account) {
 			// 纯 OpenAI 族 / 原生 Responses 账号在池激活时委派 OpenAI 网关 Responses
 			// 链：入站同族优先（零或近零转换），响应写回与 failover 错误信封都由该
 			// 链完成，错误信封已是 OpenAI Responses 风格，不再二次包装。
 			// promptCacheKey 由链内从 body 派生（与 OpenAI handler Responses 路径一致）。
 			setOpenAIClientTransportHTTP(c)
-			openAIResult, delegateErr := h.openAIGatewayService.Forward(attemptCtx, c, account, forwardBody)
+			openAIResult, delegateErr := forwardNetworkChat(attempt, attemptCtx, c, forwardBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.OpenAIForwardResult, error) {
+				return h.openAIGatewayService.Forward(ctx, turn, account, payload)
+			})
 			delegated = true
 			delegatedResult = openAIResult
 			result = adaptOpenAIForwardResultToForwardResult(openAIResult)
 			err = delegateErr
 		} else {
-			result, err = h.gatewayService.ForwardAsResponses(attemptCtx, c, account, forwardBody, parsedReq)
+			result, err = forwardNetworkChat(attempt, attemptCtx, c, forwardBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+				return h.gatewayService.ForwardAsResponses(ctx, turn, account, payload, networkTurnParsed(parsedReq, payload))
+			})
 		}
 		nonStreamDrain.noteForward(account, result, err)
 

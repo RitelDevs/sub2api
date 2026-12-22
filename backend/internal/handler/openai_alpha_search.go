@@ -3,12 +3,12 @@ package handler
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/deepseektools"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -25,14 +25,14 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 	h.alphaSearch(c, nil)
 }
 
-func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekToolsBridge) {
+func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *networkToolBridge) {
 	streamStarted := false
 	defer h.recoverResponsesPanic(c, &streamStarted)
 	setOpenAIClientTransportHTTP(c)
 	requestStart := time.Now()
 
 	apiKey, ok := middleware2.GetAPIKeyFromContext(c)
-	if !ok || apiKey.Group == nil {
+	if !ok || apiKey == nil || apiKey.Group == nil {
 		h.errorResponse(c, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
 	}
@@ -56,7 +56,13 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 		return
 	}
 
-	body, err := pkghttputil.ReadRequestBodyWithPrealloc(c.Request)
+	var body []byte
+	var err error
+	if bridge != nil {
+		body = bridge.alphaBody
+	} else {
+		body, err = pkghttputil.ReadRequestBodyWithPrealloc(c.Request)
+	}
 	if err != nil {
 		if middleware2.RejectRequestBodyReadError(c, err) {
 			return
@@ -84,7 +90,7 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 		return
 	}
 	requestedModel := strings.TrimSpace(modelResult.String())
-	if !compositeTargetPlatformAllowed(c, apiKey, requestedModel, service.PlatformOpenAI) {
+	if bridge == nil && !compositeTargetPlatformAllowed(c, apiKey, requestedModel, service.PlatformOpenAI) {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Codex alpha search only supports OpenAI models for Composite groups")
 		return
 	}
@@ -109,7 +115,11 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 	}
 
 	var subscription *service.UserSubscription
-	apiKey, subscription, err = resolveRequestSubscriptionBilling(c, h.apiKeyService, h.billingCacheService, body, h.checkRegionalBillingEligibility, func(key *service.APIKey) *securityaudit.Decision {
+	policyBody := body
+	if bridge != nil {
+		policyBody = bridge.originalBody
+	}
+	apiKey, subscription, err = resolveRequestSubscriptionBilling(c, h.apiKeyService, h.billingCacheService, policyBody, h.checkRegionalBillingEligibility, func(key *service.APIKey) *securityaudit.Decision {
 		return h.checkSecurityAudit(c, reqLog, key, subject, "openai_alpha_search", requestedModel, body)
 	})
 	if err != nil {
@@ -128,21 +138,17 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Codex alpha search is only available for OpenAI and Composite groups")
 		return
 	}
-	ensureCompositeTargetPlatform(c, apiKey, requestedModel)
-	if !compositeTargetPlatformAllowed(c, apiKey, requestedModel, service.PlatformOpenAI) {
+	if bridge == nil {
+		ensureCompositeTargetPlatform(c, apiKey, requestedModel)
+	}
+	if bridge == nil && !compositeTargetPlatformAllowed(c, apiKey, requestedModel, service.PlatformOpenAI) {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Codex alpha search only supports OpenAI models for Composite groups")
 		return
 	}
-	schedulingGroupID := apiKey.GroupID
-	if bridge != nil {
-		schedulingGroupID = &bridge.groupID
-	}
-	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), schedulingGroupID, requestedModel)
-	forwardBody := openAIModelMappedBody(body, channelMapping.Mapped, channelMapping.MappedModel, h.gatewayService.ReplaceModelInBody)
-	c.Request = c.Request.WithContext(service.WithOpenAIAlphaSearchForwardModel(c.Request.Context(), openAIChannelForwardModel(channelMapping, requestedModel)))
+	pricingCtx, _ := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
+	c.Request = c.Request.WithContext(pricingCtx)
 
-	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
-	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, service.InflightEstimateRequest{Model: requestedModel, BodyBytes: len(body), MaxTokens: requestMaxOutputTokens(body), Kind: service.InflightEstimateToken, SearchCalls: 1})
+	inflightDone, inflightErr := h.reserveAlphaSearchCharge(c, apiKey, subscription, bridge, requestedModel, body)
 	if inflightErr != nil {
 		status, code, message, retryAfter := billingErrorDetails(inflightErr)
 		if retryAfter > 0 {
@@ -152,45 +158,94 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 		return
 	}
 	defer inflightDone()
+	h.dispatchAlphaSearch(c, apiKey, subscription, bridge, requestedModel, body, reqLog, routingStart)
+}
 
-	searchID := strings.TrimSpace(gjson.GetBytes(body, "id").String())
-	sessionHash := h.gatewayService.GenerateSessionHashWithFallback(c, nil, searchID)
+func (h *OpenAIGatewayHandler) fixedStandaloneTool(key *service.APIKey, bridge *networkToolBridge) bool {
+	return bridge != nil && bridge.chat == nil && h.cfg != nil && h.cfg.Gateway.NetworkTools.EnabledForKey(key.ID)
+}
+
+func (h *OpenAIGatewayHandler) reserveAlphaSearchCharge(c *gin.Context, key *service.APIKey, subscription *service.UserSubscription, bridge *networkToolBridge, model string, body []byte) (func(), error) {
+	if !h.fixedStandaloneTool(key, bridge) {
+		return reserveInflightBalance(c, h.billingCacheService, h.gatewayService, key, subscription, service.InflightEstimateRequest{
+			Model: model, BodyBytes: len(body), MaxTokens: requestMaxOutputTokens(body), Kind: service.InflightEstimateToken, SearchCalls: 1,
+		})
+	}
+	ctx := c.Request.Context()
+	amount, priced := h.gatewayService.EstimateInflightReservation(ctx, key, service.InflightEstimateRequest{Model: model, StandaloneWebSearch: true})
+	if !priced || amount < 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return inflightNoop, service.ErrBillingServiceUnavailable
+	}
+	amount = service.QuantizeUsageBillingAmount(amount)
+	reservation, err := h.billingCacheService.ReserveFixedCharge(ctx, key.User, key, key.Group, subscription, amount)
+	if err != nil {
+		return inflightNoop, err
+	}
+	if lease := service.TeamRequestFromContext(ctx); lease.Personal() {
+		switch {
+		case personalSubscriptionOnly(key, subscription):
+			err = lease.ReservePersonalCharge(ctx, key.UserID, 0)
+		case amount > 0 && (subscription == nil || !key.Group.IsSubscriptionType()):
+			err = lease.EstimatePersonalCharge(ctx, key.UserID, amount)
+		}
+		if err != nil {
+			reservation.HandlerDone()
+			return inflightNoop, err
+		}
+	}
+	c.Request = c.Request.WithContext(service.WithInflightReservation(ctx, reservation))
+	return reservation.HandlerDone, nil
+}
+
+func holdNetworkToolCharge(ctx context.Context) {
+	service.InflightReservationFromContext(ctx).HoldUntilExpiry()
+	service.TeamRequestFromContext(ctx).Hold()
+}
+
+func (h *OpenAIGatewayHandler) dispatchAlphaSearch(c *gin.Context, apiKey *service.APIKey, subscription *service.UserSubscription, bridge *networkToolBridge, requestedModel string, body []byte, reqLog *zap.Logger, routingStart time.Time) {
+	baseCtx := c.Request.Context()
+	fixed := h.fixedStandaloneTool(apiKey, bridge)
+	uncertain := false
+	if fixed {
+		defer func() {
+			if uncertain {
+				holdNetworkToolCharge(baseCtx)
+			}
+		}()
+	}
+	streamStarted := false
 	profitVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
+	var chat *chatNetworkCall
+	if bridge != nil {
+		chat = bridge.chat
+	}
+	sessionHash := ""
+	if chat != nil {
+		failedAccountIDs[chat.mainAccountID] = struct{}{}
+	} else {
+		searchID := strings.TrimSpace(gjson.GetBytes(body, "id").String())
+		sessionHash = h.gatewayService.GenerateSessionHashWithFallback(c, nil, searchID)
+	}
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
 	var rpmAdmission openAIRPMAdmission
 	switchCount := 0
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
-	// 分组利润控制：alpha search 文本入口请求级装门并固定 pricingAt
-	//（记录路径经 service.OpenAIPricingAtFromContext 从请求 ctx 回读）。
-	schedulingCtx := c.Request.Context()
-	if bridge != nil {
-		schedulingCtx, err = h.gatewayService.DeepSeekToolsSchedulingContext(schedulingCtx, bridge.groupID)
-		if err != nil {
+	poolIndex := 0
+	route, routeErr := h.alphaSearchRoute(baseCtx, apiKey.GroupID, requestedModel, body, bridge, poolIndex)
+	for {
+		if baseCtx.Err() != nil {
+			return
+		}
+		if routeErr != nil {
 			h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Search backend is unavailable")
 			return
 		}
-	}
-	asPricingCtx, _ := h.gatewayService.WithOpenAIRequestPricingContext(schedulingCtx, schedulingGroupID)
-	// Group identity remains the caller's; the pool ID is separate. Freeze the
-	// same pricing instant for selection, reservation and persisted billing.
-	c.Request = c.Request.WithContext(asPricingCtx)
-	var transformAccount *service.Account
-	if bridge != nil {
-		asPricingCtx = service.WithAlphaSearchResponseTransform(asPricingCtx, func(raw []byte) ([]byte, bool, error) {
-			backend := deepseektools.BackendResponsesWebSearch
-			if transformAccount != nil && !transformAccount.IsOpenAIPersonalAccessToken() {
-				backend = deepseektools.BackendNativeAlpha
-			}
-			return deepseektools.AdaptResponseFrom(raw, bridge.request, backend)
-		})
-	}
-
-	for {
+		c.Request = c.Request.WithContext(route.ctx)
 		selection, _, err := h.gatewayService.SelectAccountWithSchedulerForCapability(
-			asPricingCtx,
-			schedulingGroupID,
+			route.ctx,
+			route.groupID,
 			"",
 			sessionHash,
 			requestedModel,
@@ -204,6 +259,12 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 		)
 		if err != nil || selection == nil || selection.Account == nil {
 			err = rpmAdmission.selectionError(err)
+			if bridge.canAdvance(c, poolIndex, err, lastFailoverErr) {
+				poolIndex++
+				route, routeErr = h.alphaSearchRoute(baseCtx, apiKey.GroupID, requestedModel, body, bridge, poolIndex)
+				rpmAdmission = openAIRPMAdmission{}
+				continue
+			}
 			if isOpenAIRPMError(err) {
 				rpmAdmission.retryAfter(c, err)
 				cls := classifySelectionFailureError(err, noAccountErrorClassification{})
@@ -239,7 +300,7 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 		}
 
 		account := selection.Account
-		if !deepSeekToolsAccountAllowed(bridge, account) {
+		if !bridge.allows(account) {
 			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
 			}
@@ -250,7 +311,7 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			return
 		}
 		setOpsSelectedAccount(c, account.ID, account.Platform)
-		accountRelease, slotResult := h.acquireResponsesAccountSlot(c, schedulingGroupID, sessionHash, selection, false, &streamStarted, reqLog)
+		accountRelease, slotResult := h.acquireResponsesAccountSlot(c, route.groupID, sessionHash, selection, false, &streamStarted, reqLog)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号；否决次数达上限则按无可用账号终止。
 			if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {
@@ -260,6 +321,14 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			continue
 		}
 		if slotResult != openAISlotAcquireOK {
+			return
+		}
+		account = selection.Account
+		if !bridge.allows(account) || (chat != nil && account.ID == chat.mainAccountID) || route.ctx.Err() != nil {
+			if accountRelease != nil {
+				accountRelease()
+			}
+			h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Search backend is unavailable")
 			return
 		}
 		retryRPM, rpmErr := rpmAdmission.acquire(c.Request.Context(), h.gatewayService, account, accountRelease, failedAccountIDs)
@@ -279,9 +348,30 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			if accountRelease != nil {
 				defer accountRelease()
 			}
-			transformAccount = account
-			return h.gatewayService.ForwardAlphaSearch(rpmAdmission.forwardContext(asPricingCtx, account), c, account, forwardBody)
+			forwardCtx := bridge.forwardContext(route.ctx, account)
+			if fixed {
+				service.ClearActualOpenAIUpstreamEndpoint(c)
+				uncertain = true
+			}
+			if chat != nil {
+				chat.uncertain = true
+			}
+			return h.gatewayService.ForwardAlphaSearch(rpmAdmission.forwardContext(forwardCtx, account), c, account, route.body)
 		}()
+		if chat != nil || fixed {
+			var rejection *service.UpstreamFailoverError
+			known := err == nil || service.IsUpstreamModerationDenied(err) || isOpenAIRPMError(err) || (errors.As(err, &rejection) && explicitToolRejection(rejection))
+			if chat != nil && known {
+				chat.uncertain = false
+			}
+			if fixed {
+				uncertain = !known && service.GetActualOpenAIUpstreamEndpoint(c) != ""
+				if err == nil && result == nil {
+					status := c.Writer.Status()
+					uncertain = status == http.StatusRequestTimeout || status >= http.StatusInternalServerError
+				}
+			}
+		}
 		if service.IsUpstreamModerationDenied(err) {
 			return
 		}
@@ -294,15 +384,18 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, requestedModel, false, result), true, nil)
 			if result != nil && (bridge == nil || result.WebSearchCalls > 0) {
 				if bridge != nil {
-					result.Model = "deepseek-" + bridge.request.Operation
+					result.Model = bridge.billingModel()
 					requestedModel = result.Model
 					body = bridge.originalBody
-					channelMapping = service.ChannelMappingResult{}
+					route.mapping = service.ChannelMappingResult{}
 					if result.UpstreamEndpoint == "" {
 						result.UpstreamEndpoint = "/v1/alpha/search"
 					}
 				}
-				h.recordAlphaSearchUsage(c, apiKey, account, subscription, channelMapping, requestedModel, body, result, subject.UserID, bridge != nil)
+				h.recordAlphaSearchUsage(c, apiKey, account, subscription, route.mapping, requestedModel, body, result, bridge)
+			}
+			if chat != nil {
+				chat.completed = result != nil && !chat.uncertain
 			}
 			return
 		}
@@ -335,7 +428,7 @@ func (h *OpenAIGatewayHandler) alphaSearch(c *gin.Context, bridge *deepSeekTools
 			)
 			return
 		}
-		if !failoverErr.ShouldRetryNextAccount() {
+		if !failoverErr.ShouldRetryNextAccount() || (bridge != nil && !explicitToolRejection(failoverErr)) {
 			h.handleAlphaSearchFailoverExhausted(c, failoverErr, false, bridge)
 			return
 		}
@@ -394,44 +487,65 @@ func (h *OpenAIGatewayHandler) recordAlphaSearchUsage(
 	requestedModel string,
 	body []byte,
 	result *service.OpenAIForwardResult,
-	userID int64,
-	preserveCallerMultiplier bool,
+	bridge *networkToolBridge,
 ) {
-	userAgent := c.GetHeader("User-Agent")
-	clientIP := ip.GetClientIP(c)
-	sessionID := service.ExtractClientSessionID(c)
-	requestPayloadHash := service.HashUsageRequestPayload(body)
-	inboundEndpoint := GetInboundEndpoint(c)
-	upstreamEndpoint := GetUpstreamEndpoint(c, account.Platform)
-	quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
-
-	h.submitMandatoryUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
-		if err := h.gatewayService.RecordUsage(ctx, &service.OpenAIRecordUsageInput{
-			Result:                        result,
-			PreserveCallerGroupMultiplier: preserveCallerMultiplier,
-			APIKey:                        apiKey,
-			User:                          apiKey.User,
-			Account:                       account,
-			Subscription:                  subscription,
-			InboundEndpoint:               inboundEndpoint,
-			UpstreamEndpoint:              upstreamEndpoint,
-			UserAgent:                     userAgent,
-			IPAddress:                     clientIP,
-			RequestPayloadHash:            requestPayloadHash,
-			APIKeyService:                 h.apiKeyService,
-			QuotaPlatform:                 quotaPlatform,
-			SessionID:                     sessionID,
-			ChannelUsageFields:            channelMapping.ToUsageFields(requestedModel, result.UpstreamModel),
-			PricingAt:                     service.OpenAIPricingAtFromContext(c.Request.Context()),
-		}); err != nil {
+	parent := c.Request.Context()
+	snapshot := *result
+	snapshot.UpstreamHeaders = result.UpstreamHeaders.Clone()
+	input := &service.OpenAIRecordUsageInput{
+		Result:                        &snapshot,
+		PreserveCallerGroupMultiplier: bridge != nil,
+		APIKey:                        apiKey,
+		User:                          apiKey.User,
+		Account:                       account,
+		Subscription:                  subscription,
+		InboundEndpoint:               GetInboundEndpoint(c),
+		UpstreamEndpoint:              GetUpstreamEndpoint(c, account.Platform),
+		UserAgent:                     c.GetHeader("User-Agent"),
+		IPAddress:                     ip.GetClientIP(c),
+		RequestPayloadHash:            service.HashUsageRequestPayload(body),
+		APIKeyService:                 h.apiKeyService,
+		QuotaPlatform:                 service.QuotaPlatform(parent, apiKey),
+		SessionID:                     service.ExtractClientSessionID(c),
+		ChannelUsageFields:            channelMapping.ToUsageFields(requestedModel, result.UpstreamModel),
+		PricingAt:                     service.OpenAIPricingAtFromContext(parent),
+	}
+	if bridge != nil && bridge.chat != nil {
+		chat := bridge.chat
+		snapshot.RequestID = chat.requestID
+		input.QuotaPlatform = chat.quotaPlatform
+		input.UpstreamEndpoint = snapshot.UpstreamEndpoint
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 10*time.Second)
+		defer cancel()
+		chat.uncertain = true
+		if err := h.gatewayService.RecordUsage(ctx, input); err != nil {
+			logger.L().Error("network_tool.chat_usage_failed", zap.String("request_id", chat.requestID), zap.Error(err))
+			return
+		}
+		chat.uncertain = false
+		return
+	}
+	fixed := h.fixedStandaloneTool(apiKey, bridge)
+	h.submitMandatoryUsageRecordTask(parent, func(ctx context.Context) {
+		settled := false
+		if fixed {
+			defer func() {
+				if !settled {
+					holdNetworkToolCharge(parent)
+				}
+			}()
+		}
+		if err := h.gatewayService.RecordUsage(ctx, input); err != nil {
 			logger.L().With(
 				zap.String("component", "handler.openai_gateway.alpha_search"),
-				zap.Int64("user_id", userID),
+				zap.Int64("user_id", apiKey.UserID),
 				zap.Int64("api_key_id", apiKey.ID),
 				zap.Any("group_id", apiKey.GroupID),
 				zap.String("model", requestedModel),
 				zap.Int64("account_id", account.ID),
 			).Error("openai_alpha_search.record_usage_failed", zap.Error(err))
+			return
 		}
+		settled = true
 	})
 }

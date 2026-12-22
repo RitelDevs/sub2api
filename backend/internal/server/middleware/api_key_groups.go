@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
@@ -50,8 +51,14 @@ func ModelListingClientPolicy(settings *service.SettingService, auth APIKeyAuthM
 	})
 }
 
-func isDeepseekJSONToolRequest(c *gin.Context) bool {
-	return c.Request.Method == http.MethodPost && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch" || c.FullPath() == "/v1/tools/tts")
+func networkToolOperation(c *gin.Context) string {
+	if c.Request.Method != http.MethodPost {
+		return ""
+	}
+	if path := c.FullPath(); path != "" {
+		return service.NetworkToolOperation(path)
+	}
+	return service.NetworkToolOperation(c.Request.URL.Path)
 }
 
 // RefreshModelListingGroups runs synchronously after a queued directory request
@@ -161,14 +168,23 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		}
 	}
 	balanceDenied := false
-	readToolPolicyBody := isDeepseekJSONToolRequest(c)
+	operation := networkToolOperation(c)
+	sharedTool := operation != "" && cfg.Gateway.NetworkTools.EnabledForKey(key.ID)
+	legacyTool := operation == "search" || operation == "fetch"
+	probeNetwork := sharedTool || (legacyTool && cfg.Gateway.DeepSeekTools.Enabled)
+	readToolPolicyBody := operation != "" || (c.Request.Method == http.MethodPost && c.FullPath() == "/v1/tools/tts")
 	openAIFiles := toolsRoute && strings.HasPrefix(path, "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c)
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
-		if (path == "/v1/tools/search" || path == "/v1/tools/fetch") && group.Platform != service.PlatformDeepseek {
-			return false
-		}
-		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite && !(openAIFiles && group.Platform == service.PlatformOpenAI) {
+		if sharedTool {
+			if !domain.IsGroupPlatform(group.Platform) {
+				return false
+			}
+		} else if operation != "" {
+			if !legacyTool || group.Platform != service.PlatformDeepseek {
+				return false
+			}
+		} else if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite && !(openAIFiles && group.Platform == service.PlatformOpenAI) {
 			return false
 		}
 		// Binding the restricted target must not make the normal cheapest-group
@@ -234,18 +250,13 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return true
 	}
 	ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, key.UserID)
-	if cfg.Gateway.DeepSeekTools.Enabled && (c.FullPath() == "/v1/tools/search" || c.FullPath() == "/v1/tools/fetch") {
-		requireContent := true
-		if c.FullPath() == "/v1/tools/search" {
-			var ok bool
-			body, ok = readAdmissionRequestBody(c)
-			if !ok {
-				return nil, nil
-			}
-			readToolPolicyBody = false
-			requireContent = gjson.GetBytes(body, "need_content").Type == gjson.True
+	if probeNetwork && operation == "search" {
+		var ok bool
+		body, ok = readAdmissionRequestBody(c)
+		if !ok {
+			return nil, nil
 		}
-		ctx = service.WithDeepseekSearchBridge(ctx, requireContent)
+		readToolPolicyBody = false
 	}
 	if openAIFiles {
 		ctx = service.WithOpenAIFileProbe(ctx)
@@ -279,7 +290,11 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		var routeRequest *service.GroupRouteRequest
 		ctx, routeRequest = service.WithGroupRouteRequest(ctx, service.ExtractOpenAIClientSessionID(c, body), c.FullPath()+":"+c.Request.Method+":"+gjson.GetBytes(body, "service_tier").String())
 		routeRequest.PreserveOwner = gjson.GetBytes(body, "previous_response_id").String() != "" || strings.HasPrefix(path, "/v1/files")
-		selected, err = keys.SelectRequestGroup(ctx, key, models, kind, subscriptions, accepts, checkBilling)
+		selectionCtx := ctx
+		if probeNetwork {
+			selectionCtx = service.WithNetworkToolProbe(ctx, key.ID, operation, gjson.GetBytes(body, "need_content").Type == gjson.True)
+		}
+		selected, err = keys.SelectRequestGroup(selectionCtx, key, models, kind, subscriptions, accepts, checkBilling)
 		if err == nil {
 			c.Set("api_key.group_route_request", routeRequest)
 			c.Request = c.Request.WithContext(ctx)

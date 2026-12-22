@@ -205,6 +205,10 @@ func (r *InflightReservation) startRenewal(renewer InflightBalanceReservationRen
 
 type inflightReservationCtxKey struct{}
 
+func WithoutInflightReservation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, inflightReservationCtxKey{}, (*InflightReservation)(nil))
+}
+
 // WithInflightReservation 把预留句柄挂到 context 上，供计费任务提交时交接。
 func WithInflightReservation(ctx context.Context, r *InflightReservation) context.Context {
 	if r == nil {
@@ -403,7 +407,8 @@ type InflightEstimateRequest struct {
 	// Units 按次/按张数量（<=0 视为 1）。
 	Units int
 	// SearchCalls 叠加的搜索次数（按分组 search_price_per_1k 计）。
-	SearchCalls int
+	SearchCalls         int
+	StandaloneWebSearch bool
 	// 视频：分辨率与时长（秒）。
 	VideoResolution           string
 	VideoDurationSeconds      int
@@ -797,6 +802,16 @@ func (d inflightEstimateDeps) estimateBase(ctx context.Context, apiKey *APIKey, 
 	}
 	if apiKey == nil || apiKey.User == nil {
 		return 0, false
+	}
+	if req.StandaloneWebSearch {
+		if d.billing == nil {
+			return 0, false
+		}
+		if apiKey.AgentPricing != nil {
+			ctx = WithAgentBillingTerms(ctx, apiKey.AgentPricing)
+		}
+		cost := d.billing.CalculateWebSearchCost(1, webSearchPricePerCallFromAPIKey(apiKey), d.baseRate(ctx, apiKey))
+		return cost.ActualCost, true
 	}
 	if req.DeepseekTool != nil {
 		cost, err := d.billing.calculateDeepseekToolCost(ctx, d.resolver, apiKey, *req.DeepseekTool, d.baseRate(ctx, apiKey))

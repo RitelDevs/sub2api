@@ -57,7 +57,7 @@ func newDeepseekUploadTestRouter(t *testing.T, cfg *config.Config, group *servic
 		AsyncImage:    handler.NewAsyncImageHandler(nil, nil),
 	}
 	RegisterGatewayRoutes(router, h, func(c *gin.Context) {
-		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{GroupID: &group.ID, Group: group, UserID: 7, User: &service.User{ID: 7}})
+		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 101, GroupID: &group.ID, Group: group, UserID: 7, User: &service.User{ID: 7}})
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7, Concurrency: 1})
 		c.Next()
 	}, nil, nil, nil, nil, nil, cfg)
@@ -81,6 +81,45 @@ func TestDeepseekToolsLimitsBeforeCompositePreread(t *testing.T) {
 		require.Equal(t, path == "/v1/files", gjson.GetBytes(w.Body.Bytes(), "type").String() == "error")
 		if path == "/v1/files" {
 			require.Equal(t, "request_too_large", gjson.GetBytes(w.Body.Bytes(), "error.type").String())
+		}
+	}
+}
+
+func TestNetworkToolsRouteScope(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		cfg := &config.Config{Gateway: config.GatewayConfig{MaxBodySize: 2048, TextMaxBodySize: 32}}
+		cfg.Gateway.NetworkTools = config.GatewayNetworkToolsConfig{Enabled: enabled, APIKeyIDs: "*", PrimaryGroupID: 25, FallbackGroupID: 12, SearchModel: "gpt-6.3-astra"}
+		group := &service.Group{ID: 1, Platform: service.PlatformGemini, Status: service.StatusActive}
+		router := newDeepseekUploadTestRouter(t, cfg, group, &deepseekUploadSlots{})
+		post := func(path, body string) int {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			return rec.Code
+		}
+		for _, operation := range []string{"search", "fetch", "find_in_page", "image_search", "weather", "finance"} {
+			path := "/v1/tools/" + operation
+			if enabled {
+				require.Equal(t, http.StatusBadRequest, post(path, "{}"), operation)
+				require.Equal(t, http.StatusRequestEntityTooLarge, post(path, strings.Repeat("x", 33)), operation)
+			} else {
+				require.Equal(t, http.StatusNotFound, post(path, "{}"), operation)
+			}
+		}
+		for _, path := range []string{"/v1/tools/tts", "/v1/tools/finance_other", "/v1/web_search", "/tools/weather"} {
+			require.Equal(t, http.StatusNotFound, post(path, "{}"), path)
+		}
+		if enabled {
+			cfg.Gateway.NetworkTools.APIKeyIDs = "1010"
+			for _, operation := range []string{"search", "fetch", "find_in_page", "image_search", "weather", "finance"} {
+				require.Equal(t, http.StatusNotFound, post("/v1/tools/"+operation, "{}"), operation)
+			}
+			cfg.Gateway.NetworkTools.APIKeyIDs = "101"
+			group.Status = service.StatusDisabled
+			require.Equal(t, http.StatusForbidden, post("/v1/tools/search", "{}"))
+			group.Status, group.Platform = service.StatusActive, "unknown"
+			require.Equal(t, http.StatusForbidden, post("/v1/tools/weather", "{}"))
 		}
 	}
 }

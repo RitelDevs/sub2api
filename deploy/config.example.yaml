@@ -280,6 +280,15 @@ security:
 # 网关配置
 # =============================================================================
 gateway:
+  # Set numeric API key IDs before enabling. Use "*" only for a deliberate full rollout.
+  # 命中 Key 才启用共享工具，聊天另开。只填 Key 的数字 ID，不填密钥。见 docs/NETWORK_TOOLS.md。
+  network_tools:
+    enabled: false
+    api_key_ids: ""
+    chat_enabled: false
+    primary_group_id: 25
+    fallback_group_id: 12
+    search_model: "gpt-6.3-astra"
   # Route upstream hosts through operator-managed regional HTTP(S)/SOCKS5 exits.
   # Disabled by default; reload requires a process restart. Explicit account
   # proxies, Codex harvest proxies and BPS keep their existing exit policy.

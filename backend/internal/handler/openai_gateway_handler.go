@@ -26,6 +26,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/networkchat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
@@ -1692,7 +1693,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				attemptCtx = service.WithOpenAIWalletBackup(attemptCtx, walletFailure.WalletRetryModel, attemptBody)
 			}
 			forwardAttempts++
-			return h.gatewayService.Forward(attemptCtx, c, account, attemptBody)
+			attempt := h.networkChatAttempt(apiKey, subscription, account, attemptPolicy.Mapping, reqModel, networkchat.Responses, reqStream)
+			return forwardNetworkChat(attempt, attemptCtx, c, attemptBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.OpenAIForwardResult, error) {
+				return h.gatewayService.Forward(ctx, turn, account, payload)
+			})
 		}()
 		if videoSlotErr != nil {
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
@@ -2547,7 +2551,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			if isPoolAttemptMsg {
 				forwardCtx = attemptPolicyMsg.AttemptCtx
 			}
-			return h.gatewayService.ForwardAsAnthropic(rpmAdmission.forwardContext(forwardCtx, account), c, account, forwardBody, promptCacheKey, defaultMappedModel)
+			attempt := h.networkChatAttempt(apiKey, subscription, account, attemptPolicyMsg.Mapping, reqModel, networkchat.Messages, reqStream)
+			return forwardNetworkChat(attempt, rpmAdmission.forwardContext(forwardCtx, account), c, forwardBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.OpenAIForwardResult, error) {
+				return h.gatewayService.ForwardAsAnthropic(ctx, turn, account, payload, promptCacheKey, defaultMappedModel)
+			})
 		}()
 		if h.rejectOpenAIProcessingMemory(c, result, err, streamStarted, true) {
 			return

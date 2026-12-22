@@ -33,8 +33,6 @@ func DeepseekToolsBodyLimit(textLimit, gatewayLimit int64) gin.HandlerFunc {
 		}
 		var limit int64
 		switch c.FullPath() {
-		case "/v1/tools/search", "/v1/tools/fetch":
-			limit = textLimit
 		case "/v1/tools/tts":
 			limit = min(textLimit, 64<<10)
 		case "/v1/tools/asr":
@@ -42,7 +40,10 @@ func DeepseekToolsBodyLimit(textLimit, gatewayLimit int64) gin.HandlerFunc {
 		case "/v1/tools/ocr", "/v1/files":
 			limit = service.DeepseekDocumentFileLimit + service.DeepseekMultipartOverhead
 		default:
-			return
+			if service.NetworkToolOperation(c.FullPath()) == "" {
+				return
+			}
+			limit = textLimit
 		}
 		if gatewayLimit > 0 {
 			limit = min(limit, gatewayLimit)

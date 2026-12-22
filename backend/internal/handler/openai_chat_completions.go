@@ -11,6 +11,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/networkchat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -418,7 +419,10 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			if isPoolAttempt {
 				forwardCtx = attemptPolicy.AttemptCtx
 			}
-			return h.gatewayService.ForwardAsChatCompletions(rpmAdmission.forwardContext(forwardCtx, account), c, account, forwardBody, promptCacheKey, "")
+			attempt := h.networkChatAttempt(apiKey, subscription, account, attemptPolicy.Mapping, reqModel, networkchat.Chat, reqStream)
+			return forwardNetworkChat(attempt, rpmAdmission.forwardContext(forwardCtx, account), c, forwardBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.OpenAIForwardResult, error) {
+				return h.gatewayService.ForwardAsChatCompletions(ctx, turn, account, payload, promptCacheKey, "")
+			})
 		}()
 		if h.rejectOpenAIProcessingMemory(c, result, err, streamStarted, false) {
 			return

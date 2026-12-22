@@ -14,6 +14,17 @@ var (
 	clippedText      = regexp.MustCompile(`(?i)(?:\[truncated\]|<truncated>|<response clipped>|\.\.\.\s*\(truncated\)|output (?:is |was )?truncated|content (?:is |was )?truncated)`)
 )
 
+func nativeSourceHeading(line string) []string {
+	if nativeLine.MatchString(line) {
+		return nil
+	}
+	heading := strings.TrimLeft(line, "# ")
+	if match := nativeHeading.FindStringSubmatch(heading); match != nil {
+		return match
+	}
+	return markdownHeading.FindStringSubmatch(heading)
+}
+
 // parseNative recognizes independently attributed title/URL blocks, not arbitrary
 // model prose. Metadata and citation tokens are not readable page content.
 func parseNative(text string) (sources []source, recognized, failed, clipped bool) {
@@ -43,13 +54,7 @@ func parseNative(text string) (sources []source, recognized, failed, clipped boo
 	}
 	for _, line := range strings.Split(text, "\n") {
 		trim := strings.TrimSpace(line)
-		heading := strings.TrimLeft(trim, "# ")
-		match := nativeHeading.FindStringSubmatch(heading)
-		if match == nil {
-			match = markdownHeading.FindStringSubmatch(heading)
-		}
-		// Numbered page lines may quote titles/URLs; they remain inside their page.
-		if match != nil && !nativeLine.MatchString(trim) {
+		if match := nativeSourceHeading(trim); match != nil {
 			flush()
 			recognized = true
 			current = &source{title: strings.TrimSpace(match[1]), url: match[2]}

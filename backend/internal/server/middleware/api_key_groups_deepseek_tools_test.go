@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -20,6 +21,37 @@ type deepSeekToolsGroupRouterStub struct {
 	available map[int64]bool
 	models    map[int64]string
 	probed    []int64
+}
+
+func TestNetworkToolGroupSelectionRetainsCallerAuthorization(t *testing.T) {
+	for _, platform := range append(domain.ConcretePlatformIDs(), service.PlatformComposite) {
+		t.Run(platform, func(t *testing.T) {
+			cfg := &config.Config{RunMode: config.RunModeStandard}
+			cfg.Gateway.NetworkTools = config.GatewayNetworkToolsConfig{Enabled: true, APIKeyIDs: "*", ChatEnabled: true, PrimaryGroupID: 25, FallbackGroupID: 12, SearchModel: "gpt-6.3-astra"}
+			primary := &service.Group{ID: 43, Platform: platform, Status: service.StatusActive, RateMultiplier: 1}
+			other := &service.Group{ID: 11, Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 0.1, IsExclusive: true}
+			user := &service.User{ID: 1, Status: service.StatusActive, Balance: 10}
+			key := &service.APIKey{ID: 2, UserID: 1, User: user, Group: primary, GroupID: &primary.ID, GroupIDs: []int64{43, 11}}
+			groups := &overflowMultiAuthGroupRepo{groups: map[int64]*service.Group{43: primary, 11: other}}
+			keys := service.NewAPIKeyService(nil, &overflowAuthUserRepo{user: user}, groups, nil, &overflowAuthRateRepo{}, nil, cfg)
+			router := &deepSeekToolsGroupRouterStub{available: map[int64]bool{43: true, 11: true}}
+			keys.SetGroupRouter(router)
+			for _, operation := range []string{"search", "fetch", "find_in_page", "image_search", "weather", "finance"} {
+				router.probed = nil
+				body := `{"need_content":true,"query":"test"}`
+				ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+				ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/tools/"+operation, strings.NewReader(body))
+				selected, err := selectAPIKeyRequestGroup(ctx, keys, nil, cfg, key, false)
+				require.NoError(t, err, operation)
+				require.Equal(t, []int64{43}, router.probed)
+				require.Equal(t, primary.ID, *selected.GroupID)
+				require.Equal(t, []int64{43, 11}, selected.GroupIDs)
+				remaining, err := io.ReadAll(ctx.Request.Body)
+				require.NoError(t, err)
+				require.Equal(t, body, string(remaining))
+			}
+		})
+	}
 }
 
 func (r *deepSeekToolsGroupRouterStub) ProbeAPIKeyGroup(_ context.Context, group *service.Group, model, kind string) (service.APIKeyGroupAvailability, error) {

@@ -1361,6 +1361,7 @@ type UpstreamRequestCompressionRule struct {
 
 type GatewayConfig struct {
 	DeepSeekTools GatewayDeepSeekToolsConfig `mapstructure:"deepseek_tools"`
+	NetworkTools  GatewayNetworkToolsConfig  `mapstructure:"network_tools"`
 	// DisableEncryptedAgentOwnerBinding permits completed opaque agent history
 	// on another normally eligible native Responses account. Delivery fences,
 	// response pointers, authorization and no-replay protections still apply.
@@ -2435,6 +2436,24 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 		return nil, fmt.Errorf("validate config error: %w", err)
 	}
 	cfg.Gateway.APIKeyQueue = apiKeyQueueConfig
+	if cfg.Gateway.NetworkTools.Enabled {
+		if _, ok := viper.Get("gateway.network_tools.api_key_ids").(string); !ok {
+			return nil, fmt.Errorf("gateway.network_tools.api_key_ids must be a string")
+		}
+		for field, target := range map[string]*int64{
+			"primary_group_id":  &cfg.Gateway.NetworkTools.PrimaryGroupID,
+			"fallback_group_id": &cfg.Gateway.NetworkTools.FallbackGroupID,
+		} {
+			id, err := strictConfigInt(viper.Get("gateway.network_tools." + field))
+			if err != nil {
+				return nil, fmt.Errorf("gateway.network_tools.%s: %w", field, err)
+			}
+			*target = int64(id)
+		}
+		if _, ok := viper.Get("gateway.network_tools.search_model").(string); !ok {
+			return nil, fmt.Errorf("gateway.network_tools.search_model must be a string")
+		}
+	}
 
 	cfg.RunMode = NormalizeRunMode(cfg.RunMode)
 	cfg.Database.MigrationMode = strings.ToLower(strings.TrimSpace(cfg.Database.MigrationMode))
@@ -3155,6 +3174,12 @@ func setDefaults() {
 	viper.SetDefault("gateway.deepseek_tools.enabled", false)
 	viper.SetDefault("gateway.deepseek_tools.search_group_id", 0)
 	viper.SetDefault("gateway.deepseek_tools.search_model", "")
+	viper.SetDefault("gateway.network_tools.enabled", false)
+	viper.SetDefault("gateway.network_tools.api_key_ids", "")
+	viper.SetDefault("gateway.network_tools.chat_enabled", false)
+	viper.SetDefault("gateway.network_tools.primary_group_id", 25)
+	viper.SetDefault("gateway.network_tools.fallback_group_id", 12)
+	viper.SetDefault("gateway.network_tools.search_model", "gpt-6.3-astra")
 	viper.SetDefault("gateway.cn_providers.balance_check_enabled", true)
 	viper.SetDefault("gateway.cn_providers.balance_threshold", 0.5)
 	viper.SetDefault("gateway.cn_providers.balance_check_interval_minutes", 10)
@@ -3370,6 +3395,12 @@ func (c *Config) Validate() error {
 	}
 	if _, _, err := c.Gateway.DeepseekFileQuota(); err != nil {
 		return err
+	}
+	if err := c.Gateway.NetworkTools.Validate(); err != nil {
+		return err
+	}
+	if c.Gateway.NetworkTools.Enabled && c.RunMode == RunModeSimple {
+		return fmt.Errorf("gateway.network_tools requires standard run mode for group-isolated scheduling")
 	}
 	if _, err := upstreamroute.New(c.Gateway.UpstreamRouting); err != nil {
 		return fmt.Errorf("gateway.upstream_routing: %w", err)

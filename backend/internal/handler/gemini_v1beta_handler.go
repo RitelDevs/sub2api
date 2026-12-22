@@ -18,6 +18,7 @@ import (
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/networkchat"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -755,21 +756,18 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		if fs.SwitchCount > 0 {
 			requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 		}
-		sessionGroupID := derefGroupID(apiKey.GroupID)
-		if account.Platform == service.PlatformAntigravity && account.Type != service.AccountTypeAPIKey {
-			result, err = h.antigravityGatewayService.ForwardGemini(
-				requestCtx,
-				c,
-				account,
-				modelName,
-				action,
-				stream,
-				body,
-				hasBoundSession,
-				service.WithForwardGeminiSession(sessionGroupID, sessionKey),
-			)
+		forward := func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
+			if account.Platform == service.PlatformAntigravity && account.Type != service.AccountTypeAPIKey {
+				return h.antigravityGatewayService.ForwardGemini(ctx, turn, account, modelName, action, stream, payload, hasBoundSession,
+					service.WithForwardGeminiSession(derefGroupID(apiKey.GroupID), sessionKey))
+			}
+			return h.geminiCompatService.ForwardNative(ctx, turn, account, modelName, action, stream, payload)
+		}
+		if action == gemini.ActionGenerateContent || action == gemini.ActionStreamGenerateContent {
+			attempt := h.networkChatAttempt(apiKey, subscription, account, channelMapping, reqModel, networkchat.Gemini, stream)
+			result, err = forwardNetworkChat(attempt, requestCtx, c, body, forward)
 		} else {
-			result, err = h.geminiCompatService.ForwardNative(requestCtx, c, account, modelName, action, stream, body)
+			result, err = forward(requestCtx, c, body)
 		}
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()

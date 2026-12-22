@@ -53,6 +53,10 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/x_search":                 {"gateway_web_search.go"},
 		"/tools/search":             {"deepseek_tools.go", "openai_alpha_search.go"},
 		"/tools/fetch":              {"deepseek_tools.go", "openai_alpha_search.go"},
+		"/tools/find_in_page":       {"openai_alpha_search.go"},
+		"/tools/image_search":       {"openai_alpha_search.go"},
+		"/tools/weather":            {"openai_alpha_search.go"},
+		"/tools/finance":            {"openai_alpha_search.go"},
 		"/tools/tts":                {"deepseek_tools.go"},
 	}
 	excluded := map[string]string{

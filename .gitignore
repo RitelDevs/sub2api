@@ -135,6 +135,7 @@ deploy/docker-compose.override.yml
 vite.config.js
 user-traffic-pending/
 docs/*
+!docs/NETWORK_TOOLS.md
 !docs/ccs-import-settings.md
 !docs/gelv-miniapp-payments.md
 !docs/backup-integrity.md

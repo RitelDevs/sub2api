@@ -12,17 +12,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/testutil"
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
 func TestDeepseekToolsPublicDispatch(t *testing.T) {
 	for _, op := range []struct {
 		name, request, response string
-		handle                  func(*OpenAIGatewayHandler, *gin.Context)
 	}{
-		{"search", `{"query":"example"}`, `{"results":[{"title":"found"}]}`, (*OpenAIGatewayHandler).DeepseekSearchOrBridge},
-		{"fetch", `{"url":"https://example.com"}`, `{"content":"found"}`, (*OpenAIGatewayHandler).DeepseekFetchOrBridge},
+		{"search", `{"query":"example"}`, `{"results":[{"title":"found"}]}`},
+		{"fetch", `{"url":"https://example.com"}`, `{"content":"found"}`},
 	} {
 		for _, tc := range []struct {
 			name, platform string
@@ -43,7 +41,7 @@ func TestDeepseekToolsPublicDispatch(t *testing.T) {
 				c, w := fileOwnerTestContext(http.MethodPost, "/v1/tools/"+op.name, op.request, tc.platform, "", 7)
 				key, _ := middleware.GetAPIKeyFromContext(c)
 				key.Group.RateMultiplier = 1
-				op.handle(h, c)
+				h.NetworkTool(c, op.name)
 				if tc.bridgeSelected {
 					// An unconfigured bridge must never fall through to the healthy native account.
 					require.Equal(t, http.StatusServiceUnavailable, w.Code)

@@ -424,17 +424,10 @@ const DeepseekToolsGroupKind = "deepseek_tools"
 
 func IsDeepseekToolsRoute(route string) bool {
 	switch route {
-	case "/v1/tools/search", "/v1/tools/fetch", "/v1/tools/ocr", "/v1/tools/asr", "/v1/tools/tts", "/v1/files", "/v1/files/:file_id", "/v1/files/:file_id/content":
+	case "/v1/tools/ocr", "/v1/tools/asr", "/v1/tools/tts", "/v1/files", "/v1/files/:file_id", "/v1/files/:file_id/content":
 		return true
 	}
-	return false
-}
-
-type deepseekSearchBridgeKey struct{}
-
-// WithDeepseekSearchBridge marks the search/fetch routes for a configured Alpha bridge.
-func WithDeepseekSearchBridge(ctx context.Context, requireContent bool) context.Context {
-	return context.WithValue(ctx, deepseekSearchBridgeKey{}, requireContent)
+	return NetworkToolOperation(route) != ""
 }
 
 type deepseekGroupFileKey struct{}

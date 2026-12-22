@@ -143,6 +143,22 @@ func TestStructuredResultsAndRefOnlyMerge(t *testing.T) {
 	}
 }
 
+func TestSharedRefDoesNotJoinDifferentPages(t *testing.T) {
+	for _, other := range []string{"https://example.org/other", "https://example.com/page?q=a/"} {
+		request := mustRequest(t, "fetch", `{"url":"https://example.com/page?q=a"}`)
+		rows := []any{map[string]string{"url": request.URL, "ref_id": "turn0view0", "title": "Requested"}}
+		raw := alphaJSON(t, "Other ("+other+")\n【turn0view0】\nL0: unrelated body", rows)
+		if body, usable, err := AdaptResponseFrom(raw, request, BackendNativeAlpha); err == nil || usable || body != nil {
+			t.Errorf("fetched unrelated body from %s: %s", other, body)
+		}
+		search := mustRequest(t, "search", `{"query":"test","need_content":true}`)
+		got, usable := readSearch(t, raw, search)
+		if !usable || len(got.Results) != 2 || got.Results[0].Content != "" || got.Results[1].URL != other || got.Results[1].Content != "unrelated body" {
+			t.Errorf("shared ref mixed sources: %+v", got)
+		}
+	}
+}
+
 func TestPATCitationsNeverBecomePageBody(t *testing.T) {
 	r := mustRequest(t, "search", `{"query":"x","need_content":true}`)
 	rows := []any{map[string]any{"type": "text_result", "ref_id": "turn0search0", "url": "https://example.com/page", "title": "Citation", "content": "MODEL_ANSWER_COPIED_TO_CONTENT"}}

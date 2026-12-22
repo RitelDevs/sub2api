@@ -156,7 +156,12 @@ func reserveInflightBalance(
 		}
 	}
 	c.Request = c.Request.WithContext(ctx)
-	return done, nil
+	return func() {
+		done()
+		if value, ok := c.Get(networkContinuationReservation); ok {
+			value.(*service.InflightReservation).HandlerDone()
+		}
+	}, nil
 }
 
 func personalSubscriptionOnly(key *service.APIKey, sub *service.UserSubscription) bool {

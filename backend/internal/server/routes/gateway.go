@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
@@ -64,13 +65,11 @@ func RegisterGatewayRoutes(
 	textBodyRoutes := map[string]bool{
 		"/v1/systemone":                   true,
 		"/v1/alpha/search":                true,
-		"/v1/tools/search":                true,
-		"/v1/tools/fetch":                 true,
 		"/v1/embeddings":                  true,
 		"/backend-api/codex/alpha/search": true,
 	}
 	groupBodyLimit := func(c *gin.Context) {
-		if textBodyRoutes[c.FullPath()] {
+		if textBodyRoutes[c.FullPath()] || service.NetworkToolOperation(c.FullPath()) != "" {
 			textBodyLimit(c)
 			return
 		}
@@ -480,8 +479,39 @@ func RegisterGatewayRoutes(
 				handler(c)
 			}
 		}
-		gateway.POST("/tools/search", deepseekToolsGate(h.OpenAIGateway.DeepseekSearchOrBridge))
-		gateway.POST("/tools/fetch", deepseekToolsGate(h.OpenAIGateway.DeepseekFetchOrBridge))
+		networkTool := func(c *gin.Context) {
+			h.OpenAIGateway.NetworkTool(c, service.NetworkToolOperation(c.FullPath()))
+		}
+		if cfg.Gateway.NetworkTools.Enabled {
+			legacy := deepseekToolsGate(networkTool)
+			shared := func(c *gin.Context) {
+				key, ok := middleware.GetAPIKeyFromContext(c)
+				if ok && key != nil && !cfg.Gateway.NetworkTools.EnabledForKey(key.ID) {
+					switch service.NetworkToolOperation(c.FullPath()) {
+					case "search", "fetch":
+						legacy(c)
+					default:
+						c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "Network tool not available"}})
+					}
+					return
+				}
+				if !ok || key == nil || key.GroupID == nil || *key.GroupID <= 0 || key.Group == nil || key.Group.ID != *key.GroupID || !key.Group.IsActive() || !domain.IsGroupPlatform(key.Group.Platform) {
+					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
+					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"type": "permission_error", "message": "Network tools require an authorized group"}})
+					return
+				}
+				networkTool(c)
+			}
+			gateway.POST("/tools/search", shared)
+			gateway.POST("/tools/fetch", shared)
+			gateway.POST("/tools/find_in_page", shared)
+			gateway.POST("/tools/image_search", shared)
+			gateway.POST("/tools/weather", shared)
+			gateway.POST("/tools/finance", shared)
+		} else {
+			gateway.POST("/tools/search", deepseekToolsGate(networkTool))
+			gateway.POST("/tools/fetch", deepseekToolsGate(networkTool))
+		}
 		gateway.POST("/tools/ocr", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "ocr") }))
 		gateway.POST("/tools/asr", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "asr") }))
 		gateway.POST("/tools/tts", deepseekToolsGate(func(c *gin.Context) { h.OpenAIGateway.DeepseekTools(c, "tts") }))
@@ -518,7 +548,7 @@ func RegisterGatewayRoutes(
 				return
 			}
 			chat := handler.SelectGeminiChatCompletionsHandler(getGroupPlatform(c), h.OpenAIGateway, h.Gateway)
-			handler.ServeGeminiViaChatCompletions(c, chat, int(service.SSEFrameLimit(cfg.Gateway.MaxLineSize)))
+			h.Gateway.ServeGeminiViaChatCompletions(c, chat, int(service.SSEFrameLimit(cfg.Gateway.MaxLineSize)))
 		})
 		// 显式上下文缓存：网关自管资源 ID 与账号绑定，list/get 只读本地记录。
 		gemini.POST("/cachedContents", h.Gateway.GeminiCachedContentsCreate)

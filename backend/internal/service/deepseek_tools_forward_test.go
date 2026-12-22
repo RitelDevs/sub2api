@@ -207,6 +207,10 @@ type deepSeekToolsForwardGroupRepo struct {
 	group *Group
 }
 
+type networkToolChannels struct{ ChannelRepository }
+
+func (networkToolChannels) ListAll(context.Context) ([]Channel, error) { return nil, nil }
+
 func (r *deepSeekToolsForwardGroupRepo) GetByIDLite(_ context.Context, id int64) (*Group, error) {
 	if r.group == nil || r.group.ID != id {
 		return nil, errors.New("fixture group not found")
@@ -222,9 +226,9 @@ func TestDeepSeekToolsSchedulingRejectsSimpleModeWithValidPool(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			svc := &OpenAIGatewayService{
 				cfg:            &config.Config{RunMode: mode},
-				channelService: &ChannelService{groupRepo: &deepSeekToolsForwardGroupRepo{group: pool}},
+				channelService: &ChannelService{repo: networkToolChannels{}, groupRepo: &deepSeekToolsForwardGroupRepo{group: pool}},
 			}
-			selected, err := svc.DeepSeekToolsSchedulingContext(ctx, 12)
+			selected, err := svc.NetworkToolSchedulingContext(ctx, 12, "gpt-6.3-astra")
 			if mode == config.RunModeSimple {
 				require.Error(t, err, "Simple mode must not expand a configured pool into all OpenAI accounts")
 				require.Nil(t, selected)

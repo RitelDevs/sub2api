@@ -9,6 +9,39 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 )
 
+func NetworkToolOperation(path string) string {
+	switch path {
+	case "/v1/tools/search", "/v1/tools/fetch", "/v1/tools/find_in_page", "/v1/tools/image_search", "/v1/tools/weather", "/v1/tools/finance":
+		return strings.TrimPrefix(path, "/v1/tools/")
+	}
+	return ""
+}
+
+func HasNativeNetworkTool(platform, operation string) bool {
+	return (platform == PlatformDeepseek || platform == PlatformComposite) && (operation == "search" || operation == "fetch")
+}
+
+type networkToolProbeKey struct{}
+
+type nativeNetworkFetchKey struct{}
+
+func WithNativeNetworkOperation(ctx context.Context, operation string) context.Context {
+	if operation == "fetch" {
+		return context.WithValue(ctx, nativeNetworkFetchKey{}, true)
+	}
+	return ctx
+}
+
+type networkToolProbe struct {
+	keyID          int64
+	operation      string
+	requireContent bool
+}
+
+func WithNetworkToolProbe(ctx context.Context, keyID int64, operation string, requireContent bool) context.Context {
+	return context.WithValue(ctx, networkToolProbeKey{}, networkToolProbe{keyID, operation, requireContent || operation != "search"})
+}
+
 // ProbeAPIKeyGroup checks scheduler eligibility without reserving slots,
 // registering sessions, setting account errors, or binding sticky accounts.
 func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, model, kind string) (APIKeyGroupAvailability, error) {
@@ -20,11 +53,12 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	if group == nil {
 		return APIKeyGroupAvailability{}, nil
 	}
-	schedulingGroup := group
 	capability := OpenAIEndpointCapabilityDeepseekTools
-	requireContent, bridgeRoute := ctx.Value(deepseekSearchBridgeKey{}).(bool)
 	var fileOwner int64
 	if kind == DeepseekToolsGroupKind {
+		if probe, ok := ctx.Value(networkToolProbeKey{}).(networkToolProbe); ok {
+			return s.probeNetworkTool(ctx, group, probe)
+		}
 		probe, _ := ctx.Value(openAIFileProbe{}).(bool)
 		if probe && group.Platform == PlatformOpenAI {
 			platform = PlatformOpenAI
@@ -32,24 +66,6 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 			ctx = WithOpenAIFileScope(ctx)
 		} else if group.Platform != PlatformDeepseek && group.Platform != PlatformComposite {
 			return APIKeyGroupAvailability{}, nil
-		}
-		if bridgeRoute && group.Platform == PlatformDeepseek && s.cfg != nil && s.cfg.Gateway.DeepSeekTools.Enabled {
-			bridge := s.cfg.Gateway.DeepSeekTools
-			if s.cfg.RunMode == config.RunModeSimple || bridge.SearchGroupID <= 0 || strings.TrimSpace(bridge.SearchModel) == "" || s.groupRepo == nil {
-				return APIKeyGroupAvailability{}, nil
-			}
-			pool, err := s.groupRepo.GetByIDLite(ctx, bridge.SearchGroupID)
-			if err != nil {
-				return APIKeyGroupAvailability{}, err
-			}
-			if pool == nil || pool.Platform != PlatformOpenAI || pool.Status != StatusActive {
-				return APIKeyGroupAvailability{}, nil
-			}
-			schedulingGroup, platform, model, capability = pool, PlatformOpenAI, bridge.SearchModel, OpenAIEndpointCapabilityAlphaSearch
-			mapping := s.ResolveChannelMapping(ctx, pool.ID, model)
-			if mapping.Mapped {
-				ctx = WithOpenAIAlphaSearchForwardModel(ctx, mapping.MappedModel)
-			}
 		}
 		if fileID, ok := ctx.Value(deepseekGroupFileKey{}).(string); ok {
 			userID, _ := ctx.Value(ctxkey.UserID).(int64)
@@ -84,9 +100,60 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		ctx, _ = WithGatewayTokenRequestPricing(ctx)
 		ctx = s.withGatewayProfitControlGate(ctx, &group.ID)
 	}
-	if s.checkChannelPricingRestriction(ctx, &schedulingGroup.ID, model) {
+	if s.checkChannelPricingRestriction(ctx, &group.ID, model) {
 		return APIKeyGroupAvailability{}, nil
 	}
+	return s.probeGroupCapacity(ctx, group, platform, forced, model, kind, capability, false, fileOwner)
+}
+
+func networkToolPoolAllowed(pool *Group, poolID int64, model string) bool {
+	return poolID > 0 && pool != nil && pool.ID == poolID && pool.Platform == PlatformOpenAI && pool.IsActive() &&
+		(!pool.ModelAllowlistEnabled() || pool.ModelAllowlist.Allows(model))
+}
+
+func (s *GatewayService) probeNetworkTool(ctx context.Context, caller *Group, probe networkToolProbe) (APIKeyGroupAvailability, error) {
+	if s.cfg == nil || caller.ID <= 0 || !caller.IsActive() || NetworkToolOperation("/v1/tools/"+probe.operation) == "" {
+		return APIKeyGroupAvailability{}, nil
+	}
+	legacyOperation := probe.operation == "search" || probe.operation == "fetch"
+	shared := s.cfg.Gateway.NetworkTools.EnabledForKey(probe.keyID)
+	if !shared && !legacyOperation {
+		return APIKeyGroupAvailability{}, nil
+	}
+	if shared && HasNativeNetworkTool(caller.Platform, probe.operation) {
+		native, err := s.probeGroupCapacity(WithNativeNetworkOperation(ctx, probe.operation), caller, PlatformDeepseek, true, "", DeepseekToolsGroupKind, OpenAIEndpointCapabilityDeepseekTools, false, 0)
+		if err != nil || native.Available {
+			return native, err
+		}
+	}
+	if s.cfg.RunMode == config.RunModeSimple || s.groupRepo == nil {
+		return APIKeyGroupAvailability{}, nil
+	}
+	pools, model := s.cfg.Gateway.NetworkToolPools(caller.Platform, probe.keyID)
+	for _, poolID := range pools {
+		if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted && poolID != primary {
+			return APIKeyGroupAvailability{}, nil
+		}
+		pool, err := s.groupRepo.GetByIDLite(ctx, poolID)
+		if err != nil {
+			return APIKeyGroupAvailability{}, err
+		}
+		if !networkToolPoolAllowed(pool, poolID, model) || s.checkChannelPricingRestriction(ctx, &poolID, model) {
+			return APIKeyGroupAvailability{}, nil
+		}
+		poolCtx := ctx
+		if mapping := s.ResolveChannelMapping(ctx, pool.ID, model); mapping.Mapped {
+			poolCtx = WithOpenAIAlphaSearchForwardModel(ctx, mapping.MappedModel)
+		}
+		available, err := s.probeGroupCapacity(poolCtx, pool, PlatformOpenAI, true, model, DeepseekToolsGroupKind, OpenAIEndpointCapabilityAlphaSearch, probe.requireContent, 0)
+		if err != nil || available.Available {
+			return available, err
+		}
+	}
+	return APIKeyGroupAvailability{}, nil
+}
+
+func (s *GatewayService) probeGroupCapacity(ctx context.Context, schedulingGroup *Group, platform string, forced bool, model, kind string, capability OpenAIEndpointCapability, requireContent bool, fileOwner int64) (APIKeyGroupAvailability, error) {
 	accounts, _, err := s.listSchedulableAccounts(ctx, &schedulingGroup.ID, platform, forced)
 	if err != nil {
 		return APIKeyGroupAvailability{}, err

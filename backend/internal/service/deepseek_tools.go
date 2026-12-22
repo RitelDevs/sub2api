@@ -173,7 +173,7 @@ func (s *OpenAIGatewayService) RefreshDeepseekToolsAccount(ctx context.Context, 
 	if IsOpenAIFileScope(ctx) {
 		capability = OpenAIEndpointCapabilityFiles
 	}
-	if !fresh.IsSchedulable() || !fresh.SupportsOpenAIEndpointCapability(capability) ||
+	if !fresh.IsSchedulable() || !fresh.supportsOpenAIEndpointCapabilityForRequest(ctx, capability) ||
 		(s.openAIGroupRequiresPrivacySet(ctx, groupID) && !fresh.IsPrivacySet()) {
 		return nil, denyOpenAITurn("account_unavailable")
 	}
@@ -290,6 +290,7 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 		// storage. Keep the hold and refuse failover until it is reconciled.
 		retainReservation = true
 	}
+	guardOutcome := s.cfg != nil && (endpoint == "search" || endpoint == "fetch") && s.cfg.Gateway.NetworkTools.EnabledForKey(getAPIKeyIDFromContext(c))
 	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 	if err != nil {
 		if endpoint == "files_create" {
@@ -298,11 +299,17 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 		if upstreamCtx.Err() != nil {
 			return nil, upstreamCtx.Err()
 		}
+		if guardOutcome {
+			return nil, deepseekNetworkOutcomeUnknown(c, account, 0, "")
+		}
 		// 网络层错误统一走既有 transport error 通道，供 handler 按需 failover。
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	originalBody := resp.Body
 	defer func() { _ = originalBody.Close() }()
+	if guardOutcome && (resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusRequestTimeout) {
+		return nil, deepseekNetworkOutcomeUnknown(c, account, resp.StatusCode, resp.Header.Get("X-Request-Id"))
+	}
 
 	if resp.StatusCode == http.StatusNotFound && endpoint == "files_delete" {
 		// A previous delete may have succeeded upstream before local cleanup failed.
@@ -376,6 +383,9 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 
 	data, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, nil)
 	if err != nil {
+		if guardOutcome {
+			return nil, deepseekNetworkOutcomeUnknown(c, account, resp.StatusCode, resp.Header.Get("X-Request-Id"))
+		}
 		message := "Failed to read upstream response"
 		if errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
 			message = "Upstream response too large"
@@ -435,6 +445,17 @@ func deleteDeepseekFileRecord(ctx context.Context, store DeepseekFileStore, user
 		}
 	}
 	return err
+}
+
+func deepseekNetworkOutcomeUnknown(c *gin.Context, account *Account, status int, requestID string) error {
+	const message = "Network tool outcome is unknown; request was not retried"
+	setOpsUpstreamError(c, status, message, "")
+	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		ProxyID: opsUpstreamProxyID(account), ProxyName: opsUpstreamProxyName(account),
+		Platform: account.Platform, AccountID: account.ID, AccountName: account.Name,
+		UpstreamStatusCode: status, UpstreamRequestID: requestID, Kind: "request_error", Message: message,
+	})
+	return infraerrors.New(http.StatusBadGateway, "network_tool_outcome_unknown", message)
 }
 
 func (s *OpenAIGatewayService) deepseekToolsUpstreamError(ctx context.Context, c *gin.Context, account *Account, resp *http.Response, endpoint string) error {

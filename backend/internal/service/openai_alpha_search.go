@@ -91,6 +91,7 @@ func (s *OpenAIGatewayService) ForwardAlphaSearch(ctx context.Context, c *gin.Co
 	if err != nil {
 		return nil, err
 	}
+	SetActualOpenAIUpstreamEndpoint(c, "/v1/alpha/search")
 
 	upstreamStart := time.Now()
 	resp, err := s.doOpenAIUpstream(req, proxyURL, account)
@@ -112,6 +113,9 @@ func (s *OpenAIGatewayService) ForwardAlphaSearch(ctx context.Context, c *gin.Co
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		upstreamMessage := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody)))
+		if handled, failure := adaptedAlphaEndpointError(ctx, c, resp, body, respBody, upstreamMessage); handled {
+			return nil, failure
+		}
 		if failure := s.auxiliaryWalletRejection(ctx, c, account, resp, respBody, upstreamMessage, upstreamModel); failure != nil {
 			return nil, failure
 		}
@@ -250,6 +254,9 @@ func (s *OpenAIGatewayService) forwardAlphaSearchViaResponsesWebSearch(
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		upstreamMessage := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody)))
+		if handled, failure := adaptedAlphaEndpointError(ctx, c, resp, alphaBody, respBody, upstreamMessage); handled {
+			return nil, failure
+		}
 		if s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMessage, respBody) {
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 			// 仍按 alpha/search 工具请求处理：PAT 的工具链路失败不能直接永久置错。
@@ -444,7 +451,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 	if err != nil {
 		return nil, fmt.Errorf("parse alpha search URL: %w", err)
 	}
-	if c != nil && c.Request != nil && c.Request.URL != nil {
+	if !hasAlphaSearchResponseTransform(ctx) && c != nil && c.Request != nil && c.Request.URL != nil {
 		query := parsedURL.Query()
 		for key, values := range c.Request.URL.Query() {
 			for _, value := range values {
@@ -619,6 +626,49 @@ var openAIAlphaSearchUnsupportedMessage = regexp.MustCompile(
 		alphaSearchEndpointPathPattern + `(?:$|[\s(,!?]|\.(?:\s|$))|` +
 		`^(?:(?:the |this )?(?:requested )?(?:endpoint|route|path|post)[\s:]+)?` + alphaSearchEndpointPathPattern +
 		`(?: endpoint)?[\s:]+(?:is )?(?:not supported|unsupported|not implemented)(?:$|[.,(!]|\s+\(|\s+(?:by|on|for)\b)`)
+
+func adaptedAlphaEndpointError(ctx context.Context, c *gin.Context, resp *http.Response, request, body []byte, message string) (bool, error) {
+	if !hasAlphaSearchResponseTransform(ctx) {
+		return false, nil
+	}
+	status := resp.StatusCode
+	if isOpenAIAlphaSearchRequestScopedError(message, body) || isOpenAIUpstreamSessionBlocked(body) || isOpenAIRequestScopedCapacityResponse(status, resp.Header, body, message) {
+		return writeAdaptedAlphaSearchError(ctx, c, status), nil
+	}
+	switch status {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed:
+		if !networkEndpointMissing(status, request, body, message) {
+			return writeAdaptedAlphaSearchError(ctx, c, status), nil
+		}
+		return true, &UpstreamFailoverError{StatusCode: status, ResponseBody: body, ResponseHeaders: resp.Header, Reason: OpenAIAlphaSearchRejectedReason}
+	default:
+		return false, nil
+	}
+}
+
+func networkEndpointMissing(status int, request, body []byte, message string) bool {
+	if gjson.GetBytes(body, "error.param").String() != "" || gjson.GetBytes(body, "param").String() != "" || strings.Contains(message, "://") {
+		return false
+	}
+	code := strings.ToLower(strings.TrimSpace(firstNonEmpty(extractUpstreamErrorCode(body), gjson.GetBytes(body, "code").String())))
+	switch code {
+	case "unsupported_endpoint", "endpoint_not_found", "route_not_found":
+		return true
+	case "":
+	default:
+		return false
+	}
+	if message == "" && !gjson.ValidBytes(body) {
+		message = strings.TrimSpace(string(body))
+	}
+	if openAIAlphaSearchUnsupportedMessage.MatchString(message) {
+		return true
+	}
+	if status == http.StatusBadRequest || gjson.GetBytes(request, "commands.open").Exists() || gjson.GetBytes(request, "commands.find").Exists() {
+		return false
+	}
+	return strings.EqualFold(message, http.StatusText(status)) || (status == http.StatusNotFound && strings.EqualFold(message, "404 page not found"))
+}
 
 func isOpenAIAlphaSearchEndpointUnsupported(account *Account, statusCode int, upstreamMessage string) bool {
 	if account == nil || account.Type != AccountTypeAPIKey {

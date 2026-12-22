@@ -18,16 +18,18 @@ func TestDeepSeekToolsFetchExcludesPATBeforeForward(t *testing.T) {
 	pat := &service.Account{ID: 43, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
 		Credentials: map[string]any{"access_token": "at-fixture-only", "auth_mode": service.OpenAIAuthModePersonalAccessToken, "chatgpt_account_id": "fixture-account"}}
 	require.True(t, pat.IsOpenAIPersonalAccessToken(), "the rejected fixture must exercise PAT detection")
-	fetch := &deepSeekToolsBridge{request: &deepseektools.Request{Operation: "fetch"}, groupID: 12}
-	search := &deepSeekToolsBridge{request: &deepseektools.Request{Operation: "search"}, groupID: 12}
-	require.False(t, deepSeekToolsAccountAllowed(fetch, pat))
-	require.False(t, deepSeekToolsAccountAllowed(fetch, nil))
-	require.True(t, deepSeekToolsAccountAllowed(fetch, native))
-	require.True(t, deepSeekToolsAccountAllowed(search, pat), "search may still use PAT citation results")
+	for _, operation := range []string{"fetch", "image_search", "weather", "finance", "find_in_page"} {
+		tool := &networkToolBridge{request: &deepseektools.Request{Operation: operation}}
+		require.False(t, tool.allows(pat))
+		require.False(t, tool.allows(nil))
+		require.True(t, tool.allows(native))
+	}
+	search := &networkToolBridge{request: &deepseektools.Request{Operation: "search"}}
+	require.True(t, search.allows(pat), "search may still use PAT citation results")
 	search.request.NeedContent = true
-	require.False(t, deepSeekToolsAccountAllowed(search, pat), "requested page content requires a native-capable backend")
-	require.True(t, deepSeekToolsAccountAllowed(search, native))
-	require.True(t, deepSeekToolsAccountAllowed(nil, pat), "ordinary alpha retains PAT fallback")
+	require.False(t, search.allows(pat), "requested page content requires a native-capable backend")
+	require.True(t, search.allows(native))
+	require.True(t, (*networkToolBridge)(nil).allows(pat), "ordinary alpha retains PAT fallback")
 }
 
 func TestDeepSeekToolsFailoverExhaustedDoesNotExposeUpstreamBody(t *testing.T) {
@@ -37,7 +39,7 @@ func TestDeepSeekToolsFailoverExhaustedDoesNotExposeUpstreamBody(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/tools/search", nil)
 	failure := &service.UpstreamFailoverError{StatusCode: http.StatusServiceUnavailable,
 		ResponseBody: []byte(`{"error":{"message":"FIXTURE_PRIVATE_ERROR"},"encrypted_output":"FIXTURE_CIPHERTEXT"}`)}
-	bridge := &deepSeekToolsBridge{request: &deepseektools.Request{Operation: "search"}, groupID: 12}
+	bridge := &networkToolBridge{request: &deepseektools.Request{Operation: "search"}, pools: []int64{12}}
 	h := &OpenAIGatewayHandler{}
 	h.handleAlphaSearchFailoverExhausted(c, failure, false, bridge)
 	require.Equal(t, http.StatusBadGateway, rec.Code)

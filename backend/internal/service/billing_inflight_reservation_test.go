@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	gocache "github.com/patrickmn/go-cache"
 	"github.com/stretchr/testify/require"
 )
@@ -149,6 +150,50 @@ func TestInflightEstimate_UnpricedIsReportedAndNonMeteredIsNot(t *testing.T) {
 	est, priced = svc.EstimateInflightReservation(context.Background(), apiKey, InflightEstimateRequest{})
 	require.True(t, priced, "non-metered requests (e.g. media status lookups) are not 'unpriced'")
 	require.Zero(t, est)
+}
+
+func TestInflightEstimate_StandaloneWebSearch(t *testing.T) {
+	pricingAt := time.Date(2026, 12, 21, 12, 0, 0, 0, timezone.Location())
+	ctx := context.WithValue(t.Context(), openAIPricingAtCtxKey{}, pricingAt)
+	perCall, perThousand := 0.024, 1000.0
+	group := &Group{ID: 21, Platform: PlatformGemini, RateMultiplier: 0.75,
+		SubscriptionType: SubscriptionTypeSubscription, PeakRateEnabled: true,
+		PeakStart: "10:00", PeakEnd: "13:00", PeakRateMultiplier: 3,
+		WebSearchPricePerCall: &perCall, SearchPricePer1k: &perThousand}
+	key := &APIKey{UserID: 7, User: &User{ID: 7}, GroupID: &group.ID, Group: group}
+	require.Equal(t, 3.0, group.PeakMultiplierAt(inflightPricingAt(ctx)))
+	service := &OpenAIGatewayService{billingService: NewBillingService(&config.Config{}, nil)}
+	request := InflightEstimateRequest{Model: "gpt-6.3-astra", BodyBytes: 4096, MaxTokens: 8192, SearchCalls: 1, StandaloneWebSearch: true}
+	check := func(want float64) {
+		t.Helper()
+		estimate, priced := service.EstimateInflightReservation(ctx, key, request)
+		require.True(t, priced)
+		require.InDelta(t, want, estimate, 1e-12)
+	}
+	check(0.024 * 0.75)
+	group.WebSearchPricePerCall = nil
+	check(0.01 * 0.75)
+	perCall = 0
+	group.WebSearchPricePerCall = &perCall
+	check(0)
+	perCall = 0.024
+	key.AgentPricing = &AgentBillingSnapshot{GroupID: group.ID, CustomerRateMultiplier: 0.4, SellMultiplier: 1.5}
+	check(0.024 * 0.4 * 1.5)
+	key.AgentPricing = nil
+	overflowRate := 0.3
+	key.SubscriptionOverflow = &SubscriptionOverflowEvidence{UserID: key.UserID, TargetGroupID: group.ID, BaseRateMultiplier: &overflowRate}
+	check(0.024 * 0.3)
+	key.SubscriptionOverflow = nil
+	deps := service.inflightEstimateDeps()
+	deps.userGroupRate = func(_ context.Context, userID, groupID int64, fallback float64) float64 {
+		require.Equal(t, key.UserID, userID)
+		require.Equal(t, group.ID, groupID)
+		require.Equal(t, 0.75, fallback)
+		return 0.2
+	}
+	estimate, priced := deps.estimate(ctx, key, request)
+	require.True(t, priced)
+	require.InDelta(t, 0.024*0.2, estimate, 1e-12)
 }
 
 func TestInflightEstimate_MediaKinds(t *testing.T) {

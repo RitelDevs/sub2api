@@ -327,7 +327,7 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 		}
 
 		// Not breached: resolve active event if present.
-		if activeEvent != nil {
+		if !breachedNow && activeEvent != nil {
 			resolvedAt := now
 			if err := s.opsRepo.UpdateAlertEventStatus(ctx, activeEvent.ID, OpsAlertStatusResolved, &resolvedAt); err != nil {
 				logger.LegacyPrintf("service.ops_alert_evaluator", "[OpsAlertEvaluator] resolve event failed (event=%d): %v", activeEvent.ID, err)
@@ -672,7 +672,20 @@ func (s *OpsAlertEvaluatorService) computeRuleMetric(
 		return 0, false
 	}
 
-	switch strings.TrimSpace(rule.MetricType) {
+	switch metric := strings.TrimSpace(rule.MetricType); metric {
+	case "p95_latency_ms", "p99_latency_ms":
+		duration := overview.Duration
+		if duration.PercentileMethod != "raw_exact" || duration.SampleCount == nil || *duration.SampleCount <= 0 {
+			return 0, false
+		}
+		value := duration.P95
+		if metric == "p99_latency_ms" {
+			value = duration.P99
+		}
+		if value == nil || *value < 0 {
+			return 0, false
+		}
+		return float64(*value), true
 	case "success_rate":
 		if overview.RequestCountSLA <= 0 {
 			return 0, false

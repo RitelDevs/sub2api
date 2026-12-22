@@ -951,6 +951,78 @@ func TestForwardAlphaSearchAPIKeyRequestScopedPassesThrough(t *testing.T) {
 	}
 }
 
+func TestNetworkToolAlphaEndpointRejection(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+		retry  bool
+	}{
+		{"route_missing", 404, `{"detail":"Not Found"}`, true},
+		{"explicit_route_missing", 404, `{"error":{"code":"endpoint_not_found"}}`, true},
+		{"method_missing", 405, `{"detail":"Method Not Allowed"}`, true},
+		{"unsupported_route", 400, `{"error":{"code":"unsupported_endpoint","message":"endpoint unsupported"}}`, true},
+		{"unsupported_argument", 400, `{"error":{"code":"invalid_request_error","param":"query","message":"Unsupported parameter"}}`, false},
+		{"unrecognized_bad_request", 400, `{"error":{"message":"bad search query"}}`, false},
+		{"target_404", 404, `{"error":{"message":"https://example.org/page not found"}}`, false},
+		{"resource_not_found", 404, `{"error":{"code":"resource_not_found","message":"Not Found"}}`, false},
+		{"parameter_not_found", 404, `{"error":{"param":"url","message":"Not Found"}}`, false},
+		{"blocked", 404, `{"error":{"code":"cyber_policy","message":"channel does not support /v1/alpha/search"}}`, false},
+		{"session_blocked", 405, `{"error":{"code":"session_blocked_by_cyber_policy","message":"Method Not Allowed"}}`, false},
+		{"context", 405, `{"error":{"code":"context_length_exceeded","message":"alpha/search is unsupported"}}`, false},
+	} {
+		for _, mode := range []string{"apikey", "oauth", "pat"} {
+			t.Run(test.name+"/"+mode, func(t *testing.T) {
+				svc, repo, account, ctx, recorder, request := newAlphaSearchAPIKeyErrorFixture(t, test.status, test.body)
+				if mode != "apikey" {
+					account.Type = AccountTypeOAuth
+					account.Credentials = map[string]any{"access_token": "fixture-token", "chatgpt_account_id": "fixture"}
+					if mode == "pat" {
+						account.Credentials["access_token"] = "at-fixture"
+						account.Credentials["auth_mode"] = OpenAIAuthModePersonalAccessToken
+					}
+				}
+				bridge := WithAlphaSearchResponseTransform(ctx.Request.Context(), func([]byte) ([]byte, bool, error) {
+					t.Fatal("error response must not be adapted as a result")
+					return nil, false, nil
+				})
+				result, err := svc.ForwardAlphaSearch(bridge, ctx, account, request)
+				require.Nil(t, result)
+				upstream := svc.httpUpstream.(*httpUpstreamRecorder)
+				require.Len(t, upstream.requests, 1)
+				if mode == "pat" {
+					require.Equal(t, chatgptCodexURL, upstream.lastReq.URL.String())
+				}
+				require.Equal(t, &alphaSearchAccountStateRepo{}, repo)
+				if test.retry {
+					var failure *UpstreamFailoverError
+					require.ErrorAs(t, err, &failure)
+					require.Equal(t, OpenAIAlphaSearchRejectedReason, failure.Reason)
+					require.False(t, ctx.Writer.Written())
+					return
+				}
+				require.NoError(t, err)
+				require.Equal(t, test.status, recorder.Code)
+				require.Equal(t, "Search backend request failed", gjson.Get(recorder.Body.String(), "error.message").String())
+			})
+		}
+	}
+}
+
+func TestNetworkToolPageNotFoundIsNotEndpointFailure(t *testing.T) {
+	for _, command := range []string{"open", "find"} {
+		for _, status := range []int{404, 405} {
+			svc, _, account, ctx, recorder, _ := newAlphaSearchAPIKeyErrorFixture(t, status, `{"detail":"`+http.StatusText(status)+`"}`)
+			request := []byte(`{"model":"gpt-6.3-astra","commands":{"` + command + `":[{"ref_id":"https://example.org/missing"}]}}`)
+			bridge := WithAlphaSearchResponseTransform(ctx.Request.Context(), func([]byte) ([]byte, bool, error) { return nil, false, nil })
+			result, err := svc.ForwardAlphaSearch(bridge, ctx, account, request)
+			require.NoError(t, err)
+			require.Nil(t, result)
+			require.Equal(t, status, recorder.Code)
+		}
+	}
+}
+
 func TestForwardAlphaSearchAPIKeyRequestScoped404And405KeepOriginalFailover(t *testing.T) {
 	for _, tc := range []struct {
 		status int

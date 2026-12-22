@@ -26,7 +26,7 @@ func applySecurityPenalty(c *gin.Context, keys *service.APIKeyService, key *serv
 	var body []byte
 	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch {
 		contentType := strings.ToLower(c.GetHeader("Content-Type"))
-		if contentType == "" || strings.Contains(contentType, "json") {
+		if contentType == "" || strings.Contains(contentType, "json") || networkToolOperation(c) != "" {
 			if service.IsDeepseekToolsRoute(c.FullPath()) {
 				// Header and user penalties apply now. Check a body-only session
 				// after admission, when the user/key slot owns the body.

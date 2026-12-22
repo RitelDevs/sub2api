@@ -8,6 +8,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/gemini"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/networkchat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -57,6 +58,18 @@ func SelectGeminiChatCompletionsHandler(platform string, openAI *OpenAIGatewayHa
 // ServeGeminiViaChatCompletions 把 /v1beta/models/{model}:{action} 转成 Chat
 // Completions 请求，复用对应网关的调度、计费和上游协议分流，再把响应写回 Gemini 格式。
 func ServeGeminiViaChatCompletions(c *gin.Context, chat gin.HandlerFunc, maxFrameBytes ...int) {
+	serveGeminiChat(c, chat, false, maxFrameBytes...)
+}
+
+func (h *GatewayHandler) ServeGeminiViaChatCompletions(c *gin.Context, chat gin.HandlerFunc, maxFrameBytes ...int) {
+	if c == nil {
+		return
+	}
+	key, ok := middleware.GetAPIKeyFromContext(c)
+	serveGeminiChat(c, chat, h != nil && h.cfg != nil && ok && key != nil && h.cfg.Gateway.NetworkTools.ChatEnabledForKey(key.ID), maxFrameBytes...)
+}
+
+func serveGeminiChat(c *gin.Context, chat gin.HandlerFunc, networkEnabled bool, maxFrameBytes ...int) {
 	if c == nil {
 		return
 	}
@@ -114,6 +127,9 @@ func ServeGeminiViaChatCompletions(c *gin.Context, chat gin.HandlerFunc, maxFram
 
 	stream := action == gemini.ActionStreamGenerateContent
 	chatBody, err := apicompat.GeminiGenerateContentToChatCompletions(modelName, body, stream)
+	if err == nil && networkEnabled {
+		chatBody, err = networkchat.BridgeGeminiTools(body, chatBody)
+	}
 	if err != nil {
 		googleError(c, http.StatusBadRequest, err.Error())
 		return

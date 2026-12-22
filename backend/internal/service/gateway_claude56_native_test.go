@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -82,4 +85,31 @@ func TestClaude56NativeSignedHistory(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClaude56NativeCompressedEntityMustMatchAdmission(t *testing.T) {
+	const model = "claude-opus-5-6"
+	body := []byte(`{"model":"claude-opus-5-6","output_config":{"effort":"max"},"messages":[]}`)
+	var compressed bytes.Buffer
+	encoder := gzip.NewWriter(&compressed)
+	_, err := encoder.Write(body)
+	require.NoError(t, err)
+	require.NoError(t, encoder.Close())
+	inbound := httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewReader(compressed.Bytes()))
+	inbound.Header.Set("Content-Encoding", "gzip")
+	_, _, err = pkghttputil.ReadJSONRequestBodyWithOriginal(inbound, 1<<20)
+	require.NoError(t, err)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = inbound
+	account := newAnthropicAPIKeyAccountForTest()
+	account.Extra = nil
+	account.Credentials["model_mapping"] = map[string]any{model: model}
+	cfg := &config.Config{}
+	svc := &GatewayService{cfg: cfg}
+	_, wire, err := svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(inbound.Context(), c, account, body, "synthetic-key")
+	require.NoError(t, err)
+	require.Equal(t, compressed.Bytes(), wire)
+	rewritten := bytes.Replace(body, []byte(`"max"`), []byte(`"low"`), 1)
+	_, _, err = svc.buildUpstreamRequestAnthropicAPIKeyPassthrough(inbound.Context(), c, account, rewritten, "synthetic-key")
+	require.ErrorContains(t, err, "rewritten request entity")
 }

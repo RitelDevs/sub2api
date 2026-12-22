@@ -205,3 +205,15 @@ func TestCompositePoolDetectionDefersToResolvedPin(t *testing.T) {
 	// pin 存在时按 pin 作为生效平台（single 语义）。
 	require.Equal(t, service.PlatformGemini, effectiveAPIKeyPlatform(c, apiKey))
 }
+
+func TestClaude56NativeAttemptConflicts(t *testing.T) {
+	for _, model := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+		same := service.ChannelMappingResult{Mapped: true, MappedModel: model}
+		other := service.ChannelMappingResult{Mapped: true, MappedModel: "claude-opus-5-5"}
+		require.False(t, claude56NativeAttemptConflicts(model, true, false, same))
+		require.True(t, claude56NativeAttemptConflicts(model, true, true, same))
+		require.True(t, claude56NativeAttemptConflicts(model, true, false, other))
+		require.True(t, claude56NativeAttemptConflicts("client-alias", false, false, same))
+		require.False(t, claude56NativeAttemptConflicts("claude-sonnet-5-5", true, true, other))
+	}
+}

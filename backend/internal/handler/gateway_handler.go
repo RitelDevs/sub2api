@@ -985,6 +985,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 			// 账号池选中 anthropic 账号：按单目标 anthropic 语义补齐分组推理强度策略（放在槽位获取前）。
+			poolReasoningPolicyRewrites := false
 			if isPoolRequest {
 				streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
 					h.handleStreamingAwareError(cc, status, code, message, streamStarted)
@@ -997,6 +998,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					return
 				}
 				if changed {
+					poolReasoningPolicyRewrites = true
 					if err := attemptParsedReq.ReplaceBody(cappedBody); err != nil {
 						releaseCompositePoolSelection(selection)
 						h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
@@ -1179,6 +1181,17 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				attemptChannelMapping = attemptPolicy.Mapping
 			}
 			billingChannelMapping := resolveBillingChannelMappingForAttempt(currentAPIKey, schedAPIKey, channelMapping, attemptChannelMapping)
+			if claude56NativeAttemptConflicts(reqModel, truePassthrough, poolReasoningPolicyRewrites, attemptChannelMapping) {
+				if queueRelease != nil {
+					queueRelease()
+				}
+				if accountReleaseFunc != nil {
+					accountReleaseFunc()
+				}
+				h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
+				h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", "Claude 5.6 native Messages requires the exact upstream model and an unchanged effort policy", streamStarted)
+				return
+			}
 			if truePassthrough {
 				// Restore the captured payload after routing/policy inspection. Parsed
 				// metadata is sideband only; even the body model is never replaced.
@@ -3291,4 +3304,14 @@ func (h *GatewayHandler) getUserMsgQueueMode(account *service.Account, parsed *s
 		mode = h.cfg.Gateway.UserMessageQueue.GetEffectiveMode()
 	}
 	return mode
+}
+
+// The composite account policy is known only after initial passthrough admission.
+// Reject conflicts before restoring the original Messages entity.
+func claude56NativeAttemptConflicts(model string, passthrough, rewroteEffort bool, mapping service.ChannelMappingResult) bool {
+	native56 := passthrough && model != "" && claude.Claude56ModelID(model) == model
+	if mapping.Mapped && mapping.MappedModel != model {
+		return native56 || claude.Claude56ModelID(mapping.MappedModel) != ""
+	}
+	return native56 && rewroteEffort
 }

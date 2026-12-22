@@ -174,8 +174,14 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 	token string,
 ) (*http.Request, []byte, error) {
 	model := gjson.GetBytes(bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf}), "model").String()
-	if !account.IsAnthropicPayloadPassthroughEnabled() && !account.hasClaude56NativeModel(model) {
+	native56 := account.hasClaude56NativeModel(model)
+	if !account.IsAnthropicPayloadPassthroughEnabled() && !native56 {
 		return s.buildUpstreamRequestAnthropicAPIKeyCompatibility(ctx, c, account, body, token)
+	}
+	if native56 {
+		if original, ok := pkghttputil.OriginalMessagesPayload(ctx); ok && !bytes.Equal(original.Decoded, body) {
+			return nil, nil, errors.New("Claude 5.6 native Messages cannot forward a rewritten request entity")
+		}
 	}
 	targetURL := claudeAPIURL
 	anthropicBase := anthropicUpstreamBaseForAuth(account)

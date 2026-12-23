@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { inspectRenderedControls } from '../dev/checks/rendered.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium, firefox, webkit } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -35,6 +36,7 @@ const responses = {
   '/api/v1/admin/settings/beta-policy': { rules: [] },
   '/api/v1/admin/settings/web-search-emulation': { providers: [] },
   '/api/v1/admin/settings/email-templates': { events: [], locales: [], placeholders: [] },
+  '/api/v1/admin/proxies/all': ['HTTP', 'HTTPS', 'SOCKS5'].map((name, i) => ({ id: i + 1, name, host: 'fixture.invalid', port: 8000 + i })),
   '/api/v1/admin/proxies': { items: [], total: 0, page: 1, pages: 1, page_size: 20 },
   '/api/v1/admin/payment/dashboard': paymentStats,
   '/api/v1/usage/dashboard/stats': { today_actual_cost: 12589.38 },
@@ -43,6 +45,7 @@ const responses = {
 async function openPage(browser, path, role, locale) {
   const user = { id: 1, username: 'Demo Studio · International Workspace', email: 'fixture@example.invalid', role, status: 'active', balance: 1234567.89, frozen_balance: 1257.34 }
   const page = await browser.newPage({ viewport: { width: 320, height: 760 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
+  page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(({ user, locale }) => {
@@ -95,28 +98,31 @@ async function checkAuthFeedback(browser) {
 
 async function checkGreeting(browser) {
   const { page, errors } = await openPage(browser, '/dashboard', 'user', 'en')
-  const name = page.locator('[data-testid="home-greeting"] span')
-  await name.waitFor()
-  assert.ok(await name.evaluate(element => {
-    const label = element.getBoundingClientRect()
-    const heading = element.parentElement.getBoundingClientRect()
-    return label.width >= 100 && label.right <= heading.right + 1 && label.bottom <= heading.bottom + 1
-  }))
+  const heading = page.locator('h1.console-title')
+  await heading.waitFor()
+  assert.match(await heading.innerText(), /International Workspace/)
+  assert.ok(await heading.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+  const more = page.locator('.dock button')
+  await more.press('Enter')
+  const panel = page.locator('.sheet')
+  await panel.waitFor()
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  assert.ok(await more.evaluate(element => document.activeElement === element))
   await page.setViewportSize({ width: 1440, height: 600 })
-  const trigger = page.locator('.workspace-more')
-  for (const key of ['ArrowDown', 'ArrowUp']) {
-    await trigger.press(key)
-    const panel = page.locator('.workspace-panel')
-    await panel.waitFor()
-    const edge = key === 'ArrowDown' ? 'first' : 'last'
-    const controls = panel.locator('a[href]:visible, button:enabled:visible')
-    assert.ok(await controls[edge]().evaluate(element => document.activeElement === element))
-    await page.keyboard.press(key === 'ArrowDown' ? 'End' : 'Home')
-    assert.ok(await controls[edge === 'first' ? 'last' : 'first']().evaluate(element => document.activeElement === element))
-    await page.keyboard.press('Escape')
-    await panel.waitFor({ state: 'hidden' })
-    assert.ok(await trigger.evaluate(element => document.activeElement === element))
-  }
+  const trigger = page.locator('.console-rail .account-pill')
+  await trigger.press('Enter')
+  const account = page.locator('.account-menu')
+  await account.waitFor()
+  assert.ok(await account.evaluate(element => element.contains(document.activeElement)))
+  const themes = account.getByRole('radiogroup')
+  await themes.getByRole('radio').first().press('End')
+  assert.equal(await themes.getByRole('radio').last().getAttribute('aria-checked'), 'true')
+  await themes.getByRole('radio').last().press('Home')
+  assert.equal(await themes.getByRole('radio').first().getAttribute('aria-checked'), 'true')
+  await page.keyboard.press('Escape')
+  await account.waitFor({ state: 'hidden' })
+  assert.ok(await trigger.evaluate(element => document.activeElement === element))
   assert.deepEqual(errors, [])
   await page.close()
 }
@@ -128,12 +134,11 @@ async function checkMobileUser(browser) {
   const email = record.locator('[data-field="email"]')
   await email.waitFor()
   assert.ok((await email.innerText()).includes(responses['/api/v1/admin/users'].items[0].email))
-  const lines = await email.locator(':scope > span').evaluate(label => {
-    const range = document.createRange()
-    range.selectNodeContents(label)
-    return range.getClientRects().length
-  })
-  assert.equal(lines, 1)
+  // PersonCell is the card heading. The redundant column label is hidden on mobile.
+  assert.equal(await email.locator(':scope > span').isVisible(), false)
+  assert.ok(await email.locator('.person-cell').evaluate(element =>
+    element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= innerWidth))
+  assert.deepEqual(await page.evaluate(inspectRenderedControls), [])
   const balance = record.locator('[data-field="balance"]')
   assert.ok((await balance.innerText()).includes('123456.78'))
   assert.ok(await balance.evaluate(field => [...field.querySelectorAll('button')].every(button =>
@@ -145,20 +150,49 @@ async function checkMobileUser(browser) {
 async function checkSettings(browser, locale) {
   const { page, errors } = await openPage(browser, '/admin/settings', 'admin', locale)
   const gateway = page.locator('#settings-tab-gateway')
-  await gateway.click()
+  const picker = page.locator('.settings-mobile')
+  await page.locator('#settings-section-site').waitFor()
+  assert.equal(await page.locator('#settings-section-scheduling').count(), 0)
+  await picker.selectOption('gateway')
+  const summary = page.locator('[data-task="route"] > summary')
+  await summary.press('Enter')
+  await page.locator('#settings-section-scheduling').waitFor()
+  await summary.press('Space')
+  await page.locator('#settings-section-scheduling').waitFor({ state: 'hidden' })
+  // A cold link must open the matching task and leave its heading below the sticky toolbar.
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 760 })
+    await page.goto(`${origin}/admin/settings?tab=general#settings-section-features-risk-control`)
+    await page.reload()
+    await page.waitForFunction(() => document.activeElement?.id === 'settings-section-features-risk-control')
+    assert.ok(await page.evaluate(() => {
+      const heading = document.activeElement
+      const toolbar = document.querySelector('.settings-tabs-shell')
+      return heading.closest('details')?.open && heading.getBoundingClientRect().top >= toolbar.getBoundingClientRect().bottom - 1
+    }), `Settings link covered at ${width}px (${locale})`)
+  }
+  await page.setViewportSize({ width: 320, height: 760 })
+  await picker.selectOption('gateway')
   const notices = page.locator('details[data-notices="gateway"]')
-  await notices.locator('summary').click()
+  await notices.waitFor()
+  assert.deepEqual(await page.evaluate(inspectRenderedControls), [])
+  const disclosure = notices.locator('summary')
+  await disclosure.press('Enter')
+  assert.ok(await notices.evaluate(el => el.open))
+  await disclosure.press('Space')
+  assert.ok(await notices.evaluate(el => !el.open))
+  await disclosure.click()
   const total = await notices.locator('li').count()
   assert.ok(total > 1)
   for (let count = total; count > 0; count--) {
     assert.equal(await gateway.locator('.settings-notice-count').innerText(), String(count))
     await notices.locator('button').first().press('Enter')
-    await page.waitForFunction(() => document.activeElement?.matches('details[data-notices="gateway"] button, #settings-tab-gateway'))
+    await page.waitForFunction(() => document.activeElement?.matches('details[data-notices="gateway"] button, #settings-tab-gateway, .settings-mobile'))
   }
   await page.reload()
-  await gateway.waitFor()
+  await picker.waitFor()
   assert.equal(await gateway.locator('.settings-notice-count').count(), 0)
-  await page.locator('#settings-tab-users').click()
+  await picker.selectOption('users')
   const table = page.locator('.platform-quota-table:visible').first()
   const amount = table.locator('tbody input').first()
   await amount.fill('123.45')
@@ -166,9 +200,8 @@ async function checkSettings(browser, locale) {
     await page.setViewportSize({ width, height: 760 })
     await table.evaluate(element => element.scrollIntoView({ block: 'center' }))
     await page.waitForFunction(() => {
-      const header = document.querySelector('.console-top-bar').getBoundingClientRect()
       const tabs = document.querySelector('.settings-tabs-shell').getBoundingClientRect()
-      return Math.abs(header.bottom - tabs.top) <= 1
+      return Math.abs(tabs.top) <= 1
     }, null, { timeout: 3000 })
     const result = await table.evaluate(element => {
       const fields = [...element.querySelectorAll('input')]
@@ -205,24 +238,31 @@ async function checkDialog(browser) {
   await trigger.click()
   const dialog = page.getByRole('dialog')
   const body = dialog.locator('.modal-body')
-  const protocol = dialog.locator('button[aria-haspopup="listbox"]').first()
+  // Protocol now uses the native control. The searchable backup chooser exercises
+  // the shared listbox inside a dialog, including its teleported options and focus.
+  const protocol = dialog.locator('select').first()
+  await protocol.selectOption('socks5')
+  assert.equal(await protocol.inputValue(), 'socks5')
+  assert.deepEqual(await page.evaluate(inspectRenderedControls), [])
+  await dialog.locator('select').last().selectOption('proxy')
+  const backup = dialog.locator('button[aria-haspopup="listbox"]')
   const options = page.getByRole('listbox')
-  await protocol.evaluate(element => element.scrollIntoView({ block: 'center' }))
-  await protocol.press('ArrowDown')
+  await backup.evaluate(element => element.scrollIntoView({ block: 'center' }))
+  await backup.press('ArrowDown')
   const third = options.getByRole('option').nth(2)
   await third.hover()
   const activeLabel = () => options.evaluate(element => {
-    const id = element.getAttribute('aria-activedescendant')
+    const id = element.querySelector('[role=combobox]')?.getAttribute('aria-activedescendant') ?? element.getAttribute('aria-activedescendant')
     return id && document.getElementById(id)?.textContent.trim()
   })
-  assert.equal(await activeLabel(), 'SOCKS5')
+  assert.equal(await activeLabel(), 'SOCKS5 (fixture.invalid:8002)')
   await page.keyboard.press('Escape')
   await options.waitFor({ state: 'hidden' })
-  assert.ok(await protocol.evaluate(element => element === document.activeElement))
-  await protocol.press('ArrowDown')
+  assert.ok(await backup.evaluate(element => element === document.activeElement))
+  await backup.press('ArrowDown')
   await options.waitFor()
   await page.keyboard.press('ArrowDown')
-  assert.equal(await activeLabel(), 'HTTPS')
+  assert.equal(await activeLabel(), 'HTTPS (fixture.invalid:8001)')
   await page.keyboard.press('Escape')
   await options.waitFor({ state: 'hidden' })
   for (const [width, height] of [[320, 320], [667, 280]]) {
@@ -247,7 +287,7 @@ async function checkRevenue(browser, locale) {
   assert.ok(await details.evaluate(table => table.parentElement.scrollWidth === table.parentElement.clientWidth))
   assert.ok(await metrics.evaluate(element => {
     const root = document.documentElement
-    return root.scrollWidth === root.clientWidth && [...element.querySelectorAll('p')].every(node => node.getBoundingClientRect().right <= root.clientWidth)
+    return root.scrollWidth === root.clientWidth && [...element.querySelectorAll('.metric-value, .metric-hint')].every(node => node.getBoundingClientRect().right <= root.clientWidth)
   }))
   let releaseEarlier
   const pending = new Promise(resolve => { releaseEarlier = resolve })
@@ -261,16 +301,16 @@ async function checkRevenue(browser, locale) {
     const url = new URL(request.url())
     return isDashboard(url) && url.searchParams.get('days') === '7'
   })
-  await page.locator('.payment-period').first().click()
+  await page.locator('main > [role=radiogroup] [role=radio]').first().click()
   const earlierRequest = await earlier
-  await page.locator('.payment-period').last().click()
+  await page.locator('main > [role=radiogroup] [role=radio]').last().click()
   await metrics.getByText('$9,000.00', { exact: true }).waitFor()
   releaseEarlier()
   const response = await earlierRequest.response()
   await response.finished()
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   assert.ok((await metrics.innerText()).includes('$9,000.00'))
-  assert.equal(await page.locator('.payment-period').last().getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('main > [role=radiogroup] [role=radio]').last().getAttribute('aria-checked'), 'true')
   assert.deepEqual(errors, [])
   await page.close()
 }

@@ -129,6 +129,7 @@ scripts
 #openspec/
 code-reviews/
 AGENTS.md
+!/frontend/AGENTS.md
 backend/cmd/server/server
 deploy/docker-compose.override.yml
 .gocache/
@@ -264,6 +265,7 @@ tools/local-worker/
 !/frontend/scripts/
 /frontend/scripts/*
 !/frontend/scripts/verify-responsive-console.mjs
+!/frontend/scripts/check-css-vars.mjs
 !docs/key-risk-patrol.md
 
 # Reproducible Free Fast customer-cost evidence runners.

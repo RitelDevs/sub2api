@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account, ClaudeModel } from '@/types'
+import { isExcelBPSEligible } from '@/utils/excelBPSEligibility'
 
 const geminiPriority = [
   'gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.5-flash', 'gemini-2.5-flash',
@@ -30,7 +31,7 @@ const messages = {
   realtime: { summary: 'grok.realtimeTestMode', sending: 'grok.sendingRealtimeRequest', hint: 'grok.realtimeTestHint' }
 }
 
-export function useConnectionTestForm(props: { account: Account | null }, models: Ref<ClaudeModel[]>) {
+export function useConnectionTestForm(props: { account: Account | null; globalBpsEnabled: boolean }, models: Ref<ClaudeModel[]>) {
   const { t } = useI18n()
   const platform = computed(() => props.account?.platform)
   const isGrok = computed(() => platform.value === 'grok')
@@ -44,8 +45,8 @@ export function useConnectionTestForm(props: { account: Account | null }, models
     value, label: t(`admin.accounts.grok.testMode${key}`)
   })))
   // Excel BPS OAuth accounts have no compact endpoint; they probe a tool roundtrip instead.
-  const isBPS = computed(() => platform.value === 'openai' && props.account?.type === 'oauth' &&
-    props.account.extra?.openai_excel_bps === true && props.account.extra.openai_excel_bps_authorization_pending !== true)
+  const isBPS = computed(() => props.globalBpsEnabled && isExcelBPSEligible(props.account) &&
+    props.account?.extra?.openai_excel_bps_authorization_pending !== true)
   const openAIModeOptions = computed(() => [
     { value: 'default' as const, label: t('admin.accounts.openai.testModeDefault') },
     isBPS.value

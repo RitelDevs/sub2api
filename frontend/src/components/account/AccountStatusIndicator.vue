@@ -191,6 +191,7 @@ import type { Account } from '@/types'
 import type { AstraRouteStatus } from '@/api/admin/astraGateway'
 import { borrowingRouteState, canonicalBorrowModel, gatewayBorrowReasonKey, nativeBorrowQuality, requiredBorrowModels } from '@/utils/gatewayBorrowStatus'
 import { formatCountdown, formatDateTime, formatDateTimeToMinute, formatCountdownWithSuffix, formatTime } from '@/utils/format'
+import { isExcelBPSEligible } from '@/utils/excelBPSEligibility'
 
 const { t, locale } = useI18n()
 const compactCopy = {
@@ -217,19 +218,7 @@ const emit = defineEmits<{
 const protocolEnabled = computed(() => props.globalBpsEnabled)
 const statusNow = computed(() => props.borrowNow ?? Date.now())
 
-// Keep eligibility aligned with Account.IsExcelBPSEnabled on the backend.
-const isExcelBPSEnabled = computed(() => {
-  const account = props.account
-  if (account.platform !== 'openai' || account.type !== 'oauth' || account.parent_account_id != null ||
-      account.extra?.openai_excel_bps !== true) return false
-  const credential = (key: string) => {
-    const value = account.credentials?.[key]
-    return typeof value === 'string' ? value.trim().toLowerCase() : ''
-  }
-  const isPAT = (mode: string) => mode === 'personalaccesstoken' || mode === 'personal_access_token'
-  return credential('plan_type') !== 'free' && credential('auth_mode') !== 'agentidentity' &&
-    !isPAT(credential('auth_mode')) && !isPAT(credential('openai_auth_mode'))
-})
+const isExcelBPSEnabled = computed(() => isExcelBPSEligible(props.account))
 
 // Required policy and current readiness are independent, especially for legacy models without quality evidence.
 const borrowRequiredModels = computed(() => requiredBorrowModels(props.account))

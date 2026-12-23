@@ -7,11 +7,12 @@ import type { Account, AccountListItem } from '@/types'
 import type { SelectOption } from '@/components/common/Select.vue'
 import type { AccountDialog } from './useAccountDialogs'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   dialog: AccountDialog
   accounts: AccountListItem[]
   threshold?: number | null
-}>()
+  globalBpsEnabled?: boolean
+}>(), { threshold: undefined, globalBpsEnabled: true })
 const emit = defineEmits<{
   close: []
   updated: [account: Account]
@@ -52,7 +53,7 @@ watch(() => props.dialog, async (dialog, _, cleanup) => {
 <template>
   <NewAPIUpstreamConfigDialog v-if="dialog.kind === 'upstream'" show :account="dialog.account" @close="emit('close')" @saved="emit('reload')" />
   <ReAuthAccountModal v-else-if="dialog.kind === 'reauth'" :show="ready" @vue:mounted="ready = true" :account="dialog.account" @close="emit('close')" @reauthorized="emit('updated', $event)" />
-  <AccountTestModal v-else-if="dialog.kind === 'test'" :show="ready" @vue:mounted="ready = true" :account="dialog.account" @close="emit('close')" @tested="emit('reload')" />
+  <AccountTestModal v-else-if="dialog.kind === 'test'" :show="ready" @vue:mounted="ready = true" :account="dialog.account" :global-bps-enabled="globalBpsEnabled" @close="emit('close')" @tested="emit('reload')" />
   <AccountAcceptanceModal v-else-if="dialog.kind === 'acceptance'" :account-id="dialog.account.id" @close="emit('close')" />
   <AccountStatsModal v-else-if="dialog.kind === 'stats'" show :account="dialog.account" @close="emit('close')" />
   <IQTestModal v-else-if="dialog.kind === 'iq'" show :account="dialog.account" :accounts="accounts" @close="emit('close')" />

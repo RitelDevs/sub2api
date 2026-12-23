@@ -18,7 +18,7 @@ import ConnectionTestUpload from '@/features/admin-accounts/testing/ConnectionTe
 import { useConnectionTestForm } from '@/features/admin-accounts/testing/useConnectionTestForm'
 import { postAccountTest, useAccountTestSession } from '@/features/admin-accounts/testing/useAccountTestSession'
 
-const props = defineProps<{ show: boolean; account: Account | null }>()
+const props = withDefaults(defineProps<{ show: boolean; account: Account | null; globalBpsEnabled?: boolean }>(), { globalBpsEnabled: true })
 const emit = defineEmits<{ close: []; tested: [] }>()
 const { t } = useI18n()
 const modelField = useId()

@@ -37,7 +37,6 @@
 .filter-controls > * { min-width: 0; }
 .workspace-page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .workspace-page-title { margin: 0; }
-.workspace-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 1023px) {
   .open-main-aside { grid-template-columns: minmax(0, 1fr); }
@@ -47,7 +46,6 @@
   .open-settings-section { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .open-settings-section > :not(:first-child) { grid-column: auto; }
   .open-metric-strip > * { flex-basis: 140px; }
-  .workspace-header-actions { justify-content: flex-start; }
   .card-header { padding: 20px 20px 0; }
   .card-body { padding: 18px 20px 20px; }
   .card-footer { padding: 0 20px 20px; }

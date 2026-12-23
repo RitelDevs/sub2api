@@ -298,7 +298,7 @@
       :message="t(decision?.kind === 'delete' ? 'admin.accounts.deleteConfirm' : 'admin.accounts.createSparkShadowConfirm', { name: decision?.account.name ?? '' })"
       :confirm-text="decision?.kind === 'delete' ? t('common.delete') : t('common.confirm')" @confirm="confirm" @cancel="close" />
     <AccountToolDialog v-if="dialog && !decision && !editor"
-      :key="dialog.kind" :dialog="dialog" :accounts="accounts" :threshold="performanceErrorThreshold"
+      :key="dialog.kind" :dialog="dialog" :accounts="accounts" :threshold="performanceErrorThreshold" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false"
       @close="close" @updated="handleAccountUpdated" @reload="reload()" @performance="refreshPerformance" />
     <ConfirmationPrompt :confirmation="confirmation" />
   </AppLayout>

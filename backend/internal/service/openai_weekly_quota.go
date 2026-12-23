@@ -69,7 +69,7 @@ func openAIWeeklyQuotaTiers() []OpenAIWeeklyQuotaTier {
 		{Plan: "pro", Label: "Pro200", WeeklyLimit: 1400},
 		{Plan: "promax", Label: "Pro500", WeeklyLimit: 3500},
 		{Plan: "team", Label: "Business / Team", WeeklyLimit: 140},
-		{Plan: "self_serve_business_prolite", Label: "Business Premium", WeeklyLimit: 700},
+		{Plan: "self_serve_business_prolite", Label: "Business Premium", WeeklyLimit: 2000},
 	}
 }
 

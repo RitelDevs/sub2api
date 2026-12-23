@@ -82,10 +82,6 @@ export function getPlatformSpec(platform: string | null | undefined): PlatformSp
   return catalogState.value.platforms.find(spec => spec.id === platform)
 }
 
-export function isKnownPlatform(platform: string | null | undefined): boolean {
-  return !!getPlatformSpec(platform)
-}
-
 /** 与后端 buildUpstreamModelsRequest 支持的平台保持一致。 */
 export function supportsUpstreamModelSync(platform: string | null | undefined): boolean {
   if (platform?.trim().toLowerCase() === 'gateway') return true
@@ -103,14 +99,6 @@ export function supportsPricingModelSync(platform: string | null | undefined): b
 export function platformDisplayName(platform: string | null | undefined): string {
   if (platform === 'gateway') return 'Sub2API / New API'
   return getPlatformSpec(platform)?.display_name ?? platform ?? ''
-}
-
-export function compositePrecedencePlatformIds(): string[] {
-  return catalogState.value.composite_precedence
-}
-
-export function platformUsesGateway(platform: string | null | undefined, gateway: PlatformGateway): boolean {
-  return getPlatformSpec(platform)?.gateway === gateway
 }
 
 export function getProviderProfile(platform: string | null | undefined): ProviderProfileInfo | undefined {

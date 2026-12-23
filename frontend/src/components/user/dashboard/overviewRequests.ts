@@ -50,12 +50,6 @@ export function recentOverviewRequests(data: UsageLog[], errors: UserErrorReques
   }).slice(0, 5)
 }
 
-/** Same total as UsageTable: cache writes and cache reads are counted once. */
-export function overviewTokenTotal(record: UsageLog): number {
-  return (record.input_tokens || 0) + (record.output_tokens || 0)
-    + (record.cache_creation_tokens || 0) + (record.cache_read_tokens || 0)
-}
-
 export function overviewDuration(ms: number | null | undefined): string {
   if (ms == null) return '—'
   if (ms < 1000) return `${ms}ms`

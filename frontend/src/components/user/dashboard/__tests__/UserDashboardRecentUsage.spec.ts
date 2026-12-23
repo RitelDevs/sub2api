@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import enDashboard from '@/i18n/locales/en/dashboard'
 import UserDashboardRecentUsage from '../UserDashboardRecentUsage.vue'
-import { overviewDuration, overviewTokenTotal, recentOverviewRequests } from '../overviewRequests'
+import { overviewDuration, recentOverviewRequests } from '../overviewRequests'
 import type { UsageLog, UserErrorRequest } from '@/types'
 
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: {} }) }))
@@ -100,7 +100,6 @@ describe('overview recent requests', () => {
     const errors = [failure(4, 9), failure(2, 4), failure(6, 0)]
     expect(recentOverviewRequests(data, errors).map(row => row.key)).toEqual(['error:4', 'usage:4', 'usage:2', 'error:2', 'usage:3'])
     expect(data.map(row => row.id)).toEqual([1, 2, 3, 4])
-    expect(overviewTokenTotal(usage(1, 1, { cache_creation_5m_tokens: 30, cache_creation_1h_tokens: 0 }))).toBe(200)
   })
 
   it('compares sub-millisecond timestamps across offsets before using source-local ids', () => {

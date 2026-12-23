@@ -65,16 +65,6 @@ export const setModelAllowlistCandidates = (
   })
 }
 
-export const toggleModelAllowlistItem = (
-  state: ModelAllowlistState,
-  modelID: string,
-) => {
-  const item = state.items.find(item => item.id === modelID)
-  if (item) {
-    item.selected = !item.selected
-  }
-}
-
 export const selectAllModelAllowlistItems = (state: ModelAllowlistState) => {
   state.items.forEach(item => {
     item.selected = true

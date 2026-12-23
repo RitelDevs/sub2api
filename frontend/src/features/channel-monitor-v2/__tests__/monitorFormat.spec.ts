@@ -4,10 +4,8 @@ import {
   monitorCardPlatformOrder,
   formatLatencyPrivacy,
   formatMonitorMs,
-  formatMonitorNumber,
   formatMonitorPercent,
   formatMonitorRate,
-  formatMonitorSuccessRate,
   formatMonitorSuccessRateFromError,
   formatMonitorThroughput,
   formatMonitorTokensPerSecond,
@@ -37,14 +35,6 @@ describe('monitorFormat accuracy', () => {
     expect(tokensPerSecondFromTpm(6000)).toBe(100)
     expect(formatMonitorTokensPerSecond(60)).toBe('1')
     expect(formatMonitorTokensPerSecond(null)).toBe('0')
-  })
-
-  it('formats request/token counts with compact notation above threshold', () => {
-    expect(formatMonitorNumber(10)).toBe('10')
-    expect(formatMonitorNumber(9999)).toBe('9,999')
-    // compact at >= 10000
-    expect(formatMonitorNumber(10000)).toMatch(/1/)
-    expect(formatMonitorNumber(0)).toBe('0')
   })
 
   it('formats rates and percents from raw API fractions without hardcoding pretty values', () => {
@@ -77,12 +67,6 @@ describe('monitorFormat accuracy', () => {
     expect(formatLatencyKpiSecondary(150, 400)).toBe('AVG 150ms · P90 400ms')
     expect(formatLatencyKpiSecondary(1500, null, 2000)).toBe('AVG 1.5s · P95 2.0s')
     expect(formatLatencyKpiSecondary(null, null)).toBe('-')
-  })
-
-  it('computes success rate from success_requests / request_count', () => {
-    expect(formatMonitorSuccessRate(9, 10)).toBe('90.0%')
-    expect(formatMonitorSuccessRate(0, 0)).toBe('-')
-    expect(formatMonitorSuccessRate(1, 3)).toBe('33.3%')
   })
 
   it('derives success rate from error_rate without absolute counts', () => {

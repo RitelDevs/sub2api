@@ -56,15 +56,6 @@ export async function linkProfitChannel(providerId: number, channelId: number, r
 }
 export type ProfitDates = Pick<OperationsQuery, 'from' | 'until'>
 export interface ProfitSyncStatus { status: 'running' | 'succeeded' | 'failed'; matched?: number; unmatched?: number; reason?: string }
-export async function startProfitSync(providerId: number, dates: ProfitDates) {
-  return (await apiClient.post<{ job_id: string }>(`/admin/providers/${providerId}/profit-charges/sync`, dates, { params: { background: true } })).data
-}
-export async function readProfitSync(providerId: number, jobId: string, signal: AbortSignal) {
-  return (await apiClient.get<ProfitSyncStatus>(`/admin/providers/${providerId}/profit-charges/sync/${encodeURIComponent(jobId)}`, { signal })).data
-}
-export async function readExplicitChannelProfitOperations(query: OperationsQuery, channelId: number, signal?: AbortSignal): Promise<OperationsSnapshot> {
- return readProfitOperations({ ...query, upstream: '', channel_id: channelId }, signal)
-}
 
 export async function readProfitChannelAccountIDs(channelId: number) {
  return (await apiClient.get<{account_ids:number[]}>('/admin/profit-operations/channel-accounts', {params:{channel_id:channelId}})).data.account_ids

@@ -196,7 +196,3 @@ export function parsePricingImport(text: string, t: Translate): PricingImport {
   const records = file.channels.map(channel => bundleRecord(channel, totals))
   return { bundles: records.map(bundle => decodeBundle(bundle, t)), isCollection: true }
 }
-
-export function parsePricingCollection(text: string, t: Translate): PricingBundle[] {
-  return parsePricingImport(text, t).bundles
-}

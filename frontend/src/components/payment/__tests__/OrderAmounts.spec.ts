@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import OrderAmounts from '../OrderAmounts.vue'
 import OrderTable from '../OrderTable.vue'
-import AdminOrderTable from '@/components/admin/payment/AdminOrderTable.vue'
 import type { PaymentOrder } from '@/types/payment'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -50,15 +49,13 @@ describe('actual order list amounts', () => {
     expect(wrapper.get('[data-testid=order-paid]').text()).toContain(({ USD: '$12.34', GBP: '£12.34', CNY: '¥12.34' } as Record<string, string>)[currency])
     wrapper.unmount()
   })
-  it('shares the two actual totals across user and admin tables', () => {
-    for (const component of [OrderTable, AdminOrderTable]) {
-      const wrapper = mount(component, { props: { orders: [order], loading: false, page: 1, pageSize: 50, total: 1 }, global: { stubs: { DataTable: tableStub, Select: true, Icon: true, InfiniteListSentinel: true } } })
-      expect(wrapper.findAll('[data-testid=order-amounts]')).toHaveLength(1)
-      expect(wrapper.text()).toContain('$12.27')
-      expect(wrapper.text()).toContain('¥12.34')
-      expect(wrapper.text()).not.toMatch(/gelv\.(agreedDeduction|alipayCredit|androidCredit|iosCredit|feeRates)/)
-      wrapper.unmount()
-    }
+  it('shows the two actual totals once in the order table', () => {
+    const wrapper = mount(OrderTable, { props: { orders: [order], loading: false, page: 1, pageSize: 50, total: 1 }, global: { stubs: { DataTable: tableStub, Select: true, Icon: true, InfiniteListSentinel: true } } })
+    expect(wrapper.findAll('[data-testid=order-amounts]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('$12.27')
+    expect(wrapper.text()).toContain('¥12.34')
+    expect(wrapper.text()).not.toMatch(/gelv\.(agreedDeduction|alipayCredit|androidCredit|iosCredit|feeRates)/)
+    wrapper.unmount()
   })
   it('renders mobile order cards through the same slot without duplicate amount rows', async () => {
     vi.stubGlobal('innerWidth', 390)

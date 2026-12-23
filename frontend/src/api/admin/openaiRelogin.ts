@@ -5,14 +5,6 @@ export interface OpenAIReloginConfig {
   relogin_headers: Record<string, string> | null
 }
 
-export async function getReloginConfig(): Promise<OpenAIReloginConfig> {
-  return (await apiClient.get('/admin/account-ops/relogin/config')).data
-}
-
-export async function saveReloginConfig(config: OpenAIReloginConfig): Promise<OpenAIReloginConfig> {
-  return (await apiClient.put('/admin/account-ops/relogin/config', config)).data
-}
-
 export interface OpenAIReloginCredentials {
   email: string
   password: string

@@ -3,8 +3,10 @@ import type { ChannelModelPricing } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
 import { formIntervalsToAPI, mTokToPerToken } from '@/components/admin/channel/types'
 import type { PricingBundle, PricingPlatform } from '../channelPricingBundle'
-import { channelPricingToPlatforms, parsePricingBundle, parsePricingCollection, serializePricingBundle, serializePricingCollection } from '../channelPricingBundle'
+import { channelPricingToPlatforms, parsePricingBundle, parsePricingImport, serializePricingBundle, serializePricingCollection } from '../channelPricingBundle'
 import { MAX_PRICING_FILE_BYTES, serializeChannelPricing } from '../channelPricingTransfer'
+
+const parsePricingCollection = (text: string, t: (key: string) => string) => parsePricingImport(text, t).bundles
 
 const t = (key: string) => key
 const pricing = (): PricingFormEntry => ({

@@ -38,7 +38,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/admin/settings/__tests__/AdminAccessKeysSettings.spec.ts \
 	src/components/admin/group/__tests__/GroupAntiDistillationSettings.spec.ts \
 	src/views/admin/__tests__/ChannelsView.modelSync.spec.ts \
-	src/views/admin/__tests__/ChannelsView.webSearchEmulation.spec.ts \
 	src/views/admin/__tests__/channelPricingTransfer.spec.ts \
 	src/views/admin/__tests__/channelPricingBundle.spec.ts \
 	src/views/admin/__tests__/ChannelsView.pricingTransfer.spec.ts \
@@ -55,17 +54,15 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/admin/user/__tests__/ApiKeyModelPolicyNotices.spec.ts \
 	src/components/account/__tests__/OpenAIAuthConnections.spec.ts \
 	src/views/admin/__tests__/RiskControlView.spec.ts \
-	src/i18n/__tests__/riskControlLocales.spec.ts \
 	src/components/common/__tests__/PlatformTypeBadge.openaiPlans.spec.ts \
 	src/components/common/__tests__/PlatformTypeBadge.grok.spec.ts \
 	src/views/admin/__tests__/AutoConfigView.spec.ts \
 	src/views/admin/__tests__/OAuthDegradationActions.spec.ts \
 	src/utils/__tests__/openaiTwoFAAdmission.spec.ts \
 	src/components/admin/account/__tests__/BulkExport2FADialog.spec.ts \
-	src/components/admin/account/__tests__/AccountBulkActionsBar.spec.ts \
+	src/features/admin-accounts/__tests__/AccountBulkActionsBar.spec.ts \
 	src/components/admin/account/__tests__/AccountTableFilters.spec.ts \
 	src/features/security-penalties/__tests__/SecurityRecords.spec.ts \
-	src/views/user/__tests__/ProfileView.spec.ts \
 	src/components/account/__tests__/SIWCAccountSettings.spec.ts \
 	src/api/admin/__tests__/modelTrace.spec.ts \
 	src/components/admin/account/__tests__/ModelTracePanel.spec.ts \
@@ -83,7 +80,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/admin/__tests__/GroupCacheTestView.spec.ts \
 	src/components/account/__tests__/OpenAIRequestTimezoneField.spec.ts \
 	src/views/admin/ops/__tests__/TokenGuardV2View.spec.ts \
-	src/components/admin/operations/__tests__/OpenAIReloginSettings.spec.ts \
 	src/api/admin/__tests__/openaiRelogin.spec.ts \
 	src/features/channel-monitor-v2/__tests__/MonitorCandySettings.spec.ts \
 	src/features/channel-monitor-v2/__tests__/MonitorStatusCards.spec.ts \
@@ -111,9 +107,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/utils/__tests__/accountAutoBPS.spec.ts \
 	src/components/admin/operations/__tests__/QualityProbeSchedule.spec.ts \
 	src/components/admin/operations/__tests__/SmartOpsNav.spec.ts \
-	src/components/layout/__tests__/AppSidebar.payment.spec.ts \
 	src/navigation/__tests__/consoleNavigation.spec.ts \
-	src/components/layout/__tests__/ConsoleTopBar.spec.ts \
 	src/components/account/__tests__/CreateAccountModal.autoBPS.spec.ts \
 	src/components/account/__tests__/EditAccountModal.autoBPS.spec.ts \
 	src/stores/__tests__/accountQuality.spec.ts \
@@ -196,7 +190,6 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/admin/__tests__/SettingsView.spec.ts \
 	src/views/admin/settings/MihomoSettings.spec.ts \
 	src/views/admin/settings/MihomoCountryFilter.spec.ts \
-	src/features/channel-monitor-v2/__tests__/designSystem.structure.spec.ts \
 	src/features/channel-monitor-v2/__tests__/monitorFormat.spec.ts \
 	src/features/channel-monitor-v2/__tests__/monitorZoom.spec.ts \
 	src/components/admin/channel/__tests__/PricingEntryCard.modelDefaultPrice.spec.ts
@@ -235,35 +228,20 @@ FRONTEND_CRITICAL_VITEST += src/composables/__tests__/useCustomerSummary.spec.ts
 
 # Issue #1177: permanent coverage formerly selected by the archived UI workflows.
 FRONTEND_CRITICAL_VITEST += \
-	src/components/admin/theme/__tests__/ThemeCustomizer.spec.ts \
 	src/components/charts/__tests__/ModelDistributionChart.spec.ts \
-	src/components/common/__tests__/BaseDialog.escape.spec.ts \
-	src/components/common/__tests__/BaseDialog.ids.spec.ts \
 	src/components/common/__tests__/BaseDialog.keyboard.spec.ts \
-	src/components/common/__tests__/BaseDialog.scrollLock.spec.ts \
 	src/components/common/__tests__/BaseDialog.spec.ts \
 	src/components/common/__tests__/DataTable.spec.ts \
 	src/components/common/__tests__/LocaleSwitcher.spec.ts \
-	src/components/common/__tests__/Select.ime.spec.ts \
 	src/components/common/__tests__/Select.keyboard.spec.ts \
 	src/components/common/__tests__/Select.searchHighlight.spec.ts \
-	src/components/layout/__tests__/ThemePicker.spec.ts \
 	src/components/user/__tests__/UsageTroubleshooting.spec.ts \
 	src/components/user/__tests__/UserErrorDetailModal.spec.ts \
 	src/components/user/__tests__/UserErrorTransport.spec.ts \
-	src/components/user/dashboard/__tests__/UserDashboardStats.spec.ts \
-	src/composables/__tests__/useSiteTheme.spec.ts \
-	src/composables/__tests__/useThemeChartColors.spec.ts \
-	src/i18n/__tests__/ipGeoLocales.spec.ts \
 	src/i18n/__tests__/localeScopes.spec.ts \
 	src/i18n/__tests__/localesMessageCompile.spec.ts \
 	src/i18n/__tests__/localesNoKeyCollision.spec.ts \
-	src/i18n/__tests__/openaiFastPolicyLocales.spec.ts \
-	src/i18n/__tests__/opsLocaleKeys.spec.ts \
 	src/i18n/__tests__/translationHtmlSecurity.spec.ts \
-	src/i18n/__tests__/usageServiceTierLocales.spec.ts \
-	src/i18n/__tests__/wsModeLocaleDesc.spec.ts \
-	src/theme/__tests__/palettes.spec.ts \
 	src/utils/__tests__/errorBadges.spec.ts \
 	src/utils/__tests__/settingsSearch.spec.ts \
 	src/views/user/__tests__/BillingView.spec.ts \

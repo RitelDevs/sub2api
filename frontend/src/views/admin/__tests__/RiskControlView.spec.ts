@@ -4,7 +4,6 @@ import { createPinia } from 'pinia'
 import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { adminAPI } from '@/api/admin'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import SecurityAuditNav from '@/components/admin/security/SecurityAuditNav.vue'
 import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
 
 import RiskControlView from '../RiskControlView.vue'
@@ -434,14 +433,6 @@ describe('admin RiskControlView', () => {
     await findButtonByText(wrapper, 'admin.riskControl.evidence.noInputSummary').trigger('click')
     expect(wrapper.findAll('pre').map(node => node.text())).toEqual(['admin.riskControl.evidence.noInputSummary', log.error])
     expect(wrapper.get('[data-test="audit-engine-meta"]').text()).not.toContain('admin.riskControl.legacyAuditSource')
-    wrapper.unmount()
-  })
-
-  it('delegates content moderation navigation with the current route highlighted', async () => {
-    const wrapper = mount(RiskControlView, { attachTo: document.body, global: { stubs: { AppLayout: AppLayoutStub, Icon: true } } })
-    await flushPromises()
-    expect(wrapper.findComponent(SecurityAuditNav).exists()).toBe(false)
-    expect(wrapper.get('h1').text()).toBe('admin.riskControl.title')
     wrapper.unmount()
   })
 

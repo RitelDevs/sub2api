@@ -11,12 +11,14 @@ import {
   resetPlatformCatalog
 } from '@/constants/platformCatalog'
 import { serializeChannelPricing } from '../channelPricingTransfer'
-import { parsePricingBundle, parsePricingCollection, serializePricingBundle, serializePricingCollection } from '../channelPricingBundle'
+import { parsePricingBundle, parsePricingImport, serializePricingBundle, serializePricingCollection } from '../channelPricingBundle'
 import type { PricingBundle } from '../channelPricingBundle'
 import type { Channel, ChannelModelPricing } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
 import { createDefaultTimePricingForm } from '@/components/admin/channel/types'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+
+const parsePricingCollection = (text: string, t: (key: string) => string) => parsePricingImport(text, t).bundles
 
 const { listChannels, getChannelById, getGroups, syncPricingModels, createChannel, updateChannel, showSuccess, showError } = vi.hoisted(() => ({
   listChannels: vi.fn(),

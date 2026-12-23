@@ -78,9 +78,6 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
   gelv: ['gelv', 'gelv_alipay'],
 }
 
-/** Available payment modes for EasyPay providers. */
-export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
-
 /** Fixed display order for user-facing payment methods */
 export const METHOD_ORDER = ['alipay', 'alipay_direct', 'gelv_alipay', 'wxpay', 'wxpay_direct', 'gelv', 'squarespace', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 

@@ -14,7 +14,6 @@ import {
   moveModelAllowlistItem,
   selectAllModelAllowlistItems,
   setModelAllowlistCandidates,
-  toggleModelAllowlistItem,
 } from "../groupModelAllowlist";
 
 describe("groupModelAllowlist", () => {
@@ -66,7 +65,7 @@ describe("groupModelAllowlist", () => {
       models: ["gpt-5.5", "gpt-5.4", "legacy-gpt"],
     }, ["gpt-5.5", "gpt-5.4", "legacy-gpt"]);
 
-    toggleModelAllowlistItem(state, "legacy-gpt");
+    state.items.find(item => item.id === "legacy-gpt")!.selected = false;
     moveModelAllowlistItem(state, 1, 0);
 
     expect(buildModelAllowlistConfig(state)).toEqual({

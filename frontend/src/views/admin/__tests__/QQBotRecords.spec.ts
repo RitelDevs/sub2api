@@ -83,7 +83,7 @@ describe('QQ activity records', () => {
   })
 
   it('shows zero-value lottery participation and retains searches independently for each tab', async () => {
-    const { wrapper: w, t } = await setup()
+    const { wrapper: w } = await setup()
     api.activityRecords.mockResolvedValueOnce(page([], 21))
     await w.get('input').setValue('applied')
     await w.get('form').trigger('submit'); await flushPromises()
@@ -106,7 +106,7 @@ describe('QQ activity records', () => {
 
   it('shows a load failure and retries without presenting stale records', async () => {
     api.activityRecords.mockRejectedValueOnce(new Error('Load failed'))
-    const { wrapper: w, t } = await setup('zh', '?tab=invite')
+    const { wrapper: w } = await setup('zh', '?tab=invite')
     expect(w.get('[role="alert"]').text()).toBe('Load failed')
     expect(w.html()).not.toContain('inviter-openid')
     api.activityRecords.mockResolvedValueOnce(page([invitation]))

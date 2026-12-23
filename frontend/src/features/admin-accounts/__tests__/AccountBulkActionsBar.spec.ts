@@ -25,6 +25,12 @@ describe('AccountBulkActionsBar', () => {
     expect(button(wrapper, 'bulkActions.selectAllResults')).toBeUndefined()
   })
 
+  it.each([['bulkActions.edit', 'edit-selected'], ['bulkActions.probeUpstreamBilling', 'probe-upstream-billing']])('forwards %s for the checked rows', async (label, event) => {
+    const wrapper = mount(AccountBulkActionsBar, { props })
+    await button(wrapper, label)!.trigger('click')
+    expect(wrapper.emitted(event)).toHaveLength(1)
+  })
+
   it('blocks every action while a batch is running', () => {
     const wrapper = mount(AccountBulkActionsBar, { props: { ...props, busy: true } })
     expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()

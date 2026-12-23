@@ -254,7 +254,7 @@
             >{{ t('admin.usage.longContext') }}</span>
             <span v-if="row.free_fast_applied === true || (normalizeUsageServiceTier(row.service_tier) && normalizeUsageServiceTier(row.service_tier) !== 'standard')"
               data-testid="service-tier-marker" class="mt-1 block whitespace-nowrap text-xs text-cyan-700 dark:text-cyan-300"
-            >{{ row.free_fast_applied === true ? t('usage.serviceTierFreeFast') : getUsageServiceTierLabel(row.service_tier, t) }}</span>
+            >{{ getUsageServiceTierLabel(row.service_tier, t, row.free_fast_applied, row.customer_cost_details) }}</span>
             <span v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 block text-2xs text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </span>
@@ -582,16 +582,24 @@
           <!-- Rate and Summary -->
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.serviceTier') }}</span>
-            <span class="font-semibold text-cyan-300">{{ tooltipData?.free_fast_applied === true ? t('usage.serviceTierFreeFast') : getUsageServiceTierLabel(tooltipData?.service_tier, t) }}</span>
+            <span class="font-semibold text-cyan-300">{{ getUsageServiceTierLabel(tooltipData?.service_tier, t, tooltipData?.free_fast_applied, tooltipData?.customer_cost_details) }}</span>
           </div>
-          <div class="flex items-center justify-between gap-6">
-            <span class="text-gray-400">{{ t('usage.rate') }}</span>
-            <span class="font-semibold text-primary-200">{{ formatMultiplier(customerSnapshot?.multiplier ?? tooltipData?.rate_multiplier ?? 1) }}x</span>
-          </div>
-          <div class="flex items-center justify-between gap-6">
-            <span class="text-gray-400">{{ t('usage.original') }}</span>
-            <span class="font-medium text-white">{{ customerCostsUnavailable ? '—' : '$' + (customerSnapshot?.total_cost ?? tooltipData?.total_cost ?? 0).toFixed(8) }}</span>
-          </div>
+          <template v-if="saleLines.length">
+            <div v-for="line in saleLines" :key="line.label" class="flex items-center justify-between gap-4">
+              <span class="text-gray-400">{{ line.label }}</span>
+              <span class="font-medium text-white tabular-nums">{{ line.value }}</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="flex items-center justify-between gap-6">
+              <span class="text-gray-400">{{ t('usage.rate') }}</span>
+              <span class="font-semibold text-primary-200">{{ formatMultiplier(customerSnapshot?.multiplier ?? tooltipData?.rate_multiplier ?? 1) }}x</span>
+            </div>
+            <div class="flex items-center justify-between gap-6">
+              <span class="text-gray-400">{{ t('usage.original') }}</span>
+              <span class="font-medium text-white">{{ customerCostsUnavailable ? '—' : '$' + (customerSnapshot?.total_cost ?? tooltipData?.total_cost ?? 0).toFixed(8) }}</span>
+            </div>
+          </template>
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
             <span class="font-semibold text-green-400">${{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
@@ -689,7 +697,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
 import { userVisibleUpstreamResponseModel } from '@/utils/upstreamResponseModel'
 import type { AdminUsageLog, CustomerCacheCostKind } from '@/types'
-import { customerCostSnapshot, customerCostsUnknown, customerCachePrices, type CostComponent } from '@/utils/customerCostDetails'
+import { customerCostSnapshot, customerCostsUnknown, customerCachePrices, modelSaleLines, type CostComponent } from '@/utils/customerCostDetails'
 import type { Column } from '@/components/common/types'
 
 interface Props {
@@ -844,6 +852,7 @@ const tooltipVisible = ref(false)
 const tooltipAnchor = ref<DOMRect | null>(null)
 const tooltipData = ref<AdminUsageLog | null>(null)
 const customerSnapshot = computed(() => customerCostSnapshot(tooltipData.value))
+const saleLines = computed(() => modelSaleLines(customerSnapshot.value, t, value => `$${value.toFixed(8)}`))
 const customerCostsUnavailable = computed(() => customerCostsUnknown(tooltipData.value))
 const cachePrices = computed(() => customerCachePrices(tooltipData.value))
 function cachePriceLabel(kind: CustomerCacheCostKind): string {

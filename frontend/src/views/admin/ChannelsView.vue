@@ -555,6 +555,7 @@
                   :entry="entry"
                   :platform="section.platform"
                   enable-time-pricing
+                  enable-sale-discount
                   enable-tier-multipliers
                   @update="updatePricingEntry(sIdx, idx, $event)"
                   @remove="removePricingEntry(sIdx, idx)"
@@ -772,7 +773,8 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
 import type { Channel, ChannelModelPricing, CreateChannelRequest, UpdateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
-import { apiIntervalsToForm, apiTimePricingToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formReasoningEffortMultipliersToAPI, formTimePricingToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
+import { channelPriceToAPI, channelPriceToForm, saleDiscountPreview } from '@/components/admin/channel/channelPricingForm'
+import { apiIntervalsToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formReasoningEffortMultipliersToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
 import type { AdminGroup, GroupPlatform } from '@/types'
 import type { Column } from '@/components/common/types'
 import { platformTextClass, platformBadgeLightClass, platformLabel as catalogPlatformLabel } from '@/utils/platformColors'
@@ -1470,26 +1472,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
     // Model pricing with platform tag
     for (const entry of section.model_pricing) {
       if (entry.models.length === 0) continue
-      model_pricing.push({
-        platform: section.platform,
-        models: entry.models,
-        billing_mode: entry.billing_mode,
-        input_price: mTokToPerToken(entry.input_price),
-        output_price: mTokToPerToken(entry.output_price),
-        cache_write_price: mTokToPerToken(entry.cache_write_price),
-        cache_write_1h_price: mTokToPerToken(entry.cache_write_1h_price),
-        cache_write_12h_price: mTokToPerToken(entry.cache_write_12h_price),
-        cache_read_price: mTokToPerToken(entry.cache_read_price),
-        fast_multiplier: entry.fast_multiplier != null && entry.fast_multiplier !== '' ? Number(entry.fast_multiplier) : null,
-        flex_multiplier: entry.flex_multiplier != null && entry.flex_multiplier !== '' ? Number(entry.flex_multiplier) : null,
-        ultrafast_multiplier: entry.ultrafast_multiplier != null && entry.ultrafast_multiplier !== '' ? Number(entry.ultrafast_multiplier) : null,
-        reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
-        image_input_price: mTokToPerToken(entry.image_input_price),
-        image_output_price: mTokToPerToken(entry.image_output_price),
-        per_request_price: entry.per_request_price != null && entry.per_request_price !== '' ? Number(entry.per_request_price) : null,
-        intervals: formIntervalsToAPI(entry.intervals || []),
-        time_pricing: formTimePricingToAPI(entry.time_pricing)
-      })
+      model_pricing.push(channelPriceToAPI(entry, section.platform))
     }
   }
   const uniqueGroupIds = Array.from(new Set(group_ids))
@@ -1575,25 +1558,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
     const mapping = (channel.model_mapping || {})[platform] || {}
     const pricing = (channel.model_pricing || [])
       .filter(p => (p.platform || 'anthropic') === platform)
-      .map(p => ({
-        models: p.models || [],
-        billing_mode: p.billing_mode,
-        input_price: perTokenToMTok(p.input_price),
-        output_price: perTokenToMTok(p.output_price),
-        cache_write_price: perTokenToMTok(p.cache_write_price),
-        cache_write_1h_price: perTokenToMTok(p.cache_write_1h_price),
-        cache_write_12h_price: perTokenToMTok(p.cache_write_12h_price),
-        cache_read_price: perTokenToMTok(p.cache_read_price),
-        fast_multiplier: p.fast_multiplier,
-        flex_multiplier: p.flex_multiplier,
-        ultrafast_multiplier: p.ultrafast_multiplier,
-        reasoning_effort_multipliers: p.reasoning_effort_multipliers ? { ...p.reasoning_effort_multipliers } : null,
-        image_input_price: perTokenToMTok(p.image_input_price),
-        image_output_price: perTokenToMTok(p.image_output_price),
-        per_request_price: p.per_request_price,
-        intervals: apiIntervalsToForm(p.intervals || []),
-        time_pricing: apiTimePricingToForm(p.time_pricing)
-      } as PricingFormEntry))
+      .map(channelPriceToForm)
 
     // Read web_search_emulation from features_config
     const fc = channel.features_config
@@ -1722,7 +1687,7 @@ async function openEditDialog(channel: Channel) {
   const generation = ++pricingImportGeneration
   pricingImportQueue.value = []
   pricingDraft.value = false
-  editingChannel.value = channel
+  editingChannel.value = { ...channel }
   form.name = channel.name
   form.description = channel.description || ''
   form.status = channel.status
@@ -1943,11 +1908,12 @@ async function handleSubmit() {
   // 校验时间段定价，并切换到对应平台便于修正
   for (const section of form.platforms.filter(s => s.enabled)) {
     for (const entry of section.model_pricing) {
-      const timePricingError = validateTimePricing(entry.time_pricing, t)
-      if (timePricingError) {
+      const { error } = saleDiscountPreview(entry, section.platform)
+      const pricingError = error ? t(error) : validateTimePricing(entry.time_pricing, t)
+      if (pricingError) {
         const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
         const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-        appStore.showError(`${platformLabel} - ${modelLabel}: ${timePricingError}`)
+        appStore.showError(`${platformLabel} - ${modelLabel}: ${pricingError}`)
         activeTab.value = section.platform
         return
       }
@@ -1963,6 +1929,7 @@ async function handleSubmit() {
   try {
     if (submittedChannel) {
       const req: UpdateChannelRequest = {
+        expected_updated_at: submittedChannel.updated_at,
         name: form.name.trim(),
         description: form.description.trim() || undefined,
         status: form.status,

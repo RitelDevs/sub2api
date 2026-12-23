@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChannelModelPricing } from '@/api/admin/channels'
+import { channelPriceToAPI } from '@/components/admin/channel/channelPricingForm'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
 import { formIntervalsToAPI, mTokToPerToken } from '@/components/admin/channel/types'
 import type { PricingBundle, PricingPlatform } from '../channelPricingBundle'
@@ -38,6 +39,46 @@ const apiPricing = (platform: string): ChannelModelPricing => ({
   intervals: [{ ...formIntervalsToAPI(pricing().intervals)[0], id: 43 }],
   time_pricing: { timezone: 'Asia/Shanghai', weekdays_only: true,
     periods: [{ start_time: '09:00', end_time: '18:00', multiplier: 1.25 }] },
+})
+
+describe('channel sale pricing', () => {
+  const sale = (): ChannelModelPricing => ({
+    ...apiPricing('openai'), models: ['gpt-6.3-astra', 'astra-alias'],
+    input_price: 4.8e-6, output_price: 24e-6, cache_write_price: 6e-6, cache_write_12h_price: 12e-6, cache_read_price: 0.24e-6,
+    sale_discount: { multiplier: 0.6, input_price: 8e-6, output_price: 40e-6, cache_write_price: 10e-6, cache_write_12h_price: 20e-6, cache_read_price: 0.4e-6 },
+    intervals: [], per_request_price: null, image_input_price: null, image_output_price: null,
+  })
+
+  it('transfers list prices in USD per million, preserving other multipliers and projecting exactly once', () => {
+    const source = sale()
+    const text = serializePricingBundle('Astra', channelPricingToPlatforms([source]), t)
+    const [form] = parsePricingBundle(text, t).platforms[0].entries
+    expect(form).toMatchObject({ sale_multiplier: 0.6, input_price: 8, output_price: 40, cache_read_price: 0.4 })
+    const roundTrip = channelPriceToAPI(form, 'openai')
+    const { id: _id, ...expected } = source
+    expect(roundTrip).toMatchObject({ ...expected, time_pricing: { periods: [{ multiplier: 1.25 }] } })
+  })
+
+  it('rejects stale and inconsistent sale snapshots when copying channel pricing', () => {
+    expect(() => channelPricingToPlatforms([{ ...sale(), input_price: 8e-6 }])).toThrow()
+  })
+
+  it.each([
+    { sale_multiplier: '' }, { sale_multiplier: 0 }, { sale_multiplier: 1 }, { sale_multiplier: 0.12345 },
+    { input_price: 0 }, { output_price: null }, { cache_read_price: 0.000001 }, { cache_write_12h_price: 1.0000001 },
+    { image_input_price: 0 }, { cache_write_1h_price: 1 }, { per_request_price: 1 }, { billing_mode: 'image' },
+    { intervals: pricing().intervals }, { models: ['gpt-*'] },
+  ])('rejects invalid sale import before editing (%#)', bad => {
+    const text = JSON.parse(serializePricingBundle('Astra', channelPricingToPlatforms([sale()]), t))
+    Object.assign(text.platforms[0].model_pricing[0], bad)
+    expect(() => parsePricingBundle(JSON.stringify(text), t)).toThrow()
+  })
+
+  it('rejects an OpenAI discount copied onto another platform', () => {
+    const text = JSON.parse(serializePricingBundle('Astra', channelPricingToPlatforms([sale()]), t))
+    text.platforms[0].platform = 'anthropic'
+    expect(() => parsePricingBundle(JSON.stringify(text), t)).toThrow()
+  })
 })
 
 describe('channel pricing collection', () => {

@@ -156,36 +156,22 @@
           ? 'admin.accounts.usageWindow.quotaRefreshFailedCached'
           : 'admin.accounts.usageWindow.quotaRefreshFailedUnknown') }}
       </div>
-      <div v-if="hasOpenAIUsageFallback" :class="compact ? 'space-y-0.5' : 'space-y-1'">
+      <div v-if="openAIWindows.length" :class="compact ? 'space-y-0.5' : 'space-y-1'">
         <UsageProgressBar
-          v-if="usageInfo?.five_hour"
-          label="5h"
-          :utilization="usageInfo.five_hour.utilization"
-          :utilization-unknown="usageInfo.five_hour.utilization_unknown"
-          :resets-at="usageInfo.five_hour.resets_at"
-          :window-stats="usageInfo.five_hour.window_stats"
+          v-for="{ key, progress, color } in openAIWindows"
+          :key="key"
+          :label="windowLabel(progress.window_minutes, key)"
+          :utilization="progress.utilization"
+          :utilization-unknown="progress.utilization_unknown"
+          :resets-at="progress.resets_at"
+          :window-stats="progress.window_stats"
           :show-window-details="!compact"
-          :show-standard-cost="true"
+          :show-reference-cost="true"
           :compact-standard-cost="compact"
-          :window-starts-at="usageInfo.five_hour.window_starts_at"
-          :window-stats-until="usageInfo.five_hour.window_stats_until"
+          :window-starts-at="progress.window_starts_at"
+          :window-stats-until="progress.window_stats_until"
           :show-now-when-idle="true"
-          color="indigo"
-        />
-        <UsageProgressBar
-          v-if="usageInfo?.seven_day"
-          label="7d"
-          :utilization="usageInfo.seven_day.utilization"
-          :utilization-unknown="usageInfo.seven_day.utilization_unknown"
-          :resets-at="usageInfo.seven_day.resets_at"
-          :window-stats="usageInfo.seven_day.window_stats"
-          :show-window-details="!compact"
-          :show-standard-cost="true"
-          :compact-standard-cost="compact"
-          :window-starts-at="usageInfo.seven_day.window_starts_at"
-          :window-stats-until="usageInfo.seven_day.window_stats_until"
-          :show-now-when-idle="true"
-          color="emerald"
+          :color="color"
         />
         <div v-if="hasOpenAIQuotaObservation" class="text-[10px] text-gray-500 dark:text-gray-400">
           {{ t('admin.accounts.usageWindow.quotaObservedAt') }}
@@ -850,7 +836,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import type { Account, AccountUsageInfo, GeminiCredentials, WindowStats } from '@/types'
+import type { Account, AccountUsageInfo, GeminiCredentials, UsageProgress, WindowStats } from '@/types'
 import { buildAccountUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { enqueueUsageRequest } from '@/utils/usageLoadQueue'
 import { formatCompactNumber, formatDateTime } from '@/utils/format'
@@ -1017,10 +1003,26 @@ const geminiUsageAvailable = computed(() => {
   )
 })
 
-const hasOpenAIUsageFallback = computed(() => {
-  if (props.account.platform !== 'openai' || props.account.type !== 'oauth') return false
-  return !!usageInfo.value?.five_hour || !!usageInfo.value?.seven_day
+// A real short window may be idle at 0%. Only suppress a reported placeholder.
+const openAIWindows = computed(() => {
+  const usage = usageInfo.value
+  if (props.account.platform !== 'openai' || props.account.type !== 'oauth' || !usage) return []
+  const rows: { key: string; progress: UsageProgress; color: 'indigo' | 'emerald' }[] = []
+  if (usage.five_hour && usage.long_window_only !== true) {
+    rows.push({ key: '5h', progress: usage.five_hour, color: 'indigo' })
+  }
+  if (usage.seven_day) {
+    rows.push({ key: '7d', progress: usage.seven_day, color: 'emerald' })
+  }
+  return rows
 })
+
+function windowLabel(minutes: number | undefined, fallback: string) {
+  if (!minutes || !Number.isInteger(minutes) || minutes <= 0) return fallback
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`
+  if (minutes % 60 === 0) return `${minutes / 60}h`
+  return `${minutes}m`
+}
 
 const codexTurnTickets = computed(() => props.account.codex_turn_tickets ?? [])
 
@@ -1036,10 +1038,9 @@ function formatCodexTicketRemaining(seconds: number) {
   const s = total % 60
   return `${m}m${String(s).padStart(2, '0')}s`
 }
-const hasOpenAIQuotaObservation = computed(() => {
-  const windows = [usageInfo.value?.five_hour, usageInfo.value?.seven_day]
-  return windows.some(window => window && !window.utilization_unknown)
-})
+const hasOpenAIQuotaObservation = computed(() =>
+  openAIWindows.value.some(({ progress }) => !progress.utilization_unknown)
+)
 
 function estimateWindowTotalCost(window?: AccountUsageInfo['seven_day']) {
   const utilization = window?.utilization

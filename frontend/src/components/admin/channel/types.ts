@@ -22,6 +22,8 @@ export interface IntervalFormEntry {
 }
 
 export interface PricingFormEntry {
+  /** When enabled, the five text price inputs store list prices in USD per million. */
+  sale_multiplier?: number | string | null
   image_minimum_charge?: number | string | null
   models: string[]
   billing_mode: BillingMode

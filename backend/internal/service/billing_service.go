@@ -212,6 +212,8 @@ type UsageTokens struct {
 
 // CostBreakdown 费用明细
 type CostBreakdown struct {
+	// Captured from this exact channel resolution, never applied to money a second time.
+	saleDiscount              *ChannelSaleDiscount
 	customerCacheCosts        []CustomerCacheCostDetail // Display-only evidence from this exact calculation.
 	modelBillingMultiplier    float64                   // Customer-only model surcharge; zero means 1x.
 	InputCost                 float64                   // 文本输入费用（不含图片输入，图片输入单独记入 ImageInputCost）
@@ -2057,6 +2059,12 @@ func (s *BillingService) calculateTokenCost(resolved *ResolvedPricing, input Cos
 	applyLongCtx := len(resolved.Intervals) == 0 && contextTierPricingEnabled && !input.DisableModelLongContextPricing
 
 	breakdown := s.computeTokenBreakdown(pricing, input.Tokens, input.RateMultiplier, input.ServiceTier, applyLongCtx)
+	// Only flat channel text rates are materialized as original × sale. An image
+	// bucket may inherit a separate catalogue rate, so its total is not invertible.
+	if card := resolved.channelPricing; resolved.Source == PricingSourceChannel && card != nil && card.SaleDiscount != nil &&
+		len(resolved.Intervals) == 0 && input.Tokens.ImageInputTokens == 0 && input.Tokens.ImageOutputTokens == 0 && input.Tokens.ImageCacheReadTokens == 0 {
+		breakdown.saleDiscount = card.SaleDiscount
+	}
 	applyCostBreakdownMultiplier(breakdown, resolvedChannelTimeMultiplier(resolved, input.PricingAt))
 	applyCostBreakdownMultiplier(breakdown, reasoningEffortBillingMultiplier(input.ReasoningEffort, pricing.ReasoningEffortMultipliers))
 	return breakdown, nil

@@ -5,7 +5,7 @@
       v-if="showWindowDetails && windowStats && (windowStats.requests > 0 || windowStats.tokens > 0)"
       class="mb-0.5 flex items-center"
     >
-      <div class="flex items-center gap-1.5 text-2xs text-gray-500 dark:text-gray-400">
+      <div class="flex items-center gap-1.5 text-2xs text-gray-500 dark:text-gray-400" :class="{ 'flex-wrap': showReferenceCost }">
         <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
           {{ formatRequests }} req
         </span>
@@ -37,14 +37,17 @@
     </div>
 
     <!-- Progress bar row -->
-    <div class="flex items-center gap-1">
+    <div class="flex items-center" :class="showReferenceCost ? 'flex-wrap gap-x-[3px] gap-y-1' : 'gap-1'">
       <!-- Label badge: minimum width for compact labels, or capped/truncated auto mode. -->
       <span :class="[labelSizeClass, labelClass]">
         {{ label }}
       </span>
 
       <!-- Progress bar container -->
-      <div class="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+      <div
+        class="h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
+        :class="showReferenceCost ? 'max-w-8 grow basis-3' : 'w-8 shrink-0'"
+      >
         <div
           :class="['h-full transition-all duration-300', barClass]"
           :style="{ width: barWidth }"
@@ -56,12 +59,19 @@
         {{ displayPercent }}
       </span>
 
-      <span v-if="showStandardCost" class="usage-window-standard text-2xs tabular-nums" :class="{ 'is-compact': compactStandardCost }" data-test="standard-window-cost" :title="standardCostTooltip" :aria-label="`${standardCostCopy.full} ${formattedStandardCost}`">
-        {{ compactStandardCost ? standardCostCopy.short : t('usage.standardCost') }} {{ formattedStandardCost }}
+      <span
+        v-if="showStandardCost || showReferenceCost"
+        class="usage-window-standard text-2xs tabular-nums"
+        :class="{ 'is-compact': compactStandardCost }"
+        :data-test="useReferenceCost ? 'reference-window-cost' : 'standard-window-cost'"
+        :title="windowCostTooltip"
+        :aria-label="`${windowCostLabel.full} ${formattedWindowCost}`"
+      >
+        {{ windowCostLabel.display }} {{ formattedWindowCost }}
       </span>
 
       <!-- Reset time -->
-      <span v-if="shouldShowResetTime" class="shrink-0 text-2xs text-gray-400">
+      <span v-if="shouldShowResetTime" class="shrink-0 text-2xs text-gray-400" :class="{ 'ml-auto': showReferenceCost }">
         {{ formatResetTime }}
       </span>
     </div>
@@ -90,6 +100,7 @@ const props = withDefaults(
     windowStats?: WindowStats | null
     showWindowDetails?: boolean
     showStandardCost?: boolean
+    showReferenceCost?: boolean
     compactStandardCost?: boolean
     windowStartsAt?: string | null
     windowStatsUntil?: string | null
@@ -247,24 +258,62 @@ const formatResetTime = computed(() => {
   }
 })
 
-// Dollar consumption is the persisted pre-multiplier total for this observed
-// cycle. Utilization percentages and current API catalogue prices never enter it.
-const hasStandardCost = computed(() => {
+// Older responses have only the persisted billing total. An explicit null
+// reference means unpriced, and must never silently fall back to that total.
+const useReferenceCost = computed(() => {
+  const stats = props.windowStats
+  return props.showReferenceCost && (!stats || 'reference_cost' in stats || !('standard_cost' in stats))
+})
+const windowCostLabel = computed(() => {
+  if (useReferenceCost.value) {
+    const full = t('admin.accounts.usageWindow.referenceWindowLabel')
+    return { full, display: props.compactStandardCost ? t('admin.accounts.usageWindow.referenceWindowShort') : full }
+  }
+  return {
+    full: standardCostCopy.value.full,
+    display: props.compactStandardCost ? standardCostCopy.value.short : t('usage.standardCost')
+  }
+})
+const hasCurrentWindow = computed(() => {
   const start = props.windowStartsAt ? Date.parse(props.windowStartsAt) : NaN
   const until = props.windowStatsUntil ? Date.parse(props.windowStatsUntil) : NaN
   const reset = props.resetsAt ? Date.parse(props.resetsAt) : NaN
   return Number.isFinite(start) && Number.isFinite(until) && Number.isFinite(reset)
     && start <= until && until < reset && start <= now.value.getTime() && now.value.getTime() < reset
-    && typeof props.windowStats?.standard_cost === 'number'
-    && Number.isFinite(props.windowStats.standard_cost) && props.windowStats.standard_cost >= 0
 })
-const formattedStandardCost = computed(() => hasStandardCost.value ? `$${props.windowStats!.standard_cost!.toFixed(2)}` : '—')
-const standardCostTooltip = computed(() => {
-  if (!hasStandardCost.value) return t('admin.accounts.usageWindow.standardWindowUnavailable')
-  return t('admin.accounts.usageWindow.standardWindowCostTooltip', {
+function windowDollars(value: number | null | undefined, partial = false) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—'
+  return `${partial ? '≥' : ''}$${value.toFixed(2)}`
+}
+const formattedWindowCost = computed(() => {
+  if (!hasCurrentWindow.value) return '—'
+  const stats = props.windowStats
+  return useReferenceCost.value
+    ? windowDollars(stats?.reference_cost, (stats?.reference_unpriced_requests ?? 0) > 0)
+    : windowDollars(stats?.standard_cost)
+})
+const windowCostTooltip = computed(() => {
+  const stats = props.windowStats
+  if (!stats || !hasCurrentWindow.value) {
+    return useReferenceCost.value
+      ? t('admin.accounts.usageWindow.referenceWindowUnavailable')
+      : t('admin.accounts.usageWindow.standardWindowUnavailable')
+  }
+  const range = {
     start: formatDisplayTimestamp(props.windowStartsAt!),
     until: formatDisplayTimestamp(props.windowStatsUntil!)
-  })
+  }
+  if (useReferenceCost.value) {
+    return t('admin.accounts.usageWindow.referenceWindowTooltip', {
+      ...range,
+      standard: windowDollars(stats.standard_cost),
+      unpriced: stats.reference_unpriced_requests ?? 0,
+      excluded: stats.reference_excluded_requests ?? 0
+    })
+  }
+  return formattedWindowCost.value === '—'
+    ? t('admin.accounts.usageWindow.standardWindowUnavailable')
+    : t('admin.accounts.usageWindow.standardWindowCostTooltip', range)
 })
 
 // Window stats formatters

@@ -1,3 +1,4 @@
+import { saleDiscountPreview } from '@/components/admin/channel/channelPricingForm'
 import type { PricingFormEntry, IntervalFormEntry } from '@/components/admin/channel/types'
 import { findModelConflict, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
 
@@ -30,8 +31,8 @@ function integer(value: unknown): number {
   return value
 }
 
-function entry(value: unknown, t: Translate): PricingFormEntry {
-  const row = object(value, [...priceFields, 'models', 'billing_mode', 'fast_multiplier', 'flex_multiplier', 'ultrafast_multiplier', 'reasoning_effort_multipliers', 'image_input_price', 'image_output_price', 'intervals', 'time_pricing'])
+function entry(value: unknown, platform: string, t: Translate): PricingFormEntry {
+  const row = object(value, [...priceFields, 'models', 'billing_mode', 'sale_multiplier', 'fast_multiplier', 'flex_multiplier', 'ultrafast_multiplier', 'reasoning_effort_multipliers', 'image_input_price', 'image_output_price', 'intervals', 'time_pricing'])
   if (!Array.isArray(row.models) || !row.models.length || row.models.some(m => typeof m !== 'string' || !m.trim())) return invalid()
   if (!['token', 'per_request', 'image', 'video'].includes(String(row.billing_mode))) return invalid()
   if (!Array.isArray(row.intervals)) return invalid()
@@ -81,6 +82,13 @@ function entry(value: unknown, t: Translate): PricingFormEntry {
       }),
     },
   } as PricingFormEntry
+  if (row.sale_multiplier != null) {
+    const multiplier = number(row.sale_multiplier, true)
+    if (multiplier == null) return invalid()
+    result.sale_multiplier = multiplier
+    const { error } = saleDiscountPreview(result, platform)
+    if (error) throw new Error(t(error))
+  }
   const error = validateIntervals(result.intervals, result.billing_mode, t)
     || validateReasoningEffortMultipliers(result.reasoning_effort_multipliers, t)
     || validateTimePricing(result.time_pricing, t)
@@ -88,9 +96,9 @@ function entry(value: unknown, t: Translate): PricingFormEntry {
   return result
 }
 
-function validateEntries(value: unknown, t: Translate): PricingFormEntry[] {
+function validateEntries(value: unknown, platform: string, t: Translate): PricingFormEntry[] {
   if (!Array.isArray(value) || value.length > 1000) return invalid()
-  const entries = value.map(value => entry(value, t))
+  const entries = value.map(value => entry(value, platform, t))
   const models = entries.flatMap(row => row.models)
   if (models.length > 5000) return invalid()
   const conflict = findModelConflict(models)
@@ -99,7 +107,7 @@ function validateEntries(value: unknown, t: Translate): PricingFormEntry[] {
 }
 
 export function serializeChannelPricing(platform: string, entries: PricingFormEntry[], t: Translate): string {
-  const text = JSON.stringify({ format: FORMAT, version: 1, platform, price_unit: 'USD_per_million_tokens', model_pricing: validateEntries(entries, t) }, null, 2)
+  const text = JSON.stringify({ format: FORMAT, version: 1, platform, price_unit: 'USD_per_million_tokens', model_pricing: validateEntries(entries, platform, t) }, null, 2)
   if (new Blob([text]).size > MAX_PRICING_FILE_BYTES) return invalid()
   return text
 }
@@ -111,5 +119,5 @@ export function parseChannelPricing(text: string, platform: string, t: Translate
   const file = object(value, ['format', 'version', 'platform', 'price_unit', 'model_pricing'])
   if (file.format !== FORMAT || file.version !== 1 || file.price_unit !== 'USD_per_million_tokens') return invalid()
   if (file.platform !== platform) throw new Error(t('admin.channels.pricingTransfer.platformMismatch', { platform: file.platform }))
-  return validateEntries(file.model_pricing, t)
+  return validateEntries(file.model_pricing, platform, t)
 }

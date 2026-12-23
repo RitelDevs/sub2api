@@ -39,7 +39,18 @@ export interface ChannelTimePricing {
   periods: ChannelTimePricingPeriod[]
 }
 
+/** Original USD per token. The five matching top-level fields are the final unit prices. */
+export interface ChannelSaleDiscount {
+  multiplier: number
+  input_price: number
+  output_price: number
+  cache_read_price: number
+  cache_write_price: number
+  cache_write_12h_price: number
+}
+
 export interface ChannelModelPricing {
+  sale_discount?: ChannelSaleDiscount | null
   /** Final per-image minimum after every customer multiplier. Group pricing only. */
   image_minimum_charge?: number | null
   id?: number
@@ -102,6 +113,7 @@ export interface CreateChannelRequest {
 }
 
 export interface UpdateChannelRequest {
+  expected_updated_at?: string
   name?: string
   description?: string
   status?: string

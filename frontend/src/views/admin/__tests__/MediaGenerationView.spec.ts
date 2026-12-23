@@ -100,6 +100,27 @@ describe('media workspace', () => {
     expect(api.groups.update).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
+  it('preserves a text sale and sends the channel revision with a media edit', async () => {
+    const sale = { platform: 'openai', models: ['gpt-6.3-astra'], billing_mode: 'token',
+      input_price: 4.8e-6, sale_discount: { input_price: 8e-6, multiplier: .6 }, intervals: [] }
+    const channel = { id: 3, name: 'Mixed', updated_at: '2026-12-23T14:00:00.012345Z', model_pricing: [sale, pricing] }
+    api.groups.getAllIncludingInactive.mockResolvedValue([])
+    api.channels.list.mockResolvedValue({ items: [channel], total: 1 })
+    api.channels.getById.mockResolvedValue(channel)
+    api.channels.update.mockRejectedValueOnce({ status: 409, reason: 'CHANNEL_REVISION_CONFLICT' })
+    const { wrapper } = await render('?panel=pricing')
+    await wrapper.findAll('button').find(b => b.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="media-price-input"]').setValue('0.4')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.channels.update).toHaveBeenCalledWith(3, {
+      expected_updated_at: channel.updated_at, model_pricing: [sale, { ...pricing, per_request_price: 0.4 }]
+    })
+    expect(wrapper.text()).toContain('mediaGeneration.priceChanged')
+    expect(wrapper.text()).not.toContain('mediaGeneration.writeUncertain')
+    wrapper.unmount()
+  })
   it('refuses a price update if configuration changed after opening the editor', async () => {
     const { wrapper } = await render('?panel=pricing')
     await wrapper.findAll('button').find(b => b.text() === 'common.edit')!.trigger('click')

@@ -58,6 +58,33 @@ describe('PricingEntryCard default price auto-fill', () => {
     getModelDefaultPricing.mockResolvedValue({ found: true, input_price: 3e-6, output_price: 15e-6 })
   })
 
+  it('requires deliberate removal of non-text prices and keeps list prices in a channel sale', async () => {
+    const entry = { ...createEntry(['gpt-6.3-astra']), input_price: 8, output_price: 40, cache_read_price: 0.4,
+      cache_write_price: 10, cache_write_12h_price: 20, cache_write_1h_price: 2, image_input_price: 0, sale_multiplier: 0.6 }
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry, platform: 'openai', enableSaleDiscount: true } })
+    expect(wrapper.find('[data-testid="sale-preview"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('saleScopeError')
+    await wrapper.get('[data-testid="clear-non-text-prices"]').trigger('click')
+    const next = emittedEntries(wrapper)[0]
+    expect(next).toMatchObject({ input_price: 8, image_input_price: null, cache_write_1h_price: null })
+    await wrapper.setProps({ entry: next })
+    expect(wrapper.get('[data-sale-price="output_price"]').text()).toBe('24')
+    expect(entry.cache_write_1h_price).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('never overwrites list prices if a catalog lookup finishes late', async () => {
+    let resolve!: (value: { found: true, input_price: number }) => void
+    getModelDefaultPricing.mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry: createEntry(), platform: 'openai', enableSaleDiscount: true } })
+    wrapper.findComponent({ name: 'ModelTagInput' }).vm.$emit('update:models', ['gpt-6.3-astra'])
+    await wrapper.setProps({ entry: { ...emittedEntries(wrapper)[0], input_price: 8, sale_multiplier: 0.6 } })
+    resolve({ found: true, input_price: 4.8e-6 })
+    await flushPromises()
+    expect(emittedEntries(wrapper)).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('auto-fills the default price when a model is added to an empty entry', async () => {
     const wrapper = addModels(createEntry(), ['claude-opus-4-8'])
     await flushPromises()

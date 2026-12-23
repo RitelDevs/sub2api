@@ -122,11 +122,33 @@ describe('BulkEditChannelDialog', () => {
     await flushPromises()
     expect(getById).toHaveBeenCalledWith(1)
     const payload = update.mock.calls[0][1]
-    expect(Object.keys(payload)).toEqual(['model_pricing'])
+    expect(Object.keys(payload).sort()).toEqual(['expected_updated_at', 'model_pricing'])
+    expect(payload.expected_updated_at).toBe(original.updated_at)
     expect(payload.model_pricing).toHaveLength(2)
     expect(payload.model_pricing[0]).toMatchObject({ platform: 'anthropic', models: ['fresh-other'], input_price: 0.000007 })
     expect(payload.model_pricing[1]).toMatchObject({ platform: 'openai', models: ['example-priced'], input_price: 0, output_price: null, cache_write_12h_price: 0.000005, ultrafast_multiplier: 1.25, cache_read_price: 0 })
     expect(payload.model_pricing.every((entry: ChannelModelPricing) => entry.id === undefined)).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('round-trips an active sale through bulk editing, preserving the open-time version on retry', async () => {
+    const item = {
+      ...price('openai', 'gpt-6.3-astra'),
+      input_price: 4.8e-6, output_price: 24e-6, cache_write_price: 6e-6, cache_write_12h_price: 12e-6, cache_read_price: 0.24e-6,
+      sale_discount: { multiplier: 0.6, input_price: 8e-6, output_price: 40e-6, cache_write_price: 10e-6, cache_write_12h_price: 20e-6, cache_read_price: 0.4e-6 },
+    }
+    const original = { ...channel(1, [item]), updated_at: '2026-12-23T12:01:02.123456-08:00' }
+    const wrapper = mountDialog([original])
+    await wrapper.get('[data-testid="bulk-pricing-enabled"]').setValue(true)
+    expect(wrapper.get<HTMLInputElement>('.pricing-entry input').element.value).toBe('8')
+    update.mockRejectedValueOnce(new Error('conflict'))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      const payload = update.mock.calls[attempt][1]
+      expect(payload.expected_updated_at).toBe(original.updated_at)
+      expect(payload.model_pricing[0]).toMatchObject({ input_price: 4.8e-6, sale_discount: item.sale_discount })
+    }
     wrapper.unmount()
   })
 

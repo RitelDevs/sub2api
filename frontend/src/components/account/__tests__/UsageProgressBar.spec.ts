@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import UsageProgressBar from '../UsageProgressBar.vue'
 
+const { translate } = vi.hoisted(() => ({ translate: vi.fn((key: string) => key) }))
+
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key
+      t: translate
     })
   }
 })
@@ -85,6 +87,52 @@ describe('UsageProgressBar', () => {
     await wrapper.setProps({ windowStartsAt: null })
     expect(wrapper.get('[data-test="standard-window-cost"]').text()).toBe('usage.standardCost —')
     expect(wrapper.get('[data-test="standard-window-cost"]').attributes('title')).toBe('admin.accounts.usageWindow.standardWindowUnavailable')
+    wrapper.unmount()
+  })
+
+  it('shows a separate Standard token subtotal and retains coverage and billing details in the tooltip', async () => {
+    const stats = {
+      requests: 204, tokens: 518000, cost: 4.98, standard_cost: 1132.15, user_cost: 395.93,
+      api_equivalent_cost: 12, reference_cost: 898.398006, reference_unpriced_requests: 3, reference_excluded_requests: 38
+    }
+    const wrapper = mount(UsageProgressBar, { props: {
+      label: '7d', utilization: 40, color: 'emerald', showReferenceCost: true, windowStats: stats,
+      resetsAt: '2026-03-18T00:00:00Z', windowStartsAt: '2026-03-11T00:00:00Z', windowStatsUntil: '2026-03-16T23:59:00Z'
+    } })
+    const amount = wrapper.get('[data-test="reference-window-cost"]')
+    expect(amount.text()).toBe('admin.accounts.usageWindow.referenceWindowLabel ≥$898.40')
+    expect(amount.attributes('title')).toContain('referenceWindowTooltip')
+    expect(translate).toHaveBeenCalledWith('admin.accounts.usageWindow.referenceWindowTooltip', expect.objectContaining({
+      start: expect.stringContaining('2026-03-'), until: expect.stringContaining('2026-03-'),
+      standard: '$1132.15', unpriced: 3, excluded: 38
+    }))
+    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toContain('$12.00')
+    expect(wrapper.text()).toContain('U $395.93')
+    await wrapper.setProps({ utilization: 99, windowStats: { ...stats, reference_cost: null } })
+    expect(amount.text()).toBe('admin.accounts.usageWindow.referenceWindowLabel —')
+    expect(amount.attributes('title')).toContain('referenceWindowTooltip')
+    expect(wrapper.find('[data-test="standard-window-cost"]').exists()).toBe(false)
+    await wrapper.setProps({ windowStats: { ...stats, requests: 0, tokens: 0, reference_cost: 0, reference_unpriced_requests: 0, reference_excluded_requests: 0 } })
+    expect(amount.text()).toContain(' $0.00')
+    await wrapper.setProps({ windowStatsUntil: null })
+    expect(amount.text()).toContain(' —')
+    expect(amount.attributes('title')).toContain('referenceWindowUnavailable')
+    wrapper.unmount()
+  })
+
+  it('keeps references out of standard-only rows and hides them once the quota window expires', async () => {
+    const wrapper = mount(UsageProgressBar, { props: {
+      label: '5h', utilization: 0, color: 'indigo', showStandardCost: true,
+      resetsAt: '2026-03-17T01:00:00Z', windowStartsAt: '2026-03-16T20:00:00Z', windowStatsUntil: '2026-03-16T23:59:00Z',
+      windowStats: { requests: 2, tokens: 200, cost: 23, standard_cost: 6.81, reference_cost: 9.92 }
+    } })
+    expect(wrapper.get('[data-test="standard-window-cost"]').text()).toContain('$6.81')
+    await wrapper.setProps({ showStandardCost: false, showReferenceCost: true })
+    expect(wrapper.get('[data-test="reference-window-cost"]').text()).toContain('$9.92')
+    vi.setSystemTime(new Date('2026-03-17T01:01:00Z'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[data-test="reference-window-cost"]').text()).toContain(' —')
     wrapper.unmount()
   })
 

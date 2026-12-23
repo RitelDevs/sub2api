@@ -256,13 +256,17 @@ async function savePrice() {
     const patch = mediaPricePatch(current, edit.row, price)
     attempted = true
     if (edit.row.source === 'group') await adminAPI.groups.update(edit.row.sourceId, patch)
-    else await adminAPI.channels.update(edit.row.sourceId, patch)
+    else await adminAPI.channels.update(edit.row.sourceId, { ...patch, expected_updated_at: edit.source.updated_at })
     const after = edit.row.source === 'group' ? await adminAPI.groups.getById(edit.row.sourceId) : await adminAPI.channels.getById(edit.row.sourceId)
     const observed = mediaPriceRows(edit.row.source === 'group' ? [after as AdminGroup] : [], edit.row.source === 'channel' ? [after as Channel] : []).find(row => row.key === edit.row.key)
     if (!observed || observed.model !== edit.row.model || observed.tier !== edit.row.tier || observed.mode !== edit.row.mode || observed.price !== price) throw new Error('Readback differs')
     editingPrice.value = null
     await loadInventory()
-  } catch {
+  } catch (err) {
+    if (attempted && (err as { reason?: string } | null)?.reason === 'CHANNEL_REVISION_CONFLICT') {
+      priceError.value = t('mediaGeneration.priceChanged')
+      return
+    }
     writeUncertain.value = attempted
     priceError.value = t(attempted ? 'mediaGeneration.writeUncertain' : 'mediaGeneration.loadFailed')
   } finally { saving.value = false }

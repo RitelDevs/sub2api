@@ -9,9 +9,10 @@ import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { useAppStore } from '@/stores/app'
 import type { UsageLog } from '@/types'
 import { browserTimezone } from '@/utils/consoleDisplay'
-import { customerCostSnapshot, customerCostsUnknown, type CostComponent } from '@/utils/customerCostDetails'
+import { customerCostSnapshot, customerCostsUnknown, modelSaleLines, type CostComponent } from '@/utils/customerCostDetails'
 import { formatDateTime } from '@/utils/format'
 import { imageFailureLabel, textInputTokens, textOutputTokens } from '@/utils/imageUsage'
+import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { userVisibleUpstreamResponseModel } from '@/utils/upstreamResponseModel'
 import { overviewDuration, receiptKey, usageCharge } from './dashboard/overviewRequests'
 
@@ -78,11 +79,16 @@ const receipt = computed(() => {
   addUsage('image_output_cost', 'usage.imageOutputTokens', row.image_output_tokens)
   const adjustment = snapshot?.image_minimum_charge_adjustment
   const penalty = snapshot?.probe_penalty?.adjustment
-  const rate = snapshot?.multiplier ?? row.rate_multiplier
-  if (unavailable || Number.isFinite(source.total_cost)) {
-    charges.push({ label: copy.value.dashboard.standard, value: unavailable ? '—' : usageCharge(source.total_cost) })
+  if (snapshot?.model_sale) {
+    const tier = getUsageServiceTierLabel(row.service_tier, t, snapshot.free_fast || snapshot.free_ultrafast, snapshot)
+    charges.push({ label: t('usage.serviceTier'), value: tier }, ...modelSaleLines(snapshot, t, usageCharge))
+  } else {
+    const rate = snapshot?.multiplier ?? row.rate_multiplier
+    if (unavailable || Number.isFinite(source.total_cost)) {
+      charges.push({ label: copy.value.dashboard.standard, value: unavailable ? '—' : usageCharge(source.total_cost) })
+    }
+    if (!unavailable && Number.isFinite(rate) && rate !== 1) charges.push({ label: t('usage.rate'), value: `× ${rate}` })
   }
-  if (!unavailable && Number.isFinite(rate) && rate !== 1) charges.push({ label: t('usage.rate'), value: `× ${rate}` })
   if (adjustment) charges.push({ label: copy.value.requestDetails.imageMinimumAdjustment, value: usageCharge(adjustment) })
   if (penalty) charges.push({ label: t('consoleFields.probePenaltyAdjustment'), value: usageCharge(penalty) })
 

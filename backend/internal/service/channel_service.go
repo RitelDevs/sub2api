@@ -19,9 +19,10 @@ import (
 )
 
 var (
-	ErrChannelNotFound       = infraerrors.NotFound("CHANNEL_NOT_FOUND", "channel not found")
-	ErrChannelExists         = infraerrors.Conflict("CHANNEL_EXISTS", "channel name already exists")
-	ErrGroupAlreadyInChannel = infraerrors.Conflict(
+	ErrChannelRevisionConflict = infraerrors.Conflict("CHANNEL_REVISION_CONFLICT", "channel changed or price revision missing; reload before saving")
+	ErrChannelNotFound         = infraerrors.NotFound("CHANNEL_NOT_FOUND", "channel not found")
+	ErrChannelExists           = infraerrors.Conflict("CHANNEL_EXISTS", "channel name already exists")
+	ErrGroupAlreadyInChannel   = infraerrors.Conflict(
 		"GROUP_ALREADY_IN_CHANNEL",
 		"one or more groups already belong to another channel",
 	)
@@ -723,6 +724,11 @@ func RemovePreviousResponseIDFromBody(body []byte) []byte {
 // validateChannelConfig 校验渠道的定价和映射配置（冲突检测 + 区间校验 + 计费模式校验）。
 // Create 和 Update 共用此函数，避免重复。
 func validateChannelConfig(pricing []ChannelModelPricing, mapping map[string]map[string]string) error {
+	for i := range pricing {
+		if err := prepareChannelSaleDiscount(&pricing[i]); err != nil {
+			return err
+		}
+	}
 	if err := validatePricingEntries(pricing); err != nil {
 		return err
 	}
@@ -794,6 +800,9 @@ func validatePricingTimePricing(pricing []ChannelModelPricing) error {
 func validateAccountStatsPricingRules(rules []AccountStatsPricingRule) error {
 	for i := range rules {
 		for _, pricing := range rules[i].Pricing {
+			if pricing.SaleDiscount != nil {
+				return infraerrors.BadRequest("ACCOUNT_STATS_SALE_UNSUPPORTED", "account cost rules cannot include sales")
+			}
 			if pricing.TimePricing != nil && len(pricing.TimePricing.Periods) > 0 {
 				return fmt.Errorf("account stats pricing rule #%d: %w", i+1,
 					infraerrors.BadRequest("ACCOUNT_STATS_TIME_PRICING_UNSUPPORTED", "account stats pricing does not support time pricing"))
@@ -963,6 +972,15 @@ func (s *ChannelService) Update(ctx context.Context, id int64, input *UpdateChan
 		return nil, fmt.Errorf("get channel: %w", err)
 	}
 
+	// Older editors know only the effective prices. Do not let a stale or
+	// legacy full-form save erase a sale or replace an updated price card.
+	if input.ExpectedUpdatedAt != nil {
+		if !channel.UpdatedAt.Equal(*input.ExpectedUpdatedAt) {
+			return nil, ErrChannelRevisionConflict
+		}
+	} else if input.ModelPricing != nil && (hasChannelSale(channel.ModelPricing) || hasChannelSale(*input.ModelPricing)) {
+		return nil, ErrChannelRevisionConflict
+	}
 	if err := s.applyUpdateInput(ctx, channel, input); err != nil {
 		return nil, err
 	}
@@ -976,7 +994,19 @@ func (s *ChannelService) Update(ctx context.Context, id int64, input *UpdateChan
 
 	oldGroupIDs := s.getOldGroupIDs(ctx, id)
 
-	if err := s.repo.Update(ctx, channel); err != nil {
+	// The repository uses nil to skip untouched relations. In particular a
+	// pricing-only write must not recreate group bindings or account rules.
+	patch := *channel
+	if input.GroupIDs == nil {
+		patch.GroupIDs = nil
+	}
+	if input.ModelPricing == nil {
+		patch.ModelPricing = nil
+	}
+	if input.AccountStatsPricingRules == nil {
+		patch.AccountStatsPricingRules = nil
+	}
+	if err := s.repo.Update(ctx, &patch); err != nil {
 		return nil, fmt.Errorf("update channel: %w", err)
 	}
 
@@ -1324,6 +1354,7 @@ type CreateChannelInput struct {
 
 // UpdateChannelInput 更新渠道输入
 type UpdateChannelInput struct {
+	ExpectedUpdatedAt          *time.Time
 	Name                       string
 	Description                *string
 	Status                     string

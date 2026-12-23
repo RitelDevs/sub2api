@@ -494,7 +494,7 @@ export default {
         ungrouped: 'Ungrouped',
         hint: 'Displayed as "group / base score / sticky bonus". The base score is computed within the current filtered candidate set and includes priority, load, queue depth, error rate, first-token latency, reset window, quota headroom, billing rate, and related factors. The sticky bonus applies only when sticky weighting is enabled for previous_response_id or session_hash. Higher scores are preferred.'
       },
-      usageWindowsHint: '"5h / 7d" are the upstream account\'s official rolling usage windows (e.g. OpenAI ChatGPT, Claude). They are imposed by the upstream provider on the account itself — not configured by sub2api, and unrelated to the models you map. Usage resets automatically once each window rolls over, and the limit cannot be lifted from within sub2api.',
+      usageWindowsHint: 'The provider sets quota windows, usage percentages and reset times. OpenAI accounts with only a weekly limit show just 7d. List price estimates the value of recorded text tokens. The percentage does not imply a dollar limit. Hover for details when ≥ marks a partial estimate.',
       ollamaCloud: {
         title: 'Ollama Cloud usage',
         accountMode: {
@@ -2425,6 +2425,10 @@ export default {
         noData: 'No usage data available for this account'
       },
       usageWindow: {
+        referenceWindowLabel: 'List price',
+        referenceWindowShort: 'List',
+        referenceWindowTooltip: 'Recorded text tokens at public Standard prices. Excludes discounts, multipliers, Fast and long-context premiums and estimated retries. {unpriced} unpriced requests and {excluded} separate tool requests omitted. Recorded standard billing {standard}. Local time {start} – {until}.',
+        referenceWindowUnavailable: 'List price unavailable until the current quota cycle and local usage are known.',
         standardWindowCostTooltip: 'Recorded standard billing in this quota cycle, using each request’s stored price before group/account multipliers; not a quota-percentage estimate. {start} – {until}.',
         standardWindowUnavailable: 'Standard billing unavailable until the current quota cycle and its local usage records are known.',
         statsTitle: '5-Hour Window Usage Statistics',

@@ -16,6 +16,7 @@ import type { Channel, ChannelModelPricing } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
 import { createDefaultTimePricingForm } from '@/components/admin/channel/types'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 import ChannelsView from '@/views/admin/ChannelsView.vue'
 
 const { listChannels, getChannelById, getGroups, syncPricingModels, createChannel, updateChannel, showSuccess, showError } = vi.hoisted(() => ({
@@ -43,7 +44,7 @@ vi.mock('vue-i18n', async () => ({
   useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params?.name ? `${key}:${params.name}` : key })
 }))
 
-function mountView() {
+function mountView(useRealCard = false) {
   return mount(ChannelsView, {
     global: {
       stubs: {
@@ -55,7 +56,7 @@ function mountView() {
           props: ['show'],
           template: '<section v-if="show"><slot /><slot name="footer" /></section>'
         }),
-        PricingEntryCard: defineComponent({
+        PricingEntryCard: useRealCard ? false : defineComponent({
           name: 'PricingEntryPreview',
           props: ['entry', 'platform'],
           emits: ['update'],
@@ -195,6 +196,67 @@ describe('ChannelsView pricing import', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     resetPlatformCatalog()
+  })
+
+  it('saves list and sale prices once, reopens without compounding, then restores list prices on disable', async () => {
+    getGroups.mockResolvedValue([{ id: 11, name: 'OpenAI group', platform: 'openai', rate_multiplier: 1 }])
+    const channel = sourceChannel()
+    channel.group_ids = [11]
+    channel.model_pricing = [channel.model_pricing[0]]
+    channel.account_stats_pricing_rules = []
+    const wrapper = mountView(true)
+    await flushPromises()
+    await selectListFile(wrapper, serializePricingBundle('Astra', [{ platform: 'openai', entries: [formEntry('gpt-6.3-astra')] }], key => key))
+    await enablePlatform(wrapper, 'openai')
+    await wrapper.findAll('label').find(label => label.text().includes('OpenAI group'))!.get('input').setValue(true)
+    createChannel.mockImplementationOnce(async request => {
+      channel.model_pricing = request.model_pricing
+      channel.updated_at = '2026-12-23T12:01:02.123456-08:00'
+      listChannels.mockResolvedValue({ items: [channel], total: 1 })
+      return channel
+    })
+    async function openExisting() {
+      await wrapper.get('[aria-label="common.edit"]').trigger('click')
+      await flushPromises()
+      await wrapper.findAll('button.channel-tab').find(b => b.text() === 'admin.groups.platforms.openai')!.trigger('click')
+    }
+    const card = () => wrapper.findComponent(PricingEntryCard)
+    const toggle = () => card().get('[data-testid="sale-toggle"]')
+    await toggle().setValue(true)
+    const multiplier = card().get('[data-testid="sale-multiplier"]')
+    await multiplier.setValue('0.6')
+    await wrapper.get('#channel-form').trigger('submit')
+    expect(createChannel).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledWith(expect.stringContaining('salePricesError'))
+    const fields = card().findAll('.pricing-default-grid input')
+    expect(fields).toHaveLength(5)
+    for (const [i, price] of ['8', '40', '10', '20', '0.4'].entries()) await fields[i].setValue(price)
+    expect(card().get('[data-sale-price="input_price"]').text()).toBe('4.8')
+    expect(card().get('[data-sale-price="cache_read_price"]').text()).toBe('0.24')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(createChannel).toHaveBeenCalledOnce()
+    const payload = createChannel.mock.calls[0][0]
+    expect(payload).not.toHaveProperty('expected_updated_at')
+    expect(payload.model_pricing[0]).toMatchObject({
+      input_price: 4.8e-6, output_price: 24e-6, cache_write_price: 6e-6, cache_write_12h_price: 12e-6, cache_read_price: 0.24e-6,
+      sale_discount: { multiplier: 0.6, input_price: 8e-6, output_price: 40e-6, cache_write_price: 10e-6, cache_write_12h_price: 20e-6, cache_read_price: 0.4e-6 },
+    })
+    await openExisting()
+    expect(card().get<HTMLInputElement>('.pricing-default-grid input').element.value).toBe('8')
+    expect(card().get<HTMLInputElement>('[data-testid="sale-multiplier"]').element.value).toBe('0.6')
+    channel.updated_at = '2026-12-23T12:01:03.000001-08:00'
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(updateChannel.mock.lastCall![1].expected_updated_at).toBe('2026-12-23T12:01:02.123456-08:00')
+    expect(updateChannel.mock.lastCall![1].model_pricing).toEqual(payload.model_pricing)
+    await openExisting()
+    await toggle().setValue(false)
+    expect(card().find('[data-testid="sale-preview"]').exists()).toBe(false)
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(updateChannel.mock.lastCall![1].model_pricing[0]).toMatchObject({ sale_discount: null, input_price: 8e-6, output_price: 40e-6 })
+    wrapper.unmount()
   })
 
   it('requires confirmation and only replaces form pricing without API writes', async () => {

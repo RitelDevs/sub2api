@@ -351,7 +351,7 @@ export default {
         ungrouped: '未分組',
         hint: '顯示格式為“分組名 / 基礎分 / 粘性加分”。基礎分按當前篩選條件限定的候選帳戶計算，包含優先級、負載、排隊、錯誤率、首包延遲、重置窗口、額度餘量、計費倍率等因子；粘性加分只在開啟粘性加權時用於 previous_response_id 或 session_hash。分數越大越優先。'
       },
-      usageWindowsHint: '“5h / 7d”是上游帳戶（如 OpenAI ChatGPT、Claude）官方的滾動用量窗口限制，由上游對帳戶設定，並非 sub2api 配置，也與你映射的模型無關。窗口滾動到期後用量會自動重置，無法在 sub2api 端解除該限制。',
+      usageWindowsHint: '上游決定帳戶的額度週期、已用百分比和重置時間。只有週額度的 OpenAI 帳戶只顯示 7d。原價按本機記錄的文字 Token 折算，無法用百分比推算美元上限。≥ 表示部分請求未定價，停留可查看明細。',
       ollamaCloud: {
         title: 'Ollama Cloud 用量',
         accountMode: {
@@ -882,6 +882,10 @@ export default {
         quotaRefreshFailedUnknown: "重新整理失敗，當前額度未知。",
         quotaObservedAt: "額度採樣時間：",
         quotaObservationUnknown: "未知（歷史緩存）",
+        referenceWindowLabel: '原價',
+        referenceWindowShort: '原價',
+        referenceWindowTooltip: '按已記錄的文字 Token 和公開標準單價估算。略過銷售折扣和倍率，不計 Fast、長上下文及重試加價。未定價 {unpriced} 筆，另計的工具請求 {excluded} 筆。原標準計費 {standard}。本機統計時間 {start} – {until}。',
+        referenceWindowUnavailable: '目前額度週期或本機用量尚未確認，暫時無法估算原價。',
         standardWindowCostTooltip: '目前額度週期內已記錄請求的標準計費，按請求保存的價格計算，不含分組或帳號倍率，不由額度百分比估算。{start} – {until}。',
         standardWindowUnavailable: '目前額度週期或本地用量尚未確認，標準計費暫不可用。',
         statsTitle: '5小時窗口用量統計',

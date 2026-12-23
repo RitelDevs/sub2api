@@ -54,7 +54,7 @@ describe('locale scope loading', () => {
       ]) {
         expect(labels[key], key).toBeTruthy()
       }
-      for (const key of ['subsiteAdmin', 'qqbot', 'consoleInline', 'batchImage', 'admin.proxies', 'admin.users.roles', 'ipAudit.sources', 'payment', 'siwc']) {
+      for (const key of ['qqbot', 'consoleInline', 'batchImage', 'admin.proxies', 'admin.users.roles', 'ipAudit.sources', 'payment', 'siwc']) {
         expect(full).toHaveProperty(key)
         expect(personal).not.toHaveProperty(key)
       }

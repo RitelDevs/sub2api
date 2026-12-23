@@ -1,15 +1,15 @@
 import type { MonitorV3CategoryStatus, MonitorV3CellStatus, MonitorV3ComponentStatus, MonitorV3Status } from '@/api/channelMonitorV3'
 
-/** Cell and dot colors sampled to match the status-page reference. */
+/** 状态条的颜色，深浅色都取自品牌色。 */
 export const MONITOR_V3_COLORS: Record<MonitorV3Status | MonitorV3CellStatus, string> = {
-  operational: 'bg-[#22c39b]',
-  degraded: 'bg-[#f6b928]',
-  down: 'bg-[#f2715a]',
-  unknown: 'bg-gray-300 dark:bg-dark-500',
-  insufficient: 'bg-gray-300 dark:bg-dark-500',
+  operational: 'bg-[var(--ritel-leaf)]',
+  degraded: 'bg-amber-400',
+  down: 'bg-red-500',
+  unknown: 'bg-gray-400/50',
+  insufficient: 'bg-gray-400/50',
 }
 
-export const MONITOR_V3_EMPTY_CELL = 'bg-gray-200 dark:bg-dark-600'
+export const MONITOR_V3_EMPTY_CELL = 'bg-surface-3'
 
 export function componentModels(component: { models?: string[]; model?: string }): string[] {
   return component.models ?? (component.model ? [component.model] : [])

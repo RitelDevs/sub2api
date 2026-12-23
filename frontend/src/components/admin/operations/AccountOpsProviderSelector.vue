@@ -1,6 +1,6 @@
 <template>
-  <details class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
-    <summary class="cursor-pointer text-sm">{{ t('accountOps.linkProvider') }}<span v-if="modelValue"> #{{ modelValue }}</span></summary>
+  <details class="rounded-lg p-3 bg-surface-2">
+    <summary class="text-sm">{{ t('accountOps.linkProvider') }}<span v-if="modelValue"> #{{ modelValue }}</span></summary>
     <p class="my-2 text-xs text-gray-500">{{ t('accountOps.providerBalanceHint') }}</p>
     <div class="flex gap-2"><input v-model="search" class="input min-w-0 flex-1" :aria-label="t('accountOps.search')" /><button type="button" class="btn btn-secondary" :disabled="busy || disabled" @click="load(1)">{{ t('accountOps.loadProviders') }}</button></div>
     <select :value="modelValue" :disabled="busy || disabled" class="input mt-2 w-full" :aria-label="t('accountOps.linkProvider')" data-testid="ops-provider-select" @focus="ensureLoaded" @change="emit('update:modelValue', Number(($event.target as HTMLSelectElement).value))">

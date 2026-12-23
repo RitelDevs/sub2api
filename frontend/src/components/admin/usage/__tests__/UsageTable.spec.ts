@@ -1113,7 +1113,7 @@ describe('admin UsageTable IP geolocation batch toolbar', () => {
       },
       global: { stubs: { DataTable: DataTableStubWithIp, EmptyState: true, Teleport: true } },
     })
-    await wrapper.find('button').trigger('click')
+    await wrapper.get('.usage-geo button').trigger('click')
     expect(ipGeoMocks.fetchBatch).toHaveBeenCalledWith(['8.8.8.8', '1.1.1.1'])
     expect(wrapper.emitted('ipGeoBatchFailed')).toBeUndefined()
   })
@@ -1128,7 +1128,7 @@ describe('admin UsageTable IP geolocation batch toolbar', () => {
       },
       global: { stubs: { DataTable: DataTableStubWithIp, EmptyState: true, Teleport: true } },
     })
-    await wrapper.find('button').trigger('click')
+    await wrapper.get('.usage-geo button').trigger('click')
     expect(wrapper.emitted('ipGeoBatchFailed')).toHaveLength(1)
   })
 
@@ -1605,7 +1605,7 @@ for (const language of ['en', 'zh'] as const) {
   })
 }
 
-it('shares the timing notice between the usage table and details and preserves the dismissal after reload', async () => {
+it('shows the timing notice in the details and preserves the dismissal after reload', async () => {
   locale = 'en'
   localStorage.clear()
   timingAPIMocks.get.mockResolvedValue({ traces: [], retention_days: 30 })
@@ -1623,10 +1623,9 @@ it('shares the timing notice between the usage table and details and preserves t
   })
   const table = renderTable()
   try {
-    expect(table.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
     await table.get('button[aria-label="requestTiming.title"]').trigger('click')
     await flushPromises()
-    expect(table.findAll('[data-testid="new-feature-badge"]')).toHaveLength(2)
+    expect(table.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
     expect(table.findAllComponents(NewFeatureBadge).every(b => b.props('noticeId') === NEW_FEATURE_NOTICES.streamFirstEventTiming)).toBe(true)
     await table.get('[data-testid="final-content-timing"] [data-testid="new-feature-badge"]').trigger('click')
     expect(table.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)

@@ -5,7 +5,7 @@
         <div class="flex flex-wrap justify-between gap-2"><strong>{{ record.model }}</strong><span>{{ formatDateTime(record.created_at) }}</span></div>
         <div class="mt-2 break-all font-mono text-xs text-gray-500">{{ record.request_id }}</div>
       </div>
-      <section v-if="record.stream" data-testid="final-content-timing" class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+      <section v-if="record.stream" data-testid="final-content-timing" class="rounded-xl p-4 bg-surface-2">
         <div class="flex items-center gap-2">
           <h4 class="font-semibold">{{ t('requestTiming.contentTitle') }}</h4>
           <NewFeatureBadge v-if="noticeUserId != null && !observerMode" :notice-id="NEW_FEATURE_NOTICES.streamFirstEventTiming" :user-id="noticeUserId" />
@@ -41,19 +41,19 @@
           <div class="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs">
             <span v-for="health in healthLevels" :key="health" class="inline-flex items-center gap-1.5 font-medium" :class="TIMING_TEXT[health]"><span class="h-2 w-2 rounded-full" :class="TIMING_BAR[health]" />{{ healthLabel(health) }}</span>
           </div>
-          <details class="mt-3 text-xs text-sky-800 dark:text-sky-300"><summary class="cursor-pointer">{{ t('requestTiming.health.thresholdTitle') }}</summary><p class="mt-2 leading-relaxed">{{ t('requestTiming.health.thresholds') }}</p></details>
+          <details class="mt-3 text-xs text-sky-800 dark:text-sky-300"><summary>{{ t('requestTiming.health.thresholdTitle') }}</summary><p class="mt-2 leading-relaxed">{{ t('requestTiming.health.thresholds') }}</p></details>
         </div>
         <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('requestTiming.scope') }}</p>
         <p class="text-sm"><strong>{{ t('usage.latencyTps') }} {{ formatUsageOutputTps(record) ?? '—' }}</strong> · {{ t('requestTiming.tpsNote') }}</p>
         <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('requestTiming.health.attemptGuide') }}</p>
         <p v-if="trace.truncated" class="text-amber-600">{{ t('requestTiming.truncated') }}</p>
         <div class="grid gap-4 lg:grid-cols-3">
-          <section v-for="group in groups" :key="group.title" class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+          <section v-for="group in groups" :key="group.title" class="rounded-xl p-4 bg-surface-2">
             <AppHeading as="h4" variant="minor" class="mb-4">{{ group.title }}</AppHeading>
             <dl class="space-y-3"><div v-for="row in group.rows" :key="row.name" class="flex justify-between gap-4 text-sm"><dt class="text-gray-500">{{ row.name }}</dt><dd class="shrink-0 text-right font-medium tabular-nums" :class="TIMING_TEXT[row.health]">{{ row.value }}<span v-if="row.health !== 'neutral'" class="mt-0.5 block text-2xs font-normal">{{ healthLabel(row.health) }}</span></dd></div></dl>
           </section>
         </div>
-        <section class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+        <section class="rounded-xl p-4 bg-surface-2">
           <AppHeading as="h4" variant="minor" class="mb-3">{{ t('requestTiming.timeline') }}</AppHeading>
           <p class="mb-3 text-xs text-gray-500">{{ t('requestTiming.overlap') }}</p>
           <div v-for="(span, i) in orderedSpans" :key="i" class="mb-3">
@@ -61,7 +61,7 @@
             <div class="mt-1 h-2 overflow-hidden rounded bg-gray-100 dark:bg-dark-700"><div class="h-full rounded" :class="TIMING_BAR[spanHealth(span)]" :style="bar(span)" /></div>
           </div>
         </section>
-        <section v-for="attempt in trace.attempts" :key="attempt.number" class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+        <section v-for="attempt in trace.attempts" :key="attempt.number" class="rounded-xl p-4 bg-surface-2">
           <AppHeading as="h4" variant="minor" >{{ attemptTitle(attempt) }} · {{ t('requestTiming.account') }} #{{ attempt.account_id }} · {{ attempt.proxy_id > 0 ? `${t('requestTiming.proxy')} #${attempt.proxy_id}` : t('requestTiming.direct') }}</AppHeading>
           <div class="mt-3 grid gap-x-8 gap-y-3 text-sm md:grid-cols-2">
             <div v-for="row in attemptRows(attempt)" :key="row.name" class="flex justify-between gap-4"><span class="text-gray-500">{{ row.name }}</span><span class="text-right font-medium tabular-nums" :class="TIMING_TEXT[row.health]">{{ row.value }}<span v-if="row.health !== 'neutral'" class="mt-0.5 block text-2xs font-normal">{{ healthLabel(row.health) }}</span></span></div>

@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import ProfitOperationsView from '../ProfitOperationsView.vue'
 import { readProfitOperations, type OperationsSnapshot } from '@/api/admin/profitOperations'
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: null }) }))
@@ -9,6 +10,7 @@ vi.mock('@/components/admin/operations/SmartOpsNav.vue', () => ({ default: { tem
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/admin/profitOperations', () => ({ readProfitOperations: vi.fn(), listProfitProviders: () => Promise.resolve({items: [], total: 0, page: 1, page_size: 20}) }))
 vi.mock('@/api/admin/upstreamChannels', () => ({ listUpstreamChannels: vi.fn().mockResolvedValue({ items: [], total: 0 }) }))
+beforeEach(() => { setActivePinia(createPinia()) })
 beforeEach(() => vi.mocked(readProfitOperations).mockResolvedValue({ usage: { catalog: [], rows: [{ key: 'channel:7', name: '渠道A', assignment: 'explicit', channel_id: 7, channel_remark: '统一采购' }], accounts: [], summary: {} }, scope: {}, quality: { status: 'ready', data: { summary: {}, rows: [] } }, errors: { status: 'ready', data: { rows: [] } } } as unknown as OperationsSnapshot))
 it('offers actual entity management and marks explicit ownership in the exact profit page', async () => {
  const w = mount(ProfitOperationsView); await flushPromises()

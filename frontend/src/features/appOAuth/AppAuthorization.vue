@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { apiClient } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { appRequest, embeddedRequest, type AppLaunch } from '@/utils/embedded-url'
+import AppHeading from '@/components/common/AppHeading.vue'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
 import AppIcon from './AppIcon.vue'
 
 interface Preview {
@@ -28,6 +31,7 @@ const { t } = useI18n()
 const app = ref<AppLaunch>()
 const frame = ref<HTMLIFrameElement>()
 const preview = ref<Preview>()
+const scopes = computed(() => preview.value?.scope.trim().split(/\s+/).filter(Boolean) ?? [])
 const busy = ref(false)
 const failed = ref(false)
 const ready = ref(false)
@@ -121,7 +125,9 @@ onMounted(async () => {
   window.addEventListener('message', receive)
   try {
     const { data } = await apiClient.get<AppLaunch>(`/app-oauth/apps/${encodeURIComponent(props.client)}`)
-    if (current() && data.client_id === props.client) app.value = data
+    if (!current()) return
+    if (data.client_id !== props.client) { failed.value = true; return }
+    app.value = data
   } catch (error) { fail(error) }
 })
 onBeforeUnmount(() => {
@@ -132,31 +138,48 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="flex flex-col text-gray-900 dark:text-white" :class="client ? 'h-full' : 'min-h-screen bg-gray-50 dark:bg-dark-950'">
-    <a v-if="app" class="btn btn-secondary m-2 gap-2 self-end" :href="app.launch_url" target="_blank" rel="noopener noreferrer"><AppIcon :value="app.icon" size="sm" />{{ t('apps.open') }} {{ app.name }}</a>
-    <p v-if="failed" role="alert" class="m-auto p-6 text-red-600">{{ t(errorKey) }}</p>
-    <section v-else-if="preview?.needs_confirmation" class="m-auto w-full max-w-lg space-y-4 p-6 text-sm">
+  <component :is="client ? 'div' : AuthLayout" :class="{ 'embedded-app': client }">
+    <a v-if="app" class="btn btn-secondary mb-4 self-end" :href="app.launch_url" target="_blank" rel="noopener noreferrer"><AppIcon :value="app.icon" size="sm" />{{ t('apps.open') }} {{ app.name }}</a>
+    <section v-if="failed" class="consent">
+      <AppHeading :as="client ? 'h2' : 'h1'" variant="auth">{{ t('mcp.consentFailedTitle') }}</AppHeading>
+      <p role="alert" class="input-error-text">{{ t(errorKey) }}</p>
+      <a v-if="!client" class="btn btn-secondary" href="/settings/app-grants">{{ t('apps.grants') }}</a>
+    </section>
+    <section v-else-if="preview?.needs_confirmation" class="consent" :aria-busy="busy">
       <div class="flex items-center gap-3">
-        <AppIcon :value="preview.icon" size="md" />
-        <h1 class="min-w-0 break-words text-xl font-semibold">{{ t('apps.authorize') }} {{ preview.name }}</h1>
+        <AppIcon :value="preview.icon" />
+        <AppHeading :as="client ? 'h2' : 'h1'" variant="auth">{{ preview.name }} {{ t('mcp.consentTitle') }}</AppHeading>
       </div>
-      <p class="break-all">{{ auth.user?.email }} · {{ callback }}</p>
-      <p class="break-words">{{ preview.description }}</p>
-      <ul class="divide-y dark:divide-dark-700">
-        <li v-for="scope in preview.scope.split(/\s+/)" :key="scope" class="py-2">{{ t(`apps.scopes.${scope}`) }}</li>
+      <p v-if="preview.description">{{ preview.description }}</p>
+      <div class="return-address">
+        <p class="text-sm text-ink-muted">{{ t('mcp.returnAddress') }}</p>
+        <strong>{{ callback }}</strong>
+      </div>
+      <ul class="segmented" :aria-label="t('apps.permission')">
+        <li v-for="scope in scopes" :key="scope" class="flex items-center gap-3 px-5 py-3"><Icon name="check" size="sm" class="shrink-0" aria-hidden="true" />{{ t(`apps.scopes.${scope}`) }}</li>
       </ul>
-      <div v-if="preview.scope.split(/\s+/).includes('inference:invoke')" class="border-l-2 border-amber-500 pl-3">
+      <div v-if="scopes.includes('inference:invoke')" class="card-tone-orange billing">
         <p>{{ t('apps.cost') }}</p>
-        <p>{{ t(`apps.${preview.billing_mode}`) }} · #{{ preview.group_id }} · {{ preview.default_model }}</p>
-        <p>{{ t('apps.quota') }}: {{ preview.quota || t('apps.unlimited') }}</p>
+        <strong>{{ t(`apps.${preview.billing_mode}`) }} · {{ t('apps.group_id') }} #{{ preview.group_id }} · {{ preview.default_model }}</strong>
+        <p>{{ t('apps.quota') }} {{ preview.quota || t('apps.unlimited') }}</p>
       </div>
-      <div class="flex justify-end gap-3">
-        <button class="btn btn-secondary" :disabled="busy" @click="decide(false)">{{ t('mcp.deny') }}</button>
-        <button class="btn btn-primary" :disabled="busy" @click="decide(true)">{{ t('apps.authorize') }}</button>
+      <p v-if="auth.user?.email" class="text-center text-ink-muted">{{ t('mcp.signedInAs', { email: auth.user.email }) }}</p>
+      <div class="flex flex-wrap gap-3">
+        <button type="button" class="btn btn-secondary flex-1" :disabled="busy" @click="decide(false)">{{ t('mcp.deny') }}</button>
+        <button type="button" class="btn btn-primary flex-1" :disabled="busy" @click="decide(true)">{{ t('apps.authorize') }}</button>
       </div>
     </section>
+    <div v-else-if="!ready && (!app || app.display_mode === 'iframe' && app.allowed_parent_origins.includes(locationOrigin))" class="skeleton h-36" role="status" :aria-label="t('mcp.consentLoading')" />
     <iframe v-if="app?.display_mode === 'iframe' && app.allowed_parent_origins.includes(locationOrigin)"
       v-show="ready && !preview && !failed" ref="frame" class="min-h-0 w-full flex-1 border-0" :title="app.name" @load="loaded"
       referrerpolicy="no-referrer" :src="app.launch_url" sandbox="allow-forms allow-scripts allow-same-origin allow-downloads allow-popups" />
-  </main>
+  </component>
 </template>
+
+<style scoped>
+.embedded-app { display: flex; flex-direction: column; min-height: 65dvh; height: 100%; }
+.consent { display: grid; gap: 18px; overflow-wrap: anywhere; }
+.embedded-app .consent { width: min(100%, 520px); margin: auto; }
+.billing { display: grid; gap: 6px; padding: 18px 20px; border-radius: 26px; }
+.return-address strong { font-family: var(--ritel-mono); font-size: .9375rem; }
+</style>

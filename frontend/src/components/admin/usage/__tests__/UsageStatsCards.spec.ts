@@ -145,7 +145,6 @@ describe('UsageStatsCards', () => {
       expect(badge.exists()).toBe(true)
       expect(badge.props('noticeId')).toBe(NEW_FEATURE_NOTICES.usageRateCard)
       expect(badge.props('userId')).toBe(7)
-      expect(badge.props('compact')).toBe(true)
 
       const withoutAdmin = mount(UsageStatsCards, { props: { stats, showRate: true, rateWindow: dayWindow }, global })
       expect(withoutAdmin.findComponent({ name: 'NewFeatureBadge' }).exists()).toBe(false)

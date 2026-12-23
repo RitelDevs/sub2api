@@ -9,10 +9,6 @@ import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onMounted, onBeforeUnmount, watch, provide } from 'vue'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
-import { useConsoleDirection } from '@/design/console/appearance'
-import { defineOptionalEffect } from '@/design/console/prism/optionalEffect'
-import { usePrismPreferences } from '@/design/console/prism/preferences'
-import { prismBackdropKey } from '@/design/console/prism/workspace/navigation'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
@@ -20,49 +16,19 @@ import { resolveRouteDocumentTitle } from '@/router/title'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
 import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore, useSupportTicketStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
-import { updateFavicon, BRAND_NAME, BRAND_FAVICON } from '@/utils/branding'
+import { BRAND_NAME } from '@/utils/branding'
 import { ConfirmationSessionKey } from '@/composables/useConfirmation'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { lotteryAPI } from '@/api/lottery'
 import { useLotteryStore } from '@/stores/lottery'
-import { applySiteTheme, normalizeSiteTheme, restoreSiteTheme, useSiteTheme } from '@/composables/useSiteTheme'
 
 const { locale } = useI18n()
-const CompanionWorld = defineOptionalEffect(() => import('@/design/console/prism/workspace/CompanionWorld.vue'))
-const PrismSkyline = defineOptionalEffect(() => import('@/design/console/prism/workspace/PrismSkyline.vue'))
-provide(prismBackdropKey, true)
-const { palette, scene, night } = usePrismPreferences()
 const router = useRouter()
 const route = useRoute()
 const { prefetchDestination } = useRoutePrefetch(router)
 useEventListener(document, ['pointerover', 'focusin'], prefetchDestination)
-const preferredConsole = useConsoleDirection(route)
 const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
-const desktopCompanions = useMediaQuery('(min-width: 900px)')
-const spectrum = computed(() => route.meta.requiresAuth === true && preferredConsole.value === 'prism')
-const showCompanions = computed(() => spectrum.value && authStore.isAuthenticated && scene.value === 'full' && !reducedMotion.value && desktopCompanions.value)
-const companionPageKey = computed(() => `${route.path}?view=${String(route.query.view ?? '')}&tab=${String(route.query.tab ?? '')}`)
-
-const PALETTE_THEME_COLORS: Record<string, string> = {
-  obsidian: '#0e0e11',
-  charcoal: '#141413',
-  crystal: '#f4f7fb',
-  alabaster: '#f6f4ee',
-}
-watch([spectrum, palette, night], ([isSpectrum, activePalette, isNight]) => {
-  if (typeof document === 'undefined') return
-  const root = document.documentElement
-  if (isSpectrum) {
-    root.dataset.prismRoot = activePalette
-    root.classList.toggle('dark', isNight)
-    root.style.colorScheme = isNight ? 'dark' : 'light'
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', PALETTE_THEME_COLORS[activePalette] ?? (isNight ? '#0e0e11' : '#f6f4ee'))
-  } else if (root.dataset.prismRoot) {
-    delete root.dataset.prismRoot
-    restoreSiteTheme({ colorMode: true })
-  }
-}, { immediate: true })
 const routeRecoveryCopy = computed(() => {
   if (locale.value === 'zh') return {
     failed: '页面暂时未能加载，当前内容已保留。', retry: '重试打开',
@@ -89,7 +55,7 @@ let transition: ReturnType<typeof document.startViewTransition> | undefined
 const removeBeforeResolve = router.beforeResolve((to, from) => {
   if (!authStore.isAuthenticated || !to.meta.requiresAuth || !from.meta.requiresAuth ||
       (to.path === from.path && to.query.view === from.query.view) ||
-      reducedMotion.value || scene.value !== 'full' || document.hidden) return
+      reducedMotion.value || document.hidden) return
   transition?.skipTransition()
   if (!canTransition) return
   pendingView?.release()
@@ -114,7 +80,7 @@ const removeAfterEach = router.afterEach((to, from, failure) => {
     if (failure) transition?.skipTransition()
   }
   if (failure || canTransition || !from.meta.requiresAuth || !to.meta.requiresAuth ||
-      (to.path === from.path && to.query.view === from.query.view) || reducedMotion.value || scene.value !== 'full') return
+      (to.path === from.path && to.query.view === from.query.view) || reducedMotion.value) return
   void nextTick(() => document.getElementById('console-main')?.animate?.(
     [{ opacity: .7, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }],
     { duration: 180, easing: 'cubic-bezier(.2,.75,.25,1)' }
@@ -160,38 +126,12 @@ function updateDocumentTitle() {
   })
 }
 
-// main.ts applies the site theme before mounting. Apply it again when the public
-// settings bring a different one (first fetch without injected config, or a save).
-// An unchanged theme is left alone so an admin's live preview is not overwritten;
-// the light/dark class is only reset when the site default mode itself changed.
-const { theme: appliedSiteTheme } = useSiteTheme()
-watch(
-  () => JSON.stringify(normalizeSiteTheme(appStore.cachedPublicSettings)),
-  (next) => {
-    if (next === JSON.stringify(appliedSiteTheme.value)) return
-    const theme = normalizeSiteTheme(appStore.cachedPublicSettings)
-    applySiteTheme(theme, { colorMode: theme.theme_default_mode !== appliedSiteTheme.value.theme_default_mode })
-  }
-)
-
-// Watch for site settings changes and update favicon/title
-watch(
-  () => appStore.siteLogo,
-  (newLogo) => {
-    if (newLogo) {
-      updateFavicon(BRAND_FAVICON)
-    }
-  },
-  { immediate: true }
-)
-
 watch(
   [
     () => route.fullPath,
     () => locale.value,
     () => route.meta.title,
     () => route.meta.titleKey,
-    () => appStore.siteName,
     () => appStore.cachedPublicSettings?.custom_menu_items,
     () => appStore.cachedPublicSettings?.subscription_enabled,
     () => appStore.cachedPublicSettings?.payment_balance_disabled,
@@ -328,22 +268,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="!centralIdentityChanged" class="app-viewport" data-prism-pointer-surface>
+  <div v-if="!centralIdentityChanged" class="app-viewport">
     <NavigationProgress />
-    <div v-if="spectrum && scene !== 'eco'" class="app-sky" :data-overview="route.path === '/dashboard'" aria-hidden="true">
-      <PrismSkyline :palette="palette" :scene="scene" />
-    </div>
     <RouterView />
-    <CompanionWorld v-if="showCompanions" :page="companionPageKey" :palette="palette" />
     <Toast />
     <AnnouncementPopup />
     <AdminComplianceDialog />
   </div>
-  <section v-if="centralAccountEnabled && (centralSessionError || centralIdentityChanged)" class="fixed bottom-4 right-4 z-[100] flex max-w-[calc(100%-2rem)] items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-900 shadow-sm dark:border-dark-700 dark:bg-dark-900 dark:text-white" role="status" aria-live="polite" :aria-busy="centralChecking">
+  <section v-if="centralAccountEnabled && (centralSessionError || centralIdentityChanged)" class="app-notice" role="status" aria-live="polite" :aria-busy="centralChecking">
     <p>{{ centralSessionError || '账号身份已变化，正在重新加载…' }}</p>
     <button v-if="centralSessionError && !centralChecking && !centralIdentityChanged" type="button" class="btn btn-primary" @click="retryAccountCheck">重试连接</button>
   </section>
-  <section v-else-if="routeLoadFailure" class="fixed bottom-4 right-4 z-[100] flex max-w-[calc(100%-2rem)] items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-900 shadow-sm dark:border-dark-700 dark:bg-dark-900 dark:text-white" role="status" aria-live="polite" :aria-busy="routeLoadRetrying">
+  <section v-else-if="routeLoadFailure" class="app-notice" role="status" aria-live="polite" :aria-busy="routeLoadRetrying">
     <p v-if="routeLoadFailure.invalidModule">{{ routeRecoveryCopy.invalid }}</p>
     <p v-else>{{ routeLoadFailure.updateAvailable ? routeRecoveryCopy.updated : routeRecoveryCopy.failed }}</p>
     <button type="button" class="btn btn-primary shrink-0" :disabled="routeLoadRetrying" @click="retryRouteLoad(router)">{{ routeLoadFailure.updateAvailable || routeLoadFailure.invalidModule ? routeRecoveryCopy.reload : routeRecoveryCopy.retry }}</button>
@@ -351,29 +287,14 @@ onMounted(async () => {
 </template>
 
 <style>
-html[data-prism-root='obsidian'], html[data-prism-root='obsidian'] body { background-color: #0e0e11; color: #efeff6; }
-html[data-prism-root='charcoal'], html[data-prism-root='charcoal'] body { background-color: #141413; color: #f0eae0; }
-html[data-prism-root='crystal'], html[data-prism-root='crystal'] body { background-color: #f4f7fb; color: #232936; }
-html[data-prism-root='alabaster'], html[data-prism-root='alabaster'] body { background-color: #f6f4ee; color: #27251f; }
 .app-viewport { isolation: isolate; min-height: 100svh; }
-.app-viewport:has(.empty-state[role="alert"]) > .companion-world { display: none; }
-.app-sky { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
-.app-viewport:has(.spectrum-shell) > .app-sky { display: block; }
-.app-viewport:has(.app-sky .prism-skyline) .spectrum-shell.prism-shell.console-frame { background: transparent; }
-.app-sky .prism-skyline.ag-v2-stage { background: var(--background); }
-.app-sky .prism-skyline .ag-v2-ripple-backdrop { opacity: .42; }
-.app-sky[data-overview='true'] .prism-skyline .ag-v2-ripple-backdrop { opacity: .88; }
-.app-sky .ag-cs-ripple-canvas { mask-image: linear-gradient(to bottom, #000 18%, #000b 46%, #0004 76%, transparent 100%); }
-.app-sky .ag-v2-brand-glow { mask-image: linear-gradient(to bottom, #000 30%, #0006 68%, transparent 100%); }
-.app-sky .ag-v2-brand-glow { opacity: .72; }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .app-viewport .app-sky .ag-v2-ripple-backdrop { display: none; }
-}
+.app-notice { position: fixed; z-index: 100; right: 16px; bottom: 16px; display: flex; max-width: calc(100% - 32px); align-items: center; gap: 20px; padding: 16px 16px 16px 26px; border-radius: 40px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); box-shadow: var(--ritel-lift); }
+@media (max-width: 960px) { .app-notice { bottom: calc(100px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: no-preference) {
-  ::view-transition-group(root) { animation-duration: 190ms; }
-  ::view-transition-old(root) { animation: console-depart 150ms cubic-bezier(.4,0,.2,1) both; mix-blend-mode: normal; }
-  ::view-transition-new(root) { animation: console-arrive 190ms cubic-bezier(.2,.75,.25,1) both; mix-blend-mode: normal; }
+  ::view-transition-group(root) { animation-duration: 210ms; }
+  ::view-transition-old(root) { animation: console-depart 120ms ease-in both; mix-blend-mode: normal; }
+  ::view-transition-new(root) { animation: console-arrive 210ms ease-out both; mix-blend-mode: normal; }
 }
-@keyframes console-depart { from { opacity: 1; } to { opacity: 0; } }
-@keyframes console-arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes console-depart { to { opacity: 0; } }
+@keyframes console-arrive { from { opacity: 0; } }
 </style>

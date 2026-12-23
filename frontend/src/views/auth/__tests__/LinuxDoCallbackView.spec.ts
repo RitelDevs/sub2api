@@ -216,7 +216,7 @@ describe('OAuth identity callbacks', () => {
     mountQQCallback()
     await flushPromises()
 
-    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
+    expect(showSuccess).toHaveBeenCalledWith('auth.bindSuccess')
     expect(replace).toHaveBeenCalledWith(redirect)
     expect(setToken).not.toHaveBeenCalled()
   })
@@ -356,7 +356,7 @@ describe('OAuth identity callbacks', () => {
     await flushPromises()
 
     expect(setToken).not.toHaveBeenCalled()
-    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
+    expect(showSuccess).toHaveBeenCalledWith('auth.bindSuccess')
     expect(replace).toHaveBeenCalledWith('/profile')
   })
 
@@ -393,7 +393,7 @@ describe('OAuth identity callbacks', () => {
       adoptAvatar: true
     })
     expect(setToken).not.toHaveBeenCalled()
-    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
+    expect(showSuccess).toHaveBeenCalledWith('auth.bindSuccess')
     expect(replace).toHaveBeenCalledWith('/profile/security')
   })
 

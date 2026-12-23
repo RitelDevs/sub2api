@@ -1,0 +1,64 @@
+/* 所有输入控件共用一套外形：填色、无边框，聚焦时变粉、变圆。 */
+@layer components {
+  :is(.input, .select-trigger, .date-picker-trigger, .date-picker-input) {
+    width: 100%;
+    min-height: var(--ritel-field-height);
+    padding: var(--ritel-field-padding-block) var(--ritel-field-padding-inline);
+    border: 0;
+    border-radius: var(--ritel-radius-field);
+    background-color: var(--ritel-surface-3);
+    color: var(--ritel-fg);
+    font-size: 1rem;
+    line-height: 1.5;
+    transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx);
+  }
+  .input:focus, :is(.select-trigger-open, .date-picker-trigger-open) {
+    outline: none;
+    border-radius: 26px;
+    background-color: var(--ritel-primary-container);
+    color: var(--ritel-on-primary-container);
+  }
+  @media (hover: hover) {
+    :is(.select-trigger, .date-picker-trigger):hover:not(:disabled):not(.select-trigger-open):not(.date-picker-trigger-open) { background-color: var(--ritel-surface-4); }
+  }
+  :is(.input, .select-trigger, .date-picker-trigger, .date-picker-input):disabled { cursor: not-allowed; opacity: .5; }
+  :is(.input, .select-trigger, .date-picker-trigger, .date-picker-input):is(.input-error, .select-trigger-error, [aria-invalid='true']) { box-shadow: inset 0 0 0 2px var(--ritel-danger); }
+  textarea.input { min-height: 112px; padding-block: 14px; }
+  input.input[type='radio'] { width: 18px; min-height: 18px; padding: 0; }
+  .dark .input:is([type='date'], [type='time'], [type='datetime-local'], [type='month'], [type='week']) { color-scheme: dark; }
+  input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type='number'] { -moz-appearance: textfield; }
+
+  .input-label { display: block; margin-bottom: 8px; font-size: .9375rem; font-weight: 600; }
+  .input-hint { margin-top: 8px; color: var(--ritel-muted); font-size: .875rem; }
+  .input-error-text { margin-top: 8px; color: var(--ritel-danger); font-size: .875rem; overflow-wrap: anywhere; }
+
+  /* 筛选器：小一号的胶囊，有值时变蓝。 */
+  .workspace-search-input,
+  :is([data-field-role='filter'], .table-filter-workspace, .open-filter-toolbar, .filter-controls, .workspace-filter-controls)
+    :where(input.input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']), select.input, .select-trigger, .date-picker-trigger) {
+    min-height: 44px;
+    padding-block: 8px;
+    border-radius: 14px;
+    background-color: var(--ritel-surface-2);
+    font-weight: 500;
+  }
+  [data-field-density='compact'] :is(.input, .select-trigger, .date-picker-trigger) { min-height: var(--ritel-field-height-compact); padding-block: 6px; border-radius: 14px; }
+
+  .chip { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 14px; background: var(--ritel-surface-2); font-size: .9375rem; font-weight: 500; white-space: nowrap; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
+  .chip:is([data-on='true'], [aria-pressed='true'], [aria-checked='true']) { border-radius: 22px; background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
+  @media (hover: hover) { .chip:not([data-on='true'], [aria-pressed='true'], [aria-checked='true']):hover { background: var(--ritel-surface-3); } }
+}
+
+.workspace-row-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 4px; }
+button.workspace-icon-action {
+  position: relative; display: inline-flex; flex: 0 0 40px; width: 40px; height: 40px; min-height: 40px; padding: 8px;
+  flex-direction: row; align-items: center; justify-content: center; border-radius: 20px; white-space: nowrap;
+  transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx);
+}
+button.workspace-icon-action:hover { background: var(--ritel-surface-4); }
+button.workspace-icon-action:active { border-radius: 10px; }
+
+/* 密码框右侧的显示切换。 */
+.password-toggle { position: absolute; top: 0; right: 4px; display: grid; width: 44px; height: 100%; place-items: center; color: var(--ritel-muted); }
+.password-toggle:hover { color: var(--ritel-fg); }

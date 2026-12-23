@@ -40,7 +40,7 @@ describe('UserBalanceHistoryModal request ordering', () => {
 
     expect(wrapper.text()).toContain('admin.users.typeAffiliateSignupBonus')
     expect(wrapper.text()).toContain('+$5.00')
-    expect(wrapper.find('.text-emerald-600').exists()).toBe(true)
+    expect(wrapper.findAll('[class*="--ritel-leaf-deep"]').some(node => node.text() === '+$5.00')).toBe(true)
     const select = wrapper.findComponent({ name: 'Select' })
     expect(select.props('options')).toEqual(expect.arrayContaining([
       { value: 'affiliate_signup_bonus', label: 'admin.users.typeAffiliateSignupBonus' }

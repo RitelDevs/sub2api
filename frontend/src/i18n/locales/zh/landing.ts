@@ -5,125 +5,42 @@ export default {
   },
   // Home Page
   home: {
+    title: '首页',
+    copyCode: '复制代码',
+    examples: '接入示例',
     copyEndpoint: '复制 API 地址',
-    viewOnGithub: '在 GitHub 上查看',
     viewDocs: '查看文档',
     docs: '文档',
-    switchToLight: '切换到浅色模式',
-    switchToDark: '切换到深色模式',
     dashboard: '控制台',
     login: '登录',
     getStarted: '立即开始',
     goToDashboard: '进入控制台',
-    // 新增：面向用户的价值主张
-    heroSubtitle: '一个密钥，畅用多个 AI 模型',
-    heroDescription: '无需管理多个订阅账号，一站式接入 Claude、GPT、Gemini 等主流 AI 服务',
-    tags: {
-      subscriptionToApi: '订阅转 API',
-      stickySession: '会话保持',
-      realtimeBilling: '按量计费'
-    },
-    // 用户痛点区块
-    painPoints: {
-      title: '你是否也遇到这些问题？',
-      items: {
-        expensive: {
-          title: '订阅费用高',
-          desc: '每个 AI 服务都要单独订阅，每月支出越来越多'
-        },
-        complex: {
-          title: '多账号难管理',
-          desc: '不同平台的账号、密钥分散各处，管理起来很麻烦'
-        },
-        unstable: {
-          title: '服务不稳定',
-          desc: '单一账号容易触发限制，影响正常使用'
-        },
-        noControl: {
-          title: '用量无法控制',
-          desc: '不知道钱花在哪了，也无法限制团队成员的使用'
-        }
-      }
-    },
-    // 解决方案区块
-    solutions: {
-      title: '我们帮你解决',
-      subtitle: '简单三步，开始省心使用 AI'
-    },
-    features: {
-      unifiedGateway: '一键接入',
-      unifiedGatewayDesc: '获取一个 API 密钥，即可调用所有已接入的 AI 模型，无需分别申请。',
-      multiAccount: '稳定可靠',
-      multiAccountDesc: '智能调度多个上游账号，自动切换和负载均衡，告别频繁报错。',
-      balanceQuota: '用多少付多少',
-      balanceQuotaDesc: '按实际使用量计费，支持设置配额上限，团队用量一目了然。'
-    },
-    // 优势对比
-    comparison: {
-      title: '为什么选择我们？',
-      headers: {
-        feature: '对比项',
-        official: '官方订阅',
-        us: '本平台'
-      },
-      items: {
-        pricing: {
-          feature: '付费方式',
-          official: '固定月费，用不完也付',
-          us: '按量付费，用多少付多少'
-        },
-        models: {
-          feature: '模型选择',
-          official: '单一服务商',
-          us: '多模型随意切换'
-        },
-        management: {
-          feature: '账号管理',
-          official: '每个服务单独管理',
-          us: '统一密钥，一站管理'
-        },
-        stability: {
-          feature: '服务稳定性',
-          official: '单账号易触发限制',
-          us: '多账号池，自动切换'
-        },
-        control: {
-          feature: '用量控制',
-          official: '无法限制',
-          us: '可设配额、查明细'
-        }
-      }
-    },
-    providers: {
-      title: '已支持的 AI 模型',
-      description: '一个 API，多种选择',
-      supported: '已支持',
-      soon: '即将推出',
-      claude: 'Claude',
-      gemini: 'Gemini',
-      antigravity: 'Antigravity',
-      more: '更多'
-    },
-    // CTA 区块
-    cta: {
-      title: '准备好开始了吗？',
-      description: '注册即可获得免费试用额度，体验一站式 AI 服务',
-      button: '免费注册'
-    },
-    footer: {
-      allRightsReserved: '保留所有权利。'
-    }
+    heroTitle: '一个密钥，\n各家模型。',
+    heroText: '把工具接到熟悉的接口。用哪个模型，随时换。',
+    seeModels: '查看模型',
+    devTitle: '改一行地址，\n就能用。',
+    devText: '密钥、额度和用量，在一个控制台里管理。',
+    models: '模型和价格',
+    modelsHint: '每个模型的单价和可用分组。',
+    transit: '公交站',
+    transitHint: '谁在用，用了多少，都看得见。',
+    visoraHint: '图像创作的工作台。',
+    guide: '接入指南',
+    guideHint: '装好客户端，接通 API。',
+    closing: '准备好了就开始。',
+    copy: '复制',
+    copied: '已复制',
+    footer: { allRightsReserved: '保留所有权利。' }
   },
 
   // Key Usage Query Page
   keyUsage: {
-    title: 'API Key 用量查询',
-    subtitle: '输入您的 API Key 以查看实时消费金额与使用状态',
-    placeholder: 'sk-ant-mirror-xxxxxxxxxxxx',
+    title: 'API 密钥用量',
+    placeholder: '输入 API 密钥',
     query: '查询',
     querying: '查询中...',
-    privacyNote: '您的 Key 仅在浏览器本地处理，不会被存储',
-    dateRange: '统计范围:',
+    privacyNote: '密钥只用于本次查询，本页不会保存。',
+    dateRange: '模型统计范围',
     dateRangeToday: '今日',
     dateRange7d: '7 天',
     dateRange30d: '30 天',
@@ -147,7 +64,7 @@ export default {
     totalTokens: '总 Tokens',
     cost: '费用',
     // Status
-    quotaMode: 'Key 限额模式',
+    quotaMode: '密钥限额',
     walletBalance: '钱包余额',
     // Ring card titles
     totalQuota: '总额度',
@@ -184,29 +101,31 @@ export default {
     totalCost: '累计费用',
     avgDuration: '平均耗时',
     // Messages
-    enterApiKey: '请输入 API Key',
+    enterApiKey: '请输入 API 密钥',
     querySuccess: '查询成功',
     queryFailed: '查询失败',
     queryFailedRetry: '查询失败，请稍后重试',
     noDailyUsage: '暂无按日用量数据',
+    showKey: '显示密钥',
+    hideKey: '隐藏密钥',
+    invalidRange: '请填写起止日期，结束日期不能早于开始日期。',
+    noModelUsage: '这段时间没有返回模型用量',
+    dailyUnavailable: '按日明细暂时无法读取。',
   },
 
   // Setup Wizard
   setup: {
     bootstrapToken: '安装令牌',
-    bootstrapTokenHint: '输入服务器启动日志中的令牌，或管理员配置的 SETUP_TOKEN。',
-    title: 'Sub2API 安装向导',
-    description: '配置您的 Sub2API 实例',
+    bootstrapTokenHint: '服务器启动日志里有，也可能是管理员配置的 SETUP_TOKEN。',
+    title: '安装',
     database: {
-      title: '数据库配置',
-      description: '连接到您的 PostgreSQL 数据库',
+      title: '数据库',
       host: '主机',
       port: '端口',
       username: '用户名',
       password: '密码',
       databaseName: '数据库名称',
       sslMode: 'SSL 模式',
-      passwordPlaceholder: '密码',
       ssl: {
         disable: '禁用',
         require: '要求',
@@ -215,45 +134,39 @@ export default {
       }
     },
     redis: {
-      title: 'Redis 配置',
-      description: '连接到您的 Redis 服务器',
+      title: 'Redis',
       host: '主机',
       port: '端口',
-      username: '用户名（可选）',
-      password: '密码（可选）',
-      database: '数据库',
-      usernamePlaceholder: '默认用户留空',
-      passwordPlaceholder: '密码',
+      username: '用户名',
+      password: '密码',
+      database: '数据库编号',
       enableTls: '启用 TLS',
-      enableTlsHint: '连接 Redis 时使用 TLS（公共 CA 证书）'
+      enableTlsHint: '使用公共 CA 证书'
     },
     admin: {
-      title: '管理员账户',
-      description: '创建您的管理员账户',
+      title: '管理员',
       email: '邮箱',
       password: '密码',
       confirmPassword: '确认密码',
-      passwordPlaceholder: '至少 8 个字符',
-      confirmPasswordPlaceholder: '确认密码',
-      passwordMismatch: '密码不匹配'
+      passwordHint: '至少 8 个字符',
+      passwordMismatch: '两次密码不一致'
     },
     ready: {
-      title: '准备安装',
-      description: '检查您的配置并完成安装',
+      title: '确认并安装',
       database: '数据库',
-      redis: 'Redis',
       adminEmail: '管理员邮箱'
     },
     status: {
-      testing: '测试中...',
-      success: '连接成功',
-      testConnection: '测试连接',
-      installing: '安装中...',
-      completeInstallation: '完成安装',
-      completed: '安装完成！',
-      redirecting: '正在跳转到登录页面...',
-      restarting: '服务正在重启，请稍候...',
-      timeout: '服务重启时间超出预期，请手动刷新页面。'
+      connectionFailed: '连接失败',
+      installFailed: '安装失败',
+      testing: '正在测试',
+      testConnection: '测试并继续',
+      installing: '正在安装',
+      completeInstallation: '安装',
+      completed: '安装完成',
+      redirecting: '正在打开登录页',
+      restarting: '服务正在重启',
+      timeout: '重启比预期久，刷新页面再看看。'
     }
   },
 

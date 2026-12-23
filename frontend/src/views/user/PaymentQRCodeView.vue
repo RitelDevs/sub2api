@@ -1,41 +1,37 @@
 <template>
   <AppLayout>
-    <div class="mx-auto flex max-w-md flex-col items-center space-y-6 py-8">
-      <AppHeading variant="section" as="h2" class="text-gray-900 dark:text-white">
-        {{ qrUrl ? scanTitle : t('payment.qr.payInNewWindow') }}
-      </AppHeading>
-      <div v-if="qrUrl" class="rounded-2xl bg-white p-6 shadow-lg dark:bg-dark-800">
-        <img v-if="miniProgramImage" :src="qrUrl" :alt="t('gelv.scanTitle')" class="mx-auto h-64 w-64 object-contain" />
-        <canvas v-else ref="qrCanvas" class="mx-auto"></canvas>
-      </div>
-      <!-- Scan prompt for QR code -->
-      <p v-if="qrUrl && !expired && scanHint" class="text-center text-sm text-gray-500 dark:text-gray-400">
-        {{ scanHint }}
-      </p>
-      <div v-if="expired" class="text-center">
-        <p class="text-lg font-medium text-red-500">{{ t('payment.qr.expired') }}</p>
-        <button class="btn btn-primary mt-4" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
-      </div>
-      <div v-else class="text-center">
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ qrUrl ? t('payment.qr.expiresIn') : t('payment.qr.payInNewWindowHint') }}</p>
-        <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-white">{{ countdownDisplay }}</p>
-        <p class="mt-2 text-sm text-gray-400 dark:text-gray-500">{{ t('payment.qr.waitingPayment') }}</p>
-      </div>
-      <a v-if="payUrl && !qrUrl && !expired" :href="payUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
-        class="btn btn-primary w-full py-3">
-        {{ t('payment.qr.openPayWindow') }}
-      </a>
-      <!-- Cancel button -->
-      <button v-if="!expired && orderId" class="btn btn-secondary w-full" :disabled="cancelling" @click="handleCancel">
-        {{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}
-      </button>
+    <div class="qr-page">
+      <section v-if="invalidLink" class="card card-body" role="alert">
+        <PaymentState kind="failed" :title="t('billing.invalidPaymentLink')" />
+        <button type="button" class="btn btn-primary btn-lg w-full" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
+      </section>
+      <section v-else-if="expired" class="card card-body">
+        <PaymentState kind="expired" :title="t('payment.qr.expired')" :hint="t('payment.qr.expiredDesc')" />
+        <button class="btn btn-primary btn-lg w-full" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
+      </section>
+      <template v-else>
+        <section class="qr-card">
+          <h2>{{ qrUrl ? scanTitle : t(checkoutHeld ? 'gelv.alipayHoldHint' : payUrl ? 'payment.qr.payInNewWindow' : 'payment.result.processing') }}</h2>
+          <QrFrame v-if="qrUrl">
+            <img v-if="miniProgramImage" :src="qrUrl" :alt="t('gelv.scanTitle')" width="256" height="256" />
+            <canvas v-else ref="qrCanvas" role="img" :aria-label="scanTitle"></canvas>
+          </QrFrame>
+          <PaymentState v-else kind="waiting" />
+          <p v-if="qrUrl && scanHint">{{ scanHint }}</p>
+          <a v-if="payUrl && !qrUrl" :href="payUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="btn btn-primary btn-lg w-full">{{ t('payment.qr.openPayWindow') }}</a>
+          <p v-if="!checkoutHeld" class="qr-clock"><span>{{ t('payment.qr.expiresIn') }}</span><strong>{{ countdownDisplay }}</strong></p>
+        </section>
+        <button v-if="orderId && !checkoutHeld" class="btn btn-ghost" :disabled="cancelling" @click="handleCancel">{{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}</button>
+      </template>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import { isGelvPaymentType, onPaymentPageReturn, paymentPollInterval } from '@/components/payment/paymentPolling'
 import { isValidGelvAlipayPayURL } from '@/components/payment/gelvAlipay'
-import AppHeading from '@/components/common/AppHeading.vue'
+import PaymentState from '@/components/payment/PaymentState.vue'
+import QrFrame from '@/components/payment/QrFrame.vue'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -62,6 +58,8 @@ const payUrl = ref('')
 const orderId = ref(0)
 const remainingSeconds = ref(0)
 const expired = ref(false)
+const invalidLink = ref(false)
+let removePageReturnListener = () => {}
 const cancelling = ref(false)
 const paymentType = ref('')
 const checkoutHeld = ref(false)
@@ -88,8 +86,6 @@ const scanTitle = computed(() => {
 
 const scanHint = computed(() => {
   if (paymentType.value === 'gelv') return t('gelv.scanHint')
-  if (isAlipay.value) return t('payment.qr.scanAlipayHint')
-  if (isWxpay.value) return t('payment.qr.scanWxpayHint')
   return ''
 })
 
@@ -156,9 +152,17 @@ async function pollStatus() {
       if (order.refund_reconciliation_pending === true) checkoutHeld.value = true
       else if (order.refund_reconciliation_pending === false) checkoutHeld.value = false
       payUrl.value = !checkoutHeld.value && isValidGelvAlipayPayURL(order.pay_url) ? order.pay_url : ''
-      if (checkoutHeld.value) return
+      if (checkoutHeld.value) {
+        if (countdownTimer) clearInterval(countdownTimer)
+        countdownTimer = null
+        return
+      }
+      if (!countdownTimer && order.status === 'PENDING') {
+        const remaining = Math.floor((Date.parse(order.expires_at) - Date.now()) / 1000)
+        if (Number.isFinite(remaining)) startCountdown(remaining)
+      }
     }
-    if (order.status === 'COMPLETED' || (paymentType.value !== 'gelv_alipay' && order.status === 'PAID')) {
+    if (['COMPLETED', 'PAID', 'RECHARGING'].includes(order.status)) {
       cleanup()
       router.push({ path: '/payment/result', query: { order_id: String(orderId.value), status: 'success' } })
     } else if (order.status === 'EXPIRED' || order.status === 'CANCELLED' || order.status === 'FAILED') {
@@ -175,6 +179,7 @@ function startCountdown(seconds: number) {
   const deadline = Date.now() + remainingSeconds.value * 1000
   if (remainingSeconds.value <= 0) {
     expired.value = true
+    cleanup()
     return
   }
   countdownTimer = setInterval(() => {
@@ -201,6 +206,7 @@ async function handleCancel() {
 }
 
 function cleanup() {
+  removePageReturnListener()
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
 }
@@ -209,6 +215,10 @@ watch(qrUrl, () => renderQR())
 
 onMounted(() => {
   orderId.value = Number(route.query.order_id) || 0
+  if (!Number.isSafeInteger(orderId.value) || orderId.value <= 0) {
+    invalidLink.value = true
+    return
+  }
   qrUrl.value = String(route.query.qr || '')
   payUrl.value = String(route.query.pay_url || '')
   paymentType.value = String(route.query.payment_type || '')
@@ -224,13 +234,28 @@ onMounted(() => {
   if (expiresAtStr) {
     const expiresAt = new Date(expiresAtStr)
     const now = new Date()
+    if (!Number.isFinite(expiresAt.getTime())) {
+      invalidLink.value = true
+      return
+    }
     seconds = Math.floor((expiresAt.getTime() - now.getTime()) / 1000)
   }
   startCountdown(seconds)
-  pollTimer = setInterval(pollStatus, 3000)
-  if (paymentType.value === 'gelv_alipay') void pollStatus()
-  renderQR()
+  if (expired.value) return
+  pollTimer = setInterval(pollStatus, paymentPollInterval(paymentType.value, 3000))
+  removePageReturnListener = onPaymentPageReturn(pollStatus)
+  if (isGelvPaymentType(paymentType.value)) void pollStatus()
 })
 
 onUnmounted(() => cleanup())
 </script>
+
+<style scoped>
+.qr-page { display: grid; width: 100%; max-width: 580px; justify-items: center; gap: var(--ritel-gap); margin-inline: auto; }
+.qr-page > section { width: 100%; }
+.qr-card { display: grid; justify-items: center; gap: 20px; padding: 30px; border-radius: 40px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); text-align: center; }
+.qr-card h2 { font-size: 1.5rem; font-weight: 700; }
+.qr-clock { display: flex; align-items: baseline; gap: 10px; }
+.qr-clock strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 639px) { .qr-card { padding: 24px 20px; border-radius: 32px; } }
+</style>

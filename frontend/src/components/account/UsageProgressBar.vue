@@ -5,22 +5,22 @@
       v-if="showWindowDetails && windowStats && (windowStats.requests > 0 || windowStats.tokens > 0)"
       class="mb-0.5 flex items-center"
     >
-      <div class="flex items-center gap-1.5 text-2xs text-gray-500 dark:text-gray-400">
-        <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
+      <div class="flex items-center gap-1.5 text-xs text-ink-muted">
+        <span class="rounded-full bg-surface-3 px-1.5 py-0.5">
           {{ formatRequests }} req
         </span>
-        <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
+        <span class="rounded-full bg-surface-3 px-1.5 py-0.5">
           {{ formatTokens }}
         </span>
         <ApiEquivalentCost
-          class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
+          class="rounded-full bg-surface-3 px-1.5 py-0.5"
           :cost="windowStats.api_equivalent_cost"
           :unpriced-requests="windowStats.api_equivalent_unpriced_requests"
           :internal-priced-requests="windowStats.api_equivalent_internal_priced_requests"
         />
         <span
           v-if="windowStats?.user_cost != null"
-          class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
+          class="rounded-full bg-surface-3 px-1.5 py-0.5"
           :title="t('usage.userBilled')"
         >
           U ${{ formatUserCost }}
@@ -28,7 +28,7 @@
         <span
           v-if="estimatedTotalCost != null"
           data-test="estimated-total-cost"
-          class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
+          class="rounded-full bg-surface-3 px-1.5 py-0.5"
           :title="t('admin.accounts.usageWindow.estimatedTotalCostTooltip')"
         >
           {{ t('admin.accounts.usageWindow.estimatedTotalCost', { cost: formatDisplayAmount(estimatedTotalCost, 2) }) }}
@@ -37,14 +37,13 @@
     </div>
 
     <!-- Progress bar row -->
-    <div class="flex items-center gap-1">
-      <!-- Label badge: minimum width for compact labels, or capped/truncated auto mode. -->
-      <span :class="[labelSizeClass, labelClass]">
+    <div class="flex items-center gap-1.5">
+      <span :class="[labelSizeClass, 'text-ink-muted']">
         {{ label }}
       </span>
 
       <!-- Progress bar container -->
-      <div class="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+      <div class="h-1.5 min-w-8 max-w-40 flex-1 overflow-hidden rounded-full bg-surface-4">
         <div
           :class="['h-full transition-all duration-300', barClass]"
           :style="{ width: barWidth }"
@@ -52,16 +51,16 @@
       </div>
 
       <!-- Percentage -->
-      <span :class="['w-[32px] shrink-0 text-right text-2xs font-medium', textClass]">
+      <span :class="['w-[32px] shrink-0 text-right text-xs font-medium', textClass]">
         {{ displayPercent }}
       </span>
 
-      <span v-if="showStandardCost" class="usage-window-standard text-2xs tabular-nums" :class="{ 'is-compact': compactStandardCost }" data-test="standard-window-cost" :title="standardCostTooltip" :aria-label="`${standardCostCopy.full} ${formattedStandardCost}`">
+      <span v-if="showStandardCost && (!compactStandardCost || hasStandardCost)" class="usage-window-standard text-xs tabular-nums" :class="{ 'is-compact': compactStandardCost }" data-test="standard-window-cost" :title="standardCostTooltip" :aria-label="`${standardCostCopy.full} ${formattedStandardCost}`">
         {{ compactStandardCost ? standardCostCopy.short : t('usage.standardCost') }} {{ formattedStandardCost }}
       </span>
 
       <!-- Reset time -->
-      <span v-if="shouldShowResetTime" class="shrink-0 text-2xs text-gray-400">
+      <span v-if="shouldShowResetTime" class="min-w-12 shrink-0 text-right text-xs tabular-nums text-ink-muted">
         {{ formatResetTime }}
       </span>
     </div>
@@ -86,7 +85,8 @@ const props = withDefaults(
     utilization: number // Percentage (0-100+)
     utilizationUnknown?: boolean
     resetsAt?: string | null
-    color: 'indigo' | 'emerald' | 'purple' | 'amber'
+    /** 标签不再上色，只为仍在传值的 MonitorQuotaView 保留。 */
+    color?: string
     windowStats?: WindowStats | null
     showWindowDetails?: boolean
     showStandardCost?: boolean
@@ -136,40 +136,29 @@ watch(
   },
 )
 
-// Label background colors
-const labelClass = computed(() => {
-  const colors = {
-    indigo: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300',
-    emerald: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
-    purple: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
-    amber: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
-  }
-  return colors[props.color]
-})
-
 // Keep short labels aligned, but let longer labels reserve space before the bar.
 const labelSizeClass = computed(() =>
   props.labelWidth === 'auto'
-    ? 'max-w-[72px] shrink-0 truncate rounded px-1 text-left text-2xs font-medium'
-    : 'min-w-[32px] shrink-0 whitespace-nowrap rounded px-1 text-center text-2xs font-medium'
+    ? 'max-w-[72px] shrink-0 truncate text-left text-xs font-medium'
+    : 'min-w-[32px] shrink-0 whitespace-nowrap text-center text-xs font-medium'
 )
 
 // Progress bar color based on utilization
 const barClass = computed(() => {
   if (props.remainingCapacity) {
     if (props.utilization <= 20) {
-      return 'bg-red-500'
+      return 'bg-[var(--ritel-danger)]'
     } else if (props.utilization <= 50) {
-      return 'bg-amber-500'
+      return 'bg-[var(--ritel-gold-deep)]'
     }
-    return 'bg-green-500'
+    return 'bg-[var(--ritel-leaf-deep)]'
   }
   if (props.utilization >= 90) {
-    return 'bg-red-500'
+    return 'bg-[var(--ritel-danger)]'
   } else if (props.utilization >= 75) {
-    return 'bg-amber-500'
+    return 'bg-[var(--ritel-gold-deep)]'
   } else {
-    return 'bg-green-500'
+    return 'bg-[var(--ritel-leaf-deep)]'
   }
 })
 
@@ -177,18 +166,18 @@ const barClass = computed(() => {
 const textClass = computed(() => {
   if (props.remainingCapacity) {
     if (props.utilization <= 20) {
-      return 'text-red-600 dark:text-red-400'
+      return 'text-[var(--ritel-danger)]'
     } else if (props.utilization <= 50) {
-      return 'text-amber-600 dark:text-amber-400'
+      return 'text-[var(--ritel-gold-deep)]'
     }
-    return 'text-gray-600 dark:text-gray-400'
+    return 'text-ink-muted'
   }
   if (props.utilization >= 90) {
-    return 'text-red-600 dark:text-red-400'
+    return 'text-[var(--ritel-danger)]'
   } else if (props.utilization >= 75) {
-    return 'text-amber-600 dark:text-amber-400'
+    return 'text-[var(--ritel-gold-deep)]'
   } else {
-    return 'text-gray-600 dark:text-gray-400'
+    return 'text-ink-muted'
   }
 })
 
@@ -287,5 +276,4 @@ const formatUserCost = computed(() => {
 
 <style scoped>
 .usage-window-standard { display: inline-block; flex-shrink: 0; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
-.usage-window-standard.is-compact { min-width: 76px; }
 </style>

@@ -15,14 +15,12 @@
         <div class="flex gap-2">
           <div class="relative flex-1">
             <input :aria-labelledby="'field-' + fieldLabelScope + '-2'" v-model="form.password" type="text" class="input pr-10" :placeholder="t('admin.users.enterNewPassword')" />
-            <button :aria-label="t('consoleFields.copy')" v-if="form.password" type="button" @click="copyPassword" class="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700" :class="passwordCopied ? 'text-green-500' : 'text-gray-400'">
+            <button :aria-label="t('consoleFields.copy')" v-if="form.password" type="button" @click="copyPassword" class="absolute right-2 top-1/2 -translate-y-1/2 rounded-[18px] p-1 transition-colors hover:bg-surface-3" :class="passwordCopied ? 'text-[var(--ritel-leaf-deep)]' : 'text-ink-muted'">
               <svg v-if="passwordCopied" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
               <svg v-else class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
             </button>
           </div>
-          <button :aria-label="t('admin.users.generatePassword')" type="button" @click="generatePassword" class="btn btn-secondary px-3">
-            <Icon name="refresh" size="md" />
-          </button>
+          <button type="button" class="btn btn-secondary shrink-0" @click="generatePassword">{{ t('admin.users.generatePassword') }}</button>
         </div>
       </div>
       <div>
@@ -38,7 +36,7 @@
         />
       </div>
       <ObserverGroupSelector v-if="form.role === 'observer'" v-model="form.observer_group_ids" />
-      <fieldset v-if="promotingObserver" class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-test="observer-setup">
+      <fieldset v-if="promotingObserver" class="space-y-3 rounded-[18px] p-4 bg-surface-2" data-test="observer-setup">
         <legend class="px-1 text-sm font-medium">{{ t('admin.users.observerSetup.title') }}</legend>
         <label class="flex items-start gap-2 text-sm">
           <input v-model="observerSetup.create_dedicated_group" :disabled="authStore.isSimpleMode" type="checkbox" class="mt-1" data-test="observer-create-group" />
@@ -85,12 +83,12 @@
       </div>
       <ModerationUserPanel v-if="show && user && authStore.isAdmin" :key="user.id" :user-id="user.id" />
       <UserAttributeForm v-model="form.customAttributes" :user-id="user?.id" />
-      <details v-if="show && authStore.isAdmin" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-test="security-reset">
-        <summary class="cursor-pointer text-sm font-medium">{{ t('consoleInline.accountSecurityAdvanced_dfb02c') }}</summary>
+      <details v-if="show && authStore.isAdmin" class="rounded-[18px] p-4 bg-surface-2" data-test="security-reset">
+        <summary class="text-sm font-medium">{{ t('consoleInline.accountSecurityAdvanced_dfb02c') }}</summary>
         <div class="mt-4 space-y-3 text-sm" :aria-busy="securityResetBusy">
           <p class="break-words font-medium" data-test="security-reset-target">UID {{ user.id }} · {{ user.email }}</p>
           <p>{{ t('consoleInline.useOnlyAfterManuallyVerifyingTheAccount_aa57d0') }}</p>
-          <p class="text-red-600 dark:text-red-400">{{ t('consoleInline.clearsThisUserSTOTPAllPasskeys_3b5531') }}</p>
+          <p class="text-[var(--ritel-danger)]">{{ t('consoleInline.clearsThisUserSTOTPAllPasskeys_3b5531') }}</p>
           <label class="block">
             <span class="input-label">{{ t('consoleInline.manualIdentityVerificationNoteRequired_33f056') }}</span>
             <textarea v-model="securityVerificationNote" :disabled="securityResetLocked" rows="3" class="input" data-test="security-reset-note" :aria-invalid="securityNoteBytes > 1000" />
@@ -103,14 +101,14 @@
           <button type="button" class="btn btn-danger" :disabled="!canResetSecurity" data-test="security-reset-submit" @click="handleResetAccountSecurity">
             {{ securityResetBusy ? t('consoleInline.resetting_876d9b') : t('consoleInline.manuallyResetMFAAndSignOutAll_4781f2') }}
           </button>
-          <p v-if="securityResetState === 'applied'" role="status" class="text-green-600 dark:text-green-400" data-test="security-reset-applied">{{ t('consoleInline.theServerConfirmedTheResetTOTPPasskeys_ca2cc2') }}</p>
+          <p v-if="securityResetState === 'applied'" role="status" class="text-[var(--ritel-leaf-deep)]" data-test="security-reset-applied">{{ t('consoleInline.theServerConfirmedTheResetTOTPPasskeys_ca2cc2') }}</p>
           <div v-if="securityResetState === 'reauth'" role="alert" class="space-y-2" data-test="security-reset-reauth">
             <p>{{ t('consoleInline.administratorVerificationIsRequiredREAUTHREQUIREDIn_d2286e') }}</p>
-            <a :href="accountReauthenticationURL()" target="_blank" rel="noopener noreferrer" class="text-primary-600 underline dark:text-primary-400">{{ t('consoleInline.reauthenticateInANewTab_48b847') }}</a>
+            <a :href="accountReauthenticationURL()" target="_blank" rel="noopener noreferrer" class="text-[var(--ritel-primary)] underline">{{ t('consoleInline.reauthenticateInANewTab_48b847') }}</a>
           </div>
-          <p v-if="securityResetState === 'rejected'" role="alert" class="text-red-600 dark:text-red-400" data-test="security-reset-rejected">{{ t('consoleInline.theResetRequestWasRejectedCheckYour_f54d96') }}</p>
+          <p v-if="securityResetState === 'rejected'" role="alert" class="text-[var(--ritel-danger)]" data-test="security-reset-rejected">{{ t('consoleInline.theResetRequestWasRejectedCheckYour_f54d96') }}</p>
           <div v-if="securityResetState === 'unknown'" role="alert" class="space-y-2" data-test="security-reset-unknown">
-            <p class="text-amber-700 dark:text-amber-400">{{ t('consoleInline.theResetOutcomeIsUnknownAndIt_37f8e7') }}</p>
+            <p class="text-[var(--ritel-orange-deep)]">{{ t('consoleInline.theResetOutcomeIsUnknownAndIt_37f8e7') }}</p>
             <p>{{ t('consoleInline.theReadbackBelowFetchesOnlyTheBasic_bbc14a') }}</p>
             <p v-if="securityReadback" class="break-words" data-test="security-reset-readback">{{ t('consoleInline.userRecordIndependentlyRead_0d5f36') }}: UID {{ securityReadback.id }} · {{ securityReadback.email }} · {{ securityReadback.status }}</p>
             <p v-if="securityReadbackState === 'failed'" data-test="security-reset-readback-failed">{{ t('consoleInline.independentReadbackFailedTheOutcomeRemainsUnknown_e24a5e') }}</p>
@@ -152,7 +150,6 @@ import ModerationUserPanel from '@/components/admin/moderation/ModerationUserPan
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import UserAttributeForm from '@/components/user/UserAttributeForm.vue'
-import Icon from '@/components/icons/Icon.vue'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 

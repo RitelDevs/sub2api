@@ -453,7 +453,6 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     const root = wrapper.get('[data-testid="grok-model-diagnostics"]')
     expect(root.classes()).toEqual(expect.arrayContaining(['max-w-full', 'overflow-hidden', 'min-w-0']))
-    expect(root.classes().some(className => className.startsWith('dark:'))).toBe(true)
     await openDetails(wrapper)
     expect(wrapper.get('[data-testid="grok-diagnostics-endpoint"]').classes()).toContain('break-all')
     const model = wrapper.get('[data-testid="grok-diagnostics-model"]')

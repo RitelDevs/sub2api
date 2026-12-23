@@ -156,7 +156,7 @@ const BulkEditUserModalStub = {
 const mountBulkDeleteView = (realLiveTable = false, realBalanceModal = false) => mount(UsersView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       TablePageLayout: {
         template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
       },
@@ -264,6 +264,7 @@ describe('admin UsersView', () => {
   it('dismisses the deposit review notice for the signed-in admin without opening the wallet', async () => {
     const notices = useNewFeatureNoticeStore()
     notices.dismiss(1, NEW_FEATURE_NOTICES.userLiveLoad)
+    notices.dismiss(1, NEW_FEATURE_NOTICES.vipAutoCredit)
     const openMenu = async () => {
       const wrapper = mountBulkDeleteView(true)
       await flushPromises()
@@ -294,7 +295,7 @@ describe('admin UsersView', () => {
     await flushPromises()
     const badges = wrapper.findAllComponents({ name: 'NewFeatureBadge' })
       .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.userLiveLoad)
-    expect(badges.length).toBe(desktop ? 3 : 2) // desktop also mounts CSS-hidden cell badges
+    expect(badges.length).toBe(desktop ? 2 : 1) // desktop also mounts the CSS-hidden badge of the first mobile card
     expect(wrapper.find('thead').exists()).toBe(desktop)
     expect(badges[0].find('button').exists()).toBe(true)
     await badges[0].get('button').trigger('click')
@@ -585,7 +586,7 @@ describe('admin UsersView', () => {
   it.each(['live_usage', 'concurrency'])('keeps polling when only %s is hidden', async (column) => {
     vi.useFakeTimers()
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    localStorage.setItem('table-columns:users:v1', JSON.stringify({ version: 2, primary: { [column]: false } }))
+    localStorage.setItem('table-columns:users:v1', JSON.stringify({ version: 2, primary: { live_usage: true, concurrency: true, [column]: false } }))
     const wrapper = mountBulkDeleteView()
     await flushPromises()
     expect(getLiveUsage).toHaveBeenCalledTimes(1)
@@ -816,7 +817,7 @@ describe('admin UsersView', () => {
     const wrapper = mount(UsersView, {
       global: {
         stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
@@ -891,7 +892,7 @@ describe('admin UsersView', () => {
     const wrapper = mount(UsersView, {
       global: {
         stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
@@ -973,7 +974,7 @@ describe('admin UsersView', () => {
     const wrapper = mount(UsersView, {
       global: {
         stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
@@ -1027,16 +1028,17 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-test="bulk-edit-limits"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
   })
-  it('opens the same credit dialog from actions and visible outstanding debt with a shared notice', async () => {
+  it('opens the same credit dialog from actions and visible outstanding debt, with one notice in the menu', async () => {
     listUsers.mockResolvedValue({ items: [createAdminUser({ auto_credit_outstanding: '5.00000001' })], total: 1, page: 1, page_size: 20, pages: 1 })
     const wrapper = mountBulkDeleteView(); await flushPromises()
-    const action = wrapper.get('[data-test="actions-42"]').findAll('button').find(b => b.text() === 'autoCredit.title')
+    await wrapper.get('[data-test="actions-42"] .action-menu-trigger').trigger('click')
+    expect(wrapper.findAll('[data-notice="vip-auto-credit-initial-announcement"]')).toHaveLength(1)
+    const action = wrapper.get('.action-menu-content').findAll('button').find(b => b.text() === 'autoCredit.title')
     expect(action).toBeTruthy(); await action!.trigger('click')
     expect(wrapper.get('[data-test="credit-dialog"]').text()).toBe('42')
     const debt = wrapper.get('[data-test="balance-42"]').findAll('button').find(b => b.text() === 'autoCredit.debt')
     expect(debt).toBeTruthy(); await debt!.trigger('click')
     expect(wrapper.get('[data-test="credit-dialog"]').text()).toBe('42')
-    expect(wrapper.findAll('[data-notice="vip-auto-credit-initial-announcement"]')).toHaveLength(2)
     wrapper.unmount()
   })
 

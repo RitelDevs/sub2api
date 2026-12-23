@@ -8,120 +8,31 @@
     :close-on-click-outside="!busy"
     @close="requestClose"
   >
-    <p class="mb-6 text-sm text-gray-500 dark:text-gray-400">{{ stepDescription }}</p>
-    <!-- Step 0: Identity Verification -->
-    <div v-if="step === 0" class="space-y-6">
-      <!-- Loading verification method -->
-      <div v-if="methodLoading" class="flex items-center justify-center py-8">
-        <div role="status" :aria-label="t('common.loading')" class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500"></div>
+    <p class="mb-6 text-ink-muted">{{ stepDescription }}</p>
+    <template v-if="step === 0">
+      <div v-if="methodLoading" class="flex justify-center py-8 text-primary-600"><span class="spinner" role="status" :aria-label="t('common.loading')" /></div>
+      <div v-else-if="verificationMethod === 'email'" class="flex items-end gap-2">
+        <AuthField :id="fieldId" v-model="verifyForm.emailCode" class="min-w-0 flex-1" :label="t('profile.totp.emailCode')" :disabled="busy" maxlength="6" inputmode="numeric" autocomplete="one-time-code" />
+        <button type="button" class="btn btn-secondary" :disabled="busy || codeCooldown > 0" @click="handleSendCode">
+          {{ codeCooldown > 0 ? `${codeCooldown}s` : (sendingCode ? t('common.sending') : t('profile.totp.sendCode')) }}
+        </button>
       </div>
+      <AuthField v-else :id="fieldId" v-model="verifyForm.password" type="password" autocomplete="current-password" :label="t('profile.currentPassword')" :disabled="busy" @keyup.enter="handleVerifyAndSetup" />
+    </template>
 
-      <template v-else>
-        <!-- Email verification -->
-        <div v-if="verificationMethod === 'email'" class="space-y-4">
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('profile.totp.emailCode') }}</label>
-            <div class="flex gap-2">
-              <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-                v-model="verifyForm.emailCode"
-                :disabled="busy"
-                type="text"
-                maxlength="6"
-                inputmode="numeric"
-                class="input flex-1"
-                :placeholder="t('profile.totp.enterEmailCode')"
-              />
-              <button
-                type="button"
-                class="btn btn-secondary whitespace-nowrap"
-                :disabled="busy || codeCooldown > 0"
-                @click="handleSendCode"
-              >
-                {{ codeCooldown > 0 ? `${codeCooldown}s` : (sendingCode ? t('common.sending') : t('profile.totp.sendCode')) }}
-              </button>
-            </div>
-          </div>
-        </div>
+    <template v-else-if="step === 1 && setupData">
+      <!-- 二维码要留白底，深色主题里也一样。 -->
+      <img :src="qrCodeDataUrl" alt="QR Code" class="mx-auto h-52 w-52 rounded-[26px] bg-white p-2" />
+      <p class="mb-2 mt-6 text-sm text-ink-muted">{{ t('profile.totp.manualEntry') }}</p>
+      <div class="flex items-center gap-2 rounded-[18px] bg-surface-3 py-1 pl-5 pr-1">
+        <code class="min-w-0 flex-1 select-all break-all text-sm">{{ setupData.secret }}</code>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm !px-0" :aria-label="t('consoleFields.copy')" @click="copySecret"><Icon name="copy" size="md" aria-hidden="true" /></button>
+      </div>
+    </template>
 
-        <!-- Password verification -->
-        <div v-else class="space-y-4">
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('profile.currentPassword') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-2'"
-              v-model="verifyForm.password"
-              :disabled="busy"
-              type="password"
-              autocomplete="current-password"
-              class="input"
-              :placeholder="t('profile.totp.enterPassword')"
-            />
-          </div>
-        </div>
-
-      </template>
-    </div>
-
-    <!-- Step 1: Show QR Code -->
-    <div v-if="step === 1" class="space-y-6">
-      <!-- QR Code and Secret -->
-      <template v-if="setupData">
-        <div class="flex justify-center">
-          <div class="rounded-lg border border-gray-200 p-4 bg-white dark:border-dark-600 dark:bg-white">
-            <img :src="qrCodeDataUrl" alt="QR Code" class="h-48 w-48" />
-          </div>
-        </div>
-
-        <div class="text-center">
-          <p class="text-sm text-gray-500 dark:text-gray-400 mb-2">
-            {{ t('profile.totp.manualEntry') }}
-          </p>
-          <div class="flex items-center justify-center gap-2">
-            <code class="rounded bg-gray-100 px-3 py-2 font-mono text-sm dark:bg-dark-700">
-              {{ setupData.secret }}
-            </code>
-            <button :aria-label="t('consoleFields.copy')"
-              type="button"
-              class="rounded p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-dark-700"
-              @click="copySecret"
-            >
-              <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </template>
-
-    </div>
-
-    <!-- Step 2: Verify Code -->
-    <div v-if="step === 2" class="space-y-6">
-      <form :id="verifyFormId" @submit.prevent="handleVerify">
-        <div class="mb-6">
-          <label :id="'field-' + fieldLabelScope + '-3'" class="input-label text-center block mb-3">
-            {{ t('profile.totp.enterCode') }}
-          </label>
-          <div class="flex justify-center gap-2">
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-3'"
-              v-for="(_, index) in 6"
-              :key="index"
-              :ref="(el) => setInputRef(el, index)"
-              :value="code[index]"
-              :disabled="verifying"
-              type="text"
-              maxlength="1"
-              inputmode="numeric"
-              pattern="[0-9]"
-              class="h-12 w-10 rounded-lg border border-gray-300 text-center text-lg font-semibold focus:border-primary-500 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-              @input="handleCodeInput($event, index)"
-              @keydown="handleKeydown($event, index)"
-              @paste="handlePaste"
-            />
-          </div>
-        </div>
-
-      </form>
-    </div>
+    <form v-else-if="step === 2" :id="verifyFormId" @submit.prevent="handleVerify">
+      <OtpCode ref="otp" v-model="code" :label="t('profile.totp.enterCode')" :disabled="verifying" />
+    </form>
 
     <template #footer>
       <template v-if="step === 0 && !methodLoading">
@@ -136,7 +47,7 @@
       </template>
       <template v-else-if="step === 2">
         <button type="button" class="btn btn-secondary" :disabled="busy" @click="step = 1">{{ t('common.back') }}</button>
-        <button type="submit" :form="verifyFormId" class="btn btn-primary" :disabled="verifying || code.join('').length !== 6">
+        <button type="submit" :form="verifyFormId" class="btn btn-primary" :disabled="verifying || code.length !== 6">
           {{ verifying ? t('common.verifying') : t('profile.totp.verify') }}
         </button>
       </template>
@@ -145,12 +56,12 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
 import { ref, onMounted, onUnmounted, nextTick, watch, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AuthField from '@/components/auth/AuthField.vue'
+import OtpCode from '@/components/auth/OtpCode.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { totpAPI } from '@/api'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -165,6 +76,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const appStore = useAppStore()
 const verifyFormId = useId()
+const fieldId = useId()
 
 // Step: 0 = verify identity, 1 = QR code, 2 = verify TOTP code
 const step = ref(0)
@@ -181,8 +93,8 @@ const setupData = ref<TotpSetupResponse | null>(null)
 const verifying = ref(false)
 const busy = computed(() => setupLoading.value || verifying.value || sendingCode.value)
 const requestClose = () => { if (!busy.value) emit('close') }
-const code = ref<string[]>(['', '', '', '', '', ''])
-const inputRefs = ref<(HTMLInputElement | null)[]>([])
+const code = ref('')
+const otp = ref<InstanceType<typeof OtpCode> | null>(null)
 const qrCodeDataUrl = ref('')
 
 const stepDescription = computed(() => {
@@ -228,62 +140,6 @@ watch(
   },
   { immediate: true }
 )
-
-const setInputRef = (el: any, index: number) => {
-  inputRefs.value[index] = el as HTMLInputElement | null
-}
-
-const handleCodeInput = (event: Event, index: number) => {
-  const input = event.target as HTMLInputElement
-  const value = input.value.replace(/[^0-9]/g, '')
-  code.value[index] = value
-
-  if (value && index < 5) {
-    nextTick(() => {
-      inputRefs.value[index + 1]?.focus()
-    })
-  }
-}
-
-const handleKeydown = (event: KeyboardEvent, index: number) => {
-  if (event.key === 'Backspace') {
-    const input = event.target as HTMLInputElement
-    // If current cell is empty and not the first, move to previous cell
-    if (!input.value && index > 0) {
-      event.preventDefault()
-      inputRefs.value[index - 1]?.focus()
-    }
-    // Otherwise, let the browser handle the backspace naturally
-    // The input event will sync code.value via handleCodeInput
-  }
-}
-
-const handlePaste = (event: ClipboardEvent) => {
-  event.preventDefault()
-  const pastedData = event.clipboardData?.getData('text') || ''
-  const digits = pastedData.replace(/[^0-9]/g, '').slice(0, 6).split('')
-
-  // Update both the ref and the input elements
-  digits.forEach((digit, index) => {
-    code.value[index] = digit
-    if (inputRefs.value[index]) {
-      inputRefs.value[index]!.value = digit
-    }
-  })
-
-  // Clear remaining inputs if pasted less than 6 digits
-  for (let i = digits.length; i < 6; i++) {
-    code.value[i] = ''
-    if (inputRefs.value[i]) {
-      inputRefs.value[i]!.value = ''
-    }
-  }
-
-  const focusIndex = Math.min(digits.length, 5)
-  nextTick(() => {
-    inputRefs.value[focusIndex]?.focus()
-  })
-}
 
 const copySecret = async () => {
   if (setupData.value) {
@@ -357,7 +213,7 @@ const handleVerifyAndSetup = async () => {
 }
 
 const handleVerify = async () => {
-  const totpCode = code.value.join('')
+  const totpCode = code.value
   if (verifying.value || totpCode.length !== 6 || !setupData.value) return
 
   verifying.value = true
@@ -371,10 +227,10 @@ const handleVerify = async () => {
     emit('success')
   } catch (err: any) {
     appStore.showError(extractApiErrorMessage(err, t('profile.totp.verifyFailed')))
-    code.value = ['', '', '', '', '', '']
-    nextTick(() => {
-      inputRefs.value[0]?.focus()
-    })
+    // 解除禁用之后才能重新得到焦点。
+    verifying.value = false
+    await nextTick()
+    otp.value?.reset()
   } finally {
     verifying.value = false
   }

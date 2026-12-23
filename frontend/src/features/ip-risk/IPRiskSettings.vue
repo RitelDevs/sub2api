@@ -1,72 +1,72 @@
 <template>
-  <details id="ip-risk-settings" class="card" :open="initiallyOpen" data-testid="ip-risk-settings" @toggle="onToggle">
-    <summary class="cursor-pointer px-6 py-4 font-semibold">{{ tr(view === 'records' ? 'events' : 'settingsTitle') }}</summary>
-    <div class="space-y-5 border-t border-gray-100 p-4 sm:p-6 dark:border-dark-700">
-      <p v-if="view === 'config'" class="text-sm text-gray-500">{{ tr('description') }}</p>
-      <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-      <p v-if="notice" role="status" class="text-sm text-green-600">{{ notice }}</p>
+  <details id="ip-risk-settings" class="card min-w-0 [overflow-wrap:anywhere]" :open="initiallyOpen" data-testid="ip-risk-settings" @toggle="onToggle">
+    <summary class="px-6 py-5 font-heading text-xl font-semibold">{{ tr(view === 'records' ? 'events' : 'settingsTitle') }}</summary>
+    <div class="space-y-5 px-4 pb-5 sm:px-6">
+      <p v-if="view === 'config'" class="text-sm text-ink-muted">{{ tr('description') }}</p>
+      <p v-if="error" role="alert" class="text-sm text-[var(--ritel-rose-deep)]">{{ error }}</p>
+      <p v-if="notice" role="status" class="text-sm text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
       <div class="flex flex-wrap items-center gap-3">
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="view === 'records' ? refreshRecords() : load()">{{ tr(view === 'records' ? 'refreshRecords' : 'load') }}</button>
-        <span v-if="snapshot" class="text-xs text-gray-500">{{ tr('currentIP') }}: {{ snapshot.current_ip }} · Redis: {{ snapshot.health.redis_available ? tr('available') : tr('unavailable') }}</span>
+        <button type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="view === 'records' && snapshot ? refreshRecords() : load()">{{ tr(view === 'records' ? 'refreshRecords' : 'load') }}</button>
+        <span v-if="snapshot" class="text-xs text-ink-muted">{{ tr('currentIP') }}: {{ snapshot.current_ip }} · Redis: {{ snapshot.health.redis_available ? tr('available') : tr('unavailable') }}</span>
       </div>
       <template v-if="draft && snapshot">
-        <p v-if="snapshot.health.emergency_disabled" class="rounded bg-amber-50 p-3 text-sm text-amber-800">{{ tr('emergencyActive') }}</p>
-        <p v-if="!snapshot.trusted_proxies_configured" class="rounded bg-amber-50 p-3 text-sm text-amber-800">{{ tr('proxyWarning') }}</p>
-        <p v-if="snapshot.health.config_error" class="text-sm text-amber-700">{{ tr('staleConfig') }}</p>
+        <p v-if="snapshot.health.emergency_disabled" class="rounded bg-[var(--ritel-gold-container)] p-3 text-sm text-[var(--ritel-orange-deep)]">{{ tr('emergencyActive') }}</p>
+        <p v-if="!snapshot.trusted_proxies_configured" class="rounded bg-[var(--ritel-gold-container)] p-3 text-sm text-[var(--ritel-orange-deep)]">{{ tr('proxyWarning') }}</p>
+        <p v-if="snapshot.health.config_error" class="text-sm text-[var(--ritel-orange-deep)]">{{ tr('staleConfig') }}</p>
         <form v-show="view === 'config'" class="space-y-5" data-testid="risk-config-panel" @submit.prevent="save" @invalid.capture="revealInvalidField">
-          <fieldset :disabled="busy" class="space-y-5">
+          <fieldset :disabled="busy" class="min-w-0 space-y-5">
             <div class="flex flex-wrap gap-5">
-              <label class="flex items-center gap-2 text-sm"><input v-model="draft.enabled" type="checkbox" data-testid="risk-enabled" />{{ tr('enabled') }}</label>
-              <label class="flex items-center gap-2 text-sm"><input v-model="draft.observe_only" type="checkbox" data-testid="risk-observe" />{{ tr('observeOnly') }}</label>
+              <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="draft.enabled" type="checkbox" data-testid="risk-enabled" />{{ tr('enabled') }}</label>
+              <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="draft.observe_only" type="checkbox" data-testid="risk-observe" />{{ tr('observeOnly') }}</label>
             </div>
-            <p class="text-xs text-gray-500">{{ tr('scopeHint') }}</p>
+            <p class="text-xs text-ink-muted">{{ tr('scopeHint') }}</p>
             <div class="grid items-start gap-4 lg:grid-cols-2" data-testid="risk-rules-grid">
-              <section class="flex h-full flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50/30 p-4 dark:border-emerald-900 dark:bg-emerald-950/10" data-testid="risk-whitelist-summary">
+              <section class="flex h-full flex-col gap-3 rounded-[24px] bg-surface-2 p-4" data-testid="risk-whitelist-summary">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <AppHeading as="h3" variant="subsection">{{ tr('whitelist') }}</AppHeading>
-                  <span class="text-xs text-gray-500">{{ tr('ruleCount', { count: whitelistRules.length }) }}</span>
+                  <span class="text-xs text-ink-muted">{{ tr('ruleCount', { count: whitelistRules.length }) }}</span>
                 </div>
-                <p class="text-xs text-gray-500">{{ tr('whitelistHint') }}</p>
+                <p class="text-xs text-ink-muted">{{ tr('whitelistHint') }}</p>
                 <div class="mt-auto flex flex-wrap items-center gap-2">
-                  <button type="button" class="btn btn-secondary btn-sm" data-testid="risk-manage-whitelist" @click="openWhitelist()">{{ tr('manageWhitelist') }}</button>
+                  <button type="button" class="btn btn-secondary btn-md" data-testid="risk-manage-whitelist" @click="openWhitelist()">{{ tr('manageWhitelist') }}</button>
                   <NewFeatureBadge v-if="adminId != null" :notice-id="NEW_FEATURE_NOTICES.ipRiskManagedWhitelist" :user-id="adminId" />
-                  <button type="button" class="btn btn-secondary btn-sm" data-testid="risk-whitelist-current" @click="openWhitelist(snapshot.current_ip)">{{ tr('whitelistCurrent') }}</button>
+                  <button type="button" class="btn btn-secondary btn-md" data-testid="risk-whitelist-current" @click="openWhitelist(snapshot.current_ip)">{{ tr('whitelistCurrent') }}</button>
                 </div>
               </section>
-              <section class="flex h-full flex-col gap-3 rounded-xl border border-red-200 bg-red-50/30 p-4 dark:border-red-900 dark:bg-red-950/10" data-testid="risk-blacklist-summary">
+              <section class="flex h-full flex-col gap-3 rounded-[24px] bg-surface-2 p-4" data-testid="risk-blacklist-summary">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <AppHeading as="h3" variant="subsection">{{ tr('blacklist') }}</AppHeading>
-                  <span class="text-xs text-gray-500">{{ tr('ruleCount', { count: draft.blacklist.length }) }}</span>
+                  <span class="text-xs text-ink-muted">{{ tr('ruleCount', { count: draft.blacklist.length }) }}</span>
                 </div>
-                <p class="text-xs text-gray-500">{{ tr('blacklistHint') }}</p>
-                <div class="mt-auto"><button type="button" class="btn btn-secondary btn-sm" data-testid="risk-manage-blacklist" @click="showBlacklist = true">{{ tr('manageBlacklist') }}</button></div>
+                <p class="text-xs text-ink-muted">{{ tr('blacklistHint') }}</p>
+                <div class="mt-auto"><button type="button" class="btn btn-secondary btn-md" data-testid="risk-manage-blacklist" @click="showBlacklist = true">{{ tr('manageBlacklist') }}</button></div>
               </section>
             </div>
-            <div class="rounded-xl bg-gray-50 p-4 text-xs text-gray-500 dark:bg-dark-800">
-              <p class="font-medium text-gray-700 dark:text-gray-300">{{ tr('trustedIP') }}</p>
+            <div class="rounded-[22px] bg-surface-2 p-4 text-xs text-ink-muted">
+              <p class="font-medium text-ink">{{ tr('trustedIP') }}</p>
               <p class="mt-1">{{ tr('trustedIPHint') }}</p>
             </div>
             <div class="grid items-start gap-4 lg:grid-cols-2" data-testid="risk-settings-grid">
               <RiskSettingsSection :title="tr('countryRules')" data-testid="risk-country-settings">
                 <label class="block text-sm">{{ tr('allowedCountries') }}<input v-model="allowedCountries" class="input mt-2 w-full" placeholder="CN" data-testid="risk-allowed-countries" /></label>
-                <button type="button" class="btn btn-secondary btn-sm" data-testid="risk-china-only" @click="allowChinaOnly">{{ tr('chinaOnly') }}</button>
-                <p class="text-xs text-gray-500">{{ tr('allowedCountriesHint') }}</p>
+                <button type="button" class="btn btn-secondary btn-md" data-testid="risk-china-only" @click="allowChinaOnly">{{ tr('chinaOnly') }}</button>
+                <p class="text-xs text-ink-muted">{{ tr('allowedCountriesHint') }}</p>
                 <label class="block text-sm">{{ tr('countries') }}<input v-model="countries" class="input mt-2 w-full" placeholder="US, JP" data-testid="risk-countries" /></label>
-                <div class="flex gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="addCountry('US')">{{ tr('unitedStates') }}</button><button type="button" class="btn btn-secondary btn-sm" @click="addCountry('JP')">{{ tr('japan') }}</button></div>
-                <label class="flex items-center gap-2 text-sm"><input v-model="draft.block_unknown_country" type="checkbox" />{{ tr('unknownCountry') }}</label>
-                <p class="text-xs text-gray-500">{{ tr('geoHint') }}</p>
+                <div class="flex gap-2"><button type="button" class="btn btn-secondary btn-md" @click="addCountry('US')">{{ tr('unitedStates') }}</button><button type="button" class="btn btn-secondary btn-md" @click="addCountry('JP')">{{ tr('japan') }}</button></div>
+                <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="draft.block_unknown_country" type="checkbox" />{{ tr('unknownCountry') }}</label>
+                <p class="text-xs text-ink-muted">{{ tr('geoHint') }}</p>
               </RiskSettingsSection>
               <RiskSettingsSection :title="tr('uaRules')" data-testid="risk-ua-settings">
                 <label class="block text-sm">{{ tr('userAgents') }}<textarea v-model="userAgents" rows="4" class="input mt-2 w-full font-mono" data-testid="risk-user-agents" /></label>
-                <label class="flex items-center gap-2 text-sm"><input v-model="draft.block_empty_ua" type="checkbox" />{{ tr('emptyUA') }}</label>
-                <p class="text-xs text-gray-500">{{ tr('uaHint') }}</p>
+                <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="draft.block_empty_ua" type="checkbox" />{{ tr('emptyUA') }}</label>
+                <p class="text-xs text-ink-muted">{{ tr('uaHint') }}</p>
               </RiskSettingsSection>
               <RiskSettingsSection :title="tr('automatic')" data-testid="risk-automatic-settings">
-                <p class="text-xs text-gray-500">{{ tr('counterHint') }}</p>
+                <p class="text-xs text-ink-muted">{{ tr('counterHint') }}</p>
                 <div v-for="key in counterKeys" :key="key" class="grid items-end gap-3 sm:grid-cols-3">
                   <span class="text-sm">{{ tr(key) }}</span>
-                  <label class="text-xs text-gray-500">{{ tr('limit') }}<input v-model.number="draft[key].limit" type="number" min="0" max="100000" step="1" required class="input mt-1 w-full" :data-testid="`risk-${key}-limit`" /></label>
-                  <label class="text-xs text-gray-500">{{ tr('window') }}<input v-model.number="draft[key].window_seconds" type="number" min="1" max="86400" step="1" required class="input mt-1 w-full" /></label>
+                  <label class="text-xs text-ink-muted">{{ tr('limit') }}<input v-model.number="draft[key].limit" type="number" min="0" max="100000" step="1" required class="input mt-1 w-full" :data-testid="`risk-${key}-limit`" /></label>
+                  <label class="text-xs text-ink-muted">{{ tr('window') }}<input v-model.number="draft[key].window_seconds" type="number" min="1" max="86400" step="1" required class="input mt-1 w-full" /></label>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-3">
                   <label class="text-sm">{{ tr('banDuration') }}<input v-model.number="draft.ban_seconds" type="number" min="60" max="604800" step="1" required class="input mt-1 w-full" /></label>
@@ -75,95 +75,94 @@
                 </div>
               </RiskSettingsSection>
               <RiskSettingsSection :title="tr('anonymousTitle')" :status="draft.anonymous_api.enabled ? tr('protectionEnabled') : tr('protectionDisabled')" data-testid="anonymous-settings">
-                <p class="text-xs text-gray-500">{{ tr('anonymousHint') }}</p>
-                <label class="flex items-center gap-2 text-sm"><input v-model="draft.anonymous_api.enabled" type="checkbox" data-testid="anonymous-enabled" />{{ tr('anonymousEnabled') }}</label>
+                <p class="text-xs text-ink-muted">{{ tr('anonymousHint') }}</p>
+                <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="draft.anonymous_api.enabled" type="checkbox" data-testid="anonymous-enabled" />{{ tr('anonymousEnabled') }}</label>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <label class="text-sm">{{ tr('limit') }}<input v-model.number="draft.anonymous_api.threshold" type="number" min="2" max="1000" required class="input mt-1 w-full" data-testid="anonymous-threshold" /></label>
                   <label class="text-sm">{{ tr('window') }}<input v-model.number="draft.anonymous_api.window_seconds" type="number" min="1" max="3600" required class="input mt-1 w-full" /></label>
                   <label class="text-sm">{{ tr('banDuration') }}<input v-model.number="draft.anonymous_api.ban_seconds" type="number" min="1" max="86400" required class="input mt-1 w-full" /></label>
                   <label class="text-sm">{{ tr('anonymousCapacity') }}<input v-model.number="draft.anonymous_api.max_tracked_ips" type="number" min="100" max="50000" required class="input mt-1 w-full" /></label>
                 </div>
-                <label class="flex items-center gap-2 text-sm"><input v-model="draft.anonymous_api.reset_on_success" type="checkbox" />{{ tr('anonymousReset') }}</label>
-                <p class="text-xs text-gray-500">{{ tr('anonymousFailurePolicy') }}</p>
+                <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="draft.anonymous_api.reset_on_success" type="checkbox" />{{ tr('anonymousReset') }}</label>
+                <p class="text-xs text-ink-muted">{{ tr('anonymousFailurePolicy') }}</p>
               </RiskSettingsSection>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
-              <p class="text-xs text-gray-500">{{ tr('draftHint') }}</p>
-              <button type="submit" class="btn btn-primary btn-sm" data-testid="risk-save">{{ tr('save') }}</button>
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-surface-2 p-4">
+              <p class="text-xs text-ink-muted">{{ tr('draftHint') }}</p>
+              <button type="submit" class="btn btn-primary btn-md max-w-full whitespace-normal" data-testid="risk-save">{{ tr('save') }}</button>
             </div>
           </fieldset>
         </form>
         <IPRuleDialog :show="showBlacklist" kind="blacklist" :entries="draft.blacklist" @close="showBlacklist = false" @apply="applyBlacklist" />
         <IPRuleDialog :show="showWhitelist" kind="whitelist" :entries="whitelistRules" :initial-network="whitelistInitialNetwork" @close="showWhitelist = false" @apply="applyWhitelist" />
         <RiskSettingsSection v-show="view === 'config'" :title="tr('checkTitle')" data-testid="risk-check-settings">
-          <p class="text-xs text-gray-500">{{ tr('checkHint') }}</p>
+          <p class="text-xs text-ink-muted">{{ tr('checkHint') }}</p>
           <div class="flex flex-wrap items-center gap-2">
             <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ tr('checkIP') }}</span>
+              <span class="mb-1 block text-xs text-ink-muted">{{ tr('checkIP') }}</span>
               <input v-model="checkIP" class="input" :placeholder="tr('network')" :aria-label="tr('checkIP')" data-testid="risk-check-ip" />
             </label>
             <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ "User-Agent" }}</span>
+              <span class="mb-1 block text-xs text-ink-muted">{{ "User-Agent" }}</span>
               <input v-model="checkUA" class="input" placeholder="User-Agent" aria-label="User-Agent" />
             </label>
-            <label class="flex items-center gap-2 text-sm"><input v-model="checkAuth" type="checkbox" />{{ tr('authRequest') }}</label>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !checkIP.trim()" data-testid="risk-check" @click="check">{{ tr('check') }}</button>
+            <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="checkAuth" type="checkbox" />{{ tr('authRequest') }}</label>
+            <button type="button" class="btn btn-secondary btn-md" :disabled="busy || !checkIP.trim()" data-testid="risk-check" @click="check">{{ tr('check') }}</button>
           </div>
           <p v-if="checkResult" role="status" class="text-sm">{{ label(checkResult.decision) }} · {{ label(checkResult.reason) }} · {{ checkResult.country || '—' }} · {{ checkResult.network }}</p>
         </RiskSettingsSection>
         <div v-show="view === 'records'" class="space-y-5" data-testid="risk-records-panel">
           <div class="grid items-start gap-4 lg:grid-cols-2">
             <RiskSettingsSection :title="tr('anonymousBans')" :status="tr('banCount', { count: anonymousBans.length })" data-testid="anonymous-bans">
-              <div class="flex justify-end"><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="refreshRecords">{{ tr('refreshRecords') }}</button></div>
-              <p class="text-xs text-gray-500">{{ tr('anonymousUnbanHint') }}</p>
+              <div class="flex justify-end"><button type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="refreshRecords">{{ tr('refreshRecords') }}</button></div>
+              <p class="text-xs text-ink-muted">{{ tr('anonymousUnbanHint') }}</p>
               <div class="flex flex-wrap items-center gap-2">
                 <input v-model="anonymousReleaseIP" class="input" :placeholder="tr('anonymousExactIP')" :aria-label="tr('anonymousExactIP')" data-testid="anonymous-release-ip" />
-                <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !anonymousReleaseIP.trim()" data-testid="anonymous-release-manual" @click="unbanAnonymous(anonymousReleaseIP.trim())">{{ tr('anonymousUnban') }}</button>
+                <button type="button" class="btn btn-secondary btn-md" :disabled="busy || !anonymousReleaseIP.trim()" data-testid="anonymous-release-manual" @click="unbanAnonymous(anonymousReleaseIP.trim())">{{ tr('anonymousUnban') }}</button>
               </div>
-              <div v-for="ban in anonymousBans" :key="ban.network" class="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm">
+              <div v-for="ban in anonymousBans" :key="ban.network" class="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-surface-2 p-3 text-sm">
                 <span><code>{{ ban.network }}</code> · {{ label(ban.reason) }} · {{ tr('expiresAt') }} {{ date(ban.expires_at) }}</span>
-                <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" data-testid="anonymous-unban" @click="unbanAnonymous(ban.network)">{{ tr('anonymousUnban') }}</button>
+                <button type="button" class="btn btn-secondary btn-md" :disabled="busy" data-testid="anonymous-unban" @click="unbanAnonymous(ban.network)">{{ tr('anonymousUnban') }}</button>
               </div>
-              <p v-if="!anonymousBans.length" class="text-xs text-gray-500">{{ tr('noBans') }}</p>
+              <p v-if="!anonymousBans.length" class="text-xs text-ink-muted">{{ tr('noBans') }}</p>
             </RiskSettingsSection>
             <RiskSettingsSection :title="tr('bans')" :status="tr('banCount', { count: bans.length })" data-testid="risk-bans">
-              <div class="flex justify-end"><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="refreshRecords">{{ tr('refreshRecords') }}</button></div>
-              <p class="text-xs text-gray-500">{{ tr('bansHint') }}</p>
-              <div v-for="ban in bans" :key="`${ban.observe_only}-${ban.network}`" class="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 p-3 text-sm dark:border-dark-700">
+              <div class="flex justify-end"><button type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="refreshRecords">{{ tr('refreshRecords') }}</button></div>
+              <p class="text-xs text-ink-muted">{{ tr('bansHint') }}</p>
+              <div v-for="ban in bans" :key="`${ban.observe_only}-${ban.network}`" class="flex flex-wrap items-center justify-between gap-2 rounded p-3 text-sm bg-surface-2">
                 <span><code>{{ ban.network }}</code> · {{ label(ban.reason) }} · {{ ban.observe_only ? tr('observeOnly') : tr('enforced') }} · {{ tr('expiresAt') }} {{ date(ban.expires_at) }}</span>
-                <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="unban(ban.network)">{{ tr('unban') }}</button>
+                <button type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="unban(ban.network)">{{ tr('unban') }}</button>
               </div>
-              <p v-if="!bans.length" class="text-xs text-gray-500">{{ tr('noBans') }}</p>
+              <p v-if="!bans.length" class="text-xs text-ink-muted">{{ tr('noBans') }}</p>
             </RiskSettingsSection>
           </div>
-        <section class="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-700">
-          <AppHeading as="h3" variant="subsection" >{{ tr('events') }}</AppHeading>
-          <p class="text-xs text-gray-500">{{ tr('eventsHint') }}</p>
+        <section class="space-y-3 pt-4">
+          <p class="text-xs text-ink-muted">{{ tr('eventsHint') }}</p>
           <div class="flex flex-wrap items-center gap-2">
             <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ tr('filterIP') }}</span>
+              <span class="mb-1 block text-xs text-ink-muted">{{ tr('filterIP') }}</span>
               <input v-model="filterIP" class="input" :placeholder="tr('filterIP')" :aria-label="tr('filterIP')" />
             </label>
             <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ tr('category') }}</span>
+              <span class="mb-1 block text-xs text-ink-muted">{{ tr('category') }}</span>
               <select v-model="filterCategory" class="input" :aria-label="tr('category')" data-testid="risk-category"><option value="">{{ tr('allCategories') }}</option><option v-for="category in ['login', 'register', 'verification']" :key="category" :value="category">{{ label(category) }}</option></select>
             </label>
             <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ tr('filterReason') }}</span>
+              <span class="mb-1 block text-xs text-ink-muted">{{ tr('filterReason') }}</span>
               <select v-model="filterReason" class="input" :aria-label="tr('filterReason')"><option value="">{{ tr('allReasons') }}</option><option v-for="reason in reasons" :key="reason" :value="reason">{{ label(reason) }}</option></select>
             </label>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="refreshRecords">{{ tr('filter') }}</button>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !events.length" @click="confirmClear = !confirmClear">{{ tr('clearEvents') }}</button>
+            <button type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="refreshRecords">{{ tr('filter') }}</button>
+            <button type="button" class="btn btn-secondary btn-md" :disabled="busy || !events.length" @click="confirmClear = !confirmClear">{{ tr('clearEvents') }}</button>
           </div>
-          <div v-if="confirmClear" class="flex items-center gap-2 text-sm"><span>{{ tr('clearConfirm') }}</span><button type="button" class="btn btn-danger btn-sm" :disabled="busy" @click="clearEvents">{{ tr('confirm') }}</button><button type="button" class="btn btn-secondary btn-sm" @click="confirmClear = false">{{ tr('cancel') }}</button></div>
+          <div v-if="confirmClear" class="flex flex-wrap items-center gap-2 text-sm"><span>{{ tr('clearConfirm') }}</span><button type="button" class="btn btn-danger btn-md" :disabled="busy" @click="clearEvents">{{ tr('confirm') }}</button><button type="button" class="btn btn-secondary btn-md" @click="confirmClear = false">{{ tr('cancel') }}</button></div>
           <div data-testid="ip-risk-recent-events">
             <DataTable :data="events" :columns="eventColumns" row-key="id" column-order-key="admin-ip-risk-recent-events">
               <template #cell-at="{ row }">{{ date(row.at) }}</template>
-              <template #cell-source="{ row }"><code>{{ row.ip }}</code><p>{{ row.country || '—' }} · {{ label(row.ip_source) }}</p><p class="text-gray-500">{{ tr('peer') }}: {{ row.peer }}</p></template>
+              <template #cell-source="{ row }"><code>{{ row.ip }}</code><p>{{ row.country || '—' }} · {{ label(row.ip_source) }}</p><p class="text-ink-muted">{{ tr('peer') }}: {{ row.peer }}</p></template>
               <template #cell-request="{ row }">{{ row.method }} {{ row.path }}<p>{{ label(row.category) }} · {{ row.status }}</p></template>
-              <template #cell-result="{ row }"><span class="inline-flex rounded-full px-2 py-1 text-xs" :class="decisionClass(row.decision)">{{ label(row.decision) }}</span><p>{{ label(row.reason) }}</p><p class="text-gray-500">{{ row.error_reason }}</p></template>
+              <template #cell-result="{ row }"><span class="inline-flex rounded-full px-2 py-1 text-xs" :class="decisionClass(row.decision)">{{ label(row.decision) }}</span><p>{{ label(row.reason) }}</p><p class="text-ink-muted">{{ row.error_reason }}</p></template>
               <template #cell-user_agent="{ row }"><span class="whitespace-normal break-all">{{ row.user_agent || '—' }}</span></template>
-              <template #cell-actions="{ row }"><button type="button" class="whitespace-nowrap text-primary-600 hover:underline dark:text-primary-400" :aria-label="`${tr('viewDetails')} ${row.ip}`" :data-testid="`risk-event-details-${row.id}`" @click="selectedEvent = row">{{ tr('viewDetails') }}</button></template>
+              <template #cell-actions="{ row }"><button type="button" class="btn btn-ghost btn-md" :aria-label="`${tr('viewDetails')} ${row.ip}`" :data-testid="`risk-event-details-${row.id}`" @click="selectedEvent = row">{{ tr('viewDetails') }}</button></template>
               <template #empty><span>{{ tr('noEvents') }}</span></template>
             </DataTable>
           </div>
@@ -182,12 +181,12 @@
         <BaseDialog :show="selectedEvent !== null" :title="tr('eventDetails')" width="wide" @close="selectedEvent = null">
           <dl v-if="selectedEvent" class="grid gap-4 text-sm sm:grid-cols-2" data-testid="risk-event-detail">
             <div v-for="field in eventDetailFields(selectedEvent)" :key="field.label" :class="field.wide ? 'sm:col-span-2' : ''">
-              <dt class="text-xs text-gray-500">{{ field.label }}</dt>
+              <dt class="text-xs text-ink-muted">{{ field.label }}</dt>
               <dd class="mt-1 whitespace-pre-wrap break-all">{{ field.value || '—' }}</dd>
             </div>
           </dl>
         </BaseDialog>
-        <details class="text-sm"><summary class="cursor-pointer">{{ tr('recovery') }}</summary><p class="mt-2 text-xs text-gray-500">{{ tr('recoveryHint') }}</p></details>
+        <details class="text-sm"><summary>{{ tr('recovery') }}</summary><p class="mt-2 text-xs text-ink-muted">{{ tr('recoveryHint') }}</p></details>
       </template>
     </div>
   </details>
@@ -264,9 +263,9 @@ function applyWhitelist(rules: IPBlockRule[]) {
   notice.value = tr('whitelistApplied')
 }
 function decisionClass(decision: string) {
-  if (['blocked', 'auto_banned', 'unavailable'].includes(decision)) return 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'
-  if (['would_block', 'would_ban'].includes(decision)) return 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-  return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+  if (['blocked', 'auto_banned', 'unavailable'].includes(decision)) return 'bg-[var(--ritel-rose-container)] text-[var(--ritel-rose-deep)]'
+  if (['would_block', 'would_ban'].includes(decision)) return 'bg-[var(--ritel-gold-container)] text-[var(--ritel-orange-deep)]'
+  return 'bg-[var(--ritel-leaf-container)] text-[var(--ritel-leaf-deep)]'
 }
 function eventDetailFields(event: IPRiskEvent) {
   return [

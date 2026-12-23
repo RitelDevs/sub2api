@@ -1,5 +1,7 @@
 export default {
   common: {
+    chartSeries: { input: 'Input', output: 'Output', cacheWrite: 'Cache write', cacheRead: 'Cache read', cacheHitRate: 'Cache hit rate' },
+    changeShape: 'Change shape',
     retry: 'Retry',
     theme: {
       label: 'Appearance',
@@ -125,6 +127,7 @@ export default {
     unknownError: 'Unknown error occurred',
     saving: 'Saving...',
     selectedCount: '({count} selected)',
+    query: 'Search',
     refresh: 'Refresh',
     autoRefresh: {
       title: 'Auto Refresh',
@@ -167,12 +170,9 @@ export default {
   adminCompliance: {
     title: 'Deployment and Operation Compliance Acknowledgment',
     blockingNotice: 'Deployment and operation compliance acknowledgment is required before continuing to use the console.',
-    riskNotice: 'This acknowledgment provides clear, conspicuous, and reproducible notice of compliance obligations and operation risks for self-hosted instances.',
     version: 'Document Version',
     openDocument: 'Open the GitHub document',
-    documentSource: 'The agreement text comes from Markdown files in this project repository. When the agreement content changes, the document version must be incremented; acknowledgments of older versions become invalid and console users must acknowledge again.',
     inputLabel: 'Type the following confirmation phrase exactly',
-    inputPlaceholder: 'Type the confirmation phrase to continue',
     inputMismatch: 'The confirmation phrase does not match. Type the displayed text exactly.',
     legalNote: 'This acknowledgment defines the no-affiliation relationship and responsibility boundary between self-hosted instances and the open-source project, copyright holders, contributors, and maintainers. The party that deploys, operates, or controls the relevant instance remains independently responsible for its applicable obligations.',
     logout: 'Log out',
@@ -182,24 +182,17 @@ export default {
   },
 
   legal: {
+    title: 'Legal documents',
     loadFailed: 'Failed to load document',
-    retryLater: 'Refresh the page and try again later.',
     notFound: 'Document not found',
-    notFoundDescription: 'This legal document does not exist or has been removed by an administrator.',
     updatedAt: 'Updated: {date}',
     empty: 'No content',
-    loginAgreement: 'Login Agreement',
-    adminCompliance: 'Deployment and Operation Compliance Commitment',
     loginAgreementPrompt: {
       checkboxPrefix: 'I have read and agree to ',
       documentSeparator: ', ',
       noticeTitle: 'Accept the latest terms before continuing.',
-      noticeDescription: 'Account/password login and quick sign-in stay disabled until you accept.',
       viewTerms: 'View terms',
       dialogTitle: 'Terms Update Notice',
-      dialogDescription: 'Our service terms were updated on {date}. Please read and accept the following terms before continuing.',
-      recently: 'recently',
-      relatedDocuments: 'Related documents',
       reject: 'Reject',
       accept: 'Accept and continue',
       loginRejectedWarning: 'Account/password login and quick sign-in are disabled until you accept the latest terms.',
@@ -218,7 +211,7 @@ export default {
     customerConnect: 'Connect hub',
     customerBilling: 'Billing & redemption',
 
-    dashboard: 'Dashboard',
+    dashboard: 'Overview',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
     batchImage: 'Batch Images',
@@ -276,6 +269,12 @@ export default {
 
   // Auth
   auth: {
+    settingsLoadFailed: 'Could not load sign-in and verification settings',
+    bindSuccess: 'Account linked',
+    totpTitle: 'Two-factor authentication',
+    totpHint: 'Enter the 6-digit code from your authenticator app',
+    totpFailed: 'Verification failed. Try again.',
+    verificationDigit: 'Digit {digit}',
     welcomeBack: 'Welcome Back',
     signInToAccount: 'Sign in to your account to continue',
     signIn: 'Sign In',
@@ -340,6 +339,7 @@ export default {
     sendCode: 'Send code',
     clickToResend: 'Click to resend code',
     resendCode: 'Resend verification code',
+    codeSentTo: 'We sent a code to',
     sendCodeDesc: "We'll send a verification code to",
     codeSentSuccess: 'Verification code sent! Please check your inbox.',
     verifying: 'Verifying...',
@@ -437,6 +437,7 @@ export default {
       completeRegistrationFailed: 'Registration failed. Please check your invitation code and try again.'
     },
     oauthFlow: {
+      stalledTitle: 'Sign-in did not finish',
       profileDetailsTitle: 'Use {providerName} profile details',
       profileDetailsDescription: 'Choose whether to apply the nickname or avatar from {providerName} to this account.',
       useDisplayName: 'Use display name',

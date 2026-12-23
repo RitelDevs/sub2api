@@ -1,28 +1,28 @@
 <template>
-  <div class="space-y-6"><p v-if="tasksDraft.dirty.value || periodicDraft.dirty.value" class="text-sm text-amber-700">{{ t('qqbot.workspace.unsaved') }}</p>
-    <section class="space-y-4 rounded-2xl border border-primary-100 bg-gradient-to-br from-primary-50 to-white p-5 dark:border-primary-900 dark:from-primary-950/30 dark:to-dark-800">
-      <div class="flex flex-wrap items-start justify-between gap-3"><div><h2 class="text-xl font-bold">{{ t('qqbot.growth.playbookTitle') }}</h2><p class="mt-2 max-w-3xl text-sm text-gray-600 dark:text-gray-300">{{ t('qqbot.growth.help') }}</p></div><span class="badge badge-primary">{{ t('qqbot.growth.autoSettle') }}</span></div>
+  <div class="space-y-6"><p v-if="tasksDraft.dirty.value || periodicDraft.dirty.value" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.workspace.unsaved') }}</p>
+    <section class="card card-tone-primary card-body space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-3"><div><AppHeading as="h2" variant="section">{{ t('qqbot.growth.playbookTitle') }}</AppHeading><p class="mt-2 max-w-3xl text-sm text-ink-muted">{{ t('qqbot.growth.help') }}</p></div><span class="badge badge-primary">{{ t('qqbot.growth.autoSettle') }}</span></div>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="growth-playbook">
-        <button v-for="preset in challengePresets" :key="preset.id" type="button" :data-testid="'challenge-preset-' + preset.id" class="flex items-start gap-3 rounded-xl border border-white/80 bg-white p-4 text-left shadow-sm transition hover:border-primary-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50 dark:border-dark-600 dark:bg-dark-800" :disabled="!form || busy || form.growth.tasks.length >= maxTasks || hasPreset(preset.id)" @click="addChallenge(preset)">
-          <span class="text-2xl" aria-hidden="true">{{ preset.icon }}</span><span class="min-w-0"><span class="block font-semibold">{{ t('qqbot.growth.presets.' + preset.id + '.name') }}</span><span class="mt-1 block text-xs leading-5 text-gray-500">{{ t('qqbot.growth.presets.' + preset.id + '.help') }}</span><span class="mt-2 inline-block text-xs font-medium text-primary-600">{{ t(hasPreset(preset.id) ? 'qqbot.growth.presetAdded' : 'qqbot.growth.addPreset') }}</span></span>
+        <button v-for="preset in challengePresets" :key="preset.id" type="button" :data-testid="'challenge-preset-' + preset.id" class="flex items-start gap-3 rounded-[20px] p-4 text-left text-ink hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50 bg-surface-2" :disabled="!form || busy || form.growth.tasks.length >= maxTasks || hasPreset(preset.id)" @click="addChallenge(preset)">
+          <span class="text-2xl" aria-hidden="true">{{ preset.icon }}</span><span class="min-w-0"><span class="block font-semibold">{{ t('qqbot.growth.presets.' + preset.id + '.name') }}</span><span class="mt-1 block text-xs leading-5 text-ink-muted">{{ t('qqbot.growth.presets.' + preset.id + '.help') }}</span><span class="mt-2 inline-block text-xs font-medium text-[var(--ritel-primary)]">{{ t(hasPreset(preset.id) ? 'qqbot.growth.presetAdded' : 'qqbot.growth.addPreset') }}</span></span>
         </button>
       </div>
-      <p class="text-xs text-gray-500">{{ t('qqbot.growth.presetHelp') }}</p>
+      <p class="text-xs text-ink-muted">{{ t('qqbot.growth.presetHelp') }}</p>
     </section>
-    <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-950">{{ error }}</p>
-    <p v-if="notice" role="status" class="rounded-lg bg-green-50 p-4 text-green-700 dark:bg-green-950">{{ notice }}</p>
+    <p v-if="error" role="alert" class="rounded-[20px] card-tone-orange p-4">{{ error }}</p>
+    <p v-if="notice" role="status" class="rounded-[20px] bg-[var(--ritel-leaf-container)] text-[var(--ritel-on-leaf-container)] p-4">{{ notice }}</p>
     <form v-if="form" data-testid="one-time-growth-form" class="card space-y-5 p-6" @submit.prevent="save('tasks')">
       <fieldset class="min-w-0 space-y-4" :disabled="busy">
         <legend class="mb-2 font-medium">{{ t('qqbot.growth.tasksTitle') }}</legend>
-        <p class="text-sm text-gray-500">{{ t('qqbot.growth.taskSummary', { total: form.growth.tasks.length, enabled: enabledTasks }) }}</p>
-        <p class="rounded-lg bg-gray-50 p-3 text-sm text-gray-600 dark:bg-dark-800 dark:text-gray-300">{{ t('qqbot.growth.identityHelp') }}</p>
-        <div class="flex flex-wrap gap-2" role="group" :aria-label="t('qqbot.growth.periodFilter')"><button v-for="period in periodFilters" :key="period" type="button" class="btn" :class="taskFilter === period ? 'btn-primary' : 'btn-secondary'" :aria-pressed="taskFilter === period" @click="taskFilter = period">{{ t('qqbot.growth.periods.' + period) }} <span class="ml-1 opacity-70">{{ periodCount(period) }}</span></button></div>
-        <article v-for="({ task, index }) in visibleTasks" :key="task.id" data-testid="growth-task" class="space-y-4 rounded-lg border p-4 dark:border-dark-700">
+        <p class="text-sm text-ink-muted">{{ t('qqbot.growth.taskSummary', { total: form.growth.tasks.length, enabled: enabledTasks }) }}</p>
+        <p class="rounded-[20px] bg-surface-2 p-3 text-sm text-ink-muted">{{ t('qqbot.growth.identityHelp') }}</p>
+        <div class="button-group is-scrollable" role="group" :aria-label="t('qqbot.growth.periodFilter')"><button v-for="period in periodFilters" :key="period" type="button" :aria-pressed="taskFilter === period" @click="taskFilter = period">{{ t('qqbot.growth.periods.' + period) }} <span class="ml-1 opacity-70">{{ periodCount(period) }}</span></button></div>
+        <article v-for="({ task, index }) in visibleTasks" :key="task.id" data-testid="growth-task" class="space-y-4 rounded-[20px] p-4 bg-surface-2">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2"><h3 class="font-medium">{{ t('qqbot.growth.taskNumber', { number: index + 1 }) }}</h3><span class="rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-700 dark:bg-primary-950 dark:text-primary-300">{{ t('qqbot.growth.periods.' + (task.period || 'once')) }}</span></div>
+            <div class="flex flex-wrap items-center gap-2"><h3 class="font-medium">{{ t('qqbot.growth.taskNumber', { number: index + 1 }) }}</h3><span class="rounded-full card-tone-primary px-2 py-0.5 text-xs">{{ t('qqbot.growth.periods.' + (task.period || 'once')) }}</span></div>
             <div class="flex items-center gap-4">
-              <label class="flex items-center gap-2 text-sm"><input v-model="task.enabled" :data-testid="'task-enabled-' + index" type="checkbox" />{{ t('qqbot.growth.enabled') }}</label>
-              <button type="button" class="text-sm text-red-600 hover:text-red-700 dark:text-red-400" :data-testid="'task-remove-' + index" :aria-label="t('qqbot.growth.removeTask', { number: index + 1 })" @click="form.growth.tasks.splice(index, 1)">{{ t('common.delete') }}</button>
+              <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="task.enabled" :data-testid="'task-enabled-' + index" type="checkbox" />{{ t('qqbot.growth.enabled') }}</label>
+              <button type="button" class="text-sm text-[var(--ritel-danger)] hover:text-[var(--ritel-danger)]" :data-testid="'task-remove-' + index" :aria-label="t('qqbot.growth.removeTask', { number: index + 1 })" @click="form.growth.tasks.splice(index, 1)">{{ t('common.delete') }}</button>
             </div>
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
@@ -37,10 +37,10 @@
             <label v-if="isDailyAmountKind(task.kind)" class="block space-y-1">{{ t('qqbot.growth.dailyAmount') }}<input v-model.number="task.daily_amount" :data-testid="'task-daily-amount-' + index" type="number" min="0.01" max="1000000000" step="0.01" required class="input" /></label>
           </div>
           <QQBotGrowthRewardFields v-model="task.reward" prefix="task" :index="index" />
-          <p class="text-sm text-gray-500">{{ t('qqbot.growth.typeHelp.' + task.kind) }}</p>
-          <p v-if="isDailyAmountKind(task.kind)" class="text-sm text-gray-500">{{ t('qqbot.growth.dailyAmountHelp') }}</p>
+          <p class="text-sm text-ink-muted">{{ t('qqbot.growth.typeHelp.' + task.kind) }}</p>
+          <p v-if="isDailyAmountKind(task.kind)" class="text-sm text-ink-muted">{{ t('qqbot.growth.dailyAmountHelp') }}</p>
         </article>
-        <p v-if="!form.growth.tasks.length" class="rounded-lg border border-dashed p-6 text-center text-sm text-gray-500 dark:border-dark-700">{{ t('qqbot.growth.empty') }}</p>
+        <p v-if="!form.growth.tasks.length" class="rounded-[20px] bg-surface-2 p-6 text-center text-sm text-ink-muted">{{ t('qqbot.growth.empty') }}</p>
         <div class="flex flex-wrap items-end gap-3">
           <label class="min-w-0 flex-1 space-y-1">{{ t('qqbot.growth.preset') }}
             <select v-model="newTaskKind" data-testid="task-preset" class="input">
@@ -49,26 +49,26 @@
           </label>
           <button type="button" class="btn btn-secondary" data-testid="add-growth-task" :disabled="form.growth.tasks.length >= maxTasks" @click="addTask('tasks')">{{ t('qqbot.growth.addTask') }}</button>
         </div>
-        <p class="text-sm text-gray-500">{{ t('qqbot.growth.limitHelp', { max: maxTasks }) }}</p>
-        <p class="text-xs text-gray-500">{{ t('qqbot.growth.periodLocked') }}</p>
-        <p class="text-sm text-gray-500">{{ t('qqbot.growth.commands') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.growth.limitHelp', { max: maxTasks }) }}</p>
+        <p class="text-xs text-ink-muted">{{ t('qqbot.growth.periodLocked') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.growth.commands') }}</p>
       </fieldset>
-      <button type="submit" class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
+      <button type="submit" class="btn btn-tonal" :disabled="busy">{{ t('common.save') }}</button>
     </form>
     <p v-else-if="!error">{{ t('common.loading') }}</p>
     <section class="space-y-4" data-testid="periodic-growth-tasks">
-      <h2 class="text-lg font-semibold">{{ t('qqbot.growth.periodicTitle') }}</h2>
-      <p class="text-sm text-gray-500">{{ t('qqbot.growth.periodicHelp') }}</p>
+      <AppHeading as="h2" variant="section">{{ t('qqbot.growth.periodicTitle') }}</AppHeading>
+      <p class="text-sm text-ink-muted">{{ t('qqbot.growth.periodicHelp') }}</p>
       <form v-if="form" data-testid="periodic-growth-form" class="card space-y-5 p-6" @submit.prevent="save('periodic_tasks')">
         <fieldset class="min-w-0 space-y-4" :disabled="busy">
           <legend class="mb-2 font-medium">{{ t('qqbot.growth.repeatTitle') }}</legend>
-          <p class="rounded-lg bg-gray-50 p-3 text-sm text-gray-600 dark:bg-dark-800 dark:text-gray-300">{{ t('qqbot.growth.periodicIdentityHelp') }}</p>
-          <article v-for="(task, index) in form.growth.periodic_tasks" :key="task.id" data-testid="periodic-task" class="space-y-4 rounded-lg border p-4 dark:border-dark-700">
+          <p class="rounded-[20px] bg-surface-2 p-3 text-sm text-ink-muted">{{ t('qqbot.growth.periodicIdentityHelp') }}</p>
+          <article v-for="(task, index) in form.growth.periodic_tasks" :key="task.id" data-testid="periodic-task" class="space-y-4 rounded-[20px] p-4 bg-surface-2">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <h3 class="font-medium">{{ t('qqbot.growth.taskNumber', { number: index + 1 }) }}</h3>
               <div class="flex items-center gap-4">
-                <label class="flex items-center gap-2 text-sm"><input v-model="task.enabled" :data-testid="'periodic-enabled-' + index" type="checkbox" />{{ t('qqbot.growth.enabled') }}</label>
-                <button type="button" class="text-sm text-red-600 hover:text-red-700 dark:text-red-400" :data-testid="'periodic-remove-' + index" :aria-label="t('qqbot.growth.removeTask', { number: index + 1 })" @click="form.growth.periodic_tasks.splice(index, 1)">{{ t('common.delete') }}</button>
+                <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="task.enabled" :data-testid="'periodic-enabled-' + index" type="checkbox" />{{ t('qqbot.growth.enabled') }}</label>
+                <button type="button" class="text-sm text-[var(--ritel-danger)] hover:text-[var(--ritel-danger)]" :data-testid="'periodic-remove-' + index" :aria-label="t('qqbot.growth.removeTask', { number: index + 1 })" @click="form.growth.periodic_tasks.splice(index, 1)">{{ t('common.delete') }}</button>
               </div>
             </div>
             <div class="grid gap-4 sm:grid-cols-2">
@@ -82,10 +82,10 @@
               <label v-if="isDailyAmountKind(task.kind)" class="block space-y-1">{{ t('qqbot.growth.dailyAmount') }}<input v-model.number="task.daily_amount" :data-testid="'periodic-daily-amount-' + index" type="number" min="0.01" max="1000000000" step="0.01" required class="input" /></label>
             </div>
             <QQBotGrowthRewardFields v-model="task.reward" prefix="periodic" :index="index" />
-            <p class="text-sm text-gray-500">{{ t('qqbot.growth.typeHelp.' + task.kind) }}</p>
-            <template v-if="isDailyAmountKind(task.kind)"><p class="text-sm text-gray-500">{{ t('qqbot.growth.dailyAmountHelp') }}</p><p class="text-sm text-gray-500">{{ t('qqbot.growth.periodicDailyAmountHelp') }}</p></template>
+            <p class="text-sm text-ink-muted">{{ t('qqbot.growth.typeHelp.' + task.kind) }}</p>
+            <template v-if="isDailyAmountKind(task.kind)"><p class="text-sm text-ink-muted">{{ t('qqbot.growth.dailyAmountHelp') }}</p><p class="text-sm text-ink-muted">{{ t('qqbot.growth.periodicDailyAmountHelp') }}</p></template>
           </article>
-          <p v-if="!form.growth.periodic_tasks.length" class="rounded-lg border border-dashed p-6 text-center text-sm text-gray-500 dark:border-dark-700">{{ t('qqbot.growth.empty') }}</p>
+          <p v-if="!form.growth.periodic_tasks.length" class="rounded-[20px] bg-surface-2 p-6 text-center text-sm text-ink-muted">{{ t('qqbot.growth.empty') }}</p>
           <div class="flex flex-wrap items-end gap-3">
             <label class="min-w-0 flex-1 space-y-1">{{ t('qqbot.growth.preset') }}
               <select v-model="newPeriodicKind" data-testid="periodic-preset" class="input">
@@ -94,7 +94,7 @@
             </label>
             <button type="button" class="btn btn-secondary" data-testid="add-periodic-task" :disabled="form.growth.periodic_tasks.length >= maxTasks" @click="addTask('periodic_tasks')">{{ t('qqbot.growth.addTask') }}</button>
           </div>
-          <p class="text-sm text-gray-500">{{ t('qqbot.growth.limitHelp', { max: maxTasks }) }}</p>
+          <p class="text-sm text-ink-muted">{{ t('qqbot.growth.limitHelp', { max: maxTasks }) }}</p>
         </fieldset>
         <button type="submit" class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
       </form>
@@ -104,6 +104,7 @@
 </template>
 
 <script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
 import { useQQDraft } from './useQQDraft'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'

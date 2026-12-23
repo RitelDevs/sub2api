@@ -3,762 +3,111 @@
     :show="show"
     :title="t('admin.accounts.usageStatistics')"
     width="extra-wide"
-    @close="handleClose"
+    @close="emit('close')"
   >
     <div class="space-y-6">
-      <!-- Account Info Header -->
-      <div
-        v-if="account"
-        class="flex items-center justify-between rounded-xl border border-primary-200 bg-gradient-to-r from-primary-50 to-primary-100 p-3 dark:border-primary-700/50 dark:from-primary-900/20 dark:to-primary-800/20"
-      >
-        <div class="flex items-center gap-3">
-          <div
-            class="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-primary-600"
-          >
-            <Icon name="chartBar" size="md" class="text-white" />
-          </div>
-          <div>
-            <div class="font-semibold text-gray-900 dark:text-gray-100">{{ account.name }}</div>
-            <div class="text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.last30DaysUsage') }}
-            </div>
-          </div>
+      <header v-if="account" class="flex items-center gap-3">
+        <BrandShape v-bind="markFor(account.name)" aria-hidden="true">
+          <Icon name="chartBar" size="md" />
+        </BrandShape>
+        <div class="min-w-0 flex-1">
+          <p class="font-semibold text-ink">{{ account.name }}</p>
+          <p class="text-sm text-ink-muted">{{ t('admin.accounts.last30DaysUsage') }}</p>
         </div>
-        <span
-          :class="[
-            'rounded-full px-2.5 py-1 text-xs font-semibold',
-            account.status === 'active'
-              ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
-              : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'
-          ]"
-        >
-          {{ account.status }}
-        </span>
-      </div>
+        <StatusBadge :status="account.status" :label="t(`admin.accounts.status.${account.status}`)" />
+      </header>
 
-      <div v-if="error" role="alert" class="text-sm text-red-600">
-        {{ error }}
-        <button type="button" :disabled="loading" class="ml-2 underline" @click="loadStats">{{ t('admin.accounts.statsRead.retry') }}</button>
+      <div v-if="failed" role="alert" class="flex flex-wrap items-center gap-3 text-[var(--ritel-danger)]">
+        {{ t('admin.accounts.statsRead.failed') }}
+        <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadStats">
+          {{ t('admin.accounts.statsRead.retry') }}
+        </button>
       </div>
-      <!-- Loading State -->
-      <div v-if="loading && !stats" class="flex items-center justify-center py-12">
+      <div v-else-if="loading" class="flex justify-center py-12">
         <LoadingSpinner />
       </div>
-
       <template v-else-if="stats">
-        <!-- Row 1: Main Stats Cards -->
-        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <!-- 30-Day Total Cost -->
-          <div
-            class="card p-4"
-          >
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{
-                t('admin.accounts.stats.totalCost')
-              }}</span>
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon name="dollar" size="sm" class="text-primary-600 dark:text-primary-300" />
-              </div>
-            </div>
-            <p class="text-2xl font-bold text-gray-900 dark:text-white">
-              ${{ formatCost(stats.summary.total_cost) }}
-            </p>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.stats.accumulatedCost') }}
-              <span class="text-gray-400 dark:text-gray-500">
-                ({{ t('usage.userBilled') }}: ${{ formatCost(stats.summary.total_user_cost) }} ·
-                {{ t('admin.accounts.stats.standardCost') }}: ${{
-                  formatCost(stats.summary.total_standard_cost)
-                }})
-              </span>
-            </p>
-          </div>
-
-          <!-- 30-Day Total Requests -->
-          <div
-            class="card p-4"
-          >
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{
-                t('admin.accounts.stats.totalRequests')
-              }}</span>
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon name="bolt" size="sm" class="text-primary-600 dark:text-primary-300" />
-              </div>
-            </div>
-            <p class="text-2xl font-bold text-gray-900 dark:text-white">
-              {{ formatNumber(stats.summary.total_requests) }}
-            </p>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.stats.totalCalls') }}
-            </p>
-          </div>
-
-          <!-- Daily Average Cost -->
-          <div
-            class="card p-4"
-          >
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{
-                t('admin.accounts.stats.avgDailyCost')
-              }}</span>
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon
-                  name="calculator"
-                  size="sm"
-                  class="text-primary-600 dark:text-primary-300"
-                />
-              </div>
-            </div>
-            <p class="text-2xl font-bold text-gray-900 dark:text-white">
-              ${{ formatCost(stats.summary.avg_daily_cost) }}
-            </p>
-             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{
-                t('admin.accounts.stats.basedOnActualDays', {
-                  days: stats.summary.actual_days_used
-                })
-              }}
-              <span class="text-gray-400 dark:text-gray-500">
-                ({{ t('usage.userBilled') }}: ${{ formatCost(stats.summary.avg_daily_user_cost) }})
-              </span>
-            </p>
-          </div>
-
-          <!-- Daily Average Requests -->
-          <div
-            class="card p-4"
-          >
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{
-                t('admin.accounts.stats.avgDailyRequests')
-              }}</span>
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <svg
-                  class="h-4 w-4 text-primary-600 dark:text-primary-300"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"
-                  />
-                </svg>
-              </div>
-            </div>
-            <p class="text-2xl font-bold text-gray-900 dark:text-white">
-              {{ formatNumber(Math.round(stats.summary.avg_daily_requests)) }}
-            </p>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.stats.avgDailyUsage') }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Row 2: Today, Highest Cost, Highest Requests -->
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <!-- Today Overview -->
-          <div class="card p-4">
-            <div class="mb-3 flex items-center gap-2">
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon name="clock" size="sm" class="text-primary-600 dark:text-primary-300" />
-              </div>
-              <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                t('admin.accounts.stats.todayOverview')
-              }}</span>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.accountBilled') }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >${{ formatCost(stats.summary.today?.cost || 0) }}</span
-                >
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >${{ formatCost(stats.summary.today?.user_cost || 0) }}</span
-                >
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.requests')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatNumber(stats.summary.today?.requests || 0)
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.tokens')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatTokens(stats.summary.today?.tokens || 0)
-                }}</span>
-              </div>
-              <div
-                v-if="stats.summary.today_upstream_errors != null"
-                class="flex items-center justify-between"
-                data-testid="today-upstream-errors"
-              >
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.upstreamErrors')
-                }}</span>
-                <span
-                  :class="[
-                    'text-sm font-semibold',
-                    stats.summary.today_upstream_errors > 0
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-gray-900 dark:text-white'
-                  ]"
-                  >{{ formatNumber(stats.summary.today_upstream_errors) }}</span
-                >
-              </div>
-            </div>
-          </div>
-
-          <!-- Highest Cost Day -->
-          <div class="card p-4">
-            <div class="mb-3 flex items-center gap-2">
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon name="fire" size="sm" class="text-primary-600 dark:text-primary-300" />
-              </div>
-              <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                t('admin.accounts.stats.highestCostDay')
-              }}</span>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.date')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  stats.summary.highest_cost_day?.label || '-'
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.accountBilled') }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >${{ formatCost(stats.summary.highest_cost_day?.cost || 0) }}</span
-                >
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >${{ formatCost(stats.summary.highest_cost_day?.user_cost || 0) }}</span
-                >
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.requests')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatNumber(stats.summary.highest_cost_day?.requests || 0)
-                }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Highest Request Day -->
-          <div class="card p-4">
-            <div class="mb-3 flex items-center gap-2">
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon
-                  name="trendingUp"
-                  size="sm"
-                  class="text-primary-600 dark:text-primary-300"
-                />
-              </div>
-              <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                t('admin.accounts.stats.highestRequestDay')
-              }}</span>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.date')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  stats.summary.highest_request_day?.label || '-'
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.requests')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatNumber(stats.summary.highest_request_day?.requests || 0)
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.accountBilled') }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >${{ formatCost(stats.summary.highest_request_day?.cost || 0) }}</span
-                >
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >${{ formatCost(stats.summary.highest_request_day?.user_cost || 0) }}</span
-                >
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Row 3: Token Stats -->
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <!-- Accumulated Tokens -->
-          <div class="card p-4">
-            <div class="mb-3 flex items-center gap-2">
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon name="cube" size="sm" class="text-primary-600 dark:text-primary-300" />
-              </div>
-              <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                t('admin.accounts.stats.accumulatedTokens')
-              }}</span>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.totalTokens')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatTokens(stats.summary.total_tokens)
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.dailyAvgTokens')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatTokens(Math.round(stats.summary.avg_daily_tokens))
-                }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Performance -->
-          <div class="card p-4">
-            <div class="mb-3 flex items-center gap-2">
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon name="bolt" size="sm" class="text-primary-600 dark:text-primary-300" />
-              </div>
-              <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                t('admin.accounts.stats.performance')
-              }}</span>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.avgResponseTime')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatDuration(stats.summary.avg_duration_ms)
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.daysActive')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >{{ stats.summary.actual_days_used }} / {{ stats.summary.days }}</span
-                >
-              </div>
-              <div
-                v-if="stats.summary.total_upstream_errors != null"
-                class="flex items-center justify-between"
-                data-testid="total-upstream-errors"
-              >
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.totalUpstreamErrors')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatNumber(stats.summary.total_upstream_errors)
-                }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Recent Activity -->
-          <div class="card p-4">
-            <div class="mb-3 flex items-center gap-2">
-              <div class="rounded-lg bg-primary-50 p-1.5 dark:bg-primary-900/30">
-                <Icon
-                  name="clipboard"
-                  size="sm"
-                  class="text-primary-600 dark:text-primary-300"
-                />
-              </div>
-              <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                t('admin.accounts.stats.recentActivity')
-              }}</span>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.todayRequests')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatNumber(stats.summary.today?.requests || 0)
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.todayTokens')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
-                  formatTokens(stats.summary.today?.tokens || 0)
-                }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{
-                  t('admin.accounts.stats.todayCost')
-                }}</span>
-                <span class="text-sm font-semibold text-gray-900 dark:text-white"
-                  >${{ formatCost(stats.summary.today?.cost || 0) }}</span
-                >
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Usage Trend Chart -->
-        <div class="card p-4">
-          <AppHeading as="h3" variant="subsection" class="mb-4 text-gray-900 dark:text-white">
-            {{ t('admin.accounts.stats.usageTrend') }}
-          </AppHeading>
-          <div class="h-64">
-            <Line v-if="trendChartData" :data="trendChartData" :options="lineChartOptions" />
-            <div
-              v-else
-              class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-            >
-              {{ t('admin.dashboard.noDataAvailable') }}
-            </div>
-          </div>
-        </div>
-
-        <!-- Model Distribution -->
+        <AccountStatsSummary :summary="stats.summary" />
+        <!-- 监控未开启时不下发错误总数。明确的 0 仍须绘制。 -->
+        <AccountStatsTrend
+          :history="stats.history ?? []"
+          :show-upstream-errors="stats.summary.total_upstream_errors != null"
+        />
         <ModelDistributionChart :model-stats="stats.models" :loading="false" />
-
         <EndpointDistributionChart
           :endpoint-stats="stats.endpoints || []"
           :loading="false"
           :title="t('usage.inboundEndpoint')"
         />
-
         <EndpointDistributionChart
           :endpoint-stats="stats.upstream_endpoints || []"
           :loading="false"
           :title="t('usage.upstreamEndpoint')"
         />
       </template>
-
-      <!-- No Data State -->
-      <div
-        v-else-if="!loading && !error"
-        class="flex flex-col items-center justify-center py-12 text-gray-500 dark:text-gray-400"
-      >
-        <Icon name="chartBar" size="xl" class="mb-4 h-12 w-12" />
-        <p class="text-sm">{{ t('admin.accounts.stats.noData') }}</p>
-      </div>
+      <EmptyState v-else icon="chartBar" :title="t('admin.accounts.stats.noData')" />
     </div>
 
     <template #footer>
-      <div class="flex justify-end">
-        <button
-          @click="handleClose"
-          class="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500"
-        >
-          {{ t('common.close') }}
-        </button>
-      </div>
+      <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.close') }}</button>
     </template>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { formatAmount as displayAmount } from '@/utils/consoleDisplay'
-
-import AppHeading from '@/components/common/AppHeading.vue'
-import { ref, watch, computed, onUnmounted } from 'vue'
-import { useChartTheme } from '@/utils/chartTheme'
+import { onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler
-} from 'chart.js'
-import { Line } from 'vue-chartjs'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
-import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
-import Icon from '@/components/icons/Icon.vue'
 import { adminAPI } from '@/api/admin'
+import { markFor } from '@/brand/shapes'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
+import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import Icon from '@/components/icons/Icon.vue'
+import AccountStatsSummary from '@/features/admin-accounts/AccountStatsSummary.vue'
+import AccountStatsTrend from '@/features/admin-accounts/AccountStatsTrend.vue'
 import type { Account, AccountUsageStatsResponse } from '@/types'
-
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler
-)
-
-const { t } = useI18n()
-const chartTheme = useChartTheme()
 
 const props = defineProps<{
   show: boolean
   account: Account | null
 }>()
+const emit = defineEmits<{ close: [] }>()
+const { t } = useI18n()
 
-const emit = defineEmits<{
-  (e: 'close'): void
-}>()
-
-const loading = ref(false)
-const error = ref<string | null>(null)
-let requestSeq = 0
-let statsAbort: AbortController | null = null
 const stats = ref<AccountUsageStatsResponse | null>(null)
+const loading = ref(false)
+const failed = ref(false)
+let statsAbort: AbortController | null = null
 
-// Chart colors
-const chartColors = chartTheme
-
-// Line chart data
-const trendChartData = computed(() => {
-  if (!stats.value?.history?.length) return null
-
-  // 运维监控关闭时后端不下发 upstream_errors，此时不画这条线。
-  const hasUpstreamErrors = stats.value.summary.total_upstream_errors != null
-  const upstreamErrorDatasets = hasUpstreamErrors
-    ? [
-        {
-          label: t('admin.accounts.stats.upstreamErrors'),
-          data: stats.value.history.map((h) => h.upstream_errors ?? 0),
-          borderColor: '#ef4444',
-          backgroundColor: 'rgba(239, 68, 68, 0.1)',
-          fill: false,
-          tension: 0.3,
-          yAxisID: 'y1'
-        }
-      ]
-    : []
-
-  return {
-    labels: stats.value.history.map((h) => h.label),
-    datasets: [
-      {
-        label: t('usage.accountBilled') + ' (USD)',
-        data: stats.value.history.map((h) => h.actual_cost),
-        borderColor: '#3b82f6',
-        backgroundColor: 'rgba(59, 130, 246, 0.1)',
-        fill: true,
-        tension: 0.3,
-        yAxisID: 'y'
-      },
-      {
-        label: t('usage.userBilled') + ' (USD)',
-        data: stats.value.history.map((h) => h.user_cost),
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.08)',
-        fill: false,
-        tension: 0.3,
-        borderDash: [5, 5],
-        yAxisID: 'y'
-      },
-      {
-        label: t('admin.accounts.stats.requests'),
-        data: stats.value.history.map((h) => h.requests),
-        borderColor: '#f97316',
-        backgroundColor: 'rgba(249, 115, 22, 0.1)',
-        fill: false,
-        tension: 0.3,
-        yAxisID: 'y1'
-      },
-      ...upstreamErrorDatasets
-    ]
-  }
-})
-
-// Line chart options with dual Y-axis
-const lineChartOptions = computed(() => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  interaction: {
-    intersect: false,
-    mode: 'index' as const
-  },
-  plugins: {
-    legend: {
-      position: 'top' as const,
-      labels: {
-        color: chartColors.value.text,
-        usePointStyle: true,
-        pointStyle: 'circle',
-        padding: 15,
-        font: {
-          size: 12
-        }
-      }
-    },
-    tooltip: {
-      ...chartTheme.value.tooltip,
-      callbacks: {
-        label: (context: any) => {
-          const label = context.dataset.label || ''
-          const value = context.raw
-          if (label.includes('USD')) {
-            return `${label}: $${formatCost(value)}`
-          }
-          return `${label}: ${formatNumber(value)}`
-        }
-      }
-    }
-  },
-  scales: {
-    x: {
-      border: { color: chartTheme.value.grid },
-      grid: {
-        color: chartColors.value.grid
-      },
-      ticks: {
-        color: chartColors.value.text,
-        font: {
-          size: 12
-        },
-        maxRotation: 45,
-        minRotation: 0
-      }
-    },
-    y: {
-      border: { color: chartTheme.value.grid },
-      type: 'linear' as const,
-      display: true,
-      position: 'left' as const,
-      grid: {
-        color: chartColors.value.grid
-      },
-      ticks: {
-        color: '#3b82f6',
-        font: {
-          size: 12
-        },
-        callback: (value: string | number) => '$' + formatCost(Number(value))
-      },
-      title: {
-        display: true,
-        text: t('usage.accountBilled') + ' (USD)',
-        color: '#3b82f6',
-        font: {
-          size: 12
-        }
-      }
-    },
-    y1: {
-      border: { color: chartTheme.value.grid },
-      type: 'linear' as const,
-      display: true,
-      position: 'right' as const,
-      grid: {
-        drawOnChartArea: false
-      },
-      ticks: {
-        color: '#f97316',
-        font: {
-          size: 12
-        },
-        callback: (value: string | number) => formatNumber(Number(value))
-      },
-      title: {
-        display: true,
-        text: t('admin.accounts.stats.requests'),
-        color: '#f97316',
-        font: {
-          size: 12
-        }
-      }
-    }
-  }
-}))
-
-const loadStats = async () => {
-  if (!props.account || !props.show) return
-  const seq = ++requestSeq
+async function loadStats() {
   statsAbort?.abort()
+  stats.value = null
+  failed.value = false
+  if (!props.show || !props.account) {
+    loading.value = false
+    return
+  }
   const controller = new AbortController()
   statsAbort = controller
   loading.value = true
-  error.value = null
   try {
     const result = await adminAPI.accounts.getStats(props.account.id, 30, { signal: controller.signal })
     if (!result?.summary) throw new Error('Incomplete account statistics response')
-    if (seq === requestSeq && !controller.signal.aborted) stats.value = result
+    if (!controller.signal.aborted) stats.value = result
   } catch (cause) {
-    if (seq === requestSeq && !controller.signal.aborted) {
-      error.value = t('admin.accounts.statsRead.failed')
+    if (!controller.signal.aborted) {
+      failed.value = true
       console.error('Failed to load account stats:', cause)
     }
   } finally {
-    if (seq === requestSeq) loading.value = false
+    if (!controller.signal.aborted) loading.value = false
   }
 }
-watch(() => [props.show, props.account?.id], () => {
-  requestSeq++
-  statsAbort?.abort()
-  stats.value = null
-  error.value = null
-  loading.value = false
-  if (props.show && props.account) void loadStats()
-}, { immediate: true })
-onUnmounted(() => { requestSeq++; statsAbort?.abort() })
 
-const handleClose = () => {
-  emit('close')
-}
-
-// Format helpers
-const formatCost = (value: number): string => { return displayAmount(value) }
-
-const formatNumber = (value: number): string => {
-  if (value >= 1_000_000) {
-    return (value / 1_000_000).toFixed(2) + 'M'
-  } else if (value >= 1_000) {
-    return (value / 1_000).toFixed(2) + 'K'
-  }
-  return value.toLocaleString()
-}
-
-const formatTokens = (value: number): string => {
-  if (value >= 1_000_000_000) {
-    return `${(value / 1_000_000_000).toFixed(2)}B`
-  } else if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2)}M`
-  } else if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(2)}K`
-  }
-  return value.toLocaleString()
-}
-
-const formatDuration = (ms: number): string => {
-  if (ms >= 1000) {
-    return `${(ms / 1000).toFixed(2)}s`
-  }
-  return `${Math.round(ms)}ms`
-}
+watch([() => props.show, () => props.account?.id], loadStats, { immediate: true })
+onUnmounted(() => statsAbort?.abort())
 </script>

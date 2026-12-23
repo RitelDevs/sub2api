@@ -1,6 +1,6 @@
 <template>
   <details class="card" @toggle="onToggle">
-    <summary class="cursor-pointer px-6 py-4 font-medium text-gray-900 dark:text-white">
+    <summary class="px-6 py-4 font-medium text-gray-900 dark:text-white">
       {{ t(`${prefix}.binanceRateTitle`) }}
       <NewFeatureBadge v-if="userId != null" :notice-id="noticeId || NEW_FEATURE_NOTICES.binanceUIDPayment" :user-id="userId" class="ml-2" />
     </summary>

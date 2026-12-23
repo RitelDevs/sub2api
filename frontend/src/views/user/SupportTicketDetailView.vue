@@ -1,58 +1,28 @@
 <template>
-  <AppLayout>
-    <div class="open-page support-conversation">
-      <router-link
-        to="/support-tickets"
-        class="inline-flex min-h-[36px] items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
-      >
-        <Icon name="arrowLeft" size="sm" />
-        {{ t('supportTickets.detail.back') }}
-      </router-link>
+  <AppLayout :title="detail?.ticket.title ?? t('supportTickets.detail.number', { id: ticketId })">
+    <template #actions>
+      <router-link to="/support-tickets" class="btn btn-ghost btn-icon" :title="t('supportTickets.detail.back')" :aria-label="t('supportTickets.detail.back')"><Icon name="arrowLeft" size="md" /></router-link>
+      <button v-if="detail && !closed" type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-close" @click="confirmClose = true">{{ t('supportTickets.detail.close') }}</button>
+    </template>
 
-      <LoadingRegion v-if="loading && !detail" class="open-section h-64 animate-pulse"></LoadingRegion>
-      <p v-else-if="loadError" class="open-section p-6 text-sm text-red-600 dark:text-red-400" data-testid="ticket-load-error">{{ loadError }}</p>
+    <div class="open-page max-w-5xl">
+      <LoadingRegion v-if="loading && !detail"><div class="skeleton h-96 !rounded-[36px]"></div></LoadingRegion>
+      <div v-else-if="loadError" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
+        {{ loadError }}<button type="button" class="btn btn-secondary btn-sm" @click="load()">{{ t('common.retry') }}</button>
+      </div>
       <template v-else-if="detail">
-        <div class="open-section p-5">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="min-w-0">
-              <AppHeading variant="section" as="h2" class="break-words text-gray-900 dark:text-white" data-testid="ticket-title">{{ detail.ticket.title }}</AppHeading>
-              <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                <span>{{ t('supportTickets.detail.number', { id: detail.ticket.id }) }}</span>
-                <span v-if="detail.ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ detail.ticket.category }}</span>
-                <span>{{ t('supportTickets.detail.createdAt', { time: formatDateTimeToMinute(detail.ticket.created_at) }) }}</span>
-              </p>
-            </div>
-            <div class="flex items-center gap-2">
-              <TicketStatusBadge :status="detail.ticket.status" />
-              <button
-                v-if="!closed"
-                type="button"
-                class="btn btn-secondary btn-sm"
-                :disabled="busy"
-                data-testid="ticket-close"
-                @click="confirmClose = true"
-              >
-                {{ t('supportTickets.detail.close') }}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="open-section p-5">
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-ink-muted">
+          <TicketStatusBadge :status="detail.ticket.status" />
+          <span v-if="detail.ticket.category">{{ detail.ticket.category }}</span>
+          <span>#{{ detail.ticket.id }}</span>
+        </p>
+        <div class="card card-body grid gap-8">
           <TicketConversation :messages="detail.messages" viewer="user" />
-        </div>
-
-        <div v-if="closed" class="open-section flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-gray-600 dark:text-gray-300" data-testid="ticket-closed">
-          <span>
-            {{ detail.ticket.closed_by_role === 'admin' ? t('supportTickets.detail.closedBySupport') : t('supportTickets.detail.closedByYou') }}
-            {{ t('supportTickets.detail.closedHintUser') }}
-          </span>
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" data-testid="ticket-reopen" @click="reopen">
-            {{ t('supportTickets.detail.reopen') }}
-          </button>
-        </div>
-        <div v-else class="open-section p-5">
-          <TicketReplyBox v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')" :sending="busy" @submit="send" />
+          <div v-if="closed" class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-surface-2 py-3 pl-5 pr-3" data-testid="ticket-closed">
+            <span>{{ detail.ticket.closed_by_role === 'admin' ? t('supportTickets.detail.closedBySupport') : t('supportTickets.detail.closedByYou') }}</span>
+            <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-reopen" @click="reopen">{{ t('supportTickets.detail.reopen') }}</button>
+          </div>
+          <TicketReplyBox v-else v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')" :sending="busy" @submit="send" />
         </div>
       </template>
     </div>
@@ -71,7 +41,6 @@
 
 <script setup lang="ts">
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -86,7 +55,6 @@ import { supportTicketErrorMessage } from '@/features/support-tickets/supportTic
 import { closeMyTicket, getMyTicket, reopenMyTicket, replyMyTicket, type SupportTicketDetail } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
 import { useSupportTicketStore } from '@/stores/supportTickets'
-import { formatDateTimeToMinute } from '@/utils/format'
 
 const POLL_MS = 30_000
 
@@ -192,8 +160,3 @@ onBeforeUnmount(() => {
 const closeAction = useConfirmedAction(() => ({ active: confirmClose.value, identity: ticketId.value }))
 watch(ticketId, () => { confirmClose.value = false }, { flush: 'sync' })
 </script>
-
-<style scoped>
-.support-conversation{max-width:76rem;margin-inline:auto}.support-conversation>:not(:first-child){padding-inline:0}
-.support-conversation :deep(.ticket-conversation){max-width:65rem}
-</style>

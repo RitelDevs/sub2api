@@ -1,14 +1,14 @@
 <template>
   <BaseDialog :show="show" :title="t('supportTickets.form.title')" width="normal" @close="emit('close')">
-    <form id="support-ticket-create-form" class="space-y-4" data-testid="ticket-create-form" @submit.prevent="submit">
+    <form id="support-ticket-create-form" class="space-y-5" data-testid="ticket-create-form" @submit.prevent="submit">
       <p
         v-if="summary?.notice"
-        class="whitespace-pre-wrap rounded-xl bg-primary-50 px-3 py-2 text-sm text-primary-800 dark:bg-primary-900/30 dark:text-primary-200"
+        class="card-tone-blue whitespace-pre-wrap rounded-[22px] px-5 py-3.5"
         data-testid="ticket-notice"
       >{{ summary.notice }}</p>
       <p
         v-if="limitReached"
-        class="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+        role="alert" class="card-tone-orange rounded-[22px] px-5 py-3.5"
         data-testid="ticket-open-limit"
       >{{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}</p>
 
@@ -41,22 +41,17 @@
           rows="7"
           class="input resize-y"
           :placeholder="t('supportTickets.form.bodyPlaceholder')"
+          :aria-invalid="bodyTooLong || undefined"
           data-testid="ticket-body"
         ></textarea>
-        <div class="mt-1 flex justify-end text-xs">
-          <span class="shrink-0" :class="bodyTooLong ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-400'" data-testid="ticket-body-counter">
-            {{ t('supportTickets.form.counter', { count: bodyLength, max: SUPPORT_TICKET_BODY_MAX }) }}
-          </span>
-        </div>
+        <p class="mt-2 text-right text-sm tabular-nums" :class="bodyTooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-body-counter">{{ t('supportTickets.form.counter', { count: bodyLength, max: SUPPORT_TICKET_BODY_MAX }) }}</p>
       </div>
     </form>
     <template #footer>
-      <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button type="submit" form="support-ticket-create-form" class="btn btn-primary" :disabled="!canSubmit" data-testid="ticket-submit">
-          {{ submitting ? t('supportTickets.form.submitting') : t('supportTickets.form.submit') }}
-        </button>
-      </div>
+      <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
+      <button type="submit" form="support-ticket-create-form" class="btn btn-primary" :disabled="!canSubmit" data-testid="ticket-submit">
+        {{ submitting ? t('supportTickets.form.submitting') : t('supportTickets.form.submit') }}
+      </button>
     </template>
   </BaseDialog>
 </template>

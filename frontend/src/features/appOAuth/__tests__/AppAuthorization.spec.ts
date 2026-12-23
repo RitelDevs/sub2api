@@ -10,6 +10,7 @@ vi.mock('@/api/client', () => ({ apiClient: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('@/components/layout/AuthLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('../AppManagement.vue', () => ({ default: { template: '<div />' } }))
 
 const app = {

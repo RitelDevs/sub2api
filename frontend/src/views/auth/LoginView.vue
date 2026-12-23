@@ -1,232 +1,95 @@
 <template>
   <AuthLayout>
-    <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
-        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
-          {{ t('auth.welcomeBack') }}
-        </AppHeading>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('auth.signInToAccount') }}
-        </p>
-      </div>
-      <!-- Login Form -->
-      <form @submit.prevent="handleLogin" class="space-y-5">
-        <!-- Email Input -->
-        <div>
-          <label for="email" class="input-label">
-            {{ t('auth.emailLabel') }}
-          </label>
-          <div class="relative">
-            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="mail" size="md" class="text-gray-400 dark:text-dark-500" />
-            </div>
-            <input
-              id="email"
-              v-model="formData.email"
-              type="email"
-              required
-              autofocus
-              autocomplete="email"
-              :disabled="authActionDisabled"
-              class="input pl-11"
-              :class="{ 'input-error': errors.email }"
-              :aria-invalid="errors.email ? 'true' : undefined"
-              :aria-describedby="errors.email ? 'email-error' : undefined"
-              @input="errors.email = ''"
-              :placeholder="t('auth.emailPlaceholder')"
-            />
-          </div>
-          <p v-if="errors.email" id="email-error" class="input-error-text">{{ errors.email }}</p>
-        </div>
-
-        <!-- Password Input -->
-        <div>
-          <label for="password" class="input-label">
-            {{ t('auth.passwordLabel') }}
-          </label>
-          <div class="relative">
-            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="lock" size="md" class="text-gray-400 dark:text-dark-500" />
-            </div>
-            <input
-              id="password"
-              v-model="formData.password"
-              :type="showPassword ? 'text' : 'password'"
-              required
-              autocomplete="current-password"
-              :disabled="authActionDisabled"
-              class="input pl-11 pr-11"
-              :class="{ 'input-error': errors.password }"
-              :aria-invalid="errors.password ? 'true' : undefined"
-              :aria-describedby="errors.password ? 'password-error' : undefined"
-              @input="errors.password = ''"
-              :placeholder="t('auth.passwordPlaceholder')"
-            />
-            <button
-              type="button"
-              @click="showPassword = !showPassword"
-              :disabled="authActionDisabled"
-              :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
-              :aria-pressed="showPassword"
-              class="password-toggle"
-            >
-              <Icon v-if="showPassword" name="eyeOff" size="md" />
-              <Icon v-else name="eye" size="md" />
-            </button>
-          </div>
-          <p v-if="errors.password" id="password-error" class="input-error-text">{{ errors.password }}</p>
-          <div class="mt-1 flex items-center justify-between">
-            <span></span>
-            <router-link
-              v-if="passwordResetEnabled && !backendModeEnabled"
-              to="/forgot-password"
-              class="text-sm font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-            >
-              {{ t('auth.forgotPassword') }}
-            </router-link>
-          </div>
-        </div>
-
-        <!-- Turnstile Widget -->
-        <div v-if="captchaEnabled" v-show="!showAgreementModal">
-          <TurnstileWidget
-            ref="turnstileRef"
-            :turnstile-enabled="turnstileEnabled"
-            :turnstile-site-key="turnstileSiteKey"
-            :tencent-enabled="tencentCaptchaEnabled"
-            :tencent-app-id="tencentCaptchaAppId"
-            :tencent-region="tencentCaptchaRegion"
-            :aliyun-enabled="aliyunCaptchaEnabled"
-            :aliyun-scene-id="aliyunCaptchaSceneId"
-            :aliyun-prefix="aliyunCaptchaPrefix"
-            :aliyun-region="aliyunCaptchaRegion"
-            @verify="onTurnstileVerify"
-            @expire="onTurnstileExpire"
-            @error="onTurnstileError"
-          />
-        </div>
-
-        <!-- Submit Button -->
-        <button
-          type="submit"
-          :disabled="authActionDisabled || (turnstileEnabled && !turnstileToken)"
-          class="btn btn-primary w-full"
-        >
-          <svg
-            v-if="isLoading"
-            class="-ml-1 mr-2 h-4 w-4 animate-spin text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              class="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              stroke-width="4"
-            ></circle>
-            <path
-              class="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-          </svg>
-          <Icon v-else name="login" size="md" class="mr-2" />
-          {{ isLoading ? t('auth.signingIn') : t('auth.signIn') }}
-        </button>
-
-        <LoginAgreementPrompt
-          v-if="loginAgreementEnabled"
-          :accepted="agreementAccepted"
-          :documents="loginAgreementDocuments"
-          :mode="loginAgreementMode"
-          :updated-at="loginAgreementUpdatedAt"
-          :visible="showAgreementModal"
-          @accept="acceptLoginAgreement"
-          @reject="rejectLoginAgreement"
-          @open="showAgreementModal = true"
-        />
-
-        <div v-if="showPasskeyLogin || showOAuthLogin" class="space-y-3 pt-1">
-          <div class="flex items-center gap-3">
-            <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
-            <span class="text-xs text-gray-500 dark:text-dark-400">
-              {{ t('auth.oauthOrContinue') }}
-            </span>
-            <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
-          </div>
-
-          <button
-            v-if="showPasskeyLogin"
-            type="button"
-            class="btn btn-secondary w-full"
-            :disabled="authActionDisabled"
-            @click="handlePasskeyLogin"
-          >
-            <Icon name="key" size="md" class="mr-2" />
-            {{ passkeyLoading ? t('auth.passkeySigningIn') : t('auth.passkeySignIn') }}
-          </button>
-
-          <EmailOAuthButtons
-            :disabled="authActionDisabled"
-            :github-enabled="githubOAuthEnabled"
-            :google-enabled="googleOAuthEnabled"
-            :show-divider="false"
-            @start="handleOAuthStart"
-          />
-
-          <LinuxDoOAuthSection
-            v-if="linuxdoOAuthEnabled"
-            :disabled="authActionDisabled"
-            :show-divider="false"
-            @start="handleOAuthStart"
-          />
-          <DingTalkOAuthSection
-            v-if="dingtalkOAuthEnabled"
-            :disabled="authActionDisabled"
-            :show-divider="false"
-            @start="handleOAuthStart"
-          />
-          <QQOAuthSection
-            v-if="qqOAuthEnabled"
-            :disabled="authActionDisabled"
-            :show-divider="false"
-            @start="handleOAuthStart"
-          />
-          <WechatOAuthSection
-            v-if="wechatOAuthEnabled"
-            :disabled="authActionDisabled"
-            :show-divider="false"
-            @start="handleOAuthStart"
-          />
-          <OidcOAuthSection
-            v-if="oidcOAuthEnabled"
-            :disabled="authActionDisabled"
-            :provider-name="oidcOAuthProviderName"
-            :show-divider="false"
-            @start="handleOAuthStart"
-          />
-        </div>
-      </form>
-    </div>
-
-    <!-- Footer -->
-    <template v-if="!backendModeEnabled && publicSettingsLoaded && registrationEnabled" #footer>
-      <p class="text-gray-500 dark:text-dark-400">
+    <AuthHead :title="t('auth.signIn')">
+      <template v-if="!backendModeEnabled && publicSettingsLoaded && registrationEnabled" #default>
         {{ t('auth.dontHaveAccount') }}
-        <router-link
-          :to="appRedirect ? { path: '/register', query: { redirect: appRedirect } } : '/register'"
-          class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-        >
-          {{ t('auth.signUp') }}
-        </router-link>
-      </p>
-    </template>
+        <router-link :to="appRedirect ? { path: '/register', query: { redirect: appRedirect } } : '/register'">{{ t('auth.signUp') }}</router-link>
+      </template>
+    </AuthHead>
+
+    <AuthSettingsError v-if="settingsFailed" @retry="loadSettings" />
+    <form v-else class="grid gap-5" @submit.prevent="handleLogin">
+      <AuthField
+        id="email"
+        v-model="formData.email"
+        type="email"
+        :label="t('auth.emailLabel')"
+        :error="errors.email"
+        required
+        autofocus
+        autocomplete="email"
+        :disabled="authActionDisabled"
+        @input="errors.email = ''"
+      />
+      <AuthField
+        id="password"
+        v-model="formData.password"
+        type="password"
+        :label="t('auth.passwordLabel')"
+        :error="errors.password"
+        required
+        autocomplete="current-password"
+        :disabled="authActionDisabled"
+        @input="errors.password = ''"
+      >
+        <template v-if="passwordResetEnabled && !backendModeEnabled" #aside>
+          <router-link to="/forgot-password">{{ t('auth.forgotPassword') }}</router-link>
+        </template>
+      </AuthField>
+
+      <div v-if="captchaEnabled" v-show="!showAgreementModal">
+        <TurnstileWidget
+          ref="turnstileRef"
+          :turnstile-enabled="turnstileEnabled"
+          :turnstile-site-key="turnstileSiteKey"
+          :tencent-enabled="tencentCaptchaEnabled"
+          :tencent-app-id="tencentCaptchaAppId"
+          :tencent-region="tencentCaptchaRegion"
+          :aliyun-enabled="aliyunCaptchaEnabled"
+          :aliyun-scene-id="aliyunCaptchaSceneId"
+          :aliyun-prefix="aliyunCaptchaPrefix"
+          :aliyun-region="aliyunCaptchaRegion"
+          @verify="onTurnstileVerify"
+          @expire="onTurnstileExpire"
+          @error="onTurnstileError"
+        />
+      </div>
+
+      <LoginAgreementPrompt
+        v-if="loginAgreementEnabled"
+        :accepted="agreementAccepted"
+        :documents="loginAgreementDocuments"
+        :mode="loginAgreementMode"
+        :updated-at="loginAgreementUpdatedAt"
+        :visible="showAgreementModal"
+        @accept="acceptLoginAgreement"
+        @reject="rejectLoginAgreement"
+        @open="showAgreementModal = true"
+      />
+
+      <button type="submit" class="btn btn-primary btn-lg w-full" :disabled="authActionDisabled || (turnstileEnabled && !turnstileToken)">
+        <span v-if="isLoading" class="spinner" aria-hidden="true" />
+        {{ isLoading ? t('auth.signingIn') : t('auth.signIn') }}
+      </button>
+    </form>
+
+    <div v-if="showPasskeyLogin || showOAuthLogin" class="mt-8 grid gap-2.5">
+      <button v-if="showPasskeyLogin" type="button" class="btn btn-secondary w-full" :disabled="authActionDisabled" @click="handlePasskeyLogin">
+        <span v-if="passkeyLoading" class="spinner" aria-hidden="true" />
+        <Icon v-else name="key" size="md" />
+        {{ passkeyLoading ? t('auth.passkeySigningIn') : t('auth.passkeySignIn') }}
+      </button>
+      <ProviderGrid v-if="showOAuthLogin">
+        <EmailOAuthButtons :disabled="authActionDisabled" :compact="severalProviders" :github-enabled="githubOAuthEnabled" :google-enabled="googleOAuthEnabled" @start="handleOAuthStart" />
+        <LinuxDoOAuthSection v-if="linuxdoOAuthEnabled" :disabled="authActionDisabled" :compact="severalProviders" @start="handleOAuthStart" />
+        <DingTalkOAuthSection v-if="dingtalkOAuthEnabled" :disabled="authActionDisabled" :compact="severalProviders" @start="handleOAuthStart" />
+        <QQOAuthSection v-if="qqOAuthEnabled" :disabled="authActionDisabled" :compact="severalProviders" @start="handleOAuthStart" />
+        <WechatOAuthSection v-if="wechatOAuthEnabled" :disabled="authActionDisabled" :compact="severalProviders" @start="handleOAuthStart" />
+        <OidcOAuthSection v-if="oidcOAuthEnabled" :disabled="authActionDisabled" :compact="severalProviders" :provider-name="oidcOAuthProviderName" @start="handleOAuthStart" />
+      </ProviderGrid>
+    </div>
   </AuthLayout>
 
-  <!-- 2FA Modal -->
   <TotpLoginModal
     v-if="show2FAModal"
     ref="totpModalRef"
@@ -238,13 +101,17 @@
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
+import AuthSettingsError from '@/components/auth/AuthSettingsError.vue'
+import { useAuthSettings } from '@/components/auth/useAuthSettings'
 import { computed, ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useI18n } from 'vue-i18n'
 import { registrationRedirect } from '@/utils/embedded-url'
 import { AuthLayout } from '@/components/layout'
+import AuthField from '@/components/auth/AuthField.vue'
+import AuthHead from '@/components/auth/AuthHead.vue'
+import ProviderGrid from '@/components/auth/ProviderGrid.vue'
 import LinuxDoOAuthSection from '@/components/auth/LinuxDoOAuthSection.vue'
 import DingTalkOAuthSection from '@/components/auth/DingTalkOAuthSection.vue'
 import QQOAuthSection from '@/components/auth/QQOAuthSection.vue'
@@ -258,7 +125,6 @@ import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   buildOAuthLoginStartURL,
-  getPublicSettings,
   isTotp2FARequired,
   isWeChatWebOAuthEnabled,
   startOAuthLogin,
@@ -287,8 +153,6 @@ const appStore = useAppStore()
 const isLoading = ref<boolean>(false)
 const passkeyLoading = ref<boolean>(false)
 const errorMessage = ref<string>('')
-const showPassword = ref<boolean>(false)
-const publicSettingsLoaded = ref<boolean>(false)
 
 // Public settings
 const registrationEnabled = ref<boolean>(false)
@@ -374,21 +238,40 @@ const showPasskeyLogin = computed(
   () => passkeyEnabled.value && typeof window.PublicKeyCredential !== 'undefined'
 )
 
-const showOAuthLogin = computed(
-  () =>
-    !backendModeEnabled.value &&
-    (linuxdoOAuthEnabled.value ||
-      dingtalkOAuthEnabled.value ||
-      qqOAuthEnabled.value ||
-      wechatOAuthEnabled.value ||
-      oidcOAuthEnabled.value ||
-      githubOAuthEnabled.value ||
-      googleOAuthEnabled.value)
-)
+const oauthProviderCount = computed(() => backendModeEnabled.value ? 0 : [
+  linuxdoOAuthEnabled, dingtalkOAuthEnabled, qqOAuthEnabled, wechatOAuthEnabled, oidcOAuthEnabled, githubOAuthEnabled, googleOAuthEnabled
+].filter((enabled) => enabled.value).length)
+const showOAuthLogin = computed(() => oauthProviderCount.value > 0)
+const severalProviders = computed(() => oauthProviderCount.value > 1)
 
 useValidationToast(validationToastMessage)
 
 // ==================== Lifecycle ====================
+
+const { ready: publicSettingsLoaded, failed: settingsFailed, load: loadSettings } = useAuthSettings(settings => {
+  registrationEnabled.value = settings.registration_enabled === true
+  turnstileEnabled.value = settings.turnstile_enabled
+  turnstileSiteKey.value = settings.turnstile_site_key || ''
+  tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
+  tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
+  tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
+  aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
+  aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
+  aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
+  aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
+  linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
+  dingtalkOAuthEnabled.value = settings.dingtalk_oauth_enabled ?? false
+  qqOAuthEnabled.value = settings.qq_oauth_enabled ?? false
+  wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
+  oidcOAuthEnabled.value = settings.oidc_oauth_enabled
+  oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
+  githubOAuthEnabled.value = settings.github_oauth_enabled
+  googleOAuthEnabled.value = settings.google_oauth_enabled
+  backendModeEnabled.value = settings.backend_mode_enabled
+  passwordResetEnabled.value = settings.password_reset_enabled
+  passkeyEnabled.value = settings.passkey_enabled === true
+  applyLoginAgreementSettings(settings)
+})
 
 onMounted(async () => {
   const expiredFlag = sessionStorage.getItem('auth_expired')
@@ -398,39 +281,7 @@ onMounted(async () => {
     errorMessage.value = message
     appStore.showWarning(message)
   }
-
-  try {
-    const settings = await getPublicSettings()
-    registrationEnabled.value = settings.registration_enabled === true
-    turnstileEnabled.value = settings.turnstile_enabled
-    turnstileSiteKey.value = settings.turnstile_site_key || ''
-    tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
-    tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
-    tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
-    aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
-    aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
-    aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
-    aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-    linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
-    dingtalkOAuthEnabled.value = settings.dingtalk_oauth_enabled ?? false
-    qqOAuthEnabled.value = settings.qq_oauth_enabled ?? false
-    wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
-    backendModeEnabled.value = settings.backend_mode_enabled
-    oidcOAuthEnabled.value = settings.oidc_oauth_enabled
-    oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
-    githubOAuthEnabled.value = settings.github_oauth_enabled
-    googleOAuthEnabled.value = settings.google_oauth_enabled
-    backendModeEnabled.value = settings.backend_mode_enabled
-    passwordResetEnabled.value = settings.password_reset_enabled
-    passkeyEnabled.value = settings.passkey_enabled === true
-    applyLoginAgreementSettings(settings)
-  } catch (error) {
-    console.error('Failed to load public settings:', error)
-    loginAgreementEnabled.value = false
-    agreementAccepted.value = true
-  } finally {
-    publicSettingsLoaded.value = true
-  }
+  await loadSettings()
 })
 
 // ==================== Login Agreement ====================
@@ -581,6 +432,7 @@ function validateForm(): boolean {
 // ==================== Form Handlers ====================
 
 async function handleLogin(event?: Event): Promise<void> {
+  if (!publicSettingsLoaded.value || isLoading.value || passkeyLoading.value) return
   // Clear previous error
   errorMessage.value = ''
 
@@ -590,13 +442,9 @@ async function handleLogin(event?: Event): Promise<void> {
     return
   }
 
-  if (!(await acquireActionProof())) {
-    return
-  }
-
   isLoading.value = true
-
   try {
+    if (!(await acquireActionProof())) return
     // Call auth store login（阿里云 captchaVerifyParam 复用 turnstile_token 字段）
     const response = await authStore.login({
       email: formData.email,
@@ -641,6 +489,7 @@ async function handleLogin(event?: Event): Promise<void> {
 }
 
 async function handlePasskeyLogin(): Promise<void> {
+  if (!publicSettingsLoaded.value || isLoading.value || passkeyLoading.value) return
   if (agreementGateActive.value) {
     appStore.showWarning(t('legal.loginAgreementPrompt.loginRequiredWarning'))
     if (loginAgreementMode.value !== 'checkbox') {
@@ -742,7 +591,7 @@ async function handle2FAVerify(code: string): Promise<void> {
   } catch (error: unknown) {
     turnstileRef.value?.reportFailure(error)
     const err = error as { message?: string; response?: { data?: { message?: string } } }
-    const message = err.response?.data?.message || err.message || t('profile.totp.loginFailed')
+    const message = err.response?.data?.message || err.message || t('auth.totpFailed')
 
     if (totpModalRef.value) {
       totpModalRef.value.setError(message)
@@ -757,16 +606,3 @@ function handle2FACancel(): void {
   totpUserEmailMasked.value = ''
 }
 </script>
-
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-</style>

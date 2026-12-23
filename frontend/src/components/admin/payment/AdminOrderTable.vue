@@ -42,14 +42,7 @@
         />
         </label>
         <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-          <button
-            @click="emit('refresh')"
-            :disabled="loading"
-            class="btn btn-secondary"
-            :title="t('common.refresh')"
-          >
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
+          <RefreshButton :spinning="loading" @click="emit('refresh')" :disabled="loading" />
         </div>
       </div>
     </div>
@@ -60,7 +53,7 @@
       </template>
 
       <template #cell-user_id="{ value }">
-        <span class="text-sm text-gray-600 dark:text-gray-400">#{{ value }}</span>
+        <span class="text-sm text-ink-muted">#{{ value }}</span>
       </template>
 
       <template #cell-pay_amount="{ row }">
@@ -68,7 +61,7 @@
       </template>
 
       <template #cell-payment_type="{ value }">
-        <span class="text-sm text-gray-700 dark:text-gray-300">
+        <span class="text-sm text-ink">
           {{ value === 'squarespace' ? t('squarespaceProvider.name') : t('payment.methods.' + value, value) }}
         </span>
       </template>
@@ -80,13 +73,13 @@
       </template>
 
       <template #cell-order_type="{ value }">
-        <span class="text-sm text-gray-700 dark:text-gray-300">
+        <span class="text-sm text-ink">
           {{ t('payment.admin.' + value + 'Order', value) }}
         </span>
       </template>
 
       <template #cell-created_at="{ value }">
-        <span class="text-xs text-gray-500 dark:text-gray-400">{{ formatDateTime(value) }}</span>
+        <span class="text-xs text-ink-muted">{{ formatDateTime(value) }}</span>
       </template>
 
       <template #cell-actions="{ row }">
@@ -101,7 +94,7 @@
           <button :title="t('payment.orders.cancel')" :aria-label="t('payment.orders.cancel')"
             v-if="row.status === 'PENDING'"
             @click="emit('cancel', row)"
-            class="text-gray-500 transition-colors hover:bg-yellow-50 hover:text-yellow-600 dark:hover:bg-yellow-900/20 dark:hover:text-yellow-400 workspace-icon-action"
+            class="text-ink-muted transition-colors hover:bg-surface-3 hover:text-[var(--ritel-gold-deep)] workspace-icon-action"
           >
             <Icon name="x" size="sm" />
             <span class="sr-only">{{ t('payment.orders.cancel') }}</span>
@@ -117,7 +110,7 @@
           <MoreActions><button :title="t('payment.admin.refund')" :aria-label="t('payment.admin.refund')"
             v-if="canRefundRow(row)"
             @click="emit('refund', row)"
-            class="text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400 workspace-icon-action"
+            class="text-ink-muted transition-colors hover:bg-surface-3 hover:text-[var(--ritel-danger)] workspace-icon-action"
           >
             <Icon name="dollar" size="sm" />
             <span class="sr-only">{{ t('payment.admin.refund') }}</span>
@@ -137,6 +130,7 @@
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import MoreActions from '@/components/common/MoreActions.vue'
 import { ref, reactive, computed, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'

@@ -8,6 +8,9 @@ import QQJobRecords from '../QQJobRecords.vue'
 const api = vi.hoisted(() => ({ jobs: vi.fn(), members: vi.fn().mockResolvedValue({ app_id: 'app', items: [], total: 0, page: 1, page_size: 20 }) }))
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
 
+// 列表和展开由 DataTable 自己的测试覆盖，这里只看每条记录写了什么。
+const DataTable = { props: ['data', 'columns'], template: '<div><article v-for="row in data" :key="row.id"><template v-for="c in columns" :key="c.key"><slot :name="`cell-${c.key}`" :row="row">{{ row[c.key] }}</slot></template></article></div>' }
+
 describe('image intent receipts', () => {
   it.each(['zh', 'en'])('shows retry diagnostics without treating missing usage as confirmed zero in %s', async locale => {
     api.jobs.mockResolvedValue({ items: [{
@@ -23,13 +26,13 @@ describe('image intent receipts', () => {
       input_tokens: 10, output_tokens: 5, created_at: '2026-10-29T07:00:00Z'
     }], total: 3, page: 1, page_size: 20 })
     const i18n = createI18n({ legacy: false, locale, messages: { zh, en } })
-    const w = mount(QQJobRecords, { global: { plugins: [i18n] } }); await flushPromises()
+    const w = mount(QQJobRecords, { global: { plugins: [i18n], stubs: { DataTable } } }); await flushPromises()
     const [incomplete, complete, legacy] = w.findAll('article')
     expect(incomplete.get('[data-testid="qq-job-chat-execution"]').text()).toContain(i18n.global.t('qqbot.chatExecution.attempts', { attempts: 3, retries: 2 }))
     expect(incomplete.text()).toContain('http_503')
-    expect(incomplete.text()).toContain(`${i18n.global.t('qqbot.chatExecution.knownTokens')}: 0 / 0`)
+    expect(incomplete.text()).toContain('0 / 0')
     expect(incomplete.get('[data-testid="qq-job-usage-incomplete"]').text()).toBe(i18n.global.t('qqbot.chatExecution.incompleteUsage'))
-    expect(complete.text()).toContain('Tokens: 40 / 20')
+    expect(complete.text()).toContain('40 / 20')
     expect(complete.find('[data-testid="qq-job-usage-incomplete"]').exists()).toBe(false)
     expect(legacy.find('[data-testid="qq-job-chat-execution"]').exists()).toBe(false)
     expect(legacy.find('[data-testid="qq-job-usage-incomplete"]').exists()).toBe(false)
@@ -42,12 +45,12 @@ describe('image intent receipts', () => {
       site_query: { kind: 'model_price', model: 'model-test', activity: '', page: 2, status: 'failed', error_code: 'provider_error', duration_ms: 15 }
     }], total: 1, page: 1, page_size: 20 })
     const i18n = createI18n({ legacy: false, locale, messages: { zh, en } })
-    const w = mount(QQJobRecords, { global: { plugins: [i18n] } }); await flushPromises()
+    const w = mount(QQJobRecords, { global: { plugins: [i18n], stubs: { DataTable } } }); await flushPromises()
     await w.get('[data-testid="qq-job-query-kind"]').setValue('model_price')
     await w.get('[data-testid="qq-job-query-status"]').setValue('failed')
     await w.get('form').trigger('submit'); await flushPromises()
     expect(api.jobs).toHaveBeenLastCalledWith(expect.objectContaining({ query_kind: 'model_price', query_status: 'failed', page: 1 }))
-    expect(w.get('article strong').text()).toContain('completed')
+    expect(w.get('article').text()).toContain(i18n.global.t('qqbot.autonomous.reasons.completed'))
     const query = w.get('[data-testid="qq-job-site-query"]')
     expect(query.text()).toContain(i18n.global.t('qqbot.siteQuery.statuses.failed'))
     expect(query.text()).toContain('model-test')
@@ -63,7 +66,7 @@ describe('image intent receipts', () => {
       site_query: { kind, model: '', activity: '', page: 1, status: 'succeeded', error_code: '', duration_ms: 5 }
     })), total: 3, page: 1, page_size: 20 })
     const i18n = createI18n({ legacy: false, locale, messages: { zh, en } })
-    const w = mount(QQJobRecords, { global: { plugins: [i18n] } }); await flushPromises()
+    const w = mount(QQJobRecords, { global: { plugins: [i18n], stubs: { DataTable } } }); await flushPromises()
     const filter = w.get('[data-testid="qq-job-query-kind"]')
     for (const [index, kind] of queryKinds.entries()) {
       const key = 'qqbot.siteQuery.kinds.' + kind
@@ -86,7 +89,7 @@ describe('image intent receipts', () => {
     }, { id: 'legacy', group_id: 'group', member_id: 'member', kind: 'chat', status: 'completed', error: '',
       input_tokens: 11, output_tokens: 7, created_at: '2026-10-23T07:00:00Z', image_decision: {} }], total: 2, page: 1, page_size: 20 })
     const i18n = createI18n({ legacy: false, locale, messages: { zh, en } })
-    const w = mount(QQJobRecords, { global: { plugins: [i18n] } })
+    const w = mount(QQJobRecords, { global: { plugins: [i18n], stubs: { DataTable } } })
     await flushPromises()
     expect(w.findAll('article')).toHaveLength(2)
     expect(w.text()).toContain(i18n.global.t('qqbot.workspace.imageDecision'))
@@ -104,7 +107,7 @@ describe('image intent receipts', () => {
       input_tokens: 220, output_tokens: 40, created_at: '2026-10-24T01:00:00Z'
     }], total: 1, page: 1, page_size: 20 })
     const i18n = createI18n({ legacy: false, locale, messages: { zh, en } })
-    const w = mount(QQJobRecords, { global: { plugins: [i18n] } })
+    const w = mount(QQJobRecords, { global: { plugins: [i18n], stubs: { DataTable } } })
     await flushPromises()
     const filter = w.get('[data-testid="qq-job-kind"]')
     expect(filter.get('option[value="spam_report"]').text()).toBe(i18n.global.t('qqbot.workspace.jobKinds.spam_report'))
@@ -115,7 +118,7 @@ describe('image intent receipts', () => {
     const record = w.get('article')
     expect(record.text()).toContain(i18n.global.t('qqbot.workspace.jobKinds.spam_report'))
     expect(record.text()).toContain('quoted_message_report → spam_phishing')
-    expect(record.text()).toContain('Tokens: 220 / 40')
+    expect(record.text()).toContain('220 / 40')
     expect(record.text()).toContain(i18n.global.t('qqbot.workspace.reportReviewHelp'))
     w.unmount()
   })

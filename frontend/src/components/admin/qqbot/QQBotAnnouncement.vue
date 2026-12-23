@@ -1,22 +1,22 @@
 <template>
-  <fieldset class="space-y-4 rounded-lg border p-4 dark:border-dark-700" :disabled="busy || disabled" data-testid="qq-announcement">
+  <fieldset class="min-w-0 space-y-4 rounded-[20px] p-4 bg-surface-2" :disabled="busy || disabled" data-testid="qq-announcement">
     <legend class="font-medium">{{ t('qqbot.announcement.title') }}</legend>
-    <p class="text-sm text-gray-500">{{ t('qqbot.announcement.help') }}</p>
-    <p class="text-xs text-amber-700 dark:text-amber-300">{{ t('qqbot.announcement.savedOnly') }}</p>
-    <p v-if="!config.enabled" class="text-sm text-amber-700 dark:text-amber-300">{{ t('qqbot.announcement.disabled') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.announcement.help') }}</p>
+    <p class="text-xs text-[var(--ritel-orange-deep)]">{{ t('qqbot.announcement.savedOnly') }}</p>
+    <p v-if="!config.enabled" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.announcement.disabled') }}</p>
     <QQGroupPicker v-model="groups" :groups="availableGroups" :policies="config.group_policies" :names="names" :label="t('qqbot.announcement.groups')" />
-    <p v-if="!availableGroups.length" class="text-sm text-gray-500">{{ t('qqbot.announcement.noGroups') }}</p>
+    <p v-if="!availableGroups.length" class="text-sm text-ink-muted">{{ t('qqbot.announcement.noGroups') }}</p>
     <label class="block space-y-1 text-sm">{{ t('qqbot.announcement.text') }}
       <textarea v-model="text" rows="5" class="input" data-testid="qq-announcement-text" :placeholder="t('qqbot.announcement.placeholder')" />
-      <span class="text-xs" :class="length > 1600 ? 'text-red-600' : 'text-gray-500'">{{ t('qqbot.announcement.length', { count: length }) }}</span>
+      <span class="text-xs" :class="length > 1600 ? 'text-[var(--ritel-danger)]' : 'text-ink-muted'">{{ t('qqbot.announcement.length', { count: length }) }}</span>
     </label>
-    <label class="flex items-center gap-2 text-sm"><input v-model="mentionAll" type="checkbox" data-testid="qq-announcement-mention-all" />{{ t('qqbot.announcement.mentionAll') }}</label>
-    <p class="text-xs text-gray-500">{{ t('qqbot.announcement.mentionHelp') }}</p>
-    <p class="text-xs text-gray-500">{{ t('qqbot.announcement.permission') }}</p>
-    <button type="button" class="btn btn-primary" data-testid="qq-announcement-send" :disabled="!canSend" @click="send">{{ t(busy ? 'qqbot.announcement.sending' : 'qqbot.announcement.send') }}</button>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-    <p v-if="notice" role="status" class="text-sm text-green-700 dark:text-green-300">{{ notice }}</p>
-    <p v-if="notice" class="text-xs text-gray-500">{{ t('qqbot.announcement.recordsHelp') }}</p>
+    <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="mentionAll" type="checkbox" data-testid="qq-announcement-mention-all" />{{ t('qqbot.announcement.mentionAll') }}</label>
+    <p class="text-xs text-ink-muted">{{ t('qqbot.announcement.mentionHelp') }}</p>
+    <p class="text-xs text-ink-muted">{{ t('qqbot.announcement.permission') }}</p>
+    <button type="button" class="btn btn-tonal" data-testid="qq-announcement-send" :disabled="!canSend" @click="send">{{ t(busy ? 'qqbot.announcement.sending' : 'qqbot.announcement.send') }}</button>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+    <p v-if="notice" role="status" class="text-sm text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
+    <p v-if="notice" class="text-xs text-ink-muted">{{ t('qqbot.announcement.recordsHelp') }}</p>
   </fieldset>
 </template>
 <script setup lang="ts">

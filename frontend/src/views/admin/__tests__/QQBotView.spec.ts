@@ -14,7 +14,7 @@ import { defaultAutonomousConfig, defaultModerationConfig, type QQSetupRequest, 
 const api = vi.hoisted(() => ({ config: vi.fn(), setupOptions: vi.fn(), saveSetup: vi.fn(), saveSection: vi.fn(), runtime: vi.fn(), groupInfo: vi.fn(), bindings: vi.fn(), members: vi.fn(), deleteDiscoveredGroup: vi.fn(), probe: vi.fn(), configHistory: vi.fn(), commands: vi.fn(), chatPreview: vi.fn(), sendAnnouncement: vi.fn() }))
 vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/api/qqbot')>(), qqbotAPI: api }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
 const wrappers: VueWrapper[] = []
 let server: QQBotConfig
 const memberOptions: QQMemberOption[] = [
@@ -57,6 +57,17 @@ describe('QQ module settings', () => {
   })
  })
  afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); try { expect(console.error).not.toHaveBeenCalled() } finally { vi.restoreAllMocks() } })
+ it('retries the configuration when the initial request fails', async () => {
+  api.config.mockRejectedValueOnce(new Error('Configuration unavailable'))
+  const wrapper = await mountView()
+  expect(wrapper.get('[role="alert"]').text()).toContain('Configuration unavailable')
+  expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  await wrapper.get('button[aria-label="刷新"]').trigger('click')
+  await flushPromises()
+  expect(api.config).toHaveBeenCalledTimes(2)
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(wrapper.get('#qqbot-settings-panel-connection').isVisible()).toBe(true)
+ })
  it.each(['zh', 'en'] as const)('%s shows official group names with IDs and searches names without changing policies', async locale => {
   api.groupInfo.mockImplementation(async (appID: string, groupID: string) => ({ app_id: appID, sandbox: false, group_id: groupID, name: groupID === 'group' ? '技术交流群' : '客户服务群', status: 'available' }))
   api.runtime.mockResolvedValue({ groups: [{ id: 'discovered', last_event: '', last_seen_at: '' }], jobs: [], rewards: [], bindings: 0, encryption_ready: true })
@@ -262,6 +273,16 @@ describe('QQ module settings', () => {
   await w.get('[data-testid="history-messages"]').setValue(0)
   await w.get('form').trigger('submit'); await flushPromises()
   expect(server.chat_disabled).toBe(true); expect(server.history_messages).toBe(0)
+ })
+ it('keeps a saved group in place after deselection even when it is missing from runtime discovery', async () => {
+  const w = await mountView('zh', '/admin/qqbot/groups')
+  const groups = () => w.findAll<HTMLInputElement>('#qqbot-settings-panel-groups .choice-list input')
+  const first = groups()[0].element
+  await groups()[0].setValue(false)
+  expect(groups().map(box => [box.element.value, box.element.checked])).toEqual([['group', false], ['other-group', true]])
+  expect(groups()[0].element).toBe(first)
+  await groups()[0].setValue(true)
+  expect(first.checked).toBe(true)
  })
  it('requires explicit all-groups selection and saves notification scope', async () => {
   const w = await mountView(); await category(w, '通知与额度'); await w.get('#qqbot-settings-tab-notifications').trigger('click')

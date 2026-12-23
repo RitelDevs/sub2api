@@ -1,9 +1,10 @@
+import { SETTINGS_SECTIONS, SETTINGS_TABS } from '@/utils/settingsSearch'
 import DataTable from '@/components/common/DataTable.vue';
 import ColumnSettings from '@/components/common/ColumnSettings.vue';
 import { excelBPSImageLimits } from "@/utils/excelBPSImageLimits";
 import { createPinia } from "pinia";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, reactive, type Component } from "vue";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h, reactive, ref, type Component } from "vue";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 
 import enCommon from "@/i18n/locales/en/common";
@@ -11,13 +12,17 @@ import enSettings from "@/i18n/locales/en/admin/settings";
 import zhCommon from "@/i18n/locales/zh/common";
 import zhSettings from "@/i18n/locales/zh/admin/settings";
 import SettingsView from "../SettingsView.vue";
+import { adminAPI } from '@/api'
 import { apiClient } from "@/api/client";
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
-import ThemeCustomizer from "@/components/admin/theme/ThemeCustomizer.vue";
 
+import { panelLoaders } from '@/features/admin-settings/settingsTabRegistry'
+
+// Resolve the real split modules once. Mounting remains lazy, exactly as in production.
+beforeAll(async () => { await Promise.all(Object.values(panelLoaders).map(load => load())) })
 enableAutoUnmount(afterEach);
 
 const routeGuard = vi.hoisted(() => ({ leave: null as null | (() => Promise<boolean>) }));
@@ -127,7 +132,7 @@ vi.mock('@/api/admin/affiliates', () => { const api = {
 }; return { affiliatesAPI: api, default: api } })
 beforeEach(() => { affiliateListMock.mockReset(); affiliateListMock.mockResolvedValue({ items: [], total: 0, pages: 0 }) })
 
-const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
+const localeRef = ref("zh-CN");
 
 vi.mock("@/api", () => ({
   adminAPI: {
@@ -137,6 +142,7 @@ vi.mock("@/api", () => ({
       sendTestEmail,
       getWebSearchEmulationConfig,
       updateWebSearchEmulationConfig,
+      testWebSearchEmulation: vi.fn(),
       getAdminApiKey,
       getOverloadCooldownSettings,
       getRateLimit429CooldownSettings,
@@ -154,6 +160,8 @@ vi.mock("@/api", () => ({
     accounts: {
       getUpstreamBillingProbeSettings,
       updateUpstreamBillingProbeSettings,
+      getOpenCodeGoUsageSettings: vi.fn(async () => ({ enabled: false, debounce_minutes: 1, interval_minutes: 15 })),
+      updateOpenCodeGoUsageSettings: vi.fn(async payload => payload),
       getOllamaCloudUsageSettings,
       updateOllamaCloudUsageSettings,
     },
@@ -211,6 +219,7 @@ vi.mock("vue-i18n", async () => {
   const actual = await vi.importActual<typeof import("vue-i18n")>("vue-i18n");
   const { consoleTestT } = await import('@/__tests__/consoleLocale');
   const translations: Record<string, string> = {
+    'admin.settings.payment.pendingDisables': 'Pending: {names}',
     "admin.settings.wechatConnect.title": "微信登录",
     "admin.settings.wechatConnect.description": "用于微信开放平台或公众号/小程序的第三方登录配置。",
     "admin.settings.wechatConnect.enabledLabel": "启用微信登录",
@@ -642,7 +651,6 @@ function mountView(realToggle = false, realServerless = false, extraStubs: Recor
     global: {
       stubs: {
         teleport: true,
-        ThemeCustomizer: true,
         AppLayout: AppLayoutStub,
         RouterLink: RouterLinkStub,
         Select: SelectStub,
@@ -899,37 +907,43 @@ describe("admin SettingsView Resend provider", () => {
 });
 
 describe("admin SettingsView payment visible method controls", () => {
-  it.each(['web-search', 'affiliate', 'affiliate-batch'])('keeps %s open while busy and closes with Escape after completion', async (kind) => {
-    const wrapper = mountView(false, false, { teleport: false });
-    await flushPromises();
-    const vm = wrapper.vm as any;
-    const change = (open: boolean, busy: boolean) => {
-      if (kind === 'web-search') { vm.wsTestDialogOpen = open; vm.wsTestLoading = busy; }
-      else if (kind === 'affiliate') { vm.affiliateModal.open = open; vm.affiliateModal.saving = busy; }
-      else { vm.affiliateBatchModal.open = open; vm.affiliateBatchModal.saving = busy; }
-    };
-    change(true, true);
-    await flushPromises();
-    expect(document.body.querySelector('[role="dialog"][aria-modal="true"]')).not.toBeNull();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    await flushPromises();
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    change(true, false);
-    await flushPromises();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    await flushPromises();
-    expect(kind === 'web-search' ? vm.wsTestDialogOpen : kind === 'affiliate' ? vm.affiliateModal.open : vm.affiliateBatchModal.open).toBe(false);
-    wrapper.unmount();
-  });
-
+  it('keeps web search open while busy and closes with Escape after completion', async () => {
+    settingsRoute.query = { tab: 'gateway' }
+    getWebSearchEmulationConfig.mockResolvedValueOnce({ enabled: true, providers: [{ type: 'brave', api_key_configured: true }] })
+    let finish!: () => void
+    vi.mocked(adminAPI.settings.testWebSearchEmulation).mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ provider: 'brave', results: [] })
+    }))
+    const wrapper = mountView(false, false, { teleport: false })
+    await flushPromises()
+    const provider = wrapper.get<HTMLDetailsElement>('[data-testid="web-search-settings"] details')
+    provider.element.open = true
+    await provider.trigger('toggle')
+    await wrapper.get('[data-testid="web-search-test"]').trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="dialog"][aria-modal="true"]')!
+    expect(dialog).not.toBeNull()
+    dialog.querySelector<HTMLInputElement>('[data-testid="web-search-test-query"]')!.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))
+    await flushPromises()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(document.body.contains(dialog)).toBe(true)
+    finish()
+    await flushPromises()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(document.body.contains(dialog)).toBe(false)
+    wrapper.unmount()
+  })
 
   it('keeps unverified dedicated defaults read-only while allowing a missing web-search config', async () => {
     getRateLimit429CooldownSettings.mockRejectedValueOnce(new Error('load failed'));
     getWebSearchEmulationConfig.mockRejectedValueOnce({ status: 404 });
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView(); await flushPromises(); const vm = wrapper.vm as any;
     expect(wrapper.get('#settings-section-rate-limit429cooldown').element.closest('fieldset')?.disabled).toBe(true);
     expect(wrapper.get('#settings-section-web-search-emulation').element.closest('fieldset')?.disabled).toBe(false);
-    vm.webSearchConfig.enabled = true; await vm.saveSection('gateway');
+    await wrapper.get('[data-testid="web-search-enabled"]').setValue(true); await vm.saveSection('gateway');
     expect(updateWebSearchEmulationConfig).toHaveBeenCalledTimes(1);
     expect(updateRateLimit429CooldownSettings).not.toHaveBeenCalled();
   });
@@ -1032,6 +1046,36 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(vm.sectionDirty('security')).toBe(false);
     expect(vm.sectionDirty('email')).toBe(true);
   });
+  it('tracks quick key defaults, QQ credentials and feature flags in their own partitions', async () => {
+    const wrapper = mountView(); await flushPromises();
+    const vm = wrapper.vm as any;
+    vm.form.quick_key_default_groups = { openai: 10 };
+    vm.form.qq_connect_enabled = true;
+    vm.form.qq_connect_app_id = 'demo';
+    vm.form.qq_connect_app_key = 'private';
+    vm.form.qq_connect_redirect_url = 'https://example.test/callback';
+    vm.form.api_key_group_quality_routing_enabled = true;
+    vm.form.agent_reseller_enabled = true;
+    await vm.saveSection('general');
+    expect(updateSettings.mock.calls[0][0].quick_key_default_groups).toEqual({ openai: 10 });
+    expect(updateSettings.mock.calls[0][0]).not.toHaveProperty('qq_connect_app_key');
+    await vm.saveSection('security');
+    expect(updateSettings.mock.calls[1][0]).toMatchObject({ qq_connect_enabled: true, qq_connect_app_id: 'demo', qq_connect_app_key: 'private', qq_connect_redirect_url: 'https://example.test/callback' });
+    expect(vm.form.qq_connect_app_key).toBe('');
+    await vm.saveSection('features');
+    expect(updateSettings.mock.calls[2][0]).toMatchObject({ api_key_group_quality_routing_enabled: true, agent_reseller_enabled: true });
+    expect(vm.hasUnsavedSettings).toBe(false);
+  });
+
+  it('retries a failed initial load without exposing editable defaults', async () => {
+    getSettings.mockRejectedValueOnce(new Error('offline'));
+    const wrapper = mountView(); await flushPromises();
+    expect(wrapper.find('form').exists()).toBe(false);
+    await wrapper.get('[role="alert"] button').trigger('click'); await flushPromises();
+    expect(wrapper.find('#settings-tab-general').exists()).toBe(true);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
   it('shows no save bar for a clean page and performs no no-op save', async () => {
     const wrapper = mountView(); await flushPromises();
     expect(wrapper.findAll('[data-testid="settings-save-bar"]')).toHaveLength(0);
@@ -1082,10 +1126,63 @@ describe("admin SettingsView payment visible method controls", () => {
     vm.discardSection('general'); await flushPromises();
     expect(await routeGuard.leave!()).toBe(true);
   });
+  it('keeps every indexed heading in its actual settings tab with a unique anchor', async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, email_verify_enabled: true })
+    getAdminApiKey.mockResolvedValueOnce({ exists: true, masked_key: 'fixture' })
+    const wrapper = mountView()
+    await flushPromises()
+    for (const tab of SETTINGS_TABS) {
+      await wrapper.get(`#settings-tab-${tab}`).trigger('click')
+      await flushPromises()
+      const panel = wrapper.get(`#settings-panel-${tab}`)
+      expect(panel.isVisible()).toBe(true)
+      const ids = panel.findAll('[id^="settings-section-"]').map(item => item.attributes('id'))
+      const expected = SETTINGS_SECTIONS.filter(entry => entry.tab === tab).map(entry => `settings-section-${entry.id}`)
+      expect(ids.sort(), tab).toEqual(expected.sort())
+    }
+    expect(wrapper.findAll('[id^="settings-section-"]')).toHaveLength(SETTINGS_SECTIONS.length)
+  })
+
+  it('defers hidden requests, retains text when revisiting a tab and loads each resource only once', async () => {
+    getPanelRateLimitSettings.mockClear()
+    getAdminApiKey.mockClear()
+    const wrapper = mountView()
+    await flushPromises()
+    expect(getWebSearchEmulationConfig).not.toHaveBeenCalled()
+    expect(getPanelRateLimitSettings).not.toHaveBeenCalled()
+    expect(getAdminApiKey).not.toHaveBeenCalled()
+    expect(wrapper.find('#settings-section-usage-records').exists()).toBe(false)
+    await openGatewayTab(wrapper)
+    const cooldown = '#rate-limit429-cooldown-seconds'
+    await wrapper.get(cooldown).setValue(19)
+    await openSecurityTab(wrapper)
+    expect(getPanelRateLimitSettings).toHaveBeenCalledTimes(1)
+    await openGatewayTab(wrapper)
+    expect(getWebSearchEmulationConfig).toHaveBeenCalledTimes(1)
+    expect(wrapper.get<HTMLInputElement>(cooldown).element.value).toBe('19')
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(true)
+    expect(updateSettings).not.toHaveBeenCalled()
+  })
+
+  it('keeps a changed monitor mode as the new baseline even when switching back to the initial mode', async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, channel_monitor_enabled: true, channel_monitor_mode: 'v3' })
+    settingsRoute.query = { tab: 'features' }
+    const wrapper = mountView()
+    await flushPromises()
+    for (const mode of ['v1', 'v3']) {
+      await wrapper.get(`[data-testid="settings-monitor-mode-${mode}"]`).trigger('click')
+      await wrapper.get('[data-testid="settings-save-bar"] .btn-primary').trigger('click')
+      await flushPromises()
+      expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ channel_monitor_mode: mode }))
+    }
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps successful dedicated saves acknowledged when a later API fails', async () => {
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView(); await flushPromises(); const vm = wrapper.vm as any;
-    vm.rateLimit429CooldownForm.cooldown_seconds = 17;
-    vm.ollamaCloudUsageForm.enabled = true;
+    await wrapper.get('#rate-limit429-cooldown-seconds').setValue('17');
+    await wrapper.get('[data-testid="ollama-cloud-usage-global-enabled"]').setValue(true);
     updateOllamaCloudUsageSettings.mockRejectedValueOnce(new Error('temporary failure'));
     await vm.saveSection('gateway');
     expect(updateRateLimit429CooldownSettings).toHaveBeenCalledTimes(1);
@@ -1211,7 +1308,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await openGatewayTab(wrapper);
     const add = wrapper.findAll('button').find(b => b.text() === 'admin.settings.webSearchEmulation.addProvider');
     await add!.trigger('click');
-    const providerSelect = wrapper.findAll('select').find(s => s.find('option[value="deepseek"]').exists())!;
+    const providerSelect = wrapper.get('select[aria-label="admin.settings.webSearchEmulation.providerType"]');
     expect(providerSelect.findAll('option').map(o => o.attributes('value'))).toEqual(['brave', 'tavily', 'deepseek', 'exa']);
     await providerSelect.setValue('deepseek');
     expect(wrapper.text()).toContain('admin.settings.webSearchEmulation.deepSeekHint');
@@ -1253,6 +1350,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("shows the Mistral budget notice independently and keeps its dismissal on remount", async () => {
     localStorage.setItem("sub2api:new-feature-notices:v1:41", JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches]));
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     const badge = wrapper.findAllComponents(NewFeatureBadge)
@@ -1284,7 +1382,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await badges()[index]!.trigger('click');
     await flushPromises();
     expect(badges()).toHaveLength(0);
-    expect(wrapper.get('[data-testid="bepusdt-payment-type"]').classes()).toContain('bg-primary-500');
+    expect(wrapper.get('[data-testid="bepusdt-payment-type"]').attributes('aria-pressed')).toBe('true');
     expect((wrapper.findComponent({ name: 'BEpusdtManager' }).get('details').element as HTMLDetailsElement).open).toBe(false);
     expect(updateSettings).not.toHaveBeenCalled();
     wrapper.unmount();
@@ -1393,6 +1491,7 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("shares the balance merge notice across gateway entries and reloads", async () => {
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     const badges = wrapper.findAllComponents(NewFeatureBadge)
@@ -1416,6 +1515,8 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
     await flushPromises();
 
+    await wrapper.get('#settings-tab-features').trigger('click'); await flushPromises();
+    await wrapper.get('#settings-tab-general').trigger('click'); await flushPromises();
     const badges = wrapper.findAllComponents(NewFeatureBadge)
       .filter((badge) => badge.props('noticeId') === NEW_FEATURE_NOTICES.protocolFeatureSwitches);
     expect(badges).toHaveLength(2);
@@ -1470,6 +1571,7 @@ describe("admin SettingsView payment visible method controls", () => {
   it("dismisses the gateway notice across the tab and both routing controls without dismissing protocol settings", async () => {
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { config: { enabled: false, pods: [], regions: [] }, pods: [], stats: {} } });
     try {
+      settingsRoute.query = { tab: 'features' }
       const wrapper = mountView(false, true);
       await flushPromises();
       await openGatewayTab(wrapper);
@@ -1548,6 +1650,7 @@ describe("admin SettingsView payment visible method controls", () => {
       pelican_showcase_enabled: true,
       pelican_showcase_config: { max_items: 30, auto_cleanup: true, retention_days: 7 },
     });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     const card = wrapper.get('[data-testid="pelican-showcase-moved"]');
@@ -1564,6 +1667,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("leaves the monitor mode alone unless it was changed here", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, channel_monitor_enabled: true, channel_monitor_mode: "v3" });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await submitTab(wrapper, "features");
@@ -1595,6 +1699,7 @@ describe("admin SettingsView payment visible method controls", () => {
       model_plaza_currency: savedCurrency,
     };
     getSettings.mockResolvedValueOnce(settings);
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get("#settings-tab-features").trigger("click");
@@ -1602,7 +1707,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const v2 = '[data-testid="settings-model-plaza-mode-v2"]';
     expect(wrapper.find(v1).exists()).toBe(false);
     await wrapper.get("#model-plaza-enabled").setValue(true);
-    expect(wrapper.get(v1).attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get(v1).attributes("aria-checked")).toBe("true");
     const official = '[data-testid="plaza-official-currency"]';
     await wrapper.get(official).setValue("USD");
     await wrapper.get("[data-rule-target]").setValue("draft");
@@ -1612,8 +1717,8 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(wrapper.find("[data-rule-target]").exists()).toBe(false);
     await wrapper.get('[data-testid="plaza-customer-currency"]').setValue("CNY");
     await wrapper.get("#plaza-wallet-value").setValue("2");
-    expect(wrapper.get(v2).attributes("aria-pressed")).toBe("true");
-    expect(wrapper.get(v1).attributes("aria-pressed")).toBe("false");
+    expect(wrapper.get(v2).attributes("aria-checked")).toBe("true");
+    expect(wrapper.get(v1).attributes("aria-checked")).toBe("false");
     expect(updateSettings).not.toHaveBeenCalled();
     await wrapper.get("form").trigger("submit");
     await flushPromises();
@@ -1632,7 +1737,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValueOnce({ ...settings, model_plaza_enabled: true, model_plaza_mode: "v2", model_plaza_currency: saved.model_plaza_currency });
     const reloaded = mountView();
     await flushPromises();
-    expect(reloaded.get(v2).attributes("aria-pressed")).toBe("true");
+    expect(reloaded.get(v2).attributes("aria-checked")).toBe("true");
     expect(reloaded.find(official).exists()).toBe(false);
     await reloaded.get(v1).trigger("click");
     expect(reloaded.get(official).element).toHaveProperty("value", "CNY");
@@ -1643,9 +1748,10 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("falls back to V1 for unknown model plaza versions and omits an unchanged selection", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, model_plaza_enabled: true, model_plaza_mode: "unknown" });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.get('[data-testid="settings-model-plaza-mode-v1"]').attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get('[data-testid="settings-model-plaza-mode-v1"]').attributes("aria-checked")).toBe("true");
     await submitTab(wrapper, 'features');
     expect(updateSettings).toHaveBeenCalledTimes(1);
     expect(updateSettings.mock.calls[0]?.[0]?.model_plaza_mode).toBeUndefined();
@@ -1654,10 +1760,11 @@ describe("admin SettingsView payment visible method controls", () => {
   it('keeps the returned mode when saving independent feature changes', async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, model_plaza_enabled: true, model_plaza_mode: 'v1' });
     updateSettings.mockImplementation(async payload => ({ ...baseSettingsResponse, ...payload, model_plaza_mode: 'v2' }));
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await submitTab(wrapper, 'features');
-    expect(wrapper.get('[data-testid="settings-model-plaza-mode-v2"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-testid="settings-model-plaza-mode-v2"]').attributes('aria-checked')).toBe('true');
     await submitTab(wrapper, 'features');
     expect(updateSettings).toHaveBeenCalledTimes(2);
     for (const [payload] of updateSettings.mock.calls) expect(payload).not.toHaveProperty('model_plaza_mode');
@@ -1674,6 +1781,7 @@ describe("admin SettingsView payment visible method controls", () => {
       Object.assign(settings, JSON.parse(JSON.stringify(payload)));
       return { ...settings };
     });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get("#settings-tab-features").trigger("click");
@@ -1733,6 +1841,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const badges = (view: ReturnType<typeof mountView>, id: string) => view.findAllComponents(NewFeatureBadge)
       .filter(b => b.props("noticeId") === id)
       .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'));
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get("#settings-tab-features").trigger("click");
@@ -1765,6 +1874,7 @@ describe("admin SettingsView payment visible method controls", () => {
       support_ticket_enabled: false,
       support_ticket_config: { categories: ["账户与充值", "其他"], max_open_per_user: 5, notice: "" },
     });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     const card = wrapper.get('[data-testid="support-ticket-settings"]');
@@ -1788,6 +1898,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("saves expanded image capacity and rejects values above each ceiling", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_mode: 'relay' });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get('#excel-bps-image-enabled').setValue(true);
@@ -1830,11 +1941,13 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("saves Excel BPS image relay from the feature switches tab", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_mode: 'relay', excel_bps_image_relay_enabled: false });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     const tab = wrapper.findAll('button').find((node) => node.text().includes('admin.settings.tabs.features'));
     expect(tab).toBeDefined();
     await tab?.trigger('click');
+    await wrapper.get('[data-task="protocols"] > summary').trigger('click');
     const card = wrapper.get('[data-testid="excel-bps-image-settings"]');
     expect(card.isVisible()).toBe(true);
     expect(card.find('#excel-bps-image-base-url').exists()).toBe(false);
@@ -1873,6 +1986,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it.each([undefined, true, false])("Issue1081 defaults, saves and reloads multi-group policy %s", async enabled => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, ...(enabled === undefined ? {} : { api_key_multi_group_enabled: enabled }) });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get('#settings-tab-features').trigger('click');
@@ -1893,6 +2007,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it.each([0, 1])("Issue1081 dismisses either real settings badge entry %s persistently", async index => {
     localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches]));
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get('#settings-tab-features').trigger('click');
@@ -1912,6 +2027,7 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("saves the BPS and Prism protocol switches", async () => {
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     const tab = wrapper.findAll('button').find((node) => node.text().includes('admin.settings.tabs.features'));
@@ -1930,6 +2046,7 @@ describe("admin SettingsView payment visible method controls", () => {
     delete settings.excel_bps_image_mode;
     delete settings.excel_bps_image_relay_enabled;
     getSettings.mockResolvedValueOnce(settings);
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     expect((wrapper.get('#excel-bps-image-enabled').element as HTMLInputElement).checked).toBe(true);
@@ -1955,6 +2072,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("preserves explicitly disabled BPS image support", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_relay_enabled: false });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     expect((wrapper.get('#excel-bps-image-enabled').element as HTMLInputElement).checked).toBe(false);
@@ -1966,6 +2084,7 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("defaults the image policy off and saves auto compaction", async () => {
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get('#excel-bps-image-enabled').setValue(true);
@@ -1982,6 +2101,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("validates warning margins and reloads the policy", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_relay_enabled: true, excel_bps_image_mode: 'native', excel_bps_image_limit_policy: 'warn', excel_bps_image_warning_remaining: 8, excel_bps_image_compact_reserve: 3 });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     expect((wrapper.get('#bps-image-limit-policy').element as HTMLSelectElement).value).toBe('warn');
@@ -2008,6 +2128,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("loads saved Excel BPS image settings and preserves the address when disabled", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_mode: 'relay', excel_bps_image_relay_enabled: true, excel_bps_image_base_url: 'https://saved.example', excel_bps_image_body_limit_mib: 24, excel_bps_image_budget_mib: 896, excel_bps_image_max_requests: 40 });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     expect((wrapper.get('#excel-bps-image-base-url').element as HTMLInputElement).value).toBe('https://saved.example');
@@ -2023,6 +2144,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("rejects inconsistent image limits and preserves saved limits when disabling", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_mode: 'relay', excel_bps_image_relay_enabled: true, excel_bps_image_base_url: 'https://images.example', excel_bps_image_max_images: 100, excel_bps_image_ttl_minutes: 60 });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     expect((wrapper.get('#excel-bps-image-max-images').element as HTMLInputElement).value).toBe('100');
@@ -2046,6 +2168,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("rejects missing or unsafe Excel BPS image origins before saving", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_mode: 'relay' });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get('#excel-bps-image-enabled').setValue(true);
@@ -2061,6 +2184,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("rejects out-of-range image relay capacity before saving", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, excel_bps_image_mode: 'relay' });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.get('#excel-bps-image-enabled').setValue(true);
@@ -2159,6 +2283,7 @@ describe("admin SettingsView payment visible method controls", () => {
       openai_request_timezone_enabled: undefined,
       openai_request_timezone_auto: undefined,
     });
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     const toggle = wrapper.get<HTMLInputElement>('#request-timezone-enabled');
@@ -2182,6 +2307,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it.each([false, true])("loads and toggles request timezone binding from %s", async (enabled) => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, openai_request_timezone_enabled: enabled });
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     const toggle = wrapper.get<HTMLInputElement>("#request-timezone-enabled");
@@ -2194,6 +2320,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it.each([false, true])("loads and saves timezone source from %s", async (auto) => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, openai_request_timezone_enabled: true, openai_request_timezone_auto: auto });
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     expect(wrapper.get<HTMLSelectElement>('#request-timezone-mode').element.value).toBe(auto ? 'auto' : 'manual');
@@ -2209,6 +2336,7 @@ describe("admin SettingsView payment visible method controls", () => {
       openai_codex_ticket_enabled: true,
       openai_codex_ticket_harvest_proxy_url: "ippool://active",
     });
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     expect(wrapper.find("#codex-ticket-enabled").exists()).toBe(false);
@@ -2329,11 +2457,9 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("starts with the OpenAI header timeout disabled and retains seconds for manual enabling", async () => {
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
-    const vm = wrapper.vm as unknown as {
-      openAIResponseHeaderTimeoutForm: { enabled: boolean; seconds: number };
-    };
-    expect(vm.openAIResponseHeaderTimeoutForm).toEqual({ enabled: false, seconds: 20, image_group_ids: [], image_seconds: 180 });
+    expect(getOpenAIResponseHeaderTimeoutSettings).not.toHaveBeenCalled();
 
     await flushPromises();
     await openGatewayTab(wrapper);
@@ -2448,19 +2574,12 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateOpenAIResponseHeaderTimeoutSettings).not.toHaveBeenCalled();
   });
 
-  it("shows the site theme panel on the appearance tab without the settings save button", async () => {
+  it("keeps retired appearance links on the general tab without offering to save", async () => {
+    settingsRoute.query = { tab: 'appearance' };
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.findComponent(ThemeCustomizer).exists()).toBe(false);
-
-    const tab = wrapper
-      .findAll("button")
-      .find((node) => node.text().includes("admin.settings.tabs.appearance"));
-    expect(tab).toBeDefined();
-    await tab!.trigger("click");
-    await flushPromises();
-
-    expect(wrapper.findComponent(ThemeCustomizer).exists()).toBe(true);
+    expect(wrapper.find('#settings-tab-appearance').exists()).toBe(false);
+    expect(wrapper.get('#settings-tab-general').attributes('aria-selected')).toBe('true');
     expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false);
     const save = wrapper
       .findAll('button[type="submit"]')
@@ -2481,6 +2600,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     updatePanelRateLimitSettings.mockImplementation(async (payload) => payload);
 
+    settingsRoute.query = { tab: 'security' }
     const wrapper = mountView();
     await flushPromises();
 
@@ -2979,49 +3099,169 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
 
-  it("retains affiliate selections and original edit targets through shared column preferences", async () => {
-    localStorage.removeItem('admin-settings-affiliate-users');
+  it.each(['affiliate', 'affiliate-batch'])('keeps %s open while busy and closes with Escape after completion', async kind => {
+    const { affiliatesAPI } = await import('@/api/admin/affiliates');
+    const update = vi.mocked(affiliatesAPI.updateUserSettings).mockReset();
+    const batch = vi.mocked(affiliatesAPI.batchSetRate).mockReset();
+    let fail!: (error: Error) => void;
+    const pending = new Promise<never>((_, reject) => { fail = reject; });
+    if (kind === 'affiliate') update.mockReturnValueOnce(pending);
+    else batch.mockReturnValueOnce(pending);
+    settingsRoute.query = { tab: 'features' };
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: true });
+    affiliateListMock.mockResolvedValueOnce({
+      items: [{ user_id: 7, email: 'seven@example.com', username: 'seven', aff_code: 'AUTO7', aff_code_custom: false, aff_rebate_rate_percent: 12 }],
+      total: 1, pages: 1,
+    });
+    const wrapper = mountView(false, false, { teleport: false });
+    const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    try {
+      await vi.waitFor(() => expect(wrapper.find('[data-testid="affiliate-edit"]').exists()).toBe(true));
+      if (kind === 'affiliate') {
+        await wrapper.get('[data-testid="affiliate-edit"]').trigger('click');
+      } else {
+        await wrapper.get('[data-testid="affiliate-custom-users"] [data-test="select-row"]').setValue(true);
+        await wrapper.get('[data-testid="affiliate-batch-rate"]').trigger('click');
+      }
+      expect(dialog()).not.toBeNull();
+      const rate = dialog()!.querySelector<HTMLInputElement>('#affiliate-override-rate')!;
+      rate.value = '0';
+      rate.dispatchEvent(new Event('input', { bubbles: true }));
+      await flushPromises();
+      const save = dialog()!.querySelector<HTMLButtonElement>('.modal-footer .btn-primary')!;
+      save.click();
+      await flushPromises();
+      if (kind === 'affiliate') expect(update).toHaveBeenCalledWith(7, { aff_rebate_rate_percent: 0 });
+      else expect(batch).toHaveBeenCalledWith({ user_ids: [7], aff_rebate_rate_percent: 0 });
+      expect(save.disabled).toBe(true);
+      escape();
+      await flushPromises();
+      expect(dialog()).not.toBeNull();
+      // A failed save releases the lock while retaining the draft for retry.
+      fail(new Error('Save failed'));
+      await flushPromises();
+      expect(dialog()).not.toBeNull();
+      expect(save.disabled).toBe(false);
+      expect(rate.value).toBe('0');
+      escape();
+      await flushPromises();
+      expect(dialog()).toBeNull();
+      expect(updateSettings).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('retains affiliate selections and original edit targets through shared column preferences', async () => {
+    const { affiliatesAPI } = await import('@/api/admin/affiliates');
+    const update = vi.mocked(affiliatesAPI.updateUserSettings).mockReset().mockResolvedValueOnce({ user_id: 1 });
+    const key = 'admin-settings-affiliate-users';
+    localStorage.removeItem(key);
+    settingsRoute.query = { tab: 'features' };
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: true });
     const rows = [1, 2].map(id => ({ user_id: id, email: `affiliate-${id}@example.com`, username: `user-${id}`, aff_code: `code-${id}`, aff_code_custom: true, aff_rebate_rate_percent: id === 1 ? 0 : null }));
     affiliateListMock.mockResolvedValueOnce({ items: rows, total: 2, pages: 1 });
-    const wrapper = mountView(); await flushPromises();
-    const vm = wrapper.vm as any;
-    const table = wrapper.findAllComponents(DataTable).find(item => item.props('columnOrderKey') === 'admin-settings-affiliate-users')!;
-    expect(table.props('rowKey')).toBe('user_id'); expect(table.props('selectable')).toBe(true);
-    vm.affiliateState.selected = [99]; await flushPromises();
-    await table.get('[data-test="select-all"]').setValue(true); await flushPromises();
-    expect(vm.affiliateState.selected).toEqual([99, 1, 2]);
-    table.getComponent(ColumnSettings).vm.$emit('toggle', 'aff_code'); await flushPromises();
-    expect(JSON.parse(localStorage.getItem('admin-settings-affiliate-users')!).primary.aff_code).toBe(false);
-    await table.get('[data-test="toggle-details"]').trigger('click');
-    expect(wrapper.text()).toContain('code-1'); expect(wrapper.text()).toContain('0%');
-    const edit = table.findAll('button').find(button => button.text() === 'common.edit')!;
-    await edit.trigger('click'); await flushPromises();
-    expect(vm.affiliateModal.editingEntry.user_id).toBe(1);
-    expect(vm.affiliateState.selected).toEqual([99, 1, 2]);
-    expect(updateSettings).not.toHaveBeenCalled();
-    localStorage.removeItem('admin-settings-affiliate-users');
+    const wrapper = mountView();
+    try {
+      await vi.waitFor(() => expect(wrapper.find('[data-testid="affiliate-edit"]').exists()).toBe(true));
+      const table = wrapper.findAllComponents(DataTable).find(item => item.props('columnOrderKey') === key)!;
+      expect(table.props('rowKey')).toBe('user_id');
+      expect(table.props('selectable')).toBe(true);
+      // Seed an off-page key through the public table event, then select visible rows.
+      table.vm.$emit('update:selectedKeys', [99]);
+      await flushPromises();
+      await table.get('[data-test="select-all"]').setValue(true);
+      expect(table.props('selectedKeys')).toEqual([99, 1, 2]);
+      const columns = table.getComponent(ColumnSettings);
+      await columns.get('button[aria-haspopup="dialog"]').trigger('click');
+      await columns.get('[data-column-key="aff_code"] + label input').setValue(false);
+      await columns.get('button[aria-haspopup="dialog"]').trigger('click');
+      expect(JSON.parse(localStorage.getItem(key)!).primary.aff_code).toBe(false);
+      await table.get('[data-test="toggle-details"]').trigger('click');
+      expect(table.text()).toContain('code-1');
+      expect(table.text()).toContain('0%');
+      await table.get('[data-testid="affiliate-edit"]').trigger('click');
+      expect(wrapper.get<HTMLInputElement>('#affiliate-edit-user').element.value).toBe(rows[0].email);
+      expect(wrapper.get<HTMLInputElement>('#affiliate-override-rate').element.value).toBe('0');
+      expect(table.props('selectedKeys')).toEqual([99, 1, 2]);
+      await wrapper.get('#affiliate-code').setValue(' abc_1 ');
+      await wrapper.get('#affiliate-override-rate').setValue('');
+      await wrapper.get('[role="dialog"] .modal-footer .btn-primary').trigger('click');
+      await flushPromises();
+      expect(update).toHaveBeenCalledWith(1, { aff_code: 'ABC_1', clear_rebate_rate: true });
+      expect(table.props('selectedKeys')).toEqual([]);
+      expect(updateSettings).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      localStorage.removeItem(key);
+    }
   });
 
-  it("appends affiliate custom users and resets the query without changing settings", async () => {
-    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: true })
-    const entry = (id: number) => ({ user_id: id, email: `affiliate-${id}@example.com`, username: `user-${id}`, aff_code: `code-${id}`, aff_code_custom: true })
-    affiliateListMock.mockResolvedValueOnce({ items: [entry(1)], total: 2, pages: 2 })
-    const wrapper = mountView()
-    await flushPromises()
-    affiliateListMock.mockResolvedValueOnce({ items: [entry(2)], total: 2, pages: 2 })
-    const vm = wrapper.vm as any
-    await vm.affiliateList.loadMore()
-    await flushPromises()
-    expect(vm.affiliateList.items.value.map((row: { user_id: number }) => row.user_id)).toEqual([1, 2])
-    expect(affiliateListMock).toHaveBeenLastCalledWith({ page: 2, page_size: 50, search: '' }, { signal: expect.any(AbortSignal) })
-    vm.affiliateState.search = 'affiliate-2'
-    affiliateListMock.mockResolvedValueOnce({ items: [entry(2)], total: 1, pages: 1 })
-    await vm.loadAffiliateUsers()
-    expect(vm.affiliateList.items.value.map((row: { user_id: number }) => row.user_id)).toEqual([2])
-    expect(affiliateListMock).toHaveBeenLastCalledWith({ page: 1, page_size: 50, search: 'affiliate-2' }, { signal: expect.any(AbortSignal) })
-    expect(updateSettings).not.toHaveBeenCalled()
-  })
+  it('appends affiliate custom users and resets the query without changing settings', async () => {
+    settingsRoute.query = { tab: 'features' };
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: true });
+    const entry = (id: number) => ({ user_id: id, email: `affiliate-${id}@example.com`, username: `user-${id}`, aff_code: `code-${id}`, aff_code_custom: true });
+    affiliateListMock.mockResolvedValueOnce({ items: [entry(1)], total: 2, pages: 2 });
+    const wrapper = mountView();
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="affiliate-custom-users"] .infinite-list-action').exists()).toBe(true));
+    const panel = wrapper.get('[data-testid="affiliate-custom-users"]');
+    const table = wrapper.findAllComponents(DataTable).find(item => item.props('columnOrderKey') === 'admin-settings-affiliate-users')!;
+    expect(table.props('data')).toEqual([entry(1)]);
+    affiliateListMock.mockResolvedValueOnce({ items: [entry(2)], total: 2, pages: 2 });
+    await panel.get('.infinite-list-action').trigger('click');
+    await flushPromises();
+    expect(table.props('data')).toEqual([entry(1), entry(2)]);
+    expect(affiliateListMock).toHaveBeenLastCalledWith({ page: 2, page_size: 50, search: '' }, { signal: expect.any(AbortSignal) });
+    await table.get('[data-test="select-row"]').setValue(true);
+    expect(table.props('selectedKeys')).toEqual([1]);
+    affiliateListMock.mockResolvedValueOnce({ items: [entry(2)], total: 1, pages: 1 });
+    const search = panel.get('[data-field-role="filter"] input');
+    await search.setValue('affiliate-2');
+    await search.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(table.props('data')).toEqual([entry(2)]);
+    expect(table.props('selectedKeys')).toEqual([]);
+    expect(affiliateListMock).toHaveBeenLastCalledWith({ page: 1, page_size: 50, search: 'affiliate-2' }, { signal: expect.any(AbortSignal) });
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('locks affiliate reset and suppresses stale completion after changing tabs', async () => {
+    const { affiliatesAPI } = await import('@/api/admin/affiliates');
+    let finish!: () => void;
+    const clear = vi.mocked(affiliatesAPI.clearUserSettings).mockReset().mockImplementationOnce(id =>
+      new Promise(resolve => { finish = () => resolve({ user_id: id }); }),
+    );
+    settingsRoute.query = { tab: 'features' };
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: true });
+    affiliateListMock.mockResolvedValueOnce({
+      items: [{ user_id: 7, email: 'seven@example.com', username: 'seven', aff_code: 'SEVEN', aff_code_custom: true }],
+      total: 1, pages: 1,
+    });
+    const wrapper = mountView(false, false, { ConfirmDialog: false });
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="affiliate-reset"]').exists()).toBe(true));
+    await wrapper.get('[data-testid="affiliate-reset"]').trigger('click');
+    const dialog = '[role="dialog"][aria-modal="true"]';
+    const confirm = wrapper.get<HTMLButtonElement>(`${dialog} .btn-danger`);
+    confirm.element.click();
+    confirm.element.click();
+    await flushPromises();
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith(7);
+    expect(wrapper.get<HTMLButtonElement>(`${dialog} .btn-danger`).element.disabled).toBe(true);
+    showError.mockClear();
+    showSuccess.mockClear();
+    await wrapper.get('#settings-tab-security').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('#settings-tab-security').attributes('aria-selected')).toBe('true');
+    expect(wrapper.find(dialog).exists()).toBe(false);
+    finish();
+    await flushPromises();
+    expect(showError).not.toHaveBeenCalled();
+    expect(showSuccess).not.toHaveBeenCalled();
+    expect(affiliateListMock).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(dialog).exists()).toBe(false);
+  });
 
   it("submits the admin recharge affiliate rebate setting", async () => {
     getSettings.mockResolvedValueOnce({
@@ -3030,6 +3270,7 @@ describe("admin SettingsView payment visible method controls", () => {
       affiliate_admin_recharge_enabled: true,
     });
 
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
 
     await flushPromises();
@@ -3052,6 +3293,7 @@ describe("admin SettingsView payment visible method controls", () => {
       default_balance: 2,
     });
 
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await submitTab(wrapper, "features");
@@ -3069,6 +3311,7 @@ describe("admin SettingsView payment visible method controls", () => {
       affiliate_signup_bonus: 5, affiliate_rebate_rate: 10,
       affiliate_first_recharge_bonus: 5, affiliate_first_recharge_min_amount: 10,
     });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     expect((wrapper.find('#affiliate-first-recharge-bonus').element as HTMLInputElement).value).toBe('5');
@@ -3095,6 +3338,7 @@ describe("admin SettingsView payment visible method controls", () => {
       ...baseSettingsResponse, affiliate_enabled: true,
       affiliate_first_recharge_bonus: 5, affiliate_first_recharge_min_amount: 10,
     });
+    settingsRoute.query = { tab: 'features' }
     const wrapper = mountView();
     await flushPromises();
     await wrapper.find(`#${id}`).setValue('-1');
@@ -3110,6 +3354,7 @@ describe("admin SettingsView payment visible method controls", () => {
       enable_anthropic_cache_ttl_1h_injection: true,
     });
 
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
 
     await flushPromises();
@@ -3130,6 +3375,7 @@ describe("admin SettingsView payment visible method controls", () => {
       rewrite_message_cache_control: true,
     });
 
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
 
     await flushPromises();
@@ -3152,6 +3398,7 @@ describe("admin SettingsView payment visible method controls", () => {
       claude_oauth_system_prompt_blocks: blocks,
     });
 
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
 
     await flushPromises();
@@ -3186,6 +3433,7 @@ describe("admin SettingsView payment visible method controls", () => {
       antigravity_user_agent_version: "1.23.2",
     });
 
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
 
     await flushPromises();
@@ -3199,6 +3447,35 @@ describe("admin SettingsView payment visible method controls", () => {
       }),
     );
   });
+
+  it('only disables payment instances after saving the type and retries only the failed instance', async () => {
+    settingsRoute.query = { tab: 'payment' }
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, payment_enabled_types: ['bepusdt'] })
+    getProviders.mockResolvedValueOnce({ data: [1, 2].map(id => ({ id, name: `instance-${id}`, enabled: true, provider_key: 'bepusdt' })) })
+    updateProvider.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
+    const wrapper = mountView()
+    await flushPromises()
+    const toggle = wrapper.get('[data-testid="bepusdt-payment-type"]')
+    const save = async () => {
+      await wrapper.get('[data-testid="settings-save-bar"] .btn-primary').trigger('click')
+      await flushPromises()
+    }
+    await toggle.trigger('click')
+    expect(wrapper.get('[role="status"][class*="orange-deep"]').text()).toContain('instance-1')
+    await wrapper.get('[data-testid="settings-save-bar"] .btn-secondary').trigger('click')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(updateProvider).not.toHaveBeenCalled()
+    await toggle.trigger('click')
+    updateSettings.mockRejectedValueOnce(new Error('offline'))
+    await save()
+    expect(updateProvider).not.toHaveBeenCalled()
+    await save()
+    expect(updateProvider.mock.calls.map(([id]) => id)).toEqual([1, 2])
+    await save()
+    expect(updateProvider.mock.calls.map(([id]) => id)).toEqual([1, 2, 2])
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+  })
 
   it("updates provider enablement immediately and reloads providers", async () => {
     const provider = {
@@ -3247,6 +3524,7 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("renders advanced scheduler copy as local experimental gateway policy", async () => {
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
 
     await flushPromises();
@@ -3306,6 +3584,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
     await openGatewayTab(wrapper);
 
+    await wrapper.get('[data-task="probes"] > summary').trigger('click');
     const card = wrapper.get('[data-testid="upstream-billing-probe-settings"]');
     expect(card.isVisible()).toBe(true);
     expect(card.text()).toContain("上游倍率自动探测");
@@ -3479,6 +3758,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
     await openGatewayTab(wrapper);
 
+    await wrapper.get('[data-task="probes"] > summary').trigger('click');
     const card = wrapper.get('[data-testid="ollama-cloud-usage-global-settings"]');
     expect(card.isVisible()).toBe(true);
     expect(
@@ -3507,6 +3787,7 @@ describe("admin SettingsView payment visible method controls", () => {
       openai_advanced_scheduler_enabled: weighted,
       openai_oauth_scheduling_rate_multiplier: 0.7,
     });
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     const input = wrapper.get('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
@@ -3537,6 +3818,7 @@ describe("admin SettingsView payment visible method controls", () => {
       openai_advanced_scheduler_enabled: true,
       openai_oauth_scheduling_rate_multiplier: null,
     });
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
     await flushPromises();
     const input = wrapper.get<HTMLInputElement>('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
@@ -3549,6 +3831,7 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("places and explains rate controls for both scheduling modes", async () => {
+    settingsRoute.query = { tab: 'gateway' }
     const wrapper = mountView();
 
     await flushPromises();
@@ -4168,34 +4451,28 @@ describe("admin SettingsView platform quota matrix", () => {
 });
 
 describe('settings direct confirmation lifecycle', () => {
-  it.each(['provider', 'affiliate'])('locks %s and suppresses stale completion after changing tabs', async kind => {
-    const wrapper = mountView();
-    await flushPromises();
-    const vm = wrapper.vm as any;
-    vm.activeTab = kind === 'provider' ? 'payment' : 'features';
-    await flushPromises();
-    let finish!: () => void;
-    const pending = vi.fn(() => new Promise<void>(resolve => { finish = resolve }));
-    if (kind === 'provider') {
-      deleteProvider.mockReset().mockImplementation(pending);
-      const target = { id: 7 };
-      vm.confirmDeleteProvider(target);
-      target.id = 8;
-    } else {
-      vm.openAffiliateConfirm('reset', 'reset account A', 'Delete', pending);
-    }
-    const submit = kind === 'provider' ? vm.handleDeleteProvider : vm.handleAffiliateConfirm;
-    const request = submit();
-    void submit();
-    expect(pending).toHaveBeenCalledTimes(1);
-    if (kind === 'provider') expect(deleteProvider).toHaveBeenCalledWith(7);
-    showError.mockClear(); showSuccess.mockClear();
-    vm.activeTab = 'security';
-    await flushPromises();
-    finish();
-    await request;
-    expect(showError).not.toHaveBeenCalled();
-    expect(showSuccess).not.toHaveBeenCalled();
-    expect(kind === 'provider' ? vm.showDeleteProviderDialog : vm.affiliateConfirmDialog.show).toBe(false);
-  });
-});
+  it('locks provider deletion and suppresses stale completion after changing tabs', async () => {
+    settingsRoute.query = { tab: 'payment' }
+    const wrapper = mountView()
+    await flushPromises()
+    let finish!: () => void
+    const pending = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+    deleteProvider.mockReset().mockImplementation(pending)
+    const target = { id: 7, name: 'test' }
+    wrapper.getComponent(PaymentProviderList).vm.$emit('delete', target)
+    target.id = 8
+    await flushPromises()
+    const dialog = wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(item => item.props('show'))!
+    dialog.vm.$emit('confirm')
+    dialog.vm.$emit('confirm')
+    expect(pending).toHaveBeenCalledTimes(1)
+    expect(deleteProvider).toHaveBeenCalledWith(7)
+    showError.mockClear(); showSuccess.mockClear()
+    await openSecurityTab(wrapper)
+    finish()
+    await flushPromises()
+    expect(showError).not.toHaveBeenCalled()
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(dialog.props('show')).toBe(false)
+  })
+})

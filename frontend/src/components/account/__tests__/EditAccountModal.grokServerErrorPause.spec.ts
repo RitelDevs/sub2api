@@ -195,7 +195,7 @@ describe('EditAccountModal Grok upstream 5xx policy', () => {
 
     authState.user = { id: 41 }
     const wrapper = mountModal()
-    const card = wrapper.get(toggleSelector).element.closest('div.border-t') as HTMLElement
+    const card = wrapper.get(toggleSelector).element.closest('.form-rows > *') as HTMLElement
     const badge = card.querySelector('[data-testid="new-feature-badge"]') as HTMLElement | null
     expect(badge).not.toBeNull()
     badge!.click()
@@ -203,7 +203,7 @@ describe('EditAccountModal Grok upstream 5xx policy', () => {
     expect(card.querySelector('[data-testid="new-feature-badge"]')).toBeNull()
 
     const reopened = mountModal()
-    const reopenedCard = reopened.get(toggleSelector).element.closest('div.border-t') as HTMLElement
+    const reopenedCard = reopened.get(toggleSelector).element.closest('.form-rows > *') as HTMLElement
     expect(reopenedCard.querySelector('[data-testid="new-feature-badge"]')).toBeNull()
   })
 })

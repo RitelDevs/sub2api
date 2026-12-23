@@ -28,6 +28,17 @@ const pollingAccounts = (): AccountOpsThresholdAccount[] => [1, 2, 60].map(id =>
 }))
 beforeEach(() => { vi.resetAllMocks(); contextRoute.query = {}; state.auth = reactive({ user: { id: 1, role: 'admin' } }); vi.mocked(getAccountOpsSettings).mockResolvedValue(settings()); vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [], has_more: false }); vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([]); vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([]); vi.mocked(saveAccountOpsGroups).mockResolvedValue(config); vi.mocked(saveAccountOpsRulesBatch).mockResolvedValue(config); vi.mocked(saveAccountOpsRuleGroups).mockResolvedValue(config); vi.mocked(testAccountOpsWebhook).mockResolvedValue({ ok: true }); vi.mocked(saveAccountOpsNotificationSettings).mockImplementation(async c => ({ ...config, ...c })) })
 describe('account operations tabs and independent saves', () => {
+  it('keeps failed settings visible with a working retry', async () => {
+    vi.mocked(getAccountOpsSettings).mockRejectedValueOnce(new Error('Settings unavailable'))
+    const wrapper = create()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Settings unavailable')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Settings unavailable')
+    expect(wrapper.get('[data-testid="edit-account-groups"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
   it('scopes loaded records and threshold accounts by exact account_id', async () => {
     contextRoute.query.account_id = '2'
     vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [{ account_id: 1, account_name: 'One' }, { account_id: 2, account_name: 'Two' }] as any, has_more: false })
@@ -549,7 +560,7 @@ describe('account operations tabs and independent saves', () => {
     ])
     vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([{ id: 'manual-mixed', name: 'Mixed', default_name: 'Mixed', provider: 'sub2api', site: 'https://example.com', mode: 'manual', account_ids: [1, 2] }])
     const wrapper = create(); await flushPromises()
-    await wrapper.get('[data-testid="toggle-rule-manual-mixed"]').setValue(false); await flushPromises()
+    await wrapper.get('[data-testid="toggle-rule-manual-mixed"]').trigger('click'); await flushPromises()
     expect(saveAccountOpsRuleGroups).toHaveBeenCalledWith([{ account_ids: [1, 2], rule: { metric: 'balance', enabled: false, enabled_only: true } }])
     wrapper.unmount()
   })

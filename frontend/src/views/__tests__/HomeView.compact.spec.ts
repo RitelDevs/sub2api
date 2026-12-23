@@ -60,7 +60,10 @@ function mountHome(settings: Record<string, unknown> = {}) {
 }
 
 function compactDestination(wrapper: ReturnType<typeof mountHome>) {
-  return wrapper.get('[data-testid="compact-home"]').findComponent(RouterLinkStub).props('to')
+  // The header action and the hero button have to agree; the logo and models links are not actions.
+  const actions = wrapper.get('[data-testid="compact-home"]').findAllComponents(RouterLinkStub).map(link => link.props('to')).filter(to => !['/home', '/model-plaza'].includes(to as string))
+  expect(new Set(actions).size).toBe(1)
+  return actions[0]
 }
 
 function modelPlazaDestination(wrapper: ReturnType<typeof mountHome>) {
@@ -85,11 +88,21 @@ describe('HomeView compact mode', () => {
   it('copies only the displayed endpoint and omits the action in compact mode', async () => {
     const endpoint = 'https://example.invalid/tenant/v1'
     const wrapper = mountHome({ api_base_url: endpoint })
-    expect(wrapper.get('.home-api-address code').text()).toBe(endpoint)
+    expect(wrapper.get('.endpoint code').text()).toBe(endpoint)
     await wrapper.get('.home-api-copy').trigger('click')
     expect(copyToClipboard).toHaveBeenCalledWith(endpoint)
     wrapper.unmount()
     expect(mountHome({ compact_home_enabled: true }).find('.home-api-copy').exists()).toBe(false)
+  })
+
+  it('links directly to key usage and copies the selected sample without changing the endpoint', async () => {
+    const wrapper = mountHome({ api_base_url: 'https://example.invalid/tenant/v1/' })
+    expect(wrapper.get('.developer-text').getComponent(RouterLinkStub).props('to')).toBe('/key-usage')
+    await wrapper.get('.sample button:last-child[role="radio"]').trigger('click')
+    await wrapper.get('.copy-code').trigger('click')
+    expect(copyToClipboard).toHaveBeenLastCalledWith(expect.stringContaining('curl https://example.invalid/tenant/v1/models'))
+    expect(wrapper.get('.endpoint code').text()).toBe('https://example.invalid/tenant/v1/')
+    wrapper.unmount()
   })
 
   it('renders custom HTML ahead of compact mode', () => {
@@ -115,8 +128,8 @@ describe('HomeView compact mode', () => {
   it('treats whitespace-only custom content as empty and selects compact mode', () => {
     const wrapper = mountHome({ compact_home_enabled: true, home_content: ' \n\t ' })
 
-    expect(wrapper.get('[data-testid="compact-home"]').text()).toContain('Ritel.SI')
-    expect(wrapper.find('section[aria-label="API endpoint"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="compact-home"] h1').text()).toBe('home.heroTitle')
+    expect(wrapper.find('.endpoint').exists()).toBe(false)
   })
 
   it.each([undefined, false])('selects the default home when compact mode is %s', (enabled) => {
@@ -124,14 +137,14 @@ describe('HomeView compact mode', () => {
     const wrapper = mountHome(settings)
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
-    expect(wrapper.get('section[aria-label="API endpoint"] code').text()).toBe('https://api.ritel.si/v1')
+    expect(wrapper.get('.endpoint code').text()).toBe('https://api.ritel.si/v1')
   })
 
   it('keeps all logo images pinned when public settings contain an executable URL', () => {
     const wrapper = mountHome({ compact_home_enabled: true, site_logo: 'javascript:alert(1)' })
     const logos = wrapper.findAll('img')
     expect(logos.length).toBeGreaterThan(0)
-    for (const logo of logos) expect(logo.attributes('src')).toBe('/brand/assets/ritel-r.svg')
+    for (const logo of logos) expect(logo.attributes('src')).toMatch(/^\/brand\/logo\/[\w-]+\.svg$/)
   })
 
   it('links unauthenticated visitors to login', () => {
@@ -144,12 +157,13 @@ describe('HomeView compact mode', () => {
     expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/dashboard')
   })
 
-  it('sends observers to accounts from both home actions', () => {
+  it('sends observers to accounts from every primary home action', () => {
     authStore.isAuthenticated = true
     authStore.isObserver = true
     const wrapper = mountHome({ model_plaza_enabled: false })
-    const links = wrapper.findAllComponents(RouterLinkStub)
-    expect(links.map(link => link.props('to'))).toEqual(['/admin/accounts', '/admin/accounts'])
+    const actions = wrapper.findAllComponents(RouterLinkStub).filter(link => link.classes().includes('btn-primary')).map(link => link.props('to'))
+    expect(actions).toHaveLength(3)
+    expect(new Set(actions)).toEqual(new Set(['/admin/accounts']))
   })
 
   it('links administrators to the admin dashboard', () => {

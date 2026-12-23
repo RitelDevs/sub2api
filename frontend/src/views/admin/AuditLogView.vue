@@ -3,98 +3,38 @@
     <TablePageLayout open>
       <!-- Filters -->
       <template #filters>
-        <div class="open-section">
-          <div class="flex flex-wrap items-end justify-between gap-4">
-            <!-- Left: filter fields -->
-            <div class="flex flex-1 flex-wrap items-end gap-4">
-              <div class="w-full sm:w-auto sm:min-w-[240px]">
-                <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.audit.filters.q') }}</label>
-                <div class="relative">
-                  <Icon
-                    name="search"
-                    size="md"
-                    class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  />
-                  <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-                    v-model.trim="filters.q"
-                    type="text"
-                    class="input pl-10"
-                    :placeholder="t('admin.audit.filters.qPlaceholder')"
-                    @keyup.enter="search"
-                  />
-                </div>
-              </div>
-
-              <div class="w-full sm:w-auto sm:min-w-[200px]">
-                <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.audit.filters.actorEmail') }}</label>
-                <input :aria-labelledby="'field-' + fieldLabelScope + '-2'" v-model.trim="filters.actor_email" type="text" class="input" @keyup.enter="search" />
-              </div>
-
-              <div class="w-full sm:w-auto sm:min-w-[180px]">
-                <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('admin.audit.filters.action') }}</label>
-                <input :aria-labelledby="'field-' + fieldLabelScope + '-3'" v-model.trim="filters.action" type="text" class="input" @keyup.enter="search" />
-              </div>
-
-              <div class="w-full sm:w-auto sm:min-w-[160px]">
-                <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('admin.audit.filters.clientIp') }}</label>
-                <input :aria-labelledby="'field-' + fieldLabelScope + '-4'" v-model.trim="filters.client_ip" type="text" class="input" @keyup.enter="search" />
-              </div>
-
-              <div class="w-full sm:w-auto sm:min-w-[140px]">
-                <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('admin.audit.filters.method') }}</label>
-                <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('admin.audit.filters.method')" v-model="filters.method" :options="methodOptions" @change="search" />
-              </div>
-
-              <div class="w-full sm:w-auto sm:min-w-[170px]">
-                <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('admin.audit.filters.authMethod') }}</label>
-                <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('admin.audit.filters.authMethod')" v-model="filters.auth_method" :options="authMethodOptions" @change="search" />
-              </div>
-
-              <div class="w-full sm:w-auto sm:min-w-[140px]">
-                <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.audit.filters.result') }}</label>
-                <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.audit.filters.result')" v-model="filters.success" :options="resultOptions" @change="search" />
-              </div>
-
-              <div class="w-full sm:w-auto sm:min-w-[170px]">
-                <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('admin.dashboard.timeRange') }}</label>
-                <Select :aria-labelledby="'field-' + fieldLabelScope + '-8'" :aria-label="t('admin.dashboard.timeRange')"
-                  :model-value="timeRange"
-                  :options="timeRangeOptions"
-                  @update:model-value="handleTimeRangeChange"
-                />
-              </div>
-            </div>
-
-            <!-- Right: actions -->
-            <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-              <button type="button" class="btn btn-primary" :disabled="loading" @click="search">
-                {{ t('common.search') }}
-              </button>
-              <button type="button" class="btn btn-secondary" :disabled="loading" @click="resetFilters">
-                {{ t('common.reset') }}
-              </button>
-              <MoreActions><button type="button" class="btn btn-danger" @click="openClearDialog">
-                <Icon name="trash" size="sm" class="mr-1.5" />
-                {{ t('admin.audit.clearAll') }}
-              </button></MoreActions>
-            </div>
-          </div>
-        </div>
+        <FilterBar :active="moreActive" :disabled="loading" @submit="search" @reset="resetFilters">
+          <SearchInput v-model="filters.q" class="filter-bar-search" :label="t('admin.audit.filters.q')" :placeholder="t('admin.audit.filters.qPlaceholder')" @search="search" />
+          <Select class="select" :model-value="timeRange" :options="timeRangeOptions" :aria-label="t('admin.dashboard.timeRange')" @update:model-value="handleTimeRangeChange" />
+          <Select v-model="filters.success" class="select" :options="resultOptions" :aria-label="t('admin.audit.filters.result')" @change="search" />
+          <template #more>
+            <label>{{ t('admin.audit.filters.actorEmail') }}<input v-model.trim="filters.actor_email" type="text" class="input" /></label>
+            <label>{{ t('admin.audit.filters.action') }}<input v-model.trim="filters.action" type="text" class="input" /></label>
+            <label>{{ t('admin.audit.filters.clientIp') }}<input v-model.trim="filters.client_ip" type="text" class="input" /></label>
+            <label>{{ t('admin.audit.filters.method') }}<Select v-model="filters.method" :options="methodOptions" :aria-label="t('admin.audit.filters.method')" @change="search" /></label>
+            <label>{{ t('admin.audit.filters.authMethod') }}<Select v-model="filters.auth_method" :options="authMethodOptions" :aria-label="t('admin.audit.filters.authMethod')" @change="search" /></label>
+          </template>
+          <template #tools>
+            <MoreActions><button type="button" class="btn btn-danger" @click="openClearDialog">
+              <Icon name="trash" size="sm" />{{ t('admin.audit.clearAll') }}
+            </button></MoreActions>
+          </template>
+        </FilterBar>
       </template>
 
       <!-- Table -->
       <template #table>
         <DataTable column-order-key="table-columns:audit-log:v1" :columns="columns" :data="logs" :loading="loading" row-key="id">
           <template #cell-created_at="{ value }">
-            <span class="whitespace-nowrap text-gray-600 dark:text-gray-300">{{ formatTime(value) }}</span>
+            <span class="whitespace-nowrap text-ink-muted">{{ formatTime(value) }}</span>
           </template>
 
           <template #cell-actor="{ row }">
             <div class="min-w-0 max-w-[220px]">
-              <div class="truncate font-medium text-gray-900 dark:text-white" :title="row.actor_email">
+              <div class="truncate font-medium text-ink" :title="row.actor_email">
                 {{ row.actor_email || '—' }}
               </div>
-              <div class="mt-0.5 truncate text-xs text-gray-400">
+              <div class="mt-0.5 truncate text-xs text-ink-muted">
                 {{ row.actor_role }}<span v-if="row.auth_method"> · {{ authMethodLabel(row.auth_method) }}</span>
               </div>
             </div>
@@ -102,34 +42,31 @@
 
           <template #cell-action="{ row }">
             <div class="min-w-0 max-w-xs">
-              <div class="truncate font-mono text-sm text-gray-800 dark:text-gray-200" :title="row.action">
+              <div class="truncate font-mono text-sm text-ink" :title="row.action">
                 {{ row.action }}
               </div>
-              <div class="mt-0.5 truncate font-mono text-xs text-gray-400" :title="`${row.method} ${row.path}`">
+              <div class="mt-0.5 truncate font-mono text-xs text-ink-muted" :title="`${row.method} ${row.path}`">
                 {{ row.method }} {{ row.path }}
               </div>
             </div>
           </template>
 
           <template #cell-status_code="{ row }">
-            <span :class="statusBadgeClass(row.status_code)">
-              <span class="h-1.5 w-1.5 rounded-full" :class="statusDotClass(row.status_code)"></span>
-              {{ row.status_code }}
-            </span>
+            <StatusBadge :status="String(row.status_code)" :tone="statusTone(row.status_code)" :label="String(row.status_code)" />
           </template>
 
           <template #cell-latency_ms="{ value }">
-            <span class="whitespace-nowrap text-gray-500 dark:text-gray-400">{{ value }} ms</span>
+            <span class="whitespace-nowrap text-ink-muted">{{ value }} ms</span>
           </template>
 
           <template #cell-client_ip="{ value }">
-            <span class="whitespace-nowrap font-mono text-gray-600 dark:text-gray-300">{{ value || '—' }}</span>
+            <span class="whitespace-nowrap font-mono text-ink-muted">{{ value || '—' }}</span>
           </template>
 
           <template #cell-actions="{ row }">
             <button
               type="button"
-              class="inline-flex items-center gap-1 font-medium text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
+              class="btn btn-ghost btn-md"
               @click="openDetail(row.id)"
             >
               <Icon name="eye" size="sm" />
@@ -138,10 +75,8 @@
           </template>
 
           <template #empty>
-            <div class="flex flex-col items-center py-8">
-              <Icon name="shield" size="xl" class="mb-4 h-12 w-12 text-gray-300 dark:text-dark-600" />
-              <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ t('admin.audit.empty') }}</p>
-            </div>
+            <EmptyState v-if="!list.error.value" icon="shield" :title="t('admin.audit.empty')" />
+            <p v-else role="alert">{{ t('admin.audit.loadFailed') }}</p>
           </template>
         </DataTable>
       </template>
@@ -162,32 +97,29 @@
     >
       <div v-if="detailLoading" class="flex items-center justify-center py-16">
         <div class="flex flex-col items-center gap-3">
-          <div role="status" :aria-label="t('common.loading')" class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
-          <div class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ t('common.loading') }}</div>
+          <LoadingSpinner />
+          <div class="text-sm font-medium text-ink-muted">{{ t('common.loading') }}</div>
         </div>
       </div>
 
       <div v-else-if="detail" class="space-y-5 py-2">
         <!-- Hero: action + result at a glance -->
-        <div class="rounded-2xl border border-gray-200 bg-gray-50/60 p-5 dark:border-dark-700 dark:bg-dark-900/60">
+        <div class="rounded-2xl p-5 bg-surface-2">
           <div class="flex flex-wrap items-center gap-3">
-            <span :class="statusBadgeClass(detail.status_code)">
-              <span class="h-1.5 w-1.5 rounded-full" :class="statusDotClass(detail.status_code)"></span>
-              {{ detail.status_code }} {{ statusText(detail.status_code) }}
-            </span>
-            <span class="break-all font-mono text-base font-semibold text-gray-900 dark:text-white">
+            <StatusBadge :status="String(detail.status_code)" :tone="statusTone(detail.status_code)" :label="`${detail.status_code} ${statusText(detail.status_code)}`" />
+            <span class="break-all font-mono text-base font-semibold text-ink">
               {{ detail.action }}
             </span>
           </div>
 
-          <div class="mt-3 flex items-center gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-gray-200 dark:bg-dark-800 dark:ring-dark-600">
-            <span class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-2xs font-bold text-gray-700 dark:bg-dark-700 dark:text-gray-200">
+          <div class="mt-3 flex items-center gap-2 rounded-[18px] bg-surface-3 px-3 py-2">
+            <span class="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs font-bold text-ink">
               {{ detail.method }}
             </span>
-            <span class="break-all font-mono text-xs text-gray-600 dark:text-gray-300">{{ detail.path }}</span>
+            <span class="break-all font-mono text-xs text-ink-muted">{{ detail.path }}</span>
           </div>
 
-          <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-500 dark:text-gray-400">
+          <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-ink-muted">
             <span class="inline-flex items-center gap-1.5">
               <Icon name="clock" size="xs" />
               {{ formatTime(detail.created_at) }}
@@ -202,33 +134,33 @@
 
         <!-- Actor / auth / source -->
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
-            <div class="text-xs font-bold uppercase tracking-wider text-gray-400">
+          <div class="rounded-[22px] bg-surface-2 p-4">
+            <div class="text-xs font-bold uppercase tracking-wider text-ink-muted">
               {{ t('admin.audit.columns.actor') }}
             </div>
-            <div class="mt-1 break-all text-sm font-medium text-gray-900 dark:text-white">
+            <div class="mt-1 break-all text-sm font-medium text-ink">
               {{ detail.actor_email || '—' }}
             </div>
-            <div class="mt-0.5 text-xs text-gray-400">{{ detail.actor_role }}</div>
+            <div class="mt-0.5 text-xs text-ink-muted">{{ detail.actor_role }}</div>
           </div>
 
-          <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
-            <div class="text-xs font-bold uppercase tracking-wider text-gray-400">
+          <div class="rounded-[22px] bg-surface-2 p-4">
+            <div class="text-xs font-bold uppercase tracking-wider text-ink-muted">
               {{ t('admin.audit.filters.authMethod') }}
             </div>
-            <div class="mt-1 text-sm font-medium text-gray-900 dark:text-white">
+            <div class="mt-1 text-sm font-medium text-ink">
               {{ authMethodLabel(detail.auth_method) || '—' }}
             </div>
-            <div v-if="detail.credential_masked" class="mt-0.5 break-all font-mono text-xs text-gray-400">
+            <div v-if="detail.credential_masked" class="mt-0.5 break-all font-mono text-xs text-ink-muted">
               {{ detail.credential_masked }}
             </div>
           </div>
 
-          <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
-            <div class="text-xs font-bold uppercase tracking-wider text-gray-400">
+          <div class="rounded-[22px] bg-surface-2 p-4">
+            <div class="text-xs font-bold uppercase tracking-wider text-ink-muted">
               {{ t('admin.audit.columns.clientIp') }}
             </div>
-            <div class="mt-1 break-all font-mono text-sm font-medium text-gray-900 dark:text-white">
+            <div class="mt-1 break-all font-mono text-sm font-medium text-ink">
               {{ detail.client_ip || '—' }}
             </div>
           </div>
@@ -236,28 +168,28 @@
 
         <!-- User-Agent -->
         <section>
-          <AppHeading variant="minor" as="h4" class="mb-1.5 text-gray-400">
+          <AppHeading variant="minor" as="h4" class="mb-1.5 text-ink-muted">
             {{ t('admin.audit.detail.userAgent') }}
           </AppHeading>
-          <div class="break-all rounded-xl bg-gray-50 p-3 font-mono text-xs leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-gray-400">
+          <div class="break-all rounded-[22px] bg-surface-2 p-3 font-mono text-xs leading-relaxed text-ink-muted">
             {{ detail.user_agent || '—' }}
           </div>
         </section>
 
         <!-- Request body (redacted) -->
         <section v-if="detail.request_body">
-          <AppHeading variant="minor" as="h4" class="mb-1.5 text-gray-400">
+          <AppHeading variant="minor" as="h4" class="mb-1.5 text-ink-muted">
             {{ t('admin.audit.detail.requestBody') }}
           </AppHeading>
-          <pre class="max-h-72 overflow-auto rounded-xl bg-gray-50 p-4 font-mono text-xs leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-gray-400">{{ prettyBody(detail.request_body) }}</pre>
+          <pre class="max-h-72 overflow-auto rounded-[22px] bg-surface-2 p-4 font-mono text-xs leading-relaxed text-ink-muted">{{ prettyBody(detail.request_body) }}</pre>
         </section>
 
         <!-- Extra -->
         <section v-if="detail.extra && Object.keys(detail.extra).length">
-          <AppHeading variant="minor" as="h4" class="mb-1.5 text-gray-400">
+          <AppHeading variant="minor" as="h4" class="mb-1.5 text-ink-muted">
             {{ t('admin.audit.detail.extra') }}
           </AppHeading>
-          <pre class="max-h-48 overflow-auto rounded-xl bg-gray-50 p-4 font-mono text-xs leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-gray-400">{{ JSON.stringify(detail.extra, null, 2) }}</pre>
+          <pre class="max-h-48 overflow-auto rounded-[22px] bg-surface-2 p-4 font-mono text-xs leading-relaxed text-ink-muted">{{ JSON.stringify(detail.extra, null, 2) }}</pre>
         </section>
       </div>
     </BaseDialog>
@@ -315,8 +247,8 @@
       @close="cancelClearTotp"
     >
       <div class="py-2">
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.audit.clearConfirm.totpHint') }}</p>
-        <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.verificationCode') }}</span><input
+        <p class="text-sm text-ink-muted">{{ t('admin.audit.clearConfirm.totpHint') }}</p>
+        <label class="block min-w-0"><span class="mb-1 block text-xs text-ink-muted">{{ t('consoleFields.verificationCode') }}</span><input
           v-model.trim="clearTotpCode"
           type="text"
           inputmode="numeric"
@@ -345,6 +277,8 @@
 </template>
 
 <script setup lang="ts">
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
 
 import MoreActions from '@/components/common/MoreActions.vue'
@@ -362,6 +296,9 @@ import DataTable from '@/components/common/DataTable.vue'
 import type { Column } from '@/components/common/types'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
+import FilterBar from '@/components/common/FilterBar.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useConfirmedAction } from '@/composables/useConfirmation'
@@ -407,7 +344,7 @@ const TIME_RANGE_MINUTES: Record<string, number> = {
 }
 
 const timeRangeOptions = computed(() => [
-  { value: '', label: t('admin.audit.filters.all') },
+  { value: '', label: t('admin.audit.filters.allTime') },
   { value: '30m', label: t('admin.ops.timeRange.30m') },
   { value: '1h', label: t('admin.ops.timeRange.1h') },
   { value: '6h', label: t('admin.ops.timeRange.6h') },
@@ -466,6 +403,8 @@ function handleCustomTimeRangeCancel() {
   showCustomTimeRangeDialog.value = false
 }
 
+const moreActive = computed(() => [filters.actor_email, filters.action, filters.client_ip, filters.method, filters.auth_method].filter(Boolean).length)
+
 const columns = computed<Column[]>(() => [
   { key: 'created_at', label: t('admin.audit.columns.time') },
   { key: 'actor', label: t('admin.audit.columns.actor') },
@@ -493,7 +432,7 @@ const authMethodOptions = computed(() => [
 ])
 
 const resultOptions = computed(() => [
-  { value: '', label: t('admin.audit.filters.all') },
+  { value: '', label: t('admin.audit.filters.allResults') },
   { value: 'true', label: t('admin.audit.filters.resultSuccess') },
   { value: 'false', label: t('admin.audit.filters.resultFailure') }
 ])
@@ -566,17 +505,21 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<AuditLog | null>(null)
 
+let detailRequest = 0
 async function openDetail(id: number) {
+  const request = ++detailRequest
   detailVisible.value = true
   detailLoading.value = true
   detail.value = null
   try {
-    detail.value = await adminAPI.audit.get(id)
+    const record = await adminAPI.audit.get(id)
+    if (request === detailRequest && detailVisible.value) detail.value = record
   } catch (err: any) {
+    if (request !== detailRequest || !detailVisible.value) return
     appStore.showError(err?.message || t('admin.audit.loadFailed'))
     detailVisible.value = false
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -655,18 +598,7 @@ function statusText(status: number): string {
   return status < 400 ? t('admin.audit.filters.resultSuccess') : t('admin.audit.filters.resultFailure')
 }
 
-function statusBadgeClass(status: number): string {
-  const base = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold '
-  if (status >= 500) return base + 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
-  if (status >= 400) return base + 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-  return base + 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
-}
-
-function statusDotClass(status: number): string {
-  if (status >= 500) return 'bg-red-500'
-  if (status >= 400) return 'bg-amber-500'
-  return 'bg-green-500'
-}
+const statusTone = (status: number) => status >= 500 ? 'danger' : status >= 400 ? 'warning' : 'success'
 
 onMounted(fetchLogs)
 const clearConfirmationAction = useConfirmedAction(() => ({ active: clearConfirmVisible.value }))

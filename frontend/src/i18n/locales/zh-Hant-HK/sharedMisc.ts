@@ -83,12 +83,11 @@ export default {
 
   // Custom Page (iframe embed)
   customPage: {
+    loadFailed: '未能開啟這個頁面',
     title: '自定義頁面',
     openInNewTab: '新窗口打開',
     notFoundTitle: '頁面不存在',
-    notFoundDesc: '該自定義頁面不存在或已被刪除。',
-    notConfiguredTitle: '頁面連結未配置',
-    notConfiguredDesc: '該自定義頁面的 URL 未正確配置。',
+    notConfiguredTitle: '尚未設定連結',
     tableOfContents: '目錄',
     copyCode: '複製',
     copiedCode: '已複製',

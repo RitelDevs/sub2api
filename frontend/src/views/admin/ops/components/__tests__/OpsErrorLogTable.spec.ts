@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { formatDateTime } from '../../utils/opsFormatters'
 import OpsErrorLogTable from '../OpsErrorLogTable.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import zhLocale from '@/i18n/locales/zh'
@@ -126,7 +127,7 @@ describe('OpsErrorLogTable column order', () => {
     expect(wrapper.text()).toContain('acct-A')
     await wrapper.setProps({ primaryColumnKeys: ['api_key'] })
     expect(wrapper.findAll('thead th[data-column-key]').map(header => header.attributes('data-column-key'))).toEqual(['api_key'])
-    expect(wrapper.text()).toContain('06-05')
+    expect(wrapper.text()).toContain(formatDateTime('2026-06-05T23:59:50Z'))
     wrapper.unmount()
   })
 

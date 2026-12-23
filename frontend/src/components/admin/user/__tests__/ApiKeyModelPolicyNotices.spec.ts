@@ -1,4 +1,4 @@
-import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import KeysView from '@/views/user/KeysView.vue'
@@ -23,12 +23,17 @@ vi.mock('@/api', () => ({
 vi.mock('@/api/admin', () => ({ adminAPI: {
   users: { getUserApiKeys: listKeys }, groups: { getAll: vi.fn().mockResolvedValue([]) },
 } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn() }) }))
+vi.mock('vue-router', async original => ({
+  ...await original<typeof import('vue-router')>(),
+  useRoute: () => ({ path: '/keys', query: { view: 'table' } }),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+}))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn(), fetchPublicSettings: vi.fn().mockResolvedValue({}) }) }))
 vi.mock('@/stores/onboarding', () => ({ useOnboardingStore: () => ({ isCurrentStep: () => false }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }),
 }))
 
 const admin = { id: 41, role: 'admin', email: 'admin@example.test' } as User
@@ -45,9 +50,11 @@ const noticeC = 'notice-regression-future-feature-c'
 const badge = '[data-testid="new-feature-badge"]'
 
 const stubs = {
+  RouterLink: RouterLinkStub,
   AppLayout: { template: '<div><slot /></div>' },
   TablePageLayout: { template: '<div><slot name="table" /></div>' },
-  DataTable: { props: ['data'], template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></div>' },
+  UserKeyRiskNotices: true,
+  KeyWorkspaceTable: { props: ['data'], template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></div>' },
   BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
   ApiKeyModelPolicyDialog: true, ConfirmDialog: true, EmptyState: true, Select: true,
   Pagination: true, Icon: true, UseKeyModal: true, BulkEditKeysModal: true,
@@ -62,10 +69,36 @@ async function mountEntries(pinia: Pinia, realPolicyDialog = false) {
   })
   await modal.setProps({ show: true })
   await flushPromises()
+  await openKeyEditor(view)
+  return { view, modal }
+}
+
+async function openKeyEditor(view: VueWrapper) {
   const edit = view.findAll('button').find(button => button.text() === 'common.edit')
   expect(edit, 'the real KeysView edit action must be present').toBeDefined()
   await edit!.trigger('click')
-  return { view, modal }
+  expect(view.find('#key-form').exists()).toBe(true)
+}
+
+// Read the new session's actual entries. A wrapper retained from before logout can
+// still expose the dismissed badge on a detached dialog.
+async function loginAgain(auth: ReturnType<typeof useAuthStore>, view: VueWrapper) {
+  await auth.logout()
+  await flushPromises()
+  expect(view.find('#key-form').exists()).toBe(false)
+  expect(view.findComponent({ name: 'ApiKeyModelPolicyDialog' }).exists()).toBe(false)
+  await auth.login({ email: admin.email, password: 'fixture-password' })
+  await flushPromises()
+  expect(auth.user?.id).toBe(admin.id)
+  expect(view.find('#key-form').exists()).toBe(false)
+  await openKeyEditor(view)
+}
+
+async function openPolicyDialog(view: VueWrapper) {
+  await view.get('[data-test="edit-key-model-policy"]').trigger('click')
+  const dialog = view.getComponent({ name: 'ApiKeyModelPolicyDialog' })
+  expect(dialog.props('show')).toBe(true)
+  return dialog
 }
 
 function noticeAt(wrapper: VueWrapper, noticeId: string) {
@@ -142,10 +175,7 @@ describe('API key model policy announcement at both real administrator entries',
     for (const wrapper of Object.values(refreshed)) expect(modelNotice(wrapper).find(badge).exists()).toBe(false)
 
     // Exercise the real logout/login store methods with offline auth API fixtures.
-    await refreshedAuth.logout()
-    await refreshedAuth.login({ email: admin.email, password: 'fixture-password' })
-    await flushPromises()
-    expect(refreshedAuth.user?.id).toBe(admin.id)
+    await loginAgain(refreshedAuth, refreshed.view)
     for (const wrapper of Object.values(refreshed)) expect(modelNotice(wrapper).find(badge).exists()).toBe(false)
     const futureBadge = mount(NewFeatureBadge, {
       props: { noticeId: noticeC, userId: admin.id }, global: { plugins: [refreshedPinia] },
@@ -178,16 +208,13 @@ describe('API key long-context announcement', () => {
     notices.dismiss(admin.id, NEW_FEATURE_NOTICES.apiKeyModelPolicy)
 
     const entries = await mountEntries(pinia, true)
-    await entries.view.get('[data-test="edit-key-model-policy"]').trigger('click')
-    const dialog = entries.view.getComponent({ name: 'ApiKeyModelPolicyDialog' })
+    const dialog = await openPolicyDialog(entries.view)
     const placements = { ...entries, dialog }
     for (const wrapper of Object.values(entries)) expect(modelNotice(wrapper).find(badge).exists()).toBe(false)
     for (const wrapper of Object.values(placements)) {
       expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(true)
       expect(noticeAt(wrapper, longContextNotice).props('userId')).toBe(admin.id)
     }
-    expect(noticeAt(entries.view, longContextNotice).props('compact')).toBe(true)
-    expect(noticeAt(dialog, longContextNotice).props('compact')).toBe(false)
     expect(dialog.get('[data-test="allow-long-context"]').attributes('aria-checked')).toBe('true')
 
     await noticeAt(placements[placement], longContextNotice).get(badge).trigger('click')
@@ -207,14 +234,13 @@ describe('API key long-context announcement', () => {
     refreshedAuth.checkAuth()
     await flushPromises()
     const refreshed = await mountEntries(refreshedPinia, true)
-    await refreshed.view.get('[data-test="edit-key-model-policy"]').trigger('click')
-    const refreshedDialog = refreshed.view.getComponent({ name: 'ApiKeyModelPolicyDialog' })
+    const refreshedDialog = await openPolicyDialog(refreshed.view)
     for (const wrapper of [...Object.values(refreshed), refreshedDialog]) expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(false)
 
-    await refreshedAuth.logout()
-    await refreshedAuth.login({ email: admin.email, password: 'fixture-password' })
-    await flushPromises()
-    for (const wrapper of [...Object.values(refreshed), refreshedDialog]) expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(false)
+    await loginAgain(refreshedAuth, refreshed.view)
+    const reopenedDialog = await openPolicyDialog(refreshed.view)
+    expect(reopenedDialog.element).not.toBe(refreshedDialog.element)
+    for (const wrapper of [...Object.values(refreshed), reopenedDialog]) expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(false)
     expect(useNewFeatureNoticeStore(refreshedPinia).isDismissed(admin.id, NEW_FEATURE_NOTICES.apiKeyModelPolicy)).toBe(true)
     const future = mount(NewFeatureBadge, { props: { noticeId: noticeC, userId: admin.id }, global: { plugins: [refreshedPinia] } })
     expect(future.find(badge).exists()).toBe(true)
@@ -253,8 +279,7 @@ describe.each([
     notices.dismiss(admin.id, NEW_FEATURE_NOTICES.apiKeyLongContext)
 
     const entries = await mountEntries(pinia, true)
-    await entries.view.get('[data-test="edit-key-model-policy"]').trigger('click')
-    const dialog = entries.view.getComponent({ name: 'ApiKeyModelPolicyDialog' })
+    const dialog = await openPolicyDialog(entries.view)
     const placements = { ...entries, dialog }
     for (const wrapper of Object.values(entries)) {
       expect(modelNotice(wrapper).find(badge).exists()).toBe(false)
@@ -264,8 +289,6 @@ describe.each([
       expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(true)
       expect(noticeAt(wrapper, longContextNotice).props('userId')).toBe(admin.id)
     }
-    expect(noticeAt(entries.view, longContextNotice).props('compact')).toBe(true)
-    expect(noticeAt(dialog, longContextNotice).props('compact')).toBe(false)
     expect(dialog.get('[data-test="allow-long-context"]').attributes('aria-checked')).toBe('true')
 
     await noticeAt(placements[placement], longContextNotice).get(badge).trigger('click')
@@ -285,14 +308,13 @@ describe.each([
     refreshedAuth.checkAuth()
     await flushPromises()
     const refreshed = await mountEntries(refreshedPinia, true)
-    await refreshed.view.get('[data-test="edit-key-model-policy"]').trigger('click')
-    const refreshedDialog = refreshed.view.getComponent({ name: 'ApiKeyModelPolicyDialog' })
+    const refreshedDialog = await openPolicyDialog(refreshed.view)
     for (const wrapper of [...Object.values(refreshed), refreshedDialog]) expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(false)
 
-    await refreshedAuth.logout()
-    await refreshedAuth.login({ email: admin.email, password: 'fixture-password' })
-    await flushPromises()
-    for (const wrapper of [...Object.values(refreshed), refreshedDialog]) expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(false)
+    await loginAgain(refreshedAuth, refreshed.view)
+    const reopenedDialog = await openPolicyDialog(refreshed.view)
+    expect(reopenedDialog.element).not.toBe(refreshedDialog.element)
+    for (const wrapper of [...Object.values(refreshed), reopenedDialog]) expect(noticeAt(wrapper, longContextNotice).find(badge).exists()).toBe(false)
     expect(useNewFeatureNoticeStore(refreshedPinia).isDismissed(admin.id, NEW_FEATURE_NOTICES.apiKeyModelPolicy)).toBe(true)
     const future = mount(NewFeatureBadge, { props: { noticeId: noticeC, userId: admin.id }, global: { plugins: [refreshedPinia] } })
     expect(future.find(badge).exists()).toBe(true)

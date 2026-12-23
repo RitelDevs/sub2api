@@ -80,6 +80,19 @@ beforeEach(() => {
 })
 
 describe('UserPlatformQuotaModal', () => {
+  it('does not let a failed read overwrite existing limits with empty values', async () => {
+    apiMocks.getPlatformQuotas.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountAndOpen()
+    const save = wrapper.findAll('button').find(b => b.text() === 'admin.users.platformQuota.save')!
+    expect(save.attributes('disabled')).toBeDefined()
+    await save.trigger('click')
+    expect(apiMocks.updatePlatformQuotas).not.toHaveBeenCalled()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(apiMocks.getPlatformQuotas).toHaveBeenCalledTimes(2)
+    expect(save.attributes('disabled')).toBeUndefined()
+  })
+
   it('does not apply a completed reset to a replacement user', async () => {
     let finish!: (value: { platform_quotas: unknown[] }) => void
     apiMocks.resetPlatformQuotaWindow.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))

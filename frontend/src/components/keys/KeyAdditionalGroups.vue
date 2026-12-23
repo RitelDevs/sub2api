@@ -1,58 +1,34 @@
 <template>
-  <fieldset class="mt-3 min-w-0 space-y-3" data-testid="key-additional-groups">
-    <legend class="input-label">{{ t('keys.additionalGroups') }}</legend>
-    <p class="input-hint">{{ t('keys.multiGroupHint') }}</p>
-    <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-      <label class="min-w-0 text-xs text-gray-500 dark:text-gray-400">
-        {{ t('keys.groupPlatformFilter') }}
-        <select v-model="platform" class="input mt-1 w-full min-w-0" data-testid="group-platform-filter">
+  <details class="extra-groups" data-testid="key-additional-groups" :open="openAtFirst">
+    <summary>
+      <strong>{{ t('keys.additionalGroups') }}</strong>
+      <span aria-live="polite">{{ t('keys.groupSelectionSummary', { selected: selectedIDs.size, max: maxGroups }) }}</span>
+    </summary>
+    <div class="extra-groups-body">
+      <p class="text-ink-muted">{{ t('keys.multiGroupHint') }}</p>
+      <div class="flex flex-wrap gap-2" data-field-role="filter">
+        <select v-model="platform" class="input min-w-0 flex-1 basis-32" :aria-label="t('keys.groupPlatformFilter')" data-testid="group-platform-filter">
           <option value="">{{ t('keys.allGroupPlatforms') }}</option>
           <option v-for="item in platforms" :key="item" :value="item">{{ platformLabel(item) }}</option>
         </select>
-      </label>
-      <label class="min-w-0 text-xs text-gray-500 dark:text-gray-400">
-        {{ t('keys.groupRateSort') }}
-        <select v-model="sortOrder" class="input mt-1 w-full min-w-0" data-testid="group-rate-sort">
+        <select v-model="sortOrder" class="input min-w-0 flex-1 basis-32" :aria-label="t('keys.groupRateSort')" data-testid="group-rate-sort">
           <option value="default">{{ t('keys.groupDefaultOrder') }}</option>
           <option value="asc">{{ t('keys.groupRateAscending') }}</option>
           <option value="desc">{{ t('keys.groupRateDescending') }}</option>
         </select>
-      </label>
+      </div>
+      <div v-if="visibleGroups.length" class="choice-list" role="group" :aria-label="t('keys.additionalGroups')">
+        <label v-for="group in visibleGroups" :key="group.id" :class="{ 'is-disabled': isDisabled(group.id) }">
+          <input type="checkbox" :value="group.id" :checked="modelValue.includes(group.id)" :disabled="isDisabled(group.id)"
+            @change="toggleGroup(group.id, ($event.target as HTMLInputElement).checked)" />
+          <GroupBadge :name="group.name" :platform="group.platform" :subscription-type="group.subscription_type" :rate-multiplier="group.rate_multiplier"
+            :user-rate-multiplier="userRates[group.id]" :truncate="false" always-show-rate
+            class="min-w-0 max-w-full [&>span:last-child]:shrink-0 [&>span:last-child]:whitespace-nowrap" />
+        </label>
+      </div>
+      <p v-else class="py-3 text-center text-ink-muted">{{ t('keys.noGroupFound') }}</p>
     </div>
-    <p class="text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
-      {{ t('keys.groupSelectionSummary', { visible: visibleGroups.length, selected: selectedIDs.size, max: maxGroups }) }}
-    </p>
-    <div class="max-h-60 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-2 dark:border-dark-600">
-      <label
-        v-for="group in visibleGroups"
-        :key="group.id"
-        class="flex min-w-0 cursor-pointer items-start gap-2 rounded-md p-2 text-sm hover:bg-gray-50 dark:hover:bg-dark-800"
-        :class="isDisabled(group.id) && 'cursor-not-allowed opacity-50'"
-      >
-        <input
-          type="checkbox"
-          :value="group.id"
-          :checked="modelValue.includes(group.id)"
-          :disabled="isDisabled(group.id)"
-          class="mt-1 h-4 w-4 shrink-0 rounded border-gray-300 text-primary-500 focus:ring-primary-500 dark:border-dark-500"
-          @change="toggleGroup(group.id, ($event.target as HTMLInputElement).checked)"
-        />
-        <GroupBadge
-          :name="group.name"
-          :platform="group.platform"
-          :subscription-type="group.subscription_type"
-          :rate-multiplier="group.rate_multiplier"
-          :user-rate-multiplier="userRates[group.id]"
-          :truncate="false"
-          always-show-rate
-          class="min-w-0 max-w-full [&>span:last-child]:shrink-0 [&>span:last-child]:whitespace-nowrap"
-        />
-      </label>
-      <p v-if="visibleGroups.length === 0" class="px-2 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
-        {{ t('keys.noGroupFound') }}
-      </p>
-    </div>
-  </fieldset>
+  </details>
 </template>
 
 <script setup lang="ts">
@@ -71,6 +47,8 @@ const props = withDefaults(defineProps<{
 }>(), { maxGroups: 20 })
 const emit = defineEmits<{ 'update:modelValue': [value: number[]] }>()
 const { t } = useI18n()
+// 已经选了其他分组时直接展开。
+const openAtFirst = props.modelValue.some(id => id !== props.primaryGroupId)
 const platform = ref<GroupPlatform | ''>('')
 const sortOrder = ref<'default' | 'asc' | 'desc'>('default')
 const availableGroups = computed(() => props.groups.filter(group => group.id !== props.primaryGroupId))
@@ -98,3 +76,13 @@ const toggleGroup = (id: number, checked: boolean) => {
   emit('update:modelValue', checked ? [...props.modelValue, id] : props.modelValue.filter(value => value !== id))
 }
 </script>
+
+<style scoped>
+.extra-groups { margin-top: 10px; border-radius: 22px; background: var(--ritel-surface-2); }
+summary { min-height: 56px; flex-wrap: wrap; gap: 0 12px; padding-block: 8px; padding-inline-start: 20px; border-radius: inherit; }
+summary strong { flex: 1; font-weight: 600; }
+summary span { color: var(--ritel-muted); font-size: .9375rem; }
+.extra-groups-body { display: grid; gap: 12px; padding: 0 20px 18px; font-size: .9375rem; }
+.extra-groups-body .input { background-color: var(--ritel-surface-3); }
+.choice-list .is-disabled { opacity: .65; }
+</style>

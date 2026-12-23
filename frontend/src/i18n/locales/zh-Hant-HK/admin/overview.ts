@@ -993,6 +993,7 @@ export default {
       optionalDescription: '可選描述',
       platformHint: '選擇此分組關聯的平台',
       platformNotEditable: '建立後不可更改平台',
+      noMatch: '沒有符合條件的群組',
       noGroupsYet: '暫無分組',
       createFirstGroup: '建立您的第一個分組來組織 API 密鑰。',
       creating: '建立中...',

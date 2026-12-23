@@ -82,7 +82,7 @@
         </div>
 
         <details v-for="group in fieldGroups" :key="group.id" :open="group.id === 'provider'" class="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-700">
-          <summary class="cursor-pointer text-sm font-medium text-gray-900 dark:text-white">{{ t(group.labelKey) }}</summary>
+          <summary class="text-sm font-medium text-gray-900 dark:text-white">{{ t(group.labelKey) }}</summary>
           <div class="grid gap-4 pt-3 sm:grid-cols-2">
             <label v-for="field in group.fields" :key="field.key" class="space-y-1 text-sm text-gray-700 dark:text-gray-300" :class="field.multiline ? 'sm:col-span-2' : ''">
               <span>{{ t(field.labelKey) }} <code class="text-xs text-gray-400">{{ field.key }}</code></span>

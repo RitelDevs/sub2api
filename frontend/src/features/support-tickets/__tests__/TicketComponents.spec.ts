@@ -79,7 +79,8 @@ describe('ticket reply box', () => {
 
     await wrapper.get('textarea').setValue('字'.repeat(5001))
     expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":5001')
-    expect(wrapper.get('[data-testid="ticket-reply-counter"]').classes()).toContain('text-red-600')
+    expect(wrapper.get('[data-testid="ticket-reply-counter"]').classes()).toContain('text-[var(--ritel-danger)]')
+    expect(wrapper.get('[data-testid="ticket-reply-body"]').attributes('aria-invalid')).toBe('true')
     expect(send.attributes('disabled')).toBeDefined()
 
     await wrapper.setProps({ modelValue: 'ok', sending: true })

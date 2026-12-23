@@ -64,10 +64,6 @@ vi.mock('vue-i18n', async (importOriginal) => {
         if (key === 'profile.authBindings.codeSentTo') return `Code sent to ${params?.email || ''}`.trim()
         if (key === 'profile.authBindings.bindSuccess') return 'Bind success'
         if (key === 'profile.authBindings.replaceSuccess') return 'Primary email updated'
-        if (key === 'profile.authBindings.notes.emailManagedFromProfile')
-          return 'Primary email is managed in the profile form'
-        if (key === 'profile.authBindings.notes.canUnbind')
-          return 'You can unbind this sign-in method'
         if (key === 'profile.authBindings.notes.bindAnotherBeforeUnbind')
           return 'Bind another sign-in method before unbinding'
         return key
@@ -413,7 +409,7 @@ describe('ProfileIdentityBindingsSection', () => {
     expect(wrapper.get('[data-testid="profile-binding-email-status"]').text()).toBe('Not bound')
   })
 
-  it('shows the bound email only once and localizes the email management note', () => {
+  it('shows the bound email only once without a redundant management note', () => {
     const wrapper = mount(ProfileIdentityBindingsSection, {
       global: {
         plugins: [pinia],
@@ -440,7 +436,7 @@ describe('ProfileIdentityBindingsSection', () => {
 
     expect(wrapper.text().match(/alice@example\.com/g)).toHaveLength(1)
     expect(wrapper.text()).not.toContain('a***e@example.com')
-    expect(wrapper.text()).toContain('Primary email is managed in the profile form')
+    expect(wrapper.text()).not.toContain('managed')
   })
 
   it('keeps the email form available for replacing a bound primary email', async () => {
@@ -484,8 +480,7 @@ describe('ProfileIdentityBindingsSection', () => {
       'Replace primary email'
     )
     expect(
-      (wrapper.get('[data-testid="profile-binding-email-password-input"]').element as HTMLInputElement)
-        .placeholder
+      wrapper.get(`label[for="${wrapper.get('[data-testid="profile-binding-email-password-input"]').attributes('id')}"]`).text()
     ).toBe('Current password')
 
     await wrapper.get('[data-testid="profile-binding-email-input"]').setValue('new@example.com')
@@ -750,9 +745,9 @@ describe('ProfileIdentityBindingsSection', () => {
             linuxdo: {
               bound: true,
               display_name: 'linuxdo-handle',
-              note_key: 'profile.authBindings.notes.canUnbind',
-              note: 'You can unbind this sign-in method.',
-              can_unbind: true,
+              note_key: 'profile.authBindings.notes.bindAnotherBeforeUnbind',
+              note: 'Bind another sign-in method before unbinding.',
+              can_unbind: false,
             } as any,
           },
         }),
@@ -762,8 +757,8 @@ describe('ProfileIdentityBindingsSection', () => {
       },
     })
 
-    expect(wrapper.text()).toContain('You can unbind this sign-in method')
-    expect(wrapper.text()).not.toContain('You can unbind this sign-in method.')
+    expect(wrapper.text()).toContain('Bind another sign-in method before unbinding')
+    expect(wrapper.text()).not.toContain('Bind another sign-in method before unbinding.')
   })
 
   it('hides bind actions when provider details say bindable but the provider is disabled', () => {

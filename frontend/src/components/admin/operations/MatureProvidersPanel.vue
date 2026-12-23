@@ -28,7 +28,7 @@
         <p v-if="lowBalance(p)" class="rounded-lg bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950">{{ t('matureProviders.lowBalance') }}</p>
         <p v-if="p.last_error" class="text-sm text-red-600">{{ p.last_error }}</p>
         <p v-if="p.notes" class="break-words text-sm text-gray-500">{{ p.notes }}</p>
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500"><span>{{ p.site_type }}</span><span>{{ t('matureProviders.cost') }}: {{ p.cost_multiplier ?? t('matureProviders.unknown') }}</span><span>{{ t('matureProviders.observed') }}: {{ p.observed_at ? new Date(p.observed_at).toLocaleString() : t('matureProviders.never') }}</span></div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500"><span>{{ p.site_type }}</span><span>{{ t('matureProviders.cost') }}: {{ p.cost_multiplier ?? t('matureProviders.unknown') }}</span><span>{{ t('matureProviders.observed') }}: {{ p.observed_at ? formatTimestamp(p.observed_at) : t('matureProviders.never') }}</span></div>
         <div class="flex flex-wrap gap-2 border-t border-gray-100 pt-3 dark:border-dark-700">
           <button class="btn btn-secondary btn-sm" :disabled="busy !== null || !p.has_credential" @click="refresh(p)">{{ t('matureProviders.refresh') }}</button>
           <button class="btn btn-secondary btn-sm" :data-testid="`provider-${p.id}-edit`" @click="edit(p)">{{ t('matureProviders.edit') }}</button>
@@ -38,9 +38,8 @@
       </article>
     </div>
     <div class="flex items-center justify-between gap-3 text-sm"><span>{{ t('matureProviders.total') }}: {{ total }} · {{ t('matureProviders.page') }} {{ page }}</span><div class="flex gap-2"><button class="btn btn-secondary" :disabled="loading || page <= 1" @click="changePage(-1)">{{ t('matureProviders.previous') }}</button><button class="btn btn-secondary" :disabled="loading || page * pageSize >= total" @click="changePage(1)">{{ t('matureProviders.next') }}</button></div></div>
-    <div v-if="formOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @keydown.esc="close">
-      <section role="dialog" aria-modal="true" :aria-label="t(editID == null ? 'matureProviders.add' : 'matureProviders.edit')" class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl dark:bg-dark-900">
-        <div class="mb-4 flex items-center justify-between"><h3 class="text-lg font-semibold">{{ t(editID == null ? 'matureProviders.add' : 'matureProviders.edit') }}</h3><button type="button" :disabled="saving" :aria-label="t('matureProviders.close')" class="btn btn-secondary" @click="close">×</button></div>
+    <BaseDialog :show="formOpen" :title="t(editID == null ? 'matureProviders.add' : 'matureProviders.edit')"
+      :show-close-button="!saving" :close-on-escape="!saving" width="wide" @close="close">
         <form data-testid="provider-save" class="space-y-4" @submit.prevent="save">
           <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
           <div class="grid gap-3 sm:grid-cols-2">
@@ -67,17 +66,20 @@
           <label class="block text-sm">{{ t('matureProviders.notes') }}<textarea v-model="draft.notes" maxlength="1000" rows="2" class="input mt-1 w-full" /></label>
           <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('matureProviders.cancel') }}</button><button class="btn btn-primary" :disabled="saving">{{ t('matureProviders.save') }}</button></div>
         </form>
-      </section>
-    </div>
-    <div v-if="deleting" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <section role="dialog" aria-modal="true" :aria-label="t('matureProviders.remove')" class="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 dark:bg-dark-900"><h3 class="font-semibold">{{ t('matureProviders.remove') }} · {{ deleting.name }}</h3><p class="text-sm">{{ t('matureProviders.deleteNote') }}</p><div class="flex justify-end gap-2"><button class="btn btn-secondary" :disabled="busy !== null" @click="deleting = null">{{ t('matureProviders.cancel') }}</button><button class="btn btn-primary" :disabled="busy !== null" @click="remove">{{ t('matureProviders.confirmDelete') }}</button></div></section>
-    </div>
+    </BaseDialog>
+    <ConfirmDialog :show="!!deleting" :busy="busy !== null" danger
+      :title="`${t('matureProviders.remove')} · ${deleting?.name ?? ''}`" :message="t('matureProviders.deleteNote')"
+      :cancel-text="t('matureProviders.cancel')" :confirm-text="t('matureProviders.confirmDelete')"
+      @cancel="deleting = null" @confirm="remove" />
   </section>
 </template>
 <script setup lang="ts">
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { listProviders, saveProvider, refreshProvider, deleteProvider, type MatureProvider, type ProviderInput } from '@/api/admin/matureProviders'

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { nextTick, reactive, ref } from 'vue'
 import { createPinia } from 'pinia'
-import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
 
 import type { ApiKey, ApiKeyConcurrencySnapshot, Group } from '@/types'
 import { keysAPI } from '@/api'
@@ -10,9 +9,6 @@ import KeysView from '../KeysView.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
-
-const connectNavigation = vi.hoisted(() => ({ query: {} as Record<string, string>, push: vi.fn() }))
-vi.mock('vue-router', async (original) => ({ ...await original<typeof import('vue-router')>(), useRoute: () => connectNavigation, useRouter: () => ({ push: connectNavigation.push }) }))
 
 enableAutoUnmount(afterEach)
 
@@ -53,7 +49,7 @@ const {
   copyToClipboard: vi.fn(),
   isCurrentStep: vi.fn(),
   nextStep: vi.fn(),
-  auth: { isAdmin: false, user: { id: 41 } },
+  auth: { isAdmin: false, isAuthenticated: true, isSessionPending: false, isSimpleMode: false, user: { id: 41 } },
 }))
 
 const messages: Record<string, string> = {
@@ -137,7 +133,7 @@ vi.mock('@/stores/app', () => ({
   }),
 }))
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => reactive(auth) }))
 
 vi.mock('@/stores/onboarding', () => ({
   useOnboardingStore: () => ({
@@ -197,7 +193,7 @@ const createApiKey = (): ApiKey => ({
 })
 
 const AppLayoutStub = {
-  template: '<div><slot /></div>',
+  template: '<div><header><slot name="actions" /></header><slot /></div>',
 }
 
 const TablePageLayoutStub = {
@@ -281,11 +277,10 @@ const IconStub = {
   template: '<span data-test="icon" :data-icon="name" />',
 }
 
-const mountView = async (renderConnection = false, realDatePicker = false, prism = false) => {
+const mountView = async (renderConnection = false, realDatePicker = false) => {
   const wrapper = mount(KeysView, {
     global: {
       plugins: [createPinia()],
-      provide: prism ? { [consoleAppearanceKey]: ref('prism') } : {},
       stubs: {
         RouterLink: RouterLinkStub,
         UserKeyRiskNotices: true,
@@ -367,9 +362,7 @@ describe('user KeysView column settings', () => {
   })
 
   beforeEach(() => {
-    connectNavigation.query = {}
-    connectNavigation.push.mockReset()
-    auth.isAdmin = false
+    Object.assign(auth, { isAdmin: false, isAuthenticated: true, isSessionPending: false, isSimpleMode: false, user: { id: 41 } })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     localStorage.clear()
@@ -407,10 +400,10 @@ describe('user KeysView column settings', () => {
     getUserGroupRates.mockResolvedValue({})
   })
 
-  it('opens the Spectrum key workspace by default with real management actions', async () => {
+  it('opens the key workspace by default with real management actions', async () => {
     routeState.query = {}
     const wrapper = await mountView()
-    expect(wrapper.get('.key-workbench').attributes('data-presentation')).toBe('prism')
+    expect(wrapper.find('.key-workbench').exists()).toBe(true)
     expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
     await wrapper.get('.kw-mode').trigger('click')
     expect(wrapper.find('[data-testid="key-today-usage"]').exists()).toBe(true)
@@ -440,11 +433,11 @@ describe('user KeysView column settings', () => {
     setKeys(active, inactive)
     const wrapper = await mountView()
 
-    expect(wrapper.get('.key-workbench').attributes('data-presentation')).toBe('prism')
+    expect(wrapper.find('.key-workbench').exists()).toBe(true)
     expect(wrapper.text()).not.toContain(active.key)
     expect(wrapper.get('button[aria-label="Connect app · Paused client"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('.kw-detail-actions button:last-child').trigger('click')
-    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '37', appearance: 'prism' } })
+    await wrapper.get('[data-testid="key-requests"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '37' } })
     await wrapper.get('button[aria-label="Connect app · Live client"]').trigger('click')
     const connection = wrapper.findComponent({ name: 'UseKeyModal' })
     expect(connection.props('show')).toBe(true)
@@ -477,6 +470,27 @@ describe('user KeysView column settings', () => {
     expect(wrapper.text()).toContain('apps.grants')
   })
 
+  it('drops editor access and selection when a refresh returns a managed key', async () => {
+    setKeys({ ...createApiKey(), group_id: 42 })
+    const wrapper = await mountView()
+    const table = wrapper.getComponent({ name: 'DataTable' })
+    table.vm.$emit('update:selectedKeys', [1])
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    expect(wrapper.get('#key-form').exists()).toBe(true)
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7 * 60_000)
+    setKeys({ ...createApiKey(), group_id: 42, key: '' })
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(listKeys).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('#key-form').exists()).toBe(false)
+    expect(table.props('selectedKeys')).toEqual([])
+    expect(await table.props('rename')(createApiKey(), 'stale edit')).toBe(false)
+    expect(updateKey).not.toHaveBeenCalled()
+  })
+
   it('distinguishes a workbench search miss from a failed load and retries the original list', async () => {
     routeState.query = {}
     const wrapper = await mountView()
@@ -497,7 +511,7 @@ describe('user KeysView column settings', () => {
   })
 
   it('commits the management search before its input unmounts and drops the old expanded detail', async () => {
-    routeState.query = { appearance: 'prism' }
+    routeState.query = {}
     const wrapper = await mountView()
     await wrapper.get('.kw-identity').trigger('click')
     await wrapper.get('.kw-mode').trigger('click')
@@ -511,7 +525,7 @@ describe('user KeysView column settings', () => {
   })
 
   it.each(['append', 'enter', 'mode'])('starts page one exactly once if %s precedes the directory debounce', async action => {
-    routeState.query = { appearance: 'prism' }
+    routeState.query = {}
     setKeys(createApiKey())
     const wrapper = await mountView()
     const input = wrapper.get('.kw-search input')
@@ -539,14 +553,123 @@ describe('user KeysView column settings', () => {
     expect(listKeys.mock.calls.map(call => call[2].search)).toEqual([undefined, 'test'])
   })
 
-  it.each(['prism', 'classic'])('loads pricing once when opening the %s create form from the overview link', async (appearance) => {
-    routeState.query = { appearance, create: '1', preserved: 'yes' }
+  it.each(['workspace', 'table'])('loads pricing once when opening the create form over the %s view', async (view) => {
+    routeState.query = { view, create: '1', preserved: 'yes' }
     const wrapper = await mountView()
     expect(wrapper.find('#key-form').exists()).toBe(true)
-    expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { appearance, preserved: 'yes' } })
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { view, preserved: 'yes' } })
     expect(getAvailableGroups).toHaveBeenCalledOnce()
     expect(getUserGroupRates).toHaveBeenCalledOnce()
     expect(createKey).not.toHaveBeenCalled()
+  })
+
+  it('defers all protected reads and processes only the latest link after authentication', async () => {
+    const session = reactive(auth)
+    session.isSessionPending = true
+    session.isAuthenticated = false
+    routeState.query = reactive({ view: 'table', connect: '1', key: '41' })
+    getKeyById.mockResolvedValue({ ...createApiKey(), id: 73 })
+    const wrapper = await mountView()
+    routeState.query.key = '73'
+    session.isSessionPending = false
+    await flushPromises()
+    expect(listKeys).not.toHaveBeenCalled()
+    expect(getKeyById).not.toHaveBeenCalled()
+    expect(getAvailableGroups).not.toHaveBeenCalled()
+    expect(getConcurrency).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="keys-create-btn"]').exists()).toBe(false)
+    session.isAuthenticated = true
+    await flushPromises()
+    expect(listKeys).toHaveBeenCalledOnce()
+    expect(getAvailableGroups).toHaveBeenCalledOnce()
+    expect(getKeyById).toHaveBeenCalledOnce()
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(73)
+  })
+
+  it('discards a late save and all open key data on an account change', async () => {
+    const saved = deferred<ApiKey>()
+    createKey.mockReturnValueOnce(saved.promise)
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
+    await wrapper.get('[data-testid="key-form-name"]').setValue('Old draft')
+    wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
+    await wrapper.get('#key-form').trigger('submit')
+    expect(createKey).toHaveBeenCalledOnce()
+    setKeys({ ...createApiKey(), id: 2, name: 'New account' })
+    reactive(auth).user = { id: 42 }
+    await flushPromises()
+    saved.resolve({ ...createApiKey(), key: 'old-account-fixture' })
+    await flushPromises()
+    expect(wrapper.find('#key-form').exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('apiKey')).toBe('')
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('data').map((key: ApiKey) => key.id)).toEqual([2])
+    expect(listKeys).toHaveBeenCalledTimes(2)
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(routerReplace).not.toHaveBeenCalled()
+  })
+
+  it.each(['key', 'key_id'])('opens an off-page %s detail and discards it on a new search', async param => {
+    routeState.query = { [param]: '73', keep: '1' }
+    getKeyById.mockResolvedValue({ ...createApiKey(), id: 73, name: 'Linked key' })
+    const wrapper = await mountView()
+    expect(wrapper.get('.kw-credential-name').text()).toBe('Linked key')
+    expect(wrapper.find('.kw-return').exists()).toBe(true)
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { keep: '1' } })
+    expect(getDashboardApiKeysUsage.mock.calls.flatMap(([ids]) => ids).sort()).toEqual([1, 73])
+    await wrapper.get('[data-testid="key-requests"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '73' } })
+    const search = wrapper.get('.kw-search input')
+    await search.setValue('test-key')
+    await search.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
+    expect(getKeyById).toHaveBeenCalledOnce()
+  })
+
+  it.each(['change', 'search', 'close'])('drops a late directed lookup after %s', async action => {
+    const first = deferred<ApiKey>()
+    routeState.query = reactive({ connect: '1', key_id: '17' })
+    getKeyById.mockReturnValueOnce(first.promise).mockResolvedValue({ ...createApiKey(), id: 18 })
+    const wrapper = await mountView()
+    const signal = getKeyById.mock.calls[0][1].signal
+    if (action === 'change') routeState.query.key_id = '18'
+    else if (action === 'search') await wrapper.get('[role="dialog"] form').trigger('submit')
+    else await wrapper.get('[data-test="close-dialog"]').trigger('click')
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    first.resolve({ ...createApiKey(), id: 17, key: 'stale-fixture' })
+    await flushPromises()
+    const modal = wrapper.getComponent({ name: 'UseKeyModal' })
+    expect(modal.props('show')).toBe(action === 'change')
+    expect(modal.props('keyRecord')?.id).toBe(action === 'change' ? 18 : undefined)
+    expect(wrapper.find('#connection-key-search').exists()).toBe(action === 'search')
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { id: 74 }, { status: 'inactive' }, { quota: 5, quota_used: 5 }, { expires_at: '2020-01-01T00:00:00Z' },
+    { group: { id: 42, status: 'inactive' } }, { key: '  ' },
+  ])('rejects unusable or mismatched records returned from a direct link (%o)', async overrides => {
+    routeState.query = { connect: '1', key_id: '73' }
+    getKeyById.mockResolvedValueOnce({ ...createApiKey(), id: 73, ...overrides })
+    const wrapper = await mountView()
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('apiKey')).toBe('')
+    expect(wrapper.get('[role="alert"]').text()).not.toBe('')
+    getKeyById.mockResolvedValueOnce({ ...createApiKey(), id: 73 })
+    await wrapper.get('[role="dialog"] [data-test="retry-page"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(73)
+  })
+
+  it('allows the team shortcut only with the site flag and full user mode', async () => {
+    routeState.query = {}
+    getPublicSettings.mockResolvedValue({ teams_enabled: true })
+    const wrapper = await mountView()
+    expect(wrapper.getComponent('[data-testid="team-keys-shortcut"]').props('to')).toBe('/teams?tab=keys')
+    reactive(auth).isSimpleMode = true
+    await nextTick()
+    expect(wrapper.find('[data-testid="team-keys-shortcut"]').exists()).toBe(false)
   })
 
   it('opens an authenticated key chooser without selecting a key or showing configuration', async () => {
@@ -567,12 +690,11 @@ describe('user KeysView column settings', () => {
       ? { items: keys.slice((page - 1) * 10, page * 10), total: 120, page, pages: 12 }
       : { items: [createApiKey()], total: 1, page: 1, pages: 1 })
     const wrapper = await mountView()
-    const vm = wrapper.vm as any
     for (let page = 2; page <= 12; page++) {
-      await vm.connectionList.loadMore()
+      await wrapper.get('[role="dialog"] [data-test="load-more"]').trigger('click')
       await flushPromises()
     }
-    expect(vm.connectionKeys).toHaveLength(120)
+    expect(wrapper.get('[role="dialog"]').getComponent({ name: 'DocumentRows' }).props('items')).toHaveLength(120)
     const records = wrapper.findAll('[role="dialog"] [data-document-row]')
     expect(records.length).toBeGreaterThan(0)
     expect(records.length).toBeLessThan(100)
@@ -589,7 +711,7 @@ describe('user KeysView column settings', () => {
     routeState.query = { connect: '1', key: '73' }
     getKeyById.mockResolvedValue({ ...createApiKey(), id: 73, name: 'Other page key' })
     const wrapper = await mountView()
-    expect(getKeyById).toHaveBeenCalledWith(73)
+    expect(getKeyById).toHaveBeenCalledWith(73, { signal: expect.any(AbortSignal) })
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord')).toMatchObject({ id: 73, name: 'Other page key' })
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('apiKey')).toBe('sk-test-key')
@@ -625,6 +747,19 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
   })
 
+  it('returns to the chosen client with only the new key ID after creating from Connect', async () => {
+    routeState.query = { create: '1', returnTo: 'connect', client: 'codex', preserved: 'yes' }
+    createKey.mockResolvedValue({ ...createApiKey(), id: 27, key: 'fixture-secret' })
+    const wrapper = await mountView()
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { preserved: 'yes' } })
+    await wrapper.get('[data-testid="key-form-name"]').setValue('Code')
+    await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(routerReplace).toHaveBeenLastCalledWith({ path: '/connect', query: { key: '27', client: 'codex' } })
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
+  })
+
   it('connects only the returned persisted key after successful creation', async () => {
     createKey.mockResolvedValue({ ...createApiKey(), id: 27, group_id: 42, name: 'Created by server', key: 'sk-real-response' })
     const wrapper = await mountView()
@@ -643,12 +778,14 @@ describe('user KeysView column settings', () => {
     createKey.mockRejectedValue(new Error('Denied'))
     const wrapper = await mountView()
     await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
+    await wrapper.get('[data-testid="key-form-name"]').setValue('Retry me')
     await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('#key-form').exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
-    expect(showError).toHaveBeenCalled()
+    expect(createKey).toHaveBeenCalledOnce()
+    expect(showError).toHaveBeenCalledWith('keys.failedToSave')
   })
 
   describe('new key expiration', () => {
@@ -703,14 +840,16 @@ describe('user KeysView column settings', () => {
     expect(updateKey).toHaveBeenCalled()
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     await getButtonByText(wrapper, 'Requests').trigger('click')
-    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '1', appearance: 'prism' } })
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '1' } })
   })
 
   it('supports key_id deep links from the overview', async () => {
     routeState.query = { connect: '1', key_id: '73' }
+    getKeyById.mockResolvedValue({ ...createApiKey(), id: 73 })
     const wrapper = await mountView()
-    expect(getKeyById).toHaveBeenCalledWith(73)
+    expect(getKeyById).toHaveBeenCalledWith(73, { signal: expect.any(AbortSignal) })
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(true)
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(73)
   })
 
   it('loads another page of real keys while preserving chooser search', async () => {
@@ -735,9 +874,9 @@ describe('user KeysView column settings', () => {
   it('retries a failed chooser append and rejects obsolete results after a new search', async () => {
     routeState.query = { connect: '1' }
     const wrapper = await mountView()
-    const vm = wrapper.vm as any
     listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), id: 42 }], total: 12, page: 1, pages: 2 })
-    await vm.loadConnectionKeys(); await flushPromises()
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
     listKeys.mockRejectedValueOnce(new Error('temporarily unavailable'))
     await wrapper.get('[role="dialog"] [data-test="load-more"]').trigger('click'); await flushPromises()
     expect(wrapper.find('[data-testid="choose-connection-key-42"]').exists()).toBe(true)
@@ -749,7 +888,8 @@ describe('user KeysView column settings', () => {
     const oldSignal = listKeys.mock.lastCall?.[3]?.signal as AbortSignal
     await wrapper.get('#connection-key-search').setValue('new')
     listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), id: 99 }], total: 1, page: 1, pages: 1 })
-    await vm.loadConnectionKeys(); await flushPromises()
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
     finishOld({ items: [{ ...createApiKey(), id: 43 }], total: 12, page: 2, pages: 2 }); await flushPromises()
     expect(oldSignal.aborted).toBe(true)
     expect(wrapper.find('[data-testid="choose-connection-key-99"]').exists()).toBe(true)
@@ -854,7 +994,7 @@ describe('user KeysView column settings', () => {
     vi.stubGlobal('fetch', fetchModels)
     setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
     getPublicSettings.mockResolvedValue({ api_base_url: 'https://api.example.com' })
-    const wrapper = await mountView(true, false, true)
+    const wrapper = await mountView(true)
     await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
     await vi.dynamicImportSettled()
     await flushPromises()
@@ -862,7 +1002,7 @@ describe('user KeysView column settings', () => {
     await wrapper.get('[data-testid="codex-model-catalog-mode"]').setValue('file')
     await wrapper.get('[data-testid="quick-config-button"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="quick-config-selection"]').text()).toContain('gpt-6.3-astra · persistent')
+    expect(wrapper.get('[data-testid="quick-config-selection"]').text()).toBe('gpt-6.3-astrapersistent')
     const mode = wrapper.get<HTMLSelectElement>('[data-testid="quick-config-catalog-mode"]')
     expect(mode.element.value).toBe('file')
     expect(mode.get('option[value="none"]').attributes('disabled')).toBeDefined()
@@ -892,7 +1032,7 @@ describe('user KeysView column settings', () => {
   })
 
   it('keeps the Use action without a Magpie button in the key list', async () => {
-    const group = { id: 9, platform: 'openai' } as Group
+    const group = { id: 9, name: 'OpenAI', platform: 'openai' } as Group
     setKeys({ ...createApiKey(), group_id: group.id, group })
     const wrapper = await mountView(true)
     expect(wrapper.find('[data-testid="magpie-import-button"]').exists()).toBe(false)
@@ -1020,9 +1160,9 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'common.edit').trigger('click')
     await wrapper.get('[data-testid="key-form-name"]').setValue('Unsaved name')
-    const statusSelect = wrapper.findAllComponents({ name: 'Select' })
-      .find((select) => select.props('options').length === 2 &&
-        select.props('options')[0].value === 'active')!
+    const statusSelect = wrapper.findAllComponents({ name: 'SegmentedControl' })
+      .find((control) => control.props('options').length === 2 &&
+        control.props('options')[0].value === 'active')!
     statusSelect.vm.$emit('update:modelValue', 'inactive')
     await wrapper.get('button[title="keys.resetQuotaUsed"]').trigger('click')
     const confirmation = wrapper.findAllComponents({ name: 'ConfirmDialog' })
@@ -1435,7 +1575,7 @@ describe('user KeysView column settings', () => {
     const cell = wrapper.get('[data-testid="key-concurrency"]')
     const badge = cell.get('[title="Concurrency"]')
     expect(badge.attributes('title')).toBe('Concurrency')
-    expect(badge.classes().join(' ')).toContain(current === 0 ? 'text-gray-400' : 'text-emerald-700')
+    expect(badge.attributes('data-load')).toBe(current === 0 ? 'idle' : 'busy')
     expect(cell.text()).toBe(`Concurrency ${current}`)
     expect(cell.text()).not.toMatch(/\/|No additional limit|Waiting/)
   })
@@ -1448,8 +1588,8 @@ describe('user KeysView column settings', () => {
     expect(cell.text()).toContain('Waiting 2 / 7')
   })
 
-  it.each([[0, 'gray'], [2, 'emerald'], [4, 'red'], [5, 'red']])(
-    'distinguishes concurrency %s against limit 4', async (current, color) => {
+  it.each([[0, 'idle'], [2, 'busy'], [4, 'full'], [5, 'full']])(
+    'distinguishes concurrency %s against limit 4', async (current, load) => {
       setKeys({ ...createApiKey(), concurrency_limit: 4 })
       getConcurrency.mockResolvedValue({ ...snapshot(), items: [
         { id: 1, current_concurrency: current as number, current_waiting: 0 },
@@ -1457,7 +1597,7 @@ describe('user KeysView column settings', () => {
       const wrapper = await mountView()
       const badge = wrapper.get('[data-test="current-concurrency"] [title="Concurrency"]')
       expect(badge.text()).toContain(`Concurrency ${current} / 4`)
-      expect(badge.classes().join(' ')).toContain(`text-${color}-`)
+      expect(badge.attributes('data-load')).toBe(load)
     }
   )
 
@@ -1654,8 +1794,8 @@ describe('user KeysView column settings', () => {
     expect(text).not.toContain('Full')
   })
 
-  it('only polls the Spectrum directory when a table or policy editor is open', async () => {
-    routeState.query = { appearance: 'prism' }
+  it('only polls the workspace directory when a table or policy editor is open', async () => {
+    routeState.query = {}
     setKeys({ ...createApiKey(), concurrency_limit: 4 })
     const wrapper = await mountView()
     await vi.advanceTimersByTimeAsync(10050)
@@ -1718,7 +1858,7 @@ describe('user KeysView column settings', () => {
   })
 
   it('resumes the standalone policy after a long absence without a focus event', async () => {
-    routeState.query = { appearance: 'prism' }
+    routeState.query = {}
     setKeys({ ...createApiKey(), concurrency_limit: 2 })
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'Edit').trigger('click')
@@ -2132,7 +2272,7 @@ describe('user KeysView column settings', () => {
     const selects = wrapper.findAllComponents({ name: 'Select' })
     await selects[0].vm.$emit('update:modelValue', 42)
     await flushPromises()
-    await selects[1].vm.$emit('update:modelValue', 'active')
+    await wrapper.get('select[aria-label="Status"]').setValue('active')
     await flushPromises()
 
     await wrapper.get('[data-test="load-more"]').trigger('click')
@@ -2202,7 +2342,7 @@ describe('user KeysView column settings', () => {
     })
 
     it('uses the key’s group name in the directory and loads pricing on entering each management view', async () => {
-      routeState.query = reactive({ appearance: 'prism' })
+      routeState.query = reactive({})
       const wrapper = await mountView()
       expect(wrapper.get('.kw-row-group').text()).toContain(group.name)
       expect(wrapper.get('.kw-metadata').text()).toContain(group.name)
@@ -2291,6 +2431,29 @@ describe('user KeysView column settings', () => {
       expect(getUserGroupRates).toHaveBeenCalledTimes(2)
     })
 
+    it('leaves IME Enter alone and supports cancellation and keyboard group selection', async () => {
+      getAvailableGroups.mockResolvedValue([group, { ...group, id: 43, name: 'Alternate' }])
+      const wrapper = await mountView()
+      const trigger = wrapper.get('.keys-group-button')
+      await trigger.trigger('click')
+      await flushPromises()
+      const search = wrapper.get('.group-menu input')
+      await search.setValue('alternate')
+      await search.trigger('keydown', { key: 'Enter', isComposing: true })
+      expect(updateKey).not.toHaveBeenCalled()
+      await search.trigger('keydown', { key: 'Escape' })
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      await trigger.trigger('keydown', { key: 'ArrowDown' })
+      await flushPromises()
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      await wrapper.get('.group-menu input').setValue('alternate')
+      await wrapper.get('.group-menu input').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(updateKey).toHaveBeenCalledOnce()
+      expect(updateKey).toHaveBeenCalledWith(1, { group_id: 43, group_ids: [43] })
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+    })
+
     it('refreshes the inline group selector without reloading the page', async () => {
       const wrapper = await mountView()
       getUserGroupRates.mockResolvedValue({ 42: 0.5 })
@@ -2311,7 +2474,7 @@ describe('user KeysView column settings', () => {
         Object.defineProperty(window, 'innerHeight', { configurable: true, value: 568 })
         const wrapper = await mountView()
         const button = wrapper.get('[data-test="key-group"] button')
-        vi.spyOn(button.element, 'getBoundingClientRect').mockReturnValue({ left: width - 100, right: width - 8, top: 500, bottom: 544 } as DOMRect)
+        vi.spyOn(button.element, 'getBoundingClientRect').mockReturnValue({ left: width - 100, right: width - 8, width: 92, top: 500, bottom: 544 } as DOMRect)
         await button.trigger('click')
         const popup = wrapper.get('[data-testid="key-group-selector"]').element as HTMLElement
         expect(Number.parseFloat(popup.style.left) + Number.parseFloat(popup.style.width)).toBeLessThanOrEqual(width - 8)
@@ -2371,7 +2534,7 @@ describe('user KeysView column settings', () => {
     }))
     const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent('[data-testid="key-form-group"]')
     const optionIds = (wrapper: VueWrapper) => groupSelect(wrapper).props('options').map((option: { value: number }) => option.value)
-    const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`input[name="key-provider"][value="${value}"]`).setValue()
+    const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`[data-testid="key-provider-${value}"]`).trigger('click')
     const openCreate = async () => {
       const wrapper = await mountView()
       await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
@@ -2382,9 +2545,19 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
+    it('selects the Codex provider when groups arrive after opening the form from Connect', async () => {
+      routeState.query = { create: '1', returnTo: 'connect', client: 'codex' }
+      let resolveGroups!: (groups: typeof availableGroups) => void
+      getAvailableGroups.mockReturnValueOnce(new Promise(resolve => { resolveGroups = resolve }))
+      const wrapper = await mountView()
+      resolveGroups(availableGroups)
+      await flushPromises()
+      expect(optionIds(wrapper)).toEqual([2])
+    })
+
     it('classifies all configured platforms and retains the complete table filter', async () => {
       const wrapper = await openCreate()
-      expect(wrapper.findAll('input[name="key-provider"]')).toHaveLength(4)
+      expect(wrapper.findAll('[data-testid="key-form-provider"] [role="radio"]')).toHaveLength(4)
       expect(optionIds(wrapper)).toEqual([1])
       await chooseProvider(wrapper, 'openai')
       expect(optionIds(wrapper)).toEqual([2])
@@ -2416,8 +2589,8 @@ describe('user KeysView column settings', () => {
     it('defaults to a provider with available groups and disables empty categories', async () => {
       getAvailableGroups.mockResolvedValue([availableGroups[5]])
       const wrapper = await openCreate()
-      expect(wrapper.get<HTMLInputElement>('input[value="domestic"]').element.checked).toBe(true)
-      expect(wrapper.get<HTMLInputElement>('input[value="anthropic"]').element.disabled).toBe(true)
+      expect(wrapper.get('[data-testid="key-provider-domestic"]').attributes('aria-checked')).toBe('true')
+      expect(wrapper.get<HTMLButtonElement>('[data-testid="key-provider-anthropic"]').element.disabled).toBe(true)
       expect(optionIds(wrapper)).toEqual([6])
     })
 
@@ -2454,7 +2627,7 @@ describe('user KeysView column settings', () => {
       const wrapper = await openCreate()
       expect(wrapper.get('[data-testid="key-form-provider"]').text()).toContain('common.noGroupsAvailable')
       expect(optionIds(wrapper)).toEqual([])
-      expect(wrapper.findAll<HTMLInputElement>('input[name="key-provider"]').every((input) => input.element.disabled)).toBe(true)
+      expect(wrapper.findAll<HTMLButtonElement>('[data-testid="key-form-provider"] [role="radio"]').every((input) => input.element.disabled)).toBe(true)
     })
 
     it('selects an available provider when groups arrive after opening', async () => {
@@ -2463,7 +2636,7 @@ describe('user KeysView column settings', () => {
       const wrapper = await openCreate()
       resolveGroups([availableGroups[1]])
       await flushPromises()
-      expect(wrapper.get<HTMLInputElement>('input[value="openai"]').element.checked).toBe(true)
+      expect(wrapper.get('[data-testid="key-provider-openai"]').attributes('aria-checked')).toBe('true')
       expect(optionIds(wrapper)).toEqual([2])
     })
 
@@ -2484,7 +2657,7 @@ describe('user KeysView column settings', () => {
 
   describe('usage stats loading', () => {
     it('reuses unchanged directory rows when another page or a delayed amount arrives', async () => {
-      routeState.query = { appearance: 'prism' }
+      routeState.query = {}
       setKeys(createApiKey())
       const late = deferred<{ stats: Record<string, unknown> }>()
       getDashboardApiKeysUsage.mockReturnValueOnce(late.promise)
@@ -2501,12 +2674,12 @@ describe('user KeysView column settings', () => {
       await flushPromises()
       expect(directory.props('rows')).toBe(appended)
       expect(first.usagePending).toBe(false)
-      expect(wrapper.get('.kw-amount').text()).toBe('$1.2500')
+      expect(wrapper.get('.kw-amount').text()).toBe('$1.25')
     })
 
-    it('retries a failed Spectrum page without cancelling another page or fetching the list again', async () => {
+    it('retries a failed workspace page without cancelling another page or fetching the list again', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
-      routeState.query = { appearance: 'prism' }
+      routeState.query = {}
       const first = deferred<{ stats: Record<string, unknown> }>()
       const retry = deferred<{ stats: Record<string, unknown> }>()
       setKeys(createApiKey())
@@ -2524,13 +2697,13 @@ describe('user KeysView column settings', () => {
       first.resolve({ stats: { 1: { api_key_id: 1, today_actual_cost: 0.25, total_actual_cost: 30 } } })
       await flushPromises()
       expect(wrapper.findAll('.kw-row-spend').map(row => row.text())).toEqual([
-        expect.stringMatching(/\$0\.2500$/), expect.stringMatching(/\$0\.0000$/),
+        expect.stringMatching(/\$0\.25$/), expect.stringMatching(/\$0\.00$/),
       ])
       expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
     })
 
     it.each(['list', 'amount'])('refreshes once after a long absence despite an outstanding %s request', async pending => {
-      routeState.query = { appearance: 'prism' }
+      routeState.query = {}
       const request = deferred<unknown>()
       const api = pending === 'list' ? listKeys : getDashboardApiKeysUsage
       api.mockReturnValueOnce(request.promise)
@@ -2551,7 +2724,7 @@ describe('user KeysView column settings', () => {
       await flushPromises()
       expect(listKeys).toHaveBeenCalledTimes(2)
       expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(pending === 'list' ? 1 : 2)
-      expect(wrapper.get('.kw-row-spend').text()).toContain('$2.5000')
+      expect(wrapper.get('.kw-row-spend').text()).toContain('$2.50')
       expect(wrapper.get('.kw-row-connect').attributes('disabled')).toBeDefined()
       expect(showError).not.toHaveBeenCalled()
     })
@@ -2636,7 +2809,7 @@ describe('user KeysView column settings', () => {
       expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
     })
 
-    it('shows available spending fields and retries only incomplete rows in Spectrum and full management', async () => {
+    it('shows available spending fields and retries only incomplete rows in workspace and full management', async () => {
       routeState.query = {}
       setKeys(...[1, 2, 3, 4].map(id => ({ ...createApiKey(), id, name: `key-${id}` })))
       getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
@@ -2649,7 +2822,7 @@ describe('user KeysView column settings', () => {
       expect(wrapper.get('.kw-amount').text()).toBe('—')
       expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(true)
       await wrapper.get('.kw-identity[data-key-id="2"]').trigger('click')
-      expect(wrapper.get('.kw-amount').text()).toBe('$0.2500')
+      expect(wrapper.get('.kw-amount').text()).toBe('$0.25')
       await wrapper.get('.kw-mode').trigger('click')
       const today = () => wrapper.findAll('[data-testid="key-today-usage"]').map(cell => cell.text())
       const total = () => wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())
@@ -2682,7 +2855,7 @@ describe('user KeysView column settings', () => {
       expect(wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())).toEqual(['—', '$0.00000001', '—'])
     })
 
-    it('distinguishes zero from missing spending in the Spectrum list, detail and management table', async () => {
+    it('distinguishes zero from missing spending in the workspace list, detail and management table', async () => {
       routeState.query = {}
       setKeys(createApiKey(), { ...createApiKey(), id: 2, name: 'second-key', quota_used: 42 })
       getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
@@ -2690,9 +2863,9 @@ describe('user KeysView column settings', () => {
       } })
       const wrapper = await mountView()
       const amounts = wrapper.findAll('.kw-row-spend').map(cell => cell.text())
-      expect(amounts[0]).toContain('$0.0000')
+      expect(amounts[0]).toContain('$0.00')
       expect(amounts[1]).toContain('—')
-      expect(wrapper.get('.kw-amount').text()).toBe('$0.0000')
+      expect(wrapper.get('.kw-amount').text()).toBe('$0.00')
       await wrapper.get('.kw-identity[data-key-id="2"]').trigger('click')
       expect(wrapper.get('.kw-amount').text()).toBe('—')
 
@@ -2732,7 +2905,7 @@ describe('user KeysView column settings', () => {
       expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('$12.2500')
     })
 
-    it('keeps first-page spending visible when it arrives after a Spectrum append', async () => {
+    it('keeps first-page spending visible when it arrives after a workspace append', async () => {
       routeState.query = {}
       setKeys(createApiKey())
       const first = deferred<{ stats: Record<string, unknown> }>()
@@ -2748,15 +2921,15 @@ describe('user KeysView column settings', () => {
       await wrapper.get('.kw-list-foot button').trigger('click')
       await flushPromises()
       const amounts = () => wrapper.findAll('.kw-row-spend').map(cell => cell.text())
-      expect(amounts()[1]).toContain('$0.0000')
+      expect(amounts()[1]).toContain('$0.00')
       expect(wrapper.findAll('.kw-row-spend[aria-busy="true"]')).toHaveLength(1)
 
       first.resolve({ stats: { 1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 12.25 } } })
       await flushPromises()
       expect(wrapper.find('.kw-spend-placeholder').exists()).toBe(false)
       expect(wrapper.find('.kw-amount[aria-busy="true"], .kw-row-spend[aria-busy="true"]').exists()).toBe(false)
-      expect(amounts()[0]).toContain('$0.5000')
-      expect(amounts()[1]).toContain('$0.0000')
+      expect(amounts()[0]).toContain('$0.50')
+      expect(amounts()[1]).toContain('$0.00')
       await wrapper.get('.kw-mode').trigger('click')
       expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
       expect(wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())).toEqual(['$12.2500', '$0.0000'])

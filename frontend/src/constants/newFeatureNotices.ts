@@ -34,7 +34,6 @@ export const NEW_FEATURE_NOTICES = {
   qqConnectLogin: 'qq-connect-login-initial-announcement',
   modelWhitelistAutoSync: 'model-whitelist-auto-sync-20261206',
   upstreamCostGuard: 'upstream-declared-rate-guard-20261206',
-  customerThemes: 'customer-theme-presets-initial-announcement',
   connectHub: 'customer-connect-hub-20261206',
   customerBilling: 'customer-billing-20261206',
   agentReseller: 'agent-group-reseller-20261209',

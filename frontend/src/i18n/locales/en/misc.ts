@@ -346,6 +346,7 @@ export default {
       revenueDate: 'Date',
       paymentDistribution: 'Payment Distribution',
       colUser: 'User',
+      colCoupon: 'Coupon',
       topUsers: 'Top Users',
       noData: 'No data',
       days: 'days',

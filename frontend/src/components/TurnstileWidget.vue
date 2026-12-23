@@ -3,11 +3,12 @@
     <div
       v-if="loading"
       role="status"
-      class="absolute inset-0 flex items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-sm text-gray-500 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-400"
+      class="absolute inset-0 flex items-center justify-center rounded-[18px] bg-surface-2 text-sm text-ink-muted"
     >
       {{ t('auth.captchaLoading') }}
     </div>
-    <div ref="containerRef" class="turnstile-container"></div>
+    <div ref="containerRef" v-show="!failed" class="turnstile-container"></div>
+    <button v-if="failed" type="button" class="btn btn-secondary w-full" @click="initialize">{{ t('common.retry') }}</button>
   </div>
 </template>
 
@@ -68,19 +69,17 @@ const { t } = useI18n()
 const loading = ref(true)
 const containerRef = ref<HTMLElement | null>(null)
 const widgetId = ref<string | null>(null)
-const scriptLoaded = ref(false)
+const failed = ref(false)
+let generation = 0
 
 const loadScript = (): Promise<void> => {
   if (window.turnstile) {
-    scriptLoaded.value = true
     return Promise.resolve()
   }
 
   const existingScript = document.querySelector<HTMLScriptElement>('script[src*="turnstile"]')
   if (turnstileScriptPromise && existingScript) {
-    return turnstileScriptPromise.then(() => {
-      scriptLoaded.value = true
-    })
+    return turnstileScriptPromise
   }
 
   turnstileScriptPromise = new Promise((resolve, reject) => {
@@ -119,25 +118,19 @@ const loadScript = (): Promise<void> => {
   })
   return turnstileScriptPromise.then(() => {
     turnstileScriptPromise = null
-    scriptLoaded.value = true
   })
 }
 
-const renderWidget = () => {
+const renderWidget = (attempt: number) => {
   if (!window.turnstile || !containerRef.value || !props.siteKey) {
-    return
+    throw new Error('Turnstile is not available')
   }
 
-  // Remove existing widget if any
-  if (widgetId.value) {
-    try {
-      window.turnstile.remove(widgetId.value)
-    } catch {
-      // Ignore errors when removing
-    }
-    widgetId.value = null
+  const reportError = () => {
+    if (generation !== attempt) return
+    failed.value = true
+    emit('error')
   }
-
   // Clear container
   containerRef.value.innerHTML = ''
 
@@ -145,20 +138,16 @@ const renderWidget = () => {
     sitekey: props.siteKey,
     action: 'auth',
     callback: (token: string) => {
+      if (generation !== attempt) return
+      failed.value = false
       emit('verify', token)
     },
     'expired-callback': () => {
-      emit('expire')
+      if (generation === attempt) emit('expire')
     },
-    'error-callback': () => {
-      emit('error')
-    },
-    'timeout-callback': () => {
-      emit('error')
-    },
-    'unsupported-callback': () => {
-      emit('error')
-    },
+    'error-callback': reportError,
+    'timeout-callback': reportError,
+    'unsupported-callback': reportError,
     theme: props.theme,
     size: props.size
   })
@@ -173,41 +162,38 @@ const reset = () => {
 // Expose reset method to parent
 defineExpose({ reset })
 
-onMounted(async () => {
-  if (!props.siteKey) {
-    return
+function removeWidget() {
+  const id = widgetId.value
+  widgetId.value = null
+  if (id) {
+    try { window.turnstile?.remove(id) } catch { /* The SDK may already have removed it. */ }
   }
+}
 
+async function initialize() {
+  const attempt = ++generation
+  removeWidget()
+  failed.value = false
+  loading.value = Boolean(props.siteKey)
+  if (!props.siteKey) return
   try {
     await loadScript()
-    renderWidget()
-  } catch (error) {
-    console.error('Failed to initialize Turnstile:', error)
+    if (attempt === generation) renderWidget(attempt)
+  } catch {
+    if (attempt !== generation) return
+    failed.value = true
     emit('error')
   } finally {
-    loading.value = false
+    if (attempt === generation) loading.value = false
   }
-})
+}
 
+onMounted(initialize)
 onUnmounted(() => {
-  if (window.turnstile && widgetId.value) {
-    try {
-      window.turnstile.remove(widgetId.value)
-    } catch {
-      // Ignore errors when removing
-    }
-  }
+  generation++
+  removeWidget()
 })
-
-// Re-render when siteKey changes
-watch(
-  () => props.siteKey,
-  (newKey) => {
-    if (newKey && scriptLoaded.value) {
-      renderWidget()
-    }
-  }
-)
+watch(() => props.siteKey, initialize, { flush: 'post' })
 </script>
 
 <style scoped>

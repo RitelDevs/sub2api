@@ -105,8 +105,9 @@ async function mountView(admin = false, realEdit = false) {
     global: {
       plugins: [pinia, i18n],
       stubs: {
-        AppLayout: { template: '<main><slot /></main>' },
-        CreateAccountModal: true, EditAccountModal: !realEdit, BulkEditAccountModal: true,
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+        AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
+        EditAccountModal: !realEdit, BulkEditAccountModal: true,
         SyncFromCrsModal: true, TempUnschedStatusModal: true, ImportDataModal: true,
         ReAuthAccountModal: true, AccountTestModal: true, AccountStatsModal: true,
         IQTestModal: true, ScheduledTestsPanel: true, ErrorPassthroughRulesModal: true,
@@ -127,7 +128,7 @@ async function tick() {
 
 async function toggleAutoRefresh(view: VueWrapper) {
   await view.get('button[title="自动刷新"]').trigger('click')
-  await view.findAll('button').find(button => button.text() === i18n.global.t('admin.accounts.enableAutoRefresh'))!.trigger('click')
+  await view.get(`[data-testid="auto-refresh-menu"] button[role="switch"][aria-label="${i18n.global.t('admin.accounts.enableAutoRefresh')}"]`).trigger('click')
   // Close the real dropdown so subsequent automatic ticks are eligible.
   await view.get('button[title="自动刷新"]').trigger('click')
 }
@@ -162,6 +163,47 @@ describe('AccountsView automatic declaration refresh', () => {
     apiClient.defaults.adapter = originalAdapter
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  it('searches once, clears the selection immediately and returns focus after clearing filters', async () => {
+    localStorage.setItem('account-filter-values', JSON.stringify({ platform: 'openai', status: 'active' }))
+    const view = await mountView()
+    await view.get('[data-row-id="41"] [data-test="select-row"]').trigger('click')
+    expect(view.find('[data-test="edit-filtered"]').exists()).toBe(false)
+    const search = view.get('[role="search"] input')
+    await search.setValue('Fi')
+    await search.setValue('Fixture')
+    expect(view.getComponent(DataTable).props('selectedKeys')).toEqual([])
+    await vi.advanceTimersByTimeAsync(650)
+    await flushPromises()
+    const lists = () => requests.filter(request => request.url === '/admin/accounts')
+    expect(lists()).toHaveLength(2)
+    expect(lists()[1].params).toMatchObject({ page: 1, search: 'Fixture', platform: 'openai', status: 'active' })
+    expect(view.get('[data-test="edit-filtered"]').text()).toContain('2')
+    await view.get('[data-testid="clear-account-filters"]').trigger('click')
+    expect(document.activeElement).toBe(search.element)
+    await vi.advanceTimersByTimeAsync(350)
+    await flushPromises()
+    expect(lists().at(-1)!.params).toMatchObject({ page: 1, search: '', platform: '', status: '' })
+    expect(JSON.parse(localStorage.getItem('account-filter-values')!)).toEqual({ platform: '', status: '' })
+    expect(view.find('[data-testid="clear-account-filters"]').exists()).toBe(false)
+  })
+
+  it('supports keyboard navigation through the tools link, returns focus and keeps admin tools gated', async () => {
+    const view = await mountView()
+    const trigger = view.get('[data-testid="account-tools"]')
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await flushPromises()
+    expect(document.activeElement?.textContent?.trim()).toBe(i18n.global.t('admin.accounts.dataImport'))
+    expect(document.body.textContent).not.toContain(i18n.global.t('admin.accounts.syncFromCrs'))
+    expect(document.body.textContent).not.toContain(i18n.global.t('admin.tlsFingerprintProfiles.title'))
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('manage-upstream-channels')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+    expect(document.querySelector('[data-testid="manage-upstream-channels"]')).toBeNull()
   })
 
   it('refreshes both occupied accounts, then unknown and zero without an account timestamp change', async () => {
@@ -446,6 +488,29 @@ describe('AccountsView automatic declaration refresh', () => {
     expect(view.findAll('[data-testid="upstream-billing-rate"]').map(cell => cell.text())).toEqual(['0.80x', '0.80x'])
   })
 
+  it('initializes the real create form on first open and starts a fresh draft after Escape', async () => {
+    const view = await mountView(true)
+    const profiles = () => requests.filter(request => request.url === '/admin/tls-fingerprint-profiles')
+    const trigger = view.findAll('button').find(button => button.text() === i18n.global.t('admin.accounts.createAccount'))!
+    const name = () => document.querySelector<HTMLInputElement>('#create-account-form [data-testid="account-form-name"]')
+    expect(profiles()).toHaveLength(0)
+    expect(name()).toBeNull()
+    for (const count of [1, 2]) {
+      trigger.element.focus()
+      await trigger.trigger('click')
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      expect(profiles()).toHaveLength(count)
+      expect(name()?.value).toBe('')
+      name()!.value = 'Discarded draft'
+      name()!.dispatchEvent(new Event('input', { bubbles: true }))
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(name()).toBeNull()
+      expect(document.activeElement).toBe(trigger.element)
+    }
+  })
+
   it('preserves an open real edit draft when an automatic list was already in flight', async () => {
     const view = await mountView(false, true)
     rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.8) } }))
@@ -454,8 +519,11 @@ describe('AccountsView automatic declaration refresh', () => {
     overrides.set('/admin/accounts/41', async config => reply(config, account(41)))
     await view.get('[data-row-id="41"]').findAll('button').find(button => button.attributes('aria-label') === i18n.global.t('common.edit'))!.trigger('click')
     await flushPromises()
+    await vi.dynamicImportSettled()
+    await flushPromises()
     const input = document.querySelector<HTMLInputElement>('[data-testid="edit-account-form-name"]')!
     expect(input).not.toBeNull()
+    expect(input.value).toBe('Fixture account 41')
     input.value = 'Unsaved fictional edit'
     input.dispatchEvent(new Event('input', { bubbles: true }))
     pending.complete()

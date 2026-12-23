@@ -29,6 +29,18 @@ describe('personal security records', () => {
     expect(wrapper.find('script').exists()).toBe(false)
     expect(api.listEvents).toHaveBeenCalledWith(1, false, undefined)
   })
+  it('never displays an original returned for another event or another user', async () => {
+    const wrapper = mount(SecurityRecords, { props: { admin: true, userId: 7 } })
+    await flushPromises()
+    for (const wrong of [event(10), event(9, 8)]) {
+      vi.mocked(api.getEvent).mockResolvedValueOnce({ ...wrong, full_prompt: 'unrelated text' })
+      await wrapper.findAll('button').find(button => button.text() === 'securityRecords.showPrompt')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toBe('securityRecords.loadFailed')
+      expect(wrapper.text()).not.toContain('unrelated text')
+    }
+    wrapper.unmount()
+  })
   it('reports unavailable status instead of claiming unrestricted when status loading fails', async () => {
     vi.mocked(api.getSummary).mockRejectedValue(new Error('offline'))
     vi.mocked(api.getEvent).mockResolvedValue({ ...event(9), full_prompt: 'original conversation' })
@@ -51,7 +63,7 @@ describe('personal security records', () => {
     expect(api.listEvents).toHaveBeenLastCalledWith(2, true, undefined)
     expect(wrapper.findAll('article')).toHaveLength(2)
     vi.mocked(api.listEvents).mockResolvedValueOnce(pageResult(1, [3], 2)).mockResolvedValueOnce(pageResult(2, [4], 2))
-    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click'); await flushPromises()
+    await wrapper.findAll('button').find(button => button.attributes('aria-label') === 'common.refresh')!.trigger('click'); await flushPromises()
     expect(vi.mocked(api.listEvents).mock.calls.slice(-2).map(([page]) => page)).toEqual([1, 2])
     expect(wrapper.text()).toContain('reason-3')
     expect(wrapper.text()).toContain('reason-4')

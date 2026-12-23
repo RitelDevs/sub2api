@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({ list: vi.fn(), getById: vi.fn(), settings: vi.
 vi.mock('@/api/keys', () => ({ keysAPI: { list: mocks.list, getById: mocks.getById } }))
 vi.mock('@/api/auth', () => ({ authAPI: { getPublicSettings: mocks.settings } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
-vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }), I18nT: { template: '<p><slot name="command" /></p>' } }))
 enableAutoUnmount(afterEach)
 const key = (id: number, platform = 'anthropic', rest = {}): ApiKey => ({
   id, name: `Fictional Key ${id}`, key: `fixture-only-${id}`, user_id: 41,
@@ -25,7 +25,7 @@ async function render(url = '/connect', pinia = createPinia()) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/connect', component: ConnectHubView }, { path: '/keys', component: { template: '<div />' } }] })
   await router.push(url)
   await router.isReady()
-  const wrapper = mount(ConnectHubView, { global: { plugins: [pinia, router], stubs: { AppLayout: { template: '<main><slot /></main>' }, UseKeyModal: true } } })
+  const wrapper = mount(ConnectHubView, { global: { plugins: [pinia, router], stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' }, UseKeyModal: true } } })
   await flushPromises()
   return { wrapper, router, pinia }
 }
@@ -72,6 +72,21 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     expect(wrapper.get('select').element.value).toBe('99')
     expect(wrapper.get('[data-testid="connect-agent-card-codex"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.html()).not.toContain('fixture-only')
+  })
+  it('keeps the requested compatible client and honors the import setting in manual configuration', async () => {
+    mocks.getById.mockResolvedValue(key(99, 'anthropic'))
+    mocks.settings.mockResolvedValue({ hide_ccs_import_button: true })
+    const { wrapper } = await render('/connect?key=99&client=codex')
+    expect(wrapper.get('[data-testid="connect-create"]').attributes('href')).toBe('/keys?create=1&returnTo=connect&client=codex')
+    await wrapper.get('[data-testid="connect-manual"]').trigger('click')
+    expect(wrapper.getComponent(UseKeyModal).props()).toMatchObject({ initialClient: 'codex', publicSettings: { hide_ccs_import_button: true } })
+  })
+  it('keeps the chooser available when a linked key is no longer accessible', async () => {
+    mocks.getById.mockRejectedValueOnce(Error('missing'))
+    const { wrapper } = await render('/connect?key=99')
+    expect(wrapper.get('[role=alert]').text()).toBe('connectHub.missingKey')
+    expect(wrapper.findAll('option')).toHaveLength(4)
+    expect(wrapper.find('[data-testid="connect-manual"]').exists()).toBe(false)
   })
   it('imports only on an explicit click and clears help on key changes (source SEC-3)', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)

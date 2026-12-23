@@ -1,37 +1,105 @@
 <template>
-  <AppLayout :show-page-title="false">
+  <AppLayout :title="t('pelicanTests.title')">
+    <template #actions>
+      <span class="inline-flex items-center gap-1.5">
+        <button class="btn btn-secondary inline-flex items-center gap-2" data-testid="pelican-bank-open" @click="showBank = true">
+          <Icon name="book" size="sm" />{{ t('pelicanTests.bank.title') }}
+        </button>
+      </span>
+      <RouterLink to="/pelican-showcase" class="btn btn-secondary inline-flex items-center gap-2">
+        <Icon name="eye" size="sm" />{{ t('pelicanTests.viewShowcase') }}
+      </RouterLink>
+      <RefreshButton :label="t('pelicanTests.refresh')" :spinning="loading" :disabled="loading" @click="load" />
+      <button class="btn btn-primary inline-flex items-center gap-2" data-testid="pelican-tests-create" @click="openEditor()">
+        <Icon name="plus" size="sm" />{{ t('pelicanTests.create') }}
+      </button>
+    </template>
     <div class="open-page pelican-tests">
-      <SmartOpsPageHeader class="mb-5" :title="t('pelicanTests.title')" :description="t('pelicanTests.description')">
-        <template #actions>
-          <span class="inline-flex items-center gap-1.5">
-            <button class="btn btn-secondary inline-flex items-center gap-2" data-testid="pelican-bank-open" @click="showBank = true">
-              <Icon name="book" size="sm" />{{ t('pelicanTests.bank.title') }}
-            </button>
-            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanQuestionBankEditor" :user-id="auth.user?.id" />
-          </span>
-          <RouterLink to="/pelican-showcase" class="btn btn-secondary inline-flex items-center gap-2">
-            <Icon name="eye" size="sm" />{{ t('pelicanTests.viewShowcase') }}
-          </RouterLink>
-          <button class="btn btn-secondary inline-flex items-center gap-2" :disabled="loading" @click="load">
-            <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />{{ t('pelicanTests.refresh') }}
-          </button>
-          <button class="btn btn-primary inline-flex items-center gap-2" data-testid="pelican-tests-create" @click="openEditor()">
-            <Icon name="plus" size="sm" />{{ t('pelicanTests.create') }}
-          </button>
-        </template>
-      </SmartOpsPageHeader>
 
       <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
       <p v-if="notice" role="status" class="success-banner">{{ notice }}</p>
 
-      <div class="ops-columns">
-        <section class="settings-card" data-testid="pelican-showcase-settings">
-          <div class="section-title">
-            <span class="icon-tile"><Icon name="eye" size="md" /></span>
-            <div><AppHeading variant="subsection" as="h3">{{ t('pelicanTests.showcase.title') }}</AppHeading><p>{{ t('pelicanTests.showcase.hint') }}</p></div>
+      <SegmentedControl v-model="view" test-id-prefix="pelican-view" :label="t('pelicanTests.title')" :options="views" />
+
+        <section v-show="view === 'plans'" class="card plans-card" data-testid="pelican-group-tests">
+          <LoadingRegion v-if="!plansLoaded" class="space-y-3 p-5">
+            <span v-for="n in 3" :key="n" class="block h-24 animate-pulse rounded-2xl bg-surface-2" />
+          </LoadingRegion>
+          <div v-else-if="!plans.length" class="empty-state">
+            <Icon name="beaker" size="xl" />
+            <p>{{ t('pelicanTests.plans.empty') }}</p>
+            <button class="btn btn-secondary" @click="openEditor()">{{ t('pelicanTests.create') }}</button>
           </div>
+          <ul v-else class="plan-list">
+            <li v-for="plan in plans" :key="plan.id" class="plan-row" :data-testid="`pelican-plan-${plan.id}`">
+              <div class="plan-main">
+                <span class="group-icon" :class="platformBadgeLightClass(plan.group_platform)">
+                  <PlatformIcon :platform="plan.group_platform as GroupPlatform" size="sm" />
+                </span>
+                <div class="min-w-0">
+                  <p class="plan-title">
+                    <strong :title="plan.group_name">{{ plan.group_name }}</strong>
+                    <span class="inline-flex flex-wrap items-center gap-x-2 text-sm font-normal tabular-nums text-muted" :title="t('pelicanTests.cost.hint')" :data-testid="`pelican-plan-cost-${plan.id}`">
+                      <span class="whitespace-nowrap">{{ t('pelicanTests.cost.today', { amount: costLabel(plan.today_cost_usd, plan.today_cost_incomplete) }) }}</span>
+                      <span aria-hidden="true">·</span>
+                      <span class="whitespace-nowrap">{{ t('pelicanTests.cost.total', { amount: costLabel(plan.total_cost_usd, plan.total_cost_incomplete) }) }}</span>
+                    </span>
+                    <StatusBadge :status="plan.enabled ? 'active' : 'paused'" :label="t(plan.enabled ? 'pelicanTests.plans.active' : 'pelicanTests.plans.paused')" />
+                    <StatusBadge v-if="isRunning(plan)" status="running" tone="primary" :label="t('pelicanTests.plans.running')" />
+                  </p>
+                  <p class="plan-meta">
+                    <code v-if="plan.model_id">{{ plan.model_id }}</code>
+                    <span v-else class="text-[var(--ritel-orange-deep)]">{{ t('pelicanTests.plans.modelMissing') }}</span>
+                    <span>·</span><span>{{ effortLabel(plan.pelican_config?.reasoning_effort) }}</span>
+                    <span>·</span><span>{{ t('pelicanTests.plans.parallel', { count: plan.pelican_config?.parallel_count || 1 }) }}</span>
+                    <span>·</span><span>{{ scheduleLabel(plan.cron_expression) }}</span>
+                  </p>
+                  <p v-if="plan.group_status !== 'active'" class="plan-warning">
+                    {{ t(plan.group_status === 'deleted' ? 'pelicanTests.plans.groupDeleted' : 'pelicanTests.plans.groupDisabled') }}
+                  </p>
+                  <p class="plan-last" :data-testid="`pelican-plan-last-${plan.id}`">
+                    <span class="text-muted">{{ t('pelicanTests.plans.lastRun') }}</span>
+                    <template v-if="plan.last_result">
+                      <span class="result-dot" :class="plan.last_result.status === 'success' ? 'dot-ok' : 'dot-bad'" />
+                      <span>{{ formatDateTimeToMinute(plan.last_result.started_at) }}</span>
+                      <span v-if="plan.last_result.account_id">{{ t('pelicanTests.plans.routedTo', { name: accountName(plan.last_result) }) }}</span>
+                      <span v-else>{{ t('pelicanTests.plans.noAccount') }}</span>
+                      <span v-if="plan.last_result.attempts.length" class="text-[var(--ritel-orange-deep)]">{{ t('pelicanTests.plans.failedOver', { count: plan.last_result.attempts.length }) }}</span>
+                      <span v-if="plan.last_result.status !== 'success'" class="truncate text-[var(--ritel-danger)]" :title="plan.last_result.error_message">{{ plan.last_result.error_message }}</span>
+                    </template>
+                    <span v-else>{{ t('pelicanTests.plans.never') }}</span>
+                  </p>
+                  <p v-if="plan.enabled && plan.next_run_at" class="plan-next">
+                    {{ t('pelicanTests.plans.nextRun') }} {{ formatDateTimeToMinute(plan.next_run_at) }}
+                  </p>
+                </div>
+              </div>
+              <div class="plan-actions">
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="!!pending[plan.id] || isRunning(plan) || !plan.model_id" :data-testid="`pelican-plan-run-${plan.id}`" @click="runNow(plan)">
+                  <Icon name="play" size="xs" />{{ t('pelicanTests.plans.runNow') }}
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="!!pending[plan.id]" :data-testid="`pelican-plan-toggle-${plan.id}`" @click="toggle(plan)">
+                  {{ t(plan.enabled ? 'pelicanTests.plans.pause' : 'pelicanTests.plans.enable') }}
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="!!pending[plan.id]" :data-testid="`pelican-plan-edit-${plan.id}`" @click="openEditor(plan)">
+                  <Icon name="edit" size="xs" />{{ t('pelicanTests.plans.edit') }}
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" :disabled="!!pending[plan.id]" :data-testid="`pelican-plan-delete-${plan.id}`" @click="deleting = plan">
+                  <Icon name="trash" size="xs" />{{ t('pelicanTests.plans.delete') }}
+                </button>
+              </div>
+            </li>
+          </ul>
+        </section>
+        <div v-show="view === 'plans'" class="space-y-1 px-5 text-sm text-ink-muted">
+          <p>{{ t('pelicanTests.plans.hint') }}</p>
+          <p>{{ t('pelicanTests.accountNote') }}</p>
+        </div>
+
+        <section v-show="view === 'showcase'" class="card settings-card" data-testid="pelican-showcase-settings">
+          <p class="px-6 pt-6 text-ink-muted">{{ t('pelicanTests.showcase.hint') }}</p>
           <LoadingRegion v-if="!draft" class="space-y-4 p-5">
-            <span v-for="n in 4" :key="n" class="block h-8 animate-pulse rounded-lg bg-gray-100 dark:bg-dark-800" />
+            <span v-for="n in 4" :key="n" class="block h-8 animate-pulse rounded-2xl bg-surface-2" />
           </LoadingRegion>
           <form v-else class="settings-form" @submit.prevent="saveSettings">
             <fieldset :disabled="savingSettings">
@@ -43,10 +111,10 @@
                 <span><strong>{{ t('pelicanTests.showcase.apiEnabled') }}</strong><small>{{ t('pelicanTests.showcase.apiEnabledHint') }}</small></span>
                 <Toggle v-model="draft.api_enabled" :aria-label="t('pelicanTests.showcase.apiEnabled')" data-testid="pelican-showcase-api-enabled" />
               </div>
-              <p v-if="!draft.enabled" class="field-hint text-amber-600 dark:text-amber-400" data-testid="pelican-showcase-api-requires-gallery">
+              <p v-if="!draft.enabled" class="field-hint text-[var(--ritel-orange-deep)]" data-testid="pelican-showcase-api-requires-gallery">
                 {{ t('pelicanTests.showcase.apiRequiresGallery') }}
               </p>
-              <button type="button" class="mt-2 inline-flex items-center gap-1.5 text-xs text-primary-600 hover:underline dark:text-primary-400" data-testid="pelican-showcase-api-info" @click="showApiInfo = true">
+              <button type="button" class="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--ritel-primary)] hover:underline" data-testid="pelican-showcase-api-info" @click="showApiInfo = true">
                 <Icon name="link" size="xs" />{{ t('pelicanTests.showcase.apiInfo') }}
               </button>
               <label class="field-label" for="pelican-showcase-max-items">{{ t('pelicanTests.showcase.maxItems') }}</label>
@@ -69,7 +137,7 @@
               </template>
               <div class="settings-actions">
                 <span>{{ settingsDirty ? t('pelicanTests.showcase.unsaved') : t('pelicanTests.showcase.savedState') }}</span>
-                <button class="btn btn-primary" :disabled="savingSettings || !settingsDirty" data-testid="pelican-showcase-save">
+                <button class="btn btn-secondary" :disabled="savingSettings || !settingsDirty" data-testid="pelican-showcase-save">
                   {{ t(savingSettings ? 'pelicanTests.showcase.saving' : 'pelicanTests.showcase.save') }}
                 </button>
               </div>
@@ -77,86 +145,8 @@
           </form>
         </section>
 
-        <section class="plans-card" data-testid="pelican-group-tests">
-          <header class="panel-heading">
-            <div><AppHeading variant="subsection" as="h3">{{ t('pelicanTests.plans.title') }}<span class="count">{{ plans.length }}</span></AppHeading><p>{{ t('pelicanTests.plans.hint') }}</p></div>
-          </header>
-          <LoadingRegion v-if="!plansLoaded" class="space-y-3 p-5">
-            <span v-for="n in 3" :key="n" class="block h-24 animate-pulse rounded-xl bg-gray-100 dark:bg-dark-800" />
-          </LoadingRegion>
-          <div v-else-if="!plans.length" class="empty-state">
-            <Icon name="beaker" size="xl" />
-            <p>{{ t('pelicanTests.plans.empty') }}</p>
-            <button class="btn btn-secondary" @click="openEditor()">{{ t('pelicanTests.create') }}</button>
-          </div>
-          <ul v-else class="plan-list">
-            <li v-for="plan in plans" :key="plan.id" class="plan-row" :data-testid="`pelican-plan-${plan.id}`">
-              <div class="plan-main">
-                <span class="group-icon" :class="platformBadgeLightClass(plan.group_platform)">
-                  <PlatformIcon :platform="plan.group_platform as GroupPlatform" size="sm" />
-                </span>
-                <div class="min-w-0">
-                  <p class="plan-title">
-                    <strong :title="plan.group_name">{{ plan.group_name }}</strong>
-                    <span class="inline-flex flex-wrap items-center gap-x-2 text-xs font-normal tabular-nums text-gray-500 dark:text-gray-400" :title="t('pelicanTests.cost.hint')" :data-testid="`pelican-plan-cost-${plan.id}`">
-                      <span class="whitespace-nowrap">{{ t('pelicanTests.cost.today', { amount: costLabel(plan.today_cost_usd, plan.today_cost_incomplete) }) }}</span>
-                      <span aria-hidden="true">·</span>
-                      <span class="whitespace-nowrap">{{ t('pelicanTests.cost.total', { amount: costLabel(plan.total_cost_usd, plan.total_cost_incomplete) }) }}</span>
-                    </span>
-                    <span class="state-chip" :class="plan.enabled ? 'state-on' : 'state-off'">{{ t(plan.enabled ? 'pelicanTests.plans.active' : 'pelicanTests.plans.paused') }}</span>
-                    <span v-if="isRunning(plan)" class="state-chip state-running">{{ t('pelicanTests.plans.running') }}</span>
-                  </p>
-                  <p class="plan-meta">
-                    <code v-if="plan.model_id">{{ plan.model_id }}</code>
-                    <span v-else class="text-amber-600 dark:text-amber-400">{{ t('pelicanTests.plans.modelMissing') }}</span>
-                    <span>·</span><span>{{ effortLabel(plan.pelican_config?.reasoning_effort) }}</span>
-                    <span>·</span><span>{{ t('pelicanTests.plans.parallel', { count: plan.pelican_config?.parallel_count || 1 }) }}</span>
-                    <span>·</span><span>{{ scheduleLabel(plan.cron_expression) }}</span>
-                  </p>
-                  <p v-if="plan.group_status !== 'active'" class="plan-warning">
-                    {{ t(plan.group_status === 'deleted' ? 'pelicanTests.plans.groupDeleted' : 'pelicanTests.plans.groupDisabled') }}
-                  </p>
-                  <p class="plan-last" :data-testid="`pelican-plan-last-${plan.id}`">
-                    <span class="text-gray-400">{{ t('pelicanTests.plans.lastRun') }}</span>
-                    <template v-if="plan.last_result">
-                      <span class="result-dot" :class="plan.last_result.status === 'success' ? 'dot-ok' : 'dot-bad'" />
-                      <span>{{ formatDateTimeToMinute(plan.last_result.started_at) }}</span>
-                      <span v-if="plan.last_result.account_id">{{ t('pelicanTests.plans.routedTo', { name: accountName(plan.last_result) }) }}</span>
-                      <span v-else>{{ t('pelicanTests.plans.noAccount') }}</span>
-                      <span v-if="plan.last_result.attempts.length" class="text-amber-600 dark:text-amber-400">{{ t('pelicanTests.plans.failedOver', { count: plan.last_result.attempts.length }) }}</span>
-                      <span v-if="plan.last_result.status !== 'success'" class="truncate text-red-500" :title="plan.last_result.error_message">{{ plan.last_result.error_message }}</span>
-                    </template>
-                    <span v-else>{{ t('pelicanTests.plans.never') }}</span>
-                  </p>
-                  <p v-if="plan.enabled && plan.next_run_at" class="plan-next">
-                    {{ t('pelicanTests.plans.nextRun') }} {{ formatDateTimeToMinute(plan.next_run_at) }}
-                  </p>
-                </div>
-              </div>
-              <div class="plan-actions">
-                <button :disabled="!!pending[plan.id] || isRunning(plan) || !plan.model_id" :data-testid="`pelican-plan-run-${plan.id}`" @click="runNow(plan)">
-                  <Icon name="play" size="xs" />{{ t('pelicanTests.plans.runNow') }}
-                </button>
-                <button :disabled="!!pending[plan.id]" :data-testid="`pelican-plan-toggle-${plan.id}`" @click="toggle(plan)">
-                  {{ t(plan.enabled ? 'pelicanTests.plans.pause' : 'pelicanTests.plans.enable') }}
-                </button>
-                <button :disabled="!!pending[plan.id]" :data-testid="`pelican-plan-edit-${plan.id}`" @click="openEditor(plan)">
-                  <Icon name="edit" size="xs" />{{ t('pelicanTests.plans.edit') }}
-                </button>
-                <button class="danger" :disabled="!!pending[plan.id]" :data-testid="`pelican-plan-delete-${plan.id}`" @click="deleting = plan">
-                  <Icon name="trash" size="xs" />{{ t('pelicanTests.plans.delete') }}
-                </button>
-              </div>
-            </li>
-          </ul>
-        </section>
-      </div>
-
-      <section class="history-card" data-testid="pelican-test-history">
-        <header class="panel-heading">
-          <div><AppHeading variant="subsection" as="h3">{{ t('pelicanTests.history.title') }}</AppHeading><p>{{ t('pelicanTests.history.hint') }}</p></div>
-        </header>
-        <div class="history-scroll">
+      <section v-show="view === 'history'" data-testid="pelican-test-history">
+        <div>
           <DataTable column-order-key="admin-pelican-history"
  :columns="openRecordColumns"
  :primary-columns="['time','group','model','result','cost','actions']"
@@ -166,21 +156,19 @@
 <template #cell-model="{ row: result }"><div><code>{{ result.pelican_config?.model_id || '—' }}</code></div></template>
 <template #cell-account="{ row: result }"><div>
                   <strong v-if="result.account_id" :title="accountName(result)">{{ accountName(result) }}</strong>
-                  <span v-else class="text-gray-400">{{ t('pelicanTests.plans.noAccount') }}</span>
-                  <small v-if="result.attempts.length" class="text-amber-600 dark:text-amber-400">
+                  <span v-else class="text-muted">{{ t('pelicanTests.plans.noAccount') }}</span>
+                  <small v-if="result.attempts.length" class="text-[var(--ritel-orange-deep)]">
                     {{ t('pelicanTests.history.tried', { accounts: result.attempts.map(attemptLabel).join('、') }) }}
                   </small>
                 </div></template>
 <template #cell-result="{ row: result }"><div>
-                  <span class="result-badge" :class="result.status === 'success' ? 'badge-ok' : 'badge-bad'">
-                    {{ t(result.status === 'success' ? 'pelicanTests.history.success' : 'pelicanTests.history.failed') }}
-                  </span>
-                  <small v-if="result.status !== 'success'" class="error-text" :title="result.error_message">{{ result.error_message }}</small>
+                  <StatusBadge :status="result.status" :tone="result.status === 'success' ? 'success' : 'danger'" :label="t(result.status === 'success' ? 'pelicanTests.history.success' : 'pelicanTests.history.failed')" />
+                  <small v-if="result.status !== 'success'" class="cell-note text-[var(--ritel-danger)]" :title="result.error_message">{{ result.error_message }}</small>
                 </div></template>
 <template #cell-duration="{ row: result }"><div class="whitespace-nowrap tabular-nums">{{ pelicanDurationLabel(t, result.latency_ms) }}</div></template>
 <template #cell-cost="{ row: result }"><div class="whitespace-nowrap tabular-nums" :title="t('pelicanTests.cost.hint')" :data-testid="`pelican-result-cost-${result.id}`">{{ costLabel(result.cost_usd, result.cost_incomplete) }}</div></template>
 <template #cell-actions="{ row: result }"><div class="whitespace-nowrap text-right">
-                  <button v-if="result.status === 'success'" class="link-button" :data-testid="`pelican-result-view-${result.id}`" @click="openPreview(result)">
+                  <button v-if="result.status === 'success'" class="btn btn-ghost btn-sm" :data-testid="`pelican-result-view-${result.id}`" @click="openPreview(result)">
                     {{ t('pelicanTests.history.view') }}
                   </button>
                 </div></template>
@@ -188,9 +176,8 @@
           <div v-if="resultsLoaded && !resultsLoading && !results.length" class="empty-state"><Icon name="document" size="xl" /><p>{{ t('pelicanTests.history.empty') }}</p></div>
         </div>
         <InfiniteListSentinel data-testid="pelican-history-load-more" :loading="history.loading.value || history.loadingMore.value || history.refreshing.value" :error="history.error.value" :has-more="history.hasMore.value" @load-more="history.loadMore" @retry="history.retry" />
+        <p class="px-5 pt-3 text-sm text-ink-muted">{{ t('pelicanTests.history.hint') }}</p>
       </section>
-
-      <aside class="scope-note"><Icon name="infoCircle" size="sm" /><p>{{ t('pelicanTests.accountNote') }}</p></aside>
     </div>
 
     <BaseDialog
@@ -211,7 +198,7 @@
             :aria-label="t('pelicanTests.editor.group')"
           />
           <p v-if="editor.id" class="field-hint">{{ t('pelicanTests.editor.groupLocked') }}</p>
-          <p v-else-if="groupsLoadFailed" class="field-hint text-amber-600 dark:text-amber-400">{{ t('pelicanTests.editor.groupsLoadFailed') }}</p>
+          <p v-else-if="groupsLoadFailed" class="field-hint text-[var(--ritel-orange-deep)]">{{ t('pelicanTests.editor.groupsLoadFailed') }}</p>
         </div>
         <div>
           <label class="field-label mt-0" for="pelican-test-model">{{ t('pelicanTests.editor.model') }}</label>
@@ -255,7 +242,7 @@
       <template #footer>
         <div class="flex w-full justify-end gap-3">
           <button type="button" class="btn btn-secondary" @click="editor = null">{{ t('pelicanTests.editor.cancel') }}</button>
-          <button type="submit" form="pelican-test-editor" class="btn btn-primary" :disabled="savingPlan" data-testid="pelican-test-save">
+          <button type="submit" form="pelican-test-editor" class="btn btn-secondary" :disabled="savingPlan" data-testid="pelican-test-save">
             {{ t('pelicanTests.editor.save') }}
           </button>
         </div>
@@ -273,15 +260,15 @@
     >
       <div v-if="preview" class="flex min-h-0 flex-1 flex-col gap-3" data-testid="pelican-result-preview">
         <PelicanQuestionSnapshot :question="preview.result.pelican_config?.pelican_question" :actual-prompt="preview.result.pelican_config?.actual_prompt || preview.result.pelican_config?.prompt" />
-        <div class="min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-gray-100 dark:border-dark-700 dark:bg-dark-900">
+        <div class="min-h-0 flex-1 overflow-hidden rounded-2xl bg-surface-2">
           <PelicanArtworkPreview v-if="preview.status === 'ready'" :html="preview.html" :title="previewTitle" />
-          <div v-else class="flex h-full items-center justify-center p-6 text-sm text-gray-500">
+          <div v-else class="flex h-full items-center justify-center p-6 text-sm text-muted">
             <span v-if="preview.status === 'loading'" class="animate-pulse" role="status" aria-busy="true">{{ t('pelicanTests.history.previewLoading') }}</span>
             <span v-else-if="preview.status === 'invalid'">{{ t('pelicanTests.history.invalidHtml') }}</span>
-            <span v-else class="text-red-500">{{ t('pelicanTests.history.previewLoadFailed') }}</span>
+            <span v-else class="text-[var(--ritel-danger)]">{{ t('pelicanTests.history.previewLoadFailed') }}</span>
           </div>
         </div>
-        <p class="shrink-0 text-xs text-gray-400 dark:text-gray-500">{{ t('pelicanTests.history.sandboxNote') }}</p>
+        <p class="shrink-0 text-xs text-muted">{{ t('pelicanTests.history.sandboxNote') }}</p>
       </div>
       <template #footer>
         <div class="flex w-full justify-end">
@@ -311,28 +298,26 @@
 </template>
 
 <script setup lang="ts">
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { useId as useFieldLabelId } from 'vue'
 const fieldLabelScope = useFieldLabelId()
 
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import PelicanQuestionBankDialog from '@/components/admin/account/PelicanQuestionBankDialog.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useAuthStore } from '@/stores/auth'
 import PelicanPromptMode from '@/components/admin/account/PelicanPromptMode.vue'
 import PelicanQuestionSnapshot from '@/components/admin/account/PelicanQuestionSnapshot.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -370,7 +355,6 @@ const POLL_MS = 15000
 
 const { t } = useI18n()
 const appStore = useAppStore()
-const auth = useAuthStore()
 
 const plans = ref<PelicanGroupTestPlan[]>([])
 const plansLoaded = ref(false)
@@ -657,6 +641,8 @@ onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
 })
 
+const view = ref<'plans' | 'history' | 'showcase'>('plans')
+const views = computed(() => (['plans', 'history', 'showcase'] as const).map(value => ({ value, label: t(`pelicanTests.${value}.title`) })))
 const openRecordColumns = computed(() => [{ key: 'time', label: t('pelicanTests.history.time'), sortable: false },
   { key: 'group', label: t('pelicanTests.history.group'), sortable: false },
   { key: 'model', label: t('pelicanTests.history.model'), sortable: false },
@@ -664,7 +650,7 @@ const openRecordColumns = computed(() => [{ key: 'time', label: t('pelicanTests.
   { key: 'result', label: t('pelicanTests.history.result'), sortable: false },
   { key: 'duration', label: t('pelicanTests.history.duration'), sortable: false },
   { key: 'cost', label: t('pelicanTests.cost.column'), sortable: false },
-  { key: 'actions', label: "Actions", sortable: false }])
+  { key: 'actions', label: t('common.actions'), sortable: false }])
 
 // Direct confirmations share one execution and stale-context contract.
 const removePlanAction = useConfirmedAction(() => ({ active: deleting.value !== null, identity: deleting.value?.id }))
@@ -672,63 +658,34 @@ watch(() => ({ active: deleting.value !== null, identity: JSON.stringify(deletin
 </script>
 
 <style scoped>
-.pelican-tests { @apply w-full min-w-0 text-gray-900 dark:text-gray-100; }
-.ops-columns { display: grid; grid-template-columns: minmax(300px, .32fr) minmax(0, .68fr); gap: 20px; align-items: start; }
-.settings-card, .plans-card, .history-card { @apply min-w-0 overflow-hidden     border-t border-gray-200 dark:border-dark-700; }
-.history-card { @apply mt-5; }
-.section-title { @apply flex items-center gap-3 border-b border-gray-100 p-5 dark:border-dark-700; }
-.icon-tile { @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-600 dark:bg-primary-950/30 dark:text-primary-400; }
-.section-title p, .panel-heading p { @apply mt-1 text-xs leading-relaxed text-gray-400; }
-.settings-form { @apply p-5; }
+.pelican-tests { @apply w-full min-w-0 text-ink; }
+.settings-card, .plans-card { @apply min-w-0 overflow-hidden; }
+.settings-form { max-width: 720px; padding: 20px 24px 24px; }
 .enable-row { @apply mb-2 flex items-center justify-between gap-4; }
 .enable-row strong { @apply block text-sm font-medium; }
-.enable-row small { @apply mt-1 block text-xs leading-relaxed text-gray-400; }
-.field-label { @apply mb-2 mt-5 block text-xs font-medium text-gray-600 dark:text-gray-300; }
-.field-hint { @apply mt-2 text-xs leading-relaxed text-gray-400; }
-.unit { @apply pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400; }
-.settings-actions { @apply mt-5 flex items-center justify-between border-t border-gray-100 pt-4 dark:border-dark-700; }
-.settings-actions span { @apply text-xs text-gray-400; }
-.panel-heading { @apply border-b border-gray-100 p-5 dark:border-dark-700; }
-.panel-heading .count { @apply ml-2 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-normal tabular-nums text-gray-500 dark:bg-dark-800; }
-.plan-list { @apply divide-y divide-gray-100 dark:divide-dark-800; }
+.enable-row small { @apply mt-1 block text-sm leading-relaxed text-muted; }
+.field-label { @apply mb-2 mt-5 block text-sm font-medium text-ink; }
+.field-hint { @apply mt-2 text-sm leading-relaxed text-muted; }
+.unit { @apply pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted; }
+.settings-actions { @apply mt-5 flex items-center justify-between pt-4; }
+.settings-actions span { @apply text-sm text-muted; }
 .plan-row { @apply flex flex-wrap items-start justify-between gap-4 px-5 py-4; }
 .plan-main { @apply flex min-w-0 items-start gap-3; flex: 1 1 20rem; }
-.group-icon { @apply grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1 ring-black/5 dark:ring-white/10; }
+.group-icon { @apply grid h-9 w-9 shrink-0 place-items-center rounded-2xl; }
 .plan-title { @apply flex flex-wrap items-center gap-2; }
-.plan-title strong { @apply truncate text-sm font-semibold; max-width: 260px; }
-.plan-meta { @apply mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-gray-500 dark:text-gray-400; }
-.plan-meta code, td code { @apply rounded bg-gray-100 px-1.5 py-0.5 font-mono text-2xs text-gray-700 dark:bg-dark-800 dark:text-gray-300; }
-.plan-warning { @apply mt-2 text-xs text-amber-600 dark:text-amber-400; }
-.plan-last { @apply mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600 dark:text-gray-300; }
-.plan-last .truncate { max-width: 340px; }
-.plan-next { @apply mt-1 text-xs text-gray-400; }
-.state-chip { @apply rounded-full px-2 py-0.5 text-2xs font-medium; }
-.state-on { @apply bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300; }
-.state-off { @apply bg-gray-100 text-gray-500 dark:bg-dark-800 dark:text-gray-400; }
-.state-running { @apply bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-300; }
+.plan-title strong { @apply truncate text-sm font-semibold; max-width: 100%; }
+.plan-meta { @apply mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted; }
+.plan-meta code, td code { @apply rounded bg-surface-2 px-1.5 py-0.5 font-mono text-sm text-ink; }
+.plan-warning { @apply mt-2 text-sm text-[var(--ritel-orange-deep)]; }
+.plan-last { @apply mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink; }
+.plan-last .truncate { max-width: 100%; }
+.plan-next { @apply mt-1 text-sm text-muted; }
 .result-dot { @apply inline-block h-2 w-2 rounded-full; }
-.dot-ok { @apply bg-emerald-500; }
-.dot-bad { @apply bg-red-500; }
+.dot-ok { @apply bg-[var(--ritel-leaf)]; }
+.dot-bad { @apply bg-[var(--ritel-danger)]; }
 .plan-actions { @apply ml-auto flex shrink-0 flex-wrap items-center gap-1; }
-.plan-actions button { @apply inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-800; }
-.plan-actions button.danger { @apply text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30; }
-.history-scroll { @apply overflow-x-auto; }
-table { @apply w-full text-left text-xs; min-width: 760px; }
-thead { @apply bg-gray-50/60 text-gray-400 dark:bg-dark-800/50; }
-th { @apply whitespace-nowrap px-4 py-3 font-medium; }
-td { @apply border-b border-gray-100 px-4 py-3 align-top dark:border-dark-800; }
-td strong { @apply block truncate text-[13px] font-medium; max-width: 200px; }
-td small { @apply mt-1 block text-2xs; }
-.error-text { @apply truncate text-red-500; max-width: 280px; }
-.result-badge { @apply inline-block rounded-md px-2 py-0.5 text-2xs font-medium; }
-.badge-ok { @apply bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300; }
-.badge-bad { @apply bg-red-50 text-red-600 dark:bg-red-950/30 dark:text-red-300; }
-.link-button { @apply text-primary-600 hover:underline dark:text-primary-400; }
-.empty-state { @apply flex min-h-48 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-gray-400; }
-.scope-note { @apply mt-5 flex items-start gap-2 text-xs leading-6 text-gray-400; }
-.scope-note svg { @apply mt-1 shrink-0; }
-.error-banner { @apply mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300; }
-.success-banner { @apply mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300; }
-button:disabled { @apply cursor-not-allowed opacity-40; }
-@media (max-width: 1100px) { .ops-columns { grid-template-columns: 1fr; } }
+.link-button { @apply text-[var(--ritel-primary)] hover:underline; }
+.empty-state { @apply flex min-h-48 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted; }
+.error-banner { @apply mb-4 rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-danger)]; }
+.success-banner { @apply mb-4 rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-leaf-deep)]; }
 </style>

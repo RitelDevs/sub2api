@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { nextTick, reactive } from 'vue'
 
 import {createRouter, createMemoryHistory, type Router} from 'vue-router'
 import UsageView from '../UsageView.vue'
+import UsageRecordsPanel from '@/features/user-usage/UsageRecordsPanel.vue'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { apiClient } from '@/api/client'
 import { listMyErrorRequests as requestUserErrors } from '@/api/usage'
@@ -116,11 +117,16 @@ vi.mock('@/api', () => ({
 
 const appStoreState = vi.hoisted(() => ({
   isAdmin: false,
+  session: undefined as { pending: boolean; identity?: string } | undefined,
   cachedPublicSettings: { allow_user_view_error_requests: true } as Record<string, unknown>,
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ isAdmin: appStoreState.isAdmin, isObserver: false, user: { id: 41 } }),
+  useAuthStore: () => ({
+    isAdmin: appStoreState.isAdmin, isObserver: false, user: { id: 41 },
+    get sessionIdentity() { return appStoreState.session?.identity },
+    get isSessionPending() { return appStoreState.session?.pending ?? false },
+  }),
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -194,11 +200,11 @@ function mountUsageView(router?: Router, realSelect = false) {
     global: {
       plugins: router ? [router] : [],
       stubs: {
-        AppLayout: simpleStub,
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
         Select: !realSelect,
+        RouterLink: !router,
         DateRangePicker: true,
         Icon: true,
-        UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
         UsageTable: { ...chartStub, props: ['columns', 'data', 'loading', 'expandRowKey', 'error'] },
         UserErrorRequestsTable: true,
         UsageApiGuide: true,
@@ -210,6 +216,14 @@ function mountUsageView(router?: Router, realSelect = false) {
       },
     },
   })
+}
+
+function exportButton(wrapper: ReturnType<typeof mountUsageView>) {
+  return wrapper.get('button.btn-primary')
+}
+
+function compactionFilter(wrapper: ReturnType<typeof mountUsageView>) {
+  return wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Request Kind')!
 }
 
 describe('user UsageView', () => {
@@ -264,6 +278,261 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('keeps a pending receipt in the URL through refresh and cancels it on back', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    const path = '/usage?view=records&start_date=2026-03-01&end_date=2026-03-08'
+    await router.push(`${path}#requests`)
+    const detail = pendingPage<unknown>()
+    getById.mockReturnValueOnce(detail.promise)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      await router.push(`${path}&usage_id=42#requests`)
+      await flushPromises()
+      const signal = getById.mock.calls[0][1].signal
+      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.usage_id).toBe('42')
+      expect(router.currentRoute.value.hash).toBe('#requests')
+      expect(getById).toHaveBeenCalledOnce()
+      expect(signal.aborted).toBe(false)
+      router.back()
+      await flushPromises()
+      expect(router.currentRoute.value.query.usage_id).toBe('42')
+      expect(getById).toHaveBeenCalledOnce()
+      router.back()
+      await flushPromises()
+      expect(signal.aborted).toBe(true)
+      detail.resolve({ ...usageLog, id: 42 })
+      await flushPromises()
+      expect(wrapper.getComponent(UsageTable).props()).toMatchObject({ expandRowKey: undefined, data: [usageLog] })
+      expect(query).toHaveBeenCalledTimes(2)
+    } finally { wrapper.unmount() }
+  })
+
+  it.each([
+    { tab: 'errors', sort: 'status_code', target: 'usage' },
+    { tab: 'usage', sort: 'actual_cost', target: 'errors' },
+  ])('keeps $sort from a $tab deep link out of $target requests', async ({ tab, sort, target }) => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push(`/usage?view=records&tab=${tab}&sort_by=${sort}&sort_order=asc`)
+    const current = tab === 'usage' ? query : listMyErrorRequests
+    const other = tab === 'usage' ? listMyErrorRequests : query
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(current.mock.lastCall![0]).toMatchObject({ sort_by: sort, sort_order: 'asc' })
+      await wrapper.findAll('button.tab')[target === 'usage' ? 0 : 1].trigger('click')
+      await flushPromises()
+      const defaults = { sort_by: 'created_at', sort_order: 'desc' }
+      expect(other.mock.lastCall![0]).toMatchObject(defaults)
+      expect(router.currentRoute.value.query).toMatchObject({ tab: target, ...defaults })
+      router.back()
+      await flushPromises()
+      expect(current.mock.lastCall![0]).toMatchObject({ sort_by: sort, sort_order: 'asc' })
+      expect(other).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
+  })
+
+  it('retains only the last matching group ranking while revalidating after drill-down', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&start_date=2026-03-01&end_date=2026-03-08')
+    const groups = (name: string) => ({ groups: [{ group_id: 4, group_name: name, total_tokens: 10, requests: 1, actual_cost: 0.1 }] })
+    const previous = pendingPage<unknown>()
+    const refresh = pendingPage<unknown>()
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      getDashboardSnapshotV2.mockResolvedValueOnce(groups('original'))
+      await wrapper.findAll('.usage-by button')[1].trigger('click')
+      await flushPromises()
+      getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [] }).mockReturnValueOnce(previous.promise)
+      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await flushPromises()
+      const signal = getDashboardSnapshotV2.mock.lastCall![1].signal
+      await wrapper.get('.usage-ranking button').trigger('click')
+      await flushPromises()
+      expect(signal.aborted).toBe(true)
+      expect(query.mock.lastCall![0]).toMatchObject({ group_id: 4 })
+      getDashboardSnapshotV2.mockClear().mockResolvedValueOnce({ trend: [] }).mockReturnValueOnce(refresh.promise)
+      router.back()
+      await flushPromises()
+      expect(getDashboardSnapshotV2.mock.calls.map(([params]) => params.include_group_stats)).toEqual([false, true])
+      expect(wrapper.get('.usage-ranking').text()).toContain('original')
+      expect(wrapper.get('.usage-distribution').attributes('aria-busy')).toBe('true')
+      refresh.resolve(groups('current'))
+      await flushPromises()
+      previous.resolve(groups('obsolete'))
+      await flushPromises()
+      expect(wrapper.get('.usage-ranking').text()).toContain('current')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('cancels pending filter reads when entering the API guide and ignores late results', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&group_id=1')
+    const models = pendingPage<unknown>()
+    const groups = pendingPage<unknown>()
+    getDashboardModels.mockReturnValueOnce(models.promise)
+    getAvailable.mockReturnValueOnce(groups.promise)
+    const wrapper = mountUsageView(router)
+    try {
+      wrapper.findAllComponents(Select)[1].vm.$emit('open')
+      await flushPromises()
+      const modelSignal = getDashboardModels.mock.lastCall![1].signal
+      const groupSignal = getAvailable.mock.lastCall![0]
+      await wrapper.findAll('button.tab')[2].trigger('click')
+      await flushPromises()
+      expect(modelSignal.aborted).toBe(true)
+      expect(groupSignal.aborted).toBe(true)
+      models.resolve({ models: [{ model: 'stale' }] })
+      groups.reject(new Error('stale group failure'))
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      expect(getAvailable).toHaveBeenCalledOnce()
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(query).toHaveBeenCalledOnce()
+      router.back()
+      await flushPromises()
+      const model = wrapper.findAllComponents(Select)[1]
+      expect(model.props('options')).toEqual([{ label: 'All models', value: null }])
+      expect(getAvailable).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(showError).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('changes only the trend when granularity changes and when undoing it', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&start_date=2026-03-01&end_date=2026-03-08&granularity=day')
+    const pending = pendingPage<unknown>()
+    getDashboardModels.mockReturnValueOnce(pending.promise)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      await wrapper.get('details.usage-advanced summary').trigger('click')
+      const granularity = wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Granularity')!
+      granularity.vm.$emit('update:modelValue', 'hour')
+      await flushPromises()
+      expect(router.currentRoute.value.query.granularity).toBe('hour')
+      router.back()
+      await flushPromises()
+      expect(getDashboardSnapshotV2.mock.calls.map(([params]) => params.granularity)).toEqual(['day', 'hour', 'day'])
+      expect(getStats).toHaveBeenCalledOnce()
+      expect(getDashboardModels).toHaveBeenCalledOnce()
+      expect(getDashboardModels.mock.lastCall![1].signal.aborted).toBe(false)
+      pending.resolve({ models: [{ model: 'current', requests: 1, total_tokens: 15, actual_cost: 0.05 }] })
+      await flushPromises()
+      expect(wrapper.get('.usage-ranking').text()).toContain('current')
+      expect(query).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('defers all deep-link reads until the session is ready and follows the latest receipt', async () => {
+    const session = reactive({ pending: true })
+    appStoreState.session = session
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&usage_id=42&api_key_id=1&group_id=1')
+    const wrapper = mountUsageView(router)
+    try {
+      await router.push('/usage?view=records&usage_id=43&api_key_id=2&group_id=1')
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      for (const read of [getById, query, getKey, getAvailable]) expect(read).not.toHaveBeenCalled()
+      expect(wrapper.findComponent(InfiniteListSentinel).exists()).toBe(false)
+      getById.mockResolvedValueOnce({ ...usageLog, id: 43 })
+      session.pending = false
+      await flushPromises()
+      for (const read of [getById, query, getKey, getAvailable]) expect(read).toHaveBeenCalledOnce()
+      expect(getById).toHaveBeenCalledWith(43, signalConfig)
+      expect(getKey).toHaveBeenCalledWith(2, signalConfig)
+      expect(query.mock.lastCall![0]).toMatchObject({ api_key_id: 2, group_id: 1 })
+      expect(wrapper.getComponent(UsageTable).props('expandRowKey')).toBe(43)
+    } finally {
+      wrapper.unmount()
+      appStoreState.session = undefined
+    }
+  })
+
+  it('discards the previous session’s key lookup and receipt even at the same URL', async () => {
+    const session = reactive({ pending: false, identity: 'first' })
+    appStoreState.session = session
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&usage_id=42&api_key_id=1')
+    const key = pendingPage<unknown>()
+    const detail = pendingPage<unknown>()
+    getKey.mockReturnValueOnce(key.promise)
+    getById.mockReturnValueOnce(detail.promise)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      session.identity = 'next'
+      await flushPromises()
+      for (const read of [getById, getKey]) {
+        expect(read).toHaveBeenCalledTimes(2)
+        expect(read.mock.calls[0][1].signal.aborted).toBe(true)
+      }
+      key.resolve({ id: 1, name: 'old key' })
+      detail.resolve({ ...usageLog, id: 42, model: 'old receipt' })
+      await flushPromises()
+      expect(wrapper.findAllComponents(Select)[0].props('placeholder')).toBe('demo-key')
+      expect(wrapper.getComponent(UsageTable).props('data')[0]).toMatchObject({ id: 42, model: usageLog.model })
+      expect(query).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+      appStoreState.session = undefined
+    }
+  })
+
+  it('keeps the advanced filter disclosure across the guide and the error list', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=records&billing_type=0&native_compaction_v2=false')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const details = () => wrapper.get<HTMLDetailsElement>('.usage-advanced')
+      expect(details().element.open).toBe(true)
+      expect(details().get('summary').text()).toContain('2')
+      const [records, errors, guide] = wrapper.findAll('button.tab')
+      await errors.trigger('click')
+      await guide.trigger('click')
+      await records.trigger('click')
+      expect(details().element.open).toBe(true)
+      await details().get('summary').trigger('click')
+      await details().trigger('toggle')
+      await errors.trigger('click')
+      await records.trigger('click')
+      expect(details().element.open).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('moves the selected date by keyboard and opens the matching request window', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+    await router.push('/usage?view=analysis&start_date=2026-03-01&end_date=2026-03-03')
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [
+      { date: '2026-03-01', requests: 3, total_tokens: 30, actual_cost: 0.08 },
+      { date: '2026-03-03', requests: 2, total_tokens: 20, actual_cost: 0.04 },
+    ] })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const bars = wrapper.findAll('.day-bar')
+      await bars[0].trigger('keydown', { key: 'End' })
+      expect(bars[2].attributes('aria-pressed')).toBe('true')
+      await bars[2].trigger('keydown', { key: 'ArrowLeft' })
+      expect(bars[1].attributes('aria-pressed')).toBe('true')
+      await wrapper.get('.usage-day-open').trigger('click')
+      await flushPromises()
+      expect(query.mock.lastCall![0].start_date).toBe(new Date(2026, 2, 2).toISOString())
+      expect(query.mock.lastCall![0].end_date).toBe(new Date(2026, 2, 3).toISOString())
+      expect(wrapper.get('.usage-tabs [role="status"]').text()).toBe('1 request')
+      await wrapper.findAll('.tab').find(btn => btn.text() === 'Error records')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.usage-tabs [role="status"]').text()).toBe('0 requests')
+    } finally { wrapper.unmount() }
+  })
+
   it('shares one exact window across tabs and pages until refreshed, and keeps calendar dates', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-03-08T16:30:12.345Z'))
@@ -282,24 +551,23 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(query).toHaveBeenCalledOnce()
       vi.setSystemTime(new Date('2026-03-08T17:30:12.345Z'))
-      const vm = wrapper.vm as any
       await wrapper.getComponent(InfiniteListSentinel).get('button').trigger('click')
       await flushPromises()
       expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ ...range, page: 2 })
-      vm.switchToErrors()
+      await wrapper.findAll('button.tab')[1].trigger('click')
       await flushPromises()
       expect(listMyErrorRequests.mock.calls.at(-1)?.[0]).toMatchObject(range)
-      vm.refreshData('manual')
+      await wrapper.get('.usage-filter-actions button').trigger('click')
       await flushPromises()
       expect(listMyErrorRequests.mock.calls.at(-1)?.[0].end_date).toBe('2026-03-08T17:30:12.345Z')
-      vm.switchToUsage()
+      await wrapper.findAll('button.tab')[0].trigger('click')
       await flushPromises()
       picker.vm.$emit('change', { startDate: '2026-03-01', endDate: '2026-03-08', preset: null })
       await flushPromises()
-      vm.refreshData('manual')
+      await wrapper.get('.usage-filter-actions button').trigger('click')
       await flushPromises()
       expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: '2026-03-01', end_date: '2026-03-08' })
-      vm.resetFilters()
+      await wrapper.findAll('.usage-filter-actions button')[1].trigger('click')
       await flushPromises()
       expect(query.mock.calls.at(-1)?.[0].start_date).toBe('2026-03-07T17:30:12.345Z')
     } finally {
@@ -375,10 +643,10 @@ describe('user UsageView', () => {
     ])
     const reordered = [...originalKeys].reverse()
     table.vm.$emit('column-reorder', reordered)
-    await wrapper.vm.$nextTick()
+    await nextTick()
     expect(table.props('columns').map((column: { key: string }) => column.key)).toEqual(reordered)
     wrapper.findComponent(ColumnSettings).vm.$emit('reset')
-    await wrapper.vm.$nextTick()
+    await nextTick()
     expect(table.props('columns').map((column: { key: string }) => column.key)).toEqual(originalKeys)
     wrapper.unmount()
   })
@@ -397,7 +665,7 @@ describe('user UsageView', () => {
       'type', 'platform', 'endpoint', 'client_ip', 'user_agent',
     ])
     table.vm.$emit('column-reorder', [...errorKeys].reverse())
-    await wrapper.vm.$nextTick()
+    await nextTick()
     expect(table.props('visibleColumnKeys')).toEqual([...errorKeys].reverse())
     expect(JSON.parse(localStorage.getItem('table-columns:user-errors:v1')!).order).toEqual([...errorKeys].reverse())
     await wrapper.findAll('button').find(button => button.text() === 'Usage records')!.trigger('click')
@@ -420,31 +688,21 @@ describe('user UsageView', () => {
       expect(getKey).not.toHaveBeenCalled()
       expect(getAvailable).not.toHaveBeenCalled()
 
-      const details = wrapper.get('details.usage-filters')
-      const toggle = async (open: boolean) => {
-        const panel = details.element as HTMLDetailsElement
-        panel.open = open
-        await details.trigger('toggle')
-        await flushPromises()
-      }
       const [keys, models] = wrapper.findAllComponents(Select)
-      await toggle(true)
-      expect(list).not.toHaveBeenCalled()
-      expect(getDashboardModels).not.toHaveBeenCalled()
-      expect(getAvailable).not.toHaveBeenCalled()
       keys.vm.$emit('open')
       models.vm.$emit('open')
       await flushPromises()
       expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-10-10', end_date: '2026-10-10' }), signalConfig)
-      await toggle(false)
-      await toggle(true)
+      keys.vm.$emit('close')
+      models.vm.$emit('close')
       keys.vm.$emit('open')
       models.vm.$emit('open')
       await flushPromises()
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(list).toHaveBeenCalledOnce()
       expect(getAvailable).not.toHaveBeenCalled()
-      await toggle(false)
+      keys.vm.$emit('close')
+      models.vm.$emit('close')
 
       await router.push('/usage?view=records&api_key_id=2')
       await flushPromises()
@@ -452,7 +710,6 @@ describe('user UsageView', () => {
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(getKey).not.toHaveBeenCalled()
       getDashboardModels.mockResolvedValueOnce({ models: [{ model: 'second-key-model' }] })
-      await toggle(true)
       models.vm.$emit('open')
       await flushPromises()
       expect(getDashboardModels).toHaveBeenCalledTimes(2)
@@ -466,7 +723,7 @@ describe('user UsageView', () => {
 
   it('stops a closed Spectrum model menu and ignores its late error after reopening', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=records&appearance=prism')
+    await router.push('/usage?view=records')
     const previous = pendingPage()
     getDashboardModels.mockReturnValueOnce(previous.promise)
     const wrapper = mountUsageView(router)
@@ -488,15 +745,13 @@ describe('user UsageView', () => {
   it.each([true, false])('returns keyboard focus after retrying the filtered model menu (open = %s)', async open => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=records&appearance=prism&model=alpha')
+    await router.push('/usage?view=records&model=alpha')
     const retry = pendingPage<{ models: { model: string }[] }>()
     getDashboardModels.mockRejectedValueOnce(new Error('Unavailable')).mockReturnValueOnce(retry.promise)
     const wrapper = mountUsageView(router, true)
     try {
       await flushPromises()
-      const panel = wrapper.get('details.usage-filters')
-      panel.element.setAttribute('open', '')
-      await panel.trigger('toggle')
+      const panel = wrapper.get('.usage-filters')
       const model = wrapper.findAllComponents(Select)[1]
       const trigger = model.get<HTMLButtonElement>('.select-trigger')
       await trigger.trigger('click')
@@ -519,7 +774,7 @@ describe('user UsageView', () => {
 
   it('reuses model choices from analysis through record filters and history, and refreshes on demand', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=analysis&appearance=prism&api_key_id=2&range=7days')
+    await router.push('/usage?view=analysis&api_key_id=2&range=7days')
     const row = (model: string) => ({ model, requests: 1, total_tokens: 30, actual_cost: 0.08 })
     getDashboardModels.mockResolvedValueOnce({ models: [row('alpha'), row('beta')] })
     const wrapper = mountUsageView(router)
@@ -532,11 +787,8 @@ describe('user UsageView', () => {
     }
     try {
       await flushPromises()
-      await wrapper.get('.pa-ranking button').trigger('click')
+      await wrapper.get('.usage-ranking button').trigger('click')
       await flushPromises()
-      const panel = wrapper.get('details.usage-filters')
-      panel.element.setAttribute('open', '')
-      await panel.trigger('toggle')
       expect(await openModel()).toEqual([null, 'alpha', 'beta'])
       wrapper.findAllComponents(Select)[1].vm.$emit('update:modelValue', 'beta')
       await flushPromises()
@@ -558,7 +810,7 @@ describe('user UsageView', () => {
 
   it('opens the same local day as the chart even with a different server timezone', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=analysis&appearance=prism&granularity=day&start_date=2026-12-09&end_date=2026-12-11&api_key_id=2')
+    await router.push('/usage?view=analysis&granularity=day&start_date=2026-12-09&end_date=2026-12-11&api_key_id=2')
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     appStoreState.cachedPublicSettings.server_timezone = zone === 'Asia/Shanghai' ? 'UTC' : 'Asia/Shanghai'
     getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [{ date: '2026-12-10', requests: 1, total_tokens: 30, actual_cost: 0.08 }] })
@@ -566,8 +818,8 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       expect(getDashboardSnapshotV2.mock.lastCall![0].timezone).toBe(zone)
-      expect(wrapper.get('.pa-trend .pa-section-title').text()).toContain(zone)
-      await wrapper.get('.pa-readout button').trigger('click')
+      expect(wrapper.get('.usage-zone').text()).toContain(zone)
+      await wrapper.get('.usage-day-open').trigger('click')
       await flushPromises()
       expect(query).toHaveBeenCalledWith(expect.objectContaining({
         api_key_id: 2, timezone: zone,
@@ -578,16 +830,14 @@ describe('user UsageView', () => {
 
   it('stops paging a closed Spectrum key menu and resumes at the interrupted page', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=records&appearance=prism')
+    await router.push('/usage?view=records')
     const tail = pendingPage<{ items: { id: number; name: string }[]; pages: number }>()
     list.mockResolvedValueOnce({ items: [{ id: 1, name: 'First' }], pages: 2 }).mockReturnValueOnce(tail.promise)
       .mockResolvedValueOnce({ items: [{ id: 2, name: 'Last' }], pages: 2 })
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const panel = wrapper.get('details.usage-filters')
-      panel.element.setAttribute('open', '')
-      await panel.trigger('toggle')
+      const panel = wrapper.get('.usage-filters')
       const keys = wrapper.findAllComponents(Select)[0]
       keys.vm.$emit('open')
       await flushPromises()
@@ -611,9 +861,6 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView()
     try {
       await flushPromises()
-      const filters = wrapper.get('details.usage-filters')
-      filters.element.setAttribute('open', '')
-      await filters.trigger('toggle')
       const keys = wrapper.findAllComponents(Select)[0]
       keys.vm.$emit('open')
       await flushPromises()
@@ -690,7 +937,7 @@ describe('user UsageView', () => {
     const models = pendingPage<{ models: [] }>()
     getDashboardModels.mockReturnValueOnce(models.promise)
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=analysis&appearance=prism')
+    await router.push('/usage?view=analysis')
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
@@ -718,7 +965,7 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       for (const fn of [getStats, getDashboardModels, getDashboardSnapshotV2]) fn.mockClear()
-      ;(wrapper.vm as any).refreshData('manual')
+      await wrapper.get('.usage-filter-actions button').trigger('click')
       await flushPromises()
       expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ nocache: 1 }), undefined, signalConfig)
       expect(getDashboardModels).toHaveBeenCalledWith(expect.objectContaining({ nocache: 1 }), signalConfig)
@@ -810,7 +1057,7 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(getStats).toHaveBeenCalledTimes(2)
       expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-08', end_date: '2026-11-08' }))
-      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
+      expect(wrapper.get('.usage-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
     } finally {
@@ -849,11 +1096,11 @@ describe('user UsageView', () => {
 
   it('restores the selected period after refreshing an unchanged URL and going back then forward', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
-    await router.push('/usage?view=analysis&appearance=prism&api_key_id=2')
+    await router.push('/usage?view=analysis&api_key_id=2')
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const ranges = wrapper.findAll('.pa-range button')
+      const ranges = wrapper.findAll('.usage-range button')
       await ranges[2].trigger('click')
       await flushPromises()
       const thirtyDays = router.currentRoute.value.query.start_date
@@ -863,11 +1110,11 @@ describe('user UsageView', () => {
       expect(getStats).toHaveBeenCalledTimes(3)
       router.back()
       await flushPromises()
-      expect(ranges[1].attributes('aria-pressed')).toBe('true')
+      expect(ranges[1].attributes('aria-checked')).toBe('true')
       router.forward()
       await flushPromises()
       expect(router.currentRoute.value.query.range).toBe('30days')
-      expect(ranges[2].attributes('aria-pressed')).toBe('true')
+      expect(ranges[2].attributes('aria-checked')).toBe('true')
       for (const section of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
         expect(section.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: thirtyDays, api_key_id: 2 })
       }
@@ -878,14 +1125,14 @@ describe('user UsageView', () => {
 
   it('keeps granularity and pending reads when reapplying the same range from either date control', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=analysis&appearance=prism&granularity=hour')
+    await router.push('/usage?view=analysis&granularity=hour')
     const models = pendingPage()
     getDashboardModels.mockReturnValueOnce(models.promise)
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
       const original = router.currentRoute.value.fullPath
-      await wrapper.get('.pa-range button[aria-pressed="true"]').trigger('click')
+      await wrapper.get('.usage-range button[aria-checked="true"]').trigger('click')
       const picker = wrapper.getComponent(DateRangePicker)
       picker.vm.$emit('change', picker.props())
       await flushPromises()
@@ -919,14 +1166,14 @@ describe('user UsageView', () => {
       expect(getDashboardModels.mock.lastCall![0].group_id).toBeNull()
       const reads = [getStats, getDashboardModels, getDashboardSnapshotV2]
       for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
-      await wrapper.findAll('.pa-range button')[1].trigger('click')
+      await wrapper.findAll('.usage-range button')[1].trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.query).toMatchObject({ range: '7days', granularity: 'hour' })
       for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
       router.back()
       await flushPromises()
       expect(wrapper.getComponent(DateRangePicker).props('preset')).toBeNull()
-      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
+      expect(wrapper.get('.usage-ranking').text()).toContain('gpt-5.4')
       for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
       vi.setSystemTime(new Date(2026, 11, 13, 12))
       router.forward()
@@ -964,7 +1211,7 @@ describe('user UsageView', () => {
 
   it('keeps model choices only within the active date and group scope, including while a new query is slow', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
-    const path = '/usage?view=analysis&appearance=prism&api_key_id=2&start_date=2026-12-01&end_date=2026-12-12'
+    const path = '/usage?view=analysis&api_key_id=2&start_date=2026-12-01&end_date=2026-12-12'
     await router.push(path)
     const row = (model: string) => ({ model, requests: 1, total_tokens: 30, actual_cost: 0.08 })
     getDashboardModels.mockResolvedValueOnce({ models: [row('model-a'), row('model-b')] })
@@ -997,7 +1244,7 @@ describe('user UsageView', () => {
 
   it('keeps the active error key and model in the summary, guide and browser history', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
-    await router.push('/usage?view=records&appearance=prism&api_key_id=1&group_id=1')
+    await router.push('/usage?view=records&api_key_id=1&group_id=1')
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
@@ -1014,8 +1261,9 @@ describe('user UsageView', () => {
       await flushPromises()
       const scope = { api_key_id: '2', model: 'gpt-example' }
       expect(router.currentRoute.value.query).toMatchObject(scope)
-      expect(wrapper.get('details.usage-filters summary').text()).toContain('#2 · gpt-example')
-      expect(wrapper.get('details.usage-filters summary').text()).not.toContain('default')
+      expect(key.props('placeholder')).toBe('#2')
+      expect(model.props('modelValue')).toBe('gpt-example')
+      expect(wrapper.findAllComponents(Select).some(select => select.attributes('aria-label') === 'Group')).toBe(false)
       const count = listMyErrorRequests.mock.calls.length
       await errors.trigger('click')
       await flushPromises()
@@ -1077,20 +1325,18 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       expect(getKey).toHaveBeenCalledWith(2, signalConfig)
-      expect(wrapper.get('summary small').text()).toBe('#2')
+      expect(wrapper.findAllComponents(Select)[0].props('placeholder')).toBe('#2')
       await router.push('/usage?view=records&api_key_id=1')
       await flushPromises()
       expect(getKey.mock.calls[0][1].signal.aborted).toBe(true)
       pending.resolve({ items: [], total: 0 })
       await flushPromises()
-      expect(wrapper.get('summary small').text()).toBe('demo-key')
+      expect(wrapper.findAllComponents(Select)[0].props('placeholder')).toBe('demo-key')
       expect(list).not.toHaveBeenCalled()
 
       list.mockResolvedValueOnce({ items: [{ id: 1, name: 'renamed' }, { id: 2, name: 'other' }], pages: 1 })
-      const panel = wrapper.get('details.usage-filters')
-      panel.element.setAttribute('open', '')
       wrapper.findAllComponents(Select)[0].vm.$emit('open')
-      await vi.waitFor(() => expect(panel.get('summary small').text()).toBe('renamed'))
+      await vi.waitFor(() => expect(wrapper.findAllComponents(Select)[0].props('placeholder')).toBe('renamed'))
       expect(wrapper.findAllComponents(Select)[0].props('options')).toHaveLength(3)
       expect(list).toHaveBeenCalledOnce()
       expect(getKey).toHaveBeenCalledTimes(2)
@@ -1100,21 +1346,20 @@ describe('user UsageView', () => {
   it('keeps the current key visible when groups fail and retries only the missing options', async () => {
     getAvailable.mockRejectedValueOnce(new Error('groups unavailable'))
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
-    await router.push('/usage?view=records&appearance=prism&api_key_id=1')
+    await router.push('/usage?view=records&api_key_id=1')
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const filters = wrapper.get('details.usage-filters')
-      expect(filters.get('summary').text()).toContain('demo-key')
+      const filters = wrapper.get('.usage-filters')
+      const keyName = () => wrapper.findAllComponents(Select)[0].props('placeholder')
+      expect(keyName()).toBe('demo-key')
       expect(getKey).toHaveBeenCalledWith(1, signalConfig)
       expect(list).not.toHaveBeenCalled()
       expect(getAvailable).not.toHaveBeenCalled()
-      filters.element.setAttribute('open', '')
-      await filters.trigger('toggle')
       expect(getAvailable).not.toHaveBeenCalled()
       wrapper.findAllComponents(Select)[2].vm.$emit('open')
       await vi.waitFor(() => expect(filters.find('[role="alert"]').exists()).toBe(true))
-      expect(filters.get('summary').text()).toContain('demo-key')
+      expect(keyName()).toBe('demo-key')
       await filters.get('[role="alert"] button').trigger('click')
       await flushPromises()
       expect(list).not.toHaveBeenCalled()
@@ -1133,9 +1378,6 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView()
     try {
       await flushPromises()
-      const filters = wrapper.get('details.usage-filters')
-      filters.element.setAttribute('open', '')
-      await filters.trigger('toggle')
       const model = wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Model')!
       model.vm.$emit('open')
       await flushPromises()
@@ -1158,9 +1400,6 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const filters = wrapper.get('details.usage-filters')
-      filters.element.setAttribute('open', '')
-      await filters.trigger('toggle')
       const [records, errors] = wrapper.findAll('button.tab')
       await errors.trigger('click')
       await flushPromises()
@@ -1180,7 +1419,6 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(getDashboardModels).toHaveBeenCalledOnce()
       expect(getDashboardModels).toHaveBeenCalledWith(scope, signalConfig)
-      expect(wrapper.get('details.usage-filters').element).toHaveProperty('open', true)
       expect(getStats).not.toHaveBeenCalled()
       expect(getDashboardSnapshotV2).not.toHaveBeenCalled()
     } finally {
@@ -1232,7 +1470,6 @@ describe('user UsageView', () => {
     const wrapper=mountUsageView(router); await flushPromises()
     expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
     await vi.dynamicImportSettled()
-    expect(wrapper.findComponent({name: 'EndpointDistributionChart'}).exists()).toBe(false)
     expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 1, nocache: 1 }), undefined, signalConfig)
     expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
       include_trend: true, include_model_stats: false, include_group_stats: false,
@@ -1324,28 +1561,26 @@ describe('user UsageView', () => {
     expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({ status_code: 502 }), signalConfig)
     newResolve({items:[{id:2,model:'latest'}],total:1}); await flushPromises()
     oldResolve({items:[{id:1,model:'obsolete'}],total:10}); await flushPromises()
-    expect((wrapper.vm as unknown as {errorRows:{model:string}[]}).errorRows).toEqual([{id:2,model:'latest'}])
+    expect(wrapper.getComponent(UserErrorRequestsTable).props('rows')).toEqual([{id:2,model:'latest'}])
     wrapper.unmount()
   })
   it('loads Spectrum groups on expansion and retries them independently of the visible analysis', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?appearance=prism&view=analysis&api_key_id=2')
+    await router.push('/usage?view=analysis&api_key_id=2')
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
       expect(getDashboardSnapshotV2).toHaveBeenCalledOnce()
       expect(getDashboardSnapshotV2.mock.calls[0][0]).toMatchObject({ include_trend: true, include_group_stats: false })
-      const details = wrapper.get('.usage-prism-groups')
-      const toggle = async (open: boolean) => {
-        const panel = details.element as HTMLDetailsElement
-        panel.open = open
-        await details.trigger('toggle')
+      const details = wrapper.get('.usage-distribution')
+      const toggle = async (groups: boolean) => {
+        await wrapper.findAll('.usage-by button')[Number(groups)].trigger('click')
         await flushPromises()
       }
       getDashboardSnapshotV2.mockRejectedValueOnce(new Error('groups unavailable'))
       await toggle(true)
-      expect(wrapper.find('.pa-trend [role="alert"]').exists()).toBe(false)
+      expect(wrapper.find('.usage-chart [role="alert"]').exists()).toBe(false)
       await details.get('[role="alert"] button').trigger('click')
       await flushPromises()
       expect(details.find('[role="alert"]').exists()).toBe(false)
@@ -1362,14 +1597,13 @@ describe('user UsageView', () => {
 
   it('stops a collapsed group query and keeps the completed empty result on reopen', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?appearance=prism&view=analysis')
+    await router.push('/usage?view=analysis')
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const details = wrapper.get('.usage-prism-groups')
-      const toggle = async (open: boolean) => {
-        details.element.toggleAttribute('open', open)
-        await details.trigger('toggle')
+      const details = wrapper.get('.usage-distribution')
+      const toggle = async (groups: boolean) => {
+        await wrapper.findAll('.usage-by button')[Number(groups)].trigger('click')
         await flushPromises()
       }
       const pending = pendingPage()
@@ -1391,19 +1625,17 @@ describe('user UsageView', () => {
 
   it('discards a late group failure after the selected key changes', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?appearance=prism&view=analysis&api_key_id=1')
+    await router.push('/usage?view=analysis&api_key_id=1')
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
       const previous = pendingPage()
       getDashboardSnapshotV2.mockReturnValueOnce(previous.promise)
-      const details = wrapper.get('.usage-prism-groups')
-      details.element.setAttribute('open', '')
-      await details.trigger('toggle')
+      await wrapper.findAll('.usage-by button')[1].trigger('click')
       await flushPromises()
       const [params, config] = getDashboardSnapshotV2.mock.calls[1]
       expect(params).toMatchObject({ api_key_id: 1, include_trend: false, include_group_stats: true })
-      await router.push('/usage?appearance=prism&view=analysis&api_key_id=2')
+      await router.push('/usage?view=analysis&api_key_id=2')
       await flushPromises()
       expect(config.signal.aborted).toBe(true)
       expect(getDashboardSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -1424,16 +1656,10 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      for (const selector of ['.pa-table', '.usage-prism-groups']) {
-        const panel = wrapper.get(selector)
-        panel.element.setAttribute('open', '')
-        await panel.trigger('toggle')
-      }
-      await vi.dynamicImportSettled()
+      await wrapper.findAll('.usage-by button')[1].trigger('click')
       await flushPromises()
-      const trend = wrapper.get('.pa-plot').element
-      const group = wrapper.get('.usage-prism-groups').element
-      const table = wrapper.get('.pa-table[open] tbody').element
+      const trend = wrapper.get('.usage-plot').element
+      const group = wrapper.get('.usage-ranking').element
       const pending = pendingPage<unknown>()
       for (const request of [getDashboardModels, getStats, getDashboardSnapshotV2]) request.mockReturnValueOnce(pending.promise)
       getDashboardSnapshotV2.mockReturnValueOnce(pending.promise)
@@ -1441,11 +1667,10 @@ describe('user UsageView', () => {
       await refresh.trigger('click')
       await flushPromises()
       expect(refresh.attributes('disabled')).toBeDefined()
-      expect(wrapper.get('.pa-plot').element).toBe(trend)
-      expect(wrapper.get('.pa-table[open] tbody').element).toBe(table)
-      expect(wrapper.get('.usage-prism-groups[open]').element).toBe(group)
-      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
-      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.08')
+      expect(wrapper.get('.usage-plot').element).toBe(trend)
+      expect(wrapper.get('.usage-ranking').element).toBe(group)
+      expect(wrapper.get('.usage-ranking').text()).toContain('#1')
+      expect(wrapper.get('.usage-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.08')
       if (failure === 'unavailable') pending.reject(new Error('slow refresh failed'))
       else if (failure === 'incomplete') pending.resolve({ total_requests: 1, total_tokens: 30, groups: null })
       else {
@@ -1453,31 +1678,30 @@ describe('user UsageView', () => {
         pending.resolve({ trend: [partial], groups: [{ ...partial, group_id: 1 }], models: [{ ...partial, model: 'gpt-5.4' }] })
       }
       await flushPromises()
-      expect(wrapper.get('.pa-plot').element).toBe(trend)
-      expect(wrapper.get('.pa-table[open] tbody').element).toBe(table)
-      expect(wrapper.get('.usage-prism-groups[open]').element).toBe(group)
-      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
-      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.08')
+      expect(wrapper.get('.usage-plot').element).toBe(trend)
+      expect(wrapper.get('.usage-ranking').element).toBe(group)
+      expect(wrapper.get('.usage-ranking').text()).toContain('#1')
+      expect(wrapper.get('.usage-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.08')
       const failed = wrapper.findAll('[role="alert"]')
-      expect(failed).toHaveLength(4)
+      expect(failed).toHaveLength(3)
       for (const notice of failed) expect(notice.text()).toContain(consoleUiMessages('en').refreshFailed)
       getStats.mockResolvedValueOnce({ total_requests: 0, total_tokens: 0, total_actual_cost: 0 })
-      await wrapper.get('.pa-metrics + [role="alert"] button').trigger('click')
+      await wrapper.get('.usage-metrics + [role="alert"] button').trigger('click')
       await flushPromises()
-      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
+      expect(wrapper.get('.usage-metrics [data-metric="actual_cost"] strong').text()).toBe('$0.00')
       expect(getStats).toHaveBeenCalledTimes(3)
       expect(getDashboardModels).toHaveBeenCalledTimes(2)
       expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(4)
-      await wrapper.get('.pa-range button').trigger('click')
+      await wrapper.get('.usage-range button').trigger('click')
       await flushPromises()
-      expect(wrapper.find('.pa-plot').exists()).toBe(false)
+      expect(wrapper.find('.usage-plot').exists()).toBe(false)
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     } finally { wrapper.unmount() }
   })
 
   it('keeps a tiny positive debit distinct from zero across analysis readings', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?view=analysis&appearance=prism')
+    await router.push('/usage?view=analysis')
     const point = { date: '2026-03-08', requests: 1, total_tokens: 1, actual_cost: 1e-9 }
     getStats.mockResolvedValueOnce({ total_requests: point.requests, total_tokens: point.total_tokens, total_actual_cost: point.actual_cost })
     getDashboardModels.mockResolvedValueOnce({ models: [{ ...point, model: 'tiny' }] })
@@ -1485,8 +1709,8 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      await wrapper.get('.pa-metrics [data-metric="actual_cost"]').trigger('click')
-      for (const selector of ['.pa-metrics [data-metric="actual_cost"] strong', '.pa-readout b', '.pa-ranking small']) {
+      await wrapper.get('.usage-metrics [data-metric="actual_cost"]').trigger('click')
+      for (const selector of ['.usage-metrics [data-metric="actual_cost"] strong', '.usage-reading', '.usage-rank-value']) {
         expect(wrapper.get(selector).text()).toBe('<$0.00000001')
       }
     } finally { wrapper.unmount() }
@@ -1528,8 +1752,8 @@ describe('user UsageView', () => {
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
       finishSnapshot({ trend: [], groups: [] })
       await flushPromises()
-      expect(wrapper.get('.pa-trend').attributes('aria-busy')).toBe('false')
-      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
+      expect(wrapper.get('.usage-chart').attributes('aria-busy')).toBe('false')
+      expect(wrapper.get('.usage-ranking').text()).toContain('gpt-5.4')
     } finally {
       wrapper.unmount()
     }
@@ -1562,18 +1786,18 @@ describe('user UsageView', () => {
     }
   })
 
-  it.each(['.pa-records', '.pa-ranking button', '.pa-readout button'])('keeps the matching analysis while revalidating after a drill-down from %s', async selector => {
+  it.each(['[data-testid="open-records"]', '.usage-ranking button', '.usage-day-open'])('keeps the matching analysis while revalidating after a drill-down from %s', async selector => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?appearance=prism&view=analysis&start_date=2026-03-01&end_date=2026-03-08&api_key_id=2')
+    await router.push('/usage?view=analysis&start_date=2026-03-01&end_date=2026-03-08&api_key_id=2')
     const point = { date: '2026-03-08', requests: 1, total_tokens: 30, actual_cost: 0.08 }
     getDashboardSnapshotV2.mockResolvedValue({ trend: [point] })
     const wrapper = mountUsageView(router)
-    const cost = '.pa-metrics [data-metric="actual_cost"]'
+    const cost = '.usage-metrics [data-metric="actual_cost"]'
     try {
       await flushPromises()
       await wrapper.get(cost).trigger('click')
-      if (selector === '.pa-records') {
+      if (selector === '[data-testid="open-records"]') {
         wrapper.findAllComponents(Select)[0].vm.$emit('update:modelValue', null)
         await flushPromises()
       }
@@ -1585,20 +1809,20 @@ describe('user UsageView', () => {
       for (const request of requests) request.mockClear().mockReturnValueOnce(refresh.promise)
       router.back()
       await flushPromises()
-      expect(wrapper.get('.pa-metrics').attributes('aria-busy')).toBe('true')
+      expect(wrapper.get('.usage-metrics').attributes('aria-busy')).toBe('true')
       expect(wrapper.get(`${cost} strong`).text()).toBe('$0.08')
-      expect(wrapper.find('.pa-header [role="status"]').exists()).toBe(true)
-      expect(wrapper.get(cost).attributes('aria-pressed')).toBe('true')
-      expect(wrapper.get('.pa-readout b').text()).toContain('$0.08')
-      expect(wrapper.get('.pa-ranking').text()).toContain('gpt-5.4')
+      expect(wrapper.find('.usage-chart-head [role="status"]').exists()).toBe(true)
+      expect(wrapper.get(cost).element.closest('button')!.getAttribute('aria-checked')).toBe('true')
+      expect(wrapper.get('.usage-reading').text()).toContain('$0.08')
+      expect(wrapper.get('.usage-ranking').text()).toContain('gpt-5.4')
       refresh.reject(new Error('temporary outage'))
       await flushPromises()
-      expect(wrapper.find('.pa-header [role="status"]').exists()).toBe(false)
+      expect(wrapper.find('.usage-chart-head [role="status"]').exists()).toBe(false)
       const alerts = wrapper.findAll('[role="alert"]')
       expect(alerts).toHaveLength(3)
       for (const alert of alerts) expect(alert.text()).toContain(consoleUiMessages('en').refreshFailed)
       getStats.mockResolvedValueOnce({ total_actual_cost: 0, total_requests: 0, total_tokens: 0 })
-      await wrapper.get('.pa-metrics + [role="alert"] button').trigger('click')
+      await wrapper.get('.usage-metrics + [role="alert"] button').trigger('click')
       await flushPromises()
       expect(wrapper.get(`${cost} strong`).text()).toBe('$0.00')
       expect(requests.map(request => request.mock.calls.length)).toEqual([2, 1, 1])
@@ -1607,7 +1831,7 @@ describe('user UsageView', () => {
 
   it('keeps drill-down data out of unrelated record filters and analysis results', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    const range = 'appearance=prism&start_date=2026-03-01&end_date=2026-03-08'
+    const range = 'start_date=2026-03-01&end_date=2026-03-08'
     await router.push(`/usage?${range}&view=analysis&api_key_id=2`)
     const wrapper = mountUsageView(router)
     const pending = pendingPage<unknown>()
@@ -1617,10 +1841,10 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(wrapper.findAllComponents(Select)[1].props('options')).toEqual([{ label: 'All models', value: null }])
       for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2]) request.mockReturnValueOnce(pending.promise)
-      await wrapper.get('.usage-prism-link').trigger('click')
+      await wrapper.get('[data-testid="open-analysis"]').trigger('click')
       await flushPromises()
-      expect(wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()).toBe('—')
-      expect(wrapper.find('.pa-ranking').exists()).toBe(false)
+      expect(wrapper.get('.usage-metrics [data-metric="actual_cost"] strong').text()).toBe('—')
+      expect(wrapper.find('.usage-ranking').exists()).toBe(false)
     } finally {
       wrapper.unmount()
       pending.resolve({})
@@ -1629,7 +1853,7 @@ describe('user UsageView', () => {
 
   it('stops pending Spectrum records and analytics when switching views in the same component', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
-    await router.push('/usage?appearance=prism&view=records')
+    await router.push('/usage?view=records')
     const records = pendingPage()
     const aggregates = pendingPage()
     query.mockReturnValueOnce(records.promise)
@@ -1637,11 +1861,11 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      await wrapper.get('.usage-prism-link').trigger('click')
+      await wrapper.get('[data-testid="open-analysis"]').trigger('click')
       await flushPromises()
       expect(query.mock.calls[0][1].signal.aborted).toBe(true)
       records.reject(new Error('late list error'))
-      await wrapper.get('.pa-records').trigger('click')
+      await wrapper.get('[data-testid="open-records"]').trigger('click')
       await flushPromises()
       for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
         expect(request).toHaveBeenCalledOnce()
@@ -1697,7 +1921,7 @@ describe('user UsageView', () => {
     expect(wrapper.findComponent(UsageApiGuide).exists()).toBe(true)
     expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
     expect(wrapper.findComponent(DateRangePicker).exists()).toBe(false)
-    expect(wrapper.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(false)
+
     expect(wrapper.text()).not.toContain('Export CSV')
     expect(query).toHaveBeenCalledTimes(calls)
     expect(getStats).toHaveBeenCalledTimes(statCalls)
@@ -1714,9 +1938,6 @@ describe('user UsageView', () => {
     query.mockReturnValueOnce(new Promise((_, reject) => { failLogs = reject }))
     listMyErrorRequests.mockReturnValueOnce(new Promise((_, reject) => { failErrors = reject }))
     const wrapper = mountUsageView()
-    const filters = wrapper.get('details.usage-filters')
-    filters.element.setAttribute('open', '')
-    await filters.trigger('toggle')
     wrapper.findAllComponents(Select)[0].vm.$emit('open')
     const tabs = wrapper.findAll('button.tab')
     await flushPromises()
@@ -1867,7 +2088,7 @@ describe('user UsageView', () => {
     const httpGet = vi.spyOn(apiClient, 'get').mockReturnValueOnce(pending.promise.then(data => ({ data })))
     listMyErrorRequests.mockImplementationOnce(requestUserErrors)
     const wrapper = mountUsageView()
-    const state = wrapper.vm
+    const errors = wrapper.getComponent(UsageRecordsPanel).props('errors')
     let signal: AbortSignal
     try {
       await wrapper.findAll('button.tab')[1].trigger('click')
@@ -1879,12 +2100,12 @@ describe('user UsageView', () => {
       httpGet.mockRestore()
     }
     expect(signal.aborted).toBe(true)
-    const snapshot = { errorLoading: state.errorLoading, errorRows: state.errorRows }
+    const snapshot = { errorLoading: errors.loading, errorRows: errors.items }
     if (outcome === 'resolve') pending.resolve({ items: [{ id: 99 }], total: 99 })
     else pending.reject(new Error('late error'))
     await flushPromises()
-    expect(state.errorLoading).toBe(snapshot.errorLoading)
-    expect(state.errorRows).toBe(snapshot.errorRows)
+    expect(errors.loading).toBe(snapshot.errorLoading)
+    expect(errors.items).toBe(snapshot.errorRows)
     expect(showError).not.toHaveBeenCalled()
   })
 
@@ -1914,11 +2135,11 @@ describe('user UsageView', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     getStats.mockResolvedValueOnce({ total_actual_cost: .00000014, total_tokens: 1, total_requests: 1 })
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: { template: '<div />' } }] })
-    await router.push('/usage?appearance=prism&view=analysis')
+    await router.push('/usage?view=analysis')
     await router.isReady()
     const wrapper = mountUsageView(router)
     try {
-      const amount = () => wrapper.get('.pa-metrics [data-metric="actual_cost"] strong').text()
+      const amount = () => wrapper.get('.usage-metrics [data-metric="actual_cost"] strong').text()
       await vi.dynamicImportSettled()
       await flushPromises()
       expect(amount()).toBe('$0.00000014')
@@ -1931,16 +2152,16 @@ describe('user UsageView', () => {
       key.vm.$emit('change', 1)
       await flushPromises()
       expect(amount()).toBe('—')
-      expect(wrapper.find('.usage-prism-groups').exists()).toBe(false)
+      expect(wrapper.find('.usage-plot').exists()).toBe(false)
       fail(new Error('timeout'))
       await flushPromises()
       expect(amount()).toBe('—')
       getStats.mockResolvedValueOnce({ total_requests: 0, total_tokens: 0, total_actual_cost: 0 })
-      await wrapper.get('.pa-status [type="button"]').trigger('click')
+      await wrapper.get('.usage-problem [type="button"]').trigger('click')
       await flushPromises()
       expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: 1 }), undefined, signalConfig)
       expect(amount()).toBe('$0.00')
-      expect(wrapper.find('.pa-status').exists()).toBe(false)
+      expect(wrapper.find('.usage-problem').exists()).toBe(false)
     } finally {
       wrapper.unmount()
     }
@@ -2010,10 +2231,8 @@ describe('user UsageView', () => {
 
     const wrapper = mountUsageView()
     await flushPromises()
-    const filters = wrapper.get('details.usage-filters')
-    filters.element.setAttribute('open', '')
-    await filters.trigger('toggle')
-    const usageKeySelect = wrapper.findAllComponents(Select).find((select) =>
+    const filters = wrapper.get('.usage-filters')
+    const usageKeySelect = filters.findAllComponents(Select).find((select) =>
       select.props('options').some((option: SelectOption) => option.label === 'All API Keys')
     )!
     usageKeySelect.vm.$emit('open')
@@ -2070,9 +2289,6 @@ describe('user UsageView', () => {
 
     const wrapper = mountUsageView()
     await flushPromises()
-    const filters = wrapper.get('details.usage-filters')
-    filters.element.setAttribute('open', '')
-    await filters.trigger('toggle')
     const keySelect = wrapper.findAllComponents(Select).find((select) =>
       select.props('options').some((option: SelectOption) => option.label === 'All API Keys')
     )!
@@ -2095,9 +2311,6 @@ describe('user UsageView', () => {
 
     const wrapper = mountUsageView()
     await flushPromises()
-    const filters = wrapper.get('details.usage-filters')
-    filters.element.setAttribute('open', '')
-    await filters.trigger('toggle')
     const keySelect = wrapper.findAllComponents(Select).find((select) =>
       select.props('options').some((option: SelectOption) => option.label === 'All API Keys')
     )!
@@ -2116,24 +2329,19 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const state = wrapper.vm as unknown as {
-        compactionOptions: SelectOption[]
-        filters: { native_compaction_v2: boolean | null }
-        applyFilters(): void
-        resetFilters(): void
-      }
-      expect(state.compactionOptions).toEqual([
+      await wrapper.get('.usage-advanced summary').trigger('click')
+      const compaction = compactionFilter(wrapper)
+      expect(compaction.props('options')).toEqual([
         { value: null, label: 'All Requests' },
         { value: true, label: 'Compaction Only' },
       ])
-      state.filters.native_compaction_v2 = true
       for (const value of [true, null]) {
         for (const request of [query, getStats, getDashboardModels, getDashboardSnapshotV2]) request.mockClear()
-        if (value) state.applyFilters()
-        else state.resetFilters()
+        if (value) compaction.vm.$emit('update:modelValue', true)
+        else await wrapper.findAll('.usage-filter-actions button')[1].trigger('click')
         await flushPromises()
         const params = expect.objectContaining({ native_compaction_v2: value })
-        expect(state.filters.native_compaction_v2).toBe(value)
+        expect(compaction.props('modelValue')).toBe(value)
         if (view === 'records') {
           expect(query).toHaveBeenCalledWith(params, signalConfig)
           expect(getDashboardModels).not.toHaveBeenCalled()
@@ -2153,7 +2361,9 @@ describe('user UsageView', () => {
     query.mockResolvedValue({ items: [{ ...usageLog, actual_cost: 0.001953125 }], total: 1, pages: 1 })
     const wrapper = mountUsageView()
     await flushPromises()
-    ;(wrapper.vm as any).filters.native_compaction_v2 = true
+    await wrapper.get('.usage-advanced summary').trigger('click')
+    compactionFilter(wrapper).vm.$emit('update:modelValue', true)
+    await flushPromises()
 
     let exportedBlob: Blob | null = null
     let csvContent = ''
@@ -2171,7 +2381,8 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = vi.fn(() => {}) as typeof window.URL.revokeObjectURL
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    await (wrapper.vm as any).exportToCSV()
+    await exportButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(exportedBlob).not.toBeNull()
     const { start_date, end_date } = query.mock.calls[0][0]
@@ -2222,7 +2433,8 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = vi.fn(() => {}) as typeof window.URL.revokeObjectURL
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    await (wrapper.vm as any).exportToCSV()
+    await exportButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(csvContent).toContain('Cache Rate')
     expect(csvContent).toContain('98.6%')
@@ -2257,7 +2469,8 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = vi.fn(() => {}) as typeof window.URL.revokeObjectURL
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    await (wrapper.vm as any).exportToCSV()
+    await exportButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(csvContent).toContain('Upstream Response Model')
     expect(csvContent).toContain('gpt-5.4,gpt-5.4-actual,')
@@ -2291,7 +2504,8 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = vi.fn(() => {}) as typeof window.URL.revokeObjectURL
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    await (wrapper.vm as any).exportToCSV()
+    await exportButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(csvContent).toContain(',"\'-1+1",gpt-5.4,-,')
     expect(showSuccess).toHaveBeenCalled()
@@ -2403,9 +2617,9 @@ describe('user UsageView', () => {
     vi.useFakeTimers()
 
     try {
-      const exporting = (wrapper.vm as any).exportToCSV()
+      await exportButton(wrapper).trigger('click')
       await vi.advanceTimersByTimeAsync(0)
-      expect((wrapper.vm as any).exportProgress).toMatchObject({
+      expect(wrapper.getComponent(ExportProgressDialog).props()).toMatchObject({
         show: true,
         current: EXPORT_PAGE_SIZE,
         total: EXPORT_PAGE_SIZE + 1,
@@ -2415,7 +2629,7 @@ describe('user UsageView', () => {
       expect(clickSpy).not.toHaveBeenCalled()
 
       await vi.advanceTimersByTimeAsync(2_000)
-      await exporting
+      await nextTick()
 
       const exportPages = query.mock.calls.filter(([params]) => params.page_size === EXPORT_PAGE_SIZE).map(([params]) => params.page)
       expect(exportPages).toEqual([1, 2, 2])
@@ -2423,7 +2637,7 @@ describe('user UsageView', () => {
       expect(clickSpy).toHaveBeenCalledTimes(1)
       expect(showSuccess).toHaveBeenCalledWith('Export success')
       expect(showError).not.toHaveBeenCalled()
-      expect((wrapper.vm as any).exportProgress.show).toBe(false)
+      expect(wrapper.getComponent(ExportProgressDialog).props('show')).toBe(false)
     } finally {
       vi.useRealTimers()
       vi.unstubAllGlobals()
@@ -2446,20 +2660,21 @@ describe('user UsageView', () => {
     vi.useFakeTimers()
 
     try {
-      const exporting = (wrapper.vm as any).exportToCSV()
+      await exportButton(wrapper).trigger('click')
       await vi.advanceTimersByTimeAsync(0)
-      expect((wrapper.vm as any).exportProgress.notice).toBe('usage.exportRateLimitedWait')
+      expect(wrapper.getComponent(ExportProgressDialog).props('notice')).toBe('usage.exportRateLimitedWait')
 
       wrapper.findComponent(ExportProgressDialog).vm.$emit('cancel')
       await vi.advanceTimersByTimeAsync(0)
-      await exporting
+      await nextTick()
 
       expect(query.mock.calls.filter(([params]) => params.page_size === EXPORT_PAGE_SIZE)).toHaveLength(1)
       expect(clickSpy).not.toHaveBeenCalled()
       expect(showError).not.toHaveBeenCalled()
       expect(showInfo).toHaveBeenCalledWith('usage.exportCancelled')
-      expect((wrapper.vm as any).exporting).toBe(false)
-      expect((wrapper.vm as any).exportProgress.show).toBe(false)
+      expect(exportButton(wrapper).attributes('disabled')).toBeUndefined()
+      expect(exportButton(wrapper).text()).toBe('Export CSV')
+      expect(wrapper.getComponent(ExportProgressDialog).props('show')).toBe(false)
     } finally {
       vi.useRealTimers()
       clickSpy.mockRestore()
@@ -2508,7 +2723,8 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = vi.fn(() => {}) as typeof window.URL.revokeObjectURL
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    await (wrapper.vm as any).exportToCSV()
+    await exportButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(csvContent).toContain('Billing Mode')
     expect(csvContent).toContain('Image')
@@ -2537,7 +2753,7 @@ describe('UsageView subscription feature flag', () => {
     await flushPromises()
 
     expect(billingTypeSelect(wrapper)).toBeDefined()
-    expect(wrapper.text()).toContain('Billing type')
+    expect(billingTypeSelect(wrapper)!.attributes('aria-label')).toBe('Billing type')
     wrapper.unmount()
   })
 

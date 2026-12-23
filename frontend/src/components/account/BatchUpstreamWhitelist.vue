@@ -1,5 +1,5 @@
 <template>
-  <section class="mb-4 space-y-2 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+  <section class="mb-4 space-y-2 rounded-[18px] p-3 bg-surface-2">
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" class="btn btn-secondary" data-testid="batch-upstream-start"
         :disabled="disabled || busy || !canStart" @click="emit('run', false)">
@@ -11,8 +11,8 @@
       <button v-if="!busy && rows.some(row => row.state === 'failed')" type="button" class="btn btn-secondary"
         :disabled="disabled" data-testid="batch-upstream-retry" @click="emit('run', true)">{{ t('admin.accounts.batchUpstream.retry') }}</button>
     </div>
-    <p class="text-xs text-gray-600 dark:text-gray-400">{{ t('admin.accounts.batchUpstream.hint') }}</p>
-    <p class="text-xs text-gray-600 dark:text-gray-400">{{ t('admin.accounts.batchUpstream.policyHint') }}</p>
+    <p class="text-xs text-ink-muted">{{ t('admin.accounts.batchUpstream.hint') }}</p>
+    <p class="text-xs text-ink-muted">{{ t('admin.accounts.batchUpstream.policyHint') }}</p>
     <p v-if="busy && !rows.length" class="text-sm" role="status">{{ t('admin.accounts.batchUpstream.draining') }}</p>
     <ul v-if="rows.length" class="max-h-40 overflow-auto text-sm" aria-live="polite">
       <li v-for="row in rows" :key="row.id" :data-sync-account="row.id">

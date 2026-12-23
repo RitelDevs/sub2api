@@ -250,7 +250,10 @@ describe('unified OpenAI proxy routing acceptance', () => {
     const complete = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.oauth.completeAuth'))!
     await complete.trigger('click')
     await flushPromises()
-    expect(mocks.exchangeCode).toHaveBeenCalledWith('/admin/openai/exchange-code', expect.objectContaining({ proxy_mode: 'request', proxy_ids: [11, 22] }))
+    // Exchange stays on the server-selected exit. The saved request pool still includes both IDs.
+    expect(mocks.exchangeCode.mock.calls).toEqual([['/admin/openai/exchange-code', {
+      code: 'fixture-code', state: 'fixture-state', session_id: 'fixture-session', proxy_mode: 'request', proxy_ids: [22]
+    }]])
     expect(mocks.exchangeCode.mock.lastCall?.[1]).not.toHaveProperty('proxy_id')
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ proxy_id: 45, extra: expect.objectContaining({
       openai_proxy_mode: 'request', openai_proxy_ids: [11, 22]

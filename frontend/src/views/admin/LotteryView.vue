@@ -1,361 +1,115 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <SmartOpsPageHeader class="mb-5" :title="t('lottery.adminTitle')" :description="t('lottery.adminDescription')">
-      <template #actions>
-        <button
-          class="btn btn-secondary h-10 w-10 !p-2"
-          :title="t('lottery.refresh')"
-          :aria-label="t('lottery.refresh')"
-          :disabled="loading"
-          @click="load"
-        >
-          <Icon name="refresh" />
-        </button>
-        <button class="btn btn-primary gap-2" @click="editPool()">
-          <Icon name="plus" size="sm" />{{ t('lottery.addPool') }}
-        </button>
-      </template>
-    </SmartOpsPageHeader>
-    <div class="mx-auto max-w-7xl space-y-5 text-gray-900 dark:text-gray-100">
-      <section class="flex items-center justify-between gap-4 border-y border-gray-200 py-4 dark:border-dark-700">
+  <AppLayout :title="t('lottery.adminTitle')">
+    <template #actions>
+      <RefreshButton :label="t('lottery.refresh')" :spinning="loading" :disabled="loading || saving || historyLoading" @click="load" />
+      <button type="button" class="btn btn-primary" @click="editPool()">
+        <Icon name="plus" size="sm" />{{ t('lottery.addPool') }}
+      </button>
+    </template>
+    <div class="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+      <section class="card card-tone-primary flex items-center justify-between gap-4 p-5 sm:p-7">
         <div class="min-w-0">
-          <AppHeading as="h2" variant="section" id="lottery-enabled-label" class="">{{ t('lottery.siteEnabled') }}</AppHeading>
-          <p class="mt-1 text-sm text-gray-500">{{ t(enabled ? 'lottery.siteEnabledNote' : 'lottery.siteDisabledNote') }}</p>
+          <AppHeading id="lottery-enabled-label">{{ t('lottery.siteEnabled') }}</AppHeading>
+          <p class="mt-1 text-sm">{{ t(!settingsLoaded ? 'lottery.loading' : enabled ? 'lottery.siteEnabledNote' : 'lottery.siteDisabledNote') }}</p>
         </div>
         <Toggle :model-value="enabled" :disabled="saving || loading || !settingsLoaded" aria-labelledby="lottery-enabled-label" @update:model-value="saveEnabled" />
       </section>
-      <p
-        v-if="error && !poolDialog && !prizeDialog && !deleteTarget"
-        role="alert"
-        class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
-      >
-        {{ error }}
-      </p>
-      <nav
-        class="flex flex-wrap gap-x-6 border-b border-gray-200 dark:border-dark-700"
-        role="tablist"
-      >
-        <button
-          v-for="key in tabs"
-          :key="key"
-          role="tab"
-          :aria-selected="tab === key"
-          class="border-b-2 py-3 text-sm font-medium"
-          :class="
-            tab === key
-              ? 'border-primary-600 text-primary-600'
-              : 'border-transparent text-gray-500'
-          "
-          @click="tab = key"
-        >
-          {{ t(`lottery.${key}`) }}
-        </button>
-      </nav>
+      <div v-if="error && !poolDialog && !prizeDialog && !deleteTarget" role="alert" class="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-surface p-4">
+        <span class="text-[var(--ritel-danger)]">{{ error }}</span>
+        <button class="btn btn-secondary" :disabled="loading" @click="load">{{ t('common.retry') }}</button>
+      </div>
+      <SegmentedControl v-model="tab" :options="tabs.map(value => ({ value, label: t(`lottery.${value}`) }))" :label="t('lottery.adminTitle')" />
       <template v-if="tab === 'pools'">
-        <p
-          v-if="loading && !pools.length"
-          class="py-12 text-center text-gray-500"
-        >
-          {{ t('lottery.loading') }}
-        </p>
-        <p v-else-if="!pools.length" class="py-12 text-center text-gray-500">
-          {{ t('lottery.empty') }}
-        </p>
-        <section
-          v-for="pool in pools"
-          :key="pool.id"
-          class="border-b border-gray-200 pb-6 dark:border-dark-700"
-        >
-          <header
-            class="flex flex-wrap items-center justify-between gap-3 py-3"
-          >
+        <div v-if="loading && !pools.length" class="flex justify-center py-10"><LoadingSpinner /></div>
+        <EmptyState v-else-if="!pools.length && !error" :title="t('lottery.empty')" />
+        <section v-for="pool in pools" :key="pool.id" class="card space-y-4 p-4 sm:p-6">
+          <header class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0">
-              <AppHeading as="h2" variant="section" class="break-words">{{ pool.name }}</AppHeading>
-              <p class="mt-1 text-sm text-gray-500">
-                {{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}
-              </p>
-              <div class="mt-2 flex flex-wrap gap-3 text-xs">
-                <span
-                  :class="
-                    pool.grant_enabled
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-gray-500'
-                  "
-                  >{{
-                    t(
-                      pool.grant_enabled
-                        ? 'lottery.grantEnabled'
-                        : 'lottery.grantStopped',
-                    )
-                  }}</span
-                ><span
-                  :class="
-                    pool.draw_enabled
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-gray-500'
-                  "
-                  >{{
-                    t(
-                      pool.draw_enabled
-                        ? 'lottery.drawEnabled'
-                        : 'lottery.paused',
-                    )
-                  }}</span
-                >
+              <AppHeading>{{ pool.name }}</AppHeading>
+              <p class="mt-1 text-sm text-ink-muted">{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <span class="badge" :class="pool.grant_enabled ? 'badge-success' : 'badge-gray'">{{ t(pool.grant_enabled ? 'lottery.grantEnabled' : 'lottery.grantStopped') }}</span>
+                <span class="badge" :class="pool.draw_enabled ? 'badge-success' : 'badge-warning'">{{ t(pool.draw_enabled ? 'lottery.drawEnabled' : 'lottery.paused') }}</span>
               </div>
             </div>
-            <div class="flex shrink-0 gap-2">
-              <button class="btn btn-secondary h-10 w-10 !p-2 text-rose-600" :title="t('lottery.deletePool')" :aria-label="`${t('lottery.deletePool')}: ${pool.name}`" @click="requestDelete(pool)"><Icon name="trash" /></button>
-              <button
-                class="btn btn-secondary h-10 w-10 !p-2"
-                :title="t('lottery.editPool')"
-                :aria-label="t('lottery.editPool')"
-                @click="editPool(pool)"
-              >
-                <Icon name="edit" /></button
-              ><button class="btn btn-secondary gap-2" @click="editPrize(pool)">
-                <Icon name="plus" size="sm" />{{ t('lottery.addPrize') }}
-              </button>
+            <div class="flex flex-wrap gap-1">
+              <button class="btn btn-tonal" @click="editPrize(pool)"><Icon name="plus" size="sm" />{{ t('lottery.addPrize') }}</button>
+              <button class="btn btn-ghost btn-icon" :title="t('lottery.editPool')" :aria-label="t('lottery.editPool')" @click="editPool(pool)"><Icon name="edit" /></button>
+              <button class="btn btn-ghost btn-icon text-[var(--ritel-danger)]" :title="t('lottery.deletePool')" :aria-label="`${t('lottery.deletePool')}: ${pool.name}`" @click="requestDelete(pool)"><Icon name="trash" /></button>
             </div>
           </header>
-          <div class="overflow-x-auto">
-            <table class="w-full min-w-[720px] text-left text-sm">
-              <thead class="bg-gray-50 text-gray-500 dark:bg-dark-800">
-                <tr>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.prizes') }}
-                  </th>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.reward') }}
-                  </th>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.weight') }}
-                  </th>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.probability') }}
-                  </th>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.stock') }}
-                  </th>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.enabled') }}
-                  </th>
-                  <th class="w-24"></th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
-                <tr v-for="prize in pool.prizes" :key="prize.id">
-                  <td class="max-w-xs break-words px-3 py-3 font-medium">
-                    {{ prize.name }}
-                  </td>
-                  <td class="max-w-xs px-3 py-3">
-                    <span v-if="prize.kind === 'balance'"
-                      >{{ money(prize.amount) }} USD</span
-                    ><span v-else-if="prize.kind === 'subscription'">{{
-                      t('lottery.snapshot', {
-                        plan: prize.plan_name,
-                        days: prize.validity_days,
-                      })
-                    }}</span
-                    ><span v-else class="line-clamp-2 break-words">{{
-                      prize.text
-                    }}</span>
-                  </td>
-                  <td class="px-3 py-3 tabular-nums">{{ prize.weight }}</td>
-                  <td class="px-3 py-3 tabular-nums">
-                    {{ percent(prize.probability) }}
-                  </td>
-                  <td class="whitespace-nowrap px-3 py-3">
-                    {{
-                      prize.stock === -1 ? t('lottery.unlimited') : prize.stock
-                    }}
-                  </td>
-                  <td class="px-3 py-3">
-                    <Icon
-                      :name="prize.enabled ? 'checkCircle' : 'xCircle'"
-                      :class="
-                        prize.available ? 'text-emerald-600' : 'text-gray-400'
-                      "
-                      :title="
-                        prize.available
-                          ? t('lottery.enabled')
-                          : t('lottery.unavailable')
-                      "
-                    />
-                  </td>
-                  <td class="px-3 py-3">
-                    <div class="flex gap-1">
-                    <button
-                      class="btn btn-secondary h-9 w-9 !p-2"
-                      :title="t('lottery.editPrize')"
-                      :aria-label="`${t('lottery.editPrize')}: ${prize.name}`"
-                      @click="editPrize(pool, prize)"
-                    >
-                      <Icon name="edit" size="sm" />
-                    </button>
-                    <button class="btn btn-secondary h-9 w-9 !p-2 text-rose-600" :title="t('lottery.deletePrize')" :aria-label="`${t('lottery.deletePrize')}: ${prize.name}`" @click="requestDelete(pool, prize)"><Icon name="trash" size="sm" /></button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p
-            v-if="!pool.prizes.length"
-            class="py-6 text-center text-sm text-gray-500"
-          >
-            {{ t('lottery.noPrizes') }}
-          </p>
+          <ul v-if="pool.prizes.length" class="segmented" :aria-label="t('lottery.prizes')">
+            <li v-for="prize in pool.prizes" :key="prize.id" class="grid items-center gap-2 px-4 py-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] lg:gap-5">
+              <div class="min-w-0">
+                <strong>{{ prize.name }}</strong>
+                <p class="text-sm text-ink-muted">{{ reward(prize) }}</p>
+              </div>
+              <dl class="grid grid-cols-3 gap-2 tabular-nums">
+                <div><dt class="text-xs text-ink-muted">{{ t('lottery.weight') }}</dt><dd>{{ prize.weight }}</dd></div>
+                <div><dt class="text-xs text-ink-muted">{{ t('lottery.probability') }}</dt><dd>{{ percent(prize.probability) }}</dd></div>
+                <div><dt class="text-xs text-ink-muted">{{ t('lottery.stock') }}</dt><dd>{{ prize.stock === -1 ? t('lottery.unlimited') : prize.stock }}</dd></div>
+              </dl>
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="badge mr-auto" :class="prize.available ? 'badge-success' : 'badge-gray'">{{ t(!prize.enabled ? 'common.disabled' : prize.available ? 'lottery.enabled' : 'lottery.unavailable') }}</span>
+                <button class="btn btn-ghost btn-icon" :title="t('lottery.editPrize')" :aria-label="`${t('lottery.editPrize')}: ${prize.name}`" @click="editPrize(pool, prize)"><Icon name="edit" size="sm" /></button>
+                <button class="btn btn-ghost btn-icon text-[var(--ritel-danger)]" :title="t('lottery.deletePrize')" :aria-label="`${t('lottery.deletePrize')}: ${prize.name}`" @click="requestDelete(pool, prize)"><Icon name="trash" size="sm" /></button>
+              </div>
+            </li>
+          </ul>
+          <EmptyState v-else :title="t('lottery.noPrizes')" />
         </section>
       </template>
       <template v-else>
-        <form
-          class="flex flex-wrap items-end gap-3"
-          @submit.prevent="searchHistory"
-        >
-          <label class="min-w-0 sm:w-64"
-            ><span class="input-label">{{ t('lottery.pools') }}</span
-            ><select v-model="filterPool" class="input mt-1">
+        <form class="flex flex-wrap items-end gap-2" @submit.prevent="searchHistory">
+          <label class="min-w-0 basis-full sm:basis-64"><span class="input-label">{{ t('lottery.pools') }}</span>
+            <select v-model="filterPool" class="input">
               <option :value="0">{{ t('lottery.allPools') }}</option>
-              <option v-for="pool in pools" :key="pool.id" :value="pool.id">
-                {{ pool.name }}
-              </option>
-            </select></label
-          ><label class="w-36"
-            ><span class="input-label">{{ t('lottery.userID') }}</span
-            ><input
-              v-model.number="filterUser"
-              type="number"
-              min="1"
-              class="input mt-1" /></label
-          ><button
-            class="btn btn-secondary h-10 w-10 !p-2"
-            :title="t('lottery.refresh')"
-            :aria-label="t('lottery.refresh')"
-          >
-            <Icon name="search" />
-          </button>
+              <option v-for="pool in pools" :key="pool.id" :value="pool.id">{{ pool.name }}</option>
+            </select>
+          </label>
+          <label class="min-w-0 flex-1 sm:max-w-48"><span class="input-label">{{ t('lottery.userID') }}</span><input v-model.number="filterUser" type="number" min="1" class="input" /></label>
+          <button class="btn btn-secondary"><Icon name="search" size="sm" />{{ t('common.search') }}</button>
+          <div ref="historyTools" class="ml-auto" />
         </form>
-        <div class="overflow-x-auto">
-          <table class="w-full min-w-[720px] text-left text-sm">
-            <thead class="bg-gray-50 text-gray-500 dark:bg-dark-800">
-              <tr>
-                <th class="px-3 py-3 font-medium">{{ t('lottery.time') }}</th>
-                <th class="px-3 py-3 font-medium">{{ t('lottery.user') }}</th>
-                <th class="px-3 py-3 font-medium">{{ t('lottery.pools') }}</th>
-                <template v-if="tab === 'records'"
-                  ><th class="px-3 py-3 font-medium">
-                    {{ t('lottery.reward') }}
-                  </th></template
-                ><template v-else-if="tab === 'invitations'">
-                  <th class="px-3 py-3 font-medium">{{ t('lottery.visitOrigin') }}</th>
-                  <th class="px-3 py-3 font-medium">{{ t('lottery.progress') }}</th>
-                  <th class="px-3 py-3 font-medium">{{ t('lottery.inviteStatus') }}</th>
-                </template><template v-else
-                  ><th class="px-3 py-3 font-medium">
-                    {{ t('lottery.source') }}
-                  </th>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.amount') }}
-                  </th>
-                  <th class="px-3 py-3 font-medium">
-                    {{ t('lottery.delta') }}
-                  </th></template
-                >
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
-              <template v-if="tab === 'records'"
-                ><tr v-for="record in records" :key="record.id">
-                  <td class="whitespace-nowrap px-3 py-3">
-                    {{ date(record.created_at) }}
-                  </td>
-                  <td class="px-3 py-3">#{{ record.user_id }}</td>
-                  <td class="px-3 py-3">{{ record.prize.pool_name }}</td>
-                  <td class="max-w-md break-words px-3 py-3">
-                    <span class="font-medium">{{ record.prize.name }}</span>
-                    <p class="mt-1 whitespace-pre-wrap text-xs text-gray-500">
-                      {{
-                        record.prize.kind === 'text'
-                          ? record.prize.text
-                          : record.prize.kind === 'balance'
-                            ? `${money(record.prize.amount)} USD`
-                            : t('lottery.snapshot', {
-                                plan: record.prize.plan_name,
-                                days: record.prize.validity_days,
-                              })
-                      }}
-                    </p>
-                  </td>
-                </tr></template
-              ><template v-else-if="tab === 'invitations'">
-                <tr v-for="entry in invitations" :key="entry.id">
-                  <td class="whitespace-nowrap px-3 py-3">{{ date(entry.created_at) }}</td>
-                  <td class="px-3 py-3"><p>{{ t('lottery.inviter') }} #{{ entry.inviter_id }}</p><p class="mt-1 text-xs text-gray-500">{{ entry.invitee_id ? `${t('lottery.invitee')} #${entry.invitee_id}` : t('lottery.anonymousVisit') }}</p></td>
-                  <td class="px-3 py-3">{{ poolName(entry.pool_id) }}</td>
-                  <td class="px-3 py-3"><p class="font-mono text-xs">{{ entry.ip_address }}</p><p class="mt-1 text-xs text-gray-500">{{ countryName(entry.country) }}</p></td>
-                  <td class="px-3 py-3 tabular-nums">{{ money(entry.amount) }} USD</td>
-                  <td class="px-3 py-3"><span :class="entry.qualified ? 'text-primary-600' : 'text-gray-500'">{{ t(entry.qualified ? 'lottery.qualified' : 'lottery.pendingQualification') }}</span><p class="mt-1 text-xs text-gray-500">{{ t('lottery.awardStatus', { inviter: t(entry.inviter_awarded ? 'lottery.issued' : 'lottery.notIssued'), invitee: t(entry.invitee_awarded ? 'lottery.issued' : 'lottery.notIssued') }) }}</p></td>
-                </tr>
-              </template><template v-else
-                ><tr v-for="entry in ledger" :key="entry.id">
-                  <td class="whitespace-nowrap px-3 py-3">
-                    {{ date(entry.created_at) }}
-                  </td>
-                  <td class="px-3 py-3">#{{ entry.user_id }}</td>
-                  <td class="px-3 py-3">{{ poolName(entry.pool_id) }}</td>
-                  <td class="px-3 py-3">
-                    <p>
-                      {{
-                        t(
-                          `lottery.${entry.action === 'draw' ? 'drawAction' : entry.action}`,
-                        )
-                      }}
-                    </p>
-                    <p class="mt-1 text-xs text-gray-500">
-                      {{ t(`lottery.${entry.source_type}Source`) }} #{{
-                        entry.source_id
-                      }}
-                    </p>
-                  </td>
-                  <td class="px-3 py-3 tabular-nums">
-                    {{ money(entry.amount) }}
-                  </td>
-                  <td
-                    class="px-3 py-3 tabular-nums"
-                    :class="
-                      entry.ticket_delta > 0
-                        ? 'text-emerald-600'
-                        : entry.ticket_delta < 0
-                          ? 'text-rose-600'
-                          : ''
-                    "
-                  >
-                    {{ entry.ticket_delta > 0 ? '+' : ''
-                    }}{{ entry.ticket_delta }}
-                  </td>
-                </tr></template
-              >
-            </tbody>
-          </table>
-        </div>
-        <p v-if="!total" class="py-8 text-center text-sm text-gray-500">
-          {{ t('lottery.noRecords') }}
-        </p>
+        <DataTable :key="tab" :columns="historyColumns" :data="historyRows" :toolbar-target="historyTools" :column-order-key="`table-columns:lottery-${tab}:v1`" :loading="historyLoading">
+          <template #cell-time="{ row }">{{ date(row.created_at) }}</template>
+          <template #cell-user="{ row }">
+            <template v-if="tab === 'invitations'">
+              <p>{{ t('lottery.inviter') }} #{{ row.inviter_id }}</p>
+              <p class="text-sm text-ink-muted">{{ row.invitee_id ? `${t('lottery.invitee')} #${row.invitee_id}` : t('lottery.anonymousVisit') }}</p>
+            </template>
+            <template v-else>#{{ row.user_id }}</template>
+          </template>
+          <template #cell-pools="{ row }">{{ row.prize?.pool_name || poolName(row.pool_id) }}</template>
+          <template #cell-reward="{ row }"><strong>{{ row.prize.name }}</strong><p class="whitespace-pre-wrap text-sm text-ink-muted">{{ reward(row.prize) }}</p></template>
+          <template #cell-visitOrigin="{ row }"><p class="font-mono text-xs">{{ row.ip_address }}</p>{{ countryName(row.country) }}</template>
+          <template #cell-progress="{ row }">{{ money(row.amount) }} USD</template>
+          <template #cell-inviteStatus="{ row }">
+            <span class="badge" :class="row.qualified ? 'badge-success' : 'badge-gray'">{{ t(row.qualified ? 'lottery.qualified' : 'lottery.pendingQualification') }}</span>
+            <p class="mt-1 text-sm text-ink-muted">{{ t('lottery.awardStatus', { inviter: t(row.inviter_awarded ? 'lottery.issued' : 'lottery.notIssued'), invitee: t(row.invitee_awarded ? 'lottery.issued' : 'lottery.notIssued') }) }}</p>
+          </template>
+          <template #cell-source="{ row }">
+            {{ t(`lottery.${row.action === 'draw' ? 'drawAction' : row.action}`) }}
+            <p class="text-sm text-ink-muted">{{ t(`lottery.${row.source_type}Source`) }} #{{ row.source_id }}</p>
+          </template>
+          <template #cell-amount="{ row }">{{ money(row.amount) }}</template>
+          <template #cell-delta="{ row }"><strong :class="row.ticket_delta > 0 ? 'text-[var(--ritel-leaf-deep)]' : row.ticket_delta < 0 ? 'text-[var(--ritel-danger)]' : ''">{{ row.ticket_delta > 0 ? '+' : '' }}{{ row.ticket_delta }}</strong></template>
+          <template #empty><EmptyState v-if="!error" :title="t('lottery.noRecords')" /></template>
+        </DataTable>
         <div
-          v-if="total"
-          class="flex items-center justify-between gap-2 text-sm"
+          v-if="total > 20"
+          class="flex flex-wrap items-center justify-between gap-2 text-sm"
         >
           <button
             class="btn btn-secondary"
-            :disabled="page <= 1"
+            :disabled="historyLoading || page <= 1"
             @click="changeHistoryPage(-1)"
           >
             {{ t('lottery.previous') }}</button
           ><span>{{ t('lottery.page', { page, total }) }}</span
           ><button
             class="btn btn-secondary"
-            :disabled="page * 20 >= total"
+            :disabled="historyLoading || page * 20 >= total"
             @click="changeHistoryPage(1)"
           >
             {{ t('lottery.next') }}
@@ -413,22 +167,22 @@
                 <label><span class="input-label">{{ t('lottery.rewardTo') }}</span><select v-model="inviteForm.reward_to" class="input mt-1" :disabled="locked" data-testid="invite-recipient"><option value="inviter">{{ t('lottery.inviterOnly') }}</option><option value="both">{{ t('lottery.both') }}</option></select></label>
                 <label><span class="input-label">{{ t('lottery.inviteTickets') }}</span><input v-model.number="inviteForm.tickets" type="number" min="1" max="100" step="1" required :disabled="locked" class="input mt-1" /></label>
               </div>
-              <p class="text-xs leading-5 text-gray-500">{{ t('lottery.inviteOnce') }} <span v-if="poolForm.mode === 'invite_visit' && inviteForm.reward_to === 'both'">{{ t('lottery.visitRecipientNote') }}</span></p>
-              <section class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-700">
-                <AppHeading as="h3" variant="subsection" class="">{{ t('lottery.visitProtection') }}</AppHeading>
+              <p class="text-xs leading-5 text-ink-muted">{{ t('lottery.inviteOnce') }} <span v-if="poolForm.mode === 'invite_visit' && inviteForm.reward_to === 'both'">{{ t('lottery.visitRecipientNote') }}</span></p>
+              <section class="space-y-4 rounded-[22px] bg-surface-2 p-4">
+                <AppHeading as="h3" variant="subsection">{{ t('lottery.visitProtection') }}</AppHeading>
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <label><span class="input-label">{{ t('lottery.ipDailyLimit') }}</span><input v-model.number="inviteForm.ip_daily_limit" type="number" min="1" max="100" step="1" required class="input mt-1" data-testid="invite-ip-limit" /></label>
                   <label><span class="input-label">{{ t('lottery.inviterDailyLimit') }}</span><input v-model.number="inviteForm.daily_limit" type="number" min="1" max="1000" step="1" required class="input mt-1" /></label>
                 </div>
-                <p class="text-xs leading-5 text-gray-500">{{ t('lottery.visitLimitNote') }}</p>
+                <p class="text-xs leading-5 text-ink-muted">{{ t('lottery.visitLimitNote') }}</p>
                 <label class="block"><span class="input-label">{{ t('lottery.blockedIPs') }}</span><textarea v-model="blockedIPs" rows="3" class="input mt-1 font-mono text-xs" placeholder="203.0.113.8&#10;198.51.100.0/24&#10;2001:db8::/32" data-testid="invite-blocked-ips"></textarea></label>
                 <label class="block"><span class="input-label">{{ t('lottery.blockedCountries') }}</span><input v-model="blockedCountries" class="input mt-1" placeholder="CN, US, JP" data-testid="invite-blocked-countries" /></label>
-                <p v-if="countryLabels" class="break-words text-xs text-gray-500">{{ countryLabels }}</p>
+                <p v-if="countryLabels" class="break-words text-xs text-ink-muted">{{ countryLabels }}</p>
                 <label class="flex items-start gap-2 text-sm"><input v-model="inviteForm.deny_unknown_country" type="checkbox" class="mt-1" data-testid="invite-deny-unknown" /><span>{{ t('lottery.denyUnknownCountry') }}</span></label>
-                <p class="text-xs leading-5 text-gray-500">{{ t('lottery.countryNote') }}</p>
+                <p class="text-xs leading-5 text-ink-muted">{{ t('lottery.countryNote') }}</p>
               </section>
             </template>
-            <p v-if="locked" class="text-xs text-amber-700 dark:text-amber-400">
+            <p v-if="locked" class="text-xs text-[var(--ritel-orange-deep)]">
               {{ t('lottery.ruleLocked') }}
             </p>
             <label class="block"
@@ -451,7 +205,7 @@
               >
             </div>
           </fieldset>
-          <p v-if="error" role="alert" class="text-sm text-red-600">
+          <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">
             {{ error }}
           </p>
         </form>
@@ -531,7 +285,7 @@
                   oldPrize?.kind === 'subscription' &&
                   oldPrize.plan_id === prizeForm.plan_id
                 "
-                class="mt-1 block text-xs text-gray-500"
+                class="mt-1 block text-xs text-ink-muted"
                 >{{
                   t('lottery.snapshot', {
                     plan: oldPrize.plan_name,
@@ -589,7 +343,7 @@
               }}</label
             >
           </fieldset>
-          <p v-if="error" role="alert" class="text-sm text-red-600">
+          <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">
             {{ error }}
           </p>
         </form>
@@ -612,11 +366,11 @@
       </BaseDialog>
       <BaseDialog :show="!!deleteTarget" :title="t(deleteTarget?.prize ? 'lottery.deletePrize' : 'lottery.deletePool')" width="narrow" :show-close-button="!saving" @close="!saving && (deleteTarget = null)">
         <p class="break-words font-semibold">{{ deleteTarget?.prize?.name || deleteTarget?.pool.name }}</p>
-        <p class="mt-3 text-sm leading-relaxed text-gray-600 dark:text-gray-300">{{ t(deleteTarget?.prize ? 'lottery.deletePrizeNote' : 'lottery.deletePoolNote') }}</p>
-        <p v-if="error" role="alert" class="mt-3 text-sm text-red-600">{{ error }}</p>
+        <p class="mt-3 text-sm leading-relaxed text-ink-muted">{{ t(deleteTarget?.prize ? 'lottery.deletePrizeNote' : 'lottery.deletePoolNote') }}</p>
+        <p v-if="error" role="alert" class="mt-3 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
         <template #footer>
           <button class="btn btn-secondary" :disabled="saving" @click="deleteTarget = null">{{ t('lottery.cancel') }}</button>
-          <button class="btn bg-rose-600 text-white hover:bg-rose-700" data-testid="confirm-lottery-delete" :disabled="saving" @click="confirmDelete"><Icon name="trash" size="sm" class="mr-2" />{{ t('lottery.confirmDelete') }}</button>
+          <button class="btn btn-danger" data-testid="confirm-lottery-delete" :disabled="saving" @click="confirmDelete"><Icon name="trash" size="sm" class="mr-2" />{{ t('lottery.confirmDelete') }}</button>
         </template>
       </BaseDialog>
     </div>
@@ -624,12 +378,16 @@
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
+import DataTable from '@/components/common/DataTable.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -714,6 +472,19 @@ const page = ref(1),
   filterUser = ref<number | ''>('')
 let writeKey = '',
   writePayload = ''
+const historyTools = ref<HTMLElement | null>(null)
+const historyLoading = ref(false)
+const historyColumns = computed(() => {
+  const extra = tab.value === 'records' ? ['reward'] : tab.value === 'ledger'
+    ? ['source', 'amount', 'delta'] : ['visitOrigin', 'progress', 'inviteStatus']
+  return ['time', 'user', 'pools', ...extra].map(key => ({ key, label: t(`lottery.${key}`) }))
+})
+const historyRows = computed(() => tab.value === 'records' ? records.value : tab.value === 'ledger' ? ledger.value : invitations.value)
+function reward(prize: LotteryPrize) {
+  if (prize.kind === 'balance') return `${money(prize.amount)} USD`
+  if (prize.kind === 'subscription') return t('lottery.snapshot', { plan: prize.plan_name, days: prize.validity_days })
+  return prize.text
+}
 let historyGeneration = 0
 const money = (n: number) =>
   new Intl.NumberFormat(locale.value, { maximumFractionDigits: 8 }).format(n)
@@ -795,7 +566,11 @@ async function confirmDelete() {
 }
 async function loadHistory() {
   const generation = ++historyGeneration
+  historyLoading.value = tab.value !== 'pools'
   error.value = ''
+  records.value = []
+  ledger.value = []
+  invitations.value = []
   try {
     if (tab.value === 'records') {
       const r = await adminLotteryAPI.records(
@@ -823,6 +598,8 @@ async function loadHistory() {
     }
   } catch (e) {
     if (generation === historyGeneration) showError(e)
+  } finally {
+    if (generation === historyGeneration) historyLoading.value = false
   }
 }
 function searchHistory() {

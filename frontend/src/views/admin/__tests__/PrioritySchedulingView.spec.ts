@@ -113,12 +113,12 @@ describe('priority cache weight', () => {
     expect(apiClient.put).toHaveBeenLastCalledWith('/admin/priority-scheduling/config', expect.objectContaining({cache_weight:0}))
   })
 
-  it('loads a saved weight and keeps header and field notices on the same ID', async () => {
+  it('loads a saved weight and marks the new field once, next to the field itself', async () => {
     overrideGet(url => url === '/admin/priority-scheduling/config' ? { data: {...config,cache_weight:40} } : undefined)
     render(); await flushPromises()
     expect(wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]').element.value).toBe('40')
     const badges = wrapper!.findAllComponents(NewFeatureBadge).filter(b => b.props('noticeId') === NEW_FEATURE_NOTICES.priorityCacheWeight)
-    expect(badges).toHaveLength(2)
+    expect(badges).toHaveLength(1)
     expect(apiClient.put).not.toHaveBeenCalled()
   })
 })
@@ -147,6 +147,7 @@ describe('Ritel priority integration', () => {
     render(); await flushPromises()
     const table = wrapper!.get('[data-testid="candidate-table"]')
     expect(table.text()).toContain('$1,234.57')
+    await table.get('[data-test="toggle-details"]').trigger('click')
     expect(table.text()).toContain('$2,345.68')
     expect(table.text()).toContain('$1,111.11')
   })

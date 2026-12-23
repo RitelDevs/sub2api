@@ -1,5 +1,8 @@
-import { filterSmartOpsSidebar } from '@/utils/smartOpsSidebar'
+import { ADMIN_LINKS, adminOrdersAvailable, securityAuditItems } from './adminNavigation'
+import { SMART_OPS, SMART_OPS_GROUP } from '@/constants/smartOpsMenu'
+import { filterSmartOpsSidebar, smartOpsMenuPath } from '@/utils/smartOpsSidebar'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import type { CustomMenuItem } from '@/types'
 import { getCustomMenuLabel } from '@/utils/customMenu'
 import { centralAccountEnabled } from '@/utils/accountConfig'
 import { computed, inject, provide, watch, type ComputedRef, type InjectionKey } from 'vue'
@@ -106,10 +109,12 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
   const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
   const flagSupportTickets = makeSidebarFlag(FeatureFlags.supportTickets)
   const flagUserSupportTickets = () => flagSupportTickets() && !authStore.isAdmin
+  const flagAdmin = () => isAdmin.value
+  const flagStandardAdmin = () => flagAdmin() && !authStore.isSimpleMode
   const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
-  const flagAdminPayment = () => appStore.cachedPublicSettings?.payment_enabled === false
-    ? merchantTestPaymentAccess.value
-    : adminSettingsStore.paymentEnabled || merchantTestPaymentAccess.value
+  const flagAdminPayment = () => adminOrdersAvailable(
+    appStore.cachedPublicSettings?.payment_enabled, adminSettingsStore.paymentEnabled, merchantTestPaymentAccess.value,
+  )
   const flagBatchImageAccess = () => pageAccess?.value ?? canUseBatchImage.value
 
   function integrationItems(): NavItem[] {
@@ -121,37 +126,37 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     return items
   }
 
+  const accountsItem = computed(() => ({ path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon }))
+  const usageRecords = computed(() => ({ path: '/usage?view=records', label: navText.value.records }))
+
   function buildSelfNavItems(): NavItem[] {
     return [
       { path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
+      { path: '/connect', label: navText.value.connect, icon: KeyIcon },
       { path: '/my-sites', label: t('companySites.title'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.subsites_enabled === true && !appStore.cachedPublicSettings?.subsite_id },
       { path: '/teams', label: t('teams.title'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.teams_enabled === true, noticeId: isAdmin.value ? NEW_FEATURE_NOTICES.teamWorkspace : undefined },
       { path: '/video-tasks', label: t('videoTasks.title'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: () => !authStore.isAdmin && !authStore.isObserver && (typeof router.getRoutes !== 'function' || router.getRoutes().some(record => record.path === '/video-tasks')) },
       { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
       { path: '/model-plaza?embedded=1', label: navText.value.models, icon: GalleryIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
       { path: '/usage?view=analysis', label: navText.value.analysis, icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
-      { path: '/usage?view=records', label: navText.value.records, icon: OrderListIcon, hideInSimpleMode: !authStore.isObserver },
+      { ...usageRecords.value, icon: OrderListIcon, hideInSimpleMode: !authStore.isObserver },
       { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
       { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: GalleryIcon, featureFlag: flagPelicanShowcase },
-      { path: '/catfk', label: t('billing.catfk.title'), icon: TicketIcon, featureFlag: () => appStore.cachedPublicSettings?.catfk_enabled === true },
+      { path: '/catfk', label: navText.value.catfk, icon: TicketIcon, featureFlag: () => appStore.cachedPublicSettings?.catfk_enabled === true },
       { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
       { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
       { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
       { path: '/lottery', label: t('lottery.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: makeSidebarFlag(FeatureFlags.lottery) },
-      { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
+      { path: '/billing', label: navText.value.wallet, icon: GiftIcon, hideInSimpleMode: true },
+      { path: '/coupons', label: navText.value.coupons, icon: TicketIcon, hideInSimpleMode: true, featureFlag: flagPayment },
       { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliateOrAgent },
       { path: '/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketIcon, featureFlag: flagUserSupportTickets, badge: () => supportTicketStore.userUnread },
       { path: '/security-records', label: t('securityRecords.title'), icon: ShieldIcon },
       ...integrationItems(),
       { path: '/profile', label: centralAccountEnabled ? (t('consoleFields.businessNotifications')) : t('nav.profile'), icon: UserIcon },
-      ...customMenuItemsForUser.value.map((item): NavItem => ({
-        path: `/custom/${item.id}`,
-        label: getCustomMenuLabel(item, locale.value),
-        icon: null,
-        iconSvg: item.icon_svg,
-      })),
+      ...customMenuItemsForUser.value,
     ]
   }
 
@@ -160,25 +165,33 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     return authStore.isSimpleMode ? visible.filter(item => !item.hideInSimpleMode) : visible
   }
 
-  const customMenuItemsForUser = computed(() => {
-    const items = appStore.cachedPublicSettings?.custom_menu_items ?? []
+  function customNavItems(items: readonly CustomMenuItem[], visibility: CustomMenuItem['visibility']): NavItem[] {
     return items
-      .filter((item) => item.visibility === 'user')
+      .filter(item => item.visibility === visibility)
       .sort((a, b) => a.sort_order - b.sort_order)
-  })
+      .map(item => ({
+        path: `/custom/${item.id}`,
+        label: getCustomMenuLabel(item, locale.value),
+        icon: null,
+        iconSvg: item.icon_svg,
+      }))
+  }
 
-  const customMenuItemsForAdmin = computed(() => {
-    return adminSettingsStore.customMenuItems
-      .filter((item) => item.visibility === 'admin')
-      .sort((a, b) => a.sort_order - b.sort_order)
-  })
+  const customMenuItemsForUser = computed(() => customNavItems(appStore.cachedPublicSettings?.custom_menu_items ?? [], 'user'))
+  const customMenuItemsForAdmin = computed(() => customNavItems(adminSettingsStore.customMenuItems, 'admin'))
 
   const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems()))
 
+  function translatedLink({ path, label }: Pick<NavItem, 'path' | 'label'>, icon: NavItem['icon']): NavItem {
+    return { path, label: t(label), icon }
+  }
+
   const adminNavItems = computed((): NavItem[] => {
+    const ordersItem = translatedLink(ADMIN_LINKS.orders, OrderIcon)
     const baseItems: NavItem[] = [
       { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
+      { path: '/admin/public-transit', label: t('publicTransit.nav'), icon: GlobeIcon, noticeId: NEW_FEATURE_NOTICES.publicTransit, featureFlag: () => router.getRoutes?.().some(record => record.path === '/admin/public-transit') ?? false },
       { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
       { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
       {
@@ -193,40 +206,41 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
           { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
         ],
       },
-      { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
-      { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
+      { ...translatedLink(ADMIN_LINKS.subscriptions, CreditCardIcon), hideInSimpleMode: true, featureFlag: flagSubscription },
+      accountsItem.value,
       { path: '/admin/media-generation', label: t('mediaGeneration.title'), icon: BatchImageIcon, noticeId: NEW_FEATURE_NOTICES.mediaGeneration },
-      { path: '/admin/smart-ops', label: t('accountOps.smartTitle'), icon: SmartOpsIcon, expandOnly: true, mergeTabs: true, children: [
-        { path: '/admin/lottery', label: t('lottery.adminTitle'), icon: GiftIcon, hideInSimpleMode: true },
-        { path: '/admin/auto-config', label: t('autoConfig.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
-        { path: '/admin/priority-scheduling', label: t('priorityScheduling.title'), icon: AccountOpsIcon },
-        { path: '/admin/qqbot/overview', label: t('qqbot.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.qqCommunity, featureFlag: () => authStore.isAdmin },
-        { path: '/admin/channel-operations', label: t('channelOps.title'), icon: ChannelIcon, noticeId: NEW_FEATURE_NOTICES.matureProviders },
-        { path: '/admin/profit-operations', label: t('profitOps.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.providerProfit },
-        { path: '/admin/account-quality', label: t('qualityOps.title'), icon: QualityOpsIcon, noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
-        { path: '/admin/account-ops', label: t('accountOps.title'), icon: AccountOpsIcon },
-        { path: '/admin/token-guard-v2', label: t('tokenGuardV2.title'), icon: CredentialOpsIcon },
-        { path: '/admin/ai-ops', label: t('aiOps.title'), icon: SmartOpsIcon, noticeId: NEW_FEATURE_NOTICES.aiOpsCodex, featureFlag: () => authStore.isAdmin },
-        { path: '/admin/usage-discount', label: t('usageDiscount.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.usageDiscountPreview, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
-        { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, featureFlag: () => authStore.isAdmin },
-        { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
-        { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, featureFlag: () => authStore.isAdmin },
-      ] },
+      {
+        path: SMART_OPS_GROUP.path,
+        label: t(SMART_OPS_GROUP.label),
+        icon: SmartOpsIcon,
+        expandOnly: true,
+        children: [
+          { ...SMART_OPS.lottery, icon: GiftIcon, hideInSimpleMode: true },
+          { ...SMART_OPS.autoConfig, icon: AccountOpsIcon },
+          { ...SMART_OPS.priorityScheduling, icon: AccountOpsIcon },
+          { ...SMART_OPS.qqBot, icon: AccountOpsIcon, featureFlag: flagAdmin },
+          { ...SMART_OPS.channelConfig, icon: ChannelIcon, featureFlag: flagAdmin },
+          { ...SMART_OPS.accountQuality, icon: QualityOpsIcon },
+          { ...SMART_OPS.controlledExperiments, icon: SmartOpsIcon, featureFlag: flagAdmin },
+          { ...SMART_OPS.pelicanTests, icon: GalleryIcon, featureFlag: flagAdmin },
+          { ...SMART_OPS.groupCacheTests, icon: QualityOpsIcon, featureFlag: flagAdmin },
+          { ...SMART_OPS.requestCaptures, icon: OrderListIcon, featureFlag: () => flagAdmin() && adminSettingsStore.requestCaptureEnabled === true },
+          { ...SMART_OPS.tokenGuardV2, icon: CredentialOpsIcon },
+          { ...SMART_OPS.aiOps, icon: SmartOpsIcon, featureFlag: flagAdmin },
+          { ...SMART_OPS.usageDiscount, icon: PriceTagIcon, featureFlag: flagStandardAdmin },
+          { ...SMART_OPS.loadBalancer, icon: ServerIcon, featureFlag: flagAdmin },
+          { ...SMART_OPS.collaboration, icon: UsersIcon, featureFlag: flagStandardAdmin },
+          { ...SMART_OPS.oauthApps, icon: KeyIcon, featureFlag: flagAdmin },
+        ].map(item => ({ ...item, label: t(item.label) })),
+      },
       { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
       { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon, noticeId: NEW_FEATURE_NOTICES.announcementHeader },
       { path: '/admin/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketInboxIcon, featureFlag: flagSupportTickets, badge: () => supportTicketStore.adminPending },
-      { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
+      translatedLink(ADMIN_LINKS.proxies, ServerIcon),
       {
-        path: '/admin/security-audit',
-        label: t('nav.securityAudit'),
-        icon: ShieldIcon,
+        ...translatedLink(ADMIN_LINKS.securityAudit, ShieldIcon),
         expandOnly: true,
-        children: [
-          { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon, featureFlag: flagRiskControl },
-          { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon, featureFlag: flagRiskControl },
-          { path: '/admin/safety-prompt-audit', label: t('admin.safetyPromptAudit.nav'), icon: ShieldIcon, featureFlag: flagRiskControl },
-          { path: '/admin/ip-audit', label: t('ipAudit.title'), icon: ShieldIcon },
-        ],
+        children: securityAuditItems(flagRiskControl()).map(item => translatedLink(item, ShieldIcon)),
       },
       { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
       { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, hideInSimpleMode: true },
@@ -245,19 +259,18 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
         ],
       },
       {
-        path: '/admin/orders',
-        label: t('nav.orderManagement'),
-        icon: OrderIcon,
+        ...ordersItem,
         hideInSimpleMode: true,
         expandOnly: true,
         featureFlag: flagAdminPayment,
         children: [
           { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: ChartIcon },
-          { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderIcon },
+          ordersItem,
+          { path: '/admin/orders/coupons', label: t('coupon.adminTitle'), icon: TicketIcon },
           { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: CreditCardIcon },
         ],
       },
-      { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
+      translatedLink(ADMIN_LINKS.usage, ChartIcon),
       { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true }
     ]
 
@@ -265,12 +278,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       ...filterSmartOpsSidebar(finalizeNav(baseItems), adminSettingsStore.smartOpsHiddenMenuItems),
       ...(authStore.isSimpleMode ? integrationItems() : []),
       { path: '/admin/settings', label: t('nav.settings'), icon: CogIcon, noticeId: NEW_FEATURE_NOTICES.protocolFeatureSwitches },
-      ...customMenuItemsForAdmin.value.map((item): NavItem => ({
-        path: `/custom/${item.id}`,
-        label: getCustomMenuLabel(item, locale.value),
-        icon: null,
-        iconSvg: item.icon_svg,
-      })),
+      ...customMenuItemsForAdmin.value,
     ]
   })
 
@@ -279,8 +287,8 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     if (authStore.isObserver && appStore.backendModeEnabled) return 'management'
     if (isAdmin.value) {
       if (authStore.isSimpleMode) return 'management'
-      const isCustomAdminPage = customMenuItemsForAdmin.value.some(item => route.path === `/custom/${item.id}`)
-      const isCustomUserPage = customMenuItemsForUser.value.some(item => route.path === `/custom/${item.id}`)
+      const isCustomAdminPage = customMenuItemsForAdmin.value.some(item => route.path === item.path)
+      const isCustomUserPage = customMenuItemsForUser.value.some(item => route.path === item.path)
       if (isCustomAdminPage && !isCustomUserPage) return 'management'
     }
     return 'personal'
@@ -293,8 +301,8 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     return [personal]
   })
   const observerItems = computed((): NavItem[] => [
-    { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
-    ...(appStore.backendModeEnabled ? [{ path: '/usage?view=records', label: navText.value.records, icon: ChartIcon }] : []),
+    accountsItem.value,
+    ...(appStore.backendModeEnabled ? [{ ...usageRecords.value, icon: ChartIcon }] : []),
   ])
   const visibleNavItems = computed((): NavItem[] => {
     if (authStore.isObserver && (workspace.value === 'management' || appStore.backendModeEnabled)) return observerItems.value
@@ -303,11 +311,19 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     return userNavItems.value
   })
   const sections = computed(() => arrangeConsoleSections(visibleNavItems.value, workspace.value, navText.value))
-  const activeLocation = computed(() => resolveConsoleLocation(sections.value, route.path, route.query ?? {}))
+  const activeLocation = computed(() => {
+    const query = route.query ?? {}
+    // Observers see the administrative records view, including on the personal route.
+    const location = authStore.isObserver && route.path === '/usage' && !query.view
+      ? { ...query, view: query.tab === 'ranking' ? 'analysis' : 'records' } : query
+    return resolveConsoleLocation(sections.value, smartOpsMenuPath(route.path), location)
+  })
   const searchItems = computed(() => consoleSearchTree(sections.value))
-  const homePath = computed(() => (
-    workspace.value === 'management' ? (isAdmin.value ? '/admin/dashboard' : '/admin/accounts') : '/dashboard'
-  ))
+  function workspaceHome(value: string) {
+    if (value !== 'management') return '/dashboard'
+    return isAdmin.value ? '/admin/dashboard' : accountsItem.value.path
+  }
+  const homePath = computed(() => workspaceHome(workspace.value))
 
   function permittedWorkspaceItems(value: string): NavItem[] {
     if (value === 'management') {
@@ -336,7 +352,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
   function switchWorkspace(value: string) {
     if (value === workspace.value || !workspaceOptions.value.some(option => option.value === value)) return
     rememberWorkspaceLocation()
-    const fallback = value === 'management' ? (isAdmin.value ? '/admin/dashboard' : '/admin/accounts') : '/dashboard'
+    const fallback = workspaceHome(value)
     let saved: string | null = null
     const key = workspaceStorageKey(value)
     try { if (key) saved = sessionStorage.getItem(key) } catch { /* Use the authorized default. */ }

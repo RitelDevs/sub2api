@@ -1,11 +1,8 @@
 <template>
   <AppLayout>
-    <div
-      data-testid="profile-shell"
-      class="open-page profile-workspace"
-    >
-      <div v-if="refreshFailed" role="alert" class="flex flex-wrap items-center gap-3 py-3 text-sm">
-        {{ hasBalance ? copy.refreshFailed : copy.dashboard.loadFailed }}
+    <div data-testid="profile-shell" class="open-page profile-page">
+      <div v-if="refreshFailed" role="alert" class="card-tone-orange flex flex-wrap items-center gap-3 rounded-[28px] py-3 pl-6 pr-3 font-semibold">
+        <span class="flex-1">{{ hasBalance ? copy.refreshFailed : copy.dashboard.loadFailed }}</span>
         <button type="button" class="btn btn-secondary" @click="refreshProfile(true)">{{ copy.retry }}</button>
       </div>
       <ProfileInfoCard
@@ -17,39 +14,21 @@
         :wechat-enabled="isWeChatWebOAuthEnabled(settings)"
         :wechat-open-enabled="settings?.wechat_oauth_open_enabled"
         :wechat-mp-enabled="settings?.wechat_oauth_mp_enabled"
-      />
-
-      <div
-        v-if="appStore.contactInfo"
-        class="open-section flex items-center gap-4 py-5"
       >
-        <div class="flex items-center gap-4">
-          <div class="rounded-xl bg-primary-100 p-3 text-primary-600 dark:text-primary-600">
-            <Icon name="chat" size="lg" />
-          </div>
-          <div>
-            <AppHeading variant="subsection" as="h3" class="text-primary-800 dark:text-primary-200">
-              {{ t('common.contactSupport') }}
-            </AppHeading>
-            <p class="text-sm font-medium">{{ appStore.contactInfo }}</p>
-          </div>
+        <template #main><ProfileQQBotCard /></template>
+        <ProfileSecurityCard v-if="!centralAccountEnabled" :passkey-enabled="settings?.passkey_enabled === true" />
+        <div class="segmented">
+          <router-link to="/security-records" class="segmented-row is-interactive font-semibold"><Icon name="shield" size="md" aria-hidden="true" /><span class="flex-1">{{ t('securityRecords.title') }}</span><Icon name="chevronRight" size="md" aria-hidden="true" /></router-link>
+          <router-link to="/coupons" class="segmented-row is-interactive font-semibold"><Icon name="gift" size="md" aria-hidden="true" /><span class="flex-1">{{ t('coupon.title') }}</span><Icon name="chevronRight" size="md" aria-hidden="true" /></router-link>
+          <div v-if="appStore.contactInfo" class="segmented-row flex-wrap gap-y-0"><Icon name="chat" size="md" aria-hidden="true" /><strong>{{ t('common.contactSupport') }}</strong><span class="ml-auto select-all [overflow-wrap:anywhere]">{{ appStore.contactInfo }}</span></div>
         </div>
-      </div>
-
-      <ProfileQQBotCard />
-      <SecurityRecords />
-      <ProfilePasswordForm v-if="!centralAccountEnabled" />
-
-
-      <ProfileTotpCard v-if="!centralAccountEnabled" />
-      <ProfilePasskeyCard v-if="!centralAccountEnabled" :enabled="settings?.passkey_enabled === true" />
+      </ProfileInfoCard>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import { centralAccountEnabled } from '@/utils/accountConfig'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onMounted } from 'vue'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { useI18n } from 'vue-i18n'
@@ -58,10 +37,7 @@ import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import ProfileQQBotCard from '@/components/user/profile/ProfileQQBotCard.vue'
-import SecurityRecords from '@/features/security-penalties/SecurityRecords.vue'
-import ProfilePasswordForm from '@/components/user/profile/ProfilePasswordForm.vue'
-import ProfileTotpCard from '@/components/user/profile/ProfileTotpCard.vue'
-import ProfilePasskeyCard from '@/components/user/profile/ProfilePasskeyCard.vue'
+import ProfileSecurityCard from '@/components/user/profile/ProfileSecurityCard.vue'
 import { isWeChatWebOAuthEnabled } from '@/api/auth'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -80,5 +56,8 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.profile-workspace{max-width:82rem;margin-inline:auto}
+@media (max-width: 767px) {
+  .profile-page :deep(.btn-sm) { min-height: 44px; }
+  .profile-page :deep(.btn-icon) { min-width: 44px; }
+}
 </style>

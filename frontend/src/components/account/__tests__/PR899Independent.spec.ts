@@ -404,10 +404,10 @@ describe('EditAccountModal', () => {
   it('preserves common unsaved edits and restores the source platform when the dialog reopens', async () => {
     const wrapper = mountModal()
     await flushPromises()
-    await wrapper.get('[data-tour="edit-account-form-name"]').setValue('Renamed fixture')
+    await wrapper.get('[data-testid="edit-account-form-name"]').setValue('Renamed fixture')
     await wrapper.get('[data-testid="edit-account-platform"]').setValue('gemini')
     await flushPromises()
-    expect(wrapper.get<HTMLInputElement>('[data-tour="edit-account-form-name"]').element.value).toBe('Renamed fixture')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="edit-account-form-name"]').element.value).toBe('Renamed fixture')
     await wrapper.setProps({ show: false })
     await wrapper.setProps({ show: true })
     await flushPromises()
@@ -654,7 +654,7 @@ describe('EditAccountModal', () => {
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
     await flushPromises()
-    await wrapper.get('[data-tour="edit-account-form-name"]').setValue('Updated name')
+    await wrapper.get('[data-testid="edit-account-form-name"]').setValue('Updated name')
     await wrapper.get('#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({ name: 'Updated name' }))
@@ -1454,7 +1454,7 @@ describe('EditAccountModal', () => {
 
     const wrapper = mountModal(account, true)
     await wrapper.setProps({ groups: [activeGroup] as any })
-    const selector = wrapper.get('[data-tour="account-form-groups"]')
+    const selector = wrapper.get('[data-testid="account-form-groups"]')
     expect(selector.findAll('input[type="checkbox"]').map(input => input.attributes('value')))
       .toEqual(['1', '2'])
     expect(selector.text()).toContain('Active group')
@@ -3560,7 +3560,7 @@ describe('EditAccountModal temp-unschedulable rule scope', () => {
     const wrapper = mountModal(account)
 
     expect(checkedStreamTimings(wrapper)).toEqual(['temp-unsched-stream-after_stream'])
-    await wrapper.get('[data-tour="edit-account-form-name"]').setValue('Claude relay renamed')
+    await wrapper.get('[data-testid="edit-account-form-name"]').setValue('Claude relay renamed')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
 
     expect(updateAccountMock).toHaveBeenCalledWith(
@@ -3678,13 +3678,13 @@ describe('OpenAI connection account type boundary in the actual editor', () => {
     const stripToggle = () => wrapper.findAll('div.flex.items-center.justify-between')
       .find(row => row.text().includes('admin.accounts.anthropic.stripClaudeCodeIdentityDesc'))!
       .get('button')
-    expect(mimicToggle().classes()).toContain('bg-primary-600')
-    expect(stripToggle().classes()).not.toContain('bg-primary-600')
+    expect(mimicToggle().attributes('aria-checked')).toBe('true')
+    expect(stripToggle().attributes('aria-checked')).toBe('false')
 
     await stripToggle().trigger('click')
     await flushPromises()
-    expect(stripToggle().classes()).toContain('bg-primary-600')
-    expect(mimicToggle().classes()).not.toContain('bg-primary-600')
+    expect(stripToggle().attributes('aria-checked')).toBe('true')
+    expect(mimicToggle().attributes('aria-checked')).toBe('false')
     await wrapper.get('#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     const stripExtra = updateAccountMock.mock.calls[0]?.[1]?.extra
@@ -3694,7 +3694,7 @@ describe('OpenAI connection account type boundary in the actual editor', () => {
 
     await mimicToggle().trigger('click')
     await flushPromises()
-    expect(stripToggle().classes()).not.toContain('bg-primary-600')
+    expect(stripToggle().attributes('aria-checked')).toBe('false')
     await wrapper.get('#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     const mimicExtra = updateAccountMock.mock.calls[1]?.[1]?.extra
@@ -3741,7 +3741,7 @@ describe('OpenAI connection account type boundary in the actual editor', () => {
     } as any
     const wrapper = mountModal(account)
     await flushPromises()
-    expect(wrapper.get('[data-testid="anthropic-mimic-claude-code-toggle"]').classes()).not.toContain('bg-primary-600')
+    expect(wrapper.get('[data-testid="anthropic-mimic-claude-code-toggle"]').attributes('aria-checked')).toBe('false')
   })
 })
 

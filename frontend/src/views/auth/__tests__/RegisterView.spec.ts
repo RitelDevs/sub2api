@@ -4,6 +4,7 @@ import RegisterView from '@/views/auth/RegisterView.vue'
 
 const {
   getPublicSettingsMock,
+  validatePromoMock,
   registerMock,
   showErrorMock,
   pushMock,
@@ -12,6 +13,7 @@ const {
   appStoreMock
 } = vi.hoisted(() => ({
   getPublicSettingsMock: vi.fn(),
+  validatePromoMock: vi.fn(),
   registerMock: vi.fn(),
   showErrorMock: vi.fn(),
   pushMock: vi.fn(),
@@ -74,6 +76,7 @@ vi.mock('@/api/auth', async () => {
   const actual = await vi.importActual<typeof import('@/api/auth')>('@/api/auth')
   return {
     ...actual,
+    validatePromoCode: validatePromoMock,
     getPublicSettings: (...args: unknown[]) => getPublicSettingsMock(...args)
   }
 })
@@ -129,6 +132,31 @@ describe('RegisterView', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="affiliate-signup-bonus"]').exists()).toBe(visible)
+  })
+
+  it('discards a late promo result and cancels validation when cleared', async () => {
+    vi.useFakeTimers()
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, promo_code_enabled: true })
+    let finish!: (result: { valid: boolean }) => void
+    validatePromoMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountRegister()
+    try {
+      await flushPromises()
+      const field = wrapper.get('#promo_code')
+      await field.setValue('first')
+      await vi.advanceTimersByTimeAsync(500)
+      await field.setValue('second')
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+      await field.setValue('')
+      finish({ valid: false })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(validatePromoMock).toHaveBeenCalledOnce()
+      expect(field.attributes('aria-invalid')).toBeUndefined()
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('reports direct registration API failures using the original error', async () => {

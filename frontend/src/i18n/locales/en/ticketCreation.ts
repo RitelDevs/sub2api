@@ -13,7 +13,7 @@ export default {
     counter: '{count}/{max}',
     submit: 'Submit',
     submitting: 'Submitting…',
-    openCount: 'You have {count} unclosed tickets (up to {max}).',
+    openCount: '{count} of {max} open',
     openLimitReached: 'You already have {max} unclosed tickets. Close the solved ones before opening another.',
     created: 'Ticket submitted',
   },

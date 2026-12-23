@@ -1,9 +1,7 @@
-import { defineComponent } from 'vue'
-import { createPinia } from 'pinia'
-import { flushPromises, mount } from '@vue/test-utils'
+import { clickButton, mountChannelView as mountView, platformCheckbox, type View } from './channelViewTestUtils'
+import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel, CreateChannelRequest, UpdateChannelRequest } from '@/api/admin/channels'
-import ChannelsView from '@/views/admin/ChannelsView.vue'
 
 const { listChannels, createChannel, updateChannel, getGroups, showSuccess, showError } = vi.hoisted(() => ({
   listChannels: vi.fn(),
@@ -28,50 +26,6 @@ vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
   useI18n: () => ({ t: (key: string) => key })
 }))
-
-function mountView() {
-  return mount(ChannelsView, {
-    global: {
-      plugins: [createPinia()],
-      stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
-        TablePageLayout: defineComponent({
-          template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
-        }),
-        BaseDialog: defineComponent({
-          props: ['show'],
-          template: '<section v-if="show"><slot /><slot name="footer" /></section>'
-        }),
-        DataTable: defineComponent({
-          props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
-        }),
-        Pagination: true,
-        ConfirmDialog: true,
-        EmptyState: true,
-        Select: true,
-        Icon: true,
-        PlatformIcon: true,
-        PricingEntryCard: true
-      }
-    }
-  })
-}
-
-type View = ReturnType<typeof mountView>
-
-async function clickButton(wrapper: View, text: string) {
-  const button = wrapper.findAll('button').find(button => button.text() === text)
-  expect(button).toBeDefined()
-  await button!.trigger('click')
-  await flushPromises()
-}
-
-function platformCheckbox(wrapper: View, platform: string) {
-  return wrapper.findAll('label')
-    .find(label => label.text() === `admin.groups.platforms.${platform}`)!
-    .get('input[type="checkbox"]')
-}
 
 function bedrockToggle(wrapper: View) {
   return wrapper.findAll('[role="switch"]')

@@ -40,9 +40,10 @@ describe('SupportedModelChip', () => {
         }
       })
       try {
-        await wrapper.find('[tabindex="0"]').trigger('mouseenter')
+        await wrapper.get('button.model-chip').trigger('mouseenter')
         await nextTick()
         const tooltip = document.body.querySelector('[role="tooltip"]')
+        expect(wrapper.get('button.model-chip').attributes('aria-describedby')).toBe(tooltip?.id)
         expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.billingModeVideo`)
         expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.videoPrice`)
         expect(tooltip?.textContent).toContain(`$0.05 ${pricingKeyPrefix}.unitPerSecond`)
@@ -100,7 +101,7 @@ describe('SupportedModelChip', () => {
       }
     })
 
-    await wrapper.find('[tabindex="0"]').trigger('mouseenter')
+    await wrapper.get('button.model-chip').trigger('mouseenter')
     await nextTick()
 
     expect(document.body.textContent).toContain('$20 / $75')

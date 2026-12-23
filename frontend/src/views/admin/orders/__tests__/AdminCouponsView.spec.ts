@@ -18,10 +18,10 @@ const users: SimpleUser[] = [
 let wrapper: VueWrapper
 
 async function mountView() {
-  wrapper = shallowMount(AdminCouponsView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+  wrapper = shallowMount(AdminCouponsView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } } } })
   await flushPromises()
-  await wrapper.findAll('form')[0]!.get('select').setValue('1')
-  return wrapper.findAll('form')[0]!
+  await wrapper.get('[data-testid="coupon-issue"]').trigger('click')
+  return wrapper.get('#coupon-issue-form')
 }
 
 async function search(keyword: string) {
@@ -76,7 +76,10 @@ describe('admin coupon issuance', () => {
     await flushPromises()
     expect(api.issue.mock.calls[1]![0]).toEqual(first)
     expect(wrapper.text()).toContain('coupon.issueSuccess')
-    expect(form.findAll('button[aria-label="coupon.removeUser"]')).toHaveLength(0)
+    // 发放成功后弹窗关闭；再次打开时不会留着上一批用户。
+    expect(wrapper.find('#coupon-issue-form').exists()).toBe(false)
+    await wrapper.get('[data-testid="coupon-issue"]').trigger('click')
+    expect(wrapper.findAll('button[aria-label="coupon.removeUser"]')).toHaveLength(0)
   })
 
   it('excludes deleted and already selected users and allows removing a recipient', async () => {
@@ -99,7 +102,7 @@ describe('admin coupon issuance', () => {
     await search('deanzfc')
     await form.trigger('submit')
     expect(api.issue).not.toHaveBeenCalled()
-    expect(form.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="coupon-issue-submit"]').attributes('disabled')).toBeDefined()
 
     await selectUser(10)
     await search('another')

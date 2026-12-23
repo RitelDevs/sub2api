@@ -1,23 +1,19 @@
 <template>
-  <section class="mt-4 min-w-0 border-t border-gray-200 pt-4 dark:border-dark-700" :aria-label="t('lottery.invitation')">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0 flex-1">
-        <AppHeading as="h3" variant="subsection" class="flex items-center gap-2"><Icon name="gift" size="sm" class="text-primary-600" />{{ t('lottery.invitation') }}</AppHeading>
-        <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</p>
-        <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t(pool.invite_config?.reward_to === 'both' ? 'lottery.rewardBoth' : 'lottery.rewardInviter') }}</p>
+  <section class="invite" :aria-label="t('lottery.invitation')">
+    <header>
+      <div class="min-w-0">
+        <AppHeading as="h2" variant="section">{{ t('lottery.invitation') }}</AppHeading>
+        <p>{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</p>
       </div>
-      <div v-if="summary" class="flex gap-5 text-xs text-gray-500 dark:text-gray-400">
-        <div v-for="metric in metrics" :key="metric" class="text-center"><strong class="block text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">{{ summary[metric] }}</strong>{{ t(`lottery.${metric}`) }}</div>
-      </div>
+      <dl v-if="summary"><div v-for="metric in metrics" :key="metric"><dd class="ritel-number-display">{{ summary[metric] }}</dd><dt>{{ t(`lottery.${metric}`) }}</dt></div></dl>
+    </header>
+    <div v-if="summary" class="invite-link">
+      <input :value="link" readonly :aria-label="t('lottery.inviteLink')" @focus="($event.target as HTMLInputElement).select()" />
+      <button type="button" class="btn btn-primary" @click="copyLink">{{ t(copied ? 'lottery.copied' : 'lottery.copyLink') }}</button>
     </div>
-    <div v-if="summary" class="mt-3 flex min-w-0 gap-2">
-      <label class="min-w-0 flex-1"><span class="input-label">{{ t('lottery.inviteLink') }}</span><input :value="link" readonly class="input min-w-0 flex-1 text-xs" :aria-label="t('lottery.inviteLink')" @focus="($event.target as HTMLInputElement).select()" /></label>
-      <button class="btn btn-secondary !h-11 !w-11 shrink-0 !p-2" :title="t(copied ? 'lottery.copied' : 'lottery.copyLink')" :aria-label="t(copied ? 'lottery.copied' : 'lottery.copyLink')" @click="copyLink"><Icon :name="copied ? 'check' : 'clipboard'" size="sm" /></button>
-    </div>
-    <p v-if="summary?.invited && pool.mode === 'invite_recharge'" class="mt-3 text-xs text-primary-700 dark:text-primary-400">{{ t('lottery.invitedProgress', { amount: money(summary.incoming_progress), threshold: money(pool.threshold) }) }}</p>
-    <p v-if="pool.mode === 'invite_visit' && pool.invite_config?.reward_to === 'both'" class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('lottery.visitRecipientNote') }}</p>
-    <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('lottery.inviteLimits', { limit: pool.invite_config?.daily_limit, ip: pool.invite_config?.ip_daily_limit }) }}</p>
-    <p v-if="error" role="alert" class="mt-2 text-xs text-red-600">{{ error }} <button class="underline" @click="load">{{ t('lottery.refresh') }}</button></p>
+    <p v-if="summary?.invited && pool.mode === 'invite_recharge'" class="font-semibold">{{ t('lottery.invitedProgress', { amount: money(summary.incoming_progress), threshold: money(pool.threshold) }) }}</p>
+    <p class="text-sm">{{ t(pool.invite_config?.reward_to === 'both' ? 'lottery.rewardBoth' : 'lottery.rewardInviter') }} <template v-if="pool.mode === 'invite_visit' && pool.invite_config?.reward_to === 'both'">{{ t('lottery.visitRecipientNote') }}</template> {{ t('lottery.inviteLimits', { limit: pool.invite_config?.daily_limit, ip: pool.invite_config?.ip_daily_limit }) }}</p>
+    <p v-if="error" role="alert" class="flex flex-wrap items-center gap-3 font-semibold">{{ error }}<button type="button" class="btn btn-secondary btn-sm" @click="load">{{ t('lottery.refresh') }}</button></p>
   </section>
 </template>
 
@@ -25,7 +21,6 @@
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import { lotteryAPI, lotteryRuleKey, lotteryRuleParams, type LotteryPool, type LotteryInviteSummary } from '@/api/lottery'
 
 const props = defineProps<{ pool: LotteryPool }>()
@@ -56,3 +51,13 @@ async function copyLink() {
 watch(() => props.pool, load, { immediate: true })
 onBeforeUnmount(() => { generation++ })
 </script>
+
+<style scoped>
+.invite { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 26px 28px; border-radius: 36px; background: var(--ritel-violet-container); color: var(--ritel-on-violet-container); }
+.invite header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 14px 32px; }
+.invite dl { display: flex; gap: 28px; }
+.invite dd { font-size: 1.75rem; }
+.invite-link { display: flex; gap: 8px; padding: 8px; border-radius: 32px; background: var(--ritel-surface-1); color: var(--ritel-fg); }
+.invite-link input { min-width: 0; flex: 1; padding-inline: 16px; border: 0; background: transparent; }
+@media (max-width: 767px) { .invite { padding: 22px 20px; border-radius: 28px; } .invite-link { flex-direction: column; border-radius: 26px; } .invite-link input { min-height: 44px; } }
+</style>

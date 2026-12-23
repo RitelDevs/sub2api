@@ -97,20 +97,17 @@ describe('OpenCodeGoUsageCell', () => {
     expect(bars[0].props()).toMatchObject({
       label: '5h',
       utilization: 5.6,
-      resetsAt: '2026-07-23T03:00:00Z',
-      color: 'indigo'
+      resetsAt: '2026-07-23T03:00:00Z'
     })
     expect(bars[1].props()).toMatchObject({
       label: '7d',
       utilization: 14.2,
-      resetsAt: '2026-07-29T00:00:00Z',
-      color: 'emerald'
+      resetsAt: '2026-07-29T00:00:00Z'
     })
     expect(bars[2].props()).toMatchObject({
       label: '1m',
       utilization: 33.3,
-      resetsAt: '2026-08-01T00:00:00Z',
-      color: 'amber'
+      resetsAt: '2026-08-01T00:00:00Z'
     })
 
     expect(wrapper.find('[data-testid="opencode-go-status-badge"]').exists()).toBe(false)
@@ -138,7 +135,7 @@ describe('OpenCodeGoUsageCell', () => {
     })
     const badge = wrapper.get('[data-testid="opencode-go-status-badge"]')
     expect(badge.text()).toBe('unauthorized')
-    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-amber-100', 'text-amber-700']))
+    expect(badge.classes()).toEqual(expect.arrayContaining(['badge-warning']))
   })
 
   it('shows a red badge for failed snapshots', () => {
@@ -147,7 +144,7 @@ describe('OpenCodeGoUsageCell', () => {
     })
     const badge = wrapper.get('[data-testid="opencode-go-status-badge"]')
     expect(badge.text()).toBe('failed')
-    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-red-100', 'text-red-700']))
+    expect(badge.classes()).toEqual(expect.arrayContaining(['badge-danger']))
   })
 
   it('renders a dash when the account is not eligible or has no state', () => {

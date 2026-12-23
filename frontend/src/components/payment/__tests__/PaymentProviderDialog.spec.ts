@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import PaymentProviderDialog from '@/components/payment/PaymentProviderDialog.vue'
+import { mountDialog, providerFactory } from './paymentProviderDialogHarness'
 import type { ProviderInstance } from '@/types/payment'
 
 const messages: Record<string, string> = {
@@ -48,68 +48,8 @@ vi.mock('vue-i18n', () => ({
   }),
 }))
 
-function providerFactory(overrides: Partial<ProviderInstance> = {}): ProviderInstance {
-  return {
-    id: 1,
-    provider_key: 'airwallex',
-    name: 'Airwallex',
-    config: {},
-    supported_types: ['airwallex'],
-    enabled: true,
-    payment_mode: '',
-    refund_enabled: false,
-    allow_user_refund: false,
-    limits: '',
-    sort_order: 0,
-    ...overrides,
-  }
-}
-
-function mountDialog(options: { editing?: ProviderInstance | null; globalFeeRate?: number } = {}) {
-  return mount(PaymentProviderDialog, {
-    props: {
-      show: true,
-      saving: false,
-      editing: options.editing ?? null,
-      globalFeeRate: options.globalFeeRate,
-      allKeyOptions: [
-        { value: 'easypay', label: 'EasyPay' },
-        { value: 'alipay', label: 'Alipay' },
-        { value: 'wxpay', label: 'WeChat Pay' },
-        { value: 'stripe', label: 'Stripe' },
-        { value: 'airwallex', label: 'Airwallex' },
-        { value: 'squarespace', label: 'Card / Squarespace' },
-      ],
-      enabledKeyOptions: [
-        { value: 'easypay', label: 'EasyPay' },
-        { value: 'alipay', label: 'Alipay' },
-        { value: 'wxpay', label: 'WeChat Pay' },
-        { value: 'airwallex', label: 'Airwallex' },
-        { value: 'squarespace', label: 'Card / Squarespace' },
-      ],
-      allPaymentTypes: [
-        { value: 'alipay', label: 'Alipay' },
-        { value: 'wxpay', label: 'WeChat Pay' },
-      ],
-      redirectLabel: 'Redirect',
-    },
-    global: {
-      stubs: {
-        BaseDialog: {
-          template: '<div><slot /><slot name="footer" /></div>',
-        },
-        Select: {
-          name: 'Select',
-          props: ['modelValue', 'options', 'disabled'],
-          template: '<div />',
-        },
-        ToggleSwitch: {
-          template: '<div />',
-        },
-      },
-    },
-  })
-}
+vi.mock('@/stores', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
+enableAutoUnmount(afterEach)
 
 describe('PaymentProviderDialog fees', () => {
   function openFeeDialog(overrides: Partial<ProviderInstance> = {}) {
@@ -117,13 +57,11 @@ describe('PaymentProviderDialog fees', () => {
       provider_key: 'bepusdt', name: 'Crypto', config: { mode: 'embedded' },
       supported_types: ['usdt.bep20', 'usdt.trc20'], ...overrides,
     })
-    const wrapper = mountDialog({ editing: provider, globalFeeRate: 2.5 })
-    ;(wrapper.vm as unknown as { loadProvider: (value: ProviderInstance) => void }).loadProvider(provider)
-    return wrapper
+    return mountDialog({ editing: provider, globalFeeRate: 2.5 })
   }
 
   it.each(['gelv', 'squarespace'])('keeps signed-quote fees separate for %s', async (providerKey) => {
-    const wrapper = openFeeDialog({ provider_key: providerKey, config: {}, supported_types: [providerKey] })
+    const { wrapper } = openFeeDialog({ provider_key: providerKey, config: {}, supported_types: [providerKey] })
     await nextTick()
     expect(wrapper.find('[data-testid="provider-fee-settings"]').exists()).toBe(false)
     if (providerKey === 'gelv') {
@@ -132,7 +70,7 @@ describe('PaymentProviderDialog fees', () => {
   })
 
   it.each([undefined, null, 0, 1.25, 100])('round-trips default fee %s without confusing zero and inheritance', async (rate) => {
-    const wrapper = openFeeDialog({ fee_rate: rate })
+    const { wrapper } = openFeeDialog({ fee_rate: rate })
     await nextTick()
     expect((wrapper.get('[data-testid="provider-fee-mode"]').element as HTMLSelectElement).value).toBe(rate == null ? 'inherit' : 'custom')
     await wrapper.get('#provider-form').trigger('submit')
@@ -140,7 +78,7 @@ describe('PaymentProviderDialog fees', () => {
   })
 
   it('saves distinct method fees, including free payments, and explicitly clears inheritance overrides', async () => {
-    const wrapper = openFeeDialog({ fee_rate: 2, method_fee_rates: { 'usdt.bep20': 0, 'usdt.trc20': 1.2 } })
+    const { wrapper } = openFeeDialog({ fee_rate: 2, method_fee_rates: { 'usdt.bep20': 0, 'usdt.trc20': 1.2 } })
     await nextTick()
     expect((wrapper.get('[data-testid="method-fee-rate-usdt.bep20"]').element as HTMLInputElement).value).toBe('0')
     await wrapper.get('[data-testid="method-fee-rate-usdt.trc20"]').setValue('3.45')
@@ -154,7 +92,7 @@ describe('PaymentProviderDialog fees', () => {
   })
 
   it.each(['', '-1', '100.01', '1.234'])('rejects invalid default and method fee %s', async (value) => {
-    const wrapper = openFeeDialog()
+    const { wrapper } = openFeeDialog()
     await nextTick()
     await wrapper.get('[data-testid="provider-fee-mode"]').setValue('custom')
     await wrapper.get('[data-testid="provider-fee-rate"]').setValue(value)
@@ -169,45 +107,48 @@ describe('PaymentProviderDialog fees', () => {
   })
 
   it('clears fee drafts when opening another provider or creating a new one', async () => {
-    const wrapper = openFeeDialog({ fee_rate: 5, method_fee_rates: { 'usdt.bep20': 4 } })
+    const { wrapper, reset } = openFeeDialog({ fee_rate: 5, method_fee_rates: { 'usdt.bep20': 4 } })
     await nextTick()
-    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('bepusdt')
+    reset('bepusdt')
     await nextTick()
     expect((wrapper.get('[data-testid="provider-fee-mode"]').element as HTMLSelectElement).value).toBe('inherit')
     expect(wrapper.find('[data-testid="method-fee-rate-usdt.bep20"]').exists()).toBe(false)
   })
 
   it('preserves disabled method fees through editing and restores them on re-enablement', async () => {
-    const wrapper = openFeeDialog({ fee_rate: 2, method_fee_rates: { 'usdt.trc20': 1.25 } })
+    const { wrapper } = openFeeDialog({ fee_rate: 2, method_fee_rates: { 'usdt.trc20': 1.25 } })
     await nextTick()
-    await wrapper.findAll('button').find(button => button.text() === 'USDT (TRC20)')!.trigger('click')
+    await wrapper.get('input[type=checkbox][value="usdt.trc20"]').setValue(false)
     await wrapper.get('[data-testid="provider-fee-rate"]').setValue('3')
     await wrapper.get('#provider-form').trigger('submit')
     const first = wrapper.emitted('save')?.[0]?.[0] as Partial<ProviderInstance>
     expect(first.supported_types).toEqual(['usdt.bep20'])
     expect(first.method_fee_rates).toEqual({ 'usdt.trc20': 1.25 })
 
-    const reopened = openFeeDialog(first)
+    const { wrapper: reopened } = openFeeDialog(first)
     await nextTick()
     expect(reopened.find('[data-testid="method-fee-rate-usdt.trc20"]').exists()).toBe(false)
-    await reopened.findAll('input')[0].setValue('Renamed provider')
+    await reopened.get('input[name=name]').setValue('Renamed provider')
     await reopened.get('#provider-form').trigger('submit')
     expect(reopened.emitted('save')?.[0]?.[0]).toMatchObject({ method_fee_rates: { 'usdt.trc20': 1.25 } })
-    await reopened.findAll('button').find(button => button.text() === 'USDT (TRC20)')!.trigger('click')
+    await reopened.get('input[type=checkbox][value="usdt.trc20"]').setValue(true)
     expect((reopened.get('[data-testid="method-fee-rate-usdt.trc20"]').element as HTMLInputElement).value).toBe('1.25')
     await reopened.get('#provider-form').trigger('submit')
     expect(reopened.emitted('save')?.[1]?.[0]).toMatchObject({ supported_types: ['usdt.bep20', 'usdt.trc20'], method_fee_rates: { 'usdt.trc20': 1.25 } })
   })
 
   it('clears the override when its custom EasyPay method is deleted', async () => {
-    const wrapper = openFeeDialog({ provider_key: 'easypay', supported_types: ['alipay', 'ldc'],
+    const { wrapper } = openFeeDialog({ provider_key: 'easypay', supported_types: ['alipay', 'ldc'],
       config: { pid: 'test', apiBase: 'https://pay.example.com', customMethods: JSON.stringify([{ type: 'ldc', upstreamType: 'ldc', displayName: 'LDC Pay' }]) },
       method_fee_rates: { alipay: 0, ldc: 1.25 },
     })
     await nextTick()
     await wrapper.findAll('button').find(button => button.text() === 'common.delete')!.trigger('click')
     await wrapper.get('#provider-form').trigger('submit')
-    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ supported_types: ['alipay'], method_fee_rates: { alipay: 0 } })
+    const payload = wrapper.emitted('save')![0][0] as ProviderInstance
+    expect(payload.supported_types).toEqual(['alipay'])
+    expect(payload.method_fee_rates).toEqual({ alipay: 0 })
+    expect(payload.config.customMethods).toBe('')
   })
 
   it.each([
@@ -215,7 +156,7 @@ describe('PaymentProviderDialog fees', () => {
     ['airwallex', ['airwallex']],
     ['easypay', ['alipay', 'ldc']],
   ])('shows each configured %s method separately from shared limits', async (providerKey, types) => {
-    const wrapper = openFeeDialog({
+    const { wrapper } = openFeeDialog({
       provider_key: providerKey, supported_types: types,
       config: providerKey === 'easypay' ? { customMethods: JSON.stringify([{ type: 'ldc', upstreamType: 'ldc', displayName: 'LDC Pay' }]) } : {},
     })
@@ -231,7 +172,7 @@ describe('PaymentProviderDialog fees', () => {
     ['alipay', []],
     ['wxpay', []],
   ])('normalizes legacy %s method aliases and empty official configurations', async (providerKey, types) => {
-    const wrapper = openFeeDialog({ provider_key: providerKey, supported_types: types })
+    const { wrapper } = openFeeDialog({ provider_key: providerKey, supported_types: types })
     await nextTick()
     expect(wrapper.findAll('[data-testid^="method-fee-mode-"]').map(selector => selector.attributes('data-testid'))).toEqual([`method-fee-mode-${providerKey}`])
   })
@@ -239,12 +180,11 @@ describe('PaymentProviderDialog fees', () => {
 
 describe('PaymentProviderDialog callback URLs', () => {
   it('defaults to built-in collection and saves without gateway credentials', async () => {
-    const wrapper = mountDialog()
-    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('bepusdt')
+    const { wrapper } = mountDialog({ defaultKey: 'bepusdt' })
     await nextTick()
     expect((wrapper.get('[data-testid="bepusdt-mode"]').element as HTMLSelectElement).value).toBe('embedded')
     expect(wrapper.text()).not.toContain('API Token')
-    await wrapper.findAll('input')[0].setValue('Built-in Crypto')
+    await wrapper.get('input[name=name]').setValue('Built-in Crypto')
     await wrapper.get('#provider-form').trigger('submit')
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string>; supported_types: string[] }
     expect(payload.config.mode).toBe('embedded')
@@ -256,26 +196,23 @@ describe('PaymentProviderDialog callback URLs', () => {
 
   it('preserves external mode when editing legacy BEpusdt providers', async () => {
     const provider = providerFactory({ provider_key: 'bepusdt', config: { apiBase: 'https://gateway.example', currency: 'CNY' } })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
     expect((wrapper.get('[data-testid="bepusdt-mode"]').element as HTMLSelectElement).value).toBe('external')
     expect(wrapper.text()).toContain('API Token')
   })
 
   it('saves a BEpusdt instance with selected networks and generated callback URLs', async () => {
-    const wrapper = mountDialog()
-    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('bepusdt')
+    const { wrapper } = mountDialog({ defaultKey: 'bepusdt' })
     await nextTick()
     await wrapper.get('[data-testid="bepusdt-mode"]').setValue('external')
     expect(wrapper.text()).toContain('USDT (TRC20)')
     expect(wrapper.text()).toContain('USDT (BEP20)')
     expect(wrapper.text()).toContain('USDC (Base)')
-    const fields = wrapper.findAll('input')
-    await fields[0].setValue('Crypto')
-    await fields[1].setValue('https://gateway.example')
-    await fields[2].setValue('test-token')
-    await wrapper.findAll('button').find(button => button.text() === 'USDT (TRC20)')!.trigger('click')
+    await wrapper.get('input[name=name]').setValue('Crypto')
+    await wrapper.get('[data-config-field="apiBase"] input').setValue('https://gateway.example')
+    await wrapper.get('[data-config-field="apiToken"] input').setValue('test-token')
+    await wrapper.get('input[type=checkbox][value="usdt.trc20"]').setValue(true)
     await wrapper.get('#provider-form').trigger('submit')
     const payload = wrapper.emitted('save')?.[0]?.[0] as Record<string, unknown>
     expect(payload.provider_key).toBe('bepusdt')
@@ -297,17 +234,14 @@ describe('PaymentProviderDialog callback URLs', () => {
       config: { pid: 'pid-1', apiBase: 'https://pay.example.com' },
       supported_types: ['alipay'], payment_mode: 'qrcode',
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
-    const bases = wrapper.findAll('input').filter(input => input.classes().includes('!rounded-r-none'))
-    await bases[0].setValue(notify)
-    await bases[1].setValue(returnUrl)
+    await wrapper.get('input[name="notifyUrl"]').setValue(notify)
+    await wrapper.get('input[name="returnUrl"]').setValue(returnUrl)
     await wrapper.find('form').trigger('submit')
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
     expect(payload.config.notifyUrl).toBe(expectedNotify + '/api/v1/payment/webhook/easypay')
     expect(payload.config.returnUrl).toBe(expectedReturn + '/payment/result')
-    wrapper.unmount()
   })
 })
 
@@ -320,22 +254,18 @@ describe('PaymentProviderDialog EasyPay refund protocol', () => {
         ...(storedCode === undefined ? {} : { refundSuccessCode: storedCode }),
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
 
-    const selector = wrapper.findAllComponents({ name: 'Select' }).find(select =>
-      select.props('options').some((option: { value: string }) => option.value === '0'),
-    )
-    expect(selector, 'refund success code selector').toBeDefined()
-    expect(selector!.props('modelValue')).toBe(storedCode ?? '1')
+    const selector = wrapper.get('[data-config-field="refundSuccessCode"] select')
+    expect(selector.findAll('option').map(option => option.attributes('value'))).toEqual(['1', '0'])
+    expect(selector.element).toHaveProperty('value', storedCode ?? '1')
     const selectedCode = storedCode === '0' ? '1' : '0'
-    selector!.vm.$emit('update:modelValue', selectedCode)
+    await selector.setValue(selectedCode)
     await wrapper.find('form').trigger('submit')
 
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
     expect(payload.config.refundSuccessCode).toBe(selectedCode)
-    wrapper.unmount()
   })
 })
 
@@ -347,9 +277,7 @@ describe('PaymentProviderDialog payment guide', () => {
     ['airwallex', 'admin.settings.payment.airwallexGuideSummary'],
     ['squarespace', 'squarespaceProvider.guideSummary'],
   ])('shows the payment guide summary for %s', async (providerKey, summaryKey) => {
-    const wrapper = mountDialog()
-
-    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset(providerKey)
+    const { wrapper } = mountDialog({ defaultKey: providerKey })
     await nextTick()
 
     expect(wrapper.text()).toContain(messages[summaryKey])
@@ -366,15 +294,11 @@ describe('PaymentProviderDialog payment guide', () => {
         accountId: 'acct_123',
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
 
-    const accountIdInput = wrapper
-      .findAll('input[type="text"]')
-      .find(input => (input.element as HTMLInputElement).value === 'acct_123')
-    if (!accountIdInput) throw new Error('accountId input not found')
+    const accountIdInput = wrapper.get('[data-config-field="accountId"] input')
+    expect(accountIdInput.element).toHaveProperty('value', 'acct_123')
 
     await accountIdInput.setValue('')
     await wrapper.find('form').trigger('submit.prevent')
@@ -382,8 +306,10 @@ describe('PaymentProviderDialog payment guide', () => {
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
     expect(payload.config.accountId).toBe('')
   })
+})
 
-  it.each(['epay', 'usdt.trc20'])('serializes EasyPay upstream type %s and adds the local type to supported_types', async (upstreamType) => {
+describe('PaymentProviderDialog EasyPay mappings', () => {
+  async function submitMapping(type: string, upstreamType: string, displayName: string) {
     const provider = providerFactory({
       provider_key: 'easypay',
       name: 'EasyPay',
@@ -396,28 +322,26 @@ describe('PaymentProviderDialog payment guide', () => {
       supported_types: ['alipay', 'wxpay'],
       payment_mode: 'qrcode',
     })
-    const wrapper = mountDialog({ editing: provider })
-
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
-
     await wrapper.find('button.btn-sm').trigger('click')
-    await nextTick()
 
-    const inputs = wrapper.findAll('input[type="text"]')
-    const customTypeInputs = inputs.filter(input => (input.element as HTMLInputElement).placeholder === 'credit_card')
-    const ldcTypeInput = customTypeInputs[0]
-    const upstreamTypeInput = customTypeInputs[1]
-    const displayNameInput = inputs.find(input => (input.element as HTMLInputElement).placeholder === '信用卡')
-    if (!ldcTypeInput || !upstreamTypeInput || !displayNameInput) {
-      throw new Error('custom method inputs not found')
-    }
+    const row = wrapper.get('[data-custom-method]')
+    const local = row.get('input[name=type]')
+    const upstream = row.get('input[name=upstreamType]')
+    const display = row.get('input[name=displayName]')
+    expect(local.attributes('placeholder')).toBe('credit_card')
+    expect(upstream.attributes('placeholder')).toBe('credit_card')
+    expect(display.attributes('placeholder')).toBe('信用卡')
+    await local.setValue(type)
+    await upstream.setValue(upstreamType)
+    await display.setValue(displayName)
+    await wrapper.get('form').trigger('submit')
+    return wrapper
+  }
 
-    await ldcTypeInput.setValue('ldc')
-    await upstreamTypeInput.setValue(upstreamType)
-    await displayNameInput.setValue('LDC')
-    await wrapper.find('form').trigger('submit.prevent')
-
+  it.each(['epay', 'usdt.trc20'])('serializes EasyPay upstream type %s and adds the local type to supported_types', async (upstreamType) => {
+    const wrapper = await submitMapping('ldc', upstreamType, 'LDC')
     const payload = wrapper.emitted('save')?.[0]?.[0] as {
       config: Record<string, string>
       supported_types: string[]
@@ -428,43 +352,12 @@ describe('PaymentProviderDialog payment guide', () => {
 
   it.each([
     ['alipay_hk', 'hkpay'],
+    [' WXPAY ', 'wechat'],
+    ['WXPay_custom', 'custom'],
     ['usdt.trc20', 'usdt.trc20'],
     ['usdt_trc20', 'usdt/trc20'],
   ])('rejects invalid EasyPay mapping %s to %s', async (type, upstreamType) => {
-    const provider = providerFactory({
-      provider_key: 'easypay',
-      name: 'EasyPay',
-      config: {
-        pid: 'pid-1',
-        apiBase: 'https://pay.example.com',
-        notifyUrl: 'https://example.com/api/v1/payment/webhook/easypay',
-        returnUrl: 'https://example.com/payment/result',
-      },
-      supported_types: ['alipay', 'wxpay'],
-      payment_mode: 'qrcode',
-    })
-    const wrapper = mountDialog({ editing: provider })
-
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
-    await nextTick()
-
-    await wrapper.find('button.btn-sm').trigger('click')
-    await nextTick()
-
-    const inputs = wrapper.findAll('input[type="text"]')
-    const customTypeInputs = inputs.filter(input => (input.element as HTMLInputElement).placeholder === 'credit_card')
-    const typeInput = customTypeInputs[0]
-    const upstreamTypeInput = customTypeInputs[1]
-    const displayNameInput = inputs.find(input => (input.element as HTMLInputElement).placeholder === '信用卡')
-    if (!typeInput || !upstreamTypeInput || !displayNameInput) {
-      throw new Error('custom method inputs not found')
-    }
-
-    await typeInput.setValue(type)
-    await upstreamTypeInput.setValue(upstreamType)
-    await displayNameInput.setValue('Custom payment')
-    await wrapper.find('form').trigger('submit.prevent')
-
+    const wrapper = await submitMapping(type, upstreamType, 'Custom payment')
     expect(wrapper.emitted('save')).toBeUndefined()
   })
 })
@@ -487,8 +380,7 @@ describe('PaymentProviderDialog Squarespace', () => {
         notifyUrl: 'https://site.example/api/v1/payment/webhook/squarespace',
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
     expect(wrapper.text()).not.toContain('admin.settings.payment.refundEnabled')
     expect(wrapper.text()).not.toContain('admin.settings.payment.allowUserRefund')
@@ -521,12 +413,10 @@ describe('PaymentProviderDialog Squarespace', () => {
       currency: 'GBP',
       paymentClaimMode: 'receipt_otp',
     })
-    wrapper.unmount()
   })
 
   it('creates an explicit dedicated-site service scope without a product ID or public approval flag', async () => {
-    const wrapper = mountDialog()
-    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('squarespace')
+    const { wrapper } = mountDialog({ defaultKey: 'squarespace' })
     await nextTick()
     await wrapper.find('form input[type="text"]').setValue('Card / Squarespace')
     await wrapper.get('[data-config-field="websiteId"] input').setValue('site_123')
@@ -545,7 +435,6 @@ describe('PaymentProviderDialog Squarespace', () => {
       currency: 'GBP',
     })
     expect(payload.config).not.toHaveProperty('productionApproved')
-    wrapper.unmount()
   })
 
   it('requires an explicit scope change to move a legacy fixed product into dedicated-site service mode', async () => {
@@ -559,17 +448,13 @@ describe('PaymentProviderDialog Squarespace', () => {
         productionApproved: 'false',
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
     expect(wrapper.find('[data-config-field="productId"]').exists()).toBe(true)
     expect(wrapper.find('[data-config-field="paymentPurpose"]').exists()).toBe(false)
-    const selector = wrapper.findAllComponents({ name: 'Select' }).find(component =>
-      (component.props('options') as Array<{ value: string }>).some(option => option.value === 'dedicated_site_service'),
-    )
-    if (!selector) throw new Error('Order scope selector missing')
-    selector.vm.$emit('update:modelValue', 'dedicated_site_service')
-    await nextTick()
+    const selector = wrapper.get('[data-config-field="orderScopeMode"] select')
+    expect(selector.element).toHaveProperty('value', 'fixed_product')
+    await selector.setValue('dedicated_site_service')
     expect(wrapper.find('[data-config-field="productId"]').exists()).toBe(false)
     expect(wrapper.find('[data-config-field="paymentPurpose"]').exists()).toBe(true)
     await wrapper.find('form').trigger('submit.prevent')
@@ -579,7 +464,6 @@ describe('PaymentProviderDialog Squarespace', () => {
     expect(payload.config.paymentPurpose).toBe('balance_topup_only')
     expect(payload.config.expectedServiceName).toBe('Pay')
     expect(payload.config).not.toHaveProperty('productionApproved')
-    wrapper.unmount()
   })
 
   it.each([
@@ -596,12 +480,10 @@ describe('PaymentProviderDialog Squarespace', () => {
         ...identity,
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
     await wrapper.find('form').trigger('submit.prevent')
     expect(wrapper.emitted('save')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('retains the future reference mode and its exact form field when explicitly configured', async () => {
@@ -617,8 +499,7 @@ describe('PaymentProviderDialog Squarespace', () => {
         referenceFieldLabel: 'Configured top-up reference',
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
     expect(wrapper.text()).toContain(messages['squarespaceProvider.field_referenceFieldLabel'])
     expect(wrapper.text()).toContain(messages['squarespaceProvider.guideReferenceSummary'])
@@ -627,7 +508,6 @@ describe('PaymentProviderDialog Squarespace', () => {
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
     expect(payload.config.paymentClaimMode).toBe('reference')
     expect(payload.config.referenceFieldLabel).toBe('Configured top-up reference')
-    wrapper.unmount()
   })
 
   it.each(['', 'another-product', '0123456789abcdef0123456'])('blocks missing or invalid product ID %s before saving', async productId => {
@@ -641,12 +521,10 @@ describe('PaymentProviderDialog Squarespace', () => {
         paymentClaimMode: 'receipt_otp',
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
     await wrapper.find('form').trigger('submit.prevent')
     expect(wrapper.emitted('save')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('blocks unrelated or insecure Pay Links before emitting a save', async () => {
@@ -660,11 +538,9 @@ describe('PaymentProviderDialog Squarespace', () => {
         referenceFieldLabel: 'RynexAI top-up reference',
       },
     })
-    const wrapper = mountDialog({ editing: provider })
-    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    const { wrapper } = mountDialog({ editing: provider })
     await nextTick()
     await wrapper.find('form').trigger('submit.prevent')
     expect(wrapper.emitted('save')).toBeUndefined()
-    wrapper.unmount()
   })
 })

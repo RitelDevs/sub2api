@@ -10,7 +10,7 @@
       <input v-model="mapping.from" class="input min-w-0 flex-1" :aria-label="t('admin.accounts.fromModel')" :placeholder="t('admin.accounts.fromModel')" />
       <span aria-hidden="true">→</span>
       <input v-model="mapping.to" class="input min-w-0 flex-1" :aria-label="t('admin.accounts.toModel')" :placeholder="t('admin.accounts.toModel')" />
-      <button type="button" class="text-red-600" :aria-label="t('common.delete')" @click="mappings.splice(index, 1)">×</button>
+      <button type="button" class="text-[var(--ritel-danger)]" :aria-label="t('common.delete')" @click="mappings.splice(index, 1)">×</button>
     </div>
     <button type="button" class="btn btn-secondary text-sm" @click="mappings.push({ from: '', to: '' })">{{ t('admin.accounts.addMapping') }}</button>
   </section>

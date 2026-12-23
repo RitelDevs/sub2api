@@ -1,8 +1,19 @@
 <template>
-  <nav class="flex flex-wrap items-center gap-2" :aria-label="`${kind === 'user' ? t('admin.users.columns.user') : t('priorityScheduling.account')} #${id}`">
-    <span v-if="context" class="text-sm font-medium">{{ kind === 'user' ? t('admin.users.columns.user') : t('priorityScheduling.account') }} #{{ id }}</span>
-    <RouterLink v-for="link in links" :key="link.path" :to="{ path: link.path, query: { [kind === 'user' ? 'user_id' : 'account_id']: id } }" class="btn btn-secondary text-sm" @click="$emit('navigate')">{{ t(link.label) }}</RouterLink>
-    <RouterLink v-if="auth.isAdmin && kind === 'account' && proxyId" :to="{ path: '/admin/proxies', query: { proxy_id: proxyId } }" class="btn btn-secondary text-sm" @click="$emit('navigate')">{{ t('nav.proxies') }}</RouterLink>
+  <nav class="flex flex-wrap items-center gap-2" :aria-label="contextLabel">
+    <span v-if="context" class="text-sm font-medium">{{ contextLabel }}</span>
+    <RouterLink
+      v-for="link in links"
+      :key="link.path"
+      :to="{ path: link.path, query: { [scopeKey]: id } }"
+      class="btn btn-secondary text-sm"
+      @click="$emit('navigate')"
+    >{{ t(link.label) }}</RouterLink>
+    <RouterLink
+      v-if="auth.isAdmin && kind === 'account' && proxyId"
+      :to="{ path: ADMIN_LINKS.proxies.path, query: { proxy_id: proxyId } }"
+      class="btn btn-secondary text-sm"
+      @click="$emit('navigate')"
+    >{{ t(ADMIN_LINKS.proxies.label) }}</RouterLink>
     <button v-if="context" type="button" class="btn btn-secondary text-sm" @click="clearContext">{{ t('common.clear') }}</button>
   </nav>
 </template>
@@ -14,22 +25,41 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { useMerchantTestPaymentAccess } from '@/composables/useMerchantTestPaymentAccess'
+import { SMART_OPS } from '@/constants/smartOpsMenu'
+import { ADMIN_LINKS, adminOrdersAvailable } from '@/navigation/adminNavigation'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+
 const props = defineProps<{ kind: 'user' | 'account'; id: number; proxyId?: number | null; context?: boolean }>()
 defineEmits<{ navigate: [] }>()
-const { t } = useI18n(), route = useRoute(), router = useRouter(), auth = useAuthStore(), app = useAppStore(), settings = useAdminSettingsStore()
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const app = useAppStore()
+const settings = useAdminSettingsStore()
 const { merchantTestPaymentAccess } = useMerchantTestPaymentAccess()
-const paymentAvailable = computed(() => app.cachedPublicSettings?.payment_enabled === false ? merchantTestPaymentAccess.value : settings.paymentEnabled || merchantTestPaymentAccess.value)
+
+const contextLabel = computed(() => `${t(props.kind === 'user' ? 'admin.users.columns.user' : 'priorityScheduling.account')} #${props.id}`)
+const scopeKey = computed(() => props.kind === 'user' ? 'user_id' : 'account_id')
+const paymentAvailable = computed(() => adminOrdersAvailable(
+  app.cachedPublicSettings?.payment_enabled, settings.paymentEnabled, merchantTestPaymentAccess.value,
+))
+
 const links = computed(() => {
   if (!auth.isAdmin) return []
-  const items = props.kind === 'user'
-    ? [{ path: '/admin/usage', label: 'nav.usage' }, ...(!auth.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.subscription) ? [{ path: '/admin/subscriptions', label: 'nav.subscriptions' }] : []), ...(paymentAvailable.value ? [{ path: '/admin/orders', label: 'payment.admin.orders' }] : [])]
-    : [{ path: '/admin/usage', label: 'nav.usage' }, { path: '/admin/account-quality', label: 'qualityOps.title' }, { path: '/admin/priority-scheduling', label: 'priorityScheduling.title' }, { path: '/admin/account-ops', label: 'accountOps.title' }]
-  return items.filter(item => item.path !== route?.path)
+  const scopedLinks = props.kind === 'user'
+    ? [
+        ...(!auth.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.subscription) ? [ADMIN_LINKS.subscriptions] : []),
+        // The user shortcut keeps its own label and remains available in simple mode.
+        ...(paymentAvailable.value ? [{ path: ADMIN_LINKS.orders.path, label: 'payment.admin.orders' }] : []),
+      ]
+    : [SMART_OPS.accountQuality, SMART_OPS.priorityScheduling, SMART_OPS.accountOps]
+  return [ADMIN_LINKS.usage, ...scopedLinks].filter(item => item.path !== route?.path)
 })
+
 function clearContext() {
   const query = { ...route.query }
-  delete query[props.kind === 'user' ? 'user_id' : 'account_id']
+  delete query[scopeKey.value]
   void router.replace({ path: route.path, query, hash: route.hash })
 }
 </script>

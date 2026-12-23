@@ -39,7 +39,7 @@ const DataTableStub = {
   </tr><tr v-if="!data.length"><td><slot name="empty" /></td></tr></table>`,
 }
 const stubs = {
-  AppLayout: { template: '<div><slot /></div>' },
+  AppLayout: { props: ['title'], template: '<div><h1 data-testid="ticket-title">{{ title }}</h1><slot name="actions" /><slot /></div>' },
   TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
   DataTable: DataTableStub,
   Select: SelectStub,

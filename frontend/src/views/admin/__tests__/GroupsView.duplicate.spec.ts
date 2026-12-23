@@ -10,6 +10,7 @@ import DataTable from '@/components/common/DataTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import ModelAllowlistEditor from '@/components/admin/group/ModelAllowlistEditor.vue'
 
 const {
   listCompositeRoutes,
@@ -133,7 +134,7 @@ const sourceGroup: AdminGroup = {
 }
 
 const AppLayoutStub = defineComponent({
-  template: '<main><slot /></main>'
+  template: '<main><slot name="actions" /><slot /></main>'
 })
 
 const TablePageLayoutStub = defineComponent({
@@ -464,6 +465,53 @@ describe('GroupsView duplicate action', () => {
     await flushPromises()
     return { wrapper, form: wrapper.get('#edit-group-form') }
   }
+
+  it.each(['create', 'edit'])('validates and saves the displayed model allowlist on %s', async mode => {
+    const create = vi.mocked(adminAPI.groups.create).mockClear()
+    getModelAllowlistCandidates.mockResolvedValue(['first', 'second'])
+    const { wrapper, form } = mode === 'create' ? await openCreate() : await openEdit({
+      ...sourceGroup, model_allowlist: { enabled: true, models: ['first'] },
+    })
+    try {
+      await flushPromises()
+      const editor = wrapper.getComponent(ModelAllowlistEditor)
+      if (mode === 'create') {
+        await form.get('[data-testid="group-form-name"]').setValue('Allowlist')
+        await editor.get('[role="switch"]').trigger('click')
+      }
+      const boxes = editor.findAll<HTMLInputElement>('label > input[type="checkbox"]')
+      expect(boxes.map(box => box.element.checked)).toEqual([true, mode === 'create'])
+      for (const box of boxes) await box.setValue(false)
+      await form.trigger('submit')
+      expect(showError).toHaveBeenCalledWith('admin.groups.modelAllowlist.emptySelectionError')
+      expect(create).not.toHaveBeenCalled()
+      expect(updateGroup).not.toHaveBeenCalled()
+
+      await boxes[1].setValue(true)
+      const input = editor.get('input[type="text"]')
+      await input.setValue('  gpt-*-codex  ')
+      await input.trigger('keydown.enter')
+      await editor.findAll('[aria-label="consoleFields.moveUp"]')[2].trigger('click')
+      await form.trigger('submit')
+      await flushPromises()
+      const payload = expect.objectContaining({ model_allowlist: { enabled: true, models: ['gpt-*-codex', 'second'] } })
+      if (mode === 'create') expect(create).toHaveBeenCalledWith(payload)
+      else expect(updateGroup).toHaveBeenCalledWith(sourceGroup.id, payload)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps the model allowlist out of both simple mode dialogs', async () => {
+    authState.isSimpleMode = true
+    const create = await openCreate()
+    expect(create.wrapper.findComponent(ModelAllowlistEditor).exists()).toBe(false)
+    create.wrapper.unmount()
+    const edit = await openEdit(sourceGroup)
+    expect(edit.wrapper.findComponent(ModelAllowlistEditor).exists()).toBe(false)
+    edit.wrapper.unmount()
+    expect(getModelAllowlistCandidates).not.toHaveBeenCalled()
+  })
 
   it('creates DeepSeek tool overrides in billing units only for the selected platform', async () => {
     const { wrapper, form, platform } = await openCreate()

@@ -1,58 +1,25 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <TablePageLayout open>
-      <template #actions>
-        <div class="workspace-page-header">
-          <AppHeading variant="page" as="h1" class="workspace-page-title">{{ t('admin.announcements.title') }}</AppHeading>
-          <div class="workspace-header-actions">
-            <TableToolbarTarget kind="actions" />
-            <button
-              @click="loadAnnouncements"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-1" />
-              {{ t('admin.announcements.createAnnouncement') }}
-            </button>
-          </div>
-        </div>
-      </template>
+  <AppLayout>
+    <template #actions>
+      <button type="button" class="btn btn-primary" @click="openCreateDialog"><Icon name="plus" size="sm" />{{ t('admin.announcements.createAnnouncement') }}</button>
+    </template>
 
+    <TablePageLayout open class="people-list">
       <template #filters>
         <div class="filter-controls">
-          <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
-            <label data-field-role="filter" class="block min-w-0">
-              <span class="sr-only">{{ t('admin.announcements.searchAnnouncements') }}</span>
-              <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.announcements.searchAnnouncements')"
-              class="input"
-              @input="handleSearch"
-            />
-            </label>
-          </div>
-          <label data-field-role="filter" class="block min-w-0 w-40">
-            <span class="sr-only">{{ t('admin.announcements.form.status') }}</span>
-            <Select :aria-label="t('admin.announcements.form.status')"
-            v-model="filters.status"
-            :options="statusFilterOptions"
-            class="w-40"
-            @change="handleStatusChange"
-          />
-          </label>
-
+          <SearchInput v-model="searchQuery" class="w-full sm:w-64" :label="t('admin.announcements.searchAnnouncements')" :placeholder="t('admin.announcements.searchAnnouncements')" @search="loadAnnouncements" />
+          <Select v-model="filters.status" class="w-[calc(50%-4px)] sm:w-36" :aria-label="t('admin.announcements.form.status')" :options="statusFilterOptions" @change="loadAnnouncements" />
           <TableToolbarTarget />
+          <span class="ml-auto flex items-center gap-1">
+            <RefreshButton :spinning="loading" :disabled="loading" @click="loadAnnouncements" />
+            <TableToolbarTarget kind="actions" />
+          </span>
         </div>
       </template>
 
       <template #table>
-        <DataTable column-order-key="table-columns:announcements:v1"
+        <DataTable
+          column-order-key="table-columns:announcements:v1"
           :columns="columns"
           :data="announcements"
           :loading="loading"
@@ -62,118 +29,49 @@
           @sort="handleSort"
         >
           <template #cell-title="{ value, row }">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="max-w-[clamp(12rem,16vw,19rem)] truncate font-medium text-gray-900 dark:text-white" :title="value">{{ value }}</span>
-              </div>
-              <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
-                <span>#{{ row.id }}</span>
-                <span class="text-gray-300 dark:text-dark-700">·</span>
-                <span>{{ formatDateTime(row.created_at) }}</span>
-                <span v-if="row.show_in_header && displayStatus(row) === 'active'" class="badge badge-success">
-                  {{ t('admin.announcements.headerBadge') }}
-                </span>
-              </div>
+            <div class="list-title min-w-0">
+              <button type="button" class="line-clamp-2 text-left font-semibold underline-offset-4 hover:underline" @click="openPreview(row)">{{ value }}</button>
+              <span class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+                {{ targetingSummary(row.targeting) }}
+                <span v-if="row.notify_mode === 'popup'" class="badge badge-gray">{{ t('admin.announcements.notifyModeLabels.popup') }}</span>
+                <span v-if="row.show_in_header && displayStatus(row) === 'active'" class="badge badge-gray">{{ t('admin.announcements.headerBadge') }}</span>
+              </span>
             </div>
           </template>
 
           <template #cell-status="{ row }">
-            <span
-              :class="[
-                'badge',
-                displayStatus(row) === 'active'
-                  ? 'badge-success'
-                  : row.status === 'draft'
-                    ? 'badge-gray'
-                    : 'badge-warning'
-              ]"
-            >
-              {{ t('admin.announcements.statusLabels.' + displayStatus(row)) }}
-            </span>
+            <span class="badge" :class="displayStatus(row) === 'active' ? 'badge-success' : displayStatus(row) === 'scheduled' ? 'badge-warning' : 'badge-gray'">{{ t('admin.announcements.statusLabels.' + displayStatus(row)) }}</span>
           </template>
 
-          <template #cell-notify_mode="{ row }">
-            <span
-              :class="[
-                'badge',
-                row.notify_mode === 'popup'
-                  ? 'badge-warning'
-                  : 'badge-gray'
-              ]"
-            >
-              {{ row.notify_mode === 'popup' ? t('admin.announcements.notifyModeLabels.popup') : t('admin.announcements.notifyModeLabels.silent') }}
-            </span>
-          </template>
-
-          <template #cell-targeting="{ row }">
-            <span class="text-sm text-gray-600 dark:text-gray-300">
-              {{ targetingSummary(row.targeting) }}
-            </span>
-          </template>
+          <template #cell-notify_mode="{ row }">{{ row.notify_mode === 'popup' ? t('admin.announcements.notifyModeLabels.popup') : t('admin.announcements.notifyModeLabels.silent') }}</template>
+          <template #cell-targeting="{ row }">{{ targetingSummary(row.targeting) }}</template>
 
           <template #cell-timeRange="{ row }">
-            <div class="text-sm text-gray-600 dark:text-gray-300">
-              <div>
-                <span class="font-medium">{{ t('admin.announcements.form.startsAt') }}:</span>
-                <span class="ml-1">{{ row.starts_at ? formatDateTime(row.starts_at) : t('admin.announcements.timeImmediate') }}</span>
-              </div>
-              <div class="mt-0.5">
-                <span class="font-medium">{{ t('admin.announcements.form.endsAt') }}:</span>
-                <span class="ml-1">{{ row.ends_at ? formatDateTime(row.ends_at) : t('admin.announcements.timeNever') }}</span>
-              </div>
-            </div>
+            <span class="block">{{ row.starts_at ? formatDateTime(row.starts_at) : t('admin.announcements.timeImmediate') }}</span>
+            <span class="block text-ink-muted">→ {{ row.ends_at ? formatDateTime(row.ends_at) : t('admin.announcements.timeNever') }}</span>
           </template>
 
-          <template #cell-created_at="{ value }">
-            <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatDateTime(value) }}</span>
-          </template>
+          <template #cell-created_at="{ value }"><span class="text-ink-muted">{{ formatDateTime(value) }}</span></template>
 
           <template #cell-actions="{ row }">
             <div class="workspace-row-actions">
-              <button :aria-label="t('admin.announcements.preview')"
-                @click="openPreview(row)"
-                class="theme-action-button transition-colors workspace-icon-action"
-                :title="t('admin.announcements.preview')"
-              >
-                <Icon name="eye" size="sm" />
-              </button>
-              <button :aria-label="t('admin.announcements.readStatus')"
-                @click="openReadStatus(row)"
-                class="theme-action-button transition-colors workspace-icon-action"
-                :title="t('admin.announcements.readStatus')"
-              >
-                <Icon name="chartBar" size="sm" />
-              </button>
-              <button :aria-label="t('common.edit')"
-                @click="openEditDialog(row)"
-                class="text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-gray-300 workspace-icon-action"
-                :title="t('common.edit')"
-              >
-                <Icon name="edit" size="sm" />
-              </button>
-              <button :aria-label="t('common.delete')"
-                @click="handleDelete(row)"
-                class="text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400 workspace-icon-action"
-                :title="t('common.delete')"
-              >
-                <Icon name="trash" size="sm" />
-              </button>
+              <button type="button" class="workspace-icon-action" :title="t('admin.announcements.preview')" :aria-label="t('admin.announcements.preview')" @click="openPreview(row)"><Icon name="eye" size="sm" /></button>
+              <button type="button" class="workspace-icon-action" :title="t('admin.announcements.readStatus')" :aria-label="t('admin.announcements.readStatus')" @click="openReadStatus(row)"><Icon name="users" size="sm" /></button>
+              <button type="button" class="workspace-icon-action" :title="t('common.edit')" :aria-label="t('common.edit')" @click="openEditDialog(row)"><Icon name="edit" size="sm" /></button>
+              <button type="button" class="workspace-icon-action" :title="t('common.delete')" :aria-label="t('common.delete')" @click="handleDelete(row)"><Icon name="trash" size="sm" /></button>
             </div>
           </template>
 
           <template #empty>
-            <EmptyState
-              :title="t('empty.noData')"
-              :description="t('admin.announcements.createFirstAnnouncement')"
-              :action-text="t('admin.announcements.createAnnouncement')"
-              @action="openCreateDialog"
-            />
+            <EmptyState v-if="continuousList.error.value" icon="bell" tone="orange" :title="t('admin.announcements.failedToLoad')" :action-text="t('common.retry')" @action="continuousList.retry" />
+            <EmptyState v-else icon="bell" :title="t('empty.noData')" :action-text="t('admin.announcements.createAnnouncement')" @action="openCreateDialog" />
           </template>
         </DataTable>
       </template>
 
       <template #pagination>
         <InfiniteListSentinel
+          v-if="announcements.length"
           :loading="loading || continuousList.loadingMore.value"
           :error="continuousList.error.value"
           :has-more="continuousList.hasMore.value"
@@ -183,80 +81,57 @@
       </template>
     </TablePageLayout>
 
-    <!-- Create/Edit Dialog -->
-    <BaseDialog
-      :show="showEditDialog"
-      :title="isEditing ? t('admin.announcements.editAnnouncement') : t('admin.announcements.createAnnouncement')"
-      width="wide"
-      @close="closeEdit"
-    >
-      <form id="announcement-form" @submit.prevent="handleSave" class="space-y-4">
+    <BaseDialog :show="showEditDialog" :title="isEditing ? t('admin.announcements.editAnnouncement') : t('admin.announcements.createAnnouncement')" width="wide" @close="closeEdit">
+      <form id="announcement-form" class="space-y-5" @submit.prevent="handleSave">
         <div>
-          <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.announcements.form.title') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="form.title" type="text" class="input" required />
+          <label :for="fieldLabelScope + '-title'" class="input-label">{{ t('admin.announcements.form.title') }}</label>
+          <input :id="fieldLabelScope + '-title'" v-model="form.title" type="text" class="input" required />
         </div>
-
         <div>
-          <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.announcements.form.content') }}</label>
-          <textarea :aria-labelledby="'field-' + fieldLabelScope + '-2'" v-model="form.content" rows="6" class="input" required></textarea>
+          <label :for="fieldLabelScope + '-content'" class="input-label">{{ t('admin.announcements.form.content') }}</label>
+          <textarea :id="fieldLabelScope + '-content'" v-model="form.content" rows="7" class="input" required></textarea>
         </div>
-
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="grid gap-5 sm:grid-cols-2">
           <div>
-            <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('admin.announcements.form.status') }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-3'" :aria-label="t('admin.announcements.form.status')" v-model="form.status" :options="statusOptions" />
+            <span class="input-label">{{ t('admin.announcements.form.status') }}</span>
+            <SegmentedControl v-model="form.status" :options="statusOptions" :label="t('admin.announcements.form.status')" />
           </div>
           <div>
-            <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('admin.announcements.form.notifyMode') }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-4'" :aria-label="t('admin.announcements.form.notifyMode')" v-model="form.notify_mode" :options="notifyModeOptions" />
-            <p class="input-hint">{{ t('admin.announcements.form.notifyModeHint') }}</p>
+            <span class="input-label">{{ t('admin.announcements.form.notifyMode') }}</span>
+            <SegmentedControl v-model="form.notify_mode" :options="notifyModeOptions" :label="t('admin.announcements.form.notifyMode')" />
+          </div>
+          <div>
+            <label :for="fieldLabelScope + '-starts'" class="input-label">{{ t('admin.announcements.form.startsAt') }}</label>
+            <input :id="fieldLabelScope + '-starts'" v-model="form.starts_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" :aria-describedby="fieldLabelScope + '-starts-hint'" />
+            <p :id="fieldLabelScope + '-starts-hint'" class="input-hint">{{ t('admin.announcements.form.startsAtHint') }}</p>
+          </div>
+          <div>
+            <label :for="fieldLabelScope + '-ends'" class="input-label">{{ t('admin.announcements.form.endsAt') }}</label>
+            <input :id="fieldLabelScope + '-ends'" v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" :aria-describedby="fieldLabelScope + '-ends-hint'" />
+            <p :id="fieldLabelScope + '-ends-hint'" class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
           </div>
         </div>
-
-        <div class="flex items-center justify-between gap-4">
+        <div class="flex items-center justify-between gap-4 rounded-[22px] bg-surface-2 px-5 py-4">
           <div>
             <div class="flex items-center gap-2">
-              <label for="announcement-header" class="input-label mb-0">{{ t('admin.announcements.form.showInHeader') }}</label>
+              <label for="announcement-header" class="font-semibold">{{ t('admin.announcements.form.showInHeader') }}</label>
               <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.announcementHeader" :user-id="authStore.user?.id" />
             </div>
             <p id="announcement-header-hint" class="input-hint">{{ t('admin.announcements.form.showInHeaderHint') }}</p>
           </div>
           <Toggle id="announcement-header" v-model="form.show_in_header" aria-describedby="announcement-header-hint" />
         </div>
-
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('admin.announcements.form.startsAt') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-5'" v-model="form.starts_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
-            <p class="input-hint">{{ t('admin.announcements.form.startsAtHint') }}</p>
-          </div>
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('admin.announcements.form.endsAt') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-6'" v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
-            <p class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
-          </div>
-        </div>
-
-        <AnnouncementTargetingEditor
-          v-model="form.targeting"
-          :groups="subscriptionGroups"
-        />
+        <p v-if="invalidRange" class="input-error-text" role="alert">{{ t('dates.invalidRange') }}</p>
+        <AnnouncementTargetingEditor v-model="form.targeting" :groups="subscriptionGroups" />
       </form>
-
       <template #footer>
-        <div class="flex justify-end gap-3">
-          <button type="button" @click="closeEdit" class="btn btn-secondary">
-            {{ t('common.cancel') }}
-          </button>
-          <button type="submit" form="announcement-form" :disabled="saving" class="btn btn-primary">
-            {{ saving ? t('common.saving') : t('common.save') }}
-          </button>
-        </div>
+        <button type="button" class="btn btn-secondary" @click="closeEdit">{{ t('common.cancel') }}</button>
+        <button type="submit" form="announcement-form" :disabled="saving || invalidRange" class="btn btn-primary">{{ saving ? t('common.saving') : t('common.save') }}</button>
       </template>
     </BaseDialog>
 
-    <!-- Delete Confirmation -->
-    <ConfirmDialog :busy="confirmDeleteAction.busy.value"
+    <ConfirmDialog
+      :busy="confirmDeleteAction.busy.value"
       :show="showDeleteDialog"
       :title="t('admin.announcements.deleteAnnouncement')"
       :message="t('admin.announcements.deleteConfirm')"
@@ -267,28 +142,21 @@
       @cancel="showDeleteDialog = false"
     />
 
-    <!-- Read Status Dialog -->
-    <AnnouncementReadStatusDialog
-      :show="showReadStatusDialog"
-      :announcement-id="readStatusAnnouncementId"
-      @close="showReadStatusDialog = false"
-    />
-
-    <AnnouncementPopup
-      :announcement="previewAnnouncement"
-      preview
-      @close="previewAnnouncement = null"
-    />
+    <AnnouncementReadStatusDialog :show="showReadStatusDialog" :announcement-id="readStatusAnnouncementId" @close="showReadStatusDialog = false" />
+    <AnnouncementPopup :announcement="previewAnnouncement" preview @close="previewAnnouncement = null" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { useId as useFieldLabelId } from 'vue'
 const fieldLabelScope = useFieldLabelId()
 
-import AppHeading from '@/components/common/AppHeading.vue'
+import '@/components/admin/user/peopleList.css'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTimestamp } from '@vueuse/core'
 import { useAppStore } from '@/stores/app'
@@ -361,13 +229,13 @@ const notifyModeOptions = computed(() => [
 ])
 
 const columns = computed<Column[]>(() => [
-  { key: 'title', label: t('admin.announcements.columns.title'), sortable: true },
-  { key: 'status', label: t('admin.announcements.columns.status'), sortable: true },
-  { key: 'notify_mode', label: t('admin.announcements.columns.notifyMode'), sortable: true },
-  { key: 'targeting', label: t('admin.announcements.columns.targeting') },
-  { key: 'timeRange', label: t('admin.announcements.columns.timeRange') },
-  { key: 'created_at', label: t('admin.announcements.columns.createdAt'), sortable: true },
-  { key: 'actions', label: t('admin.announcements.columns.actions') }
+  { key: 'title', label: t('admin.announcements.columns.title'), sortable: true, minWidth: 300, weight: 2 },
+  { key: 'status', label: t('admin.announcements.columns.status'), sortable: true, width: 120 },
+  { key: 'timeRange', label: t('admin.announcements.columns.timeRange'), width: 196 },
+  { key: 'notify_mode', label: t('admin.announcements.columns.notifyMode'), sortable: true, primary: false },
+  { key: 'targeting', label: t('admin.announcements.columns.targeting'), primary: false },
+  { key: 'created_at', label: t('admin.announcements.columns.createdAt'), sortable: true, primary: false },
+  { key: 'actions', label: t('admin.announcements.columns.actions'), width: 190 }
 ])
 
 const now = useTimestamp({ interval: 1000 })
@@ -408,25 +276,11 @@ const loadAnnouncements = async () => {
 
 
 
-function handleStatusChange() {
-
-  loadAnnouncements()
-}
-
 function handleSort(key: string, order: 'asc' | 'desc') {
   sortState.sort_by = key
   sortState.sort_order = order
 
   loadAnnouncements()
-}
-
-let searchDebounceTimer: number | null = null
-function handleSearch() {
-  if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
-  searchDebounceTimer = window.setTimeout(() => {
-
-    loadAnnouncements()
-  }, 300)
 }
 
 // ===== Create/Edit dialog =====
@@ -533,10 +387,10 @@ function buildUpdatePayload(original: Announcement) {
   const newStarts = parseDateTimeLocalInput(form.starts_at_str)
   const newEnds = parseDateTimeLocalInput(form.ends_at_str)
 
-  if (newStarts !== originalStarts) {
+  if (form.starts_at_str !== formatDateTimeLocalInput(originalStarts)) {
     payload.starts_at = newStarts === null ? 0 : newStarts
   }
-  if (newEnds !== originalEnds) {
+  if (form.ends_at_str !== formatDateTimeLocalInput(originalEnds)) {
     payload.ends_at = newEnds === null ? 0 : newEnds
   }
 
@@ -548,7 +402,15 @@ function buildUpdatePayload(original: Announcement) {
   return payload
 }
 
+const invalidRange = computed(() => {
+  const start = parseDateTimeLocalInput(form.starts_at_str)
+  const end = parseDateTimeLocalInput(form.ends_at_str)
+  return (!!form.starts_at_str && start === null) || (!!form.ends_at_str && end === null) ||
+    (start !== null && end !== null && end <= start)
+})
+
 async function handleSave() {
+  if (saving.value || invalidRange.value) return
   // Frontend validation for targeting (to avoid ANNOUNCEMENT_INVALID_TARGET)
   const anyOf = form.targeting?.any_of ?? []
   if (anyOf.length > 50) {
@@ -637,10 +499,6 @@ function openReadStatus(row: Announcement) {
 onMounted(async () => {
   await loadSubscriptionGroups()
   await loadAnnouncements()
-})
-
-onUnmounted(() => {
-  if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
 })
 
 // Direct confirmations share one execution and stale-context contract.

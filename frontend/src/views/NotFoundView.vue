@@ -1,92 +1,56 @@
 <template>
-  <div
-    class="relative flex min-h-screen items-center justify-center overflow-hidden bg-gray-50 px-4 dark:bg-dark-950"
-  >
-    <!-- Background Decoration -->
-    <div class="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        class="absolute -right-40 -top-40 h-80 w-80 rounded-full bg-primary-400/10 blur-3xl"
-      ></div>
-      <div
-        class="absolute -bottom-40 -left-40 h-80 w-80 rounded-full bg-primary-500/10 blur-3xl"
-      ></div>
-    </div>
-
-    <div class="relative z-10 w-full max-w-md text-center">
-      <!-- 404 Display -->
-      <div class="mb-8">
-        <div class="relative inline-block">
-          <span class="text-[12rem] font-bold leading-none text-gray-100 dark:text-dark-800"
-            >404</span
-          >
-          <div class="absolute inset-0 flex items-center justify-center">
-            <div
-              class="flex h-24 w-24 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 shadow-lg shadow-primary-500/30"
-            >
-              <svg
-                class="h-12 w-12 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="1.5"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-                />
-              </svg>
-            </div>
-          </div>
+  <div class="lost">
+    <PublicHeader />
+    <main class="lost-main">
+      <!-- 中间的 0 每点一次换一个形状。 -->
+      <div class="lost-number ritel-number-display">
+        <span aria-hidden="true">4</span>
+        <button type="button" :aria-label="t('common.changeShape')" class="lost-zero" @click="next">
+          <BrandShape :shape="shapes[index]" tone="dot" size="100%" class="lost-shape" />
+          <i />
+        </button>
+        <span aria-hidden="true">4</span>
+      </div>
+      <div class="lost-foot">
+        <AppHeading variant="hero">{{ t('errors.pageNotFound') }}</AppHeading>
+        <div class="flex flex-wrap gap-2">
+          <router-link to="/home" class="btn btn-primary btn-lg">{{ t('errors.goHome') }}</router-link>
+          <button v-if="canGoBack" type="button" class="btn btn-secondary btn-lg" @click="router.back()">{{ t('errors.goBack') }}</button>
         </div>
       </div>
-
-      <!-- Text Content -->
-      <div class="mb-8">
-        <AppHeading variant="empty" as="h1" class="mb-3 text-gray-900 dark:text-white">
-          {{ t('errors.pageNotFound') }}
-        </AppHeading>
-        <p class="text-gray-500 dark:text-dark-400">
-          The page you are looking for doesn't exist or has been moved.
-        </p>
-      </div>
-
-      <!-- Action Buttons -->
-      <div class="flex flex-col justify-center gap-3 sm:flex-row">
-        <button @click="goBack" class="btn btn-secondary">
-          <Icon name="arrowLeft" size="md" class="mr-2" />
-          Go Back
-        </button>
-        <router-link to="/dashboard" class="btn btn-primary">
-          <Icon name="home" size="md" class="mr-2" />
-          Go to Dashboard
-        </router-link>
-      </div>
-
-      <!-- Help Link -->
-      <p class="mt-8 text-sm text-gray-400 dark:text-dark-500">
-        Need help?
-        <a
-          href="#"
-          class="text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-        >
-          Contact support
-        </a>
-      </p>
-    </div>
+    </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import Icon from '@/components/icons/Icon.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import PublicHeader from '@/components/layout/PublicHeader.vue'
 
 const { t } = useI18n()
 const router = useRouter()
-
-function goBack(): void {
-  router.back()
-}
+const canGoBack = typeof window.history.state?.back === 'string'
+const shapes = ['cookie9', 'clover8', 'burst', 'cookie4', 'sunny', 'heart'] as const
+const index = ref(0)
+function next() { index.value = (index.value + 1) % shapes.length }
 </script>
+
+<style scoped>
+.lost { display: flex; min-height: 100dvh; flex-direction: column; }
+.lost-main { display: flex; width: calc(100% - 28px); max-width: 1572px; flex: 1; flex-direction: column; justify-content: space-between; gap: 32px; margin: 0 auto 14px; padding: clamp(24px, 4vw, 56px); overflow: hidden; border-radius: 52px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.lost-number { display: flex; flex: 1; align-items: center; justify-content: center; gap: .04em; font-size: min(40vw, 58dvh, 640px); line-height: .8; }
+.lost-number > span { color: var(--ritel-primary); }
+.lost-zero { position: relative; width: .74em; height: .74em; flex: none; cursor: pointer; transition: transform var(--ritel-move-slow); }
+.lost-zero:hover { transform: scale(1.06) rotate(12deg); }
+.lost-shape { display: block; transition: clip-path var(--ritel-move-slow); animation: ritel-turn 60s linear infinite; }
+.lost-zero i { position: absolute; inset: 33%; border-radius: 50%; background: var(--ritel-primary-container); }
+.lost-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; }
+@media (max-width: 767px) {
+  .lost-main { width: calc(100% - 20px); margin-bottom: 10px; border-radius: 36px; }
+  .lost-foot :deep(.btn) { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .lost-shape { animation: none; } .lost-zero, .lost-shape { transition: none; } }
+</style>

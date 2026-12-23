@@ -149,7 +149,7 @@ describe('admin RedeemView batch update', () => {
     const row = { id: 1, code: 'LOCAL-R1', type: 'balance', value: 1234.5, status: 'unused', used_by: null, used_at: null, created_at: '2026-10-31T12:00:00Z', expires_at: null }
     listRedeemCodes.mockResolvedValueOnce({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
     const wrapper = mount(RedeemView, { global: { stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       TablePageLayout: { template: '<div><slot name="table" /></div>' },
       DataTable: DataTableStub, Select: SelectStub, ConfirmDialog: true, Icon: true, GroupBadge: true, GroupOptionItem: true, Teleport: true
     } } })
@@ -162,7 +162,7 @@ describe('admin RedeemView batch update', () => {
 
   it('retains native form association and busy close protection after moving actions into the shared footer', async () => {
     const wrapper = mount(RedeemView, { attachTo: document.body, global: { stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       TablePageLayout: { template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
       DataTable: DataTableStub, Select: SelectStub, ConfirmDialog: true, Icon: true, GroupBadge: true, GroupOptionItem: true, Teleport: true
     } } })
@@ -197,7 +197,7 @@ describe('admin RedeemView batch update', () => {
     }
     vm.showResultDialog = true
     await flushPromises()
-    expect(wrapper.get('[role="dialog"]').text()).toContain('admin.redeem.generatedSuccessfully')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('admin.redeem.codesCreated')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
     expect(vm.showResultDialog).toBe(false)
@@ -209,7 +209,7 @@ describe('admin RedeemView batch update', () => {
       attachTo: document.body,
       global: {
         stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },

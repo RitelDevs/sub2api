@@ -34,7 +34,6 @@ describe('NewFeatureBadge', () => {
     ['QQ Connect login', NEW_FEATURE_NOTICES.qqConnectLogin],
     ['upstream declared rate guard', NEW_FEATURE_NOTICES.upstreamCostGuard],
     ['upstream balance recovery', NEW_FEATURE_NOTICES.upstreamBalanceRecovery],
-    ['customer theme presets', NEW_FEATURE_NOTICES.customerThemes],
     ['moderation excluded accounts', NEW_FEATURE_NOTICES.moderationExcludedAccounts],
     ['Codex hidden automatic modes', NEW_FEATURE_NOTICES.codexHiddenAutoModes],
     ['account scheduling thresholds', NEW_FEATURE_NOTICES.accountSchedulingThresholds],

@@ -142,6 +142,8 @@ export default {
         hostPlaceholder: '请输入主机地址',
         portPlaceholder: '请输入端口'
       },
+      noMatch: '没有符合条件的代理',
+      emptyPool: 'OAuth 代理池为空',
       noProxiesYet: '暂无代理',
       createFirstProxy: '添加您的第一个代理以开始使用。',
       testConnection: '测试连接',
@@ -250,8 +252,8 @@ export default {
 
     // Redeem Codes Management
     redeem: {
-      title: '兑换码管理',
       description: '生成和管理兑换码',
+      title: '兑换码管理',
       generateCodes: '生成兑换码',
       columns: {
         code: '兑换码',
@@ -278,7 +280,6 @@ export default {
       concurrency: '并发数',
       subscription: '订阅',
       invitation: '邀请码',
-      invitationHint: '邀请码用于限制用户注册，使用后自动标记为已使用。',
       allTypes: '全部类型',
       allStatus: '全部状态',
       unused: '未使用',
@@ -306,7 +307,6 @@ export default {
       deleteAllUnusedConfirm: '确定要删除全部未使用的兑换码吗？此操作无法撤销。',
       deleteAll: '全部删除',
       generateCodesTitle: '生成兑换码',
-      generatedSuccessfully: '生成成功',
       codesCreated: '已创建 {count} 个兑换码',
       codeType: '类型',
       amount: '金额 ($)',
@@ -342,27 +342,6 @@ export default {
         expired: '已过期',
         disabled: '已禁用'
       },
-      form: {
-        typeLabel: '类型',
-        selectType: '选择类型',
-        valueLabel: '面值',
-        valuePlaceholder: '请输入面值',
-        balanceHint: '余额金额（美元）',
-        concurrencyHint: '并发数增量',
-        countLabel: '数量',
-        countPlaceholder: '请输入数量',
-        countHint: '要生成的兑换码数量',
-        prefixLabel: '前缀（可选）',
-        prefixPlaceholder: '例如：GIFT',
-        expiresLabel: '过期时间（可选）'
-      },
-      filters: {
-        type: '类型',
-        allTypes: '全部类型',
-        status: '状态',
-        allStatuses: '全部状态',
-        search: '搜索兑换码'
-      },
       generating: '生成中...',
       copyCode: '复制',
       copied: '已复制！',
@@ -384,9 +363,8 @@ export default {
 
     // Announcements
     announcements: {
-      title: '公告管理',
       description: '创建公告并按条件投放',
-      createFirstAnnouncement: '还没有公告，创建您的第一条公告。',
+      title: '公告管理',
       createAnnouncement: '创建公告',
       editAnnouncement: '编辑公告',
       deleteAnnouncement: '删除公告',
@@ -415,22 +393,23 @@ export default {
         popup: '弹窗'
       },
       form: {
+        removeOrGroup: '移除条件组',
+        or: '或',
         title: '标题',
         content: '内容（支持 Markdown）',
         status: '状态',
         notifyMode: '通知方式',
         showInHeader: '顶部滚动展示',
-        showInHeaderHint: '在页面顶部展示标题和首行摘要，仅对符合展示条件的用户可见。',
-        notifyModeHint: '弹窗模式会自动弹出通知给用户',
+        showInHeaderHint: '仅符合展示条件的用户可见',
         startsAt: '开始时间',
         endsAt: '结束时间',
         startsAtHint: '留空表示立即生效',
-        endsAtHint: '留空表示永久生效',
+        endsAtHint: '留空表示长期有效',
         targetingMode: '展示条件',
         targetingAll: '所有用户',
         targetingCustom: '按条件',
-        addOrGroup: '添加 OR 条件组',
-        addAndCondition: '添加 AND 条件',
+        addOrGroup: '添加条件组',
+        addAndCondition: '添加条件',
         conditionType: '条件类型',
         conditionSubscription: '订阅套餐',
         conditionBalance: '余额',
@@ -439,7 +418,6 @@ export default {
         balanceValue: '余额阈值',
         selectPackages: '选择套餐',
         targetingUsers: '指定用户',
-        targetingUsersHint: '只有选中的用户能看到这条公告，适合单独提醒或警告某个用户。通知方式选「弹窗」时，对方登录或刷新页面后会弹出提醒，直到点「标记已读」为止。',
         selectUsers: '选择用户',
         selectUsersRequired: '请至少选择一个用户',
         searchUsersPlaceholder: '输入邮箱或用户名搜索',
@@ -475,8 +453,8 @@ export default {
 
     // Promo Codes
     promo: {
-      title: '优惠码管理',
       description: '创建和管理注册优惠码',
+      title: '优惠码管理',
       createCode: '创建优惠码',
       editCode: '编辑优惠码',
       deleteCode: '删除优惠码',
@@ -485,8 +463,6 @@ export default {
       columns: {
         code: '优惠码',
         bonusAmount: '赠送金额',
-        maxUses: '最大使用次数',
-        usedCount: '已使用',
         usage: '使用量',
         status: '状态',
         expiresAt: '过期时间',
@@ -496,13 +472,11 @@ export default {
       // 表单标签（扁平结构便于模板使用）
       code: '优惠码',
       autoGenerate: '留空自动生成',
-      codePlaceholder: '输入优惠码或留空',
       bonusAmount: '赠送金额 ($)',
       maxUses: '最大使用次数',
-      zeroUnlimited: '0 = 无限制',
+      zeroUnlimited: '0 表示不限',
       expiresAt: '过期时间',
       notes: '备注',
-      notesPlaceholder: '可选备注信息',
       status: '状态',
       neverExpires: '永不过期',
       // 状态标签
@@ -517,8 +491,6 @@ export default {
       userPrefix: '用户 #{id}',
       copied: '已复制！',
       // 消息
-      noCodesYet: '暂无优惠码',
-      createFirstCode: '创建您的第一个优惠码，为新用户提供注册奖励。',
       codeCreated: '优惠码创建成功',
       codeUpdated: '优惠码更新成功',
       codeDeleted: '优惠码删除成功',

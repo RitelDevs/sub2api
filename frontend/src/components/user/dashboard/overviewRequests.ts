@@ -9,7 +9,7 @@ export type OverviewRequest =
 export function requestLink(row: OverviewRequest) {
   const timestamp = new Date(row.record.created_at)
   const day = Number.isFinite(timestamp.getTime()) ? formatLocalDate(timestamp) : undefined
-  const query = { appearance: 'prism', view: 'records', start_date: day, end_date: day }
+  const query = { view: 'records', start_date: day, end_date: day }
   return { path: '/usage', query: row.kind === 'usage' ? { ...query, usage_id: row.record.id } : { ...query, tab: 'errors', status_code: row.record.status_code || undefined, model: row.record.model || undefined } }
 }
 

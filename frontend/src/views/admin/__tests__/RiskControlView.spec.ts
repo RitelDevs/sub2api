@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createPinia } from 'pinia'
 import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { adminAPI } from '@/api/admin'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import SecurityAuditNav from '@/components/admin/security/SecurityAuditNav.vue'
 import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
 
@@ -167,7 +169,7 @@ const runtimeStatus = () => ({
   last_cleanup_deleted_non_hit: 0,
 })
 
-const AppLayoutStub = { template: '<div><slot /></div>' }
+const AppLayoutStub = { props: ['title'], template: '<div><h1>{{ title }}</h1><slot name="actions" /><slot /></div>' }
 const BaseDialogStub = defineComponent({
   props: {
     show: {
@@ -244,10 +246,202 @@ describe('admin RiskControlView', () => {
     }))
   })
 
+  function mountWorkspace() {
+    return mount(RiskControlView, { global: { stubs: {
+      AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, ProxySelector: true,
+      ModelWhitelistSelector: ModelWhitelistSelectorStub, CyberEvidencePanel: true,
+    } } })
+  }
+
+  it('keeps extra filters collapsed, pages the applied query and clears all criteria together', async () => {
+    listLogs.mockResolvedValue({ items: [{ id: 42, action: 'block', input_excerpt: 'one' }], total: 2, pages: 2 })
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    const filters = wrapper.get('[data-test="record-filters"]')
+    expect(filters.attributes('open')).toBeUndefined()
+    expect(wrapper.get('[data-test="runtime-details"]').attributes('open')).toBeUndefined()
+    const records = wrapper.get('[data-test="audit-records"]')
+    await records.get('select').setValue('blocked')
+    await filters.get('select').setValue('/v1/responses')
+    const start = '2026-11-04T08:30'
+    await filters.get('input[type="datetime-local"]').setValue(start)
+    const search = records.get('input[type="search"]')
+    await search.setValue('   reviewed  ')
+    await search.trigger('keyup.enter')
+    await flushPromises()
+    const query = { page_size: 50, result: 'blocked', endpoint: '/v1/responses', search: 'reviewed', from: new Date(start).toISOString() }
+    expect(listLogs.mock.lastCall?.[0]).toMatchObject({ ...query, page: 1 })
+    expect(filters.get('summary').text()).toContain('(2)')
+    await search.setValue('unsubmitted')
+    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await flushPromises()
+    expect(listLogs.mock.lastCall?.[0]).toMatchObject({ ...query, page: 2 })
+    await findButtonByText(wrapper, 'admin.accounts.clearFilters').trigger('click')
+    await flushPromises()
+    expect(listLogs.mock.lastCall?.[0]).toEqual({ page: 1, page_size: 50 })
+    expect(search.element).toHaveProperty('value', '')
+    wrapper.unmount()
+  })
+
+  it('recovers initial failures and retries the log request independently when proxies are unavailable', async () => {
+    getConfig.mockRejectedValueOnce(new Error('config'))
+    getProxies.mockRejectedValue(new Error('proxy'))
+    listLogs.mockRejectedValueOnce(new Error('logs'))
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.riskControl.loadFailed')
+    expect(wrapper.get('[data-test="open-risk-settings"]').attributes('disabled')).toBeDefined()
+    expect(listLogs).not.toHaveBeenCalled()
+    await findButtonByText(wrapper, 'common.retry').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="audit-records"] [role="alert"]').text()).toBe('admin.riskControl.logsFailed')
+    await wrapper.get('.infinite-list-action').trigger('click')
+    await flushPromises()
+    expect(getConfig).toHaveBeenCalledTimes(2)
+    expect(listLogs).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps pending engine edits out of the overview and rejects an empty replacement in either profile', async () => {
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    await wrapper.get('[data-test="open-risk-settings"]').trigger('click')
+    const engine = () => wrapper.get('[data-test="audit-engine-select"]').findAll('button')
+    await engine()[1].trigger('click')
+    expect(wrapper.get('[data-test="audit-connection"]').attributes('open')).toBeUndefined()
+    await findButtonByText(wrapper, 'admin.riskControl.apiKeysModeReplace').trigger('click')
+    await engine()[0].trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    expect(showError).toHaveBeenCalledWith(expect.stringContaining('admin.riskControl.apiKeysReplaceNoInput'))
+    expect(updateConfig).not.toHaveBeenCalled()
+    expect(engine()[0].attributes('aria-checked')).toBe('true')
+    await engine()[1].trigger('click')
+    await wrapper.get('textarea[autocomplete="new-password"]').setValue(' sample-A\nsample-A\nsample-a ')
+    await wrapper.get('[data-testid="risk-tab-scope"]').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.modelFilterInclude').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    expect(showError).toHaveBeenCalledWith('admin.riskControl.modelFilterModelsRequired')
+    expect(updateConfig).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="model-filter-input"]').setValue('Model-A,model-a,Model-B')
+    await findButtonByText(wrapper, 'common.cancel').trigger('click')
+    expect(wrapper.text()).toContain('admin.riskControl.modelFilterAllSummary')
+    expect(wrapper.text()).not.toContain('admin.riskControl.modelFilterIncludeSummary')
+    await wrapper.get('[data-test="open-risk-settings"]').trigger('click')
+    expect(engine()[1].attributes('aria-checked')).toBe('true')
+    await engine()[0].trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    const payload = updateConfig.mock.lastCall?.[0]
+    expect(payload).toMatchObject({
+      engine: 'openai', model_filter: { type: 'include', models: ['Model-A', 'Model-B'] },
+      engine_configs: { typesafe: { api_keys_mode: 'replace', api_keys: ['sample-A', 'sample-a'] } },
+    })
+    expect(payload).not.toHaveProperty('api_keys')
+    wrapper.unmount()
+  })
+
+  it('keeps pending key removal per engine, supports undo and prunes disappeared IDs on refresh', async () => {
+    const row = { status: 'ok', key_hash: 'saved-1', masked: 'first', configured: true }
+    const rows = [row, { ...row, key_hash: 'saved-2', masked: 'second' }]
+    getConfig.mockResolvedValue({ ...baseConfig(), api_key_configured: true, api_key_count: 2, api_key_statuses: rows })
+    getStatus.mockResolvedValue({ ...runtimeStatus(), api_key_statuses: rows })
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    await wrapper.get('[data-test="open-risk-settings"]').trigger('click')
+    const remove = () => wrapper.get('button[title="admin.riskControl.deleteApiKey"]')
+    const undo = 'button[title="admin.riskControl.undoDeleteApiKey"]'
+    expect(wrapper.get('[data-test="key-input"]').attributes('open')).toBeUndefined()
+    await remove().trigger('click')
+    expect(findButtonByText(wrapper, 'admin.riskControl.testStoredApiKeys').attributes('disabled')).toBeDefined()
+    await wrapper.get(undo).trigger('click')
+    expect(findButtonByText(wrapper, 'admin.riskControl.testStoredApiKeys').attributes('disabled')).toBeUndefined()
+    await remove().trigger('click')
+    await remove().trigger('click')
+    await wrapper.get('[data-test="audit-engine-select"]').findAll('button')[1].trigger('click')
+    expect(wrapper.find(undo).exists()).toBe(false)
+    getStatus.mockResolvedValueOnce({ ...runtimeStatus(), api_key_statuses: [row] })
+    await wrapper.get('button[aria-label="admin.riskControl.refreshStatus"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="audit-engine-select"]').findAll('button')[0].trigger('click')
+    expect(wrapper.findAll(undo)).toHaveLength(1)
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig.mock.lastCall?.[0]).toMatchObject({
+      delete_api_key_hashes: ['saved-1'], engine_configs: {
+        openai: { delete_api_key_hashes: ['saved-1'] }, typesafe: { delete_api_key_hashes: [] },
+      },
+    })
+    wrapper.unmount()
+  })
+
+  it('keeps the newest runtime after saving even if an earlier refresh finishes last', async () => {
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    let finish!: (result: ReturnType<typeof runtimeStatus>) => void
+    getStatus.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await wrapper.get('button[aria-label="admin.riskControl.refreshStatus"]').trigger('click')
+    getStatus.mockResolvedValueOnce({ ...runtimeStatus(), mode: 'observe' })
+    await wrapper.get('[data-test="open-risk-settings"]').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.riskControl.workerStatusHint')
+    finish(runtimeStatus())
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.riskControl.workerStatusHint')
+    expect(wrapper.find('[data-test="pre-block-runtime-cards"]').exists()).toBe(false)
+    expect(listLogs).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('keeps hash maintenance independent and asks for confirmation before clearing all', async () => {
+    const remove = vi.mocked(adminAPI.riskControl.deleteFlaggedHash)
+    const clear = vi.mocked(adminAPI.riskControl.clearFlaggedHashes)
+    const hash = 'a0'.repeat(32)
+    remove.mockResolvedValue({ deleted: true, input_hash: hash })
+    clear.mockResolvedValue({ deleted: 2 })
+    getStatus.mockResolvedValue({ ...runtimeStatus(), flagged_hash_count: 3 })
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    await wrapper.get('[data-test="open-risk-settings"]').trigger('click')
+    await wrapper.get('[data-testid="risk-tab-runtime"]').trigger('click')
+    const input = wrapper.get('details input.font-mono')
+    await input.setValue('x'.repeat(64))
+    expect(findButtonByText(wrapper, 'admin.riskControl.deleteFlaggedHash').attributes('disabled')).toBeDefined()
+    await input.setValue(` ${hash} `)
+    await findButtonByText(wrapper, 'admin.riskControl.deleteFlaggedHash').trigger('click')
+    await flushPromises()
+    expect(remove).toHaveBeenCalledWith(hash)
+    expect(input.element).toHaveProperty('value', '')
+    await findButtonByText(wrapper, 'admin.riskControl.clearFlaggedHashes').trigger('click')
+    expect(clear).not.toHaveBeenCalled()
+    await wrapper.get('button.btn-danger').trigger('click')
+    await flushPromises()
+    expect(clear).toHaveBeenCalledTimes(1)
+    expect(getStatus).toHaveBeenCalledTimes(3)
+    expect(updateConfig).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('does not show the upstream error as user input and distinguishes unknown and historical evidence states', async () => {
+    const log = { action: 'cyber_policy', input_excerpt: '', error: 'upstream fixture rejection', flagged: true, violation_count: 0 }
+    listLogs.mockResolvedValue({ items: [{ ...log, id: 1, evidence_status: 'new_state' }, { ...log, id: 2 }], pages: 1, total: 2 })
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(log.error)
+    expect(wrapper.text()).toContain('admin.riskControl.evidence.status.unavailable')
+    expect(wrapper.text()).toContain('admin.riskControl.evidence.status.historical_unavailable')
+    await findButtonByText(wrapper, 'admin.riskControl.evidence.noInputSummary').trigger('click')
+    expect(wrapper.findAll('pre').map(node => node.text())).toEqual(['admin.riskControl.evidence.noInputSummary', log.error])
+    expect(wrapper.get('[data-test="audit-engine-meta"]').text()).not.toContain('admin.riskControl.legacyAuditSource')
+    wrapper.unmount()
+  })
+
   it('delegates content moderation navigation with the current route highlighted', async () => {
     const wrapper = mount(RiskControlView, { attachTo: document.body, global: { stubs: { AppLayout: AppLayoutStub, Icon: true } } })
     await flushPromises()
-    expect(wrapper.getComponent(SecurityAuditNav).props('active')).toBe('/admin/risk-control')
+    expect(wrapper.findComponent(SecurityAuditNav).exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('admin.riskControl.title')
     wrapper.unmount()
   })
 
@@ -369,7 +563,7 @@ describe('admin RiskControlView', () => {
     expect(keyPanel().text()).toContain(profiles[otherEngine].api_key_statuses[0].masked)
     expect(keyPanel().text()).not.toContain(profiles[activeEngine].api_key_statuses[0].masked)
     expect(keyPanel().text()).toContain(otherEngine === 'openai' ? 'admin.riskControl.apiKeyStatusFrozen' : 'admin.riskControl.apiKeyStatusOk')
-    await findButtonByText(wrapper, 'admin.riskControl.refreshStatus').trigger('click')
+    await wrapper.get('button[aria-label="admin.riskControl.refreshStatus"]').trigger('click')
     await flushPromises()
     expect(keyPanel().text()).toContain(profiles[otherEngine].api_key_statuses[0].masked)
     expect(keyPanel().text()).not.toContain(profiles[activeEngine].api_key_statuses[0].masked)
@@ -398,8 +592,8 @@ describe('admin RiskControlView', () => {
 
     const badge = wrapper.findAll('span.rounded-md').find((el) => el.text() === 'admin.riskControl.action.imageSafety')
     expect(badge).toBeDefined()
-    expect(badge!.classes()).toContain('bg-pink-100')
-    expect(badge!.classes()).not.toContain('bg-amber-100')
+    expect(badge!.classes()).toContain('bg-[var(--ritel-rose-container)]')
+    expect(badge!.classes()).not.toContain('bg-[var(--ritel-gold-container)]')
   })
 
   it('shows an empty key panel for an unconfigured draft engine', async () => {

@@ -118,6 +118,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import CreateAccountModal from '../CreateAccountModal.vue'
+import { adminAPI } from '@/api/admin'
 import ModelWhitelistSelector from '../ModelWhitelistSelector.vue'
 import { accountsAPI } from '@/api/admin/accounts'
 import BPSProxyRoutingSettings from '../BPSProxyRoutingSettings.vue'
@@ -207,7 +208,7 @@ function mountModal(groups: any[] = [], realDialog = false, proxies: any[] = [],
         BaseDialog: realDialog ? false : BaseDialogStub,
         teleport: true,
         OAuthAuthorizationFlow: OAuthAuthorizationFlowStub,
-        ConfirmDialog: true,
+        RouterLink: true,
         Select: true,
         Icon: true,
         PlatformIcon: true,
@@ -303,6 +304,51 @@ describe('CreateAccountModal media entry', () => {
     expect(payload).toMatchObject({ platform: 'openai', type: 'apikey', concurrency: 1000, extra: { media_generation_kind: mediaKind } })
     if (mediaKind === 'video') expect(payload.credentials.openai_capabilities).toEqual(['videos'])
     expect(probeUpstreamBillingMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('Bedrock account creation', () => {
+  it('clears the previous Bedrock credentials even when reopening on the same platform', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'admin.accounts.bedrockLabel')
+    await wrapper.get('[placeholder="AKIA..."]').setValue('previous-id')
+    await wrapper.get('[data-form-section="connection"] input[type="password"]').setValue('previous-secret')
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true })
+    await selectButtonByText(wrapper, 'admin.accounts.bedrockLabel')
+    expect(wrapper.get<HTMLInputElement>('[placeholder="AKIA..."]').element.value).toBe('')
+    expect(wrapper.get<HTMLInputElement>('[data-form-section="connection"] input[type="password"]').element.value).toBe('')
+  })
+
+  it.each(['sigv4', 'apikey'])('validates and sends only the active %s credentials', async mode => {
+    createAccountMock.mockReset().mockResolvedValue({ id: 42, platform: 'anthropic', type: 'bedrock' })
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'admin.accounts.bedrockLabel')
+    await wrapper.get('#create-account-form input[type="text"]').setValue('Bedrock')
+    const fields = wrapper.get('[data-form-section="connection"]')
+    await fields.get('[placeholder="AKIA..."]').setValue(' access-id ')
+    if (mode === 'apikey') await selectButtonByText(wrapper, 'admin.accounts.bedrockAuthModeApikey')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).not.toHaveBeenCalled()
+    const secrets = fields.findAll('input[type="password"]')
+    await secrets[0].setValue(' demo-secret ')
+    if (mode === 'sigv4') await secrets[1].setValue(' session ')
+    await fields.get('select').setValue('eu-west-1')
+    await fields.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const { credentials } = createAccountMock.mock.calls[0][0]
+    expect(credentials).toMatchObject({ auth_mode: mode, aws_region: 'eu-west-1', aws_force_global: 'true' })
+    if (mode === 'apikey') {
+      expect(credentials.api_key).toBe('demo-secret')
+      expect(credentials).not.toHaveProperty('aws_access_key_id')
+      expect(credentials).not.toHaveProperty('aws_secret_access_key')
+    } else {
+      expect(credentials).toMatchObject({ aws_access_key_id: 'access-id', aws_secret_access_key: 'demo-secret', aws_session_token: 'session' })
+      expect(credentials).not.toHaveProperty('api_key')
+    }
   })
 })
 
@@ -540,6 +586,52 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     expect(wrapper.findComponent(OpenAITwoFAImport).exists()).toBe(true)
   })
+  it('waits for mixed-channel confirmation before creating a key and submits the configured headers once', async () => {
+    const check = vi.mocked(adminAPI.accounts.checkMixedChannelRisk)
+    check.mockClear().mockResolvedValueOnce({ has_risk: true, message: 'Review channel mix' })
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'admin.accounts.claudeConsole')
+    await wrapper.get('#create-account-form input[type="text"]').setValue('Shared group')
+    await wrapper.get('#create-account-form input[type="password"]').setValue('test-key')
+    await wrapper.get('[aria-label="admin.accounts.headerOverride.title"]').trigger('click')
+    await selectButtonByText(wrapper, 'admin.accounts.headerOverride.addRow')
+    await wrapper.get('[placeholder="admin.accounts.headerOverride.namePlaceholder"]').setValue('X-Test')
+    await wrapper.get('[data-testid="header-override-value"]').setValue('  request  ')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(check).toHaveBeenCalledWith({ platform: 'anthropic', group_ids: [] })
+    expect(createAccountMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Review channel mix')
+    await wrapper.get('button.btn-danger').trigger('click')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
+      confirm_mixed_channel_risk: true,
+      credentials: expect.objectContaining({ header_override_enabled: true, header_overrides: { 'x-test': 'request' } })
+    }))
+    expect(wrapper.emitted('created')).toHaveLength(1)
+  })
+
+  it('keeps explicit Codex fingerprint settings and clears hidden CLI options after switching through API key mode', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await wrapper.get('[data-testid="create-codex-fingerprint-mode-select"]').setValue('device')
+    await wrapper.get('[aria-label="admin.accounts.openai.codexCLIOnly"]').trigger('click')
+    await wrapper.get('[aria-label="admin.accounts.openai.codexCLIOnlyAppServer"]').trigger('click')
+    await selectButtonByText(wrapper, 'API Key')
+    await selectButtonByText(wrapper, 'OAuth')
+    expect(wrapper.get('[aria-label="admin.accounts.openai.codexCLIOnly"]').attributes('aria-checked')).toBe('false')
+    await wrapper.get('#create-account-form input[type="text"]').setValue('Codex')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
+    await flushPromises()
+    const extra = importCodexSessionMock.mock.calls[0][0].extra
+    expect(extra.codex_fingerprint_mode).toBe('device')
+    expect(extra).not.toHaveProperty('codex_cli_only')
+    expect(extra).not.toHaveProperty('codex_cli_only_allow_app_server')
+    expect(extra).not.toHaveProperty('openai_long_context_billing_enabled')
+  })
+
   it('leaves upstream response-tier billing disabled by default', async () => {
     await submitApiKeyAccount('openai')
 
@@ -550,7 +642,9 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   })
 
   it('enables upstream UltraFast billing for every model on a new API-key account', async () => {
-    await submitApiKeyAccount('openai', false, false, true)
+    const wrapper = await submitApiKeyAccount('openai', false, false, true)
+    expect(wrapper.get('[data-testid="create-openai-ultrafast-billing-toggle"]').attributes('aria-label'))
+      .toBe('admin.accounts.openai.ultrafastBilling')
 
     expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
       platform: 'openai',
@@ -564,8 +658,10 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.find('[data-testid="cache-ttl-billing-from-request-toggle"]').exists()).toBe(false)
     await selectButtonByText(wrapper, 'admin.accounts.claudeConsole')
     const toggle = wrapper.get('[data-testid="cache-ttl-billing-from-request-toggle"]')
-    expect(toggle.classes()).not.toContain('bg-primary-600')
+    expect(toggle.attributes('aria-label')).toBe('admin.accounts.anthropic.cacheTtlBillingFromRequest')
+    expect(toggle.attributes('aria-checked')).toBe('false')
     await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('true')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Relay with TTL billing')
     await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
@@ -1498,9 +1594,8 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')
 
-    expect(wrapper.find('[data-testid="create-codex-request-compression-toggle"]').exists()).toBe(
-      true
-    )
+    expect(wrapper.get('[data-testid="create-codex-request-compression-toggle"]').attributes('aria-label'))
+      .toBe('admin.accounts.openai.codexRequestCompression')
 
     await selectButtonByText(wrapper, 'API Key')
     expect(wrapper.find('[data-testid="create-codex-request-compression-toggle"]').exists()).toBe(
@@ -1961,9 +2056,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   it('creates Mistral through the catalog with API key and only its native Chat endpoint', async () => {
     const wrapper = mountModal()
     await wrapper.get('[data-testid="platform-button-mistral"]').trigger('click')
-    expect(wrapper.get('[data-testid="platform-button-mistral"]').classes()).toContain('text-orange-600')
-    expect(wrapper.find('button.border-orange-500').exists()).toBe(true)
-    expect(wrapper.find('button.border-orange-500 .bg-orange-500').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="platform-button-mistral"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('[data-testid="generic-account-mode"]').exists()).toBe(false)
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Mistral')
     await wrapper.get('form#create-account-form input[type="password"]').setValue('fixture-mistral-key')
@@ -2770,6 +2863,7 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
     await selectButtonByText(wrapper, 'API Key')
 
     const toggle = wrapper.get('[data-testid="openai-ignore-default-service-tier-downgrade-toggle"]')
+    expect(toggle.attributes('aria-labelledby')).toBe('create-openai-ignore-default-service-tier-downgrade-label')
     expect(toggle.attributes('disabled')).toBeDefined()
     expect(toggle.attributes('aria-checked')).toBe('false')
     expect(

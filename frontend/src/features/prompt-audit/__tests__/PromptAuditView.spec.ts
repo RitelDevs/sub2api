@@ -33,7 +33,7 @@ const runtime = (): PromptAuditRuntime => ({
   guard_metrics: { total: 1, allowed: 1, flagged: 0, blocked: 0, unavailable: 0, invalid: 0, timeouts: 0, failovers: 0, bulkhead_full: 0, record_failed: 0 },
 })
 
-const AppLayoutStub = { template: '<div><slot /></div>' }
+const AppLayoutStub = { props: ['title'], template: '<div><h1>{{ title }}</h1><slot name="actions" /><slot /></div>' }
 const RuntimeStub = defineComponent({ props: ['runtime', 'loading', 'error'], emits: ['refresh'], template: '<div data-test="runtime">{{ error }}</div>' })
 const EndpointStub = defineComponent({
   props: ['endpoints', 'probeResults', 'probingIds'], emits: ['update:endpoints', 'probe'],
@@ -76,10 +76,10 @@ describe('PromptAuditView', () => {
 
   it('keeps only prompt events/config in the page and delegates security navigation', async () => {
     const wrapper = mountView(); await flushPromises()
-    expect(wrapper.find('[data-test="tab-ip"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="tab-ip"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'SecurityAuditNav' }).exists()).toBe(false)
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid^="tab-"]')).toHaveLength(2)
     wrapper.unmount()
   })
 
@@ -87,9 +87,24 @@ describe('PromptAuditView', () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/prompt-audit', component: PromptAuditView }] })
     await router.push('/admin/prompt-audit?tab=config'); await router.isReady()
     const wrapper = mountView(router); await flushPromises()
-    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('ignores a late original after closing and opening a different event', async () => {
+    let finish!: (value: { id: number }) => void
+    mocks.getEvent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValueOnce({ id: 2 })
+    const wrapper = mountView(); await flushPromises()
+    const events = wrapper.getComponent(EventsStub)
+    const detail = wrapper.getComponent(DetailStub)
+    events.vm.$emit('view', 1)
+    detail.vm.$emit('close')
+    events.vm.$emit('view', 2)
+    await flushPromises()
+    finish({ id: 1 }); await flushPromises()
+    expect(detail.props('event')).toEqual({ id: 2 })
     wrapper.unmount()
   })
 
@@ -173,30 +188,30 @@ describe('PromptAuditView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.get('[data-test="tab-events"]').attributes('aria-selected')).toBe('true')
-    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('false')
+    expect(wrapper.get('[data-testid="tab-events"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('false')
     expect(wrapper.get('[data-test="tab-panel-events"]').attributes('style') || '').not.toContain('display: none')
     expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').toContain('display: none')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="events"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="pass-events-disabled-notice"]').exists()).toBe(true)
-    expect(wrapper.get('[data-test="tab-events"]').text()).toContain('admin.promptAudit.tabs.events')
-    expect(wrapper.get('[data-test="tab-config"]').text()).toContain('admin.promptAudit.tabs.config')
+    expect(wrapper.get('[data-testid="tab-events"]').text()).toContain('admin.promptAudit.tabs.events')
+    expect(wrapper.get('[data-testid="tab-config"]').text()).toContain('admin.promptAudit.tabs.config')
 
-    await wrapper.get('[data-test="tab-config"]').trigger('click')
+    await wrapper.get('[data-testid="tab-config"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').not.toContain('display: none')
     expect(wrapper.get('[data-test="tab-panel-events"]').attributes('style') || '').toContain('display: none')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
 
-    await wrapper.get('[data-test="tab-events"]').trigger('click')
+    await wrapper.get('[data-testid="tab-events"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-test="tab-events"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="tab-events"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="pass-events-disabled-notice"] button').trigger('click')
-    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
     expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').not.toContain('display: none')
   })
@@ -204,7 +219,7 @@ describe('PromptAuditView', () => {
   it('requires confirmation for blocking and disables it when audit is turned off', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="tab-config"]').trigger('click')
+    await wrapper.get('[data-testid="tab-config"]').trigger('click')
     await wrapper.get('[data-test="blocking-toggle"]').trigger('click')
     expect(wrapper.find('[data-test="confirm"]').exists()).toBe(true)
     await wrapper.get('[data-test="confirm-action"]').trigger('click')
@@ -221,7 +236,7 @@ describe('PromptAuditView', () => {
   it('clears plaintext token state after a successful save', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="tab-config"]').trigger('click')
+    await wrapper.get('[data-testid="tab-config"]').trigger('click')
     await wrapper.get('[data-test="inject-secret"]').trigger('click')
     expect(wrapper.text()).toContain('admin.promptAudit.saveBar.dirty')
     await wrapper.get('[data-test="save-config"]').trigger('click')
@@ -235,13 +250,13 @@ describe('PromptAuditView', () => {
   it('reports real probe progress/results and invalidates filter confirmation when filters change', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="tab-config"]').trigger('click')
+    await wrapper.get('[data-testid="tab-config"]').trigger('click')
     await wrapper.get('[data-test="probe"]').trigger('click')
     await flushPromises()
     expect(mocks.probeEndpoint).toHaveBeenCalledOnce()
     expect((wrapper.getComponent(EndpointStub).props('probeResults') as Record<string, unknown>)).toHaveProperty('guard-1')
 
-    await wrapper.get('[data-test="tab-events"]').trigger('click')
+    await wrapper.get('[data-testid="tab-events"]').trigger('click')
     await wrapper.get('[data-test="preview"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="filter-delete-dialog"]').exists()).toBe(true)
@@ -256,14 +271,15 @@ describe('PromptAuditView', () => {
     expect(wrapper.get('[data-test="dialog-preview-state"]').text()).toBe('none')
   })
 
-  it('uses native labeled switches and a responsive fixed save surface', async () => {
+  it('keeps the labelled configuration switches in the page and save action clear of mobile navigation', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="tab-config"]').trigger('click')
+    await wrapper.get('[data-testid="tab-config"]').trigger('click')
     const switches = wrapper.findAll('[role="switch"]')
     expect(switches).toHaveLength(4)
     expect(switches.every((item) => Boolean(item.attributes('aria-label')))).toBe(true)
-    expect(wrapper.html()).toContain('fixed inset-x-0 bottom-0')
+    expect(wrapper.find('.fixed.bottom-0').exists()).toBe(false)
+    expect(wrapper.get('[data-test=save-config]').element.closest('[data-test=tab-panel-config]')).toBeNull()
     expect(wrapper.html()).toContain('flex-wrap')
   })
 

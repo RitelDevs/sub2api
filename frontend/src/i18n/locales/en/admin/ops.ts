@@ -58,7 +58,7 @@ export default {
         legacy_subwindow_approx: "P95/P99 are the maximum subwindow percentiles; P50/P90 are weighted approximations. These are not whole-window percentiles.",
         partial_raw: "Percentiles cover only retained raw samples, not the entire selected window.",
         unavailable: "Percentile statistics are unavailable; no whole-window percentile can be inferred.",
-        usageSemantics: "Legacy “success” counts usage records, not strict terminal successes. Recovered retries and final errors overlap and must not be added together.",
+        usageSemantics: "Request counts come from usage records and include requests that recovered after a retry, so they cannot be added to error counts.",
       },
 
       balanceError: {
@@ -231,6 +231,7 @@ export default {
         custom: 'Custom Range'
       },
       customTimeRange: {
+        invalid: 'Choose an end time after the start time.',
         startTime: 'Start Time',
         endTime: 'End Time'
       },
@@ -255,6 +256,7 @@ export default {
         }
       },
       fullscreen: {
+        exit: 'Exit fullscreen',
         enter: 'Enter Fullscreen'
       },
       diagnosis: {

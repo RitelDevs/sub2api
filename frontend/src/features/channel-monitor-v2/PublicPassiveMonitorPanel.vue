@@ -1,62 +1,14 @@
 <template>
-  <section
-    class="card overflow-hidden !rounded-3xl !border-0 p-0 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700"
-    :aria-label="t('publicTransit.monitoringSummary')"
-  >
-    <header class="flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-dark-700 sm:px-6">
-      <div class="min-w-0">
-        <h2 class="flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
-          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-500 dark:bg-blue-900/30 dark:text-blue-400">
-            <Icon name="chart" size="sm" />
-          </span>
-          {{ t('publicTransit.passiveMonitoring') }}
-        </h2>
-        <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-          <span class="relative flex h-2 w-2 shrink-0">
-            <span
-              class="relative inline-flex h-2 w-2 rounded-full"
-              :class="monitoring?.enabled ? 'bg-green-500' : 'bg-gray-400'"
-            ></span>
-          </span>
-          <span>{{ t('publicTransit.passiveMonitoringHint') }}</span>
-          <span
-            v-if="monitoring"
-            class="badge"
-            :class="monitoring.enabled ? 'badge-success' : 'badge-gray'"
-          >
-            {{ monitoring.enabled ? t('publicTransit.passiveEnabled') : t('publicTransit.passiveUnavailable') }}
-          </span>
-        </div>
-      </div>
-      <div class="max-w-sm text-right text-xs text-gray-400 dark:text-gray-500">
-        <p>{{ t('publicTransit.passiveSource') }}</p>
-        <p class="mt-1">{{ t('publicTransit.passivePrivacyHint') }}</p>
-      </div>
+  <section class="open-page" :aria-label="t('publicTransit.monitoringSummary')">
+    <header class="flex flex-wrap items-center gap-3 pt-3">
+      <AppHeading>{{ t('publicTransit.passiveMonitoring') }}</AppHeading>
+      <span v-if="monitoring" class="badge" :class="monitoring.enabled ? 'badge-success' : 'badge-gray'">
+        {{ t(monitoring.enabled ? 'publicTransit.passiveEnabled' : 'publicTransit.passiveUnavailable') }}
+      </span>
+      <span class="text-sm text-ink-muted">{{ t('publicTransit.passiveSource') }}</span>
     </header>
-
-    <div
-      v-if="monitoring"
-      class="monitor-toolbar flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-gray-100 px-4 py-3 dark:border-dark-700 sm:gap-2 sm:px-5"
-    >
-      <div
-        class="tabs inline-flex shrink-0"
-        role="group"
-        :aria-label="t('publicTransit.passiveRange')"
-      >
-        <button
-          v-for="option in ranges"
-          :key="option"
-          type="button"
-          class="tab !px-2 !py-1 text-xs sm:!px-2.5"
-          :class="range === option ? 'tab-active' : ''"
-          @click="emit('update:range', option)"
-        >
-          {{ t(`publicTransit.passiveRanges.${option}`) }}
-        </button>
-      </div>
-
-      <span class="mx-0.5 hidden h-5 w-px shrink-0 bg-gray-200 dark:bg-dark-700 sm:block" aria-hidden="true"></span>
-
+    <div v-if="monitoring" class="flex min-w-0 flex-wrap items-center gap-2">
+      <SegmentedControl :model-value="range" :options="ranges.map(value => ({ value, label: t(`publicTransit.passiveRanges.${value}`) }))" :label="t('publicTransit.passiveRange')" @update:model-value="emit('update:range', $event)" />
       <FilterMultiSelect
         v-model="platformFilters"
         compact
@@ -80,7 +32,7 @@
       />
       <button
         type="button"
-        class="btn btn-ghost btn-sm shrink-0 !px-2 !py-1 text-xs"
+        class="btn btn-ghost"
         :disabled="!hasFilters"
         :class="!hasFilters ? 'opacity-40' : ''"
         @click="clearFilters"
@@ -88,36 +40,21 @@
         {{ t('publicTransit.resetFilters') }}
       </button>
 
-      <span class="mx-0.5 hidden h-5 w-px shrink-0 bg-gray-200 dark:bg-dark-700 md:block" aria-hidden="true"></span>
-
-      <div
-        class="tabs ml-auto inline-flex shrink-0"
-        role="group"
-        :aria-label="t('publicTransit.passiveMetric')"
-      >
-        <button
-          v-for="option in metrics"
-          :key="option"
-          type="button"
-          class="tab !px-2 !py-1 text-xs"
-          :class="metric === option ? 'tab-active' : ''"
-          @click="metric = option"
-        >
-          {{ t(`publicTransit.passiveMetrics.${option}`) }}
-        </button>
-      </div>
+      <SegmentedControl v-model="metric" :options="metrics.map(value => ({ value, label: t(`publicTransit.passiveMetrics.${value}`) }))" :label="t('publicTransit.passiveMetric')" />
     </div>
-
-    <div v-if="loading" class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 xl:grid-cols-5" aria-hidden="true">
-      <div v-for="i in 5" :key="i" class="h-24 animate-pulse rounded-2xl bg-gray-50 dark:bg-dark-900/30" />
+    <div v-if="error" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-3 rounded-[22px] p-4">
+      {{ error }}<button type="button" class="btn btn-secondary" @click="emit('retry')">{{ t('common.retry') }}</button>
+    </div>
+    <div v-else-if="loading" class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 xl:grid-cols-5" aria-hidden="true">
+      <div v-for="i in 5" :key="i" class="h-24 animate-pulse rounded-2xl bg-surface-3" />
     </div>
 
     <template v-else-if="monitoring?.enabled">
-      <div v-if="monitoring.warnings?.length" class="mx-4 mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 sm:mx-5" role="status">
+      <div v-if="monitoring.warnings?.length" class="mx-4 mt-4 rounded-2xl card-tone-orange px-3 py-2 text-xs text-[var(--ritel-gold-deep)] sm:mx-5" role="status">
         {{ monitoring.warnings.join('；') }}
       </div>
 
-      <section v-if="monitoring.window.metrics" class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:p-5 xl:grid-cols-5" :aria-label="t('publicTransit.monitoringSummary')">
+      <section v-if="monitoring.window.metrics" class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5" :aria-label="t('publicTransit.monitoringSummary')">
         <MetricCell
           :label="t('channelMonitorV2.metrics.successRate')"
           :value="formatMonitorPercent(1 - monitoring.window.metrics.error_rate)"
@@ -149,7 +86,7 @@
         />
       </section>
 
-      <section v-else class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:p-5 xl:grid-cols-5" :aria-label="t('publicTransit.monitoringSummary')">
+      <section v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5" :aria-label="t('publicTransit.monitoringSummary')">
         <MetricCell
           :label="t('publicTransit.passiveSuccessRate')"
           :value="formatRate(monitoring.window.success_rate)"
@@ -178,7 +115,7 @@
         />
       </section>
 
-      <div v-if="exactMatrix" class="mx-4 mb-5 sm:mx-5">
+      <div v-if="exactMatrix" class="min-w-0">
         <RelayPulseMatrix
           :rows="exactMatrixRows"
           :coverage="exactMatrix.coverage"
@@ -187,12 +124,12 @@
         />
       </div>
 
-      <section v-if="exactMatrix" class="mx-4 mb-5 overflow-hidden rounded-2xl border border-gray-100 dark:border-dark-700 sm:mx-5">
-        <div class="border-b border-gray-100 px-4 pt-3 dark:border-dark-700 sm:px-5">
-          <h3 class="pb-3 text-sm font-bold text-gray-900 dark:text-white">{{ t('publicTransit.passiveModelsTab') }}</h3>
+      <section v-if="exactMatrix" class="open-section">
+        <div class="mb-3">
+          <h3 class="pb-3 text-sm font-bold text-ink">{{ t('publicTransit.passiveModelsTab') }}</h3>
         </div>
         <div class="overflow-x-auto">
-          <table class="table monitor-table min-w-[720px]">
+          <table class="table monitor-table">
             <thead>
               <tr>
                 <th>{{ t('channelMonitorV2.table.platformModel') }}</th>
@@ -207,35 +144,36 @@
               <tr v-for="item in filteredModels" :key="`${item.platform}:${item.group_name || ''}:${item.model}`">
                 <td>
                   <div class="flex items-center gap-2">
-                    <span class="status-dot" :class="healthState(item.health?.overall)" aria-hidden="true"></span>
+                    <span class="status-dot" :class="`health-${healthState(item.health?.overall)}`" aria-hidden="true"></span>
                     <div>
-                      <span class="block text-xs text-gray-500 dark:text-dark-400">{{ platformLabel(item.platform) }}<span v-if="item.group_name"> · {{ item.group_name }}</span></span>
-                      <strong class="font-semibold text-gray-900 dark:text-white">{{ item.model }}</strong>
+                      <span class="block text-xs text-ink-muted">{{ platformLabel(item.platform) }}<span v-if="item.group_name"> · {{ item.group_name }}</span></span>
+                      <strong class="font-semibold text-ink">{{ item.model }}</strong>
                     </div>
                   </div>
                 </td>
-                <td>
+                <td :data-label="t('channelMonitorV2.metrics.successRate')">
                   <span class="block">{{ item.metrics ? formatMonitorPercent(1 - item.metrics.error_rate) : formatRate(item.success_rate) }}</span>
-                  <small class="text-xs text-gray-400">{{ t('channelMonitorV2.metrics.errorRateValue', { value: item.metrics ? formatMonitorPercent(item.metrics.error_rate) : formatRate(1 - item.success_rate) }) }}</small>
+                  <small class="text-xs text-ink-muted">{{ t('channelMonitorV2.metrics.errorRateValue', { value: item.metrics ? formatMonitorPercent(item.metrics.error_rate) : formatRate(1 - item.success_rate) }) }}</small>
                 </td>
-                <td>
+                <td :data-label="t('channelMonitorV2.metrics.ttftP50')">
                   <span class="block">{{ item.metrics ? formatMonitorMs(item.metrics.ttft.p50_ms) : formatMilliseconds(item.avg_ttft_ms) }}</span>
-                  <small v-if="item.metrics" class="text-xs text-gray-400">{{ formatLatencyKpiSecondary(item.metrics.ttft.avg_ms, item.metrics.ttft.p90_ms, item.metrics.ttft.p95_ms) }}</small>
+                  <small v-if="item.metrics" class="text-xs text-ink-muted">{{ formatLatencyKpiSecondary(item.metrics.ttft.avg_ms, item.metrics.ttft.p90_ms, item.metrics.ttft.p95_ms) }}</small>
                 </td>
-                <td>{{ item.metrics ? formatMonitorTokensPerSecond(item.metrics.tpm) : '-' }}</td>
-                <td>{{ item.metrics ? formatMonitorPercent(item.metrics.cache_rate) : '-' }}</td>
-                <td>{{ item.metrics ? formatMonitorThroughput(item.metrics.rpm) : '-' }}</td>
+                <td :data-label="t('channelMonitorV2.metrics.tps')">{{ item.metrics ? formatMonitorTokensPerSecond(item.metrics.tpm) : '-' }}</td>
+                <td :data-label="t('channelMonitorV2.metrics.cacheRate')">{{ item.metrics ? formatMonitorPercent(item.metrics.cache_rate) : '-' }}</td>
+                <td :data-label="t('channelMonitorV2.metrics.rpm')">{{ item.metrics ? formatMonitorThroughput(item.metrics.rpm) : '-' }}</td>
               </tr>
             </tbody>
           </table>
+          <p v-if="!filteredModels.length" class="py-8 text-center text-ink-muted">{{ t('publicTransit.passiveEmpty') }}</p>
         </div>
       </section>
 
-      <section v-if="!exactMatrix" class="mx-4 mb-5 overflow-hidden rounded-2xl border border-gray-100 dark:border-dark-700 sm:mx-5">
-        <div class="border-b border-gray-100 px-4 pt-3 dark:border-dark-700 sm:px-5">
+      <section v-if="!exactMatrix" class="open-section">
+        <div class="mb-3">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2">
-            <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
-              <span class="inline-flex h-4 w-4 text-emerald-500" aria-hidden="true"><Icon name="grid" size="sm" /></span>
+            <h3 class="flex items-center gap-2 text-sm font-bold text-ink">
+              <span class="inline-flex h-4 w-4 text-[var(--ritel-leaf-deep)]" aria-hidden="true"><Icon name="grid" size="sm" /></span>
               {{ t('publicTransit.passiveTimelineTitle') }}
             </h3>
             <span v-if="activeTab === 'groups'" class="badge badge-gray">{{ bucketSizeLabel }}</span>
@@ -254,14 +192,14 @@
               {{ tab === 'groups' ? t('publicTransit.passiveGroupsTab') : t('publicTransit.passiveModelsTab') }}
             </button>
           </nav>
-          <p class="pb-3 pt-2 text-xs text-gray-500 dark:text-dark-400">
+          <p class="pb-3 pt-2 text-xs text-ink-muted">
             {{ t('publicTransit.passiveDimensionHint') }}
-            <span class="ml-1 text-gray-400">{{ t('publicTransit.passiveWindowLabel') }} · {{ t(`publicTransit.passiveRanges.${range}`) }}</span>
+            <span class="ml-1 text-ink-muted">{{ t('publicTransit.passiveWindowLabel') }} · {{ t(`publicTransit.passiveRanges.${range}`) }}</span>
           </p>
         </div>
 
         <div class="overflow-x-auto">
-          <table v-if="activeTab === 'groups'" class="table monitor-table min-w-[1180px]">
+          <table v-if="activeTab === 'groups'" class="table monitor-table">
             <thead>
               <tr>
                 <th>{{ t('publicTransit.passiveDimension') }}</th>
@@ -271,8 +209,8 @@
                 <th>{{ t('publicTransit.passiveAvgLatency') }}</th>
                 <th>{{ t('publicTransit.passiveCacheRate') }}</th>
                 <th>{{ t('publicTransit.passiveRequests') }}</th>
-                <th class="min-w-[360px]">
-                  <span class="flex items-center justify-between gap-4 text-[10px] font-semibold text-gray-500 dark:text-dark-400">
+                <th class="min-w-[160px]">
+                  <span class="flex items-center justify-between gap-4 text-xs font-semibold text-ink-muted">
                     <span>{{ timelineAxisStart }}</span>
                     <span>{{ timelineAxisEnd }}</span>
                   </span>
@@ -282,20 +220,20 @@
             <tbody>
               <tr v-for="item in filteredGroups" :key="`${item.platform}:${item.name}`">
                 <td>
-                  <div class="flex min-w-[220px] items-center gap-2">
+                  <div class="flex min-w-0 items-center gap-2">
                     <span class="status-dot" :class="statusDot(item.success_rate)" aria-hidden="true"></span>
                     <div class="min-w-0">
-                      <span class="block text-xs text-gray-500 dark:text-dark-400">{{ platformLabel(item.platform) }}</span>
-                      <strong class="block truncate font-semibold text-gray-900 dark:text-white">{{ item.name }}</strong>
+                      <span class="block text-xs text-ink-muted">{{ platformLabel(item.platform) }}</span>
+                      <strong class="block truncate font-semibold text-ink">{{ item.name }}</strong>
                     </div>
                   </div>
                 </td>
-                <td>{{ formatRate(item.success_rate) }}</td>
-                <td class="text-rose-600 dark:text-rose-300">{{ formatRate(1 - item.success_rate) }}</td>
-                <td>{{ formatMilliseconds(item.avg_ttft_ms) }}</td>
-                <td>{{ formatMilliseconds(item.avg_latency_ms) }}</td>
-                <td>{{ formatPercent(cacheRateForGroup(item.name, item.platform)) }}</td>
-                <td>{{ formatInteger(item.request_count) }}</td>
+                <td :data-label="t('publicTransit.passiveSuccessRate')">{{ formatRate(item.success_rate) }}</td>
+                <td :data-label="t('publicTransit.passiveErrorRate')" class="text-[var(--ritel-danger)]">{{ formatRate(1 - item.success_rate) }}</td>
+                <td :data-label="t('publicTransit.passiveAvgTTFT')">{{ formatMilliseconds(item.avg_ttft_ms) }}</td>
+                <td :data-label="t('publicTransit.passiveAvgLatency')">{{ formatMilliseconds(item.avg_latency_ms) }}</td>
+                <td :data-label="t('publicTransit.passiveCacheRate')">{{ formatPercent(cacheRateForGroup(item.name, item.platform)) }}</td>
+                <td :data-label="t('publicTransit.passiveRequests')">{{ formatInteger(item.request_count) }}</td>
                 <td>
                   <div
                     class="pulse-track"
@@ -318,7 +256,7 @@
             </tbody>
           </table>
 
-          <table v-else class="table monitor-table min-w-[820px]">
+          <table v-else class="table monitor-table">
             <thead>
               <tr>
                 <th>{{ t('publicTransit.passiveDimension') }}</th>
@@ -334,32 +272,27 @@
             <tbody>
               <tr v-for="item in filteredModels" :key="`${item.platform}:${item.group_name || ''}:${item.model}`">
                 <td>
-                  <div class="flex min-w-[250px] items-center gap-2">
+                  <div class="flex min-w-0 items-center gap-2">
                     <span class="status-dot" :class="statusDot(item.success_rate)" aria-hidden="true"></span>
                     <div class="min-w-0">
-                      <span class="block text-xs text-gray-500 dark:text-dark-400">{{ platformLabel(item.platform) }}<span v-if="item.group_name"> · {{ item.group_name }}</span></span>
-                      <strong class="block truncate font-semibold text-gray-900 dark:text-white">{{ item.model }}</strong>
+                      <span class="block text-xs text-ink-muted">{{ platformLabel(item.platform) }}<span v-if="item.group_name"> · {{ item.group_name }}</span></span>
+                      <strong class="block truncate font-semibold text-ink">{{ item.model }}</strong>
                     </div>
                   </div>
                 </td>
-                <td>{{ formatRate(item.success_rate) }}</td>
-                <td class="text-rose-600 dark:text-rose-300">{{ formatRate(1 - item.success_rate) }}</td>
-                <td>{{ formatMilliseconds(item.avg_ttft_ms) }}</td>
-                <td>{{ formatMilliseconds(item.avg_latency_ms) }}</td>
-                <td>{{ item.group_name ? formatPercent(cacheRateForGroup(item.group_name, item.platform)) : '-' }}</td>
-                <td>{{ formatInteger(item.request_count) }}</td>
-                <td>{{ item.last_request_at ? formatDate(item.last_request_at) : '-' }}</td>
+                <td :data-label="t('publicTransit.passiveSuccessRate')">{{ formatRate(item.success_rate) }}</td>
+                <td :data-label="t('publicTransit.passiveErrorRate')" class="text-[var(--ritel-danger)]">{{ formatRate(1 - item.success_rate) }}</td>
+                <td :data-label="t('publicTransit.passiveAvgTTFT')">{{ formatMilliseconds(item.avg_ttft_ms) }}</td>
+                <td :data-label="t('publicTransit.passiveAvgLatency')">{{ formatMilliseconds(item.avg_latency_ms) }}</td>
+                <td :data-label="t('publicTransit.passiveCacheRate')">{{ item.group_name ? formatPercent(cacheRateForGroup(item.group_name, item.platform)) : '-' }}</td>
+                <td :data-label="t('publicTransit.passiveRequests')">{{ formatInteger(item.request_count) }}</td>
+                <td :data-label="t('publicTransit.lastRequest')">{{ item.last_request_at ? formatDate(item.last_request_at) : '-' }}</td>
               </tr>
             </tbody>
           </table>
 
-          <div v-if="activeTab === 'groups' && filteredGroups.length" class="border-t border-gray-100 px-4 py-3 dark:border-dark-700 sm:px-5">
-            <div class="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-              <span class="shrink-0">{{ t('publicTransit.passiveBad') }}</span>
-              <div class="score-legend h-2.5 flex-1 overflow-hidden rounded-full" aria-hidden="true"></div>
-              <span class="shrink-0">{{ t('publicTransit.passiveGood') }}</span>
-            </div>
-            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+          <div v-if="activeTab === 'groups' && filteredGroups.length" class="px-4 py-3 sm:px-5">
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
               <span class="inline-flex items-center gap-1.5"><i class="status-dot pulse-healthy"></i>{{ t('publicTransit.passiveHealthy') }}</span>
               <span class="inline-flex items-center gap-1.5"><i class="status-dot pulse-warning"></i>{{ t('publicTransit.passiveWarning') }}</span>
               <span class="inline-flex items-center gap-1.5"><i class="status-dot pulse-critical"></i>{{ t('publicTransit.passiveCritical') }}</span>
@@ -367,7 +300,7 @@
             </div>
           </div>
 
-          <p v-if="activeRows.length === 0" class="px-4 py-10 text-center text-sm text-gray-500 dark:text-dark-400">
+          <p v-if="activeRows.length === 0" class="px-4 py-10 text-center text-sm text-ink-muted">
             {{ t('publicTransit.passiveEmpty') }}
           </p>
         </div>
@@ -375,11 +308,11 @@
     </template>
 
     <div v-else-if="monitoring" class="px-5 py-12 text-center sm:px-6">
-      <p class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ t('publicTransit.passiveUnavailable') }}</p>
-      <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ error || t('publicTransit.passiveUnavailableDesc') }}</p>
+      <p class="text-sm font-medium text-ink">{{ t('publicTransit.passiveUnavailable') }}</p>
+      <p class="mt-1 text-xs text-ink-muted">{{ t('publicTransit.passiveUnavailableDesc') }}</p>
     </div>
     <div v-else class="px-5 py-12 text-center sm:px-6">
-      <p class="text-sm text-gray-500 dark:text-dark-400">{{ error || t('publicTransit.passiveUnavailableDesc') }}</p>
+      <p class="text-sm text-ink-muted">{{ t('publicTransit.passiveUnavailableDesc') }}</p>
     </div>
   </section>
 </template>
@@ -387,6 +320,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppHeading from '@/components/common/AppHeading.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import Icon from '@/components/icons/Icon.vue'
 import FilterMultiSelect from '@/features/channel-monitor-v2/FilterMultiSelect.vue'
 import MetricCell from '@/features/channel-monitor-v2/MetricCell.vue'
@@ -423,7 +358,7 @@ const props = withDefaults(
   { loading: false, error: '' },
 )
 
-const emit = defineEmits<{ 'update:range': [value: PassiveRange] }>()
+const emit = defineEmits<{ 'update:range': [value: PassiveRange]; retry: [] }>()
 const { t } = useI18n()
 
 const ranges: PassiveRange[] = ['90m', '24h', '7d', '30d']
@@ -527,7 +462,7 @@ const timelineStarts = computed(() => {
   return Array.from({ length: count }, (_, index) => last - (count - index - 1) * step)
 })
 const pulseTrackStyle = computed(() => ({
-  gridTemplateColumns: `repeat(${Math.max(1, timelineStarts.value.length)}, minmax(7px, 1fr))`,
+  gridTemplateColumns: `repeat(${Math.max(1, timelineStarts.value.length)}, minmax(0, 1fr))`,
 }))
 const timelineAxisStart = computed(() => timelineStarts.value.length ? formatAxisTime(timelineStarts.value[0]) : '')
 const timelineAxisEnd = computed(() => timelineStarts.value.length ? formatAxisTime(timelineStarts.value[timelineStarts.value.length - 1]) : '')
@@ -570,9 +505,13 @@ function modelKey(platform: string, model: string) {
 }
 
 function metricValue(item: PublicTransitPassiveGroup | PublicTransitPassiveModel) {
-  if (metric.value === 'error') return 1 - item.success_rate
-  if (metric.value === 'ttft') return item.avg_ttft_ms || 0
-  if (metric.value === 'cache') return item.success_rate
+  if (metric.value === 'error') return 'metrics' in item && item.metrics ? item.metrics.error_rate : 1 - item.success_rate
+  if (metric.value === 'ttft') return ('metrics' in item ? item.metrics?.ttft.p50_ms : null) ?? item.avg_ttft_ms ?? 0
+  if (metric.value === 'cache') {
+    if ('metrics' in item && item.metrics?.cache_rate != null) return item.metrics.cache_rate * 100
+    const name = 'name' in item ? item.name : item.group_name
+    return name ? cacheRateForGroup(name, item.platform) : -1
+  }
   return item.request_count
 }
 
@@ -708,48 +647,17 @@ function formatDate(value: string) {
 }
 </script>
 
+<style scoped src="./monitorTable.css"></style>
+<style scoped src="./health.css"></style>
 <style scoped>
-.status-dot {
-  display: inline-block;
-  height: 0.5rem;
-  width: 0.5rem;
-  flex: none;
-  border-radius: 9999px;
-}
-.health-healthy { background: #22c55e; }
-.health-warning { background: #f59e0b; }
-.health-critical { background: #ef4444; }
-.health-unknown { background: #9ca3af; }
-.pulse-track {
-  display: grid;
-  min-width: 340px;
-  gap: 2px;
-}
-.pulse-cell {
-  display: block;
-  height: 18px;
-  min-width: 0;
-  border-radius: 3px;
-  transition: filter 160ms ease-out, transform 160ms ease-out;
-}
-.pulse-cell:hover,
-.pulse-cell:focus-visible {
-  filter: brightness(0.94) saturate(1.08);
-  outline: 2px solid rgba(37, 99, 235, 0.55);
-  outline-offset: 1px;
-  transform: translateY(-1px);
-}
-.pulse-healthy { background: #16a34a; }
-.pulse-good { background: #84cc16; }
-.pulse-warning { background: #f59e0b; }
-.pulse-poor { background: #fb7185; }
-.pulse-critical { background: #ef4444; }
-.pulse-empty { background: #c7cdd6; }
-:global(.dark) .pulse-empty { background: #4b5563; }
-.score-legend {
-  background: linear-gradient(90deg, #ef4444 0%, #fb7185 24%, #f59e0b 48%, #a3e635 72%, #16a34a 100%);
-}
-@media (prefers-reduced-motion: reduce) {
-  .pulse-cell { transition: none; }
-}
+.pulse-track { display: grid; min-width: 0; gap: 2px; }
+.pulse-cell { display: block; height: 24px; min-width: 0; border-radius: 4px; }
+.pulse-cell:is(:hover, :focus-visible) { outline: 2px solid var(--ritel-primary); outline-offset: 1px; }
+.pulse-healthy { background: var(--ritel-leaf); }
+.pulse-good { background: var(--ritel-leaf-mid); }
+.pulse-warning { background: var(--ritel-gold); }
+.pulse-poor { background: var(--ritel-orange); }
+.pulse-critical { background: var(--ritel-danger); }
+.pulse-empty { background: var(--ritel-surface-4); }
+@media (max-width: 640px) { .open-metric { padding: 16px; overflow-wrap: anywhere; } }
 </style>

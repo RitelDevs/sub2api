@@ -5,6 +5,7 @@ import AffiliateView from '../AffiliateView.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 
+const settlements = vi.hoisted(() => vi.fn())
 const { copyToClipboard, getAffiliateDetail } = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   getAffiliateDetail: vi.fn(),
@@ -14,6 +15,9 @@ vi.mock('@/api/user', () => ({
   default: {
     getAffiliateDetail,
     transferAffiliateQuota: vi.fn(),
+    getMyAgentGroupRates: vi.fn().mockResolvedValue([]),
+    getMyAgentSettlements: settlements,
+    getMyAgentTotals: vi.fn().mockResolvedValue({ commission: 0, pending: 0, settled: 0 }),
   },
 }))
 
@@ -62,6 +66,20 @@ describe('AffiliateView', () => {
       effective_rebate_rate_percent: 10,
       invitees: [],
     })
+  })
+
+  it('stops offering older settlements after reaching the last page', async () => {
+    getAffiliateDetail.mockResolvedValueOnce({ ...await getAffiliateDetail(), is_agent: true })
+    settlements.mockResolvedValueOnce(Array.from({ length: 100 }, (_, i) => ({ id: 101 - i }))).mockResolvedValueOnce([{ id: 1 }])
+    const wrapper = mount(AffiliateView, { global: { stubs: {
+      AppLayout: { template: '<main><slot /></main>' }, Icon: true, DataTable: true,
+    } } })
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'agentReseller.loadMore')!.trigger('click')
+    await flushPromises()
+    expect(settlements).toHaveBeenLastCalledWith(100, 2)
+    expect(wrapper.text()).not.toContain('agentReseller.loadMore')
+    wrapper.unmount()
   })
 
   it.each([10, 0])('shows the configured extra gift alongside regular rebates for minimum %s', async (minimum) => {
@@ -130,8 +148,8 @@ describe('AffiliateView', () => {
       ]))
     }
 
-    await copyButtons[0].trigger('click')
-    await copyButtons[1].trigger('click')
+    await copyButtons.find(button => button.text() === 'affiliate.copyCode')!.trigger('click')
+    await copyButtons.find(button => button.text() === 'affiliate.copyLink')!.trigger('click')
     await flushPromises()
 
     expect(copyToClipboard).toHaveBeenNthCalledWith(1, affiliateCode, 'affiliate.codeCopied')

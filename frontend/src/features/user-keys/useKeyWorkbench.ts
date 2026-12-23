@@ -1,0 +1,48 @@
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { ApiKey } from '@/types'
+import type { KeyWorkbenchRow } from '@/components/keys/keyWorkbenchTypes'
+import { formatDateTime } from '@/utils/format'
+import { maskApiKey } from '@/utils/maskApiKey'
+import { connectionStatus, isPersonalKey, isSwitchable } from './keyAccess'
+import type { KeyDirectory } from './useKeyDirectory'
+import type { useKeyActions } from './useKeyActions'
+
+export function useKeyWorkbench(
+  { apiKeys, linkedKey, formatUsageCost, pendingUsage, now }: Pick<KeyDirectory, 'apiKeys' | 'linkedKey' | 'formatUsageCost' | 'pendingUsage' | 'now'>,
+  { busyKeyIds, copiedKeyId }: Pick<ReturnType<typeof useKeyActions>, 'busyKeyIds' | 'copiedKeyId'>,
+) {
+  const { t } = useI18n()
+  // Keep directory rows stable across appends. Only mounted rows and the selected
+  // detail read their live amounts, status and translated fields.
+  const directoryRows = new WeakMap<ApiKey, KeyWorkbenchRow>()
+  function directoryRow(key: ApiKey): KeyWorkbenchRow {
+    const cached = directoryRows.get(key)
+    if (cached) return cached
+    const amount = computed(() => formatUsageCost(key.id, 'today_actual_cost', 2))
+    const blocked = computed(() => isPersonalKey(key) && connectionStatus(key, now.value.getTime()))
+    const blockedWhenActive = () => key.status === 'active' && !!blocked.value
+    const row: KeyWorkbenchRow = {
+      id: key.id,
+      name: key.name,
+      managed: !isPersonalKey(key),
+      get maskedKey() { return isPersonalKey(key) ? maskApiKey(key.key) : t('apps.managed') },
+      get quotaUsed() { return key.quota_used },
+      get quotaLimit() { return key.quota },
+      get groupName() { return key.group?.name || t('keys.noGroup') },
+      get statusLabel() { return t(blocked.value || `keys.status.${key.status}`) },
+      get active() { return !blocked.value && key.status === 'active' },
+      get switchable() { return isSwitchable(key) && !blockedWhenActive() },
+      get copied() { return copiedKeyId.value === key.id },
+      get busy() { return busyKeyIds.value.has(key.id) },
+      get usagePending() { return pendingUsage.value.has(key.id) },
+      get usageLabel() { return amount.value },
+      get expiryLabel() { return key.expires_at ? formatDateTime(key.expires_at) : t('keys.noExpiration') },
+    }
+    directoryRows.set(key, row)
+    return row
+  }
+  const workbenchRows = computed(() => apiKeys.value.map(directoryRow))
+  const linkedRow = computed(() => linkedKey.value && directoryRow(linkedKey.value))
+  return { workbenchRows, linkedRow }
+}

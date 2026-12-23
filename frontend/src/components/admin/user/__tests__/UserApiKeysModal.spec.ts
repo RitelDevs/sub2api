@@ -135,7 +135,7 @@ describe('user API keys owned group portal', () => {
     const trigger = document.querySelector<HTMLButtonElement>('[data-test="edit-key-group"]')!
     trigger.click(); await flushPromises(); trigger.focus()
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
-    const portal = document.querySelector<HTMLElement>('.fixed.z-\\[100000020\\]')
+    const portal = document.querySelector<HTMLElement>('[data-test="key-group-panel"]')
     expect(portal?.contains(document.activeElement)).toBe(true)
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await flushPromises()
@@ -152,7 +152,7 @@ describe('user API keys owned group portal', () => {
     const trigger = wrapper.get('[data-test="edit-key-group"]').element
     vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({ left: 290, right: 318, top: 180, bottom: 204, width: 28, height: 24 } as DOMRect)
     trigger.click(); await flushPromises()
-    const panel = document.querySelector<HTMLElement>('.fixed.z-\\[100000020\\]')!
+    const panel = document.querySelector<HTMLElement>('[data-test="key-group-panel"]')!
     expect(parseFloat(panel.style.left)).toBeGreaterThanOrEqual(8)
     expect(parseFloat(panel.style.left) + parseFloat(panel.style.width)).toBeLessThanOrEqual(312)
     expect(parseFloat(panel.style.maxHeight)).toBeLessThanOrEqual(224)
@@ -167,8 +167,8 @@ describe('user API keys owned group portal', () => {
     await wrapper.setProps({ show: true }); await flushPromises()
     document.querySelector<HTMLButtonElement>('[data-test="edit-key-group"]')!.click(); await flushPromises()
     await wrapper.setProps({ show: false }); await flushPromises()
-    expect(document.querySelector('.fixed.z-\\[100000020\\]')).toBeNull()
+    expect(document.querySelector('[data-test="key-group-panel"]')).toBeNull()
     await wrapper.setProps({ show: true }); await flushPromises()
-    expect(document.querySelector('.fixed.z-\\[100000020\\]')).toBeNull()
+    expect(document.querySelector('[data-test="key-group-panel"]')).toBeNull()
   })
 })

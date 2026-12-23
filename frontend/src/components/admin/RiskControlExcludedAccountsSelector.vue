@@ -2,19 +2,19 @@
   <div
     ref="containerRef"
     data-test="excluded-accounts-section"
-    class="space-y-4 rounded-lg border border-gray-100 p-4 dark:border-dark-700"
+    class="space-y-4 rounded-[18px] p-4 bg-surface-2"
   >
     <div class="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
       <div>
-        <h3 class="text-base font-semibold text-gray-900 dark:text-white">
+        <h3 class="text-base font-semibold text-ink">
           {{ t('admin.riskControl.excludedAccounts.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.moderationExcludedAccounts" :user-id="authStore.user?.id" />
         </h3>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <p class="mt-1 text-sm text-ink-muted">
           {{ t('admin.riskControl.excludedAccounts.hint') }}
         </p>
       </div>
       <span
-        class="inline-flex w-fit rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-dark-700 dark:text-gray-300"
+        class="inline-flex w-fit rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-muted"
       >
         {{ summaryLabel }}
       </span>
@@ -25,7 +25,7 @@
         <Icon
           name="search"
           size="sm"
-          class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+          class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
         />
         <input
           v-model="searchQuery"
@@ -38,7 +38,7 @@
             scopeEmpty
               ? t('admin.riskControl.excludedAccounts.selectGroupFirst')
               : t('admin.riskControl.excludedAccounts.searchPlaceholder')
-          "
+"
           @input="scheduleSearch"
           @focus="handleFocus"
         />
@@ -46,9 +46,9 @@
         <div
           v-if="showDropdown && !scopeEmpty"
           data-test="excluded-account-dropdown"
-          class="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-700"
+          class="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-[18px] bg-surface-2 [box-shadow:var(--ritel-lift)]"
         >
-          <div v-if="searching" class="px-3 py-3 text-sm text-gray-500 dark:text-gray-400">
+          <div v-if="searching" class="px-3 py-3 text-sm text-ink-muted">
             {{ t('common.loading') }}
           </div>
           <template v-else-if="searchResults.length > 0">
@@ -58,23 +58,23 @@
               type="button"
               :data-test="`excluded-account-option-${item.id}`"
               :disabled="selectedIdSet.has(item.id)"
-              class="flex w-full min-w-0 items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-dark-600"
+              class="flex w-full min-w-0 items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-60"
               @click="addAccount(item)"
             >
               <div class="flex min-w-0 items-center gap-2">
-                <span class="shrink-0 font-mono text-xs text-gray-400">#{{ item.id }}</span>
-                <span class="min-w-0 truncate font-medium text-gray-900 dark:text-white">
+                <span class="shrink-0 font-mono text-xs text-ink-muted">#{{ item.id }}</span>
+                <span class="min-w-0 truncate font-medium text-ink">
                   {{ item.name }}
                 </span>
                 <span
                   v-if="item.platform"
-                  class="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600 dark:bg-dark-800 dark:text-gray-300"
+                  class="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-xs text-ink-muted"
                 >
                   {{ item.platform }}
                 </span>
                 <span
                   v-if="item.type"
-                  class="shrink-0 rounded bg-primary-50 px-1.5 py-0.5 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+                  class="shrink-0 rounded bg-[var(--ritel-primary-container)] px-1.5 py-0.5 text-xs text-[var(--ritel-primary)]"
                 >
                   {{ formatAccountType(item.type) }}
                 </span>
@@ -83,9 +83,9 @@
                 class="shrink-0 text-xs font-medium"
                 :class="
                   selectedIdSet.has(item.id)
-                    ? 'text-gray-400 dark:text-gray-500'
-                    : 'text-primary-600 dark:text-primary-300'
-                "
+                    ? 'text-ink-muted'
+                    : 'text-[var(--ritel-primary)]'
+"
               >
                 {{
                   selectedIdSet.has(item.id)
@@ -95,13 +95,13 @@
               </span>
             </button>
           </template>
-          <div v-else class="px-3 py-3 text-sm text-gray-500 dark:text-gray-400">
+          <div v-else class="px-3 py-3 text-sm text-ink-muted">
             {{ t('admin.riskControl.excludedAccounts.noSearchResults') }}
           </div>
         </div>
       </div>
 
-      <p class="text-xs text-gray-500 dark:text-gray-400">
+      <p class="text-xs text-ink-muted">
         {{
           allGroups
             ? t('admin.riskControl.excludedAccounts.scopeAllHint')
@@ -112,13 +112,13 @@
 
     <div v-if="modelValue.length > 0" class="space-y-2">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-medium text-gray-600 dark:text-gray-300">
+        <span class="text-xs font-medium text-ink-muted">
           {{ t('admin.riskControl.excludedAccounts.selectedCount', { count: modelValue.length }) }}
         </span>
         <button
           type="button"
           data-test="excluded-accounts-clear"
-          class="text-xs font-medium text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+          class="text-xs font-medium text-[var(--ritel-rose-deep)] hover:text-red-700"
           @click="clearAll"
         >
           {{ t('admin.riskControl.excludedAccounts.clearAll') }}
@@ -130,26 +130,26 @@
           v-for="account in modelValue"
           :key="account.id"
           :data-test="`excluded-account-chip-${account.id}`"
-          class="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-800 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200"
+          class="inline-flex max-w-full items-center gap-1.5 rounded-[18px] px-2.5 py-1.5 text-xs text-ink bg-surface-2"
         >
-          <span class="shrink-0 font-mono text-gray-400">#{{ account.id }}</span>
+          <span class="shrink-0 font-mono text-ink-muted">#{{ account.id }}</span>
           <span class="max-w-[200px] truncate font-medium">{{ account.name }}</span>
           <span
             v-if="account.platform"
-            class="shrink-0 rounded bg-white px-1.5 py-0.5 text-[11px] text-gray-500 dark:bg-dark-700 dark:text-gray-300"
+            class="shrink-0 rounded bg-surface-3 px-1.5 py-0.5 text-[11px] text-ink-muted"
           >
             {{ account.platform }}
           </span>
           <span
             v-if="account.type"
-            class="shrink-0 rounded bg-primary-50 px-1.5 py-0.5 text-[11px] text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+            class="shrink-0 rounded bg-[var(--ritel-primary-container)] px-1.5 py-0.5 text-[11px] text-[var(--ritel-primary)]"
           >
             {{ formatAccountType(account.type) }}
           </span>
           <button
             type="button"
             :data-test="`excluded-account-remove-${account.id}`"
-            class="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-white"
+            class="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-gray-200 hover:text-gray-700"
             :title="t('common.delete')"
             @click="removeAccount(account.id)"
           >

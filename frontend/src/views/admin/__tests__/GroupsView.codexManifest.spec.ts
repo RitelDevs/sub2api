@@ -128,7 +128,7 @@ const sourceGroup = {
 } satisfies AdminGroup;
 
 const AppLayoutStub = defineComponent({
-  template: "<main><slot /></main>",
+  template: '<main><slot name="actions" /><slot /></main>',
 });
 
 const TablePageLayoutStub = defineComponent({

@@ -94,7 +94,7 @@ function mountView() {
     global: {
       stubs: {
         OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
         TablePageLayout: {
           template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
@@ -161,13 +161,19 @@ describe('admin AccountsView usage windows hint', () => {
   })
 
   it('keeps groups available when loading proxies fails', async () => {
-    getAllProxies.mockRejectedValue(new Error('proxy service unavailable'))
+    const failure = new Error('proxy service unavailable')
+    getAllProxies.mockRejectedValue(failure)
     getAllGroups.mockResolvedValue([{ id: 7, name: 'production' }])
-
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const wrapper = mountView()
-    await flushPromises()
-
-    expect(wrapper.get('[data-test="account-filters"]').attributes('data-group-count')).toBe('1')
+    try {
+      await flushPromises()
+      expect(error.mock.calls).toEqual([['Failed to load proxies:', failure]])
+      expect(wrapper.get('[data-test="account-filters"]').attributes('data-group-count')).toBe('1')
+    } finally {
+      wrapper.unmount()
+      error.mockRestore()
+    }
   })
 
   it('renders an explanatory tooltip next to the usage windows column header', async () => {

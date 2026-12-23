@@ -1,6 +1,6 @@
 <template>
-  <div class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-600" data-testid="extra-image-models">
-    <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ t('admin.accounts.openai.extraImageModelsTitle') }}</p>
+  <div class="space-y-3 border-t pt-4" data-testid="extra-image-models">
+    <p class="text-sm font-medium text-ink">{{ t('admin.accounts.openai.extraImageModelsTitle') }}</p>
     <label class="block">
       <span class="input-label">{{ t('admin.accounts.openai.extraImageModelsExact') }}</span>
       <textarea

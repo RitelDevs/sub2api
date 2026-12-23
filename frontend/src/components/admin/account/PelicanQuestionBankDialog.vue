@@ -1,13 +1,13 @@
 <template>
   <BaseDialog :show="true" :title="title" width="wide" :show-close-button="!saving" @close="close">
-    <p v-if="loading" role="status" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
+    <p v-if="loading" role="status" class="text-sm text-ink-muted">{{ t('common.loading') }}</p>
     <template v-else-if="bank">
       <form v-if="editor" id="pelican-bank-editor" class="space-y-4" @submit.prevent="save">
         <label class="block text-sm font-medium">
           {{ t('pelicanTests.bank.prompt') }}
           <textarea v-model="editor.prompt" class="input mt-2 w-full" rows="6" required maxlength="32000"
             :disabled="saving" data-testid="pelican-bank-prompt" :placeholder="t('pelicanTests.bank.placeholder')" />
-          <span class="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">{{ t('pelicanTests.editor.promptHint') }}</span>
+          <span class="mt-1 block text-xs font-normal text-ink-muted">{{ t('pelicanTests.editor.promptHint') }}</span>
         </label>
         <label class="block text-sm font-medium">
           {{ t('pelicanTests.bank.criteria') }}
@@ -17,27 +17,27 @@
       </form>
       <div v-else-if="deleting" class="space-y-4 text-sm">
         <p>{{ t('pelicanTests.bank.deleteHint') }}</p>
-        <p class="whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-4 dark:bg-dark-800">{{ deleting.prompt }}</p>
+        <p class="whitespace-pre-wrap break-words rounded-[18px] bg-surface-2 p-4">{{ deleting.prompt }}</p>
       </div>
       <template v-else>
-        <p class="text-sm leading-6 text-gray-500 dark:text-gray-400">{{ t('pelicanTests.bank.hint') }}</p>
-        <ol class="mt-3 divide-y divide-gray-200 dark:divide-dark-700">
+        <p class="text-sm leading-6 text-ink-muted">{{ t('pelicanTests.bank.hint') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanQuestionBankEditor" :user-id="auth.user?.id" /></p>
+        <ol class="mt-3 divide-y">
           <li v-for="(entry, index) in bank.questions" :key="entry.id" class="flex gap-3 py-4" data-testid="pelican-bank-item">
-            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-xs font-semibold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ index + 1 }}</span>
+            <span class="badge-primary flex h-7 w-7 shrink-0 items-center justify-center rounded-[14px] text-xs font-semibold">{{ index + 1 }}</span>
             <div class="min-w-0 flex-1">
               <p class="whitespace-pre-wrap break-words text-sm leading-6">{{ entry.prompt }}</p>
-              <details v-if="entry.criteria.length" class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-                <summary class="cursor-pointer">{{ t('pelicanTests.bank.review', { count: entry.criteria.length }) }}</summary>
+              <details v-if="entry.criteria.length" class="mt-1.5 text-xs text-ink-muted">
+                <summary>{{ t('pelicanTests.bank.review', { count: entry.criteria.length }) }}</summary>
                 <ul class="ml-4 mt-2 list-disc space-y-1">
                   <li v-for="line in entry.criteria" :key="line" class="break-words">{{ line }}</li>
                 </ul>
               </details>
               <div class="mt-3 flex gap-5 text-sm">
-                <button class="inline-flex items-center gap-1 text-primary-600 hover:underline dark:text-primary-400"
+                <button class="inline-flex items-center gap-1 text-[var(--ritel-primary)] hover:underline"
                   data-testid="pelican-bank-edit" @click="edit(entry)">
                   <Icon name="edit" size="xs" />{{ t('pelicanTests.plans.edit') }}
                 </button>
-                <button class="inline-flex items-center gap-1 text-red-600 enabled:hover:underline disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-400"
+                <button class="inline-flex items-center gap-1 text-[var(--ritel-danger)] enabled:hover:underline disabled:cursor-not-allowed disabled:opacity-40"
                   data-testid="pelican-bank-delete" :disabled="bank.questions.length === 1" @click="deleting = entry">
                   <Icon name="trash" size="xs" />{{ t('pelicanTests.plans.delete') }}
                 </button>
@@ -47,7 +47,7 @@
         </ol>
       </template>
     </template>
-    <p v-if="error" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+    <p v-if="error" role="alert" class="mt-3 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     <template #footer>
       <div class="flex w-full flex-wrap items-center justify-end gap-3">
         <template v-if="editor || deleting">
@@ -60,8 +60,8 @@
           </button>
         </template>
         <template v-else-if="bank">
-          <span class="mr-auto w-full text-xs text-gray-500 dark:text-gray-400 sm:w-auto" role="status">
-            <span v-if="saved" class="mr-2 text-primary-600 dark:text-primary-400">{{ t('common.saved') }}</span>
+          <span class="mr-auto w-full text-xs text-ink-muted sm:w-auto" role="status">
+            <span v-if="saved" class="mr-2 text-[var(--ritel-primary)]">{{ t('common.saved') }}</span>
             {{ t('pelicanTests.bank.count', { count: bank.questions.length }) }}
           </span>
           <button class="btn btn-secondary" @click="close">{{ t('pelicanTests.history.close') }}</button>
@@ -75,6 +75,9 @@
 </template>
 
 <script setup lang="ts">
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -85,6 +88,7 @@ import { pelicanQuestionRound } from '@/utils/pelicanQuestionRound'
 
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
+const auth = useAuthStore()
 const bank = ref<PelicanQuestionBank | null>(null)
 const editor = ref<{ id: string; prompt: string; criteria: string } | null>(null)
 const deleting = ref<PelicanQuestionEntry | null>(null)

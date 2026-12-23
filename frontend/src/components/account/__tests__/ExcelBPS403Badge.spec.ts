@@ -95,7 +95,7 @@ describe('ExcelBPS403Badge', () => {
     const tag = wrapper.get(badge)
     expect(tag.text()).toBe('admin.accounts.openai.excelBPS403Badge')
     expect(tag.attributes('title')).toBe(`${note}\n${disabledLine}`)
-    expect(tag.classes()).toContain('bg-amber-400')
+    expect(tag.classes()).toContain('badge-warning')
   })
 
   it('协议开关键被删除后仍显示标签', () => {

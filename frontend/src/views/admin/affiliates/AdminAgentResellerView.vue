@@ -1,142 +1,125 @@
 <template>
-  <AppLayout :show-page-title="false">
+  <AppLayout :title="t('agentReseller.admin.title')">
     <div class="space-y-5 [overflow-wrap:anywhere]">
-      <div>
-        <div class="flex flex-wrap items-center gap-2">
-          <AppHeading variant="page" as="h1">{{ t('agentReseller.admin.title') }}</AppHeading>
-          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.agentReseller" :user-id="auth.user?.id" />
-        </div>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('agentReseller.admin.description') }}</p>
-      </div>
-
       <div class="grid grid-cols-1 gap-5 xl:grid-cols-[300px_minmax(0,1fr)]">
         <section class="card min-w-0 p-4">
-          <input v-model="search" class="input" :aria-label="t('agentReseller.admin.search')" :placeholder="t('agentReseller.admin.search')" @keyup.enter="loadAgents" @change="loadAgents" />
-          <div class="mt-3 max-h-[70vh] space-y-1 overflow-y-auto">
-            <button v-for="profile in profiles" :key="profile.user_id" class="w-full rounded-lg border px-3 py-2 text-left" :class="selected?.user_id===profile.user_id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 dark:border-dark-700'" :disabled="saving" @click="selectAgent(profile)">
-              <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ profile.username || profile.email }}</span>
-              <span class="block text-xs text-gray-500">{{ profile.email }} · #{{ profile.user_id }}</span>
-              <span class="mt-1 inline-block rounded px-1.5 py-0.5 text-[10px]" :class="profile.is_agent ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'">{{ profile.is_agent ? t('agentReseller.admin.agent') : t('agentReseller.admin.customer') }}</span>
+          <form class="flex items-center gap-1" @submit.prevent="loadAgents">
+            <input v-model="search" type="search" class="input min-w-0" :aria-label="t('agentReseller.admin.search')" :placeholder="t('agentReseller.admin.search')" />
+            <button class="btn btn-ghost btn-icon shrink-0" :aria-label="t('common.search')"><Icon name="search" /></button>
+          </form>
+          <div class="segmented mt-3 max-h-60 overflow-y-auto xl:max-h-[70vh]">
+            <button v-for="profile in profiles" :key="profile.user_id" class="is-interactive px-4 py-3 text-left" :data-selected="selected?.user_id === profile.user_id" :aria-pressed="selected?.user_id === profile.user_id" :disabled="saving" @click="selectAgent(profile)">
+              <PersonCell :name="profile.username" :email="profile.email" :meta="`#${profile.user_id}`" :size="32">
+                <template #badge><span class="badge" :class="profile.is_agent ? 'badge-success' : 'badge-gray'">{{ t(profile.is_agent ? 'agentReseller.admin.agent' : 'agentReseller.admin.customer') }}</span></template>
+              </PersonCell>
             </button>
-            <p v-if="!profiles.length" class="py-8 text-center text-sm text-gray-400">{{ t('agentReseller.admin.empty') }}</p>
           </div>
+          <div v-if="searching" class="flex justify-center py-4"><LoadingSpinner /></div>
+          <button v-else-if="searchFailed" class="btn btn-secondary" @click="loadAgents">{{ t('common.retry') }}</button>
+          <EmptyState v-else-if="!profiles.length" :title="t('agentReseller.admin.empty')" />
         </section>
 
-        <div v-if="selected" class="agent-detail min-w-0 space-y-5"><p v-if="loading" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
-          <section class="card flex flex-wrap items-center justify-between gap-4 p-5">
-            <div><h2 class="font-semibold text-gray-900 dark:text-white">{{ selected.username || selected.email }}</h2><p class="text-sm text-gray-500">{{ selected.email }} · #{{ selected.user_id }}</p></div>
+        <div v-if="selected" class="agent-detail min-w-0 space-y-5">
+          <div v-if="loading && !loaded" class="flex justify-center py-4"><LoadingSpinner /></div>
+          <button v-else-if="!loaded" class="btn btn-secondary" @click="loadAgentData">{{ t('common.retry') }}</button>
+          <section class="card card-tone-blue flex flex-wrap items-center justify-between gap-4 p-5">
+            <PersonCell :name="selected.username" :email="selected.email" :meta="`#${selected.user_id}`" />
             <label class="flex items-center gap-3 text-sm"><span>{{ t('agentReseller.admin.agentEnabled') }}</span><Toggle :disabled="saving || loading" :model-value="selected.is_agent" @update:model-value="toggleAgent" /></label>
           </section>
 
-          <section class="card space-y-4 p-5">
+          <section v-if="loaded" class="card min-w-0 space-y-4 p-5">
             <div class="flex flex-wrap items-end justify-between gap-3">
-              <div><h2 class="font-semibold text-gray-900 dark:text-white">{{ t('agentReseller.admin.groupsTitle') }}</h2><p class="mt-1 text-xs text-gray-500">{{ t('agentReseller.admin.groupsHint') }}</p></div>
+              <div><AppHeading>{{ t('agentReseller.admin.groupsTitle') }}</AppHeading><p class="mt-1 text-xs text-ink-muted">{{ t('agentReseller.admin.groupsHint') }}</p></div>
               <div class="grid w-full min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto]">
-                <label class="min-w-0 text-xs text-gray-500">{{ t('agentReseller.admin.group') }}
+                <label class="min-w-0 text-xs text-ink-muted">{{ t('agentReseller.admin.group') }}
                   <select v-model.number="newGroupId" class="input mt-1 w-full min-w-0"><option :value="0">{{ t('agentReseller.admin.chooseGroup') }}</option><option v-for="g in availableGroups" :key="g.id" :value="g.id">{{ g.name }}</option></select>
                 </label>
-                <label class="min-w-0 text-xs text-gray-500">{{ t('agentReseller.admin.purchaseMultiplier') }}
+                <label class="min-w-0 text-xs text-ink-muted">{{ t('agentReseller.admin.purchaseMultiplier') }}
                   <input v-model.number="newPurchaseRate" class="input mt-1 w-full min-w-0" type="number" min="0" max="100" step="0.000001" :aria-label="t('agentReseller.admin.purchaseMultiplier')" />
                 </label>
-                <button class="btn btn-primary" :disabled="!selected.is_agent || !newGroupId || saving" @click="addGroup">{{ t('agentReseller.admin.assignGroup') }}</button>
+                <button class="btn btn-tonal" :disabled="!selected.is_agent || !newGroupId || saving || !validRate(newPurchaseRate)" @click="addGroup">{{ t('agentReseller.admin.assignGroup') }}</button>
               </div>
             </div>
-            <div tabindex="0" role="region" :aria-label="t('agentReseller.admin.groupsTitle')" class="overflow-x-auto rounded-lg border border-gray-200 dark:border-dark-700">
-              <table class="min-w-[700px] w-full text-sm">
-                <thead><tr class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800"><th class="p-3">{{ t('agentReseller.admin.group') }}</th><th class="p-3">{{ t('agentReseller.admin.purchaseMultiplier') }}</th><th class="p-3">{{ t('agentReseller.admin.sellMultiplier') }}</th><th class="p-3">{{ t('agentReseller.admin.status') }}</th><th class="p-3">{{ t('common.actions') }}</th></tr></thead>
-                <tbody><tr v-for="rate in rates" :key="rate.group_id" class="border-t border-gray-100 dark:border-dark-700"><td class="p-3">{{ rate.group_name }} <span class="text-xs text-gray-400">#{{ rate.group_id }}</span></td><td class="p-3"><input v-model.number="purchaseDrafts[rate.group_id]" class="input w-32" type="number" min="0" max="100" step="0.000001" /></td><td class="p-3">{{ rate.sell_multiplier }}</td><td class="p-3">{{ rate.enabled ? t('agentReseller.admin.enabled') : t('agentReseller.admin.disabled') }}</td><td class="p-3"><div class="flex gap-3"><button class="text-primary-600 hover:underline" :disabled="saving || loading || !loaded" @click="savePurchase(rate)">{{ t('common.save') }}</button><button class="text-gray-500 hover:underline" :disabled="saving || loading || !loaded" @click="toggleGroup(rate)">{{ rate.enabled ? t('agentReseller.admin.disable') : t('agentReseller.admin.enable') }}</button></div></td></tr>
-                  <tr v-if="!rates.length"><td colspan="5" class="p-6 text-center text-gray-400">{{ t('agentReseller.admin.noGroups') }}</td></tr></tbody>
-              </table>
-            </div>
+            <ul v-if="rates.length" class="segmented">
+              <li v-for="rate in rates" :key="rate.group_id" class="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div class="min-w-0 flex-auto">
+                  <strong>{{ rate.group_name }}</strong> <span class="text-sm text-ink-muted">#{{ rate.group_id }}</span>
+                  <span class="badge ml-2" :class="rate.enabled ? 'badge-success' : 'badge-gray'">{{ t(rate.enabled ? 'agentReseller.admin.enabled' : 'agentReseller.admin.disabled') }}</span>
+                  <p class="text-sm text-ink-muted">{{ t('agentReseller.admin.sellMultiplier') }} · {{ rate.sell_multiplier }}</p>
+                </div>
+                <form class="flex min-w-0 flex-wrap items-end gap-1" @submit.prevent="savePurchase(rate)">
+                  <label class="min-w-0 flex-1 text-xs text-ink-muted sm:w-36">{{ t('agentReseller.admin.purchaseMultiplier') }}
+                    <input v-model.number="purchaseDrafts[rate.group_id]" class="input mt-1" type="number" required min="0" max="100" step="0.000001" />
+                  </label>
+                  <button type="submit" class="btn btn-ghost" :disabled="saving || loading || !validRate(purchaseDrafts[rate.group_id])" @click.prevent="savePurchase(rate)">{{ t('common.save') }}</button>
+                  <button type="button" class="btn btn-ghost" :disabled="saving || loading" @click="toggleGroup(rate)">{{ t(rate.enabled ? 'agentReseller.admin.disable' : 'agentReseller.admin.enable') }}</button>
+                </form>
+              </li>
+            </ul>
+            <EmptyState v-else :title="t('agentReseller.admin.noGroups')" />
           </section>
 
-          <section class="card space-y-4 p-5">
-            <div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="font-semibold text-gray-900 dark:text-white">{{ t('agentReseller.admin.ledgerTitle') }}</h2><p class="mt-1 text-sm text-gray-500">{{ t('agentReseller.admin.totals', { commission: money(totals.commission), pending: money(totals.pending), settled: money(totals.settled) }) }}</p></div>
+          <section v-if="loaded" class="card min-w-0 space-y-4 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3"><div><AppHeading>{{ t('agentReseller.admin.ledgerTitle') }}</AppHeading><p class="mt-1 text-sm text-ink-muted">{{ t('agentReseller.admin.totals', { commission: money(totals.commission), pending: money(totals.pending), settled: money(totals.settled) }) }}</p></div>
               <div class="flex w-full min-w-0 flex-wrap items-end gap-2">
-                <label class="min-w-0 flex-[1_1_15rem] text-xs text-gray-500">{{ t('agentReseller.admin.from') }}
+                <label class="min-w-0 flex-[1_1_15rem] text-xs text-ink-muted">{{ t('agentReseller.admin.from') }}
                   <input v-model="periodStart" type="datetime-local" class="input mt-1 w-full min-w-0" />
                 </label>
-                <label class="min-w-0 flex-[1_1_15rem] text-xs text-gray-500">{{ t('agentReseller.admin.to') }}
+                <label class="min-w-0 flex-[1_1_15rem] text-xs text-ink-muted">{{ t('agentReseller.admin.to') }}
                   <input v-model="periodEnd" type="datetime-local" class="input mt-1 w-full min-w-0" />
                 </label>
-                <button class="btn btn-primary w-full sm:w-auto" :disabled="saving || loading || !loaded" @click="settle">{{ t('agentReseller.admin.settle') }}</button>
+                <button class="btn btn-primary w-full sm:w-auto" :disabled="saving || loading || !loaded || !periodStart || !periodEnd || periodStart >= periodEnd" @click="settle">{{ t('agentReseller.admin.settle') }}</button>
               </div>
             </div>
-            <div tabindex="0" role="region" :aria-label="t('agentReseller.admin.ledgerTitle')" class="overflow-x-auto rounded-lg border border-gray-200 dark:border-dark-700">
-              <table class="min-w-[900px] w-full text-sm">
-                <thead><tr class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800">
-                  <th class="p-3">{{ t('agentReseller.admin.time') }}</th>
-                  <th class="p-3">{{ t('agentReseller.admin.customer') }}</th>
-                  <th class="p-3">{{ t('agentReseller.admin.group') }}</th>
-                  <th class="p-3">{{ t('agentReseller.admin.customerCharge') }}</th>
-                  <th class="p-3">{{ t('agentReseller.admin.purchaseAmount') }}</th>
-                  <th class="p-3">{{ t('agentReseller.admin.commission') }}</th>
-                  <th class="p-3">{{ t('agentReseller.admin.status') }}</th>
-                  <th class="p-3">{{ t('common.actions') }}</th>
-                </tr></thead>
-                <tbody>
-                  <tr v-for="row in ledger" :key="row.id" class="border-t border-gray-100 dark:border-dark-700">
-                    <td class="p-3 whitespace-nowrap">{{ date(row.created_at) }}</td>
-                    <td class="p-3">{{ row.user_email || `#${row.user_id}` }}</td>
-                    <td class="p-3">{{ row.group_name }}</td>
-                    <td class="p-3">{{ money(row.actual_cost) }}</td>
-                    <td class="p-3">{{ money(row.purchase_amount) }}</td>
-                    <td class="p-3" :class="row.commission_amount < 0 ? 'text-red-700 dark:text-red-300' : 'text-emerald-800 dark:text-emerald-300'">{{ money(row.commission_amount) }}</td>
-                    <td class="p-3">{{ row.kind === 'refund' ? t('agentReseller.admin.reversal') : row.settlement_status === 'settled' ? t('agentReseller.admin.settled') : t('agentReseller.admin.pending') }}</td>
-                    <td class="p-3"><button v-if="row.kind === 'accrual'" class="text-red-700 hover:underline dark:text-red-300" :disabled="saving || reversedIds.has(row.id)" @click="reverse(row)">{{ reversedIds.has(row.id) ? t('agentReseller.admin.reversed') : t('agentReseller.admin.reverse') }}</button></td>
-                  </tr>
-                  <tr v-if="!ledger.length"><td colspan="8" class="p-6 text-center text-gray-400">{{ t('agentReseller.admin.noLedger') }}</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <button class="btn btn-secondary" :disabled="saving || loading || ledger.length === 0" @click="loadMore">{{ t('agentReseller.loadMore') }}</button>
+            <DataTable :key="selected.user_id" :columns="ledgerColumns" :data="ledger" column-order-key="table-columns:agent-ledger:v1" :primary-columns="['time', 'customer', 'commission', 'status', 'actions']">
+              <template #cell-time="{ row }">{{ date(row.created_at) }}</template>
+              <template #cell-customer="{ row }">{{ row.user_email || `#${row.user_id}` }}</template>
+              <template #cell-group="{ row }">{{ row.group_name }}</template>
+              <template #cell-customerCharge="{ row }">{{ money(row.actual_cost) }}</template>
+              <template #cell-purchaseAmount="{ row }">{{ money(row.purchase_amount) }}</template>
+              <template #cell-commission="{ row }"><strong class="tabular-nums" :class="row.commission_amount < 0 ? 'text-[var(--ritel-danger)]' : 'text-[var(--ritel-leaf-deep)]'">{{ money(row.commission_amount) }}</strong></template>
+              <template #cell-status="{ row }">{{ t(row.kind === 'refund' ? 'agentReseller.admin.reversal' : row.settlement_status === 'settled' ? 'agentReseller.admin.settled' : 'agentReseller.admin.pending') }}</template>
+              <template #cell-actions="{ row }"><button v-if="row.kind === 'accrual'" class="btn btn-ghost btn-sm text-[var(--ritel-danger)]" :disabled="saving || reversedIds.has(row.id)" @click="reverse(row)">{{ t(reversedIds.has(row.id) ? 'agentReseller.admin.reversed' : 'agentReseller.admin.reverse') }}</button></template>
+              <template #empty><EmptyState :title="t('agentReseller.admin.noLedger')" /></template>
+            </DataTable>
+            <button v-if="ledger.length && hasMore" class="btn btn-secondary" :disabled="saving || loading" @click="loadMore">{{ t('agentReseller.loadMore') }}</button>
           </section>
         </div>
-        <section v-else class="card flex min-h-64 items-center justify-center p-8 text-center text-gray-400">{{ t('agentReseller.admin.selectAgent') }}</section>
+        <section v-else class="card flex min-h-64 items-center justify-center p-8 text-center text-ink-muted">{{ t('agentReseller.admin.selectAgent') }}</section>
       </div>
     </div>
   <ConfirmDialog :show="confirmation !== null" :title="t('common.confirm')" :message="confirmation?.message ?? ''" @confirm="confirmAction" @cancel="confirmation = null" />
   </AppLayout>
 </template>
 
-<style scoped>
-.agent-detail .overflow-x-auto {
-  scrollbar-color: var(--theme-scrollbar) var(--theme-scrollbar-track);
-  scrollbar-width: thin;
-  overscroll-behavior-inline: contain;
-}
-.agent-detail .overflow-x-auto::-webkit-scrollbar-thumb {
-  background: var(--theme-scrollbar);
-}
-.agent-detail table {
-  overflow-wrap: normal;
-  font-variant-numeric: tabular-nums;
-}
-.agent-detail table td:not([colspan]) {
-  white-space: nowrap;
-}
-</style>
-
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import PersonCell from '@/components/admin/user/PersonCell.vue'
+import DataTable from '@/components/common/DataTable.vue'
+import Icon from '@/components/icons/Icon.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import Toggle from '@/components/common/Toggle.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import adminAPI from '@/api/admin'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 import { useAppStore } from '@/stores/app'
-import { useAuthStore } from '@/stores/auth'
 import type { AgentProfile, AgentGroupRate, AgentLedgerEntry, AgentLedgerTotals } from '@/api/admin/affiliates'
 import type { AdminGroup } from '@/types'
 
 const { t } = useI18n()
 const app = useAppStore()
-const auth = useAuthStore()
+const searching = ref(false)
+const searchFailed = ref(false)
+const hasMore = ref(true)
+const validRate = (rate: number) => Number.isFinite(rate) && rate >= 0 && rate <= 100
+const ledgerColumns = computed(() => ['time', 'customer', 'group', 'customerCharge', 'purchaseAmount', 'commission', 'status', 'actions'].map(key => ({
+  key, label: t(key === 'actions' ? 'common.actions' : `agentReseller.admin.${key}`),
+})))
 const search = ref('')
 const profiles = ref<AgentProfile[]>([])
 const groups = ref<AdminGroup[]>([])
@@ -166,11 +149,17 @@ let selectionGeneration = 0
 
 async function loadAgents() {
   const generation = ++searchGeneration
+  searching.value = true
+  searchFailed.value = false
   try {
     const result = await adminAPI.affiliates.listAgents(search.value)
     if (generation === searchGeneration) profiles.value = result
   } catch (error) {
-    if (generation === searchGeneration) app.showError(extractApiErrorMessage(error, t('common.error')))
+    if (generation !== searchGeneration) return
+    searchFailed.value = true
+    app.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    if (generation === searchGeneration) searching.value = false
   }
 }
 async function loadAgentData() {
@@ -186,6 +175,7 @@ async function loadAgentData() {
     if (generation !== selectionGeneration || selected.value?.user_id !== id) return
     rates.value = resultRates
     ledger.value = resultLedger
+    hasMore.value = true
     totals.value = resultTotals
     purchaseDrafts.value = Object.fromEntries(resultRates.map(v => [v.group_id, v.purchase_multiplier]))
     loaded.value = true
@@ -196,11 +186,22 @@ async function loadAgentData() {
   }
 }
 async function loadMore() {
- const id=selected.value?.user_id, last=ledger.value.at(-1)
- if(!id||!last||loading.value)return
- loading.value=true
- try{const page=await adminAPI.affiliates.listAgentLedger(id,{before_id:last.id});if(id===selected.value?.user_id)ledger.value.push(...page)}
- catch(error){app.showError(extractApiErrorMessage(error,t('common.error')))}finally{loading.value=false}
+  const id = selected.value?.user_id
+  const last = ledger.value.at(-1)
+  if (!id || !last || loading.value || !hasMore.value) return
+  const generation = selectionGeneration
+  loading.value = true
+  try {
+    const page = await adminAPI.affiliates.listAgentLedger(id, { before_id: last.id })
+    if (generation !== selectionGeneration) return
+    const next = page.filter(row => row.id < last.id)
+    hasMore.value = next.length > 0
+    ledger.value.push(...next)
+  } catch (error) {
+    if (generation === selectionGeneration) app.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    if (generation === selectionGeneration) loading.value = false
+  }
 }
 async function selectAgent(profile: AgentProfile) {
   if (saving.value) return
@@ -226,13 +227,13 @@ async function toggleAgent(value: boolean) {
 }
 async function addGroup() {
   const id = selected.value?.user_id
-  if (!id || !newGroupId.value) return
+  if (!id || !newGroupId.value || !validRate(newPurchaseRate.value)) return
   const group = newGroupId.value, rate = newPurchaseRate.value
   await change(async () => { await adminAPI.affiliates.setAgentPurchaseRate(id, group, rate); newGroupId.value = 0 })
 }
 async function savePurchase(row: AgentGroupRate) {
   const id = selected.value?.user_id
-  if (!id) return
+  if (!id || !validRate(purchaseDrafts.value[row.group_id])) return
   await change(() => adminAPI.affiliates.setAgentPurchaseRate(id, row.group_id, purchaseDrafts.value[row.group_id]))
 }
 async function toggleGroup(row: AgentGroupRate) {

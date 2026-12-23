@@ -1,5 +1,5 @@
 <template>
-  <section class="weekly-quota" :aria-label="t('admin.accounts.weeklyQuota.title')" :aria-busy="loading">
+  <section class="weekly-quota card-tone-blue" :aria-label="t('admin.accounts.weeklyQuota.title')" :aria-busy="loading">
     <div class="weekly-quota-heading">
       <button class="weekly-quota-toggle" :aria-expanded="expanded" @click="expanded = !expanded">
         <Icon :name="expanded ? 'chevronUp' : 'chevronDown'" size="sm" />
@@ -15,13 +15,13 @@
     </div>
     <p v-if="error" role="alert" class="weekly-quota-error">
       {{ t('admin.accounts.weeklyQuota.error') }}
-      <button class="underline underline-offset-2" :disabled="loading" @click="load">{{ t('admin.accounts.weeklyQuota.retry') }}</button>
+      <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">{{ t('admin.accounts.weeklyQuota.retry') }}</button>
     </p>
     <div v-if="expanded" class="weekly-quota-details">
       <p class="weekly-quota-secondary">{{ t('admin.accounts.weeklyQuota.global') }}</p>
       <p v-if="loading && !data" role="status" class="weekly-quota-secondary">{{ t('admin.accounts.weeklyQuota.loading') }}</p>
       <template v-if="data">
-        <div class="weekly-quota-table-wrap">
+        <div class="overflow-x-auto">
           <table class="weekly-quota-table">
             <caption class="sr-only">{{ t('admin.accounts.weeklyQuota.title') }}</caption>
             <thead><tr>
@@ -94,18 +94,18 @@ onUnmounted(() => { controller?.abort() })
 </script>
 
 <style scoped>
-.weekly-quota { @apply mt-3 border-t border-gray-200 pt-3 text-sm text-gray-700 dark:border-dark-700 dark:text-gray-200; }
-.weekly-quota-heading { @apply flex flex-wrap items-center gap-x-3 gap-y-1; }
-.weekly-quota-toggle { @apply inline-flex min-h-9 items-center gap-2 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500; }
-.weekly-quota-value { @apply ml-1 font-semibold text-gray-900 dark:text-gray-100; font-variant-numeric: tabular-nums; }
-.weekly-quota-secondary { @apply text-sm leading-relaxed text-gray-500 dark:text-gray-400; }
-.weekly-quota-refresh { @apply inline-flex h-9 w-9 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-dark-700; }
-.weekly-quota-error { @apply mt-1 text-sm text-red-700 dark:text-red-300; }
-.weekly-quota-details { @apply mt-2 flex max-w-3xl flex-col gap-2; }
-.weekly-quota-table-wrap { @apply overflow-x-auto; }
-.weekly-quota-table { @apply w-full text-sm; font-variant-numeric: tabular-nums; }
-.weekly-quota-table th, .weekly-quota-table td { @apply border-b border-gray-100 px-2 py-2 text-right dark:border-dark-700; }
+.weekly-quota { @apply rounded-[22px] pl-3 pr-1 text-sm; }
+.weekly-quota-heading { @apply flex flex-wrap items-center gap-x-3; }
+.weekly-quota-toggle { @apply inline-flex min-h-11 items-center gap-2 rounded-full px-2 text-left font-medium; }
+.weekly-quota-value { @apply ml-1 text-xl font-bold tabular-nums; }
+.weekly-quota-secondary { @apply text-sm leading-relaxed opacity-80; }
+.weekly-quota-refresh { @apply ml-auto inline-flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-50; }
+.weekly-quota-refresh:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.weekly-quota-error { @apply flex items-center gap-2 px-2 pb-2; }
+.weekly-quota-details { @apply flex max-w-3xl flex-col gap-1 px-2 pb-3; }
+.weekly-quota-table { @apply w-full text-sm tabular-nums; }
+.weekly-quota-table :is(th, td) { @apply py-1.5 pl-3 text-right; }
 .weekly-quota-table th:first-child { @apply pl-0 text-left; }
-.weekly-quota-table thead th { @apply font-normal text-gray-500 dark:text-gray-400; }
+.weekly-quota-table thead th { @apply font-normal opacity-80; }
 .weekly-quota-table tbody th { @apply font-medium; }
 </style>

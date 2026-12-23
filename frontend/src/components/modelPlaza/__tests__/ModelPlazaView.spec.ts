@@ -30,6 +30,7 @@ describe('ModelPlazaView', () => {
     app.cachedPublicSettings = { model_plaza_mode: 'v1' }
     getModelPlaza.mockResolvedValueOnce({ mode: 'v2', groups: [], description: '' })
     const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
       plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
     } })
     await flushPromises()
@@ -50,6 +51,7 @@ describe('ModelPlazaView', () => {
       description: '**Notice**<script>alert(1)</script>'
     })
     const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
       plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
     } })
     await flushPromises()

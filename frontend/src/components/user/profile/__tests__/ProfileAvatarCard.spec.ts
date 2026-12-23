@@ -43,11 +43,8 @@ vi.mock('vue-i18n', async (importOriginal) => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string, params?: Record<string, string>) => {
-        if (key === 'profile.avatar.title') return 'Profile avatar'
-        if (key === 'profile.avatar.description') return 'Upload and manage your avatar'
+      t: (key: string, _params?: Record<string, string>) => {
         if (key === 'profile.avatar.uploadAction') return 'Upload image'
-        if (key === 'profile.avatar.uploadHint') return 'Uploaded images are compressed to 20KB when possible'
         if (key === 'profile.avatar.saveSuccess') return 'Avatar updated'
         if (key === 'profile.avatar.deleteSuccess') return 'Avatar removed'
         if (key === 'profile.avatar.invalidType') return 'Please choose an image file'
@@ -57,8 +54,6 @@ vi.mock('vue-i18n', async (importOriginal) => {
         if (key === 'profile.avatar.readFailed') return 'Failed to read the selected image'
         if (key === 'common.save') return 'Save'
         if (key === 'common.delete') return 'Delete'
-        if (key === 'profile.avatar.compressedReady') return `Compressed from ${params?.from} to ${params?.to}`
-        if (key === 'profile.avatar.sizeReady') return `Ready: ${params?.size}`
         return key
       }
     })
@@ -191,14 +186,13 @@ describe('ProfileAvatarCard', () => {
     expect(showErrorMock).not.toHaveBeenCalled()
   })
 
-  it('shows a preview after selecting an avatar in embedded mode', async () => {
+  it('shows a preview after selecting an avatar', async () => {
     installAvatarCompressionMocks()
     authStoreState.user = createUser()
 
     const wrapper = mount(ProfileAvatarCard, {
       props: {
-        user: authStoreState.user,
-        embedded: true
+        user: authStoreState.user
       },
       global: {
         stubs: {

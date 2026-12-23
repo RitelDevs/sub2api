@@ -1,22 +1,18 @@
 <template>
   <AuthLayout>
-    <div class="space-y-5">
-      <h2 class="text-center text-2xl font-bold text-gray-900 dark:text-white">{{ t('qqbot.emailBindTitle') }}</h2>
-      <p v-if="loading" role="status" class="text-center text-sm text-gray-500">{{ t('common.loading') }}</p>
-      <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ error }}</p>
-      <div v-if="success" role="status" class="rounded-lg bg-green-50 p-4 text-green-800 dark:bg-green-950 dark:text-green-200">{{ t('qqbot.emailBindSuccess') }}</div>
-      <template v-else-if="preview">
-        <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('qqbot.emailBindHelp') }}</p>
-        <dl class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.emailNickname') }}</dt><dd class="break-all font-medium">{{ preview.nickname || 'QQ' }}</dd></div>
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.emailMember') }}</dt><dd class="break-all font-mono text-sm">{{ preview.member_id }}</dd></div>
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.group') }}</dt><dd class="break-all font-mono text-sm">{{ preview.group_id }}</dd></div>
-        </dl>
-        <p class="text-sm text-amber-700 dark:text-amber-300">{{ t('qqbot.emailBindWarning') }}</p>
-        <button class="btn btn-primary w-full" :disabled="busy" @click="confirm">{{ busy ? t('common.loading') : t('qqbot.confirmBinding') }}</button>
-      </template>
-      <p v-if="!loading && !success && !preview" class="text-sm text-gray-500">{{ t('qqbot.emailBindRetry') }}</p>
-    </div>
+    <AuthOutcome v-if="success" live="status" :title="t('qqbot.emailBindSuccess')" />
+    <template v-else-if="preview">
+      <AuthHead :title="t('qqbot.emailBindTitle')">{{ t('qqbot.emailBindWarning') }}</AuthHead>
+      <dl class="segmented">
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.emailNickname') }}</dt><dd class="min-w-0 break-all text-right font-medium">{{ preview.nickname || 'QQ' }}</dd></div>
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.emailMember') }}</dt><dd class="min-w-0 break-all text-right font-mono">{{ preview.member_id }}</dd></div>
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.group') }}</dt><dd class="min-w-0 break-all text-right font-mono">{{ preview.group_id }}</dd></div>
+      </dl>
+      <p v-if="error" role="alert" class="input-error-text mt-4">{{ error }}</p>
+      <button type="button" class="btn btn-primary btn-lg mt-8 w-full" :disabled="busy" @click="confirm">{{ busy ? t('common.loading') : t('qqbot.confirmBinding') }}</button>
+    </template>
+    <AuthOutcome v-else-if="loading" busy shape="cookie12" tone="blue" :title="t('common.loading')" />
+    <AuthOutcome v-else live="alert" shape="gem" tone="orange" icon="link" :title="error" :text="t('qqbot.emailBindRetry')" />
   </AuthLayout>
 </template>
 
@@ -25,6 +21,8 @@ import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
+import AuthHead from '@/components/auth/AuthHead.vue'
+import AuthOutcome from '@/components/auth/AuthOutcome.vue'
 import { qqbotAPI, type QQEmailBindingPreview } from '@/api/qqbot'
 
 const { t } = useI18n()

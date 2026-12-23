@@ -1,9 +1,9 @@
 <template>
   <div class="space-y-6">
-    <p class="text-sm text-gray-500">{{ t('qqbot.transferHelp') }}</p>
-    <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-950">{{ error }}</p>
-    <p v-if="notice" role="status" class="rounded-lg bg-green-50 p-4 text-green-700 dark:bg-green-950">{{ notice }}</p>
-    <p v-if="dirty" class="text-sm text-amber-700">{{ t('qqbot.workspace.unsaved') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.transferHelp') }}</p>
+    <p v-if="error" role="alert" class="rounded-[20px] card-tone-orange p-4">{{ error }}</p>
+    <p v-if="notice" role="status" class="rounded-[20px] bg-[var(--ritel-leaf-container)] text-[var(--ritel-on-leaf-container)] p-4">{{ notice }}</p>
+    <p v-if="dirty" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.workspace.unsaved') }}</p>
     <form v-if="form" class="card space-y-5 p-6" @submit.prevent="save">
       <label class="flex items-center gap-2">
         <input v-model="form.transfer_enabled" type="checkbox" />
@@ -48,8 +48,8 @@
           />
         </label>
       </div>
-      <p class="rounded-lg bg-gray-50 p-4 text-sm dark:bg-dark-800">{{ t('qqbot.transferRangeHelp') }}</p>
-      <p class="text-sm text-gray-500">{{ t('qqbot.transferCommand') }}</p>
+      <p class="rounded-[20px] bg-surface-2 p-4 text-sm">{{ t('qqbot.transferRangeHelp') }}</p>
+      <p class="text-sm text-ink-muted">{{ t('qqbot.transferCommand') }}</p>
       <button type="submit" class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
     </form>
     <p v-else-if="!error">{{ t('common.loading') }}</p>

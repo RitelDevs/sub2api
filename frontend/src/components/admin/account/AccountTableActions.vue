@@ -1,17 +1,16 @@
 <template>
-  <div class="flex flex-wrap items-center gap-3">
-    <slot name="before"></slot>
-    <button @click="$emit('refresh')" :disabled="loading" class="btn btn-secondary" :aria-label="t('common.refresh')" :title="t('common.refresh')">
-      <Icon name="refresh" size="md" :class="[loading ? 'animate-spin' : '']" />
-    </button>
-    <slot name="after"></slot>
-    <slot name="beforeCreate"></slot>
-    <button @click="$emit('create')" class="btn btn-primary">{{ t('admin.accounts.createAccount') }}</button>
-    <slot name="afterCreate"></slot>
+  <div class="flex flex-wrap items-center gap-2">
+    <slot name="before" />
+    <RefreshButton :spinning="loading" :disabled="loading" @click="$emit('refresh')" />
+    <slot name="after" />
+    <slot name="beforeCreate" />
+    <button type="button" class="btn btn-primary" @click="$emit('create')"><Icon name="plus" size="md" />{{ t('admin.accounts.createAccount') }}</button>
+    <slot name="afterCreate" />
   </div>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 

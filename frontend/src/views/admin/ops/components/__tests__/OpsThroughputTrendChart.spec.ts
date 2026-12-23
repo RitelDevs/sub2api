@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+import { useTheme } from '@/composables/useTheme'
 import OpsThroughputTrendChart from '../OpsThroughputTrendChart.vue'
 
 vi.mock('vue-i18n', async () => {
@@ -23,6 +24,8 @@ vi.mock('vue-chartjs', () => ({
 
 describe('OpsThroughputTrendChart', () => {
   it('updates resolved canvas colors when the application theme changes without remounting', async () => {
+    const { preference, setTheme } = useTheme()
+    const originalTheme = preference.value
     const previousClass = document.documentElement.className
     const themeStyle = document.createElement('style')
     themeStyle.textContent = `
@@ -40,7 +43,7 @@ describe('OpsThroughputTrendChart', () => {
       }
     `
     document.head.appendChild(themeStyle)
-    document.documentElement.classList.remove('dark')
+    setTheme('light')
     const wrapper = mount(OpsThroughputTrendChart, {
       props: {
         points: [{ bucket_start: '2026-09-29T00:00:00Z', request_count: 10, qps: 1, tps: 500 }],
@@ -58,8 +61,9 @@ describe('OpsThroughputTrendChart', () => {
       expect(lightOptions.scales.x.ticks.color).toBe('#6f6254')
       expect(lightOptions.scales.y.grid.color).toBe('#ddd8d0')
       const originalData = chart.props('data')
+      expect(originalData.datasets[0].borderColor).toBe('#305e7a')
 
-      document.documentElement.classList.add('dark')
+      setTheme('dark')
       await flushPromises()
 
       const darkOptions = chart.props('options')
@@ -73,14 +77,17 @@ describe('OpsThroughputTrendChart', () => {
       expect(darkOptions.scales.x.ticks.color).toBe('#aba59b')
       expect(darkOptions.scales.y.grid.color).toBe('#393833')
       expect(darkOptions.scales.x.border.color).toBe('#393833')
-      expect(chart.props('data')).toEqual(originalData)
-      expect(chart.props('data').datasets[0].borderColor).toBe('#3b82f6')
+      expect(chart.props('data').labels).toEqual(originalData.labels)
+      expect(chart.props('data').datasets.map((series: { data: number[] }) => series.data)).toEqual([[1], [0.5]])
+      expect(chart.props('data').datasets[0].borderColor).toBe('#a4d2f2')
 
-      document.documentElement.classList.remove('dark')
+      setTheme('light')
       await flushPromises()
       expect(chart.props('options').plugins.tooltip.backgroundColor).toBe('#faf8f5')
+      expect(chart.props('data')).toEqual(originalData)
     } finally {
       wrapper.unmount()
+      setTheme(originalTheme)
       themeStyle.remove()
       document.documentElement.className = previousClass
     }

@@ -16,6 +16,8 @@ const verifyOrder = vi.hoisted(() => vi.fn())
 const verifyOrderPublic = vi.hoisted(() => vi.fn())
 const resolveOrderPublicByResumeToken = vi.hoisted(() => vi.fn())
 const refreshUser = vi.hoisted(() => vi.fn())
+const refreshSubscriptions = vi.hoisted(() => vi.fn())
+vi.mock('@/stores/subscriptions', () => ({ useSubscriptionStore: () => ({ fetchActiveSubscriptionsIfCurrent: refreshSubscriptions }) }))
 
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -44,7 +46,7 @@ vi.mock('@/stores/payment', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    refreshUser,
+    user: { id: 9, balance: 120 }, refreshUser,
   }),
 }))
 
@@ -106,7 +108,8 @@ describe('PaymentResultView', () => {
     resolveOrderPublicByResumeToken.mockReset()
     refreshUser.mockReset()
     refreshLottery.mockReset()
-    refreshUser.mockResolvedValue({})
+    refreshUser.mockResolvedValue({ balance: 120 })
+    refreshSubscriptions.mockReset().mockResolvedValue([])
     window.localStorage.clear()
   })
 
@@ -331,6 +334,49 @@ describe('PaymentResultView', () => {
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
   })
 
+  it('keeps polling a paid gateway until credit, then refreshes once even after focus', async () => {
+    vi.useFakeTimers()
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('PAID')).mockResolvedValueOnce(orderFactory('RECHARGING')).mockResolvedValueOnce(orderFactory('COMPLETED'))
+    const wrapper = mount(PaymentResultView)
+    await flushPromises()
+    expect(wrapper.text()).toContain('billing.fulfilling')
+    expect(wrapper.text()).not.toContain('payment.orders.creditedAmount')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(refreshUser).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(wrapper.get('[data-testid=payment-current-balance]').text()).toBe('$120.00')
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(pollOrderStatus).toHaveBeenCalledTimes(3)
+    expect(refreshUser).toHaveBeenCalledOnce()
+    expect(refreshLottery).toHaveBeenCalledOnce()
+  })
+
+  it('does not erase another pending checkout when an old order finishes', async () => {
+    routeState.query = { order_id: '77' }
+    const saved = JSON.stringify(recoverySnapshotFactory('other-order'))
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, saved)
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('COMPLETED'), id: 77 })
+    mount(PaymentResultView)
+    await flushPromises()
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBe(saved)
+  })
+
+  it('retries an unavailable order without treating a lookup failure as a failed payment', async () => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...orderFactory('COMPLETED'), order_type: 'subscription' })
+    const wrapper = mount(PaymentResultView)
+    await flushPromises()
+    expect(wrapper.text()).toContain('billing.orderUnavailable')
+    expect(wrapper.text()).not.toContain('payment.result.failed')
+    await wrapper.findAll('button').find(b => b.text() === 'common.retry')!.trigger('click')
+    await flushPromises()
+    expect(refreshSubscriptions).toHaveBeenCalledWith(9)
+    expect(refreshUser).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('payment.result.subscriptionSuccess')
+  })
+
   it('keeps the successful result when refreshing the user balance fails', async () => {
     routeState.query = {
       resume_token: 'resume-refresh-failure',
@@ -353,6 +399,11 @@ describe('PaymentResultView', () => {
     expect(refreshUser).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('payment.result.success')
     expect(wrapper.text()).not.toContain('payment.result.failed')
+    expect(wrapper.text()).toContain('billing.balanceMissing')
+    await wrapper.findAll('button').find(b => b.text() === 'common.retry')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid=payment-current-balance]').text()).toBe('$120.00')
+    expect(resolveOrderPublicByResumeToken).toHaveBeenCalledOnce()
   })
 
   it('falls back to order_id polling when resume-token recovery fails', async () => {

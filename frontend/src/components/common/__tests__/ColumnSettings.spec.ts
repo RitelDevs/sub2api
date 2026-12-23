@@ -19,6 +19,7 @@ describe('ColumnSettings', () => {
     await wrapper.find('button').trigger('click')
     const dialog = document.querySelector('[role="dialog"]')!
     expect(dialog).not.toBeNull()
+    expect(dialog.classList.contains('[box-shadow:var(--ritel-lift)]')).toBe(true)
     const inputs = Array.from(dialog.querySelectorAll('input'))
     expect(inputs).toHaveLength(3)
     expect(inputs.map(input => input.checked)).toEqual([true, false, true])

@@ -69,7 +69,7 @@ function mountView() {
   return mount(GroupsView, {
     global: {
       stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
+        AppLayout: defineComponent({ template: '<main><slot name="actions" /><slot /></main>' }),
         TablePageLayout: defineComponent({ template: '<section><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>' }),
         DataTable: DataTableStub,
         BaseDialog: defineComponent({ props: { show: Boolean }, template: '<div v-if="show"><slot /><slot name="footer" /></div>' }),

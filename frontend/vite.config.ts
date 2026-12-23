@@ -2,63 +2,29 @@ import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
 import { resolve } from 'path'
-import { readdirSync, readFileSync, unlinkSync } from 'node:fs'
-import postcss from 'postcss'
+import { readFileSync } from 'node:fs'
 
 import { browserModulePath, resolveConsoleOrigin, validateAccountOrigin } from './src/utils/accountOrigin'
 
 import { injectBranding } from './build/firstPaintBranding'
 
-/** Bundle the shared brand rules with the console's Latin faces. CJK text uses
- * the device's fonts instead of loading character shards for every label. */
-function consoleBrand(): Plugin {
+/** 字体、颜色和形状先于应用样式到达，首屏不会先闪一次系统字体。
+ * 中文字体按字分片，浏览器只下载用到的部分。 */
+function brandStylesheet(): Plugin {
   const entry = '/ritel-brand.css'
   return {
-    name: 'ritel-console-brand',
+    name: 'ritel-brand',
     resolveId(id) {
       if (id.split('?', 1)[0] === entry) return id
     },
     load(id) {
       if (id.split('?', 1)[0] !== entry) return
-      const readBrand = (name: string) => {
-        const file = resolve(__dirname, 'public/brand', name)
+      return ['fonts.css', 'shapes.css', 'tokens.css'].map((name) => {
+        const file = resolve(__dirname, 'src/brand', name)
         this.addWatchFile(file)
-        return postcss.parse(readFileSync(file, 'utf8'), { from: file })
-      }
-      const brand = readBrand('brand.css')
-      brand.walkAtRules('import', rule => { rule.remove() })
-      const fonts = readBrand('fonts.css')
-      fonts.walkAtRules('font-face', face => {
-        face.walkDecls('src', src => {
-          if (/\/fonts\/(?:cinzel|cormorantgaramond|ibmplexsans|ibmplexmono)\//.test(src.value)) {
-            src.value = src.value.replace('./fonts/', '/brand/fonts/')
-          } else {
-            face.remove()
-          }
-        })
-      })
-      return fonts.append(readBrand('typography.css'), brand).toString()
+        return readFileSync(file, 'utf8')
+      }).join('\n')
     },
-  }
-}
-
-/** Original TTFs remain recovery inputs in source, outside the shipped runtime. */
-function shipWoff2Only(): Plugin {
-  let output = ''
-  return {
-    name: 'ritel-woff2-runtime',
-    apply: 'build',
-    configResolved(config) { output = resolve(config.root, config.build.outDir, 'brand') },
-    writeBundle() {
-      function visit(directory: string) {
-        for (const entry of readdirSync(directory, { withFileTypes: true })) {
-          const file = resolve(directory, entry.name)
-          if (entry.isDirectory()) visit(file)
-          else if (entry.isFile() && /\.ttf$/i.test(entry.name)) unlinkSync(file)
-        }
-      }
-      visit(output)
-    }
   }
 }
 
@@ -136,9 +102,8 @@ export default defineConfig(({ mode }) => {
           if (id === '\0vite/preload-helper.js') return resolve(__dirname, 'src/utils/preload.ts')
         },
       },
-      consoleBrand(),
-      shipWoff2Only(),
-      checker({
+      brandStylesheet(),
+      env.VITE_DISABLE_CHECKER !== '1' && checker({
         vueTsc: true,
         // build and verify:release run vue-tsc before bundling; keep live dev checks.
         enableBuild: false
@@ -224,6 +189,7 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       port: devPort,
+      hmr: process.env.VITE_DISABLE_CHECKER === '1' ? { overlay: false } : undefined,
       proxy: {
         ...(accountOrigin ? { '/auth': { target: backendUrl, changeOrigin: true } } : {}),
         '/api': {
@@ -234,7 +200,7 @@ export default defineConfig(({ mode }) => {
           target: backendUrl,
           changeOrigin: true
         },
-        '/setup': {
+        '/setup/': {
           target: backendUrl,
           changeOrigin: true
         }

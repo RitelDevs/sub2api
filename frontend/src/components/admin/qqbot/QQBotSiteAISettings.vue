@@ -3,16 +3,16 @@
     <label class="block space-y-1">{{ t('qqbot.simple.aiSource') }}
       <select :value="model.ai_connection || 'external'" class="input" data-testid="ai-source" @change="changeSource"><option value="site">{{ t('qqbot.simple.siteAI') }}</option><option value="external">{{ t('qqbot.simple.externalAI') }}</option></select>
     </label>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     <template v-if="model.ai_connection === 'site'">
-      <p class="rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">{{ t('qqbot.simple.managedHelp') }}</p>
-      <button v-if="!options" type="button" class="btn btn-secondary" :disabled="loading" @click="load">{{ t('common.refresh') }}</button>
+      <p class="rounded-[20px] card-tone-primary p-3 text-sm">{{ t('qqbot.simple.managedHelp') }}</p>
+      <button v-if="!options" type="button" class="btn btn-secondary" :disabled="loading" @click="load">{{ t('common.retry') }}</button>
       <label class="block space-y-1">{{ t('qqbot.simple.siteGroup') }}<select :value="model.site_group_id" required class="input" data-testid="site-group" @change="changeGroup"><option :value="0" disabled>{{ t('qqbot.simple.chooseGroup') }}</option><option v-for="group in options?.groups || []" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
-      <p v-if="options && !options.groups.length" class="text-sm text-amber-700">{{ t('qqbot.simple.noSiteGroups') }}</p>
+      <p v-if="options && !options.groups.length" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.simple.noSiteGroups') }}</p>
       <label v-if="model.site_api_key_id" class="flex items-start gap-2 text-sm"><input v-model="regenerate" type="checkbox" class="mt-1" />{{ t('qqbot.simple.regenerateKey') }}</label>
       <label class="block space-y-1">{{ t('qqbot.simple.keyQuota') }}<input v-model.number="quota" type="number" class="input" min="0" max="1000000" step="0.01" required :disabled="existingKey && !regenerate" data-testid="site-quota" /></label>
-      <p class="text-xs text-gray-500">{{ t('qqbot.simple.quotaHelp') }}</p>
-      <p v-if="existingKey" class="text-sm text-gray-500">{{ t('qqbot.simple.keyUsage', { used: options?.current_used ?? 0, quota: options?.current_quota ?? 0, id: model.site_api_key_id }) }} <RouterLink class="text-primary-600 underline" to="/keys">{{ t('qqbot.simple.manageKey') }}</RouterLink></p>
+      <p class="text-xs text-ink-muted">{{ t('qqbot.simple.quotaHelp') }}</p>
+      <p v-if="existingKey" class="text-sm text-ink-muted">{{ t('qqbot.simple.keyUsage', { used: options?.current_used ?? 0, quota: options?.current_quota ?? 0, id: model.site_api_key_id }) }} <RouterLink class="text-[var(--ritel-primary)] underline" to="/keys">{{ t('qqbot.simple.manageKey') }}</RouterLink></p>
     </template>
     <div v-else class="grid gap-4 md:grid-cols-2">
       <label class="space-y-1">Base URL<input v-model.trim="model.base_url" class="input" placeholder="https://api.example.com/v1" /></label>
@@ -22,11 +22,11 @@
       <label :for="modelId" class="block">{{ t('qqbot.chatModel') }}</label>
       <Select v-if="model.ai_connection === 'site'" :id="modelId" :model-value="model.chat_model" :options="models" :aria-label="t('qqbot.chatModel')" :placeholder="t('qqbot.simple.chooseModel')" :search-placeholder="t('qqbot.simple.searchModel')" :creatable-prefix="t('qqbot.simple.useModel')" :error="!!modelError" :loading="loading" searchable creatable clearable data-testid="setup-chat-model" @update:model-value="selectModel" />
       <input v-else :id="modelId" v-model.trim="model.chat_model" class="input" maxlength="200" :required="!model.chat_disabled" data-testid="setup-chat-model" />
-      <p v-if="modelError" role="alert" class="text-sm text-red-600">{{ modelError }}</p>
+      <p v-if="modelError" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ modelError }}</p>
     </div>
-    <p v-if="model.ai_connection === 'site'" class="text-xs text-gray-500">{{ t('qqbot.simple.candidates') }}</p>
+    <p v-if="model.ai_connection === 'site'" class="text-xs text-ink-muted">{{ t('qqbot.simple.candidates') }}</p>
     <details>
-      <summary class="cursor-pointer text-sm">{{ t('qqbot.workspace.advanced') }}</summary>
+      <summary class="min-h-11 py-2.5 text-sm">{{ t('qqbot.workspace.advanced') }}</summary>
       <label class="mt-3 block">{{ t('qqbot.protocol') }}<select v-model="model.chat_protocol" class="input" data-testid="chat-protocol"><option v-if="!protocols.includes(model.chat_protocol)" :value="model.chat_protocol" disabled>{{ model.chat_protocol }} — {{ t('qqbot.simple.unsupportedProtocol') }}</option><option v-for="protocol in protocols" :key="protocol" :value="protocol">{{ protocol === 'responses' ? 'Responses' : 'Chat Completions' }}</option></select></label>
     </details>
   </div>

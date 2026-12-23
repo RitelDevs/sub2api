@@ -1,10 +1,9 @@
+import { clickButton, mountChannelView, type View } from './channelViewTestUtils'
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
 vi.mock('@/components/common/NewFeatureBadge.vue', () => ({ default: { props: ['noticeId'], template: '<span :data-notice-id="noticeId" />' } }))
-import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel, CreateChannelRequest, UpdateChannelRequest } from '@/api/admin/channels'
-import ChannelsView from '@/views/admin/ChannelsView.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 
 const { list, create, update, getGroups, showError } = vi.hoisted(() => ({
@@ -28,34 +27,7 @@ vi.mock('vue-i18n', async () => ({
 }))
 
 function mountView() {
-  return mount(ChannelsView, {
-    global: {
-      stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
-        TablePageLayout: defineComponent({
-          template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
-        }),
-        BaseDialog: defineComponent({
-          props: ['show'], template: '<section v-if="show"><slot /><slot name="footer" /></section>'
-        }),
-        DataTable: defineComponent({
-          props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
-        }),
-        Pagination: true, ConfirmDialog: true, EmptyState: true,
-        Select: true, Icon: true, PlatformIcon: true
-      }
-    }
-  })
-}
-
-type View = ReturnType<typeof mountView>
-
-async function clickButton(wrapper: View, text: string) {
-  const button = wrapper.findAll('button').find(button => button.text() === text)
-  expect(button).toBeDefined()
-  await button!.trigger('click')
-  await flushPromises()
+  return mountChannelView({ PricingEntryCard: false })
 }
 
 function multiplierInput(wrapper: View) {

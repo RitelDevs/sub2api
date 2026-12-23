@@ -15,7 +15,6 @@ import securityRecords from './securityRecords'
 import supportTickets from './supportTickets'
 import teams from './teams'
 import videoTasks from './videoTasks'
-import subsiteAdmin from './subsiteAdmin'
 import loadBalancer from './loadBalancer'
 import connectHub from './connectHub'
 import billing from './billing'
@@ -72,7 +71,6 @@ export default {
   securityRecords,
   teams,
   videoTasks,
-  subsiteAdmin,
   loadBalancer,
   connectHub,
   billing,
@@ -212,14 +210,14 @@ export default {
   adminAccessKeys,
   apps: {
     ...personal.apps,
-    adminDescription: 'Manage OAuth apps and user grants, and review requests and costs for each app.',
+    grantCount: 'Authorized users', emptyGrants: 'No authorized apps yet',
     accountChanged: 'Your account changed. Reopen the app.',
     group_unavailable: 'Group unavailable. Check your access or subscription.',
     model_unavailable: 'Default model unavailable. Contact your administrator.',
     app_disabled: 'This app is disabled.',
     invalid_scope: 'Requested permissions do not match the app configuration.',
     title: 'OAuth apps', authorize: 'Authorize', open: 'Open in a new window',
-    error: 'Check the app configuration or restart authorization.', cost: 'This creates or reuses a dedicated key. Model calls will be billed to:',
+    error: 'Check the app configuration or restart authorization.', cost: 'This app will use a dedicated key. Model calls will be billed to your account.',
     wallet: 'Wallet', subscription: 'Subscription', quota: 'Spending cap (USD)', unlimited: 'Unlimited', revoke: 'Revoke access',
     create: 'Create app', rotate: 'Rotate secret', once: 'This client secret is shown only once. Store it on the app server.', empty: 'No entries yet',
     confirm: 'Confirm this action?', change: 'Changing settings requires users to authorize again.', calls: 'Requests', spend: 'Spend (USD)', last: 'Last used', user: 'User',

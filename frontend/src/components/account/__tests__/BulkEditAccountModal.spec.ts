@@ -101,6 +101,7 @@ describe('BulkEditAccountModal', () => {
     const toggle = wrapper.get<HTMLButtonElement>('#bulk-edit-openai-passthrough-toggle')
     expect(toggle.element.disabled).toBe(true)
     expect(toggle.attributes('role')).toBe('switch')
+    expect(toggle.attributes('aria-labelledby')).toBe('bulk-edit-openai-passthrough-label')
     expect(toggle.attributes('aria-checked')).toBe('false')
     await toggle.trigger('click')
     expect(toggle.attributes('aria-checked')).toBe('false')
@@ -132,6 +133,84 @@ describe('BulkEditAccountModal', () => {
     expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], { extra: { cost_multiplier: 0 } })
     wrapper.unmount()
   })
+  it('corrects the displayed scheduling inputs even when the normalized values match their defaults', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('#bulk-edit-concurrency-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-load-factor-enabled').setValue(true)
+    const concurrency = wrapper.get<HTMLInputElement>('#bulk-edit-concurrency')
+    const factor = wrapper.get<HTMLInputElement>('#bulk-edit-load-factor')
+    await concurrency.setValue(0)
+    await factor.setValue(-1)
+    expect(concurrency.element.value).toBe('1')
+    expect(factor.element.value).toBe('')
+    expect(wrapper.get<HTMLFormElement>('#bulk-edit-account-form').element.checkValidity()).toBe(true)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], { concurrency: 1, load_factor: 0 })
+    wrapper.unmount()
+  })
+
+  it('applies only checked numbers and forgets the group rate when reopening for other accounts', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('#bulk-edit-group-rate-multiplier-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-group-rate-multiplier').setValue('0')
+    await wrapper.get('#bulk-edit-cost-multiplier-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-cost-multiplier').setValue('0.125')
+    await wrapper.get('#bulk-edit-load-factor-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-load-factor').setValue(25)
+    await wrapper.get('#bulk-edit-load-factor').setValue('')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      group_rate_multiplier: 0, load_factor: 0, extra: { cost_multiplier: 0.125 }
+    })
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true, accountIds: [3, 4] })
+    expect(wrapper.get<HTMLInputElement>('#bulk-edit-group-rate-multiplier-enabled').element.checked).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('#bulk-edit-group-rate-multiplier').element.value).toBe('1')
+    await wrapper.get('#bulk-edit-priority-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-priority').setValue(4)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([3, 4], { priority: 4 })
+    wrapper.unmount()
+  })
+
+  it('keeps an unfinished invalid HTTP code from passing native form validation', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('#bulk-edit-custom-error-codes-enabled').setValue(true)
+    const code = wrapper.get<HTMLInputElement>('#bulk-edit-custom-error-code-input')
+    const form = wrapper.get<HTMLFormElement>('#bulk-edit-account-form').element
+    for (const value of [99, 600]) {
+      await code.setValue(value)
+      expect(form.checkValidity()).toBe(false)
+    }
+    for (const value of [100, 599]) {
+      await code.setValue(value)
+      expect(form.checkValidity()).toBe(true)
+    }
+    wrapper.unmount()
+  })
+
+  it('blocks an empty header replacement but allows an explicit clear on a mixed Grok batch', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['grok'], selectedTypes: ['oauth', 'apikey'] })
+    await wrapper.get('#bulk-edit-header-override-enabled').setValue(true)
+    const toggle = wrapper.get('[aria-label="admin.accounts.headerOverride.title"]')
+    await toggle.trigger('click')
+    expect(wrapper.find('[data-testid="header-override-variables"]').exists()).toBe(false)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('admin.accounts.headerOverride.bulkEmptyRows')
+    expect(adminAPI.accounts.bulkUpdate).not.toHaveBeenCalled()
+    await toggle.trigger('click')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: { header_override_enabled: false, header_overrides: {} }
+    })
+    wrapper.unmount()
+  })
+
   it('blocks an invalid cost without issuing a batch request', async () => {
     const wrapper = mountModal()
     await wrapper.get('#bulk-edit-cost-multiplier-enabled').setValue(true)
@@ -1588,12 +1667,16 @@ describe('BulkEditAccountModal', () => {
       selectedPlatforms: ['openai'],
       selectedTypes: ['apikey']
     })
+    const toggle = enabledWrapper.get<HTMLButtonElement>(
+      '[data-testid="bulk-edit-openai-ignore-default-service-tier-downgrade-toggle"]'
+    )
+    expect(toggle.element.disabled).toBe(true)
+    expect(toggle.attributes('aria-labelledby')).toBe('bulk-edit-openai-ignore-default-service-tier-downgrade-label')
     await enabledWrapper
       .get('#bulk-edit-openai-ignore-default-service-tier-downgrade-enabled')
       .setValue(true)
-    await enabledWrapper
-      .get('[data-testid="bulk-edit-openai-ignore-default-service-tier-downgrade-toggle"]')
-      .trigger('click')
+    expect(toggle.element.disabled).toBe(false)
+    await toggle.trigger('click')
     await enabledWrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
 

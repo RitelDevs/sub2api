@@ -267,12 +267,14 @@ describe('Borrowing account test results', () => {
       'data: {"type":"error","code":"target_quality_failed","error":"internal detail"}\n',
       'data: {"type":"test_complete","success":true}\n'
     ])
+    expect(w.emitted('tested')).toHaveLength(1)
     expect(w.text()).toContain('admin.astraGateway.testReasons.answerFailed')
     expect(w.text()).not.toContain('admin.accounts.testCompleted')
     w.unmount()
   })
   it('accepts only the explicit successful terminal result, including final data without a newline', async () => {
     const w = await run(['data: {"type":"test_start","model":"gpt-6-astra"}\n', 'data: {"type":"test_complete","success":true}'])
+    expect(w.emitted('tested')).toHaveLength(1)
     expect(w.text()).toContain('admin.accounts.testCompleted')
     expect(w.text()).not.toContain('admin.accounts.connectedToApi')
     w.unmount()

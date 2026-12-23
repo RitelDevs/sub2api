@@ -20,7 +20,7 @@ vi.mock('vue-i18n', async () => {
   return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
 })
 
-const AppLayoutStub = { template: '<div><slot /></div>' }
+const AppLayoutStub = { props: ['title'], template: '<div><h1>{{ title }}</h1><slot name="actions" /><slot /></div>' }
 const SecurityAuditNavStub = { props: ['active'], template: '<nav data-testid="security-nav" />' }
 
 const stats: SafetyPromptStats = { persistent: true, count: 1, limit: 500 }
@@ -69,14 +69,18 @@ describe('SafetyPromptAuditView', () => {
     mocks.listEvents.mockImplementation(async () => ({ events: events.map(item => ({ ...item })), stats }))
   })
 
-  it('renders the native module switch, retention, and audit events', async () => {
+  it('renders one title, accessible switches, retention, and audit events', async () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="security-nav"]').exists()).toBe(true)
-    expect((wrapper.get('[data-testid="safety-prompt-enabled"]').element as HTMLInputElement).checked).toBe(true)
-    expect((wrapper.get('[data-testid="safety-prompt-signal"]').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.find('[data-testid="security-nav"]').exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('admin.safetyPromptAudit.title')
+    expect(wrapper.get('[data-testid="safety-prompt-enabled"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid="safety-prompt-signal"]').attributes('aria-checked')).toBe('true')
     expect((wrapper.get('[data-testid="safety-prompt-retention"]').element as HTMLInputElement).value).toBe('7')
+    expect(wrapper.get('[data-testid="safety-view-records"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).not.toContain('sp-events-1')
+    await wrapper.get('[data-test="toggle-details"]').trigger('click')
     expect(wrapper.get('[data-testid="safety-prompt-table"]').text()).toContain('sp-events-1')
     expect(wrapper.get('[data-testid="safety-prompt-table"]').text()).toContain('gpt-5.1')
     expect(wrapper.get('[data-testid="safety-prompt-table"]').text()).toContain('hello, "world"')
@@ -87,14 +91,25 @@ describe('SafetyPromptAuditView', () => {
   it('saves the module switch and retention values', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-testid="safety-prompt-enabled"]').setValue(false)
+    await wrapper.get('[data-testid="safety-prompt-enabled"]').trigger('click')
     await wrapper.get('[data-testid="safety-prompt-retention"]').setValue('14')
-    await findButton(wrapper, 'admin.safetyPromptAudit.save').trigger('click')
+    await wrapper.get('#safety-policy').trigger('submit')
     await flushPromises()
 
     expect(mocks.updateConfig).toHaveBeenCalledWith({ enabled: false, signal_enabled: true, retention_days: 14 })
     expect(wrapper.text()).toContain('admin.safetyPromptAudit.saved')
     expect(wrapper.text()).toContain('admin.safetyPromptAudit.disabledNotice')
+    wrapper.unmount()
+  })
+
+  it.each(['', '0', '1.5', '91'])('rejects invalid retention %s before writing', async value => {
+    mocks.updateConfig.mockClear()
+    const wrapper = mountView(); await flushPromises()
+    await wrapper.get('[data-testid="safety-view-policy"]').trigger('click')
+    await wrapper.get('input[type="number"]').setValue(value)
+    expect(findButton(wrapper, 'admin.safetyPromptAudit.save').attributes('disabled')).toBeDefined()
+    await wrapper.get('#safety-policy').trigger('submit')
+    expect(mocks.updateConfig).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

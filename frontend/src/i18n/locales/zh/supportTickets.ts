@@ -30,7 +30,6 @@ export default {
     },
     noCategory: '未分类',
     empty: '还没有工单',
-    emptyHint: '有问题可以点「提交工单」，管理员回复后这里会出现红点。',
     adminEmpty: '没有符合条件的工单',
     unread: '有新回复',
     newFromUser: '用户有新消息',
@@ -38,7 +37,6 @@ export default {
     detail: {
       back: '返回列表',
       number: '工单 #{id}',
-      createdAt: '提交于 {time}',
       you: '我',
       staff: '客服',
       user: '用户',
@@ -54,8 +52,6 @@ export default {
       reopened: '工单已重新打开',
       closedByYou: '你已关闭这张工单。',
       closedBySupport: '客服已关闭这张工单。',
-      closedHintUser: '还有问题的话可以重新打开，或者提交新的工单。',
-      autoRefresh: '页面每 30 秒自动刷新',
     },
     admin: {
       replyStatus: '回复后状态',
@@ -76,10 +72,7 @@ export default {
       closedByAdmin: '管理员已关闭这张工单。',
       lastFromUser: '用户最后回复',
       lastFromAdmin: '已回复',
-      userInfo: '提问用户',
       userId: '用户 ID',
-      email: '邮箱',
-      username: '用户名',
       balance: '余额',
       accountStatus: '账号状态',
       accountStatuses: {

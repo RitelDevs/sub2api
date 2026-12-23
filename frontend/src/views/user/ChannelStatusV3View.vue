@@ -1,8 +1,8 @@
 <template>
   <AppLayout>
-    <div class="open-page w-full min-w-0 pb-10">
-      <p v-if="error" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-200" role="alert">
-        {{ error }}
+    <div class="open-page">
+      <p v-if="error" class="flex flex-wrap items-center justify-between gap-3 rounded-3xl card-tone-orange px-6 py-3 text-[var(--ritel-gold-deep)]" role="alert">
+        {{ error }}<button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="load(end)">{{ t('common.retry') }}</button>
       </p>
       <StatusPage
         :status="status"

@@ -7,7 +7,7 @@ import PriceCatalogView from '../PriceCatalogView.vue'
 const api = vi.hoisted(() => ({ get: vi.fn(), apply: vi.fn() }))
 vi.mock('@/api/admin/priceCatalog', () => ({ priceCatalogAPI: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot name="actions" /><slot /></div>' } }))
 
 describe('PriceCatalogView', () => {
   it('can save one disputed reference price and a sole primary quote while leaving other rows untouched', async () => {
@@ -50,7 +50,7 @@ describe('PriceCatalogView', () => {
     const wrapper = mount(PriceCatalogView, {
       global: {
         plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { priceCatalog: en } } })],
-        stubs: { AppLayout: { template: '<div><slot /></div>' }, NewFeatureBadge: true, BaseDialog: true },
+        stubs: { AppLayout: { template: '<div><slot name="actions" /><slot /></div>' }, NewFeatureBadge: true, BaseDialog: true },
       },
     })
     await flushPromises()

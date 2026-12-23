@@ -1,10 +1,11 @@
+import { mountChannelView, enablePlatform, clickButton, type View } from './channelViewTestUtils'
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
 vi.mock('@/components/common/NewFeatureBadge.vue', () => ({
   default: { props: ['noticeId'], template: '<span :data-notice-id="noticeId" />' }
 }))
 import { Blob as NodeBlob } from 'node:buffer'
 import { defineComponent } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   resetPlatformCatalog
@@ -16,7 +17,6 @@ import type { Channel, ChannelModelPricing } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
 import { createDefaultTimePricingForm } from '@/components/admin/channel/types'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import ChannelsView from '@/views/admin/ChannelsView.vue'
 
 const { listChannels, getChannelById, getGroups, syncPricingModels, createChannel, updateChannel, showSuccess, showError } = vi.hoisted(() => ({
   listChannels: vi.fn(),
@@ -44,78 +44,33 @@ vi.mock('vue-i18n', async () => ({
 }))
 
 function mountView() {
-  return mount(ChannelsView, {
-    global: {
-      stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
-        TablePageLayout: defineComponent({
-          template: '<section><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
-        }),
-        BaseDialog: defineComponent({
-          props: ['show'],
-          template: '<section v-if="show"><slot /><slot name="footer" /></section>'
-        }),
-        PricingEntryCard: defineComponent({
-          name: 'PricingEntryPreview',
-          props: ['entry', 'platform'],
-          emits: ['update'],
-          template: '<div class="pricing-entry" :data-platform="platform">{{ entry.models.join(", ") }}</div>'
-        }),
-        DataTable: defineComponent({
-          props: {
-            data: { type: Array, default: () => [] },
-            selectedKeys: { type: Array, default: () => [] },
-            selectable: Boolean,
-          },
-          emits: ['update:selectedKeys'],
-          template: `<div><div v-for="row in data" :key="row.id">
-            <input v-if="selectable" type="checkbox" :data-row-select="row.id" :checked="(selectedKeys || []).includes(row.id)"
-              @change="$emit('update:selectedKeys', $event.target.checked ? [...(selectedKeys || []), row.id] : (selectedKeys || []).filter(key => key !== row.id))" />
-            <slot name="cell-actions" :row="row" />
-          </div></div>`
-        }),
-        BulkEditChannelDialog: defineComponent({
-          name: 'BulkPricingEditorPreview',
-          props: ['show', 'channels', 'initialPricing', 'initialPricingById'],
-          emits: ['close', 'updated'],
-          template: `<div v-if="show" data-testid="bulk-editor">
-            <span v-for="channel in channels" :key="channel.id" :data-bulk-channel="channel.id">{{ channel.name }}</span>
-            <button data-testid="close-bulk-editor" @click="$emit('close')">close</button>
-          </div>`
-        }),
-        Pagination: true,
-        ConfirmDialog: defineComponent({
-          props: ['show'], emits: ['confirm', 'cancel'],
-          template: `<div v-if="show" data-testid="import-confirm"><button @click="$emit('confirm')">confirm</button><button @click="$emit('cancel')">cancel</button></div>`
-        }),
-        EmptyState: true,
-        Select: defineComponent({
-          props: ['modelValue', 'options', 'placeholder'],
-          emits: ['update:modelValue', 'change'],
-          template: `<select :value="modelValue" :aria-label="placeholder"
-            @change="$emit('update:modelValue', $event.target.value); $emit('change')">
-            <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>`
-        }),
-        Icon: true,
-        PlatformIcon: true,
-        Toggle: true
-      }
-    }
+  return mountChannelView({
+    PricingEntryCard: defineComponent({
+      name: 'PricingEntryPreview',
+      props: ['entry', 'platform'],
+      emits: ['update'],
+      template: '<div class="pricing-entry" :data-platform="platform">{{ entry.models.join(", ") }}</div>'
+    }),
+    BulkEditChannelDialog: defineComponent({
+      name: 'BulkPricingEditorPreview',
+      props: ['show', 'channels', 'initialPricing', 'initialPricingById'],
+      emits: ['close', 'updated'],
+      template: `<div v-if="show" data-testid="bulk-editor">
+        <span v-for="channel in channels" :key="channel.id" :data-bulk-channel="channel.id">{{ channel.name }}</span>
+        <button data-testid="close-bulk-editor" @click="$emit('close')">close</button>
+      </div>`
+    }),
+    ConfirmDialog: defineComponent({
+      props: ['show'], emits: ['confirm', 'cancel'],
+      template: `<div v-if="show" data-testid="import-confirm"><button @click="$emit('confirm')">confirm</button><button @click="$emit('cancel')">cancel</button></div>`
+    }),
+    Toggle: true,
   })
 }
 
-async function openDialog(wrapper: ReturnType<typeof mountView>) {
+async function openDialog(wrapper: View) {
   await flushPromises()
-  await wrapper.findAll('button').find(button => button.text() === 'admin.channels.createChannel')!.trigger('click')
-  await flushPromises()
-}
-
-async function enablePlatform(wrapper: ReturnType<typeof mountView>, platform: string) {
-  const label = wrapper.findAll('label').find(label => label.text() === `admin.groups.platforms.${platform}`)
-  expect(label).toBeDefined()
-  await label!.get('input[type="checkbox"]').setValue(true)
-  await wrapper.findAll('button.channel-tab').find(button => button.text() === `admin.groups.platforms.${platform}`)!.trigger('click')
+  await clickButton(wrapper, 'admin.channels.createChannel')
 }
 
 const json = serializeChannelPricing('openai', [{
@@ -161,25 +116,25 @@ function sourceChannel(): Channel {
   }
 }
 
-async function selectFile(wrapper: ReturnType<typeof mountView>, content: string | Promise<string>) {
+async function selectFile(wrapper: View, content: string | Promise<string>) {
   const input = wrapper.findAll('#channel-form input[type="file"]').find(input => input.isVisible())!
   Object.defineProperty(input.element, 'files', { configurable: true, value: [{ size: 100, text: () => Promise.resolve(content) }] })
   await input.trigger('change')
   await flushPromises()
 }
 
-async function selectListFile(wrapper: ReturnType<typeof mountView>, content: string | Promise<string>, intoSelection = false) {
+async function selectListFile(wrapper: View, content: string | Promise<string>, intoSelection = false) {
   const input = wrapper.get(`[data-testid="${intoSelection ? 'selected-pricing-import' : 'list-pricing-import'}"]`)
   Object.defineProperty(input.element, 'files', { configurable: true, value: [{ size: 100, text: () => Promise.resolve(content) }] })
   await input.trigger('change')
   await flushPromises()
 }
 
-function nameInput(wrapper: ReturnType<typeof mountView>) {
+function nameInput(wrapper: View) {
   return wrapper.get<HTMLInputElement>('input[placeholder="admin.channels.form.namePlaceholder"]')
 }
 
-async function cancelDialog(wrapper: ReturnType<typeof mountView>) {
+async function cancelDialog(wrapper: View) {
   await wrapper.findAll('button').find(button => button.text() === 'common.cancel')!.trigger('click')
 }
 
@@ -227,7 +182,7 @@ describe('ChannelsView pricing import', () => {
     wrapper.unmount()
   })
 
-  it('offers pricing import, copy and export directly on the list with a shared new notice', async () => {
+  it('offers pricing import, copy and export directly on the list with one new notice', async () => {
     listChannels.mockResolvedValue({ items: [sourceChannel()], total: 1 })
     const wrapper = mountView()
     await flushPromises()
@@ -236,7 +191,7 @@ describe('ChannelsView pricing import', () => {
     expect(wrapper.get('[data-testid="copy-channel-pricing"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="export-channel-pricing"]').isVisible()).toBe(true)
     expect(wrapper.find('#channel-form').exists()).toBe(false)
-    expect(wrapper.findAll(`[data-notice-id="${NEW_FEATURE_NOTICES.channelPricingListActions}"]`)).toHaveLength(2)
+    expect(wrapper.findAll(`[data-notice-id="${NEW_FEATURE_NOTICES.channelPricingListActions}"]`)).toHaveLength(1)
     wrapper.unmount()
   })
 
@@ -254,6 +209,9 @@ describe('ChannelsView pricing import', () => {
     await flushPromises()
 
     expect(nameInput(wrapper).element.value).toContain(channel.name)
+    expect(wrapper.findAll('.pricing-entry')).toHaveLength(0)
+    await wrapper.get('[data-testid="channel-tab-openai"]').trigger('click')
+    await wrapper.get('[data-testid="channel-tab-anthropic"]').trigger('click')
     expect(wrapper.findAll('.pricing-entry').map(entry => entry.text()).sort()).toEqual(['example-image', 'example-model'])
     for (const groupName of ['Source OpenAI', 'Source Anthropic']) {
       const label = wrapper.findAll('label').find(label => label.text().includes(groupName))!
@@ -321,6 +279,7 @@ describe('ChannelsView pricing import', () => {
     expect(wrapper.get('#channel-form').isVisible()).toBe(true)
     expect(nameInput(wrapper).element.value).not.toBe('')
     if (content === bundleJSON) expect(nameInput(wrapper).element.value).toBe('Imported channel')
+    for (const tab of wrapper.findAll('[role="radio"]').slice(1)) await tab.trigger('click')
     expect(wrapper.findAll('.pricing-entry').map(entry => entry.text()).sort()).toEqual([...models].sort())
     expect(wrapper.find('input[placeholder="admin.channels.form.mappingSource"]').exists()).toBe(false)
     expect(createChannel).not.toHaveBeenCalled()

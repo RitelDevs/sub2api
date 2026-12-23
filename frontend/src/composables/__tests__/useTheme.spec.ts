@@ -29,7 +29,7 @@ describe('theme preferences', () => {
     change?.()
     expect(theme.resolvedTheme.value).toBe('dark')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
-    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#1b1b19')
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#191415')
   })
 
   it('supports legacy media query listeners without addEventListener', async () => {

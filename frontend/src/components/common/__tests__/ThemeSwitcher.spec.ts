@@ -16,6 +16,32 @@ afterEach(() => { document.body.innerHTML = '' })
 const render = () => mount(ThemeSwitcher, { attachTo: document.body, global: { stubs: { Teleport: true } } })
 
 describe('theme switcher', () => {
+  it('keeps clicks inside the body portal and tabs relative to the trigger', async () => {
+    preference.value = 'dark'
+    const wrapper = mount({
+      components: { ThemeSwitcher },
+      template: '<div><ThemeSwitcher /><button class="after">After</button></div>'
+    }, { attachTo: document.body })
+    const trigger = wrapper.get('.theme-switcher-trigger')
+    for (const shiftKey of [true, false]) {
+      await trigger.trigger('click')
+      await flushPromises()
+      const menu = document.querySelector<HTMLElement>('.theme-switcher-menu')!
+      expect(menu.parentElement).toBe(document.body)
+      expect(document.activeElement).toBe(menu.querySelector('[aria-checked="true"]'))
+      menu.click()
+      await flushPromises()
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Tab', shiftKey, bubbles: true, cancelable: true
+      }))
+      await flushPromises()
+      expect(menu.isConnected).toBe(false)
+      expect(document.activeElement).toBe(shiftKey ? trigger.element : wrapper.get('.after').element)
+    }
+    expect(setTheme).not.toHaveBeenCalled()
+  })
+
   it('keeps an open menu inside a short viewport and repositions on resize', async () => {
     const oldWidth = window.innerWidth
     const oldHeight = window.innerHeight

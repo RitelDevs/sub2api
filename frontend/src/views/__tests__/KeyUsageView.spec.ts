@@ -173,6 +173,89 @@ describe('KeyUsageView daily detail', () => {
     vi.unstubAllGlobals()
   })
 
+  async function queryWithForm() {
+    const wrapper = mount(KeyUsageView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, LocaleSwitcher: true, Icon: true } },
+    })
+    await wrapper.get('input').setValue('sk-demo')
+    await wrapper.get('.key-form').trigger('submit')
+    await flushPromises()
+    await vi.dynamicImportSettled()
+    return wrapper
+  }
+
+  it('uses inclusive calendar presets and keeps unsubmitted custom dates out of daily queries', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 2, 10, 0, 15))
+    const wrapper = await queryWithForm()
+    const params = () => new URL(String(vi.mocked(fetch).mock.calls.at(-1)?.[0]), window.location.origin).searchParams
+    const ranges = wrapper.findAll('.key-history')[0].findAll('button[role="radio"]')
+    await ranges[1].trigger('click')
+    await flushPromises()
+    expect(params().get('start_date')).toBe('2026-03-04')
+    expect(params().get('end_date')).toBe('2026-03-10')
+    await ranges[2].trigger('click')
+    await flushPromises()
+    expect(params().get('start_date')).toBe('2026-02-09')
+    await ranges[3].trigger('click')
+    const [start, end] = wrapper.findAll('input[type="date"]')
+    await start.setValue('2026-03-02')
+    await end.setValue('2026-03-01')
+    await wrapper.get('.key-custom').trigger('submit')
+    expect(wrapper.get('[role="alert"]').text()).toContain('keyUsage.invalidRange')
+    expect(fetch).toHaveBeenCalledTimes(3)
+    await wrapper.findAll('.key-history')[1].findAll('button[role="radio"]')[0].trigger('click')
+    await flushPromises()
+    expect(params().get('days')).toBe('7')
+    expect(params().get('start_date')).toBe('2026-02-09')
+    await start.setValue('2026-03-01')
+    await wrapper.get('.key-custom').trigger('submit')
+    await flushPromises()
+    expect(params().get('start_date')).toBe('2026-03-01')
+    expect(params().get('end_date')).toBe('2026-03-01')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('remasks the submitted key, cancels a superseded read and never shows its results for a new key', async () => {
+    let finish!: (result: Response) => void
+    vi.mocked(fetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = await queryWithForm()
+    const field = wrapper.get('.key-field input')
+    const signal = vi.mocked(fetch).mock.calls[0][1]?.signal
+    await field.setValue('sk-other')
+    expect(signal?.aborted).toBe(true)
+    await wrapper.get('.key-field [aria-pressed]').trigger('click')
+    expect(field.attributes('type')).toBe('text')
+    await wrapper.get('.key-form').trigger('submit')
+    expect(field.attributes('type')).toBe('password')
+    await flushPromises()
+    await vi.dynamicImportSettled()
+    finish({ ok: true, json: async () => ({ mode: 'wallet', balance: 998 }) } as Response)
+    await flushPromises()
+    expect(wrapper.text()).toContain('$9.00')
+    expect(wrapper.text()).not.toContain('$998.00')
+    await wrapper.get('.key-field button').trigger('click')
+    expect(wrapper.find('.key-summary').exists()).toBe(false)
+    expect((field.element as HTMLInputElement).value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('honors reduced motion and isolates a failed history request with a working retry', async () => {
+    vi.mocked(window.matchMedia).mockImplementation(query => ({ matches: query.includes('reduced-motion'), addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList))
+    const wrapper = await queryWithForm()
+    expect(wrapper.get('[role="meter"] + p').text()).toContain('10%')
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('offline'))
+    await wrapper.findAll('.key-history')[1].findAll('[role="radio"]')[2].trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.key-summary').text()).toContain('$9.00')
+    await wrapper.get('.key-history [role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0])).toContain('days=90')
+    expect(wrapper.text()).toContain('2026-05-19')
+    wrapper.unmount()
+  })
+
   it.each([
     { phase: 'before the first frame', elapsed: 0 },
     { phase: 'during the start delay', elapsed: 16 },

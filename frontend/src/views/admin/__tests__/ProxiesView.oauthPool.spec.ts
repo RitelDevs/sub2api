@@ -11,7 +11,8 @@ vi.mock('vue-i18n', async () => ({ ...await vi.importActual<typeof import('vue-i
 let wrapper: VueWrapper
 const proxies = Array.from({ length: 212 }, (_, i) => ({ id: i + 1, name: `CSV-US-${i}`, initial_static_eligible: true, protocol: 'http', status: 'active', fallback_mode: 'none' }))
 const mountView = () => shallowMount(ProxiesView, { global: { plugins: [createPinia()], stubs: {
- AppLayout: { template: '<div><slot /></div>' },
+ SegmentedControl: false,
+ RefreshButton: false, AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
  TablePageLayout: { template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
  DataTable: { props: ['data'], template: '<div data-testid="proxy-rows">{{ data.map(p => p.id).join(",") }}</div>' }
 } } })
@@ -252,4 +253,25 @@ describe('OAuth pool in IP management', () => {
   expect(savePool).not.toHaveBeenCalled()
   expect(showError).toHaveBeenCalledWith('autoConfig.oauthPool.emptyEnabled')
  })
+})
+
+it('appends members from one complete scan and discards the snapshot on refresh', async () => {
+  route.hash = '#oauth'
+  getConfig.mockResolvedValue({ static_proxy_ids: proxies.slice(0, 105).map(proxy => proxy.id), revision: 'first' })
+  wrapper = mountView()
+  await flushPromises()
+  const rows = () => wrapper.get('[data-testid="proxy-rows"]').text().split(',').map(Number)
+  expect(rows()).toEqual(proxies.slice(0, 50).map(proxy => proxy.id))
+  for (let page = 0; page < 2; page++) {
+    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
+    await flushPromises()
+  }
+  expect(rows()).toEqual(proxies.slice(0, 105).map(proxy => proxy.id))
+  expect(list).toHaveBeenCalledTimes(3)
+  expect(getConfig).toHaveBeenCalledTimes(1)
+  getConfig.mockResolvedValue({ static_proxy_ids: [71], revision: 'second' })
+  await wrapper.get('button[aria-label="common.refresh"]').trigger('click')
+  await flushPromises()
+  expect(rows()).toEqual([71])
+  expect(list).toHaveBeenCalledTimes(6)
 })

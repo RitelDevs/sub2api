@@ -1,7 +1,13 @@
 export default {
+  payable: '應付金額',
+  fulfilling: '已收到付款，正在完成訂單。請勿重複付款。',
+  checkAgain: '自動查詢已暫停。請重新整理訂單狀態，無需再次付款。',
+  checkoutError: '無法載入付款方式和方案。',
+  invalidPaymentLink: '付款連結缺少有效訂單，請從訂單列表查看。',
+  orderUnavailable: '暫時無法查詢此訂單。',
   catfk: {
     title: '卡網儲值',
-    hint: '選擇儲值面額，使用支付寶付款。卡密將自動兌換至當前帳戶。',
+    recover: '查詢已有訂單',
     stock: '庫存 {count} 張', soldOut: '庫存不足', quantity: '數量', pay: '支付寶支付',
     stockStatus: { low: '庫存少量', normal: '庫存一般', high: '庫存充足', unavailable: '庫存不足' },
     coupon: '優惠券碼（選填）', apply: '使用', remove: '移除', checking: '驗證中…',
@@ -15,7 +21,6 @@ export default {
     waiting: '等待支付，付款後將自動到帳。', paid: '已付款，正在兌換儲值卡…',
     open: '打開支付寶收銀台', scan: '請用支付寶掃碼付款',
     qrLoading: '正在獲取這筆訂單的付款碼…', qrUnavailable: '暫時無法顯示付款碼，無需重新下單。', qrRetry: '重試獲取付款碼',
-    qrError: '無法生成付款碼，請保留訂單號並聯繫管理員。',
     success: '已到帳 {amount}', retry: '查詢並兌換', stop: '停止查詢',
     paused: '自動查詢已暫停。如已付款，請重新查詢，無需再次支付。',
     checkError: '暫時無法確認到帳，請稍後重新查詢，不要重復付款。',

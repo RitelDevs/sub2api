@@ -1,5 +1,5 @@
 <template>
-      <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-testid="probe-penalty-settings">
+      <div class="rounded-[18px] p-4 bg-surface-2" data-testid="probe-penalty-settings">
         <div class="flex items-center gap-2">
           <label class="flex items-center gap-2 font-medium">
             <input v-model="enabled" type="checkbox" data-testid="probe-penalty-enabled" />

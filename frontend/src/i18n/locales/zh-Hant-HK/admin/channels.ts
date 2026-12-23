@@ -888,7 +888,6 @@ export default {
       daysRemaining: '剩餘 {days} 天',
       hoursMinutesRemaining: '剩餘 {hours} 小時 {minutes} 分鐘',
       minutesRemaining: '剩餘 {minutes} 分鐘',
-      remainingDays: '剩餘天數',
       noExpiration: '無過期時間',
       status: {
         active: '生效中',
@@ -912,9 +911,6 @@ export default {
       },
       selectUser: '選擇用戶',
       selectGroup: '選擇訂閱分組',
-      groupHint: '僅顯示訂閱計費類型的分組',
-      validityHint: '訂閱的有效天數',
-      adjustingFor: '為以下用戶調整訂閱',
       currentExpiration: '當前到期時間',
       adjustDaysPlaceholder: '正數延長，負數縮短',
       adjustHint: '輸入正數延長訂閱，負數縮短訂閱（縮短後剩餘天數需大於0）',
@@ -930,7 +926,6 @@ export default {
       quotaResetSuccess: '配額重置成功',
       failedToResetQuota: '重置配額失敗',
       noSubscriptionsYet: '暫無訂閱',
-      assignFirstSubscription: '分配一個訂閱以開始使用。',
       subscriptionAssigned: '訂閱分配成功',
       subscriptionAdjusted: '訂閱調整成功',
       subscriptionRevoked: '訂閱撤銷成功',
@@ -947,36 +942,6 @@ export default {
       validityDaysRequired: '請輸入有效的天數（至少1天）',
       revokeConfirm: "確定要撤銷 '{user}' 的訂閱嗎？可稍後在已撤銷列表中恢復。",
       restoreConfirm: "確定要恢復 '{user}' 的訂閱嗎？如果原訂閱已過期，恢復後將顯示為已過期。",
-      guide: {
-        title: '訂閱管理教程',
-        subtitle: '訂閱模式允許你按時間週期為用戶分配使用額度，支持日/周/月配額限制。按照以下步驟即可完成配置。',
-        showGuide: '使用指南',
-        step1: {
-          title: '建立訂閱分組',
-          line1: '前往「分組管理」頁面，點擊「建立分組」',
-          line2: '將計費類型設為「訂閱」，配置日/周/月額度限制',
-          line3: '儲存分組，確保狀態為「正常」',
-          link: '前往分組管理'
-        },
-        step2: {
-          title: '分配訂閱給用戶',
-          line1: '點擊本頁右上角「分配訂閱」按鈕',
-          line2: '在彈窗中搜索用戶電郵並選擇目標用戶',
-          line3: '選擇訂閱分組、設定有效期天數，點擊「分配」'
-        },
-        step3: {
-          title: '管理已有訂閱'
-        },
-        actions: {
-          adjust: '調整',
-          adjustDesc: '延長或縮短訂閱有效期',
-          resetQuota: '重置配額',
-          resetQuotaDesc: '將日/周/月用量歸零，重新開始計算',
-          revoke: '撤銷',
-          revokeDesc: '立即終止該用戶的訂閱，可在已撤銷列表中恢復'
-        },
-        tip: '提示：訂閱分組下拉列表中只會顯示計費類型為「訂閱」且狀態為「正常」的分組。如果沒有可選項，請先到分組管理中建立。'
-      }
     },
 
     // Accounts Management

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SmartOpsNav from '../SmartOpsNav.vue'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
+import { SMART_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { User } from '@/types'
 
@@ -75,6 +76,22 @@ describe('SmartOpsNav', () => {
     expect(wrapper.find('[aria-current="page"]').text()).toBe('admin.requestCapture.title')
   })
 
+  it('shares sidebar translation keys while retaining the local panel links and tab-only notices', async () => {
+    const settings = useAdminSettingsStore()
+    settings.smartOpsHiddenMenuItems = SMART_OPS_MENU_ITEMS.map(item => item.path)
+    settings.setRequestCaptureEnabledLocal(true)
+    const wrapper = await mountAt('/admin/account-quality')
+    for (const { path, label } of SMART_OPS_MENU_ITEMS) {
+      if (path === '/admin/channel-config') continue
+      expect(wrapper.get(`a[href="${path}"]`).text()).toBe(label)
+    }
+    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, '/admin/request-captures', ...adminTabs])
+    for (const path of ['/admin/load-balancer', '/admin/collaboration']) {
+      expect(wrapper.find(`a[href="${path}"] + [data-testid="new-feature-badge"]`).exists()).toBe(true)
+    }
+    wrapper.unmount()
+  })
+
   it('follows the feature switch without remounting', async () => {
     const wrapper = await mountAt('/admin/pelican-tests')
     expect(hrefs(wrapper)).not.toContain('/admin/request-captures')
@@ -102,10 +119,11 @@ describe('SmartOpsNav', () => {
     expect(hrefs(wrapper)).not.toContain('/admin/qqbot/overview')
   })
 
-  it('hides only the discount preview tab in simple mode', async () => {
+  it('hides discount preview and collaboration in simple mode', async () => {
     authFixture.store.isSimpleMode = true
     const wrapper = await mountAt('/admin/load-balancer')
     expect(hrefs(wrapper)).not.toContain('/admin/usage-discount')
+    expect(hrefs(wrapper)).not.toContain('/admin/collaboration')
     expect(hrefs(wrapper)).toContain('/admin/ai-ops')
     expect(hrefs(wrapper)).toContain('/admin/load-balancer')
     wrapper.unmount()

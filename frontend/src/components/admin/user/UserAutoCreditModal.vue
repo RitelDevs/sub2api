@@ -1,28 +1,28 @@
 <template>
   <BaseDialog :show="show" :title="t('autoCredit.title')" width="wide" @close="emit('close')">
-    <p v-if="!auth.isAdmin" class="text-sm text-red-600">{{ t('autoCredit.restricted') }}</p>
+    <p v-if="!auth.isAdmin" class="text-sm text-[var(--ritel-danger)]">{{ t('autoCredit.restricted') }}</p>
     <div v-else class="space-y-5">
       <div class="flex flex-wrap items-center gap-2">
         <p class="break-all font-medium">{{ user?.email }}</p>
         <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.vipAutoCredit" :user-id="auth.user?.id" />
       </div>
-      <div v-if="error && !confirming" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{{ error }}</div>
+      <div v-if="error && !confirming" role="alert" class="rounded-[18px] bg-[var(--ritel-rose-container)] p-3 text-sm text-[var(--ritel-danger)]">{{ error }}</div>
       <p v-if="loading">{{ t('autoCredit.loading') }}</p>
       <template v-if="state">
-        <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+        <div class="rounded-xl bg-[var(--ritel-orange-container)] p-4 text-[var(--ritel-orange-deep)]">
           <p class="text-lg font-semibold" data-testid="outstanding">{{ t('autoCredit.debt', { amount: Number(state.outstanding).toFixed(2) }) }}</p>
           <p class="mt-1 text-sm">{{ t('autoCredit.note') }}</p>
           <p v-if="state.cap_blocked" class="mt-2 font-semibold" data-testid="cap-blocked">{{ t('autoCredit.blocked') }}</p>
         </div>
         <form class="space-y-3" @submit.prevent="save">
-          <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('autoCredit.explanation') }}</p>
+          <p class="text-sm text-ink-muted">{{ t('autoCredit.explanation') }}</p>
           <label class="flex items-center gap-2 font-medium"><input v-model="form.enabled" type="checkbox" name="enabled" :disabled="busy || loading" />{{ t('autoCredit.enabled') }}</label>
           <div class="space-y-1">
             <div class="flex items-start gap-2">
-              <label class="flex min-w-0 items-start gap-2 font-medium"><input v-model="form.notify_email" type="checkbox" name="notify_email" class="mt-1 shrink-0" :disabled="busy || loading" /><span>{{ t('autoCredit.notifyEmail') }}</span></label>
+              <label class="flex min-w-0 items-start gap-2 font-medium"><input v-model="form.notify_email" type="checkbox" name="notify_email" class="mt-1" :disabled="busy || loading" /><span>{{ t('autoCredit.notifyEmail') }}</span></label>
               <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.vipAutoCreditEmail" :user-id="auth.user?.id" />
             </div>
-            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('autoCredit.notifyEmailHelp') }}</p>
+            <p class="text-xs text-ink-muted">{{ t('autoCredit.notifyEmailHelp') }}</p>
           </div>
           <div class="grid gap-3 sm:grid-cols-3">
             <label v-for="field in moneyFields" :key="field" class="block text-sm">
@@ -30,7 +30,7 @@
               <input v-model="form[field]" :name="field" type="text" inputmode="decimal" maxlength="16" autocomplete="off" class="input w-full" :disabled="busy || loading" :required="form.enabled" @input="editedMoneyFields.add(field)" />
             </label>
           </div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('autoCredit.precision') }}</p>
+          <p class="text-xs text-ink-muted">{{ t('autoCredit.precision') }}</p>
           <button type="submit" class="btn btn-primary" :disabled="busy || loading">{{ t('autoCredit.save') }}</button>
         </form>
         <section class="space-y-3" :aria-label="t('autoCredit.history')">
@@ -40,19 +40,19 @@
               <option v-for="s in statuses" :key="s" :value="s">{{ t(`autoCredit.${s}`) }}</option>
             </select>
           </div>
-          <p v-if="!state.entries.length" class="text-sm text-gray-500">{{ t('autoCredit.noHistory') }}</p>
-          <article v-for="entry in state.entries" :key="entry.id" class="rounded-xl border border-gray-200 p-3 dark:border-dark-600">
+          <p v-if="!state.entries.length" class="text-sm text-ink-muted">{{ t('autoCredit.noHistory') }}</p>
+          <article v-for="entry in state.entries" :key="entry.id" class="rounded-xl p-3 bg-surface-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="font-semibold">#{{ entry.id }} · ${{ Number(entry.amount).toFixed(2) }}</p>
-              <span :class="entry.status === 'pending' ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'">{{ t(`autoCredit.${entry.status}`) }}</span>
+              <span :class="entry.status === 'pending' ? 'text-[var(--ritel-orange-deep)]' : 'text-[var(--ritel-leaf-deep)]'">{{ t(`autoCredit.${entry.status}`) }}</span>
             </div>
-            <p class="mt-1 text-xs text-gray-500">{{ entry.created_at }} · {{ t('autoCredit.beforeAfter', { before: Number(entry.balance_before).toFixed(2), after: Number(entry.balance_after).toFixed(2) }) }}</p>
+            <p class="mt-1 text-xs text-ink-muted">{{ entry.created_at }} · {{ t('autoCredit.beforeAfter', { before: Number(entry.balance_before).toFixed(2), after: Number(entry.balance_after).toFixed(2) }) }}</p>
             <p class="mt-2 break-words text-sm">{{ entry.note }}</p>
-            <p v-if="entry.settled_by" class="mt-1 text-xs text-gray-500">{{ t('autoCredit.collectedBy', { id: entry.settled_by }) }} · {{ entry.settled_at }}</p>
+            <p v-if="entry.settled_by" class="mt-1 text-xs text-ink-muted">{{ t('autoCredit.collectedBy', { id: entry.settled_by }) }} · {{ entry.settled_at }}</p>
             <button v-if="entry.status === 'pending'" type="button" :data-testid="`settle-${entry.id}`" class="btn btn-secondary mt-3" :disabled="busy || loading" @click="requestSettlement(entry)">{{ t('autoCredit.settle') }}</button>
-            <div v-if="confirming?.id === entry.id" ref="confirmationPanels" tabindex="-1" role="alertdialog" :aria-label="t('autoCredit.settle')" class="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-4 dark:bg-amber-950/40">
+            <div v-if="confirming?.id === entry.id" ref="confirmationPanels" tabindex="-1" role="alertdialog" :aria-label="t('autoCredit.settle')" class="mt-3 rounded-[22px] bg-[var(--ritel-orange-container)] p-4">
               <p>{{ t('autoCredit.confirmation', { id: entry.id, amount: Number(entry.amount).toFixed(2) }) }}</p>
-              <p v-if="error" role="alert" class="mt-2 text-sm text-red-700 dark:text-red-300">{{ error }}</p>
+              <p v-if="error" role="alert" class="mt-2 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
               <div class="mt-3 flex flex-wrap gap-2">
                 <button type="button" data-testid="confirm-settlement" class="btn btn-primary" :disabled="busy" @click="settle">{{ t('autoCredit.confirm') }}</button>
                 <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="cancel-settlement" @click="cancelSettlement">{{ t('autoCredit.cancel') }}</button>

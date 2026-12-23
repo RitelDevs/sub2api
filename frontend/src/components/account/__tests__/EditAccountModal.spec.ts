@@ -98,6 +98,7 @@ vi.mock('@/api/admin', () => ({
 }))
 
 vi.mock('@/api/admin/accounts', () => ({
+  accountsAPI: { syncUpstreamModels: syncUpstreamModelsMock },
   getAntigravityDefaultModelMapping: vi.fn()
 }))
 
@@ -364,7 +365,7 @@ function buildOpenAIOAuthParentAccount() {
   } as any
 }
 
-function mountModal(account = buildAccount(), renderGroupSelector = false) {
+function mountModal(account = buildAccount(), renderGroupSelector = false, realWhitelist = false) {
   return mount(EditAccountModal, {
     props: {
       show: true,
@@ -375,11 +376,12 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
     global: {
       stubs: {
         BaseDialog: BaseDialogStub,
+        RouterLink: true,
         Select: SelectStub,
         Icon: true,
         ProxySelector: true,
         GroupSelector: renderGroupSelector ? false : GroupSelectorStub,
-        ModelWhitelistSelector: ModelWhitelistSelectorStub
+        ModelWhitelistSelector: realWhitelist ? false : ModelWhitelistSelectorStub
       }
     }
   })
@@ -2258,6 +2260,7 @@ describe('EditAccountModal', () => {
 
     const wrapper = mountModal(account)
     const toggle = wrapper.get('[data-testid="edit-openai-ultrafast-billing-toggle"]')
+    expect(toggle.attributes('aria-label')).toBe('admin.accounts.openai.ultrafastBilling')
     expect(toggle.attributes('aria-checked')).toBe('true')
 
     await toggle.trigger('click')
@@ -2340,6 +2343,7 @@ describe('EditAccountModal', () => {
 
     const wrapper = mountModal(account)
     const toggle = wrapper.get('[data-testid="edit-codex-request-compression-toggle"]')
+    expect(toggle.attributes('aria-label')).toBe('admin.accounts.openai.codexRequestCompression')
     expect(toggle.attributes('aria-checked')).toBe('true')
 
     await toggle.trigger('click')
@@ -3328,6 +3332,67 @@ describe('EditAccountModal', () => {
     expect(extra?.quota_weekly_limit).toBeUndefined()
   })
 
+  it.each(['sigv4', 'apikey'])('keeps untouched Bedrock %s secrets out of the form and preserves them on save', async mode => {
+    const saved = mode === 'apikey' ? { api_key: 'saved-key' } : {
+      aws_access_key_id: 'access-id', aws_secret_access_key: 'saved-secret', aws_session_token: 'saved-session'
+    }
+    const account = {
+      ...buildAccount(), platform: 'anthropic', type: 'bedrock',
+      credentials: { ...saved, auth_mode: mode, aws_region: 'custom-region', aws_force_global: 'true', other: 7 }
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const fields = wrapper.get('[data-form-section="connection"]')
+    expect(fields.find('[aria-label="admin.accounts.bedrockAuthMode"]').exists()).toBe(false)
+    const passwords = fields.findAll<HTMLInputElement>('input[type="password"]')
+    expect(passwords.map(field => field.element.value)).toEqual(mode === 'apikey' ? [''] : ['', ''])
+    await fields.get('input[placeholder="us-east-1"]').setValue(' new-region ')
+    await fields.get('input[type="checkbox"]').setValue(false)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const credentials = updateAccountMock.mock.calls[0][1].credentials
+    expect(credentials).toMatchObject({ ...saved, auth_mode: mode, aws_region: 'new-region', other: 7 })
+    expect(credentials).not.toHaveProperty('aws_force_global')
+    expect(account.credentials.aws_force_global).toBe('true')
+  })
+
+  it('preserves historical numeric-string limits, counters and reset times on an unrelated edit', async () => {
+    const account = buildVertexAccount()
+    const usage = { quota_daily_used: 12, quota_daily_start: 100, quota_weekly_used: 30, quota_weekly_start: 50 }
+    account.extra = {
+      ...usage, quota_limit: '150.5', quota_daily_limit: '20', quota_weekly_limit: '95',
+      quota_daily_reset_mode: 'fixed', quota_daily_reset_hour: '10',
+      quota_weekly_reset_mode: 'fixed', quota_weekly_reset_day: '0', quota_weekly_reset_hour: '22'
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].extra).toMatchObject({
+      ...usage, quota_limit: 150.5, quota_daily_limit: 20, quota_weekly_limit: 95,
+      quota_daily_reset_hour: 10, quota_weekly_reset_day: 0, quota_weekly_reset_hour: 22
+    })
+  })
+
+  it('discards a late Vertex whitelist sync after switching to model mappings', async () => {
+    const account = buildVertexAccount()
+    account.credentials.model_mapping = { stable: 'stable', alias: 'mapped' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    let finish!: (result: unknown) => void
+    syncUpstreamModelsMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountModal(account, false, true)
+    await wrapper.get('[data-testid="sync-upstream-models"]').trigger('click')
+    expect(syncUpstreamModelsMock).toHaveBeenCalledWith(account.id)
+    const tabs = wrapper.get('[aria-label="admin.accounts.modelRestriction"]')
+    await tabs.get('[role="radio"][aria-checked="false"]').trigger('click')
+    finish({ discovery_source: 'upstream', models: ['other'] })
+    await flushPromises()
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].credentials.model_mapping).toEqual({ stable: 'stable', alias: 'mapped' })
+  })
+
   it('blocks Vertex SA save when neither credentials_status nor legacy json indicates existence', async () => {
     const account = buildVertexAccount()
     account.credentials = {
@@ -4310,6 +4375,26 @@ describe('EditAccountModal temp-unschedulable rule scope', () => {
 
 
 describe('mixed-channel confirmation ownership', () => {
+  it('retries a server-side mixed-channel warning only after confirmation, keeping the original account and draft', async () => {
+    const account = { ...buildAccount(), platform: 'anthropic', group_ids: [11], extra: { unrelated: 1 } }
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockReset().mockRejectedValueOnce({ status: 409, error: 'mixed_channel_warning', message: 'New risk' })
+      .mockResolvedValueOnce(account)
+    const wrapper = mountModal(account)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(checkMixedChannelRiskMock).toHaveBeenCalledWith({ platform: 'anthropic', group_ids: [11], account_id: account.id })
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const original = updateAccountMock.mock.calls[0][1]
+    expect(original).not.toHaveProperty('confirm_mixed_channel_risk')
+    expect(wrapper.text()).toContain('New risk')
+    await wrapper.get('button.btn-danger').trigger('click')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledTimes(2)
+    expect(updateAccountMock).toHaveBeenLastCalledWith(account.id, { ...original, confirm_mixed_channel_risk: true })
+    expect(wrapper.emitted('updated')).toEqual([[account]])
+  })
+
   it('locks the callback and invalidates a parent close before late completion', async () => {
     const wrapper = mountModal()
     await flushPromises()
@@ -4448,7 +4533,8 @@ describe('OpenAI connection account type boundary in the actual editor', () => {
     await flushPromises()
 
     const toggle = () => wrapper.get('[data-testid="cache-ttl-billing-from-request-toggle"]')
-    expect(toggle().classes()).toContain('bg-primary-600')
+    expect(toggle().attributes('aria-label')).toBe('admin.accounts.anthropic.cacheTtlBillingFromRequest')
+    expect(toggle().attributes('aria-checked')).toBe('true')
 
     const badges = () => wrapper.findAllComponents(NewFeatureBadge).filter(
       (badge) => badge.props('noticeId') === NEW_FEATURE_NOTICES.cacheTtlBillingFromRequest
@@ -4511,7 +4597,7 @@ describe('OpenAI connection account type boundary in the actual editor', () => {
     } as any
     const wrapper = mountModal(account)
     await flushPromises()
-    expect(wrapper.get('[data-testid="anthropic-mimic-claude-code-toggle"]').classes()).not.toContain('bg-primary-600')
+    expect(wrapper.get('[data-testid="anthropic-mimic-claude-code-toggle"]').attributes('aria-checked')).toBe('false')
   })
 })
 
@@ -4830,6 +4916,7 @@ describe('EditAccountModal ollama_cloud regressions', () => {
 
     const wrapper = mountModal(account)
     const toggle = wrapper.get('[data-testid="openai-ignore-default-service-tier-downgrade-toggle"]')
+    expect(toggle.attributes('aria-labelledby')).toBe('edit-openai-ignore-default-service-tier-downgrade-label')
     expect(toggle.attributes('aria-checked')).toBe('true')
     expect(
       wrapper.find('[data-testid="openai-ignore-default-service-tier-downgrade-custom-base-url-hint"]').exists()

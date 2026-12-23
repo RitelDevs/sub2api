@@ -177,6 +177,7 @@ describe('DataTable', () => {
     expect(nameHeader.find('[data-test="custom-name-header"]').exists()).toBe(true)
     expect(nameHeader.attributes('aria-sort')).toBe('ascending')
     expect(nameHeader.findAll('svg')).toHaveLength(2)
+    expect(nameHeader.findAll('svg').every(svg => svg.attributes('fill') === 'none')).toBe(true)
     expect(nameHeader.findAll('svg')[0].classes()).toContain('text-primary-600')
     expect(nameHeader.findAll('svg')[1].classes()).toContain('text-gray-300')
 
@@ -458,7 +459,7 @@ describe('DataTable', () => {
       }
     })
 
-    await wrapper.get('[data-test="select-all-mobile"]').trigger('click')
+    await wrapper.get('[data-test="select-all-mobile"]').setValue(true)
 
     expect(wrapper.emitted('update:selectedKeys')?.at(-1)?.[0]).toEqual([99, 1, 2])
   })
@@ -664,7 +665,8 @@ describe('DataTable', () => {
     expect(wrapper.find('[data-test="status-control"]').exists()).toBe(false)
     await wrapper.get('[data-test="toggle-details"]').trigger('click')
     expect(wrapper.get('.table-detail-row [data-test="status-control"]').text()).toBe('Change status')
-    expect(wrapper.findComponent(TableSortControl).props('columns').some(column => column.key === 'notes')).toBe(true)
+    // 能在表头排序的字段不再重复给一个排序框
+    expect(wrapper.findComponent(TableSortControl).exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -672,7 +674,7 @@ describe('DataTable', () => {
     const target = document.createElement('div')
     document.body.append(target)
     const targetRef = ref<HTMLElement | null>(null)
-    const wrapper = mount(DataTable, { props: { columns: [{ key: 'name', label: 'Name', sortable: true }], data: [] }, global: { provide: { tableToolbarTarget: targetRef } } })
+    const wrapper = mount(DataTable, { props: { columns: [{ key: 'name', label: 'Name' }, { key: 'created_at', label: 'Created', sortable: true, primary: false }], data: [] }, global: { provide: { tableToolbarTarget: targetRef } } })
     targetRef.value = target
     await nextTick()
     await nextTick()
@@ -697,7 +699,7 @@ describe('DataTable', () => {
   it('mounts a sibling string toolbar target before moving controls and retains rows after refresh', async () => {
     const rows = ref([{ id: 1, name: 'One' }])
     const Parent = defineComponent({
-      components: { DataTable }, setup: () => ({ rows, columns: [{ key: 'name', label: 'Name', sortable: true }] }),
+      components: { DataTable }, setup: () => ({ rows, columns: [{ key: 'name', label: 'Name' }, { key: 'created_at', label: 'Created', sortable: true, primary: false }] }),
       template: '<div><div id="table-filter-target"></div><DataTable toolbar-target="#table-filter-target" :columns="columns" :data="rows" /></div>',
     })
     const host = document.createElement('div')
@@ -763,7 +765,8 @@ describe('disabled controlled selection', () => {
     await wrapper.setProps({ selectionDisabled: false })
     const selectAll = wrapper.get(desktop ? '[data-test="select-all"]' : '[data-test="select-all-mobile"]')
     expect(selectAll.attributes('disabled')).toBeUndefined()
-    await selectAll.trigger('click')
+    ;(selectAll.element as HTMLInputElement).checked = !desktop
+    await selectAll.trigger(desktop ? 'click' : 'change')
     expect(wrapper.emitted('update:selectedKeys')?.at(-1)).toEqual([[99, 1, 2]])
     wrapper.unmount()
   })

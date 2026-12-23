@@ -1,16 +1,16 @@
 <template>
-  <section class="rounded-xl border border-gray-200 bg-white p-4 dark:border-dark-600 dark:bg-dark-800" data-testid="credential-encryption-setup" :aria-busy="busy">
+  <section class="rounded-[18px] p-4 bg-surface-2" data-testid="credential-encryption-setup" :aria-busy="busy">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-gray-100">{{ t('tokenGuardV2.encryption.title') }}</AppHeading>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400" role="status">{{ t(status?.configured ? 'tokenGuardV2.encryption.ready' : busy ? 'tokenGuardV2.encryption.checking' : 'tokenGuardV2.encryption.required') }}</p>
+        <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('tokenGuardV2.encryption.title') }}</AppHeading>
+        <p class="mt-1 text-sm text-ink-muted" role="status">{{ t(status?.configured ? 'tokenGuardV2.encryption.ready' : busy ? 'tokenGuardV2.encryption.checking' : 'tokenGuardV2.encryption.required') }}</p>
       </div>
       <button v-if="error" type="button" class="btn btn-secondary" :disabled="busy" @click="check">{{ t('tokenGuardV2.encryption.retry') }}</button>
       <button v-else-if="status && !status.configured" type="button" class="btn btn-primary" :disabled="busy" data-testid="initialize-credential-encryption" @click="initialize">{{ t(busy ? 'tokenGuardV2.encryption.initializing' : 'tokenGuardV2.encryption.initialize') }}</button>
     </div>
-    <p v-if="error" role="alert" class="mt-2 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
-    <p v-if="status && !status.configured" class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ t('tokenGuardV2.encryption.description') }}</p>
-    <p v-if="status?.source === 'local_file'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('tokenGuardV2.encryption.backupHint') }}</p>
+    <p v-if="error" role="alert" class="mt-2 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+    <p v-if="status && !status.configured" class="mt-2 text-sm text-ink-muted">{{ t('tokenGuardV2.encryption.description') }}</p>
+    <p v-if="status?.source === 'local_file'" class="mt-2 text-xs text-ink-muted">{{ t('tokenGuardV2.encryption.backupHint') }}</p>
     <slot />
   </section>
 </template>

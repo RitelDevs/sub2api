@@ -1,229 +1,148 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="lottery-page mx-auto min-w-0 max-w-6xl text-gray-900 dark:text-gray-100">
-      <header class="page-heading">
-        <div class="flex min-w-0 items-center gap-3">
-          <span class="page-symbol"><Icon name="gift" /></span>
-          <AppHeading as="h1" variant="page" class="">{{ t('lottery.title') }}</AppHeading>
-        </div>
-        <button
-          class="btn btn-secondary !h-11 !w-11 shrink-0 !p-2"
-          :title="t('lottery.refresh')" :aria-label="t('lottery.refresh')"
-          :disabled="busy || loading" @click="load"
-        ><Icon name="refresh" :class="{ 'animate-spin': loading }" /></button>
-      </header>
-
-      <p v-if="error && !pool" role="alert" class="lottery-error">{{ error }}</p>
-      <p v-if="loading && !pools.length" class="py-12 text-center text-gray-500">{{ t('lottery.loading') }}</p>
-      <div v-else-if="!pools.length" class="py-16 text-center text-sm text-gray-500 dark:text-gray-400">
-        <Icon name="gift" class="mx-auto mb-4 h-10 w-10" />
-        {{ t(lottery.enabled ? 'lottery.empty' : 'lottery.siteUnavailable') }}
-      </div>
+  <AppLayout>
+    <template #actions>
+      <RefreshButton :label="t('lottery.refresh')" :spinning="loading" :disabled="busy || loading" @click="load" />
+    </template>
+    <div class="lottery">
+      <p v-if="error && !pool" role="alert" class="lottery-error">{{ error }}<button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="load">{{ t('common.retry') }}</button></p>
+      <LoadingSpinner v-if="loading && !pools.length" class="mx-auto my-24" />
+      <EmptyState v-else-if="!pools.length && !error" icon="gift" shape="burst" tone="violet" :title="t(lottery.enabled ? 'lottery.empty' : 'lottery.siteUnavailable')" />
 
       <template v-if="pool">
-        <nav v-if="pools.length > 1" class="pool-selector" :aria-label="t('lottery.choosePool')">
-          <div class="pool-tabs" role="tablist" :aria-label="t('lottery.pools')">
-            <button
-              v-for="p in pools" :id="`pool-tab-${p.id}`" :key="p.id"
-              role="tab" :aria-selected="selectedID === p.id" aria-controls="lottery-pool-panel"
-              :tabindex="selectedID === p.id ? 0 : -1" :disabled="busy"
-              class="pool-option" :class="{ 'is-selected': selectedID === p.id }"
-              @click="selectedID = p.id" @keydown="navigatePools($event, p.id)"
-            >
-              <span class="pool-option-copy">
-                <span class="pool-option-name" :title="p.name">{{ p.name }}</span>
-                <span class="pool-option-status">{{ t(p.draw_enabled ? 'lottery.available' : 'lottery.paused') }}</span>
-              </span>
-              <span class="pool-option-count">{{ p.available }}</span>
-              <Icon v-if="selectedID === p.id" name="check" size="sm" class="shrink-0 text-primary-600 dark:text-primary-400" />
-            </button>
-          </div>
-        </nav>
+        <div v-if="pools.length > 1" class="pool-tabs" role="tablist" :aria-label="t('lottery.choosePool')">
+          <button
+            v-for="p in pools" :id="`pool-tab-${p.id}`" :key="p.id" type="button" class="chip" :data-on="selectedID === p.id"
+            role="tab" :aria-selected="selectedID === p.id" aria-controls="lottery-pool-panel"
+            :tabindex="selectedID === p.id ? 0 : -1" :disabled="busy"
+            @click="selectedID = p.id" @keydown="navigatePools($event, p.id)"
+          ><span class="max-w-56 truncate" :title="p.name">{{ p.name }}</span><span class="tabular-nums opacity-75">{{ p.available }}</span></button>
+        </div>
 
-        <div
-          id="lottery-pool-panel" :role="pools.length > 1 ? 'tabpanel' : 'region'"
-          :aria-labelledby="pools.length > 1 ? `pool-tab-${pool.id}` : 'current-pool-title'"
-        >
-          <section class="draw-section" :aria-label="t('lottery.title')">
-            <div class="draw-toolbar">
-              <div class="draw-heading">
-                <AppHeading as="h2" variant="section" id="current-pool-title" class="break-words">{{ pool.name }}</AppHeading>
-                <p class="ticket-count">
-                  <span>{{ t('lottery.available') }}</span>
-                  <strong data-testid="available-count">{{ pool.available }}</strong>
-                </p>
+        <div id="lottery-pool-panel" class="lottery-panel" :role="pools.length > 1 ? 'tabpanel' : 'region'" :aria-labelledby="pools.length > 1 ? `pool-tab-${pool.id}` : 'current-pool-title'">
+          <section class="draw" aria-labelledby="current-pool-title">
+            <div class="draw-top">
+              <div class="min-w-0">
+                <h2 id="current-pool-title" :class="{ 'sr-only': pools.length > 1 }">{{ pool.name }}</h2>
+                <p class="draw-count"><strong data-testid="available-count" class="ritel-number-display">{{ pool.available }}</strong><span>{{ t('lottery.available') }}</span></p>
               </div>
               <div class="draw-actions">
-                <fieldset class="quantity-control" :disabled="busy || !!pendingKeys.length">
+                <fieldset class="quantity" :disabled="busy || !!pendingKeys.length">
                   <legend class="sr-only">{{ t('lottery.drawQuantity') }}</legend>
                   <label v-for="count in DRAW_COUNTS" :key="count" :title="t('lottery.drawMany', { count })">
                     <input v-model="drawCount" type="radio" name="draw-count" :value="count" :disabled="pool.available < count" class="peer sr-only" />
-                    <span>X{{ count }}</span>
+                    <span>{{ count }}</span>
                   </label>
                 </fieldset>
-                <button
-                  data-testid="lottery-draw" class="btn btn-primary draw-button"
-                  :disabled="busy || !canDraw" @click="draw"
-                >
-                  <Icon :name="busy || pendingKeys.length ? 'refresh' : 'gift'" class="shrink-0" :class="{ 'animate-spin': busy }" />
-                  <span>{{ drawLabel }}</span>
-                </button>
+                <button type="button" data-testid="lottery-draw" class="btn btn-primary btn-lg" :disabled="busy || !canDraw" :aria-busy="busy" @click="draw">{{ drawLabel }}</button>
               </div>
-            </div>
-
-            <div v-if="error || batchNotice || pool.debt || pendingKeys.length || !pool.draw_enabled || pool.available < drawCount" class="draw-notices">
-              <p v-if="error" role="alert" class="lottery-error">{{ error }}</p>
-              <p v-if="batchNotice" role="status">{{ batchNotice }}</p>
-              <p v-if="pendingKeys.length && !busy">{{ t('lottery.retryNotice') }}</p>
-              <p v-if="!pool.draw_enabled">{{ t('lottery.paused') }}</p>
-              <p v-else-if="!pendingKeys.length && pool.available < drawCount">{{ t(pool.available ? 'lottery.insufficientTickets' : 'lottery.noTickets', { count: drawCount }) }}</p>
-              <p v-if="pool.debt">{{ t('lottery.debt', { count: pool.debt }) }}</p>
             </div>
 
             <LotteryReel :key="pool.id" ref="reel" :prizes="pool.prizes" :count="drawCount" />
-            <div class="progress-row">
-              <div v-if="pool.mode === 'cumulative'" class="progress-group">
-                <div class="progress-label">
-                  <span>{{ t('lottery.progress') }}</span>
-                  <span class="tabular-nums">{{ money(pool.progress) }} / {{ money(pool.threshold) }} USD</span>
-                </div>
-                <progress :value="pool.progress" :max="pool.threshold" :aria-label="t('lottery.progress')" class="lottery-progress"></progress>
-              </div>
-              <p v-else-if="!isInvitationPool(pool)" class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('lottery.singleRule', { amount: money(pool.threshold) }) }}</p>
-              <p v-if="!pool.grant_enabled" class="text-xs text-gray-500 dark:text-gray-400">{{ t('lottery.grantStopped') }}</p>
-              <router-link v-if="!isInvitationPool(pool) || pool.mode === 'invite_recharge'" to="/purchase" class="recharge-link">
-                {{ t('lottery.rechargeLink') }}<Icon name="arrowRight" size="sm" />
-              </router-link>
+
+            <div v-if="error || batchNotice || pool.debt || pendingKeys.length || !pool.grant_enabled" class="draw-notices">
+              <p v-if="error" role="alert" class="lottery-error">{{ error }}</p>
+              <p v-if="batchNotice" role="status">{{ batchNotice }}</p>
+              <p v-if="pendingKeys.length && !busy">{{ t('lottery.retryNotice') }}</p>
+              <p v-if="pool.debt">{{ t('lottery.debt', { count: pool.debt }) }}</p>
+              <p v-if="!pool.grant_enabled">{{ t('lottery.grantStopped') }}</p>
             </div>
-            <p class="reel-disclosure">{{ t('lottery.reelNote') }}</p>
-            <LotteryInvitePanel v-if="isInvitationPool(pool)" :pool="pool" />
+
+            <div v-if="!isInvitationPool(pool) || pool.mode === 'invite_recharge'" class="draw-progress">
+              <div class="min-w-0 flex-1">
+                <template v-if="pool.mode === 'cumulative'">
+                  <p><span>{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</span><strong class="tabular-nums">{{ money(pool.progress) }} / {{ money(pool.threshold) }} USD</strong></p>
+                  <WavyProgress :value="pool.threshold > 0 ? pool.progress / pool.threshold * 100 : 0" :label="t('lottery.progress')" />
+                </template>
+                <p v-else>{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</p>
+              </div>
+              <router-link to="/purchase" class="btn draw-second">{{ t('lottery.rechargeLink') }}</router-link>
+            </div>
           </section>
 
-          <section class="prizes-section" aria-labelledby="prizes-title">
-            <div class="section-heading">
-              <AppHeading as="h2" variant="section" id="prizes-title">{{ t('lottery.prizes') }}</AppHeading>
-              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('lottery.probability') }}</span>
-            </div>
-            <div class="prize-grid">
-              <article
-                v-for="prize in pool.prizes" :key="prize.id" class="prize-item"
-                :class="{ 'is-unavailable': !prize.available }"
-                :data-kind="prize.kind"
-                :style="{ '--prize-color': prizeColor(prize, pool.prizes) }"
-              >
-                <div class="prize-card-heading">
-                  <span>{{ t(`lottery.${prize.kind === 'text' ? 'textPrize' : prize.kind}`) }}</span>
-                  <span class="prize-card-accent" aria-hidden="true"></span>
+          <LotteryInvitePanel v-if="isInvitationPool(pool)" :pool="pool" class="lottery-wide" />
+
+          <section class="card card-body prizes" aria-labelledby="prizes-title">
+            <header><AppHeading id="prizes-title" as="h2" variant="section">{{ t('lottery.prizes') }}</AppHeading><span class="text-ink-muted">{{ t('lottery.probability') }}</span></header>
+            <ul v-if="pool.prizes.length" class="segmented">
+              <li v-for="prize in pool.prizes" :key="prize.id" class="prize" :data-unavailable="!prize.available || undefined">
+                <PrizeIcon :kind="prize.kind" :tone="prizeTone(prize, pool.prizes)" />
+                <div class="prize-name">
+                  <strong>{{ prize.name }}</strong>
+                  <small><span v-for="note in prizeNote(prize)" :key="note">{{ note }}</span></small>
                 </div>
-                <div class="prize-content flex min-w-0 items-start gap-3">
-                  <PrizeIcon :kind="prize.kind" :color="prizeColor(prize, pool.prizes)" />
-                  <div class="min-w-0 flex-1">
-                    <p class="prize-value" :class="{ 'has-long-value': prizeValue(prize).length > 10 }">
-                      {{ prizeValue(prize) }}<span v-if="prize.kind === 'balance'" class="prize-unit">USD</span>
-                    </p>
-                    <AppHeading as="h3" variant="subsection" class="prize-name">{{ prize.name }}</AppHeading>
-                    <p v-if="prize.kind === 'subscription'" class="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">{{ prize.plan_name }}</p>
-                  </div>
-                </div>
-                <div class="prize-meta">
-                  <span class="prize-stock">{{ !prize.available ? t(prize.stock === 0 ? 'lottery.soldOut' : 'lottery.unavailable') : prize.stock === -1 ? t('lottery.unlimited') : t('lottery.stockCount', { count: prize.stock }) }}</span>
-                  <span class="prize-odds"><span class="prize-odds-label">{{ t('lottery.probability') }}</span><strong class="tabular-nums">{{ percent(prize.probability) }}</strong></span>
-                </div>
-              </article>
-            </div>
-            <p v-if="!available.length" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('lottery.noPrizes') }}</p>
-            <p class="odds-note">{{ t('lottery.oddsNote') }}</p>
-            <details :key="pool.id" class="lottery-rules">
-              <summary>
-                <Icon name="infoCircle" size="sm" />
-                <span>{{ t('lottery.rules') }}</span>
-                <Icon name="chevronDown" size="sm" class="rules-chevron" />
-              </summary>
-              <div class="space-y-2 pb-4 text-xs leading-5 text-gray-500 dark:text-gray-400">
-                <p>{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</p>
-                <p v-if="isInvitationPool(pool)">{{ t('lottery.inviteOnce') }}</p>
-                <p v-if="!isInvitationPool(pool) || pool.mode === 'invite_recharge'">{{ t('lottery.creditRule') }}</p>
-                <p>{{ t('lottery.refundRule') }}</p>
-              </div>
+                <QuotaBar class="prize-bar" :value="prize.probability * 100" :label="`${prize.name} ${t('lottery.probability')}`" />
+                <strong class="prize-odds">{{ percent(prize.probability) }}</strong>
+              </li>
+            </ul>
+            <p v-if="!available.length" class="py-6 text-center text-ink-muted">{{ t('lottery.noPrizes') }}</p>
+            <details :key="pool.id">
+              <summary>{{ t('lottery.rules') }}</summary>
+              <p>{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</p>
+              <p v-if="isInvitationPool(pool)">{{ t('lottery.inviteOnce') }}</p>
+              <p v-if="!isInvitationPool(pool) || pool.mode === 'invite_recharge'">{{ t('lottery.creditRule') }}</p>
+              <p>{{ t('lottery.refundRule') }}</p>
+              <p>{{ t('lottery.oddsNote') }}</p>
+              <p>{{ t('lottery.reelNote') }}</p>
             </details>
           </section>
         </div>
       </template>
 
-      <section class="history-section" aria-labelledby="history-title">
-        <div class="section-heading">
-          <AppHeading as="h2" variant="section" id="history-title" class="flex items-center gap-2"><Icon name="clock" size="sm" class="text-gray-400" />{{ t('lottery.records') }}</AppHeading>
-          <span v-if="total" class="text-xs tabular-nums text-gray-500 dark:text-gray-400">{{ t('lottery.recordCount', { count: total }) }}</span>
-        </div>
-        <table v-if="records.length" class="history-table">
-          <thead>
-            <tr><th>{{ t('lottery.time') }}</th><th>{{ t('lottery.pools') }}</th><th>{{ t('lottery.reward') }}</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="record in records" :key="record.id">
-              <td class="text-xs text-gray-500 dark:text-gray-400">{{ date(record.created_at) }}</td>
-              <td>{{ record.prize.pool_name }}</td>
-              <td><button class="history-detail" @click="results = [record]">{{ record.prize.name }}<Icon name="chevronRight" size="sm" class="shrink-0" /></button></td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-if="records.length" class="history-mobile">
-          <button v-for="record in records" :key="record.id" class="history-record" @click="results = [record]">
-            <PrizeIcon :kind="record.prize.kind" />
-            <span class="min-w-0 flex-1">
-              <span class="block break-words text-sm font-medium">{{ record.prize.name }}</span>
-              <span class="mt-1 block break-words text-xs text-gray-500 dark:text-gray-400">{{ record.prize.pool_name }}</span>
-              <time class="mt-1 block text-xs text-gray-500 dark:text-gray-400" :datetime="record.created_at">{{ date(record.created_at) }}</time>
-            </span>
-            <Icon name="chevronRight" size="sm" class="shrink-0 text-gray-400" />
-          </button>
-        </div>
-        <p v-if="!records.length" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('lottery.noRecords') }}</p>
-        <div v-if="total > 10" class="history-pagination">
-          <button class="btn btn-secondary !h-11 !w-11 !p-2" :disabled="page <= 1" :aria-label="t('lottery.previous')" :title="t('lottery.previous')" @click="changePage(-1)"><Icon name="chevronLeft" /></button>
-          <span>{{ t('lottery.page', { page, total }) }}</span>
-          <button class="btn btn-secondary !h-11 !w-11 !p-2" :disabled="page * 10 >= total" :aria-label="t('lottery.next')" :title="t('lottery.next')" @click="changePage(1)"><Icon name="chevronRight" /></button>
+      <section v-if="pools.length || total || lottery.enabled === false" class="card card-body records" aria-labelledby="history-title">
+        <header><AppHeading id="history-title" as="h2" variant="section">{{ t('lottery.records') }}</AppHeading><span v-if="total" class="tabular-nums text-ink-muted">{{ t('lottery.recordCount', { count: total }) }}</span></header>
+        <ul v-if="records.length" class="segmented">
+          <li v-for="record in records" :key="record.id" class="is-interactive">
+            <button type="button" class="segmented-row history-record" @click="results = [record]">
+              <PrizeIcon :kind="record.prize.kind" :tone="prizeTone(record.prize, pool?.prizes || [])" :size="40" />
+              <span class="min-w-0 flex-1">
+                <strong class="block [overflow-wrap:anywhere]">{{ record.prize.name }}</strong>
+                <span class="block text-sm text-ink-muted">{{ record.prize.pool_name }}</span>
+              </span>
+              <time class="flex-none text-sm text-ink-muted" :datetime="record.created_at">{{ date(record.created_at) }}</time>
+            </button>
+          </li>
+        </ul>
+        <p v-else class="py-10 text-center text-ink-muted">{{ t('lottery.noRecords') }}</p>
+        <div v-if="total > 10" class="flex items-center justify-between gap-3">
+          <button type="button" class="btn btn-secondary btn-icon" :disabled="page <= 1" :aria-label="t('lottery.previous')" :title="t('lottery.previous')" @click="changePage(-1)"><Icon name="chevronLeft" /></button>
+          <span class="text-ink-muted">{{ t('lottery.page', { page, total }) }}</span>
+          <button type="button" class="btn btn-secondary btn-icon" :disabled="page * 10 >= total" :aria-label="t('lottery.next')" :title="t('lottery.next')" @click="changePage(1)"><Icon name="chevronRight" /></button>
         </div>
       </section>
 
-      <BaseDialog
-        :show="results.length > 0" :title="t('lottery.result')" width="normal"
-        content-class="lottery-result-dialog" body-class="lottery-result-body"
-        @close="results = []"
-      >
+      <BaseDialog :show="results.length > 0" :title="t('lottery.result')" width="normal" @close="results = []">
         <div v-if="results.length > 1" class="result-summary">
-          <div>
-            <p class="text-sm font-medium">{{ t('lottery.confirmedResults', { count: results.length }) }}</p>
-            <p v-if="hasBalanceResult" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('lottery.balanceTotal') }}</p>
-          </div>
-          <strong v-if="hasBalanceResult" data-testid="result-balance-total" class="result-total">+{{ money(resultBalance) }}<span>USD</span></strong>
+          <p class="font-semibold">{{ t('lottery.confirmedResults', { count: results.length }) }}</p>
+          <strong v-if="hasBalanceResult" data-testid="result-balance-total" class="ritel-number-display" :aria-label="t('lottery.balanceTotal')">+{{ money(resultBalance) }}<span>USD</span></strong>
         </div>
-        <div class="result-list" :class="{ 'is-single': results.length === 1 }">
+        <div class="results" :class="{ 'is-single': results.length === 1, segmented: results.length > 1 }">
           <article v-for="result in results" :key="result.id" class="result-item">
-            <PrizeIcon :kind="result.prize.kind" :color="prizeColor(result.prize, pool?.prizes || [])" />
-            <div class="result-copy">
-              <p v-if="result.prize.kind !== 'text'" class="result-value">
+            <PrizeIcon :kind="result.prize.kind" :tone="prizeTone(result.prize, pool?.prizes || [])" :size="results.length === 1 ? 112 : 48" />
+            <div class="min-w-0 flex-1">
+              <p v-if="result.prize.kind !== 'text'" class="result-value ritel-number-display">
                 {{ result.prize.kind === 'balance' ? '+' + money(result.prize.amount) : t('lottery.days', { days: result.prize.validity_days }) }}
-                <span v-if="result.prize.kind === 'balance'" class="prize-unit">USD</span>
+                <span v-if="result.prize.kind === 'balance'">USD</span>
               </p>
-              <AppHeading as="h3" variant="subsection" class="break-words">{{ result.prize.name }}</AppHeading>
-              <p v-if="result.prize.kind === 'subscription'" class="mt-1 break-words text-sm text-gray-500 dark:text-gray-400">{{ result.prize.plan_name }}</p>
+              <p class="font-semibold [overflow-wrap:anywhere]">{{ result.prize.name }}</p>
+              <p v-if="result.prize.kind === 'subscription'" class="text-ink-muted [overflow-wrap:anywhere]">{{ result.prize.plan_name }}</p>
               <p v-if="result.prize.kind === 'text'" class="result-text">{{ result.prize.text }}</p>
             </div>
-            <Icon v-if="results.length > 1" name="checkCircle" size="sm" class="mt-2 shrink-0 text-primary-600 dark:text-primary-400" />
           </article>
         </div>
-        <template #footer>
-          <button class="btn btn-primary min-h-11 min-w-24" @click="results = []">{{ t('lottery.close') }}</button>
-        </template>
+        <template #footer><button type="button" class="btn btn-primary" @click="results = []">{{ t('lottery.close') }}</button></template>
       </BaseDialog>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import AppHeading from '@/components/common/AppHeading.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import QuotaBar from '@/components/brand/QuotaBar.vue'
+import WavyProgress from '@/components/brand/WavyProgress.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -233,7 +152,7 @@ import Icon from '@/components/icons/Icon.vue'
 import LotteryReel from '@/components/lottery/LotteryReel.vue'
 import LotteryInvitePanel from '@/components/lottery/LotteryInvitePanel.vue'
 import PrizeIcon from '@/components/lottery/PrizeIcon.vue'
-import { availablePrizes, prizeColor, type ReelPrize } from '@/components/lottery/reel'
+import { availablePrizes, prizeTone, type ReelPrize } from '@/components/lottery/reel'
 import { DRAW_COUNTS, isDefinitiveDrawError, readDrawKeys, serializeDrawKeys, type DrawCount } from '@/components/lottery/batch'
 import { lotteryAPI, isInvitationPool, lotteryRuleKey, lotteryRuleParams, type LotteryPool, type LotteryDraw } from '@/api/lottery'
 import { useAuthStore } from '@/stores/auth'
@@ -274,6 +193,10 @@ const percent = (n: number) =>
     style: 'percent',
     maximumFractionDigits: 4,
   }).format(n)
+const prizeNote = (prize: LotteryPool['prizes'][number]) => [
+  prize.kind === 'balance' ? `${prizeValue(prize)} USD` : prize.kind === 'subscription' ? [prize.plan_name, prizeValue(prize)].filter(Boolean).join(' ') : prizeValue(prize),
+  !prize.available ? t(prize.stock === 0 ? 'lottery.soldOut' : 'lottery.unavailable') : prize.stock === -1 ? '' : t('lottery.stockCount', { count: prize.stock }),
+].filter(Boolean)
 const date = (s: string) => formatTimestamp(s)
 const canDraw = computed(
   () =>
@@ -401,9 +324,11 @@ async function draw() {
     }
     try {
       if (completed.length) {
-        await auth.refreshUser()
-        if (completed.some(record => record.prize.kind === 'subscription'))
-          await subscriptions.fetchActiveSubscriptions(true)
+        const wonSubscription = completed.some(record => record.prize.kind === 'subscription')
+        await Promise.all([
+          auth.refreshUser(),
+          wonSubscription ? subscriptions.fetchActiveSubscriptions(true, { afterWrite: true }) : undefined,
+        ])
       }
     } catch {
       error.value = t('lottery.refreshWarning')
@@ -420,179 +345,55 @@ onBeforeUnmount(() => { disposed = true })
 </script>
 
 <style scoped>
-.lottery-page { overflow-wrap: anywhere; letter-spacing: 0; }
-.page-heading { @apply mb-5 flex items-center justify-between gap-3; }
-.page-symbol { @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400; }
-.pool-selector { @apply mb-5 min-w-0 border-b border-gray-200 dark:border-dark-700; }
-.pool-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
-.pool-option { @apply flex shrink-0 items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-left transition-colors dark:border-dark-700 dark:bg-dark-900; width: 218px; min-height: 64px; scroll-snap-align: start; }
-.pool-option:hover { @apply border-primary-300 dark:border-primary-700; }
-.pool-option.is-selected { @apply border-primary-500 bg-primary-50/70 dark:border-primary-500 dark:bg-primary-950/40; }
-.pool-option:focus-visible { @apply outline outline-2 outline-offset-2 outline-primary-500; }
-.pool-option:disabled { cursor: wait; }
-.pool-option-copy { @apply min-w-0 flex-1; }
-.pool-option-name { @apply block truncate text-sm font-medium; }
-.pool-option-status { @apply mt-1 block text-xs text-gray-500 dark:text-gray-400; }
-.pool-option-count { @apply text-xl font-semibold tabular-nums text-gray-500 dark:text-gray-400; }
-.is-selected .pool-option-count { @apply text-primary-700 dark:text-primary-400; }
-.draw-section { @apply min-w-0; }
-.draw-toolbar { @apply mb-4 flex min-w-0 flex-wrap items-center justify-between gap-4; }
-.draw-heading { flex: 1 1 240px; min-width: 0; }
-.ticket-count { @apply mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400; }
-.ticket-count strong { @apply text-lg font-semibold tabular-nums text-primary-700 dark:text-primary-400; }
-.draw-actions { @apply flex max-w-full flex-wrap items-stretch gap-2; }
-.quantity-control { @apply flex shrink-0 items-center rounded-lg border border-gray-200 bg-gray-100 p-0.5 dark:border-dark-700 dark:bg-dark-900; }
-.quantity-control label { @apply relative; }
-.quantity-control span { @apply flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-sm font-semibold tabular-nums text-gray-500 transition-colors dark:text-gray-400; }
-.quantity-control input:checked + span { @apply bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300; }
-.quantity-control input:focus-visible + span { @apply outline outline-2 outline-primary-500; outline-offset: -2px; }
-.quantity-control input:disabled + span { @apply cursor-not-allowed opacity-40; }
-.draw-button { @apply flex min-h-11 min-w-36 items-center justify-center gap-2 !rounded-lg; flex: 1 1 144px; padding: 10px 16px; }
-.draw-notices { @apply mb-3 space-y-1 text-xs leading-5 text-amber-700 dark:text-amber-400; }
-.lottery-error { @apply rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300; }
-.progress-row { @apply mt-3 flex flex-wrap items-center gap-x-5 gap-y-1; }
-.progress-group { @apply flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2; flex: 1 1 260px; }
-.progress-label { @apply flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400; }
-.lottery-progress { appearance: none; border: 0; border-radius: 4px; overflow: hidden; width: 96px; height: 4px; background: #e5e7eb; }
-.lottery-progress::-webkit-progress-bar { background: #e5e7eb; }
-.lottery-progress::-webkit-progress-value { background: #0d9488; border-radius: 4px; }
-.lottery-progress::-moz-progress-bar { background: #0d9488; }
-.dark .lottery-progress, .dark .lottery-progress::-webkit-progress-bar { background: #374151; }
-.recharge-link { @apply ml-auto flex min-h-11 shrink-0 items-center gap-1 text-xs font-medium text-primary-700 hover:text-primary-600 dark:text-primary-400; }
-.reel-disclosure { @apply mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400; }
-.prizes-section { @apply mt-6; }
-.section-heading { @apply mb-3 flex items-center justify-between gap-3; }
-
-.prize-grid { @apply grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3; }
-.prize-item { @apply flex min-w-0 flex-col justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3.5 dark:border-dark-700 dark:bg-dark-900/80; }
-.prize-item.is-unavailable { @apply opacity-60; }
-.prize-value { @apply text-xl font-semibold tabular-nums; line-height: 1.3; }
-.prize-unit { @apply ml-1.5 text-xs font-medium text-gray-500 dark:text-gray-400; }
-.prize-name { @apply mt-1 break-words text-gray-600 dark:text-gray-300; }
-.prize-meta { @apply flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400; }
-.prize-meta strong { @apply font-semibold text-gray-700 dark:text-gray-200; }
-.prize-card-heading, .prize-odds-label { display: none; }
-.prize-odds { display: contents; }
-/* Light-mode prize cards use their own surfaces; the dark presentation stays unchanged. */
-html:not(.dark) .prizes-section > .section-heading { margin-bottom: 14px; }
-html:not(.dark) .prize-item {
-  position: relative;
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  border-color: #e0e7e6;
-  background: #fff;
-  box-shadow: 0 2px 4px #182c2705, 0 8px 20px #182c2704;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
-}
-html:not(.dark) .prize-card-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 16px 0;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 18px;
-  color: #66736f;
-}
-html:not(.dark) .prize-card-accent {
-  width: 24px;
-  height: 3px;
-  flex-shrink: 0;
-  border-radius: 2px;
-  background: var(--prize-color);
-  opacity: 0.65;
-}
-html:not(.dark) .prize-content { align-items: center; gap: 16px; padding: 13px 16px 17px; flex: 1; }
-html:not(.dark) .prize-content :deep(.prize-icon) {
-  width: 56px;
-  height: 56px;
-  border-color: color-mix(in srgb, var(--prize-color) 18%, white);
-  background: color-mix(in srgb, var(--prize-color) 8%, white);
-  box-shadow: inset 0 1px 0 #ffffff, 0 2px 3px #172c2605;
-  color: color-mix(in srgb, var(--prize-color) 85%, #182c27);
-}
-html:not(.dark) .prize-content :deep(.prize-icon svg) { width: 30px; height: 30px; }
-html:not(.dark) .prize-content :deep(.prize-icon-dot) { display: none; }
-html:not(.dark) .prize-value { font-size: 27px; line-height: 32px; font-weight: 650; color: #1d2b28; }
-html:not(.dark) .prize-value.has-long-value { font-size: 19px; line-height: 26px; }
-html:not(.dark) .prize-item[data-kind='text'] .prize-value { font-size: 21px; line-height: 28px; }
-html:not(.dark) .prize-unit { margin-left: 6px; font-size: 12px; font-weight: 500; color: #7c8985; }
-html:not(.dark) .prize-name { margin-top: 3px; color: #6a7773;   }
-html:not(.dark) .prize-meta {
-  min-height: 40px;
-  padding: 9px 16px;
-  border-top: 1px solid #eef1f0;
-  background: #f8faf9;
-  color: #75817d;
-  line-height: 20px;
-}
-html:not(.dark) .prize-odds { display: inline-flex; align-items: baseline; gap: 8px; margin-left: auto; }
-html:not(.dark) .prize-odds-label { display: inline; font-size: 12px; color: #7b8783; }
-html:not(.dark) .prize-meta strong { font-size: 13px; font-weight: 650; color: color-mix(in srgb, var(--prize-color) 75%, #172c26); }
-html:not(.dark) .prize-item.is-unavailable { opacity: 1; background: #fafbfb; box-shadow: none; }
-html:not(.dark) .prize-item.is-unavailable .prize-content,
-html:not(.dark) .prize-item.is-unavailable .prize-card-heading { opacity: 0.5; }
-html:not(.dark) .prize-item.is-unavailable .prize-stock { color: #8d6555; }
-html:not(.dark) .prize-item.is-unavailable .prize-meta strong { color: #7b8783; }
-@media (hover: hover) {
-  html:not(.dark) .prize-item:not(.is-unavailable):hover {
-    border-color: color-mix(in srgb, var(--prize-color) 35%, #dce4e1);
-    box-shadow: 0 3px 7px #182c2706, 0 10px 24px #182c2708;
-  }
-}
-.odds-note { @apply mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400; }
-.lottery-rules { @apply mt-2 border-b border-gray-200 dark:border-dark-700; }
-.lottery-rules summary { @apply flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-xs font-medium text-gray-600 dark:text-gray-300; }
-.lottery-rules summary::-webkit-details-marker { display: none; }
-.lottery-rules summary:focus-visible { @apply rounded outline outline-2 outline-primary-500; }
-.rules-chevron { transition: transform 150ms ease; }
-.lottery-rules[open] .rules-chevron { transform: rotate(180deg); }
-.history-section { @apply mt-6; }
-.history-table { @apply hidden w-full table-fixed text-left text-sm md:table; }
-.history-table th { @apply border-b border-gray-200 pb-2 text-xs font-medium text-gray-500 dark:border-dark-700 dark:text-gray-400; }
-.history-table th:nth-child(1) { width: 26%; }
-.history-table th:nth-child(2) { width: 34%; }
-.history-table th, .history-table td { @apply pr-4 last:pr-0; }
-.history-table td { @apply border-b border-gray-100 py-1.5 dark:border-dark-800; }
-.history-detail { @apply flex min-h-11 items-center gap-2 text-left text-sm font-medium text-primary-700 dark:text-primary-400; }
-.history-mobile { @apply divide-y divide-gray-200 dark:divide-dark-700 md:hidden; }
-.history-record { @apply flex w-full items-center gap-3 py-3 text-left; }
-.history-record :deep(.prize-icon) { width: 36px; height: 36px; border-radius: 6px; }
-.history-record :deep(.prize-icon svg) { width: 20px; height: 20px; }
-.history-pagination { @apply mt-3 flex items-center justify-between gap-3 text-center text-xs text-gray-500 dark:text-gray-400; }
-.result-summary { @apply mb-2 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-dark-700; }
-.result-total { @apply break-words text-2xl font-semibold tabular-nums text-primary-700 dark:text-primary-400; }
-.result-total span { @apply ml-1.5 text-xs font-medium; }
-.result-item { @apply flex min-w-0 items-start gap-3 border-b border-gray-100 py-3 last:border-0 dark:border-dark-700; }
-.result-item :deep(.prize-icon) { width: 40px; height: 40px; }
-.result-copy { @apply min-w-0 flex-1 text-sm; }
-.result-value { @apply mb-1 text-lg font-semibold tabular-nums text-primary-700 dark:text-primary-400; }
-.result-text { @apply mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-gray-600 dark:text-gray-300; overflow-wrap: anywhere; }
-.is-single .result-item { @apply flex-col items-center py-4 text-center; }
-.is-single .result-item :deep(.prize-icon) { width: 64px; height: 64px; }
-.is-single .result-item :deep(.prize-icon svg) { width: 32px; height: 32px; }
-.is-single .result-copy { width: 100%; }
-.is-single .result-value { @apply mb-2 text-3xl; }
-
-:global(.lottery-result-dialog) { border-radius: 8px; max-height: calc(100dvh - 32px); overflow-wrap: anywhere; }
-:global(.lottery-result-body) { min-height: 0; overscroll-behavior: contain; }
-:global(.lottery-result-dialog .modal-header button) { min-width: 44px; min-height: 44px; }
-@media (max-width: 639px) {
-  .page-heading { margin-bottom: 16px; }
-  .pool-option { width: 218px; }
-  .draw-toolbar { gap: 12px; }
-  .draw-heading { flex-basis: 100%; }
+.lottery { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ritel-gap); }
+.pool-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.pool-tabs .chip { flex: none; }
+.lottery-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ritel-gap); min-width: 0; }
+.draw { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 30px 32px; border-radius: 40px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.draw-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 18px 32px; }
+.draw h2 { font-size: 1.375rem; overflow-wrap: anywhere; }
+.draw-count { display: flex; align-items: baseline; gap: 14px; }
+.draw-count strong { font-size: clamp(3.25rem, 6vw, 5rem); line-height: 1.1; }
+.draw-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.quantity { display: flex; gap: 4px; }
+.quantity span { display: grid; width: 60px; height: 60px; cursor: pointer; place-items: center; border-radius: 14px; background: var(--ritel-primary-mid); font-size: 1.125rem; font-weight: 700; transition: border-radius var(--ritel-move-def), background-color var(--ritel-duration-fx); }
+.quantity label:first-of-type span { border-radius: 30px 14px 14px 30px; }
+.quantity label:last-of-type span { border-radius: 14px 30px 30px 14px; }
+.quantity label input:checked + span { border-radius: 30px; background: var(--ritel-primary); color: var(--ritel-on-primary); }
+.quantity input:disabled + span { cursor: not-allowed; opacity: .45; }
+.draw-notices { display: grid; gap: 6px; font-weight: 600; }
+.draw-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; }
+.draw-progress p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin-bottom: 6px; }
+.draw-second { background: var(--ritel-primary-mid); color: var(--ritel-on-primary-container); }
+.lottery-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 20px; border-radius: 24px; background: rgb(var(--ritel-red-100)); color: rgb(var(--ritel-red-800)); font-weight: 500; }
+.prizes, .records { display: grid; align-content: start; gap: 18px; }
+.prizes header, .records header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.prize { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr) 5rem; align-items: center; gap: 18px; padding: 10px 22px 10px 16px; }
+.prize[data-unavailable] { color: var(--ritel-muted); }
+.prize[data-unavailable] :is(.prize-icon, .prize-bar) { opacity: .4; }
+.prize-name { min-width: 0; overflow-wrap: anywhere; }
+.prize-name strong { display: block; font-weight: 600; }
+.prize-name small { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--ritel-muted); font-size: .9375rem; }
+.prize-odds { text-align: right; font-variant-numeric: tabular-nums; }
+.prizes summary { width: fit-content; min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 600; }
+.prizes details p { padding-block: 3px; color: var(--ritel-muted); font-size: .9375rem; }
+.result-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
+.result-summary strong { font-size: 2rem; }
+.result-summary span, .result-value span { margin-left: .3em; font-family: var(--ritel-ui); font-size: 1rem; font-weight: 600; letter-spacing: 0; }
+.result-item { display: flex; min-width: 0; align-items: center; gap: 16px; padding: 14px 18px; }
+.result-value { font-size: 1.5rem; }
+.result-text { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.is-single .result-item { flex-direction: column; gap: 20px; padding: 12px 0; text-align: center; }
+.is-single .result-value { font-size: 3.5rem; line-height: 1.15; }
+.is-single .result-text { padding: 16px 22px; border-radius: 22px; background: var(--ritel-surface-2); }
+@media (max-width: 767px) {
+  .draw { gap: 20px; padding: 24px 20px; border-radius: 32px; }
   .draw-actions { width: 100%; }
-  .draw-button { min-width: 0; flex-basis: 120px; padding: 10px 12px; }
-  .progress-group { flex-basis: 180px; }
-  .progress-label { font-size: 12px; }
-  .lottery-progress { width: 100%; max-width: 260px; }
-  .prizes-section, .history-section { margin-top: 24px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rules-chevron { transition: none; }
-  html:not(.dark) .prize-item { transition: none; }
+  .draw-actions .btn { flex: 1; padding-inline: 16px; }
+  .quantity span { width: 50px; }
+  .prize { grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; }
+  .prize-bar { display: none; }
+  .history-record { padding-inline: 14px; gap: 12px; }
+  .history-record time { max-width: 6em; text-align: right; }
 }
 </style>

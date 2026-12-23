@@ -1,5 +1,5 @@
 <template>
-  <section class="space-y-3 border-t border-gray-200 pt-4 text-sm dark:border-dark-700">
+  <section class="space-y-3 pt-4 text-sm">
     <p class="muted">{{ t('usageDiscount.overrideNote', { cap }) }}</p>
     <p v-if="loading" role="status">{{ t('common.loading') }}</p>
     <button v-else-if="error" class="btn btn-secondary" type="button" @click="load(true)">{{ t('usageDiscount.retryGroups') }}</button>
@@ -10,15 +10,15 @@
         <button class="btn btn-secondary btn-sm" type="button" @click="chosen = visible.map(g => g.id)">{{ t('usageDiscount.selectResults', { count: visible.length }) }}</button>
         <button class="btn btn-secondary btn-sm" type="button" @click="chosen = groups.map(g => g.id)">{{ t('usageDiscount.selectAll', { count: groups.length }) }}</button>
       </div>
-      <div v-if="chosen.length" class="flex flex-wrap items-center gap-3 rounded-lg bg-teal-50 p-3 dark:bg-teal-900/20">
+      <div v-if="chosen.length" class="flex flex-wrap items-center gap-3 rounded-2xl card-tone-primary p-3">
         <strong>{{ t('usageDiscount.chosen', { count: chosen.length }) }}</strong>
         <label class="flex items-center gap-2">{{ t('usageDiscount.cap') }}<input ref="bulk" v-model.number="percent" class="input !w-24" type="number" required min="0" max="100" step="0.01" /></label>
         <button type="button" class="btn btn-primary btn-sm" @click="applyBatch">{{ t('usageDiscount.apply') }}</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="update(chosen)">{{ t('usageDiscount.inherit') }}</button>
         <button type="button" class="text-xs underline" @click="chosen = []">{{ t('usageDiscount.clear') }}</button>
       </div>
-      <ul class="divide-y divide-gray-100 dark:divide-dark-700">
-        <li v-for="g in items" :key="g.id" class="flex flex-wrap items-center gap-3 py-2 pr-1">
+      <ul class="segmented">
+        <li v-for="g in items" :key="g.id" class="flex flex-wrap items-center gap-3 p-3">
           <label class="flex min-w-40 flex-1 items-center gap-2 break-all">
             <input v-model="chosen" type="checkbox" :value="g.id" />
             <span class="muted">#{{ g.id }}</span>{{ g.name }}
@@ -27,7 +27,7 @@
           <span class="text-xs" :class="modelValue[g.id] != null ? 'accent' : 'muted'">{{ t(modelValue[g.id] != null ? 'usageDiscount.custom' : 'usageDiscount.global') }}</span>
           <label class="flex items-center gap-1"><input type="number" min="0" max="100" step="0.01" class="input !w-24" :aria-label="`${g.name} ${t('usageDiscount.cap')}`"
             :placeholder="String(cap)" :value="modelValue[g.id] == null ? '' : modelValue[g.id] / 100" @change="editOne(g.id, $event)" />%</label>
-          <button type="button" class="text-xs underline disabled:opacity-30" :disabled="modelValue[g.id] == null" @click="update([g.id])">{{ t('usageDiscount.inherit') }}</button>
+          <button type="button" class="btn btn-ghost btn-sm" :disabled="modelValue[g.id] == null" @click="update([g.id])">{{ t('usageDiscount.inherit') }}</button>
         </li>
         <li v-if="!visible.length" class="muted py-4 text-center">{{ t('usageDiscount.noMatches') }}</li>
       </ul>

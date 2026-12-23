@@ -41,6 +41,17 @@ function makeMonitor(overrides: Partial<ChannelMonitor> = {}): ChannelMonitor {
 }
 
 describe('MonitorActionsCell duplicate action', () => {
+  it('disables manual probes in history mode and keeps edit available', async () => {
+    const row = makeMonitor()
+    const wrapper = mount(MonitorActionsCell, { props: { row, running: false, runDisabled: true, duplicating: false } })
+    const run = wrapper.get('button[aria-label="admin.channelMonitor.runNow"]')
+    expect(run.attributes('disabled')).toBeDefined()
+    await run.trigger('click')
+    expect(wrapper.emitted('run')).toBeUndefined()
+    await wrapper.get('button[aria-label="common.edit"]').trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([[row]])
+    wrapper.unmount()
+  })
   it('emits the selected monitor when duplicate is clicked', async () => {
     const row = makeMonitor()
     const wrapper = mount(MonitorActionsCell, {

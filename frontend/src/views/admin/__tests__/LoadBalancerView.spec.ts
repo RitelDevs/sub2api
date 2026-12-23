@@ -19,7 +19,7 @@ async function render(pinia = createPinia()) {
     global: {
       plugins: [pinia],
       stubs: {
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { props: ['title'], template: '<div><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></div>' },
         SmartOpsNav: true,
         BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
       },
@@ -233,9 +233,9 @@ describe('site load balancer', () => {
     await button(a, 'loadBalancer.tabs.upgrades').trigger('click')
     await button(b, 'loadBalancer.tabs.upgrades').trigger('click')
     const badges = a.findAllComponents(NewFeatureBadge)
-    expect(badges.map(badge => badge.props('noticeId'))).toContain(NEW_FEATURE_NOTICES.loadBalancer)
+    // 页面本身的提示在导航里，页内只标新的操作。
+    expect(badges.map(badge => badge.props('noticeId'))).not.toContain(NEW_FEATURE_NOTICES.loadBalancer)
     expect(badges.map(badge => badge.props('noticeId'))).toContain(NEW_FEATURE_NOTICES.loadBalancerForceUpgrade)
-    await badges.find(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.loadBalancer)!.get('[data-testid="new-feature-badge"]').trigger('click')
     expect(b.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
     await badges.find(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.loadBalancerForceUpgrade)!.get('[data-testid="new-feature-badge"]').trigger('click')
     expect(b.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)

@@ -11,7 +11,7 @@ describe('user coupon wallet', () => {
   const w = shallowMount(UserCouponsView, { global: { stubs: { RouterLink: true, AppLayout: { template: '<div><slot /></div>' } } } });await flushPromises()
   expect(w.findAll('[data-testid=coupon-card]')).toHaveLength(2)
   expect(w.findAll('router-link-stub')).toHaveLength(1)
-  expect(w.text()).toContain('#9');await w.get('select').setValue('used');await flushPromises()
+  expect(w.text()).toContain('#9');await w.findAll('button').find(button => button.text() === 'coupon.used')!.trigger('click');await flushPromises()
   expect(mine).toHaveBeenLastCalledWith({ page: 1, page_size: 20, status: 'used' });w.unmount()
  })
 })

@@ -1,39 +1,48 @@
 <template>
-  <div data-test="squarespace-receipt-claim" class="open-section space-y-4">
-    <button v-if="!expanded" data-test="start-receipt-claim" class="btn btn-secondary w-full" @click="expanded = true">{{ t('paymentRetail.claim.start') }}</button>
-    <template v-else>
-      <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-white">{{ t('paymentRetail.claim.title') }}</AppHeading>
-      <p class="text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t('paymentRetail.claim.hint') }}</p>
-      <p v-if="accountEmail" class="break-all text-sm font-medium">{{ t('paymentRetail.balanceAccount') }}: {{ accountEmail }}</p>
-      <div v-if="checking" class="space-y-2 text-sm text-gray-600 dark:text-gray-300" role="status">
+  <div data-test="squarespace-receipt-claim" class="rounded-[28px] bg-surface-2">
+    <button v-if="!expanded" data-test="start-receipt-claim" class="btn btn-secondary btn-lg w-full" @click="expanded = true">{{ t('paymentRetail.claim.start') }}</button>
+    <div v-else class="grid gap-4 p-5 sm:p-6">
+      <div class="grid gap-2">
+        <AppHeading as="h3" variant="subsection">{{ t('paymentRetail.claim.title') }}</AppHeading>
+        <p>{{ t('paymentRetail.claim.hint') }}</p>
+        <p v-if="accountEmail" class="break-all font-semibold">{{ t('paymentRetail.balanceAccount') }}: {{ accountEmail }}</p>
+      </div>
+      <div v-if="checking" class="grid justify-items-start gap-3" role="status">
         <p>{{ t('paymentRetail.creditProcessing') }}</p>
         <button class="btn btn-secondary" @click="emit('refresh')">{{ t('paymentRetail.claim.refreshStatus') }}</button>
       </div>
       <template v-else>
-        <label :for="`receipt-number-${orderId}`" class="block text-sm font-medium">{{ t('paymentRetail.claim.receiptNumber') }}</label>
-        <input :id="`receipt-number-${orderId}`" v-model="receiptNumber" data-test="receipt-order-number" class="input w-full" maxlength="64" autocomplete="off" :disabled="verifying" :placeholder="t('paymentRetail.claim.receiptPlaceholder')" />
-        <label :for="`payer-email-${orderId}`" class="block text-sm font-medium">{{ t('paymentRetail.claim.payerEmail') }}</label>
-        <input :id="`payer-email-${orderId}`" v-model="payerEmail" data-test="receipt-payer-email" type="email" class="input w-full" maxlength="254" autocomplete="email" :disabled="verifying" :placeholder="t('paymentRetail.claim.payerEmailPlaceholder')" />
-        <p class="text-xs leading-5 text-gray-500">{{ t('paymentRetail.claim.payerEmailHint') }}</p>
-        <button data-test="request-claim-code" class="btn btn-secondary w-full" :disabled="requesting || verifying || cooldown > 0 || !receiptNumber.trim() || !validPayerEmail" @click="requestCode">
+        <div>
+          <label :for="`receipt-number-${orderId}`" class="input-label">{{ t('paymentRetail.claim.receiptNumber') }}</label>
+          <input :id="`receipt-number-${orderId}`" v-model="receiptNumber" data-test="receipt-order-number" class="input w-full" maxlength="64" autocomplete="off" :disabled="verifying" :placeholder="t('paymentRetail.claim.receiptPlaceholder')" />
+        </div>
+        <div>
+          <label :for="`payer-email-${orderId}`" class="input-label">{{ t('paymentRetail.claim.payerEmail') }}</label>
+          <input :id="`payer-email-${orderId}`" v-model="payerEmail" data-test="receipt-payer-email" type="email" class="input w-full" maxlength="254" autocomplete="email" :disabled="verifying" :placeholder="t('paymentRetail.claim.payerEmailPlaceholder')" />
+          <p class="mt-2 text-sm text-ink-muted">{{ t('paymentRetail.claim.payerEmailHint') }}</p>
+        </div>
+        <button data-test="request-claim-code" class="btn w-full" :class="challengeToken ? 'btn-secondary' : 'btn-tonal'" :disabled="requesting || verifying || cooldown > 0 || !receiptNumber.trim() || !validPayerEmail" @click="requestCode">
           {{ requesting ? t('common.processing') : cooldown > 0 ? t('paymentRetail.claim.resendIn', { seconds: cooldown }) : t(challengeToken ? 'paymentRetail.claim.resend' : 'paymentRetail.claim.requestCode') }}
         </button>
-        <p v-if="sent" class="text-xs leading-5 text-gray-500" role="status">{{ t('paymentRetail.claim.codeRequested') }}</p>
+        <p v-if="sent" class="text-sm text-ink-muted" role="status">{{ t('paymentRetail.claim.codeRequested') }}</p>
         <template v-if="challengeToken">
-          <label :for="`claim-code-${orderId}`" class="block text-sm font-medium">{{ t('paymentRetail.claim.code') }}</label>
-          <input :id="`claim-code-${orderId}`" v-model="code" data-test="receipt-claim-code" class="input w-full font-mono" maxlength="6" inputmode="numeric" autocomplete="one-time-code" :disabled="verifying" />
-          <p v-if="challengeExpired" class="text-sm text-amber-600">{{ t('paymentRetail.claim.codeExpired') }}</p>
+          <div>
+            <label :for="`claim-code-${orderId}`" class="input-label">{{ t('paymentRetail.claim.code') }}</label>
+            <input :id="`claim-code-${orderId}`" v-model="code" data-test="receipt-claim-code" class="input w-full tabular-nums" maxlength="6" inputmode="numeric" autocomplete="one-time-code" :disabled="verifying" />
+            <p v-if="challengeExpired" class="input-error-text">{{ t('paymentRetail.claim.codeExpired') }}</p>
+          </div>
           <button data-test="confirm-receipt-claim" class="btn btn-primary w-full" :disabled="!canClaim" @click="verifyClaim">{{ verifying ? t('common.processing') : t('paymentRetail.claim.confirm') }}</button>
         </template>
       </template>
-      <p v-if="errorKey" class="text-sm leading-6 text-amber-700 dark:text-amber-300" role="alert">{{ t(errorKey) }}</p>
-      <details class="text-xs leading-5 text-gray-500">
-        <summary class="cursor-pointer select-none">{{ t('paymentRetail.claim.paidOnTitle') }}</summary>
-        <p class="mt-2">{{ t('paymentRetail.claim.paidOnHint') }}</p>
+      <p v-if="errorKey" class="input-error-text" role="alert">{{ t(errorKey) }}</p>
+      <details>
+        <summary class="py-2.5 font-semibold">{{ t('paymentRetail.claim.paidOnTitle') }}</summary>
+        <p class="text-ink-muted">{{ t('paymentRetail.claim.paidOnHint') }}</p>
       </details>
-    </template>
+    </div>
   </div>
 </template>
+
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'

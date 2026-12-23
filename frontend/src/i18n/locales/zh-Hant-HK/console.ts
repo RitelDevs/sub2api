@@ -14,7 +14,6 @@ import securityRecords from './securityRecords'
 import supportTickets from './supportTickets'
 import teams from './teams'
 import videoTasks from './videoTasks'
-import subsiteAdmin from './subsiteAdmin'
 import loadBalancer from './loadBalancer'
 import connectHub from './connectHub'
 import billing from './billing'
@@ -72,7 +71,6 @@ export default {
   securityRecords,
   teams,
   videoTasks,
-  subsiteAdmin,
   loadBalancer,
   connectHub,
   billing,
@@ -212,14 +210,14 @@ export default {
   adminAccessKeys,
   apps: {
     ...personal.apps,
-    adminDescription: '管理 OAuth 應用和用戶授權，查看各應用的調用量與費用。',
+    grantCount: '授權用戶', emptyGrants: '尚未授權任何應用程式',
     accountChanged: '登入帳戶已變更，請重新開啟應用程式。',
     group_unavailable: '分組無法使用，請確認分組權限或訂閱狀態。',
     model_unavailable: '預設模型無法使用，請聯絡管理員。',
     app_disabled: '應用程式已停用。',
     invalid_scope: '申請的權限與應用程式設定不符。',
     title: 'OAuth 應用程式', authorize: '授權存取', open: '在新視窗開啟',
-    error: '操作失敗，請檢查應用程式設定或重新發起授權。', cost: '授權後會建立或重用專屬 Key，模型呼叫將從以下來源扣費。',
+    error: '操作失敗，請檢查應用程式設定或重新發起授權。', cost: '授權後，應用程式會使用專屬密鑰呼叫模型，費用從你的帳戶扣除。',
     wallet: '錢包', subscription: '訂閱', quota: '累計消費上限 (USD)', unlimited: '不限', revoke: '撤銷授權',
     create: '建立應用程式', rotate: '輪換密鑰', once: '客戶端密鑰僅顯示一次，請儲存在應用程式後端。', empty: '暫無記錄',
     confirm: '確認執行此操作？', change: '修改設定後，用戶須重新授權。', calls: '呼叫次數', spend: '累計消費 (USD)', last: '最近使用', user: '用戶',

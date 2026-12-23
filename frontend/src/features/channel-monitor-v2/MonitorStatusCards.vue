@@ -1,103 +1,74 @@
 <template>
-  <div class="space-y-7" data-testid="monitor-status-cards">
-    <LoadingRegion v-if="loading && !items.length" class="space-y-4">
-      <div v-for="index in 6" :key="index" class="h-32 animate-pulse border-t border-gray-200 dark:border-dark-700" />
+  <div class="service-list" data-testid="monitor-status-cards">
+    <LoadingRegion v-if="loading && !items.length" class="contents">
+      <div v-for="index in 6" :key="index" class="skeleton h-64 !rounded-[36px]" />
     </LoadingRegion>
-    <div v-else-if="!items.length" class="open-section py-16 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.empty.title') }}</div>
-    <section v-for="platform in platforms" :key="platform.name" class="space-y-3" :data-platform="platform.name">
-      <AppHeading as="h2" variant="section" class="flex items-center gap-2 text-gray-700 dark:text-gray-200">
-        <span class="grid h-7 w-7 place-items-center rounded-full bg-gray-100 dark:bg-dark-700"><ProviderIcon :provider="platform.name" :size="17" /></span>
-        {{ providerLabel(platform.name) }}
-        <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-dark-700 dark:text-gray-400">{{ platform.items.length }}</span>
-      </AppHeading>
-      <div class="monitor-service-list">
-        <article v-for="row in platform.items" :key="`${row.platform}-${row.group_id}`" class="open-section monitor-service-record" data-testid="monitor-group-card">
-          <header class="flex items-start gap-3">
-            <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-300"><ProviderIcon :provider="row.platform" :size="23" /></span>
-            <div class="min-w-0 flex-1">
-              <AppHeading as="h3" variant="subsection" class="truncate text-gray-900 dark:text-gray-100" :title="rowLabel(row)">{{ rowLabel(row) }}</AppHeading>
-              <div class="mt-1 flex flex-wrap gap-1 text-xs">
-                <span class="rounded px-1.5 py-0.5" :class="providerBadgeClass(row.platform)">{{ providerLabel(row.platform) }}</span>
-                <span v-if="showGroupDetails !== false && row.group_rate_multiplier != null" class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-gray-500 dark:bg-dark-700 dark:text-gray-400">{{ t('channelMonitorV2.cards.groupRate', { value: row.group_rate_multiplier.toFixed(2) }) }}</span>
-              </div>
-            </div>
-            <span class="shrink-0 rounded-full px-2 py-1 text-xs font-semibold" :class="healthBadge[row.health.overall]">{{ t(`channelMonitorV2.cards.health.${row.health.overall}`) }}</span>
-          </header>
-
-          <dl class="monitor-service-metrics grid grid-cols-3 gap-5">
-            <div v-for="metric in metrics(row)" :key="metric.name" class="min-w-0 py-2">
-              <dt class="truncate text-xs tracking-wide text-gray-500 dark:text-gray-400" :title="metric.title || metric.name">{{ metric.name }}</dt>
-              <dd class="mt-1.5 font-mono text-base font-semibold tabular-nums" :class="metric.color">{{ metric.value }}</dd>
-            </div>
-          </dl>
-          <div class="mt-4 border-t border-gray-100 pt-3 dark:border-dark-700/70">
-            <div class="mb-2 flex justify-between text-xs text-gray-500 dark:text-gray-400">
-              <span>{{ timelineCaption(row) }}</span><span>{{ t('channelMonitorV2.cards.refreshIn', { seconds: countdown }) }}</span>
-            </div>
-            <p v-if="timelineMode === 'samples' && !timelineBars(row).length" class="text-xs text-gray-400" data-testid="card-timeline-empty">{{ t('channelMonitorV2.cards.noSamples') }}</p>
-            <template v-else>
-              <div class="flex h-5 items-end gap-1" :aria-label="t('channelMonitorV2.cards.trafficHistory')">
-                <button v-for="(bar, index) in timelineBars(row)" :key="`${bar.start}-${index}`" type="button"
-                  class="min-w-0 flex-1 cursor-help rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400"
-                  :class="healthBar[bar.state]" :aria-label="trafficLabel(row, bar)" :aria-describedby="isTrafficDetail(row, bar) ? tooltipId : undefined"
-                  data-testid="traffic-history-bar" @mouseenter="openDetail($event, { kind: 'traffic', row, bar })"
-                  @focus="openDetail($event, { kind: 'traffic', row, bar })" @click="openDetail($event, { kind: 'traffic', row, bar })"
-                  @mouseleave="scheduleClose" @blur="scheduleClose" />
-              </div>
-              <div class="mt-1 flex justify-between font-mono text-xs tracking-widest text-gray-400"><span>PAST</span><span>NOW</span></div>
-            </template>
+    <EmptyState v-else-if="!items.length" class="col-span-full" icon="monitorPulse" :title="t('channelMonitorV2.empty.title')" />
+    <section v-for="platform in platforms" :key="platform.name" class="contents" :data-platform="platform.name" :aria-label="providerLabel(platform.name)">
+      <article v-for="row in platform.items" :key="`${row.platform}-${row.group_id}`" class="card service" data-testid="monitor-group-card">
+        <header>
+          <BrandShape v-bind="markFor(rowLabel(row))" :size="52"><ProviderIcon :provider="row.platform" :size="24" /></BrandShape>
+          <div class="min-w-0 flex-1">
+            <AppHeading as="h2" variant="subsection" class="truncate" :title="rowLabel(row)">{{ rowLabel(row) }}</AppHeading>
+            <span v-if="showGroupDetails !== false" class="tabular-nums text-ink-muted">{{ providerLabel(row.platform) }}<template v-if="row.group_rate_multiplier != null"> · {{ t('channelMonitorV2.cards.groupRate', { value: row.group_rate_multiplier.toFixed(2) }) }}</template></span>
           </div>
+          <span class="badge" :class="healthBadge[row.health.overall]">{{ t(`channelMonitorV2.cards.health.${row.health.overall}`) }}</span>
+        </header>
 
-          <section class="mt-4 border-t border-gray-100 pt-3 dark:border-dark-700/70" data-testid="candy-history">
-            <template v-if="candyHistories(row).length">
-              <AppHeading as="h4" variant="minor" class="text-gray-700 dark:text-gray-200">{{ t('channelMonitorV2.candy.title') }}</AppHeading>
-              <div v-for="(history, historyIndex) in candyHistories(row)" :key="`${history.model}-${history.reasoning_effort}-${historyIndex}`" class="mt-2" data-testid="candy-model-history">
-                <div class="flex items-center justify-between gap-2 text-xs">
-                  <p class="min-w-0 break-words text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ history.model }} · {{ history.reasoning_effort }} · {{ t('channelMonitorV2.candy.cadence', { minutes: history.interval_minutes }) }} · {{ t('channelMonitorV2.candy.window', { count: candyHistoryLimit(history) }) }}</p>
-                  <span class="flex shrink-0 items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"><i class="h-2 w-2 rounded-full" :class="candyColor[candyDisplayState(history, now)]" />{{ t(`channelMonitorV2.candy.states.${candyDisplayState(history, now)}`) }}</span>
-                </div>
-                <div class="mt-2 flex h-5 gap-px" role="group" :aria-label="t('channelMonitorV2.candy.historyCount', { count: Math.min(history.results.length, candyHistoryLimit(history)), limit: candyHistoryLimit(history) })" data-testid="candy-history-slots">
-                  <template v-for="(result, index) in candyHistorySlots(history)" :key="index">
-                    <button v-if="result" type="button"
-                    class="min-w-0 flex-1 cursor-help rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400"
+        <dl>
+          <div v-for="metric in metrics(row)" :key="metric.name" class="min-w-0">
+            <dt :title="metric.title || metric.name">{{ metric.name }}</dt>
+            <dd class="ritel-number-display">{{ metric.value }}</dd>
+          </div>
+        </dl>
+
+        <div>
+          <p v-if="timelineMode === 'samples' && !timelineBars(row).length" class="text-ink-muted" data-testid="card-timeline-empty">{{ t('channelMonitorV2.cards.noSamples') }}</p>
+          <div v-else class="service-bars" :aria-label="t('channelMonitorV2.cards.trafficHistory')">
+            <button v-for="(bar, index) in timelineBars(row)" :key="`${bar.start}-${index}`" type="button"
+              :class="healthBar[bar.state]" :aria-label="trafficLabel(row, bar)" :aria-describedby="isTrafficDetail(row, bar) ? tooltipId : undefined"
+              data-testid="traffic-history-bar" @mouseenter="openDetail($event, { kind: 'traffic', row, bar })"
+              @focus="openDetail($event, { kind: 'traffic', row, bar })" @click="openDetail($event, { kind: 'traffic', row, bar })"
+              @mouseleave="scheduleClose" @blur="scheduleClose" />
+          </div>
+          <p class="service-caption"><span>{{ timelineCaption(row) }}</span><span>{{ t('channelMonitorV2.cards.refreshIn', { seconds: countdown }) }}</span></p>
+        </div>
+
+        <section class="service-candy" data-testid="candy-history">
+          <template v-if="candyHistories(row).length">
+            <p class="service-caption !mt-0"><AppHeading as="h3" variant="minor">{{ t('channelMonitorV2.candy.title') }}</AppHeading><span>{{ latestCandyTime(row) }}</span></p>
+            <div v-for="(history, historyIndex) in candyHistories(row)" :key="`${history.model}-${history.reasoning_effort}-${historyIndex}`" data-testid="candy-model-history">
+              <p class="service-caption !mt-0 mb-2" :title="`${t('channelMonitorV2.candy.cadence', { minutes: history.interval_minutes })} · ${t('channelMonitorV2.candy.window', { count: candyHistoryLimit(history) })}`">
+                <span class="min-w-0 break-words">{{ history.model }} · {{ history.reasoning_effort }}</span>
+                <span class="inline-flex shrink-0 items-center gap-2"><i class="h-2.5 w-2.5 rounded-full" :class="candyColor[candyDisplayState(history, now)]" />{{ t(`channelMonitorV2.candy.states.${candyDisplayState(history, now)}`) }}</span>
+              </p>
+              <div class="service-bars is-thin" role="group" :aria-label="t('channelMonitorV2.candy.historyCount', { count: Math.min(history.results.length, candyHistoryLimit(history)), limit: candyHistoryLimit(history) })" data-testid="candy-history-slots">
+                <template v-for="(result, index) in candyHistorySlots(history)" :key="index">
+                  <button v-if="result" type="button"
                     :class="candyColor[result.verdict]" :aria-label="candyTooltip(result, history.model, history.reasoning_effort)" :aria-describedby="isCandyDetail(row, result, history.model, history.reasoning_effort) ? tooltipId : undefined"
                     data-testid="candy-history-bar" @mouseenter="openDetail($event, { kind: 'candy', row, result, model: history.model, effort: history.reasoning_effort })"
                     @focus="openDetail($event, { kind: 'candy', row, result, model: history.model, effort: history.reasoning_effort })" @click="openDetail($event, { kind: 'candy', row, result, model: history.model, effort: history.reasoning_effort })"
                     @mouseleave="scheduleClose" @blur="scheduleClose" />
-                    <span v-else class="min-w-0 flex-1 rounded-sm bg-gray-200 dark:bg-dark-600" aria-hidden="true" :title="t('channelMonitorV2.candy.notChecked')" data-testid="candy-history-placeholder" />
-                  </template>
-                </div>
-                <p v-if="!history.results.length" class="mt-3 text-xs text-gray-400">{{ t('channelMonitorV2.candy.waiting') }}</p>
+                  <span v-else class="bg-surface-3" aria-hidden="true" :title="t('channelMonitorV2.candy.notChecked')" data-testid="candy-history-placeholder" />
+                </template>
               </div>
-              <div class="mt-2 flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400"><span>{{ t('channelMonitorV2.candy.legend') }}</span><span>{{ latestCandyTime(row) }}</span></div>
-            </template>
-            <template v-else>
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <AppHeading as="h4" variant="minor" class="text-gray-700 dark:text-gray-200">{{ t('channelMonitorV2.candy.title') }}</AppHeading>
-                <span class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"><i class="h-2 w-2 rounded-full bg-gray-400" />{{ t('channelMonitorV2.candy.disabled') }}</span>
-              </div>
-              <p class="mt-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400" data-testid="candy-not-configured">{{ t('channelMonitorV2.candy.disabledHint') }}</p>
-            </template>
-          </section>
-        </article>
-      </div>
+              <p v-if="!history.results.length" class="mt-2 text-sm text-ink-muted">{{ t('channelMonitorV2.candy.waiting') }}</p>
+            </div>
+          </template>
+          <p v-else class="service-caption !mt-0" :title="t('channelMonitorV2.candy.disabledHint')" data-testid="candy-not-configured"><span>{{ t('channelMonitorV2.candy.title') }}</span><span>{{ t('channelMonitorV2.candy.disabled') }}</span></p>
+        </section>
+      </article>
     </section>
     <Teleport to="body">
-      <div v-if="detail" :id="tooltipId" ref="tooltipElement" role="tooltip" tabindex="0"
-        class="monitor-card-tooltip fixed z-[100] w-max max-w-[calc(100vw-24px)] rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs leading-relaxed text-gray-800 shadow-xl dark:border-gray-400 dark:bg-dark-900 dark:text-gray-100"
+      <div v-if="detail" :id="tooltipId" ref="tooltipElement" role="tooltip" tabindex="0" class="service-tip"
         :style="{ left: placement.left + 'px', top: placement.top + 'px', visibility: placement.ready ? 'visible' : 'hidden' }"
         @mouseenter="cancelClose" @mouseleave="scheduleClose" @focus="cancelClose" @blur="scheduleClose">
-        <span aria-hidden="true" class="absolute h-2.5 w-2.5 rotate-45 border-gray-300 bg-white dark:border-gray-400 dark:bg-dark-900"
-          :class="placement.below ? '-top-1.5 border-l border-t' : '-bottom-1.5 border-b border-r'" :style="{ left: placement.arrowLeft + 'px' }" />
         <div class="max-h-[min(18rem,calc(100vh-48px))] max-w-lg overflow-y-auto overscroll-contain break-words" data-testid="monitor-card-tooltip-content">
           <p class="font-semibold">{{ rowLabel(detail.row) }}</p>
           <template v-if="detail.kind === 'traffic'">
-            <p class="text-gray-500 dark:text-gray-400">{{ dateTime(detail.bar.start) }} - {{ dateTime(detail.bar.end) }} · {{ t('channelMonitorV2.cards.health.' + detail.bar.state) }}</p>
+            <p class="text-ink-muted">{{ dateTime(detail.bar.start) }} - {{ dateTime(detail.bar.end) }} · {{ t('channelMonitorV2.cards.health.' + detail.bar.state) }}</p>
             <p v-if="!detail.bar.buckets.length" class="mt-1">{{ t('channelMonitorV2.matrix.noTraffic') }}</p>
-            <template v-else>
-              <p class="mt-1 text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.cards.bucketDetails') }}</p>
-              <p v-for="bucket in detail.bar.buckets" :key="bucket.bucket_start" class="mt-1" data-testid="monitor-card-tooltip-sample">{{ trafficSample(bucket) }}</p>
-            </template>
+            <p v-for="bucket in detail.bar.buckets" v-else :key="bucket.bucket_start" class="mt-1" data-testid="monitor-card-tooltip-sample">{{ trafficSample(bucket) }}</p>
           </template>
           <p v-else class="mt-1 whitespace-pre-wrap">{{ candyTooltip(detail.result, detail.model, detail.effort) }}</p>
         </div>
@@ -111,6 +82,9 @@ import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDispla
 
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import { markFor } from '@/brand/shapes'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MonitorCandyResult, MonitorCoverage, MonitorMatrixBucket, MonitorMatrixRow } from '@/api/channelMonitorV2'
@@ -133,7 +107,7 @@ const tooltipId = useId()
 const detail = shallowRef<CardDetail | null>(null)
 const anchor = shallowRef<HTMLElement | null>(null)
 const tooltipElement = ref<HTMLElement | null>(null)
-const placement = ref({ left: 0, top: 0, arrowLeft: 0, below: false, ready: false })
+const placement = ref({ left: 0, top: 0, ready: false })
 let closeTimer: ReturnType<typeof setTimeout> | undefined
 
 function cancelClose() {
@@ -147,7 +121,7 @@ function closeDetail() {
 }
 function scheduleClose() {
   cancelClose()
-  // Allow the pointer to cross the arrow gap and scroll multi-bucket details.
+  // Allow the pointer to cross the gap and scroll multi-bucket details.
   closeTimer = setTimeout(() => {
     if (document.activeElement !== anchor.value && !tooltipElement.value?.contains(document.activeElement)) closeDetail()
   }, 120)
@@ -167,7 +141,7 @@ function positionDetail() {
   const left = Math.max(12, Math.min(window.innerWidth - box.width - 12, center - box.width / 2))
   const below = rect.top < box.height + 22
   const top = Math.max(12, Math.min(window.innerHeight - box.height - 12, below ? rect.bottom + 10 : rect.top - box.height - 10))
-  placement.value = { left, top, below, ready: true, arrowLeft: Math.max(8, Math.min(box.width - 18, center - left - 5)) }
+  placement.value = { left, top, ready: true }
 }
 function onOutsidePointer(event: Event) {
   if (!(event.target instanceof Node)) return
@@ -220,7 +194,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onViewportChange)
   window.removeEventListener('scroll', onViewportChange, true)
 })
-const { providerLabel, providerBadgeClass } = useChannelMonitorFormat()
+const { providerLabel } = useChannelMonitorFormat()
 const platforms = computed(() => {
   const groups = new Map<string, MonitorMatrixRow[]>()
   for (const row of props.items) {
@@ -235,16 +209,16 @@ const platforms = computed(() => {
   }
   return [...groups].map(([name, items]) => ({ name, items })).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
 })
-const healthBadge = { healthy: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300', warning: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300', critical: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300', unknown: 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400' }
-const healthBar = { healthy: 'h-5 bg-emerald-400', warning: 'h-3 bg-amber-400', critical: 'h-2 bg-red-400', unknown: 'h-1 bg-gray-300 dark:bg-dark-600' }
-const candyColor = { correct: 'bg-emerald-400', incorrect: 'bg-amber-400', error: 'bg-red-400', unknown: 'bg-gray-400', stale: 'bg-gray-400' }
+const healthBadge = { healthy: 'badge-success', warning: 'badge-warning', critical: 'badge-danger', unknown: 'badge-gray' }
+const healthBar = { healthy: 'h-full bg-[var(--ritel-leaf)]', warning: 'h-2/3 bg-amber-400', critical: 'h-2/5 bg-red-500', unknown: 'h-1.5 bg-surface-4' }
+const candyColor = { correct: 'bg-[var(--ritel-leaf)]', incorrect: 'bg-amber-400', error: 'bg-red-500', unknown: 'bg-surface-4', stale: 'bg-surface-4' }
 const time = (value: number | string) => formatDisplayTimestamp(value)
 function metrics(row: MonitorMatrixRow) {
   const sampled = hasMonitorSamples(row.metrics)
   return [
-    { name: t('channelMonitorV2.cards.cache'), value: sampled ? formatMonitorPercent(row.metrics.cache_rate) : '—', color: 'text-gray-800 dark:text-gray-100' },
-    { name: t('channelMonitorV2.cards.availability'), value: sampled ? formatMonitorPercent(1 - row.metrics.error_rate) : '—', color: sampled && row.health.error_rate === 'healthy' ? 'text-emerald-600 dark:text-emerald-300' : 'text-gray-800 dark:text-gray-100' },
-    { name: t('channelMonitorV2.cards.ttft'), title: t('channelMonitorV2.metrics.ttftP50'), value: formatMonitorMs(row.metrics.ttft.p50_ms), color: 'text-gray-800 dark:text-gray-100' }
+    { name: t('channelMonitorV2.cards.cache'), value: sampled ? formatMonitorPercent(row.metrics.cache_rate) : '—' },
+    { name: t('channelMonitorV2.cards.availability'), value: sampled ? formatMonitorPercent(1 - row.metrics.error_rate) : '—' },
+    { name: t('channelMonitorV2.cards.ttft'), title: t('channelMonitorV2.metrics.ttftP50'), value: formatMonitorMs(row.metrics.ttft.p50_ms) }
   ]
 }
 function dateTime(value: number | string) {
@@ -268,7 +242,19 @@ function candyTooltip(result: MonitorCandyResult, model?: string, effort?: strin
 </script>
 
 <style scoped>
-.monitor-service-record{display:grid;gap:1.25rem}
-.monitor-service-record>div,.monitor-service-record>section{margin-top:0}
-@media(min-width:900px){.monitor-service-record{grid-template-columns:minmax(15rem,1fr) minmax(0,2fr);column-gap:3rem}.monitor-service-record>div,.monitor-service-record>section{grid-column:1 / -1}}
+.service-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--ritel-gap); }
+.service { display: grid; align-content: start; gap: 20px; padding: 24px 26px; }
+.service header { display: flex; align-items: center; gap: 14px; }
+.service dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.service dt, .service-caption { color: var(--ritel-muted); font-size: .875rem; }
+.service dd { font-size: 1.5rem; }
+.service-bars { display: flex; height: 32px; align-items: end; gap: 4px; }
+.service-bars > * { flex: 1; min-width: 0; border-radius: 999px; transition: transform var(--ritel-move-fast); }
+.service-bars > button { cursor: help; }
+.service-bars > button:hover { transform: scaleY(1.12); }
+.service-bars.is-thin { height: 20px; align-items: stretch; gap: 1px; }
+.service-caption { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.service-candy { display: grid; gap: 12px; padding: 14px 18px; border-radius: 20px; background: var(--ritel-surface-2); }
+.service-tip { position: fixed; z-index: 100; width: max-content; max-width: calc(100vw - 24px); padding: 14px 18px; border-radius: 22px; background: var(--ritel-surface-2); box-shadow: var(--ritel-lift); font-size: .875rem; }
+@media (max-width: 767px) { .service { padding: 20px; } }
 </style>

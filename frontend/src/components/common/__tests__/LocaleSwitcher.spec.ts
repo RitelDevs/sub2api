@@ -44,6 +44,61 @@ describe('LocaleSwitcher', () => {
     vi.restoreAllMocks()
   })
 
+  it('handles navigation and the first Escape inside a parent menu, including on the trigger', async () => {
+    const parentKey = vi.fn()
+    const wrapper = mount({
+      components: { LocaleSwitcher },
+      setup: () => ({ parentKey }),
+      template: '<div @keydown="parentKey"><LocaleSwitcher /></div>'
+    }, { attachTo: document.body })
+    const trigger = wrapper.get('.locale-trigger')
+    await trigger.trigger('click')
+    const choices = wrapper.findAll('.locale-choice')
+    await choices[0].trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(choices[2].element)
+    await choices[2].trigger('keydown', { key: 'Escape' })
+    expect(document.activeElement).toBe(trigger.element)
+    expect(wrapper.find('.locale-menu').exists()).toBe(false)
+    trigger.element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await flushPromises()
+    expect(document.activeElement).toBe(trigger.element)
+    await trigger.trigger('keydown', { key: 'Escape' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(parentKey).not.toHaveBeenCalled()
+    await trigger.trigger('keydown', { key: 'Escape' })
+    expect(parentKey).toHaveBeenCalledOnce()
+  })
+
+  it('cancels a pending choice on outside click even when the drawer stops bubbling', async () => {
+    setLocale.mockImplementationOnce(() => new Promise(() => {}))
+    const wrapper = mount({
+      components: { LocaleSwitcher },
+      template: '<div @click.stop><LocaleSwitcher /><button class="other">Other</button></div>'
+    }, { attachTo: document.body })
+    await wrapper.get('.locale-trigger').trigger('click')
+    await wrapper.get('.locale-choice').trigger('click')
+    const other = wrapper.get<HTMLButtonElement>('.other')
+    other.element.focus()
+    await other.trigger('click')
+    expect(wrapper.find('.locale-menu').exists()).toBe(false)
+    expect(setLocale.mock.calls[0][1].aborted).toBe(true)
+    expect(document.activeElement).toBe(other.element)
+  })
+
+  it('ignores IME Escape and yields focus when a sibling opens from the keyboard', async () => {
+    const first = mountSwitcher()
+    const second = mountSwitcher()
+    await first.get('button').trigger('click')
+    const choice = first.get('.locale-choice').element
+    choice.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))
+    await flushPromises()
+    expect(document.activeElement).toBe(choice)
+    await second.get('button').trigger('keydown', { key: 'End' })
+    await flushPromises()
+    expect(first.find('.locale-menu').exists()).toBe(false)
+    expect(document.activeElement).toBe(second.findAll('.locale-choice')[2].element)
+  })
+
   // 分组名称等内容由后端按请求语言返回，已加载的数据要靠整页刷新换成新语言
   it('reloads the page after switching to another language', async () => {
     const wrapper = mountSwitcher()

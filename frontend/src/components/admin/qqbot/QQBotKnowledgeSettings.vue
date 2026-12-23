@@ -1,7 +1,7 @@
 <template>
   <section class="card space-y-4 p-6" :aria-label="t('qqbot.knowledge.title')">
-    <h2 class="text-lg font-semibold">{{ t('qqbot.knowledge.title') }}</h2>
-    <p class="text-sm text-gray-500">{{ t('qqbot.knowledge.help') }}</p>
+    <AppHeading as="h2" variant="section">{{ t('qqbot.knowledge.title') }}</AppHeading>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.knowledge.help') }}</p>
     <label class="flex items-center gap-2">
       <input v-model="value.enabled" data-testid="knowledge-enabled" type="checkbox" />
       {{ t('qqbot.knowledge.enabled') }}
@@ -24,10 +24,10 @@
       <h3 class="font-semibold">{{ t('qqbot.knowledge.entries') }}</h3>
       <button type="button" class="btn btn-secondary" data-testid="knowledge-add" :disabled="entries.length >= 40" @click="addEntry">{{ t('qqbot.knowledge.add') }}</button>
     </div>
-    <p class="text-xs text-gray-500">{{ t('qqbot.knowledge.entriesHelp') }}</p>
-    <article v-for="(entry, index) in entries" :key="entry.id" class="space-y-3 rounded-lg border p-4 dark:border-dark-700">
+    <p class="text-xs text-ink-muted">{{ t('qqbot.knowledge.entriesHelp') }}</p>
+    <article v-for="(entry, index) in entries" :key="entry.id" class="space-y-3 rounded-[20px] p-4 bg-surface-2">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <label class="flex items-center gap-2 text-sm"><input v-model="entry.enabled" type="checkbox" :data-testid="`knowledge-entry-enabled-${index}`" />{{ t('qqbot.knowledge.entryEnabled') }}</label>
+        <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="entry.enabled" type="checkbox" :data-testid="`knowledge-entry-enabled-${index}`" />{{ t('qqbot.knowledge.entryEnabled') }}</label>
         <button type="button" class="btn btn-secondary" :data-testid="`knowledge-remove-${index}`" @click="removeEntry(index)">{{ t('qqbot.knowledge.remove') }}</button>
       </div>
       <div class="grid gap-3 sm:grid-cols-2">
@@ -37,15 +37,16 @@
       <label class="block space-y-1 text-sm"><span>{{ t('qqbot.knowledge.keywords') }}</span><input :value="keywordDrafts[entry.id] ?? entry.keywords.join(', ')" class="input" :placeholder="t('qqbot.knowledge.keywordsPlaceholder')" :data-testid="`knowledge-entry-keywords-${index}`" @input="setKeywords(index, ($event.target as HTMLInputElement).value)" /></label>
       <label class="block space-y-1 text-sm"><span>{{ t('qqbot.knowledge.entryContent') }}</span><textarea v-model="entry.content" class="input min-h-32" rows="5" :required="entry.enabled" :data-testid="`knowledge-entry-content-${index}`" /></label>
       <label class="block space-y-1 text-sm"><span>{{ t('qqbot.knowledge.url') }}</span><input v-model="entry.url" class="input" type="url" maxlength="2048" :data-testid="`knowledge-entry-url-${index}`" /></label>
-      <p v-if="entry.updated_at" class="text-xs text-gray-500">{{ t('qqbot.knowledge.updatedAt') }}: {{ entry.updated_at }}</p>
+      <p v-if="entry.updated_at" class="text-xs text-ink-muted">{{ t('qqbot.knowledge.updatedAt') }}: {{ entry.updated_at }}</p>
     </article>
-    <p id="qq-knowledge-count" data-testid="knowledge-count" class="text-xs text-gray-500">{{ t('qqbot.knowledge.count', { count: characterCount, max: maxCharacters }) }}</p>
-    <p id="qq-knowledge-scope" class="text-xs text-gray-500">{{ t('qqbot.knowledge.scope') }}</p>
-    <p id="qq-knowledge-validation" class="text-sm text-red-600 dark:text-red-400" :role="validationError ? 'alert' : undefined">{{ validationError }}</p>
+    <p id="qq-knowledge-count" data-testid="knowledge-count" class="text-xs text-ink-muted">{{ t('qqbot.knowledge.count', { count: characterCount, max: maxCharacters }) }}</p>
+    <p id="qq-knowledge-scope" class="text-xs text-ink-muted">{{ t('qqbot.knowledge.scope') }}</p>
+    <p id="qq-knowledge-validation" class="text-sm text-[var(--ritel-danger)]" :role="validationError ? 'alert' : undefined">{{ validationError }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { QQSiteKnowledgeConfig } from '@/api/qqbot'

@@ -1,5 +1,5 @@
 <template>
-  <fieldset class="space-y-3 rounded-lg border p-3 dark:border-dark-600" :disabled="busy">
+  <fieldset class="space-y-3 rounded-lg p-3 bg-surface-2" :disabled="busy">
     <legend class="px-1 font-medium">{{ t('profitOps.linkTitle', { provider: `${provider.provider_name} #${provider.provider_id}` }) }}</legend>
     <p>{{ t('profitOps.currentLink', { channel: currentChannel }) }}</p>
     <p class="text-sm text-gray-500">{{ t('profitOps.linkImpact') }}</p>

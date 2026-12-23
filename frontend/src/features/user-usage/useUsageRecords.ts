@@ -1,0 +1,81 @@
+import { computed, onScopeDispose, reactive, shallowRef, watch, type Ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { usageAPI } from '@/api'
+import { useInfiniteList } from '@/composables/useInfiniteList'
+import { useAppStore } from '@/stores/app'
+import type { UsageLog, UserErrorRequest } from '@/types'
+import { errorParams, recordPageSize, recordParams, type UsageQuery } from './usageQuery'
+
+// Tables can append or retry. Only the query owner can replace a whole window.
+function tableState<T>(list: ReturnType<typeof useInfiniteList<T>>) {
+  const { items, loading, loadingMore, refreshing, error, hasMore, loadMore, retry } = list
+  return { items, loading, loadingMore, refreshing, error, hasMore, loadMore, retry }
+}
+
+export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
+  const app = useAppStore()
+  const { t } = useI18n()
+  const logs = useInfiniteList<UsageLog>({
+    pageSize: recordPageSize, keyOf: row => row.id,
+    fetchPage: (page, signal) => usageAPI.query(recordParams(query.value, page, recordPageSize), { signal }),
+  })
+  const errors = useInfiniteList<UserErrorRequest>({
+    pageSize: recordPageSize, keyOf: row => row.id,
+    fetchPage: (page, signal) => usageAPI.listMyErrorRequests(errorParams(query.value, page), { signal }),
+  })
+  const current = computed(() => query.value.task === 'errors' ? errors : logs)
+  const selected = shallowRef<UsageLog>()
+  const rows = computed(() => {
+    const detail = selected.value
+    return detail && !logs.items.value.some(row => row.id === detail.id) ? [detail, ...logs.items.value] : logs.items.value
+  })
+  // Empty lists already announce their own load failure and retry action.
+  watch(logs.error, error => { if (error && rows.value.length) app.showError(t('usage.failedToLoad')) })
+  watch(errors.error, error => { if (error && errors.items.value.length) app.showError(t('usage.errors.failedToLoad')) })
+
+  let detailRequest: AbortController | undefined
+  function clearDetail() {
+    detailRequest?.abort()
+    detailRequest = undefined
+    selected.value = undefined
+  }
+  onScopeDispose(clearDetail)
+
+  // The requested ID lives in the query even before a row has arrived. History
+  // changes that only open or close a receipt never invalidate loaded pages.
+  async function showDetail(id?: number) {
+    clearDetail()
+    if (!id) return
+    const loaded = logs.items.value.find(row => row.id === id)
+    if (loaded) {
+      selected.value = loaded
+      return
+    }
+    const controller = new AbortController()
+    detailRequest = controller
+    try {
+      const result = await usageAPI.getById(id, { signal: controller.signal })
+      if (!controller.signal.aborted) selected.value = result
+    } catch {
+      if (!controller.signal.aborted) app.showError(t('usage.failedToLoad'))
+    } finally {
+      if (detailRequest === controller) detailRequest = undefined
+    }
+  }
+
+  function clear() {
+    clearDetail()
+    logs.clear()
+    errors.clear()
+  }
+
+  return {
+    logs: reactive({ ...tableState(logs), items: rows, selectedId: computed(() => selected.value?.id) }),
+    errors: reactive(tableState(errors)),
+    total: computed(() => current.value.total.value),
+    pending: computed(() => current.value.loading.value || current.value.refreshing.value),
+    load: (mode: 'reset' | 'refresh') => current.value[mode](),
+    retry: () => { if (current.value.error.value) void current.value.retry() },
+    showDetail, clear,
+  }
+}

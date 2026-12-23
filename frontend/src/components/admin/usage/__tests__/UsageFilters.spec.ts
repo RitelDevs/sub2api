@@ -338,7 +338,7 @@ describe('observer usage filters', () => {
     vi.clearAllMocks()
     const wrapper = mount(UsageFilters, {
       props: { modelValue: defaultFilters(), exporting: false, startDate: '', endDate: '' },
-      global: { provide: { [observerUsageContext as symbol]: true }, stubs: { Select: true } },
+      global: { provide: { [observerUsageContext as symbol]: true }, stubs: { Select: true, MoreActions: { template: '<div><slot /></div>' } } },
     })
     await flushPromises()
     expect(ownOptions).toHaveBeenCalledWith('group')
@@ -394,7 +394,7 @@ describe('UsageFilters — user and API key filters', () => {
     await wrapper.get('input[placeholder="Search API key..."]').trigger('focus')
     expect(wrapper.text()).toContain('Second key')
     expect(wrapper.text()).not.toContain('First key')
-    await wrapper.get('[aria-label="Clear user filter"]').trigger('click')
+    await wrapper.get('[data-testid="clear-user"]').trigger('click')
     expect(wrapper.props('modelValue').user_id).toBeUndefined()
     expect(wrapper.get('input[placeholder="Search API key..."]').element).toHaveProperty('value', '')
   })
@@ -426,7 +426,7 @@ describe('UsageFilters — user and API key filters', () => {
     const clearing = deferred<Array<{ id: number; name: string }>>()
     mockSearchApiKeys.mockImplementationOnce(() => clearing.promise)
     await input.setValue('pending'); await vi.advanceTimersByTimeAsync(300)
-    await wrapper.get('[aria-label="Clear API key filter"]').trigger('click')
+    await wrapper.get('[data-testid="clear-api-key"]').trigger('click')
     clearing.resolve([{ id: 30, name: 'Cleared key' }]); await flushPromises()
     await input.trigger('focus')
     expect(wrapper.text()).not.toContain('Cleared key')
@@ -461,7 +461,7 @@ describe('UsageFilters record-only actions', () => {
     await wrapper.setProps({ showRecordActions: false })
     expect(buttonLabels()).not.toContain('Cleanup')
     expect(buttonLabels()).not.toContain('Export')
-    expect(buttonLabels()).toContain('Refresh')
+    expect(wrapper.find('.refresh-button').exists()).toBe(true)
     expect(buttonLabels()).toContain('Reset')
     await wrapper.setProps({ showRecordActions: true })
     expect(buttonLabels()).toContain('Cleanup')

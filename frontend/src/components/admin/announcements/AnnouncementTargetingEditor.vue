@@ -1,200 +1,79 @@
 <template>
-  <div class="open-section">
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <div class="text-sm font-medium text-gray-900 dark:text-white">
-          {{ t('admin.announcements.form.targetingMode') }}
-        </div>
-        <div class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-          {{ modeDescription }}
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-3">
-        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-          <input
-            type="radio"
-            name="announcement-targeting-mode"
-            value="all"
-            :checked="mode === 'all'"
-            @change="setMode('all')"
-            class="h-4 w-4"
-          />
-          {{ t('admin.announcements.form.targetingAll') }}
-        </label>
-        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-          <input
-            type="radio"
-            name="announcement-targeting-mode"
-            value="users"
-            :checked="mode === 'users'"
-            @change="setMode('users')"
-            class="h-4 w-4"
-            data-testid="announcement-targeting-mode-users"
-          />
-          {{ t('admin.announcements.form.targetingUsers') }}
-        </label>
-        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-          <input
-            type="radio"
-            name="announcement-targeting-mode"
-            value="custom"
-            :checked="mode === 'custom'"
-            @change="setMode('custom')"
-            class="h-4 w-4"
-            data-testid="announcement-targeting-mode-custom"
-          />
-          {{ t('admin.announcements.form.targetingCustom') }}
-        </label>
-      </div>
+  <fieldset class="min-w-0">
+    <legend class="input-label">{{ t('admin.announcements.form.targetingMode') }}</legend>
+    <div class="flex flex-wrap gap-2">
+      <label v-for="item in modeOptions" :key="item.value" class="chip cursor-pointer" :data-on="mode === item.value">
+        <input type="radio" name="announcement-targeting-mode" class="sr-only" :value="item.value" :checked="mode === item.value" :data-testid="`announcement-targeting-mode-${item.value}`" @change="setMode(item.value)" />
+        {{ item.label }}
+      </label>
     </div>
 
     <div v-if="mode === 'users'" class="mt-4 space-y-2" data-testid="announcement-targeting-users">
-      <label class="input-label">{{ t('admin.announcements.form.selectUsers') }}</label>
-      <AnnouncementUserPicker
-        :model-value="singleConditionUserIds"
-        @update:model-value="(ids) => setUserIds(0, 0, ids)"
-      />
-      <p class="input-hint">{{ t('admin.announcements.form.targetingUsersHint') }}</p>
-      <div v-if="validationError" class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/30 dark:bg-red-900/10 dark:text-red-300">
-        {{ validationError }}
-      </div>
+      <AnnouncementUserPicker :model-value="singleConditionUserIds" @update:model-value="(ids) => setUserIds(0, 0, ids)" />
+      <p v-if="validationError" class="text-[var(--ritel-danger)]">{{ validationError }}</p>
     </div>
 
-    <div v-if="mode === 'custom'" class="mt-4 space-y-4" data-testid="announcement-targeting-custom">
-      <div class="flex items-center justify-between">
-        <div class="text-sm font-medium text-gray-900 dark:text-white">
-          OR
-          <span class="ml-1 text-xs font-normal text-gray-500 dark:text-dark-400">
-            ({{ anyOf.length }}/50)
-          </span>
-        </div>
-        <button
-          type="button"
-          class="btn btn-secondary"
-          :disabled="anyOf.length >= 50"
-          @click="addOrGroup"
-        >
-          <Icon name="plus" size="sm" class="mr-1" />
-          {{ t('admin.announcements.form.addOrGroup') }}
-        </button>
-      </div>
-
-      <div v-if="anyOf.length === 0" class="open-section text-sm text-gray-500 dark:text-dark-400">
-        {{ t('admin.announcements.form.targetingCustom') }}: {{ t('admin.announcements.form.addOrGroup') }}
-      </div>
-
-      <div
-        v-for="(group, groupIndex) in anyOf"
-        :key="groupIndex"
-        class="open-section"
-      >
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <div class="text-sm font-medium text-gray-900 dark:text-white">
-              {{ t('admin.announcements.form.targetingCustom') }} #{{ groupIndex + 1 }}
-              <span class="ml-2 text-xs font-normal text-gray-500 dark:text-dark-400">AND ({{ (group.all_of?.length || 0) }}/50)</span>
+    <div v-if="mode === 'custom'" class="mt-4 space-y-3" data-testid="announcement-targeting-custom">
+      <template v-for="(group, groupIndex) in anyOf" :key="groupIndex">
+        <p v-if="groupIndex > 0" class="text-center text-sm font-semibold text-ink-muted">{{ t('admin.announcements.form.or') }}</p>
+        <div class="space-y-4 rounded-[22px] bg-surface-2 p-5">
+          <div v-for="(cond, condIndex) in (group.all_of || [])" :key="condIndex" class="flex flex-col gap-3 md:flex-row md:items-end">
+            <div class="w-full md:w-44">
+              <label :id="'field-' + fieldLabelScope + '-1' + '-' + groupIndex + '-' + condIndex" class="input-label">{{ t('admin.announcements.form.conditionType') }}</label>
+              <Select
+                :aria-labelledby="'field-' + fieldLabelScope + '-1' + '-' + groupIndex + '-' + condIndex"
+                :aria-label="t('admin.announcements.form.conditionType')"
+                :model-value="cond.type"
+                :options="conditionTypeOptions"
+                @update:model-value="(v) => setConditionType(groupIndex, condIndex, v as any)"
+              />
             </div>
-            <div class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-              {{ t('admin.announcements.form.addAndCondition') }}
+
+            <div v-if="cond.type === 'subscription'" class="min-w-0 flex-1">
+              <span class="input-label">{{ t('admin.announcements.form.selectPackages') }}</span>
+              <GroupSelector v-model="subscriptionSelections[groupIndex][condIndex]" :groups="groups" />
             </div>
-          </div>
-
-          <button
-            type="button"
-            class="btn btn-secondary"
-            @click="removeOrGroup(groupIndex)"
-          >
-            <Icon name="trash" size="sm" class="mr-1" />
-            {{ t('common.delete') }}
-          </button>
-        </div>
-
-        <div class="mt-4 space-y-3">
-          <div
-            v-for="(cond, condIndex) in (group.all_of || [])"
-            :key="condIndex"
-            class="open-section"
-          >
-            <div class="flex flex-col gap-3 md:flex-row md:items-end">
-              <div class="w-full md:w-52">
-                <label :id="'field-' + fieldLabelScope + '-1' + '-' + groupIndex + '-' + condIndex" class="input-label">{{ t('admin.announcements.form.conditionType') }}</label>
-                <Select :aria-labelledby="'field-' + fieldLabelScope + '-1' + '-' + groupIndex + '-' + condIndex" :aria-label="t('admin.announcements.form.conditionType')"
-                  :model-value="cond.type"
-                  :options="conditionTypeOptions"
-                  @update:model-value="(v) => setConditionType(groupIndex, condIndex, v as any)"
+            <div v-else-if="cond.type === 'user'" class="min-w-0 flex-1">
+              <span class="input-label">{{ t('admin.announcements.form.selectUsers') }}</span>
+              <AnnouncementUserPicker :model-value="cond.user_ids ?? []" @update:model-value="(ids) => setUserIds(groupIndex, condIndex, ids)" />
+            </div>
+            <template v-else>
+              <div class="w-full md:w-36">
+                <label :id="'field-' + fieldLabelScope + '-2' + '-' + groupIndex + '-' + condIndex" class="input-label">{{ t('admin.announcements.form.operator') }}</label>
+                <Select
+                  :aria-labelledby="'field-' + fieldLabelScope + '-2' + '-' + groupIndex + '-' + condIndex"
+                  :aria-label="t('admin.announcements.form.operator')"
+                  :model-value="cond.operator"
+                  :options="balanceOperatorOptions"
+                  @update:model-value="(v) => setOperator(groupIndex, condIndex, v as any)"
                 />
               </div>
-
-              <div v-if="cond.type === 'subscription'" class="flex-1">
-                <label class="input-label">{{ t('admin.announcements.form.selectPackages') }}</label>
-                <GroupSelector
-                  v-model="subscriptionSelections[groupIndex][condIndex]"
-                  :groups="groups"
+              <div class="min-w-0 flex-1">
+                <label :id="'field-' + fieldLabelScope + '-3' + '-' + groupIndex + '-' + condIndex" class="input-label">{{ t('admin.announcements.form.balanceValue') }}</label>
+                <input
+                  :aria-labelledby="'field-' + fieldLabelScope + '-3' + '-' + groupIndex + '-' + condIndex"
+                  :value="String(cond.value ?? '')"
+                  type="number"
+                  step="any"
+                  class="input"
+                  @input="(e) => setBalanceValue(groupIndex, condIndex, (e.target as HTMLInputElement).value)"
                 />
               </div>
-
-              <div v-else-if="cond.type === 'user'" class="flex-1">
-                <label class="input-label">{{ t('admin.announcements.form.selectUsers') }}</label>
-                <AnnouncementUserPicker
-                  :model-value="cond.user_ids ?? []"
-                  @update:model-value="(ids) => setUserIds(groupIndex, condIndex, ids)"
-                />
-              </div>
-
-              <div v-else class="flex flex-1 flex-col gap-3 sm:flex-row">
-                <div class="w-full sm:w-44">
-                  <label :id="'field-' + fieldLabelScope + '-2' + '-' + groupIndex + '-' + condIndex" class="input-label">{{ t('admin.announcements.form.operator') }}</label>
-                  <Select :aria-labelledby="'field-' + fieldLabelScope + '-2' + '-' + groupIndex + '-' + condIndex" :aria-label="t('admin.announcements.form.operator')"
-                    :model-value="cond.operator"
-                    :options="balanceOperatorOptions"
-                    @update:model-value="(v) => setOperator(groupIndex, condIndex, v as any)"
-                  />
-                </div>
-                <div class="w-full sm:flex-1">
-                  <label :id="'field-' + fieldLabelScope + '-3' + '-' + groupIndex + '-' + condIndex" class="input-label">{{ t('admin.announcements.form.balanceValue') }}</label>
-                  <input :aria-labelledby="'field-' + fieldLabelScope + '-3' + '-' + groupIndex + '-' + condIndex"
-                    :value="String(cond.value ?? '')"
-                    type="number"
-                    step="any"
-                    class="input"
-                    @input="(e) => setBalanceValue(groupIndex, condIndex, (e.target as HTMLInputElement).value)"
-                  />
-                </div>
-              </div>
-
-              <div class="flex justify-end">
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  @click="removeAndCondition(groupIndex, condIndex)"
-                >
-                  <Icon name="trash" size="sm" class="mr-1" />
-                  {{ t('common.delete') }}
-                </button>
-              </div>
-            </div>
+            </template>
+            <button type="button" class="btn btn-ghost btn-icon self-end" :title="t('common.delete')" :aria-label="t('common.delete')" @click="removeAndCondition(groupIndex, condIndex)"><Icon name="trash" size="sm" /></button>
           </div>
 
-          <div class="flex justify-end">
-            <button
-              type="button"
-              class="btn btn-secondary"
-              :disabled="(group.all_of?.length || 0) >= 50"
-              @click="addAndCondition(groupIndex)"
-            >
-              <Icon name="plus" size="sm" class="mr-1" />
-              {{ t('admin.announcements.form.addAndCondition') }}
-            </button>
+          <div class="flex flex-wrap justify-between gap-2">
+            <button type="button" class="btn btn-tonal btn-sm" :disabled="(group.all_of?.length || 0) >= 50" @click="addAndCondition(groupIndex)"><Icon name="plus" size="sm" />{{ t('admin.announcements.form.addAndCondition') }}</button>
+            <button v-if="anyOf.length > 1" type="button" class="btn btn-ghost btn-sm" @click="removeOrGroup(groupIndex)">{{ t('admin.announcements.form.removeOrGroup') }}</button>
           </div>
         </div>
-      </div>
+      </template>
 
-      <div v-if="validationError" class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/30 dark:bg-red-900/10 dark:text-red-300">
-        {{ validationError }}
-      </div>
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="anyOf.length >= 50" @click="addOrGroup"><Icon name="plus" size="sm" />{{ t('admin.announcements.form.addOrGroup') }}</button>
+      <p v-if="validationError" class="text-[var(--ritel-danger)]">{{ validationError }}</p>
     </div>
-  </div>
+  </fieldset>
 </template>
 
 <script setup lang="ts">
@@ -245,10 +124,11 @@ const mode = computed<Mode>(() => {
   return pickedMode.value === 'all' ? deriveMode(props.modelValue) : pickedMode.value
 })
 
-const modeDescription = computed(() => {
-  if (mode.value === 'users') return t('admin.announcements.form.targetingUsers')
-  return mode.value === 'all' ? t('admin.announcements.form.targetingAll') : t('admin.announcements.form.targetingCustom')
-})
+const modeOptions = computed<{ value: Mode; label: string }[]>(() => [
+  { value: 'all', label: t('admin.announcements.form.targetingAll') },
+  { value: 'users', label: t('admin.announcements.form.targetingUsers') },
+  { value: 'custom', label: t('admin.announcements.form.targetingCustom') }
+])
 
 const singleConditionUserIds = computed(() => anyOf.value[0]?.all_of?.[0]?.user_ids ?? [])
 

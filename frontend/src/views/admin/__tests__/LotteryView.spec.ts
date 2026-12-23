@@ -60,13 +60,13 @@ function render() {
   return mount(LotteryView, {
     global: {
       stubs: {
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { props: ['title'], template: '<main><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></main>' },
         BaseDialog: {
           props: ['show'],
           template: '<div v-if="show"><slot /><slot name="footer" /></div>',
         },
         Icon: true,
-        SmartOpsNav: true,
+        DataTable: { props: ['data', 'loading'], template: '<div :aria-busy="loading"><div v-for="row in data" :key="row.id"><slot name="cell-user" :row="row" /></div></div>' },
       },
     },
   })
@@ -86,12 +86,32 @@ describe('Lottery admin', () => {
     records.mockResolvedValue({ items: [], total: 0 })
     ledger.mockResolvedValue({ items: [], total: 0 })
   })
-  it('places the lottery title and description before smart operations and pool controls', async () => {
+  it('uses the shell title and actions once before the pool controls', async () => {
     const w = render()
     await flushPromises()
     expect(w.get('h1').text()).toBe('lottery.adminTitle')
-    expect(w.get('header p').text()).toBe('lottery.adminDescription')
-    expect(w.get('header').element.nextElementSibling).toBe(w.get('smart-ops-nav-stub').element)
+    expect(w.findAll('h1')).toHaveLength(1)
+    expect(w.get('header').text()).toContain('lottery.addPool')
+    expect(w.text()).not.toContain('lottery.adminDescription')
+    expect(w.get('[role="radiogroup"]').findAll('[role="radio"]')).toHaveLength(4)
+    w.unmount()
+  })
+  it('discards a late records response after switching to the ledger', async () => {
+    let finish!: (result: unknown) => void
+    records.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    ledger.mockResolvedValueOnce({ items: [{ id: 2, user_id: 42 }], total: 1 })
+    const w = render()
+    await flushPromises()
+    const tabs = w.findAll('[role="radio"]')
+    await tabs[1].trigger('click')
+    expect(w.get('[aria-busy]').attributes('aria-busy')).toBe('true')
+    await tabs[2].trigger('click')
+    await flushPromises()
+    finish({ items: [{ id: 1, user_id: 99 }], total: 30 })
+    await flushPromises()
+    expect(w.text()).toContain('#42')
+    expect(w.text()).not.toContain('#99')
+    expect(w.text()).not.toContain('lottery.next')
     w.unmount()
   })
   it('creates pools with both switches disabled', async () => {

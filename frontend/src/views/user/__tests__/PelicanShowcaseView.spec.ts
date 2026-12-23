@@ -40,7 +40,7 @@ const showcase = (overrides: Partial<ShowcaseData> = {}): ShowcaseData => ({
 const mountView = () => mount(PelicanShowcaseView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       Icon: true,
       PlatformIcon: true,
       RouterLink: RouterLinkStub,

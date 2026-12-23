@@ -1,16 +1,14 @@
 <template>
-  <!-- 后台内嵌形态:?embedded=1 且已登录,套完整后台布局 -->
-  <AppLayout :show-page-title="false" v-if="isEmbedded">
-    <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded />
+  <!-- ?embedded=1 且已登录时放进控制台外壳，否则用公开页头 -->
+  <AppLayout v-if="isEmbedded">
+    <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded @retry="load" />
   </AppLayout>
-
-  <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
-  <div v-else class="min-h-screen bg-gray-50 dark:bg-dark-950">
+  <template v-else>
     <PlazaNavBar />
-    <main class="open-page mx-auto max-w-[1600px] px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
-      <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" />
+    <main class="mx-auto w-full max-w-[1600px] px-3.5 pb-12 sm:px-6">
+      <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" @retry="load" />
     </main>
-  </div>
+  </template>
 </template>
 
 <script setup lang="ts">
@@ -35,9 +33,9 @@ const mode = computed(() => (data.value?.mode ?? appStore.cachedPublicSettings?.
 const loading = ref(true)
 const loadFailed = ref(false)
 
-onMounted(async () => {
-  // 独立形态导航条需要站点名/Logo;有 __APP_CONFIG__ 注入时同步命中缓存。
-  void appStore.fetchPublicSettings()
+async function load() {
+  loading.value = true
+  loadFailed.value = false
   try {
     data.value = await getModelPlaza()
   } catch {
@@ -45,5 +43,10 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+}
+
+onMounted(() => {
+  void appStore.fetchPublicSettings()
+  void load()
 })
 </script>

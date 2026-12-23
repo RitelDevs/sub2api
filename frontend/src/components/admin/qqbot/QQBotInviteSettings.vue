@@ -1,23 +1,23 @@
 <template>
   <div class="space-y-6">
-    <p class="text-sm text-gray-500">{{ t('qqbot.inviteHelp') }}</p>
-    <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-950">{{ error }}</p>
-    <p v-if="notice" role="status" class="rounded-lg bg-green-50 p-4 text-green-700 dark:bg-green-950">{{ notice }}</p>
-    <p v-if="dirty" class="text-sm text-amber-700">{{ t('qqbot.workspace.unsaved') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.inviteHelp') }}</p>
+    <p v-if="error" role="alert" class="rounded-[20px] card-tone-orange p-4">{{ error }}</p>
+    <p v-if="notice" role="status" class="rounded-[20px] bg-[var(--ritel-leaf-container)] text-[var(--ritel-on-leaf-container)] p-4">{{ notice }}</p>
+    <p v-if="dirty" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.workspace.unsaved') }}</p>
     <form v-if="form" class="card space-y-5 p-6" @submit.prevent="save">
-      <h2 class="text-lg font-semibold">{{ t('qqbot.inviteSettings') }}</h2>
+      <AppHeading as="h2" variant="section">{{ t('qqbot.inviteSettings') }}</AppHeading>
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-4">
           <span id="invite-enabled-label" class="font-medium">{{ t('qqbot.enableInvite') }}</span>
           <Toggle v-model="form.enabled" data-testid="invite-enabled" aria-labelledby="invite-enabled-label" :disabled="busy" />
         </div>
-        <p class="text-sm text-gray-500">{{ t('qqbot.inviteEnabledHelp') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.inviteEnabledHelp') }}</p>
       </div>
       <QQBotRewardItems :model-value="form" prefix="invite" :allowed-types="['balance', 'coupon']" amount-field="invite_reward" amount-test-id="invite-reward" />
       <label class="block space-y-1">{{ t('qqbot.inviteDaily') }}<input v-model.number="form.invite_daily_limit" data-testid="invite-daily-limit" class="input" type="number" min="0" max="100000" step="1" required /></label>
-      <div class="space-y-3 rounded-lg border p-4 dark:border-dark-700">
+      <div class="space-y-3 rounded-[20px] p-4 bg-surface-2">
         <h3 class="font-medium">{{ t('qqbot.rechargeEligibility') }}</h3>
-        <p class="text-sm text-gray-500">{{ t('qqbot.inviteRechargeEligibilityHelp') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.inviteRechargeEligibilityHelp') }}</p>
         <label class="block space-y-1">{{ t('qqbot.rechargeWindowDays') }}<input v-model.number="form.recharge_window_days" data-testid="invite-recharge-window-days" type="number" min="1" max="3650" step="1" required class="input" /></label>
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="space-y-1">
@@ -37,6 +37,7 @@
 </template>
 
 <script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
 import QQBotRewardItems from './QQBotRewardItems.vue'
 import { useQQDraft } from './useQQDraft'
 import { onMounted, ref } from 'vue'

@@ -1,37 +1,42 @@
-import { nextTick, ref, watch, type Ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { settingsLocation, type SettingsTab } from '@/utils/settingsSearch'
 
-export function focusSettingsLocation(tab: unknown, hash: string) {
-  const location = settingsLocation(tab, hash)
-  if (!location.linked) return
-  const target = document.getElementById(location.anchor ?? `settings-tab-${location.tab}`)
-  target?.focus({ preventScroll: true })
-  target?.scrollIntoView({ block: 'start' })
+export function focusSetting(target: HTMLElement) {
+  for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
+  }
+  if (!target.hasAttribute('tabindex') && target.tagName !== 'SUMMARY') target.tabIndex = -1
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ block: 'start' })
 }
 
-export function useSettingsNavigation(loading: Ref<boolean>, loadFailed: Ref<boolean>) {
+export function focusSettingsLocation(tab: unknown, hash: string, root: ParentNode = document) {
+  const location = settingsLocation(tab, hash)
+  if (!location.linked) return
+  const target = root.querySelector<HTMLElement>(`#${location.anchor ?? `settings-tab-${location.tab}`}`)
+    ?? root.querySelector<HTMLElement>(`#settings-panel-${location.tab} [data-settings-start]`)
+  if (target) focusSetting(target instanceof HTMLDetailsElement ? target.querySelector('summary') ?? target : target)
+}
+
+export function useSettingsNavigation() {
   const route = useRoute()
   const router = useRouter()
-  const activeTab = ref<SettingsTab>('general')
-
-  watch(() => [route.query.tab, route.hash, loading.value] as const, async (_, __, onCleanup) => {
+  const activeTab = ref<SettingsTab>(settingsLocation(route.query.tab, route.hash).tab)
+  function focusLinkedSection(root?: ParentNode) {
     const location = settingsLocation(route.query.tab, route.hash)
-    activeTab.value = location.tab
-    if (loading.value || loadFailed.value || !location.linked) return
-    let cancelled = false
-    onCleanup(() => { cancelled = true })
-    await nextTick()
-    if (cancelled) return
-    focusSettingsLocation(route.query.tab, route.hash)
-  }, { immediate: true, flush: 'post' })
+    if (location.tab === activeTab.value && location.anchor) focusSettingsLocation(location.tab, route.hash, root)
+  }
+  watch(() => [route.query.tab, route.hash], () => {
+    const tab = settingsLocation(route.query.tab, route.hash).tab
+    if (tab === activeTab.value) void nextTick(focusLinkedSection)
+    else activeTab.value = tab
+  })
 
   function selectSettingsTab(tab: SettingsTab) {
     activeTab.value = tab
     void nextTick(() => document.getElementById(`settings-tab-${tab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-    // Clear the old anchor so selecting the same search result works again.
     void router.replace({ query: { ...route.query, tab }, hash: '' })
   }
-
-  return { activeTab, selectSettingsTab }
+  return { activeTab, selectSettingsTab, focusLinkedSection }
 }

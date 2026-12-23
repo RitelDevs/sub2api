@@ -1,5 +1,6 @@
 export default {
   publicTransit: {
+    loadFailed: '公开资料加载失败',
     nav: '公开资料', title: '公开中转资料', subtitle: '标准化公开模型价格、充值倍率、模型分组倍率与可用性监测。',
     backHome: '返回首页', backToSettings: '返回公开资料设置', adminPreview: '后台预览：以下内容与公开资料页保持一致', copyDiscovery: '复制发现接口', copyEndpoint: '复制公开接口', copySnapshot: '复制 V1 快照', copySnapshotV2: '复制 V2 快照', disabledTitle: '公开资料出口未启用', disabledDesc: '站点管理员需要先在系统设置中启用公开资料出口。',
     rechargeRatio: '充值倍率', groups: '公开分组', models: '模型数量', generatedAt: '生成时间', modelPricing: '模型价格', modelPricingHint: '价格按 $/MTok 和 $/request 展示，内部账号信息不会公开。',

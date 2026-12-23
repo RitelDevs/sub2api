@@ -119,14 +119,14 @@ function submit() {
 <template>
   <BaseDialog show width="wide" body-class="!p-0" content-class="h-[min(51rem,90dvh)]"
     :title="creating ? t('apps.create') : t('apps.edit')" @close="!busy && emit('close')">
-    <div class="flex h-full flex-col text-sm text-gray-900 dark:text-gray-100">
-      <nav class="grid grid-cols-3 border-b px-2 dark:border-dark-700 sm:px-6">
+    <div class="flex h-full flex-col text-sm text-ink">
+      <nav class="mx-4 grid grid-cols-3 gap-1 rounded-3xl bg-surface-2 p-1 sm:mx-6">
         <button v-for="(item, i) in tabs" :key="item" type="button" :aria-pressed="tab === i"
-          class="flex items-center justify-center gap-2 border-b-2 py-3 font-medium"
-          :class="tab === i ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-primary-600'"
+          class="flex items-center justify-center min-h-11 gap-2 rounded-full p-2 font-medium"
+          :class="tab === i ? 'bg-brand-selected text-[var(--ritel-on-primary-container)]' : 'text-muted hover:bg-surface-3'"
           @click="selectTab(i)">
           <Icon :name="icons[i]" size="sm" class="hidden sm:block" />{{ t(`apps.${item}`) }}
-          <span v-if="i === 1" class="hidden rounded bg-gray-100 px-1.5 text-xs dark:bg-dark-700 sm:inline">{{ form.allowed_scopes.length }}</span>
+          <span v-if="i === 1" class="hidden rounded bg-surface-3 px-1.5 text-xs sm:inline">{{ form.allowed_scopes.length }}</span>
         </button>
       </nav>
       <form id="oauth-editor" ref="panel" novalidate class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
@@ -140,7 +140,7 @@ function submit() {
               <label for="oauth-client-id">Client ID *</label>
               <div class="relative mt-1.5">
                 <input id="oauth-client-id" v-model.trim="form.client_id" name="client_id" class="input font-mono" required :disabled="!creating" :placeholder="t('apps.client_id_placeholder')">
-                <button v-if="creating && !form.client_id" type="button" class="absolute inset-y-0 right-2 flex items-center gap-1 px-1 text-xs font-medium text-primary-600 dark:text-primary-400"
+                <button v-if="creating && !form.client_id" type="button" class="absolute inset-y-0 right-2 flex items-center gap-1 px-1 text-xs font-medium text-[var(--ritel-primary)]"
                   @click="generateID"><Icon name="refresh" size="sm" />{{ t('apps.generate') }}</button>
               </div>
             </div>
@@ -148,7 +148,7 @@ function submit() {
             <AppIconPicker v-model="form.icon" @update:model-value="clear">
               <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthAppIcons" :user-id="auth.user?.id" />
             </AppIconPicker>
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-4 dark:border-dark-700 sm:col-span-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-4 sm:col-span-2">
               <h3 class="font-semibold">{{ t('apps.display_mode') }}</h3>
               <div class="segments" role="group" :aria-label="t('apps.display_mode')">
                 <button v-for="mode in ['window','iframe']" :key="mode" type="button" :aria-pressed="form.display_mode === mode"
@@ -165,7 +165,7 @@ function submit() {
               <div class="flex flex-wrap items-center justify-between gap-1">
                 <label :for="key">{{ t(`apps.${key}`) }} {{ active && (key === 'redirect_uris' || embedded) ? '*' : '' }}</label>
                 <button v-if="key === 'allowed_parent_origins' && ownOrigin.startsWith('https://') && !form[key].includes(ownOrigin)"
-                  type="button" class="text-primary-600" @click="form[key].push(ownOrigin); clear()">{{ t('apps.useSite') }}</button>
+                  type="button" class="text-[var(--ritel-primary)]" @click="form[key].push(ownOrigin); clear()">{{ t('apps.useSite') }}</button>
               </div>
               <textarea :id="key" :name="key" class="input" rows="2" :value="form[key].join('\n')"
                 :placeholder="key === 'redirect_uris' ? 'https://app.example.com/oauth/callback' : 'https://console.example.com'"
@@ -181,12 +181,12 @@ function submit() {
                   @click="form.consent_mode = mode">{{ t(mode === 'confirm' ? 'apps.manual' : 'apps.auto') }}</button>
               </div>
             </div>
-            <p class="my-3 text-xs" :class="form.consent_mode === 'auto' ? 'text-amber-600' : 'text-gray-500'">{{ t('apps.consent_help') }}</p>
+            <p class="my-3 text-xs" :class="form.consent_mode === 'auto' ? 'text-[var(--ritel-orange-deep)]' : 'text-muted'">{{ t('apps.consent_help') }}</p>
             <p class="mb-2 font-medium">{{ t('apps.scope_help') }}</p>
-            <button v-if="modelAccess" type="button" class="mb-2 flex items-center gap-2 text-primary-600 dark:text-primary-400" @click="selectTab(2)">
+            <button v-if="modelAccess" type="button" class="mb-2 flex items-center gap-2 text-[var(--ritel-primary)]" @click="selectTab(2)">
               <Icon name="key" size="sm" />{{ t('apps.configureModels') }}
             </button>
-            <div v-for="s in scopes" :key="s" class="flex flex-wrap items-center justify-between gap-2 border-t py-2 dark:border-dark-700">
+            <div v-for="s in scopes" :key="s" class="flex flex-wrap items-center justify-between gap-2 py-2">
               <div>{{ t(`apps.scopes.${s}`) }}<small>{{ s }}</small></div>
               <div class="segments">
                 <button v-for="choice in ['off','optional','required']" :key="choice" type="button" name="scope"
@@ -202,7 +202,7 @@ function submit() {
                 <option v-if="form.group_id && !groups.some(g => g.id === form.group_id)" :value="form.group_id">#{{ form.group_id }}</option>
                 <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }} · {{ g.platform }} #{{ g.id }}</option>
               </select>
-              <button v-if="failed" type="button" class="text-red-600" @click="loadGroups">{{ t('apps.retryGroups') }}</button>
+              <button v-if="failed" type="button" class="text-[var(--ritel-danger)]" @click="loadGroups">{{ t('apps.retryGroups') }}</button>
             </label>
             <label>{{ t('apps.default_model') }} {{ active && modelAccess ? '*' : '' }}
               <input v-model.trim="form.default_model" name="model" list="app-models" class="input" :placeholder="t('apps.default_model_placeholder')">
@@ -212,11 +212,11 @@ function submit() {
               <textarea class="input" rows="3" :value="form.allowed_models.join('\n')" :placeholder="t('apps.allowed_models_help')"
                 @input="form.allowed_models = ($event.target as HTMLTextAreaElement).value.split('\n')" />
             </label>
-            <label class="flex items-center gap-3 border-t pt-4 dark:border-dark-700 sm:col-span-2">
-              <input v-model="form.auto_create_key" type="checkbox" class="h-4 w-4 shrink-0">
+            <label class="flex items-center gap-3 pt-4 sm:col-span-2">
+              <input v-model="form.auto_create_key" type="checkbox">
               <span>{{ t('apps.auto_create_key') }}<small>{{ t('apps.auto_create_key_help') }}</small></span>
             </label>
-            <p v-if="form.allowed_scopes.includes('inference:invoke') && !form.auto_create_key" class="text-amber-600 sm:col-span-2">{{ t('apps.keyWarning') }}</p>
+            <p v-if="form.allowed_scopes.includes('inference:invoke') && !form.auto_create_key" class="text-[var(--ritel-orange-deep)] sm:col-span-2">{{ t('apps.keyWarning') }}</p>
             <label>{{ t('apps.quota') }}<input v-model.number="form.quota" name="quota" class="input" type="number" min="0" step="any"><small>{{ t('apps.quota_help') }}</small></label>
           </section>
         </fieldset>
@@ -224,16 +224,13 @@ function submit() {
     </div>
     <template #footer>
       <div class="w-full space-y-2 text-sm">
-        <p v-if="issue || error" role="alert" class="break-words text-red-600">{{ issue ? t(`apps.${issue}`) : error }}</p>
-        <p v-if="!creating" class="text-xs" :class="sameSettings ? 'text-teal-600 dark:text-teal-400' : 'text-amber-600'">{{ t(sameSettings ? 'apps.iconSafe' : 'apps.change') }}</p>
+        <p v-if="issue || error" role="alert" class="break-words text-[var(--ritel-danger)]">{{ issue ? t(`apps.${issue}`) : error }}</p>
+        <p v-if="!creating" class="text-xs" :class="sameSettings ? 'text-[var(--ritel-teal-deep)]' : 'text-[var(--ritel-orange-deep)]'">{{ t(sameSettings ? 'apps.iconSafe' : 'apps.change') }}</p>
         <div class="flex flex-wrap items-center gap-2">
           <label class="mr-auto flex items-center gap-2">
-            <input v-model="form.status" name="status" type="checkbox" role="switch" class="peer sr-only" :disabled="busy"
+            <input v-model="form.status" name="status" type="checkbox" role="switch" :disabled="busy"
               :aria-label="t('apps.active')"
               true-value="active" false-value="disabled" @change="clear">{{ t('apps.active') }}
-            <span aria-hidden="true" class="order-first flex h-5 w-9 cursor-pointer items-center rounded-full bg-gray-300 p-0.5 peer-checked:bg-primary-600 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 dark:bg-dark-600">
-              <span class="h-4 w-4 rounded-full bg-white shadow-sm" :class="{ 'translate-x-4': active }" />
-            </span>
           </label>
           <button type="button" class="btn btn-secondary" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>
           <button form="oauth-editor" type="submit" class="btn btn-primary gap-2" :disabled="busy"><Icon name="check" size="sm" />{{ t(creating ? 'apps.create' : 'common.save') }}</button>
@@ -246,8 +243,8 @@ function submit() {
 <style scoped>
 label { @apply min-w-0 font-medium; }
 label .input { @apply mt-1.5 font-normal; }
-small { @apply block text-xs font-normal leading-5 text-gray-500 dark:text-dark-400; }
-.segments { @apply flex rounded-lg bg-gray-100 p-1 dark:bg-dark-900; }
-.segments button { @apply rounded-md px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-primary-600 dark:text-dark-300; }
-.segments button[aria-pressed=true] { @apply bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300; }
+small { @apply block text-xs font-normal leading-5 text-muted; }
+.segments { @apply flex rounded-full bg-surface-2 p-1; }
+.segments button { @apply min-h-11 rounded-full px-3 py-2 text-xs font-medium text-ink hover:text-[var(--ritel-primary)]; }
+.segments button[aria-pressed=true] { @apply bg-brand-selected text-[var(--ritel-on-primary-container)]; }
 </style>

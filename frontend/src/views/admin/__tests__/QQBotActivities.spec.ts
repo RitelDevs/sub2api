@@ -17,7 +17,7 @@ vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { templ
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
 const couponApi = vi.hoisted(() => ({ templates: vi.fn() }))
 vi.mock('@/api/coupons', () => ({ adminCouponAPI: couponApi }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
 function i18n(locale: 'zh' | 'en') { return createI18n({ legacy: false, locale, messages: { zh, en } }) }
 function rewardConfig(quantity = 0) { return { type: 'chances', amount: 0, quantity, prize_name: '', claim_instructions: '' } }
 function growthConfig(chances = [0, 0, 0]) {

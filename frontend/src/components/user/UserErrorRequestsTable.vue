@@ -1,7 +1,7 @@
 <template>
-  <div ref="table" class="min-w-0">
-    <div class="open-section">
-      <IpGeoBatchToolbar :ips="rows.map((r) => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
+  <div ref="table" class="error-table">
+    <div>
+      <IpGeoBatchToolbar class="!border-0 !p-0" :ips="rows.map((r) => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
 
       <DataTable :primary-columns="['created_at', 'key_name', 'model', 'status', 'message']"
         :toolbar-target="toolbarTarget"
@@ -11,87 +11,82 @@
         :loading="loading"
         clickable-rows
         server-side-sort
-        :default-sort-key="sortBy || 'created_at'"
+        :default-sort-key="sortBy === 'status_code' ? 'status' : sortBy || 'created_at'"
         :default-sort-order="sortOrder || 'desc'"
         @sort="onSort"
         @rowClick="(row) => openDetail(row.id)"
       >
         <template #cell-model="{ row }">
-          <span v-if="row.model" class="break-all text-sm font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <span v-if="row.model" class="error-model"><BrandShape v-bind="markFor(row.model)" :size="34" aria-hidden="true"><ModelIcon :model="row.model" size="16px" /></BrandShape>{{ row.model }}</span>
+          <span v-else class="text-ink-muted">-</span>
         </template>
 
         <template #cell-key_name="{ row }">
-          <div class="text-sm">
-            <span class="text-gray-900 dark:text-white">{{ row.key_name || '-' }}</span>
+          <div>
+            <span>{{ row.key_name || '-' }}</span>
             <span
               v-if="row.key_deleted"
-              class="ml-1 inline-flex items-center rounded px-1 py-px text-2xs font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30"
+              class="badge badge-danger ml-1"
             >{{ t('usage.errors.keyDeleted') }}</span>
           </div>
         </template>
 
         <template #cell-endpoint="{ row }">
-          <div class="max-w-[320px] text-xs">
-            <div class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
-              <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
-            </div>
-          </div>
+          <span class="break-all">{{ row.inbound_endpoint?.trim() || '-' }}</span>
         </template>
 
         <template #cell-status="{ row }">
-          <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="statusClass(row.status_code)">
+          <span class="badge" :class="statusClass(row.status_code)">
             {{ formatErrorStatusLabel(row.status_code, t) }}
           </span>
         </template>
 
         <template #cell-category="{ row }">
-          <span class="text-sm text-gray-900 dark:text-white">{{ t('usage.errors.categories.' + row.category) }}</span>
+          <span>{{ t('usage.errors.categories.' + row.category) }}</span>
         </template>
 
         <template #cell-message="{ row }">
           <span
             v-if="row.message || row.status_code === 499"
-            class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400"
+            class="block max-w-[420px] truncate"
             :title="formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t)"
           >{{ formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t) }}</span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <span v-else class="text-ink-muted">-</span>
         </template>
 
         <template #cell-group="{ row }">
           <span
             v-if="row.group_name"
-            class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200"
+            class="badge badge-gray"
           >{{ row.group_name }}</span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <span v-else class="text-ink-muted">-</span>
         </template>
 
         <template #cell-type="{ row }">
           <span
             v-if="requestTypeBadge(row)"
-            class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium"
+            class="badge"
             :class="requestTypeBadge(row)!.className"
           >{{ requestTypeBadge(row)!.label }}</span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <span v-else class="text-ink-muted">-</span>
         </template>
 
         <template #cell-platform="{ row }">
-          <span class="text-sm text-gray-900 dark:text-white">{{ row.platform || '-' }}</span>
+          <span>{{ row.platform || '-' }}</span>
         </template>
 
         <template #cell-client_ip="{ row }">
           <div @click.stop>
             <div v-if="row.client_ip">
-              <span class="text-sm font-mono text-gray-600 dark:text-gray-400">{{ row.client_ip }}</span>
+              <span class="font-mono text-sm">{{ row.client_ip }}</span>
               <IpGeoCell :ip="row.client_ip" />
             </div>
-            <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+            <span v-else class="text-ink-muted">-</span>
           </div>
         </template>
 
         <template #cell-created_at="{ row }">
-          <button type="button" class="error-detail-trigger text-sm text-gray-600 dark:text-gray-400"
+          <button type="button" class="error-detail-trigger"
             :data-error-detail="row.id" aria-haspopup="dialog"
             :aria-label="`${t('usage.errors.detail.title')} · ${formatDateTime(row.created_at)} · #${row.id}`"
             @click.stop="openDetail(row.id)">
@@ -102,14 +97,14 @@
         <template #cell-user_agent="{ row }">
           <span
             v-if="row.user_agent"
-            class="block max-w-[320px] truncate text-sm text-gray-600 dark:text-gray-400"
+            class="block max-w-[320px] truncate"
             :title="row.user_agent"
           >{{ row.user_agent }}</span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <span v-else class="text-ink-muted">-</span>
         </template>
 
         <template #cell-actions="{ row }">
-          <button type="button" class="btn btn-secondary" data-testid="error-open-detail" @click.stop="openDetail(row.id)">{{ t('usage.errors.detail.title') }}</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-testid="error-open-detail" @click.stop="openDetail(row.id)">{{ t('usage.errors.detail.title') }}</button>
         </template>
 
         <template #empty>
@@ -126,7 +121,7 @@
       @retry="emit('retry')"
     />
 
-    <UserErrorDetailModal v-model:show="showDetail" :error-id="selectedId" :support-enabled="supportEnabled" />
+    <UserErrorDetailModal v-model:show="showDetail" :error-id="selectedId" />
   </div>
 </template>
 
@@ -134,6 +129,9 @@
 import { userErrorMessage } from '@/utils/userErrorMessage'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import ModelIcon from '@/components/common/ModelIcon.vue'
+import { markFor } from '@/brand/shapes'
 import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
@@ -163,7 +161,6 @@ const props = defineProps<{
   /** Ordered fields and their main-row placement from the page's column settings. */
   visibleColumnKeys?: string[]
   primaryColumnKeys?: string[]
-  supportEnabled?: boolean
   sortBy?: string
   sortOrder?: 'asc' | 'desc'
 }>()
@@ -237,7 +234,10 @@ const statusClass = statusCodeBadgeClass
 </script>
 
 <style scoped>
-.error-detail-trigger { text-align: inherit; text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 3px; }
-.error-detail-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.error-table { min-width: 0; }
+.error-model { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.error-detail-trigger { border-radius: 0; color: var(--ritel-muted); text-align: inherit; }
+.error-detail-trigger:hover { color: var(--ritel-fg); }
+@media (max-width: 767px) { .error-model { flex-direction: row-reverse; } }
 @media (pointer: coarse) { .error-detail-trigger { min-height: 44px; } }
 </style>

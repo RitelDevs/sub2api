@@ -35,7 +35,7 @@ async function open(path = '/billing', initialProfile?: 'loaded' | Promise<void>
     routes: [{ path: '/:pathMatch(.*)*', component: BillingView, meta: { initialProfile } }],
   })
   await router.push(path)
-  const wrapper = mount(BillingView, { global: { plugins: [router, createPinia()], stubs: { AppLayout: { template: '<main><slot /></main>' } } } })
+  const wrapper = mount(BillingView, { global: { plugins: [router, createPinia()], stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' } } } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -138,7 +138,7 @@ describe('billing hub', () => {
     const { wrapper } = await open()
     expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
-    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'common.retry')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(state.refreshUserIfCurrent).toHaveBeenCalledTimes(2)

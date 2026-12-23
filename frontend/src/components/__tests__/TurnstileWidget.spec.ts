@@ -113,6 +113,22 @@ describe('TurnstileWidget', () => {
     expect(wrapper.emitted('error')).toEqual([[]])
   })
 
+  it('retries a failed SDK load and ignores callbacks from replaced widgets', async () => {
+    wrapper = mount(TurnstileWidget, { props: { siteKey: 'first' } })
+    document.querySelector(scriptSelector)!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    expect(document.querySelectorAll(scriptSelector)).toHaveLength(1)
+    const render = installSDK()
+    window.onTurnstileLoad?.()
+    await flushPromises()
+    await wrapper.setProps({ siteKey: 'second' })
+    await flushPromises()
+    render.mock.calls[0]![1].callback('old')
+    render.mock.calls[1]![1].callback('current')
+    expect(wrapper.emitted('verify')).toEqual([['current']])
+  })
+
   it('does not show a placeholder or load the SDK without a site key', async () => {
     wrapper = mount(TurnstileWidget, { props: { siteKey: '' } })
     await flushPromises()

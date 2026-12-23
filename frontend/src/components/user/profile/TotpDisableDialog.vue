@@ -8,53 +8,16 @@
     :close-on-click-outside="!busy"
     @close="requestClose"
   >
-    <p class="mb-6 text-sm text-gray-500 dark:text-gray-400">{{ t('profile.totp.disableWarning') }}</p>
-    <!-- Loading verification method -->
-    <div v-if="methodLoading" class="flex items-center justify-center py-8">
-      <div role="status" :aria-label="t('common.loading')" class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500"></div>
-    </div>
-
-    <form v-else :id="disableFormId" @submit.prevent="handleDisable" class="space-y-4">
-      <!-- Email verification -->
-      <div v-if="verificationMethod === 'email'">
-        <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('profile.totp.emailCode') }}</label>
-        <div class="flex gap-2">
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-            v-model="form.emailCode"
-            :disabled="busy"
-            type="text"
-            maxlength="6"
-            inputmode="numeric"
-            class="input flex-1"
-            :placeholder="t('profile.totp.enterEmailCode')"
-          />
-          <button
-            type="button"
-            class="btn btn-secondary whitespace-nowrap"
-            :disabled="busy || codeCooldown > 0"
-            @click="handleSendCode"
-          >
-            {{ codeCooldown > 0 ? `${codeCooldown}s` : (sendingCode ? t('common.sending') : t('profile.totp.sendCode')) }}
-          </button>
-        </div>
+    <p class="mb-6">{{ t('profile.totp.disableWarning') }}</p>
+    <div v-if="methodLoading" class="flex justify-center py-8 text-primary-600"><span class="spinner" role="status" :aria-label="t('common.loading')" /></div>
+    <form v-else :id="disableFormId" @submit.prevent="handleDisable">
+      <div v-if="verificationMethod === 'email'" class="flex items-end gap-2">
+        <AuthField :id="codeId" v-model="form.emailCode" class="min-w-0 flex-1" :label="t('profile.totp.emailCode')" :disabled="busy" maxlength="6" inputmode="numeric" autocomplete="one-time-code" />
+        <button type="button" class="btn btn-secondary" :disabled="busy || codeCooldown > 0" @click="handleSendCode">
+          {{ codeCooldown > 0 ? `${codeCooldown}s` : (sendingCode ? t('common.sending') : t('profile.totp.sendCode')) }}
+        </button>
       </div>
-
-      <!-- Password verification -->
-      <div v-else>
-        <label for="password" class="input-label">
-          {{ t('profile.currentPassword') }}
-        </label>
-        <input
-          id="password"
-          v-model="form.password"
-          :disabled="busy"
-          type="password"
-          autocomplete="current-password"
-          class="input"
-          :placeholder="t('profile.totp.enterPassword')"
-        />
-      </div>
-
+      <AuthField v-else :id="codeId" v-model="form.password" type="password" autocomplete="current-password" :label="t('profile.currentPassword')" :disabled="busy" />
     </form>
     <template #footer v-if="!methodLoading">
       <button type="button" class="btn btn-secondary" :disabled="busy" @click="requestClose">{{ t('common.cancel') }}</button>
@@ -66,11 +29,9 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
 import { ref, onMounted, onUnmounted, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AuthField from '@/components/auth/AuthField.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useAppStore } from '@/stores/app'
 import { totpAPI } from '@/api'
@@ -84,6 +45,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const appStore = useAppStore()
 const disableFormId = useId()
+const codeId = useId()
 
 const methodLoading = ref(true)
 const verificationMethod = ref<'email' | 'password'>('password')

@@ -275,7 +275,7 @@ describe('OidcCallbackView', () => {
       adoptAvatar: true
     })
     expect(setToken).not.toHaveBeenCalled()
-    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
+    expect(showSuccess).toHaveBeenCalledWith('auth.bindSuccess')
     expect(replace).toHaveBeenCalledWith('/profile')
   })
 

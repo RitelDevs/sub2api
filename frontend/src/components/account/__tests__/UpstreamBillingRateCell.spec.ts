@@ -533,7 +533,7 @@ describe('UpstreamBillingRateCell', () => {
     const value = wrapper.get('[data-testid="upstream-balance-value"]')
     expect(value.text()).toContain('12.34')
     expect(value.classes()).toContain('font-mono')
-    expect(value.classes()).not.toContain('text-red-600')
+    expect(value.classes()).not.toContain('text-[var(--ritel-danger)]')
     expect(wrapper.get('[data-testid="upstream-balance"]').text()).not.toContain('admin.accounts.upstreamBilling.failed')
 
     const tooltip = await openBalanceTooltip(wrapper)
@@ -553,11 +553,11 @@ describe('UpstreamBillingRateCell', () => {
     })
     const value = () => wrapper.get('[data-testid="upstream-balance-value"]')
     expect(value().text()).toContain('0.00')
-    expect(value().classes()).toContain('text-red-600')
+    expect(value().classes()).toContain('text-[var(--ritel-danger)]')
 
     await wrapper.setProps({ account: accountWithBalance(balanceSnapshot({}, { is_valid: false })) })
     expect(value().text()).toContain('12.34')
-    expect(value().classes()).toContain('text-red-600')
+    expect(value().classes()).toContain('text-[var(--ritel-danger)]')
 
     await wrapper.setProps({
       account: accountWithBalance(balanceSnapshot({}, {
@@ -568,7 +568,7 @@ describe('UpstreamBillingRateCell', () => {
       }))
     })
     expect(value().text()).toBe('admin.accounts.upstreamBilling.balance.unlimited')
-    expect(value().classes()).not.toContain('text-red-600')
+    expect(value().classes()).not.toContain('text-[var(--ritel-danger)]')
     expect(value().classes()).not.toContain('font-mono')
   })
 
@@ -599,7 +599,7 @@ describe('UpstreamBillingRateCell', () => {
     await wrapper.setProps({ now: Date.parse('2026-07-13T01:00:00.001Z') })
     expect(wrapper.get('[data-testid="upstream-billing-rate"]').text()).toBe('0.90x')
     expect(value().text()).toBe('admin.accounts.upstreamBilling.stale')
-    expect(value().classes()).toContain('text-amber-600')
+    expect(value().classes()).toContain('text-[var(--ritel-gold-deep)]')
     expect(line().text()).not.toContain('admin.accounts.upstreamBilling.failed')
     expect(tooltip.querySelector('[data-testid="upstream-balance-last-value"]')?.textContent).toContain('12.34')
 
@@ -613,7 +613,7 @@ describe('UpstreamBillingRateCell', () => {
       })
     })
     expect(value().text()).toBe('admin.accounts.upstreamBilling.failed')
-    expect(value().classes()).toContain('text-red-600')
+    expect(value().classes()).toContain('text-[var(--ritel-danger)]')
     expect(tooltip.querySelector('[data-testid="upstream-balance-error"]')?.textContent).toContain('invalid_response (HTTP 200)')
     wrapper.unmount()
   })

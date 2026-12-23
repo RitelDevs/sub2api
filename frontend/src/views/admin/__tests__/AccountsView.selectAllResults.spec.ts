@@ -108,7 +108,7 @@ const mountView = () => mount(AccountsView, {
   global: {
     stubs: {
       OpenAIWeeklyQuotaSummary: true,
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       TablePageLayout: {
         template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
       },
@@ -250,6 +250,23 @@ describe('admin AccountsView select all filtered results', () => {
 
     expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([])
     expect(wrapper.findComponent(AccountBulkActionsBarStub).exists()).toBe(false)
+  })
+
+  it('discards a late select-all when the user changes their checked rows', async () => {
+    let finish!: (result: object) => void
+    listAccounts.mockResolvedValueOnce({ items: makeAccounts(2), total: 3, page: 1, page_size: 20, pages: 2 })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-test="select-table-page"]').trigger('click')
+    await wrapper.get('[data-test="select-all-results"]').trigger('click')
+    wrapper.getComponent({ name: 'DataTable' }).vm.$emit('update:selectedKeys', [2])
+    finish({ items: makeAccounts(3), total: 3, page: 1, pages: 1 })
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([2])
+    expect(wrapper.get('[data-test="all-results-selected"]').text()).toBe('false')
+    expect(showError).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('keeps the original page selection when loading all results fails', async () => {

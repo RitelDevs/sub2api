@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { nextTick, ref } from 'vue'
-import { consoleAppearanceKey, type ConsoleDirection } from '@/design/console/appearance'
+import { nextTick } from 'vue'
 import BaseDialog from '../BaseDialog.vue'
 
 vi.mock('vue-i18n', () => ({
@@ -12,22 +11,17 @@ enableAutoUnmount(afterEach)
 afterEach(() => { document.body.innerHTML = '' })
 
 describe('BaseDialog', () => {
-  it('keeps a portalled editor open and its draft intact when its workspace changes material', async () => {
-    const direction = ref<ConsoleDirection>('frost')
-    mount(BaseDialog, {
+  it('keeps the draft in a portalled editor when its owner re-renders', async () => {
+    const wrapper = mount(BaseDialog, {
       props: { show: true, title: 'Edit project' },
       slots: { default: '<input aria-label="Project name">' },
-      global: { provide: { [consoleAppearanceKey]: direction } },
     })
     await nextTick()
     const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
     expect(dialog.querySelector('.modal-close')?.getAttribute('aria-label')).toBe('common.close')
     const field = dialog.querySelector('input')!
     field.value = 'Unsaved project'
-    expect(dialog.dataset.direction).toBe('frost')
-    direction.value = 'island'
-    await nextTick()
-    expect(dialog.dataset.direction).toBe('island')
+    await wrapper.setProps({ title: 'Edit site', placement: 'right' })
     expect(dialog.querySelector('input')).toBe(field)
     expect(field.value).toBe('Unsaved project')
   })

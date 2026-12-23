@@ -514,10 +514,10 @@ export default {
       liveUsageCached: 'Cached',
       liveUsageStale: 'Previous sample · awaiting update',
       liveUsageHint: 'Cached observations refresh on demand, stay fresh for 15 seconds and expire after 60 seconds. Hover the status for sample times. Concurrency shows used / limit. RPM is the user limiter count / limit, resets each calendar minute and may include rejected attempts, excluding earlier group-check rejections. Zero limits mean unlimited (∞).',
-      liveConcurrency: 'Concurrency',
+      liveConcurrency: 'Active',
       liveUsageUnavailable: 'Unavailable',
       columns: {
-        liveUsage: 'Concurrency / RPM',
+        liveUsage: 'Active / RPM',
         user: 'User',
         id: 'ID',
         email: 'Email',
@@ -972,6 +972,7 @@ export default {
         example: 'Use case:',
         exampleContent: 'Public group rate is 0.8. Create an exclusive group with 0.7 rate, manually assign VIP users to give them better pricing.'
       },
+      noMatch: 'No groups match',
       noGroupsYet: 'No groups yet',
       createFirstGroup: 'Create your first group to organize API keys.',
       creating: 'Creating...',

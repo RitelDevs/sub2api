@@ -1,27 +1,21 @@
 <template>
-  <AppLayout :show-page-title="false">
+  <AppLayout :title="t('priorityScheduling.title')">
     <ConfirmationPrompt :confirmation="stickyConfirmation" />
     <ConsoleObjectLinks v-if="contextAccountId" kind="account" :id="contextAccountId" context class="mb-4" />
-    <div ref="readingRoot" class="open-page min-w-0 space-y-5">
-      <SmartOpsPageHeader :title="t('priorityScheduling.title')" :description="t('priorityScheduling.description')">
-        <template #badges>
-          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityAccountPerformance" :user-id="auth.user?.id" />
-          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityCacheWeight" :user-id="auth.user?.id" />
-        </template>
-      </SmartOpsPageHeader>
-      <p class="rounded-xl bg-primary-50 p-4 text-sm leading-6 text-primary-800 dark:bg-primary-950/30 dark:text-primary-200">{{ t('priorityScheduling.scopeNote') }}</p>
-      <div v-if="error" role="alert" class="text-red-600">{{ error }} <button v-if="!draft" class="underline" @click="load">{{ t('priorityScheduling.retry') }}</button></div>
-      <p v-if="notice" role="status" class="text-emerald-600">{{ notice }}</p>
+    <div ref="readingRoot" class="open-page">
+      <SegmentedControl v-model="view" :options="viewOptions" :label="t('priorityScheduling.title')" test-id-prefix="priority-view" />
+      <div v-if="error" role="alert" class="text-[var(--ritel-danger)]">{{ error }} <button v-if="!draft" class="underline" @click="load">{{ t('priorityScheduling.retry') }}</button></div>
+      <p v-if="notice" role="status" class="text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
       <p v-if="loading">{{ t('priorityScheduling.loading') }}</p>
-      <details v-if="draft" class="card">
-        <summary class="cursor-pointer px-5 py-4 font-semibold">{{ t('priorityScheduling.reading.configuration') }}</summary>
-      <form class="p-5 pt-0" @submit.prevent="save">
+      <section v-if="draft" v-show="view === 'configuration'" class="card">
+      <form class="card-body" @submit.prevent="save">
+        <p class="mb-5 text-sm leading-6 text-muted">{{ t('priorityScheduling.scopeNote') }}</p>
         <fieldset :disabled="saving" class="min-w-0 space-y-5">
           <label class="flex items-center gap-3 font-medium"><Toggle v-model="draft.enabled" data-testid="enabled" :aria-label="t('priorityScheduling.enabled')" />{{ t('priorityScheduling.enabled') }}</label>
-          <label class="block text-sm"><span class="flex items-center gap-3"><input v-model="draft.balance_protocols" data-testid="balance-protocols" type="checkbox" />{{ t('priorityScheduling.balanceProtocols') }}</span><small class="mt-1 block text-gray-500">{{ t('priorityScheduling.balanceProtocolsHint') }}</small></label>
+          <label class="block text-sm"><span class="flex items-center gap-3"><input v-model="draft.balance_protocols" data-testid="balance-protocols" type="checkbox" />{{ t('priorityScheduling.balanceProtocols') }}</span><small class="mt-1 block text-muted">{{ t('priorityScheduling.balanceProtocolsHint') }}</small></label>
           <section class="open-section">
             <label class="flex items-center gap-3 font-medium"><Toggle :model-value="!!draft.oauth_quota_priority" @update:model-value="draft.oauth_quota_priority = $event" data-testid="oauth-quota-priority" :aria-label="t('priorityScheduling.oauthQuotaPriority')" />{{ t('priorityScheduling.oauthQuotaPriority') }}</label>
-            <p class="mt-2 text-sm leading-6 text-gray-500">{{ t('priorityScheduling.oauthQuotaHint') }}</p>
+            <p class="mt-2 text-sm leading-6 text-muted">{{ t('priorityScheduling.oauthQuotaHint') }}</p>
             <label v-if="draft.oauth_quota_priority" class="mt-3 block max-w-xs"><span class="field-title">{{ t('priorityScheduling.oauthQuotaThreshold') }}</span><input v-model.number="draft.oauth_quota_threshold" data-testid="oauth-quota-threshold" type="number" min="1" max="100" step="1" required class="input w-full" /></label>
           </section>
           <div class="grid gap-5 lg:grid-cols-2">
@@ -29,98 +23,105 @@
               <label class="block"><span class="field-title">{{ t('priorityScheduling.strategy') }}</span><select v-model="draft.mode" class="input w-full" data-testid="mode"><option v-for="mode in modes" :key="mode" :value="mode">{{ t(`priorityScheduling.modes.${mode}`) }}</option></select></label>
               <div class="grid grid-cols-2 gap-3"><label v-for="(weight, index) in weightKeys" :key="weight"><span class="field-title">{{ t(`priorityScheduling.${weight}`) }}</span><input v-if="draft.mode === 'custom'" v-model.number="draft[weight]" type="number" min="0" max="100" step="0.1" required class="input w-full" /><div v-else class="open-section text-sm">{{ presets[draft.mode][index] }}%</div></label></div>
               <label class="block">
-                <span class="field-title">{{ t('priorityScheduling.cache_weight') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityCacheWeight" :user-id="auth.user?.id" compact /></span>
+                <span class="field-title">{{ t('priorityScheduling.cache_weight') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityCacheWeight" :user-id="auth.user?.id" /></span>
                 <input v-model.number="draft.cache_weight" data-testid="cache-weight" type="number" min="0" max="100" step="0.1" required class="input w-full" />
               </label>
-              <p data-testid="cache-weight-hint" class="text-xs leading-5 text-gray-500">{{ t('priorityScheduling.cacheWeightHint') }}</p>
-              <p class="text-sm leading-6 text-gray-500">{{ t('priorityScheduling.rule') }}</p>
-              <p class="text-xs leading-5 text-gray-500">{{ t('priorityScheduling.costHint') }}</p>
+              <details class="space-y-3 rounded-2xl bg-surface-2 px-4">
+                <summary class="py-3 text-sm font-medium">{{ t('priorityScheduling.reading.diagnostics') }}</summary>
+                <p data-testid="cache-weight-hint" class="text-xs leading-5 text-muted">{{ t('priorityScheduling.cacheWeightHint') }}</p>
+                <p class="text-sm leading-6 text-muted">{{ t('priorityScheduling.rule') }}</p>
+                <p class="pb-4 text-xs leading-5 text-muted">{{ t('priorityScheduling.costHint') }}</p>
+              </details>
               <label><span class="field-title">{{ t('priorityScheduling.error_rate_weight') }}</span><input v-model.number="draft.error_rate_weight" data-testid="error-rate-weight" type="number" min="0" max="100" step="1" required class="input w-full" /></label>
-              <p class="text-xs leading-5 text-gray-500">{{ t('priorityScheduling.errorRateHint') }}</p>
+              <p class="text-xs leading-5 text-muted">{{ t('priorityScheduling.errorRateHint') }}</p>
             </section>
             <section>
-              <label class="mb-3 block"><span class="field-title">{{ t('priorityScheduling.latencyPenaltyMode') }}</span><select v-model="draft.latency_penalty_mode" data-testid="latency-penalty-mode" class="input w-full"><option value="deprioritize">{{ t('priorityScheduling.latencyPenaltyModes.deprioritize') }}</option><option value="stop">{{ t('priorityScheduling.latencyPenaltyModes.stop') }}</option></select><small class="mt-2 block text-gray-500">{{ t('priorityScheduling.latencyPenaltyModeHint') }}</small></label>
+              <label class="mb-3 block"><span class="field-title">{{ t('priorityScheduling.latencyPenaltyMode') }}</span><select v-model="draft.latency_penalty_mode" data-testid="latency-penalty-mode" class="input w-full"><option value="deprioritize">{{ t('priorityScheduling.latencyPenaltyModes.deprioritize') }}</option><option value="stop">{{ t('priorityScheduling.latencyPenaltyModes.stop') }}</option></select><small class="mt-2 block text-muted">{{ t('priorityScheduling.latencyPenaltyModeHint') }}</small></label>
 
-              <AppHeading as="h2" variant="section" class="mb-3">{{ t('priorityScheduling.thresholds') }}</AppHeading><div class="grid gap-3 sm:grid-cols-2"><label v-for="field in fields" :key="field.key"><span class="field-title">{{ t(`priorityScheduling.${field.key}`) }} <NewFeatureBadge v-if="field.key === 'target_tps'" :notice-id="NEW_FEATURE_NOTICES.priorityAccountPerformance" :user-id="auth.user?.id" compact /></span><input v-model.number="draft[field.key]" type="number" :data-testid="field.key" :min="field.min" :max="field.max" step="1" required class="input w-full" /></label></div></section>
+              <AppHeading as="h2" variant="section" class="mb-3">{{ t('priorityScheduling.thresholds') }}</AppHeading><div class="grid gap-3 sm:grid-cols-2"><label v-for="field in fields" :key="field.key"><span class="field-title">{{ t(`priorityScheduling.${field.key}`) }} <NewFeatureBadge v-if="field.key === 'target_tps'" :notice-id="NEW_FEATURE_NOTICES.priorityAccountPerformance" :user-id="auth.user?.id" /></span><input v-model.number="draft[field.key]" type="number" :data-testid="field.key" :min="field.min" :max="field.max" step="1" required class="input w-full" /></label></div></section>
           </div>
-          <div class="grid gap-5 sm:grid-cols-2"><label><span class="field-title">{{ t('priorityScheduling.groupIds') }}</span><input v-model="groups" class="input w-full" data-testid="groups" /><small class="text-gray-500">{{ t('priorityScheduling.groupHint') }}</small></label><label><span class="field-title">{{ t('priorityScheduling.models') }}</span><textarea v-model="modelsText" class="input w-full" rows="3" /><small class="text-gray-500">{{ t('priorityScheduling.modelHint') }}</small></label></div>
+          <div class="grid gap-5 sm:grid-cols-2"><label><span class="field-title">{{ t('priorityScheduling.groupIds') }}</span><input v-model="groups" class="input w-full" data-testid="groups" /><small class="text-muted">{{ t('priorityScheduling.groupHint') }}</small></label><label><span class="field-title">{{ t('priorityScheduling.models') }}</span><textarea v-model="modelsText" class="input w-full" rows="3" /><small class="text-muted">{{ t('priorityScheduling.modelHint') }}</small></label></div>
           <button class="btn btn-primary" type="submit">{{ t(saving ? 'priorityScheduling.saving' : 'priorityScheduling.save') }}</button>
         </fieldset>
       </form>
-      </details>
-      <section class="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="priority-filters">
-        <label class="min-w-0"><span class="field-title">{{ t('priorityScheduling.model') }}</span><Select v-model="selectedModel" data-testid="priority-model-filter" :disabled="!initialized" :options="modelOptions" :searchable="true" :creatable="true" :aria-label="t('priorityScheduling.model')" /></label>
-        <label class="min-w-0"><span class="field-title">{{ t('priorityScheduling.group') }}</span><Select v-model="selectedGroup" data-testid="priority-group-filter" :disabled="!initialized" :options="groupOptions" :searchable="true" :aria-label="t('priorityScheduling.group')" /></label>
-        <label><span class="field-title">{{ t('priorityScheduling.window_minutes') }}</span><select id="priority-profit-window" v-model.number="financeMinutes" :disabled="!initialized" class="input w-full" data-testid="latency-window"><option :value="15">15m</option><option :value="60">60m</option><option :value="180">180m</option></select></label>
-        <div class="flex items-end"><button class="btn btn-secondary w-full" :disabled="refreshing || catalogLoading" data-testid="latency-refresh" @click="refresh">{{ t('priorityScheduling.refresh') }}</button></div>
-        <p v-if="catalogError" class="text-sm text-red-600 sm:col-span-2 lg:col-span-4" role="alert">{{ t('priorityScheduling.filters.catalogError') }}</p>
       </section>
-      <section class="card p-5">
-        <header class="flex flex-wrap items-center justify-between gap-3"><AppHeading as="h2" variant="section">{{ t('priorityScheduling.filters.candidates') }}</AppHeading><div class="flex flex-wrap items-center gap-2"><button class="btn btn-secondary" :disabled="recomputeLoading" data-testid="recompute" @click="recompute">{{ t(recomputeLoading ? 'priorityScheduling.recompute.running' : 'priorityScheduling.filters.recomputeLatest') }}</button><button class="btn btn-secondary" :disabled="refreshing" @click="refresh">{{ t('priorityScheduling.refresh') }}</button></div></header>
-        <p v-if="recomputeError" role="alert" class="mt-3 text-red-600">{{ recomputeError }}</p>
-        <details class="my-3 text-xs text-gray-500"><summary class="cursor-pointer">{{ t('priorityScheduling.reading.diagnostics') }}</summary><p class="mt-2 leading-5">{{ t('priorityScheduling.filters.analysisHint') }}</p></details>
-        <p v-if="!snapshot" data-testid="snapshot-initial-state" :role="snapshotError ? 'alert' : 'status'" class="py-8 text-center text-sm text-gray-500">{{ t(snapshotError ? 'priorityScheduling.error' : refreshing ? 'priorityScheduling.loading' : 'priorityScheduling.filters.choose') }}</p>
+      <section v-show="view === 'candidates'" class="min-w-0 space-y-3">
+        <FilterBar data-testid="priority-filters" @submit="refresh">
+          <Select v-model="selectedModel" class="select" data-testid="priority-model-filter" :disabled="!initialized" :options="modelOptions" :searchable="true" :creatable="true" :aria-label="t('priorityScheduling.model')" />
+          <Select v-model="selectedGroup" class="select" data-testid="priority-group-filter" :disabled="!initialized" :options="groupOptions" :searchable="true" :aria-label="t('priorityScheduling.group')" />
+          <select id="priority-profit-window" v-model.number="financeMinutes" :disabled="!initialized" class="input" :aria-label="t('priorityScheduling.window_minutes')" data-testid="latency-window"><option :value="15">15m</option><option :value="60">60m</option><option :value="180">180m</option></select>
+          <template #tools>
+            <button type="button" class="btn btn-secondary" :disabled="recomputeLoading" data-testid="recompute" @click="recompute">{{ t(recomputeLoading ? 'priorityScheduling.recompute.running' : 'priorityScheduling.filters.recomputeLatest') }}</button>
+            <RefreshButton :label="t('priorityScheduling.refresh')" :spinning="refreshing" :disabled="refreshing || catalogLoading" data-testid="latency-refresh" @click="refresh" />
+          </template>
+        </FilterBar>
+        <p v-if="catalogError" class="text-sm text-[var(--ritel-danger)]" role="alert">{{ t('priorityScheduling.filters.catalogError') }}</p>
+        <p v-if="recomputeError" role="alert" class="mt-3 text-[var(--ritel-danger)]">{{ recomputeError }}</p>
+        <p v-if="!snapshot" data-testid="snapshot-initial-state" :role="snapshotError ? 'alert' : 'status'" class="py-8 text-center text-sm text-muted">{{ t(snapshotError ? 'priorityScheduling.error' : refreshing ? 'priorityScheduling.loading' : 'priorityScheduling.filters.choose') }}</p>
         <template v-else>
-          <p v-if="isHistoricalAnalysis" data-testid="priority-analysis-notice" class="mb-3 text-sm text-gray-500">{{ t('priorityScheduling.analysis.notice') }}</p>
-          <p data-testid="priority-snapshot-at" class="mb-4 text-sm text-gray-500">{{ formatDisplayTimestamp(snapshot.at) }} · {{ t('priorityScheduling.model') }}: {{ snapshot.model }} · {{ t('priorityScheduling.group') }}: {{ snapshot.group_id ?? '—' }} · {{ t(`priorityScheduling.modes.${snapshot.mode}`) }} · {{ t('priorityScheduling.latencyPenaltyMode') }}: {{ t(`priorityScheduling.latencyPenaltyModes.${snapshot.latency_penalty_mode || 'deprioritize'}`) }}</p>
-          <p v-if="snapshot.history_status && snapshot.history_status !== 'ready'" role="status" class="text-sm text-amber-600">{{ t(`priorityScheduling.historyStates.${snapshot.history_status}`) }}</p>
-          <p v-else-if="!snapshot.history_ready" class="text-sm text-amber-600">{{ t('priorityScheduling.historyPending') }}</p>
-          <p v-if="snapshot.history_error && snapshot.history_ready" class="text-sm text-amber-600">{{ t('priorityScheduling.historyRetry') }}</p>
-          <p v-if="snapshot.evaluated_at && snapshot.evaluated_at !== snapshot.at" data-testid="priority-evaluated-at" class="mb-3 text-xs text-gray-500">{{ t('priorityScheduling.evaluatedAt') }}: {{ formatDisplayTimestamp(snapshot.evaluated_at) }}<template v-if="snapshot.history_observed_at"> · {{ t('priorityScheduling.historyObservedAt') }}: {{ formatDisplayTimestamp(snapshot.history_observed_at) }}</template></p>
-          <p v-if="snapshot.latency_fallback" role="status" class="mb-3 text-sm text-amber-600" data-testid="priority-latency-fallback">{{ t('priorityScheduling.latencyFallback') }}</p>
-          <p class="mb-3 text-xs text-gray-500">{{ t('priorityScheduling.performanceSource') }} · {{ t('priorityScheduling.window_minutes') }}: {{ snapshot.window_minutes ?? '—' }} · {{ t('priorityScheduling.configRevision') }}: {{ snapshot.config_revision ?? '—' }}<template v-if="snapshot.history_window_end"> · {{ t('priorityScheduling.windowEnd') }}: {{ formatDisplayTimestamp(snapshot.history_window_end) }}</template></p>
-          <p data-testid="candidate-status" :role="snapshotError ? 'alert' : 'status'" class="reading-status mb-3 text-xs" :class="snapshotError ? 'text-red-600' : 'text-gray-500'">{{ t(snapshotError ? 'priorityScheduling.reading.stale' : refreshing ? 'priorityScheduling.reading.refreshing' : 'priorityScheduling.filters.updated') }}</p>
-          <div class="mb-3 flex flex-wrap items-center justify-between gap-3"><span class="text-sm font-medium">{{ t('priorityScheduling.account') }} ({{ candidateRows.length }})</span><label class="flex items-center gap-2 text-sm sm:hidden">{{ t('priorityScheduling.reading.pageSize') }}<select v-model.number="candidatePageSize" class="input" data-testid="candidate-mobile-size"><option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }}</option></select></label></div>
+          <p v-if="snapshot.history_status && snapshot.history_status !== 'ready'" role="status" class="text-sm text-[var(--ritel-orange-deep)]">{{ t(`priorityScheduling.historyStates.${snapshot.history_status}`) }}</p>
+          <p v-else-if="!snapshot.history_ready" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('priorityScheduling.historyPending') }}</p>
+          <p v-if="snapshot.history_error && snapshot.history_ready" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('priorityScheduling.historyRetry') }}</p>
+          <p v-if="snapshot.latency_fallback" role="status" class="mb-3 text-sm text-[var(--ritel-orange-deep)]" data-testid="priority-latency-fallback">{{ t('priorityScheduling.latencyFallback') }}</p>
+          <p data-testid="candidate-status" :role="snapshotError ? 'alert' : 'status'" :class="snapshotError ? 'text-sm text-[var(--ritel-danger)]' : 'sr-only'">{{ t(snapshotError ? 'priorityScheduling.reading.stale' : refreshing ? 'priorityScheduling.reading.refreshing' : 'priorityScheduling.filters.updated') }}</p>
+          <div class="flex justify-end sm:hidden"><label class="flex items-center gap-2 whitespace-nowrap text-sm sm:hidden">{{ t('priorityScheduling.reading.pageSize') }}<select v-model.number="candidatePageSize" class="input" data-testid="candidate-mobile-size"><option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }}</option></select></label></div>
           <div v-if="candidateRows.length" data-testid="priority-candidate-scroll" class="overflow-x-auto">
-          <div :key="displayScope(snapshot)" data-testid="candidate-table" data-reading-scroll="candidates" class="reading-table candidate-table"><DataTable :columns="candidateColumns" :primary-columns="candidateColumns.map(column => column.key)" column-order-key="admin-priority-candidates" :data="candidatePageRows" row-key="account_id">
-            <template #cell-account="{ row }"><div class="account-cell" :data-reading-account="row.account_id"><strong class="font-medium" :title="row.account_name">{{ row.account_name }}</strong><small class="block text-gray-400">#{{ row.account_id }}</small></div></template>
-            <template #cell-tier="{ row }"><div><span :class="candidateTier(row) === 'eligible' ? 'text-emerald-600' : ['degraded', 'recovery'].includes(candidateTier(row)) ? 'text-amber-600' : 'text-gray-500'">{{ candidateTierLabel(row) }}</span></div></template>
+          <div :key="displayScope(snapshot)" data-testid="candidate-table" data-reading-scroll="candidates" class="reading-table candidate-table"><DataTable :columns="candidateColumns"  column-order-key="admin-priority-candidates" :data="candidatePageRows" row-key="account_id">
+            <template #cell-account="{ row }"><div class="account-cell" :data-reading-account="row.account_id"><strong class="font-medium" :title="row.account_name">{{ row.account_name }}</strong><small class="block text-muted">#{{ row.account_id }}</small></div></template>
+            <template #cell-tier="{ row }"><StatusBadge :status="candidateTier(row)" :tone="candidateTier(row) === 'eligible' ? 'success' : ['degraded', 'recovery'].includes(candidateTier(row)) ? 'orange' : 'neutral'" :label="candidateTierLabel(row)" /></template>
             <template #cell-priority="{ row }"><div>{{ row.priority }}</div></template>
             <template #cell-score="{ row }"><div>{{ row.score.toFixed(1) }}</div></template>
             <template #cell-performance="{ row }"><AccountPerformanceCell :metrics="row.performance" :unavailable="!!snapshotError" :can-configure="false" :notice-user-id="auth.user?.id" /></template>
 
             <template #cell-rate="{ row }"><div>{{ row.rate == null ? '—' : `${row.rate.toFixed(3)}×` }}</div></template>
-            <template #cell-profit="{ row }"><div><template v-if="row.economics_source === 'usage'"><span :class="(row.profit ?? 0) < 0 ? 'text-red-600' : 'text-emerald-600'">${{ row.profit == null ? '' : formatDisplayAmount(row.profit, 2) }} · {{ row.margin == null ? '—' : `${(row.margin * 100).toFixed(1)}%` }}</span></template><span v-else class="text-xs text-gray-500">{{ t(`priorityScheduling.economics.${row.economics_source || 'unknown'}`) }}</span></div></template>
+            <template #cell-profit="{ row }"><div><template v-if="row.economics_source === 'usage'"><span :class="(row.profit ?? 0) < 0 ? 'text-[var(--ritel-danger)]' : 'text-[var(--ritel-leaf-deep)]'">${{ row.profit == null ? '' : formatDisplayAmount(row.profit, 2) }} · {{ row.margin == null ? '—' : `${(row.margin * 100).toFixed(1)}%` }}</span></template><span v-else class="text-xs text-muted">{{ t(`priorityScheduling.economics.${row.economics_source || 'unknown'}`) }}</span></div></template>
             <template #cell-details="{ row }">
-              <details class="text-xs text-gray-500">
-                <summary class="cursor-pointer">{{ t('priorityScheduling.reading.diagnostics') }}</summary>
-                <div class="diagnostic-copy mt-2 space-y-2">
-                  <small v-if="row.bound_groups != null" class="block text-gray-400">{{ t('priorityScheduling.boundGroups') }}: {{ row.bound_groups }}</small>
-                  <small v-if="row.oauth_quota_role" class="block font-medium text-primary-600">{{ t(`priorityScheduling.oauthQuotaRoles.${row.oauth_quota_role}`) }}</small>
-                  <small v-if="row.history_status && row.history_status !== 'ready'" class="block text-amber-600">{{ t(`priorityScheduling.historyStates.${row.history_status}`) }}</small>
-                  <small v-if="row.latency_stopped" class="block font-medium text-red-600">{{ t('priorityScheduling.latencyPenaltyModes.stop') }}</small>
-                  <small v-if="row.reasons.includes('latency_above_target') && snapshot.latency_penalty_mode !== 'stop'" class="block font-medium text-amber-600">{{ t('priorityScheduling.softPenalty') }}</small>
-                  <small v-if="row.latency_recovery" class="block font-medium text-amber-600">{{ t('priorityScheduling.recoveryNote') }}</small>
-                  <small v-if="row.latency_penalty_until && !row.latency_recovery" class="block text-gray-400">{{ t('priorityScheduling.latencyPenaltyUntil') }}: {{ formatDisplayTimestamp(row.latency_penalty_until) }}</small>
-                  <small v-for="reason in row.reasons" :key="reason" class="block text-gray-400">{{ t(`priorityScheduling.reasons.${reason}`) }}</small>
-                  <small v-if="row.selection_weight != null" class="block text-gray-400">{{ t(isHistoricalAnalysis ? 'priorityScheduling.analysis.estimatedWeight' : 'priorityScheduling.selectionWeight') }}: {{ row.selection_weight.toFixed(2) }}</small>
-                  <small v-if="row.exploration_eligible" class="block text-gray-400">{{ t('priorityScheduling.explorationEligible') }}</small>
+                <div class="space-y-1 text-sm">
+                  <small v-if="row.bound_groups != null" class="block text-muted">{{ t('priorityScheduling.boundGroups') }}: {{ row.bound_groups }}</small>
+                  <small v-if="row.oauth_quota_role" class="block font-medium text-[var(--ritel-primary)]">{{ t(`priorityScheduling.oauthQuotaRoles.${row.oauth_quota_role}`) }}</small>
+                  <small v-if="row.history_status && row.history_status !== 'ready'" class="block text-[var(--ritel-orange-deep)]">{{ t(`priorityScheduling.historyStates.${row.history_status}`) }}</small>
+                  <small v-if="row.latency_stopped" class="block font-medium text-[var(--ritel-danger)]">{{ t('priorityScheduling.latencyPenaltyModes.stop') }}</small>
+                  <small v-if="row.reasons.includes('latency_above_target') && snapshot.latency_penalty_mode !== 'stop'" class="block font-medium text-[var(--ritel-orange-deep)]">{{ t('priorityScheduling.softPenalty') }}</small>
+                  <small v-if="row.latency_recovery" class="block font-medium text-[var(--ritel-orange-deep)]">{{ t('priorityScheduling.recoveryNote') }}</small>
+                  <small v-if="row.latency_penalty_until && !row.latency_recovery" class="block text-muted">{{ t('priorityScheduling.latencyPenaltyUntil') }}: {{ formatDisplayTimestamp(row.latency_penalty_until) }}</small>
+                  <small v-for="reason in row.reasons" :key="reason" class="block text-muted">{{ t(`priorityScheduling.reasons.${reason}`) }}</small>
+                  <small v-if="row.selection_weight != null" class="block text-muted">{{ t(isHistoricalAnalysis ? 'priorityScheduling.analysis.estimatedWeight' : 'priorityScheduling.selectionWeight') }}: {{ row.selection_weight.toFixed(2) }}</small>
+                  <small v-if="row.exploration_eligible" class="block text-muted">{{ t('priorityScheduling.explorationEligible') }}</small>
                   <small class="block">{{ t('priorityScheduling.baseScore') }}: {{ row.base_score?.toFixed(1) ?? '—' }} · {{ t('priorityScheduling.errorPenalty') }}: {{ row.error_penalty?.toFixed(3) ?? '—' }}</small>
                   <small v-if="row.performance" class="block">{{ t('accountPerformance.samples', { tps: row.performance.tps_samples, ttft: row.performance.ttft_samples, quality: row.performance.quality_samples }) }}</small>
                   <small v-if="row.performance" class="block">{{ formatDisplayTimestamp(row.performance.window_start) }} – {{ formatDisplayTimestamp(row.performance.window_end) }}</small>
-                  <div v-if="row.economics_source === 'usage'"><small class="block text-gray-400">${{ formatDisplayAmount(row.revenue, 2) }} − ${{ formatDisplayAmount(row.theoretical_cost, 2) }}</small></div>
+                  <div v-if="row.economics_source === 'usage'"><small class="block text-muted">${{ formatDisplayAmount(row.revenue, 2) }} − ${{ formatDisplayAmount(row.theoretical_cost, 2) }}</small></div>
                 </div>
-              </details>
             </template>
           </DataTable></div>
-          </div><p v-else class="py-4 text-sm text-gray-500" data-testid="priority-no-candidates">{{ t('priorityScheduling.noCandidates') }}</p>
+          </div><p v-else class="py-4 text-sm text-muted" data-testid="priority-no-candidates">{{ t('priorityScheduling.noCandidates') }}</p>
           <Pagination v-if="candidateRows.length" data-testid="candidate-pagination" :total="candidateRows.length" v-model:page="candidatePage" v-model:page-size="candidatePageSize" />
         </template>
-        <section v-if="recomputeResult" class="mt-5 border-t border-gray-100 pt-4 dark:border-dark-700" data-testid="recompute-diff">
+        <details v-if="snapshot" class="card px-6 py-2">
+          <summary class="font-semibold">{{ t('priorityScheduling.reading.diagnostics') }}</summary>
+          <div class="space-y-2 pb-4 text-sm leading-6 text-muted">
+          <p>{{ t('priorityScheduling.filters.analysisHint') }}</p>
+          <p v-if="isHistoricalAnalysis" data-testid="priority-analysis-notice" class="mb-3 text-sm text-muted">{{ t('priorityScheduling.analysis.notice') }}</p>
+          <p data-testid="priority-snapshot-at" >{{ formatDisplayTimestamp(snapshot.at) }} · {{ t('priorityScheduling.model') }}: {{ snapshot.model }} · {{ t('priorityScheduling.group') }}: {{ snapshot.group_id ?? '—' }} · {{ t(`priorityScheduling.modes.${snapshot.mode}`) }} · {{ t('priorityScheduling.latencyPenaltyMode') }}: {{ t(`priorityScheduling.latencyPenaltyModes.${snapshot.latency_penalty_mode || 'deprioritize'}`) }}</p>
+          <p v-if="snapshot.evaluated_at && snapshot.evaluated_at !== snapshot.at" data-testid="priority-evaluated-at" >{{ t('priorityScheduling.evaluatedAt') }}: {{ formatDisplayTimestamp(snapshot.evaluated_at) }}<template v-if="snapshot.history_observed_at"> · {{ t('priorityScheduling.historyObservedAt') }}: {{ formatDisplayTimestamp(snapshot.history_observed_at) }}</template></p>
+          <p >{{ t('priorityScheduling.performanceSource') }} · {{ t('priorityScheduling.window_minutes') }}: {{ snapshot.window_minutes ?? '—' }} · {{ t('priorityScheduling.configRevision') }}: {{ snapshot.config_revision ?? '—' }}<template v-if="snapshot.history_window_end"> · {{ t('priorityScheduling.windowEnd') }}: {{ formatDisplayTimestamp(snapshot.history_window_end) }}</template></p>
+          </div>
+        </details>
+        <section v-if="recomputeResult" class="card p-6" data-testid="recompute-diff">
           <header class="flex flex-wrap items-center justify-between gap-2">
-            <AppHeading as="h3" variant="subsection" class="">{{ t('priorityScheduling.recompute.title') }}</AppHeading>
+            <AppHeading as="h3" variant="subsection">{{ t('priorityScheduling.recompute.title') }}</AppHeading>
             <button v-if="recomputeCanClearSticky" class="btn btn-secondary" :disabled="stickyLoading || !changedDiffRows.length" data-testid="clear-changed-sticky" @click="clearChangedSticky">{{ t('priorityScheduling.recompute.clearChanged') }}</button>
           </header>
-          <p class="my-2 text-xs text-gray-500" data-testid="recompute-scope">{{ t('priorityScheduling.recompute.scope', { model: recomputeResult.before?.model ?? '—', group: recomputeResult.before?.group_id ?? '—', accounts: changedDiffRows.map(row => `${row.account_name} (#${row.account_id})`).join(', ') || '—' }) }}</p>
-          <p class="my-2 text-xs leading-5 text-gray-500">{{ t('priorityScheduling.recompute.hint') }}</p>
-          <p v-if="recomputeResult.timed_out" class="text-amber-600">{{ t('priorityScheduling.recompute.timedOut') }}</p>
-          <p v-if="!changedDiffRows.length" class="text-sm text-gray-500">{{ t('priorityScheduling.recompute.noChange') }}</p>
+          <p class="my-2 text-xs text-muted" data-testid="recompute-scope">{{ t('priorityScheduling.recompute.scope', { model: recomputeResult.before?.model ?? '—', group: recomputeResult.before?.group_id ?? '—', accounts: changedDiffRows.map(row => `${row.account_name} (#${row.account_id})`).join(', ') || '—' }) }}</p>
+          <p class="my-2 text-xs leading-5 text-muted">{{ t('priorityScheduling.recompute.hint') }}</p>
+          <p v-if="recomputeResult.timed_out" class="text-[var(--ritel-orange-deep)]">{{ t('priorityScheduling.recompute.timedOut') }}</p>
+          <p v-if="!changedDiffRows.length" class="text-sm text-muted">{{ t('priorityScheduling.recompute.noChange') }}</p>
           <div v-else class="overflow-x-auto">
             <table class="w-full whitespace-nowrap text-left text-sm">
-              <thead><tr><th v-for="key in ['account','rank','score','weight','tier','average','errors']" :key="key" class="px-3 py-2 text-xs font-medium text-gray-500">{{ t(`priorityScheduling.recompute.${key}`) }}</th></tr></thead>
+              <thead><tr><th v-for="key in ['account','rank','score','weight','tier','average','errors']" :key="key" class="px-3 py-2 text-xs font-medium text-muted">{{ t(`priorityScheduling.recompute.${key}`) }}</th></tr></thead>
               <tbody>
-                <tr v-for="row in changedDiffRows" :key="row.account_id" class="border-t border-gray-100 dark:border-dark-700">
-                  <td class="px-3 py-2"><strong class="font-medium">{{ row.account_name }}</strong><small class="block text-gray-400">#{{ row.account_id }}</small></td>
+                <tr v-for="row in changedDiffRows" :key="row.account_id">
+                  <td class="px-3 py-2"><strong class="font-medium">{{ row.account_name }}</strong><small class="block text-muted">#{{ row.account_id }}</small></td>
                   <td class="px-3 py-2 tabular-nums">{{ row.old_rank || '—' }} → {{ row.new_rank || '—' }}</td>
                   <td class="px-3 py-2 tabular-nums">{{ row.old_score.toFixed(1) }} → {{ row.new_score.toFixed(1) }}</td>
                   <td class="px-3 py-2 tabular-nums">{{ row.old_weight.toFixed(2) }} → {{ row.new_weight.toFixed(2) }}</td>
@@ -133,37 +134,37 @@
           </div>
         </section>
       </section>
-      <section class="card p-5" data-testid="sticky-panel">
+      <section v-show="view === 'sticky'" class="card p-6" data-testid="sticky-panel">
         <header class="flex flex-wrap items-center justify-between gap-3">
-          <AppHeading as="h2" variant="section" class="">{{ t('priorityScheduling.sticky.title') }}</AppHeading>
+          <AppHeading as="h2" variant="section">{{ t('priorityScheduling.sticky.title') }}</AppHeading>
           <div class="flex flex-wrap items-center gap-2">
             <label class="flex items-center gap-2 text-sm">{{ t('priorityScheduling.sticky.group') }}<input v-model.number="stickyGroupID" type="number" min="1" class="input w-24" data-testid="sticky-group" /></label>
-            <button class="btn btn-secondary" :disabled="stickyLoading" data-testid="sticky-refresh" @click="loadSticky()">{{ t('priorityScheduling.sticky.refresh') }}</button>
+            <RefreshButton :label="t('priorityScheduling.sticky.refresh')" :disabled="stickyLoading" data-testid="sticky-refresh" @click="loadSticky()" />
             <button class="btn btn-secondary" :disabled="stickyLoading || !stickyVisible?.total" data-testid="sticky-clear-all" @click="clearDisplayedSticky">{{ t('priorityScheduling.sticky.clearAll') }}</button>
           </div>
         </header>
-        <p class="my-3 text-xs leading-5 text-gray-500">{{ t('priorityScheduling.sticky.hint') }}</p>
-        <p v-if="stickyVisible" class="mb-3 text-xs text-gray-500" data-testid="sticky-scope-account">{{ t('priorityScheduling.sticky.scopeAccount', { group: stickyVisible.group_id, accounts: stickyVisible.by_account.map(row => `${accountName(row.account_id)} (#${row.account_id})`).join(', ') || '—' }) }}</p>
-        <p v-if="stickyError" role="alert" class="text-red-600">{{ stickyError }}</p>
-        <p v-if="stickyNotice" role="status" class="text-emerald-600">{{ stickyNotice }}</p>
-        <p v-if="stickyLoading" class="text-sm text-gray-500">{{ t('priorityScheduling.loading') }}</p>
+        <p class="my-3 text-xs leading-5 text-muted">{{ t('priorityScheduling.sticky.hint') }}</p>
+        <p v-if="stickyVisible" class="mb-3 text-xs text-muted" data-testid="sticky-scope-account">{{ t('priorityScheduling.sticky.scopeAccount', { group: stickyVisible.group_id, accounts: stickyVisible.by_account.map(row => `${accountName(row.account_id)} (#${row.account_id})`).join(', ') || '—' }) }}</p>
+        <p v-if="stickyError" role="alert" class="text-[var(--ritel-danger)]">{{ stickyError }}</p>
+        <p v-if="stickyNotice" role="status" class="text-[var(--ritel-leaf-deep)]">{{ stickyNotice }}</p>
+        <p v-if="stickyLoading" class="text-sm text-muted">{{ t('priorityScheduling.loading') }}</p>
         <template v-else-if="stickyVisible">
-          <p class="mb-3 text-sm text-gray-500" data-testid="sticky-scope">{{ t('priorityScheduling.sticky.total', { count: stickyVisible.total }) }} · {{ t('priorityScheduling.group') }}: {{ stickyVisible.group_id }}</p>
+          <p class="mb-3 text-sm text-muted" data-testid="sticky-scope">{{ t('priorityScheduling.sticky.total', { count: stickyVisible.total }) }} · {{ t('priorityScheduling.group') }}: {{ stickyVisible.group_id }}</p>
           <div v-if="stickyVisible.by_account.length" class="overflow-x-auto">
             <table class="w-full whitespace-nowrap text-left text-sm">
-              <thead><tr><th class="px-3 py-2 text-xs font-medium text-gray-500">{{ t('priorityScheduling.account') }}</th><th class="px-3 py-2 text-xs font-medium text-gray-500">{{ t('priorityScheduling.sticky.count') }}</th><th class="px-3 py-2"></th></tr></thead>
+              <thead><tr><th class="px-3 py-2 text-xs font-medium text-muted">{{ t('priorityScheduling.account') }}</th><th class="px-3 py-2 text-xs font-medium text-muted">{{ t('priorityScheduling.sticky.count') }}</th><th class="px-3 py-2"></th></tr></thead>
               <tbody>
-                <tr v-for="row in stickyVisible.by_account" :key="row.account_id" class="border-t border-gray-100 dark:border-dark-700">
-                  <td class="px-3 py-2"><strong class="font-medium">{{ accountName(row.account_id) }}</strong><small class="block text-gray-400">#{{ row.account_id }}</small></td>
+                <tr v-for="row in stickyVisible.by_account" :key="row.account_id">
+                  <td class="px-3 py-2"><strong class="font-medium">{{ accountName(row.account_id) }}</strong><small class="block text-muted">#{{ row.account_id }}</small></td>
                   <td class="px-3 py-2 tabular-nums">{{ row.count }}</td>
                   <td class="px-3 py-2 text-right"><button class="btn btn-secondary" :disabled="stickyLoading" :data-testid="`sticky-clear-${row.account_id}`" @click="clearStickyAccount(row.account_id)">{{ t('priorityScheduling.sticky.clear') }}</button></td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <p v-else class="py-4 text-center text-sm text-gray-500">{{ t('priorityScheduling.sticky.empty') }}</p>
+          <p v-else class="py-4 text-center text-sm text-muted">{{ t('priorityScheduling.sticky.empty') }}</p>
         </template>
-        <p v-else class="py-4 text-center text-sm text-gray-500">{{ t('priorityScheduling.sticky.loadHint') }}</p>
+        <p v-else class="py-4 text-center text-sm text-muted">{{ t('priorityScheduling.sticky.loadHint') }}</p>
       </section>
     </div>
   </AppLayout>
@@ -175,6 +176,10 @@ import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDispla
 
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -196,7 +201,6 @@ import { performanceWindowMinutes } from '@/types/accountPerformance'
 import { getAll as getGroups } from '@/api/admin/groups'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { getConfiguredTablePageSizeOptions } from '@/utils/tablePreferences'
-import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import {
   getPriorityConfig, savePriorityConfig, getPrioritySnapshot, getPriorityAnalysis, getPriorityModels,
   recomputePriorityScheduling, getPriorityStickyBindings, clearPriorityStickyBindings,
@@ -204,6 +208,12 @@ import {
   type PrioritySchedulingRecomputeResult, type PriorityStickyBindings,
 } from '@/api/admin/priorityScheduling'
 const { t } = useI18n(), auth = useAuthStore()
+const view = ref<'candidates' | 'configuration' | 'sticky'>('candidates')
+const viewOptions = computed(() => [
+  { value: 'candidates' as const, label: t('priorityScheduling.filters.candidates') },
+  { value: 'configuration' as const, label: t('priorityScheduling.reading.configuration') },
+  { value: 'sticky' as const, label: t('priorityScheduling.sticky.title') },
+])
 const draft = ref<PrioritySchedulingConfig | null>(null), snapshot = ref<PrioritySnapshot | null>(null)
 const mutationSnapshot = ref<PrioritySnapshot | null>(null)
 const isHistoricalAnalysis = computed(() => snapshot.value?.selection_policy === 'read_only_analysis')
@@ -265,7 +275,7 @@ function orderedRows<T extends { account_id: number }>(rows: T[], order: number[
 const candidateRows = computed(() => orderedRows((snapshot.value?.candidates ?? []).filter(row => !contextAccountId.value || row.account_id === contextAccountId.value), candidateOrder.value))
 const candidatePageRows = computed(() => candidateRows.value.slice((candidatePage.value - 1) * candidatePageSize.value, candidatePage.value * candidatePageSize.value))
 const performanceMinutes = computed(() => performanceWindowMinutes(candidateRows.value[0]?.performance))
-const candidateColumns = computed(() => ['account','tier','priority','score','performance','rate','profit','details'].map(key => ({ key, label: key === 'performance' ? t('accountPerformance.column', { minutes: performanceMinutes.value }) : t(key === 'details' ? 'priorityScheduling.reading.diagnostics' : `priorityScheduling.${key}`), width: ['account','profit','performance'].includes(key) ? 224 : 112 })))
+const candidateColumns = computed(() => ['account','tier','priority','score','performance','rate','profit','details'].map(key => ({ key, label: key === 'performance' ? t('accountPerformance.column', { minutes: performanceMinutes.value }) : t(key === 'details' ? 'priorityScheduling.reading.diagnostics' : `priorityScheduling.${key}`), primary: key !== 'details', ...(key === 'performance' ? { width: 288 } : key === 'account' || key === 'tier' || key === 'profit' ? { weight: 1.6 } : { width: 96 }) })))
 function clampPage(page: number, size: number, total: number) { return Math.max(1, Math.min(page, Math.ceil(total / size))) }
 watch([candidateRows, candidatePageSize], () => { candidatePage.value = clampPage(candidatePage.value, candidatePageSize.value, candidateRows.value.length) })
 // Capture both scroll axes and the first visible account before a reactive patch.
@@ -557,15 +567,8 @@ onMounted(async () => {
 onBeforeUnmount(() => { invalidateAnalysis(); invalidateCatalog(); alive = false; generation++ })
 </script>
 <style scoped>
-.card { @apply rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900; }
-.reading-status { min-height: 3rem; }
-.field-title { @apply mb-2 block text-xs font-medium text-gray-600 dark:text-gray-300; }
-input[type=checkbox] { @apply h-4 w-4 rounded text-primary-600; }
-.reading-table { max-height: min(32rem, 55vh); max-height: min(32rem, 55dvh); overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
-.reading-table :deep(table) { table-layout: fixed; min-width: 76rem; }
-.candidate-table :deep(table) { min-width: 83rem; }
+.field-title { @apply mb-2 block text-xs font-medium text-ink; }
 .account-cell { width: 10rem; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .account-cell > strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.diagnostic-copy { max-width: 17rem; white-space: normal; overflow-wrap: anywhere; }
 button:disabled { @apply cursor-not-allowed opacity-50; }
 </style>

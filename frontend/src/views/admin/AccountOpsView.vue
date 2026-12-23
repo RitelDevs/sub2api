@@ -2,47 +2,49 @@
   <component :is="embedded ? 'div' : AppLayout">
     <div class="account-ops space-y-5">
       <SmartOpsNav v-if="!embedded" />
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-dark-700">
-        <div role="tablist" :aria-label="t('accountOps.pageSections')" class="flex gap-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" :aria-label="t('accountOps.pageSections')" class="button-group is-scrollable">
           <button v-for="tab in tabs" :id="`ops-tab-${tab}`" :key="tab" type="button" role="tab" :aria-selected="activeTab === tab"
-            :aria-controls="`ops-panel-${tab}`" :tabindex="activeTab === tab ? 0 : -1" class="border-b-2 px-1 py-3 text-sm font-medium"
-            :class="activeTab === tab ? 'border-primary-600 text-primary-700 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'"
+            :aria-controls="`ops-panel-${tab}`" :tabindex="activeTab === tab ? 0 : -1"
             :data-testid="`account-ops-tab-${tab}`" @click="selectTab(tab)"
             @keydown="tabKey($event, tab)">{{ t(tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab') }}</button>
         </div>
-        <div class="flex items-center gap-3 pb-2">
+        <div class="flex flex-wrap items-center gap-3">
           <div class="flex items-center gap-3 text-sm font-medium"><span id="account-ops-enabled-label">{{ t('accountOps.enabled') }}</span>
             <Toggle :model-value="enabledDraft" aria-labelledby="account-ops-enabled-label"
               :disabled="!remote || loading || mutating || globalSaving" class="disabled:cursor-wait disabled:opacity-50"
               data-testid="notifications-enabled" @update:model-value="toggleNotifications" />
-          </div><button class="btn btn-secondary inline-flex items-center gap-2 py-1.5" :disabled="loading || thresholdLoading || mutating || globalSaving" @click="refresh">
-            <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />{{ t('qualityOps.refresh') }}
-          </button>
+          </div><RefreshButton :label="t('qualityOps.refresh')" :spinning="loading" :disabled="loading || thresholdLoading || mutating || globalSaving" @click="refresh" />
         </div>
       </div>
+      <div v-if="panelError" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-surface-2 p-4 text-sm text-[var(--ritel-danger)]">
+        <span class="min-w-0 break-words">{{ panelError }}</span>
+        <button type="button" class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t('common.retry') }}</button>
+      </div>
+      <div v-else-if="activeTab === 'settings' && !remote && loading" class="skeleton h-32" role="status" :aria-label="t('common.loading')" />
       <section v-if="activeTab === 'records'" id="ops-panel-records" role="tabpanel" aria-labelledby="ops-tab-records"
-        class="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-900">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-5 dark:border-dark-700">
+        class="overflow-hidden rounded-[26px] bg-surface-2">
+        <div class="flex flex-wrap items-center justify-between gap-3 p-5">
           <div>
             <h2 class="text-base font-semibold">{{ t('accountOps.recordsTab') }}</h2>
-            <p class="mt-1 text-xs text-gray-500">{{ t('accountOps.recordsOnceHint') }}</p>
+            <p class="mt-1 text-xs text-ink-muted">{{ t('accountOps.recordsOnceHint') }}</p>
           </div>
-          <div class="flex flex-wrap gap-2"><input v-model="query" class="input w-48 text-sm" :placeholder="t('accountOps.search')"
-              :aria-label="t('accountOps.search')" /><select v-model="kind" class="input w-auto text-sm"
+          <div class="grid w-full min-w-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap"><input v-model="query" class="input col-span-2 text-sm sm:w-48" :placeholder="t('accountOps.search')"
+              :aria-label="t('accountOps.search')" /><select v-model="kind" class="input min-w-0 max-w-full text-sm sm:w-auto"
               :aria-label="t('accountOps.alertTypes')">
               <option value="all">{{ t('accountOps.allTypes') }}</option>
               <option v-for="value in alertKinds" :key="value" :value="value">{{ t(`accountOps.${value}`) }}</option>
-            </select><select v-model="phase" class="input w-auto text-sm" :aria-label="t('accountOps.eventPhase')">
+            </select><select v-model="phase" class="input min-w-0 max-w-full text-sm sm:w-auto" :aria-label="t('accountOps.eventPhase')">
               <option value="all">{{ t('accountOps.allPhases') }}</option>
               <option value="alert">{{ t('accountOps.phases.alert') }}</option>
               <option value="recovery">{{ t('accountOps.phases.recovery') }}</option>
             </select></div>
         </div>
-        <p v-if="remote?.dropped_signals || remote?.storage_failures" role="alert" class="p-4 text-sm text-amber-700">
+        <p v-if="remote?.dropped_signals || remote?.storage_failures" role="alert" class="p-4 text-sm text-[var(--ritel-gold-deep)]">
           {{ t('accountOps.captureIssue') }}</p>
         <div class="overflow-x-auto" data-testid="account-events-scroll" :aria-busy="loading">
-          <table v-if="filteredEvents.length" class="w-full min-w-[760px] text-left text-sm">
-            <thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-800">
+          <table v-if="filteredEvents.length" class="events-table w-full text-left text-sm">
+            <thead class="bg-surface-2 text-xs text-ink-muted">
               <tr>
                 <th class="px-5 py-3">{{ t('qualityOps.accounts') }}</th>
                 <th class="px-4 py-3">{{ t('accountOps.eventPhase') }}</th>
@@ -53,28 +55,28 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="event in filteredEvents" :key="eventKey(event)" class="border-t border-gray-100 align-top dark:border-dark-700"
+              <tr v-for="event in filteredEvents" :key="eventKey(event)" class="align-top"
                 data-testid="notification-record">
                 <td class="px-5 py-4">
                   <p class="font-medium">{{ event.group_name || event.account_name }}</p>
-                  <p class="mt-1 text-xs text-gray-500">#{{ event.account_id }} · {{ t(`accountOps.${event.kind}`) }}</p>
+                  <p class="mt-1 text-xs text-ink-muted">#{{ event.account_id }} · {{ t(`accountOps.${event.kind}`) }}</p>
                 </td>
-                <td class="px-4 py-4"><span class="rounded px-2 py-1 text-xs"
-                    :class="event.phase === 'recovery' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400'">{{ t(event.phase ? `accountOps.phases.${event.phase}` : 'accountOps.failureSignal') }}</span>
+                <td class="px-4 py-4"><span class="rounded-full px-2 py-1 text-xs"
+                    :class="event.phase === 'recovery' ? 'badge-success' : 'badge-warning'">{{ t(event.phase ? `accountOps.phases.${event.phase}` : 'accountOps.failureSignal') }}</span>
                 </td>
                 <td class="px-4 py-4 text-xs"><template v-if="event.kind === 'balance_threshold'">{{ event.details?.balance }}
-                    {{ event.details?.unit }}<span class="mt-1 block text-gray-500">{{ t('accountOps.thresholdValue') }}
+                    {{ event.details?.unit }}<span class="mt-1 block text-ink-muted">{{ t('accountOps.thresholdValue') }}
                       {{ event.details?.threshold }} {{ event.details?.unit }}</span></template><template
                     v-else-if="event.kind === 'quota_threshold'">{{ event.details?.used_percent }}% · {{ event.details?.window }}<span
-                      class="mt-1 block text-gray-500">{{ t('accountOps.thresholdValue') }}
+                      class="mt-1 block text-ink-muted">{{ t('accountOps.thresholdValue') }}
                       {{ event.details?.threshold_percent }}%</span></template><template v-else>HTTP {{ event.http_status }}<span
-                      class="mt-1 block text-gray-500">{{ t(`accountOps.signals.${event.signal}`) }}</span></template></td>
-                <td class="whitespace-nowrap px-4 py-4 text-xs text-gray-600 dark:text-gray-400">{{ date(event.first_seen) }}</td>
+                      class="mt-1 block text-ink-muted">{{ t(`accountOps.signals.${event.signal}`) }}</span></template></td>
+                <td class="whitespace-nowrap px-4 py-4 text-xs text-ink-muted">{{ date(event.first_seen) }}</td>
                 <td class="px-5 py-4">
                   <p class="whitespace-nowrap text-xs"
-                    :class="event.state === 'failed' ? 'text-red-600' : event.state === 'sent' ? 'text-emerald-600' : 'text-gray-500'">
+                    :class="event.state === 'failed' ? 'text-[var(--ritel-danger)]' : event.state === 'sent' ? 'text-[var(--ritel-leaf-deep)]' : 'text-ink-muted'">
                     {{ t(event.notification_enabled === false ? 'accountOps.policyRecord' : `accountOps.states.${event.state}`) }}</p>
-                  <p v-if="event.state === 'failed'" class="mt-2 text-[11px] text-gray-500">
+                  <p v-if="event.state === 'failed'" class="mt-2 text-xs text-ink-muted">
                     {{ t(event.attempts < 3 ? 'accountOps.retryAt' : 'accountOps.retryStopped', { time: date(event.next_send_at) }) }}</p>
                 </td>
                 <td class="px-5 py-4"><AccountOpsDeliveryDetails :deliveries="event.deliveries" /></td>
@@ -82,14 +84,14 @@
             </tbody>
           </table>
         </div>
-        <div v-if="!filteredEvents.length" class="flex min-h-72 flex-col items-center justify-center gap-3 p-8 text-center text-gray-500">
+        <div v-if="!filteredEvents.length && !listError" class="flex min-h-72 flex-col items-center justify-center gap-3 p-8 text-center text-ink-muted">
           <Icon name="bell" size="xl" />
           <p class="text-sm">{{ t(loading ? 'common.loading' : events.length ? 'accountOps.noMatchingRecords' : 'accountOps.empty') }}</p>
           <p class="max-w-lg text-xs leading-5">{{ t('accountOps.recordsEmptyHint') }}</p><button type="button"
             class="btn btn-secondary mt-1" @click="selectTab('settings')">{{ t('accountOps.settingsTab') }}</button>
         </div>
-        <div class="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 text-xs text-gray-500 dark:border-dark-700">
-          <span>{{ t('accountOps.noRawErrors') }}</span><button v-if="hasMore" :disabled="loadingMore" class="text-primary-600"
+        <div class="flex items-center justify-between gap-3 px-5 py-3 text-xs text-ink-muted">
+          <span>{{ t('accountOps.noRawErrors') }}</span><button v-if="hasMore" :disabled="loadingMore" class="text-[var(--ritel-primary)]"
             @click="more">{{ t(loadingMore ? 'common.loading' : 'qualityOps.loadMore') }}</button></div>
       </section>
       <section v-if="activeTab === 'settings' && remote" id="ops-panel-settings" role="tabpanel" aria-labelledby="ops-tab-settings"
@@ -97,45 +99,45 @@
         <AccountOpsRuleList ref="ruleList" :channel-view="embedded" :scoped="!!channelId || !!targetAccountId" :user-id="auth.user?.id" :accounts="scopedAccounts" :groups="accountGroups" :config="remote.config" :loading="thresholdLoading"
           :ready="thresholdReady" :error="thresholdError" :busy="mutating"
           @batch-edit="batchAccounts = $event" @edit-group="showGroupDialog = true" @toggle="toggleGroup" @refresh="loadAccounts()" @saved="acceptConfig">
-          <template #actions><button type="button" class="btn btn-secondary text-sm" :disabled="thresholdLoading || mutating" data-testid="edit-account-groups" @click="showGroupDialog = true">{{ t('accountOps.manageGroups') }}</button></template>
+          <template #actions><button type="button" class="btn btn-secondary" :disabled="thresholdLoading || mutating" data-testid="edit-account-groups" @click="showGroupDialog = true">{{ t('accountOps.manageGroups') }}</button></template>
           <template #global-settings>
             <AccountOpsGlobalSettings :config="remote.config" :disabled="mutating" @saving="globalSaving = $event" @saved="acceptConfig"
               @error="app.showError" />
           </template>
         </AccountOpsRuleList>
-        <details :open="!remote.config.recipient && !remote.config.webhooks?.length" class="rounded-xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-900"
+        <details :open="!remote.config.recipient && !remote.config.webhooks?.length" class="rounded-[26px] bg-surface-2"
           data-testid="account-ops-channels">
-          <summary class="cursor-pointer px-5 py-4 text-sm font-semibold">{{ t('accountOps.notificationChannels') }}<span class="ml-3 text-xs font-normal text-gray-500">{{ remote.config.email_name || remote.config.recipient || t('accountOps.channelSummaryHint') }}</span></summary>
+          <summary class="px-5 py-4 text-sm font-semibold">{{ t('accountOps.notificationChannels') }}<span class="ml-3 text-xs font-normal text-ink-muted">{{ remote.config.email_name || remote.config.recipient || t('accountOps.channelSummaryHint') }}</span></summary>
           <div class="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
-            <div v-if="remote.config.recipient" class="rounded-lg border border-gray-200 p-4 dark:border-dark-700"
+            <div v-if="remote.config.recipient" class="rounded-[18px] p-4 bg-surface"
               data-testid="account-ops-email-channel">
               <div class="flex items-center justify-between"><span
                   class="min-w-0 truncate text-sm font-medium" :title="remote.config.email_name || t('accountOps.providers.email')">{{ remote.config.email_name || t('accountOps.providers.email') }}</span><span
-                  class="text-xs text-gray-500">{{ t(remote.config.recipient ? 'accountOps.channelConfigured' : 'accountOps.channelUnconfigured') }}</span>
+                  class="text-xs text-ink-muted">{{ t(remote.config.recipient ? 'accountOps.channelConfigured' : 'accountOps.channelUnconfigured') }}</span>
               </div>
-              <ul class="mt-2 space-y-1 text-xs text-gray-500"><li v-for="recipient in emailRecipients" :key="recipient.toLowerCase()" class="break-all">{{ recipient }}</li></ul>
-              <div class="mt-3 flex gap-4 text-xs"><button type="button" class="text-primary-600" data-testid="edit-email-channel"
+              <ul class="mt-2 space-y-1 text-xs text-ink-muted"><li v-for="recipient in emailRecipients" :key="recipient.toLowerCase()" class="break-all">{{ recipient }}</li></ul>
+              <div class="mt-3 flex gap-4 text-xs"><button type="button" class="text-[var(--ritel-primary)]" data-testid="edit-email-channel"
                   @click="emailAddMode = false; showEmail = true">{{ t('common.edit') }}</button><button type="button" :disabled="mutating"
-                  class="text-gray-500 hover:text-red-600 disabled:opacity-40" data-testid="delete-email-channel"
+                  class="text-ink-muted hover:text-[var(--ritel-danger)] disabled:opacity-40" data-testid="delete-email-channel"
                   @click="removeEmail">{{ t('common.delete') }}</button></div>
             </div>
             <div v-for="(hook, index) in remote.config.webhooks" :key="hook.id"
-              class="rounded-lg border border-gray-200 p-4 dark:border-dark-700">
+              class="rounded-[18px] p-4 bg-surface">
               <div class="flex items-center justify-between gap-2"><span
                   class="min-w-0 truncate text-sm font-medium" :title="hook.name || `${t(`accountOps.providers.${hook.provider}`)} ${index + 1}`">{{ hook.name || `${t(`accountOps.providers.${hook.provider}`)} ${index + 1}` }}</span><span class="text-xs"
-                  :class="hook.enabled ? 'text-emerald-600' : 'text-gray-500'">{{ t(hook.enabled ? 'accountOps.channelEnabled' : 'accountOps.channelDisabled') }}</span>
+                  :class="hook.enabled ? 'text-[var(--ritel-leaf-deep)]' : 'text-ink-muted'">{{ t(hook.enabled ? 'accountOps.channelEnabled' : 'accountOps.channelDisabled') }}</span>
               </div>
-              <p class="mt-2 text-xs text-gray-500">
+              <p class="mt-2 text-xs text-ink-muted">
                 {{ hook.name ? `${t(`accountOps.providers.${hook.provider}`)} · ` : '' }}{{ t(hook.url_configured ? 'accountOps.credentialSaved' : 'accountOps.channelUnconfigured') }}</p>
-              <div class="mt-3 flex gap-4 text-xs"><button type="button" class="text-primary-600" :data-testid="`edit-webhook-${hook.id}`"
+              <div class="mt-3 flex gap-4 text-xs"><button type="button" class="text-[var(--ritel-primary)]" :data-testid="`edit-webhook-${hook.id}`"
                   @click="editWebhook(hook)">{{ t('common.edit') }}</button><button type="button"
-                  class="text-primary-600 disabled:opacity-40" :disabled="!hook.url_configured || !!testingId"
+                  class="text-[var(--ritel-primary)] disabled:opacity-40" :disabled="!hook.url_configured || !!testingId"
                   :data-testid="`account-ops-webhook-test-${hook.id}`"
                   @click="testWebhook(hook.id)">{{ t(testingId === hook.id ? 'common.loading' : 'accountOps.testRobot') }}</button><button
-                  type="button" class="text-gray-500 hover:text-red-600" @click="removeWebhook(hook.id)">{{ t('common.delete') }}</button>
+                  type="button" class="text-ink-muted hover:text-[var(--ritel-danger)]" @click="removeWebhook(hook.id)">{{ t('common.delete') }}</button>
               </div>
             </div><button type="button"
-              class="min-h-28 rounded-lg border border-dashed border-gray-300 p-4 text-sm text-primary-600 disabled:opacity-40 dark:border-dark-600"
+              class="btn btn-tonal self-center p-4 text-sm disabled:opacity-40"
               :disabled="!canAddChannel" data-testid="account-ops-add-channel"
               @click="showAddChannel = true">{{ t('accountOps.addChannel') }}</button>
           </div>
@@ -159,6 +161,7 @@
   </component>
 </template>
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -166,6 +169,7 @@ import { storeToRefs } from 'pinia'
 import { useAccountOpsStore } from '@/stores/accountOps'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -188,6 +192,8 @@ const { t } = useI18n(), route = useRoute(), auth = useAuthStore(), app = useApp
 const { remote, events, hasMore } = storeToRefs(useAccountOpsStore())
 const tabs = ['settings','records'] as const, activeTab = ref<'records'|'settings'>('settings')
 const loading = ref(false), loadingMore = ref(false), mutating = ref(false), listError = ref('')
+const configError = ref('')
+const panelError = computed(() => activeTab.value === 'settings' ? configError.value : listError.value)
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
 const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
 const enabledDraft = ref(false), globalSaving = ref(false), showAddChannel = ref(false)
@@ -225,8 +231,8 @@ const editingHook = ref<AccountOpsWebhook|null>(null), showWebhook = ref(false),
 let version = 0, accountsVersion = 0, testSequence = 0, mutationSequence = 0, paginationSequence = 0, alive = true, timer: ReturnType<typeof setInterval>|null = null
 const normalize = (c: AccountOpsConfig): AccountOpsConfig => ({ enabled:c.enabled, recipient:c.recipient,email_name:c.email_name ?? '', balance_low:c.balance_low, balance_low_disabled_account_ids:[...(c.balance_low_disabled_account_ids ?? [])], weekly_quota:c.weekly_quota, cooldown_minutes:c.cooldown_minutes, webhooks:(c.webhooks??[]).map(h=>({id:h.id,name:h.name,provider:h.provider,enabled:h.enabled,url_configured:h.url_configured===true,secret_configured:h.secret_configured===true,message_template:h.message_template})), groups:(c.groups??[]).map(g=>({id:g.id,name:g.name,...(g.provider_id ? {provider_id:g.provider_id} : {}),provider:g.provider,site:g.site,account_ids:g.account_ids ? [...g.account_ids] : []})), balance_thresholds:(c.balance_thresholds??[]).map(r=>({...r,notify_alert:r.notify_alert??true,notify_recovery:r.notify_recovery??true})), quota_thresholds:(c.quota_thresholds??[]).map(r=>({...r,notify_alert:r.notify_alert??true,notify_recovery:r.notify_recovery??true})) })
 const eventKey = (e: AccountOpsEvent) => e.id ?? `${e.account_id}:${e.kind}:${e.phase??'legacy'}:${e.first_seen}`
-const filteredEvents = computed(()=>events.value.filter(e=>inScope(e.account_id)&&(kind.value==='all'||kind.value===e.kind)&&(phase.value==='all'||phase.value===(e.phase??'alert'))&&`${e.account_name} ${e.account_id}`.toLowerCase().includes(query.value.toLowerCase().trim())))
-const date = (value: string) => { const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString():'-' }
+const filteredEvents = computed(()=>events.value.filter(e=>inScope(e.account_id)&&(kind.value==='all'||kind.value===e.kind)&&(phase.value==='all'||phase.value===(e.phase??'alert'))&&`${e.group_name || ''} ${e.account_name} ${e.account_id}`.toLowerCase().includes(query.value.toLowerCase().trim())))
+const date = (value: string) => formatTimestamp(value) || '—'
 const message = (e: unknown) => extractApiErrorMessage(e,t('accountOps.saveFailed'))
 async function loadEventsRange(previousCount: number, current: number) {
   const first = await getAccountOpsEvents(0)
@@ -237,7 +243,9 @@ async function loadEventsRange(previousCount: number, current: number) {
     const next = await getAccountOpsEvents(merged.size)
     if (!alive || current !== version) return
     if (!next.items.length) { moreAvailable = next.has_more; break }
+    const before = merged.size
     for (const item of next.items) merged.set(eventKey(item), item)
+    if (merged.size === before) { moreAvailable = false; break }
     moreAvailable = next.has_more
   }
   events.value = [...merged.values()]
@@ -248,7 +256,13 @@ async function load() {
   if (!auth.user || mutating.value || globalSaving.value) return
   const current=++version, previousCount=events.value.length;loading.value=true
   await Promise.allSettled([
-    getAccountOpsSettings().then(s=>{if(alive&&current===version)remote.value={...s,config:normalize(s.config)}}).catch(e=>{if(alive&&current===version)app.showError(message(e))}),
+    getAccountOpsSettings().then(settings => {
+      if (!alive || current !== version) return
+      configError.value = ''
+      remote.value = { ...settings, config: normalize(settings.config) }
+    }).catch(error => {
+      if (alive && current === version) configError.value = message(error)
+    }),
     loadEventsRange(previousCount, current).catch(e=>{if(alive&&current===version){listError.value=message(e);app.showError(listError.value)}})
   ])
   if(alive&&current===version)loading.value=false
@@ -335,8 +349,21 @@ async function toggleGroup(_group:AccountOpsGroup, accounts:AccountOpsThresholdA
 async function removeWebhook(id:string){await mutate(()=>deleteAccountOpsWebhook(id))}
 async function testWebhook(id:string){if(testingId.value)return;const current=++testSequence;testingId.value=id;try{await testAccountOpsWebhook(id);if(alive&&current===testSequence)app.showSuccess(t('accountOps.testSuccess'))}catch(e){if(alive&&current===testSequence)app.showError(message(e))}finally{if(alive&&current===testSequence)testingId.value=null}}
 async function more(){if(loadingMore.value||loading.value)return;const current=version, sequence=++paginationSequence;loadingMore.value=true;listError.value='';try{const p=await getAccountOpsEvents(events.value.length);if(alive&&current===version){const merged=new Map([...events.value,...p.items].map(e=>[eventKey(e),e]));events.value=[...merged.values()];hasMore.value=p.has_more}}catch(e){if(alive&&current===version){listError.value=message(e);app.showError(listError.value)}}finally{if(alive&&sequence===paginationSequence)loadingMore.value=false}}
-watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;listError.value='';thresholdAccounts.value=[];accountGroups.value=[];thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
+watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;listError.value=configError.value='';thresholdAccounts.value=[];accountGroups.value=[];thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
 onMounted(()=>{void load();void loadAccounts();timer=setInterval(()=>{if(props.active!==false&&document.visibilityState==='visible'&&!loadingMore.value&&!mutating.value&&!globalSaving.value){void load();if(activeTab.value==='settings')void loadAccounts(true)}},30000)})
 onBeforeUnmount(()=>{alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
 defineExpose({ filteredEvents, scopedThresholdAccounts, listError, events, hasMore, loadingMore, load, more, acceptConfig, remote })
 </script>
+
+<style scoped>
+.events-table tbody { background: var(--ritel-surface); }
+@media (max-width: 960px) {
+  .events-table, .events-table tbody { display: block; background: transparent; }
+  .events-table thead { @apply sr-only; }
+  .events-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; margin: 4px 12px; padding: 16px; border-radius: 18px; background: var(--ritel-surface); }
+  .events-table td { min-width: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; }
+  .events-table td:nth-child(even) { text-align: right; }
+  .events-table td:nth-child(n+5) { grid-column: 1 / -1; text-align: left; }
+  .account-ops details button { min-height: 44px; }
+}
+</style>

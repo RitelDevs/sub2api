@@ -7,10 +7,10 @@
     @close="emit('close')"
   >
     <div class="space-y-4">
-      <p v-if="pelicanConfig" class="text-xs text-gray-500">{{ t('admin.accounts.pelicanTest.scheduleHint') }}</p>
+      <p v-if="pelicanConfig" class="text-xs text-ink-muted">{{ t('admin.accounts.pelicanTest.scheduleHint') }}</p>
       <!-- Add Plan Button -->
       <div class="flex items-center justify-between">
-        <p class="text-sm text-gray-500 dark:text-gray-400">
+        <p class="text-sm text-ink-muted">
           {{ t('admin.scheduledTests.title') }}
         </p>
         <button
@@ -26,14 +26,14 @@
       <!-- Add Plan Form -->
       <div
         v-if="showAddForm"
-        class="rounded-xl border border-primary-200 bg-primary-50/50 p-4 dark:border-primary-800 dark:bg-primary-900/20"
+        class="badge-primary rounded-[18px] p-4"
       >
-        <div class="mb-3 text-sm font-medium text-gray-700 dark:text-gray-300">
+        <div class="mb-3 text-sm font-medium text-ink">
           {{ t('admin.scheduledTests.addPlan') }}
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label :id="'field-' + fieldLabelScope + '-1'" class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+            <label :id="'field-' + fieldLabelScope + '-1'" class="mb-1 block text-xs font-medium text-ink-muted">
               {{ t('admin.scheduledTests.model') }}
             </label>
             <Input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-if="pelicanConfig" v-model="newPlan.model_id" />
@@ -45,11 +45,11 @@
             />
           </div>
           <div>
-            <label :id="'field-' + fieldLabelScope + '-2'" class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+            <label :id="'field-' + fieldLabelScope + '-2'" class="mb-1 flex items-center gap-1 text-xs font-medium text-ink-muted">
               {{ t('admin.scheduledTests.cronExpression') }}
               <HelpTooltip>
                 <template #trigger>
-                  <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-gray-400/70 text-2xs font-semibold text-gray-400 transition-colors hover:border-primary-500 hover:text-primary-600 dark:border-gray-500 dark:text-gray-500 dark:hover:border-primary-400 dark:hover:text-primary-400">
+                  <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full text-xs font-semibold text-ink-muted transition-colors hover:text-[var(--ritel-primary)]">
                     ?
                   </span>
                 </template>
@@ -71,11 +71,11 @@
             />
           </div>
           <div>
-            <label :id="'field-' + fieldLabelScope + '-3'" class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+            <label :id="'field-' + fieldLabelScope + '-3'" class="mb-1 flex items-center gap-1 text-xs font-medium text-ink-muted">
               {{ t('admin.scheduledTests.maxResults') }}
               <HelpTooltip>
                 <template #trigger>
-                  <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-gray-400/70 text-2xs font-semibold text-gray-400 transition-colors hover:border-primary-500 hover:text-primary-600 dark:border-gray-500 dark:text-gray-500 dark:hover:border-primary-400 dark:hover:text-primary-400">
+                  <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full text-xs font-semibold text-ink-muted transition-colors hover:text-[var(--ritel-primary)]">
                     ?
                   </span>
                 </template>
@@ -95,18 +95,18 @@
             />
           </div>
           <div class="flex items-end">
-            <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <label class="flex items-center gap-2 text-sm text-ink">
               <Toggle :aria-label="t('admin.scheduledTests.enabled')" v-model="newPlan.enabled" />
               {{ t('admin.scheduledTests.enabled') }}
             </label>
           </div>
           <div class="flex items-end">
             <div>
-              <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+              <label class="flex items-center gap-2 text-sm text-ink">
                 <Toggle :aria-label="t('admin.scheduledTests.autoRecover')" v-model="newPlan.auto_recover" />
                 {{ t('admin.scheduledTests.autoRecover') }}
               </label>
-              <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+              <p class="mt-0.5 text-xs text-ink-muted">
                 {{ t('admin.scheduledTests.autoRecoverHelp') }}
               </p>
             </div>
@@ -116,14 +116,14 @@
         <div class="mt-3 flex justify-end gap-2">
           <button
             @click="showAddForm = false; resetNewPlan()"
-            class="rounded-lg bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500"
+            class="rounded-[14px] bg-surface-3 px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-surface-4"
           >
             {{ t('common.cancel') }}
           </button>
           <button
             @click="handleCreate"
             :disabled="disabled || !newPlan.model_id || !newPlan.cron_expression || creating"
-            class="flex items-center gap-1.5 rounded-lg bg-primary-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+            class="bg-[var(--ritel-primary)] text-[var(--ritel-on-primary)] flex items-center gap-1.5 rounded-[14px] px-3 py-1.5 text-sm font-medium transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Icon v-if="creating" name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
             {{ t('common.save') }}
@@ -133,17 +133,17 @@
 
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-8">
-        <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="md" class="animate-spin text-gray-400" :stroke-width="2" />
-        <span class="ml-2 text-sm text-gray-500">{{ t('common.loading') }}...</span>
+        <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="md" class="animate-spin text-ink-muted" :stroke-width="2" />
+        <span class="ml-2 text-sm text-ink-muted">{{ t('common.loading') }}...</span>
       </div>
 
       <!-- Empty State -->
       <div
         v-else-if="plans.length === 0"
-        class="rounded-xl border border-dashed border-gray-300 py-10 text-center dark:border-dark-600"
+        class="rounded-[14px] border border-dashed py-10 text-center"
       >
-        <Icon name="calendar" size="lg" class="mx-auto mb-2 text-gray-400" :stroke-width="1.5" />
-        <p class="text-sm text-gray-500 dark:text-gray-400">
+        <Icon name="calendar" size="lg" class="mx-auto mb-2 text-ink-muted" :stroke-width="1.5" />
+        <p class="text-sm text-ink-muted">
           {{ t('admin.scheduledTests.noPlans') }}
         </p>
       </div>
@@ -153,7 +153,7 @@
         <div
           v-for="(plan, fieldIndex0) in plans"
           :key="plan.id"
-          class="rounded-xl border border-gray-200 bg-white transition-all dark:border-dark-600 dark:bg-dark-800"
+          class="rounded-[14px] transition-colors bg-surface-2"
         >
           <!-- Plan Header -->
           <div
@@ -163,10 +163,10 @@
             <div class="flex flex-1 items-center gap-4">
               <!-- Model -->
               <div class="min-w-0">
-                <div class="text-sm font-medium text-gray-900 dark:text-gray-100">
+                <div class="text-sm font-medium text-ink">
                   {{ plan.model_id }}
                 </div>
-                <div class="mt-0.5 font-mono text-xs text-gray-500 dark:text-gray-400">
+                <div class="mt-0.5 font-mono text-xs text-ink-muted">
                   {{ plan.cron_expression }}
                 </div>
               </div>
@@ -177,7 +177,7 @@
                   :model-value="plan.enabled"
                   @update:model-value="(val: boolean) => handleToggleEnabled(plan, val)"
                 />
-                <span class="text-xs text-gray-500 dark:text-gray-400">
+                <span class="text-xs text-ink-muted">
                   {{ plan.enabled ? t('admin.scheduledTests.enabled') : '' }}
                 </span>
               </div>
@@ -185,13 +185,13 @@
               <!-- Auto Recover Badge -->
               <span
                 v-if="plan.auto_recover"
-                class="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400"
+                class="badge-success inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
               >
                 {{ t('admin.scheduledTests.autoRecover') }}
               </span>
               <span
                 v-if="plan.pelican_config?.question_kind === STATE_PROBE_QUESTION"
-                class="inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-500/20 dark:text-violet-300"
+                class="badge-purple inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
                 data-testid="state-probe-plan-badge"
               >
                 {{ t('admin.accounts.pelicanTest.stateProbeBadge') }}
@@ -200,13 +200,13 @@
 
             <div class="flex items-center gap-3">
               <!-- Last Run -->
-              <div v-if="plan.last_run_at" class="hidden text-right text-xs text-gray-500 dark:text-gray-400 sm:block">
+              <div v-if="plan.last_run_at" class="hidden text-right text-xs text-ink-muted sm:block">
                 <div>{{ t('admin.scheduledTests.lastRun') }}</div>
                 <div>{{ formatDateTime(plan.last_run_at) }}</div>
               </div>
 
               <!-- Next Run -->
-              <div v-if="plan.enabled && plan.next_run_at" class="hidden text-right text-xs text-gray-500 dark:text-gray-400 sm:block">
+              <div v-if="plan.enabled && plan.next_run_at" class="hidden text-right text-xs text-ink-muted sm:block">
                 <div>{{ t('admin.scheduledTests.nextRun') }}</div>
                 <div>{{ formatDateTime(plan.next_run_at) }}</div>
               </div>
@@ -215,14 +215,14 @@
               <div class="flex items-center gap-1" @click.stop>
                 <button
                   @click="startEdit(plan)"
-                  class="theme-action-button rounded-lg p-1.5 transition-colors"
+                  class="theme-action-button rounded-[14px] p-1.5 transition-colors"
                   :title="t('admin.scheduledTests.editPlan')"
                 >
                   <Icon name="edit" size="sm" :stroke-width="2" />
                 </button>
                 <button
                   @click="confirmDeletePlan(plan)"
-                  class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
+                  class="rounded-[14px] p-1.5 text-ink-muted transition-colors hover:bg-surface-3 hover:text-[var(--ritel-danger)]"
                   :title="t('admin.scheduledTests.deletePlan')"
                 >
                   <Icon name="trash" size="sm" :stroke-width="2" />
@@ -234,7 +234,7 @@
                 name="chevronDown"
                 size="sm"
                 :class="[
-                  'text-gray-400 transition-transform duration-200',
+                  'text-ink-muted transition-transform duration-200',
                   expandedPlanId === plan.id ? 'rotate-180' : ''
                 ]"
               />
@@ -247,12 +247,12 @@
             class="theme-info-panel border-t px-4 py-3"
             @click.stop
           >
-            <div class="mb-2 text-xs font-medium text-gray-600 dark:text-gray-400">
+            <div class="mb-2 text-xs font-medium text-ink-muted">
               {{ t('admin.scheduledTests.editPlan') }}
             </div>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label :id="'field-' + fieldLabelScope + '-4' + '-' + fieldIndex0" class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                <label :id="'field-' + fieldLabelScope + '-4' + '-' + fieldIndex0" class="mb-1 block text-xs font-medium text-ink-muted">
                   {{ t('admin.scheduledTests.model') }}
                 </label>
                 <Input :aria-labelledby="'field-' + fieldLabelScope + '-4' + '-' + fieldIndex0" v-if="pelicanConfig" v-model="editForm.model_id" />
@@ -264,11 +264,11 @@
                 />
               </div>
               <div>
-                <label :id="'field-' + fieldLabelScope + '-5' + '-' + fieldIndex0" class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                <label :id="'field-' + fieldLabelScope + '-5' + '-' + fieldIndex0" class="mb-1 flex items-center gap-1 text-xs font-medium text-ink-muted">
                   {{ t('admin.scheduledTests.cronExpression') }}
                   <HelpTooltip>
                     <template #trigger>
-                      <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-gray-400/70 text-2xs font-semibold text-gray-400 transition-colors hover:border-primary-500 hover:text-primary-600 dark:border-gray-500 dark:text-gray-500 dark:hover:border-primary-400 dark:hover:text-primary-400">
+                      <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full text-xs font-semibold text-ink-muted transition-colors hover:text-[var(--ritel-primary)]">
                         ?
                       </span>
                     </template>
@@ -290,11 +290,11 @@
                 />
               </div>
               <div>
-                <label :id="'field-' + fieldLabelScope + '-6' + '-' + fieldIndex0" class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                <label :id="'field-' + fieldLabelScope + '-6' + '-' + fieldIndex0" class="mb-1 flex items-center gap-1 text-xs font-medium text-ink-muted">
                   {{ t('admin.scheduledTests.maxResults') }}
                   <HelpTooltip>
                     <template #trigger>
-                      <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-gray-400/70 text-2xs font-semibold text-gray-400 transition-colors hover:border-primary-500 hover:text-primary-600 dark:border-gray-500 dark:text-gray-500 dark:hover:border-primary-400 dark:hover:text-primary-400">
+                      <span class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full text-xs font-semibold text-ink-muted transition-colors hover:text-[var(--ritel-primary)]">
                         ?
                       </span>
                     </template>
@@ -314,18 +314,18 @@
                 />
               </div>
               <div class="flex items-end">
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                <label class="flex items-center gap-2 text-sm text-ink">
                   <Toggle :aria-label="t('admin.scheduledTests.enabled')" v-model="editForm.enabled" />
                   {{ t('admin.scheduledTests.enabled') }}
                 </label>
               </div>
               <div class="flex items-end">
                 <div>
-                  <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                  <label class="flex items-center gap-2 text-sm text-ink">
                     <Toggle :aria-label="t('admin.scheduledTests.autoRecover')" v-model="editForm.auto_recover" />
                     {{ t('admin.scheduledTests.autoRecover') }}
                   </label>
-                  <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+                  <p class="mt-0.5 text-xs text-ink-muted">
                     {{ t('admin.scheduledTests.autoRecoverHelp') }}
                   </p>
                 </div>
@@ -335,14 +335,14 @@
             <div class="mt-3 flex justify-end gap-2">
               <button
                 @click="cancelEdit"
-                class="rounded-lg bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500"
+                class="rounded-[14px] bg-surface-3 px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-surface-4"
               >
                 {{ t('common.cancel') }}
               </button>
               <button
                 @click="handleEdit"
                 :disabled="disabled || !editForm.model_id || !editForm.cron_expression || updating"
-                class="flex items-center gap-1.5 rounded-lg bg-primary-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                class="bg-[var(--ritel-primary)] text-[var(--ritel-on-primary)] flex items-center gap-1.5 rounded-[14px] px-3 py-1.5 text-sm font-medium transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Icon v-if="updating" name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
                 {{ t('common.save') }}
@@ -353,22 +353,22 @@
           <!-- Expanded Results Section -->
           <div
             v-if="expandedPlanId === plan.id"
-            class="border-t border-gray-100 px-4 py-3 dark:border-dark-700"
+            class="border-t px-4 py-3"
           >
-            <div class="mb-2 text-xs font-medium text-gray-600 dark:text-gray-400">
+            <div class="mb-2 text-xs font-medium text-ink-muted">
               {{ t('admin.scheduledTests.results') }}
             </div>
 
             <!-- Results Loading -->
             <div v-if="loadingResults" class="flex items-center justify-center py-4">
-              <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="sm" class="animate-spin text-gray-400" :stroke-width="2" />
-              <span class="ml-2 text-xs text-gray-500">{{ t('common.loading') }}...</span>
+              <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="sm" class="animate-spin text-ink-muted" :stroke-width="2" />
+              <span class="ml-2 text-xs text-ink-muted">{{ t('common.loading') }}...</span>
             </div>
 
             <!-- No Results -->
             <div
               v-else-if="results.length === 0"
-              class="py-4 text-center text-xs text-gray-500 dark:text-gray-400"
+              class="py-4 text-center text-xs text-ink-muted"
             >
               {{ t('admin.scheduledTests.noResults') }}
             </div>
@@ -378,7 +378,7 @@
               <div
                 v-for="result in results"
                 :key="result.id"
-                class="rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900"
+                class="rounded-[18px] p-3 bg-surface-2"
               >
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-2">
@@ -391,27 +391,27 @@
                     </span>
 
                     <!-- Latency -->
-                    <span v-if="result.latency_ms > 0" class="text-xs text-gray-500 dark:text-gray-400">
+                    <span v-if="result.latency_ms > 0" class="text-xs text-ink-muted">
                       {{ pelicanConfig ? `${t('admin.accounts.pelicanTest.duration')} ${(result.latency_ms / 1000).toFixed(1)} s` : `${result.latency_ms}ms` }}
                     </span>
                   </div>
 
                   <!-- Started At -->
-                  <span class="text-xs text-gray-400">
+                  <span class="text-xs text-ink-muted">
                     <span v-if="pelicanConfig">{{ t('admin.accounts.pelicanTest.generatedAt') }}：</span>{{ formatDateTime(result.started_at) }}
                   </span>
                 </div>
 
-                <div v-if="pelicanConfig" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                <div v-if="pelicanConfig" class="mt-2 text-xs text-ink-muted">
                   {{ t('admin.accounts.pelicanTest.sourceScheduled') }} · {{ result.pelican_config?.model_id || '—' }} / {{ result.pelican_config?.reasoning_effort || '—' }}
                 </div>
-                <button v-if="pelicanConfig" type="button" class="mt-2 text-xs text-primary-600" :disabled="disabled" @click="previewResult(result)">
+                <button v-if="pelicanConfig" type="button" class="mt-2 text-xs text-[var(--ritel-primary)]" :disabled="disabled" @click="previewResult(result)">
                   {{ t('admin.accounts.pelicanTest.preview') }}
                 </button>
                 <!-- Response / Error (collapsible) -->
                 <div v-if="result.error_message && stateProbeVerdict(result) !== 'degraded'" class="mt-2">
                   <div
-                    class="cursor-pointer text-xs font-medium text-red-600 dark:text-red-400"
+                    class="cursor-pointer text-xs font-medium text-[var(--ritel-danger)]"
                     @click="toggleResultDetail(result.id)"
                   >
                     {{ t('admin.scheduledTests.errorMessage') }}
@@ -426,12 +426,12 @@
                   </div>
                   <pre
                     v-if="expandedResultIds.has(result.id)"
-                    class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-red-50 p-2 text-xs text-red-700 dark:bg-red-900/20 dark:text-red-300"
+                    class="badge-danger mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-[18px] p-2 text-xs"
                   >{{ result.error_message }}</pre>
                 </div>
                 <div v-else-if="result.response_text" class="mt-2">
                   <div
-                    class="cursor-pointer text-xs font-medium text-gray-600 dark:text-gray-400"
+                    class="cursor-pointer text-xs font-medium text-ink-muted"
                     @click="toggleResultDetail(result.id)"
                   >
                     {{ t('admin.scheduledTests.responseText') }}
@@ -446,7 +446,7 @@
                   </div>
                   <pre
                     v-if="expandedResultIds.has(result.id)"
-                    class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-gray-100 p-2 text-xs text-gray-700 dark:bg-dark-800 dark:text-gray-300"
+                    class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-[18px] bg-surface-3 p-2 text-xs text-ink"
                   >{{ result.response_text }}</pre>
                 </div>
               </div>
@@ -497,16 +497,16 @@ const appStore = useAppStore()
 
 const probeVerdictLabel: Record<StateProbeVerdict, string> = { healthy: 'verdictHealthy', degraded: 'verdictDegraded', inconclusive: 'verdictInconclusive' }
 const probeVerdictClass: Record<StateProbeVerdict, string> = {
-  healthy: 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400',
-  degraded: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400',
-  inconclusive: 'bg-gray-100 text-gray-600 dark:bg-dark-600 dark:text-gray-300'
+  healthy: 'badge-success',
+  degraded: 'badge-danger',
+  inconclusive: 'bg-surface-3 text-ink-muted'
 }
 const statusClass = (result: ScheduledTestResult) => {
   const verdict = stateProbeVerdict(result)
   if (verdict) return probeVerdictClass[verdict]
-  if (result.status === 'success') return 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
-  if (result.status === 'running') return 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400'
-  return 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
+  if (result.status === 'success') return 'badge-success'
+  if (result.status === 'running') return 'badge-info'
+  return 'badge-danger'
 }
 const statusLabel = (result: ScheduledTestResult) => {
   const verdict = stateProbeVerdict(result)

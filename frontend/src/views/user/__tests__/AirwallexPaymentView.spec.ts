@@ -65,7 +65,7 @@ function mountView() {
     global: {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
-        Icon: true,
+        Icon: true, PaymentState: false,
       },
     },
   })

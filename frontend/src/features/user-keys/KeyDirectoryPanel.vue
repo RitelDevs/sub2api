@@ -1,0 +1,425 @@
+<template>
+  <UserKeyRiskNotices hide-when-empty class="keys-notices" />
+
+  <KeyWorkbench v-if="!table" :active-id="inspectedId" @update:active-id="inspect" :rows="workbenchRows" :linked="linkedRow" :search="filterSearch"
+    :selected-ids="selectedIds" :has-filters="hasWorkbenchFilters" :loading="loading" :loading-more="loadingMore || refreshing"
+    :has-more="hasMoreKeys" :load-error="Boolean(listError)" :usage-error="failedUsage.size > 0"
+    @update:search="updateWorkbenchSearch" @submit-search="applyPendingSearch" @toggle-selection="toggleWorkbenchSelection" @edit-selected="openBulkEdit"
+    @connect="onWorkbenchAction('connect', $event)" @copy="onWorkbenchAction('copy', $event)" @edit="onWorkbenchAction('edit', $event)"
+    @toggle-status="onWorkbenchAction('toggle-status', $event)" @usage="onWorkbenchAction('usage', $event)" @remove="onWorkbenchAction('remove', $event)"
+    @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @retry-usage="retryUsage" @load-more="loadMoreKeys" @create="create()">
+    <template v-if="teamKeysVisible" #tools>
+      <RouterLink to="/teams?tab=keys" class="btn btn-ghost" data-testid="team-keys-shortcut">
+        {{ workbenchCopy.teamKeys }}<NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
+      </RouterLink>
+    </template>
+  </KeyWorkbench>
+
+  <TablePageLayout v-else open>
+    <template #filters>
+      <div class="keys-filters">
+        <div class="keys-filter-row">
+          <SearchInput v-model="filterSearch" :label="workbenchCopy.search" :placeholder="workbenchCopy.search" class="keys-search" @search="applyPendingSearch" />
+          <button type="button" class="btn btn-secondary btn-md keys-mobile-filter-btn" :aria-expanded="mobileFiltersOpen" @click="mobileFiltersOpen = !mobileFiltersOpen">
+            <Icon name="filter" size="sm" aria-hidden="true" />{{ t('common.filter') }}
+            <span v-if="activeSecondaryFilterCount > 0" class="keys-filter-count">{{ activeSecondaryFilterCount }}</span>
+          </button>
+          <div class="keys-secondary-filters" :data-open="mobileFiltersOpen || undefined">
+            <div data-field-role="filter" class="w-40">
+              <Select searchable :model-value="filterGroupId" :aria-label="t('keys.group')" :options="groupFilterOptions" :loading="pricingLoading" @update:model-value="onGroupFilterChange" />
+            </div>
+            <div data-field-role="filter" class="w-36">
+              <select v-model="filterStatus" class="input" :aria-label="t('common.status')" @change="resetApiKeys">
+                <option v-for="option in statusFilterOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </select>
+            </div>
+            <div data-field-role="filter" class="keys-date-range" data-test="key-usage-date-range">
+              <DateRangePicker :start-date="usageStartDate" :end-date="usageEndDate" :preset="usagePreset" :show-last24-hours="false" :aria-label="t('keys.usageDateRange')" @change="onUsageDateRangeChange" />
+              <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyUsageDateRange" :user-id="authStore.user?.id" />
+            </div>
+            <div ref="sortToolbarTarget" class="contents" />
+            <div class="keys-table-tools">
+              <button type="button" class="workspace-icon-action" :disabled="loading || pricingLoading" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="refreshPage">
+                <Icon name="refresh" size="md" :class="loading || pricingLoading ? 'animate-spin' : ''" />
+              </button>
+              <ColumnSettings :columns="orderedColumns" :hidden-columns="hiddenColumns" :required-columns="['id', 'name', 'actions']" @toggle="toggleColumn" @reorder="setColumnOrder" @reset="resetColumns" />
+            </div>
+          </div>
+        </div>
+        <EndpointPopover v-if="settings?.api_base_url || (settings?.custom_endpoints?.length ?? 0) > 0"
+          :api-base-url="settings?.api_base_url || ''" :custom-endpoints="settings?.custom_endpoints || []" />
+        <div v-if="failedUsage.size" class="keys-strip is-warning" role="status">
+          {{ t('usage.statsUnavailable') }}
+          <button type="button" class="btn btn-secondary btn-sm" data-test="retry-key-usage" @click="retryUsage">{{ t('common.retry') }}</button>
+        </div>
+        <div v-if="selectedIds.length" class="keys-strip">
+          <span>{{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}</span>
+          <button type="button" class="btn btn-ghost btn-sm ml-auto" @click="clearSelection">{{ t('keys.bulkEdit.clearSelection') }}</button>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="!canBulkEdit" data-test="bulk-edit-keys" @click="openBulkEdit">{{ t('keys.bulkEdit.title') }}</button>
+        </div>
+      </div>
+    </template>
+
+    <template #table>
+      <KeyWorkspaceTable :toolbar-target="sortToolbarTarget" :columns="columns" :data="apiKeys" :loading="loading" :busy-keys="busyKeyIds" :rename="renameKey"
+        :sort-key="sortState.sort_by" :sort-order="sortState.sort_order" :selected-keys="selectedIds"
+        @column-reorder="setColumnOrder" @update:selected-keys="handleSelectionChange" @sort="handleSort">
+        <template #cell-id="{ value }">{{ value }}</template>
+
+        <template #cell-key="{ row }">
+          <span v-if="!isPersonalKey(row)">{{ t('apps.managed') }}</span>
+          <button v-else type="button" class="keys-key-copy" :title="copiedKeyId === row.id ? t('common.copied') : t('keys.copyToClipboard')" :disabled="busyKeyIds.has(row.id)" :aria-label="`${t('keys.copyToClipboard')}: ${row.name}`" @click.stop="copyKey(row)">
+            <span aria-live="polite">{{ copiedKeyId === row.id ? t('common.copied') : maskApiKey(row.key) }}</span><Icon :name="copiedKeyId === row.id ? 'check' : 'copy'" size="sm" />
+          </button>
+        </template>
+
+        <template #cell-name="{ row }">{{ row.name }}</template>
+        <template #name-indicator="{ row }">
+          <Icon v-if="row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0" name="shield" size="sm" class="shrink-0 text-ink-muted" :title="t('keys.ipRestrictionEnabled')" />
+        </template>
+
+        <template #cell-group="{ row }">
+          <KeyGroupMenu :record="row" :options="pricing?.options" :loading="pricingLoading" :multi-group="multiGroup"
+            :disabled="!canManage(row) || settingsLoading" @refresh="loadPricing" @edit="editKey(row)"
+            @select="changeGroup(row, $event, multiGroup)" />
+        </template>
+
+        <template #cell-current_concurrency="{ row }">
+          <KeyConcurrencyCell :counts="concurrencyRows.get(row.id)" :limit="row.concurrency_limit"
+            :max-waiting="queuePolicy?.max_waiting" :status="policyStatus" />
+        </template>
+
+        <template #cell-usage="{ row }">
+          <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="skeleton inline-block h-4 w-14" />
+          <span v-else class="tabular-nums" :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
+            <span class="text-ink-muted">{{ t('keys.today') }}</span> <strong class="font-semibold" data-testid="key-today-usage">{{ formatUsageCost(row.id, 'today_actual_cost', 2) }}</strong>
+          </span>
+        </template>
+
+        <template #cell-rate_limit="{ row }">
+          <div v-if="hasRateLimit(row)" class="keys-rates">
+            <div v-for="window in rateWindows(row)" :key="window.name">
+              <p><span>{{ window.name }}</span><span>{{ window.reading }}</span></p>
+              <QuotaBar :value="window.percent" :tone="window.tone" :label="`${row.name} ${window.name}`" />
+              <small v-if="window.reset">{{ window.reset }}</small>
+            </div>
+          </div>
+          <span v-else class="text-ink-muted">—</span>
+        </template>
+
+        <template #cell-expires_at="{ row }">
+          <span :class="row.expires_at && new Date(row.expires_at) < now ? 'text-[var(--ritel-danger)]' : 'text-ink-muted'">{{ row.expires_at ? formatDateTime(row.expires_at) : t('keys.noExpiration') }}</span>
+        </template>
+
+        <template #cell-status="{ row }">
+          <StatusBadge v-if="!isPersonalKey(row)" :status="row.status" :label="t('keys.status.' + row.status)" />
+          <Toggle v-else-if="isSwitchable(row)" class="keys-status-switch" size="small" :model-value="row.status === 'active'"
+            :aria-label="`${t('common.status')}: ${row.name}`" :title="t('keys.status.' + row.status)" :disabled="busyKeyIds.has(row.id) || loading" @click.stop="toggleKeyStatus(row)" />
+          <button v-else type="button" class="min-h-11" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" @click.stop="editKey(row)">
+            <StatusBadge :status="row.status" :tone="row.status === 'expired' ? 'danger' : 'warning'" :label="t('keys.status.' + row.status)" />
+          </button>
+        </template>
+
+        <template #cell-last_used_at="{ row }">{{ row.last_used_at ? formatDateTime(row.last_used_at) : '—' }}</template>
+        <template #cell-last_used_ip="{ value }">{{ value || '—' }}</template>
+        <template #cell-created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
+
+        <template #cell-actions="{ row }">
+          <RouterLink v-if="!isPersonalKey(row)" to="/settings/app-grants" class="btn btn-ghost btn-sm">{{ t('apps.grants') }}</RouterLink>
+          <div v-else class="keys-row-actions workspace-row-actions">
+            <button type="button" class="workspace-icon-action text-primary-600" data-testid="connect-key-row" :disabled="!!connectionStatus(row, now.getTime()) || busyKeyIds.has(row.id)" :title="kw.use" :aria-label="kw.use" @click.stop="openConnection(row)"><Icon name="link" size="md" /></button>
+            <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="editKey(row)"><Icon name="edit" size="md" /><span class="sr-only">{{ t('common.edit') }}</span></button>
+            <button type="button" class="workspace-icon-action" :title="kc.requests" :aria-label="kc.requests" @click.stop="emit('usage', row.id)"><Icon name="document" size="md" /><span class="sr-only">{{ kc.requests }}</span></button>
+            <button v-if="hasRateLimit(row) && (row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0)" type="button" class="workspace-icon-action" data-testid="reset-key-rate-limit" :data-key-id="row.id" :disabled="busyKeyIds.has(row.id) || confirming || loading" :title="t('keys.resetRateLimitUsage')" :aria-label="t('keys.resetRateLimitUsage')" @click.stop="ask('rate', row)"><Icon name="refresh" size="md" /><span class="sr-only">{{ t('keys.resetRateLimitUsage') }}</span></button>
+            <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" :title="t('common.delete')" :aria-label="t('common.delete')" @click.stop="ask('delete', row)"><Icon name="trash" size="md" /><span class="sr-only">{{ t('common.delete') }}</span></button>
+          </div>
+        </template>
+
+        <template #details-extra="{ row }">
+          <dl class="keys-usage-details">
+            <div>
+              <dt>{{ t('keys.group') }}</dt>
+              <dd>
+                <GroupBadge v-if="row.group" v-bind="keyGroupBadge(row.group)" />
+                <span v-if="(row.group_ids?.length ?? 0) > 1" class="mt-2 block text-sm text-ink-muted">{{ (row.group_ids ?? []).map((id: number) => groups.find(group => group.id === id)?.name || '#' + id).join(' · ') }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>{{ usagePreset === '30days' ? t('keys.total') : t('keys.selectedPeriod') }}</dt>
+              <dd data-testid="key-total-usage" :aria-busy="pendingUsage.has(row.id) || undefined">
+                <span v-if="pendingUsage.has(row.id)" class="skeleton inline-block h-4 w-14"><span class="sr-only">{{ t('common.loading') }}</span></span>
+                <template v-else>{{ formatUsageCost(row.id, 'total_actual_cost') }}</template>
+              </dd>
+            </div>
+            <div><dt>{{ t('keys.quota') }}</dt><dd class="key-quota-values flex flex-wrap gap-x-1"><span class="key-usage-amount break-all">${{ (row.quota_used ?? 0).toFixed(4) }}</span><span>/</span><span class="key-usage-amount break-all">{{ row.quota > 0 ? '$' + row.quota.toFixed(2) : kw.unlimited }}</span></dd></div>
+          </dl>
+        </template>
+
+        <template #empty>
+          <EmptyState v-if="listError" :title="workbenchCopy.error" :action-text="workbenchCopy.retry" :action-icon="false" shape="burst" tone="rose" @action="retryKeys" />
+          <EmptyState v-else-if="hasWorkbenchFilters" :title="workbenchCopy.noMatch" :action-text="workbenchCopy.clear" :action-icon="false" icon="search" @action="clearWorkbenchFilters" />
+          <EmptyState v-else :title="workbenchCopy.empty" :action-text="t('keys.createKey')" icon="key" @action="create()" />
+        </template>
+      </KeyWorkspaceTable>
+    </template>
+
+    <template #pagination>
+      <InfiniteListSentinel v-if="!(listError && !apiKeys.length)" :loading="loading || loadingMore || refreshing" :error="listError" :has-more="hasMoreKeys" @load-more="loadMoreKeys" @retry="retryKeys" />
+    </template>
+  </TablePageLayout>
+
+  <KeyEditor v-if="session" :key="session.revision" :selected-key="session.record" :client="session.client"
+    :submitting="saving" :group-pricing="pricing" :pricing-loading="pricingLoading" :multi-group-enabled="multiGroup"
+    :settings-ready="!!settings" :settings-loading="settingsLoading" :queue-policy="queuePolicy" :policy-status="policyStatus"
+    @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @reset="ask"
+    @retry="loadPricing" @retry-settings="loadSettings" @policy-updated="policyUpdated" />
+  <BulkEditKeysModal :show="bulkOpen" :selected-keys="selectedApiKeys" :groups="groups" @close="bulkOpen = false" @updated="handleBulkUpdated" />
+  <ConfirmDialog v-if="prompt" v-bind="prompt" :show="true" danger :busy="confirming" :cancel-text="t('common.cancel')" @confirm="confirm" @cancel="cancel" />
+  <KeyConnectionDialogs :request="connection" :settings="settings" @close="closeConnection" @create="create" />
+</template>
+
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import type { ApiKey, Group } from '@/types'
+import type { ConnectClient } from '@/data/connectHub'
+import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
+import QuotaBar from '@/components/brand/QuotaBar.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import ColumnSettings from '@/components/common/ColumnSettings.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import GroupBadge from '@/components/common/GroupBadge.vue'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import Select from '@/components/common/Select.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import EndpointPopover from '@/components/keys/EndpointPopover.vue'
+import KeyWorkbench from '@/components/keys/KeyWorkbench.vue'
+import KeyWorkspaceTable from '@/components/keys/KeyWorkspaceTable.vue'
+import { keyWorkbenchText } from '@/components/keys/keyWorkbenchTypes'
+import { useKeyWorkspaceCopy } from '@/components/keys/keyWorkspaceCopy'
+import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useTableColumns } from '@/composables/useTableColumns'
+import type { Column } from '@/components/common/types'
+import { formatDateTime } from '@/utils/format'
+import { maskApiKey } from '@/utils/maskApiKey'
+import KeyConcurrencyCell from './KeyConcurrencyCell.vue'
+import KeyConnectionDialogs, { type ConnectionRequest } from './KeyConnectionDialogs.vue'
+import KeyEditor from './KeyEditor.vue'
+import KeyGroupMenu from './KeyGroupMenu.vue'
+import { connectionStatus, isPersonalKey, isSwitchable } from './keyAccess'
+import { hasRateLimit, rateLimits, usageTone } from './keyDraft'
+import { useKeyDirectory } from './useKeyDirectory'
+import { useKeyActions } from './useKeyActions'
+import { useKeyCatalog } from './useKeyCatalog'
+import { useKeyConcurrency } from './useKeyConcurrency'
+import { useKeyEditor } from './useKeyEditor'
+import { useKeyWorkbench } from './useKeyWorkbench'
+
+export type KeyEntry = { kind: 'inspect'; id: number } | { kind: 'create'; client?: ConnectClient } | { kind: 'connect'; id: number | null }
+const props = defineProps<{ table: boolean; entry?: KeyEntry }>()
+const emit = defineEmits<{ consume: []; usage: [id: number]; returnToConnect: [id: number, client: ConnectClient] }>()
+const { t, locale } = useI18n()
+const authStore = useAuthStore()
+const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
+const kc = useKeyConnectionCopy()
+const kw = useKeyWorkspaceCopy()
+const directory = useKeyDirectory()
+const {
+  apiKeys, loading, loadingMore, refreshing, listError, hasMoreKeys, loadApiKeys, loadMoreKeys, retryKeys,
+  filterSearch, filterGroupId, filterStatus, hasWorkbenchFilters, sortState, applyPendingSearch,
+  updateWorkbenchSearch, clearWorkbenchFilters, handleSort, onGroupFilterChange, resetApiKeys,
+  selectedIds, selectedApiKeys, canBulkEdit, clearSelection, handleSelectionChange, toggleWorkbenchSelection, handleBulkUpdated,
+  now, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
+  usagePreset, usageStartDate, usageEndDate, onUsageDateRangeChange, inspectedId, inspect,
+} = directory
+watch(() => props.table, () => {
+  applyPendingSearch()
+  if (props.table) directory.cancelInspection()
+})
+const { needsPolicy, concurrencyRows, queuePolicy, policyStatus } = useKeyConcurrency(
+  apiKeys, () => props.table, () => loadingMore.value || refreshing.value,
+)
+const bulkOpen = ref(false)
+const connection = shallowRef<ConnectionRequest>()
+const editor = useKeyEditor(loadApiKeys, (saved, client) => {
+  if (client) emit('returnToConnect', saved.id, client)
+  else openConnection({ ...saved, group: saved.group ?? groups.value.find(group => group.id === saved.group_id) })
+})
+const { session, saving } = editor
+watch(() => session.value?.record && directory.findKey(session.value.record.id), key => {
+  // A background refresh can revoke management while an editor is open.
+  if (key && !isPersonalKey(key)) editor.close()
+})
+const actions = useKeyActions(directory, editor.reconcile)
+const { busyKeyIds, copiedKeyId, copyKey, canManage, renameKey, toggleKeyStatus, changeGroup,
+  ask, cancel, prompt, confirming, confirm } = actions
+const { workbenchRows, linkedRow } = useKeyWorkbench(directory, actions)
+
+function create() {
+  connection.value = undefined
+  editor.open()
+}
+defineExpose({ create })
+function editKey(key: ApiKey) {
+  if (canManage(key)) editor.open(key)
+}
+function policyUpdated(key: ApiKey) {
+  if (!authStore.isAdmin || session.value?.record?.id !== key.id) return
+  directory.replaceKey(key)
+  editor.reconcile(key)
+}
+function openBulkEdit() {
+  if (canBulkEdit.value) bulkOpen.value = true
+}
+function openConnection(key: ApiKey) {
+  if (canManage(key) && !connectionStatus(key)) connection.value = { record: key }
+}
+function closeConnection() {
+  connection.value = undefined
+  if (props.entry?.kind === 'connect') emit('consume')
+}
+function onWorkbenchAction(action: 'connect' | 'copy' | 'edit' | 'toggle-status' | 'usage' | 'remove', id: number) {
+  const key = directory.findKey(id)
+  if (!key) return
+  switch (action) {
+    case 'usage': return emit('usage', id)
+    case 'edit': return editKey(key)
+    case 'copy': return copyKey(key)
+    case 'toggle-status': return toggleKeyStatus(key)
+    case 'remove': return ask('delete', key)
+    case 'connect': return openConnection(key)
+  }
+}
+watch(() => session.value?.revision, () => { needsPolicy.value = false }, { flush: 'sync' })
+// Consume one-time actions before the initial pricing watch so direct creation shares the table request.
+watch(() => props.entry, (entry, previous) => {
+  if (previous?.kind === 'connect') connection.value = undefined
+  if (!entry) return
+  directory.cancelInspection()
+  editor.close()
+  cancel()
+  bulkOpen.value = false
+  connection.value = undefined
+  if (entry.kind === 'connect') {
+    connection.value = { id: entry.id }
+    return
+  }
+  if (entry.kind === 'inspect') void directory.inspectLinkedKey(entry.id)
+  else editor.open(undefined, entry.client)
+  emit('consume')
+}, { immediate: true })
+
+const { pricing, pricingLoading, loadPricing, settings, settingsLoading, multiGroup, loadSettings } = useKeyCatalog(
+  () => props.table, () => session.value?.revision, () => bulkOpen.value,
+)
+const groups = computed(() => pricing.value?.groups ?? [])
+const teamKeysVisible = computed(() => settings.value?.teams_enabled === true && !authStore.isSimpleMode)
+const sortToolbarTarget = ref<HTMLElement | null>(null)
+const mobileFiltersOpen = ref(false)
+const activeSecondaryFilterCount = computed(() =>
+  Number(filterGroupId.value !== '') + Number(!!filterStatus.value) + Number(usagePreset.value !== '30days')
+)
+function refreshPage() {
+  void loadApiKeys()
+  void loadPricing()
+}
+function keyGroupBadge(group: Group) {
+  return pricing.value?.options.find(option => option.value === group.id)?.badge
+    ?? { name: group.name, platform: group.platform, showRate: false }
+}
+// Filter dropdown options
+const groupFilterOptions = computed(() => [
+  { value: '', label: t('keys.allGroups') },
+  { value: 0, label: t('keys.noGroup') },
+  ...groups.value.map((g) => ({ value: g.id, label: g.name }))
+])
+
+const statusFilterOptions = computed(() => [
+  { value: '', label: t('keys.allStatus') },
+  { value: 'active', label: t('keys.status.active') },
+  { value: 'inactive', label: t('keys.status.inactive') },
+  { value: 'quota_exhausted', label: t('keys.status.quota_exhausted') },
+  { value: 'expired', label: t('keys.status.expired') }
+])
+
+const allColumns = computed<Column[]>(() => [
+  { key: 'id', label: t('keys.id'), sortable: true },
+  { key: 'name', label: t('common.name'), sortable: true },
+  { key: 'key', label: t('keys.apiKey'), sortable: false },
+  { key: 'group', label: t('keys.group'), sortable: true },
+  { key: 'usage', label: t('keys.usage'), sortable: true },
+  { key: 'current_concurrency', label: kw.value.concurrent, sortable: true },
+  { key: 'status', label: t('common.status'), sortable: true },
+  { key: 'actions', label: t('common.actions'), sortable: false },
+  { key: 'rate_limit', label: t('keys.rateLimitColumn'), sortable: false },
+  { key: 'last_used_at', label: t('keys.lastUsedAt'), sortable: true },
+  { key: 'expires_at', label: t('keys.expiresAt'), sortable: true },
+  { key: 'last_used_ip', label: t('keys.lastUsedIP'), sortable: false },
+  { key: 'created_at', label: t('keys.created'), sortable: true }
+])
+
+const {
+  columns, orderedColumns, hiddenColumns, toggleColumn, setColumnOrder, resetColumns
+} = useTableColumns('table-columns:keys:v1', allColumns, {
+  required: ['id', 'name', 'actions'],
+  primary: ['id', 'name', 'key', 'group', 'usage', 'current_concurrency', 'status', 'actions']
+})
+
+const rateWindows = (key: ApiKey) => rateLimits.filter(({ field }) => key[field] > 0).map(({ name, field, usage, reset }) => ({
+  name, percent: key[usage] / key[field] * 100, tone: usageTone(key[usage], key[field]),
+  reading: `$${key[usage]?.toFixed(2) || '0.00'} / $${key[field].toFixed(2)}`, reset: formatResetTime(key[reset]),
+}))
+
+function formatResetTime(resetAt: string | null): string {
+  if (!resetAt) return ''
+  const diff = new Date(resetAt).getTime() - now.value.getTime()
+  if (diff <= 0) return t('keys.resetNow')
+  const days = Math.floor(diff / 86400000)
+  const hours = Math.floor((diff % 86400000) / 3600000)
+  const mins = Math.floor((diff % 3600000) / 60000)
+  if (days > 0) return `${days}d ${hours}h`
+  if (hours > 0) return `${hours}h ${mins}m`
+  return `${mins}m`
+}
+</script>
+
+<style scoped>
+.keys-notices { margin-bottom: var(--ritel-gap); }
+.keys-filters { display: grid; min-width: 0; gap: 12px; }
+.keys-filter-row, .keys-secondary-filters { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+.keys-secondary-filters { flex: 1; }
+.keys-search { width: 260px; flex: none; }
+.keys-date-range { display: flex; align-items: center; gap: 8px; }
+.keys-table-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.keys-mobile-filter-btn { display: none; }
+.keys-filter-count { display: grid; min-width: 22px; height: 22px; place-items: center; border-radius: 11px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); font-size: .8125rem; font-weight: 700; }
+.keys-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 8px 8px 8px 22px; border-radius: 28px; background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
+.keys-strip.is-warning { background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.keys-key-copy { display: inline-flex; max-width: 100%; min-height: 44px; align-items: center; gap: 8px; text-align: left; }
+.keys-key-copy { color: var(--ritel-muted); font-family: var(--ritel-mono); font-size: .875rem; }
+.keys-key-copy > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keys-key-copy > :not(:first-child) { flex: none; }
+.keys-key-copy:hover:not(:disabled) { color: var(--ritel-primary); }
+.keys-key-copy:disabled { opacity: .5; cursor: not-allowed; }
+.keys-rates { display: grid; max-width: 260px; gap: 10px; font-size: .875rem; }
+.keys-rates p { display: flex; justify-content: space-between; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.keys-rates small { color: var(--ritel-muted); font-size: .8125rem; }
+.keys-usage-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 20px 24px; margin-top: 20px; font-variant-numeric: tabular-nums; }
+.keys-usage-details dt { margin-bottom: 4px; color: var(--ritel-muted); font-size: .875rem; }
+@media (max-width: 767px) {
+  .keys-search { width: auto; flex: 1; }
+  .keys-mobile-filter-btn { display: inline-flex; }
+  .keys-secondary-filters { flex-basis: 100%; }
+  .keys-secondary-filters:not([data-open='true']) { display: none; }
+}
+</style>

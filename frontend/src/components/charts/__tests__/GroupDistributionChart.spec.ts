@@ -37,12 +37,6 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
-vi.mock('vue-chartjs', () => ({
-  Doughnut: {
-    props: ['data'],
-    template: '<div class="chart-data">{{ JSON.stringify(data) }}</div>',
-  },
-}))
 
 describe('GroupDistributionChart', () => {
   const groupStats = [
@@ -76,21 +70,12 @@ describe('GroupDistributionChart', () => {
       },
     })
 
-    const chartData = JSON.parse(wrapper.find('.chart-data').text())
-    expect(chartData.labels).toEqual(['group-a', 'group-b'])
-    expect(chartData.datasets[0].data).toEqual([1200, 600])
-
     const rows = wrapper.findAll('tbody tr')
     expect(rows[0].text()).toContain('group-a')
     expect(rows[1].text()).toContain('group-b')
 
-    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
-    const label = options.plugins.tooltip.callbacks.label({
-      label: 'group-a',
-      raw: 1200,
-      dataset: { data: [1200, 600] },
-    })
-    expect(label).toBe('group-a: 1.20K (66.7%)')
+    expect(rows[0].text()).toContain('1.20K')
+    expect(rows[0].text()).toContain('66.7%')
   })
 
   it('uses actual_cost and reorders rows in actual cost mode', () => {
@@ -106,21 +91,12 @@ describe('GroupDistributionChart', () => {
       },
     })
 
-    const chartData = JSON.parse(wrapper.find('.chart-data').text())
-    expect(chartData.labels).toEqual(['group-b', 'group-a'])
-    expect(chartData.datasets[0].data).toEqual([0.9, 0.1])
-
     const rows = wrapper.findAll('tbody tr')
     expect(rows[0].text()).toContain('group-b')
     expect(rows[1].text()).toContain('group-a')
 
-    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
-    const label = options.plugins.tooltip.callbacks.label({
-      label: 'group-b',
-      raw: 0.9,
-      dataset: { data: [0.9, 0.1] },
-    })
-    expect(label).toMatch(/^group-b: \$0\.90+ \(90\.0%\)$/)
+    expect(rows[0].text()).toContain('$0.90')
+    expect(rows[0].text()).toContain('90.0%')
   })
 
   it('can hide account cost for user usage stats without account_cost', () => {
@@ -268,13 +244,12 @@ describe.each([
       listeners.mockRestore(); viewport.remove(); style.remove()
     }
   })
-  it('windows large record DOM while retaining all chart data and stable dimension keys', async () => {
+  it('windows large record DOM while computing shares from every record and stable dimension keys', async () => {
     const page = open(350)
     await flushPromises()
-    const chart = JSON.parse(page.get('.chart-data').text())
-    expect(chart.labels).toHaveLength(350)
-    expect(chart.datasets[0].data).toHaveLength(350)
-    expect(chart.labels[0]).toBe('dimension-1')
+    const tokens = Array.from({ length: 350 }, (_, index) => 999 - index)
+    const share = tokens[0]! / tokens.reduce((sum, value) => sum + value, 0) * 100
+    expect(page.get('[data-document-row]').text()).toContain(`${share.toFixed(1)}%`)
     const records = page.findAll('[data-document-row]')
     expect(records.length).toBeGreaterThan(0)
     expect(records.length).toBeLessThan(100)

@@ -64,7 +64,7 @@ afterEach(() => {
 
 describe('daily schedulable timers', () => {
   it.each([
-    ['zh', '一次性', '打开调度', '当前待执行任务', '剩余'],
+    ['zh', '一次性', '打开调度', '待执行任务', '剩余'],
     ['en', 'One-shot', 'Enable scheduling', 'Pending tasks', 'in ']
   ])('shows a one-shot task in %s before opening the task dialog', async (locale, once, action, status, remaining) => {
     api.list.mockResolvedValue(snapshot([{ ...dailyOpen, recurrence: 'once', daily_time: '' }]))
@@ -111,14 +111,14 @@ describe('daily schedulable timers', () => {
     expect(wrapper.find('input[type="date"]').exists()).toBe(false)
     expect(wrapper.find('input[type="number"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="timer-mode-hint"]').text()).toContain('08:00–01:00 next day')
-    expect(wrapper.text()).toContain('without immediately changing the current switch')
+    expect(wrapper.text()).toContain('does not change the current switch')
     await wrapper.get('[data-test="timer-preview"]').trigger('click')
     await flushPromises()
     expect(api.preview).toHaveBeenCalledWith(7, { mode: 'daily', time: '08:00', timezone: 'Asia/Shanghai' })
     expect(api.preview).toHaveBeenCalledWith(7, { mode: 'daily', time: '01:00', timezone: 'Asia/Shanghai' })
     expect(wrapper.get('[data-test="timer-preview-open"]').text()).toContain('2026-11-07 08:00')
     expect(wrapper.find('[data-test="timer-confirm"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="timer-save"]').text()).toBe('Save daily plan')
+    expect(wrapper.get('[data-test="timer-save"]').text()).toBe('Save daily schedule')
     await wrapper.get('[data-test="timer-save"]').trigger('click')
     await flushPromises()
     expect(api.saveDailyWindow).toHaveBeenCalledWith(7, {
@@ -152,7 +152,7 @@ describe('daily schedulable timers', () => {
     expect(wrapper.get('[data-test="timer-plan-type"]').element).toHaveProperty('value', 'daily')
     expect(wrapper.get('[data-test="timer-close-time"]').element).toHaveProperty('value', '01:00')
     expect(wrapper.text()).toContain('包括批量操作')
-    expect(wrapper.text()).toContain('全部待执行的一次性与每天循环计划')
+    expect(wrapper.text()).toContain('这个账号的全部定时任务')
     await wrapper.get('[data-test="timer-close-time"]').setValue('01:30')
     await wrapper.get('[data-test="timer-preview"]').trigger('click')
     await flushPromises()

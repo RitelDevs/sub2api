@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, BarElement, CategoryScale, Legend, LinearScale, Tooltip } from 'chart.js'
@@ -20,10 +21,11 @@ interface Props {
 const props = defineProps<Props>()
 const { t } = useI18n()
 const chartTheme = useChartTheme()
+const palette = useThemeChartColors()
 
 const colors = computed(() => ({
   ...chartTheme.value,
-  blue: '#3b82f6'
+  blue: palette.value.series[2]!
 }))
 
 const hasData = computed(() => (props.latencyData?.total_requests ?? 0) > 0)
@@ -55,6 +57,7 @@ const options = computed(() => {
   const c = colors.value
   return {
     responsive: true,
+    animation: false as const,
     maintainAspectRatio: false,
     plugins: {
       legend: { display: false },
@@ -64,13 +67,13 @@ const options = computed(() => {
       x: {
         border: { color: chartTheme.value.grid },
         grid: { display: false },
-        ticks: { color: c.text, font: { size: 12 } }
+        ticks: { color: c.text, font: { size: 13 } }
       },
       y: {
         border: { color: chartTheme.value.grid },
         beginAtZero: true,
         grid: { color: c.grid, borderDash: [4, 4] },
-        ticks: { color: c.text, font: { size: 12 } }
+        ticks: { color: c.text, font: { size: 13 } }
       }
     }
   }

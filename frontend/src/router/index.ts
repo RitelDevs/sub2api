@@ -19,6 +19,7 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { paymentAPI } from '@/api/payment'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
+import { BRAND_NAME } from '@/utils/branding'
 import { resolveRouteDocumentTitle } from './title'
 import { clearRouteLoadFailure, isChunkLoadFailure, reportRouteLoadFailure } from '@/utils/routeLoadRecovery'
 import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
@@ -35,7 +36,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/setup/SetupWizardView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Setup'
+      title: 'Setup', titleKey: 'setup.title'
     }
   },
 
@@ -46,7 +47,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/HomeView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Home'
+      title: 'Home', titleKey: 'home.title'
     }
   },
   {
@@ -75,7 +76,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/EmailVerifyView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Verify Email'
+      title: 'Verify Email', titleKey: 'auth.verifyYourEmail'
     }
   },
   {
@@ -145,7 +146,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/DingTalkEmailCompletionView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'DingTalk Email Completion'
+      title: 'DingTalk Email Completion', titleKey: 'auth.dingtalk.completeRegistration'
     }
   },
   {
@@ -174,7 +175,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/ResetPasswordView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Reset Password'
+      title: 'Reset Password', titleKey: 'auth.resetPasswordTitle'
     }
   },
   {
@@ -183,7 +184,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/KeyUsageView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Key Usage',
+      title: 'Key Usage', titleKey: 'keyUsage.title',
     }
   },
   {
@@ -192,7 +193,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/public/LegalDocumentView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Legal Document'
+      title: 'Legal Document', titleKey: 'legal.title'
     }
   },
   {
@@ -356,8 +357,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: false,
       title: 'Available Channels',
-      titleKey: 'availableChannels.title',
-      descriptionKey: 'availableChannels.description'
+      titleKey: 'availableChannels.title'
     }
   },
   {
@@ -531,6 +531,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: false,
       requiresAdmin: false,
       title: 'Payment',
+      titleKey: 'payment.stripePay',
       requiresPayment: false
     }
   },
@@ -1005,7 +1006,8 @@ const routes: RouteRecordRaw[] = [
     name: 'NotFound',
     component: () => import('@/views/NotFoundView.vue'),
     meta: {
-      title: '404 Not Found'
+      requiresAuth: false,
+      title: '404 Not Found', titleKey: 'errors.pageNotFound'
     }
   }
 ]
@@ -1429,7 +1431,7 @@ router.afterEach((to, _from, failure) => {
     ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
     ...(useAuthStore().isAdmin ? useAdminSettingsStore().customMenuItems : []),
   ]
-  document.title = resolveRouteDocumentTitle(to, appStore.siteName, customMenuItems)
+  document.title = resolveRouteDocumentTitle(to, BRAND_NAME, customMenuItems, { observer: useAuthStore().isObserver })
 
   // 懒初始化预加载（首次导航时创建，传入 router 实例）
   if (!routePrefetch) {

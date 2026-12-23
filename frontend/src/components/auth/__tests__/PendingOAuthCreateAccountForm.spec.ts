@@ -168,7 +168,7 @@ describe('PendingOAuthCreateAccountForm', () => {
     })
 
     expect(wrapper.text()).toContain('auth.createAccount')
-    expect(wrapper.text()).toContain('auth.alreadyHaveAccount')
+    expect(wrapper.text()).toContain('auth.oauthFlow.bindExistingAccount')
   })
 
   // 后端 createPendingOAuthAccount → RegisterOAuthEmailAccount 无条件校验本地邮箱验证码，

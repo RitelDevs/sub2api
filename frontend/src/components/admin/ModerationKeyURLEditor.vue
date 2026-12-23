@@ -1,20 +1,20 @@
 <template>
-  <div :data-key-url="row.key_hash" class="mt-2 space-y-2 border-t border-gray-100 pt-2 dark:border-dark-700">
-    <p class="break-all text-xs text-gray-600 dark:text-gray-300">{{ t('admin.riskControl.keyUrl') }}: {{ row.base_url }}</p>
+  <div :data-key-url="row.key_hash" class="mt-2 space-y-2 pt-2">
+    <p class="break-all text-xs text-ink-muted">{{ t('admin.riskControl.keyUrl') }}: {{ row.base_url }}</p>
     <template v-if="editing">
       <label class="block text-xs">
         {{ t('admin.riskControl.keyUrl') }}
         <input v-model.trim="draft" type="url" class="input mt-1" :disabled="busy" @keydown.esc="cancel" />
       </label>
-      <p class="text-xs text-gray-500">{{ t('admin.riskControl.keyUrlHint') }}</p>
+      <p class="text-xs text-ink-muted">{{ t('admin.riskControl.keyUrlHint') }}</p>
       <div class="flex gap-2">
-        <button data-test="key-url-save" type="button" class="btn btn-primary btn-sm" :disabled="busy || disabled" @click="save">{{ t(busy ? 'common.saving' : 'common.save') }}</button>
-        <button data-test="key-url-cancel" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="cancel">{{ t('common.cancel') }}</button>
+        <button data-test="key-url-save" type="button" class="btn btn-primary btn-md" :disabled="busy || disabled" @click="save">{{ t(busy ? 'common.saving' : 'common.save') }}</button>
+        <button data-test="key-url-cancel" type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="cancel">{{ t('common.cancel') }}</button>
       </div>
     </template>
-    <button v-else data-test="key-url-edit" type="button" class="text-xs font-medium text-primary-600 dark:text-primary-400" :disabled="disabled" @click="start">{{ t('admin.riskControl.editKeyUrl') }}</button>
-    <p v-if="error" role="alert" class="text-xs text-red-600">{{ error }}</p>
-    <p v-if="saved" role="status" class="text-xs text-emerald-600">{{ t('admin.riskControl.keyUrlSaved') }}</p>
+    <button v-else data-test="key-url-edit" type="button" class="text-xs font-medium text-[var(--ritel-primary)]" :disabled="disabled" @click="start">{{ t('admin.riskControl.editKeyUrl') }}</button>
+    <p v-if="error" role="alert" class="text-xs text-[var(--ritel-rose-deep)]">{{ error }}</p>
+    <p v-if="saved" role="status" class="text-xs text-[var(--ritel-leaf-deep)]">{{ t('admin.riskControl.keyUrlSaved') }}</p>
   </div>
 </template>
 

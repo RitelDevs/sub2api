@@ -1,29 +1,25 @@
 <template>
-  <form class="space-y-3" data-testid="ticket-reply" @submit.prevent="submit">
-    <label class="block min-w-0">
-      <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ placeholder }}</span>
-      <textarea
+  <form class="grid min-w-0 grid-cols-1 gap-3" data-testid="ticket-reply" @submit.prevent="submit">
+    <textarea
       v-model="body"
-      rows="4"
+      rows="3"
       class="input resize-y"
       :placeholder="placeholder"
       :disabled="sending"
       :aria-label="placeholder"
+      :aria-invalid="tooLong || undefined"
       data-testid="ticket-reply-body"
       @keydown.enter.ctrl.prevent="submit"
       @keydown.enter.meta.prevent="submit"
     ></textarea>
-    </label>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <span class="text-xs" :class="tooLong ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-400'" data-testid="ticket-reply-counter">
+    <div class="flex flex-wrap items-center justify-end gap-3">
+      <span v-if="length > SUPPORT_TICKET_BODY_MAX * .8" class="mr-auto text-sm tabular-nums" :class="tooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-reply-counter">
         {{ t('supportTickets.form.counter', { count: length, max: SUPPORT_TICKET_BODY_MAX }) }}
       </span>
-      <div class="flex w-full min-w-0 flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-        <slot name="extra" />
-        <button type="submit" class="btn btn-primary" :disabled="!canSend" data-testid="ticket-reply-send">
-          {{ sending ? t('supportTickets.detail.sending') : t('supportTickets.detail.send') }}
-        </button>
-      </div>
+      <slot name="extra" />
+      <button type="submit" class="btn btn-primary max-sm:flex-1" :disabled="!canSend" data-testid="ticket-reply-send">
+        {{ sending ? t('supportTickets.detail.sending') : t('supportTickets.detail.send') }}
+      </button>
     </div>
   </form>
 </template>

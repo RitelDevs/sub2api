@@ -1,95 +1,54 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <RefreshButton :label="t('supportTickets.refresh')" :spinning="loading" :disabled="loading" @click="load" />
+    </template>
     <TablePageLayout open>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex-1 sm:max-w-72">
-            <label data-field-role="filter" class="block min-w-0">
-              <span class="sr-only">{{ t('supportTickets.filters.keywordPlaceholder') }}</span>
-              <input
-              v-model="keyword"
-              type="search"
-              class="input"
-              :placeholder="t('supportTickets.filters.keywordPlaceholder')"
-              :aria-label="t('supportTickets.filters.keywordPlaceholder')"
-              data-testid="ticket-keyword"
-              @input="onKeyword"
-            />
-            </label>
-          </div>
-          <label class="block min-w-0 w-36">
-            <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('common.status') }}</span>
-            <Select :aria-label="t('common.status')" v-model="status" :options="statusOptions" class="w-36" data-testid="ticket-status-filter" />
-          </label>
-          <label data-field-role="filter" v-if="categories.length" class="block min-w-0 w-44">
-            <span class="sr-only">{{ t('supportTickets.form.category') }}</span>
-            <Select :aria-label="t('supportTickets.form.category')"
-
-            v-model="category"
-            :options="categoryOptions"
-            class="w-44"
-            data-testid="ticket-category-filter"
-          />
-          </label>
-          <div class="flex flex-1 justify-end">
-            <button type="button" class="btn btn-secondary" :disabled="loading" :title="t('supportTickets.refresh')" :aria-label="t('supportTickets.refresh')" @click="load">
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-          </div>
+        <div class="filter-controls">
+          <input v-model="keyword" type="search" class="input min-w-0 flex-1 basis-64 sm:max-w-80" :placeholder="t('supportTickets.filters.keywordPlaceholder')" :aria-label="t('supportTickets.filters.keywordPlaceholder')" data-testid="ticket-keyword" @input="onKeyword" />
+          <Select v-model="status" :aria-label="t('common.status')" :options="statusOptions" :searchable="false" class="min-w-0 flex-1 basis-32 sm:max-w-44" data-testid="ticket-status-filter" />
+          <Select v-if="categories.length" v-model="category" :aria-label="t('supportTickets.form.category')" :options="categoryOptions" class="min-w-0 flex-1 basis-32 sm:max-w-48" data-testid="ticket-category-filter" />
         </div>
       </template>
 
       <template #table>
         <DataTable column-order-key="table-columns:admin-support-tickets:v1" :columns="columns" :data="tickets" :loading="loading" row-key="id" clickable-rows @row-click="openTicket">
           <template #cell-title="{ row }">
-            <div class="min-w-0 max-w-md">
-              <div class="flex items-center gap-2">
-                <span
-                  v-if="row.admin_unread"
-                  class="h-2 w-2 shrink-0 rounded-full bg-red-500"
-                  :title="t('supportTickets.newFromUser')"
-                  data-testid="ticket-unread"
-                ></span>
-                <router-link
-                  :to="`/admin/support-tickets/${row.id}`"
-                  class="truncate font-medium text-gray-900 hover:text-primary-600 dark:text-white dark:hover:text-primary-400"
-                  @click.stop
-                >{{ row.title }}</router-link>
-              </div>
-              <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
-                <span>#{{ row.id }}</span>
-                <span>{{ row.category || t('supportTickets.noCategory') }}</span>
+            <div class="flex min-w-0 items-center gap-3 max-lg:justify-end">
+              <span v-if="row.admin_unread" class="ticket-unread" role="img" :aria-label="t('supportTickets.newFromUser')" :title="t('supportTickets.newFromUser')" data-testid="ticket-unread"></span>
+              <div class="min-w-0">
+                <router-link :to="`/admin/support-tickets/${row.id}`" class="block break-words font-semibold hover:underline" @click.stop>{{ row.title }}</router-link>
+                <span class="text-sm tabular-nums text-ink-muted">#{{ row.id }} · {{ row.category || t('supportTickets.noCategory') }}</span>
               </div>
             </div>
           </template>
           <template #cell-user="{ row }">
-            <span class="text-sm" :class="row.user?.deleted ? 'text-gray-400 line-through' : 'text-gray-700 dark:text-gray-300'">
-              {{ row.user?.email || `#${row.user_id}` }}
-            </span>
+            <span class="break-all" :class="{ 'text-ink-muted line-through': row.user?.deleted }">{{ row.user?.email || `#${row.user_id}` }}</span>
           </template>
           <template #cell-status="{ row }">
             <TicketStatusBadge :status="row.status" />
           </template>
           <template #cell-last_message_at="{ row }">
-            <div class="text-sm text-gray-700 dark:text-gray-300">{{ formatRelativeTime(row.last_message_at) }}</div>
-            <div class="text-xs text-gray-500 dark:text-dark-400">
-              {{ row.last_message_role === 'user' ? t('supportTickets.admin.lastFromUser') : t('supportTickets.admin.lastFromAdmin') }}
-            </div>
+            <div>{{ formatRelativeTime(row.last_message_at) }}</div>
+            <div class="text-sm text-ink-muted">{{ row.last_message_role === 'user' ? t('supportTickets.admin.lastFromUser') : t('supportTickets.admin.lastFromAdmin') }}</div>
           </template>
           <template #empty>
-            <EmptyState :title="t('supportTickets.adminEmpty')" />
+            <EmptyState v-if="list.error.value" icon="chat" shape="clover" tone="orange" :title="t('supportTickets.loadFailed')" :action-text="t('common.retry')" @action="list.retry" />
+            <EmptyState v-else icon="chat" shape="clover" tone="blue" :title="t('supportTickets.adminEmpty')" />
           </template>
         </DataTable>
       </template>
 
       <template #pagination>
-        <InfiniteListSentinel :loading="list.loading.value || list.loadingMore.value" :error="list.error.value" :has-more="list.hasMore.value" @load-more="list.loadMore" @retry="list.retry" />
+        <InfiniteListSentinel v-if="tickets.length" :loading="list.loading.value || list.loadingMore.value" :error="list.error.value" :has-more="list.hasMore.value" @load-more="list.loadMore" @retry="list.retry" />
       </template>
     </TablePageLayout>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -100,7 +59,6 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
 import type { Column } from '@/components/common/types'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
@@ -182,3 +140,7 @@ onBeforeUnmount(() => {
   if (keywordTimer) clearTimeout(keywordTimer)
 })
 </script>
+
+<style scoped>
+.ticket-unread { width: 12px; height: 12px; flex: none; background: var(--ritel-dot); clip-path: var(--ritel-shape-cookie4); }
+</style>

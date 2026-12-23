@@ -135,8 +135,7 @@ describe('OllamaCloudUsageCell', () => {
     expect(bars[0].props()).toMatchObject({
       // (60 - 12) / 60 = 80%
       label: 'admin.accounts.ollamaCloud.monthlyPoolShort',
-      utilization: 80,
-      color: 'amber'
+      utilization: 80
     })
     expect(wrapper.get('[data-testid="ollama-cloud-balance"]').text())
       .toBe('admin.accounts.ollamaCloud.balance: $12.00 / $60')

@@ -109,7 +109,7 @@ export async function setLocale(locale: string, signal?: AbortSignal): Promise<b
   i18n.global.locale.value = locale
   try { localStorage.setItem(LOCALE_KEY, locale) } catch { /* Keep the choice for this visit. */ }
   document.documentElement.setAttribute('lang', locale)
-  document.title = resolveRouteDocumentTitle(route, BRAND_NAME, customMenuItems)
+  document.title = resolveRouteDocumentTitle(route, BRAND_NAME, customMenuItems, { observer: authStore.isObserver })
   return true
 }
 

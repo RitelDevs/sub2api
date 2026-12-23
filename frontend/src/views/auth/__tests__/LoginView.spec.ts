@@ -103,6 +103,19 @@ describe('LoginView registration entry', () => {
     getPublicSettingsMock.mockResolvedValue(publicSettings)
   })
 
+  it('prevents sign-in until the settings request succeeds on retry', async () => {
+    getPublicSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountLogin()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('auth.settingsLoadFailed')
+    expect(wrapper.find('form').exists()).toBe(false)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#email').attributes('disabled')).toBeUndefined()
+    expect(getPublicSettingsMock).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   it('shows the registration entry when registration is enabled', async () => {
     const wrapper = mountLogin()
     await flushPromises()

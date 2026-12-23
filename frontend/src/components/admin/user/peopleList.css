@@ -1,0 +1,28 @@
+/* 后台用户、订单、兑换码这类列表在手机上的卡片：标题占一行，其余字段两列，编号收到右上角。 */
+@media (max-width: 767px) {
+  .people-list .table-record { position: relative; }
+  .people-list .table-record > .space-y-3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+  .people-list .table-record > .space-y-3 > * { margin: 0; }
+  .people-list .table-record > .space-y-3 > [data-field] { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; }
+  .people-list .table-record .table-record-value > * { margin-left: 0; justify-content: flex-start; }
+  .people-list .table-record > .space-y-3 > [data-field] > :first-child { max-width: 100%; font-size: .8125rem; }
+  .people-list .table-record > .space-y-3 > [data-field] > :last-child { width: 100%; text-align: left; }
+  .people-list .table-record > .space-y-3 > [data-field='balance'] { grid-column: 1 / -1; }
+  .people-list .table-record [data-field='balance'] .flex { flex-wrap: wrap; }
+  .people-list .table-record [data-field='balance'] button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .people-list .table-record [data-field] .justify-end { justify-content: flex-start; }
+  .people-list .table-record > .space-y-3 > :is([data-field]:has(.person-cell, .list-title, .list-wide), :has(> .table-details-grid)) { grid-column: 1 / -1; }
+  .people-list .table-record > .space-y-3 > [data-field]:has(.person-cell, .list-title) { padding-right: 52px; }
+  .people-list .table-record > .space-y-3 > [data-field]:has(.person-cell, .list-title, .list-bare) > :first-child, .people-list .table-record > .space-y-3 > [data-field='actions'] > :first-child { display: none; }
+  .people-list .table-record > .space-y-3 > [data-field='user_email'] { grid-column: 1 / -1; padding-right: 72px; font-weight: 600; }
+  .people-list .table-record > .space-y-3 > [data-field='user_email'] > :first-child { display: none; }
+  .people-list .table-record > .space-y-3 > [data-field='id'] { position: absolute; top: 14px; right: 14px; }
+  .people-list .table-record > .space-y-3 > [data-field='id'] > :first-child { display: none; }
+  .people-list .table-record > .space-y-3 > [data-field='select'] { position: absolute; top: 20px; right: 20px; }
+  .people-list .table-record > .space-y-3 > .flex.justify-end { position: absolute; top: 18px; right: 18px; }
+  .people-list .table-details-toggle { order: 1; grid-column: 1; justify-self: start; }
+  .people-list .table-record > .space-y-3 > :is(.pt-2, [data-field='actions']) { order: 2; grid-column: 2; justify-self: end; padding: 0; }
+  .people-list .table-record > .space-y-3 > :has(> .table-details-grid) { order: 3; }
+  .people-list button.workspace-icon-action { flex-basis: 44px; width: 44px; height: 44px; }
+}
+

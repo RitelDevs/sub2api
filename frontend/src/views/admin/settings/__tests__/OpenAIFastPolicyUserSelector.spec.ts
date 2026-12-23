@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import OpenAIFastPolicyUserSelector from '../OpenAIFastPolicyUserSelector.vue'
+import OpenAIFastPolicyUserSelector from '@/features/admin-settings/SettingsUserSelector.vue'
 
 const messages: Record<string, string> = {
   'admin.settings.openaiFastPolicy.userDeleted': '(deleted)',

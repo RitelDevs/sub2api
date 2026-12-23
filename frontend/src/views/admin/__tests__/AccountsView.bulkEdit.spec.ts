@@ -5,6 +5,7 @@ import AccountsView from '../AccountsView.vue'
 
 const {
   listAccounts,
+  getById,
   listWithEtag,
   getUpstreamBillingRatesWithEtag,
   getBatchTodayStats,
@@ -17,6 +18,7 @@ const {
   showSuccess
 } = vi.hoisted(() => ({
   listAccounts: vi.fn(),
+  getById: vi.fn(),
   listWithEtag: vi.fn(),
   getUpstreamBillingRatesWithEtag: vi.fn(),
   getBatchTodayStats: vi.fn(),
@@ -34,6 +36,7 @@ vi.mock('@/api/admin', () => ({
     accounts: {
       getManagementCapabilities: vi.fn().mockResolvedValue({ web_search_enabled: false, account_quota_notify_enabled: false }),
       list: listAccounts,
+      getById,
       listWithEtag,
       getUpstreamBillingRatesWithEtag,
       getBatchTodayStats,
@@ -104,6 +107,7 @@ const ProbeDataTableStub = {
       <div v-for="row in loading ? [] : data" :key="row.id" :data-account-id="row.id">
         <button data-test="select-row" :aria-pressed="selectedKeys.includes(row.id)" @click="$emit('update:selectedKeys', selectedKeys.includes(row.id) ? selectedKeys.filter(id => id !== row.id) : [...selectedKeys, row.id])">{{ row.id }}</button>
         <div data-test="account-rate"><slot name="cell-rate_multiplier" :row="row" /></div>
+        <slot name="cell-actions" :row="row" />
         <span data-test="account-cost">{{ row.extra?.cost_multiplier }}</span>
         <slot name="cell-upstream_billing_rate" :row="row" />
       </div>
@@ -165,14 +169,14 @@ const mountProbeView = (stubs: { BulkEditAccountModal?: typeof BulkEditAccountMo
   global: {
     stubs: {
       OpenAIWeeklyQuotaSummary: true,
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
       DataTable: ProbeDataTableStub, InfiniteListSentinel: InfiniteListSentinelStub,
       AccountBulkActionsBar: AccountBulkActionsBarStub, AccountTableActions: true, AccountTableFilters: true,
       AccountActionMenu: true, ConfirmDialog: true, ImportDataModal: true, ReAuthAccountModal: true,
       AccountTestModal: true, AccountStatsModal: true, ScheduledTestsPanel: true, SyncFromCrsModal: true,
       TempUnschedStatusModal: true, ErrorPassthroughRulesModal: true, TLSFingerprintProfilesModal: true,
-      CreateAccountModal: true, EditAccountModal: true, BulkEditAccountModal: true,
+      CreateAccountModal: true, EditAccountModal: { name: 'EditAccountModal', template: '<div />' }, BulkEditAccountModal: true,
       PlatformTypeBadge: true, AccountCapacityCell: true, AccountStatusIndicator: true,
       AccountTodayStatsCell: true, AccountGroupsCell: true, AccountUsageCell: true, Icon: true, Teleport: true,
       ...stubs
@@ -319,7 +323,11 @@ describe('admin AccountsView bulk edit scope', () => {
       expect(listAccounts).toHaveBeenCalledWith(1, 20, expect.objectContaining(filters), expect.anything())
       expect(wrapper.find('[data-account-id="7"]').exists()).toBe(true)
 
-      wrapper.findComponent({ name: 'EditAccountModal' }).vm.$emit('updated', { ...row, ...update })
+      getById.mockResolvedValueOnce(row)
+      await wrapper.get('[data-account-id="7"] button[aria-label="common.edit"]').trigger('click')
+      await flushPromises()
+      await vi.dynamicImportSettled()
+      wrapper.getComponent({ name: 'EditAccountModal' }).vm.$emit('updated', { ...row, ...update })
       await flushPromises()
 
       expect(wrapper.find('[data-account-id="7"]').exists()).toBe(keep)
@@ -336,7 +344,7 @@ describe('admin AccountsView bulk edit scope', () => {
       global: {
         stubs: {
           OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
@@ -371,8 +379,11 @@ describe('admin AccountsView bulk edit scope', () => {
     })
 
     await flushPromises()
-    await wrapper.get('[title="admin.accounts.moreActions"]').trigger('click')
+    expect(wrapper.get('[data-test="edit-filtered"]').text()).toContain('admin.accounts.bulkActions.editFiltered')
+    expect(wrapper.find('[title="admin.accounts.moreActions"]').attributes('aria-expanded')).toBe('false')
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
+    await flushPromises()
+    await vi.dynamicImportSettled()
     await flushPromises()
     return wrapper
   }
@@ -414,6 +425,8 @@ describe('admin AccountsView bulk edit scope', () => {
     await flushPromises()
     await wrapper.get('[data-account-id="22"] [data-test="select-row"]').trigger('click')
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
+    await flushPromises()
+    await vi.dynamicImportSettled()
     const modal = wrapper.get('[data-test="bulk-edit-modal"]')
     expect(modal.attributes('data-filter-preview')).toBe('false')
     expect(modal.attributes('data-direct-video')).toBe('false')
@@ -430,10 +443,12 @@ describe('admin AccountsView bulk edit scope', () => {
     listAccounts.mockResolvedValue(page)
     const wrapper = mountProbeView({ BulkEditAccountModal: BulkEditAccountModalStub })
     await flushPromises()
-    expect(wrapper.findAll('[data-account-id]').map(row => row.attributes('data-account-id'))).toEqual(['7', '11', '13'])
+    expect(wrapper.findAll('div[data-account-id]').map(row => row.attributes('data-account-id'))).toEqual(['7', '11', '13'])
     await wrapper.get('[data-account-id="7"] [data-test="select-row"]' ).trigger('click')
     const callsBeforeEdit = listAccounts.mock.calls.length
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
+    await flushPromises()
+    await vi.dynamicImportSettled()
     await flushPromises()
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('true')
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-ids')).toBe('[7]')
@@ -442,17 +457,18 @@ describe('admin AccountsView bulk edit scope', () => {
   })
 
   it('does not open bulk edit for an empty or incomplete filtered preview', async () => {
+    listAccounts.mockResolvedValueOnce(probePage([7]))
     const wrapper = mountProbeView({ BulkEditAccountModal: BulkEditAccountModalStub })
     await flushPromises()
-    await (wrapper.vm as any).openBulkEditFiltered()
+    await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('false')
+    expect(wrapper.find('[data-test="bulk-edit-modal"]').exists()).toBe(false)
     expect(showError).toHaveBeenCalledWith('admin.accounts.bulkEdit.noSelection')
 
     listAccounts.mockResolvedValue(probePage([7], 2))
-    await (wrapper.vm as any).openBulkEditFiltered()
+    await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('false')
+    expect(wrapper.find('[data-test="bulk-edit-modal"]').exists()).toBe(false)
     expect(showError).toHaveBeenCalledWith('admin.accounts.bulkActions.selectAllFailed')
   })
 
@@ -480,7 +496,7 @@ describe('admin AccountsView bulk edit scope', () => {
       global: {
         stubs: {
           OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
@@ -550,7 +566,7 @@ describe('admin AccountsView bulk edit scope', () => {
       global: {
         stubs: {
           OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: { template: '<div><slot name="table" /></div>' },
           DataTable: {
             props: ['data'],
@@ -614,7 +630,7 @@ describe('admin AccountsView bulk edit scope', () => {
       global: {
         stubs: {
           OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: { template: '<div><slot name="table" /><slot name="pagination" /></div>' },
           DataTable: DataTableStub,
           InfiniteListSentinel: InfiniteListSentinelStub,
@@ -690,7 +706,7 @@ describe('admin AccountsView bulk edit scope', () => {
       global: {
         stubs: {
           OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: { template: '<div><slot name="table" /><slot name="pagination" /></div>' },
           DataTable: DataTableStub,
           AccountBulkActionsBar: AccountBulkActionsBarStub,
@@ -765,7 +781,7 @@ describe('admin AccountsView bulk edit scope', () => {
       global: {
         stubs: {
           OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: { template: '<div><slot name="table" /></div>' },
           DataTable: DataTableStub,
           AccountBulkActionsBar: AccountBulkActionsBarStub,
@@ -838,7 +854,7 @@ describe('admin AccountsView bulk edit scope', () => {
       global: {
         stubs: {
           OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot /></div>' },
+          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
           TablePageLayout: { template: '<div><slot name="table" /></div>' },
           DataTable: ProbeDataTableStub,
           AccountBulkActionsBar: true,
@@ -898,7 +914,7 @@ describe('admin AccountsView bulk edit scope', () => {
       expect.objectContaining({ etag: null, signal: expect.any(AbortSignal) })
     )
     expect(wrapper.get('[data-account-id="7"] [data-test="account-cost"]').text()).toBe('0.065')
-    expect(wrapper.findAll('[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['7', '11'])
+    expect(wrapper.findAll('div[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['7', '11'])
     expect(listAccounts).toHaveBeenCalledTimes(1)
     expect(getBatchTodayStats).toHaveBeenCalledTimes(statsCalls)
     expect(wrapper.get('[data-account-id="11"]').element).toBe(row)
@@ -919,7 +935,7 @@ describe('admin AccountsView bulk edit scope', () => {
     await flushPromises()
 
     expect(listAccounts).toHaveBeenCalledTimes(1)
-    expect(wrapper.findAll('[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['11', '7'])
+    expect(wrapper.findAll('div[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['11', '7'])
     expect(wrapper.get('[data-account-id="11"]').element).toBe(row)
     wrapper.unmount()
   })
@@ -944,7 +960,7 @@ describe('admin AccountsView bulk edit scope', () => {
 
     finishPage(probePage([11, 13], 41))
     await flushPromises()
-    expect(wrapper.findAll('[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['11', '13'])
+    expect(wrapper.findAll('div[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['11', '13'])
     expect(wrapper.get('[data-account-id="11"]').element).toBe(row)
     expect(getBatchTodayStats).toHaveBeenCalledTimes(statsCalls + 1)
     expect(getBatchTodayStats).toHaveBeenLastCalledWith([11, 13], expect.objectContaining({ signal: expect.any(AbortSignal) }))
@@ -968,12 +984,12 @@ describe('admin AccountsView bulk edit scope', () => {
     await wrapper.get('[data-test="load-more"]').trigger('click')
     await flushPromises()
     expect(signal.aborted).toBe(true)
-    expect(wrapper.findAll('[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['7', '11', '21', '22'])
+    expect(wrapper.findAll('div[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['7', '11', '21', '22'])
     wrapper.findComponent(ProbeDataTableStub).vm.$emit('sort', 'name', 'asc')
     await flushPromises()
     finishPage(probePage([11, 13], 40))
     await flushPromises()
-    expect(wrapper.findAll('[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['17', '19'])
+    expect(wrapper.findAll('div[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['17', '19'])
     wrapper.unmount()
   })
 
@@ -1018,7 +1034,7 @@ describe('admin AccountsView bulk edit scope', () => {
     expect(getUpstreamBillingRatesWithEtag).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-account-id="7"] [data-test="account-cost"]').text()).toBe('0.065')
     expect(wrapper.get('[data-account-id="11"]').element).toBe(row)
-    expect(wrapper.findAll('[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['7', '11'])
+    expect(wrapper.findAll('div[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['7', '11'])
     expect(getBatchTodayStats).toHaveBeenCalledTimes(statsCalls)
     expect(listAccounts).toHaveBeenCalledTimes(1)
     wrapper.unmount()

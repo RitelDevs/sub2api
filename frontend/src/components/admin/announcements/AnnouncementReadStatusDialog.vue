@@ -6,22 +6,9 @@
     @close="handleClose"
   >
     <div class="space-y-4">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex-1">
-          <label data-field-role="filter" class="block min-w-0">
-            <span class="sr-only">{{ t('admin.announcements.searchUsers') }}</span>
-            <input
-            v-model="search"
-            type="text"
-            class="input"
-            :placeholder="t('admin.announcements.searchUsers')"
-            @input="handleSearch"
-          />
-          </label>
-        </div>
-        <button @click="load" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
-          <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-        </button>
+      <div class="flex items-center gap-2">
+        <input v-model="search" type="text" class="input min-w-0 flex-1" :aria-label="t('admin.announcements.searchUsers')" :placeholder="t('admin.announcements.searchUsers')" @input="handleSearch" />
+        <RefreshButton :spinning="loading" :disabled="loading" @click="load" />
       </div>
 
       <DataTable :key="announcementId ?? 0" column-order-key="table-columns:announcement-read-status:v1"
@@ -34,13 +21,8 @@
         default-sort-order="asc"
         @sort="handleSort"
       >
-        <template #cell-email="{ value }">
-          <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
-        </template>
-
-        <template #cell-balance="{ value }">
-          <span class="font-medium text-gray-900 dark:text-white">${{ Number(value ?? 0).toFixed(2) }}</span>
-        </template>
+        <template #cell-email="{ value }"><span class="font-semibold">{{ value }}</span></template>
+        <template #cell-balance="{ value }">${{ Number(value ?? 0).toFixed(2) }}</template>
 
         <template #cell-eligible="{ value }">
           <span :class="['badge', value ? 'badge-success' : 'badge-gray']">
@@ -48,25 +30,16 @@
           </span>
         </template>
 
-        <template #cell-read_at="{ value }">
-          <span class="text-sm text-gray-500 dark:text-dark-400">
-            {{ value ? formatDateTime(value) : t('admin.announcements.unread') }}
-          </span>
-        </template>
+        <template #cell-read_at="{ value }"><span class="text-ink-muted">{{ value ? formatDateTime(value) : t('admin.announcements.unread') }}</span></template>
       </DataTable>
 
       <InfiniteListSentinel :loading="loading || list.loadingMore.value || list.refreshing.value" :error="list.error.value" :has-more="list.hasMore.value" @load-more="list.loadMore" @retry="list.retry" />
     </div>
-
-    <template #footer>
-      <div class="flex justify-end">
-        <button type="button" class="btn btn-secondary" @click="handleClose">{{ t('common.close') }}</button>
-      </div>
-    </template>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -79,7 +52,6 @@ import { useInfiniteList } from '@/composables/useInfiniteList'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
 const appStore = useAppStore()

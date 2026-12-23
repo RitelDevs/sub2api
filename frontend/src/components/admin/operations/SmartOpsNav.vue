@@ -1,8 +1,8 @@
 <template>
   <nav
     ref="nav"
-    :aria-label="t('accountOps.smartTitle')"
-    class="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200/70 bg-white/80 p-1 shadow-sm dark:border-dark-700 dark:bg-dark-900 sm:flex-wrap"
+    :aria-label="t(SMART_OPS_GROUP.label)"
+    class="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl p-1 sm:flex-wrap bg-surface-2"
   >
     <div v-for="item in items" :key="item.path" class="flex shrink-0 items-center">
       <RouterLink
@@ -29,6 +29,7 @@ import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { useAuthStore } from '@/stores/auth'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { SMART_OPS, SMART_OPS_GROUP } from '@/constants/smartOpsMenu'
 import { smartOpsMenuPath } from '@/utils/smartOpsSidebar'
 
 const { t, locale } = useI18n()
@@ -39,30 +40,28 @@ const activePath = computed(() => smartOpsMenuPath(route.path))
 const nav = ref<HTMLElement>()
 
 interface SmartOpsNavItem { path: string; label: string; noticeId?: string }
-// Shared entries follow the order in navigation/useConsoleNavSource.ts.
+// These tabs keep the individual channel panels and their notices, independent of sidebar preferences.
 const items = computed((): SmartOpsNavItem[] => [
-  { path: '/admin/lottery', label: 'lottery.adminTitle' },
-  { path: '/admin/auto-config', label: 'autoConfig.title', noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
-  { path: '/admin/priority-scheduling', label: 'priorityScheduling.title' },
-  ...(authStore.isAdmin ? [{ path: '/admin/qqbot/overview', label: 'qqbot.title', noticeId: NEW_FEATURE_NOTICES.qqCommunity }] : []),
-  { path: '/admin/channel-operations', label: 'channelOps.title', noticeId: NEW_FEATURE_NOTICES.matureProviders },
-  { path: '/admin/profit-operations', label: 'profitOps.title', noticeId: NEW_FEATURE_NOTICES.providerProfit },
-  { path: '/admin/account-quality', label: 'qualityOps.title', noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
-  { path: '/admin/controlled-experiments', label: 'controlledExperiments.title' },
-  { path: '/admin/account-ops', label: 'accountOps.title' },
-  { path: '/admin/token-guard-v2', label: 'tokenGuardV2.title' },
-  { path: '/admin/pelican-tests', label: 'pelicanTests.title' },
-  { path: '/admin/group-cache-tests', label: 'admin.groupCacheTest.title' },
-  ...(adminSettingsStore.requestCaptureEnabled ? [{ path: '/admin/request-captures', label: 'admin.requestCapture.title' }] : []),
+  SMART_OPS.lottery,
+  SMART_OPS.autoConfig,
+  SMART_OPS.priorityScheduling,
+  ...(authStore.isAdmin ? [SMART_OPS.qqBot] : []),
+  SMART_OPS.channelOperations,
+  SMART_OPS.profitOperations,
+  SMART_OPS.accountQuality,
+  SMART_OPS.controlledExperiments,
+  SMART_OPS.accountOps,
+  SMART_OPS.tokenGuardV2,
+  SMART_OPS.pelicanTests,
+  SMART_OPS.groupCacheTests,
+  ...(adminSettingsStore.requestCaptureEnabled ? [SMART_OPS.requestCaptures] : []),
   ...(authStore.isAdmin ? [
-    { path: '/admin/ai-ops', label: 'aiOps.title', noticeId: NEW_FEATURE_NOTICES.aiOpsCodex },
-    ...(!authStore.isSimpleMode ? [{ path: '/admin/usage-discount', label: 'usageDiscount.title', noticeId: NEW_FEATURE_NOTICES.usageDiscountPreview }] : []),
-    { path: '/admin/load-balancer', label: 'loadBalancer.title', noticeId: NEW_FEATURE_NOTICES.loadBalancer },
+    SMART_OPS.aiOps,
+    ...(!authStore.isSimpleMode ? [SMART_OPS.usageDiscount] : []),
+    { ...SMART_OPS.loadBalancer, noticeId: NEW_FEATURE_NOTICES.loadBalancer },
+    ...(!authStore.isSimpleMode ? [{ ...SMART_OPS.collaboration, noticeId: NEW_FEATURE_NOTICES.companyCollaboration }] : []),
+    SMART_OPS.oauthApps,
   ] : []),
-  ...(authStore.isAdmin && !authStore.isSimpleMode ? [
-    { path: '/admin/collaboration', label: 'companySites.adminTitle', noticeId: NEW_FEATURE_NOTICES.companyCollaboration },
-  ] : []),
-  ...(authStore.isAdmin ? [{ path: '/admin/oauth-apps', label: 'apps.title' }] : []),
 ])
 
 // On narrow screens scroll only the tab strip, leaving the page scroll position alone.

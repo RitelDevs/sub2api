@@ -6,9 +6,10 @@ import DataTable from '@/components/common/DataTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 
 const mocks = vi.hoisted(() => ({
+  submit: vi.fn(), cancel: vi.fn(), remove: vi.fn(), download: vi.fn(), save: vi.fn(),
   keys: vi.fn(), models: vi.fn(), jobs: vi.fn(), job: vi.fn(), items: vi.fn(), content: vi.fn(), copy: vi.fn(), error: vi.fn(),
 }))
-vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => key.endsWith('estimatedOutputValue') ? `${values?.images}/${values?.prompts}` : key, locale: ref('en') }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ apiBaseUrl: '', fetchPublicSettings: vi.fn().mockResolvedValue(undefined), showError: mocks.error, showSuccess: vi.fn() }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: mocks.copy }) }))
 vi.mock('@/api/keys', () => ({ keysAPI: { list: mocks.keys } }))
@@ -16,7 +17,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true, 
 vi.mock('@/api/batchImage', () => ({
   listBatchImageJobs: mocks.jobs, getBatchImageJob: mocks.job, listBatchImageItems: mocks.items,
   getBatchImageItemContent: mocks.content, listBatchImageModels: mocks.models,
-  cancelBatchImageJob: vi.fn(), deleteBatchImageJobRecord: vi.fn(), downloadBatchImageZip: vi.fn(), saveBlob: vi.fn(), submitBatchImageJob: vi.fn(),
+  cancelBatchImageJob: mocks.cancel, deleteBatchImageJobRecord: mocks.remove, downloadBatchImageZip: mocks.download, saveBlob: mocks.save, submitBatchImageJob: mocks.submit,
 }))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 enableAutoUnmount(afterEach)
@@ -42,17 +43,17 @@ beforeEach(() => {
 })
 async function mountBatch() {
   const wrapper = mount(BatchImageGuideView, { attachTo: document.body, global: { stubs: {
-    AppLayout: { template: '<main><slot/></main>' },
-    TablePageLayout: { template: '<div><slot name="header"/><slot name="filters"/><slot name="table"/><slot/></div>' },
-    BaseDialog: { props: ['show', 'title'], template: '<section v-if="show" :data-dialog="title"><div class="test-dialog-body" style="max-height:260px;overflow-y:auto"><slot/></div><slot name="footer"/></section>' },
-    Icon: true, 'i18n-t': true,
+    AppLayout: { template: '<main><slot name="actions"/><slot/></main>' },
+    TablePageLayout: { template: '<div><slot name="header"/><slot name="filters"/><slot name="table"/><slot name="pagination"/><slot/></div>' },
+    BaseDialog: { props: {show: Boolean, title: String}, template: '<section v-if="show" :data-dialog="title"><button class="dialog-close" @click="$emit(\'close\')"/><div class="test-dialog-body" style="max-height:260px;overflow-y:auto"><slot/></div><slot name="footer"/></section>' },
+    Icon: true, RouterLink: true, 'i18n-t': true,
   } } })
   await flushPromises()
   return wrapper
 }
 async function openBatch() {
   const wrapper = await mountBatch()
-  ;(wrapper.vm as any).selectJob('parent')
+  await wrapper.get('button[aria-label="batchImage.actions.viewDetail"]').trigger('click')
   await flushPromises()
   return wrapper
 }
@@ -84,7 +85,7 @@ describe('Batch image detail shared records', () => {
     const create = wrapper.get('main button.btn-primary')
     await create.trigger('click')
     const signal = mocks.models.mock.calls[0][1]
-    ;(wrapper.vm as any).closeCreateModal()
+    await wrapper.get('.dialog-close').trigger('click')
     await flushPromises()
     expect(signal.aborted).toBe(true)
     await create.trigger('click')
@@ -164,9 +165,9 @@ describe('Batch image detail shared records', () => {
     expect(document.activeElement).toBe(trigger)
     await expanded.get('button[aria-label="batchImage.detail.previewLoad"]').trigger('click'); await flushPromises()
     expect(mocks.content).toHaveBeenCalledWith('sk-synthetic', 'child', 'img_0', 0)
-    expect(Object.keys((reopened.vm as any).itemPreviewUrls)).toHaveLength(1)
+    expect(detail.findAll('img[src="blob:synthetic"]')).toHaveLength(1)
     await expanded.get('button[aria-label="batchImage.detail.previewZoom"]').trigger('click'); await flushPromises()
-    expect((reopened.vm as any).previewImageItem.batch_id).toBe('child')
+    expect(reopened.get('img[alt="img_0"]').attributes('data-batch-id')).toBe('child')
     expect(reopened.find('img[src="blob:synthetic"][alt="img_0"]').exists()).toBe(true)
     expect(mocks.error).not.toHaveBeenCalled()
   })
@@ -174,10 +175,11 @@ describe('Batch image detail shared records', () => {
   it('bounds prompt and action popovers at a narrow bottom edge and retains internal scrolling', async () => {
     vi.stubGlobal('innerWidth', 320)
     vi.stubGlobal('innerHeight', 320)
+    mocks.items.mockResolvedValue({ data: [{ ...item(), prompt_preview: 'long-unbroken-prompt'.repeat(100) }] })
     const wrapper = await openBatch()
     const trigger = detailTable(wrapper).findAll('.batch-prompt-trigger')[0].element as HTMLElement
     vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(290, 250, 22, 28))
-    ;(wrapper.vm as any).showPromptPopover({currentTarget:trigger}, 'long-unbroken-prompt'.repeat(100))
+    trigger.focus()
     await flushPromises()
     const popover = document.body.querySelector<HTMLElement>('.batch-prompt-popover')!
     expect(popover.style.left).toBe('8px')
@@ -191,7 +193,10 @@ describe('Batch image detail shared records', () => {
     await flushPromises()
     expect(document.body.querySelector('.batch-prompt-popover')).toBeNull()
 
-    ;(wrapper.vm as any).toggleMoreMenu(job('parent'), {currentTarget:trigger})
+    await wrapper.get('.dialog-close').trigger('click')
+    const more = wrapper.get('button[aria-label="batchImage.actions.moreActions"]')
+    vi.spyOn(more.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(290, 250, 22, 28))
+    await more.trigger('click')
     await flushPromises()
     const menu = document.body.querySelector<HTMLElement>('[data-testid="batch-job-more-menu"]')!
     expect(menu.style.left).toBe('136px')
@@ -214,19 +219,20 @@ describe('Batch image detail shared records', () => {
     trigger.focus(); await flushPromises()
     let completeParent!: (result: { data: ReturnType<typeof item>[] }) => void
     mocks.items.mockImplementationOnce(() => new Promise(resolve => { completeParent = resolve }))
-    const pending = (wrapper.vm as any).loadItems()
+    const refresh = wrapper.get('[data-dialog="batchImage.detail.title"] button.btn-secondary.btn-sm')
+    await refresh.trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="batch-image-items"]').attributes('aria-busy')).toBe('true')
     expect(table.findAll('.batch-prompt-trigger')[1].element).toBe(trigger)
     expect(document.activeElement).toBe(trigger)
-    completeParent({ data: [item()] }); await pending; await flushPromises()
+    completeParent({ data: [item()] }); await flushPromises()
     expect(table.findAll('.batch-prompt-trigger')[1].element).toBe(trigger)
     mocks.items.mockRejectedValueOnce(new Error('Temporary item error'))
-    await (wrapper.vm as any).loadItems(); await flushPromises()
+    await refresh.trigger('click'); await flushPromises()
     expect(table.props('data')).toHaveLength(2)
     expect(table.findAll('.batch-prompt-trigger')[1].element).toBe(trigger)
     expect(mocks.error).toHaveBeenCalledOnce()
-    await (wrapper.vm as any).loadItems(); await flushPromises()
+    await refresh.trigger('click'); await flushPromises()
     expect(table.props('data')).toHaveLength(2)
     expect(wrapper.get('[data-testid="batch-image-items"]').attributes('aria-busy')).toBe('false')
     expect(document.activeElement).toBe(trigger)
@@ -245,6 +251,252 @@ describe('Batch image detail shared records', () => {
     await card.get('button[aria-label="batchImage.detail.previewLoad"]').trigger('click'); await flushPromises()
     expect(mocks.content).toHaveBeenCalledWith('sk-synthetic', 'child', 'img_0', 0)
     await card.get('button[aria-label="batchImage.detail.previewZoom"]').trigger('click'); await flushPromises()
-    expect((wrapper.vm as any).previewImageItem.batch_id).toBe('child')
+    expect(wrapper.get('img[alt="img_0"]').attributes('data-batch-id')).toBe('child')
+  })
+})
+
+const detailSelector = '[data-dialog="batchImage.detail.title"]'
+const viewButton = 'button[aria-label="batchImage.actions.viewDetail"]'
+function eligible(id: number) {
+  return { id, key: `key-${id}`, name: `Key ${id}`, status: 'active', group: { platform: 'gemini', allow_batch_image_generation: true } }
+}
+function action(wrapper: Awaited<ReturnType<typeof mountBatch>>, name: string, scope = '') {
+  const button = wrapper.findAll(`${scope} button`).find(control => control.text() === name || control.attributes('aria-label') === name)
+  if (!button) throw new Error(`Missing action ${name}`)
+  return button
+}
+
+describe('Batch image creation and help', () => {
+  it('keeps the four-step guide usable without expanding the agent instructions or loading models', async () => {
+    const wrapper = await mountBatch()
+    await action(wrapper, 'batchImage.actions.usageGuide').trigger('click')
+    const guide = wrapper.get('[data-dialog="batchImage.guide.title"]')
+    expect(guide.findAll('ol li')).toHaveLength(4)
+    expect(guide.get('details').element.open).toBe(false)
+    await guide.get('summary').trigger('click')
+    const text = guide.get('textarea').element.value
+    expect(text).toContain(`${window.location.origin}/v1/images/batches/{id}/download`)
+    expect(text).toContain('batch-image-resume.json')
+    expect(text).not.toContain('sk-synthetic')
+    await guide.get('details button').trigger('click')
+    expect(mocks.copy).toHaveBeenCalledWith(text, 'batchImage.messages.copiedInstruction')
+    expect(mocks.models).not.toHaveBeenCalled()
+  })
+
+  it('counts unsaved prompts, avoids expanded ID collisions and submits a draft only once', async () => {
+    mocks.models.mockResolvedValue({ data: [{ id: 'gemini-pro-image' }, { id: ' gemini-pro-image ' }, { id: '' }] })
+    let finish!: (value: unknown) => void
+    mocks.submit.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountBatch()
+    await wrapper.get('main button.btn-primary').trigger('click'); await flushPromises()
+    const form = wrapper.get('form')
+    expect(form.findAll('option[value="gemini-pro-image"]')).toHaveLength(1)
+    expect(form.get('details').element.open).toBe(false)
+    await form.get('summary').trigger('click')
+    await form.get('input[placeholder="img_001"]').setValue('a b')
+    await form.get('details select').setValue('image/jpeg')
+    await form.get('textarea').setValue('  prompt one  ')
+    await form.get('select[aria-label="batchImage.create.outputCountPerPrompt"]').setValue('3')
+    expect(wrapper.get('output').text()).toContain('3/1')
+    await action(wrapper, 'common.add').trigger('click')
+    await form.get('textarea').setValue('prompt two')
+    await form.get('input[placeholder="img_001"]').setValue('a_b_01')
+    expect(wrapper.get('output').text()).toContain('4/2')
+    await wrapper.get('button[type="submit"]').trigger('click')
+    await form.trigger('submit')
+    expect(mocks.submit).toHaveBeenCalledOnce()
+    expect(mocks.submit).toHaveBeenCalledWith('sk-synthetic', {
+      model: 'gemini-pro-image', response_mime_type: 'image/jpeg', image_size: '1K', task_name: expect.any(String),
+      items: [{ custom_id: 'a_b', prompt: 'prompt one', output_count: 3 }, { custom_id: 'a_b_01_2', prompt: 'prompt two' }],
+    }, expect.stringMatching(/^sub2api-ui-/))
+    finish(job('new')); await flushPromises()
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get(detailSelector).text()).toContain('new')
+    expect(mocks.items).toHaveBeenCalledWith('sk-synthetic', 'new')
+  })
+
+  it('aborts the previous model request on key changes and ignores stale models', async () => {
+    mocks.keys.mockResolvedValue({ items: [eligible(1), eligible(2)] })
+    let finish!: (value: unknown) => void
+    mocks.models.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountBatch()
+    await wrapper.get('main button.btn-primary').trigger('click')
+    await wrapper.get('form select').setValue('2'); await flushPromises()
+    expect(mocks.models.mock.calls[0][1].aborted).toBe(true)
+    expect(mocks.models.mock.calls[1][0]).toBe('key-2')
+    finish({ data: [{ id: 'stale-model' }] }); await flushPromises()
+    expect(wrapper.find('option[value="stale-model"]').exists()).toBe(false)
+    expect(wrapper.find('option[value="fixture-model"]').exists()).toBe(true)
+  })
+
+  it('waits for reference files, omits draft metadata and preserves text on submit failure', async () => {
+    mocks.models.mockResolvedValue({ data: [{ id: 'gemini-flash-image' }] })
+    mocks.submit.mockRejectedValue({ code: 'BATCH_IMAGE_INVALID_REFERENCE_IMAGE' })
+    const wrapper = await mountBatch()
+    await wrapper.get('main button.btn-primary').trigger('click'); await flushPromises()
+    await wrapper.get('form textarea').setValue('a reference')
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['abc'], 'face.png', { type: 'image/png' })] })
+    await input.trigger('change')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await vi.waitFor(() => expect(wrapper.get('form').text()).toContain('face.png'))
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(mocks.submit.mock.calls[0][1].items).toEqual([{
+      custom_id: 'img_001', prompt: 'a reference',
+      reference_images: [{ id: 'face.png', type: 'reference', mime_type: 'image/png', data: 'YWJj' }],
+    }])
+    expect(mocks.error).toHaveBeenCalledWith('batchImage.messages.invalidReferenceImage')
+    expect(wrapper.get('form textarea').element.value).toBe('a reference')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('Batch image job operations', () => {
+  it.each(['list', 'detail'])('aggregates once and retries only unresolved failures from the %s', async origin => {
+    const parent = { ...job('parent'), item_count: 10, success_count: 8, fail_count: 2, actual_cost: 4 }
+    const child = { ...job('child', 'parent'), item_count: 2, success_count: 1, fail_count: 1, actual_cost: 2 }
+    mocks.jobs.mockResolvedValue({ data: [parent, child], has_more: false })
+    mocks.job.mockResolvedValue(parent)
+    const failed = (i: number) => ({ ...item(i), status: 'failed', image_count: 0 })
+    mocks.items.mockImplementation((_key, id) => Promise.resolve({ data: id === 'parent'
+      ? [item(0), failed(1), failed(2)]
+      : [{ ...item(1), custom_id: 'img_1_retry_a_retry_b' }, { ...failed(2), custom_id: 'img_2_retry_b' }] }))
+    mocks.submit.mockResolvedValue(job('retry', 'parent'))
+    const wrapper = await mountBatch()
+    expect(wrapper.get('td[data-column-key="cost"]').text()).toBe('$6.00')
+    if (origin === 'detail') {
+      await wrapper.get(viewButton).trigger('click'); await flushPromises()
+      expect(wrapper.get(`${detailSelector} dl`).text()).toContain('$6.00')
+      expect(wrapper.get(detailSelector).text()).toContain('batchImage.itemResult.recoveredByRetry')
+      await action(wrapper, 'batchImage.actions.retryFailedItems', detailSelector).trigger('click')
+    } else {
+      await wrapper.get('button[aria-label="batchImage.actions.moreActions"]').trigger('keydown', { key: 'ArrowDown' }); await flushPromises()
+      const first = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!
+      expect(document.activeElement).toBe(first)
+      expect(first.textContent).toContain('batchImage.actions.retryFailedItems')
+      first.click()
+    }
+    await flushPromises()
+    expect(mocks.submit).toHaveBeenCalledOnce()
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({ parent_batch_id: 'parent', provider: 'gemini_api',
+      items: [{ custom_id: expect.stringMatching(/^img_2_retry_[a-z0-9]+$/), prompt: item(2).prompt_preview }] })
+    expect(mocks.items.mock.calls.map(([, id]) => id)).toEqual(['parent', 'child', 'retry'])
+  })
+
+  it('ignores delayed status and item responses after closing a detail and opening another one', async () => {
+    let finishJob!: (value: unknown) => void
+    let finishItems!: (value: unknown) => void
+    mocks.jobs.mockResolvedValue({ data: [job('parent'), job('other')], has_more: false })
+    mocks.job.mockReturnValueOnce(new Promise(resolve => { finishJob = resolve })).mockResolvedValue(job('other'))
+    mocks.items.mockReturnValueOnce(new Promise(resolve => { finishItems = resolve })).mockResolvedValue({ data: [item(3)] })
+    const wrapper = await openBatch()
+    await wrapper.get('.dialog-close').trigger('click')
+    await wrapper.findAll(viewButton)[1].trigger('click'); await flushPromises()
+    finishJob({ ...job('parent'), task_name: 'late-job' }); finishItems({ data: [item(7)] }); await flushPromises()
+    expect(wrapper.get(detailSelector).text()).toContain('other')
+    expect(wrapper.get(detailSelector).text()).toContain('img_3')
+    expect(wrapper.text()).not.toContain('late-job')
+    expect(wrapper.text()).not.toContain('img_7')
+    expect(mocks.error).not.toHaveBeenCalled()
+  })
+
+  it('preserves independent previews across refresh, revokes them on close and drops late blobs', async () => {
+    vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:a').mockReturnValueOnce('blob:b')
+    const wrapper = await openBatch()
+    expect(mocks.content).not.toHaveBeenCalled()
+    const load = 'button[aria-label="batchImage.detail.previewLoad"]'
+    for (const button of detailTable(wrapper).findAll(load)) await button.trigger('click')
+    await flushPromises()
+    expect(mocks.content.mock.calls.map(([, id]) => id)).toEqual(['parent', 'child'])
+    await action(wrapper, 'common.refresh', detailSelector).trigger('click'); await flushPromises()
+    expect(detailTable(wrapper).findAll('img').map(el => el.attributes('src'))).toEqual(['blob:a', 'blob:b'])
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    await wrapper.get('.dialog-close').trigger('click')
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:a')
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:b')
+    let finish!: (value: unknown) => void
+    mocks.content.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await wrapper.get(viewButton).trigger('click'); await flushPromises()
+    await detailTable(wrapper).get(load).trigger('click'); await flushPromises()
+    await wrapper.get('.dialog-close').trigger('click')
+    finish(new Blob(['late'])); await flushPromises()
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(2)
+  })
+
+  it('selects mobile rows across keys, downloads eligible jobs and retains undeleted rows after a partial failure', async () => {
+    viewport(false)
+    mocks.keys.mockResolvedValue({ items: [eligible(1), eligible(2)] })
+    mocks.jobs.mockResolvedValueOnce({ data: [job('one'), { ...job('active'), status: 'running' }] })
+      .mockResolvedValueOnce({ data: [job('two')] })
+    mocks.download.mockResolvedValue(new Blob(['zip']))
+    mocks.remove.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('delete failed'))
+    const wrapper = await mountBatch()
+    await wrapper.get('[data-test="select-all-mobile"]').setValue(true)
+    await action(wrapper, 'batchImage.actions.downloadSelected').trigger('click'); await flushPromises()
+    expect(mocks.download.mock.calls).toEqual([['key-1', 'one'], ['key-2', 'two']])
+    expect(mocks.save.mock.calls.map(([, file]) => file)).toEqual(['one.zip', 'two.zip'])
+    await action(wrapper, 'batchImage.actions.deleteRecords').trigger('click'); await flushPromises()
+    expect(mocks.remove).not.toHaveBeenCalled()
+    await wrapper.get('.btn-danger').trigger('click'); await flushPromises()
+    expect(mocks.remove.mock.calls).toEqual([['key-1', 'one'], ['key-2', 'two']])
+    expect(mocks.error).toHaveBeenCalledWith('delete failed')
+    expect(wrapper.findAll('[data-test="select-row"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-test="select-row"]').every(row => (row.element as HTMLInputElement).checked)).toBe(true)
+  })
+
+  it('shows filtered child jobs without the parent and retries a failed next page with the same cursor', async () => {
+    mocks.jobs.mockResolvedValueOnce({ data: [job('parent')], has_more: false })
+      .mockResolvedValueOnce({ data: [job('child', 'parent')], has_more: true })
+      .mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ data: [job('child2', 'parent')], has_more: false })
+    const wrapper = await mountBatch()
+    await wrapper.get('[data-test="select-row"]').setValue(true)
+    await wrapper.findAll('select')[1].setValue('completed'); await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('child')
+    expect(wrapper.find('[data-test="select-row"]').element).toHaveProperty('checked', false)
+    await wrapper.get('.infinite-list-action').trigger('click'); await flushPromises()
+    await wrapper.get('.infinite-list-action').trigger('click'); await flushPromises()
+    expect(mocks.jobs.mock.calls.slice(-2).map(([, options]) => options.cursor)).toEqual(['1', '1'])
+    expect(wrapper.findAll('[data-test="select-row"]')).toHaveLength(2)
+  })
+})
+
+describe('Batch image polling and recovery', () => {
+  it('confirms cancellation once, ignores a superseded status poll and stops polling', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const running = { ...job('running'), status: 'running', success_count: 0 }
+      let finish!: (value: unknown) => void
+      mocks.jobs.mockResolvedValue({ data: [running], has_more: false })
+      mocks.job.mockResolvedValueOnce(running).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      mocks.cancel.mockResolvedValue({ ...running, status: 'cancelled' })
+      const wrapper = await openBatch()
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(mocks.job).toHaveBeenCalledTimes(2)
+      await action(wrapper, 'batchImage.actions.cancelJob', detailSelector).trigger('click'); await flushPromises()
+      expect(mocks.cancel).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('batchImage.messages.cancelConfirm')
+      await wrapper.get('.btn-danger').trigger('click'); await flushPromises()
+      expect(mocks.cancel.mock.calls).toEqual([['sk-synthetic', 'running']])
+      finish(running); await flushPromises()
+      await vi.advanceTimersByTimeAsync(24000)
+      expect(mocks.job).toHaveBeenCalledTimes(2)
+      expect(wrapper.get(detailSelector).text()).toContain('batchImage.status.cancelled')
+      expect(wrapper.get(detailSelector).text()).not.toContain('batchImage.actions.cancelJob')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('recovers from an initial item error and retries a broken thumbnail without using the bad URL', async () => {
+    mocks.items.mockRejectedValueOnce(new Error('items offline'))
+    const wrapper = await openBatch()
+    expect(wrapper.get(`${detailSelector} [role="alert"]`).text()).toContain('items offline')
+    expect(wrapper.text()).not.toContain('batchImage.detail.noItems')
+    await action(wrapper, 'common.retry', detailSelector).trigger('click'); await flushPromises()
+    const table = detailTable(wrapper)
+    await table.get('button[aria-label="batchImage.detail.previewLoad"]').trigger('click'); await flushPromises()
+    await table.get('img').trigger('error')
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic')
+    await table.get('button[aria-label="batchImage.detail.previewReload"]').trigger('click'); await flushPromises()
+    expect(mocks.content).toHaveBeenCalledTimes(2)
+    expect(table.get('img').attributes('src')).toBe('blob:synthetic')
   })
 })

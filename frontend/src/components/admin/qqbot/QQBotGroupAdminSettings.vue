@@ -1,20 +1,20 @@
 <template>
   <section class="card space-y-4 p-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-semibold">{{ t('qqbot.groupAdmins.title') }}</h2>
+      <AppHeading as="h2" variant="section">{{ t('qqbot.groupAdmins.title') }}</AppHeading>
       <button type="button" class="btn btn-secondary" data-testid="add-group-admin" :disabled="disabled || !appId || modelValue.length >= 100" @click="add">{{ t('qqbot.groupAdmins.add') }}</button>
     </div>
-    <p class="text-sm text-gray-500">{{ t('qqbot.groupAdmins.help') }}</p>
-    <p class="text-sm text-gray-500">{{ t('qqbot.groupAdmins.recentHelp') }}</p>
-    <p v-if="!appId" class="text-sm text-amber-700">{{ t('qqbot.groupAdmins.appRequired') }}</p>
-    <p v-if="!modelValue.length" class="text-sm text-gray-500">{{ t('qqbot.groupAdmins.empty') }}</p>
-    <fieldset v-for="(admin, index) in modelValue" :key="index" :disabled="disabled" class="space-y-3 rounded-lg border p-4 dark:border-dark-700" data-testid="group-admin-entry">
+    <p class="text-sm text-ink-muted">{{ t('qqbot.groupAdmins.help') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.groupAdmins.recentHelp') }}</p>
+    <p v-if="!appId" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.groupAdmins.appRequired') }}</p>
+    <p v-if="!modelValue.length" class="text-sm text-ink-muted">{{ t('qqbot.groupAdmins.empty') }}</p>
+    <fieldset v-for="(admin, index) in modelValue" :key="index" :disabled="disabled" class="space-y-3 rounded-[20px] p-4 bg-surface-2" data-testid="group-admin-entry">
       <legend class="px-1 text-sm font-medium">{{ admin.nickname || t('qqbot.groupAdmins.entry', { index: index + 1 }) }}</legend>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="break-all text-xs text-gray-500">AppID: {{ admin.app_id }}</span>
+        <span class="break-all text-xs text-ink-muted">AppID: {{ admin.app_id }}</span>
         <button type="button" class="btn btn-secondary text-sm" :aria-label="t('qqbot.groupAdmins.remove', { index: index + 1 })" @click="remove(index)">{{ t('common.delete') }}</button>
       </div>
-      <p v-if="admin.app_id !== appId" role="alert" class="text-sm text-amber-700">{{ t('qqbot.groupAdmins.appChanged') }}</p>
+      <p v-if="admin.app_id !== appId" role="alert" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.groupAdmins.appChanged') }}</p>
       <fieldset :disabled="admin.app_id !== appId" class="space-y-3">
         <div class="grid gap-3 md:grid-cols-2">
           <label class="space-y-1">{{ t('qqbot.groupAdmins.group') }}<select :value="admin.group_id" data-testid="group-admin-group" class="input" required @change="changeGroup(index, $event)"><option value="">{{ t('qqbot.workspace.chooseGroup') }}</option><option v-for="group in [...new Set([...groups, admin.group_id].filter(Boolean))]" :key="group" :value="group">{{ groupLabels?.[group] || group }}</option></select></label>
@@ -23,11 +23,12 @@
         <label class="block space-y-1">{{ t('qqbot.groupAdmins.nickname') }}<input :value="admin.nickname" data-testid="group-admin-nickname" class="input" maxlength="100" @input="updateNickname(index, $event)" /></label>
       </fieldset>
     </fieldset>
-    <p class="text-xs text-gray-500">{{ t('qqbot.groupAdmins.saveHelp') }}</p>
+    <p class="text-xs text-ink-muted">{{ t('qqbot.groupAdmins.saveHelp') }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
 import { useI18n } from 'vue-i18n'
 import type { QQBotRuntime, QQGroupAdmin, QQMemberOption } from '@/api/qqbot'
 import QQMemberPicker from './QQMemberPicker.vue'

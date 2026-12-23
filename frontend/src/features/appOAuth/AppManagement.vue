@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import { formatAdaptiveMoney, formatTimestamp } from '@/utils/consoleDisplay'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppEditor from './AppEditor.vue'
@@ -18,7 +22,7 @@ interface Row { app: App; grants: number; requests: number; app_actual_cost: str
 interface Grant {
   icon?: string
   id: number; user_id: number; client_id: string; name: string; scope: string
-  key_name: string; key_last4: string; last_used_at: string; app_actual_cost: string
+  key_name: string | null; key_last4: string | null; last_used_at: string | null; app_actual_cost: string
 }
 const rows = ref<Row[]>([])
 const grants = ref<Grant[]>([])
@@ -32,6 +36,11 @@ const sameSettings = computed(() => !creating.value &&
 const busy = ref(false)
 const error = ref('')
 const secret = ref('')
+const revokeTarget = ref<Grant | null>(null)
+const selectedName = computed(() => rows.value.find(row => row.app.client_id === selected.value)?.app.name ?? selected.value)
+function spend(value: string) {
+  return value && Number.isFinite(Number(value)) ? formatAdaptiveMoney(Number(value)) : '—'
+}
 const grantPath = () => props.admin ? `${base}/${selected.value}/grants` : '/user/app-grants'
 
 async function perform(fn: () => Promise<void>) {
@@ -88,60 +97,90 @@ function action(app: App, op: 'rotate' | 'delete' | 'toggle') {
 function showGrants(client: string) {
   if (busy.value) return
   grants.value = []
+  if (selected.value === client) { selected.value = ''; error.value = ''; return }
   selected.value = client
   void perform(load)
 }
-function revoke(g: Grant) {
-  if (!window.confirm(`${t('apps.revoke')} ${g.name} (#${g.user_id})?`)) return
-  void perform(async () => { await apiClient.delete(`${grantPath()}/${g.id}`); await load() })
+function closeRevoke() {
+  if (busy.value) return
+  revokeTarget.value = null
+  error.value = ''
+}
+function revoke() {
+  const grant = revokeTarget.value
+  if (!grant) return
+  void perform(async () => {
+    await apiClient.delete(`${grantPath()}/${grant.id}`)
+    grants.value = grants.value.filter(item => item.id !== grant.id)
+    revokeTarget.value = null
+    await load()
+  })
 }
 </script>
 
 <template>
-  <AppLayout>
-    <section class="space-y-4 text-sm text-gray-900 dark:text-gray-100" :aria-busy="busy">
-      <SmartOpsPageHeader v-if="admin" :title="t('apps.title')" :description="t('apps.adminDescription')">
-        <template #actions>
-          <button class="btn btn-primary gap-2" :disabled="busy" @click="edit()"><Icon name="plus" size="sm" />{{ t('apps.create') }}</button>
-        </template>
-      </SmartOpsPageHeader>
-      <header v-else class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-xl font-semibold">{{ t('apps.grants') }}</h1>
-      </header>
-      <p v-if="error && !editing" role="alert" class="text-red-600">{{ error }}</p>
-      <div v-if="admin" class="overflow-x-auto">
-        <table class="w-full whitespace-nowrap text-left">
-          <thead class="text-gray-500"><tr>
-            <th>{{ t('apps.name') }}</th><th>{{ t('apps.grants') }}</th><th>{{ t('apps.calls') }}</th><th>{{ t('apps.spend') }}</th><th />
-          </tr></thead>
-          <tbody><tr v-for="{ app, grants: count, requests, app_actual_cost } in rows" :key="app.client_id">
-            <td><div class="flex items-center gap-3"><AppIcon :value="app.icon" size="sm" /><div><strong>{{ app.name }}</strong><div class="font-mono text-xs text-gray-500">{{ app.client_id }}</div></div></div></td>
-            <td><button class="btn btn-secondary gap-2" :title="t('apps.grants')" @click="showGrants(app.client_id)"><Icon name="users" size="sm" />{{ count }}</button></td>
-            <td>{{ requests }}</td><td>{{ app_actual_cost }}</td>
-            <td><div class="flex items-center justify-end gap-3">
-              <label class="flex items-center gap-2"><input type="checkbox" :checked="app.status === 'active'" :disabled="busy" @click.prevent="action(app, 'toggle')">{{ t('apps.active') }}</label>
-              <button :title="t('common.edit')" @click="edit(app)"><Icon name="edit" size="sm" /></button>
-              <button :title="t('apps.rotate')" @click="action(app, 'rotate')"><Icon name="key" size="sm" /></button>
-              <button :title="t('common.delete')" @click="action(app, 'delete')"><Icon name="trash" size="sm" /></button>
-            </div></td>
-          </tr></tbody>
-        </table>
+  <AppLayout :title="t(admin ? 'apps.title' : 'apps.grants')">
+    <template #actions>
+      <button v-if="admin" class="btn btn-primary" type="button" :disabled="busy" @click="edit()"><Icon name="plus" size="sm" />{{ t('apps.create') }}</button>
+      <RefreshButton :spinning="busy" v-else :disabled="busy" @click="perform(load)" />
+    </template>
+    <section class="app-list" :aria-busy="busy">
+      <div v-if="error && !editing && !revokeTarget" role="alert" class="flex flex-wrap items-center gap-3">
+        <p class="input-error-text">{{ error }}</p>
+        <button type="button" class="btn btn-secondary" @click="perform(load)">{{ t('common.retry') }}</button>
       </div>
-      <h2 v-if="selected" class="font-semibold">{{ selected }} · {{ t('apps.grants') }}</h2>
-      <template v-if="!admin || selected">
-        <article v-for="g in grants" :key="g.id" class="flex flex-wrap items-center justify-between gap-4 border-b py-4 dark:border-dark-700">
-          <AppIcon :value="g.icon" />
-          <div class="min-w-0 flex-1 space-y-1 break-words">
-            <strong>{{ g.name }} · {{ g.client_id }}</strong> <span v-if="admin">{{ t('apps.user') }} #{{ g.user_id }}</span>
-            <p>{{ g.scope.split(/\s+/).map(s => t(`apps.scopes.${s}`)).join(' · ') }}</p>
-            <p v-if="g.key_name" class="font-mono">{{ g.key_name }} · ****{{ g.key_last4 }}</p>
-            <p class="text-gray-500">{{ t('apps.last') }}: {{ g.last_used_at ? new Date(g.last_used_at).toLocaleString() : '-' }} · {{ t('apps.spend') }}: {{ g.app_actual_cost }}</p>
+      <ul v-if="admin && rows.length" class="segmented">
+        <li v-for="{ app, grants: count, requests, app_actual_cost } in rows" :key="app.client_id" class="app-row" :data-selected="selected === app.client_id">
+          <div class="identity">
+            <AppIcon :value="app.icon" />
+            <div class="min-w-0"><strong>{{ app.name }}</strong><code>{{ app.client_id }}</code></div>
           </div>
-          <button class="btn btn-secondary text-red-600" :disabled="busy" @click="revoke(g)">{{ t('apps.revoke') }}</button>
+          <dl class="metrics">
+            <div><dt>{{ t('apps.calls') }}</dt><dd>{{ requests }}</dd></div>
+            <div><dt>{{ t('apps.spend') }}</dt><dd>{{ spend(app_actual_cost) }}</dd></div>
+          </dl>
+          <button type="button" class="btn btn-secondary grant-count" :disabled="busy" :aria-expanded="selected === app.client_id" :aria-label="`${app.name} · ${t('apps.grantCount')} ${count}`" :title="t('apps.grantCount')" @click="showGrants(app.client_id)"><Icon name="users" size="sm" />{{ count }}</button>
+          <div class="operations">
+            <Toggle :model-value="app.status === 'active'" :aria-label="`${t('apps.active')} ${app.name}`" :disabled="busy" @update:model-value="action(app, 'toggle')" />
+            <button v-for="op in (['edit', 'rotate', 'delete'] as const)" :key="op" type="button" class="btn btn-ghost btn-icon" :disabled="busy"
+              :title="t(op === 'rotate' ? 'apps.rotate' : `common.${op}`)" :aria-label="`${t(op === 'rotate' ? 'apps.rotate' : `common.${op}`)} ${app.name}`"
+              @click="op === 'edit' ? edit(app) : action(app, op)"><Icon :name="op === 'edit' ? 'edit' : op === 'rotate' ? 'key' : 'trash'" size="sm" /></button>
+          </div>
+        </li>
+      </ul>
+      <AppHeading v-if="selected" as="h2" variant="section">{{ selectedName }} · {{ t('apps.grantCount') }}</AppHeading>
+      <div v-if="(admin && !selected ? !rows.length : !grants.length) && !error">
+        <div v-if="busy" role="status" class="skeleton h-28" :aria-label="t('common.loading')" />
+        <EmptyState v-else icon="grid" shape="cookie9" tone="violet" :title="t(admin && !selected ? 'apps.empty' : 'apps.emptyGrants')" />
+      </div>
+      <div v-if="(!admin || selected) && grants.length" class="segmented">
+        <article v-for="g in grants" :key="g.id" class="grant-row">
+          <div class="identity">
+            <AppIcon :value="g.icon" />
+            <div class="min-w-0"><strong>{{ g.name }}</strong><code>{{ g.client_id }}</code></div>
+          </div>
+          <div class="access">
+            <p v-if="admin" class="font-semibold">{{ t('apps.user') }} #{{ g.user_id }}</p>
+            <p>{{ g.scope.trim().split(/\s+/).map(s => t(`apps.scopes.${s}`)).join(' · ') }}</p>
+            <code v-if="g.key_name">{{ g.key_name }}<template v-if="g.key_last4"> · ****{{ g.key_last4 }}</template></code>
+          </div>
+          <dl class="metrics">
+            <div><dt>{{ t('apps.last') }}</dt><dd>{{ formatTimestamp(g.last_used_at) || t('mcp.neverUsed') }}</dd></div>
+            <div><dt>{{ t('apps.spend') }}</dt><dd>{{ spend(g.app_actual_cost) }}</dd></div>
+          </dl>
+          <button type="button" class="btn btn-secondary revoke" :disabled="busy" :aria-label="`${t('apps.revoke')} ${g.name}`" @click="error = ''; revokeTarget = g">{{ t('apps.revoke') }}</button>
         </article>
-      </template>
-      <p v-if="!busy && !error && !(admin && !selected ? rows : grants).length" class="py-8 text-center text-gray-500">{{ t('apps.empty') }}</p>
+      </div>
     </section>
+    <BaseDialog :show="!!revokeTarget" :title="t('mcp.revokeTitle')" width="narrow" :close-on-escape="!busy" :show-close-button="!busy" @close="closeRevoke">
+      <p class="break-words">{{ t('mcp.revokeConfirm', { name: revokeTarget?.name ?? '' }) }}</p>
+      <p v-if="admin && revokeTarget">{{ t('apps.user') }} #{{ revokeTarget.user_id }}</p>
+      <p v-if="error" role="alert" class="input-error-text">{{ error }}</p>
+      <template #footer>
+        <button type="button" class="btn btn-secondary" :disabled="busy" @click="closeRevoke">{{ t('common.cancel') }}</button>
+        <button type="button" class="btn btn-danger" data-testid="revoke-grant" :disabled="busy" @click="revoke">{{ t(busy ? 'common.processing' : 'apps.revoke') }}</button>
+      </template>
+    </BaseDialog>
     <AppEditor v-if="editing" v-model="form" :creating="creating" :busy="busy" :error="error" :same-settings="sameSettings"
       @save="save" @clear="error = ''" @close="editing = false" />
     <BaseDialog :show="!!secret" title="Client secret" @close="secret = ''">
@@ -152,6 +191,26 @@ function revoke(g: Grant) {
 </template>
 
 <style scoped>
-th, td { @apply border-b border-gray-200 px-2 py-3 dark:border-dark-700; }
-td button:hover { @apply text-primary-600; }
+.app-list { display: grid; gap: 24px; overflow-wrap: anywhere; }
+.app-row, .grant-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(180px, 1.25fr) auto auto; align-items: center; gap: 18px; padding: 20px 24px; }
+.grant-row { grid-template-columns: minmax(140px, .8fr) minmax(180px, 1.4fr) minmax(150px, .8fr) auto; }
+.identity, .operations { display: flex; align-items: center; gap: 14px; }
+.operations { gap: 2px; }
+.operations :deep(.switch) { margin-right: 10px; }
+.identity strong { font-size: 1.125rem; }
+code, dt { display: block; color: var(--ritel-muted); font-size: .875rem; }
+.access code { margin-top: 6px; }
+.metrics { display: grid; gap: 8px 20px; font-variant-numeric: tabular-nums; }
+.app-row .metrics { grid-template-columns: 1fr 1.35fr; }
+.metrics dd { font-weight: 600; }
+@media (max-width: 1100px) {
+  .app-row, .grant-row { grid-template-columns: minmax(0, 1fr) auto; gap: 16px 8px; padding: 20px; }
+  .revoke, .grant-count { grid-area: 1 / 2; justify-self: end; }
+  .access, .metrics, .operations { grid-column: 1 / -1; }
+  .metrics, .app-row .metrics { grid-template-columns: 1.35fr 1fr; }
+  .metrics > :last-child { text-align: right; }
+  .operations :deep(.switch) { margin-right: auto; }
+  .identity { gap: 10px; }
+  .revoke { max-width: 140px; white-space: normal; padding-inline: 16px; }
+}
 </style>

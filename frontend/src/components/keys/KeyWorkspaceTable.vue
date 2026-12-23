@@ -6,6 +6,8 @@ import ColumnDrag from '@/components/common/ColumnDrag.vue'
 import { useElementSize, useMediaQuery } from '@vueuse/core'
 import { useDocumentRows } from '@/composables/useDocumentRows'
 import Icon from '@/components/icons/Icon.vue'
+import SortIndicator from '@/components/common/table/SortIndicator.vue'
+import SelectAll from '@/components/common/table/SelectAll.vue'
 import TableSortControl from '@/components/common/TableSortControl.vue'
 import type { Column } from '@/components/common/types'
 import type { ApiKey } from '@/types'
@@ -45,7 +47,7 @@ const expanded = ref(new Set<number>())
 const documentBody = ref<HTMLElement | null>(null)
 const { rendered: renderRows, paddingTop, paddingBottom, measure: measureRow } = useDocumentRows(
   computed(() => props.data), documentBody, row => row.id, computed(() => true),
-  () => hostWidth.value < 768 ? 500 : 68,
+  () => hostWidth.value < 768 ? 400 : 72,
   // Keep the first page searchable in the browser, then window the heavier management rows.
   undefined, 50
 )
@@ -231,11 +233,11 @@ watch(() => props.data.map(row => row.id), ids => {
         <thead v-if="desktop">
           <ColumnDrag v-model="draggableColumns" :disabled="loading" :can-move="canMoveHeaderColumn">
             <th v-for="column in mainColumns" :key="column.key" scope="col" :data-column-key="column.key" :aria-sort="column.sortable ? ariaSort(column.key) : undefined">
-              <div class="workspace-column-heading">
+              <div class="table-column-heading">
                 <button type="button" class="table-column-drag-handle" :aria-label="t('common.moveColumn', { column: column.label })" :title="t('common.moveColumn', { column: column.label })" :disabled="loading" @click.stop @keydown.left.prevent.stop="moveHeaderColumn(column.key, -1)" @keydown.up.prevent.stop="moveHeaderColumn(column.key, -1)" @keydown.right.prevent.stop="moveHeaderColumn(column.key, 1)" @keydown.down.prevent.stop="moveHeaderColumn(column.key, 1)" @keydown.home.prevent.stop="moveHeaderColumn(column.key, -mainColumns.length)" @keydown.end.prevent.stop="moveHeaderColumn(column.key, mainColumns.length)"><span aria-hidden="true">⋮⋮</span></button>
-                <button v-if="column.sortable" type="button" class="workspace-sort-button" :data-column-key="column.key" data-test="sort-column" :disabled="loading" @click="requestSort(column.key)">{{ column.label }}<Icon v-if="sortKey === column.key" :name="sortOrder === 'asc' ? 'chevronUp' : 'chevronDown'" size="xs" aria-hidden="true" /></button>
+                <button v-if="column.sortable" type="button" class="workspace-sort-button" :data-column-key="column.key" data-test="sort-column" :disabled="loading" @click="requestSort(column.key)">{{ column.label }}<SortIndicator :order="sortKey === column.key ? sortOrder : undefined" /></button>
                 <span v-else>{{ column.label }}</span>
-                <button v-if="column.key === 'id'" type="button" class="workspace-select-all" role="checkbox" :aria-checked="selectionState" :aria-label="t('common.selectAll')" :title="t('common.selectAll')" :disabled="loading || !selectableIds.length" data-test="select-all" @click.stop="toggleAll"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path v-if="allSelected" d="m4 8 3 3 5-6"/><path v-else-if="someSelected" d="M4 8h8"/></svg></button>
+                <SelectAll v-if="column.key === 'id'" :state="selectionState" :disabled="loading || !selectableIds.length" @toggle="toggleAll" />
               </div>
             </th>
             <th scope="col" class="workspace-expand-heading"><span class="sr-only">{{ kw.details }}</span></th>
@@ -253,7 +255,7 @@ watch(() => props.data.map(row => row.id), ids => {
                   <template v-else-if="column.key === 'name'">
                     <span v-if="!row.key">{{ row.name }}</span>
                     <div v-else-if="nameSession?.id === row.id" class="workspace-name-editor" @click.stop>
-                      <label :for="`${componentId}-name-input-${row.id}`" class="mb-1 block text-2xs">{{ kw.rename }}</label><div class="workspace-name-controls"><input :id="`${componentId}-name-input-${row.id}`" v-model="nameSession.draft" class="workspace-name-input" :aria-label="`${kw.rename}: ${row.name}`" :aria-invalid="!!nameError" :aria-describedby="nameError ? `${componentId}-name-error` : undefined" :disabled="rowBusy(row)" :aria-busy="savingId === row.id" maxlength="100" data-test="rename-input" @input="nameError = ''" @blur="nameBlur($event, row)" @keydown.enter.prevent.stop="saveName(row, true)" @keydown.esc.prevent.stop="cancelName(row)"><button type="button" class="workspace-icon-button" :aria-label="t('common.save')" :disabled="rowBusy(row)" data-test="save-name" @click="saveName(row, true)"><Icon name="check" size="sm" aria-hidden="true" /></button><button type="button" class="workspace-icon-button" :aria-label="t('common.cancel')" :disabled="rowBusy(row)" data-test="cancel-name" @click="cancelName(row)"><Icon name="x" size="sm" aria-hidden="true" /></button></div>
+                      <label :for="`${componentId}-name-input-${row.id}`" class="sr-only">{{ kw.rename }}</label><div class="workspace-name-controls"><input :id="`${componentId}-name-input-${row.id}`" v-model="nameSession.draft" class="workspace-name-input" :aria-label="`${kw.rename}: ${row.name}`" :aria-invalid="!!nameError" :aria-describedby="nameError ? `${componentId}-name-error` : undefined" :disabled="rowBusy(row)" :aria-busy="savingId === row.id" maxlength="100" data-test="rename-input" @input="nameError = ''" @blur="nameBlur($event, row)" @keydown.enter.prevent.stop="saveName(row, true)" @keydown.esc.prevent.stop="cancelName(row)"><button type="button" class="workspace-icon-button" :aria-label="t('common.save')" :disabled="rowBusy(row)" data-test="save-name" @click="saveName(row, true)"><Icon name="check" size="sm" aria-hidden="true" /></button><button type="button" class="workspace-icon-button" :aria-label="t('common.cancel')" :disabled="rowBusy(row)" data-test="cancel-name" @click="cancelName(row)"><Icon name="x" size="sm" aria-hidden="true" /></button></div>
                       <span v-if="savingId === row.id" class="sr-only" role="status">{{ kw.saving }}</span><p v-if="nameError" :id="`${componentId}-name-error`" class="workspace-name-error" role="alert">{{ nameError }}</p>
                     </div>
                     <div v-else class="workspace-name-display"><button type="button" class="workspace-name-button" :data-key-id="row.id" data-test="rename-key" :title="row.name" :aria-label="`${kw.rename}: ${row.name}`" :disabled="rowBusy(row)" @click.stop="beginName(row)"><slot name="cell-name" :row="row" :value="row.name">{{ row.name }}</slot></button><slot name="name-indicator" :row="row" /></div>
@@ -274,38 +276,74 @@ watch(() => props.data.map(row => row.id), ids => {
 </template>
 
 <style scoped>
-.key-workspace-table{min-width:0;color:var(--ritel-fg);font-family:var(--ritel-ui);font-size:14px;line-height:1.5;font-variant-numeric:lining-nums tabular-nums}
-.workspace-table-scroll{position:relative;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--ritel-control-border) var(--ritel-bg)}
-table{width:100%;min-width:1080px;table-layout:fixed;border-collapse:collapse;background:transparent}
-th,td{padding:10px 8px;box-sizing:border-box;text-align:left;vertical-align:middle;border-bottom:1px solid var(--ritel-border)}
-th{height:52px;color:var(--ritel-muted);font-size:12px;font-weight:400;white-space:normal}td{min-height:68px;height:68px;overflow-wrap:anywhere}
-th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}
-button,input,select{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}
-:is(button,input,select):focus-visible{outline:2px solid var(--ritel-focus);outline-offset:3px}
-.key-main-row{cursor:pointer}.key-main-row:hover{background:var(--ritel-hover)}.key-main-row.is-selected{background:var(--ritel-selected)}.key-main-row.is-selected:hover{background:var(--ritel-selected-hover)}
-.workspace-select-all{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;min-height:28px;padding:0}
-.workspace-id-button{display:inline-flex;justify-content:center;align-items:center;gap:8px;min-width:44px;min-height:44px;padding:0 4px;color:var(--ritel-muted);border-radius:6px;white-space:nowrap}
-.workspace-id-button:hover,.workspace-id-button[aria-checked=true],.workspace-id-button[aria-checked=mixed]{background:var(--ritel-selected);color:var(--ritel-fg)}
-.workspace-id-button[aria-checked=true],.workspace-id-button[aria-checked=mixed]{box-shadow:inset 0 0 0 1px var(--ritel-control-border);font-weight:600}
-.workspace-column-heading{display:flex;align-items:center;gap:4px;min-width:0}.workspace-sort-button{display:inline-flex;align-items:center;gap:4px;text-align:left;min-height:36px;padding:0}
-.table-column-drag-handle{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;min-height:32px;padding:0;color:var(--ritel-muted);cursor:grab;touch-action:none}.table-column-drag-handle:active{cursor:grabbing}
-.workspace-name-display{display:flex;align-items:center;gap:6px;min-width:0}.workspace-name-button{display:block;min-width:0;max-width:100%;min-height:44px;padding:0;text-align:left;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.workspace-name-button:hover:not(:disabled){text-decoration:underline;text-underline-offset:4px}
-.workspace-name-editor{min-width:0}.workspace-name-controls{display:flex;align-items:center;gap:4px}.workspace-name-input{width:100%;min-width:0;min-height:44px;padding:6px 8px;border:1px solid var(--ritel-control-border);border-radius:var(--ritel-radius-field);background:var(--ritel-surface-inset)}
-.workspace-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;min-height:44px;padding:0;color:var(--ritel-muted)}.workspace-icon-button:hover:not(:disabled){color:var(--ritel-fg)}
-.workspace-name-error{margin:6px 0 0;color:var(--ritel-fg);font-size:12px}.workspace-cell-label{display:none}
-.key-main-row.is-expanded td{border-bottom-color:transparent}.key-detail-row td{height:auto;padding:20px 16px 24px 60px;background:var(--ritel-surface-inset)}
-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:20px 24px;margin:0}dt{margin-bottom:6px;color:var(--ritel-muted);font-size:12px}dd{margin:0;overflow-wrap:anywhere}
-.workspace-message-row td{height:160px;text-align:center;color:var(--ritel-muted)}.workspace-empty{padding:48px 20px;text-align:center;color:var(--ritel-muted)}
-.workspace-tools{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-bottom:8px}.workspace-tools>.workspace-id-button{display:none}.workspace-tools>.workspace-sort-control{width:12rem;max-width:100%}
-@media(max-width:767px){
-  .workspace-tools{justify-content:space-between;flex-wrap:wrap;margin:0 0 12px}.workspace-tools>.workspace-id-button{display:inline-flex}
-  .workspace-table-scroll{overflow:visible}table{min-width:0}table,tbody{display:block}colgroup,thead{display:none}
-  .key-main-row{display:grid;grid-template-columns:minmax(52px,max-content) minmax(0,1fr) 40px;gap:4px 8px;padding:18px 0;border-bottom:1px solid var(--ritel-border)}
-  td,td:first-child,td:last-child{display:block;min-width:0;width:auto;height:auto;min-height:0;padding:0;border:0}
-  .cell-id{grid-column:1;grid-row:1}.cell-name{grid-column:2;grid-row:1}.cell-key{grid-column:2;grid-row:2}.cell-group{grid-column:2;grid-row:3}.cell-usage{grid-column:2;grid-row:4}.cell-current_concurrency{grid-column:2;grid-row:5}.cell-status{grid-column:2;grid-row:6}.cell-actions{grid-column:2;grid-row:7}.workspace-expand-cell{grid-column:3;grid-row:1}
-  .workspace-cell-label{display:block;margin:8px 0 3px;color:var(--ritel-muted);font-size:12px}.workspace-name-input{font-size:16px}.workspace-name-controls{flex-wrap:wrap}.workspace-name-input{flex:1 0 100%}.workspace-name-button{width:100%;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
-  .key-detail-row{display:block}.key-detail-row td{display:block;padding:20px 12px 24px 60px;border-bottom:1px solid var(--ritel-border)}dl{grid-template-columns:minmax(0,1fr);gap:18px}.key-main-row.is-expanded{border-bottom:0}
-  .workspace-message-row{display:block}.workspace-message-row td{display:block;padding:36px 20px}
+.key-workspace-table { min-width: 0; font-size: .9375rem; line-height: 1.5; font-variant-numeric: lining-nums tabular-nums; }
+.workspace-table-scroll { position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+table { width: 100%; min-width: 1080px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+/* 行距画在透明上边框里，虚拟列表量到的高度才准。 */
+th, td { padding: 10px 8px; text-align: left; vertical-align: middle; }
+th { height: 48px; color: var(--ritel-muted); font-size: .875rem; font-weight: 500; }
+td { height: 72px; border-top: 4px solid transparent; background: var(--ritel-surface-2) padding-box; overflow-wrap: anywhere; transition: background-color var(--ritel-duration-fx); }
+tr[aria-hidden] td { background: none; }
+th:first-child, td:first-child { padding-left: 14px; }
+th:last-child, td:last-child { padding-right: 10px; }
+.key-main-row > :first-child { border-radius: 22px 0 0 22px; }
+.key-main-row > :last-child { border-radius: 0 22px 22px 0; }
+.key-main-row { cursor: pointer; }
+@media (hover: hover) { .key-main-row:hover td { background-color: var(--ritel-surface-3); } }
+.key-main-row.is-selected td { background-color: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.key-main-row.is-expanded > :first-child { border-bottom-left-radius: 8px; }
+.key-main-row.is-expanded > :last-child { border-bottom-right-radius: 8px; }
+.key-detail-row td { height: auto; padding: 20px 24px 24px 124px; border-radius: 12px 12px 26px 26px; }
+
+button:disabled { cursor: not-allowed; opacity: .5; }
+.workspace-id-button { display: inline-flex; min-width: 48px; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 0 8px; border-radius: 22px; color: var(--ritel-muted); white-space: nowrap; }
+.workspace-id-button:hover:not(:disabled) { background: var(--ritel-surface-4); }
+.workspace-id-button:is([aria-checked='true'], [aria-checked='mixed']) { background: var(--ritel-primary); color: var(--ritel-on-primary); font-weight: 600; }
+.workspace-sort-button { display: inline-flex; min-height: 36px; align-items: center; gap: 4px; }
+.workspace-name-display { display: flex; min-width: 0; align-items: center; gap: 6px; }
+.workspace-name-button { display: block; min-width: 0; max-width: 100%; min-height: 44px; overflow: hidden; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-name-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
+.workspace-name-editor { min-width: 0; }
+.workspace-name-controls { display: flex; align-items: center; gap: 4px; }
+.workspace-name-input { width: 100%; min-width: 0; min-height: 44px; padding: 6px 12px; border-radius: 14px; background: var(--ritel-surface-4); color: var(--ritel-fg); }
+.workspace-icon-button { display: inline-flex; flex: none; width: 36px; min-height: 44px; align-items: center; justify-content: center; color: var(--ritel-muted); }
+.workspace-icon-button:hover:not(:disabled) { color: var(--ritel-fg); }
+.workspace-name-error { margin-top: 6px; color: var(--ritel-danger); font-size: .875rem; }
+.workspace-cell-label { display: none; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 20px 24px; }
+dt { margin-bottom: 4px; color: var(--ritel-muted); font-size: .875rem; }
+dd { overflow-wrap: anywhere; }
+.workspace-message-row td { height: 160px; border-radius: 26px; text-align: center; color: var(--ritel-muted); }
+.workspace-empty { padding: 24px 0; text-align: center; }
+.workspace-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 8px; }
+.workspace-tools.is-inline { margin: 0; }
+.workspace-tools > .workspace-id-button { display: none; }
+.workspace-tools > .workspace-sort-control { width: 12rem; max-width: 100%; }
+
+@media (max-width: 767px) {
+  .workspace-tools { flex-wrap: wrap; justify-content: space-between; }
+  .workspace-tools > .workspace-id-button { display: inline-flex; }
+  .workspace-table-scroll { overflow: visible; }
+  table { min-width: 0; }
+  table, tbody { display: block; }
+  colgroup, thead { display: none; }
+  .key-main-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) 40px; padding: 10px 16px 14px; border-top: 6px solid transparent; border-radius: 28px; background: var(--ritel-surface-2) padding-box; }
+  .key-main-row.is-selected { background-color: var(--ritel-primary-container); }
+  .key-main-row.is-expanded { border-radius: 28px 28px 10px 10px; }
+  .key-main-row td { display: flex; width: auto; height: auto; min-width: 0; min-height: 44px; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 16px; padding: 2px 4px; border: 0; background: none; }
+  .key-main-row .cell-id { grid-area: 1 / 1; }
+  .key-main-row .cell-name { grid-area: 1 / 2; padding-left: 8px; }
+  .key-main-row .workspace-expand-cell { grid-area: 1 / 3; justify-content: flex-end; }
+  .key-main-row .cell-actions > .workspace-cell-label { display: none; }
+  .key-main-row .cell-actions { justify-content: flex-end; }
+  .workspace-cell-label { display: block; flex: none; color: var(--ritel-muted); }
+  .workspace-name-input { flex: 1 0 100%; font-size: 16px; }
+  .workspace-name-controls { flex-wrap: wrap; }
+  .workspace-name-button { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .key-detail-row { display: block; }
+  .key-detail-row td { display: block; padding: 18px 20px 22px; }
+  dl { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .workspace-message-row, .workspace-message-row td { display: block; height: auto; }
+  .workspace-message-row td { padding: 40px 20px; }
 }
-.workspace-tools.is-inline { margin: 0; padding: 0; }
 </style>

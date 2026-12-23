@@ -1,17 +1,13 @@
 <template>
-  <span
-    class="inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset"
-    :class="SUPPORT_TICKET_STATUS_CLASSES[status]"
-    data-testid="ticket-status"
-    :data-status="status"
-  >{{ statusText }}</span>
+  <StatusBadge class="shrink-0" :tone="SUPPORT_TICKET_TONES[status]" data-testid="ticket-status" :status="status" :label="statusText" />
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SupportTicketStatus } from '@/api/supportTickets'
-import { SUPPORT_TICKET_STATUS_CLASSES } from './supportTickets'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { SUPPORT_TICKET_TONES } from './supportTickets'
 
 const props = defineProps<{ status: SupportTicketStatus }>()
 const { t, te } = useI18n()

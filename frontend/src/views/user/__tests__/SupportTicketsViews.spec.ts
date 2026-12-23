@@ -26,7 +26,7 @@ vi.mock('@/api/supportTickets', async (importOriginal) => ({
 }))
 
 const stubs = {
-  AppLayout: { template: '<div><slot /></div>' },
+  AppLayout: { props: ['title'], template: '<div><h1 data-testid="ticket-title">{{ title }}</h1><slot name="actions" /><slot /></div>' },
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
   CreateTicketDialog: { props: ['show', 'summary', 'initialDraft'], emits: ['close', 'created'], template: '<div v-if="show" data-testid="create-dialog" />' },
   ConfirmDialog: {

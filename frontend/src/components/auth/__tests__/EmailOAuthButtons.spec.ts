@@ -13,7 +13,7 @@ vi.mock('vue-router', () => ({
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (key: string, params?: Record<string, string>) => {
-      if (key === 'auth.emailOAuth.signIn') {
+      if (key === 'auth.oidc.signIn') {
         return `使用 ${params?.providerName ?? ''} 登录`
       }
       return key
@@ -103,7 +103,7 @@ describe('EmailOAuthButtons', () => {
     })
   })
 
-  it('uses a full-width descriptive button when only GitHub is enabled', () => {
+  it('uses a descriptive button when only GitHub is enabled', () => {
     const wrapper = mount(EmailOAuthButtons, {
       props: {
         githubEnabled: true,
@@ -117,11 +117,10 @@ describe('EmailOAuthButtons', () => {
       },
     })
 
-    expect(wrapper.find('.grid').classes()).not.toContain('sm:grid-cols-2')
     expect(wrapper.get('button').text()).toContain('使用 GitHub 登录')
   })
 
-  it('uses compact labels and two columns when GitHub and Google are both enabled', () => {
+  it('uses compact labels when GitHub and Google are both enabled', () => {
     const wrapper = mount(EmailOAuthButtons, {
       props: {
         githubEnabled: true,
@@ -135,7 +134,6 @@ describe('EmailOAuthButtons', () => {
       },
     })
 
-    expect(wrapper.find('.grid').classes()).toContain('sm:grid-cols-2')
     const buttons = wrapper.findAll('button')
     expect(buttons).toHaveLength(2)
     expect(buttons[0].text()).toContain('GitHub')

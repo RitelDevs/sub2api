@@ -1,18 +1,17 @@
 <template>
-  <section v-if="ownerMatches" class="space-y-3 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-800 dark:bg-primary-900/20" data-testid="usage-troubleshooting">
-    <h3 class="font-semibold text-gray-900 dark:text-white">{{ t('usage.troubleshooting.nextSteps') }}</h3>
-    <p class="text-gray-700 dark:text-gray-200">{{ t(usageErrorGuidance(detail)) }}</p>
-    <p class="text-xs text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.errorBilling') }}</p>
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="font-medium">{{ t('usage.troubleshooting.gatewayRequestId') }}</span>
+  <section v-if="ownerMatches" class="card card-tone-orange grid gap-4 p-6" data-testid="usage-troubleshooting">
+    <h3 class="text-xl">{{ t('usage.troubleshooting.nextSteps') }}</h3>
+    <p>{{ t(usageErrorGuidance(detail)) }}</p>
+    <p>{{ t('usage.troubleshooting.errorBilling') }}</p>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span class="font-semibold">{{ t('usage.troubleshooting.gatewayRequestId') }}</span>
       <code class="min-w-0 break-all" data-testid="error-request-id">{{ detail.request_id || t('usage.troubleshooting.noRequestId') }}</code>
-      <button v-if="detail.request_id" type="button" class="btn btn-secondary" data-testid="copy-error-request-id" @click="copyToClipboard(detail.request_id)">{{ t('keys.copyToClipboard') }}</button>
+      <button v-if="detail.request_id" type="button" class="btn btn-sm btn-ghost" data-testid="copy-error-request-id" @click="copyToClipboard(detail.request_id)">{{ t('keys.copyToClipboard') }}</button>
     </div>
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="btn btn-secondary" data-testid="copy-error-summary" @click="copyToClipboard(usageSupportSummary(detail))">{{ t('usage.troubleshooting.copySummary') }}</button>
       <button v-if="supportEnabled" type="button" class="btn btn-primary" :disabled="opening" data-testid="error-create-ticket" @click="openTicket">{{ t('usage.troubleshooting.createTicket') }}</button>
+      <button type="button" class="btn btn-secondary" :title="t('usage.troubleshooting.summaryHint')" data-testid="copy-error-summary" @click="copyToClipboard(usageSupportSummary(detail))">{{ t('usage.troubleshooting.copySummary') }}</button>
     </div>
-    <p class="text-xs text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.summaryHint') }}</p>
     <CreateTicketDialog v-if="supportEnabled" :show="showTicket" :summary="ticketSummary" :initial-draft="draft" @close="showTicket = false" @created="showTicket = false" />
   </section>
 </template>

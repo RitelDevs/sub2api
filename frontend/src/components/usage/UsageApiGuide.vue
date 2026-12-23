@@ -1,52 +1,54 @@
 <template>
-  <article class="card min-w-0 space-y-6 p-4 text-sm text-gray-700 dark:text-gray-300 sm:p-6">
-    <div class="space-y-2">
+  <article class="usage-api">
+    <div class="card card-tone-blue usage-api-lead">
       <p>{{ t('usageApi.intro') }}</p>
-      <code class="block break-all rounded-lg bg-gray-100 p-3 text-gray-900 dark:bg-dark-800 dark:text-gray-100">GET {{ endpoint }}</code>
-      <p>{{ t('usageApi.auth') }}</p>
+      <code>GET {{ endpoint }}</code>
+      <p class="text-sm">{{ t('usageApi.auth') }}</p>
     </div>
 
-    <section>
-      <h2 class="mb-2 font-semibold">{{ t('usageApi.parameters') }}</h2>
-      <table class="w-full table-fixed text-left">
-        <thead class="text-gray-500 dark:text-gray-400">
-          <tr><th scope="col" class="w-28 py-2">{{ t('usageApi.name') }}</th><th scope="col">{{ t('usageApi.description') }}</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="name in parameters" :key="name" class="border-t border-gray-200 dark:border-dark-700">
-            <th scope="row" class="py-2 align-top font-mono font-normal">{{ name }}</th>
-            <td class="break-words py-2">{{ t('usageApi.params.' + name) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section v-for="example in examples" :key="example.id" class="min-w-0 space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="font-semibold">{{ t('usageApi.examples.' + example.id) }}</h2>
-        <button type="button" class="btn btn-secondary btn-sm" @click="copyToClipboard(example.code)">{{ t('common.copy') }}</button>
+    <div class="usage-api-body">
+      <div class="usage-api-notes">
+        <section>
+          <AppHeading as="h2" variant="subsection">{{ t('usageApi.parameters') }}</AppHeading>
+          <table>
+            <thead class="sr-only"><tr><th scope="col">{{ t('usageApi.name') }}</th><th scope="col">{{ t('usageApi.description') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="name in parameters" :key="name">
+                <th scope="row">{{ name }}</th>
+                <td>{{ t('usageApi.params.' + name) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <AppHeading as="h2" variant="subsection">{{ t('usageApi.matchTitle') }}</AppHeading>
+          <p>{{ t('usageApi.match') }}</p>
+          <p>{{ t('usageApi.exceptions') }}</p>
+        </section>
+        <section>
+          <AppHeading as="h2" variant="subsection">{{ t('usageApi.reconcileTitle') }}</AppHeading>
+          <ul><li v-for="note in notes" :key="note">{{ t('usageApi.' + note) }}</li></ul>
+        </section>
       </div>
-      <p v-if="example.id === 'csv'">{{ t('usageApi.csvHelp') }}</p>
-      <p v-if="example.id === 'python'">{{ t('usageApi.pythonHelp') }}</p>
-      <pre class="max-w-full overflow-x-auto rounded-lg bg-gray-100 p-3 text-xs leading-relaxed text-gray-900 dark:bg-dark-800 dark:text-gray-100"><code>{{ example.code }}</code></pre>
-    </section>
 
-    <section class="space-y-2">
-      <h2 class="font-semibold">{{ t('usageApi.matchTitle') }}</h2>
-      <p>{{ t('usageApi.match') }}</p>
-      <p>{{ t('usageApi.exceptions') }}</p>
-    </section>
-    <section class="space-y-2">
-      <h2 class="font-semibold">{{ t('usageApi.reconcileTitle') }}</h2>
-      <ul class="list-disc space-y-1 pl-5">
-        <li v-for="note in notes" :key="note">{{ t('usageApi.' + note) }}</li>
-      </ul>
-    </section>
+      <div class="usage-api-examples">
+        <section v-for="example in examples" :key="example.id" class="card">
+          <header>
+            <AppHeading as="h2" variant="subsection">{{ t('usageApi.examples.' + example.id) }}</AppHeading>
+            <button type="button" class="btn btn-secondary btn-sm" :aria-label="`${t('common.copy')} · ${t('usageApi.examples.' + example.id)}`" @click="copyToClipboard(example.code)">{{ t('common.copy') }}</button>
+          </header>
+          <p v-if="example.id === 'csv'">{{ t('usageApi.csvHelp') }}</p>
+          <p v-if="example.id === 'python'">{{ t('usageApi.pythonHelp') }}</p>
+          <pre tabindex="0"><code>{{ example.code }}</code></pre>
+        </section>
+      </div>
+    </div>
   </article>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
@@ -89,3 +91,29 @@ const examples = computed(() => {
   ]
 })
 </script>
+
+<style scoped>
+.usage-api, .usage-api-lead, .usage-api-notes, .usage-api-examples, .usage-api section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-content: start; }
+.usage-api { gap: 32px; }
+.usage-api-lead { overflow-wrap: anywhere; gap: 12px; padding: 28px; }
+.usage-api-lead code { font-size: 1.25rem; overflow-wrap: anywhere; }
+.usage-api-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; }
+.usage-api-notes { gap: 36px; padding: 8px 8px 0 20px; }
+.usage-api-examples { gap: 14px; }
+.usage-api section { gap: 12px; overflow-wrap: anywhere; }
+.usage-api header button { flex: none; min-height: 44px; }
+.usage-api section.card { padding: 20px 24px 24px; }
+.usage-api h2 { font-size: 1.25rem; }
+.usage-api header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.usage-api tr { display: grid; gap: 2px; padding-block: 8px; }
+.usage-api tbody th { font-family: var(--ritel-mono); font-weight: 600; text-align: left; }
+.usage-api td { color: var(--ritel-muted); }
+.usage-api ul { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 8px; padding-left: 1.2em; list-style: disc; }
+.usage-api pre { max-height: 420px; padding: 16px 18px; overflow: auto; border-radius: var(--ritel-radius-field, 18px); background: var(--ritel-surface-3); font-size: .875rem; line-height: 1.6; }
+@media (max-width: 1100px) { .usage-api-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) {
+  .usage-api-lead, .usage-api section.card { padding: 18px; }
+  .usage-api-lead code { font-size: .875rem; }
+  .usage-api-notes { padding: 0 8px; }
+}
+</style>

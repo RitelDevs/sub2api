@@ -36,7 +36,7 @@
         <p>{{ t(`${prefix}.baseRate`) }}: {{ selected.base_rate || '—' }} {{ selected.fiat }}/{{ selected.crypto }}</p>
         <p>{{ t(`${prefix}.effectiveRate`) }}: {{ selected.effective_rate || '—' }} {{ selected.fiat }}/{{ selected.crypto }}</p>
         <p v-if="selected.source !== 'manual'">{{ t(`${prefix}.rateAdjustment`) }}: {{ selected.adjustment }}</p>
-        <p v-if="selected.quoted_at" class="text-xs text-gray-500">{{ t(`${prefix}.quoteTime`) }}: {{ new Date(selected.quoted_at).toLocaleString() }}</p>
+        <p v-if="selected.quoted_at" class="text-xs text-gray-500">{{ t(`${prefix}.quoteTime`) }}: {{ formatTimestamp(selected.quoted_at) }}</p>
         <p v-if="selected.error" role="alert" class="text-red-600">{{ selected.error }}</p>
       </div>
       <p v-else class="text-sm text-gray-500">{{ t(`${prefix}.noRateQuote`) }}</p>
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { computed, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'

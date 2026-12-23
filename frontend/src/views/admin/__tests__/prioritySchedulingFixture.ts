@@ -12,7 +12,7 @@ import { emptyPerformanceConfig, type AccountPerformance } from '@/types/account
 export const fixture = { auth: null as any, route: { query: {} as Record<string, string> } }
 vi.mock('vue-router', async importOriginal => ({ ...await importOriginal<typeof import('vue-router')>(), useRoute: () => fixture.route }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => fixture.auth }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { props: ['title'], template: '<main><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></main>' } }))
 vi.mock('@/components/admin/operations/SmartOpsNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => [key, ...Object.values(params ?? {})].join(' ') }) }))
 vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn(), put: vi.fn(), post: vi.fn() } }))
@@ -34,7 +34,8 @@ export function render() { wrapper = mount(PrioritySchedulingView, { attachTo: d
 export function unmount() { wrapper?.unmount(); wrapper = undefined }
 export const reads = () => vi.mocked(apiClient.get).mock.calls.filter(([url]) => url === '/admin/priority-scheduling/analysis')
 export async function choose(id: string, label: string) {
-  await wrapper!.get(`[data-testid="${id}"]`).trigger('click')
+  const field = wrapper!.get(`[data-testid="${id}"]`)
+  await (field.element.matches('button') ? field : field.get('button')).trigger('click')
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent?.trim() === label)
   expect(option).toBeTruthy(); option!.click(); await flushPromises()
 }

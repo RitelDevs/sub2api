@@ -21,7 +21,7 @@ describe('UsageProgressBar', () => {
     [100, '100%'],
   ])('preserves quota utilization %s with precisePercent', (utilization, expected) => {
     const wrapper = mount(UsageProgressBar, {
-      props: { label: 'Claude', utilization, color: 'amber', precisePercent: true }
+      props: { label: 'Claude', utilization, precisePercent: true }
     })
     expect(wrapper.text()).toContain(expected)
     wrapper.unmount()
@@ -29,7 +29,7 @@ describe('UsageProgressBar', () => {
 
   it('keeps default percentage rounding for other usage bars', () => {
     const wrapper = mount(UsageProgressBar, {
-      props: { label: '5h', utilization: 0.021136, color: 'amber' }
+      props: { label: '5h', utilization: 0.021136 }
     })
     expect(wrapper.text()).toContain('0%')
     wrapper.unmount()
@@ -46,7 +46,7 @@ describe('UsageProgressBar', () => {
 
   it('shows stored standard cost independently of account, actual, API-equivalent cost and quota percent', async () => {
     const wrapper = mount(UsageProgressBar, { props: {
-      label: '5h', utilization: 95, color: 'indigo', showStandardCost: true, showWindowDetails: false,
+      label: '5h', utilization: 95, showStandardCost: true, showWindowDetails: false,
       resetsAt: '2026-03-17T01:00:00Z', windowStartsAt: '2026-03-16T20:00:00Z', windowStatsUntil: '2026-03-16T23:59:00Z',
       windowStats: { requests: 2, tokens: 300, standard_cost: 12.34, cost: 98.72, user_cost: 1.23, api_equivalent_cost: 999, api_equivalent_unpriced_requests: 1 }
     } })
@@ -63,7 +63,7 @@ describe('UsageProgressBar', () => {
 
   it('keeps compact standard billing short while retaining the full accessible meaning', () => {
     const wrapper = mount(UsageProgressBar, { props: {
-      label: '5h', utilization: 12, color: 'indigo', showStandardCost: true, compactStandardCost: true,
+      label: '5h', utilization: 12, showStandardCost: true, compactStandardCost: true,
       resetsAt: '2026-03-17T01:00:00Z', windowStartsAt: '2026-03-16T20:00:00Z', windowStatsUntil: '2026-03-16T23:59:00Z',
       windowStats: { requests: 1, tokens: 10, standard_cost: 3.21, cost: 0.5 }
     } })
@@ -77,7 +77,7 @@ describe('UsageProgressBar', () => {
 
   it('shows an honest zero for an observed empty cycle, and unknown without its cycle metadata', async () => {
     const wrapper = mount(UsageProgressBar, { props: {
-      label: '7d', utilization: 80, color: 'emerald', showStandardCost: true,
+      label: '7d', utilization: 80, showStandardCost: true,
       resetsAt: '2026-03-18T00:00:00Z', windowStartsAt: '2026-03-11T00:00:00Z', windowStatsUntil: '2026-03-16T23:59:00Z',
       windowStats: { requests: 0, tokens: 0, standard_cost: 0, cost: 200, user_cost: 0, api_equivalent_cost: null }
     } })
@@ -94,8 +94,7 @@ describe('UsageProgressBar', () => {
         label: '5h',
         utilization: 0,
         resetsAt: '2026-03-17T02:30:00Z',
-        showNowWhenIdle: true,
-        color: 'indigo'
+        showNowWhenIdle: true
       }
     })
 
@@ -109,8 +108,7 @@ describe('UsageProgressBar', () => {
         label: '7d',
         utilization: 12,
         resetsAt: '2026-03-17T02:30:00Z',
-        showNowWhenIdle: true,
-        color: 'emerald'
+        showNowWhenIdle: true
       }
     })
 
@@ -125,8 +123,7 @@ describe('UsageProgressBar', () => {
         label: '1d',
         utilization: 0,
         resetsAt: '2026-03-17T02:30:00Z',
-        showNowWhenIdle: false,
-        color: 'indigo'
+        showNowWhenIdle: false
       }
     })
 
@@ -139,8 +136,7 @@ describe('UsageProgressBar', () => {
       props: {
         label: '5h',
         utilization: 12,
-        resetsAt: '2026-03-17T02:30:00Z',
-        color: 'indigo'
+        resetsAt: '2026-03-17T02:30:00Z'
       }
     })
 
@@ -160,8 +156,7 @@ describe('UsageProgressBar', () => {
         label: '5h',
         utilization: 53,
         // 早于 fake system time 2026-03-17T00:00:00Z
-        resetsAt: '2026-03-16T22:00:00Z',
-        color: 'indigo'
+        resetsAt: '2026-03-16T22:00:00Z'
       }
     })
 
@@ -174,8 +169,7 @@ describe('UsageProgressBar', () => {
       props: {
         label: '5h',
         utilization: 0,
-        resetsAt: '2026-03-16T22:00:00Z',
-        color: 'indigo'
+        resetsAt: '2026-03-16T22:00:00Z'
       }
     })
 
@@ -188,14 +182,13 @@ describe('UsageProgressBar', () => {
       props: {
         label: 'Req',
         utilization: 100,
-        remainingCapacity: true,
-        color: 'indigo'
+        remainingCapacity: true
       }
     })
 
     expect(wrapper.text()).toContain('100%')
     expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 100%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-green-500')
+    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-leaf-deep)]')
   })
 
   it('剩余容量模式在低量和耗尽时缩短并变红', async () => {
@@ -203,61 +196,59 @@ describe('UsageProgressBar', () => {
       props: {
         label: 'Req',
         utilization: 15,
-        remainingCapacity: true,
-        color: 'indigo'
+        remainingCapacity: true
       }
     })
 
     expect(wrapper.text()).toContain('15%')
     expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 15%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-red-500')
+    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
 
     await wrapper.setProps({ utilization: 0 })
 
     expect(wrapper.text()).toContain('0%')
     expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 0%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-red-500')
+    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
   })
 
   it('默认利用率模式仍把超限显示为满格红色', () => {
     const wrapper = mount(UsageProgressBar, {
       props: {
         label: '5h',
-        utilization: 120,
-        color: 'indigo'
+        utilization: 120
       }
     })
 
     expect(wrapper.text()).toContain('120%')
     expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 100%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-red-500')
+    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
   })
 
   it('默认利用率模式按 75/90 阈值提前预警分级', () => {
     const mountAt = (utilization: number) =>
       mount(UsageProgressBar, {
-        props: { label: '5h', utilization, color: 'indigo' }
+        props: { label: '5h', utilization }
       })
 
     // 条形配色：74 绿 / 75 与 89 黄 / 90 红
-    expect(mountAt(74).get('.h-1\\.5 > div').classes()).toContain('bg-green-500')
-    expect(mountAt(75).get('.h-1\\.5 > div').classes()).toContain('bg-amber-500')
-    expect(mountAt(89).get('.h-1\\.5 > div').classes()).toContain('bg-amber-500')
-    expect(mountAt(90).get('.h-1\\.5 > div').classes()).toContain('bg-red-500')
+    expect(mountAt(74).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-leaf-deep)]')
+    expect(mountAt(75).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-gold-deep)]')
+    expect(mountAt(89).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-gold-deep)]')
+    expect(mountAt(90).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
 
     // 百分比文本同步分级
-    expect(mountAt(74).get('.h-1\\.5 + span').classes()).toContain('text-gray-600')
-    expect(mountAt(75).get('.h-1\\.5 + span').classes()).toContain('text-amber-600')
-    expect(mountAt(89).get('.h-1\\.5 + span').classes()).toContain('text-amber-600')
-    expect(mountAt(90).get('.h-1\\.5 + span').classes()).toContain('text-red-600')
+    expect(mountAt(74).get('.h-1\\.5 + span').classes()).toContain('text-ink-muted')
+    expect(mountAt(75).get('.h-1\\.5 + span').classes()).toContain('text-[var(--ritel-gold-deep)]')
+    expect(mountAt(89).get('.h-1\\.5 + span').classes()).toContain('text-[var(--ritel-gold-deep)]')
+    expect(mountAt(90).get('.h-1\\.5 + span').classes()).toContain('text-[var(--ritel-danger)]')
   })
 
   it('labelWidth 默认 fixed：标签保持最小宽度且不换行，百分比列不变', () => {
     const wrapper = mount(UsageProgressBar, {
-      props: { label: '5h', utilization: 30, color: 'indigo' }
+      props: { label: '5h', utilization: 30 }
     })
 
-    const label = wrapper.get('.gap-1 > span')
+    const label = wrapper.get('.gap-1\\.5 > span')
     expect(label.classes()).toContain('min-w-[32px]')
     expect(label.classes()).toContain('whitespace-nowrap')
     expect(label.classes()).toContain('text-center')
@@ -273,12 +264,11 @@ describe('UsageProgressBar', () => {
       props: {
         label: 'Pro/7 天',
         utilization: 30,
-        color: 'purple',
         labelWidth: 'auto'
       }
     })
 
-    const label = wrapper.get('.gap-1 > span')
+    const label = wrapper.get('.gap-1\\.5 > span')
     expect(label.text()).toBe('Pro/7 天')
     expect(label.classes()).toContain('max-w-[72px]')
     expect(label.classes()).toContain('truncate')
@@ -297,7 +287,7 @@ describe('UsageProgressBar API equivalent badge', () => {
   it('uses official equivalent instead of account cost while keeping user billing', () => {
     const wrapper = mount(UsageProgressBar, {
       props: {
-        label: '7d', utilization: 12, color: 'emerald',
+        label: '7d', utilization: 12,
         windowStats: { requests: 1700, tokens: 558800000, cost: 836, api_equivalent_cost: 1421.375, user_cost: 1394.83 }
       }
     })
@@ -310,7 +300,7 @@ describe('UsageProgressBar API equivalent badge', () => {
   it('preserves unknown and partial equivalents instead of falling back to legacy account cost', async () => {
     const stats = { requests: 1700, tokens: 558800000, cost: 836, user_cost: 1394.83 }
     const wrapper = mount(UsageProgressBar, {
-      props: { label: '5h', utilization: 12, color: 'indigo', windowStats: stats }
+      props: { label: '5h', utilization: 12, windowStats: stats }
     })
     expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A —')
     expect(wrapper.text().replace(/,/g, '')).toContain('U $1394.83')

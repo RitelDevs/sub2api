@@ -150,9 +150,23 @@ export function summarizePricing(
   return prices.some(price => price.lines.length) ? prices : []
 }
 
-export interface CatalogFilters {
-  platform: string
-  billing: string
-  group: string
-  rate: string
+/** 工具栏里的一个筛选维度。count 是命中的模型数，disabled 表示和其他条件凑不出结果。 */
+export interface PlazaFilterSection {
+  id: string
+  label: string
+  options: { id: string; label: string; count?: number; disabled?: boolean }[]
+}
+
+// The same model can have several offers with the same billing mode or rate.
+// Counts describe distinct models, not the number of quotes.
+export function catalogOptions(entries: CatalogEntry[], get: (offer: PlazaOffer) => [string, string]) {
+  const options = new Map<string, { id: string; label: string; count: number }>()
+  for (const entry of entries) {
+    for (const [id, label] of new Map(entry.offers.map(get))) {
+      const option = options.get(id) ?? { id, label, count: 0 }
+      option.count++
+      options.set(id, option)
+    }
+  }
+  return [...options.values()].sort((a, b) => b.count - a.count)
 }

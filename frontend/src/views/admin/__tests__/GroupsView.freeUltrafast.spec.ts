@@ -73,7 +73,7 @@ function mountView() {
     global: {
       plugins: [createPinia()],
       stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
+        AppLayout: defineComponent({ template: '<main><slot name="actions" /><slot /></main>' }),
         DataTable: DataTableStub,
         BaseDialog: defineComponent({ props: { show: Boolean }, template: '<div v-if="show"><slot /><slot name="footer" /></div>' }),
         Pagination: true, ConfirmDialog: true, EmptyState: true, Select: true, PlatformIcon: true, Icon: true,

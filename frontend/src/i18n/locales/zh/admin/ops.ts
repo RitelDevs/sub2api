@@ -58,7 +58,7 @@ export default {
         legacy_subwindow_approx: "P95/P99 为子窗口分位数的最大值；P50/P90 为加权近似，均不是整个时间窗口的整体分位数。",
         partial_raw: "仅统计仍保留的原始样本，不代表所选完整时间窗口。",
         unavailable: "分位数统计不可用，不能据此推断整体分位数。",
-        usageSemantics: "旧“success/成功”统计的是 usage 用量记录，并非严格终态成功。恢复重试与最终错误可能重叠，不能相加。",
+        usageSemantics: "请求数来自用量记录，重试后恢复的请求也计算在内，所以不能和错误数相加。",
       },
 
       balanceError: {
@@ -251,10 +251,12 @@ export default {
         }
       },
       customTimeRange: {
+        invalid: '结束时间必须晚于开始时间。',
         startTime: '开始时间',
         endTime: '结束时间'
       },
       fullscreen: {
+        exit: '退出全屏',
         enter: '进入全屏'
       },
       diagnosis: {

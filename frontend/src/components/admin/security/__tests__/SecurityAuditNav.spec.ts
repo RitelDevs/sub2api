@@ -1,11 +1,13 @@
 import { createPinia } from 'pinia'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SecurityAuditNav from '../SecurityAuditNav.vue'
 import IPAuditView from '@/features/ip-audit/IPAuditView.vue'
 
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: { risk_control_enabled: true } }) }))
+const settings = reactive<{ risk_control_enabled?: boolean }>({})
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: settings }) }))
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
   useI18n: () => ({ t: (key: string) => key }),
@@ -19,6 +21,30 @@ function routerFixture() {
 }
 
 describe('security audit navigation', () => {
+  beforeEach(() => { settings.risk_control_enabled = true })
+
+  it('keeps IP audit available while the risk flag loads and follows later changes in order', async () => {
+    delete settings.risk_control_enabled
+    const router = routerFixture()
+    await router.push('/admin/ip-audit')
+    const wrapper = mount(SecurityAuditNav, { props: { active: '/admin/ip-audit' }, global: { plugins: [router] } })
+    const links = () => wrapper.findAll('a').map(link => [link.attributes('href'), link.text()])
+    expect(wrapper.get('nav').attributes('aria-label')).toBe('nav.securityAudit')
+    expect(links()).toEqual([['/admin/ip-audit', 'ipAudit.title']])
+    settings.risk_control_enabled = true
+    await nextTick()
+    expect(links()).toEqual([
+      ['/admin/risk-control', 'nav.contentModeration'],
+      ['/admin/prompt-audit', 'nav.promptAudit'],
+      ['/admin/safety-prompt-audit', 'admin.safetyPromptAudit.nav'],
+      ['/admin/ip-audit', 'ipAudit.title'],
+    ])
+    settings.risk_control_enabled = false
+    await nextTick()
+    expect(links()).toEqual([['/admin/ip-audit', 'ipAudit.title']])
+    wrapper.unmount()
+  })
+
   it('keeps exactly the current page highlighted across all four routes including query/hash deep links', async () => {
     const router = routerFixture()
     await router.push(paths[0]); await router.isReady()
@@ -33,12 +59,12 @@ describe('security audit navigation', () => {
     wrapper.unmount()
   })
 
-  it('passes the IP route from the real IP page to the shared navigation', async () => {
+  it('leaves section navigation to AppLayout and highlights only the active IP subtab', async () => {
     const router = routerFixture()
     await router.push('/admin/ip-audit?tab=config'); await router.isReady()
     const wrapper = mount(IPAuditView, { global: { plugins: [createPinia(), router], stubs: { AppLayout: { template: '<div><slot /></div>' }, IPRiskSettings: true, IPAuditPanel: true } } })
-    expect(wrapper.getComponent(SecurityAuditNav).props('active')).toBe('/admin/ip-audit')
-    expect(wrapper.get('[aria-current="page"]').attributes('href')).toBe('/admin/ip-audit')
+    expect(wrapper.findComponent(SecurityAuditNav).exists()).toBe(false)
+    expect(wrapper.get('[data-testid=ip-tab-config]').attributes('aria-checked')).toBe('true')
     wrapper.unmount()
   })
 })

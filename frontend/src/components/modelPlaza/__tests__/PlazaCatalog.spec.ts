@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
@@ -11,6 +11,7 @@ import zhCore from '@/i18n/locales/zh/core'
 import enCore from '@/i18n/locales/en/core'
 import Pagination from '@/components/common/Pagination.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
+import Select from '@/components/common/Select.vue'
 import PlazaCatalog from '../PlazaCatalog.vue'
 import { buildCatalog, summarizeOffer } from '../plazaCatalog'
 
@@ -51,7 +52,7 @@ function plazaGlobal(locale = 'zh') {
       zh: { ...zhCore, ...zh }, en: { ...enCore, ...en }
     } })],
     stubs: {
-      teleport: true, Icon: true, PlatformIcon: true, PlazaFilterBar: true,
+      teleport: true, RouterLink: true, Icon: true, PlatformIcon: true,
       GroupBadge: { props: ['name'], template: '<span>{{ name }}</span>' }
     }
   }
@@ -64,6 +65,7 @@ function render(groups: ModelPlazaGroup[], locale = 'zh') {
   })
 }
 
+const press = (wrapper: VueWrapper, label: string) => wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
 const compact = (text: string) => text.replace(/\s+/g, '')
 
 describe('Model Plaza group performance', () => {
@@ -91,7 +93,7 @@ describe('Model Plaza group performance', () => {
       global: plazaGlobal()
     })
     await flushPromises()
-    if (layout === 'table') await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    if (layout === 'table') await press(wrapper, '表格视图')
     const link = wrapper.get(layout === 'table' ? 'tbody .group-link' : '[data-model-card] .group-link')
     expect(link.text()).toContain('Group 22')
     expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
@@ -157,7 +159,7 @@ describe('Model Plaza group performance', () => {
       props: { entries: buildCatalog([group(1)]), search: '', performanceEnabled: true },
       global: plazaGlobal()
     })
-    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    await press(wrapper, '表格视图')
     await wrapper.get('tbody button').trigger('click')
     await flushPromises()
     const prices = wrapper.get<HTMLButtonElement>(pricesTab)
@@ -192,7 +194,7 @@ describe('Model Plaza group performance', () => {
   it('keeps prices accessible without performance links when V2 performance is disabled', async () => {
     const wrapper = render([group(1)])
     expect(wrapper.find('.group-link').exists()).toBe(false)
-    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    await press(wrapper, '表格视图')
     expect(wrapper.find('.group-link').exists()).toBe(false)
     await wrapper.get('tbody button').trigger('click')
     expect(wrapper.get('[role=dialog]').text()).toContain('$4.00')
@@ -203,23 +205,12 @@ describe('Model Plaza group performance', () => {
 })
 
 describe('Model Plaza V2', () => {
-  it('gives each filter its own named scrollbar and keeps the other lists in place', async () => {
-    const wrapper = render(Array.from({ length: 10 }, (_, i) => group(i + 1)))
-    const sections = wrapper.findAll('aside details')
-    const lists = sections.map(section => section.get<HTMLElement>('[data-plaza-scroll]'))
-    const tracks = sections.map(section => section.get('[role="scrollbar"]'))
-    expect(tracks.map(track => track.attributes('aria-label'))).toEqual(['平台', '计费方式', '分组', '倍率'])
-    const ids = lists.map(list => list.element.id)
-    expect(new Set(ids).size).toBe(4)
-    expect(tracks.map(track => track.attributes('aria-controls'))).toEqual(ids)
-    for (const list of lists) {
-      Object.defineProperties(list.element, { clientHeight: { value: 120 }, scrollHeight: { value: 360 } })
-      await list.trigger('scroll')
-    }
-    await tracks[2].trigger('keydown', { key: 'PageDown' })
-    await lists[2].trigger('scroll')
-    expect(lists.map(list => list.element.scrollTop)).toEqual([0, 0, 120, 0])
-    expect(tracks.map(track => track.attributes('aria-valuenow'))).toEqual(['0', '0', '50', '0'])
+  it('lists platforms directly and counts distinct models in the other filters', () => {
+    const wrapper = render([group(1, [model(), model('g', 'token', 'gemini')]), group(2)])
+    expect(wrapper.findAll('button[data-filter="platform"]').map(chip => chip.attributes('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    const [groups] = wrapper.findAllComponents(Select)
+    expect(groups.props('ariaLabel')).toBe('分组')
+    expect(groups.props('options').map(option => option.label)).toEqual(['分组', 'Group 1 (2)', 'Group 2 (1)'])
   })
 
   it('keeps exact IDs and platforms separate, including in composite groups', () => {
@@ -267,7 +258,7 @@ describe('Model Plaza V2', () => {
     await cards[0].get('select[data-context-tier]').setValue('1')
     expect(cardPrices()).toEqual(second)
 
-    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    await press(wrapper, '表格视图')
     const headers = wrapper.findAll('thead th').map(cell => cell.text())
     const input = headers.indexOf('输入')
     expect(headers.slice(input, input + 4)).toEqual(labels)
@@ -311,7 +302,7 @@ describe('Model Plaza V2', () => {
       expectCard(index)
     }
 
-    await wrapper.get('button[aria-label="表格视图"]').trigger('click')
+    await press(wrapper, '表格视图')
     const rows = wrapper.findAll('tbody tr.catalog-period')
     expect(rows).toHaveLength(3)
     rows.forEach((row, index) => {
@@ -388,14 +379,14 @@ describe('Model Plaza V2', () => {
 
   it('only compares offers matching all criteria and clears stale details when access changes', async () => {
     const wrapper = render([group(1), group(2, [model('demo', 'video'), model('another')])])
-    const filter = (key: string, label: string) => wrapper.findAll('button[data-filter="' + key + '"]')
-      .find(b => b.text().includes(label))!.trigger('click')
-    await filter('billing', '按秒')
+    const filter = (label: string, value: string) => wrapper.findAllComponents(Select)
+      .find(select => select.props('ariaLabel') === label)!.setValue(value)
+    await filter('计费方式', 'video')
     expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
     expect(wrapper.get('[data-model-card]').text()).toContain('$0.60')
-    await filter('group', 'Group 1')
+    await filter('分组', '1')
     expect(wrapper.text()).toContain('没有匹配的模型')
-    await filter('group', '全部')
+    await filter('分组', '')
     await wrapper.get('[data-model-card] button[aria-label^="查看"]').trigger('click')
     const offers = wrapper.findAll('[role=dialog] [data-plaza-offer]')
     expect(offers).toHaveLength(1)
@@ -459,7 +450,7 @@ describe('Model Plaza V2', () => {
     await wrapper.setProps({ priceDisplay: {
       usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_unit_value: 0.5, customer_currency: 'CNY' }
     } })
-    await wrapper.findAll('button').find(b => b.text() === unit)!.trigger('click')
+    await press(wrapper, unit)
     await wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
     const dialog = wrapper.get('[role=dialog]')
     expect(dialog.text()).not.toContain(zh.modelPlaza.catalog.defaultUnavailable)
@@ -508,8 +499,8 @@ describe('Model Plaza V2', () => {
     const wrapper = render([group(1), group(2)], 'en')
     await wrapper.get('button[aria-label="Copy model ID demo"]').trigger('click')
     expect(copy).toHaveBeenCalledWith('demo')
-    await wrapper.findAll('button').find(b => b.text() === '1K')!.trigger('click')
-    await wrapper.get('button[aria-label="Table view"]').trigger('click')
+    await press(wrapper, '1K')
+    await press(wrapper, 'Table view')
     expect(wrapper.get('tbody').text()).toContain('$0.004')
     await wrapper.get('tbody button').trigger('click')
     expect(wrapper.findAll('[role=dialog] [data-plaza-offer]')).toHaveLength(2)
@@ -524,7 +515,7 @@ describe('Model Plaza V2', () => {
   it('paginates model results and resets the page when searching', async () => {
     const wrapper = render([group(1, Array.from({ length: 25 }, (_, i) => model('m-' + i)))])
     expect(wrapper.findAll('[data-model-card]')).toHaveLength(24)
-    wrapper.get('.scroll-mt-20').element.scrollIntoView = vi.fn()
+    wrapper.get('.catalog').element.scrollIntoView = vi.fn()
     wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     await wrapper.vm.$nextTick()
     expect(wrapper.get('[data-model-card]').text()).toContain('m-24')

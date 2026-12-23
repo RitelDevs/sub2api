@@ -130,7 +130,7 @@ describe('Hong Kong locale selection', () => {
       }
     }
     inspect(zhHK, 'zh-Hant-HK')
-    expect(zhHK.auth.signInToAccount).toBe('登入您的帳戶以繼續')
+    expect(zhHK.auth.verifyYourEmail).toBe('驗證電郵')
     expect(zhHK.auth.dontHaveAccount).toBe('還沒有帳戶？')
     expect(Object.values(zhHK.consoleInline)).toContain('查詢用戶 ID 模板')
   })

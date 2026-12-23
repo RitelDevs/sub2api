@@ -1,6 +1,6 @@
 export default {
   bank: {
-    title: 'Random question bank',
+    title: 'Question bank',
     hint: 'Account and group tests share this bank. Edits apply to new rounds. Already due tests and saved results keep their original questions.',
     count: '{count} questions · 1–100 allowed',
     add: 'Add prompt',
@@ -30,7 +30,7 @@ export default {
   },
   title: 'Pelican Showcase',
   description: 'Ask each group the Pelican question on a schedule. The sub2api scheduler picks the answering account just as for a user request, and successful drawings appear on the user Pelican Showcase page.',
-  viewShowcase: 'Open showcase',
+  viewShowcase: 'Showcase',
   refresh: 'Refresh',
   create: 'New group test',
   loadError: 'Failed to load the Pelican Showcase',

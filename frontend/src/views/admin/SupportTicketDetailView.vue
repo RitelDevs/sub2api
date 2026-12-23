@@ -1,125 +1,56 @@
 <template>
-  <AppLayout>
-    <div class="open-page mx-auto max-w-6xl">
-      <router-link
-        to="/admin/support-tickets"
-        class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
-      >
-        <Icon name="arrowLeft" size="sm" />
-        {{ t('supportTickets.detail.back') }}
-      </router-link>
+  <AppLayout :title="detail?.ticket.title ?? t('supportTickets.detail.number', { id: ticketId })">
+    <template #actions>
+      <router-link to="/admin/support-tickets" class="btn btn-ghost btn-icon" :title="t('supportTickets.detail.back')" :aria-label="t('supportTickets.detail.back')"><Icon name="arrowLeft" size="md" /></router-link>
+    </template>
 
-      <LoadingRegion v-if="loading && !detail" class="bg-gray-200 dark:bg-dark-700 h-64 animate-pulse"></LoadingRegion>
-      <p v-else-if="loadError" class="card p-6 text-sm text-red-600 dark:text-red-400" data-testid="ticket-load-error">{{ loadError }}</p>
-      <div v-else-if="detail" class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <div class="min-w-0 space-y-4">
-          <div class="open-section p-5">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="min-w-0">
-                <AppHeading variant="section" as="h2" class="break-words text-gray-900 dark:text-white" data-testid="ticket-title">{{ detail.ticket.title }}</AppHeading>
-                <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                  <span>{{ t('supportTickets.detail.number', { id: detail.ticket.id }) }}</span>
-                  <span class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ detail.ticket.category || t('supportTickets.noCategory') }}</span>
-                  <span>{{ t('supportTickets.detail.createdAt', { time: formatDateTimeToMinute(detail.ticket.created_at) }) }}</span>
-                </p>
-              </div>
-              <TicketStatusBadge :status="detail.ticket.status" />
-            </div>
-          </div>
-
-          <div class="open-section p-5">
-            <TicketConversation :messages="detail.messages" viewer="admin" />
-          </div>
-
-          <div v-if="closed" class="open-section flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-gray-600 dark:text-gray-300" data-testid="ticket-closed">
+    <LoadingRegion v-if="loading && !detail"><div class="skeleton h-96 !rounded-[36px]"></div></LoadingRegion>
+    <div v-else-if="loadError" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
+      {{ loadError }}<button type="button" class="btn btn-secondary btn-sm" @click="load()">{{ t('common.retry') }}</button>
+    </div>
+    <div v-else-if="detail" class="open-page">
+      <p class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-ink-muted">
+        <TicketStatusBadge :status="detail.ticket.status" />
+        <span>{{ detail.ticket.category || t('supportTickets.noCategory') }}</span>
+        <span>#{{ detail.ticket.id }}</span>
+      </p>
+      <div class="open-main-aside">
+        <div class="card card-body grid grid-cols-1 gap-8">
+          <TicketConversation :messages="detail.messages" viewer="admin" />
+          <div v-if="closed" class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-surface-2 py-3 pl-5 pr-3" data-testid="ticket-closed">
             <span>{{ detail.ticket.closed_by_role === 'user' ? t('supportTickets.admin.closedByUser') : t('supportTickets.admin.closedByAdmin') }}</span>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" data-testid="ticket-reopen" @click="setStatus('pending')">
-              {{ t('supportTickets.admin.reopen') }}
-            </button>
+            <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-reopen" @click="setStatus('pending')">{{ t('supportTickets.admin.reopen') }}</button>
           </div>
-          <div v-else class="open-section p-5">
-            <TicketReplyBox v-model="reply" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')" :sending="busy" @submit="send">
-              <template #extra>
-                <label class="flex w-full min-w-0 flex-col gap-2 text-xs text-gray-500 dark:text-gray-400 sm:w-auto sm:flex-row sm:items-center">
-                  <span>{{ t('supportTickets.admin.replyStatus') }}</span>
-                  <Select :aria-label="t('supportTickets.admin.replyStatus')" v-model="replyStatus" :options="replyStatusOptions" class="w-full min-w-0 sm:w-60" data-testid="ticket-reply-status" />
-                </label>
-              </template>
-            </TicketReplyBox>
-          </div>
-          <p class="text-center text-xs text-gray-400">{{ t('supportTickets.detail.autoRefresh') }}</p>
+          <TicketReplyBox v-else v-model="reply" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')" :sending="busy" @submit="send">
+            <template #extra>
+              <label class="flex min-w-0 items-center gap-3 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+                <span class="shrink-0 text-ink-muted">{{ t('supportTickets.admin.replyStatus') }}</span>
+                <Select v-model="replyStatus" :aria-label="t('supportTickets.admin.replyStatus')" :options="replyStatusOptions" class="w-full min-w-0 sm:w-52" data-testid="ticket-reply-status" />
+              </label>
+            </template>
+          </TicketReplyBox>
         </div>
 
-        <aside class="space-y-4">
-          <div class="open-section p-5" data-testid="ticket-user">
-            <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('supportTickets.admin.userInfo') }}</AppHeading>
-            <p v-if="user?.deleted" class="mt-2 rounded-lg bg-gray-100 px-2 py-1 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">
-              {{ t('supportTickets.admin.deletedUser') }}
-            </p>
-            <dl class="mt-3 space-y-2 text-sm">
-              <div class="flex justify-between gap-3">
-                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.userId') }}</dt>
-                <dd class="text-gray-900 dark:text-gray-100">{{ detail.ticket.user_id }}</dd>
-              </div>
-              <div class="flex justify-between gap-3">
-                <dt class="shrink-0 text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.email') }}</dt>
-                <dd class="flex min-w-0 items-center gap-1">
-                  <span class="truncate text-gray-900 dark:text-gray-100" :title="user?.email">{{ user?.email || '—' }}</span>
-                  <button
-                    v-if="user?.email"
-                    type="button"
-                    class="shrink-0 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
-                    :title="t('supportTickets.admin.copyEmail')"
-                    :aria-label="t('supportTickets.admin.copyEmail')"
-                    @click="copyEmail"
-                  >
-                    <Icon name="copy" size="sm" />
-                  </button>
-                </dd>
-              </div>
-              <div class="flex justify-between gap-3">
-                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.username') }}</dt>
-                <dd class="truncate text-gray-900 dark:text-gray-100">{{ user?.username || '—' }}</dd>
-              </div>
-              <div class="flex justify-between gap-3">
-                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.balance') }}</dt>
-                <dd class="text-gray-900 dark:text-gray-100">${{ formatDisplayAmount((user?.balance ?? 0), 2) }}</dd>
-              </div>
-              <div class="flex justify-between gap-3">
-                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.accountStatus') }}</dt>
-                <dd class="text-gray-900 dark:text-gray-100">{{ accountStatus }}</dd>
-              </div>
-              <div class="flex justify-between gap-3">
-                <dt class="text-gray-500 dark:text-gray-400">{{ t('supportTickets.admin.registeredAt') }}</dt>
-                <dd class="text-gray-900 dark:text-gray-100">{{ user?.created_at ? formatDateTimeToMinute(user.created_at) : '—' }}</dd>
-              </div>
-            </dl>
+        <aside class="card card-body grid grid-cols-1 gap-5" data-testid="ticket-user">
+          <div class="flex items-center gap-4">
+            <BrandShape :shape="mark.shape" :tone="mark.tone" :size="56" class="font-heading text-xl font-semibold" aria-hidden="true">{{ initial }}</BrandShape>
+            <div class="min-w-0">
+              <AppHeading variant="subsection" as="h2" class="truncate">{{ user?.username || `#${detail.ticket.user_id}` }}</AppHeading>
+              <button v-if="user?.email" type="button" class="inline-flex max-w-full items-center gap-1.5 text-ink-muted" :title="t('supportTickets.admin.copyEmail')" :aria-label="`${t('supportTickets.admin.copyEmail')} ${user.email}`" @click="copyEmail">
+                <span class="truncate">{{ user.email }}</span><Icon name="copy" size="sm" class="shrink-0" />
+              </button>
+            </div>
           </div>
-
-          <div class="open-section space-y-2 p-5">
-            <button
-              v-if="!closed && detail.ticket.status !== 'processing'"
-              type="button"
-              class="btn btn-secondary w-full"
-              :disabled="busy"
-              data-testid="ticket-mark-processing"
-              @click="setStatus('processing')"
-            >
-              {{ t('supportTickets.admin.markProcessing') }}
-            </button>
-            <button
-              v-if="!closed"
-              type="button"
-              class="btn btn-secondary w-full"
-              :disabled="busy"
-              data-testid="ticket-close"
-              @click="setStatus('closed')"
-            >
-              {{ t('supportTickets.admin.close') }}
-            </button>
-            <button type="button" class="btn btn-danger w-full" :disabled="busy" data-testid="ticket-delete" @click="confirmDelete = true">
-              {{ t('supportTickets.admin.delete') }}
-            </button>
+          <p v-if="user?.deleted" class="badge badge-gray w-fit">{{ t('supportTickets.admin.deletedUser') }}</p>
+          <dl class="segmented">
+            <div v-for="fact in facts" :key="fact.label" class="flex justify-between gap-3 px-5 py-3">
+              <dt class="shrink-0 text-ink-muted">{{ fact.label }}</dt><dd class="min-w-0 truncate font-semibold tabular-nums">{{ fact.value }}</dd>
+            </div>
+          </dl>
+          <div class="flex flex-wrap gap-2">
+            <button v-if="!closed && detail.ticket.status !== 'processing'" type="button" class="btn btn-tonal flex-1" :disabled="busy" data-testid="ticket-mark-processing" @click="setStatus('processing')">{{ t('supportTickets.admin.markProcessing') }}</button>
+            <button v-if="!closed" type="button" class="btn btn-secondary flex-1" :disabled="busy" data-testid="ticket-close" @click="setStatus('closed')">{{ t('supportTickets.admin.close') }}</button>
+            <button type="button" class="btn btn-ghost ticket-delete" :disabled="busy" data-testid="ticket-delete" @click="confirmDelete = true">{{ t('supportTickets.admin.delete') }}</button>
           </div>
         </aside>
       </div>
@@ -142,6 +73,8 @@ import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import { markFor } from '@/brand/shapes'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -191,6 +124,14 @@ const accountStatus = computed(() => {
   if (!status) return '—'
   return status === 'active' || status === 'disabled' ? t(`supportTickets.admin.accountStatuses.${status}`) : status
 })
+const initial = computed(() => [...(user.value?.username || user.value?.email || '#')][0].toUpperCase())
+const mark = computed(() => markFor(user.value?.username || user.value?.email || String(detail.value?.ticket.user_id ?? '')))
+const facts = computed(() => [
+  { label: t('supportTickets.admin.userId'), value: detail.value?.ticket.user_id },
+  { label: t('supportTickets.admin.balance'), value: `$${formatDisplayAmount(user.value?.balance ?? 0, 2)}` },
+  { label: t('supportTickets.admin.accountStatus'), value: accountStatus.value },
+  { label: t('supportTickets.admin.registeredAt'), value: user.value?.created_at ? formatDateTimeToMinute(user.value.created_at) : '—' },
+])
 const replyStatusOptions = computed(() => [
   { value: 'replied', label: t('supportTickets.admin.replyStatusOptions.replied') },
   { value: 'processing', label: t('supportTickets.admin.replyStatusOptions.processing') },
@@ -288,3 +229,7 @@ onBeforeUnmount(() => {
 const removeAction = useConfirmedAction(() => ({ active: confirmDelete.value, identity: ticketId.value }))
 watch(ticketId, () => { confirmDelete.value = false }, { flush: 'sync' })
 </script>
+
+<style scoped>
+.ticket-delete { color: var(--ritel-danger); }
+</style>

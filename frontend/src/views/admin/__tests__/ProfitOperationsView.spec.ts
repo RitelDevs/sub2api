@@ -36,6 +36,13 @@ describe('independent profit operations', () => {
   expect(readProfitOperations).toHaveBeenLastCalledWith(expect.objectContaining({ upstream: 'https://relay.example:8443/tenant/v1', dimension: 'account', page: 1, account_id: 0 }), expect.anything(), false)
   w.unmount()
  })
+ it('reports a malformed snapshot without rendering misleading amounts', async () => {
+  vi.mocked(readProfitOperations).mockResolvedValueOnce({} as OperationsSnapshot)
+  const w = mount(ProfitOperationsView); await flushPromises()
+  expect(w.get('[role="alert"]').text()).toBe('profitOps.queryFailed')
+  expect(w.find('[data-testid="profit-summary"]').exists()).toBe(false)
+  w.unmount()
+ })
  it('never renders query failure as a successful zero, and shows null margin as unknown', async () => {
   vi.mocked(readProfitOperations).mockRejectedValueOnce(new Error('synthetic failure'))
   const w = mount(ProfitOperationsView); await flushPromises()

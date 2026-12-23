@@ -58,7 +58,7 @@ const reportLink = (value?: string) => {
     </div>
     <div class="divide-y divide-gray-100 dark:divide-dark-700">
       <details v-for="row in visibleRows" :key="row.key" class="error-row group" data-testid="error-report-row">
-        <summary class="report-columns grid cursor-pointer list-none items-center gap-x-5 gap-y-3 px-5 py-4 transition-colors hover:bg-gray-50/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 dark:hover:bg-dark-700/30 sm:px-6">
+        <summary class="report-columns grid items-center gap-x-5 gap-y-3 px-5 py-4 transition-colors hover:bg-gray-50/80 dark:hover:bg-dark-700/30 sm:px-6">
           <div class="min-w-0">
             <div class="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
               <span class="truncate" :title="row.account_name || t('errorInsights.unassigned')">{{ row.account_name || t('errorInsights.unassigned') }}</span>
@@ -86,14 +86,13 @@ const reportLink = (value?: string) => {
             <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">{{ percent(row.count) }}%</span>
             <div class="ml-auto mt-2 h-1 w-20 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700" aria-hidden="true"><div class="h-full rounded-full bg-primary-400" :style="{ width: `${Math.min(100, Number(percent(row.count)))}%` }" /></div>
           </div>
-          <Icon name="chevronDown" size="sm" class="expand-icon text-gray-400 transition-transform group-open:rotate-180" aria-hidden="true" />
           <span class="sr-only">{{ t('errorInsights.expandDetails') }}</span>
         </summary>
         <div class="grid gap-5 border-t border-gray-100 bg-gray-50/70 px-5 py-5 dark:border-dark-700 dark:bg-dark-900/30 sm:px-6 lg:grid-cols-[minmax(0,1fr)_20rem]" data-testid="error-report-expanded">
           <div class="min-w-0 space-y-4">
             <div>
               <h4 class="detail-label">{{ t('errorInsights.reportedReason') }}</h4>
-              <p class="mt-2 whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-white p-3 font-mono text-xs leading-6 text-gray-700 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200">{{ row.reason || t('errorInsights.noReason') }}</p>
+              <p class="mt-2 whitespace-pre-wrap break-words rounded-lg p-3 font-mono text-xs leading-6 text-gray-700 dark:text-gray-200 bg-surface-2">{{ row.reason || t('errorInsights.noReason') }}</p>
             </div>
             <p class="text-xs leading-6 text-gray-600 dark:text-gray-400"><span class="font-medium text-gray-800 dark:text-gray-200">{{ t('errorInsights.reviewHint') }} · </span>{{ t(`errorInsights.review.${category(row)}`) }}</p>
             <a v-if="reportLink(row.url)" :href="reportLink(row.url)" class="report-link" data-testid="error-record-link">{{ t('errorInsights.matchingRecords') }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></a>
@@ -120,7 +119,7 @@ const reportLink = (value?: string) => {
       <span v-for="tail in data.tails" :key="tail.key">{{ t(`errorInsights.sections.${['assigned', 'unassigned', 'unknown'].includes(tail.key) ? tail.key : 'all'}`) }} <strong class="ml-1 font-medium tabular-nums text-gray-700 dark:text-gray-300">{{ number(tail.count) }}</strong></span>
     </div>
     <details class="methodology border-t border-gray-100 px-6 py-4 dark:border-dark-700">
-      <summary class="w-fit cursor-pointer text-xs text-gray-500 dark:text-gray-400">{{ t('errorInsights.methodology') }}</summary>
+      <summary class="w-fit text-xs text-gray-500 dark:text-gray-400">{{ t('errorInsights.methodology') }}</summary>
       <div class="mt-3 max-w-5xl space-y-2 text-xs leading-6 text-gray-500 dark:text-gray-400">
         <p>{{ t('errorInsights.scopeHint') }}</p><p>{{ t('errorInsights.attributionHint') }}</p><p>{{ t('errorInsights.reasonHint') }}</p>
         <p v-if="data.start_time && data.end_time" class="break-words font-mono">[{{ data.start_time }}, {{ data.end_time }}) UTC</p>
@@ -131,17 +130,17 @@ const reportLink = (value?: string) => {
 
 <style scoped>
 .report-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 1rem; }
+summary.report-columns { display: grid; }
 .error-summary { grid-column: 1 / 3; grid-row: 2; }
 .http-status { grid-column: 1; grid-row: 3; }
 .record-count { grid-column: 2; grid-row: 3; }
-.expand-icon { grid-column: 3; grid-row: 1; }
-summary::-webkit-details-marker { display: none; }
+
 @media (min-width: 1024px) {
   .report-columns { grid-template-columns: minmax(0, 1.2fr) minmax(0, .7fr) minmax(0, 1.5fr) 6.5rem 7rem 1rem; }
-  .error-summary, .http-status, .record-count, .expand-icon { grid-column: auto; grid-row: auto; }
+  .error-summary, .http-status, .record-count { grid-column: auto; grid-row: auto; }
 }
 .filter-button { @apply rounded-lg px-3 py-2 text-xs font-medium text-gray-500 transition-colors hover:bg-white hover:text-gray-800 focus-visible:outline-primary-500 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-100; }
-.filter-button.active { @apply bg-white text-primary-700 shadow-sm ring-1 ring-gray-200/70 dark:bg-dark-700 dark:text-primary-300 dark:ring-dark-600; }
+.filter-button.active { @apply card-tone-primary; }
 .report-link { @apply inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-primary-600 hover:text-primary-700 focus-visible:outline-primary-500 dark:text-primary-400 dark:hover:text-primary-300; }
 .category { @apply inline-flex rounded-md bg-gray-100 px-2 py-1 text-[11px] font-medium text-gray-600 dark:bg-dark-600 dark:text-gray-300; }
 .category[data-category='provider'] { @apply bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300; }

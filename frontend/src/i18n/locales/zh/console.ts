@@ -15,7 +15,6 @@ import securityRecords from './securityRecords'
 import supportTickets from './supportTickets'
 import teams from './teams'
 import videoTasks from './videoTasks'
-import subsiteAdmin from './subsiteAdmin'
 import loadBalancer from './loadBalancer'
 import connectHub from './connectHub'
 import billing from './billing'
@@ -72,7 +71,6 @@ export default {
   securityRecords,
   teams,
   videoTasks,
-  subsiteAdmin,
   loadBalancer,
   connectHub,
   billing,
@@ -212,14 +210,14 @@ export default {
   adminAccessKeys,
   apps: {
     ...personal.apps,
-    adminDescription: '管理 OAuth 应用和用户授权，查看各应用的调用量与费用。',
+    grantCount: '授权用户', emptyGrants: '还没有已授权的应用',
     accountChanged: '登录账号已变更，请重新打开应用。',
     group_unavailable: '分组不可用，请确认分组权限或订阅状态。',
     model_unavailable: '默认模型不可用，请联系管理员。',
     app_disabled: '应用已停用。',
     invalid_scope: '申请的权限与应用配置不符。',
     title: 'OAuth 应用', authorize: '授权访问', open: '在新窗口打开',
-    error: '操作失败，请检查应用配置或重新发起授权。', cost: '授权后会创建或复用专属 Key，模型调用将从以下来源扣费。',
+    error: '操作失败，请检查应用配置或重新发起授权。', cost: '授权后，应用会使用专属密钥调用模型，费用从你的账户扣除。',
     wallet: '钱包', subscription: '订阅', quota: '累计消费上限 (USD)', unlimited: '不限', revoke: '撤销授权',
     create: '创建应用', rotate: '轮换密钥', once: '客户端密钥仅显示一次，请保存在应用后端。', empty: '暂无记录',
     confirm: '确认执行此操作？', change: '修改配置后，用户须重新授权。', calls: '调用次数', spend: '累计消费 (USD)', last: '最近使用', user: '用户',

@@ -7,11 +7,11 @@
   >
     <div class="space-y-4">
       <AccountTestTiming :timing="connectionTiming.timing.value" :delivery="connectionTiming.delivery.value" />
-      <div v-if="legacyBPSAuthorizationPending" role="status" class="text-sm text-amber-700 dark:text-amber-300">
+      <div v-if="legacyBPSAuthorizationPending" role="status" class="text-sm text-[var(--ritel-gold-deep)]">
         {{ t('admin.accounts.bpsAuthorizing') }}
         <a href="/admin/token-guard-v2" target="_blank" rel="noopener noreferrer" class="ml-2 underline">{{ t('admin.accounts.openCredentialOperations') }}</a>
       </div>
-      <div v-if="modelLoadError" role="alert" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+      <div v-if="modelLoadError" role="alert" class="badge-warning rounded-[18px] p-3 text-sm">
         <p>{{ modelLoadError }}</p>
         <div class="mt-2 flex gap-4">
           <button type="button" :disabled="loadingModels" class="underline" @click="loadAvailableModels">{{ t('admin.accounts.retryModels') }}</button>
@@ -22,19 +22,19 @@
       <!-- Account Info Card -->
       <div
         v-if="account"
-        class="flex items-center justify-between rounded-xl border border-gray-200 bg-gradient-to-r from-gray-50 to-gray-100 p-3 dark:border-dark-500 dark:from-dark-700 dark:to-dark-600"
+        class="flex items-center justify-between rounded-[18px] p-3 bg-surface-2"
       >
         <div class="flex items-center gap-3">
           <div
-            class="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-primary-600"
+            class="flex h-10 w-10 items-center justify-center rounded-[14px]"
           >
             <Icon name="play" size="md" class="text-white" :stroke-width="2" />
           </div>
           <div>
-            <div class="font-semibold text-gray-900 dark:text-gray-100">{{ account.name }}</div>
-            <div class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+            <div class="font-semibold text-ink">{{ account.name }}</div>
+            <div class="flex items-center gap-1.5 text-xs text-ink-muted">
               <span
-                class="rounded bg-gray-200 px-1.5 py-0.5 text-2xs font-medium uppercase dark:bg-dark-500"
+                class="rounded-full bg-surface-4 px-1.5 py-0.5 text-xs font-medium"
               >
                 {{ account.type }}
               </span>
@@ -46,8 +46,8 @@
           :class="[
             'rounded-full px-2.5 py-1 text-xs font-semibold',
             account.status === 'active'
-              ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
-              : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'
+              ? 'badge-success'
+              : 'bg-surface-3 text-ink-muted'
           ]"
         >
           {{ account.status }}
@@ -55,7 +55,7 @@
       </div>
 
       <div class="space-y-1.5">
-        <label :id="'field-' + fieldLabelScope + '-1'" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label :id="'field-' + fieldLabelScope + '-1'" class="text-sm font-medium text-ink">
           {{ t('admin.accounts.selectTestModel') }}
         </label>
         <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.accounts.selectTestModel')"
@@ -69,7 +69,7 @@
       </div>
 
       <div v-if="isOpenAIAccount" class="space-y-1.5">
-        <label :id="'field-' + fieldLabelScope + '-2'" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label :id="'field-' + fieldLabelScope + '-2'" class="text-sm font-medium text-ink">
           {{ t('admin.accounts.openai.testMode') }}
         </label>
         <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('admin.accounts.openai.testMode')"
@@ -94,14 +94,14 @@
       <div class="group relative">
         <div
           ref="terminalRef"
-          class="max-h-[240px] min-h-[120px] overflow-y-auto rounded-xl border border-gray-700 bg-gray-900 p-4 font-mono text-sm dark:border-gray-800 dark:bg-black"
+          class="max-h-[240px] min-h-[120px] overflow-y-auto rounded-[18px] p-4 font-mono text-sm bg-surface-2"
         >
           <!-- Status Line -->
-          <div v-if="status === 'idle'" class="flex items-center gap-2 text-gray-500">
+          <div v-if="status === 'idle'" class="flex items-center gap-2 text-ink-muted">
             <Icon name="play" size="sm" :stroke-width="2" />
             <span>{{ t('admin.accounts.readyToTest') }}</span>
           </div>
-          <div v-else-if="status === 'connecting'" class="flex items-center gap-2 text-yellow-400">
+          <div v-else-if="status === 'connecting'" class="flex items-center gap-2 text-[var(--ritel-gold-deep)]">
             <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
             <span>{{ t('admin.accounts.connectingToApi') }}</span>
           </div>
@@ -112,21 +112,21 @@
           </div>
 
           <!-- Streaming Content -->
-          <div v-if="streamingContent" class="text-green-400">
+          <div v-if="streamingContent" class="text-[var(--ritel-leaf-deep)]">
             {{ streamingContent }}<span class="animate-pulse">_</span>
           </div>
 
           <!-- Result Status -->
           <div
             v-if="status === 'success'"
-            class="mt-3 flex items-center gap-2 border-t border-gray-700 pt-3 text-green-400"
+            class="mt-3 flex items-center gap-2 border-t pt-3 text-[var(--ritel-leaf-deep)]"
           >
             <Icon name="check" size="sm" :stroke-width="2" />
             <span>{{ t('admin.accounts.testCompleted') }}</span>
           </div>
           <div
             v-else-if="status === 'error'"
-            class="mt-3 flex items-center gap-2 border-t border-gray-700 pt-3 text-red-400"
+            class="mt-3 flex items-center gap-2 border-t pt-3 text-[var(--ritel-danger)]"
           >
             <Icon name="x" size="sm" :stroke-width="2" />
             <span>{{ errorMessage }}</span>
@@ -137,7 +137,7 @@
         <button
           v-if="outputLines.length > 0"
           @click="copyOutput"
-          class="absolute right-2 top-2 rounded-lg bg-gray-800/80 p-1.5 text-gray-400 opacity-0 transition-all hover:bg-gray-700 hover:text-white group-hover:opacity-100"
+          class="absolute right-2 top-2 rounded-[14px] bg-gray-800/80 p-1.5 text-ink-muted opacity-0 transition-colors hover:bg-gray-700 hover:text-white group-hover:opacity-100"
           :title="t('admin.accounts.copyOutput')"
         >
           <Icon name="link" size="sm" :stroke-width="2" />
@@ -145,21 +145,21 @@
       </div>
 
       <div v-if="generatedImages.length > 0" class="space-y-2">
-        <div class="text-xs font-medium text-gray-600 dark:text-gray-300">
+        <div class="text-xs font-medium text-ink-muted">
           {{ t('admin.accounts.imagePreview') }}
         </div>
         <div class="flex flex-wrap justify-center gap-3">
           <div
             v-for="(image, index) in generatedImages"
             :key="`${image.url}-${index}`"
-            class="group/img relative cursor-pointer overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:border-primary-300 hover:shadow-md dark:border-dark-500 dark:bg-dark-700"
+            class="group/img relative cursor-pointer overflow-hidden rounded-[14px] transition bg-surface-2"
             @click="previewImageUrl = image.url"
           >
             <img :src="image.url" :alt="`test-image-${index + 1}`" class="max-h-[360px] w-full object-contain" />
             <div class="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover/img:bg-black/20">
               <Icon name="eye" size="lg" class="text-white opacity-0 drop-shadow-lg transition-opacity group-hover/img:opacity-100" :stroke-width="2" />
             </div>
-            <div class="border-t border-gray-100 px-3 py-1.5 text-xs text-gray-500 dark:border-dark-500 dark:text-gray-300">
+            <div class="border-t px-3 py-1.5 text-xs text-ink-muted">
               {{ image.mimeType || 'image/*' }}
             </div>
           </div>
@@ -172,7 +172,7 @@
       </BaseDialog>
 
       <!-- Test Info -->
-      <div class="flex items-center justify-between px-1 text-xs text-gray-500 dark:text-gray-400">
+      <div class="flex items-center justify-between px-1 text-xs text-ink-muted">
         <div class="flex items-center gap-3">
           <span class="flex items-center gap-1">
             <Icon name="grid" size="sm" :stroke-width="2" />
@@ -194,7 +194,7 @@
       <div class="flex justify-end gap-3">
         <button
           @click="handleClose"
-          class="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500"
+          class="rounded-[18px] bg-surface-3 px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-4"
         >
           {{ t('common.close') }}
         </button>
@@ -202,14 +202,14 @@
           @click="startTest"
           :disabled="status === 'connecting' || !selectedModelId"
           :class="[
-            'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all',
+            'flex items-center gap-2 rounded-[18px] px-4 py-2 text-sm font-medium transition-colors',
             status === 'connecting' || !selectedModelId
-              ? 'cursor-not-allowed bg-primary-400 text-white'
+              ? 'cursor-not-allowed bg-[var(--ritel-primary)] text-white'
               : status === 'success'
-                ? 'bg-green-500 text-white hover:bg-green-600'
+                ? 'bg-[var(--ritel-primary)] text-[var(--ritel-on-primary)] hover:brightness-110'
                 : status === 'error'
-                  ? 'bg-orange-500 text-white hover:bg-orange-600'
-                  : 'bg-primary-500 text-white hover:bg-primary-600'
+                  ? 'bg-[var(--ritel-primary)] text-[var(--ritel-on-primary)] hover:brightness-110'
+                  : 'bg-[var(--ritel-primary)] text-[var(--ritel-on-primary)] hover:brightness-110'
           ]"
         >
           <Icon
@@ -438,7 +438,7 @@ const abortStream = () => {
   }
 }
 
-const addLine = (text: string, className: string = 'text-gray-300') => {
+const addLine = (text: string, className: string = 'text-ink-muted') => {
   outputLines.value.push({ text, class: className })
   scrollToBottom()
 }
@@ -457,9 +457,9 @@ const startTest = async () => {
   resetState()
   connectionTiming.begin()
   status.value = 'connecting'
-  addLine(t('admin.accounts.startingTestForAccount', { name: props.account.name }), 'text-blue-400')
-  addLine(t('admin.accounts.testAccountTypeLabel', { type: props.account.type }), 'text-gray-400')
-  addLine('', 'text-gray-300')
+  addLine(t('admin.accounts.startingTestForAccount', { name: props.account.name }), 'text-[var(--ritel-blue)]')
+  addLine(t('admin.accounts.testAccountTypeLabel', { type: props.account.type }), 'text-ink-muted')
+  addLine('', 'text-ink-muted')
 
   const generation = ++streamGeneration
   const controller = new AbortController()
@@ -509,7 +509,7 @@ const startTest = async () => {
     const msg = error instanceof Error ? error.message : 'Unknown error'
     const reason = gatewayBorrowReasonKey('', msg)
     errorMessage.value = reason ? t(reason) : msg
-    addLine(errorMessage.value, 'text-red-400')
+    addLine(errorMessage.value, 'text-[var(--ritel-danger)]')
   }
   finally { if (generation === streamGeneration) abortController = null }
 }
@@ -534,18 +534,18 @@ const handleEvent = (event: {
   const failure = () => { const key = gatewayBorrowReasonKey(event.code, event.error); return key ? t(key) : event.channel === 'gateway_borrow' ? t('admin.astraGateway.testReasons.requestFailed') : event.error || t('admin.accounts.testFailed') }
   switch (event.type) {
     case 'test_start':
-      addLine(event.channel === 'gateway_borrow' ? t('admin.astraGateway.testPreparing') : t('admin.accounts.testRequestStarted'), event.channel === 'gateway_borrow' ? 'text-blue-400' : 'text-gray-400')
+      addLine(event.channel === 'gateway_borrow' ? t('admin.astraGateway.testPreparing') : t('admin.accounts.testRequestStarted'), event.channel === 'gateway_borrow' ? 'text-[var(--ritel-blue)]' : 'text-ink-muted')
       if (event.model) {
-        addLine(t('admin.accounts.usingModel', { model: event.model }), 'text-cyan-400')
+        addLine(t('admin.accounts.usingModel', { model: event.model }), 'text-[var(--ritel-blue)]')
       }
       addLine(
         supportsImageTest.value
             ? t('admin.accounts.sendingImageRequest')
             : t('admin.accounts.sendingTestMessage'),
-        'text-gray-400'
+        'text-ink-muted'
       )
-      addLine('', 'text-gray-300')
-      addLine(t('admin.accounts.response'), 'text-yellow-400')
+      addLine('', 'text-ink-muted')
+      addLine(t('admin.accounts.response'), 'text-[var(--ritel-gold-deep)]')
       break
 
     case 'upstream_response':
@@ -564,7 +564,7 @@ const handleEvent = (event: {
     case 'status':
       if (event.text) {
         const key = gatewayBorrowReasonKey(event.code)
-        addLine(key ? t(key) : event.text, 'text-cyan-300')
+        addLine(key ? t(key) : event.text, 'text-[var(--ritel-blue)]')
       }
       break
 
@@ -574,7 +574,7 @@ const handleEvent = (event: {
           url: event.image_url,
           mimeType: event.mime_type
         })
-        addLine(t('admin.accounts.imageReceived', { count: generatedImages.value.length }), 'text-purple-300')
+        addLine(t('admin.accounts.imageReceived', { count: generatedImages.value.length }), 'text-[var(--ritel-violet-deep)]')
       }
       break
 
@@ -582,7 +582,7 @@ const handleEvent = (event: {
       notifyTestComplete()
       // Move streaming content to output lines
       if (streamingContent.value) {
-        addLine(streamingContent.value, 'text-green-300')
+        addLine(streamingContent.value, 'text-[var(--ritel-leaf-deep)]')
         streamingContent.value = ''
       }
       if (event.success) {
@@ -598,7 +598,7 @@ const handleEvent = (event: {
       status.value = 'error'
       errorMessage.value = failure()
       if (streamingContent.value) {
-        addLine(streamingContent.value, 'text-green-300')
+        addLine(streamingContent.value, 'text-[var(--ritel-leaf-deep)]')
         streamingContent.value = ''
       }
       break

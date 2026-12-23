@@ -1,14 +1,14 @@
+import { mountChannelView, enablePlatform, clickButton, type View } from './channelViewTestUtils'
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
 vi.mock('@/components/common/NewFeatureBadge.vue', () => ({ default: { template: '<span />' } }))
 import { defineComponent } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BUILTIN_PLATFORM_CATALOG,
   resetPlatformCatalog,
   setPlatformCatalog
 } from '@/constants/platformCatalog'
-import ChannelsView from '@/views/admin/ChannelsView.vue'
 
 const { listChannels, getGroups, syncPricingModels, showSuccess, showError } = vi.hoisted(() => ({
   listChannels: vi.fn(),
@@ -34,48 +34,21 @@ vi.mock('vue-i18n', async () => ({
 }))
 
 function mountView() {
-  return mount(ChannelsView, {
-    global: {
-      stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
-        TablePageLayout: defineComponent({
-          template: '<section><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
-        }),
-        BaseDialog: defineComponent({
-          props: ['show'],
-          template: '<section v-if="show"><slot /><slot name="footer" /></section>'
-        }),
-        PricingEntryCard: defineComponent({
-          props: ['entry'],
-          template: '<div class="pricing-entry">{{ entry.models.join(", ") }}</div>'
-        }),
-        DataTable: true,
-        Pagination: true,
-        ConfirmDialog: true,
-        EmptyState: true,
-        Select: true,
-        Icon: true,
-        PlatformIcon: true,
-        Toggle: true
-      }
-    }
+  return mountChannelView({
+    PricingEntryCard: defineComponent({
+      props: ['entry'],
+      template: '<div class="pricing-entry">{{ entry.models.join(", ") }}</div>'
+    }),
+    Toggle: true,
   })
 }
 
-async function openDialog(wrapper: ReturnType<typeof mountView>) {
+async function openDialog(wrapper: View) {
   await flushPromises()
-  await wrapper.findAll('button').find(button => button.text() === 'admin.channels.createChannel')!.trigger('click')
-  await flushPromises()
+  await clickButton(wrapper, 'admin.channels.createChannel')
 }
 
-async function enablePlatform(wrapper: ReturnType<typeof mountView>, platform: string) {
-  const label = wrapper.findAll('label').find(label => label.text() === `admin.groups.platforms.${platform}`)
-  expect(label).toBeDefined()
-  await label!.get('input[type="checkbox"]').setValue(true)
-  await wrapper.findAll('button.channel-tab').find(button => button.text() === `admin.groups.platforms.${platform}`)!.trigger('click')
-}
-
-function visibleSyncButtons(wrapper: ReturnType<typeof mountView>) {
+function visibleSyncButtons(wrapper: View) {
   return wrapper.findAll('button').filter(button => button.isVisible() && [
     'admin.channels.form.syncLatestModels',
     'admin.channels.form.syncingModels'

@@ -1,9 +1,8 @@
+import { clickButton, mountChannelView, platformCheckbox } from './channelViewTestUtils'
 import { defineComponent } from 'vue'
-import { createPinia } from 'pinia'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel, CreateChannelRequest, UpdateChannelRequest } from '@/api/admin/channels'
-import ChannelsView from '@/views/admin/ChannelsView.vue'
 
 const { listChannels, createChannel, updateChannel, getGroups, showSuccess, showError } = vi.hoisted(() => ({
   listChannels: vi.fn(),
@@ -30,51 +29,13 @@ vi.mock('vue-i18n', async () => ({
 }))
 
 function mountView() {
-  return mount(ChannelsView, {
-    global: {
-      plugins: [createPinia()],
-      stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
-        TablePageLayout: defineComponent({
-          template: '<section><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
-        }),
-        BaseDialog: defineComponent({
-          props: ['show'],
-          template: '<section v-if="show"><slot /><slot name="footer" /></section>'
-        }),
-        DataTable: defineComponent({
-          props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
-        }),
-        Select: defineComponent({
-          props: ['modelValue', 'options'],
-          emits: ['update:modelValue'],
-          template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>'
-        }),
-        Pagination: true,
-        ConfirmDialog: true,
-        EmptyState: true,
-        Icon: true,
-        PlatformIcon: true,
-        PricingEntryCard: true
-      }
-    }
+  return mountChannelView({
+    Select: defineComponent({
+      props: ['modelValue', 'options'],
+      emits: ['update:modelValue'],
+      template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>'
+    }),
   })
-}
-
-type View = ReturnType<typeof mountView>
-
-async function clickButton(wrapper: View, text: string) {
-  const button = wrapper.findAll('button').find(button => button.text() === text)
-  expect(button).toBeDefined()
-  await button!.trigger('click')
-  await flushPromises()
-}
-
-function platformCheckbox(wrapper: View, platform: string) {
-  return wrapper.findAll('label')
-    .find(label => label.text() === `admin.groups.platforms.${platform}`)!
-    .get('input[type="checkbox"]')
 }
 
 function makeChannel(features: Record<string, unknown>): Channel {

@@ -62,6 +62,7 @@ export default {
       confirm: '理解風險並開啟',
     },
     events: {
+      allDecisions: '全部判定', allRisks: '全部風險',
       title: '審計事件', description: '按身份、入口、風險、Hash 和時間複核事件，詳情中可查看完整提示詞。', decision: '判定', risk: '風險等級', endpoint: '入口', groupId: '分組 ID', userId: '用戶 ID', apiKeyId: 'API Key ID', keyword: '關鍵詞',
       startAt: '開始時間', endAt: '結束時間', deleteSelected: '刪除選中項（{count}）', deleteByFilter: '按篩選刪除',
       filterDeleteDialogTitle: '按篩選刪除審計事件', filterDeleteDialogDesc: '選擇刪除的時間範圍與風險條件後即可執行刪除；刪除不可恢復。如需提前查看匹配數量，可先獲取刪除預覽。',

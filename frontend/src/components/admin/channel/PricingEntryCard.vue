@@ -1,8 +1,9 @@
 <template>
-  <div class="open-section">
+  <div class="min-w-0 rounded-3xl bg-surface p-4">
     <!-- Collapsed summary header (clickable) -->
-    <div
-      class="flex cursor-pointer select-none items-center gap-2"
+    <div class="flex min-w-0 items-center gap-2">
+      <button type="button" :aria-expanded="!collapsed"
+      class="flex min-h-11 min-w-0 flex-1 cursor-pointer select-none items-center gap-2 text-left"
       @click="collapsed = !collapsed"
     >
       <Icon
@@ -19,7 +20,7 @@
           <span
             v-for="(m, i) in entry.models.slice(0, 3)"
             :key="i"
-            class="inline-flex shrink-0 rounded px-1.5 py-0.5 text-xs"
+            class="inline-flex max-w-full break-all rounded-2xl px-1.5 py-0.5 text-xs"
             :class="getPlatformTagClass(props.platform || '')"
           >
             {{ m }}
@@ -47,15 +48,16 @@
       </div>
 
       <!-- Expanded: show the label "Pricing Entry" or similar -->
-      <div v-else class="flex-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+      <div v-else class="flex-1 text-xs font-medium text-ink-muted">
         {{ t('admin.channels.form.pricingEntry') }}
       </div>
 
+      </button>
       <!-- Remove button (always visible, stop propagation) -->
       <button :aria-label="t('consoleFields.remove')"
         type="button"
         @click.stop="emit('remove')"
-        class="flex-shrink-0 rounded p-1 text-gray-400 hover:text-red-500"
+        class="btn btn-ghost min-h-11 min-w-11 shrink-0 !px-2"
       >
         <Icon name="trash" size="sm" />
       </button>
@@ -63,14 +65,14 @@
 
     <!-- Expandable content with transition -->
     <div
-      class="collapsible-content"
+      class="collapsible-content" :inert="collapsed"
       :class="{ 'collapsible-content--collapsed': collapsed }"
     >
       <div class="collapsible-inner">
         <!-- Header: Models + Billing Mode -->
-        <div class="mt-3 flex items-start gap-2">
+        <div class="mt-3 flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
           <div class="flex-1">
-            <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <label class="text-xs font-medium text-ink-muted">
               {{ t('admin.channels.form.models') }} <span class="text-red-500">*</span>
             </label>
             <ModelTagInput
@@ -81,8 +83,8 @@
               class="mt-1"
             />
           </div>
-          <div class="w-40">
-            <label :id="'field-' + fieldLabelScope + '-1'" class="text-xs font-medium text-gray-500 dark:text-gray-400">
+          <div class="w-full sm:w-40">
+            <label :id="'field-' + fieldLabelScope + '-1'" class="text-xs font-medium text-ink-muted">
               {{ t('admin.channels.form.billingMode') }}
             </label>
             <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.channels.form.billingMode')"
@@ -102,7 +104,7 @@
         <!-- Token mode -->
         <div v-if="entry.billing_mode === 'token'">
           <!-- Default prices (fallback when no interval matches) -->
-          <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
+          <label class="mt-3 block text-xs font-medium text-ink-muted">
             {{ t('admin.channels.form.defaultPrices') }}
             <span class="ml-1 font-normal text-gray-400">$/MTok</span>
           </label>
@@ -150,7 +152,7 @@
           </div>
 
           <div v-if="hideTokenIntervals && props.platform === 'openai'" class="mt-3 max-w-xl">
-            <label class="text-xs text-gray-500 dark:text-gray-400">
+            <label class="text-xs text-ink-muted">
               {{ t('imageUsage.minimumLabel') }}
               <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.imageUsageBilling" :user-id="noticeUserId" />
             </label>
@@ -180,7 +182,7 @@
           <!-- Channel token intervals; the group long-context toggle controls whether tiers apply. -->
           <div v-if="!hideTokenIntervals" class="mt-3">
             <div class="flex items-center justify-between">
-              <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <label class="text-xs font-medium text-ink-muted">
                 {{ t('admin.channels.form.intervals') }}
                 <span class="ml-1 font-normal text-gray-400">(min, max]</span>
               </label>
@@ -212,11 +214,11 @@
         <!-- Per-request mode -->
         <div v-else-if="entry.billing_mode === 'per_request'">
           <!-- Default per-request price -->
-          <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
+          <label class="mt-3 block text-xs font-medium text-ink-muted">
             {{ t('admin.channels.form.defaultPerRequestPrice') }}
             <span class="ml-1 font-normal text-gray-400">$</span>
           </label>
-          <div class="mt-1 w-48">
+          <div class="mt-1 w-full sm:w-48">
             <label class="block min-w-0">
               <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.channels.form.pricePlaceholder') }}</span>
               <input :value="entry.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
@@ -226,7 +228,7 @@
 
           <!-- Tiers -->
           <div class="mt-3 flex items-center justify-between">
-            <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <label class="text-xs font-medium text-ink-muted">
               {{ t('admin.channels.form.requestTiers') }}
             </label>
             <button type="button" @click="addInterval" class="text-xs text-primary-600 hover:text-primary-700">
@@ -251,11 +253,11 @@
         <!-- Image/video mode -->
         <div v-else-if="entry.billing_mode === 'image' || entry.billing_mode === 'video'">
           <!-- Default image price (per-request, same as per_request mode) -->
-          <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
+          <label class="mt-3 block text-xs font-medium text-ink-muted">
             {{ entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice') }}
             <span class="ml-1 font-normal text-gray-400">$</span>
           </label>
-          <div class="mt-1 w-48">
+          <div class="mt-1 w-full sm:w-48">
             <label class="block min-w-0">
               <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.channels.form.pricePlaceholder') }}</span>
               <input :value="entry.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
@@ -265,7 +267,7 @@
 
           <!-- Image tiers -->
           <div class="mt-3 flex items-center justify-between">
-            <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <label class="text-xs font-medium text-ink-muted">
               {{ entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers') }}
             </label>
             <button type="button" @click="addMediaTier" class="text-xs text-primary-600 hover:text-primary-700">
@@ -284,9 +286,9 @@
           </div>
         </div>
 
-        <div class="mt-3 border-t border-gray-200 pt-3 dark:border-dark-600" data-testid="reasoning-effort-multipliers">
+        <div class="mt-3 pt-3" data-testid="reasoning-effort-multipliers">
           <div class="flex items-center justify-between gap-2">
-            <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <label class="text-xs font-medium text-ink-muted">
               {{ t('admin.channels.form.reasoningEffortMultipliers') }}
             </label>
             <button
@@ -300,7 +302,7 @@
           </div>
           <p class="mt-1 text-xs text-gray-400">{{ t('admin.channels.form.reasoningEffortMultipliersHint') }}</p>
           <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-            <label v-for="effort in REASONING_EFFORT_LEVELS" :key="effort" class="text-xs text-gray-500 dark:text-gray-400">
+            <label v-for="effort in REASONING_EFFORT_LEVELS" :key="effort" class="text-xs text-ink-muted">
               {{ effort }}
               <input
                 :value="entry.reasoning_effort_multipliers?.[effort]"
@@ -484,13 +486,17 @@ async function onModelsUpdate(newModels: string[]) {
 
 <style scoped>
 .pricing-default-grid {
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
 }
 
 .collapsible-content {
   display: grid;
   grid-template-rows: 1fr;
-  transition: grid-template-rows 0.25s ease;
+  transition: grid-template-rows var(--ritel-move-def);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collapsible-content { transition: none; }
 }
 
 .collapsible-content--collapsed {

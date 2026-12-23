@@ -7,11 +7,8 @@
     @close="handleDismiss"
   >
     <template v-if="displayedAnnouncement">
-      <div class="mb-4 flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-        <span v-if="!preview">{{ t('announcements.unread') }}</span>
-        <time>{{ formatRelativeWithDateTime(displayedAnnouncement.created_at) }}</time>
-      </div>
-      <DialogMarkdown class="markdown-body prose prose-sm max-w-none dark:prose-invert" :content="displayedAnnouncement.content" />
+      <time class="mb-4 block text-sm text-ink-muted">{{ formatRelativeWithDateTime(displayedAnnouncement.created_at) }}</time>
+      <DialogMarkdown class="markdown-body" :content="displayedAnnouncement.content" />
     </template>
     <template #footer>
       <button type="button" @click="handleDismiss" data-testid="announcement-popup-dismiss" class="btn btn-primary">
@@ -58,6 +55,4 @@ function handleDismiss() {
   }
   announcementStore.dismissPopup()
 }
-
 </script>
-

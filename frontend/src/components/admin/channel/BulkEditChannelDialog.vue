@@ -8,7 +8,7 @@
     @close="requestClose"
   >
     <form id="bulk-edit-channel-form" class="space-y-5" @submit.prevent="submit">
-      <div class="rounded-lg bg-primary-50 p-4 dark:bg-primary-900/20">
+      <div class="rounded-3xl card-tone-primary p-4">
         <p class="text-sm font-medium text-primary-800 dark:text-primary-200">
           {{ t('admin.channels.bulkEdit.selectionInfo', { count: pendingTargets.length }) }}
         </p>
@@ -23,7 +23,7 @@
       <fieldset :disabled="saving || readingFile" class="space-y-5">
         <div>
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enableStatus" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-status-enabled" />
+            <input v-model="enableStatus" type="checkbox" data-testid="bulk-status-enabled" />
             {{ t('admin.channels.form.status') }}
           </label>
           <Select v-if="enableStatus" v-model="status" :options="statusOptions" class="mt-2" data-testid="bulk-status" />
@@ -31,26 +31,26 @@
 
         <div>
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enableRestriction" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-restriction-enabled" />
+            <input v-model="enableRestriction" type="checkbox" data-testid="bulk-restriction-enabled" />
             {{ t('admin.channels.form.restrictModels') }}
           </label>
           <label v-if="enableRestriction" class="mt-2 flex items-center gap-2 text-sm">
-            <input v-model="restrictModels" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-restrict-models" />
+            <input v-model="restrictModels" type="checkbox" data-testid="bulk-restrict-models" />
             {{ t('admin.channels.form.restrictModelsHint') }}
           </label>
         </div>
 
         <div>
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enableBillingSource" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-billing-enabled" />
+            <input v-model="enableBillingSource" type="checkbox" data-testid="bulk-billing-enabled" />
             {{ t('admin.channels.form.billingModelSource') }}
           </label>
           <Select v-if="enableBillingSource" v-model="billingSource" :options="billingOptions" class="mt-2" data-testid="bulk-billing-source" />
         </div>
 
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div class="pt-4">
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enablePricing" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-pricing-enabled" />
+            <input v-model="enablePricing" type="checkbox" data-testid="bulk-pricing-enabled" />
             {{ t('admin.channels.form.modelPricing') }}
           </label>
           <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.bulkEdit.pricingHint') }}</p>
@@ -58,7 +58,7 @@
           <div v-if="enablePricing" class="mt-3 space-y-3">
             <div v-if="pricingById" class="space-y-2" data-testid="bulk-matched-pricing">
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('admin.channels.bulkEdit.matchedPricingHint') }}</p>
-              <div v-for="channel in pendingTargets" :key="channel.id" class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+              <div v-for="channel in pendingTargets" :key="channel.id" class="rounded-lg p-3 bg-surface-2">
                 <span class="text-sm font-medium">{{ channel.name }}</span>
                 <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">
                   {{ pricingById[channel.id]?.name }} · {{ pricingById[channel.id]?.platforms.map(section => platformLabel(section.platform)).join(' / ') }}
@@ -177,7 +177,7 @@ const emit = defineEmits<{
   close: []
   updated: [successfulIds: number[]]
 }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const appStore = useAppStore()
 type Target = Pick<Channel, 'id' | 'name'>
 const sourceChannels = ref<Channel[]>([])
@@ -212,7 +212,8 @@ const billingOptions = computed(() => [
 ])
 
 function platformLabel(platform: string) {
-  return t(`admin.groups.platforms.${platform}`, catalogPlatformLabel(platform))
+  const key = `admin.groups.platforms.${platform}`
+  return te?.(key) === false ? catalogPlatformLabel(platform) : t(key)
 }
 
 function notifyError(error: unknown) {

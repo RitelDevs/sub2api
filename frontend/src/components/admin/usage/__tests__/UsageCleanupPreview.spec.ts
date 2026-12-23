@@ -34,7 +34,7 @@ it('shows the active cleanup scope on open, after edits and on confirmation', as
   expect(model.text()).toBe('first-model')
   await model.trigger('click')
   await wrapper.findAll('[role="option"]').find(option => option.text() === 'second-model')!.trigger('click')
-  await wrapper.get('[aria-label="Clear user filter"]').trigger('click')
+  await wrapper.get('[data-testid="clear-user"]').trigger('click')
   expect(wrapper.text()).toContain('Asia/Tokyo')
   zone.mockReturnValue({ ...options, timeZone: 'Europe/Paris' })
   await wrapper.get('button.btn-danger').trigger('click')

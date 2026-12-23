@@ -60,6 +60,20 @@ describe('RedeemView refresh after redemption', () => {
     vi.restoreAllMocks()
   })
 
+  it('submits an embedded redemption only once while waiting for confirmation', async () => {
+    let done!: (data: unknown) => void
+    redeem.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+    const wrapper = mount(RedeemView, { props: { embedded: true } })
+    await wrapper.get('#code').setValue('CODE')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit')
+    expect(redeem).toHaveBeenCalledOnce()
+    done({ type: 'balance', value: 5, message: 'OK' })
+    await flushPromises()
+    expect(refreshUser).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it.each(['balance', 'concurrency', 'subscription'])(
     'keeps a successful %s redemption when profile refresh fails', async (type) => {
       redeem.mockResolvedValue({ type, value: 20, message: 'Code applied' })

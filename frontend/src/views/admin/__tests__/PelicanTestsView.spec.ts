@@ -63,7 +63,7 @@ const ToggleStub = {
 const mountView = () => mount(PelicanTestsView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { props: ['title'], template: '<div><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></div>' },
       SmartOpsNav: true,
       RouterLink: RouterLinkStub,
       Icon: true,
@@ -147,10 +147,10 @@ describe('PelicanTestsView', () => {
     api.getQuestionBank.mockResolvedValue({ revision: 2, questions: [{ id: 'one', prompt: 'Old', criteria: [] }] })
     api.updateQuestionBank.mockRejectedValue({ reason: 'PELICAN_BANK_CONFLICT' })
     wrapper = mountView()
-    await wrapper.get('[data-testid=new-feature-badge]').trigger('click')
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-random-question-bank', 'pelican-question-bank-editor'])
     await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
     await flushPromises()
+    await wrapper.get('[data-testid=new-feature-badge]').trigger('click')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-random-question-bank', 'pelican-question-bank-editor'])
     await wrapper.get('[data-testid=pelican-bank-edit]').trigger('click')
     await wrapper.get('[data-testid=pelican-bank-prompt]').setValue('Unsaved')
     await wrapper.get('#pelican-bank-editor').trigger('submit')
@@ -161,6 +161,8 @@ describe('PelicanTestsView', () => {
     wrapper.unmount()
     setActivePinia(createPinia())
     wrapper = mountView()
+    await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
+    await flushPromises()
     expect(wrapper.find('[data-testid=new-feature-badge]').exists()).toBe(false)
   })
 

@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-600">
+  <div class="space-y-3 border-t pt-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0 flex-1 basis-52">
         <div class="flex flex-wrap items-center gap-2">
@@ -9,7 +9,6 @@
               id="bulk-edit-codex-video-read-bridge-enabled"
               v-model="applyBridge"
               type="checkbox"
-              class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
             />
             {{ t(prefix + 'codexVideoReadBridge') }}
           </label>
@@ -19,7 +18,7 @@
             :user-id="userId"
           />
         </div>
-        <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+        <p class="mt-1 text-xs leading-5 text-ink-muted">
           {{ t(prefix + (scope === 'channel' ? 'codexVideoReadBridgeHint' : 'codexVideoReadBridgeDesc')) }}
         </p>
       </div>
@@ -43,7 +42,6 @@
                 id="bulk-edit-codex-video-read-audio-enabled"
                 v-model="applyAudio"
                 type="checkbox"
-                class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               />
               {{ t('admin.accounts.openai.codexVideoReadAudio') }}
             </label>
@@ -53,7 +51,7 @@
               :user-id="userId"
             />
           </div>
-          <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          <p class="mt-1 text-xs leading-5 text-ink-muted">
             {{ t('admin.accounts.openai.codexVideoReadAudioDesc') }}
           </p>
         </div>
@@ -65,7 +63,7 @@
           class="disabled:cursor-not-allowed disabled:opacity-50"
         />
       </div>
-      <p class="text-xs font-medium text-gray-600 dark:text-gray-300" role="status">
+      <p class="text-xs font-medium text-ink-muted" role="status">
         {{ summary }}
       </p>
     </template>

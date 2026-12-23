@@ -1,5 +1,6 @@
 export default {
   publicTransit: {
+    loadFailed: 'Could not load public transit data',
     nav: 'Public Data', title: 'Public Transit Data', subtitle: 'Standard public model pricing, recharge ratio, group multipliers and availability monitoring.',
     backHome: 'Back home', backToSettings: 'Back to public data settings', adminPreview: 'Admin preview: this view mirrors the public data page', copyDiscovery: 'Copy discovery URL', copyEndpoint: 'Copy public endpoint', copySnapshot: 'Copy V1 snapshot', copySnapshotV2: 'Copy V2 snapshot', disabledTitle: 'Public transit export is disabled', disabledDesc: 'An administrator needs to enable the public transit export in settings.',
     rechargeRatio: 'Recharge ratio', groups: 'Public groups', models: 'Models', generatedAt: 'Generated at', modelPricing: 'Model pricing', modelPricingHint: 'Prices are shown as $/MTok and $/request. Private account details are never exposed.',

@@ -1,12 +1,12 @@
 <template>
   <div>
-    <button type="button" @click="openModal" class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-800" :aria-label="bellLabel" :title="bellLabel">
-      <Icon name="bell" size="md" />
-      <span v-if="lottery.available > 0" data-testid="lottery-notification-badge" class="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1 text-xs font-bold text-white">{{ lottery.available > 99 ? '99+' : lottery.available }}</span>
-      <span v-else-if="unreadCount > 0" class="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500"></span>
+    <button type="button" @click="openModal" class="bell" :aria-label="bellLabel" :title="bellLabel">
+      <Icon name="bell" :stroke-width="2" class="h-[22px] w-[22px]" />
+      <span v-if="lottery.available > 0" data-testid="lottery-notification-badge" class="bell-count">{{ lottery.available > 99 ? '99+' : lottery.available }}</span>
+      <span v-else-if="unreadCount > 0" class="bell-dot"></span>
     </button>
     <BaseDialog :show="isModalOpen" :title="t('announcements.title')" width="wide" :z-index="100" :close-on-click-outside="true" @close="closeModal">
-              <section v-if="lottery.pendingPools.length" class="border-b border-gray-100 px-5 py-4 dark:border-dark-700" data-testid="lottery-notifications">
+              <section v-if="lottery.pendingPools.length" class="mb-4 rounded-[26px] bg-emerald-100 px-5 py-4 dark:bg-emerald-900" data-testid="lottery-notifications">
                 <div class="mb-2 flex items-center justify-between gap-2">
                   <AppHeading as="h3" variant="subtle">{{ t('lottery.pendingDraws') }}</AppHeading>
                   <span class="text-xs font-medium text-emerald-700 dark:text-emerald-400">{{ t('lottery.drawCount', { count: lottery.available }) }}</span>
@@ -31,11 +31,11 @@
         <button type="button" @click="markAllAsRead" :disabled="loading" class="btn btn-secondary btn-sm">{{ t('announcements.markAllRead') }}</button>
       </div>
       <div v-if="loading" class="flex justify-center py-12"><LoadingSpinner /></div>
-      <div v-else-if="announcements.length > 0">
-        <button v-for="item in announcements" :key="item.id" type="button" class="group relative flex w-full items-center gap-4 border-b border-gray-200 py-4 text-left transition-colors hover:bg-gray-50 dark:border-dark-700 dark:hover:bg-dark-700/30" @click="openDetail(item)">
-          <span class="h-2 w-2 shrink-0 rounded-full" :class="item.read_at ? 'bg-gray-300 dark:bg-dark-600' : 'bg-primary-500'"></span>
+      <div v-else-if="announcements.length > 0" class="segmented">
+        <button v-for="item in announcements" :key="item.id" type="button" class="segmented-row is-interactive" @click="openDetail(item)">
+          <BrandShape :shape="item.read_at ? 'circle' : 'clover'" :tone="item.read_at ? 'neutral' : 'dot'" :size="14" />
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-medium text-gray-900 dark:text-white">{{ item.title }}</span>
+            <span class="block truncate font-semibold">{{ item.title }}</span>
             <span class="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><time>{{ formatRelativeTime(item.created_at) }}</time><span v-if="!item.read_at">{{ t('announcements.unread') }}</span></span>
           </span>
           <Icon name="chevronRight" size="sm" />
@@ -62,6 +62,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import AppHeading from './AppHeading.vue'
 import BaseDialog from './BaseDialog.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
 import EmptyState from './EmptyState.vue'
 import LoadingSpinner from './LoadingSpinner.vue'
 import { useI18n } from 'vue-i18n'
@@ -171,3 +172,11 @@ onBeforeUnmount(() => {
 })
 
 </script>
+
+<style scoped>
+.bell { position: relative; display: grid; width: 48px; height: 48px; place-items: center; border-radius: 24px; background: var(--ritel-surface-3); transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
+.bell:hover { background: var(--ritel-surface-4); }
+.bell:active { border-radius: 12px; }
+.bell-dot { position: absolute; top: 10px; right: 10px; width: 12px; height: 12px; background: var(--ritel-dot); clip-path: var(--ritel-shape-clover); }
+.bell-count { position: absolute; top: -4px; right: -4px; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); font-size: .8125rem; font-weight: 700; }
+</style>

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
-import ReceiptPaper from '@/design/console/prism/workspace/ReceiptPaper.vue'
-import { useReceiptMotion } from '@/design/console/prism/workspace/useReceiptMotion'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import BrandLogo from '@/components/brand/BrandLogo.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { useAppStore } from '@/stores/app'
 import type { UsageLog } from '@/types'
@@ -19,22 +20,10 @@ defineProps<{ detailsLink: (record: UsageLog) => RouteLocationRaw }>()
 const appStore = useAppStore()
 const { t, locale } = useI18n()
 const copy = computed(() => consoleUiMessages(locale?.value ?? 'en'))
-const panel = ref<HTMLDialogElement>()
 const record = shallowRef<UsageLog>()
-const { openPanel, closePanel } = useReceiptMotion(panel, '[data-usage-receipt]')
 
-async function show(row: UsageLog) {
-  record.value = row
-  await nextTick()
-  if (record.value === row) openPanel()
-}
+function show(row: UsageLog) { record.value = row }
 defineExpose({ show })
-
-function outside(event: MouseEvent) {
-  const rect = panel.value?.getBoundingClientRect()
-  if (rect && (event.clientX < rect.left || event.clientX > rect.right ||
-    event.clientY < rect.top || event.clientY > rect.bottom)) closePanel()
-}
 
 const receipt = computed(() => {
   const row = record.value
@@ -98,93 +87,42 @@ const receipt = computed(() => {
 </script>
 
 <template>
-  <dialog
-    ref="panel"
-    class="usage-receipt"
-    data-modal="receipt"
-    :aria-label="copy.requestDetails.receipt"
-    @click.self="outside"
-    @close="!panel?.open && (record = undefined)"
-  >
-    <template v-if="record && receipt">
-      <button type="button" class="dialog-close" :aria-label="t('common.close')" @click="closePanel">
-        <Icon name="x" size="sm" />
-      </button>
-      <ReceiptPaper
-        v-bind="receipt"
-        :title="copy.requestDetails.receipt"
-        :date-time="record.created_at"
-        :breakdown="`${t('usage.costDetails')} · USD`"
-      />
-      <RouterLink class="receipt-link" :to="detailsLink(record)" @click="panel?.close()">
-        {{ copy.requestDetails.details }}<Icon name="arrowRight" size="xs" />
-      </RouterLink>
-    </template>
-  </dialog>
+  <BaseDialog :show="Boolean(record)" :title="copy.requestDetails.receipt" width="narrow" close-on-click-outside @close="record = undefined">
+    <article v-if="record && receipt" class="receipt">
+      <header>
+        <BrandLogo mark="api" :height="30" />
+        <time :datetime="record.created_at">{{ receipt.time }}</time>
+      </header>
+      <dl>
+        <div v-for="field in receipt.fields" :key="field.label"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+      </dl>
+      <dl v-if="receipt.charges.length" class="receipt-charges" :aria-label="t('usage.costDetails')">
+        <div v-for="item in receipt.charges" :key="item.label"><dt>{{ item.label }}<small v-if="item.note">{{ item.note }}</small></dt><dd>{{ item.value }}</dd></div>
+      </dl>
+      <footer>
+        <span>{{ receipt.total.label }}<strong class="ritel-number-display">{{ receipt.total.value }}</strong></span>
+        <BrandShape shape="burst" tone="dot" :size="64" class="receipt-stamp"><Icon name="check" size="lg" :stroke-width="2.6" aria-hidden="true" /></BrandShape>
+      </footer>
+      <p class="receipt-reference">{{ receipt.reference }}</p>
+    </article>
+    <template #footer><RouterLink v-if="record" class="btn btn-primary" :to="detailsLink(record)" @click="record = undefined">{{ copy.requestDetails.details }}</RouterLink></template>
+  </BaseDialog>
 </template>
 
 <style scoped>
-.usage-receipt {
-  --sans: var(--console-font, system-ui, sans-serif);
-  --serif: var(--ag-v2-font-serif, Georgia, serif);
-  --mono: var(--ag-v2-font-mono, ui-monospace, monospace);
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: min(94vw, 380px);
-  max-width: 100%;
-  max-height: 94vh;
-  max-height: 94dvh;
-  padding: 0 8px 8px;
-  background: transparent;
-  border: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  color: #f7f7fc;
-}
-.usage-receipt::backdrop {
-  background: #05070db3;
-  backdrop-filter: blur(7px);
-}
-.usage-receipt .dialog-close,
-.usage-receipt .receipt-link {
-  display: flex;
-  width: fit-content;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  color: inherit;
-  background: #1b1d23;
-  border: 1px solid #ffffff24;
-  border-radius: 30px;
-  min-height: 40px;
-  font: 500 13px/1.4 var(--console-font);
-  cursor: pointer;
-  text-decoration: none;
-}
-.usage-receipt .dialog-close {
-  position: sticky;
-  top: 2px;
-  z-index: 2;
-  min-width: 40px;
-  margin: 4px 0 12px auto;
-}
-.usage-receipt .receipt-link {
-  margin: 12px auto 0;
-  padding: 8px 16px;
-}
-.usage-receipt :is(button, a):focus-visible {
-  outline: 2px solid #9ad3ff;
-  outline-offset: 2px;
-}
-.usage-receipt :is(button, a):hover {
-  background: #343740;
-}
-@media (pointer: coarse) {
-  .usage-receipt :is(.dialog-close, .receipt-link) {
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
+.receipt { display: grid; gap: 4px; }
+.receipt header, .receipt dl, .receipt footer { padding: 18px 22px; border-radius: 12px; background: var(--ritel-surface-2); }
+.receipt header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-radius: 26px 26px 12px 12px; }
+.receipt time, .receipt small, .receipt-reference { color: var(--ritel-muted); font-size: .8125rem; }
+.receipt dl { display: grid; gap: 10px; margin: 0; }
+.receipt dl > div { display: flex; justify-content: space-between; gap: 18px; }
+.receipt dt { color: var(--ritel-muted); }
+.receipt dt small { margin-left: 8px; }
+.receipt dd { min-width: 0; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.receipt footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 12px 12px 26px 26px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.receipt footer span { display: grid; font-weight: 600; }
+.receipt footer strong { font-size: clamp(1.75rem, 7vw, 2.5rem); overflow-wrap: anywhere; }
+.receipt-stamp { flex: none; animation: receipt-stamp .6s .18s var(--ritel-spring-fast, ease-out) backwards; }
+.receipt-reference { margin: 10px 0 0; overflow-wrap: anywhere; text-align: center; }
+@keyframes receipt-stamp { from { opacity: 0; transform: scale(2) rotate(-60deg); } }
 </style>

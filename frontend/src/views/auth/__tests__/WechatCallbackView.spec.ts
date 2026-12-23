@@ -470,7 +470,7 @@ describe('WechatCallbackView', () => {
     })
     expect(setTokenMock).not.toHaveBeenCalled()
     expect(clearPendingAuthSessionMock).toHaveBeenCalledTimes(1)
-    expect(showSuccessMock).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
+    expect(showSuccessMock).toHaveBeenCalledWith('auth.bindSuccess')
     expect(replaceMock).toHaveBeenCalledWith('/profile/connections')
   })
 

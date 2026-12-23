@@ -2,7 +2,7 @@
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
     <button
       type="button"
-      class="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400"
+      class="inline-flex items-center gap-1 text-xs text-[var(--ritel-blue)] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
       :disabled="!source || loading"
       :title="!source ? t('admin.accounts.upstreamBilling.groupCredentials') : undefined"
       @click="sync"
@@ -11,7 +11,7 @@
       {{ t('admin.accounts.upstreamBilling.syncGroup') }}
     </button>
       <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.upstreamBillingGroupSync" :user-id="userId" />
-    <label v-if="allowAuto" class="inline-flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200"
+    <label v-if="allowAuto" class="inline-flex items-center gap-2 text-xs text-ink"
       :title="t('admin.accounts.upstreamBilling.autoSyncGroupHint')">
       {{ t('admin.accounts.upstreamBilling.autoSyncGroup') }}
       <Toggle v-model="auto" data-testid="upstream-billing-group-sync"

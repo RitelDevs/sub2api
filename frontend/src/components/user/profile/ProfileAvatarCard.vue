@@ -1,85 +1,26 @@
 <template>
-  <div :class="props.embedded ? 'space-y-4' : 'open-settings-section'">
-    <div
-      v-if="!props.embedded"
-      class="min-w-0"
-    >
-      <AppHeading as="h2" variant="section" class="text-gray-900 dark:text-white">
-        {{ t('profile.avatar.title') }}
-      </AppHeading>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        {{ t('profile.avatar.description') }}
-      </p>
+  <div class="avatar">
+    <div class="avatar-stage">
+      <BrandShape shape="cookie9" tone="solid" size="100%" class="avatar-shape">
+        <img v-if="avatarPreviewUrl" data-testid="profile-avatar-preview" :src="avatarPreviewUrl" :alt="displayName" />
+        <span v-else class="ritel-number-display" aria-hidden="true">{{ avatarInitial }}</span>
+      </BrandShape>
+      <label class="avatar-upload" :title="t('profile.avatar.uploadAction')">
+        <input data-testid="profile-avatar-file-input" type="file" accept="image/*" class="sr-only" :aria-label="t('profile.avatar.uploadAction')" :disabled="avatarSaving" @change="handleAvatarFileChange" />
+        <BrandShape shape="clover8" tone="dot" :size="48"><Icon name="edit" size="md" aria-hidden="true" /></BrandShape>
+      </label>
     </div>
-
-    <div :class="props.embedded ? 'space-y-3' : 'flex min-w-0 flex-col gap-5 sm:flex-row sm:items-start'">
-      <div
-        :class="props.embedded
-          ? 'flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-600 text-xl font-semibold text-white'
-          : 'flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-600 text-3xl font-semibold text-white'"
-      >
-        <img
-          v-if="avatarPreviewUrl"
-          data-testid="profile-avatar-preview"
-          :src="avatarPreviewUrl"
-          :alt="displayName"
-          class="h-full w-full object-cover"
-        >
-        <span v-else>{{ avatarInitial }}</span>
-      </div>
-
-      <div :class="props.embedded ? 'space-y-3' : 'min-w-0 flex-1 space-y-4'">
-        <div class="space-y-1">
-          <p v-if="props.embedded" class="text-sm font-semibold text-gray-900 dark:text-white">
-            {{ t('profile.avatar.title') }}
-          </p>
-          <p v-else class="text-sm font-medium text-gray-900 dark:text-white">
-            {{ displayName }}
-          </p>
-          <p class="text-sm text-gray-500 dark:text-gray-400">
-            {{ t('profile.avatar.uploadHint') }}
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-3">
-          <label class="btn btn-secondary btn-sm cursor-pointer">
-            <input
-              data-testid="profile-avatar-file-input"
-              type="file"
-              accept="image/*"
-              class="hidden"
-              @change="handleAvatarFileChange"
-            >
-            {{ t('profile.avatar.uploadAction') }}
-          </label>
-
-          <button
-            data-testid="profile-avatar-save"
-            type="button"
-            class="btn btn-primary btn-sm"
-            :disabled="avatarSaving || !avatarDraft"
-            @click="handleAvatarSave"
-          >
-            {{ t('common.save') }}
-          </button>
-
-          <button
-            data-testid="profile-avatar-delete"
-            type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="avatarSaving"
-            @click="handleAvatarDelete"
-          >
-            {{ t('common.delete') }}
-          </button>
-        </div>
-      </div>
+    <div v-if="avatarDraft" class="flex gap-2">
+      <button data-testid="profile-avatar-save" type="button" class="btn btn-primary btn-sm" :disabled="avatarSaving" @click="handleAvatarSave">{{ t('common.save') }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" :disabled="avatarSaving" @click="avatarDraft = ''">{{ t('common.cancel') }}</button>
     </div>
+    <button v-else-if="user?.avatar_url?.trim()" data-testid="profile-avatar-delete" type="button" class="btn btn-ghost btn-sm" :disabled="avatarSaving" @click="handleAvatarDelete">{{ t('profile.avatar.deleteAction') }}</button>
   </div>
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { userAPI } from '@/api'
@@ -88,12 +29,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { User } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
-const props = withDefaults(defineProps<{
-  user: User | null
-  embedded?: boolean
-}>(), {
-  embedded: false,
-})
+const props = defineProps<{ user: User | null }>()
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -106,7 +42,7 @@ const avatarDraft = ref('')
 const avatarSaving = ref(false)
 
 const displayName = computed(() => props.user?.username?.trim() || props.user?.email?.trim() || t('profile.user'))
-const avatarInitial = computed(() => displayName.value.charAt(0).toUpperCase() || 'U')
+const avatarInitial = computed(() => Array.from(displayName.value)[0]?.toUpperCase() || 'U')
 const avatarPreviewUrl = computed(() => avatarDraft.value.trim() || props.user?.avatar_url?.trim() || '')
 
 watch(
@@ -251,11 +187,6 @@ async function handleAvatarDelete() {
   if (avatarSaving.value) {
     return
   }
-  if (!avatarDraft.value.trim() && !props.user?.avatar_url?.trim()) {
-    appStore.showError(t('profile.avatar.emptyDeleteHint'))
-    return
-  }
-
   avatarSaving.value = true
   try {
     const updated = await userAPI.updateProfile({ avatar_url: '' })
@@ -269,3 +200,15 @@ async function handleAvatarDelete() {
   }
 }
 </script>
+
+<style scoped>
+.avatar { display: grid; justify-items: center; gap: 10px; }
+.avatar-stage { position: relative; width: clamp(132px, 14vw, 184px); aspect-ratio: 1; }
+.avatar-shape { overflow: hidden; font-size: 4rem; }
+.avatar-shape img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-upload { position: absolute; right: -4px; bottom: -2px; cursor: pointer; transition: transform var(--ritel-move-slow); }
+.avatar-upload:hover { transform: rotate(45deg); }
+.avatar-upload:hover :deep(svg) { transform: rotate(-45deg); }
+.avatar-upload :deep(svg) { transition: transform var(--ritel-move-slow); }
+.avatar-upload:focus-within { outline: 3px solid var(--ritel-focus); outline-offset: 2px; border-radius: 50%; }
+</style>

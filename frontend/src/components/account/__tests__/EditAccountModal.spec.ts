@@ -5058,3 +5058,85 @@ describe('EditAccountModal pool error-rate policy', () => {
     expect(updateAccountMock).toHaveBeenCalledWith(1, expect.objectContaining({ credentials: expect.objectContaining({ pool_mode: true, pool_error_guard: { enabled: true, threshold_percent: 95, window_minutes: 5, min_samples: 20 } }) }))
   })
 })
+
+describe('EditAccountModal platform and billing guards', () => {
+  it('keeps New API customer billing manual and allows disabling cost sync', async () => {
+    const account = buildAccount()
+    account.extra = {
+      upstream_billing_provider: 'new_api',
+      upstream_billing_probe_enabled: true,
+      upstream_billing_rate_sync_enabled: true,
+      cost_multiplier_auto_sync: true,
+      cost_multiplier: 0.2
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    expect(wrapper.find('[data-testid="upstream-billing-rate-sync"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="account-cost-auto-sync"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('admin.accounts.upstreamBilling.newAPI.groupRatioHint')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="account-rate-multiplier"]').element.disabled).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="account-cost-multiplier"]').element.disabled).toBe(true)
+    await wrapper.get('[data-testid="account-cost-auto-sync"]').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="account-cost-multiplier"]').element.disabled).toBe(false)
+    expect(wrapper.get('[data-testid="upstream-billing-auto-probe"]').attributes('aria-checked')).toBe('true')
+    await wrapper.get('[data-testid="account-rate-multiplier"]').setValue(0.7)
+    await wrapper.get('[data-testid="account-cost-multiplier"]').setValue(0.3)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]).toMatchObject({
+      rate_multiplier: 0.7,
+      upstream_billing_probe_enabled: true,
+      upstream_billing_rate_sync_enabled: false,
+      extra: { cost_multiplier: 0.3, cost_multiplier_auto_sync: false }
+    })
+  })
+
+  it('Vertex API-key auth cannot be converted to Anthropic Vertex', async () => {
+    const account = buildVertexAccount()
+    account.credentials = {auth_mode: 'apikey', location: 'global', tier_id: 'vertex'}
+    account.credentials_status = {has_api_key: true}
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const options = wrapper.get('[data-testid="edit-account-platform"]').findAll('option').map(option => option.attributes('value'))
+    expect(options).not.toContain('anthropic')
+  })
+
+  it('unsaved replacement key survives platform switch', async () => {
+    const account = buildAccount()
+    updateAccountMock.mockReset().mockResolvedValue({...account, platform:'anthropic'})
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({has_risk:false})
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const key = wrapper.find('input[autocomplete="new-password"]')
+    expect(key.exists()).toBe(true)
+    await key.setValue('fixture-replacement-key')
+    await wrapper.get('[data-testid="edit-account-platform"]').setValue('anthropic')
+    await flushPromises()
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledWith(1,expect.objectContaining({credentials:expect.objectContaining({api_key:'fixture-replacement-key'})}))
+  })
+
+  it.each(['mimo', 'doubao', 'hunyuan'])('retains exact model policy when switching to %s', async (platform) => {
+    const account = buildAccount()
+    account.credentials = { base_url: 'https://relay.example.com/v1', model_mapping: { Hy4: 'Hy4', publicAlias: 'Hy4' }, model_mapping_mode: 'whitelist' }
+    account.credentials_status = { has_api_key: true }
+    account.extra = { model_whitelist_auto_sync: { enabled: false } }
+    updateAccountMock.mockReset().mockResolvedValue({ ...account, platform })
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await flushPromises()
+    await wrapper.get('[data-testid="edit-account-platform"]').setValue(platform)
+    await flushPromises()
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledWith(1, expect.objectContaining({
+      platform,
+      credentials: expect.objectContaining({ base_url: 'https://relay.example.com/v1', model_mapping: { Hy4: 'Hy4', publicAlias: 'Hy4' } }),
+      extra: expect.objectContaining({ model_whitelist_auto_sync: expect.objectContaining({ enabled: false }) })
+    }))
+    expect(account.platform).toBe('openai')
+    wrapper.unmount()
+  })
+})

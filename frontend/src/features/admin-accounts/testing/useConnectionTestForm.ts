@@ -35,7 +35,7 @@ export function useConnectionTestForm(props: { account: Account | null }, models
   const platform = computed(() => props.account?.platform)
   const isGrok = computed(() => platform.value === 'grok')
   const selectedModelId = ref('')
-  const testMode = ref<'default' | 'compact'>('default')
+  const testMode = ref<'default' | 'compact' | 'bps_tools'>('default')
   const grokTestMode = ref<GrokMode>('text')
   const testPrompt = ref('')
   const upload = ref('')
@@ -43,10 +43,15 @@ export function useConnectionTestForm(props: { account: Account | null }, models
   const grokModeOptions = computed(() => Object.entries(grokModes).map(([value, key]) => ({
     value, label: t(`admin.accounts.grok.testMode${key}`)
   })))
+  // Excel BPS OAuth accounts have no compact endpoint; they probe a tool roundtrip instead.
+  const isBPS = computed(() => platform.value === 'openai' && props.account?.type === 'oauth' &&
+    props.account.extra?.openai_excel_bps === true && props.account.extra.openai_excel_bps_authorization_pending !== true)
   const openAIModeOptions = computed(() => [
-    { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
-    { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
-  ] as const)
+    { value: 'default' as const, label: t('admin.accounts.openai.testModeDefault') },
+    isBPS.value
+      ? { value: 'bps_tools' as const, label: t('admin.accounts.openai.testModeBPSTools') }
+      : { value: 'compact' as const, label: t('admin.accounts.openai.testModeCompact') }
+  ])
   const showModelSelect = computed(() => !isGrok.value || ['text', 'image', 'video'].includes(grokTestMode.value))
   const catalog = computed(() => {
     if (isGrok.value) return models.value.filter(model => grokModelKind(model) === grokTestMode.value)

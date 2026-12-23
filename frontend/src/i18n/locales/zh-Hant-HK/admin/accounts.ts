@@ -2318,6 +2318,11 @@ export default {
       startTest: '開始測試',
       retry: '重試',
       copyOutput: '複製輸出',
+      upstreamEvidence: {
+        model: '模型',
+        requestId: '請求 ID',
+        errorCode: '錯誤碼'
+      },
       outputCopied: '輸出已複製',
       startingTestForAccount: '開始測試帳戶：{name}',
       testAccountTypeLabel: '帳戶類型：{type}',

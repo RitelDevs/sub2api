@@ -100,6 +100,10 @@ interface ConnectionEvent {
   audio_url?: string
   video_url?: string
   mime_type?: string
+  upstream_status?: number
+  upstream_model?: string
+  request_id?: string
+  upstream_error_code?: string
 }
 
 function handleEvent(event: ConnectionEvent) {
@@ -114,6 +118,11 @@ function handleEvent(event: ConnectionEvent) {
       addLine(mode.value.sending)
       addLine('')
       addLine(t('admin.accounts.response'), 'text-[var(--ritel-gold-deep)]')
+      break
+    case 'upstream_response':
+      if (event.upstream_status && event.upstream_status >= 100 && event.upstream_status <= 599) {
+        result.evidence = { status: event.upstream_status, model: event.upstream_model, requestId: event.request_id, errorCode: event.upstream_error_code }
+      }
       break
     case 'content':
       if (event.text) result.content += event.text

@@ -2227,6 +2227,11 @@ export default {
       testing: 'Testing...',
       retry: 'Retry',
       copyOutput: 'Copy output',
+      upstreamEvidence: {
+        model: 'Model',
+        requestId: 'Request ID',
+        errorCode: 'Error code'
+      },
       outputCopied: 'Output copied',
       startingTestForAccount: 'Starting test for account: {name}',
       testAccountTypeLabel: 'Account type: {type}',

@@ -2320,6 +2320,11 @@ export default {
       startTest: '开始测试',
       retry: '重试',
       copyOutput: '复制输出',
+      upstreamEvidence: {
+        model: '模型',
+        requestId: '请求 ID',
+        errorCode: '错误码'
+      },
       outputCopied: '输出已复制',
       startingTestForAccount: '开始测试账号：{name}',
       testAccountTypeLabel: '账号类型：{type}',

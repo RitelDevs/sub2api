@@ -4,6 +4,13 @@ interface Media {
   mimeType?: string
 }
 
+export interface UpstreamEvidence {
+  status: number
+  model?: string
+  requestId?: string
+  errorCode?: string
+}
+
 export interface ConnectionOutput {
   status: 'idle' | 'connecting' | 'success' | 'error'
   lines: Array<{ text: string; class: string }>
@@ -12,11 +19,12 @@ export interface ConnectionOutput {
   image: Media[]
   audio: Media[]
   video: Media[]
+  evidence?: UpstreamEvidence
 }
 </script>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -27,6 +35,16 @@ const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const terminal = ref<HTMLElement>()
 const preview = ref('')
+const evidence = computed(() => {
+  const value = props.output.evidence
+  if (!value) return []
+  return [
+    ['HTTP', String(value.status)],
+    [t('admin.accounts.upstreamEvidence.model'), value.model],
+    [t('admin.accounts.upstreamEvidence.requestId'), value.requestId],
+    [t('admin.accounts.upstreamEvidence.errorCode'), value.errorCode]
+  ].filter((row): row is [string, string] => !!row[1])
+})
 watch(() => props.output, () => { preview.value = '' })
 watch([() => props.output.lines.length, () => props.output.content, () => props.output.status], () => {
   if (terminal.value) terminal.value.scrollTop = terminal.value.scrollHeight
@@ -67,6 +85,13 @@ function copyOutput() {
       <Icon name="link" size="sm" />
     </button>
   </div>
+
+  <dl v-if="evidence.length" class="space-y-1 rounded-[18px] bg-surface-2 p-3 text-xs" data-testid="upstream-evidence">
+    <div v-for="[label, value] in evidence" :key="label" class="flex gap-2 break-all">
+      <dt class="shrink-0 text-ink-muted">{{ label }}</dt>
+      <dd class="font-mono">{{ value }}</dd>
+    </div>
+  </dl>
 
   <div v-if="output.image.length" class="space-y-2">
     <div class="text-sm font-medium text-ink-muted">{{ t('admin.accounts.imagePreview') }}</div>

@@ -227,6 +227,7 @@
 
         </div>
         <OpenAIWeeklyQuotaSummary v-if="!directoryMode"
+          :can-configure="authStore.isAdmin"
           :refresh-token="usageManualRefreshToken"
           :account-state-key="accounts.map(a => [a.id, a.status, a.schedulable, a.credentials?.plan_type, a.extra?.codex_usage_updated_at].join(':')).join('|')"
         />

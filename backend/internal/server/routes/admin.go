@@ -826,6 +826,7 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		adminSettings.PUT("/openai-response-header-timeout", h.Admin.Setting.UpdateOpenAIResponseHeaderTimeoutSettings)
 		adminSettings.GET("/account-performance", h.Admin.Setting.GetAccountPerformanceSettings)
 		adminSettings.PUT("/account-performance", h.Admin.Setting.UpdateAccountPerformanceSettings)
+		adminSettings.PUT("/openai-weekly-quota", h.Admin.Setting.UpdateOpenAIWeeklyQuotaLimit)
 		// 请求整流器配置
 		adminSettings.GET("/rectifier", h.Admin.Setting.GetRectifierSettings)
 		adminSettings.PUT("/rectifier", h.Admin.Setting.UpdateRectifierSettings)

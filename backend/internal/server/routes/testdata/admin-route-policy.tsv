@@ -678,6 +678,7 @@ GET	/api/v1/admin/settings	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings	dangerous	admin	handler	false	true	-
 GET	/api/v1/admin/settings/account-performance	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/account-performance	write	admin	none	false	true	-
+PUT	/api/v1/admin/settings/openai-weekly-quota	write	admin	none	false	true	-
 DELETE	/api/v1/admin/settings/admin-api-key	secret	admin	route	false	false	-
 GET	/api/v1/admin/settings/admin-api-key	secret	admin	none	false	false	-
 POST	/api/v1/admin/settings/admin-api-key/regenerate	secret	admin	route	false	false	-

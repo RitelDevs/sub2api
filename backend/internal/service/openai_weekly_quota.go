@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 const (
@@ -62,7 +64,7 @@ type OpenAIWeeklyQuotaSummary struct {
 	LatestSnapshotAt   *time.Time                `json:"latest_snapshot_at"`
 }
 
-func openAIWeeklyQuotaTiers() []OpenAIWeeklyQuotaTier {
+func defaultOpenAIWeeklyQuotaTiers() []OpenAIWeeklyQuotaTier {
 	return []OpenAIWeeklyQuotaTier{
 		{Plan: "plus", Label: "Plus", WeeklyLimit: 140},
 		{Plan: "prolite", Label: "Pro100", WeeklyLimit: 700},
@@ -76,6 +78,7 @@ func openAIWeeklyQuotaTiers() []OpenAIWeeklyQuotaTier {
 type openAIWeeklyQuotaRow struct {
 	tier                 int
 	reason               string
+	usedPercent          float64
 	remaining            int64
 	snapshot             time.Time
 	accountID            int64
@@ -84,27 +87,27 @@ type openAIWeeklyQuotaRow struct {
 	status               string
 }
 
-// CollectOpenAIWeeklyQuota reads the full OAuth pool, ignoring UI query filters.
+// Collect reads the full OAuth pool, ignoring UI query filters.
 // A single bounded scan checks ordered unique IDs, exact page lengths and totals.
 // This is an estimate from the persisted snapshots read on each page, not a
 // transactional point-in-time database snapshot. Normal quota/timestamp updates
 // do not trigger a reread or reject the estimate. Observed pagination failures or
 // structural inconsistencies fail closed without partial data.
-func CollectOpenAIWeeklyQuota(ctx context.Context, lister OpenAIWeeklyQuotaAccountLister, concurrency *ConcurrencyService, now time.Time) (*OpenAIWeeklyQuotaSummary, error) {
+func (p *OpenAIWeeklyQuotaPolicy) Collect(ctx context.Context, lister OpenAIWeeklyQuotaAccountLister, concurrency *ConcurrencyService, now time.Time) (*OpenAIWeeklyQuotaSummary, error) {
 	if lister == nil {
 		return nil, errors.New("weekly quota account service unavailable")
 	}
 	now = now.UTC()
-	rows, err := scanOpenAIWeeklyQuota(ctx, lister, now)
+	rows, err := p.scan(ctx, lister, now)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	result := &OpenAIWeeklyQuotaSummary{GeneratedAt: now, Tiers: openAIWeeklyQuotaTiers()}
+	result := &OpenAIWeeklyQuotaSummary{GeneratedAt: now, Tiers: p.Tiers()}
 	tierUnits := make([]int64, len(result.Tiers))
-	var totalUnits int64
+	var totalUnits, totalCents int64
 	var accountIDs []int64
 	for _, row := range rows {
 		if row.reason == "inactive" {
@@ -145,7 +148,7 @@ func CollectOpenAIWeeklyQuota(ctx context.Context, lister OpenAIWeeklyQuotaAccou
 			tier.AccountCount++
 			tierUnits[row.tier] += row.remaining
 			totalUnits += row.remaining
-			result.TotalWeeklyLimit += tier.WeeklyLimit
+			totalCents += tier.limitCents()
 			result.IncludedAccounts++
 			at := row.snapshot
 			if result.OldestSnapshotAt == nil || at.Before(*result.OldestSnapshotAt) {
@@ -171,11 +174,12 @@ func CollectOpenAIWeeklyQuota(ctx context.Context, lister OpenAIWeeklyQuotaAccou
 	for i := range result.Tiers {
 		result.Tiers[i].Remaining = float64(tierUnits[i]) / openAIWeeklyQuotaScale
 	}
+	result.TotalWeeklyLimit = float64(totalCents) / 100
 	result.TotalRemaining = float64(totalUnits) / openAIWeeklyQuotaScale
 	return result, nil
 }
 
-func scanOpenAIWeeklyQuota(ctx context.Context, lister OpenAIWeeklyQuotaAccountLister, now time.Time) ([]openAIWeeklyQuotaRow, error) {
+func (p *OpenAIWeeklyQuotaPolicy) scan(ctx context.Context, lister OpenAIWeeklyQuotaAccountLister, now time.Time) ([]openAIWeeklyQuotaRow, error) {
 	var rows []openAIWeeklyQuotaRow
 	var expectedTotal int64 = -1
 	var lastID int64
@@ -206,7 +210,7 @@ func scanOpenAIWeeklyQuota(ctx context.Context, lister OpenAIWeeklyQuotaAccountL
 				return nil, errors.New("weekly quota unordered or out-of-scope account page")
 			}
 			lastID = a.ID
-			rows = append(rows, evaluateOpenAIWeeklyQuota(a, now))
+			rows = append(rows, p.evaluate(a, now))
 		}
 		if int64(len(rows)) == total {
 			return rows, nil
@@ -215,7 +219,36 @@ func scanOpenAIWeeklyQuota(ctx context.Context, lister OpenAIWeeklyQuotaAccountL
 	return nil, errors.New("weekly quota page limit reached")
 }
 
-func evaluateOpenAIWeeklyQuota(a *Account, now time.Time) openAIWeeklyQuotaRow {
+// OpenAIWeeklyQuotaEstimate is the per-account projection used by pool views.
+// The version lets paginated consumers detect a policy change between pages.
+type OpenAIWeeklyQuotaEstimate struct {
+	Eligible      bool    `json:"eligible"`
+	WeeklyLimit   float64 `json:"weekly_limit"`
+	Remaining     float64 `json:"remaining"`
+	UsedPercent   float64 `json:"used_percent"`
+	PolicyVersion string  `json:"policy_version"`
+}
+
+// Estimate applies exactly the same eligibility and rounding as Collect.
+// Only eligible rows have a meaningful UsedPercent and Remaining.
+func (p *OpenAIWeeklyQuotaPolicy) Estimate(a *Account, now time.Time) *OpenAIWeeklyQuotaEstimate {
+	if a == nil || a.Platform != PlatformOpenAI || a.Type != AccountTypeOAuth {
+		return nil
+	}
+	row := p.evaluate(a, now)
+	estimate := &OpenAIWeeklyQuotaEstimate{
+		Eligible:      row.reason == "",
+		UsedPercent:   row.usedPercent,
+		Remaining:     float64(row.remaining) / openAIWeeklyQuotaScale,
+		PolicyVersion: p.Version(),
+	}
+	if row.tier >= 0 {
+		estimate.WeeklyLimit = p.tiers[row.tier].WeeklyLimit
+	}
+	return estimate
+}
+
+func (p *OpenAIWeeklyQuotaPolicy) evaluate(a *Account, now time.Time) openAIWeeklyQuotaRow {
 	row := openAIWeeklyQuotaRow{tier: -1}
 	if a.Status != StatusActive || !a.Schedulable || (a.AutoPauseOnExpired && a.ExpiresAt != nil && !now.Before(*a.ExpiresAt)) {
 		row.reason = "inactive"
@@ -229,9 +262,8 @@ func evaluateOpenAIWeeklyQuota(a *Account, now time.Time) openAIWeeklyQuotaRow {
 	case "business", "self_serve_business_usage_based":
 		plan = "team"
 	}
-	tiers := openAIWeeklyQuotaTiers()
-	for i := range tiers {
-		if tiers[i].Plan == plan {
+	for i := range p.tiers {
+		if p.tiers[i].Plan == plan {
 			row.tier = i
 			break
 		}
@@ -274,7 +306,11 @@ func evaluateOpenAIWeeklyQuota(a *Account, now time.Time) openAIWeeklyQuotaRow {
 		row.status = "rate_limited"
 	}
 	row.snapshot = at
-	row.remaining = int64(math.Round(tiers[row.tier].WeeklyLimit * (1 - used/100) * openAIWeeklyQuotaScale))
+	row.usedPercent = used
+	// Cents times percentage points gives 1/10000 USD. Round once in
+	// decimal so exact half-units survive fractional limits and percentages.
+	percentLeft := decimal.NewFromInt(100).Sub(decimal.NewFromFloat(used))
+	row.remaining = decimal.NewFromInt(p.tiers[row.tier].limitCents()).Mul(percentLeft).Round(0).IntPart()
 	return row
 }
 

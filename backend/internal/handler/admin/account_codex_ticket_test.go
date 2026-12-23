@@ -26,7 +26,7 @@ func TestAccountResponseCodexTicketsReadsLiveSettingsAfterRestart(t *testing.T) 
 	repo := &settingHandlerRepoStub{values: map[string]string{service.SettingKeyOpenAICodexTicketEnabled: "true"}}
 	settings := service.NewSettingService(repo, cfg)
 	h := &AccountHandler{cfg: cfg}
-	h.SetCodexTicketSettings(settings)
+	h.SetSettingService(settings)
 	account := &service.Account{ID: 41, Platform: service.PlatformOpenAI, Type: service.AccountTypeSetupToken}
 	require.Len(t, h.accountListResponseFromService(account).CodexTurnTickets, 2)
 	require.False(t, cfg.Gateway.OpenAICodexTicket.Enabled)

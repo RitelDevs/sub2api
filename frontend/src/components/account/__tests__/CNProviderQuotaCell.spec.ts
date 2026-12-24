@@ -161,4 +161,21 @@ describe('CNProviderQuotaCell', () => {
     expect(wrapper.findAllComponents(UsageProgressBar)[0].props('utilization')).toBe(91)
     expect(wrapper.get('[data-test="cn-provider-quota-probe"]').attributes('disabled')).toBeUndefined()
   })
+
+  it('shows a rejected probe, keeps the snapshot and allows another try', async () => {
+    queryQuota.mockRejectedValueOnce({ response: { data: { message: 'quota service down' } } })
+    queryQuota.mockResolvedValue({ success: true, tiers: [{ window: '5h', used_percent: 44 }] })
+    const wrapper = mount(CNProviderQuotaCell, { props: { account } })
+    const probeButton = wrapper.get('[data-test="cn-provider-quota-probe"]')
+    await probeButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('quota service down')
+    expect(wrapper.findAllComponents(UsageProgressBar).map(bar => bar.props('utilization'))).toEqual([0, 27])
+    expect(probeButton.attributes('disabled')).toBeUndefined()
+
+    await probeButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('quota service down')
+    expect(wrapper.findAllComponents(UsageProgressBar).map(bar => bar.props('utilization'))).toEqual([44])
+  })
 })

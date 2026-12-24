@@ -28,11 +28,11 @@ const uidNotices: Record<string, { label: string; hint: string; notice: string }
   okx_pay: { label: 'admin.settings.payment.providerOKXPay', hint: 'admin.settings.payment.okxPayHint', notice: NEW_FEATURE_NOTICES.okxUIDPayment },
 }
 const uidNotice = computed(() => uidNotices[props.providerKey])
-const notices: Record<string, string> = {
+const notices = computed<Record<string, string>>(() => ({
   mode: NEW_FEATURE_NOTICES.bepusdtPayment,
   refundSuccessCode: NEW_FEATURE_NOTICES.easyPayRefundSuccessCode,
-  proxyUrl: NEW_FEATURE_NOTICES.binanceUIDPaymentProxy,
-}
+  ...(props.providerKey === 'binance_pay' && { proxyUrl: NEW_FEATURE_NOTICES.binanceUIDPaymentProxy }),
+}))
 const webhookHints: Record<string, string> = {
   stripe: 'admin.settings.payment.stripeWebhookHint',
   airwallex: 'admin.settings.payment.airwallexWebhookHint',

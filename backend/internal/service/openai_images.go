@@ -1095,7 +1095,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 			ImageOutputSizes: imageOutputSizes,
 		}, nil
 	} else {
-		nonStreamUsage, nonStreamCount, nonStreamSizes, err := s.handleOpenAIImagesNonStreamingResponse(upstreamCtx, resp, c, account, parsed, upstreamModel)
+		nonStreamUsage, nonStreamCount, nonStreamSizes, err := s.handleOpenAIImagesNonStreamingResponse(upstreamCtx, resp, c, account, parsed, upstreamModel, fields, requestModel)
 		if err != nil {
 			if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, resp.Header.Get("x-request-id"), err); handled {
 				err = resetErr
@@ -1103,7 +1103,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 			return nil, err
 		}
 		usage = nonStreamUsage
-		imageCount = resolveImageCountForBillingMode(c, fields, requestModel, upstreamModel, nonStreamCount, parsed.N)
+		imageCount = nonStreamCount
 		return &OpenAIForwardResult{
 			RequestID:        resp.Header.Get("x-request-id"),
 			UpstreamHeaders:  resp.Header,
@@ -1293,16 +1293,31 @@ func (s *OpenAIGatewayService) handleOpenAIImagesNonStreamingResponse(
 	account *Account,
 	parsed *OpenAIImagesRequest,
 	upstreamModel string,
+	fields ChannelUsageFields,
+	requestModel string,
 ) (OpenAIUsage, int, []string, error) {
 	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
 		return OpenAIUsage{}, 0, nil, err
 	}
+	var delivery nativeImageDelivery
+	var native bool
+	if usesGPTImageBase64Response(upstreamModel) {
+		delivery, native = selectNativeImageData(ctx, body, parsed, false)
+		if native {
+			body = delivery.body
+		}
+	}
 	body = s.backfillOpenAIImagesB64JSON(ctx, account, parsed, body)
-	// Capture billing and image dimensions before URL formatting removes base64.
+	// Preserve provider usage even if the relay supplied surplus images.
 	usage, _ := extractOpenAIUsageFromJSONBytes(body)
-	imageCount := extractOpenAIImageCountFromJSONBytes(body)
-	outputSizes := collectOpenAIResponseImageOutputSizesFromJSONBytes(body)
+	imageCount, outputSizes := delivery.count, delivery.sizes
+	if !native {
+		counter := newOpenAIImageOutputCounter()
+		counter.AddJSONResponse(body)
+		imageCount = resolveImageCountForBillingMode(c, fields, requestModel, upstreamModel, counter.Count(), parsed.N)
+		outputSizes = counter.Sizes()
+	}
 	if usesGPTImageBase64Response(upstreamModel) && parsed.ResponseFormat == "url" {
 		for i, item := range gjson.GetBytes(body, "data").Array() {
 			format := firstNonEmptyString(item.Get("output_format").String(), gjson.GetBytes(body, "output_format").String(), parsed.OutputFormat)

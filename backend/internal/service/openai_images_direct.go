@@ -302,6 +302,9 @@ func (s *OpenAIGatewayService) handleCodexDirectImagesNonStreamingResponse(resp 
 		}
 		return OpenAIUsage{}, 0, nil, err
 	}
+	if delivery, ok := selectNativeImageData(c.Request.Context(), body, parsed, true); ok && delivery.count > 0 {
+		body = delivery.body
+	}
 	results, err := parseCodexDirectImagesResponse(body)
 	if err != nil {
 		return OpenAIUsage{}, 0, nil, err

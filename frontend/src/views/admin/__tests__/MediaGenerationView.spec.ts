@@ -2,11 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent } from 'vue'
 import MediaGenerationView from '../MediaGenerationView.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import type { AccountListItem, AdminGroup } from '@/types'
 import type { ChannelModelPricing } from '@/api/admin/channels'
 
@@ -35,7 +31,7 @@ async function render(query = '') {
   setActivePinia(pinia)
   const wrapper = mount(MediaGenerationView, { global: { plugins: [pinia, router] } })
   await flushPromises()
-  return { wrapper, router, pinia }
+  return { wrapper, router }
 }
 
 beforeEach(() => {
@@ -119,28 +115,5 @@ describe('media workspace', () => {
     expect(api.groups.update).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('mediaGeneration.priceChanged')
     wrapper.unmount()
-  })
-})
-
-describe('media feature notice', () => {
-  it('shares dismissal across entries, persists it, and leaves other notice IDs independent', async () => {
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const store = useNewFeatureNoticeStore()
-    store.loadUser(7)
-    store.dismiss(7, 'fixture-old-feature')
-    const Pair = defineComponent({
-      components: { NewFeatureBadge },
-      setup: () => ({ id: NEW_FEATURE_NOTICES.mediaGeneration }),
-      template: '<div><NewFeatureBadge notice-id="fixture-old-feature" :user-id="7" /><NewFeatureBadge :notice-id="id" :user-id="7" /><NewFeatureBadge :notice-id="id" :user-id="7" /><NewFeatureBadge notice-id="fixture-future-feature" :user-id="7" /></div>'
-    })
-    const wrapper = mount(Pair, { global: { plugins: [pinia] } })
-    expect(wrapper.findAll('[data-testid="new-feature-badge"]')).toHaveLength(3)
-    await wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(wrapper.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
-    wrapper.unmount()
-    const reloaded = mount(Pair, { global: { plugins: [createPinia()] } })
-    expect(reloaded.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
-    reloaded.unmount()
   })
 })

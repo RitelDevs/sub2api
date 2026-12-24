@@ -23,8 +23,10 @@ const groups: AccountOpsGroup[] = [
   { id: 'manual-secondary', name: 'Secondary site', default_name: 'Secondary site', provider: 'sub2api', site: 'https://other.example.com', mode: 'manual', account_ids: [3] }
 ]
 
-function create() {
-  return mount(RuleList, { props: { accounts, groups, config, loading: false, ready: true, error: '', busy: false } })
+const empty: AccountOpsGroup = { id: 'manual-empty', name: 'Empty', default_name: 'Empty', provider: 'sub2api', site: 'https://empty.example.com', mode: 'manual', account_ids: [] }
+
+function create(shownGroups = groups) {
+  return mount(RuleList, { props: { accounts, groups: shownGroups, config, loading: false, ready: true, error: '', busy: false } })
 }
 
 describe('group account rule selection', () => {
@@ -52,8 +54,7 @@ describe('group account rule selection', () => {
   })
 
   it('allows an empty manual group and blocks edits while saving', async () => {
-    const empty: AccountOpsGroup = { id: 'manual-empty', name: 'Empty', default_name: 'Empty', provider: 'sub2api', site: 'https://empty.example.com', mode: 'manual', account_ids: [] }
-    const wrapper = mount(RuleList, { props: { accounts, groups: [...groups, empty], config, loading: false, ready: true, error: '', busy: false } })
+    const wrapper = create([...groups, empty])
     expect(wrapper.get('[data-testid="rule-row-manual-empty"]').exists()).toBe(true)
     await wrapper.get('[data-testid="rule-row-manual-secondary"] [data-test="select-row"]').setValue(true)
     await wrapper.setProps({ busy: true })
@@ -63,8 +64,7 @@ describe('group account rule selection', () => {
   })
 
   it('opens group editing when an empty group row is edited', async () => {
-    const empty: AccountOpsGroup = { id: 'manual-empty', name: 'Empty', default_name: 'Empty', provider: 'sub2api', site: 'https://empty.example.com', mode: 'manual', account_ids: [] }
-    const wrapper = mount(RuleList, { props: { accounts, groups: [...groups, empty], config, loading: false, ready: true, error: '', busy: false } })
+    const wrapper = create([...groups, empty])
     await wrapper.get('[data-testid="edit-rule-manual-empty"]').trigger('click')
     expect(wrapper.emitted('edit-group')).toEqual([[empty]])
     wrapper.unmount()

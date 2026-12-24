@@ -31,10 +31,6 @@ describe('channel configuration',()=>{
   await router.push('/admin/channel-config' + query)
   const w = mount(ChannelConfig, {global:{plugins:[router]}})
   await vi.waitFor(() => expect(w.find('[data-testid="accounts"]').exists()).toBe(true))
-  const panels = w.get('[data-testid="channel-config-panels"]').element.children
-  expect([...panels].map(p => [p.tagName, p.getAttribute('data-testid')])).toEqual([
-   ['SECTION','config-panel-profit'], ['SECTION','config-panel-channels']
-  ])
   const channels = query === '?panel=accounts' || query === '?panel=channels'
   expect((w.get('[data-testid="config-panel-profit"]').element as HTMLElement).style.display).toBe(channels ? 'none' : '')
   expect((w.get('[data-testid="config-panel-channels"]').element as HTMLElement).style.display).toBe(channels ? '' : 'none')

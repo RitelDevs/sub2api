@@ -67,7 +67,7 @@ const DataTableStub = defineComponent({
     columns: { type: Array, default: () => [] },
     loading: { type: Boolean, default: false },
   },
-  template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></div>',
+  template: '<div><div v-for="row in data" :key="row.id"><div class="provider-cell"><slot name="cell-provider" :row="row" /></div><slot name="cell-actions" :row="row" /></div></div>',
 })
 
 function makeMonitor(overrides: Partial<ChannelMonitor> = {}): ChannelMonitor {
@@ -225,6 +225,34 @@ describe('ChannelMonitorView duplicate action', () => {
 
     expect(duplicateMonitor).not.toHaveBeenCalled()
     expect(showError).toHaveBeenCalledWith('admin.channelMonitor.duplicateKeyUnavailable')
+    wrapper.unmount()
+  })
+})
+
+describe('ChannelMonitorView check-mode badge', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    listMonitors.mockReset()
+  })
+
+  it.each([
+    ['quota', 'monitorCommon.checkMode.quota'],
+    ['quota_probe', 'monitorCommon.checkMode.quota_probe'],
+    ['probe', 'monitorCommon.checkMode.probe'],
+  ] as const)('renders the %s badge next to the provider badge', async (mode, label) => {
+    listMonitors.mockResolvedValue({
+      items: [makeMonitor({ check_mode: mode })],
+      total: 1,
+      page: 1,
+      page_size: 20,
+      pages: 1,
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const cell = wrapper.get('.provider-cell')
+    expect(cell.text()).toContain(label)
+    expect(cell.text()).toContain('monitorCommon.providers.openai')
     wrapper.unmount()
   })
 })

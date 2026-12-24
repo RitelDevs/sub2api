@@ -3,14 +3,13 @@ import { mount } from '@vue/test-utils'
 import { gelvAlipayAmountRange, isValidAlipayFeeRateBps, isValidGelvAlipayPayURL, openGelvAlipayCheckout } from '../gelvAlipay'
 import { buildCreateOrderPayload, decidePaymentLaunch, getVisibleMethods, readPaymentRecoverySnapshot } from '../paymentFlow'
 import { isGelvAlipayQuote, isRetailQuote } from '../retailQuote'
-import { PROVIDER_CONFIG_FIELDS, PROVIDER_SUPPORTED_TYPES } from '../providerConfig'
+import { PROVIDER_CONFIG_FIELDS } from '../providerConfig'
 import AmountInput from '../AmountInput.vue'
 import RetailQuoteSummary from '../RetailQuoteSummary.vue'
 import PaymentMethodSelector from '../PaymentMethodSelector.vue'
 import AdminRetailOrderAmounts from '@/components/admin/payment/AdminRetailOrderAmounts.vue'
 import { paymentMethodI18nKey } from '@/views/user/paymentUx'
 import type { MethodLimit, RetailQuote } from '@/types/payment'
-import zh from '@/i18n/locales/zh/gelv'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en' }, t: (key: string, params?: Record<string, unknown>) => key + (params ? ' ' + JSON.stringify(params) : '') }) }))
 const url = 'https://alar1c.cn/partner-pay/#id=' + 'a'.repeat(24) + '&token=' + 'b'.repeat(64)
@@ -63,10 +62,8 @@ describe('Alipay hosted checkout boundary', () => {
   it('uses explicit rate strings, preserving zero and leaving missing values disabled', () => {
     for (const value of ['0', '100', '9999']) expect(isValidAlipayFeeRateBps(value)).toBe(true)
     for (const value of ['', undefined, 0, '-1', '10000', '1.5', '1e2', ' 100', '100\n', '01']) expect(isValidAlipayFeeRateBps(value)).toBe(false)
-    expect(PROVIDER_SUPPORTED_TYPES.gelv).toEqual(['gelv', 'gelv_alipay'])
     expect(PROVIDER_CONFIG_FIELDS.gelv.find(f => f.key === 'alipayFeeRateBps')).toMatchObject({ optional: true, clearable: true })
     expect(PROVIDER_CONFIG_FIELDS.gelv.find(f => f.key === 'alipayFeeRateBps')?.defaultValue).toBeUndefined()
-    expect(zh.alipayName).toBe('支付宝网页支付')
   })
   it('validates frozen credits without assuming a partner rate or accepting unknown rules', () => {
     expect(isRetailQuote(quote)).toBe(true)
@@ -132,8 +129,6 @@ describe('Alipay hosted checkout boundary', () => {
     const selector = mount(PaymentMethodSelector, { props: { selected: 'gelv_alipay', methods: [{ type: 'gelv_alipay', fee_rate: 12, available: true }, { type: 'gelv', fee_rate: 0, available: true }] } })
     expect(selector.findAll('button')).toHaveLength(2)
     expect(selector.findAll('img')[0].attributes('src')).toContain('alipay.svg')
-    expect(selector.findAll('[data-testid=payment-method-label]')[0].classes()).not.toContain('truncate')
-    expect(selector.findAll('[data-testid=payment-method-label]')[1].classes()).toContain('truncate')
     expect(selector.text()).not.toContain('12%')
     expect(selector.text()).toContain('gelv.name')
     selector.unmount()

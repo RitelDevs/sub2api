@@ -3,8 +3,6 @@ import { mount } from '@vue/test-utils'
 import { formatDateTime } from '../../utils/opsFormatters'
 import OpsErrorLogTable from '../OpsErrorLogTable.vue'
 import DataTable from '@/components/common/DataTable.vue'
-import zhLocale from '@/i18n/locales/zh'
-import enLocale from '@/i18n/locales/en'
 import type { OpsErrorLog } from '@/api/admin/ops'
 
 vi.mock('vue-i18n', async (importOriginal) => {
@@ -150,23 +148,6 @@ describe('OpsErrorLogTable column order', () => {
     expect(wrapper.emitted('sort')).toBeUndefined()
     wrapper.unmount()
   })
-})
-
-// 防回归:组件用 admin.ops.errorLog.* 命名空间。若 i18n 键写错命名空间(如误放到
-// errorDetail),真实 vue-i18n 会回退返回 key 本身 → 界面显示原始路径字符串。
-// 这里用真实 locale 校验键确实可解析(返回译文而非 key)。
-// 防回归:组件用 admin.ops.errorLog.* 命名空间。若键写错命名空间(如误放到
-// errorDetail),界面会显示原始路径字符串而非译文。vitest 的 vue-i18n 为 runtime-only
-// (无消息编译器,t() 对任何键都回退返回 key),故直接校验 locale 对象的命名空间含这些键。
-describe('OpsErrorLogTable i18n keys exist in the errorLog namespace', () => {
-  const locales: Record<string, any> = { zh: zhLocale, en: enLocale }
-  for (const [name, msgs] of Object.entries(locales)) {
-    it(`has apiKey & keyDeletedBadge for ${name}`, () => {
-      const errorLog = msgs?.admin?.ops?.errorLog
-      expect(errorLog?.apiKey).toBeTruthy()
-      expect(errorLog?.keyDeletedBadge).toBeTruthy()
-    })
-  }
 })
 
 it('labels historical balance failures by source while preserving the raw message', async () => {

@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { defaultAllowImageGenerationForPlatform, imagePricingPlatforms, supportsImagePricingPlatform, supportsVideoPricingPlatform } from "../groupsImagePricing";
 
 describe("groups image pricing platform support", () => {
-  it("includes Grok image groups", () => {
-    expect(supportsImagePricingPlatform("grok")).toBe(true);
-    expect(imagePricingPlatforms.has("grok")).toBe(true);
+  it.each(["grok", "composite"])("includes %s image groups", (platform) => {
+    expect(supportsImagePricingPlatform(platform)).toBe(true);
+    expect(imagePricingPlatforms.has(platform)).toBe(true);
   });
 
   it("enables video pricing controls for Grok only", () => {
@@ -23,10 +23,5 @@ describe("groups image pricing platform support", () => {
     expect(defaultAllowImageGenerationForPlatform("antigravity")).toBe(true);
     expect(defaultAllowImageGenerationForPlatform("composite")).toBe(false);
     expect(defaultAllowImageGenerationForPlatform("openai")).toBe(false);
-  });
-
-  it("includes Composite groups in image pricing controls", () => {
-    expect(supportsImagePricingPlatform("composite")).toBe(true);
-    expect(imagePricingPlatforms.has("composite")).toBe(true);
   });
 });

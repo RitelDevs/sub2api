@@ -68,24 +68,19 @@ describe('ModelDistributionChart', () => {
     },
   ]
 
-  it('uses total_tokens and token ordering by default', () => {
-    const wrapper = mount(ModelDistributionChart, {
-      props: {
-        modelStats,
-      },
-      global: {
-        stubs: {
-          LoadingSpinner: true,
-        },
-      },
-    })
+  const mountChart = (props: Record<string, unknown>) =>
+    mount(ModelDistributionChart, { props: { modelStats, ...props }, global: { stubs: { LoadingSpinner: true } } })
 
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows[0].text()).toContain('model-a')
-    expect(rows[1].text()).toContain('model-b')
+  it.each([
+    ['total_tokens by default', {}, ['model-a', 'model-b'], ['1.00K', '66.7%']],
+    ['actual_cost in actual cost mode', { metric: 'actual_cost' }, ['model-b', 'model-a'], ['$1.40', '87.5%']],
+  ])('orders rows by %s', (_mode, props, [first, second], [value, share]) => {
+    const rows = mountChart(props).findAll('tbody tr')
+    expect(rows[0].text()).toContain(first)
+    expect(rows[1].text()).toContain(second)
 
-    expect(rows[0].text()).toContain('1.00K')
-    expect(rows[0].text()).toContain('66.7%')
+    expect(rows[0].text()).toContain(value)
+    expect(rows[0].text()).toContain(share)
   })
 
   it('collapses long model lists without changing chart totals, and expands on demand', async () => {
@@ -114,39 +109,8 @@ describe('ModelDistributionChart', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(3)
   })
 
-  it('uses actual_cost and reorders rows in actual cost mode', () => {
-    const wrapper = mount(ModelDistributionChart, {
-      props: {
-        modelStats,
-        metric: 'actual_cost',
-      },
-      global: {
-        stubs: {
-          LoadingSpinner: true,
-        },
-      },
-    })
-
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows[0].text()).toContain('model-b')
-    expect(rows[1].text()).toContain('model-a')
-
-    expect(rows[0].text()).toContain('$1.40')
-    expect(rows[0].text()).toContain('87.5%')
-  })
-
   it('can hide account cost for user usage stats without account_cost', () => {
-    const wrapper = mount(ModelDistributionChart, {
-      props: {
-        modelStats,
-        showAccountCost: false,
-      },
-      global: {
-        stubs: {
-          LoadingSpinner: true,
-        },
-      },
-    })
+    const wrapper = mountChart({ showAccountCost: false })
 
     expect(wrapper.text()).not.toContain('Account Cost')
     expect(wrapper.findAll('thead th')).toHaveLength(5)

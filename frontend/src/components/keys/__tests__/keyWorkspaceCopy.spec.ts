@@ -18,17 +18,15 @@ function readCopy(locale: string) {
   return result
 }
 
+const simplified = { concurrent: '并发', showDetails: '展开详情', recordedTotal: '累计实扣（保留记录）' }
+
 describe('useKeyWorkspaceCopy', () => {
-  it('uses Simplified Chinese for zh and zh-CN', () => {
-    expect(readCopy('zh')).toMatchObject({ concurrent: '并发', showDetails: '展开详情', recordedTotal: '累计实扣（保留记录）' })
-    expect(readCopy('zh-CN')).toMatchObject({ concurrent: '并发', showDetails: '展开详情', recordedTotal: '累计实扣（保留记录）' })
-  })
-
-  it('uses Traditional Chinese for zh-Hant-HK', () => {
-    expect(readCopy('zh-Hant-HK')).toMatchObject({ concurrent: '並行', showDetails: '展開詳情', recordedTotal: '累計實扣（保留記錄）' })
-  })
-
-  it('uses English for en', () => {
-    expect(readCopy('en')).toMatchObject({ concurrent: 'Concurrent', showDetails: 'Show details', recordedTotal: 'Recorded total' })
+  it.each([
+    ['zh', simplified],
+    ['zh-CN', simplified],
+    ['zh-Hant-HK', { concurrent: '並行', showDetails: '展開詳情', recordedTotal: '累計實扣（保留記錄）' }],
+    ['en', { concurrent: 'Concurrent', showDetails: 'Show details', recordedTotal: 'Recorded total' }],
+  ])('uses the copy for %s', (locale, expected) => {
+    expect(readCopy(locale)).toMatchObject(expected)
   })
 })

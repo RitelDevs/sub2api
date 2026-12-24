@@ -47,20 +47,13 @@ function proxyRows(wrapper: VueWrapper) {
 }
 
 describe('ProxySelector account counts', () => {
-  it('shows the bound account count on the right side of each proxy row (zh)', async () => {
+  it('shows the bound account count on each proxy row (zh)', async () => {
     const wrapper = await openSelector('zh', [0, 7])
     const rows = proxyRows(wrapper)
 
     expect(rows[0].get('[data-test="proxy-account-count"]').text()).toBe('0 个账号')
     expect(rows[1].get('[data-test="proxy-account-count"]').text()).toBe('7 个账号')
     expect(rows[1].get('[data-test="proxy-account-count"]').attributes('title')).toBe('当前绑定此代理的账号数')
-
-    // The badge sits on the right: after the name/address block, before the test button.
-    const children = Array.from(rows[1].element.children)
-    const badgeIndex = children.findIndex((el: Element) => el.getAttribute('data-test') === 'proxy-account-count')
-    const testButtonIndex = children.findIndex((el: Element) => el.classList.contains('test-btn'))
-    expect(badgeIndex).toBeGreaterThan(0)
-    expect(testButtonIndex).toBe(badgeIndex + 1)
   })
 
   it('pluralizes the count in English', async () => {

@@ -1,541 +1,133 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { setActivePinia, createPinia } from 'pinia'
-import type { RouteLocationNormalized } from 'vue-router'
-import { resolveCompletedSetupRedirectPath } from '@/router/setupRedirect'
-import { isLegacyRedeemNavigation } from '../legacyRedeemRedirect'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { NavigationGuard, RouteLocationNormalized } from 'vue-router'
 
-// Mock 导航加载状态
-vi.mock('@/composables/useNavigationLoading', () => {
-  const mockStart = vi.fn()
-  const mockEnd = vi.fn()
+const state = vi.hoisted(() => ({
+  guard: null as NavigationGuard | null,
+  auth: {
+    checkAuth: vi.fn(),
+    isAuthenticated: false,
+    isAdmin: false,
+    isObserver: false,
+    canManageAccounts: false,
+    isSimpleMode: false,
+    hasPendingAuthSession: false,
+  },
+  app: {
+    siteName: 'Sub2API',
+    backendModeEnabled: false,
+    publicSettingsLoaded: true,
+    cachedPublicSettings: {},
+  },
+  getSetupStatus: vi.fn(),
+}))
+
+vi.mock('vue-router', async importOriginal => {
+  const actual = await importOriginal<typeof import('vue-router')>()
   return {
-    useNavigationLoadingState: () => ({
-      startNavigation: mockStart,
-      endNavigation: mockEnd,
-      isLoading: { value: false },
-    }),
-    useNavigationLoading: () => ({
-      startNavigation: mockStart,
-      endNavigation: mockEnd,
-      isLoading: { value: false },
-    }),
+    ...actual,
+    createRouter: (options: Parameters<typeof actual.createRouter>[0]) => {
+      const router = actual.createRouter(options)
+      const beforeEach = router.beforeEach.bind(router)
+      router.beforeEach = guard => {
+        state.guard = guard
+        return beforeEach(guard)
+      }
+      return router
+    },
   }
 })
-
-// Mock 路由预加载
-vi.mock('@/composables/useRoutePrefetch', () => ({
-  useRoutePrefetch: () => ({
-    triggerPrefetch: vi.fn(),
-    cancelPendingPrefetch: vi.fn(),
-    resetPrefetchState: vi.fn(),
-  }),
+vi.mock('@/api/setup', () => ({ getSetupStatus: state.getSetupStatus }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => state.auth }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => state.app }))
+vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ customMenuItems: [] }) }))
+vi.mock('@/stores/adminCompliance', () => ({ useAdminComplianceStore: () => ({ initialized: true }) }))
+vi.mock('@/composables/useNavigationLoading', () => ({
+  useNavigationLoadingState: () => ({ startNavigation: vi.fn(), endNavigation: vi.fn() }),
 }))
+vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: vi.fn() }))
 
-// Mock API 相关模块
-vi.mock('@/api', () => ({
-  authAPI: {
-    getCurrentUser: vi.fn().mockResolvedValue({ data: {} }),
-    logout: vi.fn(),
-  },
-  isTotp2FARequired: () => false,
-}))
+const anonymous = { isAuthenticated: false, isAdmin: false }
+const user = { isAuthenticated: true, isAdmin: false }
+const admin = { isAuthenticated: true, isAdmin: true }
+const simpleUser = { ...user, isSimpleMode: true }
+const simpleAdmin = { ...admin, isSimpleMode: true }
+const loginFor = (redirect: string) => ({ path: '/login', query: { redirect } })
 
-vi.mock('@/api/admin/system', () => ({
-  checkUpdates: vi.fn(),
-}))
+type Case = [string, Partial<typeof state.auth>, string, unknown]
 
-vi.mock('@/api/auth', () => ({
-  getPublicSettings: vi.fn(),
-}))
+let router: typeof import('@/router')['default']
+beforeAll(async () => { router = (await import('@/router')).default })
+beforeEach(() => {
+  Object.assign(state.auth, anonymous, { isSimpleMode: false, hasPendingAuthSession: false })
+  state.app.backendModeEnabled = false
+  state.getSetupStatus.mockReset().mockResolvedValue({ needs_setup: true })
+})
 
-
-// 用于测试的 auth 状态
-interface MockAuthState {
-  isAuthenticated: boolean
-  isAdmin: boolean
-  isSimpleMode: boolean
-  backendModeEnabled: boolean
-  hasPendingAuthSession: boolean
-  setupNeedsSetup?: boolean
+async function visit(auth: Partial<typeof state.auth>, path: string, redirectedFrom?: string) {
+  Object.assign(state.auth, auth)
+  const to = {
+    ...router.resolve(path),
+    redirectedFrom: redirectedFrom ? router.resolve(redirectedFrom) : undefined,
+  }
+  const next = vi.fn()
+  await state.guard!(to as RouteLocationNormalized, router.resolve('/'), next)
+  expect(next).toHaveBeenCalledOnce()
+  return next.mock.calls[0]
 }
 
-/**
- * 将 router/index.ts 中 beforeEach 守卫的核心逻辑提取为可测试的函数
- */
-function simulateGuard(
-  toPath: string,
-  toMeta: Record<string, any>,
-  authState: MockAuthState,
-  redirectedFromPath?: string,
-): string | null {
-  const requiresAuth = toMeta.requiresAuth !== false
-  const requiresAdmin = toMeta.requiresAdmin === true
-
-  if (toPath === '/setup' && authState.setupNeedsSetup === false) {
-    return resolveCompletedSetupRedirectPath(authState.isAuthenticated, authState.isAdmin)
-  }
-
-  // 不需要认证的路由
-  if (!requiresAuth) {
-    if (
-      authState.isAuthenticated &&
-      (toPath === '/login' || toPath === '/register')
-    ) {
-      if (authState.backendModeEnabled && !authState.isAdmin) {
-        return null
-      }
-      return authState.isAdmin ? '/admin/dashboard' : '/dashboard'
-    }
-    if (authState.backendModeEnabled && !authState.isAuthenticated) {
-      const allowed = ['/login', '/key-usage', '/setup', '/payment/result']
-      const callbackPaths = [
-        '/auth/callback',
-        '/auth/linuxdo/callback',
-        '/auth/oidc/callback',
-        '/auth/wechat/callback',
-        '/auth/wechat/payment/callback',
-      ]
-      const pendingAuthPaths = ['/register', '/email-verify']
-      const isAllowed =
-        allowed.some((path) => toPath === path || toPath.startsWith(path)) ||
-        callbackPaths.includes(toPath) ||
-        (authState.hasPendingAuthSession && pendingAuthPaths.includes(toPath))
-      if (!isAllowed) {
-        return '/login'
-      }
-    }
-    return null // 允许通过
-  }
-
-  // 需要认证但未登录
-  if (!authState.isAuthenticated) {
-    return '/login'
-  }
-
-  // 需要管理员但不是管理员
-  if (requiresAdmin && !authState.isAdmin) {
-    return '/dashboard'
-  }
-
-  // 简易模式限制
-  if (authState.isSimpleMode) {
-    const restrictedPaths = [
-      '/admin/subscriptions',
-      '/admin/redeem',
-      '/subscriptions',
-    ]
-    const redirectedFrom = redirectedFromPath
-      ? ({ path: redirectedFromPath } as RouteLocationNormalized)
-      : undefined
-    const legacyRedeemNavigation = isLegacyRedeemNavigation({
-      path: toPath,
-      redirectedFrom,
-    } as RouteLocationNormalized)
-    if (restrictedPaths.some((path) => toPath.startsWith(path)) || legacyRedeemNavigation) {
-      return authState.isAdmin ? '/admin/dashboard' : '/dashboard'
-    }
-  }
-
-  // Backend mode: admin gets full access, non-admin blocked
-  if (authState.backendModeEnabled) {
-    if (authState.isAuthenticated && authState.isAdmin) {
-      return null
-    }
-    const allowed = ['/login', '/key-usage', '/setup', '/payment/result']
-    const callbackPaths = [
-      '/auth/callback',
-      '/auth/linuxdo/callback',
-      '/auth/oidc/callback',
-      '/auth/wechat/callback',
-      '/auth/wechat/payment/callback',
-    ]
-    const pendingAuthPaths = ['/register', '/email-verify']
-    const isAllowed =
-      allowed.some((path) => toPath === path || toPath.startsWith(path)) ||
-      callbackPaths.includes(toPath) ||
-      (authState.hasPendingAuthSession && pendingAuthPaths.includes(toPath))
-    if (!isAllowed) {
-      return '/login'
-    }
-  }
-
-  return null // 允许通过
-}
-
-describe('路由守卫逻辑', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
+describe('route guard', () => {
+  it.each<Case>([
+    ['anonymous', anonymous, '/dashboard', loginFor('/dashboard')],
+    ['anonymous', anonymous, '/admin/dashboard', loginFor('/admin/dashboard')],
+    ['anonymous', anonymous, '/login', undefined],
+    ['anonymous', anonymous, '/home', undefined],
+    ['user', user, '/login', '/dashboard'],
+    ['user', user, '/register', '/dashboard'],
+    ['user', user, '/dashboard', undefined],
+    ['user', user, '/admin/dashboard', '/dashboard'],
+    ['user', user, '/admin/users', '/dashboard'],
+    ['admin', admin, '/login', '/admin/dashboard'],
+    ['admin', admin, '/admin/dashboard', undefined],
+    ['admin', admin, '/dashboard', undefined],
+    ['simple-mode user', simpleUser, '/subscriptions', '/dashboard'],
+    ['simple-mode user', simpleUser, '/dashboard', undefined],
+    ['simple-mode user', simpleUser, '/keys', undefined],
+    ['simple-mode admin', simpleAdmin, '/admin/groups', undefined],
+    ['simple-mode admin', simpleAdmin, '/admin/subscriptions', '/admin/dashboard'],
+  ])('%s visiting %s', async (_role, auth, path, target) => {
+    expect(await visit(auth, path)).toEqual(target === undefined ? [] : [target])
   })
 
-  // --- 未认证用户 ---
-
-  describe('未认证用户', () => {
-    const authState: MockAuthState = {
-      isAuthenticated: false,
-      isAdmin: false,
-      isSimpleMode: false,
-      backendModeEnabled: false,
-      hasPendingAuthSession: false,
-    }
-
-    it('访问需要认证的页面重定向到 /login', () => {
-      const redirect = simulateGuard('/dashboard', {}, authState)
-      expect(redirect).toBe('/login')
-    })
-
-    it('访问管理页面重定向到 /login', () => {
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
-      expect(redirect).toBe('/login')
-    })
-
-    it('访问公开页面允许通过', () => {
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('访问 /home 公开页面允许通过', () => {
-      const redirect = simulateGuard('/home', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
+  it('keeps the simple-mode restriction on the billing page reached through the old /redeem link', async () => {
+    expect(await visit(simpleUser, '/billing', '/redeem')).toEqual(['/dashboard'])
   })
 
-  // --- 已认证普通用户 ---
-
-  describe('已认证普通用户', () => {
-    const authState: MockAuthState = {
-      isAuthenticated: true,
-      isAdmin: false,
-      isSimpleMode: false,
-      backendModeEnabled: false,
-      hasPendingAuthSession: false,
-    }
-
-    it('访问 /login 重定向到 /dashboard', () => {
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/dashboard')
-    })
-
-    it('访问 /register 重定向到 /dashboard', () => {
-      const redirect = simulateGuard('/register', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/dashboard')
-    })
-
-    it('访问 /dashboard 允许通过', () => {
-      const redirect = simulateGuard('/dashboard', {}, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('访问管理页面被拒绝，重定向到 /dashboard', () => {
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
-      expect(redirect).toBe('/dashboard')
-    })
-
-    it('访问 /admin/users 被拒绝', () => {
-      const redirect = simulateGuard('/admin/users', { requiresAdmin: true }, authState)
-      expect(redirect).toBe('/dashboard')
-    })
+  it.each<Case>([
+    ['anonymous', anonymous, '/home', '/login'],
+    ['anonymous', anonymous, '/login', undefined],
+    ['anonymous', anonymous, '/key-usage', undefined],
+    ['anonymous', anonymous, '/setup', undefined],
+    ['anonymous', anonymous, '/auth/wechat/callback', undefined],
+    ['anonymous', anonymous, '/auth/wechat/payment/callback', undefined],
+    ['anonymous', anonymous, '/payment/result', undefined],
+    ['anonymous', anonymous, '/email-verify', '/login'],
+    ['pending-session', { ...anonymous, hasPendingAuthSession: true }, '/register', undefined],
+    ['admin', admin, '/admin/dashboard', undefined],
+    ['admin', admin, '/login', '/admin/dashboard'],
+    ['user', user, '/dashboard', '/login'],
+    ['user', user, '/login', undefined],
+    ['user', user, '/key-usage', undefined],
+  ])('in backend mode, %s visiting %s', async (_role, auth, path, target) => {
+    state.app.backendModeEnabled = true
+    expect(await visit(auth, path)).toEqual(target === undefined ? [] : [target])
   })
 
-  // --- 已认证管理员 ---
-
-  describe('已认证管理员', () => {
-    const authState: MockAuthState = {
-      isAuthenticated: true,
-      isAdmin: true,
-      isSimpleMode: false,
-      backendModeEnabled: false,
-      hasPendingAuthSession: false,
-    }
-
-    it('访问 /login 重定向到 /admin/dashboard', () => {
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/admin/dashboard')
-    })
-
-    it('访问管理页面允许通过', () => {
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('访问用户页面允许通过', () => {
-      const redirect = simulateGuard('/dashboard', {}, authState)
-      expect(redirect).toBeNull()
-    })
-  })
-
-  // --- 简易模式 ---
-
-  describe('简易模式受限路由', () => {
-    it('普通用户简易模式访问 /subscriptions 重定向到 /dashboard', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: false,
-        isSimpleMode: true,
-        backendModeEnabled: false,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/subscriptions', {}, authState)
-      expect(redirect).toBe('/dashboard')
-    })
-
-    it('普通用户简易模式从旧 /redeem 链接访问账单页仍重定向到 /dashboard', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: false,
-        isSimpleMode: true,
-        backendModeEnabled: false,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/billing', {}, authState, '/redeem')
-      expect(redirect).toBe('/dashboard')
-    })
-
-    it('管理员简易模式访问 /admin/groups 允许通过', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: true,
-        isSimpleMode: true,
-        backendModeEnabled: false,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/admin/groups', { requiresAdmin: true }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('管理员简易模式访问 /admin/subscriptions 重定向', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: true,
-        isSimpleMode: true,
-        backendModeEnabled: false,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard(
-        '/admin/subscriptions',
-        { requiresAdmin: true },
-        authState
-      )
-      expect(redirect).toBe('/admin/dashboard')
-    })
-
-    it('简易模式下非受限页面正常访问', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: false,
-        isSimpleMode: true,
-        backendModeEnabled: false,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/dashboard', {}, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('简易模式下 /keys 正常访问', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: false,
-        isSimpleMode: true,
-        backendModeEnabled: false,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/keys', {}, authState)
-      expect(redirect).toBeNull()
-    })
-  })
-
-  describe('Backend Mode', () => {
-    it('unauthenticated: /home redirects to /login', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/home', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/login')
-    })
-
-    it('unauthenticated: /login is allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: /key-usage is allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/key-usage', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: /setup is allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/setup', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: initialized /setup redirects to /login', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-        setupNeedsSetup: false,
-      }
-      const redirect = simulateGuard('/setup', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/login')
-    })
-
-    it('admin: initialized /setup redirects to /admin/dashboard', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: true,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-        setupNeedsSetup: false,
-      }
-      const redirect = simulateGuard('/setup', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/admin/dashboard')
-    })
-
-    it('admin: /admin/dashboard is allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: true,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('admin: /login redirects to /admin/dashboard', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: true,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/admin/dashboard')
-    })
-
-    it('non-admin authenticated: /dashboard redirects to /login', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/dashboard', {}, authState)
-      expect(redirect).toBe('/login')
-    })
-
-    it('non-admin authenticated: /login is allowed (no redirect loop)', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('non-admin authenticated: /key-usage is allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: true,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/key-usage', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: callback routes are allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/auth/wechat/callback', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: WeChat payment callback route is allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/auth/wechat/payment/callback', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: /payment/result is allowed', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/payment/result', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: /register is allowed when a pending auth session exists', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: true,
-      }
-      const redirect = simulateGuard('/register', { requiresAuth: false }, authState)
-      expect(redirect).toBeNull()
-    })
-
-    it('unauthenticated: /email-verify is blocked without a pending auth session', () => {
-      const authState: MockAuthState = {
-        isAuthenticated: false,
-        isAdmin: false,
-        isSimpleMode: false,
-        backendModeEnabled: true,
-        hasPendingAuthSession: false,
-      }
-      const redirect = simulateGuard('/email-verify', { requiresAuth: false }, authState)
-      expect(redirect).toBe('/login')
-    })
+  it.each([
+    ['anonymous', anonymous, '/login'],
+    ['admin', admin, '/admin/dashboard'],
+  ])('sends %s away from a completed setup', async (_role, auth, target) => {
+    state.app.backendModeEnabled = true
+    state.getSetupStatus.mockResolvedValue({ needs_setup: false })
+    expect(await visit(auth, '/setup')).toEqual([target])
   })
 })

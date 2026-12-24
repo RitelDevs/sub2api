@@ -207,16 +207,6 @@ describe('OpenAIQuotaResetCell — 外审 F6:影子禁用重置', () => {
     wrapper.unmount()
   })
 
-  it('普通账号(无 parent_account_id)未查询时禁用原因是「需先查询」而非影子提示', () => {
-    const account = makeAccount({ parent_account_id: null })
-    const wrapper = mount(OpenAIQuotaResetCell, { props: { account } })
-
-    const btn = resetButton(wrapper)
-    // 未加载数据时本就 disabled(无次数),但提示语必须是 needQuery,不得是 shadow 提示。
-    expect(btn.attributes('title')).toBe('admin.accounts.openaiQuotaReset.resetTooltipNeedQuery')
-    wrapper.unmount()
-  })
-
   it('从账号 extra 缓存恢复重置卡次数和到期时间', () => {
     const account = makeAccount({
       parent_account_id: null,

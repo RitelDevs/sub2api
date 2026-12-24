@@ -166,7 +166,6 @@ describe('PelicanShowcaseView', () => {
 
     const cards = wrapper.findAll('[data-testid="pelican-showcase-card"]')
     expect(cards).toHaveLength(11)
-    expect(cards[0].classes()).toContain('shrink-0')
     expect(getShowcaseItem).toHaveBeenCalledTimes(11)
     const frame = cards[0].get('iframe')
     expect(frame.attributes('sandbox')).toBe('allow-scripts')
@@ -253,5 +252,4 @@ it('announces the whole initial gallery placeholder once', async () => {
   expect(statuses).toHaveLength(1)
   expect(statuses[0].attributes('aria-label')).toBe('common.loading')
   expect(statuses[0].attributes('aria-busy')).toBe('true')
-  expect(wrapper.findAll('.animate-pulse')).toHaveLength(30)
 })

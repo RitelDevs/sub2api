@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import zh from '@/i18n/locales/zh'
-import en from '@/i18n/locales/en'
 import QQBotRecordsView from '../QQBotRecordsView.vue'
 import type { QQActivityRecord } from '@/api/qqbot'
 
@@ -19,13 +18,13 @@ const invitation: QQActivityRecord = {
   invited_at: '2026-10-15T08:00:00Z', joined_at: '2026-10-15T08:01:00Z', reward_user_id: 0, reward_email: ''
 }
 function page(items: QQActivityRecord[] = [], total = items.length, current = 1) { return { items, total, page: current, page_size: 20 } }
-async function setup(locale: 'zh' | 'en' = 'zh', query = '?tab=checkin') {
+async function setup(query = '?tab=checkin') {
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/admin/qqbot/records', component: QQBotRecordsView },
     { path: '/admin/qqbot/activities', component: { template: '<div />' } }
   ] })
   await router.push(`/admin/qqbot/records${query}`)
-  const translation = createI18n({ legacy: false, locale, messages: { zh, en } })
+  const translation = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
   const wrapper = mount(QQBotRecordsView, { global: { plugins: [translation, router] } })
   await flushPromises()
   return { wrapper, router, t: translation.global.t }
@@ -38,9 +37,9 @@ describe('QQ activity records', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it.each(['zh', 'en'] as const)('%s shows QQ invitation relationships and current bindings', async locale => {
+  it('shows QQ invitation relationships and current bindings', async () => {
     api.activityRecords.mockResolvedValue(page([invitation]))
-    const { wrapper: w, t } = await setup(locale, '?tab=invite')
+    const { wrapper: w, t } = await setup('?tab=invite')
     expect(w.findAll('[role="tab"]')).toHaveLength(3)
     expect(api.activityRecords).toHaveBeenCalledWith('invite', '', 1)
     expect(w.text()).toContain(t('qqbot.inviteRecordsHelp'))
@@ -55,9 +54,9 @@ describe('QQ activity records', () => {
     w.unmount()
   })
 
-  it.each(['zh', 'en'] as const)('%s displays chance-only lottery rewards', async locale => {
+  it('displays chance-only lottery rewards', async () => {
     api.activityRecords.mockResolvedValue(page([{ ...invitation, id: 'draw-1', inviter: undefined, status: 'credited', amount: 0, chances: 2, prize_name: 'Try again', remaining: 3 }]))
-    const { wrapper: w, t } = await setup(locale, '?tab=lottery')
+    const { wrapper: w, t } = await setup('?tab=lottery')
     expect(w.text()).toContain(t('qqbot.chanceReward', { count: 2 }))
     expect(w.text()).toContain('Try again')
     w.unmount()
@@ -65,7 +64,7 @@ describe('QQ activity records', () => {
 
   it.each(['checkin', 'invite', 'lottery'])('shows coupon rewards in %s records', async kind => {
     api.activityRecords.mockResolvedValue(page([{ ...invitation, status: 'credited', coupon_quantity: 2, coupon_template_id: 5 }]))
-    const { wrapper: w, t } = await setup('zh', '?tab=' + kind)
+    const { wrapper: w, t } = await setup('?tab=' + kind)
     expect(w.get('tbody tr').text()).toContain(t('coupon.awardedQuantity', { count: 2 }))
     w.unmount()
   })
@@ -73,7 +72,7 @@ describe('QQ activity records', () => {
   it('keeps the original credited account visible after rebinding and formats amounts to two decimals', async () => {
     api.activityRecords.mockResolvedValue(page([{ ...invitation, status: 'rewarded', amount: 1.23456789,
       reward_user_id: 6, reward_email: 'original@example.com', rewarded_at: '2026-10-15T08:02:00Z' }]))
-    const { wrapper: w } = await setup('zh', '?tab=invite')
+    const { wrapper: w } = await setup('?tab=invite')
     await w.get('[data-test="toggle-details"]').trigger('click')
     expect(w.text()).toContain('original@example.com')
     expect(w.text()).toContain('inviter@example.com')
@@ -106,7 +105,7 @@ describe('QQ activity records', () => {
 
   it('shows a load failure and retries without presenting stale records', async () => {
     api.activityRecords.mockRejectedValueOnce(new Error('Load failed'))
-    const { wrapper: w } = await setup('zh', '?tab=invite')
+    const { wrapper: w } = await setup('?tab=invite')
     expect(w.get('[role="alert"]').text()).toBe('Load failed')
     expect(w.html()).not.toContain('inviter-openid')
     api.activityRecords.mockResolvedValueOnce(page([invitation]))
@@ -116,9 +115,9 @@ describe('QQ activity records', () => {
     w.unmount()
   })
 
-  it.each(['zh', 'en'] as const)('%s labels guaranteed lottery results', async locale => {
+  it('labels guaranteed lottery results', async () => {
     api.activityRecords.mockResolvedValue(page([{ ...invitation, inviter: undefined, status: 'credited', amount: 5, remaining: 2, prize_name: 'Guarantee', is_guaranteed: true }]))
-    const { wrapper: w, t } = await setup(locale, '?tab=lottery')
+    const { wrapper: w, t } = await setup('?tab=lottery')
     expect(w.get('tbody tr').text()).toContain(t('qqbot.guaranteedDraw'))
     expect(w.text()).toContain('$5.00')
     w.unmount()
@@ -127,7 +126,7 @@ describe('QQ activity records', () => {
   it('uses the linked tab, handles keyboard navigation and ignores responses from other tabs', async () => {
     let finish: (value: ReturnType<typeof page>) => void = () => {}
     api.activityRecords.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-    const { wrapper: w, router } = await setup('zh', '?tab=invite')
+    const { wrapper: w, router } = await setup('?tab=invite')
     await w.get('#records-tab-invite').trigger('keydown', { key: 'Home' }); await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('checkin')
     expect(w.get('#records-tab-checkin').attributes('aria-selected')).toBe('true')

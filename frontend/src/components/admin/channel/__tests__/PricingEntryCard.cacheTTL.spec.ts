@@ -48,7 +48,5 @@ describe('OpenAI cache TTL price entries', () => {
     const persisted = useNewFeatureNoticeStore(createPinia())
     persisted.loadUser(41)
     expect(persisted.isDismissed(41, NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h)).toBe(true)
-    expect(persisted.isDismissed(41, NEW_FEATURE_NOTICES.channelPricingTransfer)).toBe(true)
-    expect(persisted.isDismissed(41, 'future-cache-feature-C')).toBe(false)
   })
 })

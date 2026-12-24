@@ -14,24 +14,17 @@ vi.mock('vue-i18n', async () => {
 
 describe('UsageProgressBar', () => {
   it.each([
-    [0.021136, '0.02%'],
-    [1.983255, '1.98%'],
-    [0.000001, '<0.01%'],
-    [0, '0%'],
-    [100, '100%'],
-  ])('preserves quota utilization %s with precisePercent', (utilization, expected) => {
+    [0.021136, true, '0.02%'],
+    [1.983255, true, '1.98%'],
+    [0.000001, true, '<0.01%'],
+    [0, true, '0%'],
+    [100, true, '100%'],
+    [0.021136, false, '0%']
+  ])('shows utilization %s (precisePercent=%s) as %s', (utilization, precisePercent, expected) => {
     const wrapper = mount(UsageProgressBar, {
-      props: { label: 'Claude', utilization, precisePercent: true }
+      props: { label: 'Claude', utilization, precisePercent }
     })
     expect(wrapper.text()).toContain(expected)
-    wrapper.unmount()
-  })
-
-  it('keeps default percentage rounding for other usage bars', () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: { label: '5h', utilization: 0.021136 }
-    })
-    expect(wrapper.text()).toContain('0%')
     wrapper.unmount()
   })
 
@@ -71,7 +64,6 @@ describe('UsageProgressBar', () => {
     expect(amount.text()).toBe('Std $3.21')
     expect(amount.attributes('aria-label')).toBe('Standard billing $3.21')
     expect(amount.attributes('title')).toBe('admin.accounts.usageWindow.standardWindowCostTooltip')
-    expect(amount.classes()).toContain('is-compact')
     wrapper.unmount()
   })
 
@@ -88,47 +80,18 @@ describe('UsageProgressBar', () => {
     wrapper.unmount()
   })
 
-  it('showNowWhenIdle=true 且利用率为 0 但有未来 resetsAt 时显示倒计时', () => {
+  it.each([
+    ['5h', 0, true],
+    ['7d', 12, true],
+    ['1d', 0, false]
+  ])('%s 利用率 %s、showNowWhenIdle=%s 且 resetsAt 在未来时显示倒计时', (label, utilization, showNowWhenIdle) => {
     const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: '5h',
-        utilization: 0,
-        resetsAt: '2026-03-17T02:30:00Z',
-        showNowWhenIdle: true
-      }
-    })
-
-    expect(wrapper.text()).toContain('2h 30m')
-    expect(wrapper.text()).not.toContain('usage.resetNow')
-  })
-
-  it('showNowWhenIdle=true 但利用率大于 0 时显示倒计时', () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: '7d',
-        utilization: 12,
-        resetsAt: '2026-03-17T02:30:00Z',
-        showNowWhenIdle: true
-      }
+      props: { label, utilization, resetsAt: '2026-03-17T02:30:00Z', showNowWhenIdle }
     })
 
     expect(wrapper.text()).toContain('2h 30m')
     expect(wrapper.text()).not.toContain('usage.resetNow')
     expect(wrapper.text()).not.toContain('usage.resetPending')
-  })
-
-  it('showNowWhenIdle=false 时保持原有倒计时行为', () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: '1d',
-        utilization: 0,
-        resetsAt: '2026-03-17T02:30:00Z',
-        showNowWhenIdle: false
-      }
-    })
-
-    expect(wrapper.text()).toContain('2h 30m')
-    expect(wrapper.text()).not.toContain('usage.resetNow')
   })
 
   it('refreshes an active window countdown when a background tab becomes visible', async () => {
@@ -150,138 +113,49 @@ describe('UsageProgressBar', () => {
     wrapper.unmount()
   })
 
-  it('resetsAt 已过期且利用率大于 0 时显示「待刷新」', () => {
+  it.each([
+    [53, 'usage.resetPending', 'usage.resetNow'],
+    [0, 'usage.resetNow', 'usage.resetPending']
+  ])('resetsAt 已过期且利用率为 %s 时显示 %s', (utilization, shown, hidden) => {
     const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: '5h',
-        utilization: 53,
-        // 早于 fake system time 2026-03-17T00:00:00Z
-        resetsAt: '2026-03-16T22:00:00Z'
-      }
+      // 早于 fake system time 2026-03-17T00:00:00Z
+      props: { label: '5h', utilization, resetsAt: '2026-03-16T22:00:00Z' }
     })
 
-    expect(wrapper.text()).toContain('usage.resetPending')
-    expect(wrapper.text()).not.toContain('usage.resetNow')
+    expect(wrapper.text()).toContain(shown)
+    expect(wrapper.text()).not.toContain(hidden)
   })
 
-  it('resetsAt 已过期且利用率为 0 时仍显示「现在」', () => {
+  // 剩余容量模式低量变红；默认模式按 75/90 阈值提前预警分级，超限仍为满格。
+  it.each([
+    [true, 100, '100%', '100%', 'bg-[var(--ritel-leaf-deep)]', 'text-ink-muted'],
+    [true, 15, '15%', '15%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]'],
+    [true, 0, '0%', '0%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]'],
+    [false, 74, '74%', '74%', 'bg-[var(--ritel-leaf-deep)]', 'text-ink-muted'],
+    [false, 75, '75%', '75%', 'bg-[var(--ritel-gold-deep)]', 'text-[var(--ritel-gold-deep)]'],
+    [false, 89, '89%', '89%', 'bg-[var(--ritel-gold-deep)]', 'text-[var(--ritel-gold-deep)]'],
+    [false, 90, '90%', '90%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]'],
+    [false, 120, '120%', '100%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]']
+  ])('grades the bar (remainingCapacity=%s) at %s', (remainingCapacity, utilization, text, width, barColor, textColor) => {
     const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: '5h',
-        utilization: 0,
-        resetsAt: '2026-03-16T22:00:00Z'
-      }
+      props: { label: '5h', utilization, remainingCapacity }
+    })
+    const bar = wrapper.get('.h-1\\.5 > div')
+
+    expect(wrapper.text()).toContain(text)
+    expect(bar.attributes('style')).toContain(`width: ${width}`)
+    expect(bar.classes()).toContain(barColor)
+    expect(wrapper.get('.h-1\\.5 + span').classes()).toContain(textColor)
+  })
+
+  it('labelWidth=auto 时仍显示组合标签全文', () => {
+    const wrapper = mount(UsageProgressBar, {
+      props: { label: 'Pro/7 天', utilization: 30, labelWidth: 'auto' }
     })
 
-    expect(wrapper.text()).toContain('usage.resetNow')
-    expect(wrapper.text()).not.toContain('usage.resetPending')
-  })
-
-  it('剩余容量模式在 100% 时显示满格绿色', () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: 'Req',
-        utilization: 100,
-        remainingCapacity: true
-      }
-    })
-
-    expect(wrapper.text()).toContain('100%')
-    expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 100%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-leaf-deep)]')
-  })
-
-  it('剩余容量模式在低量和耗尽时缩短并变红', async () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: 'Req',
-        utilization: 15,
-        remainingCapacity: true
-      }
-    })
-
-    expect(wrapper.text()).toContain('15%')
-    expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 15%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
-
-    await wrapper.setProps({ utilization: 0 })
-
-    expect(wrapper.text()).toContain('0%')
-    expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 0%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
-  })
-
-  it('默认利用率模式仍把超限显示为满格红色', () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: '5h',
-        utilization: 120
-      }
-    })
-
-    expect(wrapper.text()).toContain('120%')
-    expect(wrapper.get('.h-1\\.5 > div').attributes('style')).toContain('width: 100%')
-    expect(wrapper.get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
-  })
-
-  it('默认利用率模式按 75/90 阈值提前预警分级', () => {
-    const mountAt = (utilization: number) =>
-      mount(UsageProgressBar, {
-        props: { label: '5h', utilization }
-      })
-
-    // 条形配色：74 绿 / 75 与 89 黄 / 90 红
-    expect(mountAt(74).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-leaf-deep)]')
-    expect(mountAt(75).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-gold-deep)]')
-    expect(mountAt(89).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-gold-deep)]')
-    expect(mountAt(90).get('.h-1\\.5 > div').classes()).toContain('bg-[var(--ritel-danger)]')
-
-    // 百分比文本同步分级
-    expect(mountAt(74).get('.h-1\\.5 + span').classes()).toContain('text-ink-muted')
-    expect(mountAt(75).get('.h-1\\.5 + span').classes()).toContain('text-[var(--ritel-gold-deep)]')
-    expect(mountAt(89).get('.h-1\\.5 + span').classes()).toContain('text-[var(--ritel-gold-deep)]')
-    expect(mountAt(90).get('.h-1\\.5 + span').classes()).toContain('text-[var(--ritel-danger)]')
-  })
-
-  it('labelWidth 默认 fixed：标签保持最小宽度且不换行，百分比列不变', () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: { label: '5h', utilization: 30 }
-    })
-
-    const label = wrapper.get('.gap-1\\.5 > span')
-    expect(label.classes()).toContain('min-w-[32px]')
-    expect(label.classes()).toContain('whitespace-nowrap')
-    expect(label.classes()).toContain('text-center')
-    expect(label.classes()).not.toContain('max-w-[72px]')
-
-    const percent = wrapper.get('.h-1\\.5 + span')
-    expect(percent.classes()).toContain('w-[32px]')
-    expect(percent.classes()).toContain('text-right')
-  })
-
-  it('labelWidth=auto 时标签限宽截断左对齐，百分比列保持不变', () => {
-    const wrapper = mount(UsageProgressBar, {
-      props: {
-        label: 'Pro/7 天',
-        utilization: 30,
-        labelWidth: 'auto'
-      }
-    })
-
-    const label = wrapper.get('.gap-1\\.5 > span')
-    expect(label.text()).toBe('Pro/7 天')
-    expect(label.classes()).toContain('max-w-[72px]')
-    expect(label.classes()).toContain('truncate')
-    expect(label.classes()).toContain('text-left')
-    expect(label.classes()).not.toContain('w-[32px]')
-    expect(label.classes()).not.toContain('text-center')
-
-    const percent = wrapper.get('.h-1\\.5 + span')
-    expect(percent.classes()).toContain('w-[32px]')
-    expect(percent.classes()).toContain('text-right')
+    expect(wrapper.text()).toContain('Pro/7 天')
   })
 })
-
 
 describe('UsageProgressBar API equivalent badge', () => {
   it('uses official equivalent instead of account cost while keeping user billing', () => {

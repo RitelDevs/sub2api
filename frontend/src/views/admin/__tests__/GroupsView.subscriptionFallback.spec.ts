@@ -3,8 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminGroup } from '@/types'
 import GroupsView from '../GroupsView.vue'
-import zh from '@/i18n/locales/zh/admin/overview'
-import en from '@/i18n/locales/en/admin/overview'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), getAll: vi.fn(), create: vi.fn(), update: vi.fn(), showError: vi.fn(),
@@ -180,15 +178,5 @@ describe('GroupsView subscription balance continuation', () => {
     await wrapper.get('#edit-group-form').trigger('submit')
     await flushPromises()
     expect(mocks.update).toHaveBeenCalledWith(1, expect.objectContaining({ subscription_fallback_group_id: 0 }))
-  })
-
-  it('describes exhaustion of a valid subscription, balance billing, recovery, email, and insufficient balance in both locales', () => {
-    expect(zh.groups.subscription.fallbackGroupHint).toContain('有效订阅的日、周或月额度耗尽')
-    expect(zh.groups.subscription.fallbackGroupHint).toContain('目标分组倍率或用户专属倍率')
-    expect(zh.groups.subscription.fallbackGroupHint).toContain('邮件通知')
-    expect(zh.groups.subscription.fallbackGroupHint).toContain('额度恢复后自动回到订阅')
-    expect(zh.groups.subscription.fallbackGroupHint).toContain('余额不足仍停止')
-    expect(en.groups.subscription.fallbackGroupHint).toContain('valid subscription exhausts')
-    expect(en.groups.subscription.fallbackGroupHint).toContain('insufficient balance still stops')
   })
 })

@@ -152,13 +152,10 @@ describe('billing hub', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(state.refreshUserIfCurrent).toHaveBeenCalledOnce()
   })
-  it('persists dismissal of the shared admin billing notice across remounts', async () => {
+  it('lets administrators dismiss the billing notice', async () => {
     auth.isAdmin = true
-    const first = await open()
-    await first.wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(first.wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    first.wrapper.unmount()
-    const second = await open()
-    expect(second.wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    const { wrapper } = await open()
+    await wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
   })
 })

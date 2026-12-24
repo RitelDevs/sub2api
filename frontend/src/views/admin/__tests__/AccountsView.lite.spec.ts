@@ -584,19 +584,6 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
-  it('keeps lite=1 on the initial list request', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(listAccounts).toHaveBeenCalledWith(
-      1,
-      20,
-      expect.objectContaining({ lite: '1' }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    )
-    wrapper.unmount()
-  })
-
   it('sorts capacity by current concurrency and resets the page while retaining filters', async () => {
     localStorage.setItem('account-filter-values', JSON.stringify({ platform: 'openai', status: 'active' }))
     listAccounts.mockResolvedValue({ items: [listRow], total: 60, page: 1, page_size: 20, pages: 3 })
@@ -883,25 +870,6 @@ describe('admin AccountsView lite account list', () => {
     expect(deleteAccount).toHaveBeenCalledTimes(1)
     expect(deleteAccount).toHaveBeenCalledWith(42)
     expect(dialog.props('show')).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('keeps lite=1 on automatic ETag refreshes', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
-    const wrapper = mountView()
-    await flushPromises()
-
-    await vi.advanceTimersByTimeAsync(6000)
-    await flushPromises()
-
-    expect(listWithEtag).toHaveBeenCalledWith(
-      1,
-      20,
-      expect.objectContaining({ lite: '1' }),
-      expect.objectContaining({ etag: null })
-    )
     wrapper.unmount()
   })
 

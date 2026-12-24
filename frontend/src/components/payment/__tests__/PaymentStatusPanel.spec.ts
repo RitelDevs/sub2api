@@ -62,7 +62,45 @@ const orderFactory = (status: string) => ({
   refund_amount: 0,
 })
 
+function mountPanel(props: Partial<InstanceType<typeof PaymentStatusPanel>['$props']> = {}) {
+  return mount(PaymentStatusPanel, {
+    props: {
+      orderId: 42,
+      qrCode: 'https://pay.example.com/qr/42',
+      expiresAt: '2099-01-01T12:30:00Z',
+      paymentType: 'alipay',
+      orderType: 'balance',
+      ...props,
+    },
+    global: { stubs: { Icon: true } },
+  })
+}
+
+const mobileAlipay = {
+  amount: 88,
+  payAmount: 88,
+  qrCode: 'https://qr.alipay.com/dynamic-order-42',
+  outTradeNo: 'sub2_20260420abcd1234',
+  mobileAlipayDeepLink: true,
+}
+
 describe('PaymentStatusPanel', () => {
+  let restorePage: (() => void) | undefined
+
+  function stubMobilePage(hidden = () => false) {
+    const originalLocation = window.location
+    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign } })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: hidden })
+    restorePage = () => {
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+      if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
+      else Reflect.deleteProperty(document, 'hidden')
+    }
+    return assign
+  }
+
   beforeEach(() => {
     vi.useFakeTimers()
     pollOrderStatus.mockReset()
@@ -74,10 +112,12 @@ describe('PaymentStatusPanel', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    restorePage?.()
+    restorePage = undefined
   })
 
   it('allows an expired owned receipt order to be claimed without reopening the expired payment link', async () => {
-    const wrapper = mount(PaymentStatusPanel, { props: { orderId: 42, qrCode: '', expiresAt: '2020-01-01T00:00:00Z', paymentType: 'squarespace', orderType: 'balance', paymentClaimMode: 'receipt_otp', accountEmail: 'mine@example.com' }, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel({ qrCode: '', expiresAt: '2020-01-01T00:00:00Z', paymentType: 'squarespace', paymentClaimMode: 'receipt_otp', accountEmail: 'mine@example.com' })
     await flushPromises()
     expect(wrapper.findComponent(SquarespaceReceiptClaim).exists()).toBe(true)
     expect(wrapper.find('[data-test="open-squarespace-checkout"]').exists()).toBe(false)
@@ -90,7 +130,7 @@ describe('PaymentStatusPanel', () => {
 
   it('does not offer receipt OTP after the server reports cancellation and asks for manual support', async () => {
     pollOrderStatus.mockResolvedValue({ ...orderFactory('CANCELLED'), payment_type: 'squarespace' })
-    const wrapper = mount(PaymentStatusPanel, { props: { orderId: 42, qrCode: '', expiresAt: '2099-01-01T00:00:00Z', paymentType: 'squarespace', orderType: 'balance', paymentClaimMode: 'receipt_otp' }, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel({ qrCode: '', expiresAt: '2099-01-01T00:00:00Z', paymentType: 'squarespace', paymentClaimMode: 'receipt_otp' })
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
     expect(wrapper.findComponent(SquarespaceReceiptClaim).exists()).toBe(false)
@@ -103,7 +143,7 @@ describe('PaymentStatusPanel', () => {
     pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PAID'), payment_type: 'squarespace' })
       .mockResolvedValueOnce({ ...orderFactory('RECHARGING'), payment_type: 'squarespace' })
       .mockResolvedValueOnce({ ...orderFactory('COMPLETED'), payment_type: 'squarespace' })
-    const wrapper = mount(PaymentStatusPanel, { props: { orderId: 42, qrCode: '', expiresAt: '2099-01-01T12:30:00Z', paymentType: 'squarespace', orderType: 'balance' }, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel({ qrCode: '', paymentType: 'squarespace' })
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
     expect(wrapper.text()).toContain('paymentRetail.creditProcessing')
@@ -119,20 +159,7 @@ describe('PaymentStatusPanel', () => {
   it('treats RECHARGING as a successful terminal state', async () => {
     pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
 
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        qrCode: 'https://pay.example.com/qr/42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'alipay',
-        orderType: 'balance',
-      },
-      global: {
-        stubs: {
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountPanel()
 
     await flushPromises()
     await vi.advanceTimersByTimeAsync(3000)
@@ -146,21 +173,7 @@ describe('PaymentStatusPanel', () => {
   it('shows reopen button in QR mode when payUrl is also available', async () => {
     const openSpy = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
 
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        qrCode: 'https://pay.example.com/qr/42',
-        payUrl: 'https://pay.example.com/session/42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'alipay',
-        orderType: 'balance',
-      },
-      global: {
-        stubs: {
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountPanel({ payUrl: 'https://pay.example.com/session/42' })
 
     await flushPromises()
     expect(wrapper.text()).toContain('payment.qr.openPayWindow')
@@ -176,20 +189,7 @@ describe('PaymentStatusPanel', () => {
   })
 
   it('uses generic QR copy for custom methods that contain built-in names', async () => {
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        qrCode: 'https://pay.example.com/qr/42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'card_alipay',
-        orderType: 'balance',
-      },
-      global: {
-        stubs: {
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountPanel({ paymentType: 'card_alipay' })
 
     await flushPromises()
 
@@ -197,26 +197,16 @@ describe('PaymentStatusPanel', () => {
     expect(wrapper.text()).not.toContain('payment.qr.scanAlipay')
   })
 
-  it('actively verifies a stuck pending order and settles it when upstream confirms payment', async () => {
+  it.each([
+    ['stuck WeChat', { paymentType: 'wxpay' }],
+    ['desktop Alipay', { amount: 88, payAmount: 88, qrCode: 'https://qr.alipay.com/desktop-order-42', outTradeNo: 'sub2_20260420abcd1234' }],
+    ['mobile Alipay precreate', mobileAlipay],
+  ])('actively verifies a pending %s order and settles it when upstream confirms payment', async (_name, props) => {
+    if ('mobileAlipayDeepLink' in props) stubMobilePage()
     pollOrderStatus.mockResolvedValue(orderFactory('PENDING'))
-    verifyOrder.mockResolvedValue({
-      data: orderFactory('COMPLETED'),
-    })
+    verifyOrder.mockResolvedValue({ data: orderFactory('COMPLETED') })
 
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        qrCode: 'https://pay.example.com/qr/42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'wxpay',
-        orderType: 'balance',
-      },
-      global: {
-        stubs: {
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountPanel(props)
 
     await flushPromises()
     await vi.advanceTimersByTimeAsync(3000)
@@ -228,102 +218,10 @@ describe('PaymentStatusPanel', () => {
     expect(wrapper.emitted('success')).toHaveLength(1)
   })
 
-  it('actively verifies a pending mobile Alipay precreate order', async () => {
-    const originalLocation = window.location
-    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { assign: vi.fn() },
-    })
-    Object.defineProperty(document, 'hidden', {
-      configurable: true,
-      get: () => false,
-    })
-    pollOrderStatus.mockResolvedValue(orderFactory('PENDING'))
-    verifyOrder.mockResolvedValue({ data: orderFactory('COMPLETED') })
-
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        amount: 88,
-        payAmount: 88,
-        qrCode: 'https://qr.alipay.com/dynamic-order-42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'alipay',
-        orderType: 'balance',
-        outTradeNo: 'sub2_20260420abcd1234',
-        mobileAlipayDeepLink: true,
-      },
-      global: { stubs: { Icon: true } },
-    })
-
-    await flushPromises()
-    await vi.advanceTimersByTimeAsync(3000)
-    await flushPromises()
-
-    expect(verifyOrder).toHaveBeenCalledWith('sub2_20260420abcd1234')
-    expect(wrapper.emitted('success')).toHaveLength(1)
-
-    wrapper.unmount()
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
-    if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
-  })
-
-  it('actively verifies a pending desktop Alipay order', async () => {
-    pollOrderStatus.mockResolvedValue(orderFactory('PENDING'))
-    verifyOrder.mockResolvedValue({ data: orderFactory('COMPLETED') })
-
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        amount: 88,
-        payAmount: 88,
-        qrCode: 'https://qr.alipay.com/desktop-order-42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'alipay',
-        orderType: 'balance',
-        outTradeNo: 'sub2_20260420abcd1234',
-      },
-      global: { stubs: { Icon: true } },
-    })
-
-    await flushPromises()
-    await vi.advanceTimersByTimeAsync(3000)
-    await flushPromises()
-
-    expect(verifyOrder).toHaveBeenCalledWith('sub2_20260420abcd1234')
-    expect(wrapper.emitted('success')).toHaveLength(1)
-
-    wrapper.unmount()
-  })
-
   it('keeps the QR fallback hidden until the Alipay app launch times out', async () => {
-    const originalLocation = window.location
-    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
-    const assign = vi.fn()
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { assign },
-    })
-    Object.defineProperty(document, 'hidden', {
-      configurable: true,
-      get: () => false,
-    })
+    const assign = stubMobilePage()
 
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        amount: 88,
-        payAmount: 88,
-        qrCode: 'https://qr.alipay.com/dynamic-order-42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'alipay',
-        orderType: 'balance',
-        outTradeNo: 'sub2_20260420abcd1234',
-        mobileAlipayDeepLink: true,
-      },
-      global: { stubs: { Icon: true } },
-    })
+    const wrapper = mountPanel(mobileAlipay)
 
     await flushPromises()
     expect(assign).toHaveBeenCalledWith(expect.stringContaining('alipays://platformapi/startapp?saId=10000007&qrcode='))
@@ -334,40 +232,14 @@ describe('PaymentStatusPanel', () => {
 
     expect(wrapper.find('[data-test="alipay-qr-fallback"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('payment.qr.saveQRCode')
-    expect(toCanvas).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 'https://qr.alipay.com/dynamic-order-42', expect.any(Object))
-
-    wrapper.unmount()
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
-    if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
+    expect(toCanvas).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), mobileAlipay.qrCode, expect.any(Object))
   })
 
   it('does not show the QR fallback after the page enters the background', async () => {
-    const originalLocation = window.location
-    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
     let hidden = false
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { assign: vi.fn() },
-    })
-    Object.defineProperty(document, 'hidden', {
-      configurable: true,
-      get: () => hidden,
-    })
+    stubMobilePage(() => hidden)
 
-    const wrapper = mount(PaymentStatusPanel, {
-      props: {
-        orderId: 42,
-        amount: 88,
-        payAmount: 88,
-        qrCode: 'https://qr.alipay.com/dynamic-order-42',
-        expiresAt: '2099-01-01T12:30:00Z',
-        paymentType: 'alipay',
-        orderType: 'balance',
-        outTradeNo: 'sub2_20260420abcd1234',
-        mobileAlipayDeepLink: true,
-      },
-      global: { stubs: { Icon: true } },
-    })
+    const wrapper = mountPanel(mobileAlipay)
 
     await flushPromises()
     hidden = true
@@ -377,10 +249,6 @@ describe('PaymentStatusPanel', () => {
 
     expect(wrapper.find('[data-test="alipay-qr-fallback"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('payment.qr.alipayContinueInApp')
-
-    wrapper.unmount()
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
-    if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
   })
 })
 
@@ -395,7 +263,7 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
     pollOrderStatus.mockReturnValue(new Promise(resolve => { resolveOrder = resolve }))
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const open = vi.spyOn(window, 'open')
-    const wrapper = mount(PaymentStatusPanel, { props, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel(props)
     expect(pollOrderStatus).toHaveBeenCalledWith(42)
     expect(wrapper.findAll('button').some(button => button.text() === 'gelv.openAlipay')).toBe(false)
     resolveOrder({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', pay_url: payUrl, refund_reconciliation_pending: false })
@@ -413,7 +281,7 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
   it('suppresses held tokens, emits local recovery invalidation, and keeps polling', async () => {
     pollOrderStatus.mockResolvedValue({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', pay_url: payUrl, refund_reconciliation_pending: true })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    const wrapper = mount(PaymentStatusPanel, { props, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel(props)
     await flushPromises()
     expect(wrapper.emitted('checkoutUnavailable')).toHaveLength(1)
     expect(wrapper.text()).toContain('gelv.alipayHoldHint')
@@ -432,7 +300,7 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
   })
   it('clears locally stored links when the fresh order omits its checkout URL', async () => {
     pollOrderStatus.mockResolvedValue({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay' })
-    const wrapper = mount(PaymentStatusPanel, { props, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel(props)
     await flushPromises()
     expect(wrapper.emitted('checkoutUnavailable')).toHaveLength(1)
     expect(wrapper.findAll('button').some(button => button.text() === 'gelv.openAlipay')).toBe(false)
@@ -444,7 +312,7 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
       .mockResolvedValueOnce({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', pay_url: freshUrl })
       .mockResolvedValueOnce({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', pay_url: freshUrl, refund_reconciliation_pending: false })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    const wrapper = mount(PaymentStatusPanel, { props, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel(props)
     await flushPromises()
     expect(wrapper.text()).toContain('gelv.alipayHoldWaiting')
     expect(wrapper.text()).not.toContain('payment.qr.cancelOrder')
@@ -476,7 +344,7 @@ describe.each(['gelv', 'gelv_alipay'])('%s persisted-order polling', (paymentTyp
   afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
   it('reads every two seconds, and waits through PAID and RECHARGING for COMPLETED', async () => {
-    const wrapper = mount(PaymentStatusPanel, { props, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel(props)
     await flushPromises()
     const initialReads = pollOrderStatus.mock.calls.length
     pollOrderStatus.mockResolvedValueOnce(owned('PAID')).mockResolvedValueOnce(owned('RECHARGING')).mockResolvedValueOnce(owned('COMPLETED'))
@@ -499,7 +367,7 @@ describe.each(['gelv', 'gelv_alipay'])('%s persisted-order polling', (paymentTyp
   })
 
   it('coalesces focus, visibility and timer reads without relaunching payment, and ignores late unmounted responses', async () => {
-    const wrapper = mount(PaymentStatusPanel, { props, global: { stubs: { Icon: true } } })
+    const wrapper = mountPanel(props)
     await flushPromises()
     const initialReads = pollOrderStatus.mock.calls.length
     let resolveRead!: (value: ReturnType<typeof owned>) => void
@@ -536,7 +404,7 @@ describe('non-Gelv polling compatibility', () => {
   it('keeps the three-second timer and does not add focus reads', async () => {
     vi.useFakeTimers()
     pollOrderStatus.mockReset().mockResolvedValue({ ...orderFactory('PENDING'), payment_type: 'custom' })
-    const wrapper = mount(PaymentStatusPanel, { props: { orderId: 42, qrCode: '', expiresAt: '2099-01-01T12:30:00Z', paymentType: 'custom' } })
+    const wrapper = mountPanel({ qrCode: '', paymentType: 'custom' })
     window.dispatchEvent(new Event('focus'))
     await vi.advanceTimersByTimeAsync(2000)
     expect(pollOrderStatus).not.toHaveBeenCalled()

@@ -105,23 +105,13 @@ describe('HomeView compact mode', () => {
     wrapper.unmount()
   })
 
-  it('renders custom HTML ahead of compact mode', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      home_content: '<section id="custom-home">Custom home</section>',
-    })
+  it.each([
+    { kind: 'HTML', content: '<section id="custom-home">Custom home</section>', selector: '#custom-home', check: (el: Element) => el.textContent, expected: 'Custom home' },
+    { kind: 'URL content', content: ' https://example.com/home ', selector: 'iframe', check: (el: Element) => el.getAttribute('src'), expected: 'https://example.com/home' },
+  ])('renders custom $kind ahead of compact mode', ({ content, selector, check, expected }) => {
+    const wrapper = mountHome({ compact_home_enabled: true, home_content: content })
 
-    expect(wrapper.get('#custom-home').text()).toBe('Custom home')
-    expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
-  })
-
-  it('renders custom URL content ahead of compact mode', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      home_content: ' https://example.com/home ',
-    })
-
-    expect(wrapper.get('iframe').attributes('src')).toBe('https://example.com/home')
+    expect(check(wrapper.get(selector).element)).toBe(expected)
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
   })
 
@@ -147,14 +137,16 @@ describe('HomeView compact mode', () => {
     for (const logo of logos) expect(logo.attributes('src')).toMatch(/^\/brand\/logo\/[\w-]+\.svg$/)
   })
 
-  it('links unauthenticated visitors to login', () => {
-    expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/login')
-  })
+  it.each([
+    { visitor: 'unauthenticated visitors', auth: {}, destination: '/login' },
+    { visitor: 'authenticated users', auth: { isAuthenticated: true }, destination: '/dashboard' },
+    { visitor: 'administrators', auth: { isAuthenticated: true, isAdmin: true }, destination: '/admin/dashboard' },
+  ])('links $visitor to $destination', ({ auth, destination }) => {
+    Object.assign(authStore, auth)
 
-  it('links authenticated users to their dashboard', () => {
-    authStore.isAuthenticated = true
-
-    expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/dashboard')
+    expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe(destination)
+    expect(authStore.checkAuth).not.toHaveBeenCalled()
+    expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
   })
 
   it('sends observers to accounts from every primary home action', () => {
@@ -166,64 +158,17 @@ describe('HomeView compact mode', () => {
     expect(new Set(actions)).toEqual(new Set(['/admin/accounts']))
   })
 
-  it('links administrators to the admin dashboard', () => {
-    authStore.isAuthenticated = true
-    authStore.isAdmin = true
+  it.each([
+    { compact: true, enabled: true, requireAuth: false, signedIn: false, visible: true },
+    { compact: true, enabled: true, requireAuth: true, signedIn: false, visible: false },
+    { compact: true, enabled: true, requireAuth: true, signedIn: true, visible: true },
+    { compact: false, enabled: true, requireAuth: false, signedIn: false, visible: true },
+    { compact: true, enabled: false, requireAuth: false, signedIn: false, visible: false },
+  ])('offers the model plaza link: $visible (compact=$compact, enabled=$enabled, requireAuth=$requireAuth, signedIn=$signedIn)', ({ compact, enabled, requireAuth, signedIn, visible }) => {
+    authStore.isAuthenticated = signedIn
 
-    const wrapper = mountHome({ compact_home_enabled: true })
-    expect(compactDestination(wrapper)).toBe('/admin/dashboard')
-    expect(authStore.checkAuth).not.toHaveBeenCalled()
-    expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
-  })
+    const wrapper = mountHome({ compact_home_enabled: compact, model_plaza_enabled: enabled, model_plaza_require_auth: requireAuth })
 
-  it('shows the model plaza link to anonymous visitors when public access is enabled', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      model_plaza_enabled: true,
-      model_plaza_require_auth: false,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBe('/model-plaza')
-  })
-
-  it('hides the model plaza link from anonymous visitors when sign-in is required', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      model_plaza_enabled: true,
-      model_plaza_require_auth: true,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBeUndefined()
-  })
-
-  it('shows the model plaza link to authenticated visitors when sign-in is required', () => {
-    authStore.isAuthenticated = true
-
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      model_plaza_enabled: true,
-      model_plaza_require_auth: true,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBe('/model-plaza')
-  })
-
-  it('shows the model plaza link in the default home header', () => {
-    const wrapper = mountHome({
-      model_plaza_enabled: true,
-      model_plaza_require_auth: false,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBe('/model-plaza')
-  })
-
-  it('hides the model plaza link when the feature is disabled', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      model_plaza_enabled: false,
-      model_plaza_require_auth: false,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBeUndefined()
+    expect(modelPlazaDestination(wrapper)).toBe(visible ? '/model-plaza' : undefined)
   })
 })

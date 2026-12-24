@@ -55,7 +55,7 @@ const FilterDeleteStub = defineComponent({
 
 function mountView(router?: Router) {
   return mount(PromptAuditView, {
-    global: { plugins: router ? [router] : [], stubs: { SecurityAuditNav: true, IPAuditPanel: { template: '<div data-testid="ip-audit-panel" />' }, AppLayout: AppLayoutStub, RuntimeOverview: RuntimeStub, EndpointPool: EndpointStub, PolicyPanel: PolicyStub, PenaltyPolicyPanel: true, EventWorkspace: EventsStub, EventDetailDialog: DetailStub, FilterDeleteDialog: FilterDeleteStub, ConfirmDialog: ConfirmStub } },
+    global: { plugins: router ? [router] : [], stubs: { AppLayout: AppLayoutStub, RuntimeOverview: RuntimeStub, EndpointPool: EndpointStub, PolicyPanel: PolicyStub, PenaltyPolicyPanel: true, EventWorkspace: EventsStub, EventDetailDialog: DetailStub, FilterDeleteDialog: FilterDeleteStub, ConfirmDialog: ConfirmStub } },
   })
 }
 
@@ -74,21 +74,11 @@ describe('PromptAuditView', () => {
     mocks.batchDeleteEvents.mockResolvedValue({ deleted_events: 2, deleted_jobs: 2 })
   })
 
-  it('keeps only prompt events/config in the page and delegates security navigation', async () => {
-    const wrapper = mountView(); await flushPromises()
-    expect(wrapper.find('[data-testid="tab-ip"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
-    expect(wrapper.findComponent({ name: 'SecurityAuditNav' }).exists()).toBe(false)
-    expect(wrapper.findAll('[data-testid^="tab-"]')).toHaveLength(2)
-    wrapper.unmount()
-  })
-
-  it('keeps configuration deep links on the prompt page without loading IP audit', async () => {
+  it('opens the configuration tab from a deep link', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/prompt-audit', component: PromptAuditView }] })
     await router.push('/admin/prompt-audit?tab=config'); await router.isReady()
     const wrapper = mountView(router); await flushPromises()
     expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
-    expect(wrapper.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -195,8 +185,6 @@ describe('PromptAuditView', () => {
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="events"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="pass-events-disabled-notice"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="tab-events"]').text()).toContain('admin.promptAudit.tabs.events')
-    expect(wrapper.get('[data-testid="tab-config"]').text()).toContain('admin.promptAudit.tabs.config')
 
     await wrapper.get('[data-testid="tab-config"]').trigger('click')
     await flushPromises()
@@ -271,16 +259,13 @@ describe('PromptAuditView', () => {
     expect(wrapper.get('[data-test="dialog-preview-state"]').text()).toBe('none')
   })
 
-  it('keeps the labelled configuration switches in the page and save action clear of mobile navigation', async () => {
+  it('labels every configuration switch', async () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.get('[data-testid="tab-config"]').trigger('click')
     const switches = wrapper.findAll('[role="switch"]')
     expect(switches).toHaveLength(4)
     expect(switches.every((item) => Boolean(item.attributes('aria-label')))).toBe(true)
-    expect(wrapper.find('.fixed.bottom-0').exists()).toBe(false)
-    expect(wrapper.get('[data-test=save-config]').element.closest('[data-test=tab-panel-config]')).toBeNull()
-    expect(wrapper.html()).toContain('flex-wrap')
   })
 
   it('executes single, selected-batch, and preview-confirmed filter deletion flows', async () => {

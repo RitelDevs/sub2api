@@ -1,8 +1,6 @@
 import { mountChannelView, enablePlatform, clickButton, type View } from './channelViewTestUtils'
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
-vi.mock('@/components/common/NewFeatureBadge.vue', () => ({
-  default: { props: ['noticeId'], template: '<span :data-notice-id="noticeId" />' }
-}))
+vi.mock('@/components/common/NewFeatureBadge.vue', () => ({ default: { props: ['noticeId'], template: '<span :data-notice-id="noticeId" />' } }))
 import { Blob as NodeBlob } from 'node:buffer'
 import { defineComponent } from 'vue'
 import { flushPromises } from '@vue/test-utils'
@@ -184,19 +182,6 @@ describe('ChannelsView pricing import', () => {
     wrapper.unmount()
   })
 
-  it('offers pricing import, copy and export directly on the list with one new notice', async () => {
-    listChannels.mockResolvedValue({ items: [sourceChannel()], total: 1 })
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="list-pricing-import"]').element.tagName).toBe('INPUT')
-    expect(wrapper.get('[data-testid="copy-channel-pricing"]').isVisible()).toBe(true)
-    expect(wrapper.get('[data-testid="export-channel-pricing"]').isVisible()).toBe(true)
-    expect(wrapper.find('#channel-form').exists()).toBe(false)
-    expect(wrapper.findAll(`[data-notice-id="${NEW_FEATURE_NOTICES.channelPricingListActions}"]`)).toHaveLength(1)
-    wrapper.unmount()
-  })
-
   it('copies only pricing into an independent unsaved draft without taking over source bindings', async () => {
     const channel = sourceChannel()
     const original = JSON.stringify(channel)
@@ -207,6 +192,7 @@ describe('ChannelsView pricing import', () => {
     ])
     const wrapper = mountView()
     await flushPromises()
+    expect(wrapper.findAll(`[data-notice-id="${NEW_FEATURE_NOTICES.channelPricingListActions}"]`)).toHaveLength(1)
     await wrapper.get('[data-testid="copy-channel-pricing"]').trigger('click')
     await flushPromises()
 

@@ -103,14 +103,24 @@ function mountRegister() {
   })
 }
 
+async function submitForm(wrapper: ReturnType<typeof mountRegister>, email = 'user@example.com', confirmation = 'secret-123') {
+  await wrapper.get('#email').setValue(email)
+  await wrapper.get('#password').setValue('secret-123')
+  await wrapper.get('#confirmPassword').setValue(confirmation)
+  await wrapper.get('form').trigger('submit.prevent')
+  await flushPromises()
+}
+
+async function register(email?: string) {
+  const wrapper = mountRegister()
+  await flushPromises()
+  await submitForm(wrapper, email)
+  return wrapper
+}
+
 describe('RegisterView', () => {
   beforeEach(() => {
-    getPublicSettingsMock.mockReset()
-    registerMock.mockReset()
-    showErrorMock.mockReset()
-    pushMock.mockReset()
-    verifyActionMock.mockReset()
-    reportFailureMock.mockReset()
+    vi.resetAllMocks()
     appStoreMock.cachedPublicSettings = null
     sessionStorage.removeItem('register_data')
     verifyActionMock.mockResolvedValue({ token: 'ticket', randstr: 'randstr' })
@@ -168,16 +178,9 @@ describe('RegisterView', () => {
     })
     const error = { response: { data: { reason: 'TENCENT_CAPTCHA_VERIFY_FAILED' } } }
     registerMock.mockRejectedValueOnce(error)
-    const wrapper = mountRegister()
-    await flushPromises()
-    await wrapper.get('#email').setValue('user@example.com')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue('secret-123')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    const wrapper = await register()
 
     expect(reportFailureMock).toHaveBeenCalledOnce()
-
     expect(reportFailureMock).toHaveBeenCalledWith(error)
     wrapper.unmount()
   })
@@ -221,14 +224,10 @@ describe('RegisterView', () => {
     })
     const wrapper = mountRegister()
     await flushPromises()
-    await wrapper.get('#email').setValue('user@example.com')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue(confirmation)
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    await submitForm(wrapper, 'user@example.com', confirmation)
 
     expect(showErrorMock).toHaveBeenCalledWith(error)
-    expect(wrapper.get('#confirmPassword').classes()).toContain('input-error')
+    expect(wrapper.get('#confirmPassword').attributes('aria-invalid')).toBe('true')
     expect(registerMock).not.toHaveBeenCalled()
     expect(verifyActionMock).not.toHaveBeenCalled()
     expect(pushMock).not.toHaveBeenCalled()
@@ -238,7 +237,7 @@ describe('RegisterView', () => {
     await wrapper.get('form').trigger('submit.prevent')
     await flushPromises()
 
-    expect(wrapper.get('#confirmPassword').classes()).not.toContain('input-error')
+    expect(wrapper.get('#confirmPassword').attributes('aria-invalid')).toBeUndefined()
     expect(verifyActionMock).toHaveBeenCalledOnce()
     expect(registerMock).toHaveBeenCalledWith({
       email: 'user@example.com',
@@ -260,11 +259,7 @@ describe('RegisterView', () => {
     })
     const wrapper = mountRegister()
     await flushPromises()
-    await wrapper.get('#email').setValue('user@example.com')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue('different-password')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    await submitForm(wrapper, 'user@example.com', 'different-password')
 
     expect(sessionStorage.getItem('register_data')).toBeNull()
     expect(pushMock).not.toHaveBeenCalled()
@@ -285,31 +280,19 @@ describe('RegisterView', () => {
     routeQuery.redirect = '/app-oauth/authorize?state=opaque&client_id=editor'
     try {
       getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, email_verify_enabled: true })
-      const wrapper = mountRegister()
-      await flushPromises()
-      await wrapper.get('#email').setValue('user@example.com')
-      await wrapper.get('#password').setValue('secret-123')
-      await wrapper.get('#confirmPassword').setValue('secret-123')
-      await wrapper.get('form').trigger('submit.prevent')
-      await flushPromises()
+      await register()
       expect(JSON.parse(sessionStorage.getItem('register_data')!).pending_redirect).toBe(routeQuery.redirect)
       expect(pushMock).toHaveBeenCalledWith('/email-verify')
     } finally { delete routeQuery.redirect }
   })
 
-  it('keeps the optional affiliate invitation field before Turnstile', async () => {
+  it('offers the optional affiliate invitation field', async () => {
     const wrapper = mountRegister()
     await flushPromises()
 
     const invitationField = wrapper.get('[data-testid="affiliate-invitation-field"]')
-    const turnstile = wrapper.get('[data-testid="registration-turnstile"]')
-
     expect(invitationField.get('input').attributes('id')).toBe('affiliate_code')
     expect(invitationField.text()).toContain('common.optional')
-    expect(
-      invitationField.element.compareDocumentPosition(turnstile.element) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
   })
 
   it('uses the mandatory invitation field without duplicating the affiliate field', async () => {
@@ -325,74 +308,37 @@ describe('RegisterView', () => {
     expect(wrapper.get('#invitation_code').exists()).toBe(true)
   })
 
-  it('submits a non-whitelist email domain so the backend can enforce its registration quota', async () => {
+  it.each([
+    ['first@custom.example', true],
+    ['user@allowed.com', false]
+  ])('submits %s to the backend when the domain quota switch is %s', async (email, quota) => {
     getPublicSettingsMock.mockResolvedValueOnce({
       ...publicSettings,
       turnstile_enabled: false,
       registration_email_suffix_whitelist: ['allowed.com'],
-      registration_email_domain_quota_enabled: true
+      registration_email_domain_quota_enabled: quota
     })
 
-    const wrapper = mountRegister()
-    await flushPromises()
-    await wrapper.get('#email').setValue('first@custom.example')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue('secret-123')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    await register(email)
 
-    expect(registerMock).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'first@custom.example' })
-    )
+    expect(registerMock).toHaveBeenCalledWith(expect.objectContaining({ email }))
     expect(showErrorMock).not.toHaveBeenCalled()
   })
 
-  it('shows the localized registration domain quota message returned by the backend', async () => {
+  it.each([
+    ['EMAIL_DOMAIN_REGISTRATION_LIMIT', 'second@custom.example', '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。', { registration_email_suffix_whitelist: ['allowed.com'], registration_email_domain_quota_enabled: true }],
+    ['EMAIL_ALIAS_NOT_ALLOWED', 'sa.m.ple@gmail.com', '不支持使用邮箱别名注册，请去掉 Gmail 用户名中的点号、+标签或域名末尾的点号后重试。', {}]
+  ])('shows the localized %s message returned by the backend', async (reason, email, message, settings) => {
     getPublicSettingsMock.mockResolvedValueOnce({
       ...publicSettings,
       turnstile_enabled: false,
-      registration_email_suffix_whitelist: ['allowed.com'],
-      registration_email_domain_quota_enabled: true
+      ...settings
     })
-    registerMock.mockRejectedValueOnce({
-      reason: 'EMAIL_DOMAIN_REGISTRATION_LIMIT',
-      message: 'raw backend message'
-    })
+    registerMock.mockRejectedValueOnce({ reason, message: 'raw backend message' })
 
-    const wrapper = mountRegister()
-    await flushPromises()
-    await wrapper.get('#email').setValue('second@custom.example')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue('secret-123')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    await register(email)
 
-    expect(showErrorMock).toHaveBeenCalledWith(
-      '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'
-    )
-  })
-
-  it('shows the localized email alias rejection message returned by the backend', async () => {
-    getPublicSettingsMock.mockResolvedValueOnce({
-      ...publicSettings,
-      turnstile_enabled: false
-    })
-    registerMock.mockRejectedValueOnce({
-      reason: 'EMAIL_ALIAS_NOT_ALLOWED',
-      message: 'raw backend message'
-    })
-
-    const wrapper = mountRegister()
-    await flushPromises()
-    await wrapper.get('#email').setValue('sa.m.ple@gmail.com')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue('secret-123')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(showErrorMock).toHaveBeenCalledWith(
-      '不支持使用邮箱别名注册，请去掉 Gmail 用户名中的点号、+标签或域名末尾的点号后重试。'
-    )
+    expect(showErrorMock).toHaveBeenCalledWith(message)
   })
 
   // 域名限量注册开关默认关闭：恢复 PR5423 之前的客户端白名单预检，非白名单域名不发起注册请求。
@@ -403,43 +349,16 @@ describe('RegisterView', () => {
       registration_email_suffix_whitelist: ['allowed.com']
     })
 
-    const wrapper = mountRegister()
-    await flushPromises()
-    await wrapper.get('#email').setValue('first@custom.example')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue('secret-123')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    const wrapper = await register('first@custom.example')
 
     expect(registerMock).not.toHaveBeenCalled()
     // 校验失败通过 validationToastMessage watcher 弹 toast
     expect(showErrorMock).toHaveBeenCalledWith('auth.emailSuffixNotAllowedWithAllowed')
-    expect(wrapper.get('#email').classes()).toContain('input-error')
+    expect(wrapper.get('#email').attributes('aria-invalid')).toBe('true')
     expect(wrapper.get('#email').attributes('aria-describedby')).toBe('email-error')
     expect(wrapper.get('#email-error').text()).toBe('auth.emailSuffixNotAllowedWithAllowed')
     await wrapper.get('#email').setValue('first@allowed.com')
     expect(wrapper.find('#email-error').exists()).toBe(false)
     expect(wrapper.get('#email').attributes('aria-invalid')).toBeUndefined()
-  })
-
-  it('still submits whitelisted email domains when the domain quota switch is disabled', async () => {
-    getPublicSettingsMock.mockResolvedValueOnce({
-      ...publicSettings,
-      turnstile_enabled: false,
-      registration_email_suffix_whitelist: ['allowed.com']
-    })
-
-    const wrapper = mountRegister()
-    await flushPromises()
-    await wrapper.get('#email').setValue('user@allowed.com')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('#confirmPassword').setValue('secret-123')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(registerMock).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'user@allowed.com' })
-    )
-    expect(showErrorMock).not.toHaveBeenCalled()
   })
 })

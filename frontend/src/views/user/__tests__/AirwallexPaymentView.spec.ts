@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
 import AirwallexPaymentView from '../AirwallexPaymentView.vue'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
@@ -36,6 +36,8 @@ vi.mock('vue-i18n', async () => {
 vi.mock('@airwallex/components-sdk', () => ({
   init: airwallexInit,
 }))
+
+enableAutoUnmount(afterEach)
 
 function airwallexSnapshot(overrides: Partial<PaymentRecoverySnapshot> = {}): PaymentRecoverySnapshot {
   return {
@@ -130,5 +132,26 @@ describe('AirwallexPaymentView', () => {
 
     expect(airwallexInit).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('payment.airwallexMissingParams')
+  })
+
+  it('does not initialize checkout after leaving during the SDK import', async () => {
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(airwallexSnapshot()))
+    mountView().unmount()
+    await flushPromises()
+    expect(airwallexInit).not.toHaveBeenCalled()
+    expect(redirectToCheckout).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('redirects after SDK initialization only while mounted (leave=%s)', async (leave) => {
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(airwallexSnapshot()))
+    let finish!: (result: unknown) => void
+    airwallexInit.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(airwallexInit).toHaveBeenCalledOnce()
+    if (leave) wrapper.unmount()
+    finish({ payments: { redirectToCheckout } })
+    await flushPromises()
+    expect(redirectToCheckout).toHaveBeenCalledTimes(leave ? 0 : 1)
   })
 })

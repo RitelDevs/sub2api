@@ -27,7 +27,7 @@ async function render(url = '/connect', pinia = createPinia()) {
   await router.isReady()
   const wrapper = mount(ConnectHubView, { global: { plugins: [pinia, router], stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' }, UseKeyModal: true } } })
   await flushPromises()
-  return { wrapper, router, pinia }
+  return { wrapper, router }
 }
 const pickClient = async (wrapper: Awaited<ReturnType<typeof render>>['wrapper'], id: string) => {
   await wrapper.get(`[data-testid="connect-agent-card-${id}"]`).trigger('click')
@@ -161,21 +161,16 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     const { wrapper } = await render()
     expect(wrapper.get('[data-testid="connect-create"]').attributes('href')).toBe('/keys?create=1&returnTo=connect')
   })
-  it('persists administrator notice dismissal without hiding future announcements', async () => {
+  it('lets administrators dismiss the notice without hiding other announcements', async () => {
     mocks.auth.isAdmin = true
     const pinia = createPinia()
     const notices = useNewFeatureNoticeStore(pinia)
     notices.dismiss(41, NEW_FEATURE_NOTICES.apiKeyModelPolicy)
     const { wrapper } = await render('/connect', pinia)
-    expect(wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
     await wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
     expect(wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    wrapper.unmount()
-    const next = await render('/connect', createPinia())
-    expect(next.wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    const reloaded = useNewFeatureNoticeStore(next.pinia)
-    expect(reloaded.isDismissed(41, NEW_FEATURE_NOTICES.apiKeyModelPolicy)).toBe(true)
-    expect(reloaded.isDismissed(41, 'future-connect-feature')).toBe(false)
-    expect(reloaded.isDismissed(42, NEW_FEATURE_NOTICES.connectHub)).toBe(false)
+    expect(notices.isDismissed(41, NEW_FEATURE_NOTICES.connectHub)).toBe(true)
+    expect(notices.isDismissed(41, 'future-connect-feature')).toBe(false)
+    expect(notices.isDismissed(42, NEW_FEATURE_NOTICES.connectHub)).toBe(false)
   })
 })

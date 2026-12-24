@@ -5,47 +5,18 @@ import { mountDialog, providerFactory } from './paymentProviderDialogHarness'
 import type { ProviderInstance } from '@/types/payment'
 
 const messages: Record<string, string> = {
-  'admin.settings.payment.providerConfig': 'Credentials',
-  'admin.settings.payment.easypayCustomMethods': 'Custom EasyPay methods',
-  'admin.settings.payment.easypayCustomMethodsHint': 'Add provider-specific EasyPay type values.',
-  'admin.settings.payment.addCustomMethod': 'Add method',
-  'admin.settings.payment.customMethodType': 'Payment type',
-  'admin.settings.payment.customMethodUpstreamType': 'Upstream type',
-  'admin.settings.payment.customMethodDisplayName': 'Display name',
   'admin.settings.payment.customMethodDisplayNamePlaceholder': '信用卡',
   'admin.settings.payment.paymentGuideTrigger': 'View payment guide',
   'admin.settings.payment.alipayGuideSummary': 'Desktop prefers QR precreate and falls back to cashier; mobile prefers WAP checkout.',
   'admin.settings.payment.wxpayGuideSummary': 'Desktop prefers Native QR; mobile routes to JSAPI or H5 based on browser context.',
-  'squarespaceProvider.name': 'Card / Squarespace',
-  'squarespaceProvider.guideSummary': 'Use the hosted Pay Link and verify the receipt email.',
-  'squarespaceProvider.guideNote': 'Merchant authorization is securely imported. Automatic refunds and Webhooks are unavailable.',
-  'squarespaceProvider.guideReferenceSummary': 'Enter the top-up reference in the required configured Pay Link field.',
-  'squarespaceProvider.guideReferenceNote': 'Reference mode requires a configured required field.',
-  'squarespaceProvider.field_paymentClaimMode': 'Payment claim method',
-  'squarespaceProvider.claimModeReceiptOTP': 'Receipt email verification',
-  'squarespaceProvider.claimModeReference': 'Required payment form reference',
-  'squarespaceProvider.field_productId': 'Pay Link product ID',
-  'squarespaceProvider.validationProductId': 'Use a 24-character hexadecimal product ID.',
-  'squarespaceProvider.field_websiteId': 'Website ID',
-  'squarespaceProvider.field_payLinkUrl': 'Pay Link',
-  'squarespaceProvider.field_referenceFieldLabel': 'Top-up reference field',
   'admin.settings.payment.airwallexGuideSummary': 'Use Payment Acceptance read/write only.',
-  'admin.settings.payment.stripeWebhookHint': 'Configure Stripe webhook.',
-  'admin.settings.payment.stripeWebhookApiVersionHint': 'Use Stripe API version {version}.',
-  'admin.settings.payment.airwallexWebhookHint': 'Select payment_intent.succeeded and use the latest stable API version.',
+  'squarespaceProvider.guideSummary': 'Use the hosted Pay Link and verify the receipt email.',
+  'squarespaceProvider.guideReferenceSummary': 'Enter the top-up reference in the required configured Pay Link field.',
+  'squarespaceProvider.field_referenceFieldLabel': 'Top-up reference field',
 }
 
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({
-    t: (key: string, params?: Record<string, string>) => {
-      const message = messages[key] ?? key
-      if (!params) return message
-      return Object.entries(params).reduce(
-        (value, [name, replacement]) => value.replaceAll(`{${name}}`, replacement),
-        message,
-      )
-    },
-  }),
+  useI18n: () => ({ t: (key: string) => messages[key] ?? key }),
 }))
 
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
@@ -270,7 +241,6 @@ describe('PaymentProviderDialog EasyPay refund protocol', () => {
 })
 
 describe('PaymentProviderDialog payment guide', () => {
-
   it.each([
     ['alipay', 'admin.settings.payment.alipayGuideSummary'],
     ['wxpay', 'admin.settings.payment.wxpayGuideSummary'],
@@ -284,13 +254,12 @@ describe('PaymentProviderDialog payment guide', () => {
     expect(wrapper.find('button[title="View payment guide"]').exists()).toBe(true)
   })
 
-  it('emits an empty Airwallex accountId when the admin clears it', async () => {
+  it('emits an empty Airwallex accountId when the admin clears it, defaulting a missing currency to CNY', async () => {
     const provider = providerFactory({
       config: {
         clientId: 'cid_123',
         apiBase: 'https://api.airwallex.com/api/v1',
         countryCode: 'CN',
-        currency: 'CNY',
         accountId: 'acct_123',
       },
     })
@@ -305,6 +274,7 @@ describe('PaymentProviderDialog payment guide', () => {
 
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
     expect(payload.config.accountId).toBe('')
+    expect(payload.config.currency).toBe('CNY')
   })
 })
 
@@ -466,26 +436,6 @@ describe('PaymentProviderDialog Squarespace', () => {
     expect(payload.config).not.toHaveProperty('productionApproved')
   })
 
-  it.each([
-    { orderScopeMode: 'whole_store' },
-    { orderScopeMode: 'dedicated_site_service', paymentPurpose: 'general_goods', expectedServiceName: 'Pay' },
-    { orderScopeMode: 'dedicated_site_service', paymentPurpose: 'balance_topup_only', expectedServiceName: 'Other service' },
-  ])('rejects unsupported merchant scope identity %j', async identity => {
-    const provider = providerFactory({
-      provider_key: 'squarespace',
-      config: {
-        websiteId: 'site_123',
-        payLinkUrl: 'https://merchant.squarespace.com/pay-link/',
-        currency: 'GBP',
-        ...identity,
-      },
-    })
-    const { wrapper } = mountDialog({ editing: provider })
-    await nextTick()
-    await wrapper.find('form').trigger('submit.prevent')
-    expect(wrapper.emitted('save')).toBeUndefined()
-  })
-
   it('retains the future reference mode and its exact form field when explicitly configured', async () => {
     const provider = providerFactory({
       provider_key: 'squarespace',
@@ -510,32 +460,23 @@ describe('PaymentProviderDialog Squarespace', () => {
     expect(payload.config.referenceFieldLabel).toBe('Configured top-up reference')
   })
 
-  it.each(['', 'another-product', '0123456789abcdef0123456'])('blocks missing or invalid product ID %s before saving', async productId => {
-    const provider = providerFactory({
-      provider_key: 'squarespace',
-      config: {
-        websiteId: 'site_123',
-        productId,
-        payLinkUrl: 'https://merchant.squarespace.com/pay-link/',
-        currency: 'GBP',
-        paymentClaimMode: 'receipt_otp',
-      },
-    })
-    const { wrapper } = mountDialog({ editing: provider })
-    await nextTick()
-    await wrapper.find('form').trigger('submit.prevent')
-    expect(wrapper.emitted('save')).toBeUndefined()
-  })
-
-  it('blocks unrelated or insecure Pay Links before emitting a save', async () => {
+  it.each([
+    { productId: '', orderScopeMode: 'whole_store' },
+    { productId: '', orderScopeMode: 'dedicated_site_service', paymentPurpose: 'general_goods', expectedServiceName: 'Pay' },
+    { productId: '', orderScopeMode: 'dedicated_site_service', paymentPurpose: 'balance_topup_only', expectedServiceName: 'Other service' },
+    { productId: '', paymentClaimMode: 'receipt_otp' },
+    { productId: 'another-product', paymentClaimMode: 'receipt_otp' },
+    { productId: '0123456789abcdef0123456', paymentClaimMode: 'receipt_otp' },
+    { payLinkUrl: 'https://evil.example/pay-link/123', referenceFieldLabel: 'RynexAI top-up reference' },
+  ])('blocks an unsupported scope, product ID or Pay Link before saving %j', async overrides => {
     const provider = providerFactory({
       provider_key: 'squarespace',
       config: {
         websiteId: 'site_123',
         productId: '0123456789abcdef01234567',
-        payLinkUrl: 'https://evil.example/pay-link/123',
+        payLinkUrl: 'https://merchant.squarespace.com/pay-link/',
         currency: 'GBP',
-        referenceFieldLabel: 'RynexAI top-up reference',
+        ...overrides,
       },
     })
     const { wrapper } = mountDialog({ editing: provider })

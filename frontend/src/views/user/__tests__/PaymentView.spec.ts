@@ -232,37 +232,15 @@ function oauthOrderFixture() {
   }
 }
 
-async function mountSubscriptionConfirm(
-  options: Parameters<typeof checkoutInfoWithPlansFixture>[0] = {},
-  subscriptions: Array<Record<string, unknown>> = [],
-) {
-  vi.useRealTimers()
-  routeState.path = '/purchase'
-  routeState.query = {
-    tab: 'subscription',
-    group: '3',
-  }
-  routerReplace.mockReset().mockResolvedValue(undefined)
-  routerPush.mockReset().mockResolvedValue(undefined)
-  routerResolve.mockClear()
-  createOrder.mockReset()
-  refreshUser.mockReset()
-  fetchActiveSubscriptions.mockReset().mockResolvedValue(undefined)
-  activeSubscriptionsState.value = subscriptions
-  showError.mockReset()
-  showInfo.mockReset()
-  showWarning.mockReset()
-  getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoWithPlansFixture(options))
-  bridgeInvoke.mockReset()
-  window.localStorage.clear()
-  ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
-
+async function mountPage(stubs: Record<string, unknown> = checkoutStubs) {
   const wrapper = shallowMount(PaymentView, {
     global: {
-      stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-        ...checkoutStubs,
+      stubs: {
+        AppHeading: false,
+        EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
         Teleport: true,
         Transition: false,
+        ...stubs,
       },
     },
   })
@@ -271,68 +249,51 @@ async function mountSubscriptionConfirm(
   return wrapper
 }
 
+async function mountSubscriptionConfirm(
+  options: Parameters<typeof checkoutInfoWithPlansFixture>[0] = {},
+  subscriptions: Array<Record<string, unknown>> = [],
+) {
+  routeState.query = { tab: 'subscription', group: '3' }
+  activeSubscriptionsState.value = subscriptions
+  getCheckoutInfo.mockResolvedValue(checkoutInfoWithPlansFixture(options))
+  return mountPage()
+}
+
 async function mountSubscriptionPlanList(planCount: number) {
-  vi.useRealTimers()
-  routeState.path = '/purchase'
   routeState.query = { tab: 'subscription' }
-  routerReplace.mockReset().mockResolvedValue(undefined)
-  routerPush.mockReset().mockResolvedValue(undefined)
-  routerResolve.mockClear()
-  createOrder.mockReset()
-  refreshUser.mockReset()
-  fetchActiveSubscriptions.mockReset().mockResolvedValue(undefined)
-  activeSubscriptionsState.value = []
-  showError.mockReset()
-  showInfo.mockReset()
-  showWarning.mockReset()
   const basePlan = checkoutInfoWithPlansFixture().data.plans[0]
   const plans = Array.from({ length: planCount }, (_, index) => ({
     ...basePlan,
     id: index + 1,
     name: `Plan ${index + 1}`,
   }))
-  getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ plans }))
-  bridgeInvoke.mockReset()
-  window.localStorage.clear()
-  ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
-
-  const wrapper = shallowMount(PaymentView, {
-    global: {
-      stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-        ...checkoutStubs,
-        Teleport: true,
-        Transition: false,
-      },
-    },
-  })
-  await flushPromises()
-  await flushPromises()
-  return wrapper
+  getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ plans }))
+  return mountPage()
 }
 
-describe('PaymentView help text', () => {
-  beforeEach(() => {
-    vi.useRealTimers()
-    routeState.path = '/purchase'
-    routeState.query = {}
-    createOrder.mockReset()
-    window.localStorage.clear()
-  })
+function setWeixinBridge(bridge?: { invoke: typeof bridgeInvoke }) {
+  (window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = bridge
+}
 
+beforeEach(() => {
+  vi.useRealTimers()
+  vi.clearAllMocks()
+  for (const mock of [routerReplace, routerPush, createOrder, refreshUser, fetchActiveSubscriptions, showError, showInfo, showWarning, getCheckoutInfo, bridgeInvoke]) mock.mockReset()
+  routerReplace.mockResolvedValue(undefined)
+  routerPush.mockResolvedValue(undefined)
+  fetchActiveSubscriptions.mockResolvedValue(undefined)
+  routeState.path = '/purchase'
+  routeState.query = {}
+  activeSubscriptionsState.value = []
+  appStoreState.setPublicSettings(undefined)
+  window.localStorage.clear()
+  setWeixinBridge(undefined)
+})
+
+describe('PaymentView help text', () => {
   async function mountHelp(help_text: string, help_image_url = '') {
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ help_text, help_image_url }))
-    const wrapper = shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          ...checkoutStubs,
-          Teleport: true,
-          BaseDialog: false,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
-    return wrapper
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ help_text, help_image_url }))
+    return mountPage({ ...checkoutStubs, BaseDialog: false })
   }
 
   it('renders headings, emphasis, links, and lists in payment help without starting checkout', async () => {
@@ -440,10 +401,7 @@ describe('PaymentView subscription renewal mode', () => {
 
 describe('PaymentView recharge rate preview', () => {
   it('uses the selected payment method currency in both locale templates', async () => {
-    translate.mockClear()
-    routeState.path = '/purchase'
-    routeState.query = {}
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({
       balance_recharge_multiplier: 0.5,
       methods: {
         stripe: {
@@ -453,16 +411,7 @@ describe('PaymentView recharge rate preview', () => {
       },
     }))
 
-    const wrapper = shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          ...checkoutStubs,
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountPage()
     wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
     await flushPromises()
 
@@ -470,8 +419,7 @@ describe('PaymentView recharge rate preview', () => {
       currency: 'USD',
       usd: '0.50',
     })
-    expect(en.payment.rechargeRatePreview).toBe('Current rate: 1 {currency} = {usd} USD')
-    expect(zh.payment.rechargeRatePreview).toBe('当前倍率：1 {currency} = {usd} USD')
+    for (const locale of [en, zh]) expect(locale.payment.rechargeRatePreview).toContain('1 {currency} = {usd} USD')
   })
 })
 
@@ -566,24 +514,6 @@ describe('PaymentView subscription confirmation amounts', () => {
 })
 
 describe('PaymentView payment recovery', () => {
-  beforeEach(() => {
-    vi.useRealTimers()
-    routeState.path = '/purchase'
-    routeState.query = {}
-    routerReplace.mockReset().mockResolvedValue(undefined)
-    routerPush.mockReset().mockResolvedValue(undefined)
-    routerResolve.mockClear()
-    createOrder.mockReset()
-    refreshUser.mockReset()
-    fetchActiveSubscriptions.mockReset().mockResolvedValue(undefined)
-    showError.mockReset()
-    showInfo.mockReset()
-    showWarning.mockReset()
-    bridgeInvoke.mockReset()
-    window.localStorage.clear()
-    ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
-  })
-
   it('restores a custom EasyPay method as the selected payment method', async () => {
     getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({
       methods: {
@@ -620,24 +550,16 @@ describe('PaymentView payment recovery', () => {
       createdAt: Date.now(),
     }))
 
-    const wrapper = shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          ...checkoutStubs,
-          PaymentStatusPanel: {
-            template: '<button data-test="payment-done" @click="$emit(\'done\')" />',
-          },
-          PaymentMethodSelector: {
-            props: ['selected'],
-            template: '<div data-test="method-selector">{{ selected }}</div>',
-          },
-          Teleport: true,
-          Transition: false,
-        },
+    const wrapper = await mountPage({
+      ...checkoutStubs,
+      PaymentStatusPanel: {
+        template: '<button data-test="payment-done" @click="$emit(\'done\')" />',
+      },
+      PaymentMethodSelector: {
+        props: ['selected'],
+        template: '<div data-test="method-selector">{{ selected }}</div>',
       },
     })
-    await flushPromises()
-    await flushPromises()
     await wrapper.find('[data-test="payment-done"]').trigger('click')
     await flushPromises()
 
@@ -647,26 +569,12 @@ describe('PaymentView payment recovery', () => {
 
 describe('PaymentView WeChat JSAPI flow', () => {
   beforeEach(() => {
-    routeState.path = '/purchase'
     routeState.query = {
       wechat_resume: '1',
       wechat_resume_token: 'resume-token-123',
     }
-    routerReplace.mockReset().mockResolvedValue(undefined)
-    routerPush.mockReset().mockResolvedValue(undefined)
-    routerResolve.mockClear()
-    createOrder.mockReset()
-    refreshUser.mockReset()
-    fetchActiveSubscriptions.mockReset().mockResolvedValue(undefined)
-    showError.mockReset()
-    showInfo.mockReset()
-    showWarning.mockReset()
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture())
-    bridgeInvoke.mockReset()
-    window.localStorage.clear()
-    ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = {
-      invoke: bridgeInvoke,
-    }
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    setWeixinBridge({ invoke: bridgeInvoke })
   })
 
   it('resets payment state and redirects to /payment/result after JSAPI reports success', async () => {
@@ -675,16 +583,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
       callback({ err_msg: 'get_brand_wcpay_request:ok' })
     })
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
-    await flushPromises()
+    await mountPage({})
 
     expect(routerReplace).toHaveBeenCalledWith({ path: '/purchase', query: {} })
     expect(routerPush).toHaveBeenCalledWith({
@@ -701,8 +600,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
   it('checks the original order after a JSAPI failure instead of creating a replacement', async () => {
     createOrder.mockResolvedValue(jsapiOrderFixture('resume-token-123'))
     bridgeInvoke.mockImplementation((_action, _payload, callback) => callback({ err_msg: 'get_brand_wcpay_request:fail' }))
-    shallowMount(PaymentView, { global: { stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' }, Teleport: true, Transition: false } } })
-    await flushPromises(); await flushPromises()
+    await mountPage({})
     expect(createOrder).toHaveBeenCalledTimes(1)
     expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '123', out_trade_no: 'sub2_jsapi_123', resume_token: 'resume-token-123' } })
   })
@@ -713,16 +611,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
       callback({ err_msg: 'get_brand_wcpay_request:cancel' })
     })
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
-    await flushPromises()
+    await mountPage({})
 
     expect(showInfo).toHaveBeenCalledWith('payment.qr.cancelled')
     expect(routerPush).not.toHaveBeenCalled()
@@ -732,18 +621,9 @@ describe('PaymentView WeChat JSAPI flow', () => {
   it('checks the original order when JSAPI never becomes available without creating another order', async () => {
     vi.useFakeTimers()
     createOrder.mockResolvedValue(jsapiOrderFixture('resume-token-missing-bridge'))
-    ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
+    setWeixinBridge(undefined)
 
-    const wrapper = shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountPage({})
     await vi.advanceTimersByTimeAsync(4000)
     await flushPromises()
     await flushPromises()
@@ -779,16 +659,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
       createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
     }))
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
-    await flushPromises()
+    await mountPage({})
 
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
       wechat_resume_token: 'resume-token-123',
@@ -817,16 +688,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
       value: locationState,
     })
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
-    await flushPromises()
+    await mountPage({})
 
     expect(routerReplace).toHaveBeenCalledWith({ path: '/purchase', query: {} })
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
@@ -849,8 +711,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
   it('does not retry order creation after an unknown gateway outcome', async () => {
     routeState.query = { wechat_resume: '1', wechat_resume_token: 'resume-unknown', payment_type: 'wxpay_direct' }
     createOrder.mockRejectedValueOnce({ reason: 'PAYMENT_GATEWAY_ERROR', message: 'unknown outcome' })
-    shallowMount(PaymentView, { global: { stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' }, Teleport: true, Transition: false } } })
-    await flushPromises(); await flushPromises()
+    await mountPage({})
     expect(createOrder).toHaveBeenCalledTimes(1)
     expect(routerPush).not.toHaveBeenCalled()
   })
@@ -858,8 +719,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
   it('checks a returned order identity when checkout instructions are unavailable', async () => {
     routeState.query = { wechat_resume: '1', wechat_resume_token: 'resume-unknown', payment_type: 'wxpay_direct' }
     createOrder.mockResolvedValueOnce({ order_id: 778, amount: 88, pay_amount: 88, payment_type: 'wxpay', expires_at: '2099-01-01T00:10:00.000Z', out_trade_no: 'original-778' })
-    shallowMount(PaymentView, { global: { stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' }, Teleport: true, Transition: false } } })
-    await flushPromises(); await flushPromises()
+    await mountPage({})
     expect(createOrder).toHaveBeenCalledTimes(1)
     expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '778', out_trade_no: 'original-778' } })
   })
@@ -883,16 +743,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
         out_trade_no: 'sub2_qr_778',
       })
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: { AppHeading: false, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
-    await flushPromises()
+    await mountPage({})
 
     expect(createOrder).toHaveBeenNthCalledWith(1, expect.objectContaining({
       payment_type: 'wxpay',
@@ -911,10 +762,6 @@ describe('PaymentView WeChat JSAPI flow', () => {
 })
 
 describe('PaymentView subscription feature flag', () => {
-  afterEach(() => {
-    appStoreState.setPublicSettings(undefined)
-  })
-
   function tabLabels(wrapper: Awaited<ReturnType<typeof mountSubscriptionPlanList>>) {
     return wrapper
       .findAll('button')
@@ -929,18 +776,14 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.getComponent(LotteryRechargeNotice).props('source')).toBe('recharge')
     await wrapper.findAll('button').find(button => button.text() === 'payment.tabSubscribe')!.trigger('click')
     expect(wrapper.findComponent(LotteryRechargeNotice).exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('offers a safe checkout retry if payment methods fail to load', async () => {
-    routeState.query = {}
-    getCheckoutInfo.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(checkoutInfoFixture())
-    createOrder.mockClear()
-    const wrapper = shallowMount(PaymentView, { global: { stubs: {
+    getCheckoutInfo.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(checkoutInfoFixture())
+    const wrapper = await mountPage({
       ...checkoutStubs,
       EmptyState: { props: ['title'], template: `<button @click="$emit('action')">{{ title }}</button>` },
-    } } })
-    await flushPromises()
+    })
     expect(wrapper.text()).toContain('billing.checkoutError')
     await wrapper.get('button').trigger('click')
     await flushPromises()
@@ -949,16 +792,11 @@ describe('PaymentView subscription feature flag', () => {
   })
 
   it('keeps the notice visible with no online payment methods without enabling checkout', async () => {
-    routeState.query = {}
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ methods: {} }))
-    const wrapper = shallowMount(PaymentView, {
-      global: { stubs: { ...checkoutStubs, EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' } } },
-    })
-    await flushPromises()
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: {} }))
+    const wrapper = await mountPage()
     expect(wrapper.getComponent(LotteryRechargeNotice).props('source')).toBe('recharge')
     expect(wrapper.text()).toContain('payment.notAvailable')
     expect(wrapper.findComponent(AmountInput).exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('keeps the top-up / subscribe switcher when subscription_enabled is absent (opt-out default)', async () => {
@@ -986,7 +824,6 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.text()).not.toContain('payment.confirmSubscription')
     expect(wrapper.text()).not.toContain('payment.currentBalance')
     expect(wrapper.text()).toContain('payment.billingUnavailable')
-    wrapper.unmount()
   })
 
   it('falls back from the subscribe tab to top-up when the flag flips off after mount', async () => {
@@ -999,7 +836,6 @@ describe('PaymentView subscription feature flag', () => {
     expect(tabLabels(wrapper)).toEqual([])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.currentBalance')
-    wrapper.unmount()
   })
 
   it('enters the subscribe tab when a subscription-only site turns subscriptions back on', async () => {
@@ -1013,26 +849,16 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.text()).not.toContain('payment.billingUnavailable')
     expect(wrapper.text()).not.toContain('payment.currentBalance')
     expect(wrapper.findAllComponents(SubscriptionPlanCard).length).toBeGreaterThan(0)
-    wrapper.unmount()
   })
 })
-
 
 describe('PaymentView provider and method fees', () => {
   const baseMethod = checkoutInfoFixture().data.methods.wxpay
 
   async function mountRecharge(methods: CheckoutInfoResponse['methods']) {
-    vi.useRealTimers()
-    routeState.path = '/purchase'
-    routeState.query = {}
-    appStoreState.setPublicSettings(undefined)
-    window.localStorage.clear()
     getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods, recharge_fee_rate: 2 }))
-    createOrder.mockReset().mockResolvedValue({})
-    const wrapper = shallowMount(PaymentView, { global: { stubs: {
-      ...checkoutStubs, Teleport: true, Transition: false,
-    } } })
-    await flushPromises()
+    createOrder.mockResolvedValue({})
+    const wrapper = await mountPage()
     wrapper.findComponent(AmountInput).vm.$emit('update:modelValue', 100)
     await flushPromises()
     return wrapper

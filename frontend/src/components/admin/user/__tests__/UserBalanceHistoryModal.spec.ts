@@ -29,49 +29,28 @@ async function openDialog() {
 }
 
 describe('UserBalanceHistoryModal request ordering', () => {
-  it('shows signup gifts as balance and supports the dedicated filter', async () => {
+  it.each([
+    ['signup gifts', -1, 'AFF-SIGNUP-1', 'affiliate_signup_bonus', 'admin.users.typeAffiliateSignupBonus'],
+    ['inviter first-recharge gifts', -2, 'AFF-FIRST-2', 'affiliate_first_recharge_bonus', 'admin.users.typeAffiliateFirstRechargeBonus'],
+  ])('shows %s as balance and supports the dedicated filter', async (_kind, id, code, type, label) => {
     mocks.getUserBalanceHistory.mockResolvedValue({
-      items: [{ id: -1, code: 'AFF-SIGNUP-1', type: 'affiliate_signup_bonus', value: 5, notes: '' }],
+      items: [{ id, code, type, value: 5, notes: '' }],
       total: 1,
       total_recharged: 0
     })
     const wrapper = await openDialog()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('admin.users.typeAffiliateSignupBonus')
+    expect(wrapper.text()).toContain(label)
     expect(wrapper.text()).toContain('+$5.00')
-    expect(wrapper.findAll('[class*="--ritel-leaf-deep"]').some(node => node.text() === '+$5.00')).toBe(true)
     const select = wrapper.findComponent({ name: 'Select' })
-    expect(select.props('options')).toEqual(expect.arrayContaining([
-      { value: 'affiliate_signup_bonus', label: 'admin.users.typeAffiliateSignupBonus' }
-    ]))
-    select.vm.$emit('update:modelValue', 'affiliate_signup_bonus')
+    expect(select.props('options')).toEqual(expect.arrayContaining([{ value: type, label }]))
+    select.vm.$emit('update:modelValue', type)
     await flushPromises()
-    select.vm.$emit('change', 'affiliate_signup_bonus')
+    select.vm.$emit('change', type)
     await flushPromises()
-    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, 'affiliate_signup_bonus', { signal: expect.any(AbortSignal) })
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, type, { signal: expect.any(AbortSignal) })
   })
-
-  it('shows inviter first-recharge gifts separately from recharge totals and supports their filter', async () => {
-    mocks.getUserBalanceHistory.mockResolvedValue({
-      items: [{ id: -2, code: 'AFF-FIRST-2', type: 'affiliate_first_recharge_bonus', value: 5, notes: '' }],
-      total: 1,
-      total_recharged: 0
-    });
-    const wrapper = await openDialog();
-    await flushPromises();
-    expect(wrapper.text()).toContain('admin.users.typeAffiliateFirstRechargeBonus');
-    expect(wrapper.text()).toContain('+$5.00');
-    const select = wrapper.findComponent({ name: 'Select' });
-    expect(select.props('options')).toEqual(expect.arrayContaining([
-      { value: 'affiliate_first_recharge_bonus', label: 'admin.users.typeAffiliateFirstRechargeBonus' }
-    ]));
-    select.vm.$emit('update:modelValue', 'affiliate_first_recharge_bonus');
-    await flushPromises();
-    select.vm.$emit('change', 'affiliate_first_recharge_bonus');
-    await flushPromises();
-    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, 'affiliate_first_recharge_bonus', { signal: expect.any(AbortSignal) });
-  });
 
   it('keeps the new user history when an old response finishes later', async () => {
     const old = deferred()
@@ -136,7 +115,6 @@ describe('UserBalanceHistoryModal request ordering', () => {
     expect(wrapper.text()).toContain('$500.00')
     expect(wrapper.getComponent({ name: 'InfiniteListSentinel' }).props('hasMore')).toBe(false)
   })
-
 })
 
 describe('VIP auto credit reconciliation', () => {

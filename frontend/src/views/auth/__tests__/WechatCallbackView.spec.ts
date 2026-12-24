@@ -74,42 +74,6 @@ vi.mock('vue-i18n', () => ({
       if (key === 'auth.oauthFlow.totpHint') {
         return `verify ${params?.account ?? ''}`.trim()
       }
-      if (key === 'auth.oidc.callbackTitle') {
-        return `Signing you in with ${params?.providerName ?? ''}`.trim()
-      }
-      if (key === 'auth.oidc.callbackProcessing') {
-        return `Completing login with ${params?.providerName ?? ''}`.trim()
-      }
-      if (key === 'auth.oidc.invitationRequired') {
-        return `${params?.providerName ?? ''} invitation required`.trim()
-      }
-      if (key === 'auth.oidc.completeRegistration') {
-        return 'Complete registration'
-      }
-      if (key === 'auth.oidc.completing') {
-        return 'Completing'
-      }
-      if (key === 'auth.oidc.backToLogin') {
-        return 'Back to login'
-      }
-      if (key === 'auth.invitationCodePlaceholder') {
-        return 'Invitation code'
-      }
-      if (key === 'auth.loginSuccess') {
-        return 'Login success'
-      }
-      if (key === 'auth.loginFailed') {
-        return 'Login failed'
-      }
-      if (key === 'auth.oidc.callbackHint') {
-        return 'Callback hint'
-      }
-      if (key === 'auth.oidc.callbackMissingToken') {
-        return 'Missing login token'
-      }
-      if (key === 'auth.oidc.completeRegistrationFailed') {
-        return 'Complete registration failed'
-      }
       return key
     },
   }),
@@ -150,24 +114,24 @@ vi.mock('@/api/auth', async () => {
   }
 })
 
+async function mountView() {
+  const wrapper = mount(WechatCallbackView, {
+    global: {
+      stubs: {
+        AuthLayout: { template: '<div><slot /></div>' },
+        Icon: true,
+        RouterLink: { template: '<a><slot /></a>' },
+        transition: false,
+      },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
 describe('WechatCallbackView', () => {
   beforeEach(() => {
-    exchangePendingOAuthCompletionMock.mockReset()
-    completeWeChatOAuthRegistrationMock.mockReset()
-    login2FAMock.mockReset()
-    apiClientPostMock.mockReset()
-    sendVerifyCodeMock.mockReset()
-    sendPendingOAuthVerifyCodeMock.mockReset()
-    getPublicSettingsMock.mockReset()
-    replaceMock.mockReset()
-    setTokenMock.mockReset()
-    setPendingAuthSessionMock.mockReset()
-    clearPendingAuthSessionMock.mockReset()
-    showSuccessMock.mockReset()
-    showErrorMock.mockReset()
-    prepareOAuthBindAccessTokenCookieMock.mockReset()
-    getAuthTokenMock.mockReset()
-    fetchPublicSettingsMock.mockReset()
+    vi.resetAllMocks()
     routeState.query = {}
     appStoreState.cachedPublicSettings = null
     appStoreState.publicSettingsLoaded = false
@@ -194,130 +158,47 @@ describe('WechatCallbackView', () => {
     })
   })
 
-  it('overrides an incompatible query mode with the configured open capability during bind recovery', async () => {
-    routeState.query = {
-      wechat_bind_existing: '1',
+  it.each([
+    {
+      name: 'overrides an incompatible query mode with the configured open capability',
       mode: 'mp',
-      redirect: '/profile',
-    }
-    appStoreState.cachedPublicSettings = {
-      wechat_oauth_enabled: true,
-      wechat_oauth_open_enabled: true,
-      wechat_oauth_mp_enabled: false,
-    }
-    appStoreState.publicSettingsLoaded = true
-    getAuthTokenMock.mockReturnValue('current-auth-token')
-
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-
-    expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('mode=open')
-    expect(locationState.current.href).not.toContain('mode=mp')
-  })
-
-  it('falls back to the query mode when capability settings cannot be confirmed', async () => {
-    routeState.query = {
-      wechat_bind_existing: '1',
-      mode: 'mp',
-      redirect: '/profile',
-    }
+      settings: { wechat_oauth_enabled: true, wechat_oauth_open_enabled: true, wechat_oauth_mp_enabled: false },
+      expected: 'open',
+    },
+    { name: 'falls back to the query mode when capability settings cannot be confirmed', mode: 'mp', settings: null, expected: 'mp' },
+    { name: 'ignores legacy aggregate settings and reuses the query mode', mode: 'open', settings: { wechat_oauth_enabled: true }, expected: 'open' },
+  ])('$name during bind recovery', async ({ mode, settings, expected }) => {
+    routeState.query = { wechat_bind_existing: '1', mode, redirect: '/profile' }
+    appStoreState.cachedPublicSettings = settings
+    appStoreState.publicSettingsLoaded = settings !== null
     fetchPublicSettingsMock.mockResolvedValue(null)
     getAuthTokenMock.mockReturnValue('current-auth-token')
 
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('mode=mp')
-  })
-
-  it('ignores legacy aggregate wechat settings and reuses the query mode during bind recovery', async () => {
-    routeState.query = {
-      wechat_bind_existing: '1',
-      mode: 'open',
-      redirect: '/profile',
-    }
-    appStoreState.cachedPublicSettings = {
-      wechat_oauth_enabled: true,
-    }
-    appStoreState.publicSettingsLoaded = true
-    getAuthTokenMock.mockReturnValue('current-auth-token')
-
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-
-    expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('mode=open')
+    expect(locationState.current.href).toContain(`mode=${expected}`)
+    expect(locationState.current.href).not.toContain(`mode=${expected === 'open' ? 'mp' : 'open'}`)
   })
 
   it('accepts the legacy fragment token success callback without pending-session exchange', async () => {
     locationState.current.hash =
       '#access_token=legacy-access-token&refresh_token=legacy-refresh-token&expires_in=3600&token_type=Bearer&redirect=%2Flegacy-dashboard'
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: locationState.current,
-    })
     setTokenMock.mockResolvedValue({})
 
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(exchangePendingOAuthCompletionMock).not.toHaveBeenCalled()
     expect(setTokenMock).toHaveBeenCalledWith('legacy-access-token')
     expect(localStorage.getItem('refresh_token')).toBe('legacy-refresh-token')
     expect(localStorage.getItem('token_expires_at')).not.toBeNull()
-    expect(showSuccessMock).toHaveBeenCalledWith('Login success')
+    expect(showSuccessMock).toHaveBeenCalledWith('auth.loginSuccess')
     expect(replaceMock).toHaveBeenCalledWith('/legacy-dashboard')
   })
 
   it('accepts the legacy pending oauth invitation fragment without pending-session exchange', async () => {
     locationState.current.hash =
       '#error=invitation_required&pending_oauth_token=legacy-pending-token&redirect=%2Flegacy-invite'
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: locationState.current,
-    })
     apiClientPostMock.mockResolvedValue({
       data: {
         access_token: 'legacy-access-token',
@@ -328,18 +209,7 @@ describe('WechatCallbackView', () => {
     })
     setTokenMock.mockResolvedValue({})
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     expect(exchangePendingOAuthCompletionMock).not.toHaveBeenCalled()
     await wrapper.find('input[type="text"]').setValue('invite-code')
@@ -356,31 +226,15 @@ describe('WechatCallbackView', () => {
     expect(replaceMock).toHaveBeenCalledWith('/legacy-invite')
   })
 
-  it('does not send adoption decisions during the initial exchange', async () => {
-    exchangePendingOAuthCompletionMock.mockResolvedValue({
-      access_token: 'access-token',
-      refresh_token: 'refresh-token',
-      expires_in: 3600,
-      redirect: '/dashboard',
-      adoption_required: true,
-    })
+  it('finishes login without asking when adoption is required but no profile is suggested', async () => {
+    exchangePendingOAuthCompletionMock.mockResolvedValue({ access_token: 'access-token', redirect: '/dashboard', adoption_required: true })
     setTokenMock.mockResolvedValue({})
 
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
+    await mountView()
 
-    await flushPromises()
-
-    expect(exchangePendingOAuthCompletionMock).toHaveBeenCalledWith()
     expect(exchangePendingOAuthCompletionMock).toHaveBeenCalledTimes(1)
+    expect(exchangePendingOAuthCompletionMock).toHaveBeenCalledWith()
+    expect(setTokenMock).toHaveBeenCalledWith('access-token')
   })
 
   it('waits for explicit adoption confirmation before finishing a non-invitation login', async () => {
@@ -400,18 +254,7 @@ describe('WechatCallbackView', () => {
       })
     setTokenMock.mockResolvedValue({})
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('WeChat Nick')
     expect(setTokenMock).not.toHaveBeenCalled()
@@ -448,18 +291,7 @@ describe('WechatCallbackView', () => {
         redirect: '/profile/connections',
       })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.findAll('button')[0].trigger('click')
     await flushPromises()
@@ -489,18 +321,7 @@ describe('WechatCallbackView', () => {
       token_type: 'Bearer',
     })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('WeChat Nick')
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
@@ -536,18 +357,7 @@ describe('WechatCallbackView', () => {
       adoption_required: true,
     })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.find('input[type="text"]').setValue('invite-code')
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -569,18 +379,7 @@ describe('WechatCallbackView', () => {
     })
     getAuthTokenMock.mockReturnValue(null)
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     const emailInput = wrapper.get('[data-testid="existing-account-email"]')
     await emailInput.setValue('user@example.com')
@@ -600,18 +399,7 @@ describe('WechatCallbackView', () => {
     })
     getAuthTokenMock.mockReturnValue('current-auth-token')
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     expect(wrapper.find('[data-testid="existing-account-email"]').exists()).toBe(false)
     await wrapper.get('[data-testid="existing-account-submit"]').trigger('click')
@@ -631,18 +419,7 @@ describe('WechatCallbackView', () => {
     getAuthTokenMock.mockReturnValue('current-auth-token')
     prepareOAuthBindAccessTokenCookieMock.mockRejectedValue(new Error('bind token failed'))
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.get('[data-testid="existing-account-submit"]').trigger('click').catch(() => undefined)
     await flushPromises()
@@ -674,18 +451,7 @@ describe('WechatCallbackView', () => {
     })
     setTokenMock.mockResolvedValue({})
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(2)
@@ -715,18 +481,7 @@ describe('WechatCallbackView', () => {
       redirect: '/welcome',
     })
 
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(setPendingAuthSessionMock).toHaveBeenCalledWith({
       token: '',
@@ -750,18 +505,7 @@ describe('WechatCallbackView', () => {
       },
     })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.get('[data-testid="wechat-create-account-email"]').setValue('existing@example.com')
     await wrapper.get('[data-testid="wechat-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="wechat-create-account-submit"]').trigger('click')
@@ -779,18 +523,7 @@ describe('WechatCallbackView', () => {
     })
     apiClientPostMock.mockRejectedValue(new Error('create failed'))
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.get('[data-testid="wechat-create-account-email"]').setValue('new@example.com')
     await wrapper.get('[data-testid="wechat-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="wechat-create-account-submit"]').trigger('click')
@@ -810,18 +543,7 @@ describe('WechatCallbackView', () => {
       countdown: 60,
     })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.get('[data-testid="wechat-create-account-email"]').setValue('  new@example.com  ')
     await wrapper.get('[data-testid="wechat-create-account-send-code"]').trigger('click')
@@ -851,18 +573,7 @@ describe('WechatCallbackView', () => {
     })
     setTokenMock.mockResolvedValue({})
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(2)
@@ -889,18 +600,7 @@ describe('WechatCallbackView', () => {
       email: 'existing@example.com',
     })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.get('button.btn-secondary').trigger('click')
     await flushPromises()
@@ -918,18 +618,7 @@ describe('WechatCallbackView', () => {
       redirect: '/profile',
     })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     const bindEmail = wrapper.get('[data-testid="wechat-bind-login-email"]')
     expect((bindEmail.element as HTMLInputElement).value).toBe('resume@example.com')
@@ -952,18 +641,7 @@ describe('WechatCallbackView', () => {
         suggested_avatar_url: 'https://cdn.example/wechat.png',
       })
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.findAll('button')[0].trigger('click')
     await flushPromises()
 
@@ -997,18 +675,7 @@ describe('WechatCallbackView', () => {
     })
     setTokenMock.mockResolvedValue({})
 
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.get('[data-testid="wechat-bind-login-password"]').setValue('secret-password')
     await wrapper.get('[data-testid="wechat-bind-login-submit"]').trigger('click')
@@ -1038,18 +705,7 @@ describe('WechatCallbackView', () => {
     }
     getAuthTokenMock.mockReturnValue('existing-auth-token')
 
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(exchangePendingOAuthCompletionMock).not.toHaveBeenCalled()
     expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
@@ -1068,18 +724,7 @@ describe('WechatCallbackView', () => {
     }
     getAuthTokenMock.mockReturnValue(null)
 
-    mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(exchangePendingOAuthCompletionMock).not.toHaveBeenCalled()
     expect(replaceMock).toHaveBeenCalledTimes(1)

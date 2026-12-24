@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import zh from '@/i18n/locales/zh'
-import en from '@/i18n/locales/en'
 import QQBotSetupView from '../QQBotSetupView.vue'
 import QQBotDiagnostics from '@/components/admin/qqbot/QQBotDiagnostics.vue'
 import QQBotActivityTemplates from '@/components/admin/qqbot/QQBotActivityTemplates.vue'
@@ -15,14 +14,15 @@ vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/a
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
 let server: QQBotConfig
 const wrappers: VueWrapper[] = []
-const globals = () => ({ plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })], stubs: { RouterLink: { template: '<a><slot /></a>' } } })
+const globals = () => ({ plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { RouterLink: { template: '<a><slot /></a>' } } })
 async function setup() {
  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/setup', component: QQBotSetupView }, { path: '/:pathMatch(.*)*', component: { template: '<p>Other</p>' } }] })
  await router.push('/admin/qqbot/setup')
- const wrapper = mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh, en } }), router], stubs: { teleport: true } } })
+ const wrapper = mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [...globals().plugins, router], stubs: { teleport: true } } })
  wrappers.push(wrapper); await flushPromises(); return { wrapper, router }
 }
 async function next(w: VueWrapper) { await w.get('form').trigger('submit'); await flushPromises() }
+async function fillCredentials(w: VueWrapper) { await w.get('[data-testid="setup-app-id"]').setValue('app'); await w.get('[data-testid="setup-secret"]').setValue('secret') }
 beforeEach(() => {
  vi.resetAllMocks()
  vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -38,7 +38,7 @@ afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMoc
 describe('QQ quick setup', () => {
  it('saves credentials first, configures AI, then requires checks and review before activation', async () => {
   const { wrapper: w } = await setup()
-  await w.get('[data-testid="setup-app-id"]').setValue('app'); await w.get('[data-testid="setup-secret"]').setValue('secret'); await next(w)
+  await fillCredentials(w); await next(w)
   expect(api.saveSetup.mock.calls[0]![0].sections).toEqual(['connection']); expect(api.saveSetup.mock.calls[0]![0].config.enabled).toBe(false)
   expect(w.text()).not.toContain('secret')
   await w.get('fieldset input[type="checkbox"]').setValue(true)
@@ -56,7 +56,7 @@ describe('QQ quick setup', () => {
  })
  it('saves a manually entered site model from the searchable dropdown', async () => {
   const { wrapper: w } = await setup()
-  await w.get('[data-testid="setup-app-id"]').setValue('app'); await w.get('[data-testid="setup-secret"]').setValue('secret'); await next(w)
+  await fillCredentials(w); await next(w)
   await w.get('fieldset input[type="checkbox"]').setValue(true)
   await w.get('[data-testid="site-group"]').setValue('2')
   await w.get('[data-testid="setup-chat-model"] button').trigger('click'); await flushPromises()
@@ -68,7 +68,7 @@ describe('QQ quick setup', () => {
  })
  it('keeps the AI step open when the selected model is cleared', async () => {
   const { wrapper: w } = await setup()
-  await w.get('[data-testid="setup-app-id"]').setValue('app'); await w.get('[data-testid="setup-secret"]').setValue('secret'); await next(w)
+  await fillCredentials(w); await next(w)
   await w.get('fieldset input[type="checkbox"]').setValue(true)
   await w.get('[data-testid="site-group"]').setValue('2')
   await w.get('[data-testid="setup-chat-model"] button').trigger('click'); await flushPromises()
@@ -81,7 +81,7 @@ describe('QQ quick setup', () => {
  it('configures images independently without selecting a chat model or chat group', async () => {
   server.chat_disabled = true
   const { wrapper: w } = await setup()
-  await w.get('[data-testid="setup-app-id"]').setValue('app'); await w.get('[data-testid="setup-secret"]').setValue('secret'); await next(w)
+  await fillCredentials(w); await next(w)
   await w.get('fieldset input[type="checkbox"]').setValue(true)
   expect(w.find('[data-testid="site-group"]').exists()).toBe(false)
   await next(w)
@@ -104,7 +104,7 @@ describe('QQ quick setup', () => {
   expect(request.sections).toContain('images')
  })
  it('retains credentials and step when saving fails, and blocks navigation with an unsaved draft', async () => {
-  const { wrapper: w, router } = await setup(); await w.get('[data-testid="setup-app-id"]').setValue('app'); await w.get('[data-testid="setup-secret"]').setValue('secret')
+  const { wrapper: w, router } = await setup(); await fillCredentials(w)
   api.saveSetup.mockRejectedValue(new Error('version conflict')); await next(w)
   expect((w.get('[data-testid="setup-secret"]').element as HTMLInputElement).value).toBe('secret'); expect(w.get('[role="alert"]').text()).toContain('version conflict')
   vi.mocked(window.confirm).mockReturnValue(false); await router.push('/other'); expect(router.currentRoute.value.path).toBe('/admin/qqbot/setup')

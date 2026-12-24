@@ -1,4 +1,4 @@
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -12,6 +12,8 @@ import QQModerationRecords from '../QQModerationRecords.vue'
 import QQBotOverviewView from '@/views/admin/QQBotOverviewView.vue'
 import QQBotRecordsView from '@/views/admin/QQBotRecordsView.vue'
 
+enableAutoUnmount(afterEach)
+
 const api = vi.hoisted(() => ({ members: vi.fn(), jobs: vi.fn(), moderationRecords: vi.fn(), config: vi.fn(), runtime: vi.fn(), overview: vi.fn(), diagnose: vi.fn() }))
 vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/api/qqbot')>(), qqbotAPI: api }))
@@ -21,7 +23,6 @@ const members: QQMemberOption[] = [
   { group_id: 'second', member_id: 'second-member', nickname: '', email: 'bob@example.com', message_preview: '确认身份 9921', last_seen_at: '2026-10-24T01:00:00Z', group_label: 'Second group' },
   { group_id: 'first', member_id: 'unbound-member', nickname: '', email: '', message_preview: '仅短期保存的身份确认消息', last_seen_at: '2026-10-24T01:00:00Z', group_label: 'First group' }
 ]
-const wrappers: VueWrapper[] = []
 const key = (group: string, member: string) => JSON.stringify([group, member])
 const global = () => ({ plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { RouterLink: { template: '<a><slot /></a>' } } })
 const page = () => ({ items: [], total: 0, page: 1, page_size: 20 })
@@ -42,7 +43,6 @@ describe('QQ member selection entry points', () => {
     })
     api.jobs.mockResolvedValue(page()); api.moderationRecords.mockResolvedValue(page())
   })
-  afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.restoreAllMocks() })
 
   it('clears a draft admin identity when its group changes and saves the selected email as a label', async () => {
     let admins: QQGroupAdmin[] = [{ app_id: 'app', group_id: 'first', member_id: 'first-member', nickname: 'Alice' }]
@@ -50,7 +50,7 @@ describe('QQ member selection entry points', () => {
       modelValue: admins, appId: 'app', groups: ['first', 'second'], groupLabels: { first: 'First group', second: 'Second group' }, runtime: null, disabled: false,
       'onUpdate:modelValue': (value: QQGroupAdmin[]) => { admins = value; void wrapper.setProps({ modelValue: value }) }
     }, global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     expect(wrapper.get('[data-testid="qq-member-selected"]').text()).toContain('Alice')
     await wrapper.get('[data-testid="group-admin-group"]').setValue('second'); await flushPromises()
     expect(admins[0]).toEqual({ app_id: 'app', group_id: 'second', member_id: '', nickname: '' })
@@ -62,7 +62,7 @@ describe('QQ member selection entry points', () => {
   it('keeps an existing admin attached to its original app and disables editing after an app change', async () => {
     const admins: QQGroupAdmin[] = [{ app_id: 'app', group_id: 'first', member_id: 'first-member', nickname: 'Alice' }]
     const wrapper = mount(QQBotGroupAdminSettings, { props: { modelValue: admins, appId: 'app', groups: ['first'], runtime: null, disabled: false }, global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     await wrapper.setProps({ appId: 'replacement-app' }); await flushPromises()
     expect(wrapper.text()).toContain(zh.qqbot.groupAdmins.appChanged)
     expect((wrapper.get('[data-testid="qq-member-select"]').element as HTMLSelectElement).disabled).toBe(true)
@@ -76,7 +76,7 @@ describe('QQ member selection entry points', () => {
   it('keeps whitelist selection scoped and clears its identity on group or app changes', async () => {
     const config = reactive({ ...defaultModerationConfig(), enabled: true, groups: ['first', 'second'], exemptions: [{ group_id: 'first', member_id: 'first-member', nickname: 'Alice' }] })
     const wrapper = mount(QQBotModerationSettings, { props: { modelValue: config, groups: ['first', 'second'], appId: 'app', groupLabels: { second: 'Second group' }, runtime: null, disabled: false }, global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     expect(wrapper.get('[data-testid="moderation-exempt-group"]').text()).toContain('Second group')
     await wrapper.get('[data-testid="moderation-exempt-group"]').setValue('second'); await flushPromises()
     expect(config.exemptions[0]).toEqual({ group_id: 'second', member_id: '', nickname: '' })
@@ -91,7 +91,7 @@ describe('QQ member selection entry points', () => {
     const config = reactive({ ...defaultModerationConfig(), enabled: true, groups: ['first'], exemptions: [{ group_id: 'first', member_id: '', nickname: '' }] })
     const props = { modelValue: config, groups: ['first'], appId: 'app', runtime: null, disabled: false }
     let wrapper = mount(QQBotModerationSettings, { props, global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     await wrapper.get('[data-testid="qq-member-select"]').setValue(key('first', 'unbound-member')); await flushPromises()
     expect(config.exemptions[0]).toEqual({ group_id: 'first', member_id: 'unbound-member', nickname: '' })
     await wrapper.get('[data-testid="moderation-exempt-nickname"]').setValue('已人工核对的小王')
@@ -99,7 +99,7 @@ describe('QQ member selection entry points', () => {
     wrapper.unmount()
     api.members.mockResolvedValue({ app_id: 'app', items: [], total: 0, page: 1, page_size: 20 })
     wrapper = mount(QQBotModerationSettings, { props, global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     expect(wrapper.get('[data-testid="qq-member-selected"]').text()).toContain('已人工核对的小王')
     expect(wrapper.text()).not.toContain('仅短期保存的身份确认消息')
     expect(config.exemptions[0]!.member_id).toBe('unbound-member')
@@ -110,7 +110,7 @@ describe('QQ member selection entry points', () => {
     ['moderationRecords', QQModerationRecords, 'qq-moderation-group']
   ] as const)('%s synchronizes an unscoped member selection with its group and clears stale group filters', async (method, component, groupTestId) => {
     const wrapper = mount(component, { props: { appId: 'app' }, global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     await wrapper.get('[data-testid="qq-member-select"]').setValue(key('second', 'second-member')); await flushPromises()
     expect((wrapper.get(`[data-testid="${groupTestId}"]`).element as HTMLInputElement).value).toBe('second')
     expect(wrapper.get('[data-testid="qq-member-selected"]').text()).toContain('bob@example.com')
@@ -123,13 +123,12 @@ describe('QQ member selection entry points', () => {
   })
 
   it('diagnoses the selected member and group, then clears identity after group and app changes', async () => {
-    const config = { app_id: 'app', enabled: true, allowed_groups: ['first', 'second'], group_policies: [{ group_id: 'first', label: 'First group' }], total_daily_chat_limit: 100, total_daily_image_limit: 10 }
-    api.config.mockResolvedValue(config)
-    api.overview.mockResolvedValue({ day: '2026-10-24', checks: [], chat_remaining: 100, image_remaining: 10, failed: 0, pending_rewards: 0, reward_amount: 0, queued: 0, running: 0, chat_used: 0, image_used: 0 })
+    api.config.mockResolvedValue(overviewConfig)
+    api.overview.mockResolvedValue(overviewData)
     api.runtime.mockResolvedValue({ groups: [], jobs: [] })
     api.diagnose.mockResolvedValue({ checks: [], jobs: [] })
     const wrapper = mount(QQBotOverviewView, { global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     expect(wrapper.get('[data-testid="qq-diagnose-group"]').text()).toContain('First group')
     await wrapper.get('[data-testid="qq-member-select"]').setValue(key('first', 'first-member')); await flushPromises()
     await wrapper.get('form').trigger('submit'); await flushPromises()
@@ -138,7 +137,7 @@ describe('QQ member selection entry points', () => {
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.diagnose).toHaveBeenLastCalledWith('second', '')
     await wrapper.get('[data-testid="qq-member-select"]').setValue(key('second', 'second-member')); await flushPromises()
-    api.config.mockResolvedValue({ ...config, app_id: 'replacement-app' })
+    api.config.mockResolvedValue({ ...overviewConfig, app_id: 'replacement-app' })
     await wrapper.findAll('button')[0]!.trigger('click'); await flushPromises()
     expect((wrapper.get('[data-testid="qq-diagnose-group"]').element as HTMLSelectElement).value).toBe('')
     expect(wrapper.find('[data-testid="qq-member-selected"]').exists()).toBe(false)
@@ -149,7 +148,7 @@ describe('QQ member selection entry points', () => {
     ['moderationRecords', QQModerationRecords, 'qq-moderation-group']
   ] as const)('%s resets draft and applied filters and discards a late response after the app changes', async (method, component, groupTestId) => {
     const wrapper = mount(component, { props: { appId: 'app' }, global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     await wrapper.get('[data-testid="qq-member-select"]').setValue(key('first', 'first-member')); await flushPromises()
     const late = deferred<unknown>()
     api[method].mockReturnValueOnce(late.promise)
@@ -173,7 +172,7 @@ describe('QQ member selection entry points', () => {
     await router.push(`/admin/qqbot/records?tab=${mode}`)
     const options = global()
     const wrapper = mount(QQBotRecordsView, { global: { ...options, plugins: [...options.plugins, router] } })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     expect(api.members).not.toHaveBeenCalled()
     expect(api.jobs).not.toHaveBeenCalled()
     expect(api.moderationRecords).not.toHaveBeenCalled()
@@ -202,7 +201,7 @@ describe('QQ member selection entry points', () => {
     const late = deferred<unknown>()
     api.diagnose.mockReturnValueOnce(late.promise)
     const wrapper = mount(QQBotOverviewView, { global: global() })
-    wrappers.push(wrapper); await flushPromises()
+    await flushPromises()
     await wrapper.get('[data-testid="qq-diagnose-group"]').setValue('first')
     await wrapper.get('form').trigger('submit')
     if (scope === 'app') {

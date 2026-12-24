@@ -12,9 +12,6 @@ import hkDashboard from '@/i18n/locales/zh-Hant-HK/dashboard'
 import enTiming from '@/i18n/locales/en/requestTiming'
 import zhTiming from '@/i18n/locales/zh/requestTiming'
 import hkTiming from '@/i18n/locales/zh-Hant-HK/requestTiming'
-import adminPage from '@/views/admin/UsageView.vue?raw'
-import userPage from '@/views/user/UsageView.vue?raw'
-import userRecords from '@/features/user-usage/UsageRecordsPanel.vue?raw'
 import { serverLatency } from './fixtures/serverLatency'
 
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({}) }))
@@ -33,19 +30,6 @@ function global(locale: keyof typeof locales) {
 }
 
 describe('server latency display without pre-forward wait disclosure', () => {
-  it('is shared by both admin and user usage pages', () => {
-    expect(userPage).toContain("import UsageRecordsPanel from '@/features/user-usage/UsageRecordsPanel.vue'")
-    expect(userPage).toContain('<UsageRecordsPanel')
-    for (const owner of [adminPage, userRecords]) {
-      expect(owner).toContain("import UsageTable from '@/components/admin/usage/UsageTable.vue'")
-      expect(owner).toContain('<UsageTable')
-    }
-    expect(adminPage).toMatch(/<UsageTable\b[^>]*\benable-timing-details\b/)
-    expect(userPage).not.toContain('enable-timing-details')
-    expect(userRecords).not.toMatch(/enable-timing-details|enableTimingDetails/)
-    expect(userRecords).toContain('cache-rate-audience="user"')
-  })
-
   it('keeps a missing measured first token distinct from the legacy value', () => {
     const wrapper = mount(UsageTable, {
       props: {

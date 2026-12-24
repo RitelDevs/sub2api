@@ -21,7 +21,6 @@ vi.mock('vue-i18n', async () => {
 })
 
 const AppLayoutStub = { props: ['title'], template: '<div><h1>{{ title }}</h1><slot name="actions" /><slot /></div>' }
-const SecurityAuditNavStub = { props: ['active'], template: '<nav data-testid="security-nav" />' }
 
 const stats: SafetyPromptStats = { persistent: true, count: 1, limit: 500 }
 let config: SafetyPromptConfig
@@ -39,7 +38,7 @@ const events: SafetyPromptEvent[] = [{
 
 function mountView() {
   return mount(SafetyPromptAuditView, {
-    global: { stubs: { AppLayout: AppLayoutStub, SecurityAuditNav: SecurityAuditNavStub } },
+    global: { stubs: { AppLayout: AppLayoutStub } },
   })
 }
 
@@ -73,7 +72,6 @@ describe('SafetyPromptAuditView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="security-nav"]').exists()).toBe(false)
     expect(wrapper.get('h1').text()).toBe('admin.safetyPromptAudit.title')
     expect(wrapper.get('[data-testid="safety-prompt-enabled"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-testid="safety-prompt-signal"]').attributes('aria-checked')).toBe('true')

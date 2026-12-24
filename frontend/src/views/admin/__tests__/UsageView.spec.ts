@@ -69,7 +69,6 @@ const messages: Record<string, string> = {
 	'common.no': 'No',
 }
 
-
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     usage: {
@@ -153,9 +152,22 @@ vi.mock('vue-router', () => ({
   }),
 }))
 beforeEach(() => {
+  vi.useFakeTimers()
   Object.keys(routeQuery).forEach(key => delete routeQuery[key])
   mockRouteState.query = routeQuery
   routerPush.mockReset().mockImplementation(({ query }) => { mockRouteState.query = normalizeQuery(query); return Promise.resolve() })
+  list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
+  getStats.mockReset().mockResolvedValue({
+    total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
+    total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
+  })
+  getSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
+  getModelStats.mockReset().mockResolvedValue({ models: [] })
+  getById.mockReset()
+  listErrorLogs.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 const showAnalysis = async (wrapper: ReturnType<typeof mount>) => {
   (wrapper.vm as any).switchPage('analysis')
@@ -228,45 +240,26 @@ const GroupDistributionChartStub = {
   `,
 }
 
-const mountRouteFilteredUsageView = (realDatePicker = false, realCleanupDialog = false) => mount(UsageView, {
+const mountUsageView = (stubs: Record<string, unknown> = {}, props: Record<string, unknown> = {}) => mount(UsageView, {
+  props,
   global: { stubs: {
     AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
-    UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: !realCleanupDialog,
+    UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
     BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
     ConfirmDialog: { props: ['show'], emits: ['confirm'], template: '<button v-if="show" data-test="cleanup-confirm" @click="$emit(\'confirm\')">confirm</button>' },
-    UserBalanceHistoryModal: true, Pagination: true, Select: true,
-    DateRangePicker: !realDatePicker, Icon: true, TokenUsageTrend: true,
+    UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
+    DateRangePicker: true, Icon: true, TokenUsageTrend: true,
     ModelDistributionChart: true, GroupDistributionChart: true,
     EndpointDistributionChart: true, UserTokenRanking: true,
+    OpsErrorLogTable: true,
     LatencyObservabilityPanel: LatencyObservabilityPanelStub,
+    ...stubs,
   } },
 })
+const mountRouteFilteredUsageView = (realDatePicker = false, realCleanupDialog = false) =>
+  mountUsageView({ DateRangePicker: !realDatePicker, UsageCleanupDialog: !realCleanupDialog })
 
 describe('admin UsageView route filters', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    Object.keys(routeQuery).forEach((key) => delete routeQuery[key])
-    list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
-    getStats.mockReset().mockResolvedValue({
-      total_requests: 0,
-      total_input_tokens: 0,
-      total_output_tokens: 0,
-      total_cache_tokens: 0,
-      total_tokens: 0,
-      total_cost: 0,
-      total_actual_cost: 0,
-      average_duration_ms: 0,
-    })
-    getSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
-    getModelStats.mockReset().mockResolvedValue({ models: [] })
-    getById.mockReset()
-  })
-
-  afterEach(() => {
-    Object.keys(routeQuery).forEach((key) => delete routeQuery[key])
-    vi.useRealTimers()
-  })
-
   it('preserves a historical 24-hour deep link when refreshing', async () => {
     routeQuery.start_date = '2026-09-08T05:12:00Z'
     routeQuery.end_date = '2026-09-09T05:12:00Z'
@@ -749,27 +742,6 @@ describe('admin UsageView route filters', () => {
 })
 
 describe('admin UsageView native compaction filter', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
-    getStats.mockReset().mockResolvedValue({
-      total_requests: 0,
-      total_input_tokens: 0,
-      total_output_tokens: 0,
-      total_cache_tokens: 0,
-      total_tokens: 0,
-      total_cost: 0,
-      total_actual_cost: 0,
-      average_duration_ms: 0,
-    })
-    getSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
-    getModelStats.mockReset().mockResolvedValue({ models: [] })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
   it('propagates the filter to list/stats/model/snapshot requests and clears it on reset', async () => {
     const wrapper = mountRouteFilteredUsageView()
     vi.advanceTimersByTime(120)
@@ -821,54 +793,13 @@ describe('admin UsageView native compaction filter', () => {
 describe('admin UsageView distribution metric toggles', () => {
   beforeEach(() => {
     routeQuery.view = 'analysis'
-    vi.useFakeTimers()
-    list.mockReset()
-    getStats.mockReset()
-    getSnapshotV2.mockReset()
-    getById.mockReset()
-    getModelStats.mockReset()
-
-    list.mockResolvedValue({
-      items: [],
-      total: 0,
-      pages: 0,
-    })
-    getStats.mockResolvedValue({
-      total_requests: 0,
-      total_input_tokens: 0,
-      total_output_tokens: 0,
-      total_cache_tokens: 0,
-      total_tokens: 0,
-      total_cost: 0,
-      total_actual_cost: 0,
-      average_duration_ms: 0,
-    })
-    getSnapshotV2.mockResolvedValue({
-      trend: [],
-      models: [],
-      groups: [],
-    })
-    getModelStats.mockResolvedValue({ models: [] })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
   })
 
   it('keeps previous model stats visible during refresh until new data arrives', async () => {
     // 首次加载返回 A
     getModelStats.mockResolvedValueOnce({ models: [{ model: 'A', total_tokens: 10 }] })
 
-    const wrapper = mount(UsageView, {
-      global: { stubs: {
-        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
-        UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
-        UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
-        DateRangePicker: true, Icon: true, TokenUsageTrend: true,
-        ModelDistributionChart: ModelDistributionChartStub, GroupDistributionChart: GroupDistributionChartStub,
-        EndpointDistributionChart: true, UserTokenRanking: true,
-      } },
-    })
+    const wrapper = mountUsageView({ ModelDistributionChart: ModelDistributionChartStub, GroupDistributionChart: GroupDistributionChartStub })
     vi.advanceTimersByTime(120)
     await flushPromises()
     expect((wrapper.vm as any).requestedModelStats).toEqual([{ model: 'A', total_tokens: 10 }])
@@ -887,27 +818,7 @@ describe('admin UsageView distribution metric toggles', () => {
   })
 
   it('keeps model and group metric toggles independent without refetching chart data', async () => {
-    const wrapper = mount(UsageView, {
-      global: {
-        stubs: {
-          AppLayout: AppLayoutStub,
-          UsageStatsCards: true,
-          UsageFilters: UsageFiltersStub,
-          UsageTable: true,
-          UsageExportProgress: true,
-          UsageCleanupDialog: true,
-          UserBalanceHistoryModal: true,
-          Pagination: true,
-          Select: true,
-          DateRangePicker: true,
-          Icon: true,
-          TokenUsageTrend: true,
-          ModelDistributionChart: ModelDistributionChartStub,
-          GroupDistributionChart: GroupDistributionChartStub,
-          UserTokenRanking: true,
-        },
-      },
-    })
+    const wrapper = mountUsageView({ ModelDistributionChart: ModelDistributionChartStub, GroupDistributionChart: GroupDistributionChartStub })
 
     vi.advanceTimersByTime(120)
     await flushPromises()
@@ -949,46 +860,12 @@ describe('admin UsageView distribution metric toggles', () => {
 
 describe('admin UsageView column preferences', () => {
   beforeEach(() => {
-    vi.useFakeTimers()
     vi.mocked(localStorage.getItem).mockReset().mockReturnValue(null)
     vi.mocked(localStorage.setItem).mockReset()
-    list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
-    getStats.mockReset().mockResolvedValue({
-      total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
-      total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
-    })
-    getSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
-    getModelStats.mockReset().mockResolvedValue({ models: [] })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
   })
 
   it('retains every column and moves request IDs between main rows and details', async () => {
-    const wrapper = mount(UsageView, {
-      global: {
-        stubs: {
-          AppLayout: AppLayoutStub,
-          UsageStatsCards: true,
-          UsageFilters: UsageFiltersStub,
-          UsageTable: UsageTableStub,
-          UsageExportProgress: true,
-          UsageCleanupDialog: true,
-          UserBalanceHistoryModal: true,
-          AuditLogModal: true,
-          Pagination: true,
-          Select: true,
-          DateRangePicker: true,
-          Icon: true,
-          TokenUsageTrend: true,
-          ModelDistributionChart: true,
-          GroupDistributionChart: true,
-          EndpointDistributionChart: true,
-          UserTokenRanking: true,
-        },
-      },
-    })
+    const wrapper = mountUsageView({ UsageTable: UsageTableStub })
     await wrapper.vm.$nextTick()
 
     const usageTable = wrapper.findComponent(UsageTableStub)
@@ -1016,29 +893,7 @@ describe('admin UsageView column preferences', () => {
   })
 
   it('supports reordering all columns including the required time and user columns', async () => {
-    const wrapper = mount(UsageView, {
-      global: {
-        stubs: {
-          AppLayout: AppLayoutStub,
-          UsageStatsCards: true,
-          UsageFilters: UsageFiltersStub,
-          UsageTable: UsageTableStub,
-          UsageExportProgress: true,
-          UsageCleanupDialog: true,
-          UserBalanceHistoryModal: true,
-          AuditLogModal: true,
-          Pagination: true,
-          Select: true,
-          DateRangePicker: true,
-          Icon: true,
-          TokenUsageTrend: true,
-          ModelDistributionChart: true,
-          GroupDistributionChart: true,
-          EndpointDistributionChart: true,
-          UserTokenRanking: true,
-        },
-      },
-    })
+    const wrapper = mountUsageView({ UsageTable: UsageTableStub })
     await wrapper.vm.$nextTick()
 
     const usageTable = wrapper.findComponent(UsageTableStub)
@@ -1054,51 +909,10 @@ describe('admin UsageView column preferences', () => {
 })
 
 describe('admin UsageView handleUserClick', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    list.mockReset()
-    getStats.mockReset()
-    getSnapshotV2.mockReset()
-    getById.mockReset()
-
-    list.mockResolvedValue({ items: [], total: 0, pages: 0 })
-    getStats.mockResolvedValue({
-      total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
-      total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
-    })
-    getSnapshotV2.mockResolvedValue({ trend: [], models: [], groups: [] })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
   it('opens user via include_deleted when clicking a usage row user', async () => {
     getById.mockResolvedValue({ id: 2, email: 'd@test.com', deleted_at: '2026-05-28T00:00:00Z' })
 
-    const wrapper = mount(UsageView, {
-      global: {
-        stubs: {
-          AppLayout: AppLayoutStub,
-          UsageStatsCards: true,
-          UsageFilters: UsageFiltersStub,
-          UsageTable: UsageTableStub,
-          UsageExportProgress: true,
-          UsageCleanupDialog: true,
-          UserBalanceHistoryModal: true,
-          AuditLogModal: true,
-          Pagination: true,
-          Select: true,
-          DateRangePicker: true,
-          Icon: true,
-          TokenUsageTrend: true,
-          ModelDistributionChart: true,
-          GroupDistributionChart: true,
-          EndpointDistributionChart: true,
-          UserTokenRanking: true,
-        },
-      },
-    })
+    const wrapper = mountUsageView({ UsageTable: UsageTableStub })
 
     vi.advanceTimersByTime(120)
     await flushPromises()
@@ -1111,37 +925,9 @@ describe('admin UsageView handleUserClick', () => {
 })
 
 describe('admin UsageView errors tab filter forwarding', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    list.mockReset()
-    getStats.mockReset()
-    getSnapshotV2.mockReset()
-    getModelStats.mockReset()
-    listErrorLogs.mockReset()
-
-    list.mockResolvedValue({ items: [], total: 0, pages: 0 })
-    getStats.mockResolvedValue({
-      total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
-      total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
-    })
-    getSnapshotV2.mockResolvedValue({ trend: [], models: [], groups: [] })
-    getModelStats.mockResolvedValue({ models: [] })
-    listErrorLogs.mockResolvedValue({ items: [], total: 0, pages: 0 })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
   it('opens a fixed email report directly on errors with exact encoded dimensions', async () => {
     Object.assign(routeQuery, { tab: 'errors', start_date: '2026-12-04T09:32:00.123Z', end_date: '2026-12-04T09:37:00.123Z', account_id: '42', group_id: '7', model: 'model/a + 漢', platform: 'openai', error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32), client_status: '200', upstream_status: '0', report_balance_mode: 'collapse' })
-    const wrapper = mount(UsageView, { global: { stubs: {
-      AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
-      UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true, UserBalanceHistoryModal: true,
-      Pagination: true, Select: true, DateRangePicker: true, Icon: true, TokenUsageTrend: true,
-      ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true,
-      UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
-    } } })
+    const wrapper = mountUsageView()
     await flushPromises()
     expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(true)
     expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
@@ -1161,20 +947,10 @@ describe('admin UsageView errors tab filter forwarding', () => {
     expect(listErrorLogs.mock.lastCall?.[0].end_time).toBe('2026-12-04T09:37:00.123Z')
     expect(listErrorLogs.mock.lastCall?.[0]).toMatchObject({ page: 1, api_key_id: undefined, status_codes: undefined, phase: undefined })
     wrapper.unmount()
-    for (const key of Object.keys(routeQuery)) delete routeQuery[key]
   })
 
   it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
-    const wrapper = mount(UsageView, {
-      global: { stubs: {
-        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
-        UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
-        UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
-        DateRangePicker: true, Icon: true, TokenUsageTrend: true,
-        ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true,
-        UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
-      } },
-    })
+    const wrapper = mountUsageView()
     vi.advanceTimersByTime(120)
     await flushPromises()
 
@@ -1232,39 +1008,8 @@ describe('admin UsageView errors tab filter forwarding', () => {
 })
 
 describe('admin UsageView ranking tab', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    list.mockReset()
-    getStats.mockReset()
-    getSnapshotV2.mockReset()
-    getModelStats.mockReset()
-
-    list.mockResolvedValue({ items: [], total: 0, pages: 0 })
-    getStats.mockResolvedValue({
-      total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
-      total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
-    })
-    getSnapshotV2.mockResolvedValue({ trend: [], models: [], groups: [] })
-    getModelStats.mockResolvedValue({ models: [] })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
   it('mounts ranking lazily and drill-down sets user filter then jumps back to usage tab', async () => {
-    const wrapper = mount(UsageView, {
-      global: { stubs: {
-        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
-        UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
-        UserBalanceHistoryModal: true, Pagination: true, Select: true,
-        DateRangePicker: true, Icon: true, TokenUsageTrend: true,
-        ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true,
-        UserTokenRanking: UserTokenRankingStub,
-        UsageConnections: UsageConnectionsStub, OpsErrorLogTable: true, OpsErrorDetailModal: true,
-        LatencyObservabilityPanel: LatencyObservabilityPanelStub,
-      } },
-    })
+    const wrapper = mountUsageView({ UserTokenRanking: UserTokenRankingStub, UsageConnections: UsageConnectionsStub })
     vi.advanceTimersByTime(120)
     await flushPromises()
 
@@ -1297,8 +1042,6 @@ describe('admin UsageView ranking tab', () => {
 
 describe('admin UsageView Excel export', () => {
 	beforeEach(() => {
-		vi.useFakeTimers()
-		list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
 		exportList.mockReset().mockResolvedValue({
 			items: [{
 				id: 1,
@@ -1318,20 +1061,10 @@ describe('admin UsageView Excel export', () => {
 			total: 1,
 			pages: 1,
 		})
-		getStats.mockReset().mockResolvedValue({
-			total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
-			total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
-		})
-		getSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
-		getModelStats.mockReset().mockResolvedValue({ models: [] })
 		aoaToSheet.mockClear()
 		sheetAddAoa.mockClear()
 		saveAs.mockClear()
 		xlsxWrite.mockClear()
-	})
-
-	afterEach(() => {
-		vi.useRealTimers()
 	})
 
 	it('exports requested, sent, response, and mismatch as separate admin columns', async () => {
@@ -1389,12 +1122,9 @@ describe('admin UsageView Excel export', () => {
 	})
 })
 
-
 describe('observer own usage view', () => {
   beforeEach(() => {
-    vi.useFakeTimers()
     vi.clearAllMocks()
-    Object.keys(routeQuery).forEach(key => delete routeQuery[key])
     own.settings.allow_user_view_error_requests = true
     own.list.mockResolvedValue({ items: [], total: 0 })
     own.getStats.mockResolvedValue({ total_requests: 2, total_account_cost: 3 })
@@ -1402,18 +1132,9 @@ describe('observer own usage view', () => {
     own.getSnapshotV2.mockResolvedValue({ trend: [], groups: [] })
     own.listErrors.mockResolvedValue({ items: [], total: 0 })
   })
-  afterEach(() => { vi.useRealTimers() })
-  const mountObserver = (realDatePickerAndCards = false) => mount(UsageView, {
-    props: { observerMode: true },
-    global: { stubs: {
-      AppLayout: AppLayoutStub, UsageStatsCards: !realDatePickerAndCards, UsageFilters: UsageFiltersStub,
-      UsageTable: UsageTableStub, UsageExportProgress: true, UsageCleanupDialog: true,
-      UserBalanceHistoryModal: true, Pagination: true, Select: true, DateRangePicker: !realDatePickerAndCards,
-      Icon: true, TokenUsageTrend: true, ModelDistributionChart: true, GroupDistributionChart: true,
-      EndpointDistributionChart: true, UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
-      LatencyObservabilityPanel: LatencyObservabilityPanelStub,
-    } },
-  })
+  const mountObserver = (realDatePickerAndCards = false) => mountUsageView({
+    UsageStatsCards: !realDatePickerAndCards, UsageTable: UsageTableStub, DateRangePicker: !realDatePickerAndCards,
+  }, { observerMode: true })
   it('shows trend RPM/TPM without the admin new-feature badge', async () => {
     routeQuery.view = 'analysis'
     const wrapper = mountObserver()
@@ -1433,9 +1154,9 @@ describe('observer own usage view', () => {
   })
 
   it.each([
-    { startDate: '', endDate: '2026-11-05', start: '2026-11-03', end: '2026-11-05', minutes: 4320 },
-    { startDate: '2026-11-04', endDate: '', start: '2026-11-04', end: '2026-11-10', minutes: 9030 },
-    { startDate: '', endDate: '', start: '2026-11-03', end: '2026-11-10', minutes: 10470 },
+    { startDate: '', endDate: '2026-11-05' },
+    { startDate: '2026-11-04', endDate: '' },
+    { startDate: '', endDate: '' },
   ])('rejects incomplete observer date ranges while retaining the applied range: %j', async ({ startDate, endDate }) => {
     routeQuery.view = 'analysis'
     const wrapper = mountObserver(true)
@@ -1558,25 +1279,12 @@ describe('observer own usage view', () => {
 })
 
 describe('admin UsageView rolling 24 hour requests', () => {
-  let wrapper: ReturnType<typeof mountRouteFilteredUsageView> | undefined
   const now = new Date('2026-10-01T00:01:02.123+09:00')
 
   beforeEach(() => {
-    vi.useFakeTimers()
     vi.setSystemTime(now)
-    Object.keys(routeQuery).forEach(key => delete routeQuery[key])
-    list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
     exportList.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
     getStats.mockReset().mockResolvedValue({ total_requests: 2, total_cost: 12, total_actual_cost: 3, total_account_cost: 5 })
-    getModelStats.mockReset().mockResolvedValue({ models: [] })
-    getSnapshotV2.mockReset().mockResolvedValue({ trend: [], groups: [] })
-    listErrorLogs.mockReset().mockResolvedValue({ items: [], total: 0 })
-  })
-  afterEach(() => {
-    wrapper?.unmount()
-    wrapper = undefined
-    Object.keys(routeQuery).forEach(key => delete routeQuery[key])
-    vi.useRealTimers()
   })
 
   const expectRequests = (end: Date) => {
@@ -1600,7 +1308,7 @@ describe('admin UsageView rolling 24 hour requests', () => {
     listCleanupTasks.mockReset().mockResolvedValue({ items: [], total: 0 })
     createCleanupTask.mockReset()
     showWarning.mockClear()
-    wrapper = mountRouteFilteredUsageView(true, true)
+    const wrapper = mountRouteFilteredUsageView(true, true)
     await flushPromises()
     await wrapper.get('[data-test="cleanup-open"]').trigger('click')
     await flushPromises()
@@ -1614,7 +1322,7 @@ describe('admin UsageView rolling 24 hour requests', () => {
   it('submits unchanged natural dates after an explicit picker selection', async () => {
     listCleanupTasks.mockReset().mockResolvedValue({ items: [], total: 0 })
     createCleanupTask.mockReset().mockResolvedValue({ id: 1 })
-    wrapper = mountRouteFilteredUsageView(true, true)
+    const wrapper = mountRouteFilteredUsageView(true, true)
     await flushPromises()
     await wrapper.get('[data-test="cleanup-open"]').trigger('click')
     const picker = wrapper.findComponent(DateRangePicker)
@@ -1635,10 +1343,10 @@ describe('admin UsageView rolling 24 hour requests', () => {
   })
 
   it('uses the same precise cross-midnight window for list, cards and charts on initial load', async () => {
-    wrapper = mountRouteFilteredUsageView(true)
+    const wrapper = mountRouteFilteredUsageView(true)
     vi.advanceTimersByTime(120)
     await flushPromises()
-    await showAnalysis(wrapper!)
+    await showAnalysis(wrapper)
     expectRequests(now)
     expect(wrapper.findComponent(DateRangePicker).get('.date-picker-trigger').text()).toContain('dates.last24Hours')
     expect(wrapper.findComponent(UsageStatsCards).props('stats')).toMatchObject({
@@ -1647,13 +1355,13 @@ describe('admin UsageView rolling 24 hour requests', () => {
   })
 
   it('refreshes the rolling window once and keeps pagination/export on that applied snapshot', async () => {
-    wrapper = mountRouteFilteredUsageView()
+    const wrapper = mountRouteFilteredUsageView()
     await flushPromises()
     const refreshedAt = new Date('2026-10-02T00:00:00.456+09:00')
     vi.setSystemTime(refreshedAt)
     ;(wrapper.vm as any).refreshData()
     await flushPromises()
-    await showAnalysis(wrapper!)
+    await showAnalysis(wrapper)
     const range = expectRequests(refreshedAt)
     vi.setSystemTime(new Date('2026-10-02T00:05:00.789+09:00'))
     expect((wrapper.vm as any).buildUsageListParams(2, 50, false)).toMatchObject({ ...range, page: 2 })
@@ -1669,14 +1377,14 @@ describe('admin UsageView rolling 24 hour requests', () => {
   it('applies the actual picker selection after midnight and resets back to rolling time', async () => {
     routeQuery.start_date = '2026-09-20'
     routeQuery.end_date = '2026-09-25'
-    wrapper = mountRouteFilteredUsageView(true)
+    const wrapper = mountRouteFilteredUsageView(true)
     await flushPromises()
     const picker = wrapper.findComponent(DateRangePicker)
     await picker.get('.date-picker-trigger').trigger('click')
     await picker.findAll('.date-picker-preset').find(b => b.text() === 'dates.last24Hours')!.trigger('click')
     await picker.get('.date-picker-apply').trigger('click')
     await flushPromises()
-    await showAnalysis(wrapper!)
+    await showAnalysis(wrapper)
     expectRequests(now)
     const resetAt = new Date('2026-10-02T00:00:00.789+09:00')
     vi.setSystemTime(resetAt)
@@ -1684,18 +1392,18 @@ describe('admin UsageView rolling 24 hour requests', () => {
     await flushPromises()
     ;(wrapper.vm as any).switchPage('records')
     await flushPromises()
-    await showAnalysis(wrapper!)
+    await showAnalysis(wrapper)
     expectRequests(resetAt)
   })
 
   it('preserves manual/routed calendar dates on refresh', async () => {
     routeQuery.start_date = '2026-09-30'
     routeQuery.end_date = '2026-10-01'
-    wrapper = mountRouteFilteredUsageView(true)
+    const wrapper = mountRouteFilteredUsageView(true)
     await flushPromises()
     ;(wrapper.vm as any).refreshData()
     await flushPromises()
-    await showAnalysis(wrapper!)
+    await showAnalysis(wrapper)
     for (const request of [list, getStats, getModelStats, getSnapshotV2]) {
       expect(request.mock.lastCall?.[0]).toMatchObject({ start_date: '2026-09-30', end_date: '2026-10-01' })
     }

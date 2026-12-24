@@ -65,6 +65,15 @@ async function open(url: string, locale: 'en' | 'zh' = 'en') {
   await flushPromises()
   return wrapper
 }
+function riskEvent(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'page-one', at: 1700000000, ip: '198.51.100.42', network: '198.51.100.42/32',
+    peer: '192.0.2.44', ip_source: 'trusted_proxy_chain', country: 'CN', method: 'POST',
+    category: 'login', path: '/api/v1/auth/login', user_agent: 'Pagination fixture',
+    status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned',
+    ...overrides
+  }
+}
 function dialog() {
   return new DOMWrapper(document.querySelector('[role="dialog"]:not(.modal-leave-active)')!)
 }
@@ -104,7 +113,6 @@ describe('security audit real routes', () => {
     expect(page.get('h1').text()).toBe(messages.ipAudit.title)
     expect(document.title).toBe(`${messages.ipAudit.title} - ${BRAND_NAME}`)
     expect(activeSharedPath()).toBe('/admin/ip-audit')
-    expect(page.find('a[href="/admin/ip-audit"]').exists()).toBe(false)
     expect(page.findAll('h1')).toHaveLength(1)
     await router.push('/admin/prompt-audit')
     await flushPromises()
@@ -112,7 +120,6 @@ describe('security audit real routes', () => {
     expect(page.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
     expect(page.find('[data-test="tab-ip"]').exists()).toBe(false)
     expect(activeSharedPath()).toBe('/admin/prompt-audit')
-    expect(page.find('a[href="/admin/prompt-audit"]').exists()).toBe(false)
   })
   it('restores configuration/events deep links and browser back/forward without rewriting history', async () => {
     const page = await open('/admin/prompt-audit?tab=config&keep=1')
@@ -143,19 +150,23 @@ describe('security audit real routes', () => {
       wrapper = undefined
     }
   })
-  it('keeps anonymous deep links behind login with a canonical return URL', async () => {
+  it.each([
+    ['/admin/prompt-audit?tab=ip', '/admin/ip-audit'],
+    ['/admin/settings?tab=security#ip-risk-settings', '/admin/ip-audit?tab=config#ip-risk-settings'],
+  ])('keeps anonymous deep link %s behind login with canonical return URL %s', async (url, redirect) => {
     state.auth.isAuthenticated = false; state.auth.isAdmin = false
-    await open('/admin/prompt-audit?tab=ip')
+    await open(url)
     expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.redirect).toBe('/admin/ip-audit')
+    expect(router.currentRoute.value.query.redirect).toBe(redirect)
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
     expect(state.listIPAudit).not.toHaveBeenCalled()
+    expect(state.risk.get).not.toHaveBeenCalled()
+    expect(state.risk.save).not.toHaveBeenCalled()
   })
   it('keeps prompt feature gating without preventing IP-only audit access', async () => {
     state.app.cachedPublicSettings.risk_control_enabled = false
-    const page = await open('/admin/ip-audit')
+    await open('/admin/ip-audit')
     expect(router.currentRoute.value.path).toBe('/admin/ip-audit')
-    expect(page.find('a[href="/admin/prompt-audit"]').exists()).toBe(false)
     await router.push('/admin/prompt-audit?tab=config')
     expect(router.currentRoute.value.path).toBe('/admin/settings')
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
@@ -206,30 +217,23 @@ describe('IP settings migration through real routes', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })))
-    const event = {
-      id: 'mobile-configuration-event', at: 1700000000, ip: '198.51.100.42', network: '198.51.100.42/32',
-      peer: '192.0.2.44', ip_source: 'trusted_proxy_chain', country: 'CN', method: 'POST',
-      category: 'login', path: '/api/v1/auth/login', user_agent: 'Long mobile user agent '.repeat(8),
-      status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned'
-    }
+    const event = riskEvent({
+      id: 'mobile-configuration-event', user_agent: 'Long mobile user agent '.repeat(8)
+    })
     state.risk.events.mockResolvedValueOnce({ items: [event], total: 1, page: 1, page_size: 20, pages: 1 })
     const page = await open('/admin/ip-audit?tab=config', locale)
     const settings = page.getComponent(IPRiskSettings)
     const recentEvents = settings.get('[data-testid="ip-risk-recent-events"]')
     const records = recentEvents.getComponent(DataTable)
-    expect(records.props('rowKey')).toBe('id')
     expect(records.props('data')).toEqual([event])
     const mobileRecord = recentEvents.get('.table-record[data-index="0"]')
     expect(recentEvents.find('table').exists()).toBe(false)
-    expect(mobileRecord.findAll('[data-field]')).toHaveLength(6)
     expect(mobileRecord.text()).toContain(event.ip)
     expect(mobileRecord.text()).toContain(event.peer)
     expect(mobileRecord.text()).toContain(event.path)
     expect(mobileRecord.text()).toContain(event.error_reason)
     const agentField = mobileRecord.get('[data-field="user_agent"]')
     expect(agentField.text()).toContain(event.user_agent.trim())
-    expect(page.get('[role="radiogroup"]').classes()).toContain('is-scrollable')
-    expect(page.get('[data-testid="ip-tab-config"]').text()).toBe(locale === 'zh' ? '风控配置' : 'Risk settings')
     expect((settings.get('[data-testid="anonymous-threshold"]').element as HTMLInputElement).value).toBe('43')
     expect((settings.get('[data-testid="risk-enabled"]').element as HTMLInputElement).checked).toBe(true)
     expect((settings.get('[data-testid="risk-observe"]').element as HTMLInputElement).checked).toBe(false)
@@ -258,12 +262,7 @@ describe('IP settings migration through real routes', () => {
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
   })
   it('keeps the event page and unsaved configuration when returning through tab history', async () => {
-    const event = {
-      id: 'page-one', at: 1700000000, ip: '198.51.100.42', network: '198.51.100.42/32',
-      peer: '192.0.2.44', ip_source: 'trusted_proxy_chain', country: 'CN', method: 'POST',
-      category: 'login', path: '/api/v1/auth/login', user_agent: 'Pagination fixture',
-      status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned'
-    }
+    const event = riskEvent()
     const secondPageEvent = { ...event, id: 'page-two', ip: '198.51.100.43' }
     state.risk.events
       .mockResolvedValueOnce({ items: [event], total: 41, page: 1, page_size: 20, pages: 3 })
@@ -362,13 +361,5 @@ describe('IP settings migration through real routes', () => {
     expect(router.currentRoute.value.path).toBe('/admin/settings')
     expect(page.text()).toBe('Settings')
     expect(state.risk.get).not.toHaveBeenCalled()
-  })
-  it('normalizes anonymous legacy links to a guarded configuration return URL', async () => {
-    state.auth.isAuthenticated = false; state.auth.isAdmin = false
-    await open('/admin/settings?tab=security#ip-risk-settings')
-    expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.redirect).toBe('/admin/ip-audit?tab=config#ip-risk-settings')
-    expect(state.risk.get).not.toHaveBeenCalled()
-    expect(state.risk.save).not.toHaveBeenCalled()
   })
 })

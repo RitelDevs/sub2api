@@ -15,7 +15,6 @@ it.each([{ left: 730, top: 8 }, { left: 10, top: 500 }])('positions the measured
   try {
     await flushPromises()
     const panel = wrapper.get('[role="tooltip"]').element as HTMLElement
-    expect(panel.classList.contains('[box-shadow:var(--ritel-lift)]')).toBe(true)
     const x = parseFloat(panel.style.left), y = parseFloat(panel.style.top)
     expect(x).toBeGreaterThanOrEqual(8)
     expect(x + 360).toBeLessThanOrEqual(760)

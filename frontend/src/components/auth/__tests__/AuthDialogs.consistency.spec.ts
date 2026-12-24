@@ -16,7 +16,7 @@ const global = { stubs: { teleport: true, RouterLink: RouterLinkStub } }
 
 describe('Authentication shared dialog behavior', () => {
   it('preserves OTP autofill, paste and cancellation while preventing cancellation during verification', async () => {
-    const wrapper = mount(TotpLoginModal, { props: { tempToken: 'temporary' }, global, attachTo: document.body })
+    const wrapper = mount(TotpLoginModal, { props: { tempToken: 'temporary', userEmailMasked: 'u***@example.com' }, global, attachTo: document.body })
     await flushPromises()
     let inputs = wrapper.findAll('input[maxlength="1"]')
     expect(document.activeElement).toBe(inputs[0].element)
@@ -32,6 +32,8 @@ describe('Authentication shared dialog behavior', () => {
     controller.setVerifying(false)
     controller.setError('Invalid code')
     await wrapper.vm.$nextTick()
+    expect(mocks.showError).toHaveBeenCalledWith('Invalid code')
+    expect(wrapper.text()).not.toContain('Invalid code')
     inputs = wrapper.findAll('input[maxlength="1"]')
     expect(inputs.map(input => (input.element as HTMLInputElement).value)).toEqual(['', '', '', '', '', ''])
     await inputs[0].trigger('paste', { clipboardData: { getData: () => '654321' } })

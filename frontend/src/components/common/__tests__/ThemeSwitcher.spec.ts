@@ -67,16 +67,14 @@ describe('theme switcher', () => {
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: oldHeight })
     }
   })
-  it('uses the branded icon menu and commits exactly one explicit choice', async () => {
+  it('commits exactly one explicit choice from the menu', async () => {
     const wrapper = render()
-    expect(wrapper.find('select').exists()).toBe(false)
     const trigger = wrapper.get('button[aria-haspopup="menu"]')
     expect(trigger.attributes('aria-label')).toBe('Appearance')
     expect(trigger.attributes('aria-expanded')).toBe('false')
     await trigger.trigger('click'); await flushPromises()
     const options = wrapper.findAll('[role="menuitemradio"]')
     expect(options.map(option => option.text())).toEqual(['System', 'Light', 'Dark'])
-    expect(options.every(option => option.find('svg').exists())).toBe(true)
     expect(options[0].attributes('aria-checked')).toBe('true')
     await options[1].trigger('click')
     expect(setTheme).toHaveBeenCalledTimes(1)

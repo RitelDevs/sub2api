@@ -83,22 +83,6 @@ vi.mock('vue-i18n', async () => {
 
 const DataTableStub = {
   name: 'DataTable',
-  props: ['columns', 'data', 'selectedKeys'],
-  emits: ['update:selectedKeys', 'sort'],
-  template: `
-    <div data-test="data-table">
-      <span v-for="column in columns" :key="column.key" data-test="column-key">{{ column.key }}</span>
-      <div v-for="row in data" :key="row.id">
-        <button data-test="select-row" :aria-pressed="selectedKeys.includes(row.id)" @click="$emit('update:selectedKeys', selectedKeys.includes(row.id) ? selectedKeys.filter(id => id !== row.id) : [...selectedKeys, row.id])">{{ row.id }}</button>
-        <slot name="cell-created_at" :value="row.created_at" :row="row" />
-        <div data-test="account-rate"><slot name="cell-rate_multiplier" :row="row" /></div>
-      </div>
-    </div>
-  `
-}
-
-const ProbeDataTableStub = {
-  name: 'DataTable',
   props: ['data', 'loading', 'selectedKeys'],
   emits: ['update:selectedKeys', 'sort'],
   template: `
@@ -165,15 +149,15 @@ const FilterValuesStub = {
  template: `<button data-test="persist-filters" @click="$emit('update:filters', { ...filters, platform: 'gemini', status: 'error' }); $emit('change')">filter</button>`
 }
 
-const mountProbeView = (stubs: { BulkEditAccountModal?: typeof BulkEditAccountModalStub; AccountTableFilters?: typeof FilterValuesStub } = {}) => mount(AccountsView, {
+const mountView = (stubs: Record<string, object | boolean> = {}) => mount(AccountsView, {
   global: {
     stubs: {
       OpenAIWeeklyQuotaSummary: true,
       AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
-      DataTable: ProbeDataTableStub, InfiniteListSentinel: InfiniteListSentinelStub,
+      DataTable: DataTableStub, InfiniteListSentinel: InfiniteListSentinelStub,
       AccountBulkActionsBar: AccountBulkActionsBarStub, AccountTableActions: true, AccountTableFilters: true,
-      AccountActionMenu: true, ConfirmDialog: true, ImportDataModal: true, ReAuthAccountModal: true,
+      AccountActionMenu: true, Pagination: true, ConfirmDialog: true, ImportDataModal: true, ReAuthAccountModal: true,
       AccountTestModal: true, AccountStatsModal: true, ScheduledTestsPanel: true, SyncFromCrsModal: true,
       TempUnschedStatusModal: true, ErrorPassthroughRulesModal: true, TLSFingerprintProfilesModal: true,
       CreateAccountModal: true, EditAccountModal: { name: 'EditAccountModal', template: '<div />' }, BulkEditAccountModal: true,
@@ -227,7 +211,7 @@ describe('admin AccountsView bulk edit scope', () => {
 
   it('restores saved platform and status in the initial account request', async () => {
     localStorage.setItem('account-filter-values', JSON.stringify({ platform: 'gemini', status: 'rate_limited' }))
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     await flushPromises()
     expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ platform: 'gemini', status: 'rate_limited' }))
     wrapper.unmount()
@@ -236,7 +220,7 @@ describe('admin AccountsView bulk edit scope', () => {
   it.each(['{', 'null', '[]', '42', '{"platform":"unknown","status":"removed"}'])(
     'ignores malformed or unsupported saved filters: %s', async raw => {
       localStorage.setItem('account-filter-values', raw)
-      const wrapper = mountProbeView()
+      const wrapper = mountView()
       await flushPromises()
       expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ platform: '', status: '' }))
       wrapper.unmount()
@@ -244,14 +228,14 @@ describe('admin AccountsView bulk edit scope', () => {
   )
 
   it('persists actual filter events and restores them after remount', async () => {
-    const wrapper = mountProbeView({ AccountTableFilters: FilterValuesStub })
+    const wrapper = mountView({ AccountTableFilters: FilterValuesStub })
     await flushPromises()
     await wrapper.get('[data-test="persist-filters"]').trigger('click')
     await flushPromises()
     expect(JSON.parse(localStorage.getItem('account-filter-values')!)).toEqual({ platform: 'gemini', status: 'error' })
     wrapper.unmount()
     listAccounts.mockClear()
-    const restored = mountProbeView()
+    const restored = mountView()
     await flushPromises()
     expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ platform: 'gemini', status: 'error' }))
     restored.unmount()
@@ -263,7 +247,7 @@ describe('admin AccountsView bulk edit scope', () => {
       if (key === 'account-filter-values') throw new Error('storage unavailable')
       return original.call(this, key, value)
     })
-    const wrapper = mountProbeView({ AccountTableFilters: FilterValuesStub })
+    const wrapper = mountView({ AccountTableFilters: FilterValuesStub })
     try {
       await flushPromises()
       await wrapper.get('[data-test="persist-filters"]').trigger('click')
@@ -277,7 +261,7 @@ describe('admin AccountsView bulk edit scope', () => {
 
   it('does not reload an unmounted filter view after its debounce expires', async () => {
     vi.useFakeTimers()
-    const wrapper = mountProbeView({ AccountTableFilters: FilterValuesStub })
+    const wrapper = mountView({ AccountTableFilters: FilterValuesStub })
     try {
       await flushPromises()
       expect(listAccounts).toHaveBeenCalledTimes(1)
@@ -312,7 +296,7 @@ describe('admin AccountsView bulk edit scope', () => {
       extra: { privacy_mode: 'training_off' }, rate_limit_reset_at: '2099-01-01T00:00:00Z'
     }
     listAccounts.mockResolvedValue({ ...probePage([7]), items: [row] })
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     try {
       await flushPromises()
       const filterComponent = wrapper.findComponent({ name: 'AccountTableFilters' })
@@ -331,7 +315,7 @@ describe('admin AccountsView bulk edit scope', () => {
       await flushPromises()
 
       expect(wrapper.find('[data-account-id="7"]').exists()).toBe(keep)
-      expect(wrapper.getComponent(ProbeDataTableStub).props('data')).toHaveLength(keep ? 1 : 0)
+      expect(wrapper.getComponent(DataTableStub).props('data')).toHaveLength(keep ? 1 : 0)
       expect(listAccounts).toHaveBeenCalledTimes(2)
     } finally {
       wrapper.unmount()
@@ -340,42 +324,10 @@ describe('admin AccountsView bulk edit scope', () => {
   })
 
   async function openFilteredEdit() {
-    const wrapper = mount(AccountsView, {
-      global: {
-        stubs: {
-          OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-          TablePageLayout: {
-            template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
-          },
-          DataTable: DataTableStub,
-          Pagination: true,
-          ConfirmDialog: true,
-          AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
-          AccountTableFilters: { template: '<div></div>' },
-          AccountBulkActionsBar: AccountBulkActionsBarStub,
-          AccountActionMenu: true,
-          ImportDataModal: true,
-          ReAuthAccountModal: true,
-          AccountTestModal: true,
-          AccountStatsModal: true,
-          ScheduledTestsPanel: true,
-          SyncFromCrsModal: true,
-          TempUnschedStatusModal: true,
-          ErrorPassthroughRulesModal: true,
-          TLSFingerprintProfilesModal: true,
-          CreateAccountModal: true,
-          EditAccountModal: true,
-          BulkEditAccountModal: BulkEditAccountModalStub,
-          PlatformTypeBadge: true,
-          AccountCapacityCell: true,
-          AccountStatusIndicator: true,
-          AccountTodayStatsCell: true,
-          AccountGroupsCell: true,
-          AccountUsageCell: true,
-          Icon: true, Teleport: true
-        }
-      }
+    const wrapper = mountView({
+      TablePageLayout: { template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
+      AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
+      BulkEditAccountModal: BulkEditAccountModalStub
     })
 
     await flushPromises()
@@ -418,7 +370,7 @@ describe('admin AccountsView bulk edit scope', () => {
   it('passes only the explicitly checked IDs across pages to the upstream action', async () => {
     listAccounts.mockImplementation(async (page: number) =>
       page === 2 ? probePage([21, 22], 22, 2) : probePage([7, 8], 22, 1))
-    const wrapper = mountProbeView({ BulkEditAccountModal: BulkEditAccountModalStub })
+    const wrapper = mountView({ BulkEditAccountModal: BulkEditAccountModalStub })
     await flushPromises()
     await wrapper.get('[data-account-id="7"] [data-test="select-row"]').trigger('click')
     await wrapper.get('[data-test="load-more"]').trigger('click')
@@ -441,7 +393,7 @@ describe('admin AccountsView bulk edit scope', () => {
     page.items[0] = { ...page.items[0], type: 'oauth' }
     // Initial mounting uses list(); listWithEtag() only serves incremental refreshes.
     listAccounts.mockResolvedValue(page)
-    const wrapper = mountProbeView({ BulkEditAccountModal: BulkEditAccountModalStub })
+    const wrapper = mountView({ BulkEditAccountModal: BulkEditAccountModalStub })
     await flushPromises()
     expect(wrapper.findAll('div[data-account-id]').map(row => row.attributes('data-account-id'))).toEqual(['7', '11', '13'])
     await wrapper.get('[data-account-id="7"] [data-test="select-row"]' ).trigger('click')
@@ -458,7 +410,7 @@ describe('admin AccountsView bulk edit scope', () => {
 
   it('does not open bulk edit for an empty or incomplete filtered preview', async () => {
     listAccounts.mockResolvedValueOnce(probePage([7]))
-    const wrapper = mountProbeView({ BulkEditAccountModal: BulkEditAccountModalStub })
+    const wrapper = mountView({ BulkEditAccountModal: BulkEditAccountModalStub })
     await flushPromises()
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     await flushPromises()
@@ -470,75 +422,6 @@ describe('admin AccountsView bulk edit scope', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="bulk-edit-modal"]').exists()).toBe(false)
     expect(showError).toHaveBeenCalledWith('admin.accounts.bulkActions.selectAllFailed')
-  })
-
-  it('renders the created_at column by default', async () => {
-    listAccounts.mockResolvedValue({
-      items: [
-        {
-          id: 1,
-          name: 'test-account',
-          platform: 'anthropic',
-          type: 'oauth',
-          status: 'active',
-          schedulable: true,
-          created_at: '2026-03-07T10:00:00Z',
-          updated_at: '2026-03-07T10:00:00Z'
-        }
-      ],
-      total: 1,
-      page: 1,
-      page_size: 20,
-      pages: 1
-    })
-
-    const wrapper = mount(AccountsView, {
-      global: {
-        stubs: {
-          OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-          TablePageLayout: {
-            template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
-          },
-          DataTable: DataTableStub,
-          Pagination: true,
-          ConfirmDialog: true,
-          AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
-          AccountTableFilters: { template: '<div></div>' },
-          AccountBulkActionsBar: AccountBulkActionsBarStub,
-          AccountActionMenu: true,
-          ImportDataModal: true,
-          ReAuthAccountModal: true,
-          AccountTestModal: true,
-          AccountStatsModal: true,
-          ScheduledTestsPanel: true,
-          SyncFromCrsModal: true,
-          TempUnschedStatusModal: true,
-          ErrorPassthroughRulesModal: true,
-          TLSFingerprintProfilesModal: true,
-          CreateAccountModal: true,
-          EditAccountModal: true,
-          BulkEditAccountModal: BulkEditAccountModalStub,
-          PlatformTypeBadge: true,
-          AccountCapacityCell: true,
-          AccountStatusIndicator: true,
-          AccountTodayStatsCell: true,
-          AccountGroupsCell: true,
-          AccountUsageCell: true,
-          Icon: true, Teleport: true
-        }
-      }
-    })
-
-    await flushPromises()
-
-    const columnKeys = wrapper.findAll('[data-test="column-key"]').map(node => node.text())
-    expect(columnKeys).toContain('created_at')
-    const columns = wrapper.getComponent(DataTableStub).props('columns') as Array<{ key: string; label: string; sortable: boolean }>
-    expect(columns.find(column => column.key === 'created_at')).toMatchObject({
-      label: 'admin.accounts.columns.createdAt',
-      sortable: true
-    })
   })
 
   it('passes the loaded global probe state to every upstream billing cell', async () => {
@@ -562,46 +445,10 @@ describe('admin AccountsView bulk edit scope', () => {
     })
     getUpstreamBillingProbeSettings.mockResolvedValue({ enabled: false, interval_minutes: 30 })
 
-    const wrapper = mount(AccountsView, {
-      global: {
-        stubs: {
-          OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /></div>' },
-          DataTable: {
-            props: ['data'],
-            template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-upstream_billing_rate" :row="row" /></div></div>'
-          },
-          UpstreamBillingRateCell: {
-            props: ['globalProbeEnabled'],
-            template: '<span data-test="upstream-billing-cell" :data-global-enabled="String(globalProbeEnabled)"></span>'
-          },
-          Pagination: true,
-          ConfirmDialog: true,
-          AccountTableActions: true,
-          AccountTableFilters: true,
-          AccountBulkActionsBar: true,
-          AccountActionMenu: true,
-          ImportDataModal: true,
-          ReAuthAccountModal: true,
-          AccountTestModal: true,
-          AccountStatsModal: true,
-          ScheduledTestsPanel: true,
-          SyncFromCrsModal: true,
-          TempUnschedStatusModal: true,
-          ErrorPassthroughRulesModal: true,
-          TLSFingerprintProfilesModal: true,
-          CreateAccountModal: true,
-          EditAccountModal: true,
-          BulkEditAccountModal: true,
-          PlatformTypeBadge: true,
-          AccountCapacityCell: true,
-          AccountStatusIndicator: true,
-          AccountTodayStatsCell: true,
-          AccountGroupsCell: true,
-          AccountUsageCell: true,
-          Icon: true, Teleport: true
-        }
+    const wrapper = mountView({
+      UpstreamBillingRateCell: {
+        props: ['globalProbeEnabled'],
+        template: '<span data-test="upstream-billing-cell" :data-global-enabled="String(globalProbeEnabled)"></span>'
       }
     })
 
@@ -626,41 +473,7 @@ describe('admin AccountsView bulk edit scope', () => {
       .mockResolvedValueOnce({ items: [account(7)], total: 2, page: 1, page_size: 1, pages: 2 })
       .mockResolvedValueOnce({ items: [account(11)], total: 2, page: 2, page_size: 1, pages: 2 })
 
-    const wrapper = mount(AccountsView, {
-      global: {
-        stubs: {
-          OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /><slot name="pagination" /></div>' },
-          DataTable: DataTableStub,
-          InfiniteListSentinel: InfiniteListSentinelStub,
-          ConfirmDialog: true,
-          AccountTableActions: true,
-          AccountTableFilters: true,
-          AccountBulkActionsBar: AccountBulkActionsBarStub,
-          AccountActionMenu: true,
-          ImportDataModal: true,
-          ReAuthAccountModal: true,
-          AccountTestModal: true,
-          AccountStatsModal: true,
-          ScheduledTestsPanel: true,
-          SyncFromCrsModal: true,
-          TempUnschedStatusModal: true,
-          ErrorPassthroughRulesModal: true,
-          TLSFingerprintProfilesModal: true,
-          CreateAccountModal: true,
-          EditAccountModal: true,
-          BulkEditAccountModal: BulkEditAccountModalStub,
-          PlatformTypeBadge: true,
-          AccountCapacityCell: true,
-          AccountStatusIndicator: true,
-          AccountTodayStatsCell: true,
-          AccountGroupsCell: true,
-          AccountUsageCell: true,
-          Icon: true, Teleport: true
-        }
-      }
-    })
+    const wrapper = mountView()
 
     await flushPromises()
     await wrapper.get('[data-test="select-row"]').trigger('click')
@@ -702,41 +515,7 @@ describe('admin AccountsView bulk edit scope', () => {
       }
     ])
 
-    const wrapper = mount(AccountsView, {
-      global: {
-        stubs: {
-          OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /><slot name="pagination" /></div>' },
-          DataTable: DataTableStub,
-          AccountBulkActionsBar: AccountBulkActionsBarStub,
-          AccountTableActions: true,
-          AccountTableFilters: true,
-          AccountActionMenu: true,
-          InfiniteListSentinel: InfiniteListSentinelStub,
-          ConfirmDialog: true,
-          ImportDataModal: true,
-          ReAuthAccountModal: true,
-          AccountTestModal: true,
-          AccountStatsModal: true,
-          ScheduledTestsPanel: true,
-          SyncFromCrsModal: true,
-          TempUnschedStatusModal: true,
-          ErrorPassthroughRulesModal: true,
-          TLSFingerprintProfilesModal: true,
-          CreateAccountModal: true,
-          EditAccountModal: true,
-          BulkEditAccountModal: BulkEditAccountModalStub,
-          PlatformTypeBadge: true,
-          AccountCapacityCell: true,
-          AccountStatusIndicator: true,
-          AccountTodayStatsCell: true,
-          AccountGroupsCell: true,
-          AccountUsageCell: true,
-          Icon: true, Teleport: true
-        }
-      }
-    })
+    const wrapper = mountView()
 
     await flushPromises()
     await wrapper.get('[data-test="load-more"]').trigger('click')
@@ -777,41 +556,7 @@ describe('admin AccountsView bulk edit scope', () => {
     ])
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const wrapper = mount(AccountsView, {
-      global: {
-        stubs: {
-          OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /></div>' },
-          DataTable: DataTableStub,
-          AccountBulkActionsBar: AccountBulkActionsBarStub,
-          AccountTableActions: true,
-          AccountTableFilters: true,
-          AccountActionMenu: true,
-          Pagination: true,
-          ConfirmDialog: true,
-          ImportDataModal: true,
-          ReAuthAccountModal: true,
-          AccountTestModal: true,
-          AccountStatsModal: true,
-          ScheduledTestsPanel: true,
-          SyncFromCrsModal: true,
-          TempUnschedStatusModal: true,
-          ErrorPassthroughRulesModal: true,
-          TLSFingerprintProfilesModal: true,
-          CreateAccountModal: true,
-          EditAccountModal: true,
-          BulkEditAccountModal: BulkEditAccountModalStub,
-          PlatformTypeBadge: true,
-          AccountCapacityCell: true,
-          AccountStatusIndicator: true,
-          AccountTodayStatsCell: true,
-          AccountGroupsCell: true,
-          AccountUsageCell: true,
-          Icon: true, Teleport: true
-        }
-      }
-    })
+    const wrapper = mountView()
 
     await flushPromises()
     await wrapper.findAll('[data-test="select-row"]').at(-1)!.trigger('click')
@@ -850,41 +595,7 @@ describe('admin AccountsView bulk edit scope', () => {
       }
     })
 
-    const wrapper = mount(AccountsView, {
-      global: {
-        stubs: {
-          OpenAIWeeklyQuotaSummary: true,
-          AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /></div>' },
-          DataTable: ProbeDataTableStub,
-          AccountBulkActionsBar: true,
-          AccountTableActions: true,
-          AccountTableFilters: true,
-          AccountActionMenu: true,
-          Pagination: true,
-          ConfirmDialog: true,
-          ImportDataModal: true,
-          ReAuthAccountModal: true,
-          AccountTestModal: true,
-          AccountStatsModal: true,
-          ScheduledTestsPanel: true,
-          SyncFromCrsModal: true,
-          TempUnschedStatusModal: true,
-          ErrorPassthroughRulesModal: true,
-          TLSFingerprintProfilesModal: true,
-          CreateAccountModal: true,
-          EditAccountModal: true,
-          BulkEditAccountModal: true,
-          PlatformTypeBadge: true,
-          AccountCapacityCell: true,
-          AccountStatusIndicator: true,
-          AccountTodayStatsCell: true,
-          AccountGroupsCell: true,
-          AccountUsageCell: true,
-          Icon: true, Teleport: true
-        }
-      }
-    })
+    const wrapper = mountView()
 
     await flushPromises()
     await wrapper.get('[data-testid="upstream-billing-probe"]').trigger('click')
@@ -900,7 +611,7 @@ describe('admin AccountsView bulk edit scope', () => {
     listAccounts.mockResolvedValue(probePage([7, 11]))
     probeUpstreamBilling.mockResolvedValue({ account_id: 7, snapshot: probeSnapshot })
     mockRatePage([7, 11])
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     await flushPromises()
     const row = wrapper.get('[data-account-id="11"]').element
     const statsCalls = getBatchTodayStats.mock.calls.length
@@ -927,7 +638,7 @@ describe('admin AccountsView bulk edit scope', () => {
     listAccounts.mockResolvedValue(probePage([7, 11]))
     probeUpstreamBilling.mockResolvedValue({ account_id: 7, snapshot: probeSnapshot })
     mockRatePage([11, 7])
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     await flushPromises()
     const row = wrapper.get('[data-account-id="11"]').element
 
@@ -947,7 +658,7 @@ describe('admin AccountsView bulk edit scope', () => {
     listAccounts.mockImplementationOnce(() => new Promise(resolve => { finishPage = resolve }))
     probeUpstreamBilling.mockResolvedValue({ account_id: 7, snapshot: probeSnapshot })
     mockRatePage([11, 13], 41)
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     await flushPromises()
     const row = wrapper.get('[data-account-id="11"]').element
     const statsCalls = getBatchTodayStats.mock.calls.length
@@ -976,7 +687,7 @@ describe('admin AccountsView bulk edit scope', () => {
     listAccounts.mockResolvedValueOnce(probePage([17, 19], 40))
     probeUpstreamBilling.mockResolvedValue({ account_id: 7, snapshot: probeSnapshot })
     mockRatePage([11, 13], 40)
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     await flushPromises()
     await wrapper.get('[data-account-id="7"] [data-testid="upstream-billing-probe"]').trigger('click')
     await flushPromises()
@@ -985,7 +696,7 @@ describe('admin AccountsView bulk edit scope', () => {
     await flushPromises()
     expect(signal.aborted).toBe(true)
     expect(wrapper.findAll('div[data-account-id]').map(item => item.attributes('data-account-id'))).toEqual(['7', '11', '21', '22'])
-    wrapper.findComponent(ProbeDataTableStub).vm.$emit('sort', 'name', 'asc')
+    wrapper.findComponent(DataTableStub).vm.$emit('sort', 'name', 'asc')
     await flushPromises()
     finishPage(probePage([11, 13], 40))
     await flushPromises()
@@ -1001,7 +712,7 @@ describe('admin AccountsView bulk edit scope', () => {
     probeUpstreamBilling.mockResolvedValue({ account_id: 7, snapshot: probeSnapshot })
     mockRatePage([11, 13])
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     try {
       await flushPromises()
       const row = wrapper.get('[data-account-id="11"]').element
@@ -1023,7 +734,7 @@ describe('admin AccountsView bulk edit scope', () => {
     listAccounts.mockResolvedValue(probePage([7, 11]))
     probeUpstreamBillingBatch.mockResolvedValue([{ account_id: 7, snapshot: probeSnapshot }])
     mockRatePage([7, 11])
-    const wrapper = mountProbeView()
+    const wrapper = mountView()
     await flushPromises()
     const row = wrapper.get('[data-account-id="11"]').element
     const statsCalls = getBatchTodayStats.mock.calls.length

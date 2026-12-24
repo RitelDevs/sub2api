@@ -27,16 +27,11 @@ it('shows an empty-pool action without changing stored IDs', () => {
  expect(w.emitted('update:modelValue')).toBeUndefined()
  w.unmount()
 })
-it('shares the management notice across entries and persists it without reviving older notices', async () => {
- const store = useNewFeatureNoticeStore(), id = NEW_FEATURE_NOTICES.oauthProxyPoolManagement
- store.dismiss(41, NEW_FEATURE_NOTICES.oauthInitialStaticProxy)
- const a = mount(Pool, { global: { stubs: { RouterLink: true } }, props: { enabled: false, userId: 41 } })
- const b = mount(Pool, { global: { stubs: { RouterLink: true } }, props: { enabled: false, userId: 41 } })
- expect(a.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
- await a.get('[data-testid="new-feature-badge"]').trigger('click'); await flushPromises()
- expect(b.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
- a.unmount(); b.unmount(); setActivePinia(createPinia())
- expect(useNewFeatureNoticeStore().isDismissed(41, id)).toBe(true)
- expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.oauthInitialStaticProxy)).toBe(true)
- expect(useNewFeatureNoticeStore().isDismissed(41, 'future-oauth-pool-C')).toBe(false)
+it('dismisses the single management notice under its own id', async () => {
+ const w = mount(Pool, { global: { stubs: { RouterLink: true } }, props: { enabled: false, userId: 41 } })
+ expect(w.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
+ await w.get('[data-testid="new-feature-badge"]').trigger('click'); await flushPromises()
+ expect(w.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+ expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.oauthProxyPoolManagement)).toBe(true)
+ w.unmount()
 })

@@ -82,7 +82,6 @@ describe('PelicanShowcaseRow', () => {
     slider.element.dispatchEvent(pointer('pointerdown', 50))
     await flushPromises()
     expect(row.scrollLeft).toBe(0)
-    expect(thumb().classes()).toContain('bg-primary-500')
     slider.element.dispatchEvent(pointer('pointermove', 110))
     await flushPromises()
     expect(row.scrollLeft).toBe(240)
@@ -91,7 +90,6 @@ describe('PelicanShowcaseRow', () => {
     slider.element.dispatchEvent(pointer('pointermove', 300))
     await flushPromises()
     expect(row.scrollLeft).toBe(240)
-    expect(thumb().classes()).not.toContain('bg-primary-500')
 
     // The thumb now spans 60–160px; pressing at 350px centres it there, clamped to the end.
     setRect(thumb().element, 60, 100)

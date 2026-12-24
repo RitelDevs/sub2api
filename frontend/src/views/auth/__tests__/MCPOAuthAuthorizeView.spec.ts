@@ -85,23 +85,15 @@ describe('MCP OAuth consent', () => {
     expect(wrapper.text()).toContain('mcp.untrustedApplicationHint')
     expect(authorize).not.toHaveBeenCalled()
     expect(assign).not.toHaveBeenCalled()
-    const scopeLabels = [...(await openDropdown(wrapper, 'mcp-consent-scope')).querySelectorAll('.select-option-label')].map((el) => el.textContent?.trim())
-    expect(scopeLabels).toEqual(['mcp.userScope'])
+    const labels = async (id: string) => [...(await openDropdown(wrapper, id)).querySelectorAll('.select-option-label')].map((el) => el.textContent?.trim())
+    expect(await labels('mcp-consent-permissions')).toEqual(['mcp.readOnly', 'mcp.readWrite'])
+    expect(await labels('mcp-consent-scope')).toEqual(['mcp.userScope'])
     await wrapper.get('#mcp-consent-scope').trigger('click')
     await nextTick()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(authorize).toHaveBeenCalledWith({ authorization: request, approved: true, scope: 'user', read_only: true })
     expect(assign).toHaveBeenCalledWith(redirectURL)
-  })
-
-  it('renders the scope and permission pickers as themed custom dropdown panels', async () => {
-    const wrapper = render()
-    await flushPromises()
-    const permissionsLabels = [...(await openDropdown(wrapper, 'mcp-consent-permissions')).querySelectorAll('.select-option-label')].map((el) => el.textContent?.trim())
-    expect(permissionsLabels).toEqual(['mcp.readOnly', 'mcp.readWrite'])
-    const scopeLabels = [...(await openDropdown(wrapper, 'mcp-consent-scope')).querySelectorAll('.select-option-label')].map((el) => el.textContent?.trim())
-    expect(scopeLabels).toEqual(['mcp.userScope'])
   })
 
   it('allows an omitted OAuth scope without adding or changing request parameters', async () => {

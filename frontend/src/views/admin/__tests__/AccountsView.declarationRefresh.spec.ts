@@ -97,6 +97,11 @@ const backend: AxiosAdapter = async config => {
   return reply(config, data)
 }
 
+function showStatsWithAutoRefreshOff() {
+  localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
+  localStorage.setItem('table-columns:accounts:v1', JSON.stringify({ version: 2, primary: { upstream_billing_rate: true, usage: false, today_stats: true, proxy: false, notes: false, scheduler_score: false, rate_multiplier: false } }))
+}
+
 async function mountView(admin = false, realEdit = false) {
   const pinia = createPinia()
   if (admin) useAuthStore(pinia).user = { id: 1, role: 'admin' } as User
@@ -755,8 +760,7 @@ describe('AccountsView automatic declaration refresh', () => {
     expect(requests).toHaveLength(before)
   })
   it('issue1100: refreshes both columns independently while whole-list auto-refresh is off', async () => {
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({version:2,primary:{upstream_billing_rate:true,usage:false,today_stats:true,proxy:false,notes:false,scheduler_score:false,rate_multiplier:false}}))
+    showStatsWithAutoRefreshOff()
     rows = rows.map(row => ({ ...row, extra: { upstream_billing_probe: snapshot(0.5) } }))
     overrides.set('/admin/accounts/today-stats/batch', async config => reply(config, { stats: {
       41: { requests: 10, tokens: 1000, cost: 1, user_cost: 2 },
@@ -777,8 +781,7 @@ describe('AccountsView automatic declaration refresh', () => {
   })
 
   it('issue1100: missing stats show an error instead of zero usage', async () => {
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({version:2,primary:{upstream_billing_rate:true,usage:false,today_stats:true,proxy:false,notes:false,scheduler_score:false,rate_multiplier:false}}))
+    showStatsWithAutoRefreshOff()
     const view = await mountView()
     expect(requests.some(r => r.url === '/admin/accounts/today-stats/batch')).toBe(true)
     expect(view.text()).not.toContain(i18n.global.t('admin.accounts.stats.todayRequests') + ':0')
@@ -786,8 +789,7 @@ describe('AccountsView automatic declaration refresh', () => {
   })
 
   it('issue1100: batch HTTP failure is visible and retryable', async () => {
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({version:2,primary:{upstream_billing_rate:true,usage:false,today_stats:true,proxy:false,notes:false,scheduler_score:false,rate_multiplier:false}}))
+    showStatsWithAutoRefreshOff()
     overrides.set('/admin/accounts/today-stats/batch', async () => { throw new Error('fixture HTTP 500') })
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const view = await mountView()
@@ -801,8 +803,7 @@ describe('AccountsView automatic declaration refresh', () => {
   })
 
   it('issue1100: pending today-stats keeps three gray bars despite an existing account', async () => {
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({version:2,primary:{upstream_billing_rate:true,usage:false,today_stats:true,proxy:false,notes:false,scheduler_score:false,rate_multiplier:false}}))
+    showStatsWithAutoRefreshOff()
     const pending = holdNext('/admin/accounts/today-stats/batch', { stats: {
       41: { requests: 10, tokens: 1000, cost: 1 }, 42: { requests: 10, tokens: 1000, cost: 1 }
     } })
@@ -851,8 +852,7 @@ describe('AccountsView automatic declaration refresh', () => {
   })
 
   it.each(['stats-first', 'list-first'])('issue1100 R1: a declaration membership change refreshes stats with %s completion', async order => {
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({version:2,primary:{upstream_billing_rate:true,usage:false,today_stats:true,proxy:false,notes:false,scheduler_score:false,rate_multiplier:false}}))
+    showStatsWithAutoRefreshOff()
     const statsReply: AxiosAdapter = async config => reply(config, { stats: Object.fromEntries(
       (JSON.parse(config.data).account_ids as number[]).map(id => [id, { requests: id, tokens: 1000, cost: 1 }])
     ) })
@@ -876,8 +876,7 @@ describe('AccountsView automatic declaration refresh', () => {
   })
 
   it('issue1100 R1: declaration-only reordering keeps same-account stats in flight', async () => {
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: false, interval_seconds: 5 }))
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({version:2,primary:{upstream_billing_rate:true,usage:false,today_stats:true,proxy:false,notes:false,scheduler_score:false,rate_multiplier:false}}))
+    showStatsWithAutoRefreshOff()
     const view = await mountView()
     const old = holdNext('/admin/accounts/today-stats/batch', { stats: { 41: { requests: 41, tokens: 1, cost: 1 }, 42: { requests: 42, tokens: 1, cost: 1 } } })
     rows.reverse()

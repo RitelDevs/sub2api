@@ -86,12 +86,8 @@ describe('OpenCodeGoUsageCell', () => {
     refreshOpenCodeGoUsage.mockReset()
   })
 
-  it('renders rolling, weekly and monthly windows in a shrinkable mobile-safe cell', () => {
+  it('renders rolling, weekly and monthly windows with the query action', () => {
     const wrapper = mount(OpenCodeGoUsageCell, { props: { account: account() } })
-    const cell = wrapper.get('[data-testid="opencode-go-usage-cell"]')
-    expect(cell.classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full']))
-    expect(cell.classes()).not.toContain('min-w-[12rem]')
-
     const bars = wrapper.findAllComponents(UsageProgressBar)
     expect(bars).toHaveLength(3)
     expect(bars[0].props()).toMatchObject({
@@ -129,22 +125,16 @@ describe('OpenCodeGoUsageCell', () => {
     expect(wrapper.emitted<OpenCodeGoUsageState[]>('updated')?.[0]?.[0]).toEqual(next)
   })
 
-  it('shows a status badge when the snapshot status is not ok', () => {
+  it.each([
+    ['unauthorized', 'badge-warning'],
+    ['failed', 'badge-danger']
+  ] as const)('flags a %s snapshot with a %s status badge', (status, severity) => {
     const wrapper = mount(OpenCodeGoUsageCell, {
-      props: { account: account(usageState({ snapshot: { status: 'unauthorized', last_attempt_at: '2026-07-22T12:00:00Z', next_refresh_at: '2026-07-22T13:00:00Z' } })) }
+      props: { account: account(usageState({ snapshot: { status, last_attempt_at: '2026-07-22T12:00:00Z', next_refresh_at: '2026-07-22T13:00:00Z' } })) }
     })
     const badge = wrapper.get('[data-testid="opencode-go-status-badge"]')
-    expect(badge.text()).toBe('unauthorized')
-    expect(badge.classes()).toEqual(expect.arrayContaining(['badge-warning']))
-  })
-
-  it('shows a red badge for failed snapshots', () => {
-    const wrapper = mount(OpenCodeGoUsageCell, {
-      props: { account: account(usageState({ snapshot: { status: 'failed', last_attempt_at: '2026-07-22T12:00:00Z', next_refresh_at: '2026-07-22T13:00:00Z', last_error: 'http_error' } })) }
-    })
-    const badge = wrapper.get('[data-testid="opencode-go-status-badge"]')
-    expect(badge.text()).toBe('failed')
-    expect(badge.classes()).toEqual(expect.arrayContaining(['badge-danger']))
+    expect(badge.text()).toBe(status)
+    expect(badge.classes()).toContain(severity)
   })
 
   it('renders a dash when the account is not eligible or has no state', () => {

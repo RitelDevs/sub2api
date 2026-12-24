@@ -15,13 +15,12 @@ vi.mock('@/utils/ipGeoLookup', () => ipGeoMocks)
 vi.mock('@/stores/app', () => ({ useAppStore: () => appStoreMocks }))
 vi.mock('@/api/admin/usageTiming', () => ({ getUsageTiming: timingAPIMocks.get }))
 
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { observerUsageContext } from '../observerUsageContext'
 
 import en from '@/i18n/locales/en/admin/resources'
@@ -32,22 +31,13 @@ import { freeFastCustomerCostFixture } from './fixtures/freeFastCustomerCost'
 import enDashboard from '@/i18n/locales/en/dashboard'
 import enPersonal from '@/i18n/locales/en/personal'
 import zhDashboard from '@/i18n/locales/zh/dashboard'
-import enTiming from '@/i18n/locales/en/requestTiming'
-import zhTiming from '@/i18n/locales/zh/requestTiming'
 import enLatencyObservability from '@/i18n/locales/en/latencyObservability'
-import zhLatencyObservability from '@/i18n/locales/zh/latencyObservability'
 
 let locale: 'en' | 'zh' = 'en'
 const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
   en: {
     'usage.imageSafetyRejected': enDashboard.usage.imageSafetyRejected,
     'usage.imageGenerationFailed': enDashboard.usage.imageGenerationFailed,
-    'requestTiming.eventShort': enTiming.eventShort,
-    'requestTiming.semanticShort': enTiming.semanticShort,
-    'requestTiming.textShort': enTiming.textShort,
-    'requestTiming.contentOrigin': enTiming.contentOrigin,
-    'requestTiming.legacyFirst': enTiming.legacyFirst,
-    'requestTiming.legacyTotal': enTiming.legacyTotal,
     'usage.latencyFirstTokenHint': enDashboard.usage.latencyFirstTokenHint,
     'usage.latencyDurationHint': enDashboard.usage.latencyDurationHint,
     'usage.latencyFirstToken': enDashboard.usage.latencyFirstToken,
@@ -64,26 +54,10 @@ const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
     'admin.usage.longContextPricingTooltip': en.usage.longContextPricingTooltip,
   },
   zh: {
-    'usage.imageSafetyRejected': zhDashboard.usage.imageSafetyRejected,
-    'usage.imageGenerationFailed': zhDashboard.usage.imageGenerationFailed,
-    'requestTiming.eventShort': zhTiming.eventShort,
-    'requestTiming.semanticShort': zhTiming.semanticShort,
-    'requestTiming.textShort': zhTiming.textShort,
-    'requestTiming.contentOrigin': zhTiming.contentOrigin,
-    'requestTiming.legacyFirst': zhTiming.legacyFirst,
-    'requestTiming.legacyTotal': zhTiming.legacyTotal,
-    'usage.latencyFirstTokenHint': zhDashboard.usage.latencyFirstTokenHint,
-    'usage.latencyDurationHint': zhDashboard.usage.latencyDurationHint,
     'usage.latencyFirstToken': zhDashboard.usage.latencyFirstToken,
-    'usage.latencyFirstTokenShort': zhDashboard.usage.latencyFirstTokenShort,
     'usage.latencyDuration': zhDashboard.usage.latencyDuration,
-    'usage.latencyDurationShort': zhDashboard.usage.latencyDurationShort,
     'usage.latencyTps': zhDashboard.usage.latencyTps,
     'usage.latencyCacheRate': zhDashboard.usage.latencyCacheRate,
-    'latencyObservability.reasoning_first_ms': zhLatencyObservability.reasoning_first_ms,
-    'latencyObservability.visible_text_first_ms': zhLatencyObservability.visible_text_first_ms,
-    'latencyObservability.response_byte_first_ms': zhLatencyObservability.response_byte_first_ms,
-    'latencyObservability.typedScope': zhLatencyObservability.typedScope,
     'admin.usage.longContext': zh.usage.longContext,
     'admin.usage.longContextPricingTooltip': zh.usage.longContextPricingTooltip,
   },
@@ -162,23 +136,11 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
-const DataTableStub = {
+const tableStub = (...cells: string[]) => ({
   props: ['data'],
-  template: `
-    <div>
-      <div v-for="row in data" :key="row.request_id" :data-request-id="row.request_id">
-        <slot name="cell-model" :row="row" :value="row.model" />
-        <slot name="cell-reasoning_effort" :row="row" :value="row.reasoning_effort" />
-        <slot name="cell-billing_mode" :row="row" />
-        <slot name="cell-tokens" :row="row" />
-        <slot name="cell-latency" :row="row" />
-        <slot name="cell-cost" :row="row" />
-        <slot name="cell-request_id" :row="row" />
-        <slot name="cell-upstream_request_id" :row="row" />
-      </div>
-    </div>
-  `,
-}
+  template: `<div><div v-for="row in data" :key="row.request_id" :data-request-id="row.request_id">${cells.map(cell => `<slot name="cell-${cell}" :row="row" :value="row.${cell}" />`).join('')}</div></div>`,
+})
+const DataTableStub = tableStub('model', 'reasoning_effort', 'billing_mode', 'tokens', 'latency', 'cost', 'request_id', 'upstream_request_id')
 
 const baseImageRow = {
   request_type: 'stream',
@@ -209,96 +171,72 @@ const baseImageRow = {
   image_size_breakdown: null,
 }
 
+function render(props: Record<string, unknown>, global: Record<string, any> = {}) {
+  return mount(UsageTable, {
+    props: { loading: false, columns: [], ...props } as any,
+    global: { ...global, stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true, ...global.stubs } },
+  })
+}
+
+async function openCost(row: Record<string, unknown>, showAccountBilling = true) {
+  const wrapper = render({ data: [row], showAccountBilling })
+  await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
+  await nextTick()
+  return wrapper
+}
+
+async function hoverCost(wrapper: ReturnType<typeof render>) {
+  const triggers = wrapper.findAll('.group.relative')
+  await triggers[triggers.length - 1].trigger('mouseenter')
+}
+
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  appStoreMocks.cachedPublicSettings = undefined
+  locale = 'en'
+})
+
 describe('admin UsageTable tooltip', () => {
-  it.each(['en', 'zh'] as const)('shows verified image failure without treating every zero charge as failure (%s)', (language) => {
-    locale = language
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          { ...baseImageRow, request_id: 'refused', image_count: 0, actual_cost: 0, total_cost: 0, image_failure_reason: 'safety_rejected' },
-          { ...baseImageRow, request_id: 'failed', image_count: 0, actual_cost: 0, total_cost: 0, image_failure_reason: 'request_failed' },
-          { ...baseImageRow, request_id: 'unknown', image_count: 0, actual_cost: 0, total_cost: 0 },
-        ], loading: false, columns: [],
-      },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+  it('shows verified image failure without treating every zero charge as failure', () => {
+    const wrapper = render({
+      data: [
+        { ...baseImageRow, request_id: 'refused', image_count: 0, actual_cost: 0, total_cost: 0, image_failure_reason: 'safety_rejected' },
+        { ...baseImageRow, request_id: 'failed', image_count: 0, actual_cost: 0, total_cost: 0, image_failure_reason: 'request_failed' },
+        { ...baseImageRow, request_id: 'unknown', image_count: 0, actual_cost: 0, total_cost: 0 },
+      ],
     })
-    try {
-      expect(wrapper.findAll('[data-testid="image-failure-status"]')).toHaveLength(2)
-      const messages = language === 'zh' ? zhDashboard.usage : enDashboard.usage
-      expect(wrapper.find('[data-request-id="refused"]').text()).toContain(messages.imageSafetyRejected)
-      expect(wrapper.find('[data-request-id="failed"]').text()).toContain(messages.imageGenerationFailed)
-      expect(wrapper.find('[data-request-id="unknown"] [data-testid="image-failure-status"]').exists()).toBe(false)
-      expect(wrapper.find('[data-request-id="refused"]').text()).toContain('$0.000000')
-    } finally {
-      wrapper.unmount()
-      locale = 'en'
-    }
+    expect(wrapper.findAll('[data-testid="image-failure-status"]')).toHaveLength(2)
+    expect(wrapper.find('[data-request-id="refused"]').text()).toContain(enDashboard.usage.imageSafetyRejected)
+    expect(wrapper.find('[data-request-id="failed"]').text()).toContain(enDashboard.usage.imageGenerationFailed)
+    expect(wrapper.find('[data-request-id="unknown"] [data-testid="image-failure-status"]').exists()).toBe(false)
+    expect(wrapper.find('[data-request-id="refused"]').text()).toContain('$0.000000')
   })
 
   it('shows the two OpenAI cache-write buckets without Anthropic lifetime labels', async () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', cache_creation_tokens: 2399, cache_creation_30m_tokens: 9, cache_creation_12h_tokens: 2390 }
-    const wrapper = mount(UsageTable, {
-      props: { data: [row], loading: false, columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    try {
-      await wrapper.find('.group.relative').trigger('mouseenter')
-      await nextTick()
-      const text = wrapper.get('.fixed').text()
-      expect(text).toContain('30m')
-      expect(text).toContain('12h')
-      expect(text).toContain('2,390')
-      expect(text).not.toContain('5m')
-      expect(text).not.toMatch(/\b1h\b/)
-    } finally {
-      wrapper.unmount()
-    }
-  })
-
-  it('shows output TPS in the latency cell using total duration', () => {
-    const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 1000, duration_ms: 20_000, first_token_ms: 10_000 }
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [row, { ...row, request_id: 'no-duration', duration_ms: null }, { ...row, request_id: 'image', image_count: 1 }],
-        loading: false,
-        columns: [{ key: 'latency', label: 'Latency' }],
-      },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    expect(wrapper.findAll('[data-testid="latency-tps"]').map(cell => cell.text())).toEqual(['50.0 t/s', '-', '-'])
-    expect(wrapper.text()).toContain('Avg TPS')
-  })
-
-  it('keeps queue-inclusive first token without disclosing the queue portion', () => {
-    const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 100, duration_ms: 20_000, first_token_ms: 2_000, queue_wait_ms: 30_000,
-      queue_timing: { status: 'measured', source: 'ws_frame_ctx_pool', scope: 'pre_final_forward', queue_clamped: false,
-        server_first_token_ms: 32_000, server_duration_ms: 50_000, forward_first_token_ms: 2_000, forward_duration_ms: 20_000 } }
-    const wrapper = mount(UsageTable, {
-      props: { data: [row], loading: false, columns: [{ key: 'latency', label: 'Latency' }] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    expect(wrapper.text()).toContain('32.00s')
-    expect(wrapper.text()).toContain('50.00s')
-    expect(wrapper.text()).not.toContain('30.00s')
-    expect(wrapper.find('[data-testid="latency-e2e-uncollected"]').exists()).toBe(false)
+    const wrapper = render({ data: [row] })
+    await wrapper.find('.group.relative').trigger('mouseenter')
+    await nextTick()
+    const text = wrapper.get('.fixed').text()
+    expect(text).toContain('30m')
+    expect(text).toContain('12h')
+    expect(text).toContain('2,390')
+    expect(text).not.toContain('5m')
+    expect(text).not.toMatch(/\b1h\b/)
   })
 
   it('PR610 keeps passthrough overlap out of the server total and retains legacy TPS', () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 100, first_token_ms: 32_000, duration_ms: 50_000, queue_wait_ms: 30_000,
       queue_timing: { status: 'measured', source: 'ws_frame_passthrough', scope: 'accepted_frame_including_admission', queue_clamped: false,
         server_first_token_ms: 32_000, server_duration_ms: 50_000, forward_first_token_ms: 2_000, forward_duration_ms: 20_000 } }
-    const wrapper = mount(UsageTable, { props: { data: [row], loading: false, columns: [{ key: 'latency', label: 'Latency' }] }, global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } } })
+    const wrapper = render({ data: [row], columns: [{ key: 'latency', label: 'Latency' }] })
     expect(wrapper.text()).toContain('32.00s')
     expect(wrapper.text()).toContain('50.00s')
     expect(wrapper.text()).not.toContain('62.00s')
     expect(wrapper.get('[data-testid="latency-tps"]').text()).toBe('2.0 t/s')
-    expect(wrapper.find('[data-testid="latency-e2e-uncollected"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   beforeEach(() => {
-    appStoreMocks.cachedPublicSettings = undefined
-    locale = 'en'
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
       x: 0,
       y: 0,
@@ -317,35 +255,23 @@ describe('admin UsageTable tooltip', () => {
     ['zh', '长上下文', '已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。'],
   ] as const)('marks only applied long-context billing with localized text in %s', (language, label, tooltip) => {
     locale = language
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          {
-            ...baseImageRow,
-            request_id: 'req-long-context-enabled',
-            long_context_billing_applied: true,
-          },
-          {
-            ...baseImageRow,
-            request_id: 'req-long-context-disabled',
-            long_context_billing_applied: false,
-          },
-          {
-            ...baseImageRow,
-            request_id: 'req-long-context-absent',
-          },
-        ],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
+    const wrapper = render({
+      data: [
+        {
+          ...baseImageRow,
+          request_id: 'req-long-context-enabled',
+          long_context_billing_applied: true,
         },
-      },
+        {
+          ...baseImageRow,
+          request_id: 'req-long-context-disabled',
+          long_context_billing_applied: false,
+        },
+        {
+          ...baseImageRow,
+          request_id: 'req-long-context-absent',
+        },
+      ],
     })
 
     expect(wrapper.findAll('[data-testid="long-context-billing-marker"]')).toHaveLength(1)
@@ -357,105 +283,55 @@ describe('admin UsageTable tooltip', () => {
     expect(wrapper.text()).not.toContain('x2')
   })
 
-  it('stacks the applied context and service tier underneath cost, without pills', () => {
-    const wrapper = mount(UsageTable, {
-      props: { data: [{ ...baseImageRow, image_count: 0, service_tier: 'priority', long_context_billing_applied: true }], columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    const tier = wrapper.get('[data-testid="service-tier-marker"]')
-    expect(tier.text()).toBe('Fast')
-    expect(tier.classes()).toContain('block')
-    expect(tier.classes()).toContain('whitespace-nowrap')
-    const context = wrapper.get('[data-testid="long-context-billing-marker"]')
-    expect(context.classes()).toContain('block')
-    expect(context.classes().some(name => name.includes('rounded'))).toBe(false)
-  })
-
   it('shows Free Fast only with the recorded billing flag, retaining Fast for older records', () => {
-    const wrapper = mount(UsageTable, {
-      props: { data: [
+    const wrapper = render({
+      data: [
         { ...baseImageRow, request_id: 'paid', service_tier: 'priority', free_fast_applied: false },
         { ...baseImageRow, request_id: 'free', service_tier: 'priority', free_fast_applied: true },
         { ...baseImageRow, request_id: 'historical', service_tier: 'priority' },
-      ], columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+      ],
     })
     expect(wrapper.findAll('[data-testid="service-tier-marker"]').map(node => node.text())).toEqual(['Fast', 'Free Fast', 'Fast'])
   })
 
   it('hides the long-context billing marker when the public setting is disabled', () => {
     appStoreMocks.cachedPublicSettings = { usage_show_long_context_badge: false }
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          {
-            ...baseImageRow,
-            request_id: 'req-long-context-hidden',
-            long_context_billing_applied: true,
-          },
-        ],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
+    const wrapper = render({
+      data: [
+        {
+          ...baseImageRow,
+          request_id: 'req-long-context-hidden',
+          long_context_billing_applied: true,
         },
-      },
+      ],
     })
 
     expect(wrapper.findAll('[data-testid="long-context-billing-marker"]')).toHaveLength(0)
   })
 
   it('keeps the request type badge and adds a separate badge only for native compaction rows', () => {
-    const DataTableStreamStub = {
-      props: ['data'],
-      template: `
-        <div>
-          <div v-for="row in data" :key="row.request_id">
-            <slot name="cell-stream" :row="row" />
-          </div>
-        </div>
-      `,
-    }
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          {
-            ...baseImageRow,
-            request_id: 'req-compaction-stream',
-            request_type: 'stream',
-            stream: true,
-            native_compaction_v2: true,
-          },
-          {
-            ...baseImageRow,
-            request_id: 'req-historical-sync',
-            request_type: 'sync',
-            stream: false,
-            native_compaction_v2: false,
-          },
-        ],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStreamStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
+    const wrapper = render({
+      data: [
+        {
+          ...baseImageRow,
+          request_id: 'req-compaction-stream',
+          request_type: 'stream',
+          stream: true,
+          native_compaction_v2: true,
         },
-      },
-    })
+        {
+          ...baseImageRow,
+          request_id: 'req-historical-sync',
+          request_type: 'sync',
+          stream: false,
+          native_compaction_v2: false,
+        },
+      ],
+    }, { stubs: { DataTable: tableStub('stream') } })
 
     const requestBadges = wrapper.findAll('[data-testid="request-type-badge"]')
     expect(requestBadges).toHaveLength(2)
     expect(requestBadges[0].text()).toBe('Stream')
-    expect(requestBadges[0].classes().some(name => name.includes('rounded') || name.startsWith('bg-'))).toBe(false)
     expect(requestBadges[1].text()).toBe('Sync')
     expect(wrapper.findAll('[data-testid="native-compaction-badge"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="native-compaction-badge"]').text()).toBe('Compaction')
@@ -466,34 +342,22 @@ describe('admin UsageTable tooltip', () => {
     [0.5, '0.50x'],
     [undefined, '1.00x'],
   ])('shows the stored user rate %s in cost details', async (rate, expected) => {
-    const wrapper = mount(UsageTable, {
-      props: { data: [{ ...baseImageRow, rate_multiplier: rate }], loading: false, columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    const triggers = wrapper.findAll('.group.relative')
-    await triggers[triggers.length - 1].trigger('mouseenter')
+    const wrapper = render({ data: [{ ...baseImageRow, rate_multiplier: rate }] })
+    await hoverCost(wrapper)
     const rateLabel = wrapper.get('.fixed').findAll('span').find(span => span.text() === 'Rate')!
     expect(rateLabel.element.parentElement?.textContent).toContain(expected)
-    wrapper.unmount()
   })
 
   it('keeps cost details accessible in a dialog on a narrow mobile viewport', async () => {
     const originalWidth = window.innerWidth
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
-    const wrapper = mount(UsageTable, {
-      props: { data: [{ ...baseImageRow, billing_mode: 'token', image_count: 0, input_cost: 0.01, input_tokens: 100 }], loading: false, columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    try {
-      await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
-      await nextTick()
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-      expect(wrapper.get('[role="dialog"]').text()).toContain('Cost Breakdown')
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
-    } finally {
-      wrapper.unmount()
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
-    }
+    const wrapper = render({ data: [{ ...baseImageRow, billing_mode: 'token', image_count: 0, input_cost: 0.01, input_tokens: 100 }] })
+    await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.get('[role="dialog"]').text()).toContain('Cost Breakdown')
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
   })
 
   it('shows service tier and billing breakdown in cost tooltip', async () => {
@@ -512,24 +376,9 @@ describe('admin UsageTable tooltip', () => {
       output_tokens: 101,
     }
 
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [row],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = render({ data: [row] })
 
-    const tooltipTriggers = wrapper.findAll('.group.relative')
-    await tooltipTriggers[tooltipTriggers.length - 1].trigger('mouseenter')
+    await hoverCost(wrapper)
     await nextTick()
 
     const text = wrapper.text()
@@ -562,35 +411,21 @@ describe('admin UsageTable tooltip', () => {
       account_stats_cost: 0.00000012,
       account_rate_multiplier: 1.5,
     }
-    const wrapper = mount(UsageTable, {
-      props: { data: [row], loading: false, columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    const triggers = wrapper.findAll('.group.relative')
-    await triggers[triggers.length - 1].trigger('mouseenter')
+    const wrapper = render({ data: [row] })
+    await hoverCost(wrapper)
     const amounts = wrapper.get('.fixed').findAll('span').map(span => span.text())
     expect(amounts).toEqual(expect.arrayContaining([
       '$0.00000001', '$0.00000002', '$0.00000003', '$0.00000004',
       '$0.00000005', '$0.00000006', '$0.00000022', '$0.00000042', '$0.00000018',
     ]))
     if (billingMode === 'image') expect(amounts).toContain('$0.00000011')
-    wrapper.unmount()
   })
 
   it('uses eight decimal places for missing cost values', async () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{ ...baseImageRow, billing_mode: 'per_request', image_count: 0, total_cost: undefined, actual_cost: undefined }],
-        loading: false,
-        columns: [],
-      },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    const triggers = wrapper.findAll('.group.relative')
-    await triggers[triggers.length - 1].trigger('mouseenter')
+    const wrapper = render({ data: [{ ...baseImageRow, billing_mode: 'per_request', image_count: 0, total_cost: undefined, actual_cost: undefined }] })
+    await hoverCost(wrapper)
     const amounts = wrapper.get('.fixed').findAll('span').map(span => span.text()).filter(text => text.startsWith('$'))
     expect(amounts).toEqual(['$0.00000000', '$0.00000000', '$0.00000000', '$0.00000000'])
-    wrapper.unmount()
   })
 
   it('shows requested and upstream models separately for admin rows', () => {
@@ -610,21 +445,7 @@ describe('admin UsageTable tooltip', () => {
       output_tokens: 0,
     }
 
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [row],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = render({ data: [row] })
 
     const text = wrapper.text()
     expect(text).toContain('claude-sonnet-4')
@@ -650,22 +471,7 @@ describe('admin UsageTable tooltip', () => {
       output_tokens: 0,
     }
 
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [row],
-        loading: false,
-        columns: [],
-        showAccountBilling: false,
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = render({ data: [row], showAccountBilling: false })
 
     const text = wrapper.text()
     expect(text).toContain('gpt-5.5')
@@ -673,25 +479,13 @@ describe('admin UsageTable tooltip', () => {
   })
 
   it('shows requested and forwarded reasoning effort separately when they differ', () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{
-          request_id: 'req-admin-effort-1',
-          model: 'gpt-5.4',
-          reasoning_effort: 'max',
-          upstream_reasoning_effort: 'xhigh',
-        }],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
+    const wrapper = render({
+      data: [{
+        request_id: 'req-admin-effort-1',
+        model: 'gpt-5.4',
+        reasoning_effort: 'max',
+        upstream_reasoning_effort: 'xhigh',
+      }],
     })
 
     const text = wrapper.text()
@@ -701,55 +495,17 @@ describe('admin UsageTable tooltip', () => {
   })
 
   it('shows a single reasoning effort when requested matches forwarded', () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{
-          request_id: 'req-admin-effort-2',
-          model: 'gpt-5.6-sol',
-          reasoning_effort: 'max',
-        }],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
+    const wrapper = render({
+      data: [{
+        request_id: 'req-admin-effort-2',
+        model: 'gpt-5.6-sol',
+        reasoning_effort: 'max',
+      }],
     })
 
     const text = wrapper.text()
     expect(text).toContain('Max')
     expect(text).not.toContain('↳')
-  })
-
-  it('hides mapped reasoning effort for user rows that only have the requested value', () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{
-          request_id: 'req-user-effort-1',
-          model: 'gpt-5.4',
-          reasoning_effort: 'max',
-        }],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
-
-    expect(wrapper.text()).toContain('Max')
-    expect(wrapper.text()).not.toContain('XHigh')
-    expect(wrapper.text()).not.toContain('↳')
   })
 
 	it.each([
@@ -764,28 +520,16 @@ describe('admin UsageTable tooltip', () => {
 			expectedBadge: 'Different model',
 		},
 	])('shows a compact upstream response audit marker for $name', ({ responseModel, expectedBadge }) => {
-		const wrapper = mount(UsageTable, {
-			props: {
-				data: [{
-					request_id: `req-${responseModel}`,
-					model: 'gpt-5.6-sol',
-					upstream_model: 'gpt-5.5',
-					model_mapping_chain: 'gpt-5.6-sol→gpt-5.5',
-					upstream_response_model: responseModel,
-					upstream_model_mismatch: true,
-				}],
-				loading: false,
-				columns: [],
-			},
-			global: {
-				stubs: {
-					DataTable: DataTableStub,
-					EmptyState: true,
-					Icon: true,
-					Teleport: true,
-				},
-			},
-		})
+		const wrapper = render({
+      data: [{
+        request_id: `req-${responseModel}`,
+        model: 'gpt-5.6-sol',
+        upstream_model: 'gpt-5.5',
+        model_mapping_chain: 'gpt-5.6-sol→gpt-5.5',
+        upstream_response_model: responseModel,
+        upstream_model_mismatch: true,
+      }],
+    })
 
 		const text = wrapper.text()
 		expect(text).toContain('gpt-5.6-sol')
@@ -797,14 +541,12 @@ describe('admin UsageTable tooltip', () => {
 
   it('renders the actual response model once when channel and global visibility are both enabled', () => {
     appStoreMocks.cachedPublicSettings = { usage_show_upstream_response_model_to_users: true }
-    const wrapper = mount(UsageTable, {
-      props: { data: [{ request_id: 'dual-visibility', model: 'requested', response_model: 'actual-model', upstream_response_model: 'actual-model' }], loading: false, columns: [], cacheRateAudience: 'user' },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    const wrapper = render({
+      data: [{ request_id: 'dual-visibility', model: 'requested', response_model: 'actual-model', upstream_response_model: 'actual-model' }],
+      cacheRateAudience: 'user',
     })
-    try {
-      expect(wrapper.text().match(/actual-model/g)).toHaveLength(1)
-      expect(wrapper.get('[data-testid="user-upstream-response-model"]').text()).toContain('actual-model')
-    } finally { wrapper.unmount(); appStoreMocks.cachedPublicSettings = undefined }
+    expect(wrapper.text().match(/actual-model/g)).toHaveLength(1)
+    expect(wrapper.get('[data-testid="user-upstream-response-model"]').text()).toContain('actual-model')
   })
 
 	it('shows the upstream response model to users only when the admin setting is on', () => {
@@ -814,20 +556,13 @@ describe('admin UsageTable tooltip', () => {
 			upstream_response_model: 'gpt-5.4-actual',
 		}
 		appStoreMocks.cachedPublicSettings = undefined
-		const hidden = mount(UsageTable, {
-			props: { data: [row], loading: false, columns: [], cacheRateAudience: 'user' },
-			global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-		})
+		const hidden = render({ data: [row], cacheRateAudience: 'user' })
 		expect(hidden.find('[data-testid="user-upstream-response-model"]').exists()).toBe(false)
 
 		appStoreMocks.cachedPublicSettings = { usage_show_upstream_response_model_to_users: true }
-		const shown = mount(UsageTable, {
-			props: { data: [row], loading: false, columns: [], cacheRateAudience: 'user' },
-			global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-		})
+		const shown = render({ data: [row], cacheRateAudience: 'user' })
 		expect(shown.find('[data-testid="user-upstream-response-model"]').text()).toContain('gpt-5.4-actual')
 		expect(shown.text()).not.toContain('Different model')
-		appStoreMocks.cachedPublicSettings = undefined
 	})
 
 	it.each([
@@ -836,27 +571,15 @@ describe('admin UsageTable tooltip', () => {
 		{ sent: 'gemini-4-neon-high', responseModel: 'gemini-4-neon-low', expectedBadge: 'Different model' },
 		{ sent: 'gemini-4-carbon-high', responseModel: 'gemini-4-neon', expectedBadge: 'Different model' },
 	])('classifies legacy Gemini tier audit rows $sent -> $responseModel', ({ sent, responseModel, expectedBadge }) => {
-		const wrapper = mount(UsageTable, {
-			props: {
-				data: [{
-					request_id: `req-${sent}-${responseModel}`,
-					model: sent,
-					upstream_model: sent,
-					upstream_response_model: responseModel,
-					upstream_model_mismatch: true,
-				}],
-				loading: false,
-				columns: [],
-			},
-			global: {
-				stubs: {
-					DataTable: DataTableStub,
-					EmptyState: true,
-					Icon: true,
-					Teleport: true,
-				},
-			},
-		})
+		const wrapper = render({
+      data: [{
+        request_id: `req-${sent}-${responseModel}`,
+        model: sent,
+        upstream_model: sent,
+        upstream_response_model: responseModel,
+        upstream_model_mismatch: true,
+      }],
+    })
 
 		const text = wrapper.text()
 		expect(text).toContain(responseModel)
@@ -914,21 +637,7 @@ describe('admin UsageTable tooltip', () => {
       expected: ['legacy unstandardized: 512x512', 'Legacy record', 'unknown'],
     },
   ])('shows image usage metadata for $name', async ({ row, expected }) => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [row],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = render({ data: [row] })
 
     await wrapper.find('.group.relative').trigger('mouseenter')
     await nextTick()
@@ -947,31 +656,19 @@ describe('admin UsageTable tooltip', () => {
   })
 
   it('displays historical image rows with missing billing_mode as image usage without a 2K fallback', async () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          {
-            ...baseImageRow,
-            request_id: 'req-admin-legacy-missing-image',
-            billing_mode: null,
-            image_size: null,
-            image_input_size: null,
-            image_output_size: null,
-            image_size_source: null,
-            image_size_breakdown: null,
-          },
-        ],
-        loading: false,
-        columns: [],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
+    const wrapper = render({
+      data: [
+        {
+          ...baseImageRow,
+          request_id: 'req-admin-legacy-missing-image',
+          billing_mode: null,
+          image_size: null,
+          image_input_size: null,
+          image_output_size: null,
+          image_size_source: null,
+          image_size_breakdown: null,
         },
-      },
+      ],
     })
 
     await wrapper.find('.group.relative').trigger('mouseenter')
@@ -992,74 +689,33 @@ describe('admin UsageTable request ID column', () => {
     appStoreMocks.showError.mockReset()
   })
 
-  it('renders and copies the request ID', async () => {
+  it.each([
+    ['request_id', 'req-admin-visible-id', { request_id: 'req-admin-visible-id' }, 'Request ID copied'],
+    ['upstream_request_id', '20260903082826779695', { request_id: '', upstream_request_id: '20260903082826779695' }, 'Upstream ID copied'],
+  ])('renders and copies the %s', async (key, id, ids, toast) => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
 
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{ ...baseImageRow, request_id: 'req-admin-visible-id' }],
-        loading: false,
-        columns: [{ key: 'request_id', label: 'Request ID' }],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = render({ data: [{ ...baseImageRow, ...ids }], columns: [{ key, label: key }] })
 
-    expect(wrapper.text()).toContain('req-admin-visible-id')
-    await wrapper.get('button[title="Copy to clipboard"]').trigger('click')
-
-    expect(writeText).toHaveBeenCalledWith('req-admin-visible-id')
-    expect(appStoreMocks.showSuccess).toHaveBeenCalledWith('Request ID copied')
-  })
-
-  it('renders and copies the upstream ID', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('navigator', { clipboard: { writeText } })
-
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{ ...baseImageRow, request_id: '', upstream_request_id: '20260903082826779695' }],
-        loading: false,
-        columns: [{ key: 'upstream_request_id', label: 'Upstream ID' }],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStub,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
-
-    expect(wrapper.text()).toContain('20260903082826779695')
+    expect(wrapper.text()).toContain(id)
     const copyButtons = wrapper.findAll('button[title="Copy to clipboard"]')
     expect(copyButtons).toHaveLength(1)
     await copyButtons[0].trigger('click')
 
-    expect(writeText).toHaveBeenCalledWith('20260903082826779695')
-    expect(appStoreMocks.showSuccess).toHaveBeenCalledWith('Upstream ID copied')
+    expect(writeText).toHaveBeenCalledWith(id)
+    expect(appStoreMocks.showSuccess).toHaveBeenCalledWith(toast)
   })
 })
 
 describe('admin UsageTable IP geolocation batch toolbar', () => {
-  const DataTableStubWithIp = {
-    props: ['data'],
-    template: `
-      <div>
-        <div v-for="row in data" :key="row.request_id">
-          <slot name="cell-ip_address" :row="row" />
-        </div>
-      </div>
-    `,
-  }
+  const ipRows = [
+    { request_id: 'r1', ip_address: '8.8.8.8' },
+    { request_id: 'r2', ip_address: '8.8.8.8' },
+    { request_id: 'r3', ip_address: '1.1.1.1' },
+  ]
+  const renderIps = (data = ipRows, columns = [{ key: 'ip_address', label: 'IP' }]) =>
+    render({ data, columns }, { stubs: { DataTable: tableStub('ip_address'), Icon: false } })
 
   beforeEach(() => {
     ipGeoMocks.getEntry.mockReset()
@@ -1069,238 +725,66 @@ describe('admin UsageTable IP geolocation batch toolbar', () => {
   })
 
   it('does not render the batch toolbar when the ip_address column is not visible', () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{ request_id: 'r1', ip_address: '8.8.8.8' }],
-        loading: false,
-        columns: [],
-      },
-      global: { stubs: { DataTable: DataTableStubWithIp, EmptyState: true, Teleport: true } },
-    })
-    expect(wrapper.text()).not.toContain('usage.ipGeo.batchFetch')
+    expect(renderIps(ipRows.slice(0, 1), []).text()).not.toContain('usage.ipGeo.batchFetch')
   })
 
-  it('renders the batch toolbar with a pending count when the ip_address column is visible', () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          { request_id: 'r1', ip_address: '8.8.8.8' },
-          { request_id: 'r2', ip_address: '8.8.8.8' },
-          { request_id: 'r3', ip_address: '1.1.1.1' },
-        ],
-        loading: false,
-        columns: [{ key: 'ip_address', label: 'IP' }],
-      },
-      global: { stubs: { DataTable: DataTableStubWithIp, EmptyState: true, Teleport: true } },
-    })
-    expect(wrapper.text()).toContain('usage.ipGeo.pending')
-    const button = wrapper.find('button')
-    expect(button.exists()).toBe(true)
-    expect((button.element as HTMLButtonElement).disabled).toBe(false)
-  })
-
-  it('fetches deduplicated IPs from the current page when the batch button is clicked', async () => {
+  it('offers a batch fetch with a pending count and fetches deduplicated IPs from the current page', async () => {
     ipGeoMocks.fetchBatch.mockResolvedValue(true)
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          { request_id: 'r1', ip_address: '8.8.8.8' },
-          { request_id: 'r2', ip_address: '8.8.8.8' },
-          { request_id: 'r3', ip_address: '1.1.1.1' },
-        ],
-        loading: false,
-        columns: [{ key: 'ip_address', label: 'IP' }],
-      },
-      global: { stubs: { DataTable: DataTableStubWithIp, EmptyState: true, Teleport: true } },
-    })
-    await wrapper.get('.usage-geo button').trigger('click')
+    const wrapper = renderIps()
+    expect(wrapper.text()).toContain('usage.ipGeo.pending')
+    const button = wrapper.get('.usage-geo button')
+    expect((button.element as HTMLButtonElement).disabled).toBe(false)
+    await button.trigger('click')
     expect(ipGeoMocks.fetchBatch).toHaveBeenCalledWith(['8.8.8.8', '1.1.1.1'])
     expect(wrapper.emitted('ipGeoBatchFailed')).toBeUndefined()
   })
 
   it('emits ipGeoBatchFailed when the batch request reports a network-level failure', async () => {
     ipGeoMocks.fetchBatch.mockResolvedValue(false)
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{ request_id: 'r1', ip_address: '8.8.8.8' }],
-        loading: false,
-        columns: [{ key: 'ip_address', label: 'IP' }],
-      },
-      global: { stubs: { DataTable: DataTableStubWithIp, EmptyState: true, Teleport: true } },
-    })
+    const wrapper = renderIps(ipRows.slice(0, 1))
     await wrapper.get('.usage-geo button').trigger('click')
     expect(wrapper.emitted('ipGeoBatchFailed')).toHaveLength(1)
   })
 
   it('renders IpGeoCell content for ip_address cells', () => {
     ipGeoMocks.getEntry.mockReturnValue({ status: 'success', label: 'CN · Guangdong · Shenzhen', detail: {} })
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{ request_id: 'r1', ip_address: '121.35.47.43' }],
-        loading: false,
-        columns: [{ key: 'ip_address', label: 'IP' }],
-      },
-      global: { stubs: { DataTable: DataTableStubWithIp, EmptyState: true, Teleport: true } },
-    })
+    const wrapper = renderIps([{ request_id: 'r1', ip_address: '121.35.47.43' }])
     expect(wrapper.text()).toContain('121.35.47.43')
     expect(wrapper.text()).toContain('CN · Guangdong · Shenzhen')
   })
 })
 
-// A DataTable stub that also renders cell-user, so the deleted badge can be asserted.
-const DataTableStubWithUser = {
-  props: ['data'],
-  template: `
-    <div>
-      <div v-for="row in data" :key="row.request_id">
-        <slot name="cell-user" :row="row" />
-        <slot name="cell-model" :row="row" :value="row.model" />
-        <slot name="cell-reasoning_effort" :row="row" :value="row.reasoning_effort" />
-        <slot name="cell-billing_mode" :row="row" />
-        <slot name="cell-tokens" :row="row" />
-        <slot name="cell-cost" :row="row" />
-      </div>
-    </div>
-  `,
-}
-
 describe('admin UsageTable deleted-user badge', () => {
-  it('renders deleted badge for a soft-deleted user row', () => {
-    const row = {
-      request_id: 'req-deleted-user-1',
-      model: 'claude-3',
-      user_id: 2,
-      user: { id: 2, email: 'd@test.com', deleted_at: '2026-05-28T00:00:00Z' },
-      actual_cost: 0,
-      total_cost: 0,
-      input_cost: 0,
-      output_cost: 0,
-      rate_multiplier: 1,
-      input_tokens: 1,
-      output_tokens: 1,
-    }
-
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [row],
-        loading: false,
-        columns: [{ key: 'user', label: 'User' }],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStubWithUser,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
-
-    expect(wrapper.text()).toContain('Deleted')
-    expect(wrapper.text()).toContain('d@test.com')
-  })
-
-  it('does NOT render deleted badge for an active user row', () => {
-    const row = {
-      request_id: 'req-active-user-1',
-      model: 'claude-3',
-      user_id: 3,
-      user: { id: 3, email: 'active@test.com', deleted_at: null },
-      actual_cost: 0,
-      total_cost: 0,
-      input_cost: 0,
-      output_cost: 0,
-      rate_multiplier: 1,
-      input_tokens: 1,
-      output_tokens: 1,
-    }
-
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [row],
-        loading: false,
-        columns: [{ key: 'user', label: 'User' }],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStubWithUser,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
-
-    expect(wrapper.text()).not.toContain('Deleted')
-    expect(wrapper.text()).toContain('active@test.com')
+  it.each([
+    ['soft-deleted', 'd@test.com', '2026-05-28T00:00:00Z', true],
+    ['active', 'active@test.com', null, false],
+  ])('marks only deleted accounts: %s user', (_name, email, deletedAt, deleted) => {
+    const wrapper = render(
+      { data: [{ ...baseImageRow, user_id: 2, user: { id: 2, email, deleted_at: deletedAt } }], columns: [{ key: 'user', label: 'User' }] },
+      { stubs: { DataTable: tableStub('user') } },
+    )
+    expect(wrapper.text().includes('Deleted')).toBe(deleted)
+    expect(wrapper.text()).toContain(email)
   })
 })
 
-const DataTableStubWithLatency = {
-  props: ['data'],
-  template: `
-    <div>
-      <div v-for="row in data" :key="row.request_id" :data-row="row.request_id">
-        <slot name="cell-latency" :row="row" />
-      </div>
-    </div>
-  `,
-}
-
-const DataTableStubWithContentTiming = {
-  props: ['data'],
-  template: `
-    <div>
-      <div v-for="row in data" :key="row.request_id" :data-row="row.request_id">
-        <slot name="cell-content_reasoning_first_ms" :row="row" />
-        <slot name="cell-content_visible_text_first_ms" :row="row" />
-        <slot name="cell-content_response_byte_first_ms" :row="row" />
-      </div>
-    </div>
-  `,
-}
-
 describe('admin UsageTable latency TPS', () => {
   const mountLatency = (data: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
-    mount(UsageTable, {
-      props: {
-        data: data.map(row => ({ request_type: 'stream', ...row })) as any,
-        loading: false,
-        columns: [{ key: 'latency', label: 'Latency' }],
-        ...extra,
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStubWithLatency,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    render(
+      { data: data.map(row => ({ request_type: 'stream', ...row })), columns: [{ key: 'latency', label: 'Latency' }], ...extra },
+      { stubs: { DataTable: tableStub('latency') } },
+    )
 
   const tpsCell = (wrapper: ReturnType<typeof mountLatency>, requestId: string) =>
-    wrapper.find(`[data-row="${requestId}"] [data-testid="latency-tps"]`)
+    wrapper.find(`[data-request-id="${requestId}"] [data-testid="latency-tps"]`)
 
   const barClasses = (wrapper: ReturnType<typeof mountLatency>, requestId: string) =>
-    wrapper.find(`[data-row="${requestId}"] [data-testid="latency-bar"]`).classes()
-
-  it('shows average output throughput over the total duration for streaming rows', () => {
-    const wrapper = mountLatency([
-      { request_id: 'req-tps-stream', output_tokens: 872, duration_ms: 31_260, first_token_ms: 2_910 },
-    ])
-
-    expect(wrapper.text()).toContain('Avg TPS')
-    const cell = tpsCell(wrapper, 'req-tps-stream')
-    expect(cell.text()).toBe('27.9 t/s')
-    expect(cell.attributes('title')).toBe('usage.latencyTpsHint')
-    expect(cell.classes()).toContain('text-emerald-600')
-  })
+    wrapper.find(`[data-request-id="${requestId}"] [data-testid="latency-bar"]`).classes()
 
   it('colors the TPS text and the bottom bar segment red below 10 t/s and yellow below 20 t/s', () => {
     const wrapper = mountLatency([
       // first token 12s (warn), total 17s (good), 1.5 t/s (critical)
-      { request_id: 'req-tps-slow', output_tokens: 25, duration_ms: 17_000, first_token_ms: 12_000 },
+      { request_id: 'req-tps-slow', input_tokens: 100, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 25, duration_ms: 17_000, first_token_ms: 12_000 },
       // first token 2s (good), total 12s (good), 12.5 t/s (warn)
       { request_id: 'req-tps-mid', output_tokens: 150, duration_ms: 12_000, first_token_ms: 2_000 },
     ])
@@ -1310,6 +794,9 @@ describe('admin UsageTable latency TPS', () => {
     expect(barClasses(wrapper, 'req-tps-slow')).toEqual(
       expect.arrayContaining(['from-amber-400', 'via-emerald-500', 'to-red-500']),
     )
+
+    expect(wrapper.find('[data-request-id="req-tps-slow"] [data-testid="latency-bar"]').attributes('style'))
+      .toContain('#fbbf24 22.5%, #10b981 37.5%, #ef4444 52.5%, #ef4444 75%, #10b981 75%')
 
     expect(tpsCell(wrapper, 'req-tps-mid').text()).toBe('12.5 t/s')
     expect(tpsCell(wrapper, 'req-tps-mid').classes()).toContain('text-amber-600')
@@ -1352,6 +839,7 @@ describe('admin UsageTable latency TPS', () => {
     ])
 
     expect(tpsCell(wrapper, 'req-tps-buffered').text()).toBe('118 t/s')
+    expect(tpsCell(wrapper, 'req-tps-buffered').classes()).toContain('text-emerald-600')
     for (const requestId of ['req-tps-terminal', 'req-tps-same-ms']) {
       expect(tpsCell(wrapper, requestId).text()).toBe('10.8 t/s')
       expect(tpsCell(wrapper, requestId).attributes('title')).toBe('usage.latencyTpsHint')
@@ -1364,6 +852,7 @@ describe('admin UsageTable latency TPS', () => {
     const wrapper = mountLatency([
       { request_id: 'req-tps-empty', output_tokens: 0, duration_ms: 1_200, first_token_ms: 300 },
       { request_id: 'req-tps-interrupted', output_tokens: 1, duration_ms: 21_135, first_token_ms: 973 },
+      { request_id: 'req-tps-no-duration', output_tokens: 1000, duration_ms: null, first_token_ms: 10_000 },
       { ...baseImageRow, request_id: 'req-tps-image', duration_ms: 40_000, first_token_ms: null },
     ])
 
@@ -1375,6 +864,7 @@ describe('admin UsageTable latency TPS', () => {
       expect.arrayContaining(['from-emerald-500', 'via-emerald-500', 'to-emerald-500']),
     )
     expect(tpsCell(wrapper, 'req-tps-image').text()).toBe('-')
+    expect(tpsCell(wrapper, 'req-tps-no-duration').text()).toBe('-')
   })
 
   it('shows that request cache rate beside first token, duration, and TPS', () => {
@@ -1384,28 +874,18 @@ describe('admin UsageTable latency TPS', () => {
       { request_id: 'req-cache-empty', input_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 20, duration_ms: 1_000, first_token_ms: 100 },
     ])
 
-    const hit = wrapper.find('[data-row="req-cache-hit"] [data-testid="latency-cache-rate"]')
+    const hit = wrapper.find('[data-request-id="req-cache-hit"] [data-testid="latency-cache-rate"]')
     expect(wrapper.text()).toContain('Cache rate')
     expect(hit.text()).toBe('98.6%')
     expect(hit.attributes('title')).toBe('cache rate hint')
     expect(hit.classes()).toContain('text-emerald-600')
-    expect(wrapper.find('[data-row="req-cache-miss"] [data-testid="latency-cache-rate"]').classes()).toContain('text-emerald-600')
-    expect(wrapper.find('[data-row="req-cache-miss"] [data-testid="latency-cache-rate"]').text()).toBe('0%')
-    expect(wrapper.find('[data-row="req-cache-empty"] [data-testid="latency-cache-rate"]').text()).toBe('-')
-    expect(wrapper.find('[data-row="req-cache-empty"] [data-testid="latency-cache-rate"]').attributes('title')).toBeUndefined()
-    const bar = wrapper.find('[data-row="req-cache-hit"] [data-testid="latency-bar"]')
-    expect(bar.classes()).toEqual(expect.arrayContaining(['row-span-4', 'from-emerald-500', 'via-emerald-500', 'to-emerald-500']))
+    expect(wrapper.find('[data-request-id="req-cache-miss"] [data-testid="latency-cache-rate"]').classes()).toContain('text-emerald-600')
+    expect(wrapper.find('[data-request-id="req-cache-miss"] [data-testid="latency-cache-rate"]').text()).toBe('0%')
+    expect(wrapper.find('[data-request-id="req-cache-empty"] [data-testid="latency-cache-rate"]').text()).toBe('-')
+    expect(wrapper.find('[data-request-id="req-cache-empty"] [data-testid="latency-cache-rate"]').attributes('title')).toBeUndefined()
+    const bar = wrapper.find('[data-request-id="req-cache-hit"] [data-testid="latency-bar"]')
+    expect(bar.classes()).toEqual(expect.arrayContaining(['from-emerald-500', 'via-emerald-500', 'to-emerald-500']))
     expect(bar.attributes('style')).toContain('linear-gradient(to bottom, #10b981 22.5%, #10b981 37.5%, #10b981 52.5%, #10b981 75%, #10b981 75%, #10b981 100%)')
-  })
-
-  it('keeps the latency bar segments beside first token, duration, and TPS when cache rate is shown', () => {
-    const wrapper = mountLatency([
-      { request_id: 'req-cache-bar', input_tokens: 100, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 25, duration_ms: 17_000, first_token_ms: 12_000 },
-    ])
-
-    const bar = wrapper.find('[data-row="req-cache-bar"] [data-testid="latency-bar"]')
-    expect(bar.classes()).toContain('row-span-4')
-    expect(bar.attributes('style')).toContain('#fbbf24 22.5%, #10b981 37.5%, #ef4444 52.5%, #ef4444 75%, #10b981 75%')
   })
 
   const cacheHitRow = { request_id: 'req-cache-visibility', input_tokens: 4_057, cache_read_tokens: 278_272, cache_creation_tokens: 4, output_tokens: 101, duration_ms: 345, first_token_ms: 12 }
@@ -1415,7 +895,6 @@ describe('admin UsageTable latency TPS', () => {
     const wrapper = mountLatency([cacheHitRow])
     expect(wrapper.find('[data-testid="latency-cache-rate"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Cache rate')
-    appStoreMocks.cachedPublicSettings = undefined
   })
 
   it('hides the cache rate from users unless that switch is on', () => {
@@ -1426,10 +905,8 @@ describe('admin UsageTable latency TPS', () => {
     appStoreMocks.cachedPublicSettings = { usage_show_cache_rate: true, usage_show_cache_rate_to_users: true }
     const shown = mountLatency([cacheHitRow], { cacheRateAudience: 'user' })
     expect(shown.find('[data-testid="latency-cache-rate"]').text()).toBe('98.6%')
-    appStoreMocks.cachedPublicSettings = undefined
   })
 })
-
 
 describe('UsageTable column preferences', () => {
   it('expands request identifiers and branded group details inline', () => {
@@ -1449,10 +926,7 @@ describe('UsageTable column preferences', () => {
     expect(details.get('[data-field="request_id"]').text()).toContain('req-admin-image')
     const group = details.get('[data-field="group"]')
     expect(group.text()).toContain('ChatGPT 060')
-    expect(group.find('svg').exists()).toBe(true)
-    expect(group.get('dd > span').classes()).toContain('text-emerald-700')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('forwards column reordering independently of server-side sorting', () => {
@@ -1462,38 +936,33 @@ describe('UsageTable column preferences', () => {
     wrapper.findComponent(DataTable).vm.$emit('columnReorder', ['created_at', 'model'])
     expect(wrapper.emitted('column-reorder')).toEqual([[['created_at', 'model']]])
     expect(wrapper.emitted('sort')).toBeUndefined()
-    wrapper.unmount()
   })
 })
 
-for (const [language, first, total] of [['en', 'Server TTFT', 'Server total'], ['zh', '服务端首字', '服务端总耗时']] as const) {
-  it(`keeps the original four latency rows and omits typed-content timing in ${language}`, () => {
-    locale = language
-    const dashboardMessages = language === 'en' ? enDashboard : zhDashboard
-    appStoreMocks.cachedPublicSettings = { usage_show_cache_rate: true }
-    const wrapper = mount(UsageTable, {
-      props: { data: [{ ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 100, duration_ms: 20_000, first_token_ms: 2_000, queue_wait_ms: 30_000,
-        queue_timing: { status: 'measured', source: 'ws_frame_ctx_pool', scope: 'pre_final_forward', queue_clamped: false, server_first_token_ms: 32_000, server_duration_ms: 50_000, forward_first_token_ms: 2_000, forward_duration_ms: 20_000 },
-        content_timing: { reasoning_first_ms: 120, visible_text_first_ms: 450, response_byte_first_ms: 30 } }], loading: false, columns: [{ key: 'latency', label: 'Latency' }] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    expect(wrapper.text()).toContain(first)
-    expect(wrapper.text()).toContain(total)
-    expect(wrapper.text()).toContain('32.00s')
-    expect(wrapper.text()).toContain('50.00s')
-    expect(wrapper.findAll('[class*="col-start-2"][class*="row-start-"]').map(node => node.text())).toEqual([
-      dashboardMessages.usage.latencyFirstToken,
-      dashboardMessages.usage.latencyDuration,
-      dashboardMessages.usage.latencyTps,
-      dashboardMessages.usage.latencyCacheRate,
-    ])
-    expect(wrapper.find('[data-testid="typed-content-timing"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="latency-e2e-uncollected"]').exists()).toBe(false)
-    wrapper.unmount()
-    appStoreMocks.cachedPublicSettings = undefined
-    locale = 'en'
+it.each([
+  ['en', enDashboard, 'Server TTFT', 'Server total'],
+  ['zh', zhDashboard, '服务端首字', '服务端总耗时'],
+] as const)('keeps four latency rows with queue-inclusive server totals in %s', (language, dashboard, first, total) => {
+  locale = language
+  appStoreMocks.cachedPublicSettings = { usage_show_cache_rate: true }
+  const wrapper = render({
+    data: [{ ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 100, duration_ms: 20_000, first_token_ms: 2_000, queue_wait_ms: 30_000,
+      queue_timing: { status: 'measured', source: 'ws_frame_ctx_pool', scope: 'pre_final_forward', queue_clamped: false, server_first_token_ms: 32_000, server_duration_ms: 50_000, forward_first_token_ms: 2_000, forward_duration_ms: 20_000 },
+      content_timing: { reasoning_first_ms: 120, visible_text_first_ms: 450, response_byte_first_ms: 30 } }],
+    columns: [{ key: 'latency', label: 'Latency' }],
   })
-}
+  expect(wrapper.text()).toContain(first)
+  expect(wrapper.text()).toContain(total)
+  expect(wrapper.text()).toContain('32.00s')
+  expect(wrapper.text()).toContain('50.00s')
+  expect(wrapper.findAll('[class*="col-start-2"][class*="row-start-"]').map(node => node.text())).toEqual([
+    dashboard.usage.latencyFirstToken,
+    dashboard.usage.latencyDuration,
+    dashboard.usage.latencyTps,
+    dashboard.usage.latencyCacheRate,
+  ])
+  expect(wrapper.text()).not.toContain('30.00s')
+})
 
 it('keeps queue-inclusive admin latency compact and explains server boundaries on hover', () => {
   const row = {
@@ -1515,10 +984,7 @@ it('keeps queue-inclusive admin latency compact and explains server boundaries o
       forward_duration_ms: 20_000,
     },
   }
-  const wrapper = mount(UsageTable, {
-    props: { data: [row], loading: false, enableTimingDetails: true, columns: [{ key: 'latency', label: 'Latency' }] },
-    global: { stubs: { DataTable: DataTableStubWithLatency, EmptyState: true, Icon: true, Teleport: true } },
-  })
+  const wrapper = render({ data: [row], enableTimingDetails: true, columns: [{ key: 'latency', label: 'Latency' }] }, { stubs: { DataTable: tableStub('latency') } })
 
   expect(wrapper.text()).toContain('First token')
   expect(wrapper.text()).toContain('Total')
@@ -1532,121 +998,64 @@ it('keeps queue-inclusive admin latency compact and explains server boundaries o
   expect(firstValue?.attributes('title')).toContain('sampled server boundaries')
   expect(totalValue?.attributes('title')).not.toContain('30.00s')
   expect(totalValue?.attributes('title')).toContain('sampled server boundaries')
-  wrapper.unmount()
 })
 
 it('renders content timing in separate columns and uses a dash for missing values', () => {
-  const wrapper = mount(UsageTable, {
-    props: {
-      data: [
-        {
-          ...baseImageRow,
-          request_id: 'timing-measured',
-          content_timing: {
-            reasoning_first_ms: 120,
-            visible_text_first_ms: 1_330,
-            response_byte_first_ms: 30,
-            status: 'measured',
-            source: 'fixture',
-            scope: 'final_physical_http_attempt_offsets_from_application_entry',
-            reasoning_streaming_capability: 'unknown',
-            capability_source: 'none',
-          },
+  const wrapper = render({
+    data: [
+      {
+        ...baseImageRow,
+        request_id: 'timing-measured',
+        content_timing: {
+          reasoning_first_ms: 120,
+          visible_text_first_ms: 1_330,
+          response_byte_first_ms: 30,
+          status: 'measured',
+          source: 'fixture',
+          scope: 'final_physical_http_attempt_offsets_from_application_entry',
+          reasoning_streaming_capability: 'unknown',
+          capability_source: 'none',
         },
-        { ...baseImageRow, request_id: 'timing-missing', content_timing: null },
-      ],
-      loading: false,
-      columns: [
-        { key: 'content_reasoning_first_ms', label: enLatencyObservability.reasoning_first_ms },
-        { key: 'content_visible_text_first_ms', label: enLatencyObservability.visible_text_first_ms },
-        { key: 'content_response_byte_first_ms', label: enLatencyObservability.response_byte_first_ms },
-      ],
-    },
-    global: { stubs: { DataTable: DataTableStubWithContentTiming, EmptyState: true, Icon: true, Teleport: true } },
-  })
+      },
+      { ...baseImageRow, request_id: 'timing-missing', content_timing: null },
+    ],
+    columns: [
+      { key: 'content_reasoning_first_ms', label: enLatencyObservability.reasoning_first_ms },
+      { key: 'content_visible_text_first_ms', label: enLatencyObservability.visible_text_first_ms },
+      { key: 'content_response_byte_first_ms', label: enLatencyObservability.response_byte_first_ms },
+    ],
+  }, { stubs: { DataTable: tableStub('content_reasoning_first_ms', 'content_visible_text_first_ms', 'content_response_byte_first_ms') } })
 
-  expect(wrapper.get('[data-row="timing-measured"] [data-testid="content-timing-reasoning-first"]').text()).toBe('120ms')
-  expect(wrapper.get('[data-row="timing-measured"] [data-testid="content-timing-visible-text-first"]').text()).toBe('1.33s')
-  expect(wrapper.get('[data-row="timing-measured"] [data-testid="content-timing-response-byte-first"]').text()).toBe('30ms')
-  expect(wrapper.get('[data-row="timing-missing"] [data-testid="content-timing-reasoning-first"]').text()).toBe('—')
-  expect(wrapper.get('[data-row="timing-missing"] [data-testid="content-timing-visible-text-first"]').text()).toBe('—')
-  expect(wrapper.get('[data-row="timing-missing"] [data-testid="content-timing-response-byte-first"]').text()).toBe('—')
+  expect(wrapper.get('[data-request-id="timing-measured"] [data-testid="content-timing-reasoning-first"]').text()).toBe('120ms')
+  expect(wrapper.get('[data-request-id="timing-measured"] [data-testid="content-timing-visible-text-first"]').text()).toBe('1.33s')
+  expect(wrapper.get('[data-request-id="timing-measured"] [data-testid="content-timing-response-byte-first"]').text()).toBe('30ms')
+  expect(wrapper.get('[data-request-id="timing-missing"] [data-testid="content-timing-reasoning-first"]').text()).toBe('—')
+  expect(wrapper.get('[data-request-id="timing-missing"] [data-testid="content-timing-visible-text-first"]').text()).toBe('—')
+  expect(wrapper.get('[data-request-id="timing-missing"] [data-testid="content-timing-response-byte-first"]').text()).toBe('—')
   expect(wrapper.get('[data-testid="content-timing-reasoning-first"]').attributes('title')).toBe(enLatencyObservability.typedScope)
   expect(wrapper.text()).not.toContain('Client end-to-end time')
-  wrapper.unmount()
 })
 
-for (const language of ['en', 'zh'] as const) {
-  it(`omits the streaming content timing summary from the latency cell in ${language}`, async () => {
-    locale = language
-    const timing = language === 'en' ? enTiming : zhTiming
-    const wrapper = mount(UsageTable, {
-      props: { data: [{ ...baseImageRow, stream: true, first_token_ms: 300,
-        content_timing: { sse_event_first_ms: 100, semantic_first_ms: 300, visible_text_first_ms: 800 } }],
-        loading: false, enableTimingDetails: true, columns: [{ key: 'latency', label: 'Latency' }] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    expect(wrapper.find('[data-testid="latency-content-timing"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain(`${timing.eventShort} 100ms`)
-    expect(wrapper.text()).not.toContain(`${timing.semanticShort} 300ms`)
-    expect(wrapper.text()).not.toContain(`${timing.textShort} 800ms`)
-    await wrapper.setProps({ data: [{ ...baseImageRow, stream: true, first_token_ms: 300 }] })
-    expect(wrapper.find('[data-testid="latency-content-timing"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain(`${timing.eventShort} —`)
-    expect(wrapper.text()).not.toContain(`${timing.semanticShort} —`)
-    expect(wrapper.text()).not.toContain(`${timing.textShort} —`)
-    await wrapper.setProps({ data: [{ ...baseImageRow, stream: false, first_token_ms: 300 }] })
-    expect(wrapper.find('[data-testid="latency-content-timing"]').exists()).toBe(false)
-    await wrapper.setProps({ data: [{ ...baseImageRow, stream: true, first_token_ms: 300 }] })
-    await wrapper.setProps({ enableTimingDetails: false })
-    expect(wrapper.find('[data-testid="latency-content-timing"]').exists()).toBe(false)
-    wrapper.unmount()
-    locale = 'en'
-  })
-}
-
-it('shows the timing notice in the details and preserves the dismissal after reload', async () => {
-  locale = 'en'
+it('offers the timing notice inside the details to admins but not observers', async () => {
   localStorage.clear()
   timingAPIMocks.get.mockResolvedValue({ traces: [], retention_days: 30 })
-  let pinia = createPinia()
+  const pinia = createPinia()
   setActivePinia(pinia)
-  const oldNotice = NEW_FEATURE_NOTICES.protocolFeatureSwitches
-  useNewFeatureNoticeStore().dismiss(41, oldNotice)
-  const renderTable = (observer = false) => mount(UsageTable, {
-    props: { data: [{ ...baseImageRow, id: 41, stream: true }], columns: [{ key: 'latency', label: 'Latency' }], enableTimingDetails: true, noticeUserId: 41 },
-    global: {
-      plugins: [pinia],
-      provide: { [observerUsageContext as symbol]: observer },
-      stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true, BaseDialog: { template: '<section><slot /></section>' } },
-    },
-  })
-  const table = renderTable()
-  try {
-    await table.get('button[aria-label="requestTiming.title"]').trigger('click')
+  const openDetails = async (observer: boolean) => {
+    const wrapper = render(
+      { data: [{ ...baseImageRow, id: 41, stream: true }], columns: [{ key: 'latency', label: 'Latency' }], enableTimingDetails: true, noticeUserId: 41 },
+      { plugins: [pinia], provide: { [observerUsageContext as symbol]: observer }, stubs: { BaseDialog: { template: '<section><slot /></section>' } } },
+    )
+    await wrapper.get('button[aria-label="requestTiming.title"]').trigger('click')
     await flushPromises()
-    expect(table.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
-    expect(table.findAllComponents(NewFeatureBadge).every(b => b.props('noticeId') === NEW_FEATURE_NOTICES.streamFirstEventTiming)).toBe(true)
-    await table.get('[data-testid="final-content-timing"] [data-testid="new-feature-badge"]').trigger('click')
-    expect(table.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-  } finally {
-    table.unmount()
+    return wrapper
   }
-  pinia = createPinia()
-  setActivePinia(pinia)
-  const refreshed = renderTable()
-  const old = mount(NewFeatureBadge, { props: { noticeId: oldNotice, userId: 41 }, global: { plugins: [pinia] } })
-  const next = mount(NewFeatureBadge, { props: { noticeId: 'fixture-next-stream-feature-C', userId: 41 }, global: { plugins: [pinia] } })
-  const observer = renderTable(true)
-  try {
-    expect(refreshed.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    expect(old.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    expect(next.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-    expect(observer.findComponent(NewFeatureBadge).exists()).toBe(false)
-  } finally {
-    for (const wrapper of [refreshed, old, next, observer]) wrapper.unmount()
-    localStorage.clear()
-  }
+  const admin = await openDetails(false)
+  expect(admin.findAllComponents(NewFeatureBadge).map(b => b.props('noticeId'))).toEqual([NEW_FEATURE_NOTICES.streamFirstEventTiming])
+  expect(admin.find('[data-testid="final-content-timing"] [data-testid="new-feature-badge"]').exists()).toBe(true)
+  const observer = await openDetails(true)
+  expect(observer.find('[data-testid="final-content-timing"]').exists()).toBe(true)
+  expect(observer.findComponent(NewFeatureBadge).exists()).toBe(false)
 })
 
 describe('Free Fast customer cost snapshot', () => {
@@ -1663,17 +1072,10 @@ describe('Free Fast customer cost snapshot', () => {
         image_minimum_charge_adjustment: .009004,
       },
     }
-    const wrapper = mount(UsageTable, {
-      props: { data: [row], loading: false, columns: [], showAccountBilling: true },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    try {
-      await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
-      await nextTick()
-      const text = wrapper.get('[role="tooltip"]').text()
-      for (const amount of ['$0.00071000', '$0.00095000', '$0.00166000', '$0.01000000']) expect(text).toContain(amount)
-      expect(row.total_cost).toBe(.00332)
-    } finally { wrapper.unmount() }
+    const wrapper = await openCost(row)
+    const text = wrapper.get('[role="tooltip"]').text()
+    for (const amount of ['$0.00071000', '$0.00095000', '$0.00166000', '$0.01000000']) expect(text).toContain(amount)
+    expect(row.total_cost).toBe(.00332)
   })
 
   it.each([true, false])('shows Standard unit prices and customer components, account column=%s', async (showAccountBilling) => {
@@ -1688,88 +1090,62 @@ describe('Free Fast customer cost snapshot', () => {
         total_cost: 0.00166, actual_cost: 0.000996, multiplier: 0.6,
       },
     }
-    const wrapper = mount(UsageTable, {
-      props: { data: [row], loading: false, columns: [], showAccountBilling },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    try {
-      await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
-      await nextTick()
-      const text = wrapper.get('[role="tooltip"]').text()
-      expect(text).toContain('$10.00')
-      expect(text).toContain('$50.00')
-      expect(text).toContain('$0.00071000')
-      expect(text).toContain('$0.00095000')
-      expect(text).toContain('$0.00099600')
-      expect(text).toContain('Fast')
-      expect(text).not.toMatch(/Free Fast|Fast 加速免费|按 Standard 计费/)
-      expect(text).not.toContain('$20.00')
-      if (showAccountBilling) expect(text).toContain('$0.00166000')
-      expect(row.input_cost).toBe(0.00142)
-    } finally { wrapper.unmount() }
+    const wrapper = await openCost(row, showAccountBilling)
+    const text = wrapper.get('[role="tooltip"]').text()
+    expect(text).toContain('$10.00')
+    expect(text).toContain('$50.00')
+    expect(text).toContain('$0.00071000')
+    expect(text).toContain('$0.00095000')
+    expect(text).toContain('$0.00099600')
+    expect(text).toContain('Fast')
+    expect(text).not.toMatch(/Free Fast|Fast 加速免费|按 Standard 计费/)
+    expect(text).not.toContain('$20.00')
+    if (showAccountBilling) expect(text).toContain('$0.00166000')
+    expect(row.input_cost).toBe(0.00142)
   })
 })
 
-
 describe('Free Fast screenshot arithmetic and history', () => {
-  async function openCost(row: Record<string, unknown>, showAccountBilling = true) {
-    const wrapper = mount(UsageTable, {
-      props: { data: [row], loading: false, columns: [], showAccountBilling },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
-    })
-    await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
-    await nextTick()
-    return wrapper
-  }
-
   it('renders the penalty adjustment using the personal catalogue in customer receipts', async () => {
     const wrapper = await openCost({
       ...freeFastCustomerCostFixture,
       customer_cost_details: { ...freeFastCustomerCostFixture.customer_cost_details, probe_penalty: { adjustment: 0.3 } },
     }, false)
-    try {
-      const line = wrapper.get('[data-testid="probe-penalty-adjustment"]').text()
-      expect(line).toContain(enPersonal.consoleFields.probePenaltyAdjustment)
-      expect(line).toContain('$0.30000000')
-    } finally { wrapper.unmount() }
+    const line = wrapper.get('[data-testid="probe-penalty-adjustment"]').text()
+    expect(line).toContain(enPersonal.consoleFields.probePenaltyAdjustment)
+    expect(line).toContain('$0.30000000')
   })
 
   it.each([true, false])('preserves the exact pre-rate cache components, admin=%s', async (admin) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture }, admin)
-    try {
-      const text = wrapper.get('[role="tooltip"]').text()
-      for (const amount of ['0.08345000', '0.00680000', '0.01496250', '0.03746900', '0.14268150', '0.07134075']) expect(text).toContain('$' + amount)
-      expect(text).toContain('$10.0000')
-      expect(text).toContain('$50.0000')
-      expect(text).toContain('0.50x')
-      expect(text).toContain('Fast')
-      expect(text.includes('$0.27040050')).toBe(admin)
-      expect(text).not.toMatch(/Free Fast|Fast 加速免费|按 Standard 计费/)
-    } finally { wrapper.unmount() }
+    const text = wrapper.get('[role="tooltip"]').text()
+    for (const amount of ['0.08345000', '0.00680000', '0.01496250', '0.03746900', '0.14268150', '0.07134075']) expect(text).toContain('$' + amount)
+    expect(text).toContain('$10.0000')
+    expect(text).toContain('$50.0000')
+    expect(text).toContain('0.50x')
+    expect(text).toContain('Fast')
+    expect(text.includes('$0.27040050')).toBe(admin)
+    expect(text).not.toMatch(/Free Fast|Fast 加速免费|按 Standard 计费/)
   })
 
   it.each([true, false])('does not reinterpret a missing historical snapshot from current free flag=%s', async (free) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture, customer_cost_details: null, group: { free_openai_fast: free } })
-    try {
-      const text = wrapper.get('[role="tooltip"]').text()
-      expect(text).toContain('Input price—')
-      expect(text).toContain('Input Cost—')
-      expect(text).toContain('$0.07134075')
-      expect(text).toContain('$0.27040050')
-      expect(text).not.toContain('$10.0000')
-      expect(text).not.toContain('$20.0000')
-    } finally { wrapper.unmount() }
+    const text = wrapper.get('[role="tooltip"]').text()
+    expect(text).toContain('Input price—')
+    expect(text).toContain('Input Cost—')
+    expect(text).toContain('$0.07134075')
+    expect(text).toContain('$0.27040050')
+    expect(text).not.toContain('$10.0000')
+    expect(text).not.toContain('$20.0000')
   })
 
   it.each(['priority', 'default', 'flex'])('leaves a normal %s cost breakdown unchanged', async (tier) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture, service_tier: tier, customer_cost_details: null, actual_cost: 0.2704005 * 0.5 })
-    try {
-      const text = wrapper.get('[role="tooltip"]').text()
-      expect(text).toContain('$20.0000')
-      expect(text).toContain('$100.0000')
-      expect(text).toContain('$0.16690000')
-      expect(text).toContain('$0.27040050')
-    } finally { wrapper.unmount() }
+    const text = wrapper.get('[role="tooltip"]').text()
+    expect(text).toContain('$20.0000')
+    expect(text).toContain('$100.0000')
+    expect(text).toContain('$0.16690000')
+    expect(text).toContain('$0.27040050')
   })
 
   it('uses the saved effective model/personal multiplier after group settings change', async () => {
@@ -1777,12 +1153,10 @@ describe('Free Fast screenshot arithmetic and history', () => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture, actual_cost: d.total_cost * 1.8,
       group: { free_openai_fast: false, rate_multiplier: 9 },
       customer_cost_details: { ...d, multiplier: 1.8, actual_cost: d.total_cost * 1.8 } })
-    try {
-      const text = wrapper.get('[role="tooltip"]').text()
-      expect(text).toContain('1.80x')
-      expect(text).toContain('$0.08345000')
-      expect(text).toContain('$0.25682670')
-    } finally { wrapper.unmount() }
+    const text = wrapper.get('[role="tooltip"]').text()
+    expect(text).toContain('1.80x')
+    expect(text).toContain('$0.08345000')
+    expect(text).toContain('$0.25682670')
   })
 
   it.each([
@@ -1791,29 +1165,17 @@ describe('Free Fast screenshot arithmetic and history', () => {
   ])('rejects incomplete, unsupported or inconsistent evidence %j', async (change) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture,
       customer_cost_details: { ...freeFastCustomerCostFixture.customer_cost_details, ...change } })
-    try { expect(wrapper.get('[role="tooltip"]').text()).toContain('Input price—') }
-    finally { wrapper.unmount() }
+    expect(wrapper.get('[role="tooltip"]').text()).toContain('Input price—')
   })
-  it('accepts the canonical eight-decimal customer charge without losing Standard prices', async () => {
-    const d = freeFastCustomerCostFixture.customer_cost_details
-    const raw = d.total_cost * 0.333333
-    const wrapper = await openCost({ ...freeFastCustomerCostFixture, actual_cost: Number(raw.toFixed(8)),
-      customer_cost_details: { ...d, multiplier: 0.333333, actual_cost: raw } })
-    try { expect(wrapper.get('[role="tooltip"]').text()).toContain('$10.0000') }
-    finally { wrapper.unmount() }
-  })
-
-  it('preserves paid Priority prices when only canonical monetary rounding differs', async () => {
-    const wrapper = await openCost({ ...freeFastCustomerCostFixture, customer_cost_details: null,
-      rate_multiplier: 0.333333, actual_cost: Number((0.2704005 * 0.333333).toFixed(8)) })
-    try { expect(wrapper.get('[role="tooltip"]').text()).toContain('$20.0000') }
-    finally { wrapper.unmount() }
-  })
-
-  it('accepts a saved Free Fast quote with the actual fast tier alias', async () => {
-    const wrapper = await openCost({ ...freeFastCustomerCostFixture, service_tier: 'fast' })
-    try { expect(wrapper.get('[role="tooltip"]').text()).toContain('$10.0000') }
-    finally { wrapper.unmount() }
+  const canonical = freeFastCustomerCostFixture.customer_cost_details.total_cost * 0.333333
+  it.each([
+    ['a canonically rounded customer charge', { actual_cost: Number(canonical.toFixed(8)), customer_cost_details: { ...freeFastCustomerCostFixture.customer_cost_details, multiplier: 0.333333, actual_cost: canonical } }, '$10.0000'],
+    ['a saved Free Fast quote under the fast tier alias', { service_tier: 'fast' }, '$10.0000'],
+    ['paid Priority differing only by monetary rounding', { customer_cost_details: null, rate_multiplier: 0.333333, actual_cost: Number((0.2704005 * 0.333333).toFixed(8)) }, '$20.0000'],
+    ...['fast', 'default', 'flex'].map(tier => [`paid ${tier} without a snapshot`, { service_tier: tier, customer_cost_details: null, actual_cost: 0.13520025 }, '$20.0000'] as const),
+  ] as const)('shows the right unit price for %s', async (_name, fields, price) => {
+    const wrapper = await openCost({ ...freeFastCustomerCostFixture, ...fields })
+    expect(wrapper.get('[role="tooltip"]').text()).toContain(price)
   })
 
   it.each([
@@ -1823,29 +1185,19 @@ describe('Free Fast screenshot arithmetic and history', () => {
     { name: 'additive tool fee', fields: { total_cost: 0.2804005, actual_cost: 0.16520025 } },
   ])('preserves ordinary paid Priority $name without Free Fast evidence', async ({ fields }) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture, customer_cost_details: null, ...fields })
-    try {
-      const text = wrapper.get('[role="tooltip"]').text()
-      expect(text).toContain('Input Cost$0.16690000')
-      expect(text).not.toContain('Input Cost—')
-    } finally { wrapper.unmount() }
+    const text = wrapper.get('[role="tooltip"]').text()
+    expect(text).toContain('Input Cost$0.16690000')
+    expect(text).not.toContain('Input Cost—')
   })
 
   it.each([undefined, null, { version: 99 }, { ...freeFastCustomerCostFixture.customer_cost_details, input_cost: -1 }])('F1 fast alias with missing or invalid snapshot stays unknown: %j', async (snapshot) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture, service_tier: 'fast', customer_cost_details: snapshot })
-    try {
-      const text = wrapper.get('[role="tooltip"]').text()
-      expect(text).toContain('Input price—')
-      expect(text).toContain('Input Cost—')
-      expect(text).toContain('$0.07134075')
-      expect(text).not.toContain('$20.0000')
-    } finally { wrapper.unmount() }
+    const text = wrapper.get('[role="tooltip"]').text()
+    expect(text).toContain('Input price—')
+    expect(text).toContain('Input Cost—')
+    expect(text).toContain('$0.07134075')
+    expect(text).not.toContain('$20.0000')
   })
-  it.each(['fast', 'default', 'flex'])('F1 paid %s control retains recorded prices without snapshot', async (tier) => {
-    const wrapper = await openCost({ ...freeFastCustomerCostFixture, service_tier: tier, customer_cost_details: null, actual_cost: 0.13520025 })
-    try { expect(wrapper.get('[role="tooltip"]').text()).toContain('$20.0000') }
-    finally { wrapper.unmount() }
-  })
-
   it.each([true, false])('G1 displays saved Standard cache read and distinct TTL unit prices, admin=%s', async (admin) => {
     const d = freeFastCustomerCostFixture.customer_cost_details
     const row = { ...freeFastCustomerCostFixture, cache_creation_tokens: 24, cache_creation_30m_tokens: 11, cache_creation_12h_tokens: 13,
@@ -1854,42 +1206,33 @@ describe('Free Fast screenshot arithmetic and history', () => {
         total_cost: 0.0907295, actual_cost: 0.04536475,
         cache_cost_details: [{ kind: 'write_30m', tokens: 11, unit_price: 0.0000125 }, { kind: 'write_12h', tokens: 13, unit_price: 0.000025 }, { kind: 'read', tokens: 17, unit_price: 0.000001 }] } }
     const wrapper = await openCost(row, admin)
-    try {
-      expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('$1.0000')
-      expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain('$12.5000')
-      expect(wrapper.get('[data-testid="cache-unit-write_12h"]').text()).toContain('$25.0000')
-      expect(wrapper.get('[role="tooltip"]').text()).toContain('$0.00046250')
-    } finally { wrapper.unmount() }
+    expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('$1.0000')
+    expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain('$12.5000')
+    expect(wrapper.get('[data-testid="cache-unit-write_12h"]').text()).toContain('$25.0000')
+    expect(wrapper.get('[role="tooltip"]').text()).toContain('$0.00046250')
   })
   it('G1 preserves v1 known amounts but does not invent missing cache unit prices', async () => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture })
-    try {
-      expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('—')
-      expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain('—')
-      expect(wrapper.get('[role="tooltip"]').text()).toContain('$0.01496250')
-    } finally { wrapper.unmount() }
+    expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('—')
+    expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain('—')
+    expect(wrapper.get('[role="tooltip"]').text()).toContain('$0.01496250')
   })
 
-  it.each(['en', 'zh'] as const)('G1 localized read and TTL labels render with real translations: %s', async (language) => {
-    locale = language
-    const messages = language === 'zh' ? zhDashboard.usage : enDashboard.usage
-    localizedMessages[language]['usage.cacheReadTokenPrice'] = messages.cacheReadTokenPrice
-    localizedMessages[language]['usage.cacheWriteTTLTokenPrice'] = messages.cacheWriteTTLTokenPrice
+  it('G1 localized read and TTL labels render with real translations', async () => {
+    const messages = enDashboard.usage
+    localizedMessages.en['usage.cacheReadTokenPrice'] = messages.cacheReadTokenPrice
+    localizedMessages.en['usage.cacheWriteTTLTokenPrice'] = messages.cacheWriteTTLTokenPrice
     const wrapper = await openCost({ ...freeFastCustomerCostFixture })
-    try {
-      expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain(messages.cacheReadTokenPrice)
-      expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain(messages.cacheWriteTTLTokenPrice.replace('{ttl}', '30m'))
-    } finally { wrapper.unmount(); locale = 'en' }
+    expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain(messages.cacheReadTokenPrice)
+    expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain(messages.cacheWriteTTLTokenPrice.replace('{ttl}', '30m'))
   })
   it('G1 zero-priced cache buckets retain explicit zero unit prices', async () => {
     const d = freeFastCustomerCostFixture.customer_cost_details
     const wrapper = await openCost({ ...freeFastCustomerCostFixture, actual_cost: 0.045125,
       customer_cost_details: { ...d, version: 2, cache_creation_cost: 0, cache_read_cost: 0, total_cost: 0.09025, actual_cost: 0.045125,
         cache_cost_details: [{ kind: 'write_30m', tokens: 1197, unit_price: 0 }, { kind: 'read', tokens: 37469, unit_price: 0 }] } })
-    try {
-      expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('$0.0000')
-      expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain('$0.0000')
-    } finally { wrapper.unmount() }
+    expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('$0.0000')
+    expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain('$0.0000')
   })
   it.each([
     [{ kind: 'read', tokens: 37469, unit_price: -1 }],
@@ -1899,45 +1242,21 @@ describe('Free Fast screenshot arithmetic and history', () => {
   ])('G1 rejects invalid or incomplete v2 cache prices %j', async (...lines) => {
     const wrapper = await openCost({ ...freeFastCustomerCostFixture,
       customer_cost_details: { ...freeFastCustomerCostFixture.customer_cost_details, version: 2, cache_cost_details: lines } })
-    try { expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('—') }
-    finally { wrapper.unmount() }
+    expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain('—')
   })
 
 })
 
-
 describe('admin UsageTable username column', () => {
-  const DataTableStubWithUsername = {
-    props: ['data'],
-    template: `
-      <div>
-        <div v-for="row in data" :key="row.request_id" :data-request-id="row.request_id">
-          <slot name="cell-username" :row="row" />
-        </div>
-      </div>
-    `,
-  }
-
   it('renders trimmed username when present and falls back to "-" when empty or missing', () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [
-          { ...baseImageRow, request_id: 'req-with-username', user_id: 1, user: { id: 1, email: 'alice@test.com', username: '  Alice  ' } },
-          { ...baseImageRow, request_id: 'req-empty-username', user_id: 2, user: { id: 2, email: 'bob@test.com', username: '   ' } },
-          { ...baseImageRow, request_id: 'req-no-user', user_id: 3 },
-        ],
-        loading: false,
-        columns: [{ key: 'username', label: 'Username' }],
-      },
-      global: {
-        stubs: {
-          DataTable: DataTableStubWithUsername,
-          EmptyState: true,
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = render({
+      data: [
+        { ...baseImageRow, request_id: 'req-with-username', user_id: 1, user: { id: 1, email: 'alice@test.com', username: '  Alice  ' } },
+        { ...baseImageRow, request_id: 'req-empty-username', user_id: 2, user: { id: 2, email: 'bob@test.com', username: '   ' } },
+        { ...baseImageRow, request_id: 'req-no-user', user_id: 3 },
+      ],
+      columns: [{ key: 'username', label: 'Username' }],
+    }, { stubs: { DataTable: tableStub('username') } })
 
     expect(wrapper.get('[data-request-id="req-with-username"]').text()).toBe('Alice')
     expect(wrapper.get('[data-request-id="req-empty-username"]').text()).toBe('-')

@@ -33,12 +33,8 @@ vi.mock('vue-i18n', async (importOriginal) => {
         if (key === 'profile.accountBalance') return 'Account Balance'
         if (key === 'profile.concurrencyLimit') return 'Concurrency Limit'
         if (key === 'profile.memberSince') return 'Member Since'
-        if (key === 'profile.administrator') return 'Administrator'
-        if (key === 'profile.user') return 'User'
-        if (key === 'profile.authBindings.providers.email') return 'Email'
         if (key === 'profile.authBindings.providers.linuxdo') return 'LinuxDo'
         if (key === 'profile.authBindings.providers.dingtalk') return 'DingTalk'
-        if (key === 'profile.authBindings.providers.wechat') return 'WeChat'
         if (key === 'profile.authBindings.providers.oidc') return params?.providerName || 'OIDC'
         if (key === 'profile.authBindings.source.avatar') {
           return `Avatar synced from ${params?.providerName || 'provider'}`
@@ -72,133 +68,55 @@ function createUser(overrides: Partial<User> = {}): User {
   }
 }
 
+function mountCard(props: Partial<InstanceType<typeof ProfileInfoCard>['$props']> = {}) {
+  return mount(ProfileInfoCard, {
+    props: { user: createUser(), ...props },
+    global: { stubs: { Icon: true } },
+  })
+}
+
 describe('ProfileInfoCard', () => {
   it('distinguishes a missing balance from zero', async () => {
-    const wrapper = mount(ProfileInfoCard, {
-      props: { user: createUser({ balance: undefined }) },
-      global: { stubs: { Icon: true } },
-    })
+    const wrapper = mountCard({ user: createUser({ balance: undefined }) })
     const balance = wrapper.get('[data-testid="profile-overview-metric-balance"]')
     expect(balance.text()).toContain('—')
     await wrapper.setProps({ user: createUser({ balance: 0 }) })
     expect(balance.text()).toContain('$0.00')
   })
 
+  const dingtalkHints = ['Avatar synced from DingTalk', 'Username synced from DingTalk']
+
   it.each([
-    { avatar_source: 'dingtalk', username_source: 'dingtalk' },
-    { profile_sources: { avatar: { provider: 'dingtalk' }, username: { provider: 'dingtalk' } } },
-  ])('shows DingTalk as the synchronized profile source', (sources) => {
-    const wrapper = mount(ProfileInfoCard, {
-      props: { user: createUser(sources), dingtalkEnabled: true },
-      global: { stubs: { Icon: true } },
-    })
-    expect(wrapper.text()).toContain('Avatar synced from DingTalk')
-    expect(wrapper.text()).toContain('Username synced from DingTalk')
-    wrapper.unmount()
+    ['DingTalk source fields', { avatar_source: 'dingtalk', username_source: 'dingtalk' }, { dingtalkEnabled: true }, dingtalkHints],
+    ['DingTalk profile sources', { profile_sources: { avatar: { provider: 'dingtalk' }, username: { provider: 'dingtalk' } } }, { dingtalkEnabled: true }, dingtalkHints],
+    ['LinuxDo profile sources', {
+      avatar_url: 'https://cdn.example.com/linuxdo.png',
+      profile_sources: {
+        avatar: { provider: 'linuxdo', source: 'linuxdo' },
+        username: { provider: 'linuxdo', source: 'linuxdo' }
+      }
+    }, {}, ['Avatar synced from LinuxDo', 'Username synced from LinuxDo']],
+    ['the configured OIDC provider name', { profile_sources: { username: { provider: 'oidc', source: 'oidc' } } }, { oidcProviderName: 'ExampleID' }, ['Username synced from ExampleID']],
+  ])('shows source hints from %s', (_name, user, props, hints) => {
+    const wrapper = mountCard({ user: createUser(user), ...props })
+    for (const hint of hints) expect(wrapper.text()).toContain(hint)
   })
 
-  it('renders third-party source hints from profile sources', () => {
-    const wrapper = mount(ProfileInfoCard, {
-      props: {
-        user: createUser({
-          avatar_url: 'https://cdn.example.com/linuxdo.png',
-          profile_sources: {
-            avatar: { provider: 'linuxdo', source: 'linuxdo' },
-            username: { provider: 'linuxdo', source: 'linuxdo' }
-          }
-        })
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    expect(wrapper.text()).toContain('Avatar synced from LinuxDo')
-    expect(wrapper.text()).toContain('Username synced from LinuxDo')
-  })
-
-  it('uses the configured OIDC provider name in source hints', () => {
-    const wrapper = mount(ProfileInfoCard, {
-      props: {
-        user: createUser({
-          profile_sources: {
-            username: { provider: 'oidc', source: 'oidc' }
-          }
-        }),
-        oidcProviderName: 'ExampleID'
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    expect(wrapper.text()).toContain('Username synced from ExampleID')
-  })
-
-  it('does not display synthetic oauth-only emails as a real bound email', () => {
-    const wrapper = mount(ProfileInfoCard, {
-      props: {
-        user: createUser({
-          email: 'legacy-user@oidc-connect.invalid',
-          email_bound: false,
-          auth_bindings: {
-            email: { bound: false }
-          }
-        })
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    expect(wrapper.text()).not.toContain('legacy-user@oidc-connect.invalid')
-  })
-
-  it('does not display synthetic oauth-only emails when only legacy identity bindings mark email as unbound', () => {
-    const wrapper = mount(ProfileInfoCard, {
-      props: {
-        user: createUser({
-          email: 'legacy-user@wechat-connect.invalid',
-          identity_bindings: {
-            email: { bound: false }
-          }
-        })
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    expect(wrapper.text()).not.toContain('legacy-user@wechat-connect.invalid')
+  it.each([
+    { email: 'legacy-user@oidc-connect.invalid', email_bound: false, auth_bindings: { email: { bound: false } } },
+    { email: 'legacy-user@wechat-connect.invalid', identity_bindings: { email: { bound: false } } },
+  ])('does not display the synthetic oauth-only email $email as a real bound email', (overrides) => {
+    const wrapper = mountCard({ user: createUser(overrides) })
+    expect(wrapper.text()).not.toContain(overrides.email)
   })
 
   it('shows identity, account figures and sign-in methods', () => {
-    const wrapper = mount(ProfileInfoCard, {
-      props: {
-        user: createUser()
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
+    const wrapper = mountCard()
 
     expect(wrapper.get('[data-testid="profile-overview-hero"]').text()).toContain('alice@example.com')
     expect(wrapper.get('[data-testid="profile-overview-metric-balance"]').text()).toContain('Account Balance')
     expect(wrapper.get('[data-testid="profile-overview-metric-concurrency"]').text()).toContain('Concurrency Limit')
     expect(wrapper.get('[data-testid="profile-overview-metric-member-since"]').text()).toContain('Member Since')
-    expect(wrapper.get('[data-testid="profile-main-column"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-side-column"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-basics-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-auth-bindings-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="profile-binding-email-status"]').exists()).toBe(true)
   })
 })

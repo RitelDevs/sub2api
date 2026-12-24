@@ -52,15 +52,12 @@ describe('ticket conversation', () => {
     const wrapper = mount(TicketConversation, { props: { messages, viewer: 'user' } })
     const rows = wrapper.findAll('[data-testid="ticket-message"]')
     expect(rows.map((row) => row.get('[data-testid="ticket-message-author"]').text())).toEqual(['supportTickets.detail.you', 'supportTickets.detail.staff'])
-    expect(rows[0].classes()).toContain('justify-end')
-    expect(rows[1].classes()).toContain('justify-start')
   })
 
   it('shows admins which admin answered', () => {
     const wrapper = mount(TicketConversation, { props: { messages: [...messages, message(3, 'admin')], viewer: 'admin' } })
     const rows = wrapper.findAll('[data-testid="ticket-message"]')
     expect(rows.map((row) => row.get('[data-testid="ticket-message-author"]').text())).toEqual(['supportTickets.detail.user', 'root', 'supportTickets.detail.staff'])
-    expect(rows[1].classes()).toContain('justify-end')
   })
 })
 
@@ -79,7 +76,6 @@ describe('ticket reply box', () => {
 
     await wrapper.get('textarea').setValue('字'.repeat(5001))
     expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":5001')
-    expect(wrapper.get('[data-testid="ticket-reply-counter"]').classes()).toContain('text-[var(--ritel-danger)]')
     expect(wrapper.get('[data-testid="ticket-reply-body"]').attributes('aria-invalid')).toBe('true')
     expect(send.attributes('disabled')).toBeDefined()
 

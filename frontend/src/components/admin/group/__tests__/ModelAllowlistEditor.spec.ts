@@ -4,22 +4,12 @@ import { createI18n } from 'vue-i18n'
 import { describe, expect, it } from 'vitest'
 import en from '@/i18n/locales/en/admin/overview'
 import enFields from '@/i18n/locales/en/consoleFields'
-import zh from '@/i18n/locales/zh/admin/overview'
-import zhFields from '@/i18n/locales/zh/consoleFields'
-import hk from '@/i18n/locales/zh-Hant-HK/admin/overview'
-import hkFields from '@/i18n/locales/zh-Hant-HK/consoleFields'
 import { buildModelAllowlistConfig, hydrateModelAllowlistState } from '@/views/admin/groupModelAllowlist'
 import ModelAllowlistEditor from '../ModelAllowlistEditor.vue'
 
-const messages = {
-  en: { admin: en, consoleFields: enFields },
-  zh: { admin: zh, consoleFields: zhFields },
-  'zh-Hant-HK': { admin: hk, consoleFields: hkFields },
-}
-
-function mountEditor(locale: keyof typeof messages, models: string[] = []) {
+function mountEditor(models: string[] = []) {
   const state = ref(hydrateModelAllowlistState({ enabled: true }, models))
-  const i18n = createI18n({ legacy: false, locale, messages })
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { admin: en, consoleFields: enFields } } })
   const wrapper = mount({
     components: { ModelAllowlistEditor },
     props: { loading: Boolean },
@@ -31,9 +21,9 @@ function mountEditor(locale: keyof typeof messages, models: string[] = []) {
 }
 
 describe('ModelAllowlistEditor', () => {
-  it.each(['en', 'zh', 'zh-Hant-HK'] as const)('localizes loading, errors, wildcard and selection count in %s', async locale => {
-    const { wrapper, click } = mountEditor(locale)
-    const text = messages[locale].admin.groups.modelAllowlist
+  it('localizes loading, errors, wildcard and selection count', async () => {
+    const { wrapper, click } = mountEditor()
+    const text = en.groups.modelAllowlist
     await wrapper.setProps({ loading: true })
     expect(wrapper.get('[role="status"]').text()).toBe(text.loading)
     expect(wrapper.text()).not.toContain(text.selectAll)
@@ -59,7 +49,7 @@ describe('ModelAllowlistEditor', () => {
   })
 
   it('preserves the reordered selection when toggled off and back on', async () => {
-    const { wrapper, state } = mountEditor('en', ['a', 'b', 'c'])
+    const { wrapper, state } = mountEditor(['a', 'b', 'c'])
     const up = wrapper.findAll<HTMLButtonElement>('[aria-label="Move up"]')
     const down = wrapper.findAll<HTMLButtonElement>('[aria-label="Move down"]')
     expect(up[0].element.disabled).toBe(true)

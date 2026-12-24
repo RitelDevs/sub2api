@@ -61,6 +61,7 @@ function mountModal(account: Record<string, unknown> = {}) {
     global: {
       stubs: {
         BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        ModelTracePanel: { template: '<div data-testid="modeltrace-child" />' },
         Input: true,
         TextArea: true,
         Select: true,
@@ -104,6 +105,16 @@ describe('IQTestModal', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="ciallo-panel"]').exists()).toBe(true)
     expect(vi.mocked(global.fetch).mock.calls.filter(([url]) => String(url).includes('/pelican-test'))).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('opens the ModelTrace panel without starting the ordinary question flow', async () => {
+    const wrapper = mountModal({ type: 'apikey' })
+    await flushPromises()
+    await wrapper.get('[data-testid="mode-modeltrace"]').trigger('click')
+    expect(wrapper.find('[data-testid="modeltrace-child"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="question-select"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('admin.accounts.pelicanTest.start')
     wrapper.unmount()
   })
 
@@ -397,23 +408,15 @@ describe('IQTestModal state probe mode', () => {
     global.fetch = vi.fn() as any
   })
 
-  it('defaults to the question test and hides the probe panel', () => {
-    const wrapper = mountModal()
-    expect((wrapper.vm as any).testMode).toBe('question')
-    expect(wrapper.find('[data-testid="probe-panel"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="probe-start"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('runs Persistent only on demand against the selected account, and keeps the notice dismissal independent', async () => {
+  it('runs Persistent only on demand against the selected account, and its notice never switches tabs', async () => {
     const uid = 41
     useAuthStore().user = { id: uid } as any
-    useNewFeatureNoticeStore().dismiss(uid, NEW_FEATURE_NOTICES.ciallo)
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { verdict: 'rejected', http_status: 400, model: 'gpt-6.2-sol' } })
     const wrapper = mountModal()
     const tab = wrapper.get('[data-testid="mode-persistent"]')
     const badge = wrapper.get('[data-testid="mode-persistent"] + [data-testid="new-feature-badge"]')
     await badge.trigger('click')
+    expect(useNewFeatureNoticeStore().isDismissed(uid, NEW_FEATURE_NOTICES.persistentProbe)).toBe(true)
     expect(wrapper.find('[data-testid="persistent-panel"]').exists()).toBe(false)
     await tab.trigger('click')
     await wrapper.get('[data-testid="model-input-toggle"]').trigger('click')
@@ -427,10 +430,6 @@ describe('IQTestModal state probe mode', () => {
     await wrapper.get('[data-testid="manual-model-input"]').setValue('different-model')
     expect(wrapper.find('[data-testid="persistent-verdict"]').exists()).toBe(false)
     wrapper.unmount()
-    setActivePinia(createPinia())
-    expect(useNewFeatureNoticeStore().isDismissed(uid, NEW_FEATURE_NOTICES.ciallo)).toBe(true)
-    expect(useNewFeatureNoticeStore().isDismissed(uid, NEW_FEATURE_NOTICES.persistentProbe)).toBe(true)
-    expect(useNewFeatureNoticeStore().isDismissed(uid, 'future-iq-channel')).toBe(false)
   })
 
   it('never submits a Persistent probe for API-key accounts', async () => {

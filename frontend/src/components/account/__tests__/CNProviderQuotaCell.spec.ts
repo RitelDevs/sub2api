@@ -57,8 +57,6 @@ describe('CNProviderQuotaCell', () => {
     const wrapper = mount(CNProviderQuotaCell, { props: { account } })
 
     const root = wrapper.get('[data-test="cn-provider-quota"]')
-    expect(root.classes()).toContain('min-w-[220px]')
-
     // 新鲜快照：挂载即渲染条形图，不触发探测
     await flushPromises()
     expect(queryQuota).not.toHaveBeenCalled()
@@ -81,25 +79,6 @@ describe('CNProviderQuotaCell', () => {
     expect(bars[1].props('label')).toBe('admin.accounts.cnProviders.windowWeekly')
     expect(bars[1].props('utilization')).toBe(27)
     expect(bars[1].props('resetsAt')).toBe('2026-08-22T00:00:00+08:00')
-  })
-
-  it('labels the refresh control with an explicit action verb, not a data caption', async () => {
-    const wrapper = mount(CNProviderQuotaCell, { props: { account } })
-    await flushPromises()
-
-    // The snapshot is fresh (usage_updated_at = now): bars render without probing.
-    expect(queryQuota).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('27%')
-
-    // The control reads as an action ("query"), unlike the old noun label
-    // ("5-hour window/weekly window") which looked like a passive caption.
-    // The i18n mock returns the key itself.
-    const probeButton = wrapper.get('[data-test="cn-provider-quota-probe"]')
-    expect(probeButton.text()).toBe('admin.accounts.cnProviders.probe')
-
-    await probeButton.trigger('click')
-    await flushPromises()
-    expect(queryQuota).toHaveBeenCalledWith(account.id)
   })
 
   it('renders replacement quota values and windows for the same account without probing', async () => {

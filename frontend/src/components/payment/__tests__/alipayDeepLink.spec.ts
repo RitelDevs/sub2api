@@ -44,21 +44,24 @@ describe('Alipay deep link', () => {
     expect(decodeURIComponent(deepLink.split('&qrcode=')[1])).toBe(qrCode)
   })
 
-  it('shows fallback after the visible-page timeout', async () => {
+  function launch(userAgent: string, assignLocation = vi.fn()) {
     const visibility = new FakeVisibilityDocument()
     const lifecycle = new FakeEventTarget()
-    const assignLocation = vi.fn()
     const onStateChange = vi.fn()
-    const launcher = createAlipayDeepLinkLauncher({
+    createAlipayDeepLinkLauncher({
       qrCode: 'https://qr.alipay.com/dynamic-order-1',
       document: visibility,
       lifecycleTarget: lifecycle,
-      userAgent: 'Mozilla/5.0 Mobile Safari',
+      userAgent,
       assignLocation,
       onStateChange,
-    })
+    }).launch()
+    return { visibility, lifecycle, onStateChange }
+  }
 
-    launcher.launch()
+  it('shows fallback after the visible-page timeout', async () => {
+    const assignLocation = vi.fn()
+    const { onStateChange } = launch('Mozilla/5.0 Mobile Safari', assignLocation)
     expect(assignLocation).toHaveBeenCalledWith(buildAlipayDeepLink('https://qr.alipay.com/dynamic-order-1'))
     expect(onStateChange).toHaveBeenLastCalledWith('launching')
 
@@ -68,64 +71,24 @@ describe('Alipay deep link', () => {
     expect(onStateChange).toHaveBeenLastCalledWith('fallback')
   })
 
-  it('keeps fallback hidden when visibilitychange reports the page in background', async () => {
-    const visibility = new FakeVisibilityDocument()
-    const lifecycle = new FakeEventTarget()
-    const onStateChange = vi.fn()
-    const launcher = createAlipayDeepLinkLauncher({
-      qrCode: 'https://qr.alipay.com/dynamic-order-2',
-      document: visibility,
-      lifecycleTarget: lifecycle,
-      userAgent: 'Mozilla/5.0 iPhone',
-      assignLocation: vi.fn(),
-      onStateChange,
-    })
-
-    launcher.launch()
-    visibility.hidden = true
-    visibility.dispatch('visibilitychange')
-    await vi.advanceTimersByTimeAsync(ALIPAY_DEEP_LINK_FALLBACK_DELAY_MS)
-
-    expect(onStateChange).toHaveBeenLastCalledWith('backgrounded')
-    expect(onStateChange).not.toHaveBeenCalledWith('fallback')
-  })
-
   it.each([
     'Mozilla/5.0 MicroMessenger/8.0',
     'Mozilla/5.0 MQQBrowser/13.7 Mobile',
     'Mozilla/5.0 Mobile QQ/9.0',
   ])('uses the fast fallback window in restricted browser %s', async (userAgent) => {
-    const visibility = new FakeVisibilityDocument()
-    const onStateChange = vi.fn()
-    const launcher = createAlipayDeepLinkLauncher({
-      qrCode: 'https://qr.alipay.com/dynamic-order-3',
-      document: visibility,
-      lifecycleTarget: new FakeEventTarget(),
-      userAgent,
-      assignLocation: vi.fn(),
-      onStateChange,
-    })
-
-    launcher.launch()
+    const { onStateChange } = launch(userAgent)
     await vi.advanceTimersByTimeAsync(ALIPAY_EMBEDDED_BROWSER_FALLBACK_DELAY_MS)
     expect(onStateChange).toHaveBeenLastCalledWith('fallback')
   })
 
-  it('treats pagehide as a successful handoff', async () => {
-    const visibility = new FakeVisibilityDocument()
-    const lifecycle = new FakeEventTarget()
-    const onStateChange = vi.fn()
-    const launcher = createAlipayDeepLinkLauncher({
-      qrCode: 'https://qr.alipay.com/dynamic-order-4',
-      document: visibility,
-      lifecycleTarget: lifecycle,
-      userAgent: 'Mozilla/5.0 Android',
-      assignLocation: vi.fn(),
-      onStateChange,
-    })
-
-    launcher.launch()
-    lifecycle.dispatch('pagehide')
+  it.each(['visibilitychange', 'pagehide'])('keeps fallback hidden once %s hands the page to the app', async (event) => {
+    const { visibility, lifecycle, onStateChange } = launch('Mozilla/5.0 iPhone')
+    if (event === 'pagehide') {
+      lifecycle.dispatch(event)
+    } else {
+      visibility.hidden = true
+      visibility.dispatch(event)
+    }
     await vi.advanceTimersByTimeAsync(ALIPAY_DEEP_LINK_FALLBACK_DELAY_MS)
 
     expect(onStateChange).toHaveBeenLastCalledWith('backgrounded')

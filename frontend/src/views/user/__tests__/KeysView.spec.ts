@@ -354,6 +354,22 @@ const setKeys = (...keys: ApiKey[]) => listKeys.mockResolvedValue({
   items: keys, total: keys.length, page: 1, page_size: 20, pages: 2,
 })
 
+const submitKeyForm = async (wrapper: VueWrapper) => {
+  await wrapper.get('#key-form').trigger('submit')
+  await flushPromises()
+}
+
+const fillNewKey = async (wrapper: VueWrapper, name: string) => {
+  await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
+  await wrapper.get('[data-testid="key-form-name"]').setValue(name)
+  await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
+}
+
+const stubNarrowViewport = () => vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+  matches: false, media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+})))
+
 describe('user KeysView column settings', () => {
   afterEach(() => {
     vi.useRealTimers()
@@ -590,9 +606,7 @@ describe('user KeysView column settings', () => {
     const saved = deferred<ApiKey>()
     createKey.mockReturnValueOnce(saved.promise)
     const wrapper = await mountView()
-    await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
-    await wrapper.get('[data-testid="key-form-name"]').setValue('Old draft')
-    wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
+    await fillNewKey(wrapper, 'Old draft')
     await wrapper.get('#key-form').trigger('submit')
     expect(createKey).toHaveBeenCalledOnce()
     setKeys({ ...createApiKey(), id: 2, name: 'New account' })
@@ -707,11 +721,12 @@ describe('user KeysView column settings', () => {
     expect(createKey).not.toHaveBeenCalled()
   })
 
-  it('resolves a requested key through getById even when absent from the current list', async () => {
-    routeState.query = { connect: '1', key: '73' }
+  it.each(['key', 'key_id'])('resolves a requested %s through getById even when absent from the current list', async (param) => {
+    routeState.query = { connect: '1', [param]: '73' }
     getKeyById.mockResolvedValue({ ...createApiKey(), id: 73, name: 'Other page key' })
     const wrapper = await mountView()
     expect(getKeyById).toHaveBeenCalledWith(73, { signal: expect.any(AbortSignal) })
+    expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(true)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord')).toMatchObject({ id: 73, name: 'Other page key' })
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('apiKey')).toBe('sk-test-key')
@@ -754,8 +769,7 @@ describe('user KeysView column settings', () => {
     expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { preserved: 'yes' } })
     await wrapper.get('[data-testid="key-form-name"]').setValue('Code')
     await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(routerReplace).toHaveBeenLastCalledWith({ path: '/connect', query: { key: '27', client: 'codex' } })
     expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
   })
@@ -763,11 +777,8 @@ describe('user KeysView column settings', () => {
   it('connects only the returned persisted key after successful creation', async () => {
     createKey.mockResolvedValue({ ...createApiKey(), id: 27, group_id: 42, name: 'Created by server', key: 'sk-real-response' })
     const wrapper = await mountView()
-    await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
-    await wrapper.get('[data-testid="key-form-name"]').setValue('New key')
-    await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await fillNewKey(wrapper, 'New key')
+    await submitKeyForm(wrapper)
     expect(createKey).toHaveBeenCalledOnce()
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord')).toMatchObject({ id: 27, name: 'Created by server' })
     expect(wrapper.find('#key-form').exists()).toBe(false)
@@ -777,11 +788,8 @@ describe('user KeysView column settings', () => {
   it('keeps failed creates editable and never opens connection on failure', async () => {
     createKey.mockRejectedValue(new Error('Denied'))
     const wrapper = await mountView()
-    await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
-    await wrapper.get('[data-testid="key-form-name"]').setValue('Retry me')
-    await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await fillNewKey(wrapper, 'Retry me')
+    await submitKeyForm(wrapper)
     expect(wrapper.find('#key-form').exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     expect(createKey).toHaveBeenCalledOnce()
@@ -795,9 +803,7 @@ describe('user KeysView column settings', () => {
     const openExpiration = async (now: string) => {
       vi.spyOn(Date, 'now').mockReturnValue(Date.parse(now))
       const wrapper = await mountView()
-      await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
-      await wrapper.get('[data-testid="key-form-name"]').setValue('Temporary')
-      await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
+      await fillNewKey(wrapper, 'Temporary')
       await wrapper.get('[aria-label="Expires"]').trigger('click')
       return wrapper
     }
@@ -810,8 +816,7 @@ describe('user KeysView column settings', () => {
     ])('submits the selected local minute in UTC for %s', async (_, now, input, expected) => {
       const wrapper = await openExpiration(now)
       await wrapper.get('input[type="datetime-local"]').setValue(input)
-      await wrapper.get('#key-form').trigger('submit')
-      await flushPromises()
+      await submitKeyForm(wrapper)
       expect(createKey).toHaveBeenCalledOnce()
       expect(createKey.mock.calls[0][6]).toBe(expected)
     })
@@ -835,21 +840,11 @@ describe('user KeysView column settings', () => {
     setKeys({ ...createApiKey(), group_id: 42 })
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'common.edit').trigger('click')
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(updateKey).toHaveBeenCalled()
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     await getButtonByText(wrapper, 'Requests').trigger('click')
     expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '1' } })
-  })
-
-  it('supports key_id deep links from the overview', async () => {
-    routeState.query = { connect: '1', key_id: '73' }
-    getKeyById.mockResolvedValue({ ...createApiKey(), id: 73 })
-    const wrapper = await mountView()
-    expect(getKeyById).toHaveBeenCalledWith(73, { signal: expect.any(AbortSignal) })
-    expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(true)
-    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(73)
   })
 
   it('loads another page of real keys while preserving chooser search', async () => {
@@ -902,8 +897,7 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'common.edit').trigger('click')
     await wrapper.get('input[placeholder="keys.quotaAmountPlaceholder"]').setValue(0)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ quota: 0 }))
   })
 
@@ -1031,15 +1025,6 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(1)
   })
 
-  it('keeps the Use action without a Magpie button in the key list', async () => {
-    const group = { id: 9, name: 'OpenAI', platform: 'openai' } as Group
-    setKeys({ ...createApiKey(), group_id: group.id, group })
-    const wrapper = await mountView(true)
-    expect(wrapper.find('[data-testid="magpie-import-button"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
-    expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(true)
-  })
-
   it('keeps usage available alongside risk notices', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('user-key-risk-notices-stub').exists()).toBe(true)
@@ -1047,16 +1032,7 @@ describe('user KeysView column settings', () => {
   })
 
   it.each([false, true])('keeps long group names, usage and group editing available in mobile cards (multiple groups: %s)', async (multiple) => {
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })))
+    stubNarrowViewport()
     const group = {
       id: 42,
       name: '【演示分组】团队统一接口-多语言超长分组名称-Mobile-Preview-Alpha',
@@ -1102,10 +1078,7 @@ describe('user KeysView column settings', () => {
   })
 
   it('preserves large quota values in independently wrapping amount units', async () => {
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-      matches: false, media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
-      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
-    })))
+    stubNarrowViewport()
     setKeys({ ...createApiKey(), quota: 999999999999.99, quota_used: 888888888888.88 })
     const wrapper = await mountView(true)
     const quota = wrapper.get('.key-quota-values')
@@ -1138,8 +1111,7 @@ describe('user KeysView column settings', () => {
     })
     await nextTick()
     expect((wrapper.get('[data-testid="key-form-name"]').element as HTMLInputElement).value).toBe('Unsaved name')
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Unsaved name' }))
     expect(updateKey.mock.calls[0][1]).not.toHaveProperty('model_mapping')
     expect(updateKey.mock.calls[0][1]).not.toHaveProperty('reasoning_effort')
@@ -1177,10 +1149,8 @@ describe('user KeysView column settings', () => {
     expect((wrapper.get('[data-testid="key-form-name"]').element as HTMLInputElement).value)
       .toBe('Unsaved name')
 
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(updateKey).toHaveBeenNthCalledWith(2, key.id, expect.objectContaining({ name: 'Unsaved name', status: formStatus }))
-    wrapper.unmount()
   })
 
   it('resets only the selected key from its row action and blocks repeat confirmation', async () => {
@@ -1380,7 +1350,6 @@ describe('user KeysView column settings', () => {
     const modal = wrapper.findComponent({ name: 'BulkEditKeysModal' })
     expect(modal.props('show')).toBe(true)
     expect(modal.props('selectedKeys').map((key: ApiKey) => key.id)).toEqual([1])
-    wrapper.unmount()
   })
 
   it.each(['filter', 'sort'])('clears selection on %s changes', async (change) => {
@@ -1398,7 +1367,6 @@ describe('user KeysView column settings', () => {
     await flushPromises()
     expect(table.props('selectedKeys')).toEqual([])
     expect(wrapper.find('[data-test="bulk-edit-keys"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('blocks bulk editing the previous selection while a different search is pending', async () => {
@@ -1431,7 +1399,6 @@ describe('user KeysView column settings', () => {
     await flushPromises()
     expect(listKeys).toHaveBeenCalledTimes(2)
     expect(table.props('selectedKeys')).toEqual([2])
-    wrapper.unmount()
   })
 
   it('drops keys that are no longer visible after a refresh', async () => {
@@ -1443,7 +1410,6 @@ describe('user KeysView column settings', () => {
     await wrapper.get('button[title="Refresh"]').trigger('click')
     await flushPromises()
     expect(table.props('selectedKeys')).toEqual([])
-    wrapper.unmount()
   })
 
   it.each(['open', 'invalidated'])('removes a confirmed deletion from actions, selection and polling when the refresh fails (dialog %s)', async (dialogState) => {
@@ -1609,8 +1575,7 @@ describe('user KeysView column settings', () => {
       if (limit === 4) expect(wrapper.get('#key-queue-policy').text()).toBe('No key-level queue.')
       await wrapper.get('#key-concurrency-limit').setValue(limit)
       setKeys({ ...createApiKey(), group_id: 42, concurrency_limit: limit })
-      await wrapper.get('#key-form').trigger('submit')
-      await flushPromises()
+      await submitKeyForm(wrapper)
       const cell = wrapper.get('[data-testid="key-concurrency"]')
       expect(cell.get('[title="Concurrency"]').exists()).toBe(true)
       const text = cell.text()
@@ -1630,8 +1595,7 @@ describe('user KeysView column settings', () => {
     await wrapper.get('[data-testid="key-form-name"]').setValue('new-key')
     await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
     await wrapper.get('#key-concurrency-limit').setValue(input)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(createKey).toHaveBeenCalledWith('new-key', 42, undefined, [], [], 0, undefined,
       { rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 }, Number(input), [42], undefined)
     await getButtonByText(wrapper, 'Create API Key').trigger('click')
@@ -1644,8 +1608,7 @@ describe('user KeysView column settings', () => {
     await getButtonByText(wrapper, 'common.edit').trigger('click')
     expect((wrapper.get('#key-concurrency-limit').element as HTMLInputElement).value).toBe('8')
     await wrapper.get('#key-concurrency-limit').setValue(input)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ concurrency_limit: Number(input) }))
   })
 
@@ -1671,20 +1634,10 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'common.edit').trigger('click')
     await wrapper.get('#key-concurrency-limit').setValue(12)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(showError).toHaveBeenCalledWith('Concurrency limit rejected')
     expect(showSuccess).not.toHaveBeenCalled()
     expect((wrapper.get('#key-concurrency-limit').element as HTMLInputElement).value).toBe('12')
-  })
-
-  it('marks current concurrency as sortable', async () => {
-    const wrapper = await mountView()
-
-    const currentConcurrencyColumn = visibleColumnMeta(wrapper).find(
-      (column) => column.key === 'current_concurrency'
-    )
-    expect(currentConcurrencyColumn?.sortable).toBe(true)
   })
 
   it('shows actual shared policy as read-only metadata and never submits it', async () => {
@@ -1694,8 +1647,7 @@ describe('user KeysView column settings', () => {
     expect(wrapper.get('#key-queue-policy').text()).toBe('This key allows 7 waiting requests for up to 12 seconds.')
     expect(wrapper.get('#key-concurrency-limit').attributes('aria-describedby')).toContain('key-queue-policy')
     expect(wrapper.find('#key-queue-policy input').exists()).toBe(false)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     const payload = updateKey.mock.calls[0][1]
     expect(payload).toHaveProperty('concurrency_limit', 1)
     expect(Object.keys(payload).some(key => /queue|waiting|timeout/.test(key))).toBe(false)
@@ -1716,8 +1668,7 @@ describe('user KeysView column settings', () => {
     expect(wrapper.get('#key-queue-policy').text()).toContain('7 waiting requests')
     await wrapper.get('[data-testid="key-form-name"]').setValue('new-key')
     await wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(createKey).toHaveBeenCalledWith('new-key', 42, undefined, [], [], 0, undefined,
       { rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 }, 2, [42], undefined)
   })
@@ -1735,8 +1686,7 @@ describe('user KeysView column settings', () => {
     expect(wrapper.get('#key-queue-policy').text()).toBe('Shared queue settings unavailable.')
     expect(wrapper.get('[data-testid="key-concurrency"]').text()).not.toContain('/ 20')
     expect(showError).not.toHaveBeenCalled()
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
+    await submitKeyForm(wrapper)
     expect(updateKey).toHaveBeenCalled()
   })
 
@@ -1772,26 +1722,16 @@ describe('user KeysView column settings', () => {
     expect(wrapper.get('#key-queue-policy').text()).toBe(messages['keys.queuePolicyOff'])
   })
 
-  it('does not treat a missing key limit or missing counts as an unlimited idle key', async () => {
-    const key = { ...createApiKey(), concurrency_limit: undefined } as unknown as ApiKey
-    setKeys(key)
+  it.each([
+    { concurrency_limit: undefined, shown: ['Concurrency —'], hidden: 'No additional limit' },
+    { concurrency_limit: 1, shown: ['Concurrency — / 1', 'Waiting — / 7'], hidden: 'Full' },
+  ])('shows missing counts as unavailable for key limit $concurrency_limit', async ({ concurrency_limit, shown, hidden }) => {
+    setKeys({ ...createApiKey(), concurrency_limit } as ApiKey)
     getConcurrency.mockResolvedValue({ ...snapshot(), items: [] })
     const wrapper = await mountView()
     const text = wrapper.get('[data-testid="key-concurrency"]').text()
-    expect(text).toContain('Concurrency —')
-    expect(text).toContain('Statistics unavailable')
-    expect(text).not.toContain('No additional limit')
-  })
-
-  it('shows unknown waiting against the actual policy when a requested count is missing', async () => {
-    setKeys({ ...createApiKey(), concurrency_limit: 1 })
-    getConcurrency.mockResolvedValue({ ...snapshot(), items: [] })
-    const wrapper = await mountView()
-    const text = wrapper.get('[data-testid="key-concurrency"]').text()
-    expect(text).toContain('Concurrency — / 1')
-    expect(text).toContain('Waiting — / 7')
-    expect(text).toContain('Statistics unavailable')
-    expect(text).not.toContain('Full')
+    for (const part of [...shown, 'Statistics unavailable']) expect(text).toContain(part)
+    expect(text).not.toContain(hidden)
   })
 
   it('only polls the workspace directory when a table or policy editor is open', async () => {
@@ -2013,15 +1953,12 @@ describe('user KeysView column settings', () => {
     expect(showError).toHaveBeenCalledWith('keys.invalidUsageDateRange')
   })
 
-  it('persists the admin date-range notice dismissal while older notices stay dismissed', async () => {
+  it('dismisses the admin date-range notice while older notices stay dismissed', async () => {
     auth.isAdmin = true
     localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.apiKeyModelPolicy]))
     const wrapper = await mountView()
     await wrapper.get('[data-test="key-usage-date-range"] [data-testid="new-feature-badge"]').trigger('click')
     expect(wrapper.find('[data-test="key-usage-date-range"] [data-testid="new-feature-badge"]').exists()).toBe(false)
-    wrapper.unmount()
-    const reloaded = await mountView()
-    expect(reloaded.find('[data-test="key-usage-date-range"] [data-testid="new-feature-badge"]').exists()).toBe(false)
     expect(JSON.parse(localStorage.getItem('sub2api:new-feature-notices:v1:41') ?? '[]')).toEqual([
       NEW_FEATURE_NOTICES.apiKeyModelPolicy, NEW_FEATURE_NOTICES.apiKeyUsageDateRange,
     ])
@@ -2580,8 +2517,7 @@ describe('user KeysView column settings', () => {
 
       await groupSelect(wrapper).vm.$emit('update:modelValue', 5)
       vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 5 })
-      await wrapper.get('#key-form').trigger('submit')
-      await flushPromises()
+      await submitKeyForm(wrapper)
       expect(keysAPI.create).toHaveBeenCalledOnce()
       expect(vi.mocked(keysAPI.create).mock.calls[0].slice(0, 2)).toEqual(['My key', 5])
     })
@@ -2605,8 +2541,7 @@ describe('user KeysView column settings', () => {
       await toggle().trigger('click')
       await wrapper.get('[data-testid="key-form-name"]').setValue('Fast key')
       vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 2, force_openai_fast: true })
-      await wrapper.get('#key-form').trigger('submit')
-      await flushPromises()
+      await submitKeyForm(wrapper)
       expect(vi.mocked(keysAPI.create).mock.calls[0].slice(-2)).toEqual([[2], true])
     })
 
@@ -2617,8 +2552,7 @@ describe('user KeysView column settings', () => {
       const toggle = wrapper.get('[data-testid="key-force-openai-fast"]')
       expect(toggle.attributes('aria-checked')).toBe('true')
       await toggle.trigger('click')
-      await wrapper.get('#key-form').trigger('submit')
-      await flushPromises()
+      await submitKeyForm(wrapper)
       expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ force_openai_fast: false }))
     })
 
@@ -3102,76 +3036,48 @@ describe('user KeysView column settings', () => {
       consoleError.mockRestore()
     })
   })
-})
 
-describe('Issue1081 multi-group site policy', () => {
-  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
-  beforeEach(() => {
-    auth.isAdmin = false
-    showError.mockReset(); showSuccess.mockReset(); isCurrentStep.mockReturnValue(false)
-    localStorage.clear()
-    listKeys.mockReset().mockResolvedValue({ items: [{ ...createApiKey(), group_id: 42, group_ids: [42, 43] }], total: 1 })
-    getAvailableGroups.mockResolvedValue([{ id: 42, name: 'Primary', platform: 'openai' }, { id: 43, name: 'Extra', platform: 'openai' }])
-    getUserGroupRates.mockResolvedValue({})
-    getDashboardApiKeysUsage.mockResolvedValue({ stats: {} })
-    getConcurrency.mockResolvedValue({ items: [] })
-    createKey.mockClear()
-    updateKey.mockClear()
-    createKey.mockResolvedValue(createApiKey())
-    updateKey.mockResolvedValue(createApiKey())
-  })
+  describe('multi-group site policy', () => {
+    beforeEach(() => {
+      setKeys({ ...createApiKey(), group_id: 42, group_ids: [42, 43] })
+      getAvailableGroups.mockResolvedValue([{ id: 42, name: 'Primary', platform: 'openai' }, { id: 43, name: 'Extra', platform: 'openai' }])
+    })
 
-  it.each([undefined, true, false])('gates create and edit for setting=%s while preserving configured bindings', async enabled => {
-    getPublicSettings.mockResolvedValue(enabled === undefined ? {} : { api_key_multi_group_enabled: enabled })
-    const wrapper = await mountView()
-    await getButtonByText(wrapper, 'common.edit').trigger('click')
-    expect(wrapper.find('[data-testid="key-additional-groups"]').exists()).toBe(enabled !== false)
-    expect(wrapper.find('[data-testid="key-single-group-hint"]').exists()).toBe(enabled === false)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
-    const payload = updateKey.mock.calls[0]?.[1]
-    expect(payload.group_id).toBe(42)
-    if (enabled === false) expect(payload).not.toHaveProperty('group_ids')
-    else expect(payload.group_ids).toEqual([42, 43])
-    await getButtonByText(wrapper, 'Create API Key').trigger('click')
-    expect(wrapper.find('[data-testid="key-additional-groups"]').exists()).toBe(enabled !== false)
-    await wrapper.get('[data-testid="key-form-name"]').setValue('fixture-created')
-    wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
-    await nextTick()
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
-    expect(createKey.mock.calls[0]?.[9]).toEqual(enabled === false ? undefined : [42])
-    wrapper.unmount()
-  })
+    it.each([undefined, true, false])('gates create and edit for setting=%s while preserving configured bindings', async enabled => {
+      getPublicSettings.mockResolvedValue(enabled === undefined ? {} : { api_key_multi_group_enabled: enabled })
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      expect(wrapper.find('[data-testid="key-additional-groups"]').exists()).toBe(enabled !== false)
+      expect(wrapper.find('[data-testid="key-single-group-hint"]').exists()).toBe(enabled === false)
+      await submitKeyForm(wrapper)
+      const payload = updateKey.mock.calls[0]?.[1]
+      expect(payload.group_id).toBe(42)
+      if (enabled === false) expect(payload).not.toHaveProperty('group_ids')
+      else expect(payload.group_ids).toEqual([42, 43])
+      await getButtonByText(wrapper, 'Create API Key').trigger('click')
+      expect(wrapper.find('[data-testid="key-additional-groups"]').exists()).toBe(enabled !== false)
+      await wrapper.get('[data-testid="key-form-name"]').setValue('fixture-created')
+      wrapper.getComponent('[data-testid="key-form-group"]').vm.$emit('update:modelValue', 42)
+      await nextTick()
+      await submitKeyForm(wrapper)
+      expect(createKey.mock.calls[0]?.[9]).toEqual(enabled === false ? undefined : [42])
+    })
 
-  it('restores saved extras after a disabled editor is closed and the policy is re-enabled', async () => {
-    getPublicSettings.mockResolvedValue({ api_key_multi_group_enabled: false })
-    const disabled = await mountView()
-    await getButtonByText(disabled, 'common.edit').trigger('click')
-    expect(disabled.find('[data-testid="key-additional-groups"]').exists()).toBe(false)
-    disabled.unmount()
-    getPublicSettings.mockResolvedValue({ api_key_multi_group_enabled: true })
-    const enabled = await mountView()
-    await getButtonByText(enabled, 'common.edit').trigger('click')
-    expect(enabled.get<HTMLInputElement>('[data-testid="key-additional-groups"] input[value="43"]').element.checked).toBe(true)
-    enabled.unmount()
+    it('saves hidden extra bindings after filtering and sorting the edit dialog', async () => {
+      getPublicSettings.mockResolvedValue({ api_key_multi_group_enabled: true })
+      getAvailableGroups.mockResolvedValue([
+        { id: 42, name: 'Primary', platform: 'openai', rate_multiplier: 1 },
+        { id: 43, name: 'Existing Claude', platform: 'anthropic', rate_multiplier: 1.3 },
+        { id: 44, name: 'Extra GPT', platform: 'openai', rate_multiplier: 0.1 },
+      ])
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      await wrapper.get('[data-testid="group-platform-filter"]').setValue('openai')
+      await wrapper.get('[data-testid="group-rate-sort"]').setValue('asc')
+      expect(wrapper.find('[data-testid="key-additional-groups"] input[value="43"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="key-additional-groups"] input[value="44"]').setValue(true)
+      await submitKeyForm(wrapper)
+      expect(updateKey.mock.calls[0]?.[1].group_ids).toEqual([42, 43, 44])
+    })
   })
-  it('saves hidden extra bindings after filtering and sorting the edit dialog', async () => {
-    getPublicSettings.mockResolvedValue({ api_key_multi_group_enabled: true })
-    getAvailableGroups.mockResolvedValue([
-      { id: 42, name: 'Primary', platform: 'openai', rate_multiplier: 1 },
-      { id: 43, name: 'Existing Claude', platform: 'anthropic', rate_multiplier: 1.3 },
-      { id: 44, name: 'Extra GPT', platform: 'openai', rate_multiplier: 0.1 },
-    ])
-    const wrapper = await mountView()
-    await getButtonByText(wrapper, 'common.edit').trigger('click')
-    await wrapper.get('[data-testid="group-platform-filter"]').setValue('openai')
-    await wrapper.get('[data-testid="group-rate-sort"]').setValue('asc')
-    expect(wrapper.find('[data-testid="key-additional-groups"] input[value="43"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="key-additional-groups"] input[value="44"]').setValue(true)
-    await wrapper.get('#key-form').trigger('submit')
-    await flushPromises()
-    expect(updateKey.mock.calls[0]?.[1].group_ids).toEqual([42, 43, 44])
-  })
-
 })

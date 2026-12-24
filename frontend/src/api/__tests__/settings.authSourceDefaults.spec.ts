@@ -7,6 +7,7 @@ import {
   sanitizePlatformQuotasMap,
   type UpdateSettingsRequest,
   type DefaultPlatformQuotasMap,
+  type AuthSourceDefaultsState,
 } from "@/api/admin/settings";
 import { listPlatformIds } from "@/constants/platformCatalog";
 
@@ -20,6 +21,29 @@ const quotaPlatforms = [
 const allNullQuotas: DefaultPlatformQuotasMap = Object.fromEntries(
   quotaPlatforms.map((platform) => [platform, { daily: null, weekly: null, monthly: null }]),
 )
+
+type SourceDefaults = AuthSourceDefaultsState["email"];
+
+const sourceDefaults = (overrides: Partial<SourceDefaults> = {}): SourceDefaults => ({
+  balance: 0,
+  concurrency: 5,
+  subscriptions: [],
+  grant_on_signup: false,
+  grant_on_first_bind: false,
+  platform_quotas: {},
+  ...overrides,
+});
+
+const authSources = (overrides: Partial<AuthSourceDefaultsState> = {}): AuthSourceDefaultsState => ({
+  email: sourceDefaults(),
+  linuxdo: sourceDefaults(),
+  oidc: sourceDefaults(),
+  wechat: sourceDefaults(),
+  github: sourceDefaults(),
+  google: sourceDefaults(),
+  dingtalk: sourceDefaults(),
+  ...overrides,
+});
 
 describe("admin settings auth source defaults helpers", () => {
   it("builds auth source defaults state from flat settings fields", () => {
@@ -56,22 +80,8 @@ describe("admin settings auth source defaults helpers", () => {
       grant_on_first_bind: false,
       platform_quotas: allNullQuotas,
     });
-    expect(state.oidc).toEqual({
-      balance: 0,
-      concurrency: 5,
-      subscriptions: [],
-      grant_on_signup: false,
-      grant_on_first_bind: false,
-      platform_quotas: allNullQuotas,
-    });
-    expect(state.wechat).toEqual({
-      balance: 0,
-      concurrency: 5,
-      subscriptions: [],
-      grant_on_signup: false,
-      grant_on_first_bind: false,
-      platform_quotas: allNullQuotas,
-    });
+    expect(state.oidc).toEqual(sourceDefaults({ platform_quotas: allNullQuotas }));
+    expect(state.wechat).toEqual(sourceDefaults({ platform_quotas: allNullQuotas }));
   });
 
   it("defaults grant-on-signup to disabled when settings are missing", () => {
@@ -105,64 +115,23 @@ describe("admin settings auth source defaults helpers", () => {
       site_name: "Sub2API",
     };
 
-    appendAuthSourceDefaultsToUpdateRequest(payload, {
-      email: {
+    appendAuthSourceDefaultsToUpdateRequest(payload, authSources({
+      email: sourceDefaults({
         balance: 1.25,
         concurrency: 2,
         subscriptions: [{ group_id: 3, validity_days: 7 }],
         grant_on_signup: true,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      linuxdo: {
-        balance: 0,
-        concurrency: 6,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: true,
-        platform_quotas: {},
-      },
-      oidc: {
+      }),
+      linuxdo: sourceDefaults({ concurrency: 6, grant_on_first_bind: true }),
+      oidc: sourceDefaults({
         balance: 4,
         concurrency: 9,
         subscriptions: [{ group_id: 9, validity_days: 90 }],
         grant_on_signup: true,
         grant_on_first_bind: true,
-        platform_quotas: {},
-      },
-      wechat: {
-        balance: 2,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      github: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      google: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      dingtalk: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-    });
+      }),
+      wechat: sourceDefaults({ balance: 2 }),
+    }));
 
     expect(payload).toMatchObject({
       site_name: "Sub2API",
@@ -203,25 +172,14 @@ describe("admin settings auth source defaults helpers", () => {
 
   it("appends sanitized nested platform_quotas with non-null values in update payload", () => {
     const payload: UpdateSettingsRequest = {};
-    appendAuthSourceDefaultsToUpdateRequest(payload, {
-      email: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
+    appendAuthSourceDefaultsToUpdateRequest(payload, authSources({
+      email: sourceDefaults({
         platform_quotas: {
           anthropic: { daily: 10, weekly: 50, monthly: 200 },
           openai:    { daily: 0, weekly: null, monthly: null },
         },
-      },
-      linuxdo: { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      oidc:    { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      wechat:  { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      github:  { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      google:  { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      dingtalk: { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-    });
+      }),
+    }));
 
     const emailQuotas = (payload as Record<string, unknown>)["auth_source_default_email_platform_quotas"] as DefaultPlatformQuotasMap;
     expect(emailQuotas.anthropic).toEqual({ daily: 10, weekly: 50, monthly: 200 });
@@ -234,17 +192,6 @@ describe("admin settings auth source defaults helpers", () => {
 });
 
 describe("normalizePlatformQuotasMap", () => {
-  it("填充缺失的平台为全 null 三档", () => {
-    const result = normalizePlatformQuotasMap({ anthropic: { daily: 5, weekly: null, monthly: null } });
-    expect(result.anthropic).toEqual({ daily: 5, weekly: null, monthly: null });
-    expect(result.openai).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(result.gemini).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(result.antigravity).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(result.grok).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(result.kimi).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(result.opencode_go).toEqual({ daily: null, weekly: null, monthly: null });
-  });
-
   it("无参数时返回平台清单中的全部平台全 null", () => {
     const result = normalizePlatformQuotasMap();
     expect(listPlatformIds()).toEqual(quotaPlatforms);
@@ -280,58 +227,24 @@ describe("normalizePlatformQuotasMap", () => {
     expect(result.anthropic).toEqual({ daily: 5, weekly: null, monthly: null });
   });
 
-  it("未知平台的非 number 值归一化为 null", () => {
+  it.each(["anthropic", "some_future_platform"])("%s 的非 number 类型值归一化为 null", (platform) => {
     const result = normalizePlatformQuotasMap({
-      some_future_platform: { daily: "50" as unknown as number, weekly: undefined as unknown as number, monthly: null },
+      [platform]: { daily: "50" as unknown as number, weekly: undefined as unknown as number, monthly: null },
     } as DefaultPlatformQuotasMap);
-    expect(result.some_future_platform).toEqual({ daily: null, weekly: null, monthly: null });
-  });
-
-  it("非 number 类型的值归一化为 null", () => {
-    const result = normalizePlatformQuotasMap({
-      anthropic: { daily: "50" as unknown as number, weekly: undefined as unknown as number, monthly: null },
-    });
-    expect(result.anthropic).toEqual({ daily: null, weekly: null, monthly: null });
+    expect(result[platform as keyof DefaultPlatformQuotasMap]).toEqual({ daily: null, weekly: null, monthly: null });
   });
 });
 
 describe("sanitizePlatformQuotasMap", () => {
-  it("保留合法的正数和零值", () => {
-    const result = sanitizePlatformQuotasMap({
-      anthropic: { daily: 10.5, weekly: 0, monthly: null },
-    });
-    expect(result.anthropic?.daily).toBe(10.5);
-    expect(result.anthropic?.weekly).toBe(0);
-    expect(result.anthropic?.monthly).toBe(null);
-  });
-
-  it("空字符串（v-model.number 空输入）清洗为 null", () => {
-    const result = sanitizePlatformQuotasMap({
-      anthropic: { daily: "" as unknown as number, weekly: null, monthly: null },
-    });
-    expect(result.anthropic?.daily).toBe(null);
-  });
-
-  it("负数清洗为 null", () => {
-    const result = sanitizePlatformQuotasMap({
-      openai: { daily: -1, weekly: null, monthly: null },
-    });
-    expect(result.openai?.daily).toBe(null);
-  });
-
-  it("NaN/Infinity 清洗为 null", () => {
-    const result = sanitizePlatformQuotasMap({
-      gemini: { daily: NaN, weekly: Infinity, monthly: null },
-    });
-    expect(result.gemini?.daily).toBe(null);
-    expect(result.gemini?.weekly).toBe(null);
-  });
-
-  it("预置 ollama_cloud 配额清洗后保留（提交 payload 不再丢行）", () => {
-    const result = sanitizePlatformQuotasMap({
-      ollama_cloud: { daily: 3, weekly: 0, monthly: null },
-    });
-    expect(result.ollama_cloud).toEqual({ daily: 3, weekly: 0, monthly: null });
+  it.each([
+    ["保留合法的正数和零值", "anthropic", { daily: 10.5, weekly: 0, monthly: null }, { daily: 10.5, weekly: 0, monthly: null }],
+    ["空字符串（v-model.number 空输入）清洗为 null", "anthropic", { daily: "", weekly: null, monthly: null }, { daily: null, weekly: null, monthly: null }],
+    ["负数清洗为 null", "openai", { daily: -1, weekly: null, monthly: null }, { daily: null, weekly: null, monthly: null }],
+    ["NaN/Infinity 清洗为 null", "gemini", { daily: NaN, weekly: Infinity, monthly: null }, { daily: null, weekly: null, monthly: null }],
+    ["预置 ollama_cloud 配额清洗后保留（提交 payload 不再丢行）", "ollama_cloud", { daily: 3, weekly: 0, monthly: null }, { daily: 3, weekly: 0, monthly: null }],
+  ])("%s", (_name, platform, input, expected) => {
+    const result = sanitizePlatformQuotasMap({ [platform]: input } as DefaultPlatformQuotasMap);
+    expect(result[platform as keyof DefaultPlatformQuotasMap]).toEqual(expected);
   });
 
   it("保留未知平台 key 且同样清洗其值", () => {

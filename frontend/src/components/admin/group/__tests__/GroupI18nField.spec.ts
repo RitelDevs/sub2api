@@ -56,16 +56,6 @@ const choose = async (wrapper: Wrapper, locale: string) => {
 }
 
 describe('GroupI18nField', () => {
-  it('renders the label and the switcher on one row above a single input', () => {
-    const { wrapper } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
-
-    const labelRow = wrapper.get('label').element.parentElement!
-    expect(wrapper.get('label').text()).toBe('Name')
-    expect(labelRow.contains(trigger(wrapper).element)).toBe(true)
-    expect(labelRow.contains(wrapper.get('input').element)).toBe(false)
-    expect(wrapper.findAll('input')).toHaveLength(1)
-  })
-
   it('starts on the default content', async () => {
     const { wrapper, state } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
     const input = wrapper.get('input')

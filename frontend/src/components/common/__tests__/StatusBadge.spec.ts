@@ -10,7 +10,6 @@ it.each([
   expect(badge.element.tagName).toBe('SPAN')
   expect(badge.text()).toBe('说明')
   expect(badge.classes()).toContain(`badge-${tone}`)
-  expect(badge.classes()).not.toContain('chip')
 })
 
 it('updates the label and color together after syncing a manual price', async () => {

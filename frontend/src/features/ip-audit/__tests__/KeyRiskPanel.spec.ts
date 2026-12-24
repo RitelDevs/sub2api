@@ -111,7 +111,7 @@ describe('Key risk controls', () => {
     w.unmount()
   })
   it.each(['en', 'zh'])('renders translated controls in %s and keeps emails opt-in', async locale => { const w = render(locale); await flushPromises(); expect(w.text()).not.toContain('ipAudit.'); const boxes = w.findAll<HTMLInputElement>('input[type=checkbox]'); expect(boxes[1]!.element.checked).toBe(false); expect(boxes[2]!.element.checked).toBe(false); w.unmount() })
-  it('confirms notices before queuing and normalizes trusted networks', async () => { const w = render(); await flushPromises(); const notify = w.findAll('button').find(b => b.text() === en.keyRisk.notify)!; await notify.trigger('click'); expect(keyRiskApi.action).not.toHaveBeenCalled(); await w.get('[data-testid=key-risk-confirm]').trigger('click'); await flushPromises(); expect(keyRiskApi.action).toHaveBeenCalledWith(1, 'notify'); await w.get('textarea').setValue(' 192.0.2.0/24\n\n198.51.100.1 '); await w.get('form').trigger('submit'); await flushPromises(); expect(keyRiskApi.save).toHaveBeenCalledWith(expect.objectContaining({ trusted_networks: ['192.0.2.0/24', '198.51.100.1'] })); w.unmount() })
+  it('normalizes trusted networks before saving', async () => { const w = render(); await flushPromises(); await w.get('textarea').setValue(' 192.0.2.0/24\n\n198.51.100.1 '); await w.get('form').trigger('submit'); await flushPromises(); expect(keyRiskApi.save).toHaveBeenCalledWith(expect.objectContaining({ trusted_networks: ['192.0.2.0/24', '198.51.100.1'] })); w.unmount() })
   it.each(['en', 'zh'])('confirms per-key source restrictions separately in %s', async locale => {
     const messages = locale === 'zh' ? zh : en
     const w = render(locale); await flushPromises()

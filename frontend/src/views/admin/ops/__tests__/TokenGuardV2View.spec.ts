@@ -119,13 +119,18 @@ afterEach(() => {
   wrapper = undefined
 })
 
+async function mountControls() {
+  wrapper = mount(TokenGuardV2View, {
+    global: { stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' }, SmartOpsNav: true, Icon: true,
+      BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>' } } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
 describe('TokenGuardV2View', () => {
   it('releases an invalidated action lock when its request finishes, allowing another action', async () => {
-    wrapper = mount(TokenGuardV2View, { global: { stubs: {
-      AppLayout: { template: '<main><slot name="actions" /><slot /></main>' }, SmartOpsNav: true, Icon: true,
-      BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /><slot name="footer" /></section>' },
-    } } })
-    await flushPromises()
+    const wrapper = await mountControls()
     const vm = wrapper.vm as any
     let finish!: () => void
     let current = true
@@ -145,20 +150,7 @@ describe('TokenGuardV2View', () => {
   })
 
   it('supports both per-account login modes without echoing saved secrets', async () => {
-    wrapper = mount(TokenGuardV2View, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-          SmartOpsNav: true,
-          Icon: true,
-          BaseDialog: {
-            props: ['show'],
-            template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
-          },
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
 
     expect(wrapper.text()).not.toContain('password-secret')
     expect(wrapper.text()).not.toContain('totp-secret')
@@ -185,20 +177,7 @@ describe('TokenGuardV2View', () => {
   })
 
   it('saves the managed Mihomo pool without a proxy id', async () => {
-    wrapper = mount(TokenGuardV2View, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-          SmartOpsNav: true,
-          Icon: true,
-          BaseDialog: {
-            props: ['show'],
-            template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
-          },
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
 
     await wrapper.findAll('button').find(button => button.text() === 'tokenGuardV2.edit')!.trigger('click')
     await wrapper.get('#token-guard-v2-proxy').setValue('mihomo')
@@ -212,20 +191,7 @@ describe('TokenGuardV2View', () => {
   })
 
   it('fills the login email from the selected managed account', async () => {
-    wrapper = mount(TokenGuardV2View, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-          SmartOpsNav: true,
-          Icon: true,
-          BaseDialog: {
-            props: ['show'],
-            template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
-          },
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
 
     await wrapper.findAll('button').find(button => button.text() === 'tokenGuardV2.addAccount')!.trigger('click')
     await wrapper.get('[data-account-id="43"]').trigger('click')
@@ -234,20 +200,7 @@ describe('TokenGuardV2View', () => {
   })
 
   it('filters available accounts by group and shows their plan labels', async () => {
-    wrapper = mount(TokenGuardV2View, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-          SmartOpsNav: true,
-          Icon: true,
-          BaseDialog: {
-            props: ['show'],
-            template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
-          },
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
 
     await wrapper.findAll('button').find(button => button.text() === 'tokenGuardV2.addAccount')!.trigger('click')
     expect(api.listGroups).toHaveBeenCalledWith('openai')
@@ -305,20 +258,7 @@ describe('TokenGuardV2View', () => {
         },
       ],
     })
-    wrapper = mount(TokenGuardV2View, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-          SmartOpsNav: true,
-          Icon: true,
-          BaseDialog: {
-            props: ['show'],
-            template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
-          },
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
 
     expect(wrapper.get('[data-testid="guard-issues"]').text()).toBe('1')
     expect(wrapper.get('[data-filter="attention"] span').text()).toBe('1')
@@ -338,20 +278,7 @@ describe('TokenGuardV2View', () => {
   })
 
   it('saves configurable rules in seconds and keeps dirty values during refresh', async () => {
-    wrapper = mount(TokenGuardV2View, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-          SmartOpsNav: true,
-          Icon: true,
-          BaseDialog: {
-            props: ['show'],
-            template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
-          },
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
     await wrapper.get('[data-testid="guard-tab-rules"]').trigger('click')
     await wrapper.get('#token-guard-v2-rule-probe').setValue('15')
 
@@ -409,18 +336,7 @@ describe('TokenGuardV2View', () => {
         login_config: { account_id: index + 1, login_email: `user${index + 1}@example.com`, credential_mode: 'password_totp', proxy_source: 'account', password_configured: true, totp_configured: false, configured: true },
       })),
     })
-    wrapper = mount(TokenGuardV2View, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-          SmartOpsNav: true,
-          Icon: true,
-          BaseDialog: true,
-
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
 
     expect(wrapper.findAll('tbody tr')).toHaveLength(20)
     await wrapper.get('.infinite-list-action').trigger('click')
@@ -440,13 +356,10 @@ describe('managed re-login availability', () => {
       cooldown_until: '2026-10-24T16:00:00Z' }
     api.listGuard.mockResolvedValue({ ...data, relogin_max_failures: 3, accounts: [exhausted] })
     api.resumeBudget.mockResolvedValue({ ...exhausted, relogin_fail_streak: 0, auto_relogin_exhausted: false })
-    wrapper = mount(TokenGuardV2View, { global: { stubs: {
-      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' }, SmartOpsNav: true, Pagination: true, OpenAITOTPDialog: true
-    } } })
-    await flushPromises()
+    const wrapper = await mountControls()
     expect(wrapper.text()).toContain('tokenGuardV2.reloginBudgetExhausted')
     await wrapper.get('[data-testid="resume-budget-42"]').trigger('click')
-    const confirmation = wrapper.getComponent(ConfirmDialog)
+    const confirmation = wrapper.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!
     expect(confirmation.props('show')).toBe(true)
     expect(api.resumeBudget).not.toHaveBeenCalled()
     confirmation.vm.$emit('cancel')
@@ -461,58 +374,34 @@ describe('managed re-login availability', () => {
     expect(api.reloginGuard).not.toHaveBeenCalled()
     expect(api.updateSwitches).not.toHaveBeenCalled()
   })
-  it('shows the safe protocol phase without presenting failed as successful', async () => {
+  it.each([
+    [{ stage: 'token_exchange', reason: 'token_exchange_failed', elapsed_ms: 120, exit_code: 1 },
+      'failed: token_exchange · token_exchange_failed · 120 ms'],
+    [{ engine: 'session_studio', stage: 'http_request', reason: 'http_rejected', elapsed_ms: 120, http_status: 403 },
+      'failed: http_request · http_rejected · 120 ms · HTTP 403']
+  ])('shows the safe protocol phase without presenting failed as successful: %j', async (diagnostic, summary) => {
     const data = await api.listGuard()
     api.listGuard.mockResolvedValue({ ...data, accounts: [{
       ...data.accounts[0], latest_task: { id: 7, account_id: 42, status: 'failed', stage: 'failed',
-        error: 'synthetic-private', attempt: 1,
-        diagnostic: { stage: 'token_exchange', reason: 'token_exchange_failed', elapsed_ms: 120, exit_code: 1 } }
+        error: 'synthetic-private', attempt: 1, diagnostic }
     }] })
-    wrapper = mount(TokenGuardV2View, { global: { stubs: {
-      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' }, SmartOpsNav: true, Pagination: true, OpenAITOTPDialog: true
-    } } })
-    await flushPromises()
-    expect(wrapper.text()).toContain('failed: token_exchange · token_exchange_failed · 120 ms')
+    const wrapper = await mountControls()
+    expect(wrapper.text()).toContain(summary)
     expect(wrapper.text()).not.toContain('synthetic-private')
   })
-  it('shows a Session Studio HTTP rejection as a failed client phase', async () => {
-    const data = await api.listGuard()
-    api.listGuard.mockResolvedValue({ ...data, accounts: [{
-      ...data.accounts[0], latest_task: { id: 7, account_id: 42, status: 'failed', stage: 'failed',
-        error: 'synthetic-private', attempt: 1,
-        diagnostic: { engine: 'session_studio', stage: 'http_request', reason: 'http_rejected', elapsed_ms: 120, http_status: 403 } }
-    }] })
-    wrapper = mount(TokenGuardV2View, { global: { stubs: {
-      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' }, SmartOpsNav: true, Pagination: true, OpenAITOTPDialog: true
-    } } })
-    await flushPromises()
-    expect(wrapper.text()).toContain('failed: http_request · http_rejected · 120 ms · HTTP 403')
-    expect(wrapper.text()).not.toContain('synthetic-private')
-  })
+
   it('separates encrypted credential readiness from a failed runtime', async () => {
     const data = await api.listGuard()
     api.listGuard.mockResolvedValue({
       ...data, worker: { mode: 'managed', state: 'unavailable', reason: 'runtime_install_failed' }
     })
-    wrapper = mount(TokenGuardV2View, {
-      global: { stubs: { AppLayout: { template: '<div><slot name="actions" /><slot /></div>' }, Icon: true, SmartOpsNav: true } }
-    })
-    await flushPromises()
+    const wrapper = await mountControls()
     const runtime = wrapper.get('[data-testid="reauth-runtime-status"]')
     expect(runtime.text()).toContain('tokenGuardV2.runtimeStates.unavailable')
     expect(runtime.text()).toContain('tokenGuardV2.runtimeReasons.runtime_install_failed')
     expect(runtime.text()).toContain('tokenGuardV2.runtimeManaged')
   })
 })
-
-async function mountControls() {
-  wrapper = mount(TokenGuardV2View, {
-    global: { stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' }, SmartOpsNav: true, Icon: true,
-      BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>' } } },
-  })
-  await flushPromises()
-  return wrapper
-}
 
 describe('manual operation conflicts', () => {
   it.each(['OPENAI_REAUTH_TASK_ALREADY_ACTIVE', 'OPENAI_REAUTH_TASK_ACTIVE'])(

@@ -43,22 +43,16 @@ vi.mock('@/composables/useRoutePrefetch', () => ({
   }),
 }))
 
-describe('router WeChat OAuth route', () => {
-  it('registers the WeChat callback route as a public route', async () => {
+describe('router WeChat OAuth routes', () => {
+  it.each([
+    ['WeChatOAuthCallback', '/auth/wechat/callback', 'WeChat OAuth Callback'],
+    ['WeChatPaymentOAuthCallback', '/auth/wechat/payment/callback', 'WeChat Payment Callback']
+  ])('registers %s as a public route', async (name, path, title) => {
     const { default: router } = await import('@/router')
-    const route = router.getRoutes().find((record) => record.name === 'WeChatOAuthCallback')
+    const route = router.getRoutes().find((record) => record.name === name)
 
-    expect(route?.path).toBe('/auth/wechat/callback')
+    expect(route?.path).toBe(path)
     expect(route?.meta.requiresAuth).toBe(false)
-    expect(route?.meta.title).toBe('WeChat OAuth Callback')
-  })
-
-  it('registers the WeChat payment callback route as a public route', async () => {
-    const { default: router } = await import('@/router')
-    const route = router.getRoutes().find((record) => record.name === 'WeChatPaymentOAuthCallback')
-
-    expect(route?.path).toBe('/auth/wechat/payment/callback')
-    expect(route?.meta.requiresAuth).toBe(false)
-    expect(route?.meta.title).toBe('WeChat Payment Callback')
+    expect(route?.meta.title).toBe(title)
   })
 })

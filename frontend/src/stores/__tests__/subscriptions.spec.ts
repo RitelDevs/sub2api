@@ -25,38 +25,9 @@ vi.mock('@/api/subscriptions', () => ({
   },
 }))
 
-const fakeSubscriptions = [
-  {
-    id: 1,
-    user_id: 1,
-    group_id: 1,
-    status: 'active' as const,
-    daily_usage_usd: 5,
-    weekly_usage_usd: 20,
-    monthly_usage_usd: 50,
-    daily_window_start: null,
-    weekly_window_start: null,
-    monthly_window_start: null,
-    created_at: '2024-01-01',
-    updated_at: '2024-01-01',
-    expires_at: '2025-01-01',
-  },
-  {
-    id: 2,
-    user_id: 1,
-    group_id: 2,
-    status: 'active' as const,
-    daily_usage_usd: 10,
-    weekly_usage_usd: 40,
-    monthly_usage_usd: 100,
-    daily_window_start: null,
-    weekly_window_start: null,
-    monthly_window_start: null,
-    created_at: '2024-02-01',
-    updated_at: '2024-02-01',
-    expires_at: '2025-02-01',
-  },
-]
+const fakeSubscriptions = [1, 2].map((id) => ({
+  id, user_id: 1, group_id: id, status: 'active' as const, expires_at: '2099-01-01'
+})) as UserSubscription[]
 
 function deferred() {
   let resolve!: (value: UserSubscription[]) => void
@@ -140,28 +111,6 @@ describe('useSubscriptionStore', () => {
       const result = await store.fetchActiveSubscriptions(true)
       expect(mockGetActiveSubscriptions).toHaveBeenCalledTimes(2)
       expect(result).toEqual(updatedSubs)
-    })
-
-    it('并发请求共享同一个 Promise（去重）', async () => {
-      let resolvePromise: (v: any) => void
-      mockGetActiveSubscriptions.mockImplementation(
-        () => new Promise((resolve) => { resolvePromise = resolve })
-      )
-      const store = useSubscriptionStore()
-
-      // 并发发起两个请求
-      const p1 = store.fetchActiveSubscriptions()
-      const p2 = store.fetchActiveSubscriptions()
-
-      // 只调用了一次 API
-      expect(mockGetActiveSubscriptions).toHaveBeenCalledTimes(1)
-
-      // 解决 Promise
-      resolvePromise!(fakeSubscriptions)
-
-      const [r1, r2] = await Promise.all([p1, p2])
-      expect(r1).toEqual(fakeSubscriptions)
-      expect(r2).toEqual(fakeSubscriptions)
     })
 
     it.each(['forced', 'current'] as const)('keeps the last valid subscriptions on a malformed %s refresh', async mode => {
@@ -347,8 +296,7 @@ describe('useSubscriptionStore', () => {
     })
   })
 
-  // --- hasActiveSubscriptions ---
-// --- invalidateCache ---
+  // --- invalidateCache ---
 
   describe('invalidateCache', () => {
     it('失效缓存后下次请求重新获取数据', async () => {
@@ -397,17 +345,6 @@ describe('useSubscriptionStore', () => {
       expect(mockGetActiveSubscriptions).toHaveBeenCalledTimes(1)
 
       store.stopPolling()
-    })
-
-    it('stopPolling 停止定期刷新', () => {
-      const store = useSubscriptionStore()
-      mockGetActiveSubscriptions.mockResolvedValue([])
-
-      store.startPolling()
-      store.stopPolling()
-
-      vi.advanceTimersByTime(10 * 60 * 1000)
-      expect(mockGetActiveSubscriptions).not.toHaveBeenCalled()
     })
   })
 

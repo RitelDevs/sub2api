@@ -93,7 +93,7 @@ function mountLogin() {
   })
 }
 
-describe('LoginView registration entry', () => {
+describe('LoginView', () => {
   beforeEach(() => {
     getPublicSettingsMock.mockReset()
     pushMock.mockReset()
@@ -116,31 +116,16 @@ describe('LoginView registration entry', () => {
     wrapper.unmount()
   })
 
-  it('shows the registration entry when registration is enabled', async () => {
-    const wrapper = mountLogin()
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('auth.signUp')
-  })
-
-  it('hides the registration entry when registration is disabled', async () => {
-    getPublicSettingsMock.mockResolvedValueOnce({
-      ...publicSettings,
-      registration_enabled: false
-    })
+  it.each([true, false])('shows the registration entry only while registration is enabled (%s)', async (enabled) => {
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, registration_enabled: enabled })
 
     const wrapper = mountLogin()
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('auth.signUp')
+    expect(wrapper.text().includes('auth.signUp')).toBe(enabled)
   })
-})
 
-
-describe('LoginView error report return path', () => {
   it('submits normal login and returns the exact encoded error filters', async () => {
-    getPublicSettingsMock.mockResolvedValue(publicSettings)
-    loginMock.mockResolvedValue({})
     const target = '/admin/usage?' + new URLSearchParams({ tab: 'errors', start_date: '2026-12-04T09:32:00Z', end_date: '2026-12-04T09:37:00Z', account_id: '42', model: 'model/a + 漢', error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32) }).toString()
     loginQuery.redirect = target
     const wrapper = mountLogin()
@@ -152,6 +137,5 @@ describe('LoginView error report return path', () => {
     expect(loginMock).toHaveBeenCalled()
     expect(pushMock).toHaveBeenLastCalledWith(target)
     wrapper.unmount()
-    delete loginQuery.redirect
   })
 })

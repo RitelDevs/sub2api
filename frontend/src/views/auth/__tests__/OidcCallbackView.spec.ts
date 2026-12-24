@@ -35,10 +35,7 @@ vi.mock('vue-i18n', async () => {
         if (key === 'auth.oauthFlow.totpHint') {
           return `verify ${params?.account ?? ''}`.trim()
         }
-        if (!params?.providerName) {
-          return key
-        }
-        return `${key}:${params.providerName}`
+        return key
       }
     })
   }
@@ -75,21 +72,24 @@ vi.mock('@/api/auth', async () => {
   }
 })
 
+async function mountView() {
+  const wrapper = mount(OidcCallbackView, {
+    global: {
+      stubs: {
+        AuthLayout: { template: '<div><slot /></div>' },
+        Icon: true,
+        RouterLink: { template: '<a><slot /></a>' },
+        transition: false
+      }
+    }
+  })
+  await flushPromises()
+  return wrapper
+}
+
 describe('OidcCallbackView', () => {
   beforeEach(() => {
-    replace.mockReset()
-    showSuccess.mockReset()
-    showError.mockReset()
-    setToken.mockReset()
-    setPendingAuthSession.mockReset()
-    clearPendingAuthSession.mockReset()
-    exchangePendingOAuthCompletion.mockReset()
-    completeOIDCOAuthRegistration.mockReset()
-    getPublicSettings.mockReset()
-    login2FA.mockReset()
-    apiClientPost.mockReset()
-    sendVerifyCode.mockReset()
-    sendPendingOAuthVerifyCode.mockReset()
+    vi.resetAllMocks()
     getPublicSettings.mockResolvedValue({
       oidc_oauth_provider_name: 'ExampleID',
       turnstile_enabled: false,
@@ -105,18 +105,7 @@ describe('OidcCallbackView', () => {
       '#access_token=legacy-access-token&refresh_token=legacy-refresh-token&expires_in=3600&token_type=Bearer&redirect=%2Flegacy-dashboard'
     setToken.mockResolvedValue({})
 
-    mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(exchangePendingOAuthCompletion).not.toHaveBeenCalled()
     expect(setToken).toHaveBeenCalledWith('legacy-access-token')
@@ -138,18 +127,7 @@ describe('OidcCallbackView', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     expect(exchangePendingOAuthCompletion).not.toHaveBeenCalled()
     await wrapper.find('input[type="text"]').setValue('invite-code')
@@ -166,31 +144,15 @@ describe('OidcCallbackView', () => {
     expect(replace).toHaveBeenCalledWith('/legacy-invite')
   })
 
-  it('does not send adoption decisions during the initial exchange', async () => {
-    exchangePendingOAuthCompletion.mockResolvedValue({
-      access_token: 'access-token',
-      refresh_token: 'refresh-token',
-      expires_in: 3600,
-      redirect: '/dashboard',
-      adoption_required: true
-    })
+  it('finishes login without asking when adoption is required but no profile is suggested', async () => {
+    exchangePendingOAuthCompletion.mockResolvedValue({ access_token: 'access-token', redirect: '/dashboard', adoption_required: true })
     setToken.mockResolvedValue({})
 
-    mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(exchangePendingOAuthCompletion).toHaveBeenCalledTimes(1)
     expect(exchangePendingOAuthCompletion).toHaveBeenCalledWith()
+    expect(setToken).toHaveBeenCalledWith('access-token')
   })
 
   it('waits for explicit adoption confirmation before finishing a non-invitation login', async () => {
@@ -209,18 +171,7 @@ describe('OidcCallbackView', () => {
       })
     setToken.mockResolvedValue({})
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('OIDC Nick')
     expect(setToken).not.toHaveBeenCalled()
@@ -254,18 +205,7 @@ describe('OidcCallbackView', () => {
         redirect: '/profile'
       })
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.findAll('button')[0].trigger('click')
     await flushPromises()
@@ -296,18 +236,7 @@ describe('OidcCallbackView', () => {
         suggested_avatar_url: 'https://cdn.example/oidc.png'
       })
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.findAll('button')[0].trigger('click')
     await flushPromises()
 
@@ -324,18 +253,7 @@ describe('OidcCallbackView', () => {
       redirect: '/welcome'
     })
 
-    mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(setPendingAuthSession).toHaveBeenCalledWith({
       token: '',
@@ -361,18 +279,7 @@ describe('OidcCallbackView', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(2)
@@ -404,18 +311,7 @@ describe('OidcCallbackView', () => {
       adoption_required: true
     })
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.find('input[type="text"]').setValue('invite-code')
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -454,18 +350,7 @@ describe('OidcCallbackView', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(2)
@@ -503,18 +388,7 @@ describe('OidcCallbackView', () => {
       }
     })
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.get('[data-testid="oidc-create-account-email"]').setValue('existing@example.com')
     await wrapper.get('[data-testid="oidc-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="oidc-create-account-submit"]').trigger('click')
@@ -532,18 +406,7 @@ describe('OidcCallbackView', () => {
     })
     apiClientPost.mockRejectedValue(new Error('create failed'))
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
     await wrapper.get('[data-testid="oidc-create-account-email"]').setValue('new@example.com')
     await wrapper.get('[data-testid="oidc-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="oidc-create-account-submit"]').trigger('click')
@@ -563,18 +426,7 @@ describe('OidcCallbackView', () => {
       countdown: 60
     })
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.get('[data-testid="oidc-create-account-email"]').setValue('  new@example.com  ')
     await wrapper.get('[data-testid="oidc-create-account-send-code"]').trigger('click')
@@ -604,18 +456,7 @@ describe('OidcCallbackView', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(2)
@@ -656,18 +497,7 @@ describe('OidcCallbackView', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = mount(OidcCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false
-        }
-      }
-    })
-
-    await flushPromises()
+    const wrapper = await mountView()
 
     await wrapper.get('[data-testid="oidc-bind-login-password"]').setValue('secret-password')
     await wrapper.get('[data-testid="oidc-bind-login-submit"]').trigger('click')

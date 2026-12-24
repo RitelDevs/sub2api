@@ -192,4 +192,16 @@ describe('OAuth authorization inputs', () => {
     await flow.setProps({ showProxyWarning: false })
     expect(flow.text()).not.toContain('proxyWarning')
   })
+
+  it('uses Excel instructions without a legacy login selector and accepts the official callback', async () => {
+    expect(mountFlow({ platform: 'anthropic' }).text()).not.toContain('excelLoginHint')
+    const flow = mountFlow({ platform: 'openai', excelOauth: true })
+    expect(flow.text()).toContain('excelLoginHint')
+    expect(flow.find('select').exists()).toBe(false)
+    await flow.findAll('button').find(button => button.text().includes('generateAuthUrl'))!.trigger('click')
+    expect(flow.emitted('generate-url')?.at(-1)).toEqual([])
+    await flow.findAll('textarea').at(-1)!.setValue('https://bps.openai.com/auth/callback?code=test-code&state=bps.test.PC')
+    expect((flow.vm as unknown as { oauthState: string }).oauthState).toBe('bps.test.PC')
+    expect((flow.vm as unknown as { authCode: string }).authCode).toBe('test-code')
+  })
 })

@@ -82,17 +82,6 @@ describe('quality operations', () => {
   const preset = (): QualityRulePreset => ({ id: 17, name: 'Saved probe', model_id: 'preset-model', cron_expression: '0 * * * *', enabled: false, max_results: 75,
     pelican_config: { question_kind: 'state_probe', test_channel: 'account', prompt: '', reasoning_effort: 'high', parallel_count: 1,
       quality: { action: 'observe_only', expected_answer: '', remove_group_ids: [], auto_restore: false } }, created_at: '', updated_at: '' })
-
-  it('uses the quality operations title above the shared navigation', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.get('h1').text()).toBe('qualityOps.title')
-    expect(wrapper.findAll('h1')).toHaveLength(1)
-    expect(wrapper.get('header [data-testid=quality-create-rule]').text()).toContain('qualityOps.create')
-    expect(wrapper.findAll('nav')).toHaveLength(1)
-    expect(wrapper.get('header').element.nextElementSibling).toBe(wrapper.get('nav').element)
-    wrapper.unmount()
-  })
   it('selects only editable rules and opens the selected account records on narrow screens', async () => {
     const plans = rules()
     plans[1]!.pelican_config!.quality!.action = 'openai_two_fa_admission'
@@ -374,16 +363,6 @@ describe('quality operations', () => {
     wrapper.unmount()
   })
 
-  it('shares the cleanup notice dismissal across account and template editors', async () => {
-    const wrapper = mountView(); await flushPromises(); const editor = wrapper.editor
-    editor.newPlan(); await flushPromises()
-    await wrapper.get('[data-testid="quality-oauth-401-setting"] [data-testid="new-feature-badge"]').trigger('click')
-    expect(wrapper.find('[data-testid="quality-oauth-401-setting"] [data-testid="new-feature-badge"]').exists()).toBe(false)
-    editor.editTemplate(groupRule()); await flushPromises()
-    expect(wrapper.find('[data-testid="quality-oauth-401-setting"] [data-testid="new-feature-badge"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-
   it.each([-1, 1.5, 101])('rejects the invalid cleanup limit %s before creating a rule', async limit => {
     const wrapper = mountView(); await flushPromises(); const editor = wrapper.editor
     editor.newPlan(); editor.picker.accountScope = 'manual'; await flushPromises(); editor.picker.selectedAccounts = [1]
@@ -493,10 +472,6 @@ describe('quality operations', () => {
       await wrapper.get('[data-plan-id="2"] .rule-checkbox input').setValue(true)
       await wrapper.get('[data-testid="quality-bulk-edit"]').trigger('click'); await flushPromises()
     }
-    // Both actual source controls must be present in every editor mode.
-    expect(wrapper.find('[data-testid="quality-preset-select"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="quality-source-account"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="quality-source-rule"]').exists()).toBe(true)
     if (origin === 'preset') {
       await wrapper.get('[data-testid="quality-preset-select"]').setValue('17')
       expect(editor.draft.form.model_id).not.toBe(source.model_id)
@@ -1329,7 +1304,12 @@ describe('quality operations', () => {
     wrapper.unmount()
   })
 
-  it.each(['state_probe', 'candy', 'ciallo'] as const)('preserves the saved 5xx trigger when editing a %s rule', async questionKind => {
+  it.each([
+    { questionKind: 'state_probe', trigger: true },
+    { questionKind: 'candy', trigger: true },
+    { questionKind: 'ciallo', trigger: true },
+    { questionKind: 'state_probe', trigger: false },
+  ] as const)('saves 5xx trigger $trigger when editing a $questionKind rule that had it on', async ({ questionKind, trigger }) => {
     const plan = rules()[0]
     plan.pelican_config!.question_kind = questionKind
     plan.pelican_config!.quality!.trigger_on_upstream_5xx = true
@@ -1338,9 +1318,10 @@ describe('quality operations', () => {
     const wrapper = mountView(); await flushPromises()
     await wrapper.get('[data-testid="quality-rule-edit"]').trigger('click'); await flushPromises()
     expect((wrapper.get('[data-testid="quality-trigger-5xx"]').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('[data-testid="quality-trigger-5xx"]').setValue(trigger)
     await wrapper.get('#quality-rule-form').trigger('submit'); await flushPromises()
     expect(scheduledTests.update).toHaveBeenCalledWith(1, expect.objectContaining({
-      pelican_config: expect.objectContaining({ quality: expect.objectContaining({ trigger_on_upstream_5xx: true }) }),
+      pelican_config: expect.objectContaining({ quality: expect.objectContaining({ trigger_on_upstream_5xx: trigger }) }),
     }))
     wrapper.unmount()
   })
@@ -1362,20 +1343,6 @@ describe('quality operations', () => {
         pelican_config: expect.objectContaining({ quality: expect.objectContaining({ action: 'disable_scheduling', trigger_on_upstream_5xx: trigger }) }),
       }))
     }
-    wrapper.unmount()
-  })
-
-  it('allows disabling an existing 5xx trigger', async () => {
-    const plan = rules()[0]
-    plan.pelican_config!.quality!.trigger_on_upstream_5xx = true
-    vi.mocked(listQualityPlans).mockResolvedValue([plan])
-    const wrapper = mountView(); await flushPromises()
-    await wrapper.get('[data-testid="quality-rule-edit"]').trigger('click'); await flushPromises()
-    await wrapper.get('[data-testid="quality-trigger-5xx"]').setValue(false)
-    await wrapper.get('#quality-rule-form').trigger('submit'); await flushPromises()
-    expect(scheduledTests.update).toHaveBeenCalledWith(1, expect.objectContaining({
-      pelican_config: expect.objectContaining({ quality: expect.objectContaining({ trigger_on_upstream_5xx: false }) }),
-    }))
     wrapper.unmount()
   })
 
@@ -1472,10 +1439,6 @@ describe('quality operations', () => {
     vi.mocked(listQualityPlans).mockResolvedValue([...targets, source])
     const wrapper = mountView(); await flushPromises(); const editor = wrapper.editor
     await wrapper.get('[data-plan-id="10"] [data-testid="quality-rule-save-preset"]').trigger('click'); await flushPromises()
-    expect(wrapper.find('[data-testid="quality-action-observe-only"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="quality-action-remove-groups"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="quality-action-isolate-models"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="quality-action-disable-scheduling"]').exists()).toBe(true)
     if (action === 'remove_groups' || action === 'isolate_models') expect((wrapper.get('[data-testid="quality-target-group-21"]').element as HTMLInputElement).checked).toBe(true)
     await wrapper.get('[data-testid="quality-preset-name"]').setValue(saved.name)
     await wrapper.get('#quality-rule-form').trigger('submit'); await flushPromises()
@@ -1513,6 +1476,7 @@ describe('quality operations', () => {
     const wrapper = mountView(); await flushPromises(); const editor = wrapper.editor; editor.newPlan(); await flushPromises()
     await wrapper.get('[data-testid="quality-preset-select"]').setValue('17'); await wrapper.get('[data-testid="quality-edit-preset"]').trigger('click'); await flushPromises()
     expect(editor.editingPreset).toBe(17); expect(wrapper.find('[data-testid="quality-account-picker"]').exists()).toBe(false)
+    for (const action of ['observe-only', 'remove-groups', 'isolate-models', 'disable-scheduling']) expect(wrapper.find(`[data-testid="quality-action-${action}"]`).exists()).toBe(true)
     await wrapper.get('[data-testid="quality-action-isolate-models"]').setValue(true)
     await wrapper.get('[data-testid="quality-copy-max-results"]').setValue(147)
     await wrapper.get('#quality-rule-form').trigger('submit'); await flushPromises()

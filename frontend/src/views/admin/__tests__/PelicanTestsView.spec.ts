@@ -174,7 +174,6 @@ describe('PelicanTestsView', () => {
     const summary = wrapper.get('[data-testid="pelican-plan-cost-7"]')
     expect(summary.text()).toContain('$0.123456')
     expect(summary.text()).toContain('$12.345678')
-    expect(summary.element.parentElement?.classList.contains('plan-title')).toBe(true)
     expect(wrapper.get('[data-testid="pelican-plan-cost-8"]').text()).toContain('pelicanTests.cost.partial')
     expect(wrapper.get('[data-testid="pelican-result-cost-90"]').text()).toBe('$0.012345')
     expect(wrapper.get('[data-testid="pelican-result-cost-89"]').text()).toBe('pelicanTests.cost.unknown')

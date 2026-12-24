@@ -12,30 +12,37 @@ vi.mock("vue-i18n", async () => {
   };
 });
 
+const mountFields = (
+  idPrefix: string,
+  mappings: ReturnType<typeof createReasoningEffortMappingRow>[],
+  select: object = { template: "<div />" },
+) =>
+  mount(ReasoningEffortPolicyFields, {
+    props: {
+      idPrefix,
+      platform: "openai",
+      maxEffort: "",
+      overLimit: "downgrade",
+      mappings,
+    },
+    global: {
+      stubs: {
+        Icon: { props: ["name"], template: '<i :data-icon="name" />' },
+        Select: select,
+      },
+    },
+  });
+
 describe("ReasoningEffortPolicyFields", () => {
   it("offers none only in the mapping source selector", () => {
     const mapping = createReasoningEffortMappingRow({
       from: "none",
       to: "low",
     });
-    const wrapper = mount(ReasoningEffortPolicyFields, {
-      props: {
-        idPrefix: "edit-group-reasoning",
-        platform: "openai",
-        maxEffort: "",
-        overLimit: "downgrade",
-        mappings: [mapping],
-      },
-      global: {
-        stubs: {
-          Icon: true,
-          Select: {
-            props: ["id", "options"],
-            template:
-              '<div :id="id"><span v-for="option in options" :key="option.value" :data-value="option.value" /></div>',
-          },
-        },
-      },
+    const wrapper = mountFields("edit-group-reasoning", [mapping], {
+      props: ["id", "options"],
+      template:
+        '<div :id="id"><span v-for="option in options" :key="option.value" :data-value="option.value" /></div>',
     });
 
     const optionValues = (id: string) =>
@@ -64,38 +71,18 @@ describe("ReasoningEffortPolicyFields", () => {
     ).toContain("deny");
   });
 
-  it("renders model scope fields for each mapping", () => {
+  it("binds the model scope field of each mapping", () => {
     const mapping = createReasoningEffortMappingRow({
       from: "max",
       to: "low",
       match_type: "prefix",
       model: "gpt",
     });
-    const wrapper = mount(ReasoningEffortPolicyFields, {
-      props: {
-        idPrefix: "create-group-reasoning",
-        platform: "openai",
-        maxEffort: "",
-        overLimit: "downgrade",
-        mappings: [mapping],
-      },
-      global: {
-        stubs: {
-          Icon: { props: ["name"], template: '<i :data-icon="name" />' },
-          Select: {
-            props: ["id", "modelValue", "placeholder"],
-            template:
-              '<input :id="id" :value="modelValue ?? \'\'" :placeholder="placeholder" />',
-          },
-        },
-      },
+    const wrapper = mountFields("create-group-reasoning", [mapping], {
+      props: ["id", "modelValue", "placeholder"],
+      template:
+        '<input :id="id" :value="modelValue ?? \'\'" :placeholder="placeholder" />',
     });
-
-    expect(wrapper.text()).toContain("admin.groups.form.reasoningEffortMatchType");
-    expect(wrapper.text()).toContain("admin.groups.form.reasoningEffortModel");
-    expect(wrapper.text()).toContain("admin.groups.form.reasoningEffortFrom");
-    expect(wrapper.text()).toContain("admin.groups.form.reasoningEffortTo");
-    expect(wrapper.text()).toContain("admin.groups.form.addReasoningEffortPair");
 
     const modelInput = wrapper.get(
       `#create-group-reasoning-${mapping.id}-model`,
@@ -107,21 +94,7 @@ describe("ReasoningEffortPolicyFields", () => {
   });
 
   it("emits a new mapping group with one empty pair", async () => {
-    const wrapper = mount(ReasoningEffortPolicyFields, {
-      props: {
-        idPrefix: "edit-group-reasoning",
-        platform: "openai",
-        maxEffort: "",
-        overLimit: "downgrade",
-        mappings: [],
-      },
-      global: {
-        stubs: {
-          Icon: { props: ["name"], template: '<i :data-icon="name" />' },
-          Select: { template: "<div />" },
-        },
-      },
-    });
+    const wrapper = mountFields("edit-group-reasoning", []);
 
     await wrapper.get("button").trigger("click");
 

@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileAvatarCard from '@/components/user/profile/ProfileAvatarCard.vue'
 import type { User } from '@/types'
@@ -34,31 +34,10 @@ vi.mock('@/stores/app', () => ({
   })
 }))
 
-vi.mock('@/utils/apiError', () => ({
-  extractApiErrorMessage: (error: unknown) => (error as Error).message || 'request failed'
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
+  useI18n: () => ({ t: (key: string) => key })
 }))
-
-vi.mock('vue-i18n', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('vue-i18n')>()
-  return {
-    ...actual,
-    useI18n: () => ({
-      t: (key: string, _params?: Record<string, string>) => {
-        if (key === 'profile.avatar.uploadAction') return 'Upload image'
-        if (key === 'profile.avatar.saveSuccess') return 'Avatar updated'
-        if (key === 'profile.avatar.deleteSuccess') return 'Avatar removed'
-        if (key === 'profile.avatar.invalidType') return 'Please choose an image file'
-        if (key === 'profile.avatar.gifTooLarge') return 'GIF avatars must already be 20KB or smaller'
-        if (key === 'profile.avatar.compressTooLarge') return 'Unable to compress this image below 20KB'
-        if (key === 'profile.avatar.compressFailed') return 'Failed to compress the selected image'
-        if (key === 'profile.avatar.readFailed') return 'Failed to read the selected image'
-        if (key === 'common.save') return 'Save'
-        if (key === 'common.delete') return 'Delete'
-        return key
-      }
-    })
-  }
-})
 
 function createUser(overrides: Partial<User> = {}): User {
   return {
@@ -78,13 +57,6 @@ function createUser(overrides: Partial<User> = {}): User {
     updated_at: '2026-04-20T00:00:00Z',
     ...overrides
   }
-}
-
-async function flushAsyncWork(): Promise<void> {
-  await Promise.resolve()
-  await Promise.resolve()
-  await Promise.resolve()
-  await Promise.resolve()
 }
 
 const originalFileReader = globalThis.FileReader
@@ -153,22 +125,20 @@ describe('ProfileAvatarCard', () => {
     vi.restoreAllMocks()
   })
 
-  it('compresses an uploaded image that exceeds the 20KB target before saving', async () => {
+  function mountCard() {
+    return mount(ProfileAvatarCard, {
+      props: { user: authStoreState.user! },
+      global: { stubs: { Icon: true } }
+    })
+  }
+
+  it('previews and compresses an uploaded image that exceeds the 20KB target before saving', async () => {
     installAvatarCompressionMocks()
     const updatedUser = createUser({ avatar_url: 'data:image/webp;base64,Y29tcHJlc3NlZC1hdmF0YXI=' })
     updateProfileMock.mockResolvedValue(updatedUser)
     authStoreState.user = createUser()
 
-    const wrapper = mount(ProfileAvatarCard, {
-      props: {
-        user: authStoreState.user
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
+    const wrapper = mountCard()
 
     const fileInput = wrapper.get('[data-testid="profile-avatar-file-input"]')
     Object.defineProperty(fileInput.element, 'files', {
@@ -177,7 +147,8 @@ describe('ProfileAvatarCard', () => {
     })
 
     await fileInput.trigger('change')
-    await flushAsyncWork()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="profile-avatar-preview"]').attributes('src')).toBe('data:image/webp;base64,Y29tcHJlc3NlZC1hdmF0YXI=')
     await wrapper.get('[data-testid="profile-avatar-save"]').trigger('click')
 
     expect(updateProfileMock).toHaveBeenCalledWith({
@@ -186,54 +157,17 @@ describe('ProfileAvatarCard', () => {
     expect(showErrorMock).not.toHaveBeenCalled()
   })
 
-  it('shows a preview after selecting an avatar', async () => {
-    installAvatarCompressionMocks()
-    authStoreState.user = createUser()
-
-    const wrapper = mount(ProfileAvatarCard, {
-      props: {
-        user: authStoreState.user
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    const fileInput = wrapper.get('[data-testid="profile-avatar-file-input"]')
-    Object.defineProperty(fileInput.element, 'files', {
-      value: [new File([new Uint8Array(220 * 1024)], 'avatar.png', { type: 'image/png' })],
-      configurable: true
-    })
-
-    await fileInput.trigger('change')
-    await flushAsyncWork()
-
-    const preview = wrapper.get('[data-testid="profile-avatar-preview"]')
-    expect(preview.attributes('src')).toBe('data:image/webp;base64,Y29tcHJlc3NlZC1hdmF0YXI=')
-  })
-
   it('deletes the current avatar', async () => {
     const updatedUser = createUser({ avatar_url: null })
     updateProfileMock.mockResolvedValue(updatedUser)
     authStoreState.user = createUser({ avatar_url: 'https://cdn.example.com/old.png' })
 
-    const wrapper = mount(ProfileAvatarCard, {
-      props: {
-        user: authStoreState.user
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
+    const wrapper = mountCard()
 
     await wrapper.get('[data-testid="profile-avatar-delete"]').trigger('click')
 
     expect(updateProfileMock).toHaveBeenCalledWith({ avatar_url: '' })
     expect(authStoreState.user?.avatar_url).toBeNull()
-    expect(showSuccessMock).toHaveBeenCalledWith('Avatar removed')
+    expect(showSuccessMock).toHaveBeenCalledWith('profile.avatar.deleteSuccess')
   })
 })

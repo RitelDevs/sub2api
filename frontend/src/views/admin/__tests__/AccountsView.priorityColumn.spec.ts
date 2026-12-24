@@ -156,6 +156,7 @@ describe('admin AccountsView priority column preferences', () => {
       'priority', 'proxy', 'scheduler_score', 'rate_multiplier',
       'upstream_billing_rate', 'last_used_at', 'expires_at', 'notes', 'created_at', 'actions'
     ])
+    expect(wrapper.get('[data-column="created_at"]').text()).toBe('sortable')
   })
 
   it('reorders required columns including ID without changing data sort', async () => {

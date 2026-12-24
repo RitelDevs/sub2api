@@ -22,7 +22,6 @@ import {
   isCustomGrokBaseUrl,
   resolveOpenCodeAccountMode,
   isHeaderOverrideCapable,
-  GROK_BASE_URL_PRESETS,
   parseHeaderOverridesJson,
   parseOpenCodeGoProtocolRules,
   planTypeDisplayLabel,
@@ -34,80 +33,33 @@ import {
 } from '../credentialsBuilder'
 
 describe('applyInterceptWarmup', () => {
-  it('create + enabled=true: should set intercept_warmup_requests to true', () => {
-    const creds: Record<string, unknown> = { access_token: 'tok' }
-    applyInterceptWarmup(creds, true, 'create')
-    expect(creds.intercept_warmup_requests).toBe(true)
-  })
-
-  it('create + enabled=false: should not add the field', () => {
-    const creds: Record<string, unknown> = { access_token: 'tok' }
-    applyInterceptWarmup(creds, false, 'create')
-    expect('intercept_warmup_requests' in creds).toBe(false)
-  })
-
-  it('edit + enabled=true: should set intercept_warmup_requests to true', () => {
-    const creds: Record<string, unknown> = { api_key: 'sk' }
-    applyInterceptWarmup(creds, true, 'edit')
-    expect(creds.intercept_warmup_requests).toBe(true)
-  })
-
-  it('edit + enabled=false + field exists: should delete the field', () => {
-    const creds: Record<string, unknown> = { api_key: 'sk', intercept_warmup_requests: true }
-    applyInterceptWarmup(creds, false, 'edit')
-    expect('intercept_warmup_requests' in creds).toBe(false)
-  })
-
-  it('edit + enabled=false + field absent: should not throw', () => {
-    const creds: Record<string, unknown> = { api_key: 'sk' }
-    applyInterceptWarmup(creds, false, 'edit')
-    expect('intercept_warmup_requests' in creds).toBe(false)
-  })
-
-  it('should not affect other fields', () => {
-    const creds: Record<string, unknown> = {
-      api_key: 'sk',
-      base_url: 'url',
-      intercept_warmup_requests: true
-    }
-    applyInterceptWarmup(creds, false, 'edit')
-    expect(creds.api_key).toBe('sk')
-    expect(creds.base_url).toBe('url')
-    expect('intercept_warmup_requests' in creds).toBe(false)
+  const key = 'intercept_warmup_requests'
+  it.each([
+    ['create', true, { access_token: 'tok' }, { access_token: 'tok', [key]: true }],
+    ['create', false, { access_token: 'tok' }, { access_token: 'tok' }],
+    ['edit', true, { api_key: 'sk' }, { api_key: 'sk', [key]: true }],
+    ['edit', false, { api_key: 'sk', [key]: true }, { api_key: 'sk' }],
+    ['edit', false, { api_key: 'sk' }, { api_key: 'sk' }],
+    ['edit', false, { api_key: 'sk', base_url: 'url', [key]: true }, { api_key: 'sk', base_url: 'url' }]
+  ] as const)('%s with enabled=%s turns %o into %o', (mode, enabled, initial, expected) => {
+    const creds: Record<string, unknown> = { ...initial }
+    applyInterceptWarmup(creds, enabled, mode)
+    expect(creds).toStrictEqual(expected)
   })
 })
 
 describe('applyAntigravityProjectID', () => {
-  it('create + project id: trims and stores configured project fallback', () => {
-    const creds: Record<string, unknown> = { access_token: 'tok' }
-    applyAntigravityProjectID(creds, '  configured-project  ', 'create')
-    expect(creds[ANTIGRAVITY_PROJECT_ID_CREDENTIAL_KEY]).toBe('configured-project')
-  })
-
-  it('create + empty project id: should not add the field', () => {
-    const creds: Record<string, unknown> = { access_token: 'tok' }
-    applyAntigravityProjectID(creds, '   ', 'create')
-    expect(ANTIGRAVITY_PROJECT_ID_CREDENTIAL_KEY in creds).toBe(false)
-  })
-
-  it('edit + empty project id: deletes existing fallback', () => {
-    const creds: Record<string, unknown> = {
-      access_token: 'tok',
-      [ANTIGRAVITY_PROJECT_ID_CREDENTIAL_KEY]: 'old-project'
-    }
-    applyAntigravityProjectID(creds, '', 'edit')
-    expect(ANTIGRAVITY_PROJECT_ID_CREDENTIAL_KEY in creds).toBe(false)
-  })
-
-  it('does not affect onboard project_id or other credentials', () => {
-    const creds: Record<string, unknown> = {
-      project_id: 'onboard-project',
-      model_mapping: { 'gemini-*': 'gemini-2.5-flash' }
-    }
-    applyAntigravityProjectID(creds, 'configured-project', 'edit')
-    expect(creds.project_id).toBe('onboard-project')
-    expect(creds.model_mapping).toEqual({ 'gemini-*': 'gemini-2.5-flash' })
-    expect(creds[ANTIGRAVITY_PROJECT_ID_CREDENTIAL_KEY]).toBe('configured-project')
+  const key = ANTIGRAVITY_PROJECT_ID_CREDENTIAL_KEY
+  const onboard = { project_id: 'onboard-project', model_mapping: { 'gemini-*': 'gemini-2.5-flash' } }
+  it.each([
+    ['create', '  configured-project  ', { access_token: 'tok' }, { access_token: 'tok', [key]: 'configured-project' }],
+    ['create', '   ', { access_token: 'tok' }, { access_token: 'tok' }],
+    ['edit', '', { access_token: 'tok', [key]: 'old-project' }, { access_token: 'tok' }],
+    ['edit', 'configured-project', onboard, { ...onboard, [key]: 'configured-project' }]
+  ] as const)('%s with project id %j turns %o into %o', (mode, projectId, initial, expected) => {
+    const creds: Record<string, unknown> = { ...initial }
+    applyAntigravityProjectID(creds, projectId, mode)
+    expect(creds).toStrictEqual(expected)
   })
 })
 
@@ -185,30 +137,17 @@ describe('openCodeGo protocol rules', () => {
 })
 
 describe('isHeaderOverrideCapable', () => {
-  it('anthropic/openai only support apikey accounts', () => {
-    expect(isHeaderOverrideCapable('anthropic', 'apikey')).toBe(true)
-    expect(isHeaderOverrideCapable('openai', 'apikey')).toBe(true)
-    expect(isHeaderOverrideCapable('anthropic', 'oauth')).toBe(false)
-    expect(isHeaderOverrideCapable('openai', 'oauth')).toBe(false)
-  })
-
-  it('kimi/zhipu/deepseek only support apikey accounts', () => {
-    for (const platform of ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']) {
+  it('allows apikey accounts of supported platforms, plus grok oauth', () => {
+    for (const platform of ['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']) {
       expect(isHeaderOverrideCapable(platform, 'apikey')).toBe(true)
       expect(isHeaderOverrideCapable(platform, 'oauth')).toBe(false)
     }
-  })
-
-  it('grok supports both apikey and oauth accounts', () => {
     expect(isHeaderOverrideCapable('grok', 'apikey')).toBe(true)
     expect(isHeaderOverrideCapable('grok', 'oauth')).toBe(true)
     expect(isHeaderOverrideCapable('grok', 'bedrock')).toBe(false)
-  })
-
-  it('other platforms are not supported', () => {
-    expect(isHeaderOverrideCapable('gemini', 'apikey')).toBe(false)
-    expect(isHeaderOverrideCapable('antigravity', 'apikey')).toBe(false)
-    expect(isHeaderOverrideCapable('', 'apikey')).toBe(false)
+    for (const platform of ['gemini', 'antigravity', '']) {
+      expect(isHeaderOverrideCapable(platform, 'apikey')).toBe(false)
+    }
   })
 })
 
@@ -263,53 +202,31 @@ describe('serializeHeaderOverrideRows', () => {
 })
 
 describe('isCustomGrokBaseUrl', () => {
-  it('treats only the default CLI gateway host as not customized', () => {
-    expect(isCustomGrokBaseUrl('https://cli-chat-proxy.grok.com/v1')).toBe(false)
-    expect(isCustomGrokBaseUrl('HTTPS://CLI-CHAT-PROXY.GROK.COM:443/')).toBe(false)
-  })
-
-  it('treats manually switched official/regional endpoints as customized (must echo back)', () => {
-    expect(isCustomGrokBaseUrl('https://api.x.ai/v1')).toBe(true)
-    expect(isCustomGrokBaseUrl('https://us-west-2.api.x.ai/v1')).toBe(true)
-    expect(isCustomGrokBaseUrl('https://eu-west-1.api.x.ai/v1')).toBe(true)
-  })
-
-  it('treats empty, non-string and unparseable values as not customized', () => {
-    expect(isCustomGrokBaseUrl('')).toBe(false)
-    expect(isCustomGrokBaseUrl('   ')).toBe(false)
-    expect(isCustomGrokBaseUrl(undefined)).toBe(false)
-    expect(isCustomGrokBaseUrl(42)).toBe(false)
-    expect(isCustomGrokBaseUrl('not a url')).toBe(false)
-  })
-
-  it('treats third-party hosts as customized', () => {
-    expect(isCustomGrokBaseUrl('https://relay.example.com/v1')).toBe(true)
-    expect(isCustomGrokBaseUrl('https://relay.example.com/xai/v1')).toBe(true)
-    expect(isCustomGrokBaseUrl('http://relay.example.com/v1')).toBe(true)
-  })
-})
-
-describe('GROK_BASE_URL_PRESETS', () => {
-  it('covers the CLI gateway, official API and regional endpoints', () => {
-    const urls = GROK_BASE_URL_PRESETS.map((p) => p.url)
-    expect(urls).toEqual([
+  it('treats the default CLI gateway host, blanks and unparseable values as not customized', () => {
+    for (const value of [
       'https://cli-chat-proxy.grok.com/v1',
-      'https://api.x.ai/v1',
-      'https://us-east-1.api.x.ai/v1',
-      'https://us-west-2.api.x.ai/v1',
-      'https://eu-west-1.api.x.ai/v1'
-    ])
-    for (const preset of GROK_BASE_URL_PRESETS) {
-      // 每个预设要么有 i18n 标签键，要么有区域标识等字面标签
-      expect(Boolean(preset.labelKey) || Boolean(preset.label)).toBe(true)
-      if (preset.labelKey) {
-        expect(['cli', 'official']).toContain(preset.labelKey)
-      }
+      'HTTPS://CLI-CHAT-PROXY.GROK.COM:443/',
+      '',
+      '   ',
+      undefined,
+      42,
+      'not a url'
+    ]) {
+      expect(isCustomGrokBaseUrl(value), String(value)).toBe(false)
     }
-    // 区域端点用区域标识作字面标签（us-east-1 这样的专有名词不做 i18n）
-    expect(GROK_BASE_URL_PRESETS[2].label).toBe('us-east-1')
-    expect(GROK_BASE_URL_PRESETS[3].label).toBe('us-west-2')
-    expect(GROK_BASE_URL_PRESETS[4].label).toBe('eu-west-1')
+  })
+
+  it('treats official, regional and third-party endpoints as customized (must echo back)', () => {
+    for (const value of [
+      'https://api.x.ai/v1',
+      'https://us-west-2.api.x.ai/v1',
+      'https://eu-west-1.api.x.ai/v1',
+      'https://relay.example.com/v1',
+      'https://relay.example.com/xai/v1',
+      'http://relay.example.com/v1'
+    ]) {
+      expect(isCustomGrokBaseUrl(value), value).toBe(true)
+    }
   })
 })
 
@@ -328,20 +245,22 @@ describe('validateHeaderOverrideRows', () => {
     expect(validateHeaderOverrideRows([{ name: '', value: 'v' }])).toBe('invalidName')
   })
 
-  it('rejects invalid header names', () => {
-    expect(validateHeaderOverrideRows([{ name: 'bad name', value: '' }])).toBe('invalidName')
-    expect(validateHeaderOverrideRows([{ name: 'bad:name', value: '' }])).toBe('invalidName')
-    expect(validateHeaderOverrideRows([{ name: '名称', value: '' }])).toBe('invalidName')
+  it('rejects invalid and oversized header names', () => {
+    for (const name of ['bad name', 'bad:name', '名称']) {
+      expect(validateHeaderOverrideRows([{ name, value: '' }]), name).toBe('invalidName')
+    }
+    expect(validateHeaderOverrideRows([{ name: 'x'.repeat(201), value: 'v' }])).toBe('invalidName')
   })
 
   it('rejects blocked header names case-insensitively', () => {
-    expect(validateHeaderOverrideRows([{ name: 'Authorization', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'X-Api-Key', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'host', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'Content-Length', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'Content-Type', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'Cookie', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'x-goog-api-key', value: '' }])).toBe('blockedName')
+    for (const name of [
+      'Authorization', 'X-Api-Key', 'host', 'Content-Length', 'Content-Type', 'Cookie', 'x-goog-api-key',
+      'Sec-WebSocket-Key',
+      // per-request session isolation
+      'session_id', 'Conversation_ID', 'x-codex-turn-state', 'X-Claude-Code-Session-Id', 'x-client-request-id'
+    ]) {
+      expect(validateHeaderOverrideRows([{ name, value: '' }]), name).toBe('blockedName')
+    }
   })
 
   it('rejects duplicate names case-insensitively', () => {
@@ -351,6 +270,23 @@ describe('validateHeaderOverrideRows', () => {
         { name: 'user-agent', value: 'b' }
       ])
     ).toBe('duplicateName')
+  })
+
+  it('rejects control characters in values but allows tab', () => {
+    expect(validateHeaderOverrideRows([{ name: 'x-app', value: 'a\x0bb' }])).toBe('invalidValue')
+    expect(validateHeaderOverrideRows([{ name: 'x-app', value: 'a\tb' }])).toBeNull()
+  })
+
+  it('rejects oversized values, measured in UTF-8 bytes to match backend', () => {
+    expect(validateHeaderOverrideRows([{ name: 'x-app', value: 'a'.repeat(8193) }])).toBe('invalidValue')
+    // 3000 个 CJK 字符 = 3000 UTF-16 code units，但 9000 UTF-8 字节 > 8192
+    expect(validateHeaderOverrideRows([{ name: 'x-app', value: '测'.repeat(3000) }])).toBe('invalidValue')
+    expect(validateHeaderOverrideRows([{ name: 'x-app', value: '测'.repeat(2000) }])).toBeNull()
+  })
+
+  it('rejects too many entries', () => {
+    const rows = Array.from({ length: 65 }, (_, i) => ({ name: `x-h-${i}`, value: 'v' }))
+    expect(validateHeaderOverrideRows(rows)).toBe('tooManyEntries')
   })
 })
 
@@ -387,116 +323,39 @@ describe('buildHeaderOverridesObject / splitHeaderOverridesObject', () => {
 })
 
 describe('applyHeaderOverride', () => {
-  it('create + enabled: writes enabled flag and overrides object', () => {
-    const creds: Record<string, unknown> = { api_key: 'sk' }
-    applyHeaderOverride(creds, true, [{ name: 'User-Agent', value: 'ua' }], 'create')
-    expect(creds[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY]).toBe(true)
-    expect(creds[HEADER_OVERRIDES_CREDENTIAL_KEY]).toEqual({ 'user-agent': 'ua' })
-  })
-
-  it('create + disabled: does not add fields', () => {
-    const creds: Record<string, unknown> = { api_key: 'sk' }
-    applyHeaderOverride(creds, false, [{ name: 'user-agent', value: 'ua' }], 'create')
-    expect(HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY in creds).toBe(false)
-    expect(HEADER_OVERRIDES_CREDENTIAL_KEY in creds).toBe(false)
-  })
-
-  it('edit + disabled: deletes existing fields', () => {
-    const creds: Record<string, unknown> = {
-      api_key: 'sk',
-      [HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY]: true,
-      [HEADER_OVERRIDES_CREDENTIAL_KEY]: { 'user-agent': 'ua' }
-    }
-    applyHeaderOverride(creds, false, [], 'edit')
-    expect(HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY in creds).toBe(false)
-    expect(HEADER_OVERRIDES_CREDENTIAL_KEY in creds).toBe(false)
-    expect(creds.api_key).toBe('sk')
-  })
-
-  it('edit + enabled: replaces overrides object wholesale', () => {
-    const creds: Record<string, unknown> = {
-      [HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY]: true,
-      [HEADER_OVERRIDES_CREDENTIAL_KEY]: { 'x-old': 'old' }
-    }
-    applyHeaderOverride(creds, true, [{ name: 'x-new', value: 'new' }], 'edit')
-    expect(creds[HEADER_OVERRIDES_CREDENTIAL_KEY]).toEqual({ 'x-new': 'new' })
-  })
-})
-
-describe('validateHeaderOverrideRows value/entry limits', () => {
-  it('rejects websocket handshake headers', () => {
-    expect(validateHeaderOverrideRows([{ name: 'Sec-WebSocket-Key', value: '' }])).toBe(
-      'blockedName'
-    )
-  })
-
-  it('rejects control characters in values', () => {
-    expect(validateHeaderOverrideRows([{ name: 'x-app', value: 'a\x0bb' }])).toBe('invalidValue')
-  })
-
-  it('rejects oversized values', () => {
-    expect(validateHeaderOverrideRows([{ name: 'x-app', value: 'a'.repeat(8193) }])).toBe(
-      'invalidValue'
-    )
-  })
-
-  it('measures value length in UTF-8 bytes to match backend', () => {
-    // 3000 个 CJK 字符 = 3000 UTF-16 code units，但 9000 UTF-8 字节 > 8192
-    expect(validateHeaderOverrideRows([{ name: 'x-app', value: '测'.repeat(3000) }])).toBe(
-      'invalidValue'
-    )
-    expect(validateHeaderOverrideRows([{ name: 'x-app', value: '测'.repeat(2000) }])).toBeNull()
-  })
-
-  it('rejects too many entries', () => {
-    const rows = Array.from({ length: 65 }, (_, i) => ({ name: `x-h-${i}`, value: 'v' }))
-    expect(validateHeaderOverrideRows(rows)).toBe('tooManyEntries')
-  })
-})
-
-describe('validateHeaderOverrideRows session isolation headers', () => {
-  it('rejects per-request session headers', () => {
-    expect(validateHeaderOverrideRows([{ name: 'session_id', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'Conversation_ID', value: '' }])).toBe('blockedName')
-    expect(validateHeaderOverrideRows([{ name: 'x-codex-turn-state', value: '' }])).toBe(
-      'blockedName'
-    )
-    expect(validateHeaderOverrideRows([{ name: 'X-Claude-Code-Session-Id', value: '' }])).toBe(
-      'blockedName'
-    )
-    expect(validateHeaderOverrideRows([{ name: 'x-client-request-id', value: '' }])).toBe(
-      'blockedName'
-    )
-  })
-
-  it('allows tab inside value', () => {
-    expect(validateHeaderOverrideRows([{ name: 'x-app', value: 'a\tb' }])).toBeNull()
-  })
-
-  it('rejects oversized names', () => {
-    expect(validateHeaderOverrideRows([{ name: 'x'.repeat(201), value: 'v' }])).toBe('invalidName')
+  const enabledKey = HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY
+  const overridesKey = HEADER_OVERRIDES_CREDENTIAL_KEY
+  const rows = [{ name: 'User-Agent', value: 'ua' }]
+  it.each([
+    ['create', true, rows, { api_key: 'sk' }, { api_key: 'sk', [enabledKey]: true, [overridesKey]: { 'user-agent': 'ua' } }],
+    ['create', false, rows, { api_key: 'sk' }, { api_key: 'sk' }],
+    ['edit', false, [], { api_key: 'sk', [enabledKey]: true, [overridesKey]: { 'user-agent': 'ua' } }, { api_key: 'sk' }],
+    ['edit', true, [{ name: 'x-new', value: 'new' }], { [enabledKey]: true, [overridesKey]: { 'x-old': 'old' } }, { [enabledKey]: true, [overridesKey]: { 'x-new': 'new' } }]
+  ] as const)('%s with enabled=%s applies rows %o', (mode, enabled, input, initial, expected) => {
+    const creds: Record<string, unknown> = { ...initial }
+    applyHeaderOverride(creds, enabled, [...input], mode)
+    expect(creds).toStrictEqual(expected)
   })
 })
 
 describe('plan_type helpers', () => {
   describe('planTypeDisplayLabel', () => {
-    it('maps canonical + alias values to friendly labels', () => {
-      expect(planTypeDisplayLabel('plus')).toBe('Plus')
-      expect(planTypeDisplayLabel('pro')).toBe('Pro 200')
-      expect(planTypeDisplayLabel('chatgptpro')).toBe('Pro 200')
-      expect(planTypeDisplayLabel('prolite')).toBe('Pro 100')
-      expect(planTypeDisplayLabel('free')).toBe('Free')
-      expect(planTypeDisplayLabel('team')).toBe('Business')
-      expect(planTypeDisplayLabel('self_serve_business_prolite')).toBe('Business Premium')
-    })
-    it('normalizes case, separators and surrounding blanks', () => {
-      expect(planTypeDisplayLabel('CHATGPTPRO')).toBe('Pro 200')
-      expect(planTypeDisplayLabel('PROLITE')).toBe('Pro 100')
-      expect(planTypeDisplayLabel('  Pro Lite  ')).toBe('Pro 100')
-      expect(planTypeDisplayLabel('self-serve-business-pro-lite')).toBe('Business Premium')
-    })
-    it('returns unknown values verbatim', () => {
-      expect(planTypeDisplayLabel('self_serve_business')).toBe('self_serve_business')
+    it('labels canonical, alias and loosely formatted values, keeping unknown ones verbatim', () => {
+      const labels = {
+        plus: 'Plus',
+        pro: 'Pro 200',
+        chatgptpro: 'Pro 200',
+        prolite: 'Pro 100',
+        free: 'Free',
+        team: 'Business',
+        self_serve_business_prolite: 'Business Premium',
+        CHATGPTPRO: 'Pro 200',
+        PROLITE: 'Pro 100',
+        '  Pro Lite  ': 'Pro 100',
+        'self-serve-business-pro-lite': 'Business Premium',
+        self_serve_business: 'self_serve_business'
+      }
+      expect(Object.fromEntries(Object.keys(labels).map(value => [value, planTypeDisplayLabel(value)]))).toEqual(labels)
     })
   })
 

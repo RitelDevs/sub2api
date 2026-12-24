@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import type { PaymentOrder } from '@/types/payment'
 import en from '@/i18n/locales/en'
@@ -8,6 +8,8 @@ import hk from '@/i18n/locales/zh-Hant-HK'
 import AdminRetailOrderAmounts from '../AdminRetailOrderAmounts.vue'
 import { getVerifiedSettlement, hasOrderPayment, hasOrderCredit, summarizeOrderAuditLog, formatAuditDetail } from '../adminOrderDetail'
 import { gelvOrder, order21Logs } from './orderDetailFixtures'
+
+enableAutoUnmount(afterEach)
 
 function render(order: PaymentOrder, locale = 'en') {
   return mount(AdminRetailOrderAmounts, {
@@ -31,7 +33,6 @@ describe('settled admin retail amounts', () => {
     expect(amounts).not.toContain('Android credit')
     expect(amounts).not.toContain('iOS credit')
     expect(amounts).not.toContain('¥8.80')
-    wrapper.unmount()
   })
 
   it.each(['PENDING', 'EXPIRED', 'CANCELLED'] as const)('keeps unpaid %s estimates without a platform claim', status => {
@@ -42,7 +43,6 @@ describe('settled admin retail amounts', () => {
     expect(amounts).toContain('iOS credit$8.80')
     expect(amounts).toContain('Payment due¥10.00 CNY')
     expect(wrapper.find('[data-testid="verified-payment-platform"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('uses completed status for legacy paid rows without timestamps, without guessing the platform from $9.90', () => {
@@ -51,7 +51,6 @@ describe('settled admin retail amounts', () => {
     expect(text).toContain('Actual credit$9.90')
     expect(text).not.toContain('$8.80')
     expect(wrapper.find('[data-testid="verified-payment-platform"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it.each([['zh', '实际支付', '实际到账'], ['zh-Hant-HK', '實際支付', '實際到帳']])('provides clear settled labels in %s', (locale, paid, credit) => {
@@ -59,7 +58,6 @@ describe('settled admin retail amounts', () => {
     expect(wrapper.text()).toContain(paid)
     expect(wrapper.text()).toContain(credit)
     expect(wrapper.text()).not.toContain('payment.admin.detail.')
-    wrapper.unmount()
   })
 
 
@@ -73,7 +71,6 @@ describe('settled admin retail amounts', () => {
     expect(text).toContain('Credit awaiting fulfillment$9.90')
     expect(text).not.toContain('Actual credit')
     expect(text).not.toContain('$8.80')
-    wrapper.unmount()
   })
 
   it('retains actual credit for FAILED after recorded completion', () => {
@@ -81,7 +78,6 @@ describe('settled admin retail amounts', () => {
     expect(hasOrderCredit(order)).toBe(true)
     const wrapper = render(order)
     expect(wrapper.get('[data-testid="admin-retail-order-amounts"]').text()).toContain('Actual credit$9.90')
-    wrapper.unmount()
   })
   it('ignores unverified, inconsistent, pending and non-Gelv settlement claims', () => {
     const settlement = { channel: 'wechat_virtual', fee_rate_bps: 100, verified: true } as const

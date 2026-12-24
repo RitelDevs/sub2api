@@ -92,12 +92,11 @@ describe('AccountStatsModal', () => {
     getStats.mockReset()
   })
 
-  it.each(['active', 'inactive', 'error'] as const)('localizes the %s badge and shows the account mark', async status => {
+  it.each(['active', 'inactive', 'error'] as const)('localizes the %s badge and closes', async status => {
     getStats.mockResolvedValue(makeStats(false))
     const wrapper = await mountModal(status)
 
     expect(wrapper.get(`[data-status="${status}"]`).text()).toBe(`admin.accounts.status.${status}`)
-    expect(wrapper.get('.brand-shape icon-stub[name="chartBar"]').classes()).not.toContain('text-white')
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()

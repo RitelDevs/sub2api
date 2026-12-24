@@ -1,19 +1,20 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh'
-import en from '@/i18n/locales/en'
 import type { QQCheckinConfig, QQGrowthTaskKind } from '@/api/qqbot'
 import QQBotGrowthSettings from '../QQBotGrowthSettings.vue'
 
+enableAutoUnmount(afterEach)
+
 const api = vi.hoisted(() => ({ checkinConfig: vi.fn(), saveCheckin: vi.fn() }))
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
-const wrappers: VueWrapper[] = []
 const dailyKinds: QQGrowthTaskKind[] = ['usage_amount_days', 'usage_amount_streak', 'recharge_days', 'recharge_streak']
 let saved: QQCheckinConfig
-async function mountSettings(locale = 'zh') {
-  const wrapper = mount(QQBotGrowthSettings, { global: { plugins: [createI18n({ legacy: false, locale, messages: { zh, en } })] } })
-  wrappers.push(wrapper); await flushPromises(); return wrapper
+const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+async function mountSettings() {
+  const wrapper = mount(QQBotGrowthSettings, { global: { plugins: [i18n] } })
+  await flushPromises(); return wrapper
 }
 describe('growth tasks for days meeting a daily amount', () => {
   beforeEach(() => {
@@ -22,10 +23,9 @@ describe('growth tasks for days meeting a daily amount', () => {
     api.checkinConfig.mockImplementation(async () => structuredClone(saved))
     api.saveCheckin.mockImplementation(async config => { saved = structuredClone(config); return structuredClone(saved) })
   })
-  afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.restoreAllMocks() })
 
-  it.each(['zh', 'en'])('configures all four conditions independently for one-time and repeating rewards in %s', async locale => {
-    const wrapper = await mountSettings(locale)
+  it('configures all four conditions independently for one-time and repeating rewards', async () => {
+    const wrapper = await mountSettings()
     for (const [index, kind] of dailyKinds.entries()) {
       await wrapper.get('[data-testid="task-preset"]').setValue(kind)
       await wrapper.get('[data-testid="add-growth-task"]').trigger('click')
@@ -48,11 +48,10 @@ describe('growth tasks for days meeting a daily amount', () => {
     await wrapper.get('[data-testid="periodic-growth-form"]').trigger('submit'); await flushPromises()
     expect(saved.growth.periodic_tasks).toHaveLength(4)
     for (const [index, kind] of dailyKinds.entries()) expect(saved.growth.periodic_tasks[index]).toMatchObject({ kind, target: index + 3, daily_amount: 25.5, period: 'once', reward: { type: 'chances', quantity: 2 } })
-    const translation = createI18n({ legacy: false, locale, messages: { zh, en } })
-    expect(wrapper.text()).toContain(translation.global.t('qqbot.growth.dailyAmountHelp'))
-    expect(wrapper.text()).toContain(translation.global.t('qqbot.growth.periodicDailyAmountHelp'))
+    expect(wrapper.text()).toContain(i18n.global.t('qqbot.growth.dailyAmountHelp'))
+    expect(wrapper.text()).toContain(i18n.global.t('qqbot.growth.periodicDailyAmountHelp'))
     expect(wrapper.text()).not.toContain('qqbot.')
-    const reopened = await mountSettings(locale)
+    const reopened = await mountSettings()
     expect(reopened.get<HTMLInputElement>('[data-testid="task-daily-amount-3"]').element.value).toBe('12.34')
     expect(reopened.get<HTMLInputElement>('[data-testid="periodic-target-3"]').element.value).toBe('6')
   })

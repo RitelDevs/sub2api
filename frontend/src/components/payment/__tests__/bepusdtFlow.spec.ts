@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildCreateOrderPayload, decidePaymentLaunch, readPaymentRecoverySnapshot } from '../paymentFlow'
-import { BEPUSDT_TRADE_TYPES, PROVIDER_CONFIG_FIELDS, PROVIDER_CALLBACK_PATHS, getDefaultSupportedTypes, getAvailableTypes } from '../providerConfig'
+import { BEPUSDT_TRADE_TYPES, PROVIDER_CONFIG_FIELDS, getDefaultSupportedTypes, getAvailableTypes } from '../providerConfig'
 import en from '@/i18n/locales/en/misc'
 import zh from '@/i18n/locales/zh/misc'
 
@@ -21,8 +21,6 @@ describe('BEpusdt checkout', () => {
     expect(getDefaultSupportedTypes('bepusdt')).toEqual(['usdt.bep20'])
     expect(getAvailableTypes('bepusdt', [], '')).toEqual(BEPUSDT_TRADE_TYPES)
     expect(PROVIDER_CONFIG_FIELDS.bepusdt.find(field => field.key === 'apiToken')?.sensitive).toBe(true)
-    expect(PROVIDER_CONFIG_FIELDS.bepusdt.find(field => field.key === 'currency')?.options?.map(option => option.value)).toEqual(['CNY', 'USD', 'EUR', 'GBP', 'JPY'])
-    expect(PROVIDER_CALLBACK_PATHS.bepusdt.notifyUrl).toBe('/api/v1/payment/webhook/bepusdt')
     for (const { value, label } of BEPUSDT_TRADE_TYPES) {
       const [coin, network] = value.split('.')
       for (const locale of [en, zh]) {

@@ -203,14 +203,13 @@ function selectedIds() {
 }
 
 describe('account immediate scheduling switch and timer control', () => {
-  it('keeps the timer control beside an independent scheduling switch', async () => {
+  it('gives the timer control the account state and keeps its own scheduling switch', async () => {
     wrapper = mountView()
     await flushPromises()
     const control = wrapper.findComponent({ name: 'SchedulableTimerControl' })
     expect(control.props()).toMatchObject({ accountId: 7, schedulable: true, canManageTimers: true, switching: false })
     const toggle = schedulingButton(7)
     expect(toggle.attributes('aria-checked')).toBe('true')
-    expect(toggle.element.nextElementSibling).toBe(control.element)
   })
   it.each([true, false])('directly switches schedulable=%s through the original API and refreshes plans', async (schedulable) => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)

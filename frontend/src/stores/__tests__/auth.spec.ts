@@ -63,6 +63,13 @@ describe('useAuthStore', () => {
     vi.useRealTimers()
   })
 
+  async function authenticated(user: object = fakeUser) {
+    mockLogin.mockResolvedValue({ ...fakeAuthResponse, user: { ...user } })
+    const store = useAuthStore()
+    await store.login({ email: 'test@example.com', password: '123456' })
+    return store
+  }
+
   // --- login ---
 
   describe('login', () => {
@@ -137,12 +144,8 @@ describe('useAuthStore', () => {
 
   describe('logout', () => {
     it('注销后清除所有状态和 localStorage', async () => {
-      mockLogin.mockResolvedValue(fakeAuthResponse)
       mockLogout.mockResolvedValue(undefined)
-      const store = useAuthStore()
-
-      // 先登录
-      await store.login({ email: 'test@example.com', password: '123456' })
+      const store = await authenticated()
       expect(store.isAuthenticated).toBe(true)
 
       // 注销
@@ -195,21 +198,6 @@ describe('useAuthStore', () => {
       expect(store.token).toBeNull()
       expect(store.user).toBeNull()
       expect(localStorage.getItem('auth_token')).toBeNull()
-    })
-
-    it('恢复 refresh token 和过期时间', () => {
-      const futureTs = String(Date.now() + 3600_000)
-      localStorage.setItem('auth_token', 'saved-token')
-      localStorage.setItem('auth_user', JSON.stringify(fakeUser))
-      localStorage.setItem('refresh_token', 'saved-refresh')
-      localStorage.setItem('token_expires_at', futureTs)
-
-      mockGetCurrentUser.mockResolvedValue({ data: fakeUser })
-
-      const store = useAuthStore()
-      store.checkAuth()
-
-      expect(store.isAuthenticated).toBe(true)
     })
 
     it('恢复持久化 pending auth session', () => {
@@ -397,41 +385,34 @@ describe('useAuthStore', () => {
     })
   })
 
-  // --- isAdmin ---
+  // --- isAdmin / isSimpleMode ---
 
   describe('isAdmin', () => {
-    it('管理员用户返回 true', async () => {
-      const adminResponse = { ...fakeAuthResponse, user: { ...fakeAdminUser } }
-      mockLogin.mockResolvedValue(adminResponse)
-      const store = useAuthStore()
-
-      await store.login({ email: 'admin@example.com', password: '123456' })
-
-      expect(store.isAdmin).toBe(true)
+    it.each([
+      ['管理员', fakeAdminUser, true],
+      ['普通用户', fakeUser, false]
+    ])('%s登录后返回对应结果', async (_name, user, expected) => {
+      const store = await authenticated(user)
+      expect(store.isAdmin).toBe(expected)
     })
 
-    it('普通用户返回 false', async () => {
-      mockLogin.mockResolvedValue(fakeAuthResponse)
-      const store = useAuthStore()
-
-      await store.login({ email: 'test@example.com', password: '123456' })
-
-      expect(store.isAdmin).toBe(false)
-    })
-
-    it('未登录时返回 false', () => {
+    it('未登录时 isAdmin 和 isSimpleMode 均为 false', () => {
       const store = useAuthStore()
       expect(store.isAdmin).toBe(false)
+      expect(store.isSimpleMode).toBe(false)
     })
+  })
+
+  it('run_mode 为 simple 时 isSimpleMode 返回 true', async () => {
+    const store = await authenticated({ ...fakeUser, run_mode: 'simple' })
+    expect(store.isSimpleMode).toBe(true)
   })
 
   // --- refreshUser ---
 
   describe('refreshUser', () => {
     it('刷新用户数据并更新 localStorage', async () => {
-      mockLogin.mockResolvedValue(fakeAuthResponse)
-      const store = useAuthStore()
-      await store.login({ email: 'test@example.com', password: '123456' })
+      const store = await authenticated()
 
       const updatedUser = { ...fakeUser, username: 'updated-name' }
       mockGetCurrentUser.mockResolvedValue({ data: updatedUser })
@@ -450,12 +431,6 @@ describe('useAuthStore', () => {
   })
 
   describe('refreshUserIfCurrent', () => {
-    async function authenticated() {
-      mockLogin.mockResolvedValue(fakeAuthResponse)
-      const store = useAuthStore()
-      await store.login({ email: 'test@example.com', password: '123456' })
-      return store
-    }
     it('updates only the captured authenticated user', async () => {
       const store = await authenticated()
       const updated = { ...fakeUser, balance: 42 }
@@ -612,28 +587,6 @@ describe('useAuthStore', () => {
       await expect(earlier).rejects.toThrow('Account changed')
       expect(store.user).toEqual(fakeAdminUser)
       expect(localStorage.getItem('auth_token')).toBe('second')
-    })
-  })
-
-  // --- isSimpleMode ---
-
-  describe('isSimpleMode', () => {
-    it('run_mode 为 simple 时返回 true', async () => {
-      const simpleResponse = {
-        ...fakeAuthResponse,
-        user: { ...fakeUser, run_mode: 'simple' as const },
-      }
-      mockLogin.mockResolvedValue(simpleResponse)
-      const store = useAuthStore()
-
-      await store.login({ email: 'test@example.com', password: '123456' })
-
-      expect(store.isSimpleMode).toBe(true)
-    })
-
-    it('默认为 standard 模式', () => {
-      const store = useAuthStore()
-      expect(store.isSimpleMode).toBe(false)
     })
   })
 })

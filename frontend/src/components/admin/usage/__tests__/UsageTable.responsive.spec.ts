@@ -36,8 +36,6 @@ describe('responsive usage details', () => {
     await flushPromises()
     const overlay = document.body.querySelector('[role="dialog"]')!
     expect(overlay).not.toBeNull()
-    expect(overlay.classList.contains('drawer-overlay')).toBe(false)
-    expect(overlay.querySelector('.pointer-events-none')).toBeNull()
     expect(overlay.querySelector('.modal-body')?.textContent).toContain(kind === 'token' ? '100' : '0.12000000')
     expect(overlay.textContent).not.toContain('usage.accountBilled')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

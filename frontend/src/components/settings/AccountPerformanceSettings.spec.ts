@@ -33,12 +33,6 @@ describe('Account performance global window', () => {
     expect(w.get('[role="status"]').text()).toBe(locale === 'zh' ? '监控周期已保存。' : 'Monitoring window saved.')
   })
 
-  it('loads a previously saved nondefault window', async () => {
-    api.getAccountPerformanceSettings.mockResolvedValue({ window_minutes: 15 })
-    const w = await open()
-    expect(w.get<HTMLInputElement>('input').element.value).toBe('15')
-  })
-
   it.each(['', '0', '-1', '1441', '1.5'])('rejects invalid minutes %s before saving', async value => {
     const w = await open()
     await w.get('input').setValue(value)

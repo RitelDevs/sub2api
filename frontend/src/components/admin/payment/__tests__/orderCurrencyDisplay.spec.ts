@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import type { PaymentOrder, RetailQuote } from '@/types/payment'
 import AdminRetailOrderAmounts from '../AdminRetailOrderAmounts.vue'
 import AdminRefundDialog from '../AdminRefundDialog.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
+
+enableAutoUnmount(afterEach)
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -140,7 +142,6 @@ describe('admin immutable retail order amounts', () => {
     expect(text).not.toContain('payment.orders.baseAmount')
     expect(text).not.toContain('88%')
     expect(text).not.toContain('payment.orders.fee')
-    wrapper.unmount()
   })
 
   it('labels new CNY-based site credit separately from cash principal and gateway currency', () => {
@@ -154,7 +155,6 @@ describe('admin immutable retail order amounts', () => {
     expect(text).toContain('¥10.00')
     expect(text).toContain('£1.36')
     expect(text).toContain('¥13.06')
-    wrapper.unmount()
   })
 
   it('shows only actual credit and payment in the shared user order table', () => {
@@ -169,7 +169,6 @@ describe('admin immutable retail order amounts', () => {
     expect(text).not.toContain('$10.00 USD')
     expect(text).not.toContain('¥10.00')
     expect(text).toContain('£1.36')
-    wrapper.unmount()
   })
 
 })

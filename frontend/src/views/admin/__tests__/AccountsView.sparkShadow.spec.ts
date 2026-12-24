@@ -112,6 +112,14 @@ const mountView = () =>
     }
   })
 
+async function mountExpanded() {
+  const wrapper = mountView()
+  await flushPromises()
+  expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
+  await wrapper.get('[data-test="expand-row"]').trigger('click')
+  return wrapper
+}
+
 describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -132,10 +140,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   })
 
   it('AccountActionMenu 的 duplicate 事件一键复制账号并刷新列表', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const wrapper = await mountExpanded()
 
     wrapper.findComponent(AccountActionMenu).vm.$emit('duplicate', { id: 42, name: 'parent-acc' })
     await flushPromises()
@@ -150,10 +155,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   it('同一账号复制请求未完成时忽略重复点击', async () => {
     let resolveDuplicate!: (account: { id: number; name: string }) => void
     duplicateAccount.mockImplementationOnce(() => new Promise(resolve => { resolveDuplicate = resolve }))
-    const wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const wrapper = await mountExpanded()
 
     const menu = wrapper.findComponent(AccountActionMenu)
     menu.vm.$emit('duplicate', { id: 42, name: 'parent-acc' })
@@ -169,10 +171,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   it('复制失败时显示后端错误', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     duplicateAccount.mockRejectedValueOnce(new Error('duplicate failed'))
-    const wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const wrapper = await mountExpanded()
 
     wrapper.findComponent(AccountActionMenu).vm.$emit('duplicate', { id: 42, name: 'parent-acc' })
     await flushPromises()
@@ -183,10 +182,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   })
 
   it('AccountActionMenu 的 create-spark-shadow 事件触发 createSparkShadow API + 成功提示', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const wrapper = await mountExpanded()
 
     const menu = wrapper.findComponent(AccountActionMenu)
     expect(menu.exists()).toBe(true)
@@ -209,8 +205,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   it('keeps the Spark target fixed and rejects two confirms while the request is pending', async () => {
     let resolve!: (value: any) => void
     createSparkShadow.mockImplementationOnce(() => new Promise(done => { resolve = done }))
-    const wrapper = mountView(); await flushPromises()
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const wrapper = await mountExpanded()
     wrapper.findComponent(AccountActionMenu).vm.$emit('create-spark-shadow', {id:42,name:'parent-acc'})
     await flushPromises()
     const dialog = wrapper.findAllComponents(ConfirmDialog).find(d => d.props('show'))!
@@ -224,8 +219,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   it('discards Spark completion after the owning page unmounts', async () => {
     let resolve!: (value: any) => void
     createSparkShadow.mockImplementationOnce(() => new Promise(done => { resolve = done }))
-    const wrapper = mountView(); await flushPromises()
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const wrapper = await mountExpanded()
     wrapper.findComponent(AccountActionMenu).vm.$emit('create-spark-shadow', {id:42,name:'parent-acc'})
     await flushPromises()
     wrapper.findAllComponents(ConfirmDialog).find(d => d.props('show'))!.vm.$emit('confirm')
@@ -237,10 +231,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   })
 
   it('用户取消确认时不调用 API', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const wrapper = await mountExpanded()
 
     wrapper.findComponent(AccountActionMenu).vm.$emit('create-spark-shadow', { id: 42, name: 'parent-acc' })
     await flushPromises()

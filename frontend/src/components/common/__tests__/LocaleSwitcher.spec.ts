@@ -100,21 +100,14 @@ describe('LocaleSwitcher', () => {
   })
 
   // 分组名称等内容由后端按请求语言返回，已加载的数据要靠整页刷新换成新语言
-  it('reloads the page after switching to another language', async () => {
+  it.each([['English', 'en'], ['繁體中文（香港）', 'zh-Hant-HK']])('reloads the page after switching to %s', async (name, code) => {
     const wrapper = mountSwitcher()
 
-    await choose(wrapper, 'English')
+    await choose(wrapper, name)
 
-    expect(setLocale).toHaveBeenCalledWith('en', expect.any(AbortSignal))
+    expect(setLocale).toHaveBeenCalledWith(code, expect.any(AbortSignal))
     expect(reload).toHaveBeenCalledTimes(1)
     expect(setLocale.mock.invocationCallOrder[0]).toBeLessThan(reload.mock.invocationCallOrder[0])
-  })
-
-  it('offers Hong Kong Traditional Chinese and reloads after selecting it', async () => {
-    const wrapper = mountSwitcher()
-    await choose(wrapper, '繁體中文（香港）')
-    expect(setLocale).toHaveBeenCalledWith('zh-Hant-HK', expect.any(AbortSignal))
-    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('does nothing when the current language is chosen again', async () => {

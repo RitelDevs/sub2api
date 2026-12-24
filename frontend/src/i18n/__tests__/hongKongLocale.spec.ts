@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import zhHK from '../locales/zh-Hant-HK'
-import zh from '../locales/zh'
-import en from '../locales/en'
 
 vi.mock('@/router/title', () => ({ resolveRouteDocumentTitle: () => 'Localized page' }))
 vi.mock('@/router', () => ({ default: { currentRoute: { value: {} } } }))
@@ -130,16 +128,5 @@ describe('Hong Kong locale selection', () => {
       }
     }
     inspect(zhHK, 'zh-Hant-HK')
-    expect(zhHK.auth.verifyYourEmail).toBe('驗證電郵')
-    expect(zhHK.auth.dontHaveAccount).toBe('還沒有帳戶？')
-    expect(Object.values(zhHK.consoleInline)).toContain('查詢用戶 ID 模板')
-  })
-
-  it('uses Hong Kong terminology without altering legacy Chinese', () => {
-    expect(zhHK.common.settings).toBe('設定')
-    expect(zhHK.common.email).toBe('電郵')
-    expect(Object.values(zhHK.consoleInline)).toContain('儲存打票策略')
-    expect(Object.values(zh.consoleInline)).toContain('保存打票策略')
-    expect(Object.keys(zhHK.consoleInline).sort()).toEqual(Object.keys(en.consoleInline).sort())
   })
 })

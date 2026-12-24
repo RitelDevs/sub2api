@@ -48,6 +48,12 @@ const mountModal = () => mount(BulkEditUserModal, {
   }
 })
 
+async function submitConcurrency(wrapper: ReturnType<typeof mountModal>, value: string) {
+  await wrapper.get('[data-test="enable-concurrency"]').trigger('click')
+  await wrapper.get('[data-test="concurrency-input"]').setValue(value)
+  await wrapper.get('form').trigger('submit')
+}
+
 describe('BulkEditUserModal', () => {
   beforeEach(() => {
     batchUpdateLimits.mockReset()
@@ -62,9 +68,7 @@ describe('BulkEditUserModal', () => {
 
   it('marks bulk changes dangerous and cancels when the selected users change', async () => {
     const wrapper = mountModal()
-    await wrapper.get('[data-test="enable-concurrency"]').trigger('click')
-    await wrapper.get('[data-test="concurrency-input"]').setValue('5')
-    await wrapper.get('form').trigger('submit')
+    await submitConcurrency(wrapper, '5')
     const confirmation = (wrapper.getComponent(ConfirmationPrompt).props('confirmation'))
     expect(confirmation.danger.value).toBe(true)
     await wrapper.setProps({ selectedIds: [99] })
@@ -78,9 +82,7 @@ describe('BulkEditUserModal', () => {
     let finish!: (value: { affected: number }) => void
     batchUpdateLimits.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     const wrapper = mountModal()
-    await wrapper.get('[data-test="enable-concurrency"]').trigger('click')
-    await wrapper.get('[data-test="concurrency-input"]').setValue('5')
-    await wrapper.get('form').trigger('submit')
+    await submitConcurrency(wrapper, '5')
     const confirmation = wrapper.getComponent(ConfirmationPrompt).props('confirmation')
     confirmation.settle(true)
     confirmation.settle(true)
@@ -106,9 +108,7 @@ describe('BulkEditUserModal', () => {
   ])('shows API error details and allows retry after failure', async (error, expected) => {
     batchUpdateLimits.mockRejectedValueOnce(error)
     const wrapper = mountModal()
-    await wrapper.get('[data-test="enable-concurrency"]').trigger('click')
-    await wrapper.get('[data-test="concurrency-input"]').setValue('5')
-    await wrapper.get('form').trigger('submit')
+    await submitConcurrency(wrapper, '5')
     expect(batchUpdateLimits).not.toHaveBeenCalled()
     await wrapper.getComponent(ConfirmationPrompt).get('.btn-danger').trigger('click')
     await flushPromises()
@@ -165,9 +165,7 @@ describe('BulkEditUserModal', () => {
   it('omits disabled fields from the request', async () => {
     const wrapper = mountModal()
 
-    await wrapper.get('[data-test="enable-concurrency"]').trigger('click')
-    await wrapper.get('[data-test="concurrency-input"]').setValue('9')
-    await wrapper.get('form').trigger('submit')
+    await submitConcurrency(wrapper, '9')
     expect(batchUpdateLimits).not.toHaveBeenCalled()
     await wrapper.getComponent(ConfirmationPrompt).get('.btn-danger').trigger('click')
     await flushPromises()
@@ -182,9 +180,7 @@ describe('BulkEditUserModal', () => {
   it('does not call the API when overwrite confirmation is cancelled', async () => {
     const wrapper = mountModal()
 
-    await wrapper.get('[data-test="enable-concurrency"]').trigger('click')
-    await wrapper.get('[data-test="concurrency-input"]').setValue('9')
-    await wrapper.get('form').trigger('submit')
+    await submitConcurrency(wrapper, '9')
     expect(batchUpdateLimits).not.toHaveBeenCalled()
     await wrapper.getComponent(ConfirmationPrompt).get('.btn-secondary').trigger('click')
     await flushPromises()

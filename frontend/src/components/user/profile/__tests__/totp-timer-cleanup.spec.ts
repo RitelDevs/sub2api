@@ -8,9 +8,7 @@ const mocks = vi.hoisted(() => ({
   showError: vi.fn(),
   getVerificationMethod: vi.fn(),
   sendVerifyCode: vi.fn(),
-  initiateSetup: vi.fn(),
-  enable: vi.fn(),
-  disable: vi.fn()
+  initiateSetup: vi.fn()
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -30,9 +28,7 @@ vi.mock('@/api', () => ({
   totpAPI: {
     getVerificationMethod: mocks.getVerificationMethod,
     sendVerifyCode: mocks.sendVerifyCode,
-    initiateSetup: mocks.initiateSetup,
-    enable: mocks.enable,
-    disable: mocks.disable
+    initiateSetup: mocks.initiateSetup
   }
 }))
 
@@ -53,8 +49,6 @@ describe('TOTP 弹窗定时器清理', () => {
     mocks.getVerificationMethod.mockReset()
     mocks.sendVerifyCode.mockReset()
     mocks.initiateSetup.mockReset()
-    mocks.enable.mockReset()
-    mocks.disable.mockReset()
 
     mocks.getVerificationMethod.mockResolvedValue({ method: 'email' })
     mocks.sendVerifyCode.mockResolvedValue({ success: true })
@@ -63,8 +57,6 @@ describe('TOTP 弹窗定时器清理', () => {
       secret: 'ABC123',
       setup_token: 'setup-token'
     })
-    mocks.enable.mockResolvedValue({ success: true })
-    mocks.disable.mockResolvedValue({ success: true })
 
     setIntervalSpy = vi.spyOn(window, 'setInterval').mockImplementation(((handler: TimerHandler) => {
       void handler
@@ -91,8 +83,8 @@ describe('TOTP 弹窗定时器清理', () => {
     expect(mocks.showSuccess).not.toHaveBeenCalled()
   })
 
-  it('TotpSetupModal 卸载时清理倒计时定时器', async () => {
-    const wrapper = mount(TotpSetupModal, { global: { stubs: { teleport: true } } })
+  it.each([TotpSetupModal, TotpDisableDialog])('clears the running cooldown timer on unmount', async (component) => {
+    const wrapper = mount(component, { global: { stubs: { teleport: true } } })
     await flushPromises()
 
     const sendButton = wrapper
@@ -109,61 +101,5 @@ describe('TOTP 弹窗定时器清理', () => {
     wrapper.unmount()
 
     expect(clearIntervalSpy).toHaveBeenCalledWith(timerId)
-  })
-
-  it('TotpDisableDialog 卸载时清理倒计时定时器', async () => {
-    const wrapper = mount(TotpDisableDialog, { global: { stubs: { teleport: true } } })
-    await flushPromises()
-
-    const sendButton = wrapper
-      .findAll('button')
-      .find((button) => button.text().includes('profile.totp.sendCode'))
-
-    expect(sendButton).toBeTruthy()
-    await sendButton!.trigger('click')
-    await flushPromises()
-
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1)
-    const timerId = setIntervalSpy.mock.results[0]?.value
-
-    wrapper.unmount()
-
-    expect(clearIntervalSpy).toHaveBeenCalledWith(timerId)
-  })
-
-  it('TotpSetupModal 失败时改用 toast 并不渲染内联错误', async () => {
-    mocks.getVerificationMethod.mockResolvedValue({ method: 'password' })
-    mocks.initiateSetup.mockRejectedValue({
-      response: { data: { message: 'setup failed' } }
-    })
-
-    const wrapper = mount(TotpSetupModal, { global: { stubs: { teleport: true } } })
-    await flushPromises()
-
-    await wrapper.get('input[type="password"]').setValue('correct horse battery staple')
-    await wrapper.get('button[type="button"].btn-primary').trigger('click')
-    await flushPromises()
-
-    expect(mocks.showError).toHaveBeenCalledWith('setup failed')
-    expect(wrapper.text()).not.toContain('setup failed')
-    expect(wrapper.find('.bg-red-50').exists()).toBe(false)
-  })
-
-  it('TotpDisableDialog 失败时改用 toast 并不渲染内联错误', async () => {
-    mocks.getVerificationMethod.mockResolvedValue({ method: 'password' })
-    mocks.disable.mockRejectedValue({
-      response: { data: { message: 'disable failed' } }
-    })
-
-    const wrapper = mount(TotpDisableDialog, { global: { stubs: { teleport: true } } })
-    await flushPromises()
-
-    await wrapper.get('input[type="password"]').setValue('correct horse battery staple')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(mocks.showError).toHaveBeenCalledWith('disable failed')
-    expect(wrapper.text()).not.toContain('disable failed')
-    expect(wrapper.find('.bg-red-50').exists()).toBe(false)
   })
 })

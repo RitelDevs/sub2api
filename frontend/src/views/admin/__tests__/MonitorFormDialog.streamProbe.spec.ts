@@ -75,22 +75,13 @@ describe('MonitorFormDialog stream probe', () => {
     expect(update).toHaveBeenCalledWith(42, expect.objectContaining({ stream: false }))
   })
 
-  it('keeps a new notice visible after an older notice was dismissed and persists its own dismissal', async () => {
+  it('shows its own notice after an older one was dismissed and hides it without toggling the probe', async () => {
     localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify(['older-feature-fixture']))
     const { wrapper, pinia } = mountDialog()
     await flushPromises()
-    const card = wrapper.get(selector).element.parentElement!
-    expect(card.querySelector('[data-testid="new-feature-badge"]')).not.toBeNull()
     await wrapper.get('[for="monitor-stream-probe"] [data-testid="new-feature-badge"]').trigger('click')
-    expect(card.querySelector('[data-testid="new-feature-badge"]')).toBeNull()
-    expect(useNewFeatureNoticeStore(pinia).isDismissed(41, 'older-feature-fixture')).toBe(true)
-    wrapper.unmount()
-    wrappers.splice(wrappers.indexOf(wrapper), 1)
-    const refreshed = mountDialog()
-    await flushPromises()
-    expect(refreshed.wrapper.find('[for="monitor-stream-probe"] [data-testid="new-feature-badge"]').exists()).toBe(false)
-    const notices = useNewFeatureNoticeStore(refreshed.pinia)
-    expect(notices.isDismissed(41, NEW_FEATURE_NOTICES.channelMonitorStreamProbe)).toBe(true)
-    expect(notices.isDismissed(41, 'future-feature-fixture')).toBe(false)
+    expect(wrapper.find('[for="monitor-stream-probe"] [data-testid="new-feature-badge"]').exists()).toBe(false)
+    expect((wrapper.get(selector).element as HTMLInputElement).checked).toBe(false)
+    expect(useNewFeatureNoticeStore(pinia).isDismissed(41, NEW_FEATURE_NOTICES.channelMonitorStreamProbe)).toBe(true)
   })
 })

@@ -8,6 +8,8 @@ import GroupsView from '@/views/admin/GroupsView.vue'
 
 const mocks = vi.hoisted(() => ({
   listGroups: vi.fn(),
+  getAntiDistillation: vi.fn(),
+  saveAntiDistillation: vi.fn(),
   createGroup: vi.fn(),
   updateGroup: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
@@ -22,6 +24,8 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     groups: {
       list: mocks.listGroups,
+      getAntiDistillation: mocks.getAntiDistillation,
+      saveAntiDistillation: mocks.saveAntiDistillation,
       create: mocks.createGroup,
       update: mocks.updateGroup,
       getModelAllowlistCandidates: mocks.getModelAllowlistCandidates,
@@ -38,6 +42,9 @@ vi.mock('@/api/admin', () => ({
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.showSuccess, showError: mocks.showError }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isSimpleMode: false }) }))
+vi.mock('@/stores/onboarding', () => ({
+  useOnboardingStore: () => ({ isCurrentStep: vi.fn(() => false), nextStep: vi.fn() })
+}))
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
@@ -51,7 +58,7 @@ const baseGroup = {
   peak_rate_enabled: false, peak_start: '', peak_end: '', peak_rate_multiplier: 1,
   claude_code_only: false, fallback_group_id: null, fallback_group_id_on_invalid_request: null,
   allow_messages_dispatch: false, require_oauth_only: false, require_privacy_set: false,
-  force_openai_fast: false, free_openai_fast: false, free_openai_ultrafast: false, codex_cli_only: true, block_subagents: true,
+  force_openai_fast: false, free_openai_fast: true, free_openai_ultrafast: true, codex_cli_only: true, block_subagents: true, stream_only: true,
   model_routing: null, model_routing_enabled: false, mcp_xml_inject: true, supported_model_scopes: [],
   account_count: 1, active_account_count: 1, rate_limited_account_count: 0, sort_order: 10,
   created_at: '2026-09-24T00:00:00Z', updated_at: '2026-09-24T00:00:00Z'
@@ -83,13 +90,20 @@ function mountView() {
 const buttonByText = (wrapper: ReturnType<typeof mountView>, text: string) =>
   wrapper.findAll('button').find((button) => button.text() === text)
 
-describe('GroupsView codex-cli-only switch', () => {
+async function openEdit(wrapper: ReturnType<typeof mountView>) {
+  await wrapper.get('[data-testid="group-row-42"]').findAll('button').find((b) => b.text() === 'common.edit')!.trigger('click')
+  await flushPromises()
+}
+
+describe('GroupsView policy switches', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.clearAllMocks()
-    mocks.listGroups.mockResolvedValue({ items: [baseGroup, { ...baseGroup, id: 43, name: 'Normal', codex_cli_only: false }], total: 2, page: 1, page_size: 20, pages: 1 })
+    mocks.listGroups.mockResolvedValue({ items: [baseGroup, { ...baseGroup, id: 43, name: 'Normal', codex_cli_only: false, stream_only: false }], total: 2, page: 1, page_size: 20, pages: 1 })
+    mocks.getAntiDistillation.mockResolvedValue({ enabled: false, pause_minutes: 5 })
+    mocks.saveAntiDistillation.mockImplementation((_id, config) => Promise.resolve(config))
     mocks.createGroup.mockResolvedValue(baseGroup)
     mocks.updateGroup.mockResolvedValue(baseGroup)
     mocks.getModelAllowlistCandidates.mockResolvedValue([])
@@ -99,72 +113,66 @@ describe('GroupsView codex-cli-only switch', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('marks codex-cli-only groups in the list', async () => {
+  it.each(['group-codex-cli-only-badge', 'group-stream-only-badge'])('marks only the groups that have the policy with %s', async (badge) => {
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.find('[data-testid="group-row-42"] [data-testid="group-codex-cli-only-badge"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="group-row-43"] [data-testid="group-codex-cli-only-badge"]').exists()).toBe(false)
+    expect(wrapper.find(`[data-testid="group-row-42"] [data-testid="${badge}"]`).exists()).toBe(true)
+    expect(wrapper.find(`[data-testid="group-row-43"] [data-testid="${badge}"]`).exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('creates a group with the switch turned on', async () => {
+  it.each([
+    { name: 'codex-cli-only', platform: 'openai', created: { codex_cli_only: true }, updated: { codex_cli_only: false } },
+    { name: 'stream-only', platform: 'anthropic', created: { stream_only: true }, updated: { stream_only: false } },
+    { name: 'block-subagents', platform: 'openai', created: { block_subagents: true, codex_cli_only: false }, updated: { block_subagents: false, codex_cli_only: true } },
+    {
+      name: 'free-openai-ultrafast', platform: 'openai', selectPlatform: true,
+      created: { platform: 'openai', free_openai_ultrafast: true, free_openai_fast: false, force_openai_fast: false, force_openai_ultrafast: false },
+      updated: { free_openai_ultrafast: false, free_openai_fast: true, force_openai_fast: false }
+    }
+  ])('creates with $name off by default, and reloads and sends the saved value', async ({ name, platform, selectPlatform, created, updated }) => {
+    mocks.listGroups.mockResolvedValue({ items: [{ ...baseGroup, platform }], total: 1, page: 1, page_size: 20, pages: 1 })
     const wrapper = mountView()
     await flushPromises()
     await buttonByText(wrapper, 'admin.groups.createGroup')!.trigger('click')
     await flushPromises()
-
-    const toggle = wrapper.get('[data-testid="create-codex-cli-only"]')
-    expect(toggle.attributes('aria-checked')).toBe('false')
-    await toggle.trigger('click')
-    await wrapper.get('#create-group-form input[type="text"]').setValue('Codex')
+    if (selectPlatform) {
+      wrapper.findAllComponents({ name: 'Select' }).find(c => (c.props('options') as Array<{ value: string }> | undefined)?.some(o => o.value === 'openai') && c.props('modelValue') === 'anthropic')!
+        .vm.$emit('update:modelValue', 'openai')
+      await flushPromises()
+    }
+    const createToggle = wrapper.get(`[data-testid="create-${name}"]`)
+    expect(createToggle.attributes('aria-checked')).toBe('false')
+    await createToggle.trigger('click')
+    await wrapper.get('#create-group-form input[type="text"]').setValue('Fixture')
     await wrapper.get('#create-group-form').trigger('submit')
     await flushPromises()
+    expect(mocks.createGroup).toHaveBeenCalledOnce()
+    expect(mocks.createGroup).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fixture', ...created }))
 
-    expect(mocks.createGroup).toHaveBeenCalledWith(expect.objectContaining({ name: 'Codex', codex_cli_only: true }))
-    wrapper.unmount()
-  })
-
-  it('loads the saved value when editing and sends the change', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.get('[data-testid="group-row-42"]').findAll('button').find((b) => b.text() === 'common.edit')!.trigger('click')
-    await flushPromises()
-
-    const toggle = wrapper.get('[data-testid="edit-codex-cli-only"]')
-    expect(toggle.attributes('aria-checked')).toBe('true')
-    await toggle.trigger('click')
+    await openEdit(wrapper)
+    const editToggle = wrapper.get(`[data-testid="edit-${name}"]`)
+    expect(editToggle.attributes('aria-checked')).toBe('true')
+    await editToggle.trigger('click')
     await wrapper.get('#edit-group-form').trigger('submit')
     await flushPromises()
-
-    expect(mocks.updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ codex_cli_only: false }))
+    expect(mocks.updateGroup).toHaveBeenCalledWith(42, expect.objectContaining(updated))
     wrapper.unmount()
   })
 
-  it('creates a group with subagents blocked independently of the client gate', async () => {
+  it.each(['anthropic', 'openai'])('opens and independently saves anti-distillation protection for %s', async (platform) => {
+    mocks.listGroups.mockResolvedValue({ items: [{ ...baseGroup, platform }], total: 1, page: 1, page_size: 20, pages: 1 })
     const wrapper = mountView()
     await flushPromises()
-    await buttonByText(wrapper, 'admin.groups.createGroup')!.trigger('click')
+    await openEdit(wrapper)
+    expect(mocks.getAntiDistillation).toHaveBeenCalledWith(42)
+    const settings = wrapper.get('[data-testid="group-anti-distillation-settings"]')
+    await settings.get('[data-testid="anti-distillation-toggle"]').trigger('click')
+    await settings.get('[data-testid="anti-distillation-minutes"]').setValue('9')
+    await settings.get('[data-testid="anti-distillation-save"]').trigger('click')
     await flushPromises()
-    const toggle = wrapper.get('[data-testid="create-block-subagents"]')
-    expect(toggle.attributes('aria-checked')).toBe('false')
-    await toggle.trigger('click')
-    await wrapper.get('#create-group-form input[type="text"]').setValue('Usage controls')
-    await wrapper.get('#create-group-form').trigger('submit')
-    await flushPromises()
-    expect(mocks.createGroup).toHaveBeenCalledWith(expect.objectContaining({ block_subagents: true, codex_cli_only: false }))
+    expect(mocks.saveAntiDistillation).toHaveBeenCalledWith(42, { enabled: true, pause_minutes: 9 })
+    expect(mocks.updateGroup).not.toHaveBeenCalled()
     wrapper.unmount()
   })
-
-  it('loads and disables the saved subagent policy', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.get('[data-testid="group-row-42"]').findAll('button').find((b) => b.text() === 'common.edit')!.trigger('click')
-    await flushPromises()
-    const toggle = wrapper.get('[data-testid="edit-block-subagents"]')
-    expect(toggle.attributes('aria-checked')).toBe('true')
-    await toggle.trigger('click')
-    await wrapper.get('#edit-group-form').trigger('submit')
-    await flushPromises()
-    expect(mocks.updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ block_subagents: false, codex_cli_only: true }))
-    wrapper.unmount()
-  })})
+})

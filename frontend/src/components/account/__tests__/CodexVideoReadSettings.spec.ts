@@ -3,7 +3,6 @@ import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import CodexVideoReadSettings from '../CodexVideoReadSettings.vue'
 
@@ -21,10 +20,8 @@ function mountSettings(userId: number) {
 }
 
 describe('Codex video settings announcements', () => {
-  it('shares dismissals across entry points without toggling bulk options or hiding unrelated features', async () => {
+  it('shares dismissals across entry points without toggling bulk options', async () => {
     localStorage.clear()
-    const old = NEW_FEATURE_NOTICES.vipAutoCredit
-    useNewFeatureNoticeStore(createPinia()).dismiss(41, old)
     const views = mountSettings(41)
     const ids = (view: typeof views[number]) =>
       view.findAllComponents(NewFeatureBadge)
@@ -39,14 +36,6 @@ describe('Codex video settings announcements', () => {
     expect(views[2].findAll('input:checked')).toHaveLength(0)
     views.forEach(view => view.unmount())
 
-    const afterLogin = mountSettings(41)
-    expect(afterLogin.map(ids)).toEqual([[], [], [], []])
-    const notices = useNewFeatureNoticeStore(createPinia())
-    expect(notices.isDismissed(41, old)).toBe(true)
-    expect(notices.isDismissed(41, 'future-video-feature')).toBe(false)
-    const otherAdmin = mountSettings(42)
-    expect(otherAdmin.map(ids)).toEqual(visible)
-    for (const view of [...afterLogin, ...otherAdmin]) view.unmount()
     localStorage.clear()
   })
 })

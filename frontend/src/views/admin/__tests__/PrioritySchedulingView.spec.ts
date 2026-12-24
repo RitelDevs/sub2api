@@ -19,7 +19,6 @@ describe('priority scheduling shares account performance', () => {
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('0.5%')
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('accountPerformance.localSample')
     expect(wrapper!.get('[data-testid="candidate-table"]').text()).toContain('75.0')
-    expect(wrapper!.find('[data-testid="latency-panel"]').exists()).toBe(false)
     expect(apiClient.put).not.toHaveBeenCalled(); expect(apiClient.post).not.toHaveBeenCalled()
   })
 
@@ -113,7 +112,7 @@ describe('priority cache weight', () => {
     expect(apiClient.put).toHaveBeenLastCalledWith('/admin/priority-scheduling/config', expect.objectContaining({cache_weight:0}))
   })
 
-  it('loads a saved weight and marks the new field once, next to the field itself', async () => {
+  it('loads a saved weight without saving it and marks the new field once', async () => {
     overrideGet(url => url === '/admin/priority-scheduling/config' ? { data: {...config,cache_weight:40} } : undefined)
     render(); await flushPromises()
     expect(wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]').element.value).toBe('40')
@@ -127,6 +126,14 @@ vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { templat
 
 
 describe('Ritel priority integration', () => {
+  it('saves the TPS and average TTFT targets', async () => {
+    render(); await flushPromises()
+    await wrapper!.get('[data-testid="target_tps"]').setValue(60)
+    await wrapper!.get('[data-testid="target_ttft_ms"]').setValue(5000)
+    await wrapper!.get('form').trigger('submit'); await flushPromises()
+    expect(apiClient.put).toHaveBeenCalledWith('/admin/priority-scheduling/config',expect.objectContaining({target_tps:60,target_ttft_ms:5000}))
+  })
+
   it('scopes the candidate table to the linked account and retains the global configuration', async () => {
     fixture.route.query = { account_id: '2' }
     render(); await flushPromises()

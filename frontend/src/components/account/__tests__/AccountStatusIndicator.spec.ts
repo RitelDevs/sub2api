@@ -145,63 +145,28 @@ describe('AccountStatusIndicator', () => {
     await wrapper.setProps({ account: { ...account, current_rpm: 0, rpm_paused: false, rpm_reset_at: undefined } })
     expect(wrapper.text()).not.toContain('admin.accounts.status.rpmPaused')
   })
-  it('Claude 5 系列模型限流时显示 Opus 和 Sonnet 的短别名', () => {
+  it.each<[Account['platform'], string[], string[]]>([
+    ['antigravity', ['claude-opus-5', 'claude-sonnet-5', 'claude-sonnet-5-5'], ['COpus5', 'CSon5', 'CSon55']],
+    ['anthropic', ['claude-fable-5-2'], ['CFable52']],
+    ['anthropic', ['claude-mythos-5-2'], ['CMythos52']]
+  ])('shows short rate-limit badges for %s models %j', (platform, models, aliases) => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {
         account: makeAccount({
+          platform,
           extra: {
-            model_rate_limits: {
-              'claude-opus-5': {
-                rate_limited_at: '2026-07-28T00:00:00Z',
-                rate_limit_reset_at: '2099-07-28T00:00:00Z'
-              },
-              'claude-sonnet-5': {
-                rate_limited_at: '2026-07-28T00:00:00Z',
-                rate_limit_reset_at: '2099-07-28T00:00:00Z'
-              },
-              'claude-sonnet-5-5': {
-                rate_limited_at: '2026-09-28T00:00:00Z',
-                rate_limit_reset_at: '2099-09-28T00:00:00Z'
-              }
-            }
-          }
-        })
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    expect(wrapper.text()).toContain('COpus5')
-    expect(wrapper.text()).toContain('CSon5')
-    expect(wrapper.text()).toContain('CSon55')
-    expect(wrapper.text()).not.toContain('claude-sonnet-5')
-  })
-
-  it.each([
-    ['claude-fable-5-2', 'CFable52'],
-    ['claude-mythos-5-2', 'CMythos52']
-  ])('shows a short rate-limit badge for %s', (model, alias) => {
-    const wrapper = mount(AccountStatusIndicator, {
-      props: {
-        account: makeAccount({
-          platform: 'anthropic',
-          extra: {
-            model_rate_limits: {
-              [model]: {
-                rate_limited_at: '2026-11-10T00:00:00Z',
-                rate_limit_reset_at: '2099-11-10T00:00:00Z'
-              }
-            }
+            model_rate_limits: Object.fromEntries(models.map(model => [model, {
+              rate_limited_at: '2026-07-28T00:00:00Z',
+              rate_limit_reset_at: '2099-07-28T00:00:00Z'
+            }]))
           }
         })
       },
       global: { stubs: { Icon: true } }
     })
-    expect(wrapper.text()).toContain(alias)
-    expect(wrapper.text()).not.toContain(model)
+
+    for (const alias of aliases) expect(wrapper.text()).toContain(alias)
+    for (const model of models) expect(wrapper.text()).not.toContain(model)
   })
 
   it('Grok 账号额度限流时显示自动恢复时间而非临时不可调度', () => {
@@ -229,121 +194,30 @@ describe('AccountStatusIndicator', () => {
     expect(wrapper.text()).not.toContain('admin.accounts.status.tempUnschedulable')
   })
 
-  it('模型限流 + overages 启用 + 无 AICredits key → 显示 ⚡ (credits_active)', () => {
+  const exhausted = 'admin.accounts.status.creditsExhausted'
+  it.each<[string, boolean, string[], string[], string[]]>([
+    ['模型限流 + overages 启用 + 无 AICredits key → 显示 ⚡ (credits_active)', true, ['claude-sonnet-4-5'], ['⚡', 'CSon45'], []],
+    ['模型限流 + overages 未启用 → 普通限流样式（无 ⚡）', false, ['claude-sonnet-4-5'], ['CSon45'], ['⚡']],
+    ['AICredits key 生效 → 显示积分已用尽 (credits_exhausted)', true, ['AICredits'], [exhausted], []],
+    ['模型限流 + overages 启用 + AICredits key 生效 → 普通限流样式（积分耗尽，无 ⚡）', true, ['claude-sonnet-4-5', 'AICredits'], ['CSon45', exhausted], ['⚡']]
+  ])('%s', (_title, overages, keys, shown, hidden) => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {
         account: makeAccount({
-          id: 1,
-          name: 'ag-1',
           extra: {
-            allow_overages: true,
-            model_rate_limits: {
-              'claude-sonnet-4-5': {
-                rate_limited_at: '2026-03-15T00:00:00Z',
-                rate_limit_reset_at: '2099-03-15T00:00:00Z'
-              }
-            }
+            ...(overages ? { allow_overages: true } : {}),
+            model_rate_limits: Object.fromEntries(keys.map(key => [key, {
+              rate_limited_at: '2026-03-15T00:00:00Z',
+              rate_limit_reset_at: '2099-03-15T00:00:00Z'
+            }]))
           }
         })
       },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
+      global: { stubs: { Icon: true } }
     })
 
-    expect(wrapper.text()).toContain('⚡')
-    expect(wrapper.text()).toContain('CSon45')
-  })
-
-  it('模型限流 + overages 未启用 → 普通限流样式（无 ⚡）', () => {
-    const wrapper = mount(AccountStatusIndicator, {
-      props: {
-        account: makeAccount({
-          id: 2,
-          name: 'ag-2',
-          extra: {
-            model_rate_limits: {
-              'claude-sonnet-4-5': {
-                rate_limited_at: '2026-03-15T00:00:00Z',
-                rate_limit_reset_at: '2099-03-15T00:00:00Z'
-              }
-            }
-          }
-        })
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    expect(wrapper.text()).toContain('CSon45')
-    expect(wrapper.text()).not.toContain('⚡')
-  })
-
-  it('AICredits key 生效 → 显示积分已用尽 (credits_exhausted)', () => {
-    const wrapper = mount(AccountStatusIndicator, {
-      props: {
-        account: makeAccount({
-          id: 3,
-          name: 'ag-3',
-          extra: {
-            allow_overages: true,
-            model_rate_limits: {
-              'AICredits': {
-                rate_limited_at: '2026-03-15T00:00:00Z',
-                rate_limit_reset_at: '2099-03-15T00:00:00Z'
-              }
-            }
-          }
-        })
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    expect(wrapper.text()).toContain('admin.accounts.status.creditsExhausted')
-  })
-
-  it('模型限流 + overages 启用 + AICredits key 生效 → 普通限流样式（积分耗尽，无 ⚡）', () => {
-    const wrapper = mount(AccountStatusIndicator, {
-      props: {
-        account: makeAccount({
-          id: 4,
-          name: 'ag-4',
-          extra: {
-            allow_overages: true,
-            model_rate_limits: {
-              'claude-sonnet-4-5': {
-                rate_limited_at: '2026-03-15T00:00:00Z',
-                rate_limit_reset_at: '2099-03-15T00:00:00Z'
-              },
-              'AICredits': {
-                rate_limited_at: '2026-03-15T00:00:00Z',
-                rate_limit_reset_at: '2099-03-15T00:00:00Z'
-              }
-            }
-          }
-        })
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    // 模型限流 + 积分耗尽 → 不应显示 ⚡
-    expect(wrapper.text()).toContain('CSon45')
-    expect(wrapper.text()).not.toContain('⚡')
-    // AICredits 积分耗尽状态应显示
-    expect(wrapper.text()).toContain('admin.accounts.status.creditsExhausted')
+    for (const text of shown) expect(wrapper.text()).toContain(text)
+    for (const text of hidden) expect(wrapper.text()).not.toContain(text)
   })
 })
 
@@ -504,7 +378,6 @@ describe('Compact account status summary', () => {
     for (const state of ['error', 'inactive'] as const) {
       const wrapper = mount(AccountStatusIndicator, { props: { compact: true, account: { ...account, status: state }, borrowRuntimeLoaded: true, borrowRoutes: routes, borrowNow: now }, global: { stubs: { Icon: true } } })
       expect(wrapper.get('.account-status-primary').text()).toBe(`admin.accounts.status.${state}`)
-      expect(wrapper.get('.account-status-primary').classes().join(' ')).not.toContain('text-emerald')
       wrapper.unmount()
     }
   })

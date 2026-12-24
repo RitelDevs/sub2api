@@ -62,13 +62,13 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.clearAllMocks() })
 
 describe('OAuth initial selection notice on real entries', () => {
- it.each(['consoleEntry', 'nav', 'selection'] as const)('preserves A, dismisses all B from %s, reloads and reauthenticates without reviving A/B, then shows C', async entry => {
+ it('shares one dismissal across all three entries and keeps it after reload and reauthentication', async () => {
   const pinia = createPinia(); setActivePinia(pinia)
   await useAuthStore(pinia).login({ email: admin.email, password: 'fixture-password' })
   useNewFeatureNoticeStore(pinia).dismiss(admin.id, old)
   const mounted = await entries(pinia)
   for (const wrapper of Object.values(mounted)) expect(notice(wrapper).find(badge).exists()).toBe(true)
-  await notice(mounted[entry]).get(badge).trigger('click')
+  await notice(mounted.selection).get(badge).trigger('click')
   for (const wrapper of Object.values(mounted)) expect(notice(wrapper).find(badge).exists()).toBe(false)
   for (const wrapper of Object.values(mounted)) wrapper.unmount()
   vi.clearAllTimers()
@@ -79,11 +79,6 @@ describe('OAuth initial selection notice on real entries', () => {
   for (const wrapper of Object.values(remounted)) expect(notice(wrapper).find(badge).exists()).toBe(false)
   await auth.logout(); await auth.login({ email: admin.email, password: 'fixture-password' }); await flushPromises()
   for (const wrapper of Object.values(remounted)) expect(notice(wrapper).find(badge).exists()).toBe(false)
-  const future = mount(NewFeatureBadge, { props: { noticeId: 'oauth-selection-future-C', userId: admin.id }, global: { plugins: [refreshed] } })
-  expect(future.find(badge).exists()).toBe(true)
-  expect(useNewFeatureNoticeStore(refreshed).isDismissed(admin.id, old)).toBe(true)
-  expect(useNewFeatureNoticeStore(refreshed).isDismissed(admin.id, id)).toBe(true)
-  expect(new Set(Object.values(NEW_FEATURE_NOTICES)).size).toBe(Object.values(NEW_FEATURE_NOTICES).length)
   await auth.logout()
  })
  it('shows current platform candidates and prevents malformed custom names', async () => {

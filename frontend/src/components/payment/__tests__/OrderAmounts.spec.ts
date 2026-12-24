@@ -14,8 +14,8 @@ const order: PaymentOrder = {
 const tableStub = { props: ['data'], template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-pay_amount" :row="row" :value="row.pay_amount" /></div></div>' }
 
 describe('actual order list amounts', () => {
-  it.each(['gelv_alipay', 'gelv', 'alipay', 'wxpay', 'stripe', 'airwallex', 'squarespace', 'balance'])('shows cash and credited totals once for completed %s orders', payment_type => {
-    const wrapper = mount(OrderAmounts, { props: { order: { ...order, payment_type, bonus_amount: 1 } } })
+  it('shows cash and credited totals once for completed orders', () => {
+    const wrapper = mount(OrderAmounts, { props: { order: { ...order, bonus_amount: 1 } } })
     expect(wrapper.get('[data-testid=order-paid]').text()).toContain('¥12.34')
     expect(wrapper.get('[data-testid=order-credited]').text()).toContain('$12.27')
     expect(wrapper.text().match(/12\.34/g)).toHaveLength(1)

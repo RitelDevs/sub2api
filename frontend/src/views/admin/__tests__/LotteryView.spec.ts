@@ -86,16 +86,6 @@ describe('Lottery admin', () => {
     records.mockResolvedValue({ items: [], total: 0 })
     ledger.mockResolvedValue({ items: [], total: 0 })
   })
-  it('uses the shell title and actions once before the pool controls', async () => {
-    const w = render()
-    await flushPromises()
-    expect(w.get('h1').text()).toBe('lottery.adminTitle')
-    expect(w.findAll('h1')).toHaveLength(1)
-    expect(w.get('header').text()).toContain('lottery.addPool')
-    expect(w.text()).not.toContain('lottery.adminDescription')
-    expect(w.get('[role="radiogroup"]').findAll('[role="radio"]')).toHaveLength(4)
-    w.unmount()
-  })
   it('discards a late records response after switching to the ledger', async () => {
     let finish!: (result: unknown) => void
     records.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))

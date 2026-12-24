@@ -20,8 +20,8 @@ function render(locale = 'en') {
 }
 beforeEach(() => { HTMLElement.prototype.scrollIntoView = vi.fn(); vi.clearAllMocks(); mocks.role = 'admin'; mocks.getAutoCredit.mockResolvedValue(state()); mocks.saveAutoCredit.mockResolvedValue(state()); mocks.settleAutoCredit.mockResolvedValue({ ...state(), entries: [], outstanding: '0.00000000' }) })
 describe('VIP auto credit', () => {
-  it.each(['en', 'zh'])('defaults legacy notifications off and persists explicit true/false in %s', async locale => {
-    const w = render(locale); await flushPromises()
+  it('defaults legacy notifications off and persists explicit true/false', async () => {
+    const w = render(); await flushPromises()
     expect((w.get('[name="notify_email"]').element as HTMLInputElement).checked).toBe(false)
     mocks.saveAutoCredit.mockImplementation(async (_id, config) => ({ ...state(), config }))
     await w.get('[name="notify_email"]').setValue(true)
@@ -81,11 +81,11 @@ describe('VIP auto credit', () => {
     await w.get('[data-testid="older-history"]').trigger('click'); await flushPromises()
     expect(mocks.getAutoCredit).toHaveBeenCalledWith(2, 'all', 9)
   })
-  it.each(['en', 'zh'])('opens confirmation beside the selected entry and moves focus in %s', async locale => {
+  it('opens confirmation beside the selected entry and moves focus', async () => {
     const data = state()
     data.entries.push({ ...data.entries[0]!, id: 8, amount: '12.00000000' })
     mocks.getAutoCredit.mockResolvedValue(data)
-    const w = render(locale); await flushPromises()
+    const w = render(); await flushPromises()
     await w.get('[data-testid="settle-9"]').trigger('click')
     const panel = w.get('[role="alertdialog"]')
     expect(w.findAll('article')[0]!.get('[role="alertdialog"]').element).toBe(panel.element)

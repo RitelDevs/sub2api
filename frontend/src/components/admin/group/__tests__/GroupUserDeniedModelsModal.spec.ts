@@ -27,8 +27,7 @@ vi.mock('@/api/admin', () => ({
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.showSuccess, showError: mocks.showError }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
-afterEach(() => vi.restoreAllMocks())
-afterEach(() => vi.useRealTimers())
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
 const savedEntry = {
   user_id: 3, user_name: 'alice', user_email: 'alice@example.com', user_notes: '', user_status: 'active',
@@ -45,14 +44,16 @@ beforeEach(() => {
   mocks.clearGroupUserDeniedModels.mockResolvedValue(undefined)
 })
 
+const mountModal = (show: boolean) => mount(GroupUserDeniedModelsModal, {
+  props: { show, group: { id: 1, name: 'Group A', platform: 'openai' } as AdminGroup },
+  global: { stubs: {
+    BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
+    Icon: true, PlatformIcon: true, Pagination: true
+  } }
+})
+
 async function openModal() {
-  const wrapper = mount(GroupUserDeniedModelsModal, {
-    props: { show: false, group: { id: 1, name: 'Group A', platform: 'openai' } as AdminGroup },
-    global: { stubs: {
-      BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
-      Icon: true, PlatformIcon: true, Pagination: true
-    } }
-  })
+  const wrapper = mountModal(false)
   await wrapper.setProps({ show: true })
   await flushPromises()
   return wrapper
@@ -113,13 +114,7 @@ describe('GroupUserDeniedModelsModal', () => {
   })
 
   it('loads saved limits even when mounted already open, so saving keeps them', async () => {
-    const wrapper = mount(GroupUserDeniedModelsModal, {
-      props: { show: true, group: { id: 1, name: 'Group A', platform: 'openai' } as AdminGroup },
-      global: { stubs: {
-        BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
-        Icon: true, PlatformIcon: true, Pagination: true
-      } }
-    })
+    const wrapper = mountModal(true)
     await flushPromises()
     expect(wrapper.find('[data-testid="denied-models-row-3"]').exists()).toBe(true)
   })

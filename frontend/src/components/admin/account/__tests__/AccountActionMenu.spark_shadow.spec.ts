@@ -1,176 +1,58 @@
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import AccountActionMenu from '../AccountActionMenu.vue'
 import type { Account } from '@/types'
 
-vi.mock('vue-i18n', async () => {
-  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
-  return {
-    ...actual,
-    useI18n: () => ({
-      t: (key: string) => key,
-    }),
-  }
-})
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
-function makeAccount(overrides: Partial<Account>): Account {
-  return {
-    id: 1,
-    name: 'test-account',
-    platform: 'openai',
-    type: 'oauth',
-    proxy_id: null,
-    concurrency: 3,
-    priority: 50,
-    status: 'active',
-    error_message: null,
-    last_used_at: null,
-    expires_at: null,
-    auto_pause_on_expired: false,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    schedulable: true,
-    rate_limited_at: null,
-    rate_limit_reset_at: null,
-    overload_until: null,
-    temp_unschedulable_until: null,
-    temp_unschedulable_reason: null,
-    session_window_start: null,
-    session_window_end: null,
-    session_window_status: null,
-    ...overrides,
-  }
+enableAutoUnmount(afterEach)
+
+function mountInline(overrides: Partial<Account>) {
+  const account = { id: 1, name: 'test-account', platform: 'openai', type: 'oauth', status: 'active', parent_account_id: null, ...overrides } as Account
+  const wrapper = mount(AccountActionMenu, { props: { inline: true, account }, global: { stubs: { Icon: true } } })
+  const button = (label: string) => wrapper.findAll('button').find(button => button.text() === label)
+  return { account, wrapper, button }
 }
 
-const anchorRect = new DOMRect(100, 100, 24, 24)
+const credentialActions = ['admin.accounts.reAuthorize', 'admin.accounts.refreshToken', 'admin.accounts.setPrivacy']
+const duplicate = 'admin.accounts.duplicateAccount'
+const sparkShadow = 'admin.accounts.createSparkShadow'
 
-// AccountActionMenu uses <Teleport to="body">; content is rendered in document.body, not in wrapper.
-const getBodyText = () => document.body.textContent ?? ''
-const getBodyButtons = () => Array.from(document.body.querySelectorAll('button'))
-
-describe('AccountActionMenu — spark shadow 按钮可见性', () => {
-  it('普通账号显示「复制账号」按钮', () => {
-    const account = makeAccount({ platform: 'anthropic', type: 'apikey', parent_account_id: null })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    expect(getBodyText()).toContain('admin.accounts.duplicateAccount')
-    wrapper.unmount()
+describe('AccountActionMenu actions', () => {
+  it('renders all eligible actions in place and emits the existing operations', async () => {
+    const { account, wrapper, button } = mountInline({ status: 'error' })
+    const actions = [
+      ['admin.accounts.testConnection', 'test'], ['admin.accounts.viewStats', 'stats'],
+      ['admin.scheduledTests.schedule', 'schedule'], ['admin.accounts.pelicanTest.menu', 'iq-test'],
+      ['admin.accounts.reAuthorize', 'reauth'], ['admin.accounts.refreshToken', 'refresh-token'],
+      [sparkShadow, 'create-spark-shadow'], ['admin.accounts.setPrivacy', 'set-privacy'],
+      ['admin.accounts.recoverState', 'recover-state'], ['common.delete', 'delete']
+    ]
+    for (const [label, event] of actions) {
+      expect(button(label), label).toBeTruthy()
+      await button(label)!.trigger('click')
+      expect(wrapper.emitted(event)?.[0]).toEqual([account])
+    }
+    expect(wrapper.findAll('button')).toHaveLength(actions.length)
   })
 
-  it('影子账号隐藏「复制账号」按钮', () => {
-    const account = makeAccount({ platform: 'openai', type: 'oauth', parent_account_id: 42 })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    expect(getBodyText()).not.toContain('admin.accounts.duplicateAccount')
-    wrapper.unmount()
+  it('emits duplicate with the account', async () => {
+    const { account, wrapper, button } = mountInline({ platform: 'anthropic', type: 'apikey' })
+    await button(duplicate)!.trigger('click')
+    expect(wrapper.emitted('duplicate')).toEqual([[account]])
   })
 
-  it.each(['oauth', 'setup-token'] as const)('%s 账号隐藏「复制账号」按钮，避免共享可轮换令牌', (type) => {
-    const account = makeAccount({ platform: 'openai', type, parent_account_id: null })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    expect(getBodyText()).not.toContain('admin.accounts.duplicateAccount')
-    wrapper.unmount()
-  })
-
-  it('点击「复制账号」触发 duplicate 事件并携带 account', async () => {
-    const account = makeAccount({ platform: 'anthropic', type: 'apikey', parent_account_id: null })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-
-    const duplicateBtn = getBodyButtons().find(b => b.textContent?.includes('admin.accounts.duplicateAccount'))
-    expect(duplicateBtn).toBeDefined()
-
-    duplicateBtn!.click()
-    await wrapper.vm.$nextTick()
-
-    const emitted = wrapper.emitted('duplicate')
-    expect(emitted).toBeTruthy()
-    expect(emitted![0][0]).toMatchObject({ id: account.id, name: account.name })
-    wrapper.unmount()
-  })
-
-  it('OpenAI OAuth 母账号（无 parent_account_id）显示「创建 spark 影子」按钮', () => {
-    const account = makeAccount({ platform: 'openai', type: 'oauth', parent_account_id: null })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    expect(getBodyText()).toContain('admin.accounts.createSparkShadow')
-    wrapper.unmount()
-  })
-
-  it('影子账号（parent_account_id 非 null）隐藏「创建 spark 影子」按钮', () => {
-    const account = makeAccount({ platform: 'openai', type: 'oauth', parent_account_id: 42 })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    expect(getBodyText()).not.toContain('admin.accounts.createSparkShadow')
-    wrapper.unmount()
-  })
-
-  it('非 OpenAI 账号隐藏「创建 spark 影子」按钮', () => {
-    const account = makeAccount({ platform: 'antigravity', type: 'oauth', parent_account_id: null })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    expect(getBodyText()).not.toContain('admin.accounts.createSparkShadow')
-    wrapper.unmount()
-  })
-
-  it('影子账号隐藏凭据/隐私类操作(重授权/刷新token/隐私)— 外审 G4', () => {
-    const account = makeAccount({ platform: 'openai', type: 'oauth', parent_account_id: 42 })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    const body = getBodyText()
-    expect(body).not.toContain('admin.accounts.reAuthorize')
-    expect(body).not.toContain('admin.accounts.refreshToken')
-    expect(body).not.toContain('admin.accounts.setPrivacy')
-    wrapper.unmount()
-  })
-
-  it('普通 OpenAI OAuth 母账号仍显示凭据/隐私类操作', () => {
-    const account = makeAccount({ platform: 'openai', type: 'oauth', parent_account_id: null })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-    const body = getBodyText()
-    expect(body).toContain('admin.accounts.reAuthorize')
-    expect(body).toContain('admin.accounts.setPrivacy')
-    wrapper.unmount()
-  })
-
-  it('点击按钮触发 create-spark-shadow 事件并携带 account', async () => {
-    const account = makeAccount({ platform: 'openai', type: 'oauth', parent_account_id: null })
-    const wrapper = mount(AccountActionMenu, {
-      props: { show: true, account, anchorRect },
-      attachTo: document.body,
-    })
-
-    // Content is teleported to body — find button by text there
-    const sparkBtn = getBodyButtons().find(b => b.textContent?.includes('admin.accounts.createSparkShadow'))
-    expect(sparkBtn).toBeDefined()
-
-    sparkBtn!.click()
-    await wrapper.vm.$nextTick()
-
-    const emitted = wrapper.emitted('create-spark-shadow')
-    expect(emitted).toBeTruthy()
-    expect(emitted![0][0]).toMatchObject({ id: account.id, platform: 'openai' })
-
-    wrapper.unmount()
+  // OAuth and setup tokens rotate, so those accounts cannot be duplicated; shadows own no credentials.
+  it.each<[string, Partial<Account>, string[], string[]]>([
+    ['anthropic API key', { platform: 'anthropic', type: 'apikey' }, [duplicate], [sparkShadow]],
+    ['OpenAI OAuth parent', {}, [sparkShadow, 'admin.accounts.reAuthorize', 'admin.accounts.setPrivacy'], [duplicate]],
+    ['OpenAI setup-token', { type: 'setup-token' }, [], [duplicate]],
+    ['OpenAI OAuth shadow', { parent_account_id: 42 }, ['common.delete'], [duplicate, sparkShadow, ...credentialActions]],
+    ['antigravity OAuth', { platform: 'antigravity' }, [], [sparkShadow]]
+  ])('offers the right actions for an %s account', (_kind, overrides, shown, hidden) => {
+    const { wrapper } = mountInline(overrides)
+    const labels = wrapper.findAll('button').map(button => button.text())
+    expect(labels).toEqual(expect.arrayContaining(shown))
+    for (const label of hidden) expect(labels).not.toContain(label)
   })
 })

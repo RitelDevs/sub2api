@@ -23,9 +23,9 @@
 
 ## 阶段 0：收口并合进主干
 
-- [ ] 0.1 `CNProviderQuotaCell.spec.ts` 补一条：额度查询请求被拒绝时显示错误信息，保留已有数据，可以再次查询。这是测试精简后唯一值得补回的缺口。
-- [ ] 0.2 给真实的 `isTotp2FARequired` 补一条「需要两步验证」的测试，现有测试都把它模拟掉了。
-- [ ] 0.3 清理对已删测试的引用：`docs/OKX_UID_PAYMENT.md` 第 67 行。删除 `.github/scripts/` 里已停用的 `pr1050-acceptance.py`、`upstream-v0222-acceptance.py` 和同名 `.json`。`docs/verification/` 和 `retired-workflows-*.json` 是历史记录，不动。
+- [x] 0.1 `CNProviderQuotaCell.spec.ts` 补一条：额度查询请求被拒绝时显示错误信息，保留已有数据，可以再次查询。这是测试精简后唯一值得补回的缺口。
+- [x] 0.2 给真实的 `isTotp2FARequired` 补一条「需要两步验证」的测试，现有测试都把它模拟掉了。
+- [x] 0.3 清理对已删测试的引用：`docs/OKX_UID_PAYMENT.md` 第 67 行。删除 `.github/scripts/` 里已停用的 `pr1050-acceptance.py`、`upstream-v0222-acceptance.py` 和同名 `.json`。`docs/verification/` 和 `retired-workflows-*.json` 是历史记录，不动。
 - [ ] 0.4 合并 `origin/main`。已知冲突：`AccountsView.vue`、`ChannelsView.vue`、`ChannelsView.pricingTransfer.spec.ts`。保留主干的功能，界面按本分支的结构接入。
 - [ ] 0.5 检查主干新带入的界面（Codex 窗口参考价、周用量估算编辑、用量账单）是否符合 `DESIGN.md`，三种语言齐全。
 - [ ] 0.6 完整验收。前端构建后在 `backend/` 运行 `go build -tags embed ./...`，不带这个标签不会检查前端产物。

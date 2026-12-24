@@ -332,13 +332,31 @@ def limited_gate_unchanged(account, current, baseline):
             and (current.get('extra') or {}).get('model_rate_limits') == (account.get('extra') or {}).get('model_rate_limits'))
 
 
-def probe_skip_reason(account, *, limited_audio=False):
+def is_classified_degraded(account, model=None):
+    extra = account.get('extra') or {}
+    if extra.get('openai_gateway_borrow_quality_pending') is True:
+        return False
+    prior = extra.get('quality_candy')
+    if isinstance(prior, dict) and prior.get('state') == 'degraded':
+        return True
+    if model:
+        models = extra.get('quality_candy_models')
+        if isinstance(models, dict):
+            entry = models.get(model)
+            if isinstance(entry, dict) and entry.get('state') == 'degraded':
+                return True
+    return False
+
+
+def probe_skip_reason(account, *, limited_audio=False, skip_degraded=False, model=None):
     extra = account.get('extra') or {}
     if (extra.get('openai_gateway_borrow_quality_pending') is True
             and extra.get('openai_gateway_borrow_initial_ready') is not True):
         return 'initial_defaults_pending'
     if account.get('status') not in (None, 'active') or account.get('schedulable') is False:
         return 'paused_or_inactive'
+    if skip_degraded and is_classified_degraded(account, model):
+        return 'already_degraded'
     now = datetime.now(timezone.utc)
     for field in ('rate_limit_reset_at', 'overload_until', 'temp_unschedulable_until'):
         if field == 'rate_limit_reset_at' and limited_audio:
@@ -355,7 +373,8 @@ def probe_skip_reason(account, *, limited_audio=False):
 
 
 def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
-                 probe_fn=None, on_sample=None, skip_reason=None, limited_dir=None, limited_key=None):
+                 probe_fn=None, on_sample=None, skip_reason=None, limited_dir=None, limited_key=None,
+                 skip_degraded=False):
     prior = sampling_classification(account, model, reasoning, expected_answer)
     valid_prior = prior is not None
     previous = prior['state'] if valid_prior else None
@@ -369,7 +388,8 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
     reset = candy.timestamp(account.get('rate_limit_reset_at'))
     limited_audio = (candy.uses_audio_probe(model, expected_answer) and account.get('rate_limit_reset_at') is not None
                      and (not reset or reset > now))
-    skip_reason = skip_reason or probe_skip_reason(account, limited_audio=limited_audio)
+    skip_reason = skip_reason or probe_skip_reason(
+        account, limited_audio=limited_audio, skip_degraded=skip_degraded and not initial, model=model)
     if limited_audio:
         result['limited_audio'] = True
         skip_reason = skip_reason or limited_probe_blocker(account, now)
@@ -496,6 +516,8 @@ def apply_account(account, results, key, backup_dir):
     reused = [r for r in results if r.get('model') in DETECTION_MODELS
               and r.get('action') == 'reuse_classification']
     if not completed and not reused:
+        if results and all(r.get('skipped') == 'already_degraded' for r in results):
+            return {'id': account_id, 'applied': False, 'skipped': 'already_degraded'}
         return {'id': account_id, 'applied': False, 'skipped': 'incomplete_probe_set'}
     extra = account.get('extra') or {}
     pending = (extra.get('openai_gateway_borrow_quality_mode') == QUALITY_MODE
@@ -783,7 +805,8 @@ def prune_old_run_dirs(runs_root, keep=CANDY_RUNS_KEEP):
 
 def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoning='medium',
                expected_answer='21', apply_record=None, max_age_minutes=180, workers=4,
-               pending_only=False, isolation=False, sol_low=False, astra_candy=False, astra_audio=False):
+               pending_only=False, isolation=False, sol_low=False, astra_candy=False, astra_audio=False,
+               skip_degraded=False):
     if workers not in range(1, 5) or not re.fullmatch(r'\d+', expected_answer):
         raise ValueError('invalid candy run arguments')
     if reasoning != 'medium' or expected_answer != '21':
@@ -868,6 +891,7 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                     result = assess_model(account, model, initial=initial or pending_only, reasoning=reasoning,
                         expected_answer=expected_answer, run_id=run_id, skip_reason=stop_reason,
                         limited_dir=limited_dir, limited_key=key if limited_dir else None,
+                        skip_degraded=skip_degraded and not initial and not account_ids and not pending_only,
                         on_sample=lambda partial: candy.legacy.save_private(path, partial))
                 candy.legacy.save_private(path, result)
                 out.append(result)

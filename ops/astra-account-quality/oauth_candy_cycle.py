@@ -756,7 +756,7 @@ def compact(summary):
 def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(),
         model=DEFAULT_MODEL, reasoning=DEFAULT_REASONING, expected_answer=DEFAULT_ANSWER,
         apply_record=None, max_age_minutes=180, workers=4, route_mode="bps", pending_only=False,
-        sol_low=False, astra_candy=False, astra_audio=False):
+        sol_low=False, astra_candy=False, astra_audio=False, skip_degraded=False):
     if (sol_low or astra_candy or astra_audio) and route_mode != 'isolate':
         raise ValueError('Low quality probes require isolate route mode')
     if route_mode in ("borrow", "isolate"):
@@ -771,9 +771,12 @@ def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(
                           reasoning=reasoning, expected_answer=expected_answer,
                           apply_record=apply_record, max_age_minutes=max_age_minutes, workers=workers,
                           pending_only=pending_only, isolation=route_mode == "isolate",
-                          sol_low=sol_low, astra_candy=astra_candy, astra_audio=astra_audio)
+                          sol_low=sol_low, astra_candy=astra_candy, astra_audio=astra_audio,
+                          skip_degraded=skip_degraded)
     if pending_only:
         raise ValueError('pending-only requires borrow route mode')
+    if skip_degraded:
+        raise ValueError('skip-degraded requires borrow or isolate route mode')
     if route_mode != "bps":
         raise ValueError("unsupported route mode")
     if workers not in range(1, 5):
@@ -889,6 +892,7 @@ if __name__ == '__main__':
     detector.add_argument('--sol-low', action='store_true')
     detector.add_argument('--astra-candy', action='store_true')
     detector.add_argument('--astra-audio', action='store_true')
+    parser.add_argument('--skip-degraded', action='store_true')
     parser.add_argument('--initial', action='store_true')
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--apply-record', type=Path)

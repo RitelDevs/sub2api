@@ -65,7 +65,7 @@ func MapUserErrorCategory(phase, errType string) string {
 			return "quota"
 		case "invalid_request_error", "model_not_found":
 			return "invalid_request"
-		case "cyber_policy":
+		case "cyber_policy", ContentModerationActionClaudeSafeguard:
 			return "cyber"
 		// Local enforcement and identity validation are distinct from upstream policy hits.
 		case "cyber_policy_session_blocked":
@@ -99,7 +99,7 @@ func CategoryToFilter(category string) (phases []string, errorTypes []string) {
 	case "invalid_request":
 		return []string{"request"}, []string{"invalid_request_error", "model_not_found"}
 	case "cyber":
-		return []string{"request"}, []string{"cyber_policy"}
+		return []string{"request"}, []string{"cyber_policy", ContentModerationActionClaudeSafeguard}
 	case "session_blocked":
 		return []string{"request"}, []string{"cyber_policy_session_blocked"}
 	case "session_identity":

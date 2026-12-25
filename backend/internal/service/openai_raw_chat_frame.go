@@ -154,6 +154,7 @@ func (w *rawChatSink) flush(ctx context.Context) {
 }
 
 type rawChatObservation struct {
+	requestID       string
 	terminal        openAIRawStreamTerminalState
 	usage           OpenAIUsage
 	usagePayload    []byte
@@ -174,33 +175,58 @@ func (st *rawChatObservation) observe(f *rawChatFrame, payload string, ctx conte
 	if !gjson.Valid(payload) {
 		return
 	}
+	data := []byte(payload)
 	if u := extractCCStreamUsage(payload); u != nil {
-		st.usagePayload = []byte(payload)
+		detailOnly := st.usagePayload != nil && rawChatAudioDetailOnly(payload, u)
 		mergeOpenAIProtectionUsageEvidence(st.usage, u)
-		st.usage = *u
+		if detailOnly {
+			// A modality-only update adds detail to the last measured totals.
+			mergeOpenAIUsageNonZero(&st.usage, *u)
+			st.usage.CacheReadKnown = false
+		} else {
+			st.usagePayload = data
+			st.usage = *u
+		}
 	}
 	st.terminal.ObserveDataLine(payload)
 	st.terminal.sawUsage = st.usagePayload != nil
-	ObserveOperationProtocol(ctx, "chat", []byte(payload), f.name)
-	observer.ObserveOpenAI([]byte(payload), gjson.Get(payload, "type").String())
+	ObserveOperationProtocol(ctx, "chat", data, f.name)
+	observer.ObserveOpenAI(data, gjson.GetBytes(data, "type").String())
+	MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, data, st.requestID)
 	if st.firstTokenMs == nil {
 		var chunk apicompat.ChatCompletionsChunk
-		if json.Unmarshal([]byte(payload), &chunk) == nil && openAIChatChunkStartsTTFT(chunk) {
+		if json.Unmarshal(data, &chunk) == nil && openAIChatChunkStartsTTFT(chunk) {
 			ms := int(requesttiming.Now(c.Request.Context()).Sub(start).Milliseconds())
 			st.firstTokenMs = &ms
 		}
 	}
 }
 
+func rawChatAudioDetailOnly(payload string, usage *OpenAIUsage) bool {
+	if !usage.audioInputTokensPresent && !usage.audioOutputTokensPresent && !usage.audioCacheReadTokensPresent {
+		return false
+	}
+	meter := gjson.Get(payload, "usage")
+	for _, key := range []string{"prompt_tokens", "completion_tokens", "input_tokens", "output_tokens"} {
+		if meter.Get(key).Exists() {
+			return false
+		}
+	}
+	return true
+}
+
 var openAIUsageCounterPaths = [...]string{
 	"input_tokens", "output_tokens", "prompt_tokens", "completion_tokens",
 	"cache_read_input_tokens", "cache_read_tokens", "cached_tokens", "prompt_cache_hit_tokens",
 	"cache_creation_input_tokens", "cache_write_tokens", "cache_write_input_tokens", "cache_creation_tokens",
-	"prompt_tokens_details.cached_tokens", "input_tokens_details.cached_tokens",
+	"prompt_tokens_details.cached_tokens", "input_tokens_details.cached_tokens", "input_token_details.cached_tokens",
 	"prompt_tokens_details.image_tokens", "input_tokens_details.image_tokens", "completion_tokens_details.image_tokens", "output_tokens_details.image_tokens",
 	"prompt_tokens_details.cache_creation_input_tokens", "input_tokens_details.cache_creation_input_tokens",
 	"prompt_tokens_details.cache_write_tokens", "input_tokens_details.cache_write_tokens",
 	"prompt_tokens_details.cache_creation_tokens", "input_tokens_details.cache_creation_tokens",
+	"prompt_tokens_details.audio_tokens", "input_tokens_details.audio_tokens", "input_token_details.audio_tokens",
+	"completion_tokens_details.audio_tokens", "output_tokens_details.audio_tokens", "output_token_details.audio_tokens",
+	"prompt_tokens_details.cached_tokens_details.audio_tokens", "input_tokens_details.cached_tokens_details.audio_tokens", "input_token_details.cached_tokens_details.audio_tokens",
 }
 
 // Empty objects and malformed counters are not measured zero usage. Apply the
@@ -214,10 +240,17 @@ func rawChatUsageReported(value gjson.Result) bool {
 		if (key == "prompt_tokens_details.cache_write_tokens" || key == "input_tokens_details.cache_write_tokens") && v.Type == gjson.Number && v.Num < 0 && math.Trunc(v.Num) == v.Num {
 			continue
 		}
-		if v.Exists() && v.Type != gjson.Null && (v.Type != gjson.Number || v.Num < 0 || math.Trunc(v.Num) != v.Num || v.Num >= float64(int(^uint(0)>>1))) {
+		if !v.Exists() || v.Type == gjson.Null {
+			continue
+		}
+		if _, valid := boundedJSONNonNegativeInt(v); !valid {
+			// Optional audio details cannot invalidate previously measured totals.
+			if strings.HasSuffix(key, ".audio_tokens") {
+				continue
+			}
 			return false
 		}
-		reported = reported || v.Type == gjson.Number
+		reported = true
 	}
 	return reported
 }
@@ -238,8 +271,8 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(c *gin.Context, resp *ht
 	}
 	maxFrame := SSEFrameLimit(maxLineSize)
 	refusal := newOpenAIChatSilentRefusalDetector(requestBodyLen)
-	sink := rawChatSink{writer: c.Writer, headers: s.newStreamHeaderWriter(c, resp.Header)}
-	var obs rawChatObservation
+	sink := rawChatSink{writer: c.Writer, headers: newOpenAIStreamHeaderWriter(c, resp.Header, s.openAITextHeaderFilter(account))}
+	obs := rawChatObservation{requestID: id}
 	flush := func() { sink.flush(ctx) }
 	streamInterval := anthropicNativeStreamInterval(s.cfg)
 	var scanner rawChatLines

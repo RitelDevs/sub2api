@@ -3,6 +3,7 @@
     <ConfirmationPrompt :confirmation="stickyConfirmation" />
     <ConsoleObjectLinks v-if="contextAccountId" kind="account" :id="contextAccountId" context class="mb-4" />
     <div ref="readingRoot" class="open-page min-w-0 space-y-5">
+      <UpstreamPools :user-id="auth.user?.id" />
       <SmartOpsPageHeader :title="t('priorityScheduling.title')" :description="t('priorityScheduling.description')">
         <template #badges>
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityAccountPerformance" :user-id="auth.user?.id" />
@@ -169,6 +170,7 @@
   </AppLayout>
 </template>
 <script setup lang="ts">
+import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { useConfirmation } from '@/composables/useConfirmation'
 import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"

@@ -46,6 +46,12 @@
     </div>
 
     <nav class="sidebar-nav" :aria-label="navText.navigation">
+      <CustomerSidebarSummary
+        v-if="showCustomerSummary"
+        :key="authStore.user?.id"
+        :show-purchase="canPurchase"
+        @navigate="handleNavigate"
+      />
       <section v-for="section in sections" :key="section.key" class="console-drawer-section" :aria-labelledby="`console-drawer-${section.key}`">
         <AppHeading as="h2" variant="subtle" :id="`console-drawer-${section.key}`" class="sidebar-section-heading">{{ section.label }}</AppHeading>
         <div v-for="tab in section.tabs" :key="tab.path" class="flex items-center">
@@ -86,6 +92,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore } from '@/stores'
 import VersionBadge from '@/components/common/VersionBadge.vue'
+import CustomerSidebarSummary from './customer/CustomerSidebarSummary.vue'
 import Icon from '@/components/icons/Icon.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/components/common/ThemeSwitcher.vue'
@@ -110,7 +117,7 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const {
   navText, workspace, workspaceOptions, sections, activeLocation,
-  switchWorkspace, handleNavigate,
+  switchWorkspace, handleNavigate, canPurchase,
 } = useConsoleNav()
 
 function tabNoticeIds(tab: ConsoleTab): string[] {
@@ -120,6 +127,11 @@ function tabNoticeIds(tab: ConsoleTab): string[] {
 const sidebarRef = ref<HTMLElement | null>(null)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
+const showCustomerSummary = computed(() =>
+  mobileOpen.value && workspace.value === 'personal' && authStore.isAuthenticated &&
+  !isAdmin.value && !authStore.isObserver && !appStore.backendModeEnabled && !authStore.isSimpleMode
+)
+
 const siteName = computed(() => appStore.siteName || BRAND_NAME)
 const brandName = computed(() => splitBrandName(siteName.value))
 const siteLogo = BRAND_LOGO
@@ -127,7 +139,7 @@ const configuredLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { all
 const siteVersion = computed(() => appStore.siteVersion)
 let mobileOpener: HTMLElement | null = null
 let originalOverflow: string | undefined
-const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
+const docUrl = computed(() => sanitizeUrl(appStore.docUrl || ''))
 function releaseScroll() {
   if (originalOverflow !== undefined) document.body.style.overflow = originalOverflow
   originalOverflow = undefined

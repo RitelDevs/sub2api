@@ -186,6 +186,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import { BRAND_NAME } from '@/utils/branding'
 import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { focusInvalidField, useValidationToast } from './formFeedback'
+import { retryEmailCodeAfter } from '@/composables/useEmailCodeCooldown'
 import { useRouter } from 'vue-router'
 import { registrationRedirect } from '@/utils/embedded-url'
 import { useI18n } from 'vue-i18n'
@@ -594,6 +595,8 @@ async function sendCode(): Promise<void> {
       await nextTick()
       turnstileRef.value?.reportFailure(error)
     }
+    const remaining = retryEmailCodeAfter(error)
+    if (remaining) startCountdown(remaining)
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.sendCodeFailed'))
 
     appStore.showError(errorMessage.value)

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import RuleList from '../AccountOpsRuleList.vue'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import type { AccountOpsConfig, AccountOpsGroup, AccountOpsThresholdAccount } from '@/api/admin/accountOps'
 
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key }) }))
@@ -142,4 +142,19 @@ describe('channel view', () => {
     expect(w.get('[data-testid="rule-row-account:3"]').text()).toContain('Gamma key')
     w.unmount()
   })
+})
+
+it('only appends recharge actions to the existing wallet row action cell', async () => {
+ const walletGroup = { ...groups[0]!, provider_id: 39 }
+ const w = mount(RuleList, {
+  props: { channelView: true, accounts, groups: [walletGroup], config, loading: false, ready: true, error: '' },
+  slots: { 'row-actions': ({ group }: { group: AccountOpsGroup }) => h('button', { 'data-testid': 'recharge-slot' }, group.name) },
+ })
+ const row = w.get('[data-testid="rule-row-manual-primary"]')
+ const actions = row.get('[data-column-key="actions"]')
+ expect(actions.get('[data-testid="recharge-slot"]').text()).toBe(walletGroup.name)
+ expect(actions.get('[data-testid="edit-rule-manual-primary"]').exists()).toBe(true)
+ await w.get('[data-testid="channel-view-official"]').trigger('click')
+ expect(w.find('[data-testid="recharge-slot"]').exists()).toBe(false)
+ w.unmount()
 })

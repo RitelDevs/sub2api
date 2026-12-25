@@ -45,6 +45,7 @@
               />
               <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" />
               <RouterLink to="/admin/upstream-channels" class="btn btn-secondary" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</RouterLink>
+              <button v-if="authStore.isAdmin" type="button" class="btn btn-secondary" data-testid="open-upstream-pools" @click="showUpstreamPools = true">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}</button>
               <!-- Auto Refresh Dropdown -->
               <div class="relative" ref="autoRefreshDropdownRef" data-testid="account-auto-refresh">
                 <div class="flex items-center gap-1">
@@ -434,6 +435,7 @@
               :batched-usage-loading="usageBatchLoadingByAccountId[String(row.id)] === true"
               :request-batched-usage="isDesktopViewport ? queueBatchedUsage : null"
               @account-updated="handleAccountUpdated"
+              @account-error="handleAccountError"
               @usage-loaded="handleAccountUsageLoaded(row.id, $event)"
             />
           </template>
@@ -569,7 +571,7 @@
                 <AccountActionMenu inline :account="row" @acceptance="openAcceptance" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @delete="handleDelete" />
               </template>
               <template v-if="row.platform === 'openai' && row.type === 'oauth'" #supplementary>
-                <OpenAIQuotaResetCell mode="supplementary" :account="row" @account-updated="handleAccountUpdated" />
+                <OpenAIQuotaResetCell mode="supplementary" :account="row" @account-updated="handleAccountUpdated" @account-error="handleAccountError" />
               </template>
             </AccountRowDetails>
           </template>
@@ -582,7 +584,10 @@
     </TablePageLayout>
     <AccountActionMenu v-if="rowActionAccount" :show="true" :account="rowActionAccount" :anchor-rect="rowActionAnchor" @close="closeRowActions" @acceptance="openAcceptance" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @delete="handleDelete" />
     <NewAPIUpstreamConfigDialog v-if="authStore.isAdmin" :show="newAPIConfigAccount !== null" :account="newAPIConfigAccount" @close="newAPIConfigAccount = null" @saved="reload" />
-    <CreateAccountModal :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" />
+    <BaseDialog :show="showUpstreamPools" :title="t('upstreamPools.upstreamAccountsAndSharedConcurrency')" width="full" @close="showUpstreamPools = false">
+      <UpstreamPools v-if="showUpstreamPools && authStore.isAdmin" ref="upstreamPools" :user-id="authStore.user?.id" in-dialog @changed="reload" />
+    </BaseDialog>
+    <CreateAccountModal :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" @start-pool="startPoolImport" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
@@ -631,9 +636,10 @@ import Toggle from '@/components/common/Toggle.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { useConfirmation, useConfirmedAction } from '@/composables/useConfirmation'
+import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
-import { ref, reactive, computed, inject, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, reactive, computed, inject, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { routeLocationKey } from 'vue-router'
@@ -664,6 +670,7 @@ import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { isDirectVideoOAuth } from '@/utils/codexVideoRead'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
@@ -793,6 +800,7 @@ const handleConfigureNewAPIUpstream = (account: Account) => {
     newAPIConfigAccount.value = account
   }
 }
+const showUpstreamPools = ref(false)
 const showCreate = ref(false)
 const showEdit = ref(false)
 const showSync = ref(false)
@@ -852,6 +860,14 @@ const retryProxyCatalog = (): Promise<void> => {
 watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[] | undefined) => {
   if (open.some((isOpen: boolean, i: number) => isOpen && !wasOpen?.[i])) void loadProxies()
 })
+const upstreamPools = ref<InstanceType<typeof UpstreamPools> | null>(null)
+async function startPoolImport(seed: Parameters<InstanceType<typeof UpstreamPools>['startImport']>[0]) {
+  if (!authStore.isAdmin) return
+  showUpstreamPools.value = true
+  await nextTick()
+  if (upstreamPools.value?.startImport(seed)) showCreate.value = false
+}
+
 // Batch creation can partially succeed and keep the dialog open for the
 // remaining items, so refresh counts on every successful creation too.
 const handleAccountsCreated = (): void => {
@@ -1876,6 +1892,7 @@ watch(accounts, (rows) => {
 const isAnyModalOpen = computed(() => {
   return (
     newAPIConfigAccount.value !== null ||
+    showUpstreamPools.value ||
     showCreate.value ||
     showEdit.value ||
     showSync.value ||
@@ -2803,7 +2820,8 @@ const syncPaginationAfterLocalRemoval = () => {
 const patchAccountInList = (updatedAccount: Account) => {
   const index = accounts.value.findIndex(account => account.id === updatedAccount.id)
   if (index === -1) return
-  const mergedAccount = mergeRuntimeFields(accounts.value[index], updatedAccount)
+  const current = accounts.value[index]
+  const mergedAccount = current === updatedAccount ? current : mergeRuntimeFields(current, updatedAccount)
   if (!accountMatchesCurrentFilters(mergedAccount)) {
     accounts.value = accounts.value.filter(account => account.id !== mergedAccount.id)
     syncPaginationAfterLocalRemoval()
@@ -2851,6 +2869,15 @@ const handleProbeUpstreamBilling = async (account: Account) => {
 const handleAccountUpdated = (updatedAccount: Account) => {
   patchAccountInList(updatedAccount)
   enterAutoRefreshSilentWindow()
+}
+const handleAccountError = ({ id, message }: { id: number; message: string }) => {
+  const account = accounts.value.find(item => item.id === id)
+  if (!account) return
+  // Replacing the row resets the quota cell and clears its reauthorization message.
+  account.status = 'error'
+  account.schedulable = false
+  account.error_message = message
+  handleAccountUpdated(account)
 }
 const deleteAction = useConfirmedAction(() => ({ active: showDeleteDialog.value, identity: deletingAcc.value?.id }))
 const shadowAction = useConfirmedAction(() => ({ active: showCreateShadowDialog.value, identity: creatingShadowAcc.value?.id }))
@@ -3236,6 +3263,9 @@ onMounted(async () => {
     }
   }
 
+  if (authStore.isAdmin && (accountRoute?.query?.account_id || accountRoute?.query?.pool_id)) {
+    showUpstreamPools.value = true
+  }
   load()
   void loadPerformanceErrorThreshold()
   loadUpstreamBillingProbeGlobalState()

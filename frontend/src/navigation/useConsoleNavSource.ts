@@ -121,6 +121,13 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
     return items
   }
 
+  function channelNavItems(): NavItem[] {
+    return [
+      { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, featureFlag: flagAvailableChannels },
+      { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+    ]
+  }
+
   function buildSelfNavItems(): NavItem[] {
     return [
       { path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
@@ -132,8 +139,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/model-plaza?embedded=1', label: navText.value.models, icon: GalleryIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
       { path: '/usage?view=analysis', label: navText.value.analysis, icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
       { path: '/usage?view=records', label: navText.value.records, icon: OrderListIcon, hideInSimpleMode: !authStore.isObserver },
-      { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-      { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+      ...channelNavItems(),
       { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: GalleryIcon, featureFlag: flagPelicanShowcase },
       { path: '/catfk', label: t('billing.catfk.title'), icon: TicketIcon, featureFlag: () => appStore.cachedPublicSettings?.catfk_enabled === true },
       { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
@@ -176,21 +182,24 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
   const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems()))
 
   const adminNavItems = computed((): NavItem[] => {
+    const monitor: NavItem = {
+      path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor,
+    }
     const baseItems: NavItem[] = [
       { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
       { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
       { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
-      {
+      ...channelNavItems(),
+      authStore.isSimpleMode ? monitor : {
         path: '/admin/channels',
         label: t('nav.channelManagement'),
         icon: ChannelIcon,
-        hideInSimpleMode: true,
         expandOnly: true,
         children: [
           { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
           { path: '/admin/price-catalog', label: t('priceCatalog.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.globalPriceCatalog },
-          { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+          monitor,
         ],
       },
       { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
@@ -214,7 +223,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       ] },
       { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
       { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon, noticeId: NEW_FEATURE_NOTICES.announcementHeader },
-      { path: '/admin/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketInboxIcon, featureFlag: flagSupportTickets, badge: () => supportTicketStore.adminPending },
+      { path: '/admin/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketInboxIcon, noticeId: NEW_FEATURE_NOTICES.supportTicketAIReview, featureFlag: flagSupportTickets, badge: () => supportTicketStore.adminPending },
       { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
       {
         path: '/admin/security-audit',

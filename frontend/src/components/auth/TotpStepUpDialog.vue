@@ -2,6 +2,7 @@
   <BaseDialog
     :show="controller.visible.value"
     :title="t('stepUp.title')"
+    :description="centralAccountEnabled ? t('consoleFields.reauthenticateHint') : t('stepUp.hint')"
     width="narrow"
     :z-index="60"
     :show-close-button="false"
@@ -10,13 +11,12 @@
     @close="handleCancel"
   >
     <div v-if="centralAccountEnabled" class="space-y-4">
-      <p>{{ t('consoleFields.reauthenticateHint') }}</p>
       <a :href="accountReauthenticationURL()" target="_blank" rel="noopener noreferrer" class="btn btn-primary">{{ t('consoleFields.reauthenticate') }}</a>
     </div>
     <template v-else>
-      <p :id="'field-' + fieldLabelScope + '-1'" class="mb-6 text-sm text-gray-500 dark:text-gray-400">{{ t('stepUp.hint') }}</p>
       <div class="mb-6">
-        <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+        <input
+          :aria-label="t('consoleFields.verificationCode')"
           ref="hiddenOtpInputRef"
           type="text"
           inputmode="numeric"
@@ -28,8 +28,9 @@
           @input="handleHiddenOtpInput"
         />
         <div class="flex justify-center gap-2">
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+          <input
             v-for="(_, index) in 6"
+            :aria-label="t('consoleFields.verificationCode') + ' ' + (index + 1)"
             :key="index"
             :value="code[index]"
             :ref="(el) => setInputRef(el, index)"
@@ -50,7 +51,6 @@
           {{ t('common.verifying') }}
         </div>
       </div>
-
     </template>
 
     <template #footer>
@@ -62,9 +62,6 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
 import { accountReauthenticationURL, centralAccountEnabled } from '@/utils/accountConfig'
 
 import { ref, watch, nextTick } from 'vue'
@@ -86,16 +83,9 @@ const code = ref<string[]>(['', '', '', '', '', ''])
 const inputRefs = ref<(HTMLInputElement | null)[]>([])
 const hiddenOtpInputRef = ref<HTMLInputElement | null>(null)
 
-// Focus the first cell whenever the dialog opens.
-watch(
-  () => props.controller.visible.value,
-  (open) => {
-    if (open) {
-      resetInputs()
-      nextTick(() => inputRefs.value[0]?.focus())
-    }
-  }
-)
+watch(() => props.controller.visible.value, open => {
+  if (open) resetInputs()
+})
 
 // Auto-submit once 6 digits are entered.
 watch(

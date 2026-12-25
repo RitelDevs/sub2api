@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultAllowImageGenerationForPlatform, imagePricingPlatforms, supportsImagePricingPlatform, supportsVideoPricingPlatform } from "../groupsImagePricing";
+import {
+  defaultAllowImageGenerationForPlatform,
+  getDefaultImagePreviewPrice,
+  getImagePricePlaceholder,
+  imagePricingPlatforms,
+  supportsImagePricingPlatform,
+  supportsVideoPricingPlatform,
+} from "../groupsImagePricing";
 
 describe("groups image pricing platform support", () => {
   it("includes Grok image groups", () => {
@@ -28,5 +35,10 @@ describe("groups image pricing platform support", () => {
   it("includes Composite groups in image pricing controls", () => {
     expect(supportsImagePricingPlatform("composite")).toBe(true);
     expect(imagePricingPlatforms.has("composite")).toBe(true);
+  });
+
+  it("leaves the optional 8K tier unpriced until configured", () => {
+    expect(getImagePricePlaceholder("openai", "image_price_8k")).toBe("");
+    expect(getDefaultImagePreviewPrice("openai", "image_price_8k")).toBeNull();
   });
 });

@@ -108,6 +108,7 @@
 </template>
 
 <script setup lang="ts">
+import { retryEmailCodeAfter } from '@/composables/useEmailCodeCooldown'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
@@ -311,7 +312,10 @@ async function handleSendCode() {
     sendCodeSuccess.value = true
     startCountdown(response.countdown)
   } catch (error: unknown) {
+    if (disposed) return
     turnstileRef.value?.reportFailure(error)
+    const remaining = retryEmailCodeAfter(error)
+    if (remaining) startCountdown(remaining)
     sendCodeError.value = getRequestErrorMessage(error, t('auth.sendCodeFailed'))
   } finally {
     if (captchaEnabled.value) {

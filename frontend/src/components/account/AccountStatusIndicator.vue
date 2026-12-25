@@ -38,8 +38,9 @@
       <span v-if="retryAt(model)" data-testid="borrow-retry-at" class="text-2xs text-gray-500 dark:text-gray-400">{{ t('admin.astraGateway.retryAt', { time: formatDateTime(retryAt(model)) }) }}</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+      <span v-if="hasError" :class="['badge text-xs', statusClass]">{{ statusText }}</span>
       <!-- OpenAI OAuth RPM Display - keep the pause reason explicit -->
-      <div v-if="isRPMPaused" class="flex flex-col items-center gap-1">
+      <div v-else-if="isRPMPaused" class="flex flex-col items-center gap-1">
         <span class="badge text-xs badge-warning">{{ t('admin.accounts.status.rpmPaused') }}</span>
         <span class="text-2xs text-gray-400 dark:text-gray-500">{{ rpmResumeText }}</span>
       </div>

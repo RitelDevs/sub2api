@@ -83,7 +83,9 @@
                   {{ t('accountOps.channelEnabled') }}
                 </label>
                 <button type="button" class="text-sm text-primary-600 hover:underline" :data-testid="`edit-rule-${row.group.id}`" :disabled="selectionUnavailable" @click="editRow(row)">{{ t(row.group.mode === 'account' ? 'accountOps.manageGroups' : 'accountOps.editRule') }}</button>
-              </div></template>
+              </div>
+              <slot v-if="channelView && activeView === 'wallets'" name="row-actions" :group="row.group" />
+        </template>
       <template #empty><p v-if="!error" class="p-8 text-center text-sm text-gray-500">{{ t(channelView && activeView === 'wallets' ? 'channelConfig.emptyWallets' : 'accountOps.noThresholdAccounts') }}</p></template>
     </DataTable>
     <Pagination v-if="channelView && filtered.length > pageSize" :page="page" :page-size="pageSize" :total="filtered.length" :show-page-size-selector="false" :show-jump="false" @update:page="page = $event" />

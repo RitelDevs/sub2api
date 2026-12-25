@@ -21,10 +21,13 @@
             <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('common.status') }}</span>
             <Select :aria-label="t('common.status')" v-model="status" :options="statusOptions" class="w-36" data-testid="ticket-status-filter" />
           </label>
+          <label data-field-role="filter" class="block min-w-0 w-36">
+            <span class="sr-only">{{ t('supportTickets.filters.sortDefault') }}</span>
+            <Select :aria-label="t('supportTickets.filters.sortDefault')" v-model="sort" :options="sortOptions" class="w-36" data-testid="ticket-sort" />
+          </label>
           <label data-field-role="filter" v-if="categories.length" class="block min-w-0 w-44">
             <span class="sr-only">{{ t('supportTickets.form.category') }}</span>
             <Select :aria-label="t('supportTickets.form.category')"
-
             v-model="category"
             :options="categoryOptions"
             class="w-44"
@@ -65,10 +68,29 @@
           <template #cell-user="{ row }">
             <span class="text-sm" :class="row.user?.deleted ? 'text-gray-400 line-through' : 'text-gray-700 dark:text-gray-300'">
               {{ row.user?.email || `#${row.user_id}` }}
+              <span
+                v-if="row.user?.support_ticket_banned"
+                class="ml-1 rounded bg-red-100 px-1 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-900/40 dark:text-red-300"
+              >{{ t('supportTickets.admin.ticketAccessBanned') }}</span>
             </span>
           </template>
           <template #cell-status="{ row }">
             <TicketStatusBadge :status="row.status" />
+          </template>
+          <template #cell-urgency="{ row }">
+            <span
+              v-if="row.ai_review?.status === 'success' && row.ai_review.urgency_score != null"
+              class="inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset"
+              :class="urgencyClasses(row.ai_review.urgency_score)"
+              :title="row.ai_review.summary"
+              data-testid="ticket-urgency"
+            >
+              {{ row.ai_review.urgency_score }}
+            </span>
+            <span v-else-if="row.ai_review?.status === 'pending'" class="text-xs text-gray-400" data-testid="ticket-urgency-pending">
+              {{ t('supportTickets.aiReview.shortPending') }}
+            </span>
+            <span v-else class="text-xs text-gray-300 dark:text-gray-600">—</span>
           </template>
           <template #cell-last_message_at="{ row }">
             <div class="text-sm text-gray-700 dark:text-gray-300">{{ formatRelativeTime(row.last_message_at) }}</div>
@@ -114,7 +136,7 @@ const router = useRouter()
 const appStore = useAppStore()
 const ticketStore = useSupportTicketStore()
 
-let appliedFilters = { status: 'open' as SupportTicketStatusFilter, category: undefined as string | undefined, keyword: undefined as string | undefined }
+let appliedFilters = { status: 'open' as SupportTicketStatusFilter, category: undefined as string | undefined, keyword: undefined as string | undefined, sort: undefined as 'urgency' | undefined }
 const list = useInfiniteList<SupportTicket>({
   keyOf: row => row.id,
   pageSize: 50,
@@ -132,6 +154,7 @@ const list = useInfiniteList<SupportTicket>({
 })
 const { items: tickets, loading } = list
 const status = ref<SupportTicketStatusFilter>('open')
+const sort = ref<'' | 'urgency'>('')
 const category = ref('')
 const keyword = ref('')
 const categories = ref<string[]>([])
@@ -141,9 +164,21 @@ const columns = computed<Column[]>(() => [
   { key: 'title', label: t('supportTickets.columns.ticket') },
   { key: 'user', label: t('supportTickets.columns.user') },
   { key: 'status', label: t('supportTickets.columns.status') },
+  { key: 'urgency', label: t('supportTickets.aiReview.scores.urgency') },
   { key: 'message_count', label: t('supportTickets.columns.messages') },
   { key: 'last_message_at', label: t('supportTickets.columns.updated') },
 ])
+
+const sortOptions = computed(() => [
+  { value: '', label: t('supportTickets.filters.sortDefault') },
+  { value: 'urgency', label: t('supportTickets.filters.sortUrgency') },
+])
+
+function urgencyClasses(score: number): string {
+  if (score >= 70) return 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-900/30 dark:text-red-300 dark:ring-red-400/20'
+  if (score >= 40) return 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-900/30 dark:text-amber-300 dark:ring-amber-400/20'
+  return 'bg-gray-100 text-gray-600 ring-gray-500/20 dark:bg-dark-700 dark:text-gray-300 dark:ring-white/10'
+}
 
 const statusOptions = computed(() => [
   { value: 'open', label: t('supportTickets.filters.open') },
@@ -160,7 +195,7 @@ const categoryOptions = computed(() => [
 ])
 
 async function load() {
-  appliedFilters = { status: status.value, category: category.value || undefined, keyword: keyword.value.trim() || undefined }
+  appliedFilters = { status: status.value, category: category.value || undefined, keyword: keyword.value.trim() || undefined, sort: sort.value || undefined }
   await list.reset()
   if (list.error.value) appStore.showError(supportTicketErrorMessage(list.error.value, t, 'supportTickets.loadFailed'))
 }
@@ -176,7 +211,7 @@ function openTicket(row: SupportTicket) {
   router.push(`/admin/support-tickets/${row.id}`)
 }
 
-watch([status, category], reload)
+watch([status, category, sort], reload)
 onMounted(load)
 onBeforeUnmount(() => {
   if (keywordTimer) clearTimeout(keywordTimer)

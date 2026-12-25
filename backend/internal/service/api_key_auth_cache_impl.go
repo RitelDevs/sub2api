@@ -16,7 +16,9 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 40
+// Ritel v40 carried key-level Fast and the subscription fallback group.
+// Upstream v40 carried 8K image pricing. Both must reload the combined fields.
+const apiKeyAuthSnapshotVersion = 41
 
 // Local-only generation wrapper. Old entries remain bounded by existing TTL
 // and capacity, but cannot authorize after a subscription recovery checkpoint.
@@ -231,7 +233,8 @@ func (s *APIKeyService) getAuthCacheEntry(ctx context.Context, cacheKey string) 
 		return nil, false
 	}
 	entry, err := s.cache.GetAuthCache(ctx, cacheKey)
-	if err != nil {
+	// A stale positive in L1 would shadow a subsequent local negative entry.
+	if err != nil || !entry.compatible() {
 		return nil, false
 	}
 	s.setAuthCacheL1(cacheKey, entry)
@@ -351,18 +354,19 @@ func (s *APIKeyService) lookupAPIKeyForAuth(ctx context.Context, key string) (*A
 	return s.apiKeyRepo.GetByKeyForAuth(ctx, key)
 }
 
-func (s *APIKeyService) applyAuthCacheEntry(key string, entry *APIKeyAuthCacheEntry) (*APIKey, bool, error) {
+func (entry *APIKeyAuthCacheEntry) compatible() bool {
 	if entry == nil {
+		return false
+	}
+	return entry.NotFound || (entry.Snapshot != nil && entry.Snapshot.Version == apiKeyAuthSnapshotVersion)
+}
+
+func (s *APIKeyService) applyAuthCacheEntry(key string, entry *APIKeyAuthCacheEntry) (*APIKey, bool, error) {
+	if !entry.compatible() {
 		return nil, false, nil
 	}
 	if entry.NotFound {
 		return nil, true, ErrAPIKeyNotFound
-	}
-	if entry.Snapshot == nil {
-		return nil, false, nil
-	}
-	if entry.Snapshot.Version != apiKeyAuthSnapshotVersion {
-		return nil, false, nil
 	}
 	return s.snapshotToAPIKey(key, entry.Snapshot), true, nil
 }
@@ -444,6 +448,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ImagePrice1K:                    apiKey.Group.ImagePrice1K,
 			ImagePrice2K:                    apiKey.Group.ImagePrice2K,
 			ImagePrice4K:                    apiKey.Group.ImagePrice4K,
+			ImagePrice8K:                    apiKey.Group.ImagePrice8K,
 			VideoRateIndependent:            apiKey.Group.VideoRateIndependent,
 			VideoRateMultiplier:             apiKey.Group.VideoRateMultiplier,
 			VideoPrice480P:                  apiKey.Group.VideoPrice480P,
@@ -566,6 +571,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ImagePrice1K:                    snapshot.Group.ImagePrice1K,
 			ImagePrice2K:                    snapshot.Group.ImagePrice2K,
 			ImagePrice4K:                    snapshot.Group.ImagePrice4K,
+			ImagePrice8K:                    snapshot.Group.ImagePrice8K,
 			VideoRateIndependent:            snapshot.Group.VideoRateIndependent,
 			VideoRateMultiplier:             snapshot.Group.VideoRateMultiplier,
 			VideoPrice480P:                  snapshot.Group.VideoPrice480P,

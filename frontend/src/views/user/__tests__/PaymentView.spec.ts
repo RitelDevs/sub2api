@@ -1010,13 +1010,13 @@ describe('PaymentView subscription feature flag', () => {
 describe('PaymentView provider and method fees', () => {
   const baseMethod = checkoutInfoFixture().data.methods.wxpay
 
-  async function mountRecharge(methods: CheckoutInfoResponse['methods']) {
+  async function mountRecharge(methods: CheckoutInfoResponse['methods'], extra: Partial<CheckoutInfoResponse> = {}) {
     vi.useRealTimers()
     routeState.path = '/purchase'
     routeState.query = {}
     appStoreState.setPublicSettings(undefined)
     window.localStorage.clear()
-    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods, recharge_fee_rate: 2 }))
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods, recharge_fee_rate: 2, ...extra }))
     createOrder.mockReset().mockResolvedValue({})
     const wrapper = shallowMount(PaymentView, { global: { stubs: {
       AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false,
@@ -1050,6 +1050,30 @@ describe('PaymentView provider and method fees', () => {
     expect(createOrder).toHaveBeenNthCalledWith(1, expect.objectContaining({ amount: 100, coupon_id: 71, is_mobile: true }))
     expect(createOrder).toHaveBeenNthCalledWith(2, expect.objectContaining({ amount: 100, coupon_id: 71, is_mobile: false }))
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toContain('coupon-fallback')
+    wrapper.unmount()
+  })
+
+  it('waives the full method fee at the threshold, and restores it below or on another network', async () => {
+    const rates = { ...baseMethod, fee_rate: 3, fee_rate_min: 3, fee_rate_max: 4 }
+    const wrapper = await mountRecharge({ alipay: rates, 'usdt.trc20': rates }, {
+      recharge_fee_waiver_min: 100, usdt_recharge_fee_waiver_min: 200,
+    })
+    const banner = () => wrapper.get('[data-testid="waiver-threshold"]').text()
+    expect(banner()).toContain('payment.waiverApplied')
+    expect(wrapper.find('[data-testid="fee-range-hint"]').exists()).toBe(false)
+    const options = () => wrapper.findComponent(PaymentMethodSelector).props('methods')
+    expect(options().find(m => m.type === 'alipay')?.fee_rate_max).toBe(0)
+    expect(options().find(m => m.type === 'usdt.trc20')?.fee_rate_max).toBe(4)
+    wrapper.findComponent(AmountInput).vm.$emit('update:modelValue', 99.99)
+    await flushPromises()
+    expect(banner()).toContain('payment.waiverFrom')
+    expect(wrapper.find('[data-testid="fee-range-hint"]').exists()).toBe(true)
+    wrapper.findComponent(PaymentMethodSelector).vm.$emit('select', 'usdt.trc20')
+    wrapper.findComponent(AmountInput).vm.$emit('update:modelValue', 200)
+    await flushPromises()
+    expect(banner()).toContain('payment.waiverApplied')
+    expect(options().find(m => m.type === 'usdt.trc20')?.fee_rate_max).toBe(0)
+    wrapper.unmount()
   })
 
   it('changes the fee with the selected method and keeps explicit zero free', async () => {
@@ -1091,7 +1115,7 @@ describe('PaymentView provider and method fees', () => {
 
   it.each([false, true])('uses subscription method fees with retail recharge enabled=%s', async (retailEnabled) => {
     const wrapper = await mountSubscriptionConfirm({
-      checkout: { balance_retail_pricing_enabled: retailEnabled, recharge_fee_rate: 2, methods: {
+      checkout: { balance_retail_pricing_enabled: retailEnabled, recharge_fee_rate: 2, recharge_fee_waiver_min: 1, methods: {
         alipay: { ...baseMethod, single_max: 101, fee_rate: 3, fee_rate_min: 3, fee_rate_max: 3 },
         wxpay: { ...baseMethod, single_max: 101, fee_rate: 0, fee_rate_min: 0, fee_rate_max: 0 },
       } },

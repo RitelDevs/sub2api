@@ -15,7 +15,7 @@ export default {
     rateHint: '分组专属倍率可在 API 密钥页查看。',
   },
   availableChannels: { title: '可用渠道' },
-  companySites: { title: "白标分站" },
+  companySites: { title: "分站中心" },
   mcp: { title: 'MCP 接入' },
   modelPlaza: { title: '模型广场' },
   pelicanShowcase: { title: '鹈鹕测智' },

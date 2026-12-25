@@ -5,13 +5,14 @@
         <button v-if="listError" class="console-control" type="button" @click="retryKeys">{{ workbenchCopy.retry }}</button>
       </ActivityIsland>
     </template>
-    <KeyWorkbench direction="prism" :rows="workbenchRows" :search="filterSearch"
+    <KeyWorkbench direction="prism" :rows="workbenchRows" :pelican-key-ids="pelicanKeyIds" :search="filterSearch"
       :selected-ids="selectedIds" :has-filters="hasWorkbenchFilters" :loading="loading" :loading-more="loadingMore || refreshing"
       :has-more="hasMoreKeys" :load-error="Boolean(listError)" :advanced="fullManagement"
       :usage-error="failedUsage.size > 0" @retry-usage="retryUsage"
       @update:search="updateWorkbenchSearch" @submit-search="applyPendingSearch" @toggle-selection="toggleWorkbenchSelection"
       @connect="onWorkbenchAction('connect', $event)" @edit="onWorkbenchAction('edit', $event)" @usage="onWorkbenchAction('usage', $event)"
       @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @load-more="loadMoreKeys"
+      @delete-pelican="onWorkbenchAction('delete-pelican', $event)"
       @create="showCreateModal = true" @toggle-advanced="toggleManagement">
       <template #notices>
         <UserKeyRiskNotices hide-when-empty />
@@ -156,7 +157,8 @@
           </template>
 
           <template #cell-key="{ row }">
-            <span v-if="!row.key">{{ t('apps.managed') }}</span>
+            <span v-if="row.pelican_self_test" class="text-xs font-medium">{{ t('pelicanTests.self.managedKey') }}</span>
+            <span v-else-if="!row.key">{{ t('apps.managed') }}</span>
             <button v-else class="keys-key-copy" :class="{ 'is-copied': copiedKeyId === row.id }" :title="copiedKeyId === row.id ? t('common.copied') : t('keys.copyToClipboard')" :disabled="busyKeyIds.has(row.id)" :aria-label="`${t('keys.copyToClipboard')}: ${row.name}`" @click.stop="copyToClipboard(row.key, row.id)">
               <span aria-live="polite">{{ copiedKeyId === row.id ? t('common.copied') : maskApiKey(row.key) }}</span><Icon :name="copiedKeyId === row.id ? 'check' : 'copy'" size="xs" />
             </button>
@@ -175,8 +177,8 @@
 
           <template #cell-group="{ row }">
             <div class="group/dropdown">
-              <button :ref="el => setGroupButtonRef(row.id, el)" class="keys-group-button" :disabled="!row.key || busyKeyIds.has(row.id)" :title="`${row.group?.name || t('keys.noGroup')} · ${t('keys.clickToChangeGroup')}`" @click.stop="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)">
-                <span>{{ row.group?.name || t('keys.noGroup') }}</span><span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1">+{{ (row.group_ids?.length ?? 0) - 1 }}</span><Icon name="chevronDown" size="xs" />
+              <button :ref="el => setGroupButtonRef(row.id, el)" class="keys-group-button" :disabled="!row.key || busyKeyIds.has(row.id)" :title="row.key ? `${row.group?.name || t('keys.noGroup')} · ${t('keys.clickToChangeGroup')}` : undefined" @click.stop="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)">
+                <span>{{ row.group?.name || t('keys.noGroup') }}</span><span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1">+{{ (row.group_ids?.length ?? 0) - 1 }}</span><Icon v-if="row.key" name="chevronDown" size="xs" />
               </button>
             </div>
           </template>
@@ -196,14 +198,29 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
-            <span v-else :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
-              {{ t('keys.today') }} <span class="keys-quota-used" data-testid="key-today-usage">{{ formatUsageCost(row.id, 'today_actual_cost', 2) }}</span>
-            </span>
+            <div class="key-usage-cell">
+              <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
+              <span v-else :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
+                {{ t('keys.today') }} <span class="keys-quota-used" data-testid="key-today-usage">{{ formatUsageCost(row.id, 'today_actual_cost', 2) }}</span>
+              </span>
+              <div v-if="row.rate_limit_1d > 0" class="mt-1 text-xs tabular-nums">
+                <div class="flex flex-wrap items-center gap-1">
+                  <span>{{ t('keys.dailyQuota') }}</span>
+                  <NewFeatureBadge v-if="authStore.isAdmin" compact :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
+                  <span class="key-quota-values flex flex-wrap gap-x-1" :class="quotaColor(row.usage_1d, row.rate_limit_1d)">
+                    <span class="key-usage-amount break-all">${{ (row.usage_1d ?? 0).toFixed(2) }}</span>
+                    <span>/</span>
+                    <span class="key-usage-amount break-all">${{ row.rate_limit_1d.toFixed(2) }}</span>
+                  </span>
+                </div>
+                <progress class="block h-1 w-full" :aria-label="t('keys.dailyQuota')" :max="row.rate_limit_1d" :value="row.usage_1d ?? 0" />
+                <span class="text-gray-500 dark:text-gray-400">{{ t('keys.dailyResetIn', { time: dailyCountdown }) }}</span>
+              </div>
+            </div>
           </template>
 
           <template #cell-rate_limit="{ row }">
-            <div v-if="row.rate_limit_5h > 0 || row.rate_limit_1d > 0 || row.rate_limit_7d > 0" class="space-y-1.5 min-w-[140px]">
+            <div v-if="row.rate_limit_5h > 0 || row.rate_limit_7d > 0" class="space-y-1.5 min-w-[140px]">
               <!-- 5h window -->
               <div v-if="row.rate_limit_5h > 0">
                 <div class="flex items-center justify-between text-xs">
@@ -230,34 +247,6 @@
                 </div>
                 <div v-if="row.reset_5h_at && formatResetTime(row.reset_5h_at)" class="text-2xs text-gray-400 dark:text-gray-500 tabular-nums">
                   ⟳ {{ formatResetTime(row.reset_5h_at) }}
-                </div>
-              </div>
-              <!-- 1d window -->
-              <div v-if="row.rate_limit_1d > 0">
-                <div class="flex items-center justify-between text-xs">
-                  <span class="text-gray-500 dark:text-gray-400">1d</span>
-                  <span :class="[
-                    'font-medium tabular-nums',
-                    row.usage_1d >= row.rate_limit_1d ? 'text-red-500' :
-                    row.usage_1d >= row.rate_limit_1d * 0.8 ? 'text-yellow-500' :
-                    'text-gray-700 dark:text-gray-300'
-                  ]">
-                    ${{ row.usage_1d?.toFixed(2) || '0.00' }}/${{ row.rate_limit_1d?.toFixed(2) }}
-                  </span>
-                </div>
-                <div class="h-1 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all',
-                      row.usage_1d >= row.rate_limit_1d ? 'bg-red-500' :
-                      row.usage_1d >= row.rate_limit_1d * 0.8 ? 'bg-yellow-500' :
-                      'bg-emerald-500'
-                    ]"
-                    :style="{ width: Math.min((row.usage_1d / row.rate_limit_1d) * 100, 100) + '%' }"
-                  />
-                </div>
-                <div v-if="row.reset_1d_at && formatResetTime(row.reset_1d_at)" class="text-2xs text-gray-400 dark:text-gray-500 tabular-nums">
-                  ⟳ {{ formatResetTime(row.reset_1d_at) }}
                 </div>
               </div>
               <!-- 7d window -->
@@ -304,9 +293,10 @@
           </template>
 
           <template #cell-status="{ row }">
-            <span v-if="!row.key">{{ t('keys.status.' + row.status) }}</span>
+            <span v-if="dailyExhausted(row)" class="badge badge-warning" :title="t('keys.dailyQuotaHint')">{{ t('keys.dailyExhausted') }}</span>
+            <span v-if="!row.key && !dailyExhausted(row)">{{ t('keys.status.' + row.status) }}</span>
             <button
-              v-else-if="row.status === 'active' || row.status === 'inactive'"
+              v-else-if="row.key && (row.status === 'active' || row.status === 'inactive')"
               type="button"
               role="switch"
               class="keys-status-switch"
@@ -318,7 +308,7 @@
             >
               <span class="keys-switch-track" aria-hidden="true"><span /></span>
             </button>
-            <button v-else class="keys-blocked-status" :class="row.status === 'expired' ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" @click.stop="editKey(row)">{{ t('keys.status.' + row.status) }}</button>
+            <button v-else-if="row.key" class="keys-blocked-status" :class="row.status === 'expired' ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" @click.stop="editKey(row)">{{ t('keys.status.' + row.status) }}</button>
           </template>
 
           <template #cell-last_used_at="{ row }">
@@ -340,12 +330,15 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <router-link v-if="!row.key" to="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</router-link>
+            <button v-if="row.pelican_self_test" type="button" class="btn btn-danger btn-sm" :disabled="handleDeleteAction.busy.value" @click.stop="confirmDelete(row)">
+              <Icon name="trash" size="sm" />{{ t('common.delete') }}
+            </button>
+            <router-link v-else-if="!row.key" to="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</router-link>
             <div v-else class="keys-row-actions">
               <button class="keys-use-button" data-testid="connect-key-row" :disabled="row.status !== 'active' || busyKeyIds.has(row.id)" :title="kw.use" :aria-label="kw.use" @click.stop="openConnection(row)"><Icon name="link" size="sm" /><span>{{ kw.use }}</span></button>
               <button :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="editKey(row)"><Icon name="edit" size="sm" /><span class="sr-only">{{ t('common.edit') }}</span></button>
               <button :title="kc.requests" :aria-label="kc.requests" @click.stop="viewKeyRequests(row)"><Icon name="document" size="sm" /><span class="sr-only">{{ kc.requests }}</span></button>
-              <button v-if="(row.rate_limit_5h > 0 || row.rate_limit_1d > 0 || row.rate_limit_7d > 0) && (row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0)" data-testid="reset-key-rate-limit" :data-key-id="row.id" :disabled="busyKeyIds.has(row.id) || resetRateLimitUsageAction.busy.value || loading" :title="t('keys.resetRateLimitUsage')" :aria-label="t('keys.resetRateLimitUsage')" @click.stop="confirmResetRateLimitFromTable(row)"><Icon name="refresh" size="sm" /><span class="sr-only">{{ t('keys.resetRateLimitUsage') }}</span></button>
+              <button v-if="(row.rate_limit_5h > 0 || row.rate_limit_7d > 0) && (row.usage_5h > 0 || row.usage_7d > 0)" data-testid="reset-key-rate-limit" :data-key-id="row.id" :disabled="busyKeyIds.has(row.id) || resetRateLimitUsageAction.busy.value || loading" :title="t('keys.resetRateLimitUsage')" :aria-label="t('keys.resetRateLimitUsage')" @click.stop="confirmResetRateLimitFromTable(row)"><Icon name="refresh" size="sm" /><span class="sr-only">{{ t('keys.resetRateLimitUsage') }}</span></button>
               <button :disabled="busyKeyIds.has(row.id)" :title="t('common.delete')" :aria-label="t('common.delete')" @click.stop="confirmDelete(row)"><Icon name="trash" size="sm" /><span class="sr-only">{{ t('common.delete') }}</span></button>
             </div>
           </template>
@@ -366,7 +359,7 @@
                       <template v-else>{{ formatUsageCost(row.id, 'total_actual_cost') }}</template>
                     </dd>
                   </div>
-                  <div><dt>{{ t('keys.quota') }}</dt><dd class="key-quota-values flex flex-wrap gap-x-1"><span class="key-usage-amount break-all">${{ (row.quota_used ?? 0).toFixed(4) }}</span><span>/</span><span class="key-usage-amount break-all">{{ row.quota > 0 ? '$' + row.quota.toFixed(2) : kw.unlimited }}</span></dd></div>
+                  <div><dt>{{ t('keys.quota') }}</dt><dd class="key-quota-values flex flex-wrap gap-x-1" :class="quotaColor(row.quota_used, row.quota)"><span class="key-usage-amount break-all">${{ (row.quota_used ?? 0).toFixed(4) }}</span><span>/</span><span class="key-usage-amount break-all">{{ row.quota > 0 ? '$' + row.quota.toFixed(2) : kw.unlimited }}</span></dd></div>
                 </dl>
               </section>
             </div>
@@ -695,9 +688,62 @@
                   class="btn btn-secondary text-sm"
                   :title="t('keys.resetQuotaUsed')"
                 >
-                  {{ t('keys.reset') }}
+                  {{ t('keys.resetQuotaUsed') }}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Daily Limit -->
+        <div class="space-y-3">
+          <div class="flex items-center gap-2" data-test="daily-quota-field">
+            <label for="key-daily-quota" class="input-label">{{ t('keys.rateLimit1d') }}</label>
+            <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
+          </div>
+          <div class="relative">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+            <input
+              id="key-daily-quota"
+              v-model.number="formData.rate_limit_1d"
+              type="number"
+              step="any"
+              min="0"
+              class="input pl-7"
+              placeholder="0"
+            />
+          </div>
+          <p class="input-hint">{{ t('keys.dailyQuotaHint') }}</p>
+          <div v-if="showEditModal && selectedKey && selectedKey.rate_limit_1d > 0" class="mt-2">
+            <label class="input-label">{{ t('keys.dailyUsed') }}</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex-1 rounded-lg bg-gray-100 px-3 py-2 dark:bg-dark-700 text-sm">
+                <span :class="[
+                  'font-medium',
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'text-red-500' :
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'text-yellow-500' :
+                  'text-gray-900 dark:text-white'
+                ]">
+                  ${{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
+                </span>
+                <span class="mx-2 text-gray-400">/</span>
+                <span class="text-gray-500 dark:text-gray-400">
+                  ${{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
+                </span>
+              </div>
+              <button type="button" class="btn btn-secondary text-sm" data-test="reset-daily"
+                @click="showResetDailyDialog = true">{{ t('keys.resetDaily') }}</button>
+            </div>
+            <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
+              <div
+                :class="[
+                  'h-full rounded-full transition-all',
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'bg-red-500' :
+                  selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'bg-yellow-500' :
+                  'bg-green-500'
+                ]"
+                :style="{ width: Math.min((selectedKey.usage_1d / selectedKey.rate_limit_1d) * 100, 100) + '%' }"
+              />
             </div>
           </div>
         </div>
@@ -706,7 +752,7 @@
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <label class="input-label mb-0">{{ t('keys.rateLimitSection') }}</label>
-            <Toggle :model-value="formData.enable_rate_limit" :aria-label="t('keys.rateLimitColumn')" @click="formData.enable_rate_limit = !formData.enable_rate_limit" size="small" />
+            <Toggle v-model="formData.enable_rate_limit" data-test="toggle-rate-limit" :aria-label="t('keys.rateLimitColumn')" size="small" />
           </div>
 
           <div v-if="formData.enable_rate_limit" class="space-y-4 pt-2">
@@ -752,52 +798,6 @@
                       'bg-green-500'
                     ]"
                     :style="{ width: Math.min((selectedKey.usage_5h / selectedKey.rate_limit_5h) * 100, 100) + '%' }"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- Daily Limit -->
-            <div>
-              <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('keys.rateLimit1d') }}</label>
-              <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
-                <input :aria-labelledby="'field-' + fieldLabelScope + '-8'"
-                  v-model.number="formData.rate_limit_1d"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  class="input pl-7"
-                  :placeholder="'0'"
-                />
-              </div>
-              <!-- Usage info (edit mode only) -->
-              <div v-if="showEditModal && selectedKey && selectedKey.rate_limit_1d > 0" class="mt-2">
-                <div class="flex items-center gap-2">
-                  <div class="flex-1 rounded-lg bg-gray-100 px-3 py-2 dark:bg-dark-700 text-sm">
-                    <span :class="[
-                      'font-medium',
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'text-red-500' :
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'text-yellow-500' :
-                      'text-gray-900 dark:text-white'
-                    ]">
-                      ${{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
-                    </span>
-                    <span class="mx-2 text-gray-400">/</span>
-                    <span class="text-gray-500 dark:text-gray-400">
-                      ${{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
-                    </span>
-                  </div>
-                </div>
-                <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all',
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d ? 'bg-red-500' :
-                      selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'bg-yellow-500' :
-                      'bg-green-500'
-                    ]"
-                    :style="{ width: Math.min((selectedKey.usage_1d / selectedKey.rate_limit_1d) * 100, 100) + '%' }"
                   />
                 </div>
               </div>
@@ -850,7 +850,7 @@
             </div>
 
             <!-- Reset Rate Limit button (edit mode only) -->
-            <div v-if="showEditModal && selectedKey && (selectedKey.rate_limit_5h > 0 || selectedKey.rate_limit_1d > 0 || selectedKey.rate_limit_7d > 0)">
+            <div v-if="showEditModal && selectedKey && (selectedKey.rate_limit_5h > 0 || selectedKey.rate_limit_7d > 0)">
               <button
                 type="button"
                 @click="confirmResetRateLimit"
@@ -975,21 +975,25 @@
       :groups="groups"
       @close="showBulkEditModal = false"
       @updated="handleBulkUpdated"
-    />
+    >
+      <template #daily-notice>
+        <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyDailyQuota" :user-id="authStore.user?.id" />
+      </template>
+    </BulkEditKeysModal>
 
     <ApiKeyModelPolicyDialog
       v-if="authStore.isAdmin"
       :show="showModelPolicy && showEditModal"
       :api-key="selectedKey"
       @close="showModelPolicy = false"
-      @updated="handleModelPolicyUpdated"
+      @updated="applyUpdatedKey"
     />
 
     <!-- Delete Confirmation Dialog -->
     <ConfirmDialog :busy="handleDeleteAction.busy.value"
       :show="showDeleteDialog"
       :title="t('keys.deleteKey')"
-      :message="t('keys.deleteConfirmMessage', { name: selectedKey?.name })"
+      :message="t(selectedKey?.pelican_self_test ? 'pelicanTests.self.deleteKey' : 'keys.deleteConfirmMessage', { name: selectedKey?.name })"
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
       :danger="true"
@@ -1007,6 +1011,18 @@
       :danger="true"
       @confirm="resetQuotaUsed"
       @cancel="showResetQuotaDialog = false"
+    />
+
+    <!-- Reset Daily Quota Confirmation Dialog -->
+    <ConfirmDialog :busy="resetDailyQuotaAction.busy.value"
+      :show="showResetDailyDialog"
+      :title="t('keys.resetDaily')"
+      :message="t('keys.resetDailyConfirm', { name: selectedKey?.name, used: selectedKey?.usage_1d?.toFixed(4) })"
+      :confirm-text="t('keys.reset')"
+      :cancel-text="t('common.cancel')"
+      :danger="true"
+      @confirm="resetDailyQuota"
+      @cancel="showResetDailyDialog = false"
     />
 
     <!-- Reset Rate Limit Confirmation Dialog -->
@@ -1033,7 +1049,8 @@
         <p v-if="connectionLoading" role="status">{{ t('common.loading') }}</p>
         <DocumentRows v-else as="ul" :items="connectionKeys" item-key="id" :estimate-height="48" class="divide-y divide-gray-200 dark:divide-dark-700">
           <template #default="{ item: key }">
-            <router-link v-if="!key.key" to="/settings/app-grants" class="flex justify-between py-3">{{ key.name }} <span>{{ t('apps.managed') }}</span></router-link>
+            <span v-if="key.pelican_self_test" class="flex justify-between py-3">{{ key.name }} <span>{{ t('pelicanTests.self.managedKey') }}</span></span>
+            <router-link v-else-if="!key.key" to="/settings/app-grants" class="flex justify-between py-3">{{ key.name }} <span>{{ t('apps.managed') }}</span></router-link>
             <button v-else class="flex w-full items-center justify-between gap-3 py-3 text-left" :data-testid="`choose-connection-key-${key.id}`" @click="openConnection(key)"><span>{{ key.name }}</span><code>{{ maskApiKey(key.key) }}</code></button>
           </template>
         </DocumentRows>
@@ -1214,7 +1231,7 @@ import KeyAdditionalGroups from '@/components/keys/KeyAdditionalGroups.vue'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 	import type { ApiKey, ApiKeyConcurrencySnapshot, Group, PublicSettings, UpdateApiKeyRequest } from '@/types'
 import type { Column } from '@/components/common/types'
-import type { BatchApiKeyUsageStats } from '@/api/usage'
+import type { BatchApiKeyUsageStats, BatchApiKeysUsageResponse } from '@/api/usage'
 import { formatDateTime, formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
 import { getDatePresetRange } from '@/utils/dateRange'
 import { maskApiKey } from '@/utils/maskApiKey'
@@ -1260,7 +1277,7 @@ function setKeyBusy(id: number, busy: boolean) {
 }
 const renameKey = async (key: ApiKey, value: string): Promise<boolean> => {
   const name = value.trim()
-  if (!name || busyKeyIds.value.has(key.id)) return false
+  if (!key.key || key.pelican_self_test || !name || busyKeyIds.value.has(key.id)) return false
   if (name === key.name) return true
   setKeyBusy(key.id, true)
   try {
@@ -1360,6 +1377,8 @@ const concurrencyRows = computed(() => {
   }))
 })
 let concurrencyTimer: ReturnType<typeof setTimeout> | null = null
+let usageTimer: ReturnType<typeof setInterval> | null = null
+let usagePoll: AbortController | null = null
 let concurrencyController: AbortController | null = null
 let disposed = false
 
@@ -1409,7 +1428,7 @@ const refreshConcurrency = async () => {
   }
 }
 
-useEventListener(window, 'offline', stopConcurrencyRefresh)
+useEventListener(window, 'offline', pauseStats)
 
 const sortState = ref({
   sort_by: 'usage',
@@ -1428,6 +1447,7 @@ const keyFormVisible = computed(() => showCreateModal.value || showEditModal.val
 const showModelPolicy = ref(false)
 const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
+const showResetDailyDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showConnectionDialog = ref(false)
 const connectionKey = ref<ApiKey | null>(null)
@@ -1662,8 +1682,65 @@ const keyPageSize = 50
 const usageBatchSize = 100 // Maximum IDs accepted by dashboard/api-keys-usage.
 const usageRange = () => ({ start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: usageTimezone })
 
+type UsageQuotas = NonNullable<BatchApiKeysUsageResponse['quotas']>
+
+function applyUsageQuota(key: ApiKey, quota: UsageQuotas[string] | undefined) {
+  if (!quota) return
+  key.quota = quota.quota
+  key.quota_used = quota.quota_used
+  key.rate_limit_1d = quota.rate_limit_1d
+  key.usage_1d = quota.usage_1d
+  key.status = quota.status
+}
+
+function stopUsagePoll() {
+  usagePoll?.abort()
+  usagePoll = null
+}
+
+function pauseStats() {
+  stopConcurrencyRefresh()
+  stopUsagePoll()
+  usageController.abort()
+  usageController = new AbortController()
+}
+
+// Refresh the committed window independently of concurrency, without clearing amounts or drafts.
+async function pollUsage() {
+  if (disposed || document.hidden || navigator.onLine === false || usagePoll || pendingUsage.value.size ||
+      loading.value || loadingMore.value || refreshing.value || !apiKeys.value.length) return
+  const controller = new AbortController()
+  usagePoll = controller
+  const { signal } = controller
+  const ids = apiKeys.value.map(key => key.id)
+  const range = usageRange()
+  const stats: BatchApiKeysUsageResponse['stats'] = {}
+  const quotas: UsageQuotas = {}
+  try {
+    for (let offset = 0; offset < ids.length; offset += usageBatchSize) {
+      const response = await usageAPI.getDashboardApiKeysUsage(ids.slice(offset, offset + usageBatchSize), { signal, ...range })
+      if (signal.aborted) return
+      Object.assign(stats, response.stats)
+      Object.assign(quotas, response.quotas)
+    }
+    for (const key of apiKeys.value) {
+      const row = stats[key.id]
+      if (Number.isFinite(row?.today_actual_cost) && Number.isFinite(row?.total_actual_cost)) {
+        usageStats.value[key.id] = row
+        failedUsage.value.delete(key.id)
+      }
+      applyUsageQuota(key, quotas[key.id])
+    }
+  } catch {
+    // A background failure keeps the last published amounts until the next tick.
+  } finally {
+    if (usagePoll === controller) usagePoll = null
+  }
+}
+
 async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRange>) {
   const { signal } = usageController
+  const requested = new Map(apiKeys.value.map(key => [key.id, key]))
   const batch = Symbol()
   const isCurrent = (id: number) => !signal.aborted && pendingUsage.value.get(id) === batch
   for (const id of keyIds) {
@@ -1672,7 +1749,11 @@ async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRang
     delete usageStats.value[id]
   }
   try {
-    const { stats } = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal, ...range })
+    const { stats, quotas } = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal, ...range })
+    if (signal.aborted) return
+    for (const key of apiKeys.value) {
+      if (isCurrent(key.id) && requested.get(key.id) === key) applyUsageQuota(key, quotas?.[key.id])
+    }
     for (const id of keyIds) {
       if (!isCurrent(id)) continue
       const row = stats?.[id]
@@ -1694,6 +1775,7 @@ async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRang
 }
 
 function loadUsageBatches(ids: number[]) {
+  stopUsagePoll()
   const range = usageRange()
   for (let offset = 0; offset < ids.length; offset += usageBatchSize) {
     void loadKeyUsage(ids.slice(offset, offset + usageBatchSize), range)
@@ -1707,14 +1789,15 @@ const {
 } = useInfiniteList<ApiKey>({
   pageSize: keyPageSize,
   keyOf: key => key.id,
-  fetchPage: (page, listSignal) => {
+  fetchPage: async (page, listSignal) => {
+    stopUsagePoll()
     if (page === 1) {
       usageController.abort()
       usageController = new AbortController()
       pendingUsage.value.clear()
       failedUsage.value.clear()
     }
-    return keysAPI.list(page, keyPageSize, {
+    const result = await keysAPI.list(page, keyPageSize, {
       search: appliedSearch || undefined,
       status: filterStatus.value || undefined,
       group_id: filterGroupId.value === '' ? undefined : filterGroupId.value,
@@ -1722,10 +1805,23 @@ const {
       sort_order: sortState.value.sort_order,
       ...(sortState.value.sort_by === 'usage' ? usageRange() : {}),
     }, { signal: listSignal })
+    // Managed self-test keys must stay read-only even if a response includes key material.
+    return {
+      ...result,
+      items: result.items.map(key => key.pelican_self_test && key.key ? { ...key, key: '' } : key),
+    }
   },
   onLoaded(keys, operation) {
     // A failed multi-page refresh keeps the previous rows and their amounts together.
     if (operation === 'refresh') usageStats.value = {}
+    if (showEditModal.value && selectedKey.value) {
+      const fresh = apiKeys.value.find(key => key.id === selectedKey.value?.id)
+      if (fresh) selectedKey.value = fresh
+    }
+    if (usageTimer) clearInterval(usageTimer)
+    usageTimer = setInterval(() => {
+      if (!refreshUsageCalendar()) void pollUsage()
+    }, 5000)
     loadUsageBatches(keys.map(key => key.id))
   },
 })
@@ -1760,7 +1856,7 @@ async function updateKeyList(load: () => Promise<void>) {
 const loadApiKeys = () => updateKeyList(refreshKeys)
 
 function refreshUsageCalendar() {
-  if (document.hidden) return
+  if (document.hidden || navigator.onLine === false) return
   now.value = new Date()
   const today = formatDateLocalInput(now.value)
   const timezone = getBrowserTimeZone()
@@ -1778,16 +1874,22 @@ function refreshUsageCalendar() {
   return true
 }
 
+let usagePaused = document.hidden
 useConsoleResume(reason => {
+  const resumeUsage = usagePaused
+  usagePaused = false
   if (!refreshUsageCalendar()) {
     if (reason === 'stale') void loadApiKeys()
-    if (reason === 'online') {
-      if (listError.value) void retryKeys()
-      if (failedUsage.value.size) retryUsage()
-    }
+    else if (reason === 'online' && listError.value) void retryKeys()
+    else if (pendingUsage.value.size && (resumeUsage || reason === 'online')) loadUsageBatches([...pendingUsage.value.keys()])
+    else if (reason === 'online' && failedUsage.value.size) retryUsage()
+    else if (resumeUsage) void pollUsage()
   }
   if (!concurrencyTimer) void refreshConcurrency()
-}, stopConcurrencyRefresh)
+}, () => {
+  usagePaused = true
+  pauseStats()
+})
 
 const resetApiKeys = () => updateKeyList(resetKeys)
 const loadMoreKeys = () => updateKeyList(appendKeys)
@@ -1805,13 +1907,16 @@ function directoryRow(key: ApiKey): KeyWorkbenchRow {
     id: key.id,
     name: key.name,
     managed: !key.key,
-    get maskedKey() { return key.key ? maskApiKey(key.key) : t('apps.managed') },
+    get maskedKey() {
+      if (key.pelican_self_test) return t('pelicanTests.self.managedKey')
+      return key.key ? maskApiKey(key.key) : t('apps.managed')
+    },
     get quotaUsed() { return key.quota_used },
     get quotaLimit() { return key.quota },
     get groupName() { return key.group?.name || t('keys.noGroup') },
-    get statusLabel() { return t(`keys.status.${key.status}`) },
+    get statusLabel() { return dailyExhausted(key) ? t('keys.dailyExhausted') : t(`keys.status.${key.status}`) },
     get active() { return key.status === 'active' },
-    get busy() { return busyKeyIds.value.has(key.id) },
+    get busy() { return busyKeyIds.value.has(key.id) || (!!key.pelican_self_test && handleDeleteAction.busy.value) },
     get usagePending() { return pendingUsage.value.has(key.id) },
     get usageLabel() { return amount.value },
     get expiryLabel() { return key.expires_at ? formatDateTime(key.expires_at) : t('keys.noExpiration') },
@@ -1820,6 +1925,7 @@ function directoryRow(key: ApiKey): KeyWorkbenchRow {
   return row
 }
 const workbenchRows = computed(() => apiKeys.value.map(directoryRow))
+const pelicanKeyIds = computed(() => new Set(apiKeys.value.filter(key => key.pelican_self_test).map(key => key.id)))
 const hasWorkbenchFilters = computed(() => Boolean(filterSearch.value || filterStatus.value || filterGroupId.value !== ''))
 const activityKind = computed(() => {
   if (listError.value) return 'warning'
@@ -1862,9 +1968,14 @@ function toggleWorkbenchSelection(id: number) {
   const ids = selectedIds.value
   handleSelectionChange(ids.includes(id) ? ids.filter(selected => selected !== id) : [...ids, id])
 }
-function onWorkbenchAction(action: 'connect' | 'edit' | 'usage', id: number) {
+function onWorkbenchAction(action: 'connect' | 'edit' | 'usage' | 'delete-pelican', id: number) {
   const key = apiKeys.value.find(item => item.id === id)
   if (!key) return
+  if (action === 'delete-pelican') {
+    if (key.pelican_self_test && !busyKeyIds.value.has(id)) confirmDelete(key)
+    return
+  }
+  if (key.pelican_self_test) return
   if (action === 'usage') {
     void viewKeyRequests(key)
     return
@@ -1939,8 +2050,8 @@ const openConnectionPicker = () => {
   void loadConnectionKeys()
 }
 const openConnection = (key: ApiKey) => {
-  if (!key.key) {
-    connectionRouteError.value = t('apps.managed')
+  if (key.pelican_self_test || !key.key) {
+    connectionRouteError.value = t(key.pelican_self_test ? 'pelicanTests.self.managedKey' : 'apps.managed')
     return
   }
   ++connectionRouteRequest
@@ -2058,7 +2169,7 @@ const editKey = (key: ApiKey) => {
     ip_blacklist: (key.ip_blacklist || []).join('\n'),
     enable_quota: key.quota > 0,
     quota: key.quota > 0 ? key.quota : null,
-    enable_rate_limit: (key.rate_limit_5h > 0) || (key.rate_limit_1d > 0) || (key.rate_limit_7d > 0),
+    enable_rate_limit: (key.rate_limit_5h > 0) || (key.rate_limit_7d > 0),
     rate_limit_5h: key.rate_limit_5h || null,
     rate_limit_1d: key.rate_limit_1d || null,
     rate_limit_7d: key.rate_limit_7d || null,
@@ -2069,7 +2180,8 @@ const editKey = (key: ApiKey) => {
   showEditModal.value = true
 }
 
-const handleModelPolicyUpdated = (key: ApiKey) => {
+const applyUpdatedKey = (key: ApiKey) => {
+  stopUsagePoll()
   // Preserve unsaved name/group edits in the main key form.
   if (selectedKey.value?.id === key.id) selectedKey.value = key
   const index = apiKeys.value.findIndex(item => item.id === key.id)
@@ -2139,6 +2251,7 @@ const closeGroupSelector = (event: MouseEvent) => {
 }
 
 const confirmDelete = (key: ApiKey) => {
+  if (showDeleteDialog.value || handleDeleteAction.busy.value || (!key.key && !key.pelican_self_test)) return
   selectedKey.value = key
   showDeleteDialog.value = true
 }
@@ -2192,12 +2305,13 @@ const handleSubmit = async () => {
     expiresAt = expiration.toISOString()
   }
 
-  // Calculate rate limit values (send 0 when toggle is off)
-  const rateLimitData = formData.value.enable_rate_limit ? {
-    rate_limit_5h: formData.value.rate_limit_5h && formData.value.rate_limit_5h > 0 ? formData.value.rate_limit_5h : 0,
-    rate_limit_1d: formData.value.rate_limit_1d && formData.value.rate_limit_1d > 0 ? formData.value.rate_limit_1d : 0,
-    rate_limit_7d: formData.value.rate_limit_7d && formData.value.rate_limit_7d > 0 ? formData.value.rate_limit_7d : 0,
-  } : { rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 }
+  // The daily budget is independent of the 5h/7d switch.
+  const { enable_rate_limit, rate_limit_5h, rate_limit_1d, rate_limit_7d } = formData.value
+  const rateLimitData = {
+    rate_limit_5h: enable_rate_limit ? rate_limit_5h || 0 : 0,
+    rate_limit_1d: rate_limit_1d || 0,
+    rate_limit_7d: enable_rate_limit ? rate_limit_7d || 0 : 0,
+  }
 
   const submittedForm = formData.value
   submitting.value = true
@@ -2338,17 +2452,30 @@ function resetQuotaUsed() {
       if (!isCurrent()) return
       showResetQuotaDialog.value = false
       appStore.showSuccess(t('keys.quotaResetSuccess'))
-      key.quota_used = updatedKey.quota_used
       if (key.status !== updatedKey.status) {
-        key.status = updatedKey.status
-        if (selectedKey.value?.id === key.id) {
-          formData.value.status = updatedKey.status === 'active' ? 'active' : 'inactive'
-        }
+        formData.value.status = updatedKey.status === 'active' ? 'active' : 'inactive'
       }
+      applyUpdatedKey(updatedKey)
     } catch (error: any) {
       if (!isCurrent()) return
       const errorMsg = error.response?.data?.detail || t('keys.failedToResetQuota')
       appStore.showError(errorMsg)
+    }
+  })
+}
+
+function resetDailyQuota() {
+  return resetDailyQuotaAction.run(async (isCurrent) => {
+    const key = selectedKey.value
+    if (!key) return
+    try {
+      const updatedKey = await keysAPI.update(key.id, { reset_daily_quota: true })
+      if (!isCurrent()) return
+      applyUpdatedKey(updatedKey)
+      showResetDailyDialog.value = false
+      appStore.showSuccess(t('keys.dailyResetSuccess'))
+    } catch (error: any) {
+      if (isCurrent()) appStore.showError(error.response?.data?.detail || t('keys.dailyResetFailed'))
     }
   })
 }
@@ -2369,20 +2496,11 @@ function resetRateLimitUsage() {
   return resetRateLimitUsageAction.run(async (isCurrent) => {
     const targetId = selectedKey.value?.id
     if (targetId == null) return
-
-    if (!selectedKey.value) return
     try {
-      await keysAPI.update(targetId, { reset_rate_limit_usage: true })
+      const updatedKey = await keysAPI.update(targetId, { reset_rate_limit_usage: true })
       if (!isCurrent()) return
+      applyUpdatedKey(updatedKey)
       appStore.showSuccess(t('keys.rateLimitResetSuccess'))
-      // Refresh key data
-      await loadApiKeys()
-      if (!isCurrent()) return
-      // Update the editing key with fresh data
-      const refreshedKey = apiKeys.value.find(k => k.id === targetId)
-      if (refreshedKey) {
-        selectedKey.value = refreshedKey
-      }
       showResetRateLimitDialog.value = false
     } catch (error: any) {
       if (!isCurrent()) return
@@ -2391,6 +2509,25 @@ function resetRateLimitUsage() {
     }
   })
 }
+
+function dailyExhausted(key: ApiKey) {
+  return key.status === 'active' && key.rate_limit_1d > 0 && key.usage_1d >= key.rate_limit_1d
+}
+
+function quotaColor(used: number, limit: number) {
+  if (limit > 0 && used >= limit) return 'text-red-500'
+  if (limit > 0 && used >= limit * 0.8) return 'text-yellow-500'
+  return ''
+}
+
+// Beijing midnight is 16:00 UTC, independent of the browser time zone.
+const beijingDay = (date: Date) => Math.floor((date.getTime() + 8 * 3600000) / 86400000)
+const dailyCountdown = computed(() => {
+  const midnight = (beijingDay(now.value) + 1) * 86400000 - 8 * 3600000
+  const seconds = Math.ceil((midnight - now.value.getTime()) / 1000)
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':')
+})
 
 function formatResetTime(resetAt: string | null): string {
   if (!resetAt) return ''
@@ -2426,12 +2563,25 @@ onMounted(() => {
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
   window.addEventListener('resize', updateGroupDropdownPosition)
-  resetTimer = setInterval(refreshUsageCalendar, 60000)
+  resetTimer = setInterval(() => {
+    const previousDay = beijingDay(now.value)
+    now.value = new Date()
+    if (previousDay === beijingDay(now.value)) return
+    showResetDailyDialog.value = false
+    if (!apiKeys.value.some(key => key.rate_limit_1d > 0)) return
+    stopUsagePoll()
+    usageController.abort()
+    usageController = new AbortController()
+    pendingUsage.value.clear()
+    if (!refreshUsageCalendar()) void pollUsage()
+  }, 1000)
 })
 
 onUnmounted(() => {
   disposed = true
   groupPricingRequest.value?.abort()
+  if (usageTimer) clearInterval(usageTimer)
+  stopUsagePoll()
   usageController.abort()
   ++connectionRouteRequest
   connectionList.cancel()
@@ -2447,6 +2597,8 @@ const handleDeleteAction = useConfirmedAction(() => ({ active: showDeleteDialog.
 watch(() => ({ active: showDeleteDialog.value, identity: JSON.stringify(selectedKey.value?.id) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showDeleteDialog.value = false } }, { flush: 'sync' })
 const resetQuotaUsedAction = useConfirmedAction(() => ({ active: showResetQuotaDialog.value, identity: selectedKey.value?.id }))
 watch(() => ({ active: showResetQuotaDialog.value, identity: JSON.stringify(selectedKey.value?.id) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showResetQuotaDialog.value = false } }, { flush: 'sync' })
+const resetDailyQuotaAction = useConfirmedAction(() => ({ active: showResetDailyDialog.value, identity: selectedKey.value?.id }))
+watch(() => selectedKey.value?.id, () => { showResetDailyDialog.value = false }, { flush: 'sync' })
 const resetRateLimitUsageAction = useConfirmedAction(() => ({ active: showResetRateLimitDialog.value, identity: selectedKey.value?.id }))
 watch(() => ({ active: showResetRateLimitDialog.value, identity: JSON.stringify(selectedKey.value?.id) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showResetRateLimitDialog.value = false } }, { flush: 'sync' })
 </script>

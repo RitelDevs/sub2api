@@ -185,7 +185,12 @@
           refresh button is rendered via the pre-actions slot so the user sees a
           single row of related buttons instead of two stacked rows.
         -->
-        <OpenAIQuotaResetCell :mode="compact ? 'primary' : 'all'" :account="account" @account-updated="handleQuotaResetAccountUpdated">
+        <OpenAIQuotaResetCell
+          :mode="compact ? 'primary' : 'all'"
+          :account="account"
+          @account-updated="handleQuotaResetAccountUpdated"
+          @account-error="emit('account-error', $event)"
+        >
           <template #pre-actions>
             <button
               type="button"
@@ -234,6 +239,7 @@
           :account="account"
           class="mt-1"
           @account-updated="handleQuotaResetAccountUpdated"
+          @account-error="emit('account-error', $event)"
         >
           <template v-if="compact" #pre-actions>
             <button
@@ -891,6 +897,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'retry-stats': []
   'account-updated': [account: Account]
+  'account-error': [failure: { id: number; message: string }]
   'usage-loaded': [usage: AccountUsageInfo]
 }>()
 

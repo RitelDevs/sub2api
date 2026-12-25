@@ -212,7 +212,7 @@ func TestIssue985NativeRelays(t *testing.T) {
 				if tc.fail {
 					require.Error(t, err)
 					require.NotContains(t, rec.Body.String(), "event: message_stop")
-					// Native and passthrough stage upstream pings until message_start.
+					// Native and passthrough leave leading upstream pings uncommitted.
 					// The normal relay forwards a ping immediately and must close that stream.
 					if tc.name == "empty" || (tc.name == "ping_then_eof" && route != "normal") {
 						var failover *UpstreamFailoverError

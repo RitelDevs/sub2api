@@ -28,4 +28,3 @@
   .people-list .table-record > .space-y-3 > :has(> .table-details-grid) { order: 3; }
   .people-list button.workspace-icon-action { flex-basis: 44px; width: 44px; height: 44px; }
 }
-

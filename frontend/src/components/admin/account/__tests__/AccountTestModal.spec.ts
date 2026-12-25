@@ -381,4 +381,3 @@ describe('upstream evidence and BPS probes', () => {
     expect(Object.keys(JSON.parse(String(options?.body))).sort()).toEqual(['model_id', 'prompt'])
   })
 })
-

@@ -7,7 +7,7 @@
       </BrandShape>
       <label class="avatar-upload" :title="t('profile.avatar.uploadAction')">
         <input data-testid="profile-avatar-file-input" type="file" accept="image/*" class="sr-only" :aria-label="t('profile.avatar.uploadAction')" :disabled="avatarSaving" @change="handleAvatarFileChange" />
-        <BrandShape shape="clover8" tone="dot" :size="38"><Icon name="edit" size="md" aria-hidden="true" /></BrandShape>
+        <BrandShape shape="clover8" tone="dot" :size="38"><Icon name="image" size="md" aria-hidden="true" /></BrandShape>
       </label>
     </div>
     <div v-if="avatarDraft" class="flex flex-wrap justify-center gap-1">

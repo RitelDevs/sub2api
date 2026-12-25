@@ -32,13 +32,14 @@ const actionTone: Record<string, BadgeTone> = { block: 'danger', route: 'warning
             <StatusBadge :status="state.action" :tone="actionTone[state.action] ?? 'neutral'" :label="t(`securityRecords.actions.${state.action}`)" />
           </div>
           <p class="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-muted">
-            <span>{{ t(`securityRecords.scopes.${state.scope}`) }}<template v-if="state.scope === 'session'"> · {{ state.subject_key.slice(0, 12) }}</template></span>
+            <span v-if="state.scope === 'session'">{{ t('securityRecords.session') }} <code>{{ state.subject_key.slice(0, 12) }}</code></span>
+            <span v-else>{{ t(`securityRecords.scopes.${state.scope}`) }}</span>
             <span class="tabular-nums">{{ t('securityRecords.count') }} {{ state.count }} / {{ summary.threshold }}</span>
           </p>
         </div>
         <div v-if="state.blocked_until || state.route_until" class="until">
-          <span class="text-sm text-ink-muted">{{ t('securityRecords.until') }}</span>
-          <strong class="tabular-nums">{{ formatTimestamp(state.blocked_until || state.route_until) || '—' }}</strong>
+          <span class="flex items-center gap-1.5 text-sm text-ink-muted"><Icon name="clock" size="sm" aria-hidden="true" />{{ t('securityRecords.until') }}</span>
+          <time class="font-bold tabular-nums" :datetime="state.blocked_until || state.route_until || undefined">{{ formatTimestamp(state.blocked_until || state.route_until) || '—' }}</time>
         </div>
       </li>
     </ul>
@@ -49,10 +50,10 @@ const actionTone: Record<string, BadgeTone> = { block: 'danger', route: 'warning
 .status { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; overflow-wrap: anywhere; }
 .state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 16px 20px; color: var(--ritel-fg); }
 .card-tone-orange .state { background: var(--ritel-surface-1); }
-.until { display: grid; gap: 2px; text-align: end; }
+.until { display: grid; gap: 2px; justify-items: end; }
 @media (max-width: 640px) {
   .status { padding: 18px 14px 14px; gap: 14px; }
   .state { padding: 14px 16px; }
-  .until { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; text-align: start; }
+  .until { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 }
 </style>

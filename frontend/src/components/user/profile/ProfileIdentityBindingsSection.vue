@@ -31,14 +31,12 @@
         </form>
       </details>
       <details v-if="providerItems.length" id="bindings">
-        <summary class="segmented-row provider-summary">
+        <summary class="segmented-row">
           <BrandShape shape="clover" tone="violet" :size="44"><Icon name="link" size="md" aria-hidden="true" /></BrandShape>
-          <span class="provider-label min-w-0 flex-1">
-            <strong class="block">{{ copy.providers }}</strong>
-            <span class="block text-sm text-ink-muted">{{ linkedNames ? copy.linked(linkedNames) : t('profile.authBindings.status.notBound') }}</span>
-          </span>
-          <span class="provider-preview" aria-hidden="true">
-            <ProviderMark v-for="item in providerItems" :id="item.provider" :key="item.provider" :name="item.label" />
+          <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <strong>{{ copy.providers }}</strong>
+            <StatusBadge class="max-w-full whitespace-normal" :status="linkedNames ? 'active' : 'unbound'"
+              :label="linkedNames ? copy.linked(linkedNames) : t('profile.authBindings.status.notBound')" />
           </span>
         </summary>
         <ul class="pb-2">
@@ -354,16 +352,8 @@ async function bindEmail() {
 <style scoped>
 .bindings { overflow-wrap: anywhere; }
 .provider-mark { display: grid; width: 44px; height: 44px; flex: none; place-items: center; border-radius: 50%; background: var(--ritel-surface-1); }
-.provider-preview { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; max-width: 46%; }
 .email-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 8px 20px 22px; }
 @media (max-width: 480px) {
-  .provider-preview { gap: 3px; max-width: 44%; }
-  .provider-preview > :deep(*) { width: 18px; height: 18px; }
   .email-form { padding-inline: 12px; }
-}
-@media (max-width: 415px) {
-  .provider-summary { flex-wrap: wrap; }
-  .provider-summary .provider-label { flex-basis: 104px; }
-  .provider-preview { margin-inline-start: auto; max-width: 100%; }
 }
 </style>

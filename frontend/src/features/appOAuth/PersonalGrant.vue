@@ -21,6 +21,7 @@ const { t, locale } = useI18n()
 const copy = computed(() => profileCopy(locale?.value))
 const scopes = computed(() => [...new Set(props.grant.scope.trim().split(/\s+/).filter(Boolean))])
 const access = computed(() => appAccess(scopes.value))
+const lastUsed = computed(() => formatTimestamp(props.grant.last_used_at))
 </script>
 
 <template>
@@ -37,7 +38,11 @@ const access = computed(() => appAccess(scopes.value))
       </div>
     </div>
     <dl class="activity">
-      <div><dt>{{ t('apps.last') }}</dt><dd>{{ formatTimestamp(grant.last_used_at) || t('mcp.neverUsed') }}</dd></div>
+      <div class="self-center">
+        <dt :class="{ 'sr-only': !lastUsed }">{{ t('apps.last') }}</dt>
+        <dd v-if="lastUsed">{{ lastUsed }}</dd>
+        <dd v-else><StatusBadge status="unused" :label="t('mcp.neverUsed')" /></dd>
+      </div>
       <div><dt>{{ copy.spend }}</dt><dd>{{ cost }}</dd></div>
     </dl>
     <div class="permissions">
@@ -51,13 +56,16 @@ const access = computed(() => appAccess(scopes.value))
             <span>{{ scope === 'channel:read' ? copy.channel : t(`apps.scopes.${scope}`) }}</span>
           </li>
         </ul>
-        <p v-if="grant.key_name || grant.key_last4" class="flex flex-wrap items-center gap-x-2 pb-2 text-sm text-ink-muted">
-          <Icon name="key" size="sm" aria-hidden="true" />{{ copy.key }}
-          <code>{{ grant.key_name }}<template v-if="grant.key_last4"> · ****{{ grant.key_last4 }}</template></code>
+        <p v-if="grant.key_name || grant.key_last4" class="flex items-center gap-2 pb-2 text-sm text-ink-muted" :title="copy.key">
+          <Icon name="key" size="sm" class="shrink-0" role="img" :aria-label="copy.key" />
+          <code>{{ grant.key_name }}<template v-if="grant.key_last4">{{ grant.key_name ? ' · ' : '' }}****{{ grant.key_last4 }}</template></code>
         </p>
       </details>
     </div>
-    <p v-if="access.channel" class="channel-warning">{{ t('apps.scopes.channel:read') }}</p>
+    <p v-if="access.channel" class="channel-warning flex items-start gap-2">
+      <Icon name="exclamationTriangle" size="md" class="mt-0.5 shrink-0" aria-hidden="true" />
+      {{ t('apps.scopes.channel:read') }}
+    </p>
     <button type="button" class="btn btn-danger btn-sm revoke" :disabled="busy" :aria-label="`${t('apps.revoke')} ${grant.name}`" @click="$emit('revoke')">
       {{ t('apps.revoke') }}
     </button>

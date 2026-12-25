@@ -12,7 +12,7 @@
       <span class="min-w-0 flex-1">
         <span class="flex flex-wrap items-center gap-2">
           <strong>{{ t('profile.passkey.title') }}</strong>
-          <StatusBadge v-if="!loading && !loadFailed && credentials.length" status="active" :label="profileCopy(locale).passkeys(credentials.length)" />
+          <StatusBadge v-if="!loading && !loadFailed && credentials.length" status="active" :label="String(credentials.length)" />
         </span>
         <span v-if="loadFailed" role="alert" class="block text-sm text-ink-muted">{{ t('profile.passkey.loadFailed') }}</span>
         <span v-else-if="!supported" class="block text-sm text-ink-muted">{{ t('profile.passkey.unsupported') }}</span>
@@ -28,13 +28,22 @@
     </div>
     <ul v-if="credentials.length" class="passkey-list">
       <li v-for="credential in credentials" :key="credential.id">
-        <span class="min-w-0 flex-auto basis-52">
-          <span class="flex flex-wrap items-center gap-2"><strong class="[overflow-wrap:anywhere]">{{ credential.name }}</strong><StatusBadge v-if="credential.backup" status="active" :label="t('profile.passkey.synced')" /></span>
-          <span class="block text-sm text-ink-muted">{{ credential.last_used_at ? t('profile.passkey.lastUsed', { date: formatDate(credential.last_used_at) }) : t('profile.passkey.createdAt', { date: formatDate(credential.created_at) }) }}</span>
+        <span class="flex flex-wrap items-center gap-x-2 gap-y-1 self-end">
+          <strong class="[overflow-wrap:anywhere]">{{ credential.name }}</strong>
+          <StatusBadge v-if="credential.backup" status="active" :label="t('profile.passkey.synced')" />
         </span>
-        <span class="ml-auto flex">
-          <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="renamePasskey(credential)">{{ t('common.edit') }}</button>
-          <button type="button" class="btn btn-danger btn-sm" :disabled="busy" @click="deletePasskey(credential)">{{ t('common.delete') }}</button>
+        <span class="passkey-date self-start text-sm text-ink-muted">
+          {{ credential.last_used_at ? t('profile.passkey.lastUsed', { date: formatDate(credential.last_used_at) }) : t('profile.passkey.createdAt', { date: formatDate(credential.created_at) }) }}
+        </span>
+        <span class="passkey-actions">
+          <button type="button" class="btn btn-ghost btn-icon btn-sm !px-0" :disabled="busy" aria-haspopup="dialog"
+            :title="copy.renamePasskey" :aria-label="`${copy.renamePasskey} ${credential.name}`" @click="renamePasskey(credential)">
+            <Icon name="edit" size="md" aria-hidden="true" />
+          </button>
+          <button type="button" class="btn btn-danger btn-icon btn-sm" :disabled="busy" aria-haspopup="dialog"
+            :title="t('profile.passkey.deleteTitle')" :aria-label="`${t('profile.passkey.deleteTitle')} ${credential.name}`" @click="deletePasskey(credential)">
+            <Icon name="trash" size="md" aria-hidden="true" />
+          </button>
         </span>
       </li>
     </ul>
@@ -63,7 +72,7 @@
 
     <BaseDialog
       :show="!!renameTarget"
-      :title="t('profile.passkey.renamePrompt')"
+      :title="copy.renamePasskey"
       width="narrow"
       :show-close-button="!busy"
       :close-on-escape="!busy"
@@ -128,6 +137,7 @@ import { useAppStore } from '@/stores/app'
 const props = defineProps<{ enabled: boolean }>()
 
 const { t, locale } = useI18n()
+const copy = computed(() => profileCopy(locale?.value))
 const appStore = useAppStore()
 const addFormId = useId()
 const deleteFormId = useId()
@@ -286,6 +296,10 @@ watch(
 
 <style scoped>
 .passkey-list { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 16px 16px 20px; gap: 14px; }
-.passkey-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 60px; }
-
+.passkey-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 60px; }
+.passkey-actions { display: flex; grid-area: 1 / 2 / 3; }
+@media (max-width: 389px) {
+  .passkey-actions { grid-row: 1; }
+  .passkey-date { grid-column: 1 / -1; }
+}
 </style>

@@ -1,4 +1,6 @@
+from datetime import datetime, timedelta, timezone
 import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -6,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import oauth_gateway_borrow as worker
 
@@ -89,3 +91,102 @@ class StateTests(unittest.TestCase):
         self.assertEqual(json.loads((self.state / 'manual-last-run.json').read_text()), result)
         history = json.loads((self.state / 'manual-candy-history.json').read_text())
         self.assertEqual(history[-1]['run_id'], result['run_id'])
+
+
+class ScheduledQuotaTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.now(timezone.utc).replace(microsecond=0)
+        model = worker.candy.ASTRA_CANDY_MODEL
+        self.packet = {'codex_usage_updated_at': self.now.isoformat(), 'codex_7d_used_percent': 100,
+                       'codex_7d_window_minutes': 10080, 'codex_7d_reset_after_seconds': 7200,
+                       'codex_7d_reset_at': (self.now + timedelta(hours=2)).isoformat()}
+        self.account = {'id': 8, 'proxy_id': 3, 'extra': self.packet.copy(),
+                        'credentials': {'access_token': 'fixture', 'model_mapping': {model: model}}}
+        self.sample = {'quota_observed_at': self.now.isoformat(), 'http_status': '429',
+                       'curl_exit': 0, 'error_code': 'usage_limit_reached'}
+        self.result = {'id': 8, 'model': model, 'samples': [self.sample],
+                       'stopped': 'confirmed_shared_quota_exhausted',
+                       'baseline_recovery': worker.candy.recovery_snapshot(self.account)}
+        self.receipt = {'id': 8, 'updated': True, 'readback': 'matched', 'quota': self.packet}
+
+    def holds(self, minutes=5):
+        previous = {'quota_updates': [self.receipt], 'results': [self.result]}
+        return worker.scheduled_quota_holds(previous, {8: self.account}, self.now + timedelta(minutes=minutes))
+
+    def test_full_cycle_skips_only_the_probe_and_preserves_isolation_checks(self):
+        isolator = Mock()
+        isolator.disable_routing.return_value = {'updated': False}
+        isolator.reconcile_account.return_value = {'id': 8, 'skipped': 'no_isolation_transition'}
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state / 'admin-key').write_text('fixture')
+            legacy.save_private(state / 'last-run.json', {'results': [self.result], 'quota_updates': [self.receipt]})
+            with (patch.object(importlib.util, 'module_from_spec', return_value=isolator),
+                  patch.object(importlib.util, 'spec_from_file_location', return_value=Mock()),
+                  patch.object(worker.candy, 'inventory', return_value=[self.account]),
+                  patch.object(worker.candy, 'probe', side_effect=AssertionError('unexpected probe')),
+                  patch.object(worker, 'apply_account', return_value={'id': 8, 'skipped': 'incomplete_probe_set'}),
+                  patch.object(legacy, 'admin', side_effect=AssertionError('unexpected Admin call'))):
+                for _ in range(2):
+                    run = worker.run_borrow(state_dir=state, isolation=True, astra_candy=True, apply=True)
+                    self.assertEqual(run['results'][0]['skipped'], 'confirmed_quota_backoff')
+                    self.assertEqual(run['results'][0]['total'], 0)
+                self.assertEqual(isolator.reconcile_account.call_count, 2)
+                self.assertEqual(json.loads((state / 'candy-history.json').read_text())[-1]['probes'], 0)
+
+    def test_carry_does_not_extend_original_deadline(self):
+        self.assertEqual(self.holds(), {8: self.packet})
+        self.result.update(samples=[], skipped='confirmed_quota_backoff', deferred_quota=self.packet)
+        self.result.pop('stopped')
+        self.receipt.clear()
+        self.assertTrue(self.holds(29))
+        self.assertFalse(self.holds(30))
+
+    def test_without_confirmed_429_or_matching_readback_keep_normal_cadence(self):
+        self.sample['http_status'] = '200'
+        self.assertFalse(self.holds())
+        self.sample['http_status'] = '429'
+        self.receipt['readback'] = 'newer_snapshot'
+        self.assertFalse(self.holds())
+        self.receipt['readback'] = 'matched'
+        self.account['extra']['codex_7d_used_percent'] = 99
+        self.assertFalse(self.holds())
+
+    def test_newer_absolute_reset_must_prove_the_same_week(self):
+        extra = self.account['extra']
+        refreshed = self.now + timedelta(minutes=4, microseconds=901000)
+        stamp = str((int(refreshed.timestamp()) * 1000000 + refreshed.microsecond) * 1000)
+        reset = self.now + timedelta(seconds=7199)
+        proof = {'observed_at': refreshed.isoformat(), 'used_percent': 100, 'window_minutes': 10080,
+                 'reset_at': reset.isoformat()}
+        extra.update(codex_usage_updated_at=refreshed.isoformat(), codex_usage_observed_at_ns=stamp,
+                     codex_7d_reset_at=reset.isoformat(), codex_7d_permanent_disable_evidence=proof,
+                     codex_7d_reset_after_seconds=6958)
+        versions = {k: stamp for k in extra}
+        extra['codex_usage_field_versions'] = versions
+        self.assertTrue(self.holds())
+        self.assertFalse(self.holds(30))
+        versions['codex_7d_reset_at'] = '1'
+        self.assertFalse(self.holds())
+        versions['codex_7d_reset_at'] = stamp
+        extra['codex_7d_permanent_disable_invalid_at'] = refreshed.isoformat()
+        self.assertFalse(self.holds())
+        del extra['codex_7d_permanent_disable_invalid_at']
+        proof['used_percent'] = 99
+        self.assertFalse(self.holds())
+        proof['used_percent'] = 100
+        proof['reset_at'] = extra['codex_7d_reset_at'] = (reset + timedelta(minutes=5)).isoformat()
+        self.assertFalse(self.holds())
+
+    def test_account_change_or_earlier_reset_cancels_deferral(self):
+        self.account['proxy_id'] = 4
+        self.assertFalse(self.holds())
+        self.account['proxy_id'] = 3
+        self.account['credentials']['access_token'] = 'rotated'
+        self.assertFalse(self.holds())
+        self.account['credentials']['access_token'] = 'fixture'
+        self.packet.update(codex_7d_reset_after_seconds=600,
+                           codex_7d_reset_at=(self.now + timedelta(minutes=10)).isoformat())
+        self.account['extra'] = self.packet.copy()
+        self.assertTrue(self.holds())
+        self.assertFalse(self.holds(10))

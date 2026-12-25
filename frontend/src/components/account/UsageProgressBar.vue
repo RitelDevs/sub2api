@@ -59,7 +59,7 @@
       </span>
 
       <span
-        v-if="(showStandardCost || showReferenceCost) && (!compactStandardCost || formattedWindowCost !== '—')"
+        v-if="(showStandardCost || showReferenceCost) && (useReferenceCost || !compactStandardCost || formattedWindowCost !== '—')"
         class="usage-window-standard text-xs tabular-nums"
         :class="{ 'is-compact': compactStandardCost }"
         :data-test="useReferenceCost ? 'reference-window-cost' : 'standard-window-cost'"
@@ -74,6 +74,7 @@
         {{ formatResetTime }}
       </span>
     </div>
+    <div v-if="referenceNote" class="text-right text-xs text-ink-muted">{{ referenceNote }}</div>
   </div>
 </template>
 
@@ -115,9 +116,16 @@ const props = withDefaults(
 )
 
 const { t, locale } = useI18n()
-const standardCostCopy = computed(() => /^zh/i.test(locale?.value || '')
-  ? /^zh(?:[-_]CN)?$/i.test(locale?.value || '') ? { short: '标准', full: '标准计费' } : { short: '標準', full: '標準計費' }
-  : { short: 'Std', full: 'Standard billing' })
+const costCopy = computed(() => {
+  const language = locale?.value || ''
+  if (/^zh(?:[-_]CN)?$/i.test(language)) {
+    return { short: '标准', full: '标准计费', unpriced: '笔未定价', excluded: '笔工具请求另计' }
+  }
+  if (/^zh/i.test(language)) {
+    return { short: '標準', full: '標準計費', unpriced: '筆未定價', excluded: '筆工具請求另計' }
+  }
+  return { short: 'Std', full: 'Standard billing', unpriced: 'unpriced', excluded: 'excluded' }
+})
 
 // Reactive clock for countdown — only runs when a reset time is shown,
 // to avoid creating many idle timers across large account lists.
@@ -259,8 +267,8 @@ const windowCostLabel = computed(() => {
     return { full, display: props.compactStandardCost ? t('admin.accounts.usageWindow.referenceWindowShort') : full }
   }
   return {
-    full: standardCostCopy.value.full,
-    display: props.compactStandardCost ? standardCostCopy.value.short : t('usage.standardCost')
+    full: costCopy.value.full,
+    display: props.compactStandardCost ? costCopy.value.short : t('usage.standardCost')
   }
 })
 const hasCurrentWindow = computed(() => {
@@ -274,11 +282,23 @@ function windowDollars(value: number | null | undefined, partial = false) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—'
   return `${partial ? '≥' : ''}$${value.toFixed(2)}`
 }
+const referenceCounts = computed(() => ({
+  unpriced: props.windowStats?.reference_unpriced_requests ?? 0,
+  excluded: props.windowStats?.reference_excluded_requests ?? 0
+}))
+const referenceNote = computed(() => {
+  if (!props.compactStandardCost || !useReferenceCost.value || !hasCurrentWindow.value) return ''
+  const { unpriced, excluded } = referenceCounts.value
+  const notes = []
+  if (unpriced > 0) notes.push(`${unpriced} ${costCopy.value.unpriced}`)
+  if (excluded > 0) notes.push(`${excluded} ${costCopy.value.excluded}`)
+  return notes.join(' · ')
+})
 const formattedWindowCost = computed(() => {
   if (!hasCurrentWindow.value) return '—'
   const stats = props.windowStats
   return useReferenceCost.value
-    ? windowDollars(stats?.reference_cost, (stats?.reference_unpriced_requests ?? 0) > 0)
+    ? windowDollars(stats?.reference_cost, referenceCounts.value.unpriced > 0)
     : windowDollars(stats?.standard_cost)
 })
 const windowCostTooltip = computed(() => {
@@ -295,9 +315,8 @@ const windowCostTooltip = computed(() => {
   if (useReferenceCost.value) {
     return t('admin.accounts.usageWindow.referenceWindowTooltip', {
       ...range,
-      standard: windowDollars(stats.standard_cost),
-      unpriced: stats.reference_unpriced_requests ?? 0,
-      excluded: stats.reference_excluded_requests ?? 0
+      ...referenceCounts.value,
+      standard: windowDollars(stats.standard_cost)
     })
   }
   return formattedWindowCost.value === '—'

@@ -20,20 +20,18 @@
     :notice-id="NEW_FEATURE_NOTICES.claudeWindowCost"
     :user-id="noticeUserId"
   />
-  <div :title="observationTitle">
-    <UsageRows
-      :bars="bars"
-      :compact="compact"
-      :loading="initialLoad"
-      :skeleton-rows="skeletonRows"
-      :show-empty="mode !== 'claude' || !usage"
-      :error="mode === 'claude' ? error : null"
-      :retry="retry"
-    />
-  </div>
-  <div v-if="observed && !compact" class="text-ink-muted">
-    {{ t('admin.accounts.usageWindow.quotaObservedAt') }}
-    <time v-if="usage?.updated_at" :datetime="usage.updated_at">{{ formatDateTime(usage.updated_at) }}</time>
+  <UsageRows
+    :bars="bars"
+    :compact="compact"
+    :loading="initialLoad"
+    :skeleton-rows="skeletonRows"
+    :show-empty="mode !== 'claude' || !usage"
+    :error="mode === 'claude' ? error : null"
+    :retry="retry"
+  />
+  <div v-if="observed" class="flex flex-wrap items-baseline gap-x-1 text-ink-muted">
+    <span>{{ t('admin.accounts.usageWindow.quotaObservedAt') }}</span>
+    <time v-if="usage?.updated_at && observationTime" :datetime="usage.updated_at" class="tabular-nums">{{ observationTime }}</time>
     <span v-else>{{ t('admin.accounts.usageWindow.quotaObservationUnknown') }}</span>
   </div>
 
@@ -58,7 +56,6 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account } from '@/types'
 import { formatTimestamp } from '@/utils/consoleDisplay'
-import { formatDateTime } from '@/utils/format'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import OpenAIQuotaResetCell from '../OpenAIQuotaResetCell.vue'
@@ -76,14 +73,11 @@ const { t } = useI18n()
 const bars = computed(() => standardWindows(props.usage, props.mode))
 const initialLoad = computed(() => props.loading && (props.mode === 'claude' ? !props.usage : !bars.value.length))
 const observed = computed(() => props.mode === 'openai' && bars.value.some(bar => !bar.utilizationUnknown))
+const observationTime = computed(() => formatTimestamp(props.usage?.updated_at))
 
 const skeletonRows = computed(() => {
   if (props.mode !== 'claude') return 2
   return props.account.type === 'oauth' ? 3 : 1
-})
-const observationTitle = computed(() => {
-  if (props.mode !== 'openai' || !props.compact || !props.usage?.updated_at) return undefined
-  return `${t('admin.accounts.usageWindow.quotaObservedAt')} ${formatDateTime(props.usage.updated_at)}`
 })
 
 function shortModel(model: string) {

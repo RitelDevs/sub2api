@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import UsageProgressBar from '../UsageProgressBar.vue'
 
 const { translate } = vi.hoisted(() => ({ translate: vi.fn((key: string) => key) }))
@@ -95,7 +96,7 @@ describe('UsageProgressBar', () => {
     expect(amount.text()).toBe('admin.accounts.usageWindow.referenceWindowLabel ≥$898.40')
     expect(amount.attributes('title')).toContain('referenceWindowTooltip')
     expect(translate).toHaveBeenCalledWith('admin.accounts.usageWindow.referenceWindowTooltip', expect.objectContaining({
-      start: expect.stringContaining('2026-03-'), until: expect.stringContaining('2026-03-'),
+      start: formatTimestamp('2026-03-11T00:00:00Z'), until: formatTimestamp('2026-03-16T23:59:00Z'),
       standard: '$1132.15', unpriced: 3, excluded: 38
     }))
     expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toContain('$12.00')
@@ -109,6 +110,36 @@ describe('UsageProgressBar', () => {
     await wrapper.setProps({ windowStatsUntil: null })
     expect(amount.text()).toContain(' —')
     expect(amount.attributes('title')).toContain('referenceWindowUnavailable')
+    wrapper.unmount()
+  })
+
+  it('keeps a missing compact reference and its omissions distinct from a zero or a legacy standard price', async () => {
+    const stats = { requests: 41, tokens: 200, cost: 8, standard_cost: 9.12, reference_cost: null,
+      reference_unpriced_requests: 3, reference_excluded_requests: 38 }
+    const wrapper = mount(UsageProgressBar, { props: {
+      label: '5h', utilization: 40, showReferenceCost: true, compactStandardCost: true, showWindowDetails: false,
+      resetsAt: '2026-03-17T01:00:00Z', windowStartsAt: '2026-03-16T20:00:00Z', windowStatsUntil: '2026-03-16T23:59:00Z',
+      windowStats: stats
+    } })
+    const amount = wrapper.get('[data-test="reference-window-cost"]')
+    expect(amount.text()).toBe('admin.accounts.usageWindow.referenceWindowShort —')
+    expect(amount.attributes('aria-label')).toBe('admin.accounts.usageWindow.referenceWindowLabel —')
+    expect(amount.attributes('title')).toBe('admin.accounts.usageWindow.referenceWindowTooltip')
+    expect(translate).toHaveBeenCalledWith('admin.accounts.usageWindow.referenceWindowTooltip', {
+      start: formatTimestamp('2026-03-16T20:00:00Z'), until: formatTimestamp('2026-03-16T23:59:00Z'),
+      standard: '$9.12', unpriced: 3, excluded: 38
+    })
+    expect(wrapper.text()).toContain('3 unpriced')
+    expect(wrapper.text()).toContain('38 excluded')
+    expect(wrapper.text()).not.toContain('$9.12')
+    await wrapper.setProps({ windowStats: { ...stats, reference_cost: 0, reference_unpriced_requests: 0 } })
+    expect(amount.text()).toBe('admin.accounts.usageWindow.referenceWindowShort $0.00')
+    expect(wrapper.text()).not.toContain('unpriced')
+    expect(wrapper.text()).toContain('38 excluded')
+    await wrapper.setProps({ windowStats: null })
+    expect(amount.text()).toBe('admin.accounts.usageWindow.referenceWindowShort —')
+    expect(amount.attributes('title')).toBe('admin.accounts.usageWindow.referenceWindowUnavailable')
+    expect(wrapper.text()).not.toContain('excluded')
     wrapper.unmount()
   })
 

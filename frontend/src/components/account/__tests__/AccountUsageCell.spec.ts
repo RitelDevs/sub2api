@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import AccountUsageCell from '../AccountUsageCell.vue'
 import usageChain from './fixtures/issue1100-usage-chain.json'
 import type { Account, AccountUsageInfo } from '@/types'
@@ -347,14 +348,15 @@ describe('AccountUsageCell', () => {
       expect(wrapper.text()).toContain(label)
       expect(wrapper.text()).toContain('40%')
       expect(wrapper.get('[data-test="reference-window-cost"]').text()).toContain('$898.40')
-      // Compact rows keep the observation time in the window list's tooltip.
-      expect(wrapper.find('[title^="admin.accounts.usageWindow.quotaObservedAt"]').exists()).toBe(true)
+      expect(wrapper.text()).toContain('admin.accounts.usageWindow.quotaObservedAt')
+      expect(wrapper.get('time').attributes('datetime')).toBe('2026-12-23T14:18:22Z')
+      expect(wrapper.get('time').text()).toBe(formatTimestamp('2026-12-23T14:18:22Z'))
       expect(wrapper.findAll('button')).toHaveLength(3)
       wrapper.unmount()
     }
   )
 
-  it('keeps compact OpenAI rows to standard windows and the first three actions', async () => {
+  it('keeps legacy standard billing and the first three actions in compact OpenAI rows', async () => {
     const windowStats = { requests: 204, tokens: 518000, standard_cost: 3.21, cost: 4.98, user_cost: 4.98, api_equivalent_cost: 8.3 }
     const until = new Date(Date.now() - 5000).toISOString()
     const start = new Date(Date.now() - 3600000).toISOString()
@@ -372,6 +374,8 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).toContain('7d')
     expect(wrapper.text()).toContain('41%')
     expect(wrapper.findAll('[data-test="standard-window-cost"]').map(node => node.text())).toEqual(['Std $3.21', 'Std $45.67'])
+    expect(wrapper.text()).toContain('admin.accounts.usageWindow.quotaObservationUnknown')
+    expect(wrapper.find('time').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('204 req')
     expect(wrapper.text()).not.toContain('518.0K')
     expect(wrapper.find('[data-test="api-equivalent-cost"]').exists()).toBe(false)
@@ -1124,6 +1128,11 @@ describe('AccountUsageCell', () => {
       await flushPromises()
       expect(wrapper.get('[role="alert"]').text()).toContain('quotaRefreshFailedCached')
       expect(wrapper.get('time').attributes('datetime')).toBe(observedAt)
+      await wrapper.setProps({ compact: true })
+      expect(wrapper.get('time').attributes('datetime')).toBe(observedAt)
+      await wrapper.setProps({ batchedUsage: { ...snapshot(), updated_at: null } })
+      expect(wrapper.find('time').exists()).toBe(false)
+      expect(wrapper.text()).toContain('admin.accounts.usageWindow.quotaObservationUnknown')
       wrapper.unmount()
     })
 
@@ -1150,6 +1159,9 @@ describe('AccountUsageCell', () => {
       expect(wrapper.text()).toContain('—')
       expect(wrapper.text()).not.toContain('0%')
       expect(wrapper.text()).not.toContain('usage.resetNow')
+      await wrapper.setProps({ compact: true })
+      expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.quotaObservedAt')
+      expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.quotaObservationUnknown')
       wrapper.unmount()
     })
   })

@@ -100,7 +100,7 @@ func SetupRouter(
 	}
 
 	// Serve embedded frontend with settings injection if available
-	if cfg.RunsBackgroundJobs() && web.HasEmbeddedFrontend() {
+	if cfg.ServesFullRoutes() && web.HasEmbeddedFrontend() {
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil
 		if err != nil {                                              //nolint:staticcheck // SA4023: see above
 			log.Printf("Warning: Failed to create frontend server with settings injection: %v, using legacy mode", err)
@@ -144,7 +144,7 @@ func registerRoutes(
 ) {
 	// 通用路由（健康检查、状态等）
 	routes.RegisterCommonRoutes(r)
-	if cfg.Runtime.Role == config.RuntimeRoleGateway {
+	if !cfg.ServesFullRoutes() {
 		if cfg.Runtime.RegionalSchedulerFile != "" || cfg.Runtime.RegionalAuthFile != "" {
 			if cfg.Runtime.RegionalAuthFile != "" {
 				r.Use(middleware2.RegionalAPIKeyAuth(apiKeyService, cfg))
@@ -156,8 +156,7 @@ func registerRoutes(
 				c.AbortWithStatusJSON(503, gin.H{"error": "regional gateway admission is not enabled"})
 			})
 		}
-		// Global settings, payments, and internal worker/admin APIs stay on the
-		// primary. Request replicas only expose authenticated gateway routes.
+		// Gateway replicas expose only authenticated model routes.
 		routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 		return
 	}

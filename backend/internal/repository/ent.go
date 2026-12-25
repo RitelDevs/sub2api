@@ -139,7 +139,7 @@ func InitEnt(cfg *config.Config) (*ent.Client, *sql.DB, error) {
 	migrationCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	if err := initializeDatabaseWithRetry(migrationCtx, func(ctx context.Context) error {
-		if cfg.Database.MigrationMode == config.DatabaseMigrationModeValidate {
+		if cfg.ValidateOnlyStartup() {
 			return checkMigrationsFS(ctx, drv.DB(), migrations.FS)
 		}
 		return applyMigrationsFS(ctx, drv.DB(), migrations.FS)
@@ -175,7 +175,7 @@ func InitEnt(cfg *config.Config) (*ent.Client, *sql.DB, error) {
 
 // ensureSimpleModeStartup keeps admin concurrency setup independent of group seeding.
 func ensureSimpleModeStartup(ctx context.Context, client *ent.Client, cfg *config.Config) error {
-	if cfg.RunMode != config.RunModeSimple {
+	if cfg.Runtime.Role == config.RuntimeRoleServing || cfg.RunMode != config.RunModeSimple {
 		return nil
 	}
 	if cfg.SimpleMode.AutoCreateDefaultGroups {

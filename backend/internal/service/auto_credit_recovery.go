@@ -13,7 +13,7 @@ import (
 func (s *APIKeyService) SetAutoCredit(repo AutoCreditRepository, billing *BillingCacheService) {
 	s.autoCredit = repo
 	s.autoCreditBilling = billing
-	if billing != nil && repo != nil {
+	if billing != nil && repo != nil && s.cfg.RunsBackgroundJobs() {
 		billing.autoCredit = repo
 		billing.autoCreditStop = make(chan struct{})
 		billing.cacheWriteWg.Add(1)

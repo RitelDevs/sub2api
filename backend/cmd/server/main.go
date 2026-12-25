@@ -123,8 +123,8 @@ func main() {
 	}
 	// CLI setup mode runs directly without spawning a background supervisor.
 	if *setupMode {
-		if migrationCfg.Database.MigrationMode == config.DatabaseMigrationModeValidate {
-			log.Print("-setup cannot run with database.migration_mode=validate; run -migrate-only or select apply explicitly")
+		if migrationCfg.ValidateOnlyStartup() {
+			log.Print("-setup requires a writable startup role and database.migration_mode=apply")
 			os.Exit(2)
 		}
 		if err := setup.RunCLI(); err != nil {
@@ -160,7 +160,7 @@ func main() {
 	defer rt.Close()
 
 	// Check if setup is needed
-	if migrationCfg.Database.MigrationMode != config.DatabaseMigrationModeValidate && setup.NeedsSetup() {
+	if !migrationCfg.ValidateOnlyStartup() && setup.NeedsSetup() {
 		// Check if auto-setup is enabled (for Docker deployment)
 		if setup.AutoSetupEnabled() {
 			log.Println("Auto setup mode enabled...")
@@ -272,12 +272,13 @@ func runMainServer(rt *graceful.Runtime) {
 	shutdownCh := waitShutdownChan(rt)
 	dataDir := setup.GetDataDir()
 	handoff := takeRitelSessionHandoff(dataDir)
-	bepusdt.SetDataDir(dataDir)
-	defer bepusdt.Stop()
 	cfg, err := config.LoadForBootstrap()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
 	}
+	// Providers can lazily initialize the scanner during wiring or a payment request.
+	bepusdt.Configure(dataDir, cfg.RunsBackgroundJobs())
+	defer bepusdt.Stop()
 	if err := logger.Init(logger.OptionsFromRuntimeConfig(cfg.Log, cfg.Runtime)); err != nil {
 		log.Fatalf("Failed to initialize logger: %v", err)
 	}
@@ -304,7 +305,7 @@ func runMainServer(rt *graceful.Runtime) {
 		}
 	}
 	if app.PromptAudit != nil {
-		if err := app.PromptAudit.Start(context.Background()); err != nil {
+		if err := app.PromptAudit.StartWithWorkers(context.Background(), cfg.RunsBackgroundJobs()); err != nil {
 			// Startup continues so unrelated APIs stay up. Fail-closed (unavailable)
 			// applies only when a persisted blocking policy was observed; without
 			// blocking intent, Prompt Audit stays ModeOff so the gateway remains

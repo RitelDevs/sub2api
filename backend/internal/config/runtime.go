@@ -9,6 +9,7 @@ import (
 const (
 	RuntimeRoleFull    = "full"
 	RuntimeRoleGateway = "gateway"
+	RuntimeRoleServing = "serving"
 )
 
 // RuntimeConfig separates the primary's global jobs from request replicas.
@@ -32,8 +33,18 @@ type RuntimeConfig struct {
 	ServerlessResponseHeaderTimeout int `mapstructure:"serverless_response_header_timeout"`
 }
 
+// ServesFullRoutes includes the frontend, admin and payment APIs on serving replicas.
+func (c *Config) ServesFullRoutes() bool {
+	return c == nil || c.Runtime.Role == "" || c.Runtime.Role == RuntimeRoleFull || c.Runtime.Role == RuntimeRoleServing
+}
+
+// ValidateOnlyStartup also protects serving replicas when migration_mode defaults to apply.
+func (c *Config) ValidateOnlyStartup() bool {
+	return c.Runtime.Role == RuntimeRoleServing || c.Database.MigrationMode == DatabaseMigrationModeValidate
+}
+
 func (c *Config) RunsBackgroundJobs() bool {
-	return c == nil || c.Runtime.Role != RuntimeRoleGateway
+	return c == nil || c.Runtime.Role == "" || c.Runtime.Role == RuntimeRoleFull
 }
 
 func (c *Config) validateRuntime() error {
@@ -69,9 +80,9 @@ func (c *Config) validateRuntime() error {
 		return err
 	}
 	switch c.Runtime.Role {
-	case "", RuntimeRoleFull, RuntimeRoleGateway:
+	case "", RuntimeRoleFull, RuntimeRoleGateway, RuntimeRoleServing:
 	default:
-		return fmt.Errorf("runtime.role must be full or gateway")
+		return fmt.Errorf("runtime.role must be full, gateway or serving")
 	}
 	if c.Server.GracefulShutdownTimeout < 0 || c.Server.GracefulShutdownTimeout > 3600 {
 		return fmt.Errorf("server.graceful_shutdown_timeout must be between 0 and 3600 seconds")

@@ -40,6 +40,7 @@ func runtimeJSONLog(t *testing.T, identity RuntimeIdentity) []map[string]any {
 }
 
 func TestRuntimeLogIdentityFieldsAndBootStability(t *testing.T) {
+	require.NoError(t, (RuntimeIdentity{NodeID: "node-s", Role: config.RuntimeRoleServing}).validate())
 	opts := OptionsFromRuntimeConfig(config.LogConfig{}, config.RuntimeConfig{NodeID: "node-a", Role: "gateway"})
 	require.Equal(t, RuntimeIdentity{NodeID: "node-a", Role: "gateway"}, opts.Runtime)
 	first := runtimeJSONLog(t, opts.Runtime)

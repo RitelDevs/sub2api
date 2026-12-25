@@ -9,6 +9,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestBEpusdtReplicaCannotResumeOrLazyStart(t *testing.T) {
+	previous := dataRoot.Load()
+	Configure(t.TempDir(), false)
+	t.Cleanup(func() {
+		Configure("", true)
+		dataRoot.Store(previous)
+	})
+	require.NoError(t, Resume())
+	require.ErrorContains(t, Ensure(), "full runtime role")
+	require.NoDirExists(t, DataDir())
+}
+
 func TestBEpusdtStopRejectsSubsequentEnsureAndResume(t *testing.T) {
 	cleanup, err := InitializeForTest(t.TempDir())
 	require.NoError(t, err)

@@ -32,6 +32,19 @@ func ensureBootstrapSecrets(ctx context.Context, client *ent.Client, cfg *config
 		return fmt.Errorf("nil config")
 	}
 
+	// A serving replica must use the primary's persisted identity, even if
+	// its local configuration supplies a different bootstrap value.
+	if cfg.Runtime.Role == config.RuntimeRoleServing {
+		stored, err := client.SecuritySecret.Query().Where(securitysecret.KeyEQ(securitySecretKeyJWT)).Only(ctx)
+		if err != nil {
+			return fmt.Errorf("load existing JWT secret for serving replica: %w", err)
+		}
+		cfg.JWT.Secret = strings.TrimSpace(stored.Value)
+		if len(cfg.JWT.Secret) < 32 {
+			return fmt.Errorf("stored secret %q must be at least 32 bytes", securitySecretKeyJWT)
+		}
+		return nil
+	}
 	cfg.JWT.Secret = strings.TrimSpace(cfg.JWT.Secret)
 	if cfg.JWT.Secret != "" {
 		storedSecret, err := createSecuritySecretIfAbsent(ctx, client, securitySecretKeyJWT, cfg.JWT.Secret)

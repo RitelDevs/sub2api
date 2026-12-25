@@ -32,23 +32,31 @@ import (
 
 var runtime struct {
 	sync.Mutex
-	ready   bool
-	stopped bool
-	cancel  context.CancelFunc
-	lock    *flock.Flock
+	disabled bool
+	ready    bool
+	stopped  bool
+	cancel   context.CancelFunc
+	lock     *flock.Flock
 }
 
-var dataRoot atomic.Value
+var dataRoot atomic.Pointer[string]
 var probeOnCreate atomic.Bool
 var errEngineInUse = errors.New("built-in BEpusdt data is already in use by another Sub2API process")
 var errEngineStopped = errors.New("built-in BEpusdt engine has been stopped")
 
-func SetDataDir(dir string) { dataRoot.Store(dir) }
+// Configure runs before constructing payment providers. Only the full process
+// may own the embedded database and start its scanner, even on first use.
+func Configure(dir string, enabled bool) {
+	runtime.Lock()
+	defer runtime.Unlock()
+	dataRoot.Store(&dir)
+	runtime.disabled = !enabled
+}
 
 func DataDir() string {
 	dir := os.Getenv("DATA_DIR")
-	if configured, ok := dataRoot.Load().(string); ok {
-		dir = configured
+	if configured := dataRoot.Load(); configured != nil {
+		dir = *configured
 	}
 	if dir == "" {
 		dir = "."
@@ -65,6 +73,9 @@ func Resume() error {
 	if runtime.stopped {
 		return errEngineStopped
 	}
+	if runtime.disabled {
+		return nil
+	}
 	if _, err := os.Stat(filepath.Join(DataDir(), "sqlite.db")); os.IsNotExist(err) {
 		return nil
 	}
@@ -79,6 +90,9 @@ func Ensure() error {
 	defer runtime.Unlock()
 	if runtime.stopped {
 		return errEngineStopped
+	}
+	if runtime.disabled {
+		return errors.New("built-in BEpusdt requires the full runtime role")
 	}
 	if runtime.ready {
 		return nil

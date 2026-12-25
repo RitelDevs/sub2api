@@ -411,7 +411,7 @@ func (s *SettingService) LoadForwardedClientIPSettings(ctx context.Context) erro
 		// Preserve the operator's stored mode. Absence of a proxy policy must
 		// never enable trust in attacker-controlled forwarding headers.
 	}
-	if len(updates) > 0 {
+	if len(updates) > 0 && s.cfg.RunsBackgroundJobs() {
 		if err := s.settingRepo.SetMultiple(ctx, updates); err != nil {
 			s.cfg.SetForwardedClientIPSettings(enabled, headers)
 			return errors.Join(headersErr, fmt.Errorf("migrate forwarded client ip setting: %w", err))

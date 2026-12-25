@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-// LoadForMigrations reads only PostgreSQL/timezone settings. Migration jobs must
+// LoadForMigrations also reads the role for the pre-setup startup check. Migration jobs must
 // not validate OAuth, JWT, Redis, HTTP or worker configuration or bootstrap users.
 // Environment overrides the same config sources as normal startup.
 func LoadForMigrations() (*Config, error) {
@@ -48,5 +48,5 @@ func LoadForMigrations() (*Config, error) {
 	if cfg.Database.Host == "" || cfg.Database.User == "" || cfg.Database.DBName == "" || cfg.Database.Port < 1 || cfg.Database.Port > 65535 {
 		return nil, errors.New("database host, user, dbname and valid port are required")
 	}
-	return &Config{Database: cfg.Database, Timezone: cfg.Timezone}, nil
+	return &Config{Database: cfg.Database, Timezone: cfg.Timezone, Runtime: RuntimeConfig{Role: v.GetString("runtime.role")}}, nil
 }

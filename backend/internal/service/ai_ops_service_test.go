@@ -45,6 +45,8 @@ func TestAIOpsHostGateRequiresExplicitFullDeployment(t *testing.T) {
 	require.True(t, s.AIOpsControlEnabled())
 	s.cfg = &config.Config{Runtime: config.RuntimeConfig{Role: config.RuntimeRoleGateway}}
 	require.False(t, s.AIOpsControlEnabled())
+	s.cfg.Runtime.Role = config.RuntimeRoleServing
+	require.False(t, s.AIOpsControlEnabled())
 	s.cfg.Runtime.Role = config.RuntimeRoleFull
 	s.cfg.Runtime.RegionalSchedulerFile = "/isolated/snapshot"
 	require.False(t, s.AIOpsControlEnabled())

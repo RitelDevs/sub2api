@@ -5,21 +5,30 @@
     :fees="!useBalance && plan.price > 0 ? gateway : undefined" :error="orderError" @confirm="confirm"
   >
     <section class="card card-body pay-step" aria-labelledby="selected-plan-title">
-      <AppHeading id="selected-plan-title" as="h2" variant="subsection" tabindex="-1">{{ plan.name }}</AppHeading>
-      <div>
-        <p class="flex flex-wrap items-baseline gap-2">
+      <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div>
+          <AppHeading id="selected-plan-title" as="h2" variant="subsection" tabindex="-1">{{ plan.name }}</AppHeading>
+          <p class="text-sm text-ink-muted">{{ platformLabel(plan.group_platform || '') }} / {{ planValiditySuffix(plan, t) }}</p>
+        </div>
+        <p class="grid text-right">
           <strong class="pay-total ritel-number-display">{{ priceLabel(plan.price) }}</strong>
-          <s v-if="plan.original_price" class="text-ink-muted">{{ priceLabel(plan.original_price) }}</s>
+          <s v-if="plan.original_price" class="text-sm text-ink-muted">{{ priceLabel(plan.original_price) }}</s>
         </p>
-        <p class="text-ink-muted">{{ platformLabel(plan.group_platform || '') }} / {{ planValiditySuffix(plan, t) }}</p>
-      </div>
+      </header>
       <PlanTerms :plan="plan" />
     </section>
     <section v-if="!useBalance && active" class="card card-body pay-step" data-test="renewal-mode-selector">
-      <AppHeading as="h2" variant="subsection">{{ t('payment.renewalMode.title') }}</AppHeading>
-      <p class="text-ink-muted">{{ t('payment.renewalMode.currentExpiry', { date: active.expires_at ? formatTimestamp(active.expires_at) : t('userSubscriptions.noExpiration') }) }}</p>
-      <SegmentedControl v-model="renewalMode" class="renewal-modes justify-self-start" :disabled="busy" :options="modes" :label="t('payment.renewalMode.title')" />
-      <p>{{ t(`payment.renewalMode.${renewalMode}Hint`) }}</p>
+      <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <AppHeading as="h2" variant="subsection">{{ t('payment.renewalMode.title') }}</AppHeading>
+        <span class="text-sm tabular-nums text-ink-muted">{{ active.expires_at ? t('userSubscriptions.expiresOn', { date: formatTimestamp(active.expires_at) }) : t('userSubscriptions.noExpiration') }}</span>
+      </header>
+      <SegmentedControl v-model="renewalMode" class="renewal-modes" :disabled="busy" :options="modes" :label="t('payment.renewalMode.title')" />
+      <div class="renewal-effects" aria-live="polite" aria-atomic="true">
+        <p><Icon name="chart" size="sm" aria-hidden="true" />{{ t(`billing.renewal.${renewalMode}Quota`) }}</p>
+        <p :class="{ 'term-warning': renewalMode === 'restart' }">
+          <Icon :name="renewalMode === 'restart' ? 'exclamationTriangle' : 'clock'" size="sm" aria-hidden="true" />{{ t(`billing.renewal.${renewalMode}Term`) }}
+        </p>
+      </div>
     </section>
     <template #summary>
       <p class="flex flex-wrap justify-between gap-2">
@@ -57,6 +66,7 @@ import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import { formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import { planValiditySuffix } from '@/components/payment/validity'
 import AppHeading from '@/components/common/AppHeading.vue'
+import Icon from '@/components/icons/Icon.vue'
 import PlanTerms from './PlanTerms.vue'
 import { formatAmount, formatTimestamp } from '@/utils/consoleDisplay'
 import { platformLabel } from '@/utils/platformColors'
@@ -111,6 +121,10 @@ function confirm() {
 
 <style scoped>
 .renewal-modes :deep(button[role="radio"]) { flex: 1 1 auto; white-space: normal; }
+.renewal-effects { display: grid; gap: 6px; font-size: .9375rem; }
+.renewal-effects p { display: flex; gap: 8px; }
+.renewal-effects svg { flex: none; margin-top: .2em; }
+.term-warning { color: var(--ritel-orange-deep); font-weight: 600; }
 @media (max-width: 400px) {
   .renewal-modes :deep(button[role="radio"]) { padding: 6px 12px; }
 }

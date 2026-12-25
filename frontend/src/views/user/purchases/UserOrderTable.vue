@@ -13,10 +13,15 @@
       <span v-else-if="compact" class="cell-note">{{ formatTimestamp(row.created_at) }}</span>
     </template>
     <template #cell-pay_amount="{ row }">
-      <OrderAmounts v-if="row.order_type === 'balance' && hasOrderCredit(row)" :order="row" />
-      <div v-else class="tabular-nums">
-        <strong>{{ row.charge.value }}</strong>
-        <span class="cell-note">{{ row.charge.label }}</span>
+      <div class="order-amount tabular-nums">
+        <template v-if="row.order_type === 'balance' && hasOrderCredit(row)">
+          <span v-if="compact" class="cell-note" aria-hidden="true">{{ row.charge.label }}</span>
+          <OrderAmounts :order="row" />
+        </template>
+        <template v-else>
+          <strong>{{ row.charge.value }}</strong>
+          <span class="cell-note">{{ row.charge.label }}</span>
+        </template>
       </div>
     </template>
     <template #cell-status="{ row }">

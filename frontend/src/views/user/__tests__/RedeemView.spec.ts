@@ -168,8 +168,10 @@ describe('RedeemView refresh after redemption', () => {
   })
 
   it('finishes normally without a warning when profile refresh succeeds', async () => {
+    redeem.mockResolvedValue({ type: 'balance', value: 20, new_balance: 30, message: 'Code applied' })
     const wrapper = await submitCode()
 
+    expect(wrapper.findAll('.redeem-form [role=status] dd').map(row => row.text())).toEqual(['$20.00', '$30.00'])
     expect(refreshUser).toHaveBeenCalledOnce()
     expect(showWarning).not.toHaveBeenCalled()
     expect(showError).not.toHaveBeenCalled()

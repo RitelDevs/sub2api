@@ -28,7 +28,7 @@
         />
         <EmptyState v-else-if="!tabs.length" :title="t('payment.billingUnavailable')" />
         <template v-else>
-          <CheckoutBalance v-if="browsing && !checkout.balance_disabled" :balance="user?.balance">
+          <CheckoutBalance v-if="browsing && !checkout.balance_disabled" :balance="user?.balance" compact>
             <button v-if="tabs.length > 1 && !returnPlan" type="button" class="btn btn-secondary" data-test="change-task" :disabled="busy" @click="browse(tab === 'recharge' ? 'subscription' : 'recharge')">
               <Icon :name="tab === 'recharge' ? 'badge' : 'plus'" size="sm" />
               {{ t(tab === 'recharge' ? 'billing.buySubscription' : 'billing.recharge') }}

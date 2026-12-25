@@ -52,11 +52,11 @@
       <template v-else>
         <p data-testid="recharge-credited-row" class="flex flex-wrap items-baseline justify-between gap-2 font-semibold">
           {{ t('paymentRetail.siteCredit') }}
-          <strong class="pay-total ritel-number-display">{{ couponReady ? '$' + formatAmount(credited, 2) : '—' }}</strong>
+          <strong class="text-xl tabular-nums">{{ couponReady ? '$' + formatAmount(credited, 2) : '—' }}</strong>
         </p>
         <dl v-if="couponReady && (discount > 0 || showBonus)" class="pay-rows">
           <div v-if="discount > 0">
-            <dt>{{ t('payment.paymentAmount') }}</dt>
+            <dt>{{ t('billing.beforeDiscount') }}</dt>
             <dd class="line-through">{{ money(amount) }}</dd>
           </div>
           <div v-if="discount > 0" data-testid="recharge-discount-row">
@@ -64,7 +64,7 @@
             <dd>-{{ money(discount) }}</dd>
           </div>
           <div v-if="showBonus" data-testid="recharge-bonus-row">
-            <dt>{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent }) }}</dt>
+            <dt>{{ t('billing.bonusIncluded', { percent }) }}</dt>
             <dd>+${{ bonus.bonus.toFixed(2) }}</dd>
           </div>
         </dl>

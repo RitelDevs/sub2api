@@ -55,9 +55,11 @@ describe('subscription renewal navigation', () => {
       { ...sub, id: 1 }, { ...sub, id: 2, monthly_usage_usd: 501 }, { ...sub, id: 3, status: 'expired' },
       { ...sub, id: 4, group: undefined },
     ])
-    const wrapper = shallowMount(SubscriptionsView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    const wrapper = shallowMount(SubscriptionsView, { global: { stubs: { QuotaBar: false, AppLayout: { template: '<div><slot /></div>' } } } })
     await flushPromises()
     expect(wrapper.findAll('[data-testid=available-quota]').map(n => n.text())).toEqual(['$20.00', '$0.00'])
+    const remaining = wrapper.findAll('article').map(card => card.findAll('details [role=progressbar]').map(bar => bar.attributes('aria-valuenow')))
+    expect(remaining).toEqual([['70', '20', '5'], ['70', '20', '0'], []])
     expect(wrapper.get('article details').text()).toContain('$35.00')
     expect(wrapper.get('article details').text()).toContain('$25.00')
     expect(wrapper.get('.past-subscription').find('button').exists()).toBe(false)

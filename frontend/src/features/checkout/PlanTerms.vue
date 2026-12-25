@@ -1,7 +1,7 @@
 <template>
   <dl class="limits">
     <div v-for="row in limits" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
-    <div v-if="models.length"><dt>{{ t('payment.planCard.models') }}</dt><dd>{{ models.join(' · ') }}</dd></div>
+    <div v-if="models.length" class="models"><dt>{{ t('payment.planCard.models') }}</dt><dd>{{ models.join(' · ') }}</dd></div>
   </dl>
   <p v-if="plan.description" class="text-ink-muted">{{ plan.description }}</p>
   <ul v-if="features.length" class="benefits">
@@ -32,11 +32,12 @@ const limits = computed(() => {
 </script>
 
 <style scoped>
-.limits, .benefits { display: grid; gap: 6px; }
-.limits div { display: flex; justify-content: space-between; gap: 16px; }
-.limits dt { color: var(--ritel-muted); }
-.limits dd { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
-.benefits { font-size: .9375rem; }
+.limits { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.limits div { flex: 1 1 4.5rem; }
+.limits .models { flex-basis: 100%; }
+.limits dt { color: var(--ritel-muted); font-size: .875rem; }
+.limits dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.benefits { display: grid; gap: 6px; font-size: .9375rem; }
 .benefits li { display: flex; align-items: baseline; gap: 10px; }
 .benefits li :deep(svg) { position: relative; top: 3px; flex: none; color: var(--ritel-primary); }
 </style>

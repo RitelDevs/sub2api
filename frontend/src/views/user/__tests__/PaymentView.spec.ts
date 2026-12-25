@@ -400,6 +400,8 @@ describe('PaymentView subscription renewal mode', () => {
 
     const selector = wrapper.get('[data-test="renewal-mode-selector"]')
     expect(selector.findAll('[role="radio"]')[0].attributes('aria-checked')).toBe('true')
+    expect(selector.text()).toContain('billing.renewal.restartQuota')
+    expect(selector.text()).toContain('billing.renewal.restartTerm')
 
     await submitSubscription(wrapper)
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ renewal_mode: 'restart' }))
@@ -409,8 +411,12 @@ describe('PaymentView subscription renewal mode', () => {
     const wrapper = await mountSubscriptionConfirm({}, [activeSubscription()])
     createOrder.mockResolvedValue({})
 
-    const radios = wrapper.get('[data-test="renewal-mode-selector"]').findAll('[role="radio"]')
+    const selector = wrapper.get('[data-test="renewal-mode-selector"]')
+    const radios = selector.findAll('[role="radio"]')
     await radios[1].trigger('click')
+    expect(selector.text()).toContain('billing.renewal.extendQuota')
+    expect(selector.text()).toContain('billing.renewal.extendTerm')
+    expect(selector.text()).not.toContain('billing.renewal.restart')
     await submitSubscription(wrapper)
 
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ renewal_mode: 'extend' }))

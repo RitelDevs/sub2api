@@ -218,4 +218,16 @@ watch(orderSession, () => { cancelTargetId.value = null; refundTarget.value = nu
 .order-list :deep(.table-row[data-pending]) { --table-row-background: var(--ritel-orange-container); }
 .order-list :deep(.table-record[data-pending]) { background: var(--ritel-orange-container); }
 .order-list :deep(.table-record .table-details-toggle) { min-height: 44px; }
+@media (max-width: 767px) {
+  .order-list :deep(.table-record > div) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .order-list :deep(.table-record > div > *) { grid-column: 1 / -1; margin: 0; }
+  .order-list :deep(.is-actions:has(+ .table-details-toggle)) { grid-column: 1; }
+  .order-list :deep(.is-actions + .table-details-toggle) { grid-column: 2; place-self: center end; }
+  .order-list :deep(.is-actions .table-record-value > div) { justify-content: flex-start; }
+  .order-list :deep(.is-actions .btn) { white-space: normal; }
+  .order-list :deep(.table-record-field[data-field='pay_amount']) { grid-template-columns: minmax(0, 1fr); }
+  .order-list :deep([data-field='pay_amount'] .table-record-label) { display: none; }
+  .order-list :deep(.table-record-value .order-amount) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 1.125rem; }
+  .order-list :deep(.order-amount .cell-note) { order: -1; text-align: left; margin: 0; }
+}
 </style>

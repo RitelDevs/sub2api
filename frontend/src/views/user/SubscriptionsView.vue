@@ -41,7 +41,8 @@
               <summary class="font-semibold">{{ copy(periods.length ? 'usageDetails' : 'subscriptionDetails') }}</summary>
               <div class="grid gap-4 pb-2 pt-1 text-sm">
                 <div v-for="period in periods" :key="period.label" class="grid gap-1">
-                  <p class="flex flex-wrap justify-between gap-x-2"><strong>{{ period.label }}</strong><strong>{{ copy('remaining') }} {{ formatMoney(period.remaining) }}</strong></p>
+                  <p class="flex flex-wrap justify-between gap-x-2"><strong>{{ period.label }}</strong><strong class="tabular-nums">{{ formatMoney(period.remaining) }}</strong></p>
+                  <QuotaBar :value="100 - period.percent" :label="`${period.label} · ${copy('remaining')}`" :tone="period.percent >= 90 ? 'danger' : 'primary'" />
                   <p class="flex flex-wrap justify-between gap-x-2 text-ink-muted">
                     <span>{{ usageText(period) }}</span><span>{{ period.reset }}</span>
                   </p>
@@ -155,8 +156,7 @@ function nameOf(sub: UserSubscription) {
 
 function subtitle(sub: UserSubscription) {
   const platform = sub.group?.platform && platformLabel(sub.group.platform)
-  const reference = t('consoleFields.subscription', { id: sub.id })
-  return platform && platform !== nameOf(sub) ? `${platform} · ${reference}` : reference
+  return platform && platform !== nameOf(sub) ? `${platform} · #${sub.id}` : t('consoleFields.subscription', { id: sub.id })
 }
 
 // Every metered period applies to the same request. Never add these balances together.

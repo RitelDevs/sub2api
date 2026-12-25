@@ -25,8 +25,9 @@
             <div v-if="fees.hasFee">
               <dt>{{ t('payment.fee') }} ({{ fees.rate }}%)</dt><dd>{{ fees.fee }}</dd>
             </div>
-            <div class="font-bold">
-              <dt>{{ t(fees.varies ? 'payment.estimatedPay' : 'billing.payable') }}</dt><dd>{{ fees.total }}</dd>
+            <div class="amount-due font-bold">
+              <dt>{{ t(fees.varies ? 'payment.estimatedPay' : 'billing.payable') }}</dt>
+              <dd :class="{ 'pay-total ritel-number-display': !fees.varies }">{{ fees.total }}</dd>
             </div>
           </dl>
           <p v-if="fees?.varies" class="text-sm" data-testid="fee-range-hint">{{ t('payment.feeRangeHint') }}</p>
@@ -75,8 +76,10 @@ const emit = defineEmits<{ confirm: [] }>()
 .checkout :deep(.pay-total) { font-size: clamp(1.75rem, 3vw, 2.5rem); letter-spacing: -.02em; line-height: 1.2; }
 .payment :deep(.btn) { white-space: normal; min-height: 44px; height: auto; }
 .checkout :deep(.pay-rows) { display: grid; gap: 8px; }
-.checkout :deep(.pay-rows div) { display: flex; justify-content: space-between; gap: 16px; }
+.checkout :deep(.pay-rows div) { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .checkout :deep(.pay-rows dd) { flex: none; max-width: 65%; font-variant-numeric: tabular-nums; text-align: right; }
+.checkout .pay-rows .amount-due { flex-wrap: wrap; row-gap: 4px; color: var(--ritel-primary); }
+.checkout .amount-due dd { margin-left: auto; max-width: 100%; }
 @media (max-width: 1099px) and (min-width: 961px), (max-width: 819px) {
   .checkout { grid-template-columns: minmax(0, 1fr); }
 }

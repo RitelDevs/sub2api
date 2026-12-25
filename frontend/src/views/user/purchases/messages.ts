@@ -3,7 +3,7 @@ import { billingMessages } from '@/components/user/billingNavigation'
 
 const zh = {
   available: '当前可用', limitedBy: '{period}上限 {limit}', remaining: '剩余',
-  usageDetails: '各周期用量', subscriptionDetails: '订阅详情', suspended: '已暂停',
+  usageDetails: '各周期剩余额度', subscriptionDetails: '订阅详情', suspended: '已暂停',
   missingQuota: '暂无额度信息', starts: '生效时间', daysHours: '{days} 天 {hours} 小时', hoursMinutes: '{hours} 小时 {minutes} 分钟', minutes: '{minutes} 分钟',
   couponDetails: '券详情', couponFailure: '优惠券加载失败', couponScope: '仅限余额充值，每单一张',
   minimum: '满 {currency} {min} 可用', reserved: '已锁定',
@@ -25,7 +25,7 @@ const zh = {
 
 const en: typeof zh = {
   available: 'Available now', limitedBy: '{period} limit {limit}', remaining: 'Left',
-  usageDetails: 'Usage by period', subscriptionDetails: 'Subscription details', suspended: 'Suspended',
+  usageDetails: 'Remaining quota by period', subscriptionDetails: 'Subscription details', suspended: 'Suspended',
   missingQuota: 'Quota unavailable', starts: 'Starts', daysHours: '{days}d {hours}h', hoursMinutes: '{hours}h {minutes}m', minutes: '{minutes}m',
   couponDetails: 'Coupon details', couponFailure: 'Could not load coupons', couponScope: 'One coupon per balance top-up',
   minimum: 'Minimum {currency} {min}', reserved: 'Reserved',
@@ -47,7 +47,7 @@ const en: typeof zh = {
 
 const hk: typeof zh = {
   available: '目前可用', limitedBy: '{period}上限 {limit}', remaining: '剩餘',
-  usageDetails: '各週期用量', subscriptionDetails: '訂閱詳情', suspended: '已暫停',
+  usageDetails: '各週期剩餘額度', subscriptionDetails: '訂閱詳情', suspended: '已暫停',
   missingQuota: '暫無額度資料', starts: '生效時間', daysHours: '{days} 天 {hours} 小時', hoursMinutes: '{hours} 小時 {minutes} 分鐘', minutes: '{minutes} 分鐘',
   couponDetails: '優惠券詳情', couponFailure: '未能載入優惠券', couponScope: '只限餘額充值，每張訂單限用一張',
   minimum: '滿 {currency} {min} 可用', reserved: '已鎖定',

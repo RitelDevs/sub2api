@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -382,6 +383,10 @@ type apiKeyAdmissionWriter struct {
 	head        bool
 	rejected    bool
 	writeErr    error
+}
+
+func (w *apiKeyAdmissionWriter) SetReadDeadline(deadline time.Time) error {
+	return http.NewResponseController(w.ResponseWriter).SetReadDeadline(deadline)
 }
 
 // Once headers are committed, preserve streaming behavior. Before that point,

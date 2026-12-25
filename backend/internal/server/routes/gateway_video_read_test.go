@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -1605,49 +1608,59 @@ func TestGatewayVideoReadModerationBlocksExtractedFramesBeforeSecondTurn(t *test
 func TestGatewayVideoReadFullMiddlewareChainStalledUploadTimeout(t *testing.T) {
 	acc := newOAuthVideoTestAccount(801, 1, nil)
 	h := newVideoRouteHarness(t, true, service.PlatformOpenAI, []service.Account{acc})
-	// The store's upload deadline must work through OpsErrorLoggerMiddleware's opsCaptureWriter without a server-wide timeout.
-	h.openAIGateway.VideoStore().SetUploadTimeout(100 * time.Millisecond)
-
+	const uploadTimeout = 100 * time.Millisecond
+	const clientTimeout = 2 * time.Second
+	store := h.openAIGateway.VideoStore()
 	srv := httptest.NewServer(h.router)
 	defer srv.Close()
 
-	pr, pw := io.Pipe()
-	boundary := "stalledmiddlewareboundary"
-	stopPipe := make(chan struct{})
-	defer close(stopPipe)
-	go func() {
-		defer func() { _ = pw.Close() }()
-		header := "--" + boundary + "\r\n" +
-			"Content-Disposition: form-data; name=\"purpose\"\r\n\r\nuser_data\r\n" +
-			"--" + boundary + "\r\n" +
-			"Content-Disposition: form-data; name=\"file\"; filename=\"stalled.mp4\"\r\n" +
-			"Content-Type: video/mp4\r\n\r\n"
-		_, _ = pw.Write([]byte(header))
-		<-stopPipe
-	}()
-
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/files", pr)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer sk-video-alice")
-	req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
-	req.Header.Set("X-Sub2API-Video-Backend", "codex")
-
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
-	start := time.Now()
-	resp, err := client.Do(req)
-	if err == nil {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		require.Equal(t, http.StatusRequestTimeout, resp.StatusCode, "%s", string(bodyBytes))
-		require.Equal(t, "upload_timeout", gjson.GetBytes(bodyBytes, "error.code").String())
+	// Keep the write side open while waiting for the server's response. The
+	// client deadline bounds the test even if the server never interrupts Read.
+	upload := func(t *testing.T, raw []byte) (int, []byte) {
+		t.Helper()
+		conn, err := net.DialTimeout("tcp", srv.Listener.Addr().String(), clientTimeout)
+		require.NoError(t, err)
+		defer conn.Close()
+		require.NoError(t, conn.SetDeadline(time.Now().Add(clientTimeout)))
+		_, err = conn.Write(raw)
+		require.NoError(t, err)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, body
 	}
-	require.Less(t, time.Since(start), 2*time.Second, "stalled upload must terminate via forwarded SetReadDeadline")
 
-	// Restore normal upload timeout and verify quota was refunded so a subsequent upload succeeds.
-	h.openAIGateway.VideoStore().SetUploadTimeout(2 * time.Minute)
-	wNext := httptest.NewRecorder()
-	h.router.ServeHTTP(wNext, buildMultipartMP4Request(t, "/v1/files", "sk-video-alice", routeTestMP4Bytes()))
-	require.Equal(t, http.StatusOK, wNext.Code, "%s", wNext.Body.String())
+	for _, framing := range []string{"chunked", "content-length"} {
+		t.Run(framing, func(t *testing.T) {
+			data := routeTestMP4Bytes()
+			req := buildMultipartMP4Request(t, srv.URL+"/v1/files", "sk-video-alice", data)
+			if framing == "chunked" {
+				req.ContentLength = -1
+				req.TransferEncoding = []string{"chunked"}
+			}
+			var wire bytes.Buffer
+			require.NoError(t, req.Write(&wire))
+			// Send the multipart headers but withhold the file and closing boundary.
+			prefix, _, found := bytes.Cut(wire.Bytes(), data)
+			require.True(t, found)
+
+			store.SetUploadTimeout(uploadTimeout)
+			start := time.Now()
+			status, body := upload(t, prefix)
+			require.Equal(t, http.StatusRequestTimeout, status, "%s", body)
+			require.Equal(t, "upload_timeout", gjson.GetBytes(body, "error.code").String())
+			elapsed := time.Since(start)
+			require.GreaterOrEqual(t, elapsed, uploadTimeout)
+			require.Less(t, elapsed, clientTimeout)
+
+			store.SetUploadTimeout(openaivideo.DefaultUploadTimeout)
+			status, body = upload(t, wire.Bytes())
+			require.Equal(t, http.StatusOK, status, "%s", body)
+			require.True(t, openaivideo.IsBridgeFileID(gjson.GetBytes(body, "id").String()), "%s", body)
+		})
+	}
 }
 
 func TestGatewayVideoReadCompositeDeleteBypassDoesNotBreakCustomVoicesAndInflightReservation(t *testing.T) {

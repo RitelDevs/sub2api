@@ -1,6 +1,6 @@
 // 用量与记录：快照、错误请求、连接、延迟、请求捕获、消费折扣、密钥用量。
 // 文件名排在 00-shared 之前，因为 /usage/errors 在那里是空列表。
-import { accounts, ago, day, groups, keys, models, noise, paged, trend, usage, users } from '../fixtures.mjs'
+import { withinUsageRange, accounts, ago, day, groups, keys, models, noise, paged, trend, usage, users } from '../fixtures.mjs'
 
 const pad = (value) => String(value).padStart(2, '0')
 const wall = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:00`
@@ -88,10 +88,13 @@ export default ({ path, method, query, body, response }) => {
 
   if (path === '/usage/errors' && Number(query.get('page_size')) > 5) {
     const rows = errors.map(item => item.user).filter(row => !query.get('category') || row.category === query.get('category')).filter(row => !query.get('status_code') || row.status_code === Number(query.get('status_code'))).filter(row => !query.get('model') || row.model.includes(query.get('model')))
-    return paged(empty(query) ? [] : rows, query)
+    return paged(empty(query) ? [] : withinUsageRange(rows, query), query)
   }
   const error = path.match(/^\/usage\/errors\/(\d+)$/)
-  if (error) return { ...(errors.find(item => item.user.id === Number(error[1])) ?? errors[0]).user, error_body: errorBody, upstream_status_code: 502 }
+  if (error) {
+    const entry = errors.find(item => item.user.id === Number(error[1]))
+    return entry ? { ...entry.user, error_body: errorBody, upstream_status_code: 502 } : { __status: 404, message: 'Request not found' }
+  }
   if (path === '/admin/ops/errors' && query.get('usage_insights')) return { ...paged(errors.map(item => item.admin), query), insights: insights() }
   if (path === '/admin/ops/errors' && query.get('view') === 'all') return paged(errors.map(item => item.admin), query)
   const adminError = path.match(/^\/admin\/ops\/errors\/(\d+)$/)

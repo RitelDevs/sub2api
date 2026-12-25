@@ -1,14 +1,16 @@
 import { computed, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
-import type { UsagePreset, UsageRecordFilter } from '@/components/user/usageAnalytics'
+import type { UsageRecordFilter } from '@/components/user/usageAnalytics'
 import { isErrorLocation, isUsageDetailChange } from '@/router/usageNavigation'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import { getGranularityForRange, getRolling24HourRange } from '@/utils/dateRange'
-import { usageIdFromQuery } from '@/views/user/usageLocation'
+import { getGranularityForRange } from '@/utils/dateRange'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import type { UsageLog, UserErrorRequest } from '@/types'
+import { errorIdFromQuery, isErrorDetailChange, usageIdFromQuery } from '@/views/user/usageLocation'
 import {
   analysisScope, presetRange, readScope, readUsageQuery, writeUsageQuery,
-  type Granularity, type RecordSort, type RecordTab, type UsageFilterChange, type UsagePeriod, type UsageQuery,
+  type Granularity, type RecordSort, type UsageTask, type UsageFilterChange, type UsagePeriod, type UsageQuery,
 } from './usageQuery'
 import { useUsageAnalysis } from './useUsageAnalysis'
 import { useUsageExport } from './useUsageExport'
@@ -90,13 +92,45 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
     }
   }
 
-  function changeTab(task: RecordTab) {
+  function changeTab(task: UsageTask) {
     if (query.value.task === task || (task === 'errors' && !allowErrors.value)) return
-    apply({ ...query.value, task, usageId: undefined })
+    apply({ ...query.value, task, usageId: undefined, errorId: undefined })
   }
 
-  function openAnalysis() {
-    apply({ ...query.value, task: 'analysis', usageId: undefined })
+  // Leave the list URL untouched except for the record ID. Back can then
+  // restore the exact rolling window, loaded pages and original scroll offset.
+  let openedDetail: string | undefined
+  function inspectError(errorId?: number) {
+    if (query.value.task !== 'errors' || !allowErrors.value || query.value.errorId === errorId) return
+    if (!router || !route) {
+      query.value = { ...query.value, errorId }
+      return
+    }
+    const location = { path: route.path, query: { ...route.query, error_id: errorId }, hash: route.hash }
+    if (errorId) {
+      openedDetail = router.resolve(location).fullPath
+      void router.push(location)
+    } else if (openedDetail === route.fullPath) {
+      openedDetail = undefined
+      router.back()
+    } else {
+      // A direct link has no guaranteed predecessor in this app.
+      void router.replace(location)
+    }
+  }
+
+  // A failure ID is not a usage ID. Compare records for the same local day,
+  // using only the model and a known key, never an inferred key name or charge.
+  function openRelated(row: UsageLog | UserErrorRequest) {
+    const day = formatTimestamp(row.created_at, true)
+    const task = query.value.task === 'errors' ? 'usage' : 'errors'
+    if (!day || (task === 'errors' && !allowErrors.value)) return
+    const key = 'api_key_id' in row ? row.api_key_id : query.value.filters.api_key_id
+    apply({
+      ...query.value, task, start: day, end: day, preset: null, granularity: 'hour',
+      filters: { api_key_id: key || undefined, model: row.model || undefined },
+      category: '', status_code: null, errorId: undefined, usageId: undefined,
+    })
     document.getElementById('console-main')?.focus({ preventScroll: true })
   }
 
@@ -115,16 +149,19 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
     const { category = state.category, status_code = state.status_code, ...fields } = change
     const next = { ...state, filters: { ...state.filters, ...fields }, category, status_code }
     // A cleared select emits null and the same URL parses as undefined.
-    if (readScope(state) !== readScope(next)) apply({ ...next, usageId: undefined })
+    if (readScope(state) !== readScope(next)) apply({ ...next, usageId: undefined, errorId: undefined })
   }
 
   function reset() {
     const state = query.value
-    const range = getRolling24HourRange()
+    const preset = state.task === 'analysis' ? '7days' : 'last24Hours'
+    const range = presetRange(preset)!
     apply({
-      ...state, ...range, preset: 'last24Hours', granularity: 'hour', usageId: undefined,
-      filters: { native_compaction_v2: null, billing_type: null, billing_mode: null },
-      ...(state.task === 'errors' && { category: '', status_code: null }),
+      ...state, ...range, preset, granularity: getGranularityForRange(range.start, range.end),
+      usageId: undefined, errorId: undefined,
+      ...(state.task === 'errors'
+        ? { filters: { ...state.filters, model: undefined, api_key_id: undefined }, category: '', status_code: null }
+        : { filters: { native_compaction_v2: null, billing_type: null, billing_mode: null } }),
     })
   }
 
@@ -134,11 +171,10 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
       if (preset !== state.preset) apply({ ...state, preset })
       return
     }
-    apply({ ...state, start, end, preset, granularity: getGranularityForRange(start, end), usageId: undefined })
+    apply({ ...state, start, end, preset, granularity: getGranularityForRange(start, end), usageId: undefined, errorId: undefined })
   }
-  function choosePreset(preset: UsagePreset) {
-    const range = presetRange(preset)
-    if (range) setPeriod({ startDate: range.start, endDate: range.end, preset })
+  function setMetric(metric: UsageQuery['metric']) {
+    if (metric !== query.value.metric) apply({ ...query.value, metric })
   }
   function setGranularity(granularity: Granularity) {
     if (query.value.granularity !== granularity) apply({ ...query.value, granularity })
@@ -150,7 +186,9 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
 
   watch(() => route?.query, (next, previous) => {
     if (pendingPath && route?.fullPath === pendingPath) return
-    if (next && previous && isUsageDetailChange(next, previous)) {
+    if (next && previous && query.value.task === 'errors' && isErrorDetailChange(next, previous)) {
+      query.value = { ...query.value, errorId: errorIdFromQuery(next) }
+    } else if (next && previous && isUsageDetailChange(next, previous)) {
       apply({ ...query.value, usageId: usageIdFromQuery(next) }, 'history')
     } else apply(readUsageQuery(next, allowErrors.value, query.value), 'history')
   })
@@ -161,6 +199,7 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
     }
   })
   watch([pending, session], () => {
+    openedDetail = undefined
     records.clear()
     analysis.clear()
     options.clear()
@@ -175,7 +214,7 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
   return {
     query, allowErrors, busy, options: options.fields, analysis: analysis.panel, csv,
     logs: records.logs, errors: records.errors, total: records.total,
-    changeTab, openAnalysis, openRecords, sort, setFilter, reset, setPeriod, choosePreset, setGranularity,
+    changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, setPeriod, setMetric, setGranularity,
     refresh: calendar.refresh,
   }
 }

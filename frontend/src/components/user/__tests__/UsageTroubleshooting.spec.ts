@@ -39,6 +39,8 @@ describe('usage troubleshooting', () => {
   it('keeps the original category and describes 499 without inferring who caused it', () => {
     expect(usageErrorGuidance(detail)).toBe('usage.troubleshooting.disconnected')
     expect(usageSupportSummary(detail)).toContain('Category: upstream')
+    expect(usageSupportSummary(detail, 'zh')).toContain('网关请求 ID: req-demo-499')
+    expect(usageSupportSummary(detail, 'zh-Hant-HK')).toContain('分類: upstream')
     expect(usageErrorGuidance({ ...detail, status_code: 200, category: 'transport_error' })).toBe('usage.troubleshooting.transport')
   })
   it('hides missing ID copy and keeps the record reference usable', () => {

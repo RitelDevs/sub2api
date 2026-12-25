@@ -2,6 +2,21 @@
 export const now = () => Date.now()
 export const ago = (minutes) => new Date(now() - minutes * 60_000).toISOString()
 export const day = (offset = 0) => { const date = new Date(now() - offset * 86_400_000); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
+// Calendar filters refer to the viewer's day. Rolling windows carry an exact timestamp.
+export function withinUsageRange(rows, query) {
+  const start = query.get('start_date'), end = query.get('end_date')
+  if (!start || !end) return rows
+  if (start.includes('T') && end.includes('T')) {
+    const from = Date.parse(start), until = Date.parse(end)
+    return rows.filter(row => Date.parse(row.created_at) >= from && Date.parse(row.created_at) <= until)
+  }
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: query.get('timezone') || undefined })
+  return rows.filter(row => {
+    const day = date.format(new Date(row.created_at))
+    return day >= start && day <= end
+  })
+}
+
 /** 固定的伪随机数，同一个种子每次结果一样，截图可以对比。 */
 export const noise = (seed) => { const x = Math.sin(seed * 12.9898) * 43758.5453; return x - Math.floor(x) }
 

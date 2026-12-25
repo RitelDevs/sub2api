@@ -2,10 +2,8 @@ import type { ModelStat, TrendDataPoint, UsageStatsResponse } from '@/types'
 
 /** 接口必须给全这三项；标准费用（cost）旧数据里可能没有。 */
 export const usageMetrics = ['total_tokens', 'requests', 'actual_cost'] as const
-export const chartMetrics = [...usageMetrics, 'cost'] as const
-export const usagePresets = ['last24Hours', '7days', '30days'] as const
+export const chartMetrics = ['actual_cost', 'cost', 'requests', 'total_tokens'] as const
 export type UsageMetric = (typeof chartMetrics)[number]
-export type UsagePreset = (typeof usagePresets)[number]
 type Readings = Pick<TrendDataPoint, (typeof usageMetrics)[number]> & { cost?: number }
 export type UsageTrendPoint = Pick<TrendDataPoint, 'date'> & Readings &
   Partial<Pick<TrendDataPoint, 'input_tokens' | 'output_tokens' | 'cache_creation_tokens' | 'cache_read_tokens'>>
@@ -47,10 +45,9 @@ export function usageBuckets(points: readonly UsageTrendPoint[], granularity: 'h
 
 const english = {
   count: (n: string) => `${n} ${n === '1' ? 'request' : 'requests'}`,
-  range: 'Time range', last24Hours: '24 hours', '7days': '7 days', '30days': '30 days',
-  records: 'Request records', analysis: 'Usage analysis',
+  records: 'Requests', analysis: 'Analysis',
   total_tokens: 'Tokens', requests: 'Requests', actual_cost: 'Charged', cost: 'List price',
-  metrics: 'Metric', chart: 'Usage over time', input: 'Input', output: 'Output', cache: 'Cache',
+  metrics: 'Metric', chart: 'Trend', input: 'Input', output: 'Output', cache: 'Cache',
   cacheRead: 'read', cacheWrite: 'written', average: 'Average duration', open: 'View requests',
   distribution: 'Breakdown', models: 'Models', groups: 'Groups',
   empty: 'No usage in this period', loading: 'Loading usage…', failed: 'Couldn’t load usage.', retry: 'Retry',
@@ -58,7 +55,6 @@ const english = {
 }
 const simplified: typeof english = {
   count: n => `${n} 条`,
-  range: '时间范围', last24Hours: '24 小时', '7days': '7 天', '30days': '30 天',
   records: '请求记录', analysis: '用量分析',
   total_tokens: 'Token 用量', requests: '请求次数', actual_cost: '实际扣费', cost: '原价',
   metrics: '指标', chart: '用量走势', input: '输入', output: '输出', cache: '缓存',
@@ -69,7 +65,6 @@ const simplified: typeof english = {
 }
 const traditional: typeof english = {
   count: n => `${n} 條`,
-  range: '時間範圍', last24Hours: '24 小時', '7days': '7 天', '30days': '30 天',
   records: '請求記錄', analysis: '用量分析',
   total_tokens: 'Token 用量', requests: '請求次數', actual_cost: '實際扣費', cost: '原價',
   metrics: '指標', chart: '用量走勢', input: '輸入', output: '輸出', cache: '快取',

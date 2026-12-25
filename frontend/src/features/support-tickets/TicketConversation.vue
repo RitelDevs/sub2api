@@ -1,5 +1,5 @@
 <template>
-  <ol class="grid min-w-0 grid-cols-1 gap-6" data-testid="ticket-conversation">
+  <ol class="grid min-w-0 grid-cols-1" :class="viewer === 'user' ? 'user-thread gap-4' : 'gap-6'" data-testid="ticket-conversation">
     <li
       v-for="message in messages"
       :key="message.id"
@@ -11,7 +11,7 @@
       <BrandShape v-if="!isMine(message)" class="mt-7 max-sm:hidden" :shape="viewer === 'user' ? 'clover' : 'cookie9'" tone="blue" :size="44">
         <Icon :name="viewer === 'user' ? 'chat' : 'user'" size="md" aria-hidden="true" />
       </BrandShape>
-      <div class="min-w-0 max-w-[88%] sm:max-w-[72%]">
+      <div class="message-content min-w-0 max-w-[88%] sm:max-w-[72%]">
         <p class="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-sm" :class="{ 'justify-end': isMine(message) }">
           <span class="font-semibold" data-testid="ticket-message-author">{{ authorLabel(message) }}</span>
           <time class="tabular-nums text-ink-muted" :datetime="message.created_at">{{ formatTimestamp(message.created_at) }}</time>
@@ -60,4 +60,13 @@ function authorLabel(message: SupportTicketMessage) {
 <style scoped>
 .ticket-bubble { width: fit-content; max-width: 100%; padding: 14px 20px; border-radius: 10px 26px 26px 26px; background: var(--ritel-surface-3); }
 .ticket-bubble[data-mine] { margin-left: auto; border-radius: 26px 10px 26px 26px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.user-thread .ticket-bubble { padding: 10px 16px; overflow-wrap: anywhere; }
+.user-thread.latest li:last-child .ticket-bubble:not([data-mine]) { background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
+@media (max-width: 639px) {
+  .user-thread { gap: 12px; }
+  .user-thread .ticket-bubble { padding: 8px 14px; }
+}
+@media (max-width: 360px) {
+  .user-thread .message-content { max-width: 100%; }
+}
 </style>

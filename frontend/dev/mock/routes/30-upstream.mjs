@@ -92,7 +92,17 @@ function updateRow(rows, row, method, body) {
   if (method === 'PUT') Object.assign(row, body, { id: row.id, updated_at: ago(0) })
   return row
 }
+const patrol = {
+  enabled: false, group_ids: [], model_id: 'gpt-6-astra', reasoning_effort: 'high',
+  parallel_count: 2, min_correct: 3, min_reasoning_tokens: 100, confirm_rounds: 2,
+  cron_expression: '0 */6 * * *', max_results: 20, updated_at: ago(2),
+}
+
 export default ({ path, method, query, body, response }) => {
+  if (path === '/admin/account-quality-strict-patrol') {
+    if (method === 'PUT') Object.assign(patrol, body, { updated_at: ago(0) })
+    return patrol
+  }
   if (path === '/admin/accounts/check-mixed-channel') return { has_risk: false }
   if (path === '/admin/accounts' && method === 'POST') {
     const row = { status: 'active', schedulable: true, credentials: {}, extra: {}, group_ids: [], ...body, id: nextId(accounts), created_at: ago(0), updated_at: ago(0) }

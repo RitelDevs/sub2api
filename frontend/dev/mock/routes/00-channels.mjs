@@ -124,6 +124,16 @@ function observations(query) {
   return result
 }
 let discountDraft, discountStatus, monitorMode
+const credit = {
+  id: 'payment:1', user_id: 37, user_account: 'demo@example.test', user_name: 'Ritel', source: 'payment',
+  kind: 'balance', amount: '100.00', currency: 'CNY', amount_basis: 'paid', credited_amount: '100.00',
+  method: 'alipay', method_detail: '', status: 'COMPLETED', refund_amount: null, refund_currency: null, recharged_at: ago(3),
+}
+const debit = {
+  id: 1, channel_id: String(provider.id), channel_name: provider.name, amount: '70.00', currency: 'CNY',
+  payment_method: 'wechat', recharged_at: ago(4), created_at: ago(3),
+}
+
 export default function channelRoutes(context) {
   const { path, method, query, body } = context
   if (path === '/settings/public' && monitorMode) return { ...settings, channel_monitor_mode: monitorMode }
@@ -137,6 +147,13 @@ export default function channelRoutes(context) {
   if (path === '/admin/channel-monitor-v3/settings') return v3
   if (path === '/admin/channel-monitor-v3/config') return Object.assign(v3.config, body)
   if (path === '/admin/channel-monitor-v3/idle-probe') return Object.assign(v3.idle_probe, body)
+  if (path === '/admin/channel-costs') return { ...paged([debit], query), channels: [{ id: debit.channel_id, name: debit.channel_name }] }
+  if (path === '/admin/user-recharges') return { ...paged([credit], query), queried_at: ago(0), unlinked_legacy_card_orders: 0 }
+  if (path === '/admin/funds-ledger') return {
+    from: query.get('from'), until: query.get('until'), queried_at: ago(0), currency: 'CNY', unlinked_legacy_card_orders: 0,
+    summary: { income: '100', cost: '70', profit: '30', margin: '30', complete: true, unknown_income: 0, book_value_income: 0, refunded_orders: 0 },
+    income: paged([{ ...credit, included: true }], query), costs: paged([debit], query),
+  }
   if (path === '/admin/channel-costs/targets') return { items: [{ id: String(provider.id), name: provider.name, platform_url: provider.base_url }] }
   if (path === '/admin/price-catalog') return catalog
   if (path.startsWith('/admin/price-catalog/')) return updateCatalog(path.split('/').pop(), body)

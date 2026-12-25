@@ -8,7 +8,7 @@ import { formatLocalDate } from '@/utils/dateRange'
 import { calendarDays, keyAccessIssue, overviewDates, quotaReading, tightestQuota } from '@/components/user/dashboard/overview'
 
 const api = vi.hoisted(() => ({ stats: vi.fn(), trend: vi.fn(), listKeys: vi.fn(), createKey: vi.fn(), groups: vi.fn(), recent: vi.fn(), errors: vi.fn(), user: vi.fn() }))
-const auth = reactive({ user: { id: 1, balance: 25 } as { id: number; balance?: number }, token: 'first', isSimpleMode: false, refreshUserIfCurrent: api.user })
+const auth = reactive({ user: { id: 1, balance: 25 } as { id: number; balance?: number }, token: 'first', isAuthenticated: true, isSessionPending: false, isSimpleMode: false, isObserver: false, refreshUserIfCurrent: api.user })
 const app = reactive({ cachedPublicSettings: { subscription_enabled: true, payment_enabled: true, allow_user_view_error_requests: true } as Partial<PublicSettings> })
 const locale = ref('en')
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
@@ -35,7 +35,7 @@ async function render(url = '/dashboard') {
 }
 beforeEach(() => {
   vi.resetAllMocks()
-  auth.user = { id: 1, balance: 25 }; auth.token = 'first'; auth.isSimpleMode = false
+  auth.user = { id: 1, balance: 25 }; auth.token = 'first'; auth.isSimpleMode = false; auth.isObserver = false; auth.isSessionPending = false
   app.cachedPublicSettings = { subscription_enabled: true, payment_enabled: true, allow_user_view_error_requests: true }; locale.value = 'en'
   api.stats.mockResolvedValue(statistics)
   api.trend.mockResolvedValue({ trend: [] })
@@ -52,6 +52,7 @@ const metric = (view: View, name: string) => view.get(`[data-metric="${name}"] .
 const wallet = (view: View) => view.get('[data-metric="balance"]').text()
 const picked = (view: View) => view.get('.spending header strong').text()
 const days = (view: View) => view.findAll('.activity-grid a')
+const setupLinks = (view: View) => view.findAll('.setup-tools a').map(link => link.attributes('href'))
 const summaryAlert = (view: View) => view.find('.board-alert')
 const today = () => formatLocalDate(new Date())
 const point = (overrides = {}) => ({ date: today(), requests: 2, total_tokens: 20, actual_cost: .5, ...overrides })
@@ -341,12 +342,23 @@ describe('overview readings', () => {
     app.cachedPublicSettings.allow_user_view_error_requests = false
     const simple = await render()
     expect(api.user).not.toHaveBeenCalled(); expect(api.errors).not.toHaveBeenCalled()
-    expect(simple.find('[data-metric="balance"]').exists() || simple.find('a[href="/purchase"]').exists()).toBe(false)
+    expect(simple.find('[data-metric="balance"], a[href^="/purchase"]').exists()).toBe(false)
     simple.unmount()
     auth.isSimpleMode = false; app.cachedPublicSettings = { payment_enabled: false }
     const disabled = await render()
     expect(wallet(disabled)).toBe('$25.00')
-    expect(disabled.find('a[href="/purchase"]').exists()).toBe(false)
+    expect(disabled.find('a[href^="/purchase"]').exists()).toBe(false)
+  })
+  it('keeps credits and reward thresholds tied to the visible wallet', async () => {
+    app.cachedPublicSettings = { affiliate_enabled: true, affiliate_signup_bonus: 5, affiliate_first_recharge_bonus: 5, affiliate_first_recharge_min_amount: 12 }
+    locale.value = 'zh'
+    const view = await render()
+    expect(view.get('.wallet-link').text()).toContain('可用余额')
+    expect(view.get('a[href="/affiliate"]').text()).toContain('首充满 $12，你得 $5')
+    auth.isObserver = true
+    await flushPromises()
+    expect(view.find('.wallet, a[href="/affiliate"]').exists()).toBe(false)
+    expect(api.user).toHaveBeenCalledOnce()
   })
   it('follows a wallet update without reloading and clears a failed read once the session recovers', async () => {
     api.user.mockRejectedValueOnce(new Error('offline'))
@@ -407,9 +419,15 @@ describe('overview journeys', () => {
     const view = await render()
     const codex = view.get('[data-platform="openai"]')
     expect(codex.text()).toContain('Codex')
+    expect(codex.attributes('aria-label')).toMatch(/Create key.*Codex/)
+    expect(setupLinks(view)).toEqual(['/connect?client=magpie', '/connect?client=ccswitch'])
+    expect(view.get('.setup-tools a').text()).toContain('Recommended')
+    expect(view.findAll('.setup-tools [data-status="recommended"]')).toHaveLength(1)
+    expect(api.createKey).not.toHaveBeenCalled()
     expect(view.find('.spending').exists()).toBe(false)
     await codex.trigger('click'); await flushPromises()
     expect(view.get('[data-test="use-dialog"]').attributes('data-client')).toBe('codex')
+    expect(setupLinks(view)).toEqual([])
     await view.get('[data-test="use-dialog"] button').trigger('click')
     expect(view.get('[data-testid="change-app"]').attributes('href')).toBe('/connect?key=8')
     await view.get('[data-testid="continue-setup"]').trigger('click')
@@ -418,11 +436,57 @@ describe('overview journeys', () => {
     expect(view.html()).not.toContain('test-key')
     expect(view.find('#recent-title').exists()).toBe(false)
   })
+  it('only offers tools compatible with the active groups and the current site settings', async () => {
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    api.groups.mockResolvedValueOnce([{ ...group, platform: 'anthropic', claude_code_only: true }, { ...group, id: 31, status: 'inactive' }])
+    const view = await render()
+    expect(setupLinks(view)).toEqual(['/connect?client=ccswitch'])
+    expect(view.get('[data-platform="anthropic"]').text()).toContain('Claude Code')
+    expect(view.text()).not.toContain('Recommended')
+    app.cachedPublicSettings.hide_ccs_import_button = true
+    await flushPromises()
+    expect(view.find('.setup-tools').exists()).toBe(false)
+    auth.user = { id: 2, balance: 0 }
+    await flushPromises()
+    expect(setupLinks(view)).toEqual(['/connect?client=magpie'])
+    app.cachedPublicSettings = { ccs_import_config: { profiles: [] } }
+    await flushPromises()
+    expect(setupLinks(view)).toEqual(['/connect?client=magpie'])
+    api.groups.mockResolvedValueOnce([{ ...group, platform: 'typesafe' }])
+    auth.user = { id: 3, balance: 0 }
+    await flushPromises()
+    expect(view.find('[data-platform="typesafe"]').exists()).toBe(true)
+    expect(view.find('.setup-tools').exists()).toBe(false)
+    expect(api.createKey).not.toHaveBeenCalled()
+  })
+  it('keeps a pending session out of the setup flow and simple mode out of the wallet', async () => {
+    auth.isSessionPending = true
+    auth.isSimpleMode = true
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    const view = await render()
+    expect(api.listKeys).not.toHaveBeenCalled()
+    expect(setupLinks(view)).toEqual([])
+    auth.isSessionPending = false
+    await flushPromises()
+    expect(setupLinks(view)).toHaveLength(2)
+    expect(view.find('.wallet').exists()).toBe(false)
+    expect(api.user).not.toHaveBeenCalled()
+  })
+  it('keeps activity first when a returning user has deleted all keys', async () => {
+    api.trend.mockResolvedValue({ trend: [point()] })
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    const view = await render()
+    expect(metric(view, 'requests')).toBe('2')
+    expect(view.find('.board.is-starting').exists()).toBe(false)
+    expect(setupLinks(view)).toEqual([])
+    expect(view.get('.first-key [data-platform]').text()).toContain('Codex')
+  })
   it('prioritizes a failed first request and keeps the original key available for setup', async () => {
     api.errors.mockResolvedValue({ total: 1, items: [{ id: 571, model: 'test', status_code: 429, created_at: new Date().toISOString() }] })
     const view = await render()
     expect(view.find('[data-testid="continue-setup"]').exists()).toBe(false)
     expect(view.get('#recent-title').text()).toBe('Request failed')
+    expect(view.get('[data-request="error:571"] a').text()).toContain('HTTP 429')
     expect(view.get('[data-request="error:571"] a').attributes('href')).toContain('error_id=571')
     expect(view.get('.connect-action').attributes('href')).toBe('/connect?key=4')
   })

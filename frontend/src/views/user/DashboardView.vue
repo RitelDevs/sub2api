@@ -1,21 +1,24 @@
 <template>
   <AppLayout :title="title">
-    <OverviewBoard :end-date="endDate" :now="now" :trend="displayTrend" :stats="stats" :balance="balance" :keys="quotaKeys" :hide-wallet="hideWallet"
+    <OverviewBoard v-if="authorized" :end-date="endDate" :now="now" :trend="displayTrend" :stats="stats" :balance="balance" :keys="quotaKeys" :hide-wallet="hideWallet"
       :quiet="quiet" :has-errors="recentErrors.length > 0" :can-top-up="!hideWallet && paymentEnabled" :states="boardStates" :stale="staleSummary" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys" @resume="resumeSetup">
-      <template #first-key>
-        <FirstKey v-if="authStore.user" :groups="groups" :groups-loading="states.groups.loading" :groups-error="states.groups.error" @retry-groups="loadGroups" @created="onKeyCreated" />
+      <template #first-key="{ onboarding }">
+        <FirstKey :onboarding="onboarding" :groups="groups" :groups-loading="states.groups.loading" :groups-error="states.groups.error"
+          @retry-groups="loadGroups" @created="onKeyCreated" />
       </template>
       <template #recent>
-        <UserDashboardRecentUsage :data="recentUsage" :errors="recentErrors" :first-failure="quiet && recentErrors.length > 0" :loading="recentLoading" :error="recentError" @retry="retryRecent" />
+        <UserDashboardRecentUsage :today="endDate" :data="recentUsage" :errors="recentErrors" :first-failure="quiet && recentErrors.length > 0"
+          :loading="recentLoading" :error="recentError" @retry="retryRecent" />
       </template>
     </OverviewBoard>
-    <div v-if="yesterdayRanks.length || showReferral" class="dashboard-more">
+    <div v-else-if="authStore.isSessionPending" class="skeleton h-20" role="status">{{ copy.loading }}</div>
+    <div v-if="authorized && (yesterdayRanks.length || showReferral)" class="dashboard-more">
       <details v-if="yesterdayRanks.length" id="dashboard-yesterday-rank" class="card card-body">
         <summary class="font-semibold">{{ t('usageDiscount.viewYesterday') }}</summary>
         <PrivateUsageRankStrip v-for="rank in yesterdayRanks" :key="`${rank.group_id}:${rank.day}`" :snapshot="rank" />
       </details>
       <router-link v-if="showReferral" to="/affiliate" class="dashboard-invite">
-        <BrandShape shape="heart" tone="solid" :size="56"><Icon name="gift" size="lg" aria-hidden="true" /></BrandShape>
+        <BrandShape shape="heart" tone="solid" size="var(--invite-icon, 56px)"><Icon name="gift" size="lg" aria-hidden="true" /></BrandShape>
         <strong>{{ referralTitle }}</strong><Icon name="arrowRight" size="lg" aria-hidden="true" />
       </router-link>
     </div>
@@ -56,6 +59,7 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 const route = useRoute()
 const dashboardRecord = route.matched.at(-1)
+const authorized = computed(() => !authStore.isSessionPending && authStore.isAuthenticated && !!authStore.user?.id)
 const { t, locale } = useI18n()
 /** 一次读三十天，图上切换天数不再发请求。 */
 const trendDays = 30
@@ -70,12 +74,12 @@ const words = computed(() => overviewWords(locale.value))
 const title = computed(() => {
   const hour = new Date(now.value).getHours()
   const greeting = hour < 5 || hour >= 18 ? words.value.evening : hour < 12 ? words.value.morning : words.value.afternoon
-  const name = authStore.user?.username
+  const name = authorized.value && authStore.user?.username
   return name ? `${greeting}${locale.value.startsWith('zh') ? '，' : ', '}${name}` : greeting
 })
 const showReferral = computed(() => {
   const settings = appStore.cachedPublicSettings
-  return !authStore.isSimpleMode && (settings?.affiliate_enabled || settings?.agent_reseller_enabled)
+  return !hideWallet.value && (settings?.affiliate_enabled || settings?.agent_reseller_enabled)
 })
 const referralPolicy = computed(() => {
   const settings = appStore.cachedPublicSettings
@@ -83,8 +87,12 @@ const referralPolicy = computed(() => {
   return { signup: amount(settings?.affiliate_signup_bonus), recharge: amount(settings?.affiliate_first_recharge_bonus), minimum: amount(settings?.affiliate_first_recharge_min_amount) }
 })
 const referralMoney = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(value)
-const referralTitle = computed(() => referralPolicy.value.signup > 0 && referralPolicy.value.signup === referralPolicy.value.recharge
-  ? copy.value.inviteBoth.replace('{bonus}', referralMoney(referralPolicy.value.signup)) : copy.value.invite)
+const referralTitle = computed(() => {
+  const { signup, recharge, minimum } = referralPolicy.value
+  if (!appStore.cachedPublicSettings?.affiliate_enabled || !recharge) return copy.value.inviteAction
+  if (minimum) return copy.value.inviteRechargeMinimum.replace('{minimum}', referralMoney(minimum)).replace('{bonus}', referralMoney(recharge))
+  return signup === recharge ? copy.value.inviteBoth.replace('{bonus}', referralMoney(signup)) : copy.value.inviteAction
+})
 const stats = ref<OverviewStats | null>(null)
 const yesterday = computed(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now.value - 86_400_000))
 const currentRank = (entry: PrivateUsageRank) => Number.isSafeInteger(entry.rank) && entry.rank > 0 && entry.day === yesterday.value
@@ -271,7 +279,7 @@ const loadRecent = () => load('recent', signal => usageAPI.query(recentParams, {
   recentUsage.value = data.items
 })
 function loadErrors() {
-  if (!canViewErrors.value || !authStore.user) {
+  if (!canViewErrors.value || !authorized.value) {
     requests.get('errors')?.abort()
     recentErrors.value = []
     states.errors.loading = false
@@ -292,6 +300,7 @@ function resumeSetup(id: number) {
   else void loadKeys()
 }
 function onKeyCreated(key: ApiKey) {
+  if (!authorized.value) return
   connecting.value = key
   // Invalidate an older list response before putting the successfully created key first.
   requests.get('keys')?.abort()
@@ -314,7 +323,7 @@ function refreshReadings(force = false) {
   void loadTrend(force)
 }
 function refreshAll(initialProfile?: typeof route.meta.initialProfile, force = false) {
-  if (!authStore.user) {
+  if (!authorized.value) {
     cancelSummaryFallback()
     return
   }
@@ -326,7 +335,7 @@ function refreshAll(initialProfile?: typeof route.meta.initialProfile, force = f
   if (hideWallet.value) states.balance.loading = false
   else void loadBalance(initialProfile)
 }
-watch([() => authStore.user?.id, () => authStore.sessionIdentity, hideWallet], () => {
+watch([authorized, () => authStore.user?.id, () => authStore.sessionIdentity, hideWallet], () => {
   ownerGeneration++
   cancelRequests()
   // A destination with a different theme can invalidate this view before unmount.
@@ -348,7 +357,7 @@ watch(() => authStore.user, profile => {
 let clockTimer: ReturnType<typeof setTimeout> | undefined
 function syncClock(reason?: ConsoleResume) {
   clearTimeout(clockTimer)
-  if (document.hidden || !authStore.user || route.matched.at(-1) !== dashboardRecord) return
+  if (document.hidden || !authorized.value || route.matched.at(-1) !== dashboardRecord) return
   const current = new Date()
   now.value = current.getTime()
   const today = formatLocalDate(current)
@@ -406,4 +415,7 @@ onBeforeUnmount(() => {
 .dashboard-invite strong { flex: 1; font-weight: 650; }
 .dashboard-invite > svg { transition: transform var(--ritel-move-fast); }
 .dashboard-invite:hover > svg { transform: translateX(6px); }
+@media (max-width: 760px) {
+  .dashboard-invite { --invite-icon: 40px; min-height: 64px; padding: 10px 20px; font-size: 1rem; gap: 12px; }
+}
 </style>

@@ -63,29 +63,29 @@ export function keyAccessIssue(key: OverviewKey, now = Date.now()): 'inactive' |
 }
 
 const en = {
-  morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', all: 'All', today: 'Today',
-  balance: 'Wallet balance', topUp: 'Top up', redeem: 'Redeem', usedToday: 'Spent today', cost: 'Spent today', request: 'Requests today', tokens: 'Tokens today',
+  morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', all: 'All',
+  redeem: 'Redeem',
   spending: 'Daily spending', range: 'Date range', days: (n: number) => `${n} days`, missingCost: 'Some daily charges are unavailable.',
-  quotas: 'Key quota', manage: 'Manage', noLimit: 'No limit', unknown: 'Unavailable', left: (value: string) => `${value} left`, firstKey: 'Which app do you use?',
-  activity: 'Request activity', activitySummary: (n: number, count: string) => `${n} days, ${count} requests`, dayRecords: (day: string, count: string) => `${day}, ${count} requests`,
-  loading: 'Loading…', error: 'Could not load this section.', retry: 'Retry', partial: 'Refresh failed. Showing the last reading.',
+  quotas: 'Key quota', manage: 'Manage', noLimit: 'No limit', unknown: 'Unavailable', left: (value: string) => `${value} left`,
+  activitySummary: (n: number, count: string) => `${n} days, ${count} requests`, dayRecords: (day: string, count: string) => `${day}, ${count} requests`,
+  error: 'Could not load this section.', partial: 'Refresh failed. Showing the last reading.',
   windows: { total: '', '5h': '5 hours', '1d': '24 hours', '7d': '7 days' },
   issues: { inactive: 'Disabled', expired: 'Expired', total: 'Quota used up', '5h': '5-hour limit reached', '1d': 'Daily limit reached', '7d': '7-day limit reached' },
 }
 const zh: typeof en = {
-  morning: '早上好', afternoon: '下午好', evening: '晚上好', all: '全部', today: '今日',
-  balance: '钱包余额', topUp: '充值', redeem: '兑换', usedToday: '今日已用', cost: '今日实扣', request: '今日请求', tokens: '今日 Token',
+  morning: '早上好', afternoon: '下午好', evening: '晚上好', all: '全部',
+  redeem: '兑换',
   spending: '每日消费', range: '日期范围', days: n => `${n} 天`, missingCost: '部分日期缺少实扣数据。',
-  quotas: '密钥额度', manage: '管理', noLimit: '不限额', unknown: '暂无数据', left: value => `剩 ${value}`, firstKey: '你用哪个应用？',
-  activity: '请求活跃', activitySummary: (n, count) => `${n} 天，${count} 次`, dayRecords: (day, count) => `${day}，${count} 次请求`,
-  loading: '正在加载…', error: '这部分没有加载出来。', retry: '重试', partial: '刷新失败，显示的是上次的数据。',
+  quotas: '密钥额度', manage: '管理', noLimit: '不限额', unknown: '暂无数据', left: value => `剩 ${value}`,
+  activitySummary: (n, count) => `${n} 天，${count} 次请求`, dayRecords: (day, count) => `${day}，${count} 次请求`,
+  error: '这部分没有加载出来。', partial: '刷新失败，显示的是上次的数据。',
   windows: { total: '', '5h': '5 小时', '1d': '24 小时', '7d': '7 天' },
   issues: { inactive: '已停用', expired: '已过期', total: '额度已用完', '5h': '5 小时额度已用完', '1d': '24 小时额度已用完', '7d': '7 天额度已用完' },
 }
 const hk: typeof en = {
-  ...zh, redeem: '兌換', usedToday: '今日已用', cost: '今日實扣', request: '今日請求', topUp: '增值', balance: '錢包餘額',
-  spending: '每日消費', range: '日期範圍', missingCost: '部分日期缺少實扣資料。', quotas: '金鑰額度', noLimit: '不限額', unknown: '暫無資料', left: value => `剩 ${value}`, firstKey: '你使用哪個應用程式？',
-  activity: '請求活躍', dayRecords: (day, count) => `${day}，${count} 次請求`, loading: '正在載入…', error: '未能載入這部分。', retry: '重試', partial: '重新整理失敗，顯示的是上次的資料。',
+  ...zh, redeem: '兌換',
+  spending: '每日消費', range: '日期範圍', missingCost: '部分日期缺少實扣資料。', quotas: '金鑰額度', noLimit: '不限額', unknown: '暫無資料', left: value => `剩 ${value}`,
+  activitySummary: (n, count) => `${n} 天，${count} 次請求`, dayRecords: (day, count) => `${day}，${count} 次請求`, error: '未能載入這部分。', partial: '重新整理失敗，顯示的是上次的資料。',
   windows: { total: '', '5h': '5 小時', '1d': '24 小時', '7d': '7 天' },
   issues: { inactive: '已停用', expired: '已過期', total: '額度已用完', '5h': '5 小時額度已用完', '1d': '24 小時額度已用完', '7d': '7 天額度已用完' },
 }

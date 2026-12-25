@@ -136,6 +136,16 @@ describe('overview recent requests', () => {
     expect(recentOverviewRequests(data, errors).map(row => row.key)).toEqual(['error:3', 'usage:900', 'error:4'])
   })
 
+  it('omits only today’s date and restores it at local midnight', async () => {
+    const row = usage(7, 1, { created_at: '2026-10-25T16:02:01' })
+    const wrapper = await render([row], [], 'zh', { today: '2026-10-25' })
+    const time = wrapper.get('time')
+    expect(time.text()).toBe('16:02')
+    expect(time.attributes('title')).toBe('2026-10-25 16:02')
+    await wrapper.setProps({ today: '2026-10-26' })
+    expect(time.text()).toBe('10-25 16:02')
+  })
+
   it('shows the charge and duration, and links failures without inventing a cost', async () => {
     const wrapper = await render([usage(4, 8)], [failure(4, 9)])
     const row = wrapper.get('[data-request="usage:4"]')

@@ -1,31 +1,27 @@
 <template>
-  <div class="board" :class="{ 'is-quiet': quiet, 'has-errors': hasErrors, 'is-starting': starting, 'without-wallet': hideWallet }">
-    <section v-if="starting" class="start" aria-labelledby="start-title" data-testid="start-using">
-      <BrandShape :shape="firstKey ? 'cookie9' : 'clover'" tone="solid" :size="60" aria-hidden="true">
-        <Icon :name="firstKey ? 'key' : 'link'" size="xl" />
-      </BrandShape>
-      <AppHeading id="start-title" as="h2" variant="section">{{ firstKey ? text.firstKey : copy.connectFirst }}</AppHeading>
-      <slot v-if="firstKey" name="first-key" />
-      <template v-else-if="nextKey">
-        <p class="created"><Icon name="check" size="sm" aria-hidden="true" />{{ copy.keyCreated }} · {{ nextKey.name }}</p>
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" class="btn btn-primary" data-testid="continue-setup" aria-haspopup="dialog" @click="$emit('resume', nextKey.id)">
-            {{ copy.steps }} <Icon name="arrowRight" aria-hidden="true" />
-          </button>
-          <router-link :to="connection(nextKey.id)" class="btn btn-ghost" data-testid="change-app">{{ copy.changeApp }}</router-link>
-        </div>
-      </template>
+  <div class="board" :class="{ 'is-quiet': quiet, 'has-errors': hasErrors, 'is-starting': starting, 'is-new': firstKey && starting, 'without-wallet': hideWallet }">
+    <slot v-if="firstKey" name="first-key" :onboarding="starting" />
+    <section v-else-if="starting && nextKey" class="start" aria-labelledby="start-title" data-testid="start-using">
+      <BrandShape shape="clover" tone="solid" :size="60" aria-hidden="true"><Icon name="link" size="xl" /></BrandShape>
+      <AppHeading id="start-title" as="h2" variant="section">{{ copy.connectFirst }}</AppHeading>
+      <p class="created"><Icon name="checkCircle" aria-hidden="true" /><span class="sr-only">{{ copy.keyCreated }}</span>{{ nextKey.name }}</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn btn-primary" data-testid="continue-setup" aria-haspopup="dialog" @click="$emit('resume', nextKey.id)">
+          {{ copy.steps }} <Icon name="arrowRight" aria-hidden="true" />
+        </button>
+        <router-link :to="connection(nextKey.id)" class="btn btn-ghost" data-testid="change-app">{{ copy.changeApp }}</router-link>
+      </div>
     </section>
 
     <div v-if="!hideWallet || !quiet" class="summary">
       <section v-if="!hideWallet" class="wallet" :aria-busy="states.balance === 'loading'">
         <div class="wallet-art" aria-hidden="true"><i /><i /><i /></div>
         <router-link to="/billing" class="wallet-link">
-          <span>{{ text.balance }} <Icon name="chevronRight" size="sm" aria-hidden="true" /></span>
+          <span>{{ copy.balance }} <Icon name="chevronRight" size="sm" aria-hidden="true" /></span>
           <strong class="wallet-amount ritel-number-display" data-metric="balance">{{ balance === null ? '—' : formatMoney(balance) }}</strong>
         </router-link>
         <div class="wallet-actions">
-          <router-link v-if="canTopUp" to="/purchase?tab=recharge" class="btn" :class="starting ? 'btn-tonal' : 'btn-primary'">{{ text.topUp }}</router-link>
+          <router-link v-if="canTopUp" to="/purchase?tab=recharge" class="btn" :class="starting ? 'btn-tonal' : 'btn-primary'">{{ copy.topUp }}</router-link>
           <router-link to="/billing?tab=redeem" class="btn wallet-second">{{ text.redeem }}</router-link>
         </div>
       </section>
@@ -37,7 +33,7 @@
       </div>
     </div>
     <p v-if="stale || states.stats === 'error' || states.balance === 'error'" class="board-alert" role="alert">
-      {{ stale ? text.partial : text.error }}<button type="button" class="btn btn-sm btn-secondary" @click="$emit('retry-summary')">{{ text.retry }}</button>
+      {{ stale ? text.partial : text.error }}<button type="button" class="btn btn-sm btn-secondary" @click="$emit('retry-summary')">{{ copy.retry }}</button>
     </p>
 
     <div v-if="!quiet || hasErrors" class="recent-slot">
@@ -49,7 +45,7 @@
         <AppHeading id="overview-quotas" as="h2" variant="section">{{ text.quotas }}</AppHeading>
         <router-link to="/keys" class="btn btn-ghost btn-sm">{{ text.manage }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
       </header>
-      <div v-if="states.keys === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-keys')">{{ text.retry }}</button></div>
+      <div v-if="states.keys === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-keys')">{{ copy.retry }}</button></div>
       <ul v-else-if="keys.length">
         <li v-for="row in quotaRows" :key="row.key.id">
           <router-link :to="{ path: '/keys', query: { key: row.key.id } }" class="quota-row">
@@ -62,7 +58,7 @@
           </router-link>
         </li>
       </ul>
-      <div v-else role="status" :aria-label="text.loading" class="grid gap-6"><i v-for="n in 3" :key="n" class="skeleton h-11" /></div>
+      <div v-else role="status" :aria-label="copy.loading" class="grid gap-6"><i v-for="n in 3" :key="n" class="skeleton h-11" /></div>
       <router-link v-if="!starting && nextKey" :to="quiet ? connection(nextKey.id) : '/connect'" class="btn btn-tonal connect-action">
         <Icon name="link" aria-hidden="true" />{{ copy.connectApp }}
       </router-link>
@@ -78,11 +74,11 @@
         </p>
       </header>
       <DayBars v-if="states.trend === 'ready'" ref="bars" v-model="selected" :points="points" :label="text.spending" :format="money" :height="152" />
-      <div v-else-if="states.trend === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-trend')">{{ text.retry }}</button></div>
-      <div v-else class="spending-skeleton" role="status" :aria-label="text.loading"><i v-for="n in range" :key="n" class="skeleton" /></div>
-      <p v-if="missingCost" class="mt-3 text-sm text-ink-muted" role="status">{{ text.missingCost }} <button type="button" class="btn btn-ghost btn-sm" @click="$emit('retry-trend')">{{ text.retry }}</button></p>
+      <div v-else-if="states.trend === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-trend')">{{ copy.retry }}</button></div>
+      <div v-else class="spending-skeleton" role="status" :aria-label="copy.loading"><i v-for="n in range" :key="n" class="skeleton" /></div>
+      <p v-if="missingCost" class="mt-3 text-sm text-ink-muted" role="status">{{ text.missingCost }} <button type="button" class="btn btn-ghost btn-sm" @click="$emit('retry-trend')">{{ copy.retry }}</button></p>
       <details v-if="states.trend === 'ready'" class="activity">
-        <summary>{{ text.activity }} · {{ text.activitySummary(30, totalRequests.toLocaleString(locale)) }}</summary>
+        <summary><Icon name="calendar" size="sm" class="mr-2" aria-hidden="true" />{{ text.activitySummary(30, totalRequests.toLocaleString(locale)) }}</summary>
         <div class="activity-grid">
           <router-link v-for="day in activity" :key="day.date" :to="records(day.date)" :data-level="day.level" :style="{ '--size': day.size }"
             :title="text.dayRecords(day.label, day.requests.toLocaleString(locale))" :aria-label="text.dayRecords(day.label, day.requests.toLocaleString(locale))">
@@ -120,15 +116,15 @@ const text = computed(() => overviewWords(locale.value))
 // 汉语按万、亿进位，英语按 K、M；都交给 Intl。
 const compact = computed(() => new Intl.NumberFormat(locale.value, { notation: 'compact', maximumSignificantDigits: 4 }))
 const reading = (value?: number) => value == null ? '—' : value < 10_000 ? value.toLocaleString(locale.value) : compact.value.format(value)
-const money = (value: number) => !Number.isFinite(value) ? '—' : value > 0 && value < .01 ? '<$0.01' : `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const money = (value: number) => !Number.isFinite(value) ? '—' : value > 0 && value < .01 ? '<$0.01' : formatMoney(value)
 // 接口可能只给出一部分读数，缺的显示横线。
 const cost = computed(() => Number.isFinite(props.stats?.today_actual_cost) ? money(props.stats!.today_actual_cost) : '—')
 const records = (date: string) => ({ path: '/usage', query: { view: 'records', start_date: date, end_date: date } })
 const connection = (key: number) => ({ path: '/connect', query: { key } })
 const readings = computed(() => [
-  { key: 'cost', label: text.value.cost, value: cost.value, to: '/usage?view=analysis&range=today' },
-  { key: 'requests', label: text.value.request, value: reading(props.stats?.today_requests), title: props.stats?.today_requests?.toLocaleString(locale.value), to: records(props.endDate) },
-  { key: 'tokens', label: text.value.tokens, value: reading(props.stats?.today_tokens), title: props.stats?.today_tokens?.toLocaleString(locale.value), to: '/usage?view=analysis&range=today&metric=total_tokens' },
+  { key: 'cost', label: copy.value.cost, value: cost.value, to: '/usage?view=analysis&range=today' },
+  { key: 'requests', label: copy.value.requests, value: reading(props.stats?.today_requests), title: props.stats?.today_requests?.toLocaleString(locale.value), to: records(props.endDate) },
+  { key: 'tokens', label: copy.value.tokens, value: reading(props.stats?.today_tokens), title: props.stats?.today_tokens?.toLocaleString(locale.value), to: '/usage?view=analysis&range=today&metric=total_tokens' },
 ])
 
 const range = ref<SpendingRange>(7)
@@ -147,7 +143,7 @@ const picked = computed(() => points.value[bars.value?.shown ?? selected.value])
 
 const firstKey = computed(() => props.states.keys === 'ready' && !props.keys.length)
 const nextKey = computed(() => props.states.keys === 'ready' && props.keys.find(key => key.canConnect && !keyAccessIssue(key, props.now)))
-const starting = computed(() => firstKey.value || (props.quiet && !props.hasErrors && !!nextKey.value))
+const starting = computed(() => props.quiet && !props.hasErrors && (firstKey.value || !!nextKey.value))
 const quotaRows = computed(() => props.keys.map(key => {
   const issue = keyAccessIssue(key, props.now)
   const quota = tightestQuota(key, props.now)
@@ -171,13 +167,16 @@ const activity = computed(() => {
 .board { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr); grid-template-areas: 'summary summary' 'notice notice' 'recent keys' 'spending spending'; column-gap: 24px; align-items: start; }
 .board > * { min-width: 0; margin-bottom: var(--ritel-gap); }
 .board > :last-child { margin-bottom: 0; }
-.is-starting { grid-template-areas: 'start summary' 'notice notice' 'recent keys' 'spending spending'; }
-.is-starting.without-wallet { grid-template-areas: 'start start' 'summary summary' 'notice notice' 'recent keys' 'spending spending'; }
-.is-starting.is-quiet:not(.has-errors):not(.without-wallet) { grid-template-areas: 'start summary' 'start keys' 'notice notice'; grid-template-rows: auto 1fr auto; }
 @media (min-width: 761px) {
-  .is-quiet.has-errors:not(.is-starting) { grid-template-areas: 'recent summary' 'recent keys' 'notice notice'; grid-template-rows: auto 1fr auto; }
+  .is-starting { grid-template-areas: 'start summary' 'start keys' 'notice notice'; grid-template-rows: auto 1fr auto; }
+  .is-new { grid-template-areas: 'start summary' 'start tools' 'notice notice'; }
+  .is-quiet.has-errors { grid-template-areas: 'recent summary' 'recent keys' 'notice notice'; grid-template-rows: auto 1fr auto; }
   .is-quiet:not(.is-starting):not(.has-errors) { grid-template-areas: 'keys summary' 'notice notice'; }
   .is-quiet.without-wallet:not(.has-errors) { grid-template-areas: 'start start' 'keys keys' 'notice notice'; }
+  .is-new.without-wallet:has(> .setup-tools) { grid-template-areas: 'start tools' 'notice notice'; }
+  .is-new > *, .is-starting:not(.without-wallet) > .start { margin-bottom: 0; }
+  .is-new:has(> .setup-tools) .summary { margin-bottom: var(--ritel-gap); }
+  .is-starting .board-alert { margin-top: var(--ritel-gap); }
 }
 .start { grid-area: start; display: grid; align-self: stretch; align-content: center; gap: 16px; justify-items: start; padding: clamp(20px, 3vw, 36px); border-radius: var(--ritel-radius-card); background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
 .start h2 { font-size: clamp(1.625rem, 2.4vw, 2.25rem); }
@@ -238,26 +237,31 @@ const activity = computed(() => {
   .wallet-art { width: 130px; }
 }
 @media (max-width: 760px) {
-  .board, .board.is-starting.without-wallet, .board.is-starting.is-quiet:not(.has-errors):not(.without-wallet) { grid-template-rows: auto; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'start' 'summary' 'notice' 'recent' 'keys' 'spending'; }
+  .board { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'start' 'tools' 'summary' 'notice' 'recent' 'keys' 'spending'; }
   .summary, .spending { grid-template-columns: minmax(0, 1fr); }
-  .wallet { padding: 20px 22px; gap: 14px; }
-  .wallet-art { top: -10px; right: -18px; width: 136px; }
-  .is-starting .wallet { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-  .is-starting .wallet-amount { font-size: 1.75rem; }
-  .is-starting .wallet-actions .btn { padding-inline: 14px; }
-  .is-starting .wallet-art { display: none; }
+  .wallet { padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .wallet-amount { font-size: 1.75rem; }
+  .wallet-actions .btn { padding-inline: 14px; }
+  .wallet-art { display: none; }
   .is-starting .start { gap: 12px; }
   .is-starting .start > .brand-shape { display: none; }
   .is-quiet.has-errors .recent-slot { grid-area: summary; }
   .is-quiet.has-errors .summary { grid-area: recent; }
   .readings { padding: 4px 6px; }
-  .readings a { justify-items: center; padding: 14px 2px; gap: 2px; }
+  .readings a { align-content: end; justify-items: center; padding: 14px 2px; gap: 2px; text-align: center; }
   .readings a span { font-size: .8125rem; }
   .metric-value { font-size: clamp(1.125rem, 4.9vw, 1.625rem); }
   .spending header { flex-direction: row; align-items: center; }
+  .spending :deep([role="radio"]) { padding-inline: 12px; }
   .spending .day-reading { width: 100%; align-items: center; }
   .day-reading a { margin-left: auto; }
   .spending header strong { font-size: 1.5rem; }
   .activity-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (max-width: 380px) {
+  .wallet, .quotas, .spending { padding-inline: 16px; }
+  .wallet-actions .btn { padding-inline: 10px; min-height: 44px; font-size: .9375rem; }
+  .spending :deep([role="radio"]) { padding-inline: 8px; }
+  .activity-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 </style>

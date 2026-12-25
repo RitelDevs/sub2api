@@ -4575,7 +4575,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		}
 		if err != nil {
 			if !initialDispatchStarted && requestPlatform == service.PlatformOpenAI &&
-				switchCount < maxAccountSwitches && service.OpenAIWSInitialOwnerCanRebuild(err) {
+				switchCount < maxAccountSwitches && service.OpenAIWSInitialOwnerCanRebuild(err, wsAttemptMessage) {
 				next, clean, changed, rebuildErr := h.gatewayService.RebuildOpenAIWSUnsentTurn(ctx, c, wsAttemptMessage, sessionHash, wsForwardModel)
 				if rebuildErr != nil {
 					h.handleOpenAIWSAgentRecoveryError(ctx, wsConn, rebuildErr, recoveryBoundary)

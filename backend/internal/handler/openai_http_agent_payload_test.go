@@ -34,6 +34,31 @@ func TestOpenAIHTTPAgentPayload(t *testing.T) {
 	}
 }
 
+type handoffOAuthLoopback struct {
+	service.HTTPUpstream
+	provider *httptest.Server
+}
+
+func (u *handoffOAuthLoopback) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	recorder := httptest.NewRecorder()
+	u.provider.Config.Handler.ServeHTTP(recorder, req)
+	return recorder.Result(), nil
+}
+
+func TestOpenAICodexHandoff(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, scenario := range []string{"spawn_agent", "followup_task", "send_message", "oauth", "beta_off", "inherited", "oauth_inherited", "wrong_payload", "wrong_session", "unmarked", "wrong_recipient", "wrong_namespace"} {
+			t.Run(fmt.Sprintf("stream=%t/%s", stream, scenario), func(t *testing.T) {
+				kind := "NEW_TASK"
+				if scenario == "send_message" {
+					kind = "MESSAGE"
+				}
+				runHTTPAgentPayload(t, stream, kind, "handoff/"+scenario)
+			})
+		}
+	}
+}
+
 func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	t.Helper()
 	const payload = "Verify fixture ticket 42 without repeating the update"
@@ -44,6 +69,33 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 		text += payload
 	}
 	agent := fmt.Sprintf(`{"type":"agent_message","author":"/root","recipient":"/root/review","content":[{"type":"input_text","text":%q},{"type":"encrypted_content","encrypted_content":"fixture-opaque-payload"}]}`, text)
+	handoff, collaboration := strings.CutPrefix(scenario, "handoff/")
+	parentOutput := agent
+	if collaboration {
+		seedOwner = true
+		agent = strings.Replace(agent, `"type":"agent_message"`, `"type":"agent_message","id":"amsg_12345678-1234-1234-1234-123456789012","internal_chat_message_metadata_passthrough":{"fixture":true}`, 1)
+		tool := "spawn_agent"
+		args := map[string]string{"task_name": "review", "message": "fixture-opaque-payload"}
+		if handoff == "send_message" || handoff == "followup_task" {
+			tool = handoff
+			delete(args, "task_name")
+			args["target"] = "/root/review"
+		}
+		if handoff == "wrong_payload" {
+			args["message"] = "fixture-other"
+		}
+		if handoff == "wrong_recipient" {
+			args["task_name"] = "other"
+		}
+		call := map[string]any{"type": "function_call", "name": tool, "namespace": "collaboration", "status": "completed", "call_id": "call_parent", "arguments": httpRebuildJSON(args), "encrypted_function_args": []string{"message"}}
+		if handoff == "unmarked" {
+			delete(call, "encrypted_function_args")
+		}
+		if handoff == "wrong_namespace" {
+			call["namespace"] = "elsewhere"
+		}
+		parentOutput = httpRebuildJSON(call)
+	}
 	clients := issue805Redis(t)
 	var mutex sync.Mutex
 	var sent [][]byte
@@ -60,7 +112,7 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 		mutex.Unlock()
 		output := httpRebuildMessage("assistant", "fixture completed")
 		if seedOwner && count == 1 {
-			output = agent
+			output = parentOutput
 		}
 		response := fmt.Sprintf(`{"id":"resp_agent_%d","model":"gpt-6.3-astra","status":"completed","error":null,"output":[%s],"usage":{"input_tokens":5,"output_tokens":3}}`, count, output)
 		if gjson.GetBytes(body, "stream").Bool() {
@@ -76,8 +128,13 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	account.Credentials["base_url"] = provider.URL
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
-	settings := service.NewSettingService(&omit409SettingsRepo{enabled: true}, cfg)
-	handler := newOpenAIResponsesFailoverTestHandlerWithSettings(t, testutil.NewRealHTTPUpstream(cfg), repository.NewGatewayCache(clients()), settings, account)
+	var upstream service.HTTPUpstream = testutil.NewRealHTTPUpstream(cfg)
+	if handoff == "oauth" || handoff == "oauth_inherited" {
+		account = issue715AccountsOfType(service.AccountTypeOAuth)[0]
+		upstream = &handoffOAuthLoopback{provider: provider}
+	}
+	settings := service.NewSettingService(&omit409SettingsRepo{enabled: handoff != "beta_off"}, cfg)
+	handler := newOpenAIResponsesFailoverTestHandlerWithSettings(t, upstream, repository.NewGatewayCache(clients()), settings, account)
 	handler.cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 	template, _ := newIssue715Context(t, "{}")
 	finished := make(chan struct{}, 1)
@@ -103,6 +160,14 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 		require.NoError(t, err)
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("session_id", session)
+		if collaboration {
+			agentName := "/root"
+			if strings.Contains(input, "agent_message") {
+				agentName = "/root/review"
+			}
+			request.Header.Set("User-Agent", "Codex Desktop/0.180.0-alpha.5.1")
+			request.Header.Set("X-Codex-Turn-Metadata", httpRebuildJSON(map[string]string{"agent_name": agentName}))
+		}
 		response, err := client.Do(request)
 		require.NoError(t, err)
 		answer, err := io.ReadAll(response.Body)
@@ -118,9 +183,13 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	if seedOwner {
 		status, _, answer := post(originalSession, httpRebuildMessage("user", "Delegate a fixture task"), "")
 		require.Equal(t, http.StatusOK, status, answer)
-		require.JSONEq(t, agent, issue758CompletedResponse(t, answer, stream).Get("output.0").Raw)
+		require.JSONEq(t, parentOutput, issue758CompletedResponse(t, answer, stream).Get("output.0").Raw)
 		owners := issue805Owners(t, clients())
-		require.Len(t, owners, 1)
+		if collaboration {
+			require.Empty(t, owners)
+		} else {
+			require.Len(t, owners, 1)
+		}
 		for _, owner := range owners {
 			require.True(t, issue805CompletedOwner(owner, account.ID))
 		}
@@ -128,17 +197,23 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	session := originalSession
 	input, instructions := httpRebuildMessage("user", "An unrelated earlier request")+","+agent, ""
 	switch scenario {
+	case "handoff/inherited", "handoff/oauth_inherited":
+		input = httpRebuildMessage("user", "An unrelated earlier request") + `,` + parentOutput + `,{"type":"function_call_output","call_id":"call_parent","output":"started"},` + agent
 	case "instructions":
 		input, instructions = agent, "Follow the project conventions"
-	case "bare_unreadable", "native_owner_only":
+	case "bare_unreadable", "native_owner_only", "handoff/oauth":
 		input = agent
-	case "different_session":
+	case "different_session", "handoff/wrong_session":
 		session = "fixture-http-agent-other"
 	}
 	status, contentType, answer := post(session, input, instructions)
 	mutex.Lock()
 	defer mutex.Unlock()
 	switch scenario {
+	case "handoff/wrong_payload", "handoff/wrong_session", "handoff/unmarked", "handoff/wrong_recipient", "handoff/wrong_namespace":
+		require.Equal(t, http.StatusBadRequest, status, answer)
+		require.Equal(t, "encrypted_agent_recovery_readable_history_unsupported", gjson.Get(answer, "error.code").String())
+		require.Len(t, sent, 1)
 	case "old_user", "instructions", "bare_unreadable", "different_session":
 		require.Equal(t, http.StatusUnprocessableEntity, status, "content type=%s, provider sends=%d, answer=%s", contentType, len(sent), answer)
 		require.Contains(t, contentType, "application/json")
@@ -155,11 +230,34 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 		require.Len(t, sent, 1)
 		require.Contains(t, gjson.GetBytes(sent[0], "input").Raw, payload)
 		require.NotContains(t, string(sent[0]), "fixture-opaque-payload")
-	case "native_owner", "native_owner_only":
+	case "native_owner", "native_owner_only", "handoff/spawn_agent", "handoff/send_message", "handoff/followup_task", "handoff/oauth", "handoff/beta_off", "handoff/inherited", "handoff/oauth_inherited":
 		require.Equal(t, http.StatusOK, status, answer)
 		issue758CompletedResponse(t, answer, stream)
 		require.Len(t, sent, 2)
-		require.JSONEq(t, "["+input+"]", gjson.GetBytes(sent[1], "input").Raw, "the original owner must receive the intact envelope, not the seed shadow")
+		if collaboration {
+			require.Len(t, issue805Owners(t, clients()), 1)
+		}
+		if handoff == "inherited" || handoff == "oauth_inherited" {
+			// Existing Responses normalization removes the historical
+			// function namespace, keeping the encrypted child item intact.
+			input = strings.Replace(input, `,"namespace":"collaboration"`, "", 1)
+		}
+		if handoff == "oauth" || handoff == "oauth_inherited" {
+			input = strings.Replace(input, `,"internal_chat_message_metadata_passthrough":{"fixture":true}`, "", 1)
+		}
+		forwarded := gjson.GetBytes(sent[1], "input")
+		if handoff == "oauth_inherited" {
+			// The OAuth builder may prepend developer context and map call IDs.
+			require.JSONEq(t, gjson.Get("["+input+"]", "3").Raw, forwarded.Get("#(type==agent_message)").Raw)
+			require.Contains(t, forwarded.Raw, "An unrelated earlier request")
+			call, result := forwarded.Get("#(type==function_call)"), forwarded.Get("#(type==function_call_output)")
+			require.Equal(t, "spawn_agent", call.Get("name").Str)
+			require.Equal(t, "started", result.Get("output").Str)
+			require.NotEmpty(t, call.Get("call_id").Str)
+			require.Equal(t, call.Get("call_id").Str, result.Get("call_id").Str)
+		} else {
+			require.JSONEq(t, "["+input+"]", forwarded.Raw, "the original owner must receive the intact envelope")
+		}
 		require.NotContains(t, string(sent[1]), "Delegate a fixture task")
 	}
 }
@@ -175,6 +273,7 @@ func TestOpenAIWSAgentPayloadIngress(t *testing.T) {
 	const result = `"fixture ticket closed once"`
 	for _, scenario := range []struct{ name, text, tail, output string }{
 		{"empty_task_envelope", task, "", result},
+		{"codex_no_producer", task, "", result},
 		{"empty_reply_envelope", "Message Type: MESSAGE\nPayload:\n", "", result},
 		{"past_assignment", task, `{"role":"assistant","content":"done"},{"role":"user","content":"new fixture task"},`, result},
 		{"inline_image_output", "fixture delegated history", "", `[{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]`},
@@ -183,6 +282,12 @@ func TestOpenAIWSAgentPayloadIngress(t *testing.T) {
 			clients := issue805Redis(t)
 			oracle := &issue805Oracle{}
 			headers := http.Header{"Session_id": {"fixture-history-session"}, "Thread-Id": {"fixture-history-thread"}}
+			expectedStatus := http.StatusUnprocessableEntity
+			if scenario.name == "codex_no_producer" {
+				headers.Set("User-Agent", "Codex Desktop/0.180.0-alpha.5.1")
+				headers.Set("X-Codex-Turn-Metadata", `{"agent_name":"/root/worker"}`)
+				expectedStatus = http.StatusBadRequest
+			}
 			settings := map[string]string{
 				service.SettingKeyCyberSessionBlockEnabled:             "false",
 				service.SettingKeyOpenAI409OmitEncryptedHistoryEnabled: "true",
@@ -211,7 +316,7 @@ func TestOpenAIWSAgentPayloadIngress(t *testing.T) {
 				return
 			}
 			require.Equal(t, "error", event.Get("type").String(), event.Raw)
-			require.EqualValues(t, http.StatusUnprocessableEntity, event.Get("status").Int())
+			require.EqualValues(t, expectedStatus, event.Get("status").Int())
 			require.Equal(t, "encrypted_agent_recovery_readable_history_unsupported", event.Get("error.code").String())
 			require.Equal(t, "before_dispatch", event.Get("phase").String())
 			require.Equal(t, gjson.False, event.Get("request_written").Type)

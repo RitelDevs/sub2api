@@ -354,6 +354,17 @@ func (r *openAIWSAgentRecovery) begin(account *Account, source, payload []byte, 
 			ctx = context.WithValue(ctx, openAIAgentRecoveryContextKey{}, &snapshot)
 		}
 	}
+	if r.request == nil {
+		initial := openAIAgentRecoveryFromContext(r.ctx)
+		fresh := openAIAgentRecoveryFromContext(ctx)
+		if initial != nil && len(initial.handoffReads) > 0 && !initial.sameHandoffs(fresh) {
+			var refusal *OpenAIAgentRecoveryError
+			if errors.As(fresh.lookupErr, &refusal) && refusal.InternalSubreason() != "agent_payload_unreadable" {
+				return fresh.lookupErr
+			}
+			return &openAIWSLostOwnerEvidenceError{cause: openAIAgentRecoveryError("owner_unavailable")}
+		}
+	}
 	r.request = openAIAgentRecoveryFromContext(ctx)
 	if r.request.disableOwnerBinding && (openAIAgentRecoveryBound(ctx) || len(r.request.items) > 0) {
 		// Record current-turn replay safety even when a later delivery/pointer
@@ -526,7 +537,7 @@ func (r *openAIWSAgentRecovery) write(payload []byte, write func() error) error 
 	if event == "response.output_item.done" {
 		r.itemDone = append(r.itemDone, openAIAgentRecoveryDigests(payload, "item")...)
 	}
-	if len(request.delivery.keys) > 0 {
+	if len(request.delivery.keys) > 0 || (request.delivery.handoffs != nil && len(request.delivery.handoffs.records) > 0) {
 		r.preventReplay()
 	}
 	err := write()

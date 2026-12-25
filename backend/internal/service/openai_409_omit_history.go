@@ -92,7 +92,11 @@ func (s *OpenAIGatewayService) tryRebuildOpenAI409History(ctx context.Context, c
 	items := input.Array()
 	turn := openAICurrentAgentTurn(items)
 	if turn.unreadable {
-		return ctx, body, false, openAIRecoveryDiagnosticError("readable_history_unsupported", "agent_payload_unreadable", r)
+		if refusal.Reason == "owner_rate_limited" || refusal.Reason == "owner_overloaded" || len(r.handoffReads) > 0 {
+			return ctx, body, false, cause
+		}
+		missing := initial && refusal.Reason == "owner_unavailable" && r.owner == nil && !r.mixedOwners && len(r.shadowFences) == 0 && !openAI409HasProviderState(body)
+		return ctx, body, false, unreadableAgentPayloadError(r, missing)
 	}
 	if !openAI409CanRebuildInput(body, input, items, turn) {
 		return ctx, body, false, openAIRecoveryDiagnosticError("readable_intent_missing", "readable_intent_missing", r)
@@ -173,6 +177,10 @@ func (s *OpenAIGatewayService) PrepareOpenAI409ReadableContinuation(ctx context.
 		return ctx, body, false, nil
 	}
 	providerState := openAI409HasProviderState(body)
+	var missing *OpenAIAgentRecoveryError
+	if !providerState && r.owner == nil && !r.mixedOwners && len(r.shadowFences) == 0 && errors.As(r.lookupErr, &missing) && missing.InternalSubreason() == "agent_payload_unreadable" {
+		return ctx, body, false, unreadableAgentPayloadError(r, true)
+	}
 	if len(r.shadowFences) == 0 && !r.mixedOwners && (len(r.items) == 0 || r.owner != nil) && !providerState {
 		return ctx, body, false, nil
 	}

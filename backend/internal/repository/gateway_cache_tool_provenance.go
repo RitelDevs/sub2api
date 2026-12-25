@@ -172,3 +172,47 @@ func (c *gatewayCache) CompareAndSwapOpenAIToolProvenance(ctx context.Context, s
 }
 
 var _ service.OpenAIDiscoveryProvenanceCache = (*gatewayCache)(nil)
+
+// All comparisons precede all writes. Preserve the delivery deadline on
+// every preflight, including an idempotent second check on another node.
+var bindOpenAIHandoffs = redis.NewScript(`
+for i = 1, #KEYS, 2 do
+  local offset = ((i - 1) / 2) * 3
+  local value = redis.call('GET', KEYS[i])
+  if (value ~= ARGV[offset+1] and value ~= ARGV[offset+2])
+    or redis.call('GET', KEYS[i+1]) ~= ARGV[offset+3]
+    or redis.call('PTTL', KEYS[i]) <= 0
+    or redis.call('PTTL', KEYS[i+1]) <= 0 then return 0 end
+end
+for i = 1, #KEYS, 2 do
+  redis.call('SET', KEYS[i], ARGV[((i-1)/2)*3+2], 'KEEPTTL')
+end
+return 1
+`)
+
+func (c *gatewayCache) BindOpenAIHandoffs(ctx context.Context, claims []service.OpenAIHandoffClaim) (bool, error) {
+	if len(claims) == 0 || len(claims) > 64 {
+		return false, errors.New("invalid handoff count")
+	}
+	var principal string
+	var keys []string
+	var args []any
+	seen := make(map[string]bool)
+	for _, claim := range claims {
+		if claim.Before == "" || claim.After == "" || claim.Delivery == "" || len(claim.After) > service.OpenAIToolProvenanceMaxBytes {
+			return false, errors.New("invalid handoff claim")
+		}
+		for _, scope := range []string{claim.Key, claim.CallKey} {
+			key, index, err := openAIToolProvenanceKeys(scope)
+			if err != nil || (principal != "" && index != principal) || seen[key] {
+				return false, errors.New("invalid handoff scope")
+			}
+			principal = index
+			seen[key] = true
+			keys = append(keys, key)
+		}
+		args = append(args, claim.Before, claim.After, claim.Delivery)
+	}
+	result, err := bindOpenAIHandoffs.Run(ctx, c.rdb, keys, args...).Int()
+	return result == 1, err
+}

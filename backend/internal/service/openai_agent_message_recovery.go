@@ -97,6 +97,11 @@ type openAIAgentRecoveryRequest struct {
 	model                string
 	session              string
 
+	bodySession            string
+	agentName              string
+	handoffSession         string
+	oauthAgentItems        map[int][32]byte
+	handoffReads           []codexHandoffRead
 	toolProofs             map[string]openAIToolProofSnapshot
 	clientProjection       *openAIWSClientProjection
 	diagnostics            openAIRecoveryDiagnostics
@@ -161,6 +166,14 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 		request.diagnostics.subreason = "input_invalid"
 		return context.WithValue(ctx, openAIAgentRecoveryContextKey{}, request)
 	}
+	if request.userID > 0 && !request.disableOwnerBinding && !request.disallowLearning {
+		request.agentName, request.handoffSession = codexHandoffIdentity(c, body)
+		if request.handoffSession != "" && openAIIdentityHeader(c, openAISessionIdentityHeaders).value == "" {
+			// A body-only session may be scheduled by a shared cache hint.
+			// Scope subsequent native ownership to the explicit session too.
+			request.bodySession = request.handoffSession
+		}
+	}
 	request.items = openAIAgentRecoveryItemDigests(body)
 	request.diagnostics.tools, _ = inspectOpenAIWSCompletedToolInput(items)
 	request.diagnostics.shadow, _ = ctx.Value(openAIRecoveryShadowStateKey{}).(openAIRecoveryShadowState)
@@ -216,6 +229,7 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 		copy := binding
 		request.owner = &copy
 	}
+	s.resolveCodexHandoffs(storeCtx, request, items)
 	return context.WithValue(ctx, openAIAgentRecoveryContextKey{}, request)
 }
 
@@ -294,21 +308,25 @@ func openAIAgentRecoveryItemDigests(body []byte) [][32]byte {
 	return openAIAgentRecoveryDigests(body, "input")
 }
 
+func openAIOpaqueAgentItem(item gjson.Result) bool {
+	if item.Get("type").Str != "agent_message" {
+		return false
+	}
+	opaque := item.Get("encrypted_content").Str != ""
+	item.Get("content").ForEach(func(_, part gjson.Result) bool {
+		opaque = opaque || part.Get("type").Str == "encrypted_content"
+		return !opaque
+	})
+	return opaque
+}
+
 func openAIAgentRecoveryDigests(body []byte, path string) [][32]byte {
 	if !bytes.Contains(body, []byte("agent_message")) && !bytes.Contains(body, []byte(`\u`)) {
 		return nil
 	}
 	var items [][32]byte
 	visit := func(item gjson.Result) {
-		if item.Get("type").String() != "agent_message" {
-			return
-		}
-		opaque := item.Get("encrypted_content").Type == gjson.String && item.Get("encrypted_content").String() != ""
-		item.Get("content").ForEach(func(_, part gjson.Result) bool {
-			opaque = opaque || part.Get("type").String() == "encrypted_content"
-			return true
-		})
-		if opaque {
+		if openAIOpaqueAgentItem(item) {
 			// Hash the entire original item, including author/recipient and the
 			// readable envelope. Do not interpret/decrypt the opaque value.
 			// Canonicalize JSON object order only; numbers remain exact. Normal
@@ -569,6 +587,12 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 	}
 	for i := range items {
 		if items[i] != request.items[i] {
+			// The OAuth adapter removes this client-only metadata (#7066).
+			// Its expected projection was frozen at ingress. Keep the full
+			// original digest for ownership and every other adapter.
+			if expected, ok := request.oauthAgentItems[i]; ok && account.UsesOpenAICodexProtocol() && items[i] == expected {
+				continue
+			}
 			if request.owner != nil || request.preservesHistory() {
 				return noop, openAIAgentRecoveryError("wire_changed")
 			}
@@ -584,6 +608,9 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 		return noop, openAIAgentRecoveryRefusal(ctx, "route_identity")
 	}
 	if err := s.checkOpenAIAgentRecoveryRecords(ctx, request, binding); err != nil {
+		return noop, err
+	}
+	if err := s.bindCodexHandoffs(ctx, request); err != nil {
 		return noop, err
 	}
 	s.prepareOpenAIReadableShadow(ctx, request, body)
@@ -604,6 +631,9 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 		}
 		binding.expiresAt = time.Now().Add(s.openAIWSSessionStickyTTL())
 		s.publishOpenAIAgentRecoveryInputs(ctx, request, binding)
+		if len(request.handoffReads) != 0 {
+			logger.FromContext(ctx).Info("openai.agent_handoff_completed", zap.Int("items", len(request.handoffReads)))
+		}
 	}, nil
 }
 
@@ -706,7 +736,11 @@ func (s *OpenAIGatewayService) publishOpenAIAgentRecoveryInputs(ctx context.Cont
 }
 
 func (r *openAIAgentRecoveryRequest) itemKey(item [32]byte) [32]byte {
-	scope, _ := json.Marshal([]string{strconv.FormatInt(r.keyID, 10), strconv.FormatInt(r.groupID, 10), r.session, r.model, hex.EncodeToString(item[:])})
+	session := r.session
+	if r.bodySession != "" {
+		session = openAIToolHash([]string{session, r.bodySession})
+	}
+	scope, _ := json.Marshal([]string{strconv.FormatInt(r.keyID, 10), strconv.FormatInt(r.groupID, 10), session, r.model, hex.EncodeToString(item[:])})
 	return sha256.Sum256(scope)
 }
 
@@ -732,6 +766,7 @@ func observeOpenAIAgentRecoveryOutput(c *gin.Context, body []byte, nested bool) 
 			request.shadowUnsafeOutput = request.shadowUnsafeOutput || (kind != "agent_message" && kind != "message" && kind != "reasoning")
 		}
 	}
+	request.delivery.observeHandoffs(body, nested)
 	request.delivery.observeTools(body, nested)
 	items := openAIAgentRecoveryDigests(body, path)
 	// Even an early item/response event can already contain the entire opaque
@@ -798,7 +833,8 @@ func openAIRebuiltQuotaRejection(body []byte) bool {
 }
 
 func OpenAIAgentRecoveryNoReplay(ctx context.Context) bool {
-	return OpenAIAgentToolResultContinuation(ctx) || openAIAgentRecoveryPreservesHistory(ctx)
+	r := openAIAgentRecoveryFromContext(ctx)
+	return (r != nil && len(r.handoffReads) > 0) || OpenAIAgentToolResultContinuation(ctx) || openAIAgentRecoveryPreservesHistory(ctx)
 }
 
 // Native remote compaction v2 consumes an already proven task but proves no new

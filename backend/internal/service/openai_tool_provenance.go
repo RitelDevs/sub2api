@@ -195,8 +195,12 @@ func (s *OpenAIGatewayService) readOpenAIToolProofs(ctx context.Context, keys []
 }
 
 func (s *OpenAIGatewayService) toolProofReserve(ctx context.Context, key, token string) error {
+	return s.reserveToolProof(ctx, key, token, openAIToolProvenanceTTL)
+}
+
+func (s *OpenAIGatewayService) reserveToolProof(ctx context.Context, key, token string, ttl time.Duration) error {
 	if cache, ok := s.cache.(OpenAIToolProvenanceCache); ok {
-		return cache.ReserveOpenAIToolProvenance(ctx, key, token, openAIToolProvenanceTTL)
+		return cache.ReserveOpenAIToolProvenance(ctx, key, token, ttl)
 	}
 	if s.cache != nil {
 		return openAIAgentRecoveryError("store_unavailable")
@@ -221,7 +225,7 @@ func (s *OpenAIGatewayService) toolProofReserve(ctx context.Context, key, token 
 	if old.raw != "" && old.raw != token {
 		token = "conflict"
 	}
-	state.toolProofs[key] = openAIToolLocalRecord{raw: token, until: time.Now().Add(openAIToolProvenanceTTL)}
+	state.toolProofs[key] = openAIToolLocalRecord{raw: token, until: time.Now().Add(ttl)}
 	return nil
 }
 

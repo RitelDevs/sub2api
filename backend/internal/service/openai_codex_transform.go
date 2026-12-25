@@ -1979,7 +1979,9 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 					newItem["id"] = normalizedID
 				}
 			}
-		} else if !opts.PreserveReferences {
+		} else if !opts.PreserveReferences && !(typ == "agent_message" && strings.HasPrefix(firstNonEmptyString(m["id"]), "amsg_")) {
+			// A Codex collaboration ID belongs to the new message itself.
+			// Removing it would invalidate the client's complete item digest.
 			ensureCopy()
 			delete(newItem, "id")
 		} else if id, ok := m["id"].(string); ok && shouldStripOpenAIResponsesInputItemID(typ, id) {

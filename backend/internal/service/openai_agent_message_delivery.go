@@ -32,6 +32,7 @@ type OpenAIAgentRecoveryEpochCache interface {
 }
 
 type openAIAgentRecoveryDelivery struct {
+	handoffs                                                 *codexHandoffDelivery
 	discoveryLinks                                           map[string]string
 	linkEnabled                                              bool
 	discoveryBindings                                        map[string]openAIToolProofSnapshot
@@ -247,6 +248,7 @@ func (d *openAIAgentRecoveryDelivery) finish(completed bool) {
 				d.service.localToolEpoch(key, d.pending, true, eligible[key])
 			}
 		}
+		d.finishHandoffs(ctx, completed)
 		d.finishTools(ctx, completed)
 	})
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
@@ -31,13 +32,19 @@ func (h *OpenAIGatewayHandler) handleOpenAIAgentRecoveryError(c *gin.Context, er
 	if streamStarted || c.Writer.Written() {
 		phase = "forwarding"
 	}
-	markOpenAIRecoveryFailure(c, recovery, protocol, phase, nil)
 	committed := streamStarted || c.Writer.Written()
+	status := recovery.HTTPStatus()
+	// Codex treats a 422 as a broken stream. Only a definite initial miss
+	// can be terminated before the HTTP response starts.
+	if !committed && recovery.MissingAgentPayload() && openai.IsCodexOfficialClientRequestStrict(c.Request.UserAgent()) {
+		status = http.StatusBadRequest
+	}
+	markOpenAIRecoveryFailure(c, recovery, protocol, phase, nil, status)
 	if !committed && !recovery.RetryAt.IsZero() {
 		seconds := max(int64(1), int64((time.Until(recovery.RetryAt)+time.Second-1)/time.Second))
 		c.Header("Retry-After", strconv.FormatInt(seconds, 10))
 	}
-	h.handleStreamingAwareErrorWithCode(c, recovery.HTTPStatus(), recovery.ClientType(), recovery.ClientCode(), recovery.ClientMessage(), committed, false)
+	h.handleStreamingAwareErrorWithCode(c, status, recovery.ClientType(), recovery.ClientCode(), recovery.ClientMessage(), committed, false)
 	return true
 }
 
@@ -79,7 +86,12 @@ func (h *OpenAIGatewayHandler) handleOpenAIWSAgentRecoveryError(ctx context.Cont
 	if len(boundaries) > 0 && boundaries[0].request != nil {
 		boundary := boundaries[0]
 		written := boundary.addWriteState(event)
-		markOpenAIRecoveryFailure(boundary.request, recovery, "websocket", boundary.phase, written)
+		status := recovery.HTTPStatus()
+		if written != nil && !*written && recovery.MissingAgentPayload() && openai.IsCodexOfficialClientRequestStrict(boundary.request.Request.UserAgent()) {
+			status = http.StatusBadRequest
+			event["status"] = status
+		}
+		markOpenAIRecoveryFailure(boundary.request, recovery, "websocket", boundary.phase, written, status)
 	}
 	payload, _ := json.Marshal(event)
 	writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -96,7 +108,7 @@ func (h *OpenAIGatewayHandler) handleOpenAIWSAgentRecoveryError(ctx context.Cont
 
 func boolPointer(value bool) *bool { return &value }
 
-func markOpenAIRecoveryFailure(c *gin.Context, recovery *service.OpenAIAgentRecoveryError, protocol, phase string, written *bool) {
+func markOpenAIRecoveryFailure(c *gin.Context, recovery *service.OpenAIAgentRecoveryError, protocol, phase string, written *bool, status int) {
 	turn := 0
 	if value, ok := c.Get(service.OpsStreamTurnKey); ok {
 		turn, _ = value.(int)
@@ -110,7 +122,7 @@ func markOpenAIRecoveryFailure(c *gin.Context, recovery *service.OpenAIAgentReco
 	service.LogOpenAIAgentRecoveryRefusal(logctx, recovery)
 	service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
 		ErrType: recovery.ClientType(), Code: recovery.ClientCode(), Message: recovery.ClientMessage(),
-		IntendedStatus: recovery.HTTPStatus(), CountTowardsSLA: true, NonStream: protocol == "http",
+		IntendedStatus: status, CountTowardsSLA: true, NonStream: protocol == "http",
 		RecoveryFailure: &service.OpsRecoveryFailure{Protocol: protocol, Phase: phase, RequestWritten: written, Subreason: recovery.InternalSubreason(), Controls: recovery.RecoveryControlsDiagnostic()},
 	})
 }

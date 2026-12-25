@@ -13,8 +13,21 @@ var errOpenAIAgentRecoveryUnavailable = errors.New("encrypted agent continuation
 type OpenAIAgentRecoveryError struct {
 	diagnostic     *openAIRecoveryDiagnostics
 	noRebuildRoute bool
+	missingPayload bool
 	Reason         string
 	RetryAt        time.Time
+}
+
+func unreadableAgentPayloadError(r *openAIAgentRecoveryRequest, missing bool) error {
+	d := r.diagnostics
+	d.subreason = "agent_payload_unreadable"
+	return &OpenAIAgentRecoveryError{Reason: "readable_history_unsupported", diagnostic: &d, missingPayload: missing}
+}
+
+// Only the initial lookup can prove an unresolvable current payload. A
+// rejected account or an unavailable store is a separate recovery condition.
+func (e *OpenAIAgentRecoveryError) MissingAgentPayload() bool {
+	return e.missingPayload && e.InternalSubreason() == "agent_payload_unreadable" && e.RetryAt.IsZero()
 }
 
 func (e *OpenAIAgentRecoveryError) Error() string { return e.ClientMessage() }

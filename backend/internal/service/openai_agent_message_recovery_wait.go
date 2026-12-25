@@ -14,9 +14,11 @@ type openAIInitialOwnerUnavailableError struct{ cause error }
 
 func (e *openAIInitialOwnerUnavailableError) Error() string { return e.cause.Error() }
 func (e *openAIInitialOwnerUnavailableError) Unwrap() error { return e.cause }
-func OpenAIWSInitialOwnerCanRebuild(err error) bool {
+func OpenAIWSInitialOwnerCanRebuild(err error, body []byte) bool {
 	var unavailable *openAIInitialOwnerUnavailableError
-	return errors.As(err, &unavailable)
+	// Rebuilding an opaque current task cannot recover it and would lose
+	// the scheduler's original cooldown and retry deadline.
+	return errors.As(err, &unavailable) && !openAIHasUnreadableAgentPayload(body)
 }
 
 // A cooldown is not evidence of incompatible ciphertext. Preserve the existing

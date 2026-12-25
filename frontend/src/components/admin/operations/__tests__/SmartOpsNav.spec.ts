@@ -129,6 +129,7 @@ describe('SmartOpsNav', () => {
     ['/admin/usage-discount', NEW_FEATURE_NOTICES.usageDiscountPreview],
     ['/admin/profit-operations', NEW_FEATURE_NOTICES.providerProfit],
     ['/admin/account-quality', NEW_FEATURE_NOTICES.qualityRetestRest],
+    ['/admin/pelican-tests', NEW_FEATURE_NOTICES.pelicanSelfTests],
   ])('dismisses only the notice of %s across mounted navs and after reload', async (path, id) => {
     const first = await mountAt(path)
     const second = await mountAt('/admin/auto-config')

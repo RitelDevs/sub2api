@@ -171,8 +171,13 @@ const noticeSections = ['general', 'features', 'gateway', 'email', 'security', '
 const groupedNotices = computed(() => ({
   general: [{ id: NEW_FEATURE_NOTICES.oauthApplications, label: t('admin.settings.customMenu.title') }],
   email: [{ id: NEW_FEATURE_NOTICES.resendEmailProvider, label: 'Resend' }],
-  security: [{ id: NEW_FEATURE_NOTICES.qqConnectLogin, label: 'QQ Connect' }],
+  security: [
+    { id: NEW_FEATURE_NOTICES.qqConnectLogin, label: 'QQ Connect' },
+    { id: NEW_FEATURE_NOTICES.emailCodeProtection, label: t('admin.settings.emailCodeProtection.title') },
+  ],
   payment: [
+    { id: NEW_FEATURE_NOTICES.wanfubaoPayment, label: t('payment.methods.qufu') },
+    { id: NEW_FEATURE_NOTICES.rechargeFeeWaiver, label: t('admin.settings.payment.waiverTitle') },
     { id: NEW_FEATURE_NOTICES.bepusdtPayment, label: 'BEpusdt' },
     { id: NEW_FEATURE_NOTICES.catfkRecharge, label: t('admin.settings.payment.catfkEnabled') },
   ],
@@ -187,6 +192,9 @@ const groupedNotices = computed(() => ({
   gateway: [
     { id: NEW_FEATURE_NOTICES.errorRequestInsights, label: t('admin.settings.user_error_view.label') },
     { id: NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory, label: t('admin.settings.gatewayForwarding.omitEncryptedHistory409') },
+    { id: NEW_FEATURE_NOTICES.betaPolicyAllowlists, label: t('admin.settings.betaPolicy.allowlist') },
+    { id: NEW_FEATURE_NOTICES.openaiSameUserContinuation, label: t('admin.settings.gatewayForwarding.sameUserContinuation') },
+    { id: NEW_FEATURE_NOTICES.openaiWebSocketIngress, label: t('admin.settings.openaiWebSocketIngress.title') },
     { id: NEW_FEATURE_NOTICES.deepSeekSearch, label: `DeepSeek · ${t('admin.settings.webSearchEmulation.title')}` },
     { id: NEW_FEATURE_NOTICES.exaSearch, label: `Exa · ${t('admin.settings.webSearchEmulation.title')}` },
     { id: NEW_FEATURE_NOTICES.serverlessIPRouting, label: t('consoleInline.serverlessManagement_0f494d') },

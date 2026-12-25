@@ -80,7 +80,7 @@ const auditLabel = `field-${useId()}-audit-retention`
       :hint="t('admin.settings.security.loginRateLimitHint')"
     />
     <SwitchField
-      v-model="form.totp_enabled" :disabled="!form.totp_encryption_key_configured"
+      v-model="form.totp_enabled" data-testid="totp-toggle" :disabled="!form.totp_encryption_key_configured"
       :label="t('admin.settings.registration.totp')" :hint="t('admin.settings.registration.totpHint')"
       :warning="!form.totp_encryption_key_configured ? t('admin.settings.registration.totpKeyNotConfigured') : undefined"
     />
@@ -106,11 +106,11 @@ const auditLabel = `field-${useId()}-audit-retention`
       <summary class="font-medium text-ink">{{ t('consoleInline.accountSecurityAdvanced_dfb02c') }}</summary>
       <div class="mt-3 space-y-5">
         <SwitchField
-          v-model="form.step_up_enabled"
+          v-model="form.step_up_enabled" data-testid="step-up-toggle"
           :label="t('admin.settings.security.stepUp')" :hint="t('admin.settings.security.stepUpHint')"
         />
         <SwitchField
-          v-model="form.session_binding_enabled"
+          v-model="form.session_binding_enabled" data-testid="session-binding-toggle"
           :label="t('admin.settings.security.sessionBinding')" :hint="t('admin.settings.security.sessionBindingHint')"
         />
         <div class="flex flex-wrap items-center justify-between gap-3">

@@ -7,7 +7,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useTaskDialogs } from '@/composables/useTaskDialogs'
 import type { Account } from '@/types'
 import type { useAccountCatalogs } from './useAccountCatalogs'
-import type { AccountEditor } from './useAccountDialogs'
+import type { AccountEditor, PoolImportSeed } from './useAccountDialogs'
 import { accountEditorLoaders } from './accountEditorLoaders'
 
 const props = defineProps<{
@@ -19,6 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   created: []
+  'start-pool': [seed: PoolImportSeed]
   updated: [account: Account]
   bulkUpdated: []
   whitelistsSaved: []
@@ -57,7 +58,7 @@ watch(bulk, target => {
   </BaseDialog>
   <!-- The existing forms initialize on a false → true transition after mount. -->
   <CreateAccountModal v-if="editor?.kind === 'create'" :show="ready" @vue:mounted="ready = true" v-bind="catalogs"
-    @retry-proxies="emit('retryProxies')" @close="emit('close')" @created="emit('created')" />
+    @retry-proxies="emit('retryProxies')" @close="emit('close')" @created="emit('created')" @start-pool="emit('start-pool', $event)" />
   <EditAccountModal v-else-if="editor?.kind === 'edit'" :show="ready" @vue:mounted="ready = true" :account="editor.account"
     v-bind="catalogs" @retry-proxies="emit('retryProxies')" @close="emit('close')" @updated="emit('updated', $event)" />
   <BulkEditAccountModal v-else-if="bulk || (ready && batchStatusTarget)" :show="!!bulk && ready" @vue:mounted="batchMounted" :batch-status-target="batchStatusTarget"

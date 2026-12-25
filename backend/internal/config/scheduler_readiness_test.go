@@ -18,6 +18,7 @@ func TestSchedulerReadinessConfiguration(t *testing.T) {
 	}{
 		{name: "disabled legacy"},
 		{name: "reader", role: RuntimeRoleGateway, enabled: true, buckets: []string{"17:openai:single"}},
+		{name: "serving reader", role: RuntimeRoleServing, enabled: true, buckets: []string{"17:openai:single"}},
 		{name: "full rejected", role: RuntimeRoleFull, enabled: true, buckets: []string{"17:openai:single"}, invalid: true},
 		{name: "empty scopes", role: RuntimeRoleGateway, enabled: true, invalid: true},
 		{name: "invalid group", role: RuntimeRoleGateway, enabled: true, buckets: []string{"-1:openai:single"}, invalid: true},

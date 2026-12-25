@@ -2,7 +2,24 @@
 import { ago, day, groups, models, noise, paged } from '../fixtures.mjs'
 
 const resets = (hours) => new Date(Date.now() + hours * 3.6e6).toISOString()
-const window = (utilization, hours, seed, days = 0) => ({ utilization, resets_at: resets(hours), remaining_seconds: hours * 3600, window_stats: { requests: Math.round(400 + noise(seed) * 6000), tokens: Math.round(noise(seed + 1) * 9e7), cost: 4 + noise(seed + 2) * 60, user_cost: 5 + noise(seed + 2) * 70, standard_cost: 8 + noise(seed + 2) * 90 }, window_starts_at: ago(days ? 60 * 24 * 3 : 120) })
+function window(utilization, hours, seed, days = 0) {
+  const cost = 4 + noise(seed + 2) * 60
+  return {
+    utilization, resets_at: resets(hours), remaining_seconds: hours * 3600,
+    window_starts_at: ago(days ? 60 * 24 * 3 : 120), window_stats_until: ago(3),
+    window_stats: {
+      requests: Math.round(400 + noise(seed) * 6000), tokens: Math.round(noise(seed + 1) * 9e7),
+      cost, user_cost: 5 + noise(seed + 2) * 70, standard_cost: 8 + noise(seed + 2) * 90,
+      reference_cost: seed === 1 ? null : cost * 1.4, reference_unpriced_requests: seed === 1 ? 2 : 0,
+      reference_excluded_requests: seed === 20 ? 3 : 0,
+    },
+  }
+}
+
+const weeklyPlans = [
+  { plan: 'pro', label: 'Pro', account_count: 2, weekly_limit: 1600, remaining: 910 },
+  { plan: 'plus', label: 'Plus', account_count: 5, weekly_limit: 800, remaining: 374.5 },
+]
 const channel = { id: 1, code: 'north', name: '北线中转', remark: '', revision: 3, members: 4 }
 
 const proxies = [
@@ -158,7 +175,19 @@ export default ({ path, method, query, body, response }) => {
   if (path === '/admin/accounts/management-capabilities') return { concurrency_upgrade_enabled: true }
   if (path === '/admin/accounts/upstream-billing-probe/settings') return { enabled: true, interval_minutes: 30 }
   if (path === '/admin/accounts/upstream-billing-rates') return { items: accounts.map(account => ({ account_id: account.id, snapshot: null })), total: accounts.length, page: 1, page_size: 50 }
-  if (path === '/admin/accounts/openai-weekly-quota') return { generated_at: ago(1), total_remaining: 1284.5, total_weekly_limit: 2400, included_accounts: 7, tiers: [{ plan: 'pro', label: 'Pro', account_count: 2, weekly_limit: 1600, remaining: 910 }, { plan: 'plus', label: 'Plus', account_count: 5, weekly_limit: 800, remaining: 374.5 }], excluded: { inactive: 1, expired_snapshot: 2 }, oldest_snapshot_at: ago(180), latest_snapshot_at: ago(2) }
+  if (path === '/admin/settings/openai-weekly-quota' && method === 'PUT') {
+    const tier = weeklyPlans.find(row => row.plan === body.plan)
+    if (!tier || !(body.weekly_limit > 0)) return { __status: 400 }
+    tier.remaining *= body.weekly_limit / tier.weekly_limit
+    tier.weekly_limit = body.weekly_limit
+    return tier
+  }
+  if (path === '/admin/accounts/openai-weekly-quota') return {
+    generated_at: ago(1), included_accounts: 7, tiers: weeklyPlans,
+    total_remaining: weeklyPlans.reduce((sum, tier) => sum + tier.remaining, 0),
+    total_weekly_limit: weeklyPlans.reduce((sum, tier) => sum + tier.weekly_limit * tier.account_count, 0),
+    excluded: { inactive: 1, expired_snapshot: 2 }, oldest_snapshot_at: ago(180), latest_snapshot_at: ago(2),
+  }
   if (path === '/admin/accounts/usage/batch') return { usage: map(body?.account_ids, id => usage(accounts.find(a => a.id === id) ?? accounts[0], id - 401)), errors: {} }
   if (path === '/admin/accounts/today-stats/batch') return { stats: map(body?.account_ids, stats) }
   if (path === '/admin/accounts/performance') return map(body?.account_ids, performance)

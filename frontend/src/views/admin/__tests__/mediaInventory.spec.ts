@@ -54,6 +54,13 @@ describe('media price units and updates', () => {
     expect(rows.at(-1)?.source).toBe('channel')
     expect(() => mediaPricePatch(fixture, rows[2], 1)).toThrow('token pricing editor')
   })
+  it('classifies an 8K-only price and writes just that tier, including a zero price', () => {
+    const fixture = group({ image_price_8k: 0 })
+    expect(groupMediaKinds(fixture)).toEqual(['image'])
+    const rows = mediaPriceRows([fixture], [])
+    expect(rows).toMatchObject([{ tier: '8K', price: 0, kind: 'image' }])
+    expect(mediaPricePatch(fixture, rows[0], 0.8)).toEqual({ image_price_8k: 0.8 })
+  })
   it('changes one tier while preserving text rules, model selectors, minimum charges and all other fields', () => {
     const text = rule({ models: ['text-fixture'], billing_mode: 'token', input_price: 0.000001 })
     const media = rule({ models: ['seedance-2.5', 'custom-alias'], image_minimum_charge: 0.01, intervals: [

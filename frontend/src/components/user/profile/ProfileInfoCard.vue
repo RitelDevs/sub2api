@@ -46,6 +46,8 @@
           <span class="flex-1">{{ link.label }}</span><Icon name="externalLink" size="md" aria-hidden="true" />
         </a>
       </nav>
+      <BalanceNotifyRecipients v-if="user?.balance_notify_enabled && appStore.cachedPublicSettings?.balance_low_notify_enabled"
+        :key="user.id" :owner="user.id" :entries="user.balance_notify_extra_emails ?? []" :primary-email="primaryEmailDisplay" />
       <slot name="main" />
     </div>
     <div data-testid="profile-side-column" class="column"><slot /></div>
@@ -53,6 +55,8 @@
 </template>
 
 <script setup lang="ts">
+import { useAppStore } from '@/stores/app'
+import BalanceNotifyRecipients from './BalanceNotifyRecipients.vue'
 import { formatMoney } from '@/utils/consoleDisplay'
 
 import { accountPageURL, centralAccountEnabled } from '@/utils/accountConfig'
@@ -88,6 +92,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useI18n()
+const appStore = useAppStore()
 const editing = ref(false)
 const accountLinks = computed(() => [
   { page: 'profile' as const, label: t('profile.basicsTitle') },

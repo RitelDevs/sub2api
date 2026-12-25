@@ -35,6 +35,21 @@ def _record(backup_dir, name, value):
     return path
 
 
+def unavailable_groups(key, group_ids):
+    # A saved membership can outlive a group. Never silently restore a subset.
+    remaining = set(group_ids)
+    page = 1
+    while remaining:
+        result = legacy.admin('GET', f'/admin/groups?page={page}&page_size=100', key)
+        for group in result['items']:
+            if group['platform'] == 'openai' and group['status'] == 'active':
+                remaining.discard(group['id'])
+        if not result['items'] or page * 100 >= result['total']:
+            break
+        page += 1
+    return sorted(remaining)
+
+
 def reconcile_account(account_id, key, state_dir, backup_dir):
     config = json.loads((Path(state_dir) / 'quality-isolation.json').read_text())
     group_id = config.get('group_id')
@@ -68,7 +83,8 @@ def reconcile_account(account_id, key, state_dir, backup_dir):
             return {'id': account_id, 'skipped': 'isolation_membership_changed'}
         target_groups = marker.get('ordered_group_ids', marker.get('group_ids'))
         target_acl = marker.get('group_allowed_models')
-        if (not isinstance(target_groups, list) or any(type(i) is not int or i <= 0 for i in target_groups)
+        if (not isinstance(target_groups, list) or group_id in target_groups
+                or any(type(i) is not int or i <= 0 for i in target_groups)
                 or len(set(target_groups)) != len(target_groups)
                 or set(target_groups) != set(marker.get('group_ids') or []) or not isinstance(target_acl, dict)
                 or any(str(i) not in {str(g) for g in target_groups} or not isinstance(models, list)
@@ -81,6 +97,9 @@ def reconcile_account(account_id, key, state_dir, backup_dir):
     initial = snapshot(before)
     if initial['extra'] == extra and groups == sorted(target_groups) and acl(before) == target_acl:
         return {'id': account_id, 'skipped': 'unchanged'}
+    unavailable = unavailable_groups(key, target_groups)
+    if unavailable:
+        return {'id': account_id, 'skipped': 'isolation_groups_unavailable', 'group_ids': unavailable}
     tag = f'account-{account_id}-isolation-{uuid.uuid4().hex}'
     _record(backup_dir, tag + '.before.json', initial)
     _record(backup_dir, tag + '.intent.json', {'id': account_id, 'payload': payload})

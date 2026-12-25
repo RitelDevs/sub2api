@@ -15,7 +15,7 @@ export default {
     rateHint: 'See your group-specific rates on the API Keys page.',
   },
   availableChannels: { title: 'Available Channels' },
-  companySites: { title: "White-label sites" },
+  companySites: { title: "Subsite Center" },
   mcp: { title: 'MCP Connection' },
   modelPlaza: { title: 'Model Plaza' },
   pelicanShowcase: { title: 'Pelican Showcase' },

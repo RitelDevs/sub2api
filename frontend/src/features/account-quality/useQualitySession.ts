@@ -8,7 +8,7 @@ export function useQualitySession(contextAccountId: Readonly<Ref<number | undefi
   const auth = useAuthStore()
   const store = useAccountQualityStore()
   const userKey = computed(() => (auth.user ? `${auth.user.id}:${auth.user.role}` : ''))
-  const canCopyRules = computed(() => auth.user?.role === 'admin')
+  const isAdmin = computed(() => auth.user?.role === 'admin')
   const busy = ref(false),
     error = ref(''),
     notice = ref('')
@@ -58,7 +58,8 @@ export function useQualitySession(contextAccountId: Readonly<Ref<number | undefi
     userKey,
     revision,
     capture,
-    canCopyRules,
+    isAdmin,
+    canCopyRules: isAdmin,
     busy,
     error,
     notice,

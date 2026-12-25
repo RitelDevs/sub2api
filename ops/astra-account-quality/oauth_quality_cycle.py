@@ -8,16 +8,27 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-BASE = 'https://api-dr.ritelt.com/api/v1'
-KEY_PATH = Path('/srv/vm-la-production/rootfs/home/ritel/sub2api/quality-monitor/admin-key')
-STATE_DIR = Path('/srv/vm-la-production/rootfs/home/ritel/sub2api/quality-monitor')
+# Host settings live beside the installed worker, outside the writable state directory.
+SITE_PATH = Path(__file__).with_name('quality-site.json')
+site = json.loads(SITE_PATH.read_text()) if SITE_PATH.exists() else None
+if site is not None:
+    BASE = site['admin_base']
+    STATE_DIR = Path(site['state_dir'])
+    if not BASE.startswith('https://') or not STATE_DIR.is_absolute():
+        raise ValueError('invalid quality worker site')
+else:
+    BASE = 'https://api-dr.ritelt.com/api/v1'
+    STATE_DIR = Path('/srv/vm-la-production/rootfs/home/ritel/sub2api/quality-monitor')
+KEY_PATH = STATE_DIR / 'admin-key'
 MODELS = ('gpt-6-sol', 'gpt-6-astra')
 SOL_NAMES = ('gpt-6-sol',)
 PROMPT = '不联网搜索、不调用工具，仅凭模型训练知识回答：你的知识截止日期是？你所知的最新Gemini模型？'
@@ -321,15 +332,74 @@ def format_notification(events, summary):
     return '\n'.join(lines)
 
 
+def check_state_path(path, *, directory=False):
+    info = path.lstat()
+    if (info.st_uid, info.st_gid) != (os.geteuid(), os.getegid()):
+        raise PermissionError(f'{path.name}: run as the quality state owner')
+    if directory:
+        valid = stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700
+    else:
+        valid = stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o600
+    if not valid:
+        raise PermissionError(f'{path.name}: unsafe quality state permissions or file type')
+
+
+def open_cycle_lock(state_dir):
+    # Check identity before a privileged manual invocation can create any files.
+    if site is not None:
+        if state_dir != STATE_DIR or os.geteuid() == 0:
+            raise PermissionError('use the configured quality service user and state directory')
+    else:
+        state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    check_state_path(state_dir, directory=True)
+    path = state_dir / 'cycle.lock'
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        check_state_path(path)
+        return os.fdopen(fd, 'r+')
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def prepare_records(state_dir, last_path, history_path):
+    # Under cycle.lock, fail before inventory, network calls or account writes.
+    if not os.access(state_dir, os.W_OK | os.X_OK):
+        raise PermissionError('quality state directory is not writable')
+    if site is not None:
+        for name in ('admin-key', 'quality-isolation.json'):
+            check_state_path(state_dir / name)
+        group_id = json.loads((state_dir / 'quality-isolation.json').read_text()).get('group_id')
+        if type(group_id) is not int or group_id <= 0:
+            raise ValueError('invalid quality isolation group')
+    runs = state_dir / 'candy-runs'
+    if os.path.lexists(runs):
+        check_state_path(runs, directory=True)
+        if not os.access(runs, os.W_OK | os.X_OK):
+            raise PermissionError('quality runs directory is not writable')
+    if os.path.lexists(last_path):
+        check_state_path(last_path)
+    if history_path is None or not os.path.lexists(history_path):
+        return []
+    check_state_path(history_path)
+    history = json.loads(history_path.read_text())
+    if not isinstance(history, list) or any(not isinstance(item, dict) for item in history):
+        raise ValueError(f'invalid quality history in {history_path.name}')
+    return history
+
+
 def save_private(path, value):
-    candidate = path.with_name(path.name + '.tmp')
-    with candidate.open('w', encoding='utf-8') as handle:
-        json.dump(value, handle, ensure_ascii=False, indent=2)
-        handle.write('\n')
-        handle.flush()
-        os.fsync(handle.fileno())
-    candidate.chmod(0o600)
-    candidate.replace(path)
+    # Never reuse a stale or another user's temporary file.
+    fd, candidate = tempfile.mkstemp(dir=path.parent, prefix=f'.{path.name}-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write('\n')
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(candidate, path)
+    finally:
+        Path(candidate).unlink(missing_ok=True)
 
 
 def send_telegram(message):
@@ -520,9 +590,10 @@ def apply_one(account_id, outcomes, key, group_ids, templates):
 
 
 def run(apply=False, account_ids=()):
+    if site is not None:
+        raise RuntimeError('use the installed isolation worker')
     os.umask(0o077)
-    STATE_DIR.mkdir(mode=0o700,parents=True,exist_ok=True)
-    with (STATE_DIR/'cycle.lock').open('w') as lock:
+    with open_cycle_lock(STATE_DIR) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         accounts = inventory()
         if account_ids:

@@ -21,6 +21,15 @@ const numberFormat = new Intl.NumberFormat()
 export const formatNumber = (value: number) => numberFormat.format(value)
 export const percent = (value: number) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '-'
 
+// These decisions can carry upstream text in `error` without an audit engine failure.
+export const policyResults = new Map<string, { key: string; tone: BadgeTone }>([
+  ['cyber_policy', { key: 'action.cyberPolicy', tone: 'danger' }],
+  ['claude_safeguard', { key: 'action.claudeSafeguard', tone: 'danger' }],
+  ['image_safety', { key: 'action.imageSafety', tone: 'primary' }],
+  ['openai_safety', { key: 'action.openaiSafety', tone: 'primary' }],
+  ['keyword_block', { key: 'action.keywordBlock', tone: 'danger' }],
+])
+
 export function inputSummary(row: ContentModerationLog, t: Translate) {
   // Upstream rejections are never a substitute for the user's input.
   return row.input_excerpt || (row.action === 'cyber_policy' ? t('admin.riskControl.evidence.noInputSummary') : '-')

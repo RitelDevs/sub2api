@@ -6,6 +6,26 @@ import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 describe('priority scheduling shares account performance', () => {
+  it('keeps upstream pools collapsed until requested and opens the exact pool from a deep link', async () => {
+    const endpoint = '/admin/accounts/upstream-pools'
+    overrideGet(url => url === endpoint ? { data: { items: [{ id: 1, name: 'Other pool', lines: [] }, { id: 42, name: 'Scoped pool', lines: [] }] } } : undefined)
+    const w = render()
+    await flushPromises()
+    expect(w.get('[data-testid="upstream-pools"]').attributes('open')).toBeUndefined()
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url === endpoint)).toBe(false)
+    w.unmount()
+    fixture.route.query = { pool_id: '42' }
+    const scoped = render()
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const pools = scoped.get('[data-testid="upstream-pools"]')
+    expect(pools.attributes('open')).toBeDefined()
+    expect(pools.text()).toContain('Scoped pool')
+    expect(pools.text()).not.toContain('Other pool')
+    expect(scoped.get('[data-testid="candidate-table"]').text()).toContain('Fixture 1')
+    expect(apiClient.post).not.toHaveBeenCalled()
+  })
+
   it('renders the existing component and the exact evidence used by the server score', async () => {
     render(); await flushPromises()
     const cells=wrapper!.findAllComponents(AccountPerformanceCell)

@@ -2,15 +2,19 @@
   <div class="space-y-3">
     <div :class="bulkId ? 'space-y-3' : 'flex flex-wrap items-center justify-between gap-3'">
       <div class="min-w-0 flex-1 basis-56">
-        <label v-if="bulkId" :id="labelId" class="input-label flex items-center justify-between gap-3">
-          {{ field.label }}
-          <input :id="`${bulkId}-enabled`" v-model="enabled" type="checkbox" :aria-controls="bodyId" />
-        </label>
-        <p v-else :id="labelId" class="input-label mb-0">{{ field.label }}</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <label v-if="bulkId" :id="labelId" class="input-label mb-0 flex min-w-0 flex-1 items-center justify-between gap-3">
+            {{ field.label }}
+            <input :id="`${bulkId}-enabled`" v-model="enabled" type="checkbox" :aria-controls="bodyId" />
+          </label>
+          <p v-else :id="labelId" class="input-label mb-0">{{ field.label }}</p>
+          <NewFeatureBadge v-if="kind === 'responses' && userId != null"
+            :notice-id="NEW_FEATURE_NOTICES.openaiFollowInbound" :user-id="userId" />
+        </div>
         <p v-show="!bulkId || enabled" :id="`${labelId}-hint`" class="mt-1 text-sm text-ink-muted">{{ field.description }}</p>
         <p v-if="wsHint" v-show="!bulkId || enabled" class="mt-1 text-sm text-ink-muted">{{ wsHint }}</p>
       </div>
-      <div v-show="!bulkId || enabled" :id="bodyId" :class="!bulkId && 'w-full min-w-0 sm:w-56'">
+      <div v-show="!bulkId || enabled" :id="bodyId" :class="!bulkId && ['w-full min-w-0', kind === 'responses' ? 'sm:w-64' : 'sm:w-56']">
         <Select
           v-if="kind === 'ws'" v-model="mode" :options="field.options" :disabled="disabled"
           :aria-labelledby="labelId" :aria-label="field.label" :aria-describedby="`${labelId}-hint`"
@@ -35,6 +39,9 @@
       :data-testid="`${bulkId || 'openai-responses-mode'}-not-applicable`">
       {{ t('admin.accounts.openai.responsesModeTextDisabledHint') }}
     </p>
+    <p v-else-if="kind === 'responses' && mode === 'follow_inbound' && !disabled" class="input-hint">
+      {{ t('admin.accounts.openai.responsesFollowInboundHint') }}
+    </p>
     <slot v-else />
   </div>
 </template>
@@ -43,6 +50,8 @@
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { OpenAICompactMode, OpenAIResponsesMode } from '@/types'
 import {
   OPENAI_WS_MODE_CTX_POOL, OPENAI_WS_MODE_OFF, OPENAI_WS_MODE_PASSTHROUGH, OPENAI_WS_MODE_HTTP_BRIDGE,
@@ -52,6 +61,7 @@ import {
 const props = defineProps<{
   kind: 'ws' | 'responses' | 'compact'
   bulkId?: string
+  userId?: number
   selectTestId?: string
   unavailable?: boolean
 }>()
@@ -96,6 +106,7 @@ const field = computed(() => {
     description: t('admin.accounts.openai.responsesModeDesc'),
     options: [
       { value: 'auto', label: t('admin.accounts.openai.responsesModeAuto') },
+      { value: 'follow_inbound', label: t('admin.accounts.openai.responsesModeFollowInbound') },
       { value: 'force_responses', label: t('admin.accounts.openai.responsesModeForceResponses') },
       { value: 'force_chat_completions', label: t('admin.accounts.openai.responsesModeForceChatCompletions') }
     ]

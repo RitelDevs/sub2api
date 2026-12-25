@@ -59,6 +59,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import EditAccountModal from '../EditAccountModal.vue'
+import { independentEditorStubs } from './accountFormStubs'
 
 const BaseDialogStub = defineComponent({
   name: 'BaseDialog',
@@ -119,6 +120,7 @@ function mountModal(account: any) {
     props: { show: true, account, proxies: [], groups: [] },
     global: {
       stubs: {
+        ...independentEditorStubs,
         BaseDialog: BaseDialogStub,
         Select: SelectStub,
         Icon: true,

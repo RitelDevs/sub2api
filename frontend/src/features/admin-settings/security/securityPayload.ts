@@ -1,15 +1,45 @@
-import type { UpdateSettingsRequest } from '@/api/admin/settings'
+import type { EmailCodeProtection, UpdateSettingsRequest } from '@/api/admin/settings'
+import { emailCodeLimits, invalidEmailCodeLimit } from '@/utils/emailCodeProtection'
+import { securitySwitchKeys } from '../settingsSections'
 import type { SettingsForm } from '../settingsForm'
-import { InvalidSettings, type Translate } from '../validation'
+import { httpUrl, InvalidSettings, type Translate } from '../validation'
 import { syncWeChatConnectMode } from './wechatConnect'
 import { normalizeForwardedClientIpHeaders } from './useSecurityFilters'
-import { httpUrl } from '../validation'
 
-export function securityPayload(form: SettingsForm, t: Translate): UpdateSettingsRequest {
+function protectionChanges(form: SettingsForm, saved: SettingsForm, t: Translate): UpdateSettingsRequest {
+  const patch: UpdateSettingsRequest = {}
+  for (const key of securitySwitchKeys) {
+    if (form[key] !== saved[key]) patch[key] = form[key]
+  }
+
+  const policy = form.email_code_protection
+  const previous = saved.email_code_protection
+  const invalid = invalidEmailCodeLimit(policy)
+  if (invalid && policy.enabled) {
+    throw new InvalidSettings(t('admin.settings.emailCodeProtection.invalid', {
+      field: t(`admin.settings.emailCodeProtection.${invalid.key}`), min: invalid.min, max: invalid.max,
+    }))
+  }
+  const changes: Partial<EmailCodeProtection> = {}
+  if (policy.enabled !== previous.enabled) changes.enabled = policy.enabled
+  // Invalid hidden fields must not prevent disabling the policy or replace saved limits.
+  if (!invalid) {
+    for (const { key } of emailCodeLimits) if (policy[key] !== previous[key]) changes[key] = policy[key]
+  }
+  if (Object.keys(changes).length) {
+    patch.email_code_protection = changes
+    patch.email_code_protection_revision = saved.email_code_protection_revision
+  }
+  return patch
+}
+
+export function securityPayload(form: SettingsForm, t: Translate, saved: SettingsForm): UpdateSettingsRequest {
   if (form.wechat_connect_mp_enabled && form.wechat_connect_mobile_enabled) {
     throw new InvalidSettings(t('consoleInline.officialAccountAndMobileAppCannotBe_8a8b76'))
   }
   return {
+    ...protectionChanges(form, saved, t),
+    turnstile_login_exempt_threshold: Number(form.turnstile_login_exempt_threshold) || 0,
     registration_email_suffix_whitelist: form.registration_email_suffix_whitelist.map((suffix) => suffix.startsWith("*.") ? suffix : `@${suffix}`),
     audit_log_retention_days: Number.isFinite(form.audit_log_retention_days) ? form.audit_log_retention_days : 180,
     turnstile_secret_key: form.turnstile_secret_key || undefined,

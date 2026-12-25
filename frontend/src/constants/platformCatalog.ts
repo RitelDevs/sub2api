@@ -82,6 +82,10 @@ export function getPlatformSpec(platform: string | null | undefined): PlatformSp
   return catalogState.value.platforms.find(spec => spec.id === platform)
 }
 
+export function isKnownPlatform(platform: string | null | undefined): boolean {
+  return !!getPlatformSpec(platform)
+}
+
 /** 与后端 buildUpstreamModelsRequest 支持的平台保持一致。 */
 export function supportsUpstreamModelSync(platform: string | null | undefined): boolean {
   if (platform?.trim().toLowerCase() === 'gateway') return true

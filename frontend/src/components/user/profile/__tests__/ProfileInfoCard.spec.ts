@@ -17,12 +17,10 @@ vi.mock('@/stores/auth', () => ({
   })
 }))
 
-vi.mock('@/stores/app', () => ({
-  useAppStore: () => ({
-    showError: vi.fn(),
-    showSuccess: vi.fn()
-  })
+const app = vi.hoisted(() => ({
+  cachedPublicSettings: { balance_low_notify_enabled: false }, showError: vi.fn(), showSuccess: vi.fn()
 }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 
 vi.mock('vue-i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-i18n')>()
@@ -76,6 +74,26 @@ function mountCard(props: Partial<InstanceType<typeof ProfileInfoCard>['$props']
 }
 
 describe('ProfileInfoCard', () => {
+  it('only offers notification recipients when enabled, and clears drafts on account changes', async () => {
+    const hidden = mountCard()
+    expect(hidden.find('details').exists()).toBe(false)
+    hidden.unmount()
+    app.cachedPublicSettings.balance_low_notify_enabled = true
+    const wrapper = mountCard()
+    try {
+      const field = wrapper.get<HTMLInputElement>('details input[type=email]')
+      expect(field.element.value).toBe('alice@example.com')
+      await field.setValue('draft@example.org')
+      await wrapper.setProps({ user: createUser({ id: 8, email: 'bob@example.com' }) })
+      expect(wrapper.get<HTMLInputElement>('details input[type=email]').element.value).toBe('bob@example.com')
+      await wrapper.setProps({ user: createUser({ balance_notify_enabled: false }) })
+      expect(wrapper.find('details').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      app.cachedPublicSettings.balance_low_notify_enabled = false
+    }
+  })
+
   it('distinguishes a missing balance from zero', async () => {
     const wrapper = mountCard({ user: createUser({ balance: undefined }) })
     const balance = wrapper.get('[data-testid="profile-overview-metric-balance"]')

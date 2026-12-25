@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { BetaPolicyRule } from '@/api/admin/settings'
+import BetaAllowlistPicker from '@/components/admin/settings/BetaAllowlistPicker.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores'
 import SwitchField from '@/components/common/SwitchField.vue'
 import PatternList from './PatternList.vue'
 import ResourceSection from './ResourceSection.vue'
@@ -11,6 +15,7 @@ const props = defineProps<{
   betaPolicy: GatewaySources['betaPolicy']
 }>()
 const { t } = useI18n()
+const auth = useAuthStore()
 const repairs = props.rectifier.form
 const repairOptions = [
   { field: 'thinking_signature_enabled', label: 'thinkingSignature' },
@@ -58,8 +63,11 @@ function addPattern(rule: BetaPolicyRule, pattern: string) {
     />
   </ResourceSection>
 
-  <ResourceSection id="settings-section-beta-policy" :source="betaPolicy">
-    <fieldset v-for="rule in betaPolicy.form.rules" :key="rule.beta_token" class="min-w-0 space-y-4">
+  <ResourceSection
+    id="settings-section-beta-policy" :source="betaPolicy" retry-test-id="retry-beta-policy"
+    load-error="admin.settings.betaPolicy.loadFailed"
+  >
+    <fieldset v-for="(rule, index) in betaPolicy.form.rules" :key="`${rule.beta_token}:${index}`" class="min-w-0 space-y-4">
       <legend class="max-w-full break-words font-medium text-ink">
         {{ displayNames[rule.beta_token] ?? rule.beta_token }}
         <span v-if="displayNames[rule.beta_token]" class="text-sm text-ink-muted">{{ rule.beta_token }}</span>
@@ -92,6 +100,17 @@ function addPattern(rule: BetaPolicyRule, pattern: string) {
         />
         <span class="input-hint block">{{ t('admin.settings.betaPolicy.errorMessageHint') }}</span>
       </label>
+      <div class="space-y-2">
+        <h3 class="flex flex-wrap items-center gap-2 font-medium">
+          {{ t('admin.settings.betaPolicy.allowlist') }}
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.betaPolicyAllowlists" :user-id="auth.user?.id" />
+        </h3>
+        <p class="input-hint">{{ t('admin.settings.betaPolicy.allowlistHint') }}</p>
+        <div class="grid items-start gap-3 sm:grid-cols-2">
+          <BetaAllowlistPicker v-model="rule.allow_account_ids" kind="account" :disabled="betaPolicy.saving" />
+          <BetaAllowlistPicker v-model="rule.allow_group_ids" kind="group" :disabled="betaPolicy.saving" />
+        </div>
+      </div>
       <div v-if="rule.beta_token === contextToken" class="flex flex-wrap items-center gap-2">
         <span class="text-sm text-ink-muted">{{ t('admin.settings.betaPolicy.quickPresets') }}</span>
         <button

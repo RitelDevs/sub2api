@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import type { SettingsForm } from '../settingsForm'
 import SecurityField from './SecurityField.vue'
@@ -8,7 +10,7 @@ import SettingsSection from '../SettingsSection.vue'
 import SwitchField from '@/components/common/SwitchField.vue'
 import TencentCaptchaFields from './TencentCaptchaFields.vue'
 
-const props = defineProps<{ form: SettingsForm }>()
+const props = defineProps<{ form: SettingsForm; userId?: number }>()
 const form = props.form
 const { t } = useI18n()
 
@@ -68,6 +70,18 @@ function selectProvider(value: Provider | null) {
           :label="t('admin.settings.turnstile.secretKey')"
           :hint="form.turnstile_secret_key_configured ? t('admin.settings.turnstile.secretKeyConfiguredHint') : t('admin.settings.turnstile.secretKeyHint')"
         />
+        <div class="md:col-span-2">
+          <div class="flex items-center gap-2">
+            <label class="input-label" for="turnstile-login-exempt-threshold">{{ t('admin.settings.turnstile.loginExemptThreshold') }}</label>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.turnstileLoginRechargeExemption" :user-id="userId" />
+          </div>
+          <input
+            id="turnstile-login-exempt-threshold" v-model.number="form.turnstile_login_exempt_threshold"
+            data-testid="turnstile-login-exempt-threshold" type="number" min="0" step="0.01" class="input max-w-52"
+            aria-describedby="turnstile-login-exempt-hint"
+          />
+          <p id="turnstile-login-exempt-hint" class="input-hint">{{ t('admin.settings.turnstile.loginExemptThresholdHint') }}</p>
+        </div>
       </div>
       <TencentCaptchaFields v-else-if="provider === 'tencent'" :form="form" />
       <template v-else>

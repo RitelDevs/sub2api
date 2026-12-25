@@ -145,6 +145,13 @@ var renamedMigrations = map[string]renamedMigration{
 	"024_add_gemini_tier_id.sql":                            {previousName: "017_add_gemini_tier_id.sql", fileChecksum: "bcf6e0023649eb6d693a78744eb9b8016704f713488c23f27d4caeb3e6a6d4d0", checksum: "f05d07557ab8a33379ab3b374cde6bb7f0df363824914de59a613a875f1ca097", equivalent: false},                           // 48764e15a
 }
 
+// Older Ritel releases journaled these statements more than once while
+// renumbering migrations. These rows never substitute for a canonical row.
+var duplicateMigrationNames = map[string][]string{
+	"232_group_force_openai_fast.sql": {"229_group_force_openai_fast.sql", "231_group_force_openai_fast.sql"},
+	"233_group_free_openai_fast.sql":  {"232_group_free_openai_fast.sql"},
+}
+
 func (r renamedMigration) checkHistory(name, recordedChecksum string) error {
 	if recordedChecksum != r.checksum {
 		return fmt.Errorf("migration %s checksum mismatch for previous name %s (db=%s expected=%s)",
@@ -275,9 +282,26 @@ func checkMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 			}
 			continue
 		}
+		for _, duplicate := range duplicateMigrationNames[name] {
+			if previous, found := applied[duplicate]; found {
+				if previous != fileChecksum || dbChecksum != fileChecksum {
+					return fmt.Errorf("migration %s checksum mismatch for duplicate %s", name, duplicate)
+				}
+				recognized[duplicate] = true
+			}
+		}
 		if dbChecksum != fileChecksum && !isMigrationChecksumCompatible(name, dbChecksum, fileChecksum) {
 			return fmt.Errorf("migration %s checksum mismatch (db=%s file=%s)", name, dbChecksum, fileChecksum)
 		}
+	}
+	// The retired scheduler migration from 57d097ca2 has no replacement.
+	// Historical installations retain its journal row. Never replay its SQL.
+	const retired = "233_managed_scheduled_test_recovery.sql"
+	if hash, exists := applied[retired]; exists && !recognized[retired] {
+		if hash != "00166c758f48092a56326737de8878f92282059f064380d3d95758fc78099b25" {
+			return fmt.Errorf("migration %s checksum mismatch for retired migration", retired)
+		}
+		recognized[retired] = true
 	}
 	var unknown []string
 	for name := range applied {
@@ -498,6 +522,18 @@ func prepareNonTransactionalMigration(ctx context.Context, db migrationConnectio
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsPlatformIndex)
 	case usageLogsAPIKeyCostIndexMigration:
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsAPIKeyCostIndex)
+	case "438_user_recharge_indexes_notx.sql":
+		// A cancelled concurrent build leaves an invalid index. IF NOT EXISTS
+		// would skip it on retry and mark the whole migration as applied.
+		for _, name := range []string{
+			"idx_redeem_positive_receipts", "idx_payment_receipt_code",
+			"idx_catfk_receipt_ids", "idx_catfk_receipt_time",
+		} {
+			if err := dropInvalidIndexIfPresent(ctx, db, name); err != nil {
+				return err
+			}
+		}
+		return nil
 	default:
 		return nil
 	}

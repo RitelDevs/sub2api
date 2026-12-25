@@ -308,81 +308,48 @@
             </div>
           </div>
 
-          <div>
-            <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <label :id="'field-' + fieldLabelScope + '-1'" class="input-label mb-0">{{ t('admin.accounts.accountName') }}</label>
-              <UpstreamGroupSyncButton
-                :user-id="authStore.user?.id"
-                v-if="form.type === 'apikey'"
-                v-model:name="form.name"
-                v-model:notes="form.notes"
-                :source="upstreamGroupSource"
-                allow-auto
-                :auto="upstreamGroupSyncEnabled"
-                @update:auto="setUpstreamGroupSync"
+          <AccountBasicFields scope="create" v-model:name="form.name" v-model:notes="form.notes" v-model:stream-only="form.stream_only"
+            v-model:auto="upstreamGroupSyncEnabled" v-model:probe="upstreamBillingAutoProbeEnabled"
+            :source="upstreamGroupSource" :api-key="form.type === 'apikey'" :optional-name="isGrokSSOInputMethod || isOpenAITwoFA">
+            <div >
+              <!-- Mixed Scheduling (only for antigravity accounts) -->
+              <div v-if="form.platform === 'antigravity'" class="flex items-center gap-2">
+                <label class="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    v-model="mixedScheduling"
+                  />
+                  <span class="text-sm font-medium text-ink">
+                    {{ t('admin.accounts.mixedScheduling') }}
+                  </span>
+                </label>
+                <HelpTooltip :content="t('admin.accounts.mixedSchedulingTooltip')" width-class="w-72">
+                </HelpTooltip>
+              </div>
+              <div v-if="form.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
+                <label class="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    v-model="allowOverages"
+                  />
+                  <span class="text-sm font-medium text-ink">
+                    {{ t('admin.accounts.allowOverages') }}
+                  </span>
+                </label>
+                <HelpTooltip :content="t('admin.accounts.allowOveragesTooltip')" width-class="w-72">
+                </HelpTooltip>
+              </div>
+
+              <!-- Group Selection - 仅标准模式显示 -->
+              <GroupSelector
+                v-model="form.group_ids"
+                :groups="groups"
+                :platform="form.platform"
+                :mixed-scheduling="mixedScheduling"
+                data-testid="account-form-groups"
               />
             </div>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-              v-model="form.name"
-              type="text"
-              :required="!isGrokSSOInputMethod && !isOpenAITwoFA"
-              class="input"
-              :placeholder="t('admin.accounts.enterAccountName')"
-              data-testid="account-form-name"
-            />
-            <p v-if="form.type === 'apikey' && upstreamGroupSyncEnabled" class="input-hint">
-              {{ t('admin.accounts.upstreamBilling.autoSyncGroupHint') }}
-            </p>
-          </div>
-
-          <div >
-            <!-- Mixed Scheduling (only for antigravity accounts) -->
-            <div v-if="form.platform === 'antigravity'" class="flex items-center gap-2">
-              <label class="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  v-model="mixedScheduling"
-                />
-                <span class="text-sm font-medium text-ink">
-                  {{ t('admin.accounts.mixedScheduling') }}
-                </span>
-              </label>
-              <HelpTooltip :content="t('admin.accounts.mixedSchedulingTooltip')" width-class="w-72">
-              </HelpTooltip>
-            </div>
-            <div v-if="form.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
-              <label class="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  v-model="allowOverages"
-                />
-                <span class="text-sm font-medium text-ink">
-                  {{ t('admin.accounts.allowOverages') }}
-                </span>
-              </label>
-              <HelpTooltip :content="t('admin.accounts.allowOveragesTooltip')" width-class="w-72">
-              </HelpTooltip>
-            </div>
-
-            <!-- Group Selection - 仅标准模式显示 -->
-            <GroupSelector
-              v-model="form.group_ids"
-              :groups="groups"
-              :platform="form.platform"
-              :mixed-scheduling="mixedScheduling"
-              data-testid="account-form-groups"
-            />
-          </div>
-
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.accounts.notes') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-2'"
-              v-model="form.notes"
-              rows="3"
-              class="input"
-              :placeholder="t('admin.accounts.notesPlaceholder')"
-            ></textarea>
-          </div>
+          </AccountBasicFields>
           <div>
             <UpstreamChannelSelector v-model="initialChannelId" @update:model-value="initialChannelConfirmed = false" />
             <label v-if="initialChannelId > 0" class="mt-3 flex gap-2 text-sm"><input v-model="initialChannelConfirmed" type="checkbox" data-testid="confirm-create-channel" />{{ t('upstreamEntities.confirmCreate') }}</label>
@@ -390,6 +357,11 @@
       </AccountFormSection>
 
       <AccountFormSection name="connection">
+          <div v-if="form.platform === 'gateway' && authStore.isAdmin && !mediaKind">
+            <button type="button" class="btn btn-secondary" data-testid="open-upstream-pool" @click="openUpstreamPool">{{ t('upstreamPools.switchToPool') }}</button>
+            <UpstreamPoolNotice :user-id="authStore.user?.id" />
+            <p class="input-hint">{{ t('upstreamPools.switchHint') }}</p>
+          </div>
           <GatewayAccountFields v-if="form.platform === 'gateway'" v-model:kind="gatewayKind" v-model:base-url="gatewayBaseUrl"
             v-model:api-key="gatewayApiKey" v-model:probe="upstreamBillingAutoProbeEnabled" />
 
@@ -881,8 +853,8 @@
           <AnthropicKeySettings v-if="form.platform === 'anthropic' && accountCategory === 'apikey'" v-model="anthropic" />
           <AccountWebSearchField v-if="form.platform === 'anthropic' && accountCategory === 'apikey' && webSearch.available.value"
             v-model="webSearch.mode.value" />
-          <CodexAccountFields v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
-            v-model="openAI.codex" scope="create" :video="showVideoSettings" fingerprint />
+          <CodexAccountFields v-if="showOpenAISettings" v-model="openAI.codex"
+            scope="create" :type="form.type" :video="showVideoSettings" />
           <OpenAICompactFields v-if="showOpenAISettings" v-model="openAI.protocol.compact"
             v-model:mappings="openAICompactModelMappings" />
           <OpenAIResponseFields v-if="form.platform === 'openai' && accountCategory === 'apikey'"
@@ -1345,10 +1317,12 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import MatureProviderImport, { type ProviderSelection } from './MatureProviderImport.vue'
 import GatewayAccountFields from './GatewayAccountFields.vue'
+import type { PoolImportSeed } from '@/features/admin-accounts/useAccountDialogs'
+import UpstreamPoolNotice from './UpstreamPoolNotice.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
-import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
+import AccountBasicFields from './AccountBasicFields.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
@@ -1510,6 +1484,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   close: []
   'retry-proxies': []
+  'start-pool': [seed: PoolImportSeed]
   created: []
 }>()
 
@@ -1616,10 +1591,6 @@ const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const providerImportMode = ref(false), providerSelection = ref<ProviderSelection | null>(null)
 const apiKeyValue = ref('')
 const upstreamGroupSyncEnabled = ref(false)
-function setUpstreamGroupSync(enabled: boolean) {
-  upstreamGroupSyncEnabled.value = enabled
-  if (enabled) upstreamBillingAutoProbeEnabled.value = true
-}
 const upstreamBillingAutoProbeEnabled = ref(true)
 watch(upstreamBillingAutoProbeEnabled, (enabled) => {
   if (!enabled) upstreamGroupSyncEnabled.value = false
@@ -1886,8 +1857,9 @@ const webSearch = useAccountWebSearch()
 watch(apiKeyBaseUrl, () => { openAI.value.billing.ignoreDowngrade = false }, { flush: 'sync' })
 const showOpenAISettings = computed(() => form.platform === 'openai' &&
   (accountCategory.value === 'oauth-based' || accountCategory.value === 'apikey'))
-const showVideoSettings = computed(() => form.platform === 'openai' && form.type === 'oauth'
-  && !isOpenAIBPSOAuth.value && !openAI.value.routing.passthrough)
+const showVideoSettings = computed(() => form.platform === 'openai' && (
+  form.type === 'apikey' || (form.type === 'oauth' && !isOpenAIBPSOAuth.value && !openAI.value.routing.passthrough)
+))
 
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 const allowOverages = ref(false) // For antigravity accounts: enable AI Credits overages
@@ -1970,6 +1942,7 @@ const geminiHelpLinks = {
 // Computed: current preset mappings based on platform
 const form = reactive({
   name: '',
+  stream_only: false,
   notes: '',
   platform: 'anthropic' as AccountPlatform,
   type: 'oauth' as AccountType, // Will be 'oauth', 'setup-token', or 'apikey'
@@ -2172,7 +2145,7 @@ watch(
 watch(
   [accountCategory, () => form.platform],
   ([category, platform]) => {
-    if (platform === 'openai' && category !== 'oauth-based') resetCodexOptions(openAI.value)
+    if (platform === 'openai') resetCodexOptions(openAI.value, category === 'apikey')
     if (platform !== 'openai' || category !== 'apikey') openAI.value.billing.ignoreDowngrade = false
     if (platform !== 'anthropic' || category !== 'apikey') {
       anthropic.value = readAnthropicKey()
@@ -2250,6 +2223,7 @@ async function runChannelCreation<T>(kind: string, payload: unknown, operation: 
  return result
 }
 function createAccountWithUpstream(payload: CreateAccountRequest) {
+ payload = { ...payload, stream_only: form.stream_only }
  if (providerImportMode.value && payload.type === 'apikey' && providerSelection.value) {
    const credentials = { ...payload.credentials }
    delete credentials.api_key
@@ -2346,6 +2320,7 @@ const resetForm = () => {
   autoBPS.reset()
   twoFABusy.value = false
   form.name = ''
+  form.stream_only = false
   openAI.value = readOpenAISettings()
   form.notes = ''
   form.platform = 'anthropic'
@@ -2427,6 +2402,13 @@ const resetForm = () => {
   oauthFlowRef.value?.reset()
   upstreamModelsPreviewed.value = false
   mixed.reset()
+}
+
+function openUpstreamPool() {
+  emit('start-pool', {
+    kind: gatewayKind.value, name: form.name.trim(), url: gatewayBaseUrl.value.trim(), key: gatewayApiKey.value.trim(),
+    concurrency: form.concurrency, groups: [...form.group_ids], models: [...allowedModels.value]
+  })
 }
 
 const handleClose = () => {

@@ -34,7 +34,7 @@ describe('OpenAI account protocol fields', () => {
       openai_ws_enabled: true, openai_apikey_responses_websockets_v2_enabled: false
     }
     const fields = readOpenAIProtocol(extra, { videos: true })
-    expect(fields).toEqual({ capabilities: ['videos'], compact: 'auto', responses: 'auto', ws: { oauth: 'ctx_pool', apikey: 'off' } })
+    expect(fields).toEqual({ capabilities: ['videos'], compact: 'auto', responses: 'auto', azureHeaders: false, ws: { oauth: 'ctx_pool', apikey: 'off' } })
     applyOpenAIProtocol(extra, fields, 'apikey')
     expect(extra).toEqual({
       openai_compact_supported: false, openai_responses_supported: true,
@@ -45,6 +45,8 @@ describe('OpenAI account protocol fields', () => {
   it('keeps Responses independently editable when endpoint changes are excluded from a batch', () => {
     expect(responsesOverride('force_chat_completions', ['embeddings'])).toBeNull()
     expect(responsesOverride('force_chat_completions')).toBe('force_chat_completions')
+    expect(responsesOverride('follow_inbound', ['videos'])).toBeNull()
+    expect(responsesOverride('follow_inbound')).toBe('follow_inbound')
     expect(responsesOverride('unknown')).toBeNull()
   })
 
@@ -68,6 +70,8 @@ describe('OpenAI account protocol fields', () => {
       global: { stubs: { NewFeatureBadge: true } }
     })
     expect(wrapper.text()).toContain('capabilityChatCompletionsAuto')
+    await wrapper.setProps({ responses: 'follow_inbound' })
+    expect(wrapper.text()).toContain('responsesModeFollowInbound')
     await wrapper.setProps({ responses: 'force_responses' })
     expect(wrapper.text()).toContain('capabilityResponses')
     await wrapper.get('[data-testid="openai-endpoint-capability-chat_completions"]').setValue(false)

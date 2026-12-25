@@ -1,10 +1,10 @@
 <template>
   <button ref="trigger" type="button" class="keys-group-button" :disabled="disabled"
-    :aria-expanded="multiple ? undefined : open" :aria-controls="open ? menuId : undefined" aria-haspopup="dialog"
-    :title="`${name} · ${t('keys.clickToChangeGroup')}`" @click.stop="activate" @keydown="triggerKeydown">
+    :aria-expanded="disabled || multiple ? undefined : open" :aria-controls="open ? menuId : undefined" :aria-haspopup="disabled ? undefined : 'dialog'"
+    :title="disabled ? undefined : `${name} · ${t('keys.clickToChangeGroup')}`" @click.stop="activate" @keydown="triggerKeydown">
     <span>{{ name }}</span>
     <span v-if="multiple && multiGroup">+{{ (record.group_ids?.length ?? 0) - 1 }}</span>
-    <Icon name="chevronDown" size="xs" />
+    <Icon v-if="!disabled" name="chevronDown" size="xs" />
   </button>
   <Teleport to="body">
     <div v-if="open" :id="menuId" ref="panel" role="dialog" :aria-label="t('keys.clickToChangeGroup')"

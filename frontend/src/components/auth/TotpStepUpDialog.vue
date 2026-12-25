@@ -12,7 +12,7 @@
   >
     <a v-if="centralAccountEnabled" :href="accountReauthenticationURL()" target="_blank" rel="noopener noreferrer" class="btn btn-primary w-full">{{ t('consoleFields.reauthenticate') }}</a>
     <template v-else>
-      <OtpCode ref="otp" v-model="code" :label="t('stepUp.hint')" :disabled="verifying" />
+      <OtpCode ref="otp" v-model="code" :label="t('auth.verificationCode')" :disabled="verifying" />
       <p v-if="verifying" role="status" class="mt-4 flex items-center gap-2 text-ink-muted"><span class="spinner" aria-hidden="true" />{{ t('common.verifying') }}</p>
     </template>
     <template #footer>
@@ -41,11 +41,8 @@ const verifying = ref(false)
 const code = ref('')
 const otp = ref<InstanceType<typeof OtpCode> | null>(null)
 
-watch(() => props.controller.visible.value, async (open) => {
-  if (!open) return
-  code.value = ''
-  await nextTick()
-  otp.value?.reset()
+watch(() => props.controller.visible.value, open => {
+  if (open) code.value = ''
 })
 
 // 六位输满即提交。

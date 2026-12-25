@@ -6,7 +6,7 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { STRIPE_SDK_API_VERSION, WEBHOOK_PATHS } from '@/components/payment/providerConfig'
+import { PROVIDER_INFO, STRIPE_SDK_API_VERSION, WEBHOOK_PATHS } from '@/components/payment/providerConfig'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { ProviderCredentials, ProviderField } from './useProviderDraft'
 
@@ -23,11 +23,7 @@ const scope = useId()
 const visible = ref<Record<string, boolean>>({})
 watch([credentials, () => credentials.value.config.mode], () => { visible.value = {} })
 
-const uidNotices: Record<string, { label: string; hint: string; notice: string }> = {
-  binance_pay: { label: 'admin.settings.payment.providerBinancePay', hint: 'admin.settings.payment.binancePayHint', notice: NEW_FEATURE_NOTICES.binanceUIDPayment },
-  okx_pay: { label: 'admin.settings.payment.providerOKXPay', hint: 'admin.settings.payment.okxPayHint', notice: NEW_FEATURE_NOTICES.okxUIDPayment },
-}
-const uidNotice = computed(() => uidNotices[props.providerKey])
+const providerInfo = computed(() => PROVIDER_INFO[props.providerKey])
 const notices = computed<Record<string, string>>(() => ({
   mode: NEW_FEATURE_NOTICES.bepusdtPayment,
   refundSuccessCode: NEW_FEATURE_NOTICES.easyPayRefundSuccessCode,
@@ -58,11 +54,14 @@ const controls = computed(() => props.fields.map(field => {
   const mode = field.key === 'mode'
   const embedded = credentials.value.config.mode === 'embedded'
   const hint = mode ? (embedded ? 'admin.settings.payment.bepusdtEmbeddedHint' : 'admin.settings.payment.bepusdtHint') : field.hintKey
-  const placeholder = field.sensitive && props.editing ? t('admin.accounts.leaveEmptyToKeep') : field.defaultValue || ''
+  const placeholder = field.sensitive && props.editing ? t('admin.accounts.leaveEmptyToKeep') : field.placeholder ?? field.defaultValue ?? ''
   return {
     ...field, id, hint, placeholder,
-    attrs: { id, 'aria-required': field.required, 'aria-describedby': hint ? `${id}-hint` : undefined },
-    multiline: field.sensitive && /key/i.test(field.key) && field.key !== 'pkey',
+    attrs: {
+      id, 'aria-required': field.required, 'aria-describedby': hint ? `${id}-hint` : undefined,
+      'data-testid': mode ? 'bepusdt-mode' : `provider-config-${field.key}`,
+    },
+    multiline: field.sensitive && /key/i.test(field.key) && !['pkey', 'merchantKey'].includes(field.key),
     options: mode ? [
       { value: 'embedded', label: t('admin.settings.payment.bepusdtEmbedded') },
       { value: 'external', label: t('admin.settings.payment.bepusdtExternal') },
@@ -73,12 +72,19 @@ const controls = computed(() => props.fields.map(field => {
 
 <template>
   <section class="space-y-4">
-    <div v-if="uidNotice" class="card-tone-orange space-y-2 rounded-3xl p-4">
+    <div
+      v-if="providerInfo?.hint" class="card-tone-orange space-y-2 rounded-3xl p-4"
+      :data-testid="providerKey === 'qufu' ? 'qufu-split-hint' : undefined"
+    >
       <div class="flex flex-wrap items-center gap-2">
-        <span class="font-medium">{{ t(uidNotice.label) }}</span>
-        <NewFeatureBadge v-if="userId != null" :notice-id="uidNotice.notice" :user-id="userId" />
+        <span class="font-medium">{{ t(providerInfo.label) }}</span>
+        <a
+          v-if="providerKey === 'qufu'" href="https://www.5fbao.com/" target="_blank" rel="noopener noreferrer"
+          class="inline-flex min-h-11 items-center gap-1 underline underline-offset-4" data-testid="wanfubao-website"
+        >www.5fbao.com <Icon name="externalLink" size="sm" aria-hidden="true" /></a>
+        <NewFeatureBadge v-if="userId != null && providerInfo.notice" :notice-id="providerInfo.notice" :user-id="userId" />
       </div>
-      <p class="text-sm leading-relaxed">{{ t(uidNotice.hint) }}</p>
+      <p class="text-sm leading-relaxed">{{ t(providerInfo.hint) }}</p>
     </div>
     <div>
       <div class="flex items-center gap-2">
@@ -128,7 +134,7 @@ const controls = computed(() => props.fields.map(field => {
         />
         <select
           v-else-if="field.options?.length" v-model="credentials.config[field.key]" v-bind="field.attrs"
-          class="input" :data-testid="field.key === 'mode' ? 'bepusdt-mode' : undefined"
+          class="input"
         >
           <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
@@ -154,7 +160,10 @@ const controls = computed(() => props.fields.map(field => {
     </div>
 
     <label v-for="callback in credentials.callbacks" :key="callback.key" class="block">
-      <span class="input-label">{{ t(`admin.settings.payment.field_${callback.key}`) }}</span>
+      <span class="input-label">
+        {{ t(`admin.settings.payment.field_${callback.key}`) }}
+        <span v-if="providerKey === 'qufu' && callback.key === 'returnUrl'" class="text-sm text-ink-muted">({{ t('common.optional') }})</span>
+      </span>
       <span class="flex flex-col gap-2 sm:flex-row sm:items-center">
         <input v-model="callback.base" type="text" :name="callback.key" class="input min-w-0 sm:flex-1" :placeholder="origin" />
         <code class="break-all text-sm text-ink-muted">{{ callback.path }}</code>

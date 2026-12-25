@@ -88,7 +88,7 @@ func provideRegionalConcurrencyCache(base service.ConcurrencyCache, rdb *redis.C
 	if err != nil {
 		return nil, err
 	}
-	if c.Mode == "primary" && cfg.Runtime.Role == config.RuntimeRoleGateway {
+	if c.Mode == "primary" && !cfg.RunsBackgroundJobs() {
 		return nil, errors.New("primary concurrency authority requires full runtime role")
 	}
 	if c.Mode == "regional" && c.Endpoint == "" {

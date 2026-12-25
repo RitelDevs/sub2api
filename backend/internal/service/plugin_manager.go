@@ -291,7 +291,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 	}
 	if enabled == nil {
 		for _, installation := range installations {
-			if installation.State != PluginStateStarting || !m.startingStateExpired(installation) {
+			if !m.cfg.RunsBackgroundJobs() || installation.State != PluginStateStarting || !m.startingStateExpired(installation) {
 				continue
 			}
 			if err := m.repo.UpdateState(
@@ -323,7 +323,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 			}
 			return healthErr
 		}
-		if enabled.State == PluginStateError || (enabled.State == PluginStateStarting && m.startingStateExpired(enabled)) {
+		if m.cfg.RunsBackgroundJobs() && (enabled.State == PluginStateError || (enabled.State == PluginStateStarting && m.startingStateExpired(enabled))) {
 			return m.repo.MarkRuntimeHealthy(ctx, enabled.ID, enabled.BinarySHA256, enabled.ConfigEncrypted)
 		}
 		return nil
@@ -361,12 +361,14 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 		runtime.kill()
 		return nil
 	}
-	if err := m.repo.MarkRuntimeHealthy(ctx, enabled.ID, enabled.BinarySHA256, enabled.ConfigEncrypted); err != nil {
-		runtime.kill()
-		if errors.Is(err, ErrPluginStateChanged) {
-			return nil
+	if m.cfg.RunsBackgroundJobs() {
+		if err := m.repo.MarkRuntimeHealthy(ctx, enabled.ID, enabled.BinarySHA256, enabled.ConfigEncrypted); err != nil {
+			runtime.kill()
+			if errors.Is(err, ErrPluginStateChanged) {
+				return nil
+			}
+			return err
 		}
-		return err
 	}
 
 	m.mu.Lock()

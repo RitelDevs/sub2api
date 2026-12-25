@@ -140,6 +140,8 @@ function checkoutInfoFixture(overrides: Partial<CheckoutInfoResponse> = {}) {
     balance_recharge_multiplier: 1,
     subscription_usd_to_cny_rate: 0,
     recharge_fee_rate: 0,
+    recharge_fee_waiver_min: 0,
+    usdt_recharge_fee_waiver_min: 0,
     help_text: '',
     help_image_url: '',
     stripe_publishable_key: '',
@@ -855,10 +857,10 @@ describe('PaymentView subscription feature flag', () => {
 describe('PaymentView provider and method fees', () => {
   const baseMethod = checkoutInfoFixture().data.methods.wxpay
 
-  async function mountRecharge(methods: CheckoutInfoResponse['methods']) {
-    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods, recharge_fee_rate: 2 }))
+  async function mountRecharge(methods: CheckoutInfoResponse['methods'], extra: Partial<CheckoutInfoResponse> = {}) {
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods, recharge_fee_rate: 2, ...extra }))
     createOrder.mockResolvedValue({})
-    const wrapper = await mountPage()
+    const wrapper = await mountPage({ ...checkoutStubs, StripeSubtypeSelector: false })
     wrapper.findComponent(AmountInput).vm.$emit('update:modelValue', 100)
     await flushPromises()
     return wrapper
@@ -889,11 +891,66 @@ describe('PaymentView provider and method fees', () => {
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toContain('coupon-fallback')
   })
 
+  it('waives the full method fee at each threshold and restores the range below it', async () => {
+    const rates = { ...baseMethod, fee_rate: 3, fee_rate_min: 3, fee_rate_max: 4 }
+    const wrapper = await mountRecharge({ alipay: rates, 'usdt.trc20': rates, binance_pay: rates, okx_pay: rates, 'usdc.trc20': rates }, {
+      recharge_fee_waiver_min: 100, usdt_recharge_fee_waiver_min: 200,
+    })
+    const banner = () => wrapper.get('[data-testid="waiver-threshold"]').text()
+    const selector = wrapper.getComponent(PaymentMethodSelector)
+    const maxRates = () => Object.fromEntries(selector.props('methods').map(m => [m.type, m.fee_rate_max]))
+    expect(banner()).toContain('payment.waiverApplied')
+    expect(wrapper.find('[data-testid="fee-range-hint"]').exists()).toBe(false)
+    expect(maxRates()).toEqual({ alipay: 0, 'usdt.trc20': 4, binance_pay: 4, okx_pay: 4, 'usdc.trc20': 0 })
+    const input = wrapper.getComponent(AmountInput)
+    input.vm.$emit('update:modelValue', 99.99)
+    await flushPromises()
+    expect(banner()).toContain('payment.waiverFrom')
+    expect(wrapper.find('[data-testid="fee-range-hint"]').exists()).toBe(true)
+    selector.vm.$emit('select', 'usdt.trc20')
+    input.vm.$emit('update:modelValue', 100)
+    await flushPromises()
+    expect(banner()).toContain('payment.waiverFrom')
+    expect(translate).toHaveBeenCalledWith('payment.waiverFrom', { amount: formatPaymentAmount(200, 'CNY') })
+    input.vm.$emit('update:modelValue', 200)
+    await flushPromises()
+    expect(banner()).toContain('payment.waiverApplied')
+    expect(maxRates()).toMatchObject({ 'usdt.trc20': 0, binance_pay: 0, okx_pay: 0 })
+  })
+
+  it('uses the entered amount before coupon discounts to waive even inherited fees', async () => {
+    const wrapper = await mountRecharge({ wxpay: baseMethod }, { recharge_fee_waiver_min: 100 })
+    wrapper.getComponent(RechargeCouponPicker).vm.$emit('change', 71, { pay_base: 90, credited: 100 }, false)
+    await flushPromises()
+    expect(wrapper.get('[data-test="create-recharge-order"]').text()).toContain(formatPaymentAmount(90, 'CNY'))
+    expect(wrapper.get('[data-testid="recharge-discount-row"]').text()).toContain(formatPaymentAmount(10, 'CNY'))
+  })
+
+  it('applies the waiver to every Stripe subtype, its limit check and the payable total', async () => {
+    const stripe = { ...baseMethod, currency: 'USD', single_max: 100, sub_methods: {
+      card: { fee_rate: 5 }, wxpay: { fee_rate: 3 },
+    } }
+    const wrapper = await mountRecharge({ stripe }, { recharge_fee_waiver_min: 100 })
+    const submit = wrapper.get('[data-test="create-recharge-order"]')
+    const options = () => wrapper.findAll('[data-testid="stripe-subtype"] option').map(option => option.text())
+    expect(options()).toEqual(['payment.methods.card · payment.fee 0%', 'payment.methods.wxpay · payment.fee 0%'])
+    expect(wrapper.getComponent(PaymentMethodSelector).props('methods')[0].available).toBe(true)
+    expect(submit.attributes('disabled')).toBeUndefined()
+    expect(submit.text()).toContain(formatPaymentAmount(100, 'USD'))
+    await wrapper.get('[data-testid="stripe-subtype"]').setValue('wxpay')
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 99)
+    await flushPromises()
+    expect(options()).toEqual(['payment.methods.card · payment.fee 5%', 'payment.methods.wxpay · payment.fee 3%'])
+    expect(submit.attributes('disabled')).toBeDefined()
+    expect(submit.text()).toContain(formatPaymentAmount(101.97, 'USD'))
+  })
+
   it('changes the fee with the selected method and keeps explicit zero free', async () => {
     const wrapper = await mountRecharge({
       alipay: { ...baseMethod, fee_rate: 0.6, fee_rate_min: 0.6, fee_rate_max: 0.6 },
       wxpay: { ...baseMethod, fee_rate: 0, fee_rate_min: 0, fee_rate_max: 0 },
     })
+    expect(wrapper.find('[data-testid="waiver-threshold"]').exists()).toBe(false)
     expect(wrapper.text()).toContain(formatPaymentAmount(100.6, 'CNY'))
     wrapper.findComponent(PaymentMethodSelector).vm.$emit('select', 'wxpay')
     await flushPromises()
@@ -928,12 +985,13 @@ describe('PaymentView provider and method fees', () => {
 
   it.each([false, true])('uses subscription method fees with retail recharge enabled=%s', async (retailEnabled) => {
     const wrapper = await mountSubscriptionConfirm({
-      checkout: { balance_retail_pricing_enabled: retailEnabled, recharge_fee_rate: 2, methods: {
+      checkout: { balance_retail_pricing_enabled: retailEnabled, recharge_fee_rate: 2, recharge_fee_waiver_min: 1, methods: {
         alipay: { ...baseMethod, single_max: 101, fee_rate: 3, fee_rate_min: 3, fee_rate_max: 3 },
         wxpay: { ...baseMethod, single_max: 101, fee_rate: 0, fee_rate_min: 0, fee_rate_max: 0 },
       } },
       plan: { price: 100, currency: 'USD' },
     })
+    expect(wrapper.find('[data-testid="waiver-threshold"]').exists()).toBe(false)
     const methods = wrapper.findComponent(PaymentMethodSelector).props('methods')
     expect(methods.find(m => m.type === 'alipay')?.available).toBe(false)
     expect(methods.find(m => m.type === 'wxpay')?.available).toBe(true)

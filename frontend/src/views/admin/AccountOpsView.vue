@@ -3,18 +3,19 @@
     <div class="account-ops space-y-5">
       <SmartOpsNav v-if="!embedded" />
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" :aria-label="t('accountOps.pageSections')" class="button-group is-scrollable">
-          <button v-for="tab in tabs" :id="`ops-tab-${tab}`" :key="tab" type="button" role="tab" :aria-selected="activeTab === tab"
+        <div role="tablist" :aria-label="t('accountOps.pageSections')" :class="embedded ? 'flex flex-wrap gap-2' : 'button-group is-scrollable'">
+          <button v-for="tab in tabs" :id="`ops-tab-${tab}`" :key="tab" type="button" role="tab" :class="{ chip: embedded }" :data-on="activeTab === tab" :aria-selected="activeTab === tab"
             :aria-controls="`ops-panel-${tab}`" :tabindex="activeTab === tab ? 0 : -1"
             :data-testid="`account-ops-tab-${tab}`" @click="selectTab(tab)"
-            @keydown="tabKey($event, tab)">{{ t(tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab') }}</button>
+            @keydown="tabKey($event, tab)">{{ t(tabLabels[tab]) }}</button>
         </div>
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex items-center gap-3 text-sm font-medium"><span id="account-ops-enabled-label">{{ t('accountOps.enabled') }}</span>
+        <div v-if="notificationTab || activeTab === 'funds'" class="flex flex-wrap items-center gap-3">
+          <div v-if="notificationTab" class="flex items-center gap-3 text-sm font-medium"><span id="account-ops-enabled-label">{{ t('accountOps.enabled') }}</span>
             <Toggle :model-value="enabledDraft" aria-labelledby="account-ops-enabled-label"
               :disabled="!remote || loading || mutating || globalSaving" class="disabled:cursor-wait disabled:opacity-50"
               data-testid="notifications-enabled" @update:model-value="toggleNotifications" />
-          </div><RefreshButton :label="t('qualityOps.refresh')" :spinning="loading" :disabled="loading || thresholdLoading || mutating || globalSaving" @click="refresh" />
+          </div>
+          <RefreshButton :label="t('qualityOps.refresh')" :spinning="notificationTab && loading" :disabled="notificationTab && (loading || thresholdLoading || mutating || globalSaving)" @click="refresh" />
         </div>
       </div>
       <div v-if="panelError" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-surface-2 p-4 text-sm text-[var(--ritel-danger)]">
@@ -94,12 +95,22 @@
           <span>{{ t('accountOps.noRawErrors') }}</span><button v-if="hasMore" :disabled="loadingMore" class="text-[var(--ritel-primary)]"
             @click="more">{{ t(loadingMore ? 'common.loading' : 'qualityOps.loadMore') }}</button></div>
       </section>
-      <section v-if="activeTab === 'settings' && remote" id="ops-panel-settings" role="tabpanel" aria-labelledby="ops-tab-settings"
+      <section v-if="remote" v-show="activeTab === 'settings'" id="ops-panel-settings" role="tabpanel" aria-labelledby="ops-tab-settings"
         class="space-y-5">
         <AccountOpsRuleList ref="ruleList" :channel-view="embedded" :scoped="!!channelId || !!targetAccountId" :user-id="auth.user?.id" :accounts="scopedAccounts" :groups="accountGroups" :config="remote.config" :loading="thresholdLoading"
           :ready="thresholdReady" :error="thresholdError" :busy="mutating"
           @batch-edit="batchAccounts = $event" @edit-group="showGroupDialog = true" @toggle="toggleGroup" @refresh="loadAccounts()" @saved="acceptConfig">
           <template #actions><button type="button" class="btn btn-secondary" :disabled="thresholdLoading || mutating" data-testid="edit-account-groups" @click="showGroupDialog = true">{{ t('accountOps.manageGroups') }}</button></template>
+          <template v-if="financeEnabled" #row-actions="{ group }">
+            <div class="flex flex-wrap items-center gap-1">
+              <a v-if="rechargeURL(group.id)" :href="rechargeURL(group.id)" target="_blank" rel="noopener noreferrer"
+                class="btn btn-ghost btn-sm" data-testid="channel-recharge">{{ t('profitOps.costRecords.recharge') }}</a>
+              <button v-else type="button" class="btn btn-ghost btn-sm" :disabled="rechargeTargetsLoading"
+                data-testid="channel-recharge" @click="loadRechargeTargets(group.id)">{{ t('profitOps.costRecords.recharge') }}</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-testid="channel-recharge-record"
+                @click="openRechargeRecord(group)">{{ t('profitOps.costRecords.record') }}</button>
+            </div>
+          </template>
           <template #global-settings>
             <AccountOpsGlobalSettings :config="remote.config" :disabled="mutating" @saving="globalSaving = $event" @saved="acceptConfig"
               @error="app.showError" />
@@ -144,6 +155,20 @@
         </details>
 
       </section>
+      <template v-if="financeEnabled">
+        <section v-if="visited.has('costs')" v-show="activeTab === 'costs'" id="ops-panel-costs" role="tabpanel" aria-labelledby="ops-tab-costs">
+          <ChannelCostTable ref="channelCosts" />
+        </section>
+        <section v-if="visited.has('users')" v-show="activeTab === 'users'" id="ops-panel-users" role="tabpanel" aria-labelledby="ops-tab-users">
+          <UserRechargeTable :active="activeTab === 'users' && active" />
+        </section>
+        <section v-if="visited.has('funds')" v-show="activeTab === 'funds'" id="ops-panel-funds" role="tabpanel" aria-labelledby="ops-tab-funds">
+          <FundsLedgerPanel ref="fundsLedger" :active="activeTab === 'funds' && active" />
+        </section>
+        <ChannelRechargeDialog v-if="rechargeGroup" :key="identity" :show="rechargeRecordOpen" :channel="rechargeGroup"
+          @close="closeRechargeRecord" @locked="rechargeRecordLocked = $event" @saved="rechargeRecorded" />
+        <DialogLoadError v-if="retry" @retry="retry" @close="closeRechargeRecord" />
+      </template>
       <template v-if="remote && auth.user">
         <AccountOpsBatchRuleDialog :show="batchAccounts.length > 0" :accounts="batchAccounts" :config="remote.config" @close="batchAccounts = []"
           @saved="acceptBatchConfig" @error="app.showError" />
@@ -162,7 +187,7 @@
 </template>
 <script setup lang="ts">
 import RefreshButton from '@/components/common/RefreshButton.vue'
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
@@ -171,6 +196,13 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import FundsLedgerPanel from '@/components/admin/operations/FundsLedgerPanel.vue'
+import UserRechargeTable from '@/components/admin/operations/UserRechargeTable.vue'
+import ChannelCostTable from '@/components/admin/operations/ChannelCostTable.vue'
+import DialogLoadError from '@/components/common/DialogLoadError.vue'
+import { useTaskDialogs } from '@/composables/useTaskDialogs'
+import { channelRechargeLink } from '@/components/admin/operations/channelRechargeLink'
+import { listChannelRechargeTargets, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -190,12 +222,78 @@ import { accountOpsRecipients, MAX_ACCOUNT_OPS_RECIPIENTS } from '@/utils/accoun
 const props = withDefaults(defineProps<{ embedded?: boolean; active?: boolean; channelId?: number; accountId?: number }>(), {active:true})
 const { t } = useI18n(), route = useRoute(), auth = useAuthStore(), app = useAppStore()
 const { remote, events, hasMore } = storeToRefs(useAccountOpsStore())
-const tabs = ['settings','records'] as const, activeTab = ref<'records'|'settings'>('settings')
+const identity = computed(() => auth.user ? `${auth.user.id}:${auth.user.role}` : '')
+const financeEnabled = computed(() => props.embedded && auth.user?.role === 'admin')
+const tabLabels = {
+  settings: 'accountOps.settingsTab', records: 'accountOps.recordsTab', costs: 'profitOps.costRecords.title',
+  users: 'userRecharges.title', funds: 'fundsLedger.title',
+}
+type AccountOpsTab = keyof typeof tabLabels
+const tabs = computed<AccountOpsTab[]>(() => financeEnabled.value ? ['settings', 'records', 'costs', 'users', 'funds'] : ['settings', 'records'])
+const activeTab = ref<AccountOpsTab>('settings')
+const visited = ref(new Set<AccountOpsTab>())
+const notificationTab = computed(() => activeTab.value === 'settings' || activeTab.value === 'records')
 const loading = ref(false), loadingMore = ref(false), mutating = ref(false), listError = ref('')
 const configError = ref('')
-const panelError = computed(() => activeTab.value === 'settings' ? configError.value : listError.value)
+const panelError = computed(() => activeTab.value === 'settings' ? configError.value : activeTab.value === 'records' ? listError.value : '')
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
 const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
+const channelCosts = ref<InstanceType<typeof ChannelCostTable> | null>(null)
+const fundsLedger = ref<InstanceType<typeof FundsLedgerPanel> | null>(null)
+const { lazy, retry } = useTaskDialogs()
+const ChannelRechargeDialog = lazy(() => import('@/components/admin/operations/ChannelRechargeDialog.vue'))
+const rechargeGroup = ref<Pick<AccountOpsGroup, 'id' | 'name'> | null>(null)
+const rechargeRecordOpen = ref(false)
+const rechargeRecordLocked = ref(false)
+const rechargeTargets = ref(new Map<string, string>())
+const rechargeTargetsLoading = ref(false)
+const rechargeURL = (id: string) => rechargeTargets.value.get(id)
+let rechargeController: AbortController | undefined
+
+async function loadRechargeTargets(retryId?: string) {
+  rechargeController?.abort()
+  rechargeTargets.value.clear()
+  rechargeTargetsLoading.value = false
+  if (!financeEnabled.value || !props.active || !accountGroups.value.some(group => group.provider_id)) return
+  const controller = new AbortController()
+  rechargeController = controller
+  rechargeTargetsLoading.value = true
+  try {
+    const targets = await listChannelRechargeTargets(controller.signal)
+    if (!controller.signal.aborted) rechargeTargets.value = new Map(targets.map(item => [item.id, channelRechargeLink(item)]))
+  } catch {
+    // The wallet row remains usable for recording a payment or retrying the link.
+  } finally {
+    if (!controller.signal.aborted) {
+      rechargeTargetsLoading.value = false
+      if (retryId && rechargeURL(retryId)) app.showSuccess(t('profitOps.costRecords.rechargeReloaded'))
+      else if (retryId) app.showError(t('profitOps.costRecords.rechargeUnavailable'))
+    }
+  }
+}
+watch(() => financeEnabled.value && props.active && JSON.stringify(accountGroups.value.map(g => [g.id, g.provider_id, g.name])),
+  () => void loadRechargeTargets())
+function openRechargeRecord(group: AccountOpsGroup) {
+  if (rechargeRecordLocked.value) {
+    if (rechargeGroup.value?.id !== group.id) app.showError(t('profitOps.costRecords.pendingOther'))
+  } else rechargeGroup.value = { id: group.id, name: group.name }
+  rechargeRecordOpen.value = true
+}
+function closeRechargeRecord() {
+  retry.value = undefined
+  rechargeRecordOpen.value = false
+  if (!rechargeRecordLocked.value) rechargeGroup.value = null
+}
+async function rechargeRecorded(record: ChannelCostRecord) {
+  if (!financeEnabled.value || rechargeGroup.value?.id !== record.channel_id) return
+  const current = identity.value
+  rechargeRecordLocked.value = false
+  closeRechargeRecord()
+  selectTab('costs')
+  app.showSuccess(t('profitOps.costRecords.saved'))
+  await nextTick()
+  if (alive && identity.value === current) await channelCosts.value?.showChannel(record.channel_id)
+}
 const enabledDraft = ref(false), globalSaving = ref(false), showAddChannel = ref(false)
 const emailAddMode = ref(false)
 const emailRecipients = computed(() => accountOpsRecipients(remote.value?.config.recipient ?? ''))
@@ -268,6 +366,7 @@ async function load() {
   if(alive&&current===version)loading.value=false
 }
 async function refresh() {
+  if (activeTab.value === 'funds') return fundsLedger.value?.refresh()
   if (mutating.value || globalSaving.value) return
   await Promise.all([load(), ...(activeTab.value === 'settings' ? [loadAccounts()] : [])])
 }
@@ -289,8 +388,22 @@ async function loadAccounts(background = false) {
     if (alive && current === accountsVersion) thresholdLoading.value = false
   }
 }
-function selectTab(tab:'records'|'settings'){activeTab.value=tab;if(tab==='settings'&&!thresholdReady.value&&!thresholdLoading.value)void loadAccounts()}
-function tabKey(event:KeyboardEvent,tab:'records'|'settings'){if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'settings':event.key==='End'?'records':tab==='records'?'settings':'records';selectTab(next);document.getElementById(`ops-tab-${next}`)?.focus()}
+function selectTab(tab: AccountOpsTab) {
+  if (!tabs.value.includes(tab)) return
+  activeTab.value = tab
+  visited.value.add(tab)
+  if (tab === 'settings' && !thresholdReady.value && !thresholdLoading.value) void loadAccounts()
+}
+function tabKey(event: KeyboardEvent, tab: AccountOpsTab) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const choices = tabs.value
+  const offset = event.key === 'ArrowRight' ? 1 : -1
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
+    : (choices.indexOf(tab) + offset + choices.length) % choices.length
+  selectTab(choices[index]!)
+  document.getElementById(`ops-tab-${choices[index]}`)?.focus()
+}
 function acceptConfig(config: AccountOpsConfig){if(!alive||!auth.user||!remote.value)return;version++;loading.value=false;remote.value={...remote.value,config:normalize(config)};app.showSuccess(t('accountOps.settingsSaved'))}
 function acceptGroupConfig(config: AccountOpsConfig) {
   if (!alive || !auth.user) return
@@ -349,9 +462,34 @@ async function toggleGroup(_group:AccountOpsGroup, accounts:AccountOpsThresholdA
 async function removeWebhook(id:string){await mutate(()=>deleteAccountOpsWebhook(id))}
 async function testWebhook(id:string){if(testingId.value)return;const current=++testSequence;testingId.value=id;try{await testAccountOpsWebhook(id);if(alive&&current===testSequence)app.showSuccess(t('accountOps.testSuccess'))}catch(e){if(alive&&current===testSequence)app.showError(message(e))}finally{if(alive&&current===testSequence)testingId.value=null}}
 async function more(){if(loadingMore.value||loading.value)return;const current=version, sequence=++paginationSequence;loadingMore.value=true;listError.value='';try{const p=await getAccountOpsEvents(events.value.length);if(alive&&current===version){const merged=new Map([...events.value,...p.items].map(e=>[eventKey(e),e]));events.value=[...merged.values()];hasMore.value=p.has_more}}catch(e){if(alive&&current===version){listError.value=message(e);app.showError(listError.value)}}finally{if(alive&&sequence===paginationSequence)loadingMore.value=false}}
-watch(()=>auth.user?`${auth.user.id}:${auth.user.role}`:'',()=>{version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;loading.value=loadingMore.value=mutating.value=thresholdLoading.value=false;listError.value=configError.value='';thresholdAccounts.value=[];accountGroups.value=[];thresholdReady.value=false;showWebhook.value=showEmail.value=showAddChannel.value=showGroupDialog.value=false;testingId.value=null;enabledDraft.value=globalSaving.value=false;activeTab.value='settings';batchAccounts.value=[]},{flush:'sync'})
-onMounted(()=>{void load();void loadAccounts();timer=setInterval(()=>{if(props.active!==false&&document.visibilityState==='visible'&&!loadingMore.value&&!mutating.value&&!globalSaving.value){void load();if(activeTab.value==='settings')void loadAccounts(true)}},30000)})
-onBeforeUnmount(()=>{alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
+watch([identity, () => props.embedded], () => {
+  rechargeController?.abort()
+  rechargeTargetsLoading.value = rechargeRecordLocked.value = false
+  rechargeTargets.value.clear()
+  closeRechargeRecord()
+  activeTab.value = 'settings'
+  visited.value.clear()
+}, { flush: 'sync' })
+watch(identity, () => {
+  version++; accountsVersion++; testSequence++; mutationSequence++; paginationSequence++
+  loading.value = loadingMore.value = mutating.value = thresholdLoading.value = false
+  listError.value = configError.value = thresholdError.value = ''
+  thresholdAccounts.value = []; accountGroups.value = []; thresholdReady.value = false
+  showWebhook.value = showEmail.value = showAddChannel.value = showGroupDialog.value = false
+  testingId.value = null
+  enabledDraft.value = globalSaving.value = false
+  batchAccounts.value = []
+}, { flush: 'sync' })
+onMounted(() => {
+  void load()
+  void loadAccounts()
+  timer = setInterval(() => {
+    if (!props.active || !notificationTab.value || document.visibilityState !== 'visible' || loadingMore.value || mutating.value || globalSaving.value) return
+    void load()
+    if (activeTab.value === 'settings') void loadAccounts(true)
+  }, 30000)
+})
+onBeforeUnmount(()=>{rechargeController?.abort();alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
 defineExpose({ filteredEvents, scopedThresholdAccounts, listError, events, hasMore, loadingMore, load, more, acceptConfig, remote })
 </script>
 

@@ -104,6 +104,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import EditAccountModal from '../EditAccountModal.vue'
+import { independentEditorStubs } from './accountFormStubs'
 
 const ModelWhitelistSelectorStub = defineComponent({
   name: 'ModelWhitelistSelector',
@@ -193,6 +194,7 @@ function mountModal(account: any, attachTo?: HTMLElement) {
     global: {
       plugins: [pinia],
       stubs: {
+        ...independentEditorStubs,
         BaseDialog: BaseDialogStub,
         Select: true,
         Icon: true,
@@ -219,6 +221,7 @@ function mountLiveSelectorModal(account: any) {
     global: {
       plugins: [pinia],
       stubs: {
+        ...independentEditorStubs,
         BaseDialog: BaseDialogStub,
         Select: true,
         Icon: true,

@@ -14,6 +14,8 @@ import { initializeTheme } from '@/composables/useTheme'
 import './style.css'
 import './styles/startup.css'
 import { createStartupRecovery } from '@/utils/startupRecovery'
+import { isChunkLoadFailure, reportRouteLoadFailure, routeLoadFailure } from '@/utils/routeLoadRecovery'
+
 function initIOSViewportZoomFix() {
   // iOS Safari 在输入框字号小于 16px 时聚焦会自动放大页面，且失焦后不会恢复。
   // 限制 maximum-scale 可阻止该行为；iOS 10+ 用户仍可双指手动缩放，不影响可访问性。
@@ -28,10 +30,50 @@ function initIOSViewportZoomFix() {
   viewport.setAttribute('content', `${content}, maximum-scale=1.0`)
 }
 
+function initVitePreloadErrorRecovery() {
+  const failedImports = new WeakSet<Error>()
+  window.addEventListener('vite:preloadError', event => {
+    const error = (event as Event & { payload?: unknown }).payload
+    if (!(error instanceof Error) || !isChunkLoadFailure(error)) return
+
+    // Let the router keep the intended URL and the current page's drafts.
+    // Background prefetch failures are caught by the prefetcher.
+    if (document.querySelector('#app[data-v-app]')) {
+      failedImports.add(error)
+      return
+    }
+
+    // Before mount, recover a stale entry only for a confirmed missing asset.
+    // Transient failures and corrupt modules still belong to startup recovery.
+    const asset = /^Unable to preload (?:CSS|module) for (\/assets\/\S+)$/.exec(error.message)?.[1]
+    if (!asset || navigator.onLine === false || document.visibilityState === 'hidden') return
+    const entries = performance.getEntriesByName?.(new URL(asset, location.origin).href, 'resource')
+    const last = entries?.[entries.length - 1]
+    if (!last || !('responseStatus' in last) || last.responseStatus !== 404) return
+    try {
+      const reloadKey = 'chunk_reload_attempted'
+      const now = Date.now()
+      if (now - Number(sessionStorage.getItem(reloadKey)) <= 10000) return
+      sessionStorage.setItem(reloadKey, String(now))
+    } catch {
+      return
+    }
+    window.location.reload()
+  })
+
+  // Lazy imports outside a navigation can fail without reaching router.onError.
+  window.addEventListener('unhandledrejection', event => {
+    if (failedImports.has(event.reason) && !routeLoadFailure.value) {
+      void reportRouteLoadFailure(event.reason, router.currentRoute.value.fullPath)
+    }
+  })
+}
+
 function setupApplication() {
   // Apply theme class globally before app mount to keep all routes consistent.
   initializeTheme()
   initIOSViewportZoomFix()
+  initVitePreloadErrorRecovery()
 
   const app = createApp(App)
   const pinia = createPinia()

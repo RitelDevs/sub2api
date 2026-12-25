@@ -8,14 +8,16 @@ import (
 
 func TestMapUserErrorCategoryCyber(t *testing.T) {
 	require.Equal(t, "cyber", MapUserErrorCategory("request", "cyber_policy"))
+	require.Equal(t, "cyber", MapUserErrorCategory("request", ContentModerationActionClaudeSafeguard))
 	phases, types := CategoryToFilter("cyber")
 	require.Equal(t, []string{"request"}, phases)
-	require.Equal(t, []string{"cyber_policy"}, types)
+	require.Equal(t, []string{"cyber_policy", ContentModerationActionClaudeSafeguard}, types)
 }
 
 func TestUserErrorSessionCategoriesPreserveHistoricalRequestType(t *testing.T) {
 	for _, tc := range []struct{ errorType, category string }{
 		{"cyber_policy", "cyber"},
+		{ContentModerationActionClaudeSafeguard, "cyber"},
 		{"cyber_policy_session_blocked", "session_blocked"},
 		{"cyber_session_identity_rejected", "session_identity"},
 	} {
@@ -27,7 +29,11 @@ func TestUserErrorSessionCategoriesPreserveHistoricalRequestType(t *testing.T) {
 			require.EqualValues(t, 4, *out.RequestType, "classification must not rewrite historical transport data")
 			phases, types := CategoryToFilter(tc.category)
 			require.Equal(t, []string{"request"}, phases)
-			require.Equal(t, []string{tc.errorType}, types)
+			wantTypes := []string{tc.errorType}
+			if tc.category == "cyber" {
+				wantTypes = []string{"cyber_policy", ContentModerationActionClaudeSafeguard}
+			}
+			require.Equal(t, wantTypes, types)
 		})
 	}
 }

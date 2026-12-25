@@ -32,10 +32,12 @@ export function useSettingsResources(isBatchSaving: () => boolean = () => false)
     get: () => Promise<T>,
     update: (payload: T) => Promise<T>,
     serialize: (form: T) => T = value => value,
+    verify?: (payload: T, result: T) => boolean,
   ) {
     const form = reactive(cloneDraft(defaults))
     const failed = ref(false)
     const saving = ref(false)
+    const feedback = ref<'saved' | 'mismatch' | 'saveFailed'>()
     const ready = computed(() => drafts.has(key))
     const dirty = computed(() => drafts.dirty(key))
     const prefix = `admin.settings.${key}`
@@ -59,14 +61,22 @@ export function useSettingsResources(isBatchSaving: () => boolean = () => false)
 
     async function submit() {
       saving.value = true
+      feedback.value = undefined
       try {
         const submitted = drafts.capture<T>(key)
         const payload = serialize(submitted)
-        const result = await update(payload)
-        drafts.accept(key, submitted, readback(payload, result))
+        const result = readback(payload, await update(payload))
+        drafts.accept(key, submitted, result)
+        if (verify && !verify(payload, result)) {
+          feedback.value = 'mismatch'
+          app.showError(t(`${prefix}.mismatch`))
+          return false
+        }
+        feedback.value = 'saved'
         app.showSuccess(t(`${prefix}.saved`))
         return !dirty.value
       } catch (error) {
+        feedback.value = 'saveFailed'
         app.showError(extractApiErrorMessage(error, t(`${prefix}.saveFailed`)))
         return false
       } finally {
@@ -85,8 +95,11 @@ export function useSettingsResources(isBatchSaving: () => boolean = () => false)
     }
 
     return reactive({
-      prefix, form, failed, saving, ready, dirty, load, save, saveOnly,
-      discard: () => drafts.discard(key),
+      prefix, form, failed, saving, ready, dirty, feedback, load, save, saveOnly,
+      discard() {
+        feedback.value = undefined
+        drafts.discard(key)
+      },
     })
   }
 

@@ -4,7 +4,7 @@ import type { ApiKey } from '@/types'
 import type { KeyWorkbenchRow } from '@/components/keys/keyWorkbenchTypes'
 import { formatDateTime } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
-import { connectionStatus, isPersonalKey, isSwitchable } from './keyAccess'
+import { connectionStatus, dailyExhausted, isPersonalKey, isSwitchable, managedKeyLabel } from './keyAccess'
 import type { KeyDirectory } from './useKeyDirectory'
 import type { useKeyActions } from './useKeyActions'
 
@@ -25,12 +25,15 @@ export function useKeyWorkbench(
     const row: KeyWorkbenchRow = {
       id: key.id,
       name: key.name,
-      managed: !isPersonalKey(key),
-      get maskedKey() { return isPersonalKey(key) ? maskApiKey(key.key) : t('apps.managed') },
+      managed: isPersonalKey(key) ? undefined : key.pelican_self_test ? 'pelican' : 'app',
+      get maskedKey() { return isPersonalKey(key) ? maskApiKey(key.key) : t(managedKeyLabel(key)) },
       get quotaUsed() { return key.quota_used },
       get quotaLimit() { return key.quota },
+      get dailyLimit() { return key.rate_limit_1d },
+      get dailyUsed() { return key.usage_1d },
+      get dailyExhausted() { return dailyExhausted(key) },
       get groupName() { return key.group?.name || t('keys.noGroup') },
-      get statusLabel() { return t(blocked.value || `keys.status.${key.status}`) },
+      get statusLabel() { return t(blocked.value || (dailyExhausted(key) ? 'keys.dailyExhausted' : `keys.status.${key.status}`)) },
       get active() { return !blocked.value && key.status === 'active' },
       get switchable() { return isSwitchable(key) && !blockedWhenActive() },
       get copied() { return copiedKeyId.value === key.id },

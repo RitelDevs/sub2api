@@ -1700,6 +1700,7 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		Name:                      account.Name,
 		Platform:                  account.Platform,
 		Type:                      account.Type,
+		StreamOnly:                account.StreamOnly,
 		Concurrency:               account.Concurrency,
 		LoadFactor:                account.LoadFactor,
 		Priority:                  account.Priority,
@@ -1852,7 +1853,8 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 	if len(extra) == 0 {
 		return nil
 	}
-	keys := []string{
+	keys := append([]string{}, service.UpstreamPoolManagedKeys...)
+	keys = append(keys, []string{
 		// Account quality and initial admission are evaluated before hydration.
 		service.GatewayBorrowAccountQualityModeKey,
 		service.GatewayBorrowAccountQualityPendingKey,
@@ -1917,6 +1919,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_ws_enabled",
 		"openai_ws_force_http",
 		"openai_responses_mode",
+		"openai_azure_response_headers",
 		"openai_responses_supported",
 		"deepseek_tools_supported", "deepseek_tools_mode",
 		"network_tools_native",
@@ -1990,7 +1993,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"grok_billing_snapshot",
 		service.GrokRateLimitHistoryExtraKey,
 		"grok_usage_snapshot",
-	}
+	}...)
 	filtered := make(map[string]any)
 	for _, key := range keys {
 		if value, ok := extra[key]; ok && (value != nil || key == "openai_excel_bps_models" || key == service.OpenAIProxyModeKey) {

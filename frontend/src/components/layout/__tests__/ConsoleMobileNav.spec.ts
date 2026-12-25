@@ -5,7 +5,7 @@ import ConsoleMobileNav from '../ConsoleMobileNav.vue'
 import { arrangeConsoleSections, consoleNavigationText, resolveConsoleLocation } from '@/navigation/consoleNavigation'
 
 const route = reactive({ path: '/dashboard', fullPath: '/dashboard' })
-const app = reactive({ mobileOpen: false, docUrl: '', setMobileOpen: vi.fn((value: boolean) => { app.mobileOpen = value }) })
+const app = reactive({ mobileOpen: false, docUrl: undefined as string | undefined, setMobileOpen: vi.fn((value: boolean) => { app.mobileOpen = value }) })
 const pending = ref(103)
 const item = (path: string, badge?: () => number) => ({ path, label: path, icon: null, badge })
 const text = consoleNavigationText('en')
@@ -21,10 +21,11 @@ vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
 vi.mock('@/navigation/useConsoleNavSource', () => ({ useConsoleNav: () => nav }))
 vi.mock('../ConsoleAccount.vue', () => ({ default: { template: '<span />' } }))
+vi.mock('../customer/CustomerSidebarSummary.vue', () => ({ default: { template: '<span />' } }))
 
 let wrapper: VueWrapper
 beforeEach(() => {
-  route.path = route.fullPath = '/dashboard'; app.mobileOpen = false; app.docUrl = ''; pending.value = 103
+  route.path = route.fullPath = '/dashboard'; app.mobileOpen = false; app.docUrl = undefined; pending.value = 103
   wrapper = mount(ConsoleMobileNav, { attachTo: document.body, global: { stubs: { transition: false, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
 })
 afterEach(() => { wrapper.unmount(); document.body.innerHTML = '' })

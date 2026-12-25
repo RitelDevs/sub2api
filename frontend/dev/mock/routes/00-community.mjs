@@ -31,6 +31,7 @@ const activity = [['deposit', { amount: 200 }], ['member_updated', { previous_qu
 const ledger = [['deposit', 200, 428.36, '本月预算'], ['withdraw', -50, 228.36, ''], ['deposit', 300, 278.36, '']].map(([action, amount, after, note], index) => ({ id: 70 - index, team_id: 7, actor_user_id: 37, actor_username: 'Ritel', action, amount, team_balance_after: after, ref_id: `dep_demo_${index}`, note, created_at: ago(index * 5000 + 60) }))
 
 const categories = ['账户与充值', '接口与模型', '其他']
+const bannedUsers = new Set()
 const tickets = [
   { title: '充值后余额没有更新', category: categories[0], status: 'replied', last_message_role: 'admin', user_unread: true },
   { title: 'claude-opus-5-6 偶尔返回 429', category: categories[1], status: 'processing', last_message_role: 'admin' },
@@ -91,6 +92,15 @@ export default ({ path, method, query, body, role }) => {
   const admin = path.startsWith('/admin/support-tickets')
   if (admin || path.startsWith('/support-tickets')) {
     const rest = path.replace(/^(\/admin)?\/support-tickets/, '')
+    const ban = admin && rest.match(/^\/users\/(\d+)\/ticket-ban$/)
+    if (ban) {
+      const userId = Number(ban[1])
+      if (method === 'POST') {
+        if (body.banned) bannedUsers.add(userId)
+        else bannedUsers.delete(userId)
+      }
+      return { user_id: userId, support_ticket_banned: bannedUsers.has(userId), penalty_stage: 0, events: [] }
+    }
     if (rest === '/summary') return { unread_count: 1, open_count: 3, max_open: 5, pending_count: 1, categories, notice: '工作日 10:00 到 19:00 回复' }
     if (!rest) {
       if (method === 'POST') return thread(tickets[0])

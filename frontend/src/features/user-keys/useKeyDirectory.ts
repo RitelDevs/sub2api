@@ -1,18 +1,17 @@
 import { ref, computed, watch, onMounted, onScopeDispose } from 'vue'
-import { useDebounceFn } from '@vueuse/core'
+import { useDebounceFn, useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { keysAPI, usageAPI } from '@/api'
-import type { BatchApiKeyUsageStats } from '@/api/usage'
+import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
 import { useConsoleResume } from '@/composables/useConsoleResume'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
-import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 import { getDatePresetRange } from '@/utils/dateRange'
-import { usageCharge } from '@/components/user/dashboard/overviewRequests'
 import type { ApiKey } from '@/types'
-import { isPersonalKey } from './keyAccess'
+import { isPersonalKey, redactManagedKey } from './keyAccess'
+import { beijingDay, dailyResetCountdown } from './dailyQuota'
+import { useKeyUsage } from './useKeyUsage'
 import { useKeyLookup } from './useKeyLookup'
 
 export function useKeyDirectory() {
@@ -32,23 +31,14 @@ export function useKeyDirectory() {
 
   const now = ref(new Date())
   let resetTimer: ReturnType<typeof setInterval> | null = null
-  const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
-  const pendingUsage = ref(new Map<number, symbol>())
-  const failedUsage = ref(new Set<number>())
-  let usageController = new AbortController()
+  const quotaDay = computed(() => beijingDay(now.value.getTime()))
+  const dailyCountdown = computed(() => dailyResetCountdown(now.value.getTime()))
   const defaultUsageRange = getDatePresetRange('30days', now.value)!
   let usageDay = defaultUsageRange.end
   let usageTimezone = getBrowserTimeZone()
   const usageEndDate = ref(defaultUsageRange.end)
   const usageStartDate = ref(defaultUsageRange.start)
   const usagePreset = ref<string | null>('30days')
-  const formatUsageCost = (keyID: number, field: 'today_actual_cost' | 'total_actual_cost', digits = 4) => {
-    const value = usageStats.value[keyID]?.[field]
-    if (value == null || !Number.isFinite(value)) return '—'
-    // Use receipt precision only when the normal display would round a charge to zero.
-    if (value > 0 && value < 0.5 / 10 ** digits) return usageCharge(value)
-    return '$' + formatDisplayAmount(value, digits)
-  }
   const onUsageDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
     if (!range.startDate || !range.endDate || range.startDate > range.endDate) {
       appStore.showError(t('keys.invalidUsageDateRange'))
@@ -60,69 +50,21 @@ export function useKeyDirectory() {
     void resetApiKeys()
   }
 
-  const isAbortError = (error: unknown) => {
-    if (!error || typeof error !== 'object') return false
-    const { name, code } = error as { name?: string; code?: string }
-    return name === 'AbortError' || code === 'ERR_CANCELED'
-  }
-
   const keyPageSize = 50
-  const usageBatchSize = 100 // Maximum IDs accepted by dashboard/api-keys-usage.
   const usageRange = () => ({ start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: usageTimezone })
 
-  async function loadKeyUsage(keyIds: number[], range: ReturnType<typeof usageRange>) {
-    const { signal } = usageController
-    const batch = Symbol()
-    const isCurrent = (id: number) => !signal.aborted && pendingUsage.value.get(id) === batch
-    for (const id of keyIds) {
-      pendingUsage.value.set(id, batch)
-      failedUsage.value.delete(id)
-      delete usageStats.value[id]
-    }
-    try {
-      const { stats } = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal, ...range })
-      for (const id of keyIds) {
-        if (!isCurrent(id)) continue
-        const row = stats?.[id]
-        if (row) usageStats.value[id] = row
-        if (!Number.isFinite(row?.today_actual_cost) || !Number.isFinite(row?.total_actual_cost)) {
-          failedUsage.value.add(id)
-        }
-      }
-    } catch (error) {
-      if (isAbortError(error)) return
-      const failed = keyIds.filter(isCurrent)
-      if (!failed.length) return
-      for (const id of failed) failedUsage.value.add(id)
-      console.error('Failed to load usage stats:', error)
-      appStore.showError(t('keys.failedToLoadUsage'))
-    } finally {
-      for (const id of keyIds) if (isCurrent(id)) pendingUsage.value.delete(id)
-    }
-  }
-
-  function loadUsageBatches(ids: number[]) {
-    const range = usageRange()
-    for (let offset = 0; offset < ids.length; offset += usageBatchSize) {
-      void loadKeyUsage(ids.slice(offset, offset + usageBatchSize), range)
-    }
-  }
-  const retryUsage = () => loadUsageBatches(Array.from(failedUsage.value))
-
+  const inspectedId = ref<number | null>(null)
+  const linkedKey = ref<ApiKey | null>(null)
   const {
     items: apiKeys, loading, loadingMore, refreshing, error: listError, hasMore: hasMoreKeys,
     reset: resetKeys, refresh: refreshKeys, loadMore: appendKeys, retry: retryKeyPage,
   } = useInfiniteList<ApiKey>({
     pageSize: keyPageSize,
     keyOf: key => key.id,
-    fetchPage: (page, listSignal) => {
-      if (page === 1) {
-        usageController.abort()
-        usageController = new AbortController()
-        pendingUsage.value.clear()
-        failedUsage.value.clear()
-      }
-      return keysAPI.list(page, keyPageSize, {
+    async fetchPage(page, listSignal) {
+      if (page === 1) usage.reset()
+      else usage.stopPoll()
+      const result = await keysAPI.list(page, keyPageSize, {
         search: appliedSearch.value || undefined,
         status: filterStatus.value || undefined,
         group_id: filterGroupId.value === '' ? undefined : filterGroupId.value,
@@ -130,14 +72,25 @@ export function useKeyDirectory() {
         sort_order: sortState.value.sort_order,
         ...(sortState.value.sort_by === 'usage' ? usageRange() : {}),
       }, { signal: listSignal })
+      return { ...result, items: result.items.map(redactManagedKey) }
     },
     onLoaded(keys, operation) {
       // A failed multi-page refresh keeps the previous rows and their amounts together.
       if (operation === 'refresh') usageStats.value = {}
-      const linked = operation === 'refresh' ? linkedOutsideList() : null
-      loadUsageBatches([...keys.map(key => key.id), ...(linked === null ? [] : [linked])])
+      usage.load(operation === 'append' ? keys.map(key => key.id) : [...records.value.keys()])
     },
   })
+
+  // Include an inspected key outside the paged directory once, with list records taking priority.
+  const records = computed(() => {
+    const rows = new Map(apiKeys.value.map(key => [key.id, key]))
+    const linked = linkedKey.value
+    if (linked && !rows.has(linked.id)) rows.set(linked.id, linked)
+    return rows
+  })
+  const findKey = (id: number) => records.value.get(id)
+  const usage = useKeyUsage(records, usageRange)
+  const { usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost } = usage
 
   const personalKeys = computed(() => apiKeys.value.filter(isPersonalKey))
   const { selectedIds, isSelected, setSelectedIds, toggle, clear: clearSelection, removeMany } = useTableSelection({
@@ -178,8 +131,6 @@ export function useKeyDirectory() {
   const loadApiKeys = () => updateKeyList(refreshKeys)
 
   function refreshUsageCalendar() {
-    if (document.hidden) return
-    now.value = new Date()
     const today = formatDateLocalInput(now.value)
     const timezone = getBrowserTimeZone()
     if (today === usageDay && timezone === usageTimezone) return
@@ -196,15 +147,30 @@ export function useKeyDirectory() {
     return true
   }
 
-  useConsoleResume(reason => {
-    if (!refreshUsageCalendar()) {
-      if (reason === 'stale') void loadApiKeys()
-      if (reason === 'online') {
-        if (listError.value) void retryKeys()
-        if (failedUsage.value.size) retryUsage()
-      }
-    }
-  })
+  let hidden = document.hidden
+  function pauseUsage() {
+    hidden = document.hidden
+    usage.pause()
+  }
+  useEventListener(window, 'offline', pauseUsage)
+
+  function refreshStats(reason: 'tick' | 'resume' | 'online' | 'stale') {
+    if (document.hidden || navigator.onLine === false) return
+    const resumed = hidden
+    hidden = false
+    const previousDay = quotaDay.value
+    now.value = new Date()
+    const newBudgetDay = previousDay !== quotaDay.value && Array.from(records.value.values()).some(key => key.rate_limit_1d > 0)
+    if (refreshUsageCalendar()) return
+    if (reason === 'stale') return void loadApiKeys()
+    if (reason === 'online' && listError.value) return void retryKeys()
+    if (newBudgetDay) usage.reset()
+    if (pendingUsage.value.size && (resumed || reason === 'online')) return usage.load([...pendingUsage.value.keys()])
+    if (reason === 'online' && failedUsage.value.size) return retryUsage()
+    if (loading.value || loadingMore.value || refreshing.value) return
+    if (newBudgetDay || resumed || reason === 'tick') void usage.poll()
+  }
+  useConsoleResume(refreshStats, pauseUsage)
 
   const resetApiKeys = () => updateKeyList(resetKeys)
   const loadMoreKeys = () => updateKeyList(appendKeys)
@@ -214,15 +180,16 @@ export function useKeyDirectory() {
   const hasWorkbenchFilters = computed(() => Boolean(filterSearch.value || filterStatus.value || filterGroupId.value !== ''))
 
   /** 地址里的 ?key=<id>：直接打开这把密钥，它不一定在已加载的页里。 */
-  const inspectedId = ref<number | null>(null)
-  const linkedKey = ref<ApiKey | null>(null)
-  const findKey = (id: number) => apiKeys.value.find(item => item.id === id) ?? (linkedKey.value?.id === id ? linkedKey.value : undefined)
   const linkedOutsideList = () => linkedKey.value && !apiKeys.value.some(key => key.id === linkedKey.value!.id) ? linkedKey.value.id : null
 
   const { resolve, cancel: cancelInspection } = useKeyLookup()
   function inspect(id: number | null) {
     cancelInspection()
-    if (id !== linkedKey.value?.id) linkedKey.value = null
+    if (linkedKey.value && id !== linkedKey.value.id) {
+      const outside = linkedOutsideList()
+      if (outside !== null) usage.forget(outside)
+      linkedKey.value = null
+    }
     inspectedId.value = id
   }
 
@@ -233,7 +200,7 @@ export function useKeyDirectory() {
       if (!key) return
       linkedKey.value = key
       inspectedId.value = id
-      if (linkedOutsideList() !== null && !loading.value) loadUsageBatches([id])
+      if (linkedOutsideList() !== null && !loading.value) usage.load([id])
     } catch {
       appStore.showError(t('keys.failedToLoad'))
     }
@@ -250,7 +217,9 @@ export function useKeyDirectory() {
     }
   }
 
-  function replaceKey(key: ApiKey) {
+  function replaceKey(updated: ApiKey) {
+    usage.stopPoll()
+    const key = redactManagedKey(updated)
     apiKeys.value = apiKeys.value.map(row => row.id === key.id ? key : row)
     if (linkedKey.value?.id === key.id) linkedKey.value = key
     if (selectedIds.value.length) handleSelectionChange(selectedIds.value)
@@ -259,9 +228,7 @@ export function useKeyDirectory() {
   function removeKey(id: number) {
     apiKeys.value = apiKeys.value.filter(key => key.id !== id)
     if (selectedIds.value.length) handleSelectionChange(selectedIds.value)
-    delete usageStats.value[id]
-    pendingUsage.value.delete(id)
-    failedUsage.value.delete(id)
+    usage.forget(id)
     if (linkedKey.value?.id === id || inspectedId.value === id) inspect(null)
     void loadApiKeys()
   }
@@ -295,11 +262,16 @@ export function useKeyDirectory() {
 
   onMounted(() => {
     void loadApiKeys()
-    resetTimer = setInterval(refreshUsageCalendar, 60000)
+    let ticks = 0
+    resetTimer = setInterval(() => {
+      if (document.hidden || navigator.onLine === false) return
+      const time = new Date()
+      if (++ticks % 5 === 0 || beijingDay(time.getTime()) !== quotaDay.value) refreshStats('tick')
+      else now.value = time
+    }, 1000)
   })
   onScopeDispose(() => {
     disposed = true
-    usageController.abort()
     if (resetTimer) clearInterval(resetTimer)
   })
 
@@ -308,7 +280,7 @@ export function useKeyDirectory() {
     filterSearch, appliedSearch, filterGroupId, filterStatus, hasWorkbenchFilters, sortState,
     applyPendingSearch, updateWorkbenchSearch, clearWorkbenchFilters, handleSort, onGroupFilterChange,
     selectedIds, selectedApiKeys, canBulkEdit, clearSelection, handleSelectionChange, toggleWorkbenchSelection, handleBulkUpdated,
-    now, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
+    now, quotaDay, dailyCountdown, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
     usagePreset, usageStartDate, usageEndDate, onUsageDateRangeChange,
     inspectedId, linkedKey, inspect, inspectLinkedKey, cancelInspection, findKey, replaceKey, removeKey,
   }

@@ -5,7 +5,13 @@
  */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getAdminSummary, getMySummary } from '@/api/supportTickets'
+import {
+  SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES,
+  SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE,
+  SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS,
+  getAdminSummary,
+  getMySummary,
+} from '@/api/supportTickets'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { useAppStore } from './app'
 import { useAuthStore } from './auth'
@@ -15,6 +21,11 @@ const THROTTLE_MS = 60_000
 export const useSupportTicketStore = defineStore('supportTickets', () => {
   const userUnread = ref(0)
   const adminPending = ref(0)
+  const banned = ref(false)
+  const tempBannedUntil = ref<string>()
+  const maxMessageChars = ref(SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS)
+  const attachmentMaxBytes = ref(SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES)
+  const attachmentMaxPerMessage = ref(SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE)
   let lastFetch = 0
   let generation = 0
 
@@ -23,8 +34,7 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
     const appStore = useAppStore()
     // Observers only manage accounts and have no ticket menu.
     if (!authStore.isAuthenticated || authStore.isObserver || !resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.supportTickets)) {
-      userUnread.value = 0
-      adminPending.value = 0
+      reset()
       return
     }
     const now = Date.now()
@@ -32,12 +42,17 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
     lastFetch = now
     const current = ++generation
     try {
-      if (authStore.isAdmin) {
-        const summary = await getAdminSummary()
-        if (current === generation) adminPending.value = summary.pending_count
+      const summary = await (authStore.isAdmin ? getAdminSummary() : getMySummary())
+      if (current !== generation) return
+      attachmentMaxBytes.value = summary.attachment_max_bytes || SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES
+      attachmentMaxPerMessage.value = summary.attachment_max_per_message || SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE
+      if ('pending_count' in summary) {
+        setAdminPending(summary.pending_count)
       } else {
-        const summary = await getMySummary()
-        if (current === generation) userUnread.value = summary.unread_count
+        setUserUnread(summary.unread_count)
+        banned.value = summary.banned
+        tempBannedUntil.value = summary.temp_banned_until
+        maxMessageChars.value = summary.max_message_chars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
       }
     } catch {
       // Let the next navigation retry.
@@ -58,7 +73,15 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
     lastFetch = 0
     userUnread.value = 0
     adminPending.value = 0
+    banned.value = false
+    tempBannedUntil.value = undefined
+    maxMessageChars.value = SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
+    attachmentMaxBytes.value = SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES
+    attachmentMaxPerMessage.value = SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE
   }
 
-  return { userUnread, adminPending, refresh, setUserUnread, setAdminPending, reset }
+  return {
+    userUnread, adminPending, banned, tempBannedUntil, maxMessageChars,
+    attachmentMaxBytes, attachmentMaxPerMessage, refresh, setUserUnread, setAdminPending, reset,
+  }
 })

@@ -19,7 +19,7 @@ func (r RuntimeIdentity) validate() error {
 	if r.NodeID == "" {
 		return nil
 	}
-	if len(r.NodeID) > 64 || (r.Role != "" && r.Role != "full" && r.Role != "gateway") {
+	if len(r.NodeID) > 64 || (r.Role != "" && r.Role != "full" && r.Role != "gateway" && r.Role != "serving") {
 		return errors.New("invalid runtime log identity")
 	}
 	for _, ch := range r.NodeID {

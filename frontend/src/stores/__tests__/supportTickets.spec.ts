@@ -8,7 +8,13 @@ const mocks = vi.hoisted(() => ({
   auth: { isAuthenticated: true, isAdmin: false, isObserver: false },
   app: { cachedPublicSettings: { support_ticket_enabled: true } as Record<string, unknown> | null },
 }))
-vi.mock('@/api/supportTickets', () => ({ getMySummary: mocks.getMySummary, getAdminSummary: mocks.getAdminSummary }))
+vi.mock('@/api/supportTickets', () => ({
+  getMySummary: mocks.getMySummary,
+  getAdminSummary: mocks.getAdminSummary,
+  SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES: 5 * 1024 * 1024,
+  SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE: 4,
+  SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS: 10000,
+}))
 vi.mock('../auth', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('../app', () => ({ useAppStore: () => mocks.app }))
 
@@ -20,7 +26,7 @@ beforeEach(() => {
   mocks.auth.isAdmin = false
   mocks.auth.isObserver = false
   mocks.app.cachedPublicSettings = { support_ticket_enabled: true }
-  mocks.getMySummary.mockResolvedValue({ unread_count: 3 })
+  mocks.getMySummary.mockResolvedValue({ unread_count: 3, banned: false, max_message_chars: 10000 })
   mocks.getAdminSummary.mockResolvedValue({ pending_count: 8 })
 })
 
@@ -49,6 +55,35 @@ describe('support ticket badge store', () => {
     await store.refresh()
     expect(store.adminPending).toBe(8)
     expect(mocks.getMySummary).not.toHaveBeenCalled()
+  })
+
+  it('uses limits from either summary and clears user restrictions and limits on reset', async () => {
+    const store = useSupportTicketStore()
+    mocks.getMySummary.mockResolvedValueOnce({
+      unread_count: 3, max_message_chars: 120, banned: true, temp_banned_until: '2099-01-01T00:00:00Z',
+      attachment_max_bytes: 100, attachment_max_per_message: 1,
+    })
+    await store.refresh()
+    expect(store).toMatchObject({ banned: true, maxMessageChars: 120, attachmentMaxBytes: 100, attachmentMaxPerMessage: 1 })
+    store.reset()
+    expect(store).toMatchObject({ banned: false, maxMessageChars: 10000, attachmentMaxBytes: 5 * 1024 * 1024, attachmentMaxPerMessage: 4 })
+    expect(store.tempBannedUntil).toBeUndefined()
+    mocks.auth.isAdmin = true
+    mocks.getAdminSummary.mockResolvedValueOnce({ pending_count: 4, attachment_max_bytes: 512, attachment_max_per_message: 2 })
+    await store.refresh()
+    expect(store).toMatchObject({ adminPending: 4, attachmentMaxBytes: 512, attachmentMaxPerMessage: 2 })
+  })
+
+  it('ignores a summary that arrives after the feature was disabled', async () => {
+    const store = useSupportTicketStore()
+    let complete!: (value: unknown) => void
+    mocks.getMySummary.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+    const pending = store.refresh()
+    mocks.app.cachedPublicSettings = { support_ticket_enabled: false }
+    await store.refresh()
+    complete({ unread_count: 2, banned: true, attachment_max_per_message: 1 })
+    await pending
+    expect(store).toMatchObject({ userUnread: 0, banned: false, attachmentMaxPerMessage: 4 })
   })
 
   it('skips observers, who have no ticket menu', async () => {

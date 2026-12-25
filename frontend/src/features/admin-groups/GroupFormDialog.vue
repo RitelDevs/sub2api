@@ -62,11 +62,8 @@
           <details data-section="models">
             <summary>{{ local('models') }}</summary>
             <div>
-              <div v-if="candidates.failed.value" role="alert" class="flex flex-wrap items-center gap-2 text-sm">
-                {{ local('candidatesFailed') }}
-                <button type="button" class="btn btn-secondary" @click="candidates.retry">{{ t('common.retry') }}</button>
-              </div>
-              <ModelAllowlistEditor v-model="draft.allowlist" :loading="candidates.loading.value" />
+              <ModelAllowlistEditor :key="draft.platform" v-model="draft.allowlist" :user-id="auth.user?.id"
+                :loading="candidates.loading.value" :unavailable="candidates.failed.value" @retry="candidates.retry" />
               <CodexManifestAccountsField v-if="draft.id != null && draft.platform === 'openai'" ref="manifest" :group-id="draft.id"
                 :model-value="draft.manifest" :account-names="names" @update:model-value="Object.assign(draft.manifest, $event)" />
               <ReasoningEffortPolicyFields v-if="supportsReasoningEffortPolicyPlatform(draft.platform)" :key="draft.platform"
@@ -82,7 +79,7 @@
           </details>
           <details v-if="supportsImagePricingPlatform(draft.platform) || draft.platform === 'minimax'" data-section="media" :open="mediaEntry">
             <summary>{{ local('media') }}</summary>
-            <div><MediaPricingFields v-model="draft.media" :mode="mode" :platform="draft.platform" :rate="draft.billing.rate_multiplier" /></div>
+            <div><MediaPricingFields v-model="draft.media" :mode="mode" :platform="draft.platform" :rate="draft.billing.rate_multiplier" :user-id="auth.user?.id" /></div>
           </details>
           <details v-if="supportsMessagesDispatchPlatform(draft.platform)" data-section="dispatch">
             <summary>{{ local('dispatch') }}</summary>

@@ -13,7 +13,7 @@ import { cloneDraft, SETTINGS_LEAVE_GUARD, useSettingsDrafts } from '@/composabl
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import { useConfirmation } from '@/composables/useConfirmation'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { directSettings, SETTINGS_SECTION_FIELDS } from './settingsSections'
+import { directSettings, securitySwitchKeys, SETTINGS_SECTION_FIELDS } from './settingsSections'
 import { normalizeRegistrationEmailSuffixDomains } from '@/utils/registrationEmailPolicy'
 import { SETTINGS_TABS, type SettingsTab } from '@/utils/settingsSearch'
 import { useSettingsForm, type SettingsForm } from './settingsForm'
@@ -27,7 +27,8 @@ import { generalPayload, formatTablePageSizeOptions } from './general/generalPay
 import { agreementPayload } from './general/agreementPayload'
 import { usersPayload } from './users/usersPayload'
 import { featuresPayload } from './features/featuresPayload'
-import { paymentPayload } from './payment/paymentPayload'
+import { ticketConfigForEdit } from './features/supportTicketConfig'
+import { paymentPayload, paymentSources } from './payment/paymentPayload'
 import { gatewayPayload } from './gateway/gatewayPayload'
 import { emailPayload } from './email/emailPayload'
 import { securityPayload } from './security/securityPayload'
@@ -110,7 +111,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       features: () => featuresPayload(draft, t, baseline),
       gateway: () => gatewayPayload(draft, t, baseline, String(snapshot.__balanceMergeUserIDsText)),
       users: () => usersPayload(draft, t, cloneDraft(authSourceDefaults), authSources.value),
-      security: () => securityPayload(draft, t),
+      security: () => securityPayload(draft, t, baseline),
       payment: () => paymentPayload(draft, t),
       email: () => emailPayload(draft, window.location.origin),
       backup: () => ({}),
@@ -120,6 +121,20 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
     return Object.fromEntries(Object.entries(payload).filter(([key, value]) =>
       value !== undefined && (allowed.includes(key) || (tab === 'users' && key.startsWith('auth_source_default_')))
     ))
+  }
+
+  // A full response can reflect changes from another admin. Do not absorb local drafts.
+  function refreshSecuritySwitches(updated: SystemSettings, payload: UpdateSettingsRequest) {
+    const baseline = saved.value!
+    const changes: Record<string, boolean> = {}
+    for (const key of securitySwitchKeys) {
+      const value = updated[key]
+      if (key in payload || typeof value !== 'boolean' || form[key] !== baseline[key] || value === baseline[key]) continue
+      form[key] = value
+      baseline[key] = value
+      changes[key] = value
+    }
+    if (Object.keys(changes).length) drafts.rebase('security', changes)
   }
 
   function acceptMainResult(tab: SettingsTab, submitted: Record<string, unknown>, updated: SystemSettings, payload: UpdateSettingsRequest) {
@@ -133,18 +148,34 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       if (key.endsWith('_configured') && key in updated) result[key] = response[key]
     }
     if (tab === 'features') {
+      if (payload.support_ticket_config) {
+        result.support_ticket_config = ticketConfigForEdit({
+          ...payload.support_ticket_config, ...updated.support_ticket_config,
+          ai_review: { ...payload.support_ticket_config.ai_review, ...updated.support_ticket_config?.ai_review },
+        })
+      }
       // Hidden V2 drafts and concurrently changed modes take the acknowledged server value.
       result.model_plaza_mode = updated.model_plaza_mode === 'v2' ? 'v2' : 'v1'
       result.model_plaza_performance_enabled = updated.model_plaza_performance_enabled === true
     }
+    if (tab === 'payment') Object.assign(result, paymentSources({ ...payload, ...updated }))
     if (tab === 'general') result.__tableOptions = formatTablePageSizeOptions((result.table_page_size_options as number[]) ?? form.table_page_size_options)
     if (tab === 'gateway' && payload.balance_merge_settlement_user_ids !== undefined) {
       result.__balanceMergeUserIDsText = (updated.balance_merge_settlement_user_ids ?? payload.balance_merge_settlement_user_ids).join(', ')
     }
-    if (tab === 'security') result.registration_email_suffix_whitelist = normalizeRegistrationEmailSuffixDomains(result.registration_email_suffix_whitelist as string[])
+    if (tab === 'security') {
+      result.registration_email_suffix_whitelist = normalizeRegistrationEmailSuffixDomains(result.registration_email_suffix_whitelist as string[])
+      // The policy PUT and its readback may both be partial. Keep the matching revision and untouched limits.
+      result.email_code_protection = {
+        ...saved.value!.email_code_protection,
+        ...payload.email_code_protection,
+        ...(payload.email_code_protection && updated.email_code_protection),
+      }
+    }
     const baseline = saved.value! as unknown as Record<string, unknown>
     for (const key of SETTINGS_SECTION_FIELDS[tab]) if (key in result) baseline[key] = cloneDraft(result[key])
     drafts.accept(tab, submitted, result)
+    refreshSecuritySwitches(updated, payload)
     for (const other of SETTINGS_FORM_TABS) {
       if (other === tab) continue
       const shared = Object.keys(payload).filter(key => SETTINGS_SECTION_FIELDS[other].includes(key))
@@ -167,6 +198,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       return true
     } catch (error) {
       if (error instanceof InvalidSettings) appStore.showError(error.message)
+      else if ((error as { reason?: string })?.reason === 'EMAIL_CODE_PROTECTION_CHANGED') appStore.showError(t('admin.settings.emailCodeProtection.conflict'))
       else if (isStepUpCancelled(error)) return false
       else if (isStepUpBlocked(error)) appStore.showError(t(stepUpBlockReason(error) === 'STEP_UP_ADMIN_API_KEY_FORBIDDEN' ? 'stepUp.adminApiKeyForbidden' : 'stepUp.notEnabled'))
       else if ((error as { reason?: string })?.reason === 'STEP_UP_ENABLE_REQUIRES_TOTP') appStore.showError(t('admin.settings.security.stepUpEnableRequiresTotp'))
@@ -199,7 +231,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       }
       const mainDirty = drafts.dirty(tab)
       if (mainDirty && !(await saveMain(tab))) return
-      if (editor?.dirty) await editor.save?.()
+      if (editor?.dirty && await editor.save?.() === false) return
       if (mainDirty && !sectionDirty(tab)) appStore.showSuccess(t('admin.settings.settingsSaved'))
     } finally { sectionSaving.value = null }
   }

@@ -56,12 +56,15 @@ func TestGPT62ChatCachePrefixAndUsage(t *testing.T) {
 							}
 							require.Equal(t, wantRole, gjson.GetBytes(upstream.lastBody, "input.0.role").String())
 							require.Equal(t, prefix, gjson.GetBytes(upstream.lastBody, "input.0.content.0.text").String())
-							require.Equal(t, "explicit", gjson.GetBytes(upstream.lastBody, "input.0.content.0.prompt_cache_breakpoint.mode").String())
-							if accountType == AccountTypeAPIKey {
-								require.Equal(t, "explicit", gjson.GetBytes(upstream.lastBody, "prompt_cache_options.mode").String())
-								require.Equal(t, "12h", gjson.GetBytes(upstream.lastBody, "prompt_cache_options.ttl").String())
+							breakpoint := gjson.GetBytes(upstream.lastBody, "input.0.content.0.prompt_cache_breakpoint")
+							options := gjson.GetBytes(upstream.lastBody, "prompt_cache_options")
+							if accountType == AccountTypeOAuth {
+								require.False(t, breakpoint.Exists())
+								require.False(t, options.Exists())
 							} else {
-								require.False(t, gjson.GetBytes(upstream.lastBody, "prompt_cache_options").Exists())
+								require.Equal(t, "explicit", breakpoint.Get("mode").String())
+								require.Equal(t, "explicit", options.Get("mode").String())
+								require.Equal(t, "12h", options.Get("ttl").String())
 							}
 							require.Equal(t, 1, strings.Count(string(upstream.lastBody), prefix))
 							require.True(t, gjson.GetBytes(upstream.lastBody, "stream").Bool())

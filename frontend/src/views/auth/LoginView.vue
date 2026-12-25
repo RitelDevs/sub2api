@@ -67,7 +67,7 @@
         @open="showAgreementModal = true"
       />
 
-      <button type="submit" class="btn btn-primary btn-lg w-full" :disabled="authActionDisabled || (turnstileEnabled && !turnstileToken)">
+      <button type="submit" class="btn btn-primary btn-lg w-full" :disabled="authActionDisabled">
         <span v-if="isLoading" class="spinner" aria-hidden="true" />
         {{ isLoading ? t('auth.signingIn') : t('auth.signIn') }}
       </button>
@@ -420,12 +420,7 @@ function validateForm(): boolean {
     isValid = false
   }
 
-  // Turnstile validation
-  if (turnstileEnabled.value && !turnstileToken.value) {
-    errors.turnstile = t('auth.completeVerification')
-    isValid = false
-  }
-
+  // 密码登录由服务端依据账号判断 Turnstile 豁免，未取得票据也可提交。
   return isValid
 }
 

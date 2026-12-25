@@ -344,6 +344,35 @@ describe('ProfileIdentityBindingsSection', () => {
       })
     })
 
+    it('applies the server cooldown only to the address that was sent a code', async () => {
+      userApiMocks.sendEmailBindingCode.mockResolvedValueOnce({ countdown: 135 })
+      const wrapper = mountSection({ user: createUser({ email_bound: true }) })
+      const button = wrapper.get('[data-testid="profile-binding-email-send-code"]')
+      await button.trigger('click')
+      await flushPromises()
+      expect(button.text()).toContain('135s')
+      expect(button.attributes('disabled')).toBeDefined()
+      await wrapper.get('[data-testid="profile-binding-email-input"]').setValue('other@example.org')
+      expect(button.attributes('disabled')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('restores a throttled address after editing and discards the cooldown on an account change', async () => {
+      userApiMocks.sendEmailBindingCode.mockRejectedValueOnce({ status: 429, metadata: { retry_after: '71' } })
+      const wrapper = mountSection()
+      const button = wrapper.get('[data-testid="profile-binding-email-send-code"]')
+      const input = wrapper.get('[data-testid="profile-binding-email-input"]')
+      await button.trigger('click')
+      await flushPromises()
+      await input.setValue('other@example.org')
+      expect(button.attributes('disabled')).toBeUndefined()
+      await input.setValue('ALICE@example.com')
+      expect(button.text()).toBe('71s')
+      await wrapper.setProps({ user: createUser({ id: 8 }) })
+      expect(button.attributes('disabled')).toBeUndefined()
+      wrapper.unmount()
+    })
+
     it('preserves the code recipient while an unedited email code request is pending', async () => {
       let resolveSend!: () => void
       userApiMocks.sendEmailBindingCode.mockImplementation(() => new Promise<void>((resolve) => {

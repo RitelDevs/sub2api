@@ -1,7 +1,12 @@
 import { schedulerOverrides, type SchedulerOverrides } from './gateway/schedulerWeights'
 import { reactive } from 'vue'
+import { defaultEmailCodeProtection } from '@/utils/emailCodeProtection'
+import { ticketConfigForEdit } from './features/supportTicketConfig'
 import { useI18n } from 'vue-i18n'
-import { normalizeAccountSchedulingThresholdsMap, normalizePlatformQuotasMap, type SystemSettings, type DefaultPlatformQuotasMap } from '@/api/admin/settings'
+import {
+  normalizeAccountSchedulingThresholdsMap, normalizePlatformQuotasMap, type SystemSettings,
+  type DefaultPlatformQuotasMap, type EmailCodeProtection, type PaymentVisibleMethodSource,
+} from '@/api/admin/settings'
 import { DEFAULT_BALANCE_RETAIL_SETTINGS, type BalanceRetailSettingsValue } from '@/components/payment/balanceRetailSettings'
 import type { ModelPlazaMode, CcsImportConfig, NotifyEmailEntry } from '@/types'
 import { createDefaultCcSwitchImportConfig } from '@/utils/ccswitchImport'
@@ -22,6 +27,10 @@ export type SettingsForm = Omit<
   /** Old settings responses may omit CCS profiles; the editor always binds defaults. */
   ccs_import_config: CcsImportConfig;
   quick_key_default_groups: Record<string, number>;
+  email_code_protection: EmailCodeProtection;
+  email_code_protection_revision: string;
+  payment_visible_method_alipay_source: PaymentVisibleMethodSource;
+  payment_visible_method_wxpay_source: PaymentVisibleMethodSource;
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
   catfk_enabled: boolean;
@@ -78,6 +87,8 @@ export function useSettingsForm() {
     prism_browser_api_key_configured: false,
     prism_browser_api_key: "",
     registration_enabled: true,
+    email_code_protection: { ...defaultEmailCodeProtection },
+    email_code_protection_revision: '0',
     login_rate_limit_enabled: true,
     registration_ip_limit_enabled: true,
     email_verify_enabled: false,
@@ -144,6 +155,10 @@ export function useSettingsForm() {
     payment_balance_recharge_multiplier: 1,
     payment_subscription_usd_to_cny_rate: 0,
     payment_recharge_fee_rate: 0,
+    payment_recharge_fee_waiver_min: 0,
+    payment_usdt_recharge_fee_waiver_min: 0,
+    payment_visible_method_alipay_source: '',
+    payment_visible_method_wxpay_source: '',
     ...DEFAULT_BALANCE_RETAIL_SETTINGS,
     payment_recharge_bonus_tiers: [],
     payment_recharge_bonus_mode: "bonus",
@@ -196,6 +211,7 @@ export function useSettingsForm() {
     turnstile_site_key: "",
     turnstile_secret_key: "",
     turnstile_secret_key_configured: false,
+    turnstile_login_exempt_threshold: 100,
     tencent_captcha_enabled: false,
     tencent_captcha_app_id: "",
     tencent_captcha_app_secret_key: "",
@@ -312,6 +328,7 @@ export function useSettingsForm() {
     grok_default_base_url_mode: "cli",
     grok_video_source_url_enabled: false,
     openai_409_omit_encrypted_history_enabled: false,
+    openai_same_user_continuation_enabled: false,
     openai_400_omit_encrypted_history_enabled: false,
     // Identity patch (Claude -> Gemini)
     enable_identity_patch: true,
@@ -398,7 +415,7 @@ export function useSettingsForm() {
     plugin_management_enabled: false,
     // Support tickets (网站工单) switch + form config
     support_ticket_enabled: false,
-    support_ticket_config: { categories: [] as string[], max_open_per_user: 5, notice: '' },
+    support_ticket_config: ticketConfigForEdit(),
     // Affiliate (邀请返利) feature switch
     affiliate_enabled: false,
     agent_reseller_enabled: false,

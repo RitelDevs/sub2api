@@ -204,6 +204,20 @@ describe('channel workflows', () => {
     expect(wrapper.find('#channel-form').exists()).toBe(false)
   })
 
+  it.each([['', ''], ['   ', ''], ['  New description  ', 'New description']])(
+    'submits the edited channel description including explicit clears (%j)', async (value, expected) => {
+      await mount()
+      await clickButton(wrapper, 'common.edit')
+      const description = wrapper.get<HTMLTextAreaElement>('textarea[placeholder="admin.channels.form.descriptionPlaceholder"]')
+      expect(description.element.value).toBe(row.description)
+      await description.setValue(value)
+      await submit()
+      expect(app.showError).not.toHaveBeenCalled()
+      expect(api.channels.update).toHaveBeenCalledOnce()
+      expect(api.channels.update.mock.calls[0][1]).toHaveProperty('description', expected)
+    }
+  )
+
   it('edits the prices and version returned together by a quick status change', async () => {
     row.updated_at = '2026-12-23T12:01:02.123456Z'
     const saved: Channel = {

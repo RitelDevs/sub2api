@@ -14,9 +14,17 @@
       <div class="min-w-0 max-w-[88%] sm:max-w-[72%]">
         <p class="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-sm" :class="{ 'justify-end': isMine(message) }">
           <span class="font-semibold" data-testid="ticket-message-author">{{ authorLabel(message) }}</span>
-          <time class="tabular-nums text-ink-muted" :datetime="message.created_at">{{ formatDateTimeToMinute(message.created_at) }}</time>
+          <time class="tabular-nums text-ink-muted" :datetime="message.created_at">{{ formatTimestamp(message.created_at) }}</time>
         </p>
-        <div class="ticket-bubble" :data-mine="isMine(message) || undefined"><TicketMessageBody :text="message.body" /></div>
+        <div class="ticket-bubble" :data-mine="isMine(message) || undefined">
+          <TicketMessageBody :text="message.body" />
+          <TicketAttachmentGallery
+            v-if="message.attachments?.length"
+            :key="viewer"
+            :attachments="message.attachments"
+            :admin="viewer === 'admin'"
+          />
+        </div>
       </div>
     </li>
   </ol>
@@ -25,9 +33,10 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { SupportTicketMessage, SupportTicketRole } from '@/api/supportTickets'
-import { formatDateTimeToMinute } from '@/utils/format'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import BrandShape from '@/components/brand/BrandShape.vue'
 import Icon from '@/components/icons/Icon.vue'
+import TicketAttachmentGallery from './TicketAttachmentGallery.vue'
 import TicketMessageBody from './TicketMessageBody.vue'
 
 // viewer decides which side is "mine" and how authors are named.

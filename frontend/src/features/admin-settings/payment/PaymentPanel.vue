@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { getPaymentVisibleMethodSourceOptions } from '@/api/admin/settings'
 import RechargeBonusTierEditor from '@/components/admin/settings/RechargeBonusTierEditor.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -64,6 +65,11 @@ const paymentGuideHref = computed(() =>
 const paymentMethodsHref = computed(() =>
   `${paymentGuideHref.value}#${isChinese.value ? '支持的支付方式' : 'supported-payment-methods'}`,
 )
+const visibleMethods = (['alipay', 'wxpay'] as const).map(method => ({
+  method,
+  key: `payment_visible_method_${method}_source` as const,
+  options: getPaymentVisibleMethodSourceOptions(method),
+}))
 const uidNotice = computed(() => {
   if (form.payment_enabled_types.includes('okx_pay')) return NEW_FEATURE_NOTICES.okxUIDPayment
   if (form.payment_enabled_types.includes('binance_pay')) return NEW_FEATURE_NOTICES.binanceUIDPayment
@@ -140,6 +146,22 @@ function setFee(value: string) {
               <NewFeatureBadge v-if="type.notice" :notice-id="type.notice" :user-id="authStore.user?.id" />
             </div>
           </div>
+          <div class="mt-4" data-testid="payment-visible-method-routing">
+            <div class="payment-fields">
+              <label v-for="{ method, key, options } in visibleMethods" :key="method" class="input-label">
+                {{ t(`payment.methods.${method}`) }} · {{ t('admin.settings.paymentVisibleMethods.sourceLabel') }}
+                <select
+                  :id="`payment-visible-${method}-source`" v-model="form[key]" class="input mt-1"
+                  :data-testid="`payment-visible-${method}-source`" aria-describedby="payment-source-hint"
+                >
+                  <option v-for="option in options" :key="option.value" :value="option.value">
+                    {{ isChinese ? option.labelZh : option.labelEn }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <p id="payment-source-hint" class="input-hint">{{ t('admin.settings.paymentVisibleMethods.sourceHint') }}</p>
+          </div>
           <a class="payment-link" :href="paymentMethodsHref" target="_blank" rel="noopener noreferrer">
             {{ t('admin.settings.payment.findProvider') }}
             <Icon name="externalLink" size="sm" aria-hidden="true" />
@@ -210,6 +232,23 @@ function setFee(value: string) {
               </output>
             </div>
           </div>
+          <fieldset data-testid="recharge-fee-waivers" aria-describedby="payment-waiver-hint">
+            <legend class="input-label mb-2">
+              {{ t('admin.settings.payment.waiverTitle') }}
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.rechargeFeeWaiver" :user-id="authStore.user?.id" />
+            </legend>
+            <div class="payment-fields">
+              <label class="input-label">
+                {{ t('admin.settings.payment.waiverRegular') }}
+                <input v-model.number="form.payment_recharge_fee_waiver_min" type="number" min="0" step="0.01" class="input mt-1" data-testid="ordinary-waiver-min" />
+              </label>
+              <label class="input-label">
+                {{ t('admin.settings.payment.waiverUSDT') }}
+                <input v-model.number="form.payment_usdt_recharge_fee_waiver_min" type="number" min="0" step="0.01" class="input mt-1" data-testid="usdt-waiver-min" />
+              </label>
+            </div>
+            <p id="payment-waiver-hint" class="input-hint">{{ t('admin.settings.payment.waiverHint') }}</p>
+          </fieldset>
           <Input
             id="payment-subscription-rate" type="number" step="0.01" min="0"
             :label="t('admin.settings.payment.subscriptionUsdToCnyRate')"

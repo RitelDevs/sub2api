@@ -23,7 +23,15 @@ export function useQualityQuery(contextAccountId: Readonly<Ref<number | undefine
       (operation) => !contextAccountId.value || operation.account_id === contextAccountId.value
     )
   )
-  const mobilePanel = ref<'rules' | 'operations'>('rules')
+  const mobilePanel = ref<'rules' | 'operations' | 'patrol'>('rules')
+  const patrolVisited = ref(false)
+  watch(mobilePanel, panel => {
+    if (panel === 'patrol' && session.isAdmin.value) patrolVisited.value = true
+  })
+  watch(session.revision, () => {
+    patrolVisited.value = false
+    if (mobilePanel.value === 'patrol') mobilePanel.value = 'rules'
+  }, { flush: 'sync' })
   function showRecords(id: number | null) {
     store.selectedPlanId = id
     mobilePanel.value = 'operations'
@@ -68,6 +76,7 @@ export function useQualityQuery(contextAccountId: Readonly<Ref<number | undefine
     selectedPlan,
     filteredOperations,
     mobilePanel,
+    patrolVisited,
     showRecords,
     showAttention,
     refreshing,

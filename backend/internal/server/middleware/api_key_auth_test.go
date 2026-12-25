@@ -1591,6 +1591,9 @@ func newAuthTestRouter(apiKeyService *service.APIKeyService, subscriptionService
 	router.POST("/v1/responses", ok)
 	router.POST("/v1/messages", ok)
 	router.GET("/v1/usage", ok)
+	router.GET("/v1/models", ok)
+	router.GET("/models", ok)
+	router.GET("/backend-api/codex/models", ok)
 	router.GET("/v1/sub2api/billing", ok)
 	return router
 }

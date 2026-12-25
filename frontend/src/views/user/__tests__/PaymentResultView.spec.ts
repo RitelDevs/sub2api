@@ -98,7 +98,7 @@ const recoverySnapshotFactory = (resumeToken: string) => ({
   createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
 })
 
-const mountView = () => mount(PaymentResultView, { global: { stubs: { OrderStatusBadge: true } } })
+const mountView = () => mount(PaymentResultView, { global: { stubs: { OrderStatusBadge: true, RouterLink: true } } })
 
 async function mountResult() {
   const wrapper = mountView()
@@ -181,6 +181,54 @@ describe('PaymentResultView', () => {
     expect(wrapper.text()).toContain('$10.00 USD')
     expect(wrapper.text()).not.toContain('99%')
     expect(wrapper.text()).not.toContain('payment.orders.baseAmount')
+  })
+
+  it('resolves a Qufu browser return using the merchant order reference and persisted state', async () => {
+    routeState.query = {
+      orderNo: 'fixture-5fbao-42', orderAmount: '9999.00', channelType: '11', orderStatus: '3',
+    }
+    verifyOrder.mockResolvedValue({ data: orderFactory('COMPLETED') })
+    const wrapper = await mountResult()
+    expect(verifyOrder).toHaveBeenCalledWith('fixture-5fbao-42')
+    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('88.00')
+    expect(wrapper.text()).not.toContain('9999.00')
+    expect(refreshUser).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not accept a forged Qufu success return when the stored order is pending', async () => {
+    routeState.query = { orderNo: 'fixture-5fbao-pending', orderStatus: '2', orderAmount: '1.00', channelType: '10' }
+    verifyOrder.mockResolvedValue({ data: orderFactory('PENDING') })
+    const wrapper = await mountResult()
+    expect(verifyOrder).toHaveBeenCalledWith('fixture-5fbao-pending')
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    expect(refreshUser).not.toHaveBeenCalled()
+  })
+
+  it('keeps an unverifiable Qufu return unsuccessful without displaying its claimed amount', async () => {
+    routeState.query = {
+      orderNo: 'fixture-5fbao-unknown', orderStatus: '2', orderAmount: '9999.00', channelType: '10',
+      money: '8888.00', type: 'wxpay',
+    }
+    verifyOrder.mockRejectedValue(new Error('unauthorized'))
+    verifyOrderPublic.mockRejectedValue(new Error('not found'))
+    const wrapper = await mountResult()
+    expect(verifyOrderPublic).toHaveBeenCalledWith('fixture-5fbao-unknown')
+    expect(wrapper.text()).toContain('billing.orderUnavailable')
+    expect(wrapper.text()).toContain('fixture-5fbao-unknown')
+    expect(wrapper.text()).not.toContain('8888.00')
+    expect(wrapper.text()).not.toContain('payment.methods.wxpay')
+    expect(wrapper.text()).not.toContain('9999.00')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    expect(refreshUser).not.toHaveBeenCalled()
+
+    verifyOrder.mockResolvedValueOnce({ data: orderFactory('COMPLETED') })
+    await wrapper.findAll('button').find(b => b.text() === 'common.retry')!.trigger('click')
+    await flushPromises()
+    expect(verifyOrder).toHaveBeenLastCalledWith('fixture-5fbao-unknown')
+    expect(wrapper.text()).toContain('payment.result.success')
+    expect(refreshUser).toHaveBeenCalledTimes(1)
   })
 
   it('renders a pending state instead of a failure state when the restored order is still pending', async () => {
@@ -270,8 +318,7 @@ describe('PaymentResultView', () => {
     vi.useFakeTimers()
     routeState.query = { order_id: '42' }
     pollOrderStatus.mockResolvedValueOnce(orderFactory('PAID')).mockResolvedValueOnce(orderFactory('RECHARGING')).mockResolvedValueOnce(orderFactory('COMPLETED'))
-    const wrapper = mount(PaymentResultView)
-    await flushPromises()
+    const wrapper = await mountResult()
     expect(wrapper.text()).toContain('billing.fulfilling')
     expect(wrapper.text()).not.toContain('payment.orders.creditedAmount')
     await vi.advanceTimersByTimeAsync(2000)
@@ -290,16 +337,14 @@ describe('PaymentResultView', () => {
     const saved = JSON.stringify(recoverySnapshotFactory('other-order'))
     window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, saved)
     pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('COMPLETED'), id: 77 })
-    mount(PaymentResultView)
-    await flushPromises()
+    await mountResult()
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBe(saved)
   })
 
   it('retries an unavailable order without treating a lookup failure as a failed payment', async () => {
     routeState.query = { order_id: '42' }
     pollOrderStatus.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...orderFactory('COMPLETED'), order_type: 'subscription' })
-    const wrapper = mount(PaymentResultView)
-    await flushPromises()
+    const wrapper = await mountResult()
     expect(wrapper.text()).toContain('billing.orderUnavailable')
     expect(wrapper.text()).not.toContain('payment.result.failed')
     await wrapper.findAll('button').find(b => b.text() === 'common.retry')!.trigger('click')

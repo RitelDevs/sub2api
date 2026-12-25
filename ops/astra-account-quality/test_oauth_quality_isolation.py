@@ -39,6 +39,10 @@ class IsolationTests(unittest.TestCase):
         self.mutate_after_write = None
 
     def api(self, method, path, key, body=None):
+        if path.startswith('/admin/groups?'):
+            self.assertEqual(method, 'GET')
+            groups = [{'id': i, 'platform': 'openai', 'status': 'active'} for i in (3, 12, 30)]
+            return {'items': groups, 'total': len(groups)}
         target = self.routing if 'astra-routing' in path else self.a
         if method == 'GET':
             self.gets += 1
@@ -115,6 +119,26 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(self.a['group_ids'], [12, 3])
         self.assertEqual(m.acl(self.a), {'3': ['luna']})
         self.assertNotIn(m.MARKER, self.a['extra'])
+
+    def test_degraded_membership_drift_preserves_marker_and_reports_conflict(self):
+        self.run_account()
+        self.a['group_ids'] = [3, 12]
+        marker = copy.deepcopy(self.a['extra'][m.MARKER])
+        self.assertEqual(self.run_account()['skipped'], 'isolation_membership_changed')
+        self.assertEqual(self.a['extra'][m.MARKER], marker)
+        self.assertEqual(len(self.puts), 1)
+
+    def test_restore_rejects_missing_or_inactive_groups_without_partial_write(self):
+        self.run_account()
+        self.a['extra']['quality_candy']['state'] = 'healthy'
+        groups = [{'id': 3, 'platform': 'openai', 'status': 'inactive'}]
+        with patch.object(m.legacy, 'admin', side_effect=[self.a, {'items': groups, 'total': 1}]) as api:
+            result = m.reconcile_account(88, 'test', self.root, self.root / 'receipts')
+        self.assertEqual(result['skipped'], 'isolation_groups_unavailable')
+        self.assertEqual(result['group_ids'], [3, 12])
+        self.assertEqual(self.a['group_ids'], [30])
+        self.assertIn(m.MARKER, self.a['extra'])
+        self.assertTrue(all(call.args[0] == 'GET' for call in api.call_args_list))
 
     def test_restore_conflict_preserves_manual_membership(self):
         self.run_account()

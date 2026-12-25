@@ -281,6 +281,7 @@ type UpstreamBillingProbeService struct {
 	wg              sync.WaitGroup
 	mu              sync.Mutex
 	started         bool
+	poolStarted     bool
 	stopped         bool
 	cycleMu         sync.Mutex
 	costGuardCursor int64

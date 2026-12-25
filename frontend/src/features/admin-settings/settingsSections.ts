@@ -3,6 +3,10 @@ import type { UpdateSettingsRequest } from '@/api/admin/settings'
 import type { SettingsForm } from './settingsForm'
 import type { SettingsTab } from '@/utils/settingsSearch'
 
+export const securitySwitchKeys = [
+  'totp_enabled', 'passkey_enabled', 'session_binding_enabled', 'step_up_enabled',
+] as const
+
 // Each field is listed once per tab. Only `direct` fields may pass through to the API.
 // `edited` includes transformed inputs and server readback (e.g. *_configured).
 const fields = {
@@ -17,10 +21,6 @@ const fields = {
       'promo_code_enabled',
       'invitation_code_enabled',
       'password_reset_enabled',
-      'totp_enabled',
-      'passkey_enabled',
-      'session_binding_enabled',
-      'step_up_enabled',
       'turnstile_enabled',
       'turnstile_site_key',
       'tencent_captcha_enabled',
@@ -93,6 +93,10 @@ const fields = {
       'google_oauth_frontend_redirect_url',
     ],
     edited: [
+      ...securitySwitchKeys,
+      'email_code_protection',
+      'email_code_protection_revision',
+      'turnstile_login_exempt_threshold',
       'frontend_url',
       'totp_encryption_key_configured',
       'passkey_configured',
@@ -149,6 +153,7 @@ const fields = {
       'grok_default_base_url_mode',
       'grok_video_source_url_enabled',
       'openai_409_omit_encrypted_history_enabled',
+      'openai_same_user_continuation_enabled',
       'openai_400_omit_encrypted_history_enabled',
       'enable_identity_patch',
       'identity_patch_prompt',
@@ -342,6 +347,10 @@ const fields = {
       'payment_balance_recharge_multiplier',
       'payment_subscription_usd_to_cny_rate',
       'payment_recharge_fee_rate',
+      'payment_recharge_fee_waiver_min',
+      'payment_usdt_recharge_fee_waiver_min',
+      'payment_visible_method_alipay_source',
+      'payment_visible_method_wxpay_source',
       'payment_order_timeout_minutes',
       'payment_max_pending_orders',
       'payment_cancel_rate_limit_window',

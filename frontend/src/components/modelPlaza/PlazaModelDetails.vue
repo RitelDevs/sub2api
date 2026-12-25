@@ -1,5 +1,5 @@
 <template>
-  <div class="grid gap-4">
+  <div class="grid grid-cols-1 gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div v-if="performanceEnabled" ref="tablist" role="tablist" :aria-label="entry.name" class="button-group">
         <button
@@ -8,10 +8,13 @@
           @click="select(tab)" @keydown="navigate"
         >{{ label(tab) }}</button>
       </div>
-      <span class="inline-flex items-center gap-2 text-ink-muted">
-        <PlatformIcon :platform="entry.platform as GroupPlatform" size="md" />{{ platformLabel(entry.platform) }}
+      <span class="inline-flex min-w-0 flex-wrap items-center gap-2 text-ink-muted">
+        <PlazaModelIcon :platform="entry.platform" :icon="model.profile?.icon" size="md" />
+        {{ modelProvider(model) }} · {{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}
+        <code v-if="model.profile?.display_name" class="text-sm">{{ entry.name }}</code>
       </span>
     </div>
+    <PlazaModelProfile :profile="model.profile" />
     <div
       v-for="tab in tabs" :id="panelId(tab)" :key="tab" :hidden="active !== tab"
       :role="performanceEnabled ? 'tabpanel' : undefined" :aria-labelledby="performanceEnabled ? tabId(tab) : undefined"
@@ -31,11 +34,10 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import type { GroupPlatform } from '@/types'
-import { platformLabel } from '@/utils/platformColors'
+import PlazaModelIcon from './PlazaModelIcon.vue'
+import PlazaModelProfile from './PlazaModelProfile.vue'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import type { CatalogEntry } from './plazaCatalog'
+import { modelProvider, type CatalogEntry } from './plazaCatalog'
 import PlazaPriceComparison from './PlazaPriceComparison.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 
@@ -48,6 +50,7 @@ const props = defineProps<{
 }>()
 type Tab = 'prices' | 'status'
 const { t } = useI18n()
+const model = computed(() => props.entry.offers[0].model)
 const id = useId()
 const tablist = ref<HTMLElement>()
 const tabId = (tab: Tab) => `plaza-tab-${id}-${tab}`

@@ -19,7 +19,15 @@
       <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
       <p v-if="notice" role="status" class="success-banner">{{ notice }}</p>
 
-      <SegmentedControl v-model="view" test-id-prefix="pelican-view" :label="t('pelicanTests.title')" :options="views" />
+      <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <SegmentedControl v-model="view" test-id-prefix="pelican-view" :label="t('pelicanTests.title')" :options="views" />
+        <span class="inline-flex items-center gap-1.5">
+          <button type="button" class="btn btn-secondary" data-testid="self-settings" @click="openSelfAdmin">
+            <Icon name="beaker" size="sm" />{{ t('pelicanTests.self.admin') }}
+          </button>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanSelfTests" :user-id="auth.user?.id" />
+        </span>
+      </div>
 
         <section v-show="view === 'plans'" class="card plans-card" data-testid="pelican-group-tests">
           <LoadingRegion v-if="!plansLoaded" class="space-y-3 p-5">
@@ -277,6 +285,12 @@
       </template>
     </BaseDialog>
 
+    <template v-if="showSelf">
+      <PelicanSelfAdmin :groups="groups" :gallery-enabled="settings?.enabled" :groups-loading="groupsLoading"
+        :groups-load-failed="groupsLoadFailed" @retry-groups="loadGroups()" @close="showSelf = false" />
+      <DialogLoadError v-if="retry" @retry="retry" @close="showSelf = false" />
+    </template>
+
     <PelicanQuestionBankDialog v-if="showBank" @close="showBank = false" />
 
     <PelicanShowcaseApiDialog
@@ -335,6 +349,11 @@ import {
   type PelicanShowcaseSettings,
 } from '@/api/admin/pelicanTests'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { useTaskDialogs } from '@/composables/useTaskDialogs'
+import DialogLoadError from '@/components/common/DialogLoadError.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { AdminGroup, GroupPlatform } from '@/types'
 import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTimeToMinute } from '@/utils/format'
@@ -355,6 +374,10 @@ const POLL_MS = 15000
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const auth = useAuthStore()
+const { lazy, retry } = useTaskDialogs()
+const PelicanSelfAdmin = lazy(() => import('@/components/admin/account/PelicanSelfAdmin.vue'))
+const showSelf = ref(false)
 
 const plans = ref<PelicanGroupTestPlan[]>([])
 const plansLoaded = ref(false)
@@ -367,6 +390,7 @@ const history = useInfiniteList<PelicanGroupTestResult>({
 const { items: results, loading: resultsLoading } = history
 const resultsLoaded = ref(false)
 const groups = ref<AdminGroup[]>([])
+const groupsLoading = ref(false)
 const groupsLoadFailed = ref(false)
 const loading = ref(false)
 const savingSettings = ref(false)
@@ -506,14 +530,22 @@ async function saveSettings() {
   }
 }
 
+function openSelfAdmin() {
+  showSelf.value = true
+  void loadGroups()
+}
+
 async function loadGroups() {
-  if (groups.value.length) return
+  if (groupsLoading.value) return
+  groupsLoading.value = true
+  groupsLoadFailed.value = false
   try {
     const all = await adminAPI.groups.getAll()
-    groups.value = all.filter((group) => group.status === 'active')
-    groupsLoadFailed.value = false
+    groups.value = all.filter(group => group.status === 'active')
   } catch {
     groupsLoadFailed.value = true
+  } finally {
+    groupsLoading.value = false
   }
 }
 
@@ -536,7 +568,7 @@ function openEditor(plan?: PelicanGroupTestPlan) {
     : { group_id: 0, model_id: '', cron_expression: SCHEDULES[1].cron, enabled: true, prompt: PELICAN_PROMPT, reasoning_effort: 'medium', parallel_count: 1 }
   const schedule = SCHEDULES.some((preset) => preset.cron === form.cron_expression) ? form.cron_expression : 'custom'
   editor.value = { id: plan?.id ?? null, groupName: plan?.group_name ?? '', form, schedule }
-  void loadGroups()
+  if (!groups.value.length || groupsLoadFailed.value) void loadGroups()
 }
 
 async function savePlan() {

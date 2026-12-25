@@ -62,6 +62,7 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
+    isAdmin: true,
     get isSimpleMode() {
       return authIsSimpleMode.value
     },
@@ -328,6 +329,20 @@ describe('CreateAccountModal media entry', () => {
     expect(payload).toMatchObject({ platform: 'openai', type: 'apikey', concurrency: 1000, extra: { media_generation_kind: mediaKind } })
     if (mediaKind === 'video') expect(payload.credentials.openai_capabilities).toEqual(['videos'])
     expect(probeUpstreamBillingMock).not.toHaveBeenCalled()
+  })
+
+  it('submits stream_only on creation and resets it on reopen', async () => {
+    const wrapper = mountModal()
+    await wrapper.setProps({ mediaKind: 'image' })
+    await flushPromises()
+    await wrapper.get('[data-testid="create-stream-only"]').trigger('click')
+    await fill(wrapper, 'Stream-only fixture', 'synthetic-key')
+    await save(wrapper)
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ stream_only: true }))
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="create-stream-only"]').attributes('aria-checked')).toBe('false')
   })
 })
 
@@ -1336,6 +1351,31 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(payload?.extra).not.toHaveProperty('openai_response_tier_billing_enabled')
     expect(payload?.extra).not.toHaveProperty('upstream_request_id_header')
     expect(payload?.extra).not.toHaveProperty('images_url_to_b64_json')
+    expect(payload.stream_only).toBe(false)
+    expect(payload.extra).not.toHaveProperty('openai_responses_mode')
+    expect(payload.extra).not.toHaveProperty('openai_azure_response_headers')
+    expect(payload.extra).not.toHaveProperty('codex_video_read_bridge')
+  })
+
+  it('can enable Azure response headers without changing automatic routing', async () => {
+    const wrapper = await openOpenAIApiKey()
+    await fill(wrapper, 'sample', 'test-api-key')
+    await wrapper.get('[data-testid="openai-azure-response-headers"]').trigger('click')
+    await save(wrapper)
+    const extra = createAccountMock.mock.calls[0][0].extra
+    expect(extra.openai_azure_response_headers).toBe(true)
+    expect(extra).not.toHaveProperty('openai_responses_mode')
+  })
+
+  it('can follow the inbound protocol without enabling Azure response headers', async () => {
+    const wrapper = await openOpenAIApiKey()
+    await fill(wrapper, 'sample', 'test-api-key')
+    await wrapper.get('[data-testid="openai-responses-mode-select"]').setValue('follow_inbound')
+    expect(wrapper.text()).toContain('admin.accounts.openai.responsesFollowInboundHint')
+    await save(wrapper)
+    const extra = createAccountMock.mock.calls[0][0].extra
+    expect(extra.openai_responses_mode).toBe('follow_inbound')
+    expect(extra).not.toHaveProperty('openai_azure_response_headers')
   })
 
   it('sends the trimmed upstream request id header and the images_url_to_b64_json opt-in', async () => {
@@ -1487,7 +1527,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
   it.each(['pat', 'agent_identity'])('video_read ignores direct OAuth settings on %s import', async (method) => {
     const wrapper = await prepareWSAcceleration(0)
-    await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
+    await wrapper.get('[data-testid="create-codex-video-read-bridge-select"]').setValue('enabled')
     await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     if (method === 'agent_identity') {
@@ -1506,7 +1546,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(request.mock.calls[0][0].extra).not.toHaveProperty('codex_video_read_audio')
   })
 
-  it('shows and submits Codex video_read bridge override only for OpenAI OAuth accounts', async () => {
+  it('shows and submits Codex video_read bridge overrides for OpenAI OAuth accounts', async () => {
     const untouched = await openCodexImportStep()
     await untouched.get('[data-testid="import-codex-session"]').trigger('click')
     await flushPromises()
@@ -1519,7 +1559,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await selectButtonByText(wrapper, 'OpenAI')
     expect(wrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(true)
 
-    await wrapper.getComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
+    await wrapper.get('[data-testid="create-codex-video-read-bridge-select"]').setValue('enabled')
     await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex Video OAuth')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
@@ -1529,9 +1569,27 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_audio).toBe(true)
     wrapper.unmount()
 
-    const apiKeyWrapper = await openOpenAIApiKey()
-    expect(apiKeyWrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(false)
-    apiKeyWrapper.unmount()
+    const anthropic = mountModal()
+    await selectButtonByText(anthropic, 'admin.accounts.claudeConsole')
+    expect(anthropic.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(false)
+  })
+
+  it('requires explicit API Key video_read opt-in even after enabling OAuth video and audio', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    const selector = '[data-testid="create-codex-video-read-bridge-select"]'
+    await wrapper.get(selector).setValue('enabled')
+    await wrapper.get('[data-testid="create-codex-video-read-audio"]').trigger('click')
+    await selectButtonByText(wrapper, 'API Key')
+    const bridge = wrapper.get<HTMLSelectElement>(selector)
+    expect(bridge.element.value).toBe('disabled')
+    expect(bridge.findAll('option').map(option => option.attributes('value'))).toEqual(['disabled', 'enabled'])
+    expect(wrapper.find('[data-testid="create-codex-video-read-audio"]').exists()).toBe(false)
+    await bridge.setValue('enabled')
+    await fill(wrapper, 'Codex Video Relay APIKey', 'test-api-key')
+    await save(wrapper)
+    expect(createAccountMock.mock.calls[0][0].extra.codex_video_read_bridge).toBe(true)
+    expect(createAccountMock.mock.calls[0][0].extra).not.toHaveProperty('codex_video_read_audio')
   })
 
   it('waits for the initial upstream billing probe before refreshing the account list', async () => {
@@ -2291,6 +2349,26 @@ describe('mature provider import entry', () => {
     const w = await openOpenAIApiKey()
     expect(w.find('[data-testid="provider-import-mode"]').exists(), 'API Key and Responses accounts must offer provider import').toBe(true)
   })
+})
+
+it('hands a gateway draft to the pool importer without submitting the form', async () => {
+  createAccountMock.mockClear()
+  const wrapper = mountModal()
+  await wrapper.get('[data-testid="platform-button-gateway"]').trigger('click')
+  await wrapper.get('[data-testid="account-form-name"]').setValue('  pool draft ')
+  const fields = wrapper.get('[data-testid="gateway-account-fields"]')
+  await fields.get('select').setValue('new_api')
+  await fields.get('input[type="url"]').setValue('https://relay.example.com')
+  await fields.get('input[type="password"]').setValue(' fixture-only ')
+  wrapper.getComponent(GroupSelectorStub).vm.$emit('update:modelValue', [1, 2])
+  wrapper.getComponent(ModelWhitelistSelectorStub).vm.$emit('update:modelValue', ['live'])
+  await wrapper.get('[data-testid="open-upstream-pool"]').trigger('click')
+  expect(wrapper.emitted('start-pool')).toEqual([[{
+    kind: 'new_api', name: 'pool draft', url: 'https://relay.example.com', key: 'fixture-only',
+    concurrency: 10, groups: [1, 2], models: ['live']
+  }]])
+  expect(createAccountMock).not.toHaveBeenCalled()
+  expect(wrapper.emitted('close')).toBeUndefined()
 })
 
 it.each(['new_api', 'sub2api'])('creates an unrestricted %s gateway when models are untouched', async (kind) => {

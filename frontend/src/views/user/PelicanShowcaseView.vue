@@ -2,7 +2,7 @@
   <AppLayout>
     <template #actions>
       <button
-        v-if="view?.enabled"
+        v-if="view?.enabled && section === 'station'"
         type="button"
         class="btn btn-tonal max-sm:!w-12 max-sm:!px-0"
         :aria-label="t('pelicanShowcase.api.title')"
@@ -11,142 +11,90 @@
       >
         <Icon name="terminal" size="sm" /><span class="max-sm:sr-only">{{ t('pelicanShowcase.api.title') }}</span>
       </button>
-      <RefreshButton :spinning="loading" :disabled="loading" @click="load" />
+      <RefreshButton :spinning="refreshing" :disabled="refreshing" @click="refresh" />
+      <button v-if="selfEnabled" class="btn btn-primary" type="button" data-testid="self-start" @click="startTest()">
+        <Icon name="plus" size="sm" />{{ t('pelicanTests.self.start') }}
+      </button>
     </template>
     <div class="open-page pb-6">
-      <!-- Notice on how to read imperfect drawings; only while there are results to look at. -->
-      <p
-        v-if="groups.length"
-        role="note"
-        class="card-tone-blue flex items-start gap-3 rounded-[26px] px-5 py-4 text-sm leading-relaxed"
-        data-testid="showcase-notice"
-      >
-        <Icon name="infoCircle" size="sm" class="mt-0.5 flex-shrink-0 text-[var(--ritel-blue)]" />
-        <span>{{ t('pelicanShowcase.notice') }}</span>
-      </p>
-
-      <!-- Toolbar: group filter + the gallery rules + refresh -->
-      <section v-if="groups.length" class="flex flex-wrap items-center justify-between gap-3">
-        <div
-          v-if="groups.length > 1"
-          role="tablist"
-          :aria-label="t('pelicanShowcase.title')"
-          class="flex flex-wrap gap-1 self-start"
-        >
-          <button
-            v-for="tab in tabs"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            :aria-selected="activeGroup === tab.key"
-            class="btn min-h-11 max-w-full max-sm:!px-3"
-            :class="activeGroup === tab.key
-              ? 'btn-tonal'
-              : 'btn-secondary'"
-            :data-testid="`showcase-tab-${tab.key}`"
-            @click="activeGroup = tab.key"
-          >
-            <span class="min-w-0 truncate">{{ tab.label }}</span><span v-if="tab.count !== undefined" class="ml-1 tabular-nums opacity-60">{{ tab.count }}</span>
-          </button>
-        </div>
-        <div v-else class="hidden md:block" />
-
-        <div class="flex flex-wrap items-center gap-2 md:justify-end">
-          <template v-if="view?.enabled && groups.length">
-            <span class="inline-flex items-center rounded-full bg-surface-3 px-2.5 py-1 text-xs text-ink-muted" data-testid="showcase-keep-rule">
-              {{ t('pelicanShowcase.keepRule', { count: view.max_items }) }}
-            </span>
-            <span
-              v-if="view.retention_days > 0"
-              class="inline-flex items-center rounded-full bg-surface-3 px-2.5 py-1 text-xs text-ink-muted"
-              data-testid="showcase-retention-rule"
-            >
-              {{ t('pelicanShowcase.retentionRule', { days: view.retention_days }) }}
-            </span>
-          </template>
-        </div>
-      </section>
-
+      <ConsoleTabs v-if="selfEnabled" id="pelican" v-model="section" :label="t('pelicanShowcase.title')" :items="sections" />
       <p v-if="loadFailed" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-3 rounded-[22px] p-4">
         {{ t('pelicanShowcase.loadError') }}
         <button type="button" class="btn btn-secondary" :disabled="loading" @click="load">{{ t('common.retry') }}</button>
       </p>
-      <!-- First load -->
-      <LoadingRegion v-if="loading && !view" class="space-y-6">
-        <div v-for="row in 2" :key="row" class="flex gap-5 overflow-hidden">
-          <div
-            v-for="i in 5"
-            :key="i"
-            class="overflow-hidden rounded-2xl bg-surface-2"
-            :class="CARD_WIDTH"
-          >
-            <div class="aspect-[4/3] animate-pulse bg-surface-3" />
-            <div class="space-y-2 p-4">
-              <div class="h-4 w-2/3 animate-pulse rounded bg-surface-3" />
-              <div class="h-3 w-1/3 animate-pulse rounded bg-surface-3" />
-            </div>
-          </div>
-        </div>
-      </LoadingRegion>
-
-      <EmptyState
-        v-else-if="view && !view.enabled"
-        :title="t('pelicanShowcase.disabled.title')"
-        :description="t('pelicanShowcase.disabled.description')"
-        data-testid="showcase-disabled"
+      <PelicanSelfWorks
+        v-if="selfEnabled && (section === 'user' || section === 'mine')"
+        :id="`pelican-panel-${section}`" :key="section + refreshKey" ref="selfWorks"
+        role="tabpanel" :aria-labelledby="`pelican-tab-${section}`"
+        :scope="section" :groups="groups" @repeat="startTest"
       />
-      <EmptyState
-        v-else-if="view && !groups.length"
-        :title="t('pelicanShowcase.empty.title')"
-        :description="t('pelicanShowcase.empty.description')"
-        data-testid="showcase-empty"
-      />
-
-      <!-- One section per showcased group -->
-      <section
-        v-for="group in shownGroups"
-        :key="group.id"
-        class="space-y-4"
-        :data-testid="`showcase-group-${group.id}`"
-      >
-        <header class="flex min-w-0 items-center gap-3">
-          <BrandShape v-bind="markFor(group.platform)" :size="44">
-            <PlatformIcon :platform="group.platform as GroupPlatform" size="md" />
-          </BrandShape>
-          <div class="min-w-0">
-            <AppHeading variant="section" as="h2" class="truncate text-ink">{{ group.name }}</AppHeading>
-            <p class="text-xs text-ink-muted">
-              {{ platformLabel(group.platform) }}
-              · {{ t('pelicanShowcase.itemCount', { count: group.items.length }) }}
-              <template v-if="group.items.length">
-                · {{ t('pelicanShowcase.latestAt', { time: formatRelativeTime(group.items[0].generated_at) }) }}
-              </template>
-            </p>
-          </div>
-        </header>
-
-        <div
-          v-if="!group.items.length"
-          class="open-section py-10 text-center text-sm text-ink-muted"
+      <div v-else class="space-y-6" :id="selfEnabled ? 'pelican-panel-station' : undefined"
+        :role="selfEnabled ? 'tabpanel' : undefined" :aria-labelledby="selfEnabled ? 'pelican-tab-station' : undefined">
+        <p
+          v-if="groups.length"
+          role="note"
+          class="card-tone-blue flex items-start gap-3 rounded-[26px] px-5 py-4 text-sm leading-relaxed"
+          data-testid="showcase-notice"
         >
-          {{ t('pelicanShowcase.groupEmpty') }}
-        </div>
-        <!-- Items arrive newest first, so the newest card is on the left and older ones continue to the right. -->
-        <PelicanShowcaseRow v-else :label="t('pelicanShowcase.scrollLabel', { group: group.name })">
-          <PelicanShowcaseCard
-            v-for="item in group.items"
-            :key="item.id"
-            :class="CARD_WIDTH"
-            :item="item"
-            :group-name="group.name"
-            :body="bodies[item.id]"
-            @visible="requestBody(item.id)"
-            @open="openPreview(group, item)"
-          />
-        </PelicanShowcaseRow>
-      </section>
+          <Icon name="infoCircle" size="sm" class="mt-0.5 flex-shrink-0 text-[var(--ritel-blue)]" />
+          <span>{{ t('pelicanShowcase.notice') }}</span>
+        </p>
+
+        <PelicanShowcaseGallery :groups="groups" :loading="loading">
+          <template v-if="view?.enabled && groups.length" #tools>
+            <span class="rounded-full bg-surface-3 px-2.5 py-1" data-testid="showcase-keep-rule">
+              {{ t('pelicanShowcase.keepRule', { count: view.max_items }) }}
+            </span>
+            <span v-if="view.retention_days > 0" class="rounded-full bg-surface-3 px-2.5 py-1" data-testid="showcase-retention-rule">
+              {{ t('pelicanShowcase.retentionRule', { days: view.retention_days }) }}
+            </span>
+          </template>
+          <template #state>
+            <LoadingRegion v-if="loading && !view" class="space-y-6">
+              <div v-for="row in 2" :key="row" class="flex gap-5 overflow-hidden">
+                <div
+                  v-for="i in 5"
+                  :key="i"
+                  class="overflow-hidden rounded-2xl bg-surface-2"
+                  :class="CARD_WIDTH"
+                >
+                  <div class="aspect-[4/3] animate-pulse bg-surface-3" />
+                  <div class="space-y-2 p-4">
+                    <div class="h-4 w-2/3 animate-pulse rounded bg-surface-3" />
+                    <div class="h-3 w-1/3 animate-pulse rounded bg-surface-3" />
+                  </div>
+                </div>
+              </div>
+            </LoadingRegion>
+
+            <EmptyState
+              v-else-if="view && !view.enabled"
+              :title="t('pelicanShowcase.disabled.title')"
+              :description="t('pelicanShowcase.disabled.description')"
+              data-testid="showcase-disabled"
+            />
+            <EmptyState
+              v-else-if="view && !groups.length"
+              :title="t('pelicanShowcase.empty.title')"
+              :description="t('pelicanShowcase.empty.description')"
+              data-testid="showcase-empty"
+            />
+          </template>
+          <template #default="{ group }">
+            <PelicanShowcaseCard
+              v-for="item in group.items" :key="item.id" :class="CARD_WIDTH"
+              :item="item" :group-name="group.name" :body="bodies[item.id]" :repeatable="selfEnabled"
+              @visible="requestBody(item.id)" @open="openPreview(group, item)" @repeat="stationTest(group, item)"
+            />
+          </template>
+        </PelicanShowcaseGallery>
+      </div>
     </div>
 
+    <template v-if="selfTest">
+      <PelicanSelfDialog :source="selfTest.source" :retention-days="view?.retention_days" @close="selfTest = null" @submitted="submitted" />
+      <DialogLoadError v-if="retry" @retry="retry" @close="selfTest = null" />
+    </template>
     <PelicanShowcaseApiDialog
       :show="showApiDialog"
       :enabled="view?.enabled === true && view.api_enabled === true"
@@ -163,60 +111,22 @@
       close-on-click-outside
       @close="closePreview"
     >
-      <div v-if="preview" class="flex min-h-0 flex-1 flex-col gap-3" data-testid="showcase-preview">
-        <!-- Chips instead of "·" separators, so a wrapped line never starts with a dot on phones. -->
-        <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 text-xs text-ink-muted">
-          <span class="badge badge-info">
-            {{ preview.group.name }}
-          </span>
-          <span>{{ formatDateTimeToMinute(preview.item.generated_at) }}</span>
-          <span v-if="previewEffort" class="rounded-[14px] bg-surface-3 px-1.5 py-0.5 text-ink-muted">
-            {{ previewEffort }}
-          </span>
-          <span class="tabular-nums">{{ pelicanDurationLabel(t, preview.item.latency_ms) }}</span>
-          <div role="group" :aria-label="t('pelicanShowcase.previewSizing')" class="ml-auto flex flex-wrap gap-1">
-            <button
-              v-for="mode in (['fit', 'actual'] as const)"
-              :key="mode"
-              type="button"
-              class="btn min-h-11"
-              :class="previewMode === mode ? 'btn-tonal' : 'btn-secondary'"
-              :aria-pressed="previewMode === mode"
-              :data-testid="`showcase-preview-${mode}`"
-              @click="previewMode = mode"
-            >
-              {{ t(mode === 'fit' ? 'pelicanShowcase.fitArtwork' : 'pelicanShowcase.actualSize') }}
-            </button>
-          </div>
-        </div>
-        <div class="min-h-0 flex-1 overflow-hidden rounded-xl bg-surface-2" data-testid="showcase-preview-stage">
-          <PelicanArtworkPreview
-            v-if="previewBody?.status === 'ready'"
-            :html="previewBody.html"
-            :mode="previewMode"
-            :title="previewTitle"
-          />
-          <div v-else class="flex h-full items-center justify-center p-6 text-sm text-ink-muted">
-            <span v-if="!previewBody || previewBody.status === 'loading'" class="animate-pulse" role="status" aria-busy="true">{{ t('pelicanShowcase.itemLoading') }}</span>
-            <span v-else-if="previewBody.status === 'invalid'">{{ t('pelicanShowcase.invalidHtml') }}</span>
-            <span v-else class="text-[var(--ritel-danger)]">{{ t('pelicanShowcase.itemLoadError') }}</span>
-          </div>
-        </div>
-        <p class="shrink-0 text-xs text-ink-muted">{{ t('pelicanShowcase.sandboxNote') }}</p>
-      </div>
+      <PelicanShowcasePreview v-if="preview" :key="preview.item.id"
+        :item="preview.item" :group-name="preview.group.name" :body="bodies[preview.item.id]" :title="previewTitle" />
       <template #footer>
-        <div class="flex w-full items-center justify-between gap-3">
+        <div class="flex w-full flex-wrap items-center justify-end gap-3">
           <button
             v-if="isAdmin"
             type="button"
-            class="btn btn-danger"
+            class="btn btn-danger mr-auto"
             :disabled="removing"
             data-testid="showcase-remove"
             @click="confirmingRemove = true"
           >
             {{ t('pelicanShowcase.remove') }}
           </button>
-          <span v-else />
+          <button v-if="selfEnabled && preview" type="button" class="btn btn-primary" data-testid="self-repeat"
+            @click="stationTest(preview.group, preview.item)">{{ t('pelicanTests.self.repeat') }}</button>
           <button type="button" class="btn btn-secondary" @click="closePreview">{{ t('common.close') }}</button>
         </div>
       </template>
@@ -237,25 +147,25 @@
 <script setup lang="ts">
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
+import DialogLoadError from '@/components/common/DialogLoadError.vue'
+import { useTaskDialogs } from '@/composables/useTaskDialogs'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
-import PelicanArtworkPreview from '@/components/user/pelican/PelicanArtworkPreview.vue'
+import PelicanSelfWorks from '@/components/user/pelican/PelicanSelfWorks.vue'
+import type { SelfSource } from '@/api/pelicanSelf'
 import PelicanShowcaseApiDialog from '@/components/user/pelican/PelicanShowcaseApiDialog.vue'
 import PelicanShowcaseCard from '@/components/user/pelican/PelicanShowcaseCard.vue'
-import PelicanShowcaseRow from '@/components/user/pelican/PelicanShowcaseRow.vue'
-import {
-  pelicanDurationLabel,
-  pelicanEffortLabel,
-  type PelicanBody,
-} from '@/components/user/pelican/pelicanShowcaseFormat'
+import PelicanShowcaseGallery from '@/components/user/pelican/PelicanShowcaseGallery.vue'
+import PelicanShowcasePreview from '@/components/user/pelican/PelicanShowcasePreview.vue'
+import { CARD_WIDTH } from '@/components/user/pelican/pelicanShowcaseFormat'
+import { usePelicanBodies } from '@/components/user/pelican/usePelicanBodies'
 import {
   getShowcase,
   getShowcaseItem,
@@ -266,20 +176,10 @@ import {
 } from '@/api/pelicanShowcase'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import type { GroupPlatform } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { formatDateTimeToMinute, formatRelativeTime } from '@/utils/format'
-import { extractPelicanHtml } from '@/utils/pelicanHtml'
-import BrandShape from '@/components/brand/BrandShape.vue'
-import { markFor } from '@/brand/shapes'
-import { platformLabel } from '@/utils/platformColors'
 
-const MAX_CONCURRENT_BODIES = 4
-// Use 70% of the former width at every breakpoint; artwork keeps its 4:3 ratio.
-const CARD_WIDTH = 'w-[82%] shrink-0 sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] 2xl:w-[calc((100%-3.75rem)/4)]'
-
-type TabKey = number | 'all'
-
+const { lazy, retry } = useTaskDialogs()
+const PelicanSelfDialog = lazy(() => import('@/components/user/pelican/PelicanSelfDialog.vue'))
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -288,65 +188,48 @@ const isAdmin = computed(() => authStore.isAdmin)
 const view = ref<PelicanShowcaseView | null>(null)
 const loading = ref(false)
 const loadFailed = ref(false)
-const activeGroup = ref<TabKey>('all')
-const bodies = reactive<Record<number, PelicanBody>>({})
+const selfEnabled = computed(() => !!view.value?.enabled && !!view.value.self_test_enabled)
+const section = ref('station')
+const sections = computed(() => ['station', 'user', 'mine'].map(key => ({ key, label: t(`pelicanTests.self.${key}`) })))
+const selfTest = ref<{ source?: SelfSource } | null>(null)
+const selfWorks = ref<InstanceType<typeof PelicanSelfWorks>>()
+const refreshKey = ref(0)
+const refreshing = computed(() => loading.value || selfWorks.value?.loading === true)
+const { bodies, requestBody, retainBodies } = usePelicanBodies(getShowcaseItem)
 const preview = ref<{ group: PelicanShowcaseGroup; item: PelicanShowcaseItem } | null>(null)
-const previewMode = ref<'fit' | 'actual'>('fit')
 const confirmingRemove = ref(false)
 const removing = ref(false)
 const showApiDialog = ref(false)
 
 let alive = true
 let loadController: AbortController | null = null
-const bodyQueue: number[] = []
-let bodiesInFlight = 0
 
 const groups = computed(() => (view.value?.enabled ? view.value.groups : []))
 const apiItemId = computed(() => groups.value.find((group) => group.items.length)?.items[0]?.id)
-const tabs = computed(() => [
-  { key: 'all' as TabKey, label: t('pelicanShowcase.allGroups'), count: undefined as number | undefined },
-  ...groups.value.map((group) => ({ key: group.id as TabKey, label: group.name, count: group.items.length })),
-])
-const shownGroups = computed(() =>
-  activeGroup.value === 'all' ? groups.value : groups.value.filter((group) => group.id === activeGroup.value)
-)
-const previewBody = computed(() => (preview.value ? bodies[preview.value.item.id] : undefined))
 const previewTitle = computed(() =>
   preview.value
     ? t('pelicanShowcase.previewTitle', { group: preview.value.group.name, model: preview.value.item.model_id || '—' })
     : ''
 )
-const previewEffort = computed(() => (preview.value ? pelicanEffortLabel(t, preview.value.item.reasoning_effort) : ''))
-
-// A removed group must not leave the filter pointing at nothing.
-watch(groups, (list) => {
-  if (activeGroup.value !== 'all' && !list.some((group) => group.id === activeGroup.value)) activeGroup.value = 'all'
-})
-
-function requestBody(id: number) {
-  if (bodies[id]) return
-  bodies[id] = { status: 'loading', html: '' }
-  bodyQueue.push(id)
-  pumpBodies()
+function startTest(source?: SelfSource) {
+  if (selfEnabled.value) selfTest.value = { source }
 }
 
-function pumpBodies() {
-  while (alive && bodiesInFlight < MAX_CONCURRENT_BODIES && bodyQueue.length) {
-    const id = bodyQueue.shift()!
-    bodiesInFlight++
-    getShowcaseItem(id)
-      .then((item) => {
-        const html = extractPelicanHtml(item.response_text || '')
-        if (alive) bodies[id] = html ? { status: 'ready', html } : { status: 'invalid', html: '' }
-      })
-      .catch(() => {
-        if (alive) bodies[id] = { status: 'error', html: '' }
-      })
-      .finally(() => {
-        bodiesInFlight--
-        pumpBodies()
-      })
-  }
+function stationTest(group: PelicanShowcaseGroup, item: PelicanShowcaseItem) {
+  closePreview()
+  startTest({ kind: 'station', group: group.name, item })
+}
+
+function submitted() {
+  selfTest.value = null
+  section.value = 'mine'
+  refreshKey.value++
+  appStore.showSuccess(t('pelicanTests.self.submitted'))
+}
+
+function refresh() {
+  void load()
+  selfWorks.value?.refresh()
 }
 
 async function load() {
@@ -357,21 +240,18 @@ async function load() {
   try {
     const next = await getShowcase({ signal: controller.signal })
     if (!alive || controller.signal.aborted) return
-    // Keep loaded HTML of items still shown. Failed ones are fetched again right away:
-    // their cards were on screen already and will not report visibility a second time.
     if (!Array.isArray(next?.groups) || next.groups.some(group => !Array.isArray(group?.items))) {
       throw new TypeError('Invalid showcase response')
     }
-    const kept = new Set(next.groups.flatMap((group) => group.items.map((item) => item.id)))
-    const retry: number[] = []
-    for (const key of Object.keys(bodies)) {
-      const id = Number(key)
-      if (kept.has(id) && bodies[id].status === 'error') retry.push(id)
-      if (!kept.has(id) || bodies[id].status === 'error') delete bodies[id]
-    }
     loadFailed.value = false
     view.value = next
-    retry.forEach(requestBody)
+    if (!selfEnabled.value) {
+      section.value = 'station'
+      selfTest.value = null
+    }
+    const kept = new Set(groups.value.flatMap(group => group.items.map(item => item.id)))
+    retainBodies(kept)
+    if (preview.value && !kept.has(preview.value.item.id)) closePreview()
   } catch (err: unknown) {
     const e = err as { name?: string; code?: string }
     if (!alive || controller.signal.aborted || e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
@@ -386,7 +266,6 @@ async function load() {
 }
 
 function openPreview(group: PelicanShowcaseGroup, item: PelicanShowcaseItem) {
-  previewMode.value = 'fit'
   preview.value = { group, item }
   requestBody(item.id)
 }
@@ -404,10 +283,10 @@ function removeItem() {
     try {
       await removeShowcaseItem(target.item.id)
       if (!isCurrent()) return
-      target.group.items = target.group.items.filter((item) => item.id !== target.item.id)
+      const group = groups.value.find(g => g.id === target.group.id)
+      if (group) group.items = group.items.filter(item => item.id !== target.item.id)
       delete bodies[target.item.id]
       closePreview()
-      confirmingRemove.value = false
       appStore.showSuccess(t('pelicanShowcase.removed'))
     } catch (err: unknown) {
       if (!isCurrent()) return

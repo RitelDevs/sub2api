@@ -13,106 +13,82 @@
     >
     <AccountFormLayout>
       <AccountFormSection name="basic">
-          <div>
-            <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <label :id="'field-' + fieldLabelScope + '-1'" class="input-label mb-0">{{ t('common.name') }}</label>
-              <UpstreamGroupSyncButton
-                :user-id="authStore.user?.id"
-                v-if="editingAccount.type === 'apikey' || (editingAccount.platform === 'antigravity' && editingAccount.type === 'upstream')"
-                v-model:name="form.name"
-                v-model:notes="form.notes"
-                :source="upstreamGroupSource"
-                :allow-auto="editingAccount.type === 'apikey'"
-                :auto="upstreamGroupSyncEnabled"
-                @update:auto="setUpstreamGroupSync"
+          <AccountBasicFields scope="edit" v-model:name="form.name" v-model:notes="form.notes" v-model:stream-only="form.stream_only"
+            v-model:auto="upstreamGroupSyncEnabled" v-model:probe="upstreamBillingAutoProbeEnabled"
+            :source="upstreamGroupSource" :api-key="editingAccount.type === 'apikey'"
+            :manual-sync="editingAccount.platform === 'antigravity' && editingAccount.type === 'upstream'">
+            <div data-testid="edit-account-platform-section">
+              <label class="input-label flex items-center gap-2" for="edit-account-platform">
+                {{ t('admin.accounts.platform') }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountEditPlatform" :user-id="authStore.user?.id" />
+              </label>
+              <Select
+                id="edit-account-platform"
+                data-testid="edit-account-platform"
+                :model-value="editingAccount.platform"
+                :options="platformOptions"
+                :aria-label="t('admin.accounts.platform')"
+                aria-describedby="edit-account-platform-hint"
+                :disabled="platformOptions.length < 2 || submitting"
+                @update:model-value="changePlatform"
               />
+              <p id="edit-account-platform-hint" class="input-hint">{{ t(platformOptions.length < 2 ? 'admin.accounts.platformSwitch.boundCredentials' : 'admin.accounts.platformSwitch.hint') }}</p>
+              <p v-if="platformChanged" class="mt-2 text-sm text-[var(--ritel-gold-deep)]" role="status">
+                {{ t('admin.accounts.platformSwitch.resetHint') }}
+              </p>
             </div>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="form.name" type="text" required class="input" data-testid="edit-account-form-name" />
-            <p v-if="editingAccount.type === 'apikey' && upstreamGroupSyncEnabled" class="input-hint">
-              {{ t('admin.accounts.upstreamBilling.autoSyncGroupHint') }}
-            </p>
-          </div>
 
-          <div data-testid="edit-account-platform-section">
-            <label class="input-label flex items-center gap-2" for="edit-account-platform">
-              {{ t('admin.accounts.platform') }}
-              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountEditPlatform" :user-id="authStore.user?.id" />
-            </label>
-            <Select
-              id="edit-account-platform"
-              data-testid="edit-account-platform"
-              :model-value="editingAccount.platform"
-              :options="platformOptions"
-              :aria-label="t('admin.accounts.platform')"
-              aria-describedby="edit-account-platform-hint"
-              :disabled="platformOptions.length < 2 || submitting"
-              @update:model-value="changePlatform"
+            <div v-if="editingAccount.credentials?.oauth_initial_selected_models != null" data-testid="initial-model-scope-snapshot" class="badge-warning text-sm">
+              <div class="flex items-start gap-2"><p>{{ t('autoConfig.selection.accountHint') }}</p><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthInitialModelSelection" :user-id="authStore.user?.id" /></div>
+              <label class="mt-2 flex items-center gap-2"><input v-model="releaseInitialModelSelection" data-testid="release-initial-model-selection" type="checkbox" />{{ t('autoConfig.selection.takeOver') }}</label>
+            </div>
+
+            <div >
+              <div>
+                <label :id="'field-' + fieldLabelScope + '-48'" class="input-label">{{ t('common.status') }}</label>
+                <Select :aria-labelledby="'field-' + fieldLabelScope + '-48'" :aria-label="t('common.status')" v-model="form.status" :options="statusOptions" />
+              </div>
+
+              <!-- Mixed Scheduling (only for antigravity accounts, read-only in edit mode) -->
+              <div v-if="editingAccount?.platform === 'antigravity'" class="flex items-center gap-2">
+                <label class="flex cursor-not-allowed items-center gap-2 opacity-60">
+                  <input
+                    type="checkbox"
+                    v-model="mixedScheduling"
+                    disabled
+                  />
+                  <span class="text-sm font-medium text-ink">
+                    {{ t('admin.accounts.mixedScheduling') }}
+                  </span>
+                </label>
+                <HelpTooltip :content="t('admin.accounts.mixedSchedulingTooltip')" width-class="w-72">
+                </HelpTooltip>
+              </div>
+              <div v-if="editingAccount?.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
+                <label class="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    v-model="allowOverages"
+                  />
+                  <span class="text-sm font-medium text-ink">
+                    {{ t('admin.accounts.allowOverages') }}
+                  </span>
+                </label>
+                <HelpTooltip :content="t('admin.accounts.allowOveragesTooltip')" width-class="w-72">
+                </HelpTooltip>
+              </div>
+            </div>
+
+            <!-- Group Selection - 仅标准模式显示 -->
+            <GroupSelector
+              v-model="form.group_ids"
+              :groups="selectableGroups"
+              :platform="editingAccount?.platform"
+              :mixed-scheduling="mixedScheduling"
+              data-testid="account-form-groups"
             />
-            <p id="edit-account-platform-hint" class="input-hint">{{ t(platformOptions.length < 2 ? 'admin.accounts.platformSwitch.boundCredentials' : 'admin.accounts.platformSwitch.hint') }}</p>
-            <p v-if="platformChanged" class="mt-2 text-sm text-[var(--ritel-gold-deep)]" role="status">
-              {{ t('admin.accounts.platformSwitch.resetHint') }}
-            </p>
-          </div>
-
-          <div v-if="editingAccount.credentials?.oauth_initial_selected_models != null" data-testid="initial-model-scope-snapshot" class="badge-warning text-sm">
-            <div class="flex items-start gap-2"><p>{{ t('autoConfig.selection.accountHint') }}</p><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthInitialModelSelection" :user-id="authStore.user?.id" /></div>
-            <label class="mt-2 flex items-center gap-2"><input v-model="releaseInitialModelSelection" data-testid="release-initial-model-selection" type="checkbox" />{{ t('autoConfig.selection.takeOver') }}</label>
-          </div>
-
-          <div >
-            <div>
-              <label :id="'field-' + fieldLabelScope + '-48'" class="input-label">{{ t('common.status') }}</label>
-              <Select :aria-labelledby="'field-' + fieldLabelScope + '-48'" :aria-label="t('common.status')" v-model="form.status" :options="statusOptions" />
-            </div>
-
-            <!-- Mixed Scheduling (only for antigravity accounts, read-only in edit mode) -->
-            <div v-if="editingAccount?.platform === 'antigravity'" class="flex items-center gap-2">
-              <label class="flex cursor-not-allowed items-center gap-2 opacity-60">
-                <input
-                  type="checkbox"
-                  v-model="mixedScheduling"
-                  disabled
-                />
-                <span class="text-sm font-medium text-ink">
-                  {{ t('admin.accounts.mixedScheduling') }}
-                </span>
-              </label>
-              <HelpTooltip :content="t('admin.accounts.mixedSchedulingTooltip')" width-class="w-72">
-              </HelpTooltip>
-            </div>
-            <div v-if="editingAccount?.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
-              <label class="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  v-model="allowOverages"
-                />
-                <span class="text-sm font-medium text-ink">
-                  {{ t('admin.accounts.allowOverages') }}
-                </span>
-              </label>
-              <HelpTooltip :content="t('admin.accounts.allowOveragesTooltip')" width-class="w-72">
-              </HelpTooltip>
-            </div>
-          </div>
-
-          <!-- Group Selection - 仅标准模式显示 -->
-          <GroupSelector
-            v-model="form.group_ids"
-            :groups="selectableGroups"
-            :platform="editingAccount?.platform"
-            :mixed-scheduling="mixedScheduling"
-            data-testid="account-form-groups"
-          />
-
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.accounts.notes') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-2'"
-              v-model="form.notes"
-              rows="3"
-              class="input"
-              :placeholder="t('admin.accounts.notesPlaceholder')"
-            ></textarea>
-          </div>
+          </AccountBasicFields>
+          <AccountAntiDistillationSettings :account-id="editingAccount.id" :user-id="authStore.user?.id" :active="show" />
 
           <AccountUpstreamChannelBinding v-if="show" :account-ids="[editingAccount.id]" />
       </AccountFormSection>
@@ -1098,8 +1074,8 @@
           <AccountWebSearchField
             v-if="['anthropic', 'openai'].includes(editingAccount.platform) && editingAccount.type === 'apikey' && webSearch.available.value"
             v-model="webSearch.mode.value" />
-          <CodexAccountFields v-if="showOpenAISettings && editingAccount.type !== 'apikey'" v-model="openAI.codex"
-            scope="edit" :video="showVideoSettings" :fingerprint="editingAccount.type === 'oauth'">
+          <CodexAccountFields v-if="showOpenAISettings" v-model="openAI.codex"
+            scope="edit" :type="editingAccount.type" :video="showVideoSettings">
             <template #tickets>
               <div v-if="codexTurnTickets.length">
                 <label class="input-label mb-0">{{ t('admin.accounts.openai.codexTurnTicket') }}</label>
@@ -1232,7 +1208,7 @@ import TempUnschedulableRulesEditor from './TempUnschedulableRulesEditor.vue'
 import { useTempUnschedRules } from './tempUnschedulableRules'
 import ModelRestrictionFields from './ModelRestrictionFields.vue'
 import ModelMappingEditor from './ModelMappingEditor.vue'
-import { useAccountModels } from './useAccountModels'
+import { useAccountModels, usesLegacyAllowedModels } from './useAccountModels'
 import CustomErrorCodesField from './CustomErrorCodesField.vue'
 import BedrockCredentialFields from './BedrockCredentialFields.vue'
 import { applyBedrockCredentials, readBedrockCredentials } from './bedrockCredentials'
@@ -1302,7 +1278,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
-import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
+import AccountBasicFields from './AccountBasicFields.vue'
+import AccountAntiDistillationSettings from './AccountAntiDistillationSettings.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PoolErrorGuardFields from './PoolErrorGuardFields.vue'
 import { readPoolErrorGuard, validPoolErrorGuard, applyPoolErrorGuard } from '@/utils/poolErrorGuard'
@@ -1945,10 +1922,6 @@ const autoResetCredit5hThreshold = ref(100)
 const autoResetCredit7dThreshold = ref(100)
 const isValidAutoResetThreshold = (value: number) => Number.isFinite(value) && (value === 0 || (value >= 0.1 && value <= 100))
 const upstreamGroupSyncEnabled = ref(false)
-function setUpstreamGroupSync(enabled: boolean) {
-  upstreamGroupSyncEnabled.value = enabled
-  if (enabled) upstreamBillingAutoProbeEnabled.value = true
-}
 const upstreamBillingAutoProbeEnabled = ref(false)
 const upstreamBillingRateSyncEnabled = ref(false)
 const isNewAPIUpstream = computed(() => editingAccount.value?.extra?.upstream_billing_provider === 'new_api')
@@ -2026,8 +1999,13 @@ watch(editBaseUrl, () => { openAI.value.billing.ignoreDowngrade = false }, { flu
 const showOpenAISettings = computed(() => editingAccount.value?.platform === 'openai' &&
   ['oauth', 'setup-token', 'apikey'].includes(editingAccount.value.type))
 const editPlanType = ref<string>('')
-const showVideoSettings = computed(() => !!editingAccount.value && isVideoOAuthIdentity(editingAccount.value)
-  && !openAI.value.routing.passthrough && !siwcEnabled.value && !prismBrowserEnabled.value && !excelBPSEnabled.value)
+const showVideoSettings = computed(() => {
+  const account = editingAccount.value
+  if (!account || account.platform !== 'openai' || account.parent_account_id != null) return false
+  if (account.type === 'apikey') return true
+  return isVideoOAuthIdentity(account) && !openAI.value.routing.passthrough && !siwcEnabled.value &&
+    !prismBrowserEnabled.value && !excelBPSEnabled.value
+})
 
 type CodexImageToolMode = 'inherit' | 'enabled' | 'disabled' | 'block'
 const codexImageToolMode = ref<CodexImageToolMode>('inherit')
@@ -2126,6 +2104,7 @@ const modelWhitelistAutoSync = ref(true)
 
 const form = reactive({
   name: '',
+  stream_only: false,
   notes: '',
   proxy_id: null as number | null,
   concurrency: 1,
@@ -2242,6 +2221,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   })
   mixed.reset()
   form.name = newAccount.name
+  form.stream_only = newAccount.stream_only ?? false
   form.notes = newAccount.notes || ''
   form.proxy_id = newAccount.proxy_id
   form.concurrency = newAccount.concurrency
@@ -2530,21 +2510,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       : (credentials.base_url as string) || platformDefaultUrl
 
     // Load model mappings and detect mode
-    loadModelRestrictionFromMapping(credentials.model_mapping as Record<string, unknown> | undefined)
-    if (
-      newAccount.platform === 'ollama_cloud' &&
-      allowedModels.value.length === 0 &&
-      modelMappings.value.length === 0 &&
-      Array.isArray((newAccount.extra as Record<string, unknown> | undefined)?.allowed_models)
-    ) {
-      const extraAllowed = ((newAccount.extra as Record<string, unknown>).allowed_models as unknown[])
-        .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
-        .map((item) => item.trim())
-      if (extraAllowed.length > 0) {
-        allowedModels.value = Array.from(new Set(extraAllowed))
-        modelRestrictionMode.value = 'whitelist'
-      }
-    }
+    loadModelRestrictionFromMapping(credentials.model_mapping as Record<string, unknown> | undefined, newAccount)
 
     // Load pool mode
     poolMode.value = readPoolMode(credentials)
@@ -3439,7 +3405,7 @@ const handleSubmit = async () => {
         delete newExtra.upstream_billing_probe_enabled
         delete newExtra.upstream_billing_rate_sync_enabled
         delete newExtra.upstream_billing_group_sync_enabled
-        if (editingAccount.value.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabled.value) {
+        if (usesLegacyAllowedModels(editingAccount.value.platform) && !isOpenAIModelRestrictionDisabled.value) {
           // 编辑弹窗统一通过 credentials.model_mapping 维护模型限制；清理历史 extra.allowed_models，
           // 防止清空模型保存后被旧 extra.allowed_models 静默复活或绕过空清单拒绝。
           delete newExtra.allowed_models

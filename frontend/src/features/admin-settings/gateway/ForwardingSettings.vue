@@ -129,6 +129,7 @@ const claudeSyncedVersionLabel = computed(() => {
 
       <EncryptedHistory409Settings
         v-model="form.openai_409_omit_encrypted_history_enabled"
+        v-model:same-user="form.openai_same_user_continuation_enabled"
         :user-id="authStore.user?.id"
       />
       <EncryptedHistory400Settings

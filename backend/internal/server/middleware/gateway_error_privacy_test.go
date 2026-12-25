@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,39 @@ func privacyTestRouter(handler gin.HandlerFunc) *gin.Engine {
 	r.Use(RequestLogger(), ClientRequestID(), GatewayErrorPrivacy())
 	r.GET("/v1/responses", handler)
 	return r
+}
+
+type gatewayReadDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *gatewayReadDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	w.deadline = deadline
+	return io.ErrClosedPipe
+}
+
+func TestGatewayWritersForwardReadDeadline(t *testing.T) {
+	recorder := &gatewayReadDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	c, _ := gin.CreateTestContext(recorder)
+	privacy := &gatewayPrivacyWriter{ResponseWriter: c.Writer}
+	admission := &apiKeyAdmissionWriter{ResponseWriter: privacy}
+	for name, writer := range map[string]gin.ResponseWriter{
+		"privacy":   privacy,
+		"admission": &apiKeyAdmissionWriter{ResponseWriter: c.Writer},
+		"capture":   &captureResponseWriter{ResponseWriter: c.Writer},
+		"combined":  &captureResponseWriter{ResponseWriter: admission},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, unwraps := writer.(interface{ Unwrap() http.ResponseWriter })
+			require.False(t, unwraps, "the response must stay behind the middleware")
+			controller := http.NewResponseController(writer)
+			for _, deadline := range []time.Time{time.Unix(1, 0), {}} {
+				require.ErrorIs(t, controller.SetReadDeadline(deadline), io.ErrClosedPipe)
+				require.Equal(t, deadline, recorder.deadline)
+			}
+		})
+	}
 }
 
 func TestGatewayErrorPrivacyHTTPJSON(t *testing.T) {

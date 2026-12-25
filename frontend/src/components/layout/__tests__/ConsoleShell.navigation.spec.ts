@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, nextTick, reactive } from 'vue'
+import { createPinia } from 'pinia'
 import ConsoleRail from '../ConsoleRail.vue'
 import ConsoleSectionTabs from '../ConsoleSectionTabs.vue'
 import { provideConsoleNav, type ConsoleNavSource } from '@/navigation/useConsoleNavSource'
 import { buildFeatureSearchEntries } from '@/utils/featureSearch'
-import type { CustomMenuItem } from '@/types'
+import type { CustomMenuItem, PublicSettings } from '@/types'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS, SMART_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
 
@@ -24,7 +25,7 @@ interface AuthState {
 let authState: AuthState
 let navigation: ConsoleNavSource | undefined
 let appState: {
-  cachedPublicSettings: { risk_control_enabled?: boolean; mcp_enabled?: boolean; lottery_enabled?: boolean; payment_enabled?: boolean; subscription_enabled?: boolean; payment_balance_disabled?: boolean; custom_menu_items?: CustomMenuItem[] }
+  cachedPublicSettings: Partial<PublicSettings>
   siteName: string
   mobileOpen: boolean
   backendModeEnabled: boolean
@@ -42,7 +43,7 @@ vi.mock('@/stores', () => ({
   useAuthStore: () => authState,
   useAppStore: () => appState,
   useAdminSettingsStore: () => adminState,
-  useSupportTicketStore: () => ({ userUnread: 0, adminPending: 0 }),
+  useSupportTicketStore: () => ({ userUnread: 123, adminPending: 2 }),
 }))
 vi.mock('@/composables/useBatchImageAccess', () => ({
   useBatchImageAccess: () => ({ canUseBatchImage: computed(() => false), refreshBatchImageAccess: vi.fn() }),
@@ -66,7 +67,7 @@ const Shell = defineComponent({
 function mountShell() {
   wrapper = mount(Shell, {
     attachTo: document.body,
-    global: { stubs: { ConsoleAccount: true, RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>' } } },
+    global: { plugins: [createPinia()], stubs: { ConsoleAccount: true, RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>' } } },
   })
   return wrapper
 }
@@ -100,6 +101,7 @@ beforeEach(() => {
   mocks.getRoutes.mockReturnValue([{ path: '/video-tasks' }])
   Object.defineProperty(window, 'innerWidth', { value: 390, writable: true, configurable: true })
   sessionStorage.clear()
+  localStorage.clear()
   vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
   mocks.getConfig.mockReset().mockResolvedValue({ data: { enabled: false, merchant_test_access: false } })
   authState = reactive({
@@ -388,6 +390,108 @@ describe('console workspace navigation', () => {
     route.query = { tab: 'errors' }
     await nextTick()
     expect(wrapper!.get('a[href="/usage?view=records"]').attributes('aria-current')).toBe('page')
+  })
+})
+
+// The rail links to the first tab in each section. Search indexes every permitted tab.
+function directoryPaths() {
+  return [
+    navigation!.sections.value.flatMap(section => section.tabs.map(tab => tab.path)),
+    buildFeatureSearchEntries(navigation!.searchItems.value).map(entry => entry.path),
+  ]
+}
+
+describe('channel navigation', () => {
+  beforeEach(() => {
+    appState.cachedPublicSettings = { available_channels_enabled: true, channel_monitor_enabled: true }
+    route.path = '/admin/channels/monitor'
+  })
+
+  it.each(['admin', 'user'])('honors the channel switches independently in simple mode for %s', async role => {
+    authState.user = { id: 41, role }
+    authState.isSimpleMode = true
+    const admin = role === 'admin'
+    if (!admin) route.path = '/monitor'
+    const view = mountShell()
+    const activeLink = () => view.find(`nav a[href="${route.path}"][aria-current="page"]`).exists()
+    expect(activeLink()).toBe(true)
+    for (const paths of directoryPaths()) {
+      expect(paths).toContain('/available-channels')
+      expect(paths).toContain('/monitor')
+      expect(paths.includes('/admin/channels/monitor')).toBe(admin)
+      for (const path of ['/admin/channels/pricing', '/admin/price-catalog', '/admin/subscriptions', '/subscriptions']) {
+        expect(paths).not.toContain(path)
+      }
+    }
+
+    appState.cachedPublicSettings.channel_monitor_enabled = false
+    await nextTick()
+    expect(navigation!.activeLocation.value).toBeUndefined()
+    expect(view.find('nav a[href="/available-channels"]').exists()).toBe(true)
+    for (const paths of directoryPaths()) {
+      expect(paths).toContain('/available-channels')
+      expect(paths).not.toContain('/monitor')
+      expect(paths).not.toContain('/admin/channels/monitor')
+    }
+
+    appState.cachedPublicSettings = { available_channels_enabled: false, channel_monitor_enabled: true }
+    await nextTick()
+    expect(activeLink()).toBe(true)
+    for (const paths of directoryPaths()) {
+      expect(paths).not.toContain('/available-channels')
+      expect(paths).toContain('/monitor')
+      expect(paths.includes('/admin/channels/monitor')).toBe(admin)
+    }
+  })
+
+  it('lists each channel once in management and respects the separate Pelican visibility preference', async () => {
+    const view = mountShell()
+    for (const path of ['/available-channels', '/monitor', '/admin/channels/monitor', '/admin/channels/pricing', '/admin/price-catalog']) {
+      expect(view.findAll(`.section-tabs a[href="${path}"]`)).toHaveLength(1)
+      for (const paths of directoryPaths()) expect(paths.filter(link => link === path)).toHaveLength(1)
+    }
+    for (const paths of directoryPaths()) expect(paths.filter(path => path === '/admin/pelican-tests')).toHaveLength(1)
+    adminState.smartOpsHiddenMenuItems = ['/admin/pelican-tests']
+    await nextTick()
+    for (const paths of directoryPaths()) expect(paths).not.toContain('/admin/pelican-tests')
+  })
+
+  it('limits backend-only observers to account management and their usage even with both switches on', () => {
+    authState.user = { id: 42, role: 'observer' }
+    authState.isSimpleMode = true
+    appState.backendModeEnabled = true
+    route.path = '/admin/accounts'
+    const view = mountShell()
+    for (const paths of [...directoryPaths(), view.findAll('.nav-list a').map(link => link.attributes('href'))]) {
+      expect(paths).toEqual(['/admin/accounts', '/usage?view=records'])
+    }
+  })
+})
+
+describe('ticket navigation', () => {
+  it('shows the review notice only on the enabled management tab, independently of unread counts', async () => {
+    authState.isSimpleMode = true
+    appState.cachedPublicSettings.support_ticket_enabled = true
+    route.path = '/admin/support-tickets'
+    const view = mountShell()
+    const notice = '.section-tabs a[href="/admin/support-tickets"] + .tab-notice button'
+    expect(navigation!.activeLocation.value?.tab.item.noticeId).toBe(NEW_FEATURE_NOTICES.supportTicketAIReview)
+    await view.get(notice).trigger('click')
+    expect(view.find(notice).exists()).toBe(false)
+    expect(view.get('.section-tabs a[aria-current="page"] .section-badge').text()).toBe('2')
+    appState.cachedPublicSettings.support_ticket_enabled = false
+    await nextTick()
+    for (const paths of directoryPaths()) expect(paths).not.toContain('/admin/support-tickets')
+    expect(navigation!.activeLocation.value).toBeUndefined()
+
+    authState.user = { id: 42, role: 'user' }
+    route.path = '/support-tickets/42'
+    appState.cachedPublicSettings.support_ticket_enabled = true
+    await nextTick()
+    expect(navigation!.activeLocation.value?.tab.path).toBe('/support-tickets')
+    expect(navigation!.activeLocation.value?.tab.item.noticeId).toBeUndefined()
+    expect(view.get('.section-tabs a[aria-current="page"] .section-badge').text()).toBe('99+')
+    expect(view.find('.section-tabs .tab-notice').exists()).toBe(false)
   })
 })
 

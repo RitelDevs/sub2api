@@ -48,7 +48,7 @@ function open(locale = 'en') {
     en: { profitOps: enProfit, upstreamEntities: enChannels, matureProviders: enProvider },
     zh: { profitOps: zhProfit, upstreamEntities: zhChannels, matureProviders: zhProvider }
   } })
-  return mount(ProfitAnalytics, { global: { plugins: [createPinia(), i18n] } })
+  return mount(ProfitAnalytics, { global: { plugins: [createPinia(), i18n], stubs: { RouterLink: true } } })
 }
 function button(node: DOMWrapper<Element>, text: string) { const btn = node.findAll('button').find(item => item.text() === text); if (!btn) throw new Error(`Button not found: ${text}`); return btn }
 const scope = () => get.mock.calls.filter(([url]) => url === snapshotRoute).at(-1)?.[1]?.params as OperationsQuery
@@ -195,4 +195,27 @@ it('verifies target identity and link revision, requires fresh confirmation afte
   await form.get('input[type="checkbox"]').setValue(true); await button(form, enProfit.saveLink).trigger('click'); await flushPromises()
   expect(put).toHaveBeenLastCalledWith('/admin/providers/4/profit-channel', { channel_id: 42, revision: 4, confirm: true }); expect(links.get('[role="status"]').text()).toBe(enChannels.saved)
   expect(links.get('[data-testid="provider-link-4"]').text()).toContain('Legacy West #42'); expect(post).not.toHaveBeenCalled(); w.unmount()
+})
+
+it('shows the member probe balance source and confirms a cost mode change against the same channel', async () => {
+  const data = readPage()
+  Object.assign(data.items[0], { auth_mode: 'key_probe', cost_mode: 'wallet' })
+  readProviders = async () => data
+  put.mockImplementationOnce(async () => {
+    Object.assign(data.items[0], { cost_mode: 'estimate', revision: 4 })
+    return { data: data.items[0] }
+  })
+  const w = open()
+  await flushPromises()
+  await w.get('[data-testid="open-channel-manager"]').trigger('click')
+  await flushPromises()
+  const links = w.get('[data-testid="provider-links"]')
+  expect(links.get('[data-testid="provider-link-4"]').text()).toContain(enProvider.balanceFromKeyProbe)
+  expect(links.get('[data-testid="provider-link-9"]').text()).not.toContain(enProvider.balanceFromKeyProbe)
+  await links.get('[data-testid="provider-link-4"] select').setValue('estimate')
+  await flushPromises()
+  expect(put).toHaveBeenCalledWith('/admin/providers/4/profit-channel', { channel_id: 17, revision: 3, cost_mode: 'estimate', confirm: true })
+  expect(links.get('[role="status"]').text()).toBe(enChannels.saved)
+  expect(links.get<HTMLSelectElement>('[data-testid="provider-link-4"] select').element.value).toBe('estimate')
+  w.unmount()
 })

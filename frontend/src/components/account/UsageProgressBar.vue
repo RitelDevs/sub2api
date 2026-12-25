@@ -115,17 +115,7 @@ const props = withDefaults(
   { labelWidth: 'fixed', showWindowDetails: true, showStandardCost: false, compactStandardCost: false }
 )
 
-const { t, locale } = useI18n()
-const costCopy = computed(() => {
-  const language = locale?.value || ''
-  if (/^zh(?:[-_]CN)?$/i.test(language)) {
-    return { short: '标准', full: '标准计费', unpriced: '笔未定价', excluded: '笔工具请求另计' }
-  }
-  if (/^zh/i.test(language)) {
-    return { short: '標準', full: '標準計費', unpriced: '筆未定價', excluded: '筆工具請求另計' }
-  }
-  return { short: 'Std', full: 'Standard billing', unpriced: 'unpriced', excluded: 'excluded' }
-})
+const { t } = useI18n()
 
 // Reactive clock for countdown — only runs when a reset time is shown,
 // to avoid creating many idle timers across large account lists.
@@ -267,8 +257,8 @@ const windowCostLabel = computed(() => {
     return { full, display: props.compactStandardCost ? t('admin.accounts.usageWindow.referenceWindowShort') : full }
   }
   return {
-    full: costCopy.value.full,
-    display: props.compactStandardCost ? costCopy.value.short : t('usage.standardCost')
+    full: t('admin.accounts.usageWindow.standardWindowLabel'),
+    display: props.compactStandardCost ? t('admin.accounts.usageWindow.standardWindowShort') : t('usage.standardCost')
   }
 })
 const hasCurrentWindow = computed(() => {
@@ -290,8 +280,8 @@ const referenceNote = computed(() => {
   if (!props.compactStandardCost || !useReferenceCost.value || !hasCurrentWindow.value) return ''
   const { unpriced, excluded } = referenceCounts.value
   const notes = []
-  if (unpriced > 0) notes.push(`${unpriced} ${costCopy.value.unpriced}`)
-  if (excluded > 0) notes.push(`${excluded} ${costCopy.value.excluded}`)
+  if (unpriced > 0) notes.push(t('admin.accounts.usageWindow.referenceUnpriced', { count: unpriced }))
+  if (excluded > 0) notes.push(t('admin.accounts.usageWindow.referenceExcluded', { count: excluded }))
   return notes.join(' · ')
 })
 const formattedWindowCost = computed(() => {

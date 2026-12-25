@@ -75,7 +75,7 @@
           {{ mode === 'image' ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}
         </label>
         <input :aria-labelledby="'field-' + fieldLabelScope + '-7'" :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
-          type="text" class="input mt-0.5 text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K' : ''" />
+          type="text" class="input mt-0.5 text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K / 8K' : ''" />
       </div>
       <div class="min-w-0">
         <label :id="'field-' + fieldLabelScope + '-8'" class="text-xs text-ink-muted">{{ t('admin.channels.form.minTokens') }}</label>

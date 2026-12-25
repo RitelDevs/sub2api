@@ -156,6 +156,7 @@
                 :batched-usage-loading="usage[row.id]?.loading === true"
                 :request-batched-usage="isDesktopViewport ? queue : null"
                 @account-updated="handleAccountUpdated"
+                @account-error="handleAccountError"
                 @usage-loaded="loaded(row.id, $event)"
               />
             </template>
@@ -274,7 +275,7 @@
                   <AccountActionMenu inline :account="row" v-on="rowActions" />
                 </template>
                 <template v-if="row.platform === 'openai' && row.type === 'oauth'" #supplementary>
-                  <OpenAIQuotaResetCell mode="supplementary" :account="row" @account-updated="handleAccountUpdated" />
+                  <OpenAIQuotaResetCell mode="supplementary" :account="row" @account-updated="handleAccountUpdated" @account-error="handleAccountError" />
                 </template>
               </AccountRowDetails>
             </template>
@@ -289,7 +290,8 @@
     <AccountActionMenu v-if="menu" show :account="menu.account" :anchor-rect="menu.rect" @close="closeRowMenu" v-on="rowActions" />
     <AccountEditorHost v-if="singleEditorKey" :key="singleEditorKey"
       :editor="singleEditor" :preparing="loadingDetail?.kind === 'edit' ? 'edit' : undefined" :catalogs="formCatalogs"
-      @close="close" @retry-proxies="retryProxyCatalog" @created="created" @updated="handleAccountUpdated" />
+      @close="close" @retry-proxies="retryProxyCatalog" @created="created" @updated="handleAccountUpdated"
+      @start-pool="open({ kind: 'pools', seed: $event })" />
     <AccountEditorHost v-if="bulkEditor || pending === 'edit' || retainBatch" :editor="bulkEditor" :catalogs="formCatalogs"
       :preparing="pending === 'edit' ? 'bulk' : undefined" :batch-status-target="whitelistBatchStatusTarget" @retain-batch="retainBatch = $event"
       @close="close(); selection.cancel()" @bulk-updated="bulkUpdated" @whitelists-saved="reload()" />
@@ -299,7 +301,8 @@
       :confirm-text="decision?.kind === 'delete' ? t('common.delete') : t('common.confirm')" @confirm="confirm" @cancel="close" />
     <AccountToolDialog v-if="dialog && !decision && !editor"
       :key="dialog.kind" :dialog="dialog" :accounts="accounts" :threshold="performanceErrorThreshold" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false"
-      @close="close" @updated="handleAccountUpdated" @reload="reload()" @performance="refreshPerformance" />
+      @close="closeTool" @updated="handleAccountUpdated" @reload="reload()" @performance="refreshPerformance"
+      @pool-imported="open({ kind: 'pools' })" />
     <ConfirmationPrompt :confirmation="confirmation" />
   </AppLayout>
 </template>
@@ -328,7 +331,7 @@ import OpenAIWeeklyQuotaSummary from '@/components/admin/account/OpenAIWeeklyQuo
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import AccountRowDetails from '@/components/admin/account/AccountRowDetails.vue'
-import OpenAIQuotaResetCell from '@/components/account/OpenAIQuotaResetCell.vue'
+import OpenAIQuotaResetCell, { type AccountQuotaError } from '@/components/account/OpenAIQuotaResetCell.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
@@ -387,7 +390,7 @@ const visibleBorrowRequired = computed(() => accounts.value.some(account => requ
 const { byAccount: borrowRuntimeByAccount, now: borrowRuntimeNow, loaded: borrowRuntimeLoaded, failed: borrowRuntimeFailed, refresh: refreshBorrowRuntime } = useGatewayBorrowRuntime(visibleBorrowRequired)
 watch(accounts, () => { void refreshBorrowRuntime() })
 
-const { dialog, editor, singleEditor, singleEditorKey, bulkEditor, open, close, loadingDetail,
+const { dialog, editor, singleEditor, singleEditorKey, bulkEditor, open, close, closeTool, loadingDetail,
   detail, configure, rowDialogs, decisionBusy, confirm } = useAccountDialogs(reload)
 const retainBatch = ref(false)
 const selection = useAccountSelection(accounts, list.snapshot, bulkEditor)
@@ -423,6 +426,14 @@ function patch(account: Account) {
 function handleAccountUpdated(account: Account) {
   patch(account)
   auto.silence()
+}
+function handleAccountError({ id, message }: AccountQuotaError) {
+  const owner = accounts.value.find(row => row.id === id)
+  if (!owner) return
+  owner.status = 'error'
+  owner.schedulable = false
+  owner.error_message = message
+  handleAccountUpdated(owner)
 }
 function created() {
   void reload()

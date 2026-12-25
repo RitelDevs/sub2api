@@ -4,12 +4,11 @@ import { isSwitchable } from './keyAccess'
 
 export const rateLimits = [
   { name: '5h', field: 'rate_limit_5h', usage: 'usage_5h', reset: 'reset_5h_at', label: 'keys.rateLimit5h' },
-  { name: '1d', field: 'rate_limit_1d', usage: 'usage_1d', reset: 'reset_1d_at', label: 'keys.rateLimit1d' },
   { name: '7d', field: 'rate_limit_7d', usage: 'usage_7d', reset: 'reset_7d_at', label: 'keys.rateLimit7d' },
 ] as const
 export const hasRateLimit = (key: ApiKey) => rateLimits.some(({ field }) => key[field] > 0)
 export const usageTone = (used: number, limit: number) =>
-  used >= limit ? 'danger' as const : used >= limit * .8 ? 'orange' as const : 'primary' as const
+  limit > 0 && used >= limit ? 'danger' as const : limit > 0 && used >= limit * .8 ? 'orange' as const : 'primary' as const
 
 export function createKeyDraft(key?: ApiKey) {
   return {
@@ -74,7 +73,7 @@ export function buildKeySave(draft: KeyDraft, record: ApiKey | undefined, groups
   const quota = amount(draft.quota)
   const rates = {
     rate_limit_5h: rate(draft.rate_limit_5h),
-    rate_limit_1d: rate(draft.rate_limit_1d),
+    rate_limit_1d: amount(draft.rate_limit_1d),
     rate_limit_7d: rate(draft.rate_limit_7d),
   }
   if ([quota, ...Object.values(rates)].some(value => !Number.isFinite(value) || value < 0)) {

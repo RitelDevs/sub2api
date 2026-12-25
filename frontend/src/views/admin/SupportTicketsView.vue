@@ -1,15 +1,29 @@
 <template>
   <AppLayout>
-    <template #actions>
-      <RefreshButton :label="t('supportTickets.refresh')" :spinning="loading" :disabled="loading" @click="load" />
-    </template>
     <TablePageLayout open>
       <template #filters>
-        <div class="filter-controls">
-          <input v-model="keyword" type="search" class="input min-w-0 flex-1 basis-64 sm:max-w-80" :placeholder="t('supportTickets.filters.keywordPlaceholder')" :aria-label="t('supportTickets.filters.keywordPlaceholder')" data-testid="ticket-keyword" @input="onKeyword" />
-          <Select v-model="status" :aria-label="t('common.status')" :options="statusOptions" :searchable="false" class="min-w-0 flex-1 basis-32 sm:max-w-44" data-testid="ticket-status-filter" />
-          <Select v-if="categories.length" v-model="category" :aria-label="t('supportTickets.form.category')" :options="categoryOptions" class="min-w-0 flex-1 basis-32 sm:max-w-48" data-testid="ticket-category-filter" />
-        </div>
+        <FilterBar :active="category ? 1 : 0" :submittable="false" @submit="load" @reset="category = ''">
+          <input v-model="keyword" type="search" class="input filter-bar-search" :placeholder="t('supportTickets.filters.keywordPlaceholder')" :aria-label="t('supportTickets.filters.keywordPlaceholder')" data-testid="ticket-keyword" @input="onKeyword" />
+          <select v-model="status" class="input" :aria-label="t('common.status')" data-testid="ticket-status-filter">
+            <option v-for="option in statusOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+          <select v-model="sort" class="input" :aria-label="t('common.sort')" data-testid="ticket-sort">
+            <option value="">{{ t('supportTickets.filters.sortDefault') }}</option>
+            <option value="urgency">{{ t('supportTickets.filters.sortUrgency') }}</option>
+          </select>
+          <template v-if="categories.length" #more>
+            <label>
+              {{ t('supportTickets.form.category') }}
+              <select v-model="category" class="input" data-testid="ticket-category-filter">
+                <option value="">{{ t('supportTickets.filters.allCategories') }}</option>
+                <option v-for="name in categories" :key="name" :value="name">{{ name }}</option>
+              </select>
+            </label>
+          </template>
+          <template #tools>
+            <RefreshButton :label="t('supportTickets.refresh')" :spinning="loading" :disabled="loading" @click="load" />
+          </template>
+        </FilterBar>
       </template>
 
       <template #table>
@@ -18,19 +32,29 @@
             <div class="flex min-w-0 items-center gap-3 max-lg:justify-end">
               <span v-if="row.admin_unread" class="ticket-unread" role="img" :aria-label="t('supportTickets.newFromUser')" :title="t('supportTickets.newFromUser')" data-testid="ticket-unread"></span>
               <div class="min-w-0">
-                <router-link :to="`/admin/support-tickets/${row.id}`" class="block break-words font-semibold hover:underline" @click.stop>{{ row.title }}</router-link>
+                <router-link :to="`/admin/support-tickets/${row.id}`" class="line-clamp-1 font-semibold hover:underline [overflow-wrap:anywhere]" :title="row.title" @click.stop>{{ row.title }}</router-link>
                 <span class="text-sm tabular-nums text-ink-muted">#{{ row.id }} · {{ row.category || t('supportTickets.noCategory') }}</span>
               </div>
             </div>
           </template>
           <template #cell-user="{ row }">
-            <span class="break-all" :class="{ 'text-ink-muted line-through': row.user?.deleted }">{{ row.user?.email || `#${row.user_id}` }}</span>
+            <span class="block break-all" :class="{ 'text-ink-muted line-through': row.user?.deleted }">{{ row.user?.email || `#${row.user_id}` }}</span>
+            <StatusBadge v-if="row.user?.support_ticket_banned" status="banned" tone="danger" :label="t('supportTickets.admin.ticketAccessBanned')" />
           </template>
           <template #cell-status="{ row }">
             <TicketStatusBadge :status="row.status" />
           </template>
+          <template #cell-urgency="{ row }">
+            <StatusBadge
+              v-if="row.ai_review?.status === 'success' && row.ai_review.urgency_score != null"
+              status="urgency" :tone="urgencyTone(row.ai_review.urgency_score)"
+              :label="String(row.ai_review.urgency_score)" :title="row.ai_review.summary" data-testid="ticket-urgency"
+            />
+            <StatusBadge v-else-if="row.ai_review?.status === 'pending'" status="pending" tone="neutral" :label="t('supportTickets.aiReview.shortPending')" data-testid="ticket-urgency-pending" />
+            <span v-else class="text-ink-muted">—</span>
+          </template>
           <template #cell-last_message_at="{ row }">
-            <div>{{ formatRelativeTime(row.last_message_at) }}</div>
+            <div>{{ formatTimestamp(row.last_message_at) }}</div>
             <div class="text-sm text-ink-muted">{{ row.last_message_role === 'user' ? t('supportTickets.admin.lastFromUser') : t('supportTickets.admin.lastFromAdmin') }}</div>
           </template>
           <template #empty>
@@ -58,21 +82,22 @@ import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
-import Select from '@/components/common/Select.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { Column } from '@/components/common/types'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
-import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
+import { supportTicketErrorMessage, ticketScoreTone } from '@/features/support-tickets/supportTickets'
 import { getAdminSummary, listTickets, type SupportTicket, type SupportTicketStatusFilter } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
 import { useSupportTicketStore } from '@/stores/supportTickets'
-import { formatRelativeTime } from '@/utils/format'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 
 const { t } = useI18n()
 const router = useRouter()
 const appStore = useAppStore()
 const ticketStore = useSupportTicketStore()
 
-let appliedFilters = { status: 'open' as SupportTicketStatusFilter, category: undefined as string | undefined, keyword: undefined as string | undefined }
+let appliedFilters: Omit<Parameters<typeof listTickets>[0], 'page' | 'page_size'> = { status: 'open' }
 const list = useInfiniteList<SupportTicket>({
   keyOf: row => row.id,
   pageSize: 50,
@@ -90,6 +115,7 @@ const list = useInfiniteList<SupportTicket>({
 })
 const { items: tickets, loading } = list
 const status = ref<SupportTicketStatusFilter>('open')
+const sort = ref<'' | 'urgency'>('')
 const category = ref('')
 const keyword = ref('')
 const categories = ref<string[]>([])
@@ -99,6 +125,7 @@ const columns = computed<Column[]>(() => [
   { key: 'title', label: t('supportTickets.columns.ticket') },
   { key: 'user', label: t('supportTickets.columns.user') },
   { key: 'status', label: t('supportTickets.columns.status') },
+  { key: 'urgency', label: t('supportTickets.aiReview.scores.urgency') },
   { key: 'message_count', label: t('supportTickets.columns.messages') },
   { key: 'last_message_at', label: t('supportTickets.columns.updated') },
 ])
@@ -112,13 +139,19 @@ const statusOptions = computed(() => [
   { value: '', label: t('supportTickets.filters.all') },
 ])
 
-const categoryOptions = computed(() => [
-  { value: '', label: t('supportTickets.filters.allCategories') },
-  ...categories.value.map((name) => ({ value: name, label: name })),
-])
+function urgencyTone(value: number) {
+  const tone = ticketScoreTone(value, true)
+  return tone === 'blue' ? 'neutral' : tone
+}
 
 async function load() {
-  appliedFilters = { status: status.value, category: category.value || undefined, keyword: keyword.value.trim() || undefined }
+  clearTimeout(keywordTimer)
+  appliedFilters = {
+    status: status.value,
+    category: category.value || undefined,
+    keyword: keyword.value.trim() || undefined,
+    sort: sort.value || undefined,
+  }
   await list.reset()
   if (list.error.value) appStore.showError(supportTicketErrorMessage(list.error.value, t, 'supportTickets.loadFailed'))
 }
@@ -134,7 +167,7 @@ function openTicket(row: SupportTicket) {
   router.push(`/admin/support-tickets/${row.id}`)
 }
 
-watch([status, category], reload)
+watch([status, category, sort], reload)
 onMounted(load)
 onBeforeUnmount(() => {
   if (keywordTimer) clearTimeout(keywordTimer)

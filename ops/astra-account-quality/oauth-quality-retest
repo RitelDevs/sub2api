@@ -1,0 +1,34 @@
+#!/bin/bash
+# Manual runs share the worker's lock, credentials and identity.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+if (( $# == 0 )); then
+    echo "Usage: oauth-quality-retest ACCOUNT_ID [ACCOUNT_ID ...]" >&2
+    exit 64
+fi
+args=()
+for account in "$@"; do
+    if [[ ! "$account" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Expected positive account IDs" >&2
+        exit 64
+    fi
+    args+=(--account-id "$account")
+done
+worker_dir=$(dirname "$(readlink -f "$0")")
+test -r "$worker_dir/quality-site.json"
+service_user=$(systemctl show --value -p User oauth-quality-cycle.service)
+if [[ -z "$service_user" || "$service_user" == root ]]; then
+    echo "Invalid quality service user" >&2
+    exit 78
+fi
+command=(/usr/bin/python3 -I -B "$worker_dir/oauth_candy_cycle.py"
+         --route-mode isolate --astra-candy --initial --apply)
+if (( EUID == 0 )); then
+    exec runuser -u "$service_user" -- "${command[@]}" "${args[@]}"
+fi
+if [[ $(id -un) != "$service_user" ]]; then
+    echo "Use the quality service user" >&2
+    exit 77
+fi
+exec "${command[@]}" "${args[@]}"

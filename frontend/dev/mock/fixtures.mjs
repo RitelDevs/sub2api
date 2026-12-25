@@ -63,6 +63,17 @@ export const usage = Array.from({ length: 180 }, (_, index) => {
     duration_ms: Math.round(900 + noise(index) * 9000), first_token_ms: Math.round(200 + noise(index + 1) * 900), image_count: 0, image_size: null, user_agent: 'codex-cli/1.0', ip_address: '192.0.2.10', created_at: ago(index * 47 + 3),
   }
 })
+// 单次客户倍率与两次计费分开，回执按保存的快照展示。
+Object.assign(usage[0], {
+  model: models[0], requested_model: models[0], upstream_model: models[0], response_model: models[0],
+  service_tier: 'priority', free_fast_applied: true, rate_multiplier: .6, total_cost: .024, actual_cost: .0072,
+  input_cost: .008, output_cost: .016, cache_read_cost: 0,
+  customer_cost_details: {
+    version: 1, free_fast: true, image_input_cost: 0, image_output_cost: 0, cache_creation_cost: 0, cache_read_cost: 0,
+    input_cost: .002, output_cost: .004, total_cost: .006, multiplier: 1.2, actual_cost: .0072,
+    model_sale: { multiplier: .6, original_cost: .01, discount_amount: .004, sale_cost: .006, submissions: 2 },
+  },
+})
 export const trend = (days = 30) => Array.from({ length: days }, (_, index) => {
   const back = days - 1 - index, value = .25 + noise(back + 2) * .75, requests = Math.round(value * 5200), total = requests * 17_000
   return { date: day(back), requests, input_tokens: Math.round(total * .34), output_tokens: Math.round(total * .09), cache_creation_tokens: Math.round(total * .05), cache_read_tokens: Math.round(total * .52), total_tokens: total, cost: Math.round(value * 6400) / 100, actual_cost: Math.round(value * 5600) / 100 }

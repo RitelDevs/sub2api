@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
+import { ref } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { BillingMode } from '@/constants/channel'
 import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
@@ -11,14 +13,13 @@ import zhCore from '@/i18n/locales/zh/core'
 import enCore from '@/i18n/locales/en/core'
 import Pagination from '@/components/common/Pagination.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
-import Select from '@/components/common/Select.vue'
 import PlazaCatalog from '../PlazaCatalog.vue'
 import { buildCatalog, summarizeOffer } from '../plazaCatalog'
 
 enableAutoUnmount(afterEach)
 vi.mock('@vueuse/core', async importOriginal => {
   const { ref } = await import('vue')
-  return { ...await importOriginal<typeof import('@vueuse/core')>(), useMediaQuery: () => ref(true) }
+  return { ...await importOriginal<typeof import('@vueuse/core')>(), useMediaQuery: vi.fn(() => ref(true)) }
 })
 const copy = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copy }) }))
@@ -67,6 +68,147 @@ function render(groups: ModelPlazaGroup[], locale = 'zh') {
 
 const press = (wrapper: VueWrapper, label: string) => wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
 const compact = (text: string) => text.replace(/\s+/g, '')
+
+describe('Catalog profile and tariff visibility', () => {
+  it('uses visible profiles in classic searches and catalog totals without mutating the response', async () => {
+    const visible = { ...model('public-id'), provider: 'Studio', profile: {
+      display_name: 'Friendly', tags: ['Vision'], endpoints: ['/v1/responses']
+    } }
+    const hidden = { ...model('internal-id'), profile: { status: 'hidden' as const, tags: ['Vision'] } }
+    const groups = [group(1, [visible, hidden, model('other')]), group(2, [hidden]), group(3, [])]
+    const wrapper = mount(ModelPlazaContent, {
+      props: { mode: 'v1', loading: false, response: { description: '', groups } }, global: plazaGlobal()
+    })
+    expect(wrapper.text()).not.toContain('internal-id')
+    expect(wrapper.text()).not.toContain('Group 2')
+    expect(wrapper.text()).toContain('Group 3')
+    for (const query of ['PUBLIC-id', ' friendly ', 'studio', 'vision', '/V1/responses']) {
+      await wrapper.get('input[type="text"]').setValue(query)
+      expect(wrapper.findAll('[data-model-name]').map(name => name.text())).toEqual(['Friendly'])
+    }
+    await wrapper.setProps({ mode: 'v2' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('共 2 个模型，覆盖 1 个分组')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    expect(groups[0].models).toHaveLength(3)
+  })
+
+  it('applies a channel schedule to global fixed rates in both the card and group details', async () => {
+    const fixed = model('metered-call', 'per_request')
+    fixed.tariff_mode = 'per_request'
+    fixed.time_pricing = { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '03:00', multiplier: 0.5 }] }
+    const wrapper = render([group(2, [fixed])])
+    const card = wrapper.get('[data-model-card]')
+    expect(card.text()).toContain('$0.60')
+    await card.get('select[data-period]').setValue('1')
+    expect(card.text()).toContain('$0.30')
+    await card.get('button.card-open').trigger('click')
+    const offer = wrapper.get('[data-plaza-offer]')
+    expect(offer.text()).toContain('01:00')
+    expect(offer.text()).toContain('$0.30')
+    expect(offer.text()).toContain('$0.60')
+  })
+
+  it('keeps explicit zeroes and custom cache durations and separates default media rates from group prices', async () => {
+    const m = model('voice')
+    m.tariff_mode = 'token'
+    m.pricing!.cache_write_price = 3e-6
+    m.token_rates = {
+      write_5m: 0, write_1h: 7e-6, audio_input: 2e-6, audio_cached: 0,
+      audio_output: 6e-6, image_cached: 9e-6, storage_per_hour: 0.5e-6
+    }
+    m.default_pricing = { ...m.pricing! }
+    m.default_token_rates = { write_30m: 1e-6, write_12h: 8e-6, audio_input: 1e-6 }
+    const wrapper = render([group(2, [m])])
+    const card = wrapper.get('[data-model-card]')
+    expect(compact(card.findAll('dl dd').at(-1)!.text())).toBe('$6.00$0.00（5分钟）$14.00（1小时）')
+    await card.get('button[aria-label*="voice"].card-open').trigger('click')
+    const base = compact(wrapper.get('[data-plaza-default]').text())
+    const offer = compact(wrapper.get('[data-plaza-offer]').text())
+    expect(wrapper.get('.comparison-header').classes()).not.toContain('pinned')
+    expect(base).toContain('$1.00（30分钟）$8.00（12小时）')
+    expect(base).not.toContain('音频缓存读取')
+    expect(base).toContain('音频输入Token$1.00')
+    expect(offer).toContain('音频输入Token$4.00')
+    expect(offer).toContain('音频缓存读取$0.00')
+    expect(offer).toContain('音频输出Token$12.00')
+    expect(offer).toContain('图片缓存读取$18.00')
+    expect(offer).toContain('缓存存储/小时$1.00')
+    expect(offer).not.toContain('12小时')
+    const [entry] = buildCatalog([group(1, [{ ...m, token_rates: {} }])])
+    expect(summarizeOffer(entry.offers[0], 1e6)[3].lines).toEqual([{ value: '$3.00', qualifier: '' }])
+  })
+
+  it('shows profiles and rule pricing, filters hidden models and keeps per-request prices', async () => {
+    const expression = {
+      ...model('expression-model'), provider: 'Studio', tariff_mode: 'expression' as const,
+      profile: {
+        display_name: 'Friendly model', description: 'A useful model', icon: 'custom',
+        tags: ['vision', 'tools', 'chat', 'extra'], endpoints: ['/v1/responses'], status: 'preview' as const
+      },
+      default_pricing: model().pricing, token_rates: { audio_input: 5e-6 }, tariff: { expression: 'SECRET_FORMULA' }
+    }
+    const hidden = { ...model('hidden-model'), profile: { status: 'hidden' as const } }
+    const fixed = { ...model('fixed-model', 'per_request'), tariff_mode: 'per_request' as const }
+    const entries = buildCatalog([group(1, [expression, hidden, fixed])])
+    expect(entries.map(entry => entry.name)).toEqual(['expression-model', 'fixed-model'])
+    expect(summarizeOffer(entries[0].offers[0], 1_000_000)).toEqual([])
+    expect(summarizeOffer(entries[1].offers[0], 1_000_000)[0].lines.length).toBeGreaterThan(0)
+    const wrapper = render([group(1, [expression, hidden, fixed])], 'en')
+    const cards = wrapper.findAll('[data-model-card]')
+    const card = cards.find(item => item.text().includes('Friendly model'))!
+    expect(card.text()).toContain('A useful model')
+    expect(card.text()).toContain('vision')
+    expect(card.text()).toContain('+1')
+    expect(card.text()).not.toContain('extra')
+    expect(card.text()).toContain('Preview')
+    expect(card.text()).toContain('Studio')
+    expect(card.get('.brand-shape').text()).toBe('CUS')
+    await card.get('[aria-label="Copy model ID expression-model"]').trigger('click')
+    expect(copy).toHaveBeenCalledWith('expression-model')
+    expect(card.text().match(/Priced according to rules/g)).toHaveLength(1)
+    for (const search of ['friendly', 'Studio', 'EXTRA', '/v1/responses']) {
+      await wrapper.setProps({ search })
+      expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    }
+    expect(card.text()).toContain('Priced according to rules')
+    expect(card.find('.catalog-period').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('hidden-model')
+    expect(wrapper.text()).not.toContain('SECRET_FORMULA')
+    await card.get('button[aria-label^="View group prices"]').trigger('click')
+    const details = wrapper.get('[role="dialog"]')
+    expect(details.get('h2').text()).toBe('Friendly model')
+    expect(details.text()).toContain('/v1/responses')
+    expect(details.text()).toContain('extra')
+    expect(details.get('[data-plaza-default]').text()).toContain('Priced according to rules')
+    expect(details.get('[data-plaza-offer]').text()).toContain('Priced according to rules')
+    expect(details.text()).not.toContain('$')
+    expect(wrapper.text()).not.toContain('SECRET_FORMULA')
+  })
+
+  it('filters rule tariffs and shows their schedule without fixed token prices in both views', async () => {
+    const m = model('variable')
+    m.tariff_mode = 'expression'
+    m.profile = { icon: 'Gemini', status: 'preview', display_name: 'Preview model' }
+    m.time_pricing = { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '03:00', multiplier: 0.5 }] }
+    const wrapper = render([group(3, [m, model('regular')])])
+    await wrapper.findAll('[data-filter="billing"]').find(b => b.text().includes('按规则计费'))!.trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    expect(wrapper.get('[data-model-card] platform-icon-stub').attributes('platform')).toBe('gemini')
+    expect(wrapper.get('select[data-period]').text()).toContain('0.5×')
+    await press(wrapper, '表格视图')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('Preview model')
+    expect(rows[0].text()).toContain('variable')
+    expect(rows[0].text()).toContain('预览')
+    expect(rows[1].text()).toContain('0.5×')
+    expect(rows[1].get('td[colspan="4"]').text()).toContain(zh.modelPlaza.catalog.ruleHint)
+    expect(wrapper.get('tbody').text()).not.toContain('$')
+    await rows[0].get('button').trigger('click')
+    expect(wrapper.get('[data-plaza-offer]').text()).toContain('1.5×')
+  })
+})
 
 describe('Model Plaza group performance', () => {
   const pricesTab = '[role="tab"][data-plaza-tab="prices"]'
@@ -205,12 +347,100 @@ describe('Model Plaza group performance', () => {
 })
 
 describe('Model Plaza V2', () => {
-  it('lists platforms directly and counts distinct models in the other filters', () => {
-    const wrapper = render([group(1, [model(), model('g', 'token', 'gemini')]), group(2)])
-    expect(wrapper.findAll('button[data-filter="platform"]').map(chip => chip.attributes('aria-pressed'))).toEqual(['true', 'false', 'false'])
-    const [groups] = wrapper.findAllComponents(Select)
-    expect(groups.props('ariaLabel')).toBe('分组')
-    expect(groups.props('options').map(option => option.label)).toEqual(['分组', 'Group 1 (2)', 'Group 2 (1)'])
+  it('uses the same choices in the mobile filter drawer and resets them on request', async () => {
+    const desktop = ref(false)
+    vi.mocked(useMediaQuery).mockReturnValueOnce(desktop)
+    const wrapper = render([group(1), group(2, [model('other')])])
+    expect(wrapper.find('aside').exists()).toBe(false)
+    await press(wrapper, '筛选')
+    const dialog = wrapper.get('[role="dialog"]')
+    await dialog.findAll('[data-filter="group"]')[2].trigger('click')
+    expect(dialog.get('.btn-primary').text()).toBe('查看 1 个模型')
+    await dialog.get('.btn-primary').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.get('[data-model-card]').text()).toContain('other')
+    await press(wrapper, '重置')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(2)
+    await press(wrapper, '筛选')
+    desktop.value = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.findAll('aside [data-filter="group"]')).toHaveLength(3)
+  })
+
+  it('lists all groups first, without a nested scroll area, collapse control or rate filter', async () => {
+    const wrapper = render(Array.from({ length: 12 }, (_, i) => group(i + 1)))
+    const sidebar = wrapper.get('aside')
+    const groups = sidebar.get('section')
+    expect(sidebar.get('[data-filter]').attributes('data-filter')).toBe('group')
+    expect(groups.get('h3').text()).toBe('分组')
+    expect(groups.find('details, summary, [data-plaza-scroll], [role="scrollbar"]').exists()).toBe(false)
+    expect(sidebar.find('[data-filter="rate"]').exists()).toBe(false)
+    const buttons = groups.findAll('button[data-filter="group"]')
+    expect(buttons).toHaveLength(13)
+    expect(buttons[0].text()).toBe('全部')
+    await buttons[12].trigger('click')
+    expect(buttons[12].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-model-card]').text()).toContain('Group 12')
+    await buttons[0].trigger('click')
+    expect(buttons[0].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-model-card]').text()).toContain('Group 1')
+  })
+
+  it('shows the effective group rate once, including zero, independent of media prices and model counts', async () => {
+    const offers = [
+      { ...group(1, [model('img', 'image'), model('other')]), rate_multiplier: 0.65,
+        image_rate_independent: true, image_rate_multiplier: 3 },
+      { ...group(2, [model('vid', 'video')]), user_rate_multiplier: 0.25,
+        video_rate_independent: true, video_rate_multiplier: 7 },
+      { ...group(3), user_rate_multiplier: 0 }
+    ]
+    const wrapper = render(offers)
+    const labels = () => wrapper.findAll('[data-filter="group"]').map(b => b.text())
+    expect(labels()).toEqual(['全部', 'Group 3倍率0×', 'Group 2倍率0.25×', 'Group 1倍率0.65×'])
+    expect(wrapper.get('[data-filter="platform"]').text()).toBe('全部4')
+    expect(wrapper.get('[data-filter="billing"]').text()).toBe('全部4')
+    await wrapper.setProps({ entries: buildCatalog([offers[0]]) })
+    expect(labels()).toEqual(['全部', 'Group 1倍率0.65×'])
+  })
+
+  it('only brings a long result list back when it is completely above the visible area', async () => {
+    const wrapper = render([group(1), group(2)])
+    const results = wrapper.get<HTMLElement>('.catalog-results').element
+    const scroll = vi.fn()
+    results.scrollIntoView = scroll
+    const buttons = wrapper.findAll('[data-filter="group"]')
+    results.getBoundingClientRect = () => new DOMRect(0, -500, 900, 1400)
+    await buttons[1].trigger('click')
+    expect(scroll).not.toHaveBeenCalled()
+    results.getBoundingClientRect = () => new DOMRect(0, -1600, 900, 1400)
+    await buttons[2].trigger('click')
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+  })
+
+  it('fully expands all three filter lists and counts each model once per option', async () => {
+    const models = [
+      model('text'), model('image', 'image'), model('video', 'video'),
+      model('call', 'per_request'), model('other', 'token', 'gemini')
+    ]
+    const wrapper = render([group(1, models), group(2, models)])
+    const sidebar = wrapper.get('aside')
+    expect(sidebar.findAll('h3').map(h => h.text())).toEqual(['分组', '平台', '计费方式'])
+    expect(sidebar.find('details, summary, [data-plaza-scroll], [role="scrollbar"]').exists()).toBe(false)
+    const platforms = sidebar.findAll('[data-filter="platform"]')
+    const billing = sidebar.findAll('[data-filter="billing"]')
+    expect(platforms.map(option => option.attributes('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    expect(platforms.map(b => b.text())).toEqual(['全部5', 'OpenAI4', 'Gemini1'])
+    expect(billing).toHaveLength(5)
+    expect(billing[0].text()).toBe('全部5')
+    expect(billing[1].text()).toContain('2')
+    await platforms[2].trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    expect(wrapper.get('[data-model-card]').text()).toContain('other')
+    await platforms[0].trigger('click')
+    await billing[4].trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    expect(wrapper.get('[data-model-card]').text()).toContain('call')
   })
 
   it('keeps exact IDs and platforms separate, including in composite groups', () => {
@@ -379,14 +609,13 @@ describe('Model Plaza V2', () => {
 
   it('only compares offers matching all criteria and clears stale details when access changes', async () => {
     const wrapper = render([group(1), group(2, [model('demo', 'video'), model('another')])])
-    const filter = (label: string, value: string) => wrapper.findAllComponents(Select)
-      .find(select => select.props('ariaLabel') === label)!.setValue(value)
-    await filter('计费方式', 'video')
+    const filter = (section: string, index: number) => wrapper.findAll(`[data-filter="${section}"]`)[index].trigger('click')
+    await filter('billing', 2)
     expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
     expect(wrapper.get('[data-model-card]').text()).toContain('$0.60')
-    await filter('分组', '1')
+    await filter('group', 1)
     expect(wrapper.text()).toContain('没有匹配的模型')
-    await filter('分组', '')
+    await filter('group', 0)
     await wrapper.get('[data-model-card] button[aria-label^="查看"]').trigger('click')
     const offers = wrapper.findAll('[role=dialog] [data-plaza-offer]')
     expect(offers).toHaveLength(1)
@@ -409,6 +638,7 @@ describe('Model Plaza V2', () => {
     await flushPromises()
     const dialog = wrapper.get('[role=dialog]')
     expect(dialog.findAll('[data-plaza-default]')).toHaveLength(1)
+    expect(dialog.get('.comparison-header').classes()).toContain('pinned')
     const defaults = dialog.get('[data-plaza-default]').text()
     expect(defaults).toContain('$8.00')
     expect(defaults).toContain('$24.00')
@@ -451,6 +681,7 @@ describe('Model Plaza V2', () => {
       usdToCny: 7, settings: { ...defaultPlazaCurrencySettings(), wallet_unit_value: 0.5, customer_currency: 'CNY' }
     } })
     await press(wrapper, unit)
+    expect(wrapper.get('[data-model-card]').text()).not.toContain(zh.modelPlaza.detail.noPricing)
     await wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
     const dialog = wrapper.get('[role=dialog]')
     expect(dialog.text()).not.toContain(zh.modelPlaza.catalog.defaultUnavailable)
@@ -512,14 +743,37 @@ describe('Model Plaza V2', () => {
     expect(wrapper.text()).not.toContain('modelPlaza.')
   })
 
-  it('paginates model results and resets the page when searching', async () => {
-    const wrapper = render([group(1, Array.from({ length: 25 }, (_, i) => model('m-' + i)))])
-    expect(wrapper.findAll('[data-model-card]')).toHaveLength(24)
-    wrapper.get('.catalog').element.scrollIntoView = vi.fn()
+  it.each(['grid', 'table'])('paginates 21 distinct models in %s and resets on search', async layout => {
+    const models = Array.from({ length: 43 }, (_, i) => model('m-' + i))
+    const wrapper = render([group(1, models), group(2, models)])
+    if (layout === 'table') await press(wrapper, '表格视图')
+    const items = () => wrapper.findAll(layout === 'table' ? 'tbody tr' : '[data-model-card]')
+    expect(wrapper.getComponent(Pagination).props('pageSize')).toBe(21)
+    expect(items()).toHaveLength(21)
+    expect(items()[20].text()).toContain('m-20')
+    wrapper.get('.catalog-results').element.scrollIntoView = vi.fn()
     wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('[data-model-card]').text()).toContain('m-24')
+    expect(items()).toHaveLength(21)
+    expect(items()[0].text()).toContain('m-21')
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 3)
+    await wrapper.vm.$nextTick()
+    expect(items()).toHaveLength(1)
+    expect(items()[0].text()).toContain('m-42')
     await wrapper.setProps({ search: 'm-0' })
-    expect(wrapper.get('[data-model-card]').text()).toContain('m-0')
+    expect(items()[0].text()).toContain('m-0')
+    expect(wrapper.findComponent(Pagination).exists()).toBe(false)
+  })
+
+  it('hides pagination at exactly 21 models and returns to page one when filtering', async () => {
+    const models = Array.from({ length: 21 }, (_, i) => model('a-' + i))
+    const wrapper = render([group(1, models), group(2, [model('b')])])
+    wrapper.get('.catalog-results').element.scrollIntoView = vi.fn()
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    await wrapper.findAll('[data-filter="group"]')[1].trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(21)
+    expect(wrapper.findComponent(Pagination).exists()).toBe(false)
   })
 })

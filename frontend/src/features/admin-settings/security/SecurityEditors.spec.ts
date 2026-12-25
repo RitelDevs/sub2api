@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { createPinia } from 'pinia'
 import { useSettingsForm } from '../settingsForm'
 import CaptchaSettings from './CaptchaSettings.vue'
 import LegacyAdminKey from './LegacyAdminKey.vue'
@@ -28,7 +29,7 @@ describe('security settings editors', () => {
     const form = useSettingsForm()
     form.aliyun_captcha_enabled = true
     form.aliyun_captcha_prefix = 'example'
-    const wrapper = mount(CaptchaSettings, { props: { form } })
+    const wrapper = mount(CaptchaSettings, { props: { form, userId: 41 }, global: { plugins: [createPinia()] } })
     const selected = () => wrapper.get('[data-testid^="captcha-provider-"][aria-checked="true"]').attributes('data-testid')
     expect(selected()).toBe('captcha-provider-aliyun')
     await wrapper.get('[data-testid="captcha-provider-tencent"]').trigger('click')

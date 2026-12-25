@@ -1,5 +1,10 @@
 import { ref } from 'vue'
+import type { Account, AccountPlatform } from '@/types'
 import { buildModelMappingObject, splitModelMappingObject, type ModelMappingEntry } from '@/composables/useModelWhitelist'
+
+export function usesLegacyAllowedModels(platform: AccountPlatform) {
+  return platform === 'ollama_cloud' || platform === 'typesafe'
+}
 
 // Editing can round-trip both kinds of entry. New accounts and bulk replacements
 // send only the visible mode. Whether an empty result clears a field belongs to the caller.
@@ -9,8 +14,14 @@ export function useAccountModels(policy: 'combined' | 'selected') {
   const modelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
   const openAICompactModelMappings = ref<ModelMappingEntry[]>([])
 
-  function loadModelRestrictionFromMapping(raw?: Record<string, unknown>) {
+  function loadModelRestrictionFromMapping(raw?: Record<string, unknown>, account?: Pick<Account, 'platform' | 'extra'>) {
     const parsed = splitModelMappingObject(raw)
+    const legacy = account?.extra?.allowed_models
+    if (account && usesLegacyAllowedModels(account.platform) && Array.isArray(legacy) &&
+        !parsed.allowedModels.length && !parsed.modelMappings.length) {
+      const models = legacy.filter((model): model is string => typeof model === 'string').map(model => model.trim())
+      parsed.allowedModels = [...new Set(models.filter(Boolean))]
+    }
     allowedModels.value = parsed.allowedModels
     modelMappings.value = parsed.modelMappings
     modelRestrictionMode.value = parsed.modelMappings.length && !parsed.allowedModels.length ? 'mapping' : 'whitelist'

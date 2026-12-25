@@ -99,9 +99,8 @@ const isRetailOrder = computed(() => !!resultRetailQuote.value || order.value?.p
 
 interface ReturnInfo {
   outTradeNo: string
-  money: string
-  type: string
-  tradeStatus: string
+  money?: string
+  type?: string
 }
 const returnInfo = ref<ReturnInfo | null>(null)
 
@@ -159,8 +158,15 @@ const statusHint = computed(() => {
   return ''
 })
 
+// Qufu's orderNo is a lookup reference only. Status and amounts come from the stored order.
+const gatewayReturn = computed(() => {
+  const qufuOrderNo = readRouteQueryString('orderNo').trim()
+  const outTradeNo = readRouteQueryString('out_trade_no') || qufuOrderNo
+  const hasContext = !!qufuOrderNo || !!readRouteQueryString('trade_status').trim()
+  return { outTradeNo, hasContext, qufu: !!qufuOrderNo }
+})
 const canLookup = computed(() => !!(readRouteQueryString('order_id') || readRouteQueryString('resume_token')
-  || (readRouteQueryString('out_trade_no') && readRouteQueryString('trade_status'))))
+  || (gatewayReturn.value.outTradeNo && gatewayReturn.value.hasContext)))
 const statusTitle = computed(() => {
   if (!order.value && canLookup.value) return t('billing.orderUnavailable')
   if (!order.value && !readRouteQueryString('trade_status')) return t('billing.invalidPaymentLink')
@@ -402,7 +408,8 @@ async function loadResult() {
   loading.value = true
   const resumeToken = readRouteQueryString('resume_token')
   const routeOrderId = Number(readRouteQueryString('order_id')) || 0
-  let outTradeNo = readRouteQueryString('out_trade_no')
+  const gateway = gatewayReturn.value
+  let outTradeNo = gateway.outTradeNo
   let orderId = 0
   let resumeTokenLookupFailed = false
 
@@ -440,8 +447,7 @@ async function loadResult() {
     orderId = routeOrderId
   }
 
-  const hasLegacyFallbackContext = readRouteQueryString('trade_status').trim() !== ''
-  const shouldUsePublicOutTradeNo = outTradeNo !== '' && (hasLegacyFallbackContext || routeOrderId > 0 || orderId > 0)
+  const shouldUsePublicOutTradeNo = outTradeNo !== '' && (gateway.hasContext || routeOrderId > 0 || orderId > 0)
 
   if (!order.value && orderId && (!resumeToken || routeOrderId > 0)) {
     try {
@@ -465,12 +471,11 @@ async function loadResult() {
     }
   }
 
-  if (!order.value && !orderId && outTradeNo && hasLegacyFallbackContext) {
-    returnInfo.value = {
+  if (!order.value && !orderId && outTradeNo && gateway.hasContext) {
+    returnInfo.value = gateway.qufu ? { outTradeNo } : {
       outTradeNo,
-      money: String(route.query.money || ''),
-      type: String(route.query.type || ''),
-      tradeStatus: String(route.query.trade_status || ''),
+      money: readRouteQueryString('money'),
+      type: readRouteQueryString('type'),
     }
   }
 

@@ -57,9 +57,20 @@
       </div>
 
       <div v-if="selectedKey && selectedKey.quota > 0" class="key-usage">
-        <p><span>{{ t('keys.quotaUsed') }}</span><strong>${{ selectedKey.quota_used?.toFixed(4) || '0.0000' }} / ${{ selectedKey.quota.toFixed(2) }}</strong></p>
-        <QuotaBar :value="selectedKey.quota_used / selectedKey.quota * 100" :tone="usageTone(selectedKey.quota_used, selectedKey.quota)" :label="t('keys.quotaUsed')" />
-        <button type="button" class="btn btn-secondary btn-sm" :title="t('keys.resetQuotaUsed')" @click="emit('reset', 'quota', selectedKey)">{{ t('keys.reset') }}</button>
+        <KeyQuotaReading :used="selectedKey.quota_used" :limit="selectedKey.quota" :label="t('keys.quotaUsed')" />
+        <button type="button" class="btn btn-secondary btn-sm" :title="t('keys.resetQuotaUsed')" @click="emit('reset', 'quota', selectedKey)">{{ t('keys.resetQuotaUsed') }}</button>
+      </div>
+
+      <div>
+        <div class="key-field" data-test="daily-quota-field">
+          <span class="daily-label"><label for="key-daily-quota">{{ t('keys.rateLimit1d') }}</label><KeyDailyNotice /></span>
+          <input id="key-daily-quota" v-model.number="formData.rate_limit_1d" type="number" step="any" min="0" class="input" placeholder="0" aria-describedby="key-daily-hint" />
+        </div>
+        <p class="key-limit-hint mt-2" id="key-daily-hint">{{ t('keys.dailyQuotaHint') }}</p>
+      </div>
+      <div v-if="selectedKey && selectedKey.rate_limit_1d > 0" class="key-usage">
+        <KeyQuotaReading :used="selectedKey.usage_1d" :limit="selectedKey.rate_limit_1d" :label="t('keys.dailyUsed')" />
+        <button type="button" class="btn btn-secondary btn-sm" data-test="reset-daily" @click="emit('reset', 'daily', selectedKey)">{{ t('keys.resetDaily') }}</button>
       </div>
 
       <ul class="segmented" data-testid="key-advanced-settings">
@@ -101,7 +112,7 @@
         <li class="key-option">
           <div class="key-option-head">
             <div><strong>{{ t('keys.rateLimitSection') }}</strong><small>{{ t('keys.rateLimitHint') }}</small></div>
-            <Toggle v-model="formData.enable_rate_limit" :aria-label="t('keys.rateLimitColumn')" />
+            <Toggle v-model="formData.enable_rate_limit" data-test="toggle-rate-limit" :aria-label="t('keys.rateLimitColumn')" />
           </div>
           <div v-if="formData.enable_rate_limit" class="key-option-body">
             <div v-for="limit in rateLimits" :key="limit.field">
@@ -180,6 +191,9 @@ import { buildKeySave, concurrencyError, createKeyDraft, customKeyError as valid
   hasRateLimit, rateLimits, supportsFast, usageTone, type KeySave } from './keyDraft'
 import type { GroupOption, GroupPricing } from './useKeyCatalog'
 import type { PolicyStatus } from './useKeyConcurrency'
+import type { ResetKind } from './useKeyActions'
+import KeyQuotaReading from './KeyQuotaReading.vue'
+import KeyDailyNotice from './KeyDailyNotice.vue'
 
 const props = defineProps<{
   selectedKey?: ApiKey
@@ -198,7 +212,7 @@ const emit = defineEmits<{
   retry: []
   retrySettings: []
   save: [save: KeySave]
-  reset: [kind: 'quota' | 'rate', key: ApiKey]
+  reset: [kind: ResetKind, key: ApiKey]
   policyUpdated: [key: ApiKey]
   needsPolicy: [enabled: boolean]
 }>()
@@ -209,8 +223,10 @@ const showModelPolicy = ref(false)
 // A new editor session mounts a new draft. Policy and counter updates keep this one.
 const formData = ref(createKeyDraft(props.selectedKey))
 const expirationPreset = ref<number | null>(null)
-watch(() => props.selectedKey?.status, status => {
-  formData.value.status = status === 'active' ? 'active' : 'inactive'
+watch(() => props.selectedKey?.status, (status, previous) => {
+  if (formData.value.status === (previous === 'active' ? 'active' : 'inactive')) {
+    formData.value.status = status === 'active' ? 'active' : 'inactive'
+  }
 })
 
 const pricingError = computed(() => keyWorkbenchText(locale.value).pricingError)
@@ -293,11 +309,7 @@ function handleSubmit() {
 .key-field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .key-limit-hint { display: grid; grid-column: 1 / -1; gap: 2px; padding: 0 20px; color: var(--ritel-muted); font-size: .875rem; }
 .key-usage { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 16px; padding: 14px 14px 14px 20px; border-radius: 22px; background: var(--ritel-surface-2); }
-.key-usage p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-.key-usage p span { color: var(--ritel-muted); }
-.key-usage strong { font-weight: 600; font-variant-numeric: tabular-nums; }
-.key-usage .quota-bar { grid-column: 1; }
-.key-usage button { grid-row: 1 / 3; grid-column: 2; }
+.key-field > .daily-label { display: flex; align-items: center; gap: 4px; }
 .key-option-head { display: flex; width: 100%; min-height: 68px; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px 10px 20px; text-align: left; }
 .key-option-head strong { font-weight: 600; }
 .key-option-head small { display: block; color: var(--ritel-muted); font-size: .875rem; }
@@ -309,7 +321,8 @@ function handleSubmit() {
 .key-option-body { grid-template-columns: minmax(0, 1fr); }
 .key-form :deep(.button-group) { max-width: 100%; }
 @media (max-width: 480px) {
-  .key-field-pair { grid-template-columns: 1fr; }
+  .key-field-pair, .key-usage { grid-template-columns: minmax(0, 1fr); }
+  .key-usage button { justify-self: start; }
   [data-testid="key-form-provider"] :deep(.button-group) { display: grid; grid-template-columns: 1fr 1fr; }
 }
 </style>

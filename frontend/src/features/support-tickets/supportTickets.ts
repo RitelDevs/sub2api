@@ -50,3 +50,10 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 export function supportTicketErrorMessage(err: unknown, t: Translate, fallbackKey = 'supportTickets.actionFailed'): string {
   return extractI18nErrorMessage(err, t, 'supportTickets.errors', t(fallbackKey))
 }
+
+/** High urgency and low quality are the two scores that need attention. */
+export function ticketScoreTone(score: number, urgency: boolean): 'danger' | 'orange' | 'blue' {
+  if (score >= 70) return urgency ? 'danger' : 'blue'
+  if (score >= 40) return 'orange'
+  return urgency ? 'blue' : 'danger'
+}

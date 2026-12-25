@@ -1,0 +1,70 @@
+export default {
+  "title": "用戶充值記錄",
+  "autoRefresh": "自動重新整理 · 5 秒",
+  "refresh": "重新整理",
+  "description": "彙總已付款訂單與到帳流水，所有金額統一為人民幣。訂單金額和入帳額度分別標示，退款保留原記錄與最新狀態；不會重複計算支付訂單對應的到帳流水。",
+  "account": "用戶帳號",
+  "search": "電郵、用戶名或用戶 ID",
+  "source": "充值來源",
+  "method": "充值方式",
+  "allSources": "全部來源",
+  "allMethods": "全部方式",
+  "period": "時間範圍",
+  "allTime": "全部歷史",
+  "last30": "最近 30 天",
+  "last7": "最近 7 天",
+  "query": "查詢",
+  "updated": "最近更新：{time}",
+  "historyPage": "歷史分頁使用固定查詢時間，返回第一頁恢復自動更新。",
+  "loading": "正在更新…",
+  "failed": "更新失敗，已保留上次結果。請重試或縮小時間範圍。",
+  "legacyCards": "此範圍有 {count} 筆歷史卡網自動訂單未儲存兌換碼關聯；對應留存的到帳記錄統一列入“卡網手動／兌換碼”，不重複追加訂單。系統不會據此推斷當時的支付方式。",
+  "amount": "充值金額",
+  "currency": "幣種",
+  "cny": "人民幣（CNY）",
+  "time": "充值時間",
+  "status": "狀態",
+  "unknown": "未記錄",
+  "deletedUser": "已刪除或未知用戶 #{id}",
+  "refund": "已退款 {amount} {currency}",
+  "empty": "目前範圍沒有充值記錄。",
+  "pagination": "第 {page} 頁 · 共 {total} 條",
+  "sources": {
+    "payment": "網上支付",
+    "card_auto": "卡網自動",
+    "redeem": "卡網手動／兌換碼",
+    "admin": "管理員充值"
+  },
+  "kinds": {
+    "balance": "餘額充值",
+    "subscription": "訂閱充值"
+  },
+  "bases": {
+    "paid": "實付金額",
+    "order_amount": "支付訂單金額",
+    "credited": "入帳額度（非實付）"
+  },
+  "methods": {
+    "binance_pay": "幣安 UID 轉帳",
+    "okx_pay": "OKX UID 內部轉帳",
+    "bepusdt": "BEpusdt 加密貨幣",
+    "easypay": "易支付",
+    "alipay": "支付寶",
+    "wxpay": "微信支付",
+    "stripe": "Stripe",
+    "airwallex": "Airwallex",
+    "unknown": "未記錄"
+  },
+  "states": {
+    "PAID": "已付款，待到帳",
+    "RECHARGING": "正在到帳",
+    "COMPLETED": "已完成",
+    "FAILED": "付款後處理失敗",
+    "REFUND_REQUESTED": "申請退款",
+    "REFUNDING": "退款中",
+    "REFUND_PENDING": "退款待確認",
+    "PARTIALLY_REFUNDED": "部分退款",
+    "REFUNDED": "已退款",
+    "REFUND_FAILED": "退款失敗"
+  }
+}

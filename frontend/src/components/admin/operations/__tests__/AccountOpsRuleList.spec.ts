@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import RuleList from '../AccountOpsRuleList.vue'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import type { AccountOpsConfig, AccountOpsGroup, AccountOpsThresholdAccount } from '@/api/admin/accountOps'
 
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key }) }))
@@ -26,7 +26,7 @@ const groups: AccountOpsGroup[] = [
 const empty: AccountOpsGroup = { id: 'manual-empty', name: 'Empty', default_name: 'Empty', provider: 'sub2api', site: 'https://empty.example.com', mode: 'manual', account_ids: [] }
 
 function create(shownGroups = groups) {
-  return mount(RuleList, { props: { accounts, groups: shownGroups, config, loading: false, ready: true, error: '', busy: false } })
+  return mount(RuleList, { global: { stubs: { RouterLink: true } }, props: { accounts, groups: shownGroups, config, loading: false, ready: true, error: '', busy: false } })
 }
 
 describe('group account rule selection', () => {
@@ -75,7 +75,7 @@ describe('saved threshold currency', () => {
   it('shows the saved rule unit separately from a changed sample unit', () => {
     const account = { ...accounts[0], balance: 36, unit: 'CNY' }
     const group = { ...groups[0], account_ids: [1] }
-    const wrapper = mount(RuleList, { props: { accounts: [account], groups: [group], config, loading: false, ready: true, error: '' } })
+    const wrapper = mount(RuleList, { global: { stubs: { RouterLink: true } }, props: { accounts: [account], groups: [group], config, loading: false, ready: true, error: '' } })
     expect(wrapper.text()).toContain('36.00 CNY')
     expect(wrapper.text()).toContain('≤ 5.00 USD')
     expect(wrapper.text()).toContain('accountOps.ruleStates.unknown')
@@ -125,7 +125,7 @@ describe('channel view', () => {
   it('defaults to wallet rows, searches all pages and scopes batch edits to the visible page', async () => {
     const wallets = Array.from({ length: 12 }, (_, i) => ({ ...accounts[0], account_id: i + 10, account_name: 'key-' + i, provider_id: i + 1 }))
     const walletGroups = wallets.map((a, i) => ({ ...groups[0], id: 'wallet-' + i, name: 'Wallet ' + i, provider_id: i + 1, account_ids: [a.account_id] }))
-    const w = mount(RuleList, {props:{ accounts:[...wallets, accounts[1], accounts[2]], groups:walletGroups, config, channelView:true, loading:false, ready:true, error:'' }})
+    const w = mount(RuleList, { global: { stubs: { RouterLink: true } },props:{ accounts:[...wallets, accounts[1], accounts[2]], groups:walletGroups, config, channelView:true, loading:false, ready:true, error:'' }})
     expect(w.findAll('[data-testid^="rule-row-"]')).toHaveLength(10)
     expect(w.get('[data-testid="balance-notification-10"]').element.closest('details')?.open).toBe(false)
     await w.get('[data-test="select-all"]').setValue(true)
@@ -142,4 +142,19 @@ describe('channel view', () => {
     expect(w.get('[data-testid="rule-row-account:3"]').text()).toContain('Gamma key')
     w.unmount()
   })
+})
+
+it('only appends recharge actions to the existing wallet row action cell', async () => {
+ const walletGroup = { ...groups[0]!, provider_id: 39 }
+ const w = mount(RuleList, { global: { stubs: { RouterLink: true } },
+  props: { channelView: true, accounts, groups: [walletGroup], config, loading: false, ready: true, error: '' },
+  slots: { 'row-actions': ({ group }: { group: AccountOpsGroup }) => h('button', { 'data-testid': 'recharge-slot' }, group.name) },
+ })
+ const row = w.get('[data-testid="rule-row-manual-primary"]')
+ const actions = row.get('[data-column-key="actions"]')
+ expect(actions.get('[data-testid="recharge-slot"]').text()).toBe(walletGroup.name)
+ expect(actions.get('[data-testid="edit-rule-manual-primary"]').exists()).toBe(true)
+ await w.get('[data-testid="channel-view-official"]').trigger('click')
+ expect(w.find('[data-testid="recharge-slot"]').exists()).toBe(false)
+ w.unmount()
 })

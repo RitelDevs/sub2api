@@ -12,6 +12,7 @@ const props = defineProps<{
   toggleTestId?: string
   card?: boolean
   loadError?: string
+  retryTestId?: string
 }>()
 const { t } = useI18n()
 const title = computed(() => t(`${props.source.prefix}.title`))
@@ -45,7 +46,7 @@ const toggle = computed(() => 'enabled' in props.source.form ? props.source.form
     </fieldset>
     <div v-if="source.failed" role="alert" class="mt-4 flex flex-wrap items-center justify-between gap-3" :class="{ 'px-6 pb-6': card }">
       <span>{{ loadError ? t(loadError) : `${title} · ${t('admin.settings.failedToLoad')}` }}</span>
-      <button type="button" class="btn btn-secondary btn-sm" :aria-describedby="id" @click="source.load()">
+      <button type="button" class="btn btn-secondary btn-sm" :aria-describedby="id" :data-testid="retryTestId" @click="source.load()">
         {{ t('common.retry') }}
       </button>
     </div>

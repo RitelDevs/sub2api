@@ -1,3 +1,13 @@
+import type { SelfWork } from '@/api/pelicanSelf'
+
+// Keep enough room for the model name and reasoning badge on narrow screens.
+export const CARD_WIDTH = 'min-w-[min(16rem,92%)] w-[82%] shrink-0 sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] 2xl:w-[calc((100%-3.75rem)/4)]'
+
+export function canPreviewSelfWork(work: SelfWork, admin: boolean) {
+  if (admin) return work.private?.status === 'success' && !work.private.personal
+  return !work.private || work.private.status === 'success'
+}
+
 /** Lazily loaded HTML of one gallery item; `invalid` means the output holds no HTML/SVG. */
 export interface PelicanBody {
   status: 'loading' | 'ready' | 'invalid' | 'error'

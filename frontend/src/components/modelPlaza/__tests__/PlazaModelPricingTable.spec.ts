@@ -60,7 +60,6 @@ function mountTable(
     videoRateMultiplier?: number | null
     peakWindow?: string
     peakRateMultiplier?: number | null
-    sitePricesOnly?: boolean
   }
 ) {
   return mount(PlazaModelPricingTable, {
@@ -84,6 +83,26 @@ describe('pricing reference disclosure', () => {
 })
 
 describe('PlazaModelPricingTable', () => {
+  it.each([false, true])('shows rule pricing independently of the official reference (available: %s)', async withReference => {
+    const expression = tokenModel({ name: 'expression-model', tariff_mode: 'expression', profile: { display_name: 'Friendly' } })
+    expression.pricing!.image_minimum_charge = 1
+    expression.pricing!.input_price = 8e-6
+    if (!withReference) expression.official_pricing = null
+    const hidden = tokenModel({ name: 'hidden-model', profile: { status: 'hidden' } })
+    const wrapper = mountTable([expression, hidden], 1)
+    expect(wrapper.findAll('tbody tr.pricing-main-row')).toHaveLength(1)
+    const row = wrapper.get('tbody tr.pricing-main-row')
+    expect(row.text()).toContain('Friendly')
+    expect(row.text()).toContain('expression-model')
+    expect(row.text()).not.toContain('$')
+    expect(row.find('[data-image-minimum-charge], [data-base-price-multipliers]').exists()).toBe(false)
+    expect(row.findAll('td')[1].text()).toBe('modelPlaza.catalog.rulePricing')
+    expect(wrapper.text()).not.toContain('hidden-model')
+    await row.get('.pricing-disclosure').trigger('click')
+    expect(wrapper.get('[data-reference-field="input"]').text()).toBe(withReference ? '$3.00' : '-')
+    wrapper.unmount()
+  })
+
   it('converts base, time and tier prices without changing discounts or official source values', async () => {
     const model = tokenModel({ time_pricing: { timezone: 'Asia/Shanghai', periods: [{ start_time: '09:00', end_time: '12:00', multiplier: 2 }] } })
     model.pricing!.intervals = [{ min_tokens: 0, max_tokens: null, input_price: 4e-6, output_price: 8e-6, cache_write_price: null, cache_read_price: null, per_request_price: null }]
@@ -398,6 +417,37 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.text()).toContain('$3.75')
     expect(wrapper.text()).toContain('$7.00')
     expect(wrapper.text()).toContain('(1h')
+  })
+
+  it.each([false, true])('applies the channel time multiplier to the global fixed tariff (tiered: %s)', tiered => {
+    const model = tokenModel({ name: 'test-call', tariff_mode: 'per_request',
+      time_pricing: { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '03:00', multiplier: 0.5 }] } })
+    model.pricing!.billing_mode = 'per_request'
+    model.pricing!.per_request_price = tiered ? 9 : 2
+    if (tiered) model.pricing!.intervals = [{
+      min_tokens: 0, max_tokens: null, input_price: null, output_price: null,
+      cache_write_price: null, cache_read_price: null, per_request_price: 2
+    }]
+    const table = mountTable([model], 3)
+    const [regular, discounted] = table.findAll('tbody tr.pricing-main-row')
+    expect(regular.get('td[colspan="3"]').text()).toContain('$6.00')
+    expect(discounted.get('td[colspan="3"]').text()).toContain('$3.00')
+    expect(discounted.get('span[title]').attributes('title')).toContain('01:00–03:00 (UTC)')
+    expect(discounted.text()).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    table.unmount()
+  })
+
+  it('uses explicit cache durations only for paid prices, including zero and an empty rate set', async () => {
+    const model = tokenModel({ token_rates: { write_5m: 0, write_30m: 2e-6, write_12h: 4e-6 } })
+    model.pricing!.cache_write_1h_price = 99e-6
+    const table = mountTable([model], 2)
+    const cache = () => table.get('.pricing-main-row').findAll('td')[3].text()
+    expect(cache()).toContain('$7.50 (5m $0.00) (30m $4.00) (12h $8.00)')
+    expect(cache()).not.toContain('1h')
+    expect(table.get('[data-reference-field="cache"]').text()).toContain('(1h $6.00)')
+    await table.setProps({ models: [{ ...model, token_rates: {} }] })
+    expect(cache()).toBe('modelPlaza.table.cacheWrite $7.50modelPlaza.table.cacheRead $0.60')
+    table.unmount()
   })
 
   it('per_request 模型按单次价 × 倍率展示,官方价列显示 -', () => {

@@ -25,6 +25,12 @@ func adminPolicyMarker(c *gin.Context) { c.Next() }
 // future RegisterFooRoutes containing admin APIs cannot escape the focused
 // routes-package contract tests just because it uses a new registrar.
 func TestAdminRoutePolicyFullRouterParity(t *testing.T) {
+	for _, role := range []string{config.RuntimeRoleFull, config.RuntimeRoleServing} {
+		t.Run(role, func(t *testing.T) { checkAdminRoutePolicy(t, role) })
+	}
+}
+
+func checkAdminRoutePolicy(t *testing.T, role string) {
 	gin.SetMode(gin.TestMode)
 	h := &handler.Handlers{}
 	fill := func(v reflect.Value) {
@@ -68,11 +74,13 @@ func TestAdminRoutePolicyFullRouterParity(t *testing.T) {
 		c.AbortWithStatus(204)
 	})
 	pass := func(c *gin.Context) { c.Next() }
-	cfg := &config.Config{}
+	cfg := &config.Config{Runtime: config.RuntimeConfig{Role: role}}
 	cfg.Pricing.DataDir = t.TempDir()
 	keys := &service.APIKeyService{AppOAuth: &service.AppOAuthService{}}
 	registerRoutes(r, h, pass, pass, adminPolicyMarker, pass, pass, pass, keys, nil, nil, nil, nil, cfg, nil)
+	registered := map[string]bool{}
 	for _, route := range r.Routes() {
+		registered[route.Method+" "+route.Path] = true
 		parts := strings.Split(route.Path, "/")
 		for i, p := range parts {
 			if strings.HasPrefix(p, ":") {
@@ -83,6 +91,9 @@ func TestAdminRoutePolicyFullRouterParity(t *testing.T) {
 			}
 		}
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(route.Method, strings.Join(parts, "/"), nil))
+	}
+	for _, key := range []string{"POST /api/v1/auth/login", "POST /api/v1/payment/orders", "POST /v1/responses"} {
+		require.True(t, registered[key], key)
 	}
 	require.Equal(t, expected, seen, "all classified admin routes must exist in the actual application router")
 }

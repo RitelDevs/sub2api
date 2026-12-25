@@ -3,7 +3,7 @@ export interface KeyWorkbenchRow {
   id: number
   name: string
   maskedKey: string
-  managed?: boolean
+  managed?: 'app' | 'pelican'
   groupName: string
   statusLabel: string
   active: boolean
@@ -15,6 +15,9 @@ export interface KeyWorkbenchRow {
   usageLabel?: string
   quotaUsed?: number | null
   quotaLimit?: number | null
+  dailyLimit: number
+  dailyUsed: number
+  dailyExhausted: boolean
   expiryLabel?: string
 }
 

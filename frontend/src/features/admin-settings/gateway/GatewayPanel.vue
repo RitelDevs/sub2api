@@ -25,9 +25,10 @@ const search = ref<InstanceType<typeof WebSearchPanel>>()
 const editors = () => [resources.value, search.value, serverlessSettings.value]
 const dirty = computed(() => editors().some(editor => editor?.dirty))
 async function save() {
-  await resources.value?.save(async () => !search.value?.dirty || await search.value.save())
-  if (resources.value?.dirty || search.value?.dirty) return
+  const accepted = await resources.value?.save(async () => !search.value?.dirty || await search.value.save())
+  if (!accepted || search.value?.dirty) return false
   if (serverlessSettings.value?.dirty) await serverlessSettings.value.save()
+  return !dirty.value
 }
 function discard() { editors().forEach(editor => editor?.discard()) }
 defineExpose({ dirty, save, discard })

@@ -1,5 +1,6 @@
 import { onScopeDispose } from 'vue'
 import { keysAPI } from '@/api'
+import { redactManagedKey } from './keyAccess'
 
 /** Only the latest authenticated lookup may resolve a detail or connection link. */
 export function useKeyLookup() {
@@ -18,7 +19,7 @@ export function useKeyLookup() {
       const record = await keysAPI.getById(id, { signal: request.signal })
       if (request.signal.aborted) return
       if (record.id !== id) throw new Error()
-      return record
+      return redactManagedKey(record)
     } catch (cause) {
       if (!request.signal.aborted) throw cause
     } finally {

@@ -43,7 +43,7 @@ import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
 import { platformLabel } from '@/utils/platformColors'
 import { hasPlazaCurrencyRates, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import { buildCatalog, type PlazaFilterSection } from './plazaCatalog'
+import { buildCatalog, effectiveRate, isVisibleModel, matchesModel, type PlazaFilterSection } from './plazaCatalog'
 import type { ModelPlazaMode } from '@/types'
 
 const PlazaCatalog = defineAsyncComponent(() => import('./PlazaCatalog.vue'))
@@ -79,7 +79,12 @@ const exchangeRateLabel = computed(() => priceDisplay.value?.usdToCny.toLocaleSt
 
 const searchQuery = ref('')
 const isCatalog = computed(() => props.mode === 'v2')
-const groups = computed(() => props.response?.groups ?? [])
+// 原本就为空的分组在 V1 保留空状态。仅含隐藏模型的分组不参加筛选或统计。
+const groups = computed(() => (props.response?.groups ?? []).flatMap(group => {
+  if (group.models.every(isVisibleModel)) return [group]
+  const models = group.models.filter(isVisibleModel)
+  return models.length ? [{ ...group, models }] : []
+}))
 const populatedGroupCount = computed(() => groups.value.filter(g => g.models.length).length)
 const catalog = computed(() => buildCatalog(groups.value))
 
@@ -88,11 +93,6 @@ const descriptionHtml = computed(() => {
   if (!md) return ''
   return DOMPurify.sanitize(marked.parse(md, { async: false, gfm: true, breaks: true }))
 })
-
-/** 生效倍率 = 用户专属倍率 ?? 分组默认倍率。 */
-function effectiveRate(g: ModelPlazaGroup): number {
-  return g.user_rate_multiplier ?? g.rate_multiplier
-}
 
 const noFilters = { platform: '', group: '', rate: '' }
 const filters = ref<Record<string, string>>({ ...noFilters })
@@ -116,10 +116,9 @@ watch(groups, list => {
 })
 
 const filteredGroups = computed(() => {
-  // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
   const q = searchQuery.value.trim().toLowerCase()
   const matches = groups.value.filter(g => fits(g, filters.value))
-    .map(g => q ? { ...g, models: g.models.filter(m => m.name.toLowerCase().includes(q)) } : g)
+    .map(g => q ? { ...g, models: g.models.filter(m => matchesModel(m, q)) } : g)
     .filter(g => !q || g.models.length > 0)
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
   return matches.sort((a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name))

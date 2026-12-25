@@ -756,7 +756,9 @@ def compact(summary):
 def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(),
         model=DEFAULT_MODEL, reasoning=DEFAULT_REASONING, expected_answer=DEFAULT_ANSWER,
         apply_record=None, max_age_minutes=180, workers=4, route_mode="bps", pending_only=False,
-        sol_low=False, astra_candy=False, astra_audio=False):
+        sol_low=False, astra_candy=False, astra_audio=False, skip_degraded=False, manual=False):
+    if legacy.site is not None and route_mode != 'isolate':
+        raise ValueError('installed account quality worker requires isolation mode')
     if (sol_low or astra_candy or astra_audio) and route_mode != 'isolate':
         raise ValueError('Low quality probes require isolate route mode')
     if route_mode in ("borrow", "isolate"):
@@ -771,9 +773,12 @@ def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(
                           reasoning=reasoning, expected_answer=expected_answer,
                           apply_record=apply_record, max_age_minutes=max_age_minutes, workers=workers,
                           pending_only=pending_only, isolation=route_mode == "isolate",
-                          sol_low=sol_low, astra_candy=astra_candy, astra_audio=astra_audio)
+                          sol_low=sol_low, astra_candy=astra_candy, astra_audio=astra_audio,
+                          skip_degraded=skip_degraded, manual=manual)
     if pending_only:
         raise ValueError('pending-only requires borrow route mode')
+    if skip_degraded:
+        raise ValueError('skip-degraded requires borrow or isolate route mode')
     if route_mode != "bps":
         raise ValueError("unsupported route mode")
     if workers not in range(1, 5):
@@ -782,9 +787,11 @@ def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(
         raise ValueError('expected answer must be a nonnegative integer string')
     os.umask(0o077)
     state_dir = Path(state_dir)
-    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (state_dir / 'cycle.lock').open('a') as lock:
+    with legacy.open_cycle_lock(state_dir) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        last_path = state_dir / 'last-run.json'
+        history_path = state_dir / 'candy-history.json'
+        history = legacy.prepare_records(state_dir, last_path, history_path)
         key = (state_dir / 'admin-key').read_text().strip()
         groups = legacy.quality_group_ids(legacy.admin('GET', '/admin/groups?page=1&page_size=100', key)['items'])
         if apply_record:
@@ -869,11 +876,9 @@ def run(*, state_dir=legacy.STATE_DIR, initial=False, apply=False, account_ids=(
         legacy.save_private(run_dir / ('applied.json' if apply else 'result.json'), summary)
         # Compatibility with the existing timer health collector. Probe errors
         # are explicit coverage results, not account mutations or timer faults.
-        legacy.save_private(state_dir / 'last-run.json', summary)
-        history_path = state_dir / 'candy-history.json'
-        history = json.loads(history_path.read_text()) if history_path.exists() else []
         history.append({'at': summary['at'], **compact(summary)})
         legacy.save_private(history_path, history[-96:])
+        legacy.save_private(last_path, summary)
         output = {**compact(summary), 'record': str(run_dir / 'result.json')}
         print(json.dumps(output, sort_keys=True), flush=True)
         if output['apply_errors'] or output['skipped_concurrent'] or output['recovery_errors'] or output['quota_errors']:
@@ -889,6 +894,7 @@ if __name__ == '__main__':
     detector.add_argument('--sol-low', action='store_true')
     detector.add_argument('--astra-candy', action='store_true')
     detector.add_argument('--astra-audio', action='store_true')
+    parser.add_argument('--skip-degraded', action='store_true')
     parser.add_argument('--initial', action='store_true')
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--apply-record', type=Path)
@@ -901,4 +907,9 @@ if __name__ == '__main__':
     parser.add_argument('--workers', type=int, default=4)
     options = vars(parser.parse_args())
     options['account_ids'] = set(options.pop('account_id'))
-    run(**options)
+    # Targeted and bootstrap runs must never refresh the scheduled heartbeat.
+    options['manual'] = (options['route_mode'] == 'isolate' and not options['pending_only']
+                         and bool(options['account_ids'] or options['initial'] or not options['apply']))
+    result = run(**options)
+    if result.get('skipped') == 'cycle_busy':
+        raise SystemExit(75)

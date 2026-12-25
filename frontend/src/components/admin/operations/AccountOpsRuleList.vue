@@ -53,22 +53,25 @@
                 <AccountOpsBalanceNotification v-for="account in row.balanceAccounts" :key="account.account_id" :account="account" :config="config" :user-id="userId" :disabled="selectionUnavailable" @saved="emit('saved', $event)" />
               </details>
               <p v-if="row.quotaValue" class="mt-1 font-mono text-sm">{{ row.quotaValue }}</p>
-              <span v-if="row.state !== 'unknown' || row.quotaAccounts.length || row.balanceAccounts.some((account: AccountOpsThresholdAccount) => account.balance_status === 'ok')" class="mt-1 inline-block text-sm" :class="row.state === 'warning' ? 'text-amber-700 dark:text-amber-400' : row.state === 'normal' ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500'">{{ t(`accountOps.ruleStates.${row.state}`) }}</span></template>
+              <StatusBadge v-if="row.state !== 'unknown' || row.quotaAccounts.length || row.balanceAccounts.some((account: AccountOpsThresholdAccount) => account.balance_status === 'ok')" class="mt-1" :status="row.state" :tone="row.state === 'normal' ? 'success' : row.state === 'warning' ? 'warning' : 'neutral'" :label="t(`accountOps.ruleStates.${row.state}`)" /></template>
         <template #cell-rule="{ row }"><template v-if="row.balanceRule || row.quotaRule">
                 <p v-if="row.balanceRule" class="text-sm">≤ {{ formatDisplayAmount(row.balanceRule.threshold, 2) }} {{ row.balanceRule.unit }}</p>
                 <p v-if="row.quotaRule" class="mt-1 text-sm">≥ {{ row.quotaRule.threshold_percent }}%</p>
                 <p class="mt-1 text-sm text-ink-muted">{{ policy(row) }}</p>
               </template>
               <span v-else class="text-sm text-ink-muted">{{ t('accountOps.ruleStates.unconfigured') }}</span></template>
-        <template #cell-actions="{ row }"><div class="flex items-center gap-2">
+        <template #cell-actions="{ row }">
+              <div class="flex flex-wrap items-center gap-2">
                 <Toggle v-if="row.balanceRule || row.quotaRule" size="small" :data-testid="`toggle-rule-${row.group.id}`" :model-value="!!(row.balanceRule?.enabled ?? row.quotaRule?.enabled)" :disabled="busy" :aria-label="`${row.group.name} ${t('accountOps.ruleEnabled')}`" @update:model-value="(value: boolean) => emit('toggle', row.group, row.accounts, value)" />
                 <button type="button" class="btn btn-ghost btn-sm" :data-testid="`edit-rule-${row.group.id}`" :disabled="selectionUnavailable" @click="editRow(row)">{{ t(row.group.mode === 'account' ? 'accountOps.manageGroups' : 'accountOps.editRule') }}</button>
-              </div></template>
-      <template #empty><p v-if="!error" class="p-8 text-center text-sm text-gray-500">{{ t(channelView && activeView === 'wallets' ? 'channelConfig.emptyWallets' : 'accountOps.noThresholdAccounts') }}</p></template>
+              </div>
+              <slot v-if="channelView && activeView === 'wallets'" name="row-actions" :group="row.group" />
+        </template>
+      <template #empty><p v-if="!error" class="p-8 text-center text-sm text-ink-muted">{{ t(channelView && activeView === 'wallets' ? 'channelConfig.emptyWallets' : 'accountOps.noThresholdAccounts') }}</p></template>
     </DataTable>
     <Pagination v-if="channelView && filtered.length > pageSize" :page="page" :page-size="pageSize" :total="filtered.length" :show-page-size-selector="false" :show-jump="false" @update:page="page = $event" />
     <details class="mt-4 rounded-[24px] bg-surface-2" data-testid="failure-settings"><summary class="px-5 py-3 font-medium">{{ t('accountOps.failureSettingsSummary') }}</summary><slot name="global-settings" /></details>
-    <p v-if="error" role="status" class="px-5 py-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+    <p v-if="error" role="status" class="px-5 py-3 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
   </section>
 </template>
 
@@ -78,6 +81,7 @@ import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 import AppHeading from '@/components/common/AppHeading.vue'
 import FilterBar from '@/components/common/FilterBar.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import { computed, ref, watch } from 'vue'

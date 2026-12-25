@@ -61,32 +61,59 @@
         </SegmentedControl>
         <RefreshButton class="ml-auto" :label="p('reload')" :disabled="busy" @click="refresh" />
       </div>
-      <section v-if="catalog && tab === 'catalog'" class="space-y-3">
-        <FilterBar>
-          <input v-model="search" type="search" class="input filter-bar-search" :placeholder="p('search')" :aria-label="p('search')" />
-          <select v-model="sourceFilter" class="input" :aria-label="p('source')">
-            <option value="">{{ p('all') }}</option>
-            <option v-for="key in sourceTypes" :key="key" :value="key">{{ p(key) }}</option>
-          </select>
-          <template #tools><span class="text-sm text-ink-muted">{{ p('unit') }}</span><div ref="tableTools" class="inline-table-tools" /></template>
-        </FilterBar>
-        <DataTable :toolbar-target="tableTools" :columns="columns" :data="visibleRows" row-key="model" column-order-key="table-columns:price-catalog:v1">
-          <template #cell-model="{ row }">
-            <strong class="break-all font-mono font-medium">{{ row.model }}</strong>
-            <small class="cell-note">{{ row.litellm_provider }}</small>
-          </template>
-          <template #cell-source="{ value }">
-            <StatusBadge v-bind="catalogBadge(value)" />
-          </template>
-          <template v-for="key in rates" :key="key" #[`cell-${key}`]="{ row }">
-            <span class="tabular-nums">{{ row.image_only ? '—' : amount(row, key) }}</span>
-          </template>
-          <template #cell-actions="{ row }">
-            <button class="btn btn-ghost btn-sm" :disabled="busy" @click="openEdit(row)">{{ p('edit') }}</button>
-          </template>
-          <template #empty><EmptyState :title="p('noRows')" /></template>
-        </DataTable>
-      </section>
+      <TablePageLayout v-if="catalog && tab === 'catalog'">
+        <template #filters>
+          <FilterBar>
+            <input v-model="search" type="search" class="input filter-bar-search" :placeholder="p('search')" :aria-label="p('search')" />
+            <select v-model="sourceFilter" class="input" :aria-label="p('source')">
+              <option value="">{{ p('all') }}</option>
+              <option v-for="key in sourceTypes" :key="key" :value="key">{{ p(key) }}</option>
+            </select>
+            <template #tools>
+              <span class="text-sm text-ink-muted">{{ p('profileAndPricing') }}</span>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catalogProfiles" :user-id="auth.user?.id" />
+            </template>
+          </FilterBar>
+        </template>
+        <template #table>
+          <DataTable :columns="columns" :data="visibleRows" row-key="model" :row-attrs="rowAttrs" column-order-key="table-columns:price-catalog:v1">
+            <template #cell-model="{ row }">
+              <div class="flex flex-wrap items-center gap-2">
+                <strong class="break-all font-mono font-medium">{{ row.model }}</strong>
+                <StatusBadge v-if="row.profile?.status" v-bind="profileBadge(row.profile.status)" />
+              </div>
+              <small class="cell-note">{{ profileSummary(row) }}</small>
+            </template>
+            <template #cell-source="{ value }">
+              <StatusBadge v-bind="catalogBadge(value)" />
+            </template>
+            <template #cell-tariffMode="{ row }">
+              <template v-if="row.tariff?.mode === 'per_request'">
+                <strong class="font-medium tabular-nums">{{ currency(row) }} {{ formatPrice(row.tariff.per_request, locale) }}</strong>
+                <span class="text-ink-muted"> / {{ p('requestUnit') }}</span>
+              </template>
+              <template v-else-if="row.tariff?.mode === 'expression'">
+                {{ currency(row) }} · {{ p('expressionMode') }}
+                <small class="cell-note">{{ row.tariff.timezone }}</small>
+              </template>
+              <template v-else>
+                {{ currency(row) }}<template v-if="row.tariff?.mode === 'token'"> · {{ p('tokenMode') }}</template>
+                <small v-if="!row.image_only" class="text-ink-muted md:hidden"> · {{ p('tokenUnit') }}</small>
+              </template>
+            </template>
+            <template v-for="key in rates" :key="key" #[`header-${key}`]>
+              <span class="whitespace-normal">{{ p(key) }}<small class="cell-note">{{ p('tokenUnit') }}</small></span>
+            </template>
+            <template v-for="key in rates" :key="key" #[`cell-${key}`]="{ row }">
+              <span class="tabular-nums">{{ tokenPrice(row, key) }}</span>
+            </template>
+            <template #cell-actions="{ row }">
+              <button class="btn btn-ghost btn-sm" :disabled="busy" @click="openEdit(row)">{{ p('edit') }}</button>
+            </template>
+            <template #empty><EmptyState :title="p('noRows')" /></template>
+          </DataTable>
+        </template>
+      </TablePageLayout>
       <section v-if="catalog && tab === 'diff'" class="space-y-3">
         <div v-if="!catalog.status.pending_hash" class="card p-8 text-center">
           <h2 class="font-medium">{{ p('noPreview') }}</h2>
@@ -256,61 +283,11 @@
         </button></template
       >
     </BaseDialog>
-    <BaseDialog
-      :show="dialog === 'edit'"
-      :title="editing ? p('edit') : p('add')"
-      :description="p('unitHelp')"
-      @close="close"
-    >
-      <form id="global-price-edit" class="grid grid-cols-2 gap-4" @submit.prevent="saveModel">
-        <label class="col-span-2"
-          >{{ p('model')
-          }}<input
-            v-model.trim="form.model"
-            required
-            maxlength="512"
-            :readonly="!!editing"
-            class="input mt-1" /></label
-        ><label class="col-span-2"
-          >{{ p('provider') }}<input v-model.trim="form.provider" maxlength="128" class="input mt-1" /></label
-        ><label v-for="k in rates" :key="k"
-          >{{ p(k)
-          }}<input
-            v-model.number="form[k]"
-            required
-            type="number"
-            min="0"
-            max="1000000000"
-            step="any"
-            class="input mt-1"
-        /></label>
-      </form>
-      <p v-if="error" role="alert" class="alert-error mt-3">{{ error }}</p>
-      <template #footer
-        ><button
-          v-if="editing?.source === 'manual'"
-          class="link mr-auto"
-          :disabled="busy"
-          @click="dialog = 'reset'"
-        >
-          {{ p('reset') }}</button
-        ><button class="btn btn-secondary" :disabled="busy" @click="close">{{ p('cancel') }}</button
-        ><button type="submit" form="global-price-edit" class="btn btn-primary" :disabled="busy">
-          {{ p('save') }}
-        </button></template
-      >
-    </BaseDialog>
-    <BaseDialog :show="dialog === 'reset'" :title="p('reset')" @close="close"
-      ><strong>{{ editing?.model }}</strong>
-      <p class="mt-2 text-sm">{{ p('confirmReset') }}</p>
-      <p v-if="error" role="alert" class="alert-error">{{ error }}</p>
-      <template #footer
-        ><button class="btn btn-secondary" :disabled="busy" @click="dialog = 'edit'">{{ p('cancel') }}</button
-        ><button class="btn btn-primary" :disabled="busy" @click="resetModel">
-          {{ p('reset') }}
-        </button></template
-      ></BaseDialog
-    >
+    <template v-if="dialog === 'edit'">
+      <PriceCatalogEditor :key="editing?.model" :row="editing" :error="error" :busy="busy"
+        @save="saveModel" @reset="resetModel" @close="close" />
+      <DialogLoadError v-if="retry" @retry="retry" @close="close" />
+    </template>
   </AppLayout>
 </template>
 
@@ -321,6 +298,15 @@ import { formatTimestamp } from '@/utils/consoleDisplay'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import DialogLoadError from '@/components/common/DialogLoadError.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { useTaskDialogs } from '@/composables/useTaskDialogs'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
+import {
+  currency, fields, formatPrice, matchesSearch, perMillion, profileLabels, rates, sourceFields,
+} from '@/features/price-catalog/catalogPricing'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import StatusBadge, { type BadgeTone } from '@/components/common/StatusBadge.vue'
@@ -334,8 +320,12 @@ import {
   type PriceSource,
   type CatalogChange,
   type PriceEdit,
+  type PriceProfileEdit,
 } from '@/api/admin/priceCatalog'
 
+const { lazy, retry } = useTaskDialogs()
+const PriceCatalogEditor = lazy(() => import('@/components/admin/PriceCatalogEditor.vue'))
+const auth = useAuthStore()
 const { t, locale } = useI18n()
 const p = (k: string) => t('priceCatalog.' + k)
 const catalog = ref<PriceCatalog | null>(null)
@@ -344,21 +334,23 @@ const error = ref(''),
   busy = ref(false)
 const tabs = ['catalog', 'diff'] as const
 const tab = ref<(typeof tabs)[number]>('catalog')
-const rates = ['input', 'output', 'read', 'write'] as const
 const tabOptions = computed(() => tabs.map(value => ({
   value, label: `${p(value)} · ${(value === 'catalog' ? catalog.value?.rows : catalog.value?.changes)?.length ?? 0}`,
 })))
-const columns = computed(() => ['model', 'source', ...rates, 'actions'].map(key => ({
-  key, label: key === 'actions' ? t('common.actions') : p(key), primary: true,
-  // 隐藏其他列后单元格左右各有 24px 内边距，仍需容纳英文 File override。
-  width: key === 'source' ? 152 : undefined,
-})))
-const fields = {
-  input: 'input_cost_per_token',
-  output: 'output_cost_per_token',
-  read: 'cache_read_input_token_cost',
-  write: 'cache_creation_input_token_cost',
-} as const
+const columns = computed(() => [
+  { key: 'model', label: p('model'), primary: true },
+  { key: 'source', label: p('source'), width: 152, primary: true },
+  { key: 'tariffMode', label: p('tariffMode'), weight: 1.5, primary: true },
+  ...rates.map(key => ({ key, label: p(key), primary: true, class: 'text-right' })),
+  { key: 'actions', label: t('common.actions'), primary: true },
+])
+const rowAttrs = (row: PriceRow) => ({ 'data-model': row.model })
+const profileSummary = (row: PriceRow) =>
+  [row.profile?.display_name, row.profile?.provider || row.litellm_provider].filter(Boolean).join(' · ')
+const profileTones = { active: 'success', preview: 'info', hidden: 'neutral' } as const
+const profileBadge = (status: keyof typeof profileLabels) => ({
+  status, label: p(profileLabels[status]), tone: profileTones[status],
+})
 const sourceTypes = ['builtin', 'synced', 'manual', 'file']
 const search = ref(''),
   sourceFilter = ref(''),
@@ -368,13 +360,12 @@ const kinds = ['', 'added', 'changed', 'removed', 'conflict', 'different', 'unve
 const matches = (d: CatalogChange, k: string) =>
   !k || (k === 'conflict' ? d.conflict : d.kind === k || d.verification === k)
 const count = (k: string) => catalog.value?.changes.filter((d) => matches(d, k)).length ?? 0
-const filteredRows = computed(() =>
-  (catalog.value?.rows ?? []).filter(
-    (r) =>
-      (!sourceFilter.value || r.source === sourceFilter.value) &&
-      (r.model + ' ' + r.litellm_provider).toLowerCase().includes(search.value.trim().toLowerCase()),
-  ),
-)
+const filteredRows = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return (catalog.value?.rows ?? []).filter(row =>
+    (!sourceFilter.value || row.source === sourceFilter.value) && matchesSearch(row, query),
+  )
+})
 const filteredDiff = computed(() =>
   (catalog.value?.changes ?? []).filter((d) => matches(d, diffFilter.value)),
 )
@@ -390,13 +381,11 @@ watch(pageCount, (n) => {
   page.value = Math.min(page.value, n)
 })
 const amount = (card: PriceCard | null, k: keyof typeof fields) =>
-  card ? (card[fields[k]] * 1e6).toLocaleString(locale.value, { maximumSignificantDigits: 12 }) : '—'
+  card ? formatPrice(perMillion(card, k), locale.value) : '—'
+const tokenPrice = (row: PriceRow, key: keyof typeof fields) =>
+  row.image_only || (row.tariff && row.tariff.mode !== 'token') ? '—' : amount(row, key)
 const changedRates = (d: CatalogChange) =>
   rates.filter((k) => d.before?.[fields[k]] !== chosenCard(d)?.[fields[k]])
-const diffFields = (d: CatalogChange) =>
-  Array.from(new Set([...Object.keys(d.before ?? {}), ...Object.keys(d.after ?? {})]))
-    .filter((k) => d.before?.[k] !== d.after?.[k])
-    .sort()
 const date = (v: string | null) => (v ? formatTimestamp(v) : p('never'))
 type CatalogStatusLabel = PriceSource | CatalogChange['kind'] | CatalogChange['verification'] | 'conflict'
 const badgeTones: Record<CatalogStatusLabel, BadgeTone> = {
@@ -410,9 +399,8 @@ const checkResult = computed(() => {
   const m = result.match(/^OK · ([0-9]+) models · ([0-9]+) unsupported$/)
   return m ? t('priceCatalog.resultOK', { count: m[1], skipped: m[2] }) : p('syncError') + ' ' + result
 })
-const dialog = ref<'' | 'source' | 'edit' | 'reset'>(''),
+const dialog = ref<'' | 'source' | 'edit'>(''),
   editing = ref<PriceRow | null>(null)
-const form = ref<PriceEdit>({ model: '', provider: '', input: 0, output: 0, read: 0, write: 0 })
 const revision = ref(0)
 const selections = ref(new Map<string, string>())
 function chooseQuote(model: string, source: string) {
@@ -428,15 +416,6 @@ function chosenCard(d: CatalogChange) {
   return d.evidence.find((e) => e.url === source)?.price ?? null
 }
 const referenceName = (url: string) => (url === 'https://models.dev/api.json' ? 'models.dev' : 'LiteLLM')
-const sourceFields = (d: CatalogChange) =>
-  [
-    ...new Set([
-      ...diffFields(d),
-      ...(d.evidence ?? []).flatMap((e) =>
-        Object.keys(e.price ?? {}).filter((k) => e.price?.[k] !== d.after?.[k]),
-      ),
-    ]),
-  ].sort()
 const sourceKey = ref('newSource'),
   sourceSearch = ref(''),
   customURL = ref(''),
@@ -498,15 +477,6 @@ function openEdit(row?: PriceRow) {
   message.value = ''
   revision.value = catalog.value.status.revision
   editing.value = row ?? null
-  form.value = {
-    model: row?.model ?? '',
-    provider: row?.litellm_provider ?? '',
-    input: 0,
-    output: 0,
-    read: 0,
-    write: 0,
-  }
-  if (row) for (const k of rates) form.value[k] = Number((row[fields[k]] * 1e6).toPrecision(15))
   dialog.value = 'edit'
 }
 function failure(e: unknown) {
@@ -555,8 +525,12 @@ async function mutate(action: () => Promise<unknown>, success: string) {
 }
 const saveSource = () =>
   mutate(() => api.configure(revision.value, selectedURL.value, minutes.value), p('saved'))
-const saveModel = () => mutate(() => api.edit(revision.value, form.value), p('saved'))
-const resetModel = () => mutate(() => api.reset(revision.value, form.value.model), p('saved'))
+const saveModel = (payload: PriceEdit | PriceProfileEdit) =>
+  mutate(() => api.edit(revision.value, payload), p('saved'))
+const resetModel = () => {
+  const model = editing.value?.model
+  if (model) return mutate(() => api.reset(revision.value, model), p('saved'))
+}
 const checkSource = async () => {
   if (!catalog.value) return
   const rev = catalog.value.status.revision
@@ -572,7 +546,6 @@ const applyPreview = () => {
     )
 }
 onMounted(refresh)
-const tableTools = ref<HTMLElement | null>(null)
 </script>
 
 <style scoped>

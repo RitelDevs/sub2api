@@ -14,13 +14,13 @@
       />
 
       <!-- Summary: model tags + billing badge -->
-      <div v-if="collapsed" class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+      <div v-if="collapsed" class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <!-- Compact model tags (show first 3) -->
-        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        <div class="flex min-w-0 flex-[1_1_10rem] flex-wrap items-center gap-1">
           <span
             v-for="(m, i) in entry.models.slice(0, 3)"
             :key="i"
-            class="inline-flex max-w-full break-all rounded-2xl px-1.5 py-0.5 text-xs"
+            class="max-w-full truncate rounded-2xl px-1.5 py-0.5 text-xs" :title="m"
             :class="getPlatformTagClass(props.platform || '')"
           >
             {{ m }}
@@ -39,12 +39,12 @@
           </span>
         </div>
 
-        <span v-if="sale.prices" class="shrink-0 text-xs font-medium text-[var(--ritel-leaf-deep)]">
+        <span v-if="sale.prices" class="text-xs font-medium text-[var(--ritel-leaf-deep)]">
           {{ t('admin.channels.form.saleDiscount') }} ×{{ sale.prices.sale_discount.multiplier }}
         </span>
         <!-- Billing mode badge -->
         <span
-          class="flex-shrink-0 rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+          class="shrink-0 rounded-full bg-[var(--ritel-primary-container)] px-2 py-0.5 text-xs font-medium text-[var(--ritel-on-primary-container)]"
         >
           {{ billingModeLabel }}
         </span>
@@ -309,6 +309,7 @@
           <div class="mt-3 flex items-center justify-between">
             <label class="text-xs font-medium text-ink-muted">
               {{ entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers') }}
+              <NewFeatureBadge v-if="entry.billing_mode === 'image'" :notice-id="NEW_FEATURE_NOTICES.geminiImage8kPricing" :user-id="noticeUserId" />
             </label>
             <button type="button" @click="addMediaTier" class="text-xs text-primary-600 hover:text-primary-700">
               + {{ t('admin.channels.form.addTier') }}
@@ -474,7 +475,7 @@ function addMediaTier() {
   const intervals = [...(props.entry.intervals || [])]
   const labels = props.entry.billing_mode === 'video'
     ? ['480p', '720p', '1080p']
-    : ['1K', '2K', '4K', 'HD']
+    : ['1K', '2K', '4K', '8K', 'HD']
   intervals.push({
     min_tokens: 0, max_tokens: null, tier_label: labels[intervals.length] || '',
     input_price: null, output_price: null, cache_write_price: null,

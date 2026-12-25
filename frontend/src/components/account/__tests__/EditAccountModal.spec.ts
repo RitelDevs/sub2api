@@ -86,6 +86,8 @@ vi.mock('@/api/admin', () => ({
     accounts: {
       getManagementCapabilities: vi.fn().mockResolvedValue({ web_search_enabled: false, account_quota_notify_enabled: false }),
       update: updateAccountMock,
+      getAntiDistillation: vi.fn().mockResolvedValue({ enabled: false, pause_minutes: 5 }),
+      saveAntiDistillation: vi.fn(),
       syncUpstreamModels: syncUpstreamModelsMock,
       previewUpstreamGroup,
       checkMixedChannelRisk: checkMixedChannelRiskMock
@@ -397,6 +399,20 @@ function mountModal(account = buildAccount(), renderGroupSelector = false, realW
 }
 
 describe('EditAccountModal', () => {
+  it('loads and submits stream_only independently of account protection', async () => {
+    const wrapper = mountModal({ ...buildAccount(), stream_only: true })
+    await flushPromises()
+    const toggle = wrapper.get('[data-testid="edit-stream-only"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await wrapper.get('[data-testid="anti-distillation-toggle"]').trigger('click')
+    await save(wrapper)
+    expect(updateAccountMock.mock.calls[0][1].stream_only).toBe(false)
+    expect(updateAccountMock.mock.calls[0][1]).not.toHaveProperty('pause_minutes')
+    expect(adminAPI.accounts.saveAntiDistillation).not.toHaveBeenCalled()
+  })
+
   it.each(['new_api', 'sub2api'])('keeps %s gateway models across connection and group edits', async (kind) => {
     const account = { ...buildAccount(), platform: 'gateway', type: 'gateway', group_ids: [10],
       credentials: { upstream_kind: kind, base_url: 'https://relay.example.com',
@@ -2146,6 +2162,28 @@ describe('EditAccountModal', () => {
     })
   })
 
+  it('loads native routing independently of the probe and removes both overrides on reset', async () => {
+    const account = buildAccount()
+    account.extra = {
+      openai_responses_mode: 'follow_inbound', openai_responses_supported: false, openai_azure_response_headers: true
+    }
+    const wrapper = mountModal(account)
+    const mode = wrapper.get<HTMLSelectElement>('[data-testid="openai-responses-mode-select"]')
+    const headers = wrapper.get('[data-testid="openai-azure-response-headers"]')
+    expect(mode.element.value).toBe('follow_inbound')
+    expect(wrapper.text()).toContain('admin.accounts.openai.responsesFollowInboundHint')
+    expect(wrapper.text()).not.toContain('admin.accounts.openai.responsesStatusAutoUnsupported')
+    expect(headers.attributes('aria-checked')).toBe('true')
+    await headers.trigger('click')
+    expect(mode.element.value).toBe('follow_inbound')
+    await mode.setValue('auto')
+    await save(wrapper)
+    const extra = updateAccountMock.mock.calls[0][1].extra
+    expect(extra.openai_responses_supported).toBe(false)
+    expect(extra).not.toHaveProperty('openai_responses_mode')
+    expect(extra).not.toHaveProperty('openai_azure_response_headers')
+  })
+
   it('submits OpenAI APIKey Responses support override mode', async () => {
     const account = buildAccount()
     account.extra = {
@@ -2568,13 +2606,39 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
-  it('hides Codex video_read bridge control for setup-token, apikey, and spark shadow accounts', () => {
+  it('hydrates legacy API Key video_read, clears both override keys and supports explicit opt-in', async () => {
+    const account = buildAccount()
+    account.extra = { openai: { codex_video_read_bridge_enabled: true, keep_me: 'ok' } }
+    const wrapper = mountModal(account)
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridge')
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeApiKeyDesc')
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled')
+    expect(wrapper.find('[data-testid="edit-codex-video-read-audio"]').exists()).toBe(false)
+    const selector = '[data-testid="edit-codex-video-read-bridge-select"]'
+    const bridge = wrapper.get<HTMLSelectElement>(selector)
+    expect(bridge.element.value).toBe('enabled')
+    await bridge.setValue('disabled')
+    await save(wrapper)
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const extra = updateAccountMock.mock.calls[0][1].extra
+    expect(extra).not.toHaveProperty('codex_video_read_bridge')
+    expect(extra).not.toHaveProperty('codex_video_read_bridge_enabled')
+    expect(extra.openai).toEqual({ keep_me: 'ok' })
+    await bridge.setValue('enabled')
+    await save(wrapper)
+    expect(updateAccountMock.mock.calls[1][1].extra.codex_video_read_bridge).toBe(true)
+    await wrapper.setProps({ account: { ...buildAccount(), id: 2 } })
+    expect(wrapper.get<HTMLSelectElement>(selector).element.value).toBe('disabled')
+  })
+
+  it('hides Codex video_read bridge control for setup-token and child accounts', () => {
     const setupTokenWrapper = mountModal(buildOpenAISetupTokenAccount())
     expect(setupTokenWrapper.find('[data-testid="edit-codex-video-read-bridge-select"]').exists()).toBe(false)
     setupTokenWrapper.unmount()
 
     const apiKeyAccount = buildAccount()
     apiKeyAccount.type = 'apikey'
+    apiKeyAccount.parent_account_id = 99
     const apiKeyWrapper = mountModal(apiKeyAccount)
     expect(apiKeyWrapper.find('[data-testid="edit-codex-video-read-bridge-select"]').exists()).toBe(false)
     apiKeyWrapper.unmount()
@@ -4243,6 +4307,23 @@ describe('EditAccountModal ollama_cloud regressions', () => {
     ).toBe('false')
     wrapper.unmount()
   })
+})
+
+it('migrates the TypeSafe extra.allowed_models whitelist to model_mapping on save', async () => {
+  const account = {
+    ...buildAccount(), platform: 'typesafe', type: 'apikey',
+    credentials: { api_key: 'ts-secret', base_url: 'https://api.typesafe.ai' },
+    extra: { allowed_models: ['jev-1.16.0', ' clef-2 ', '', 'clef-2'] }
+  }
+  const wrapper = mountModal(account)
+  expect(wrapper.get('[data-testid="model-whitelist-value"]').text()).toBe('jev-1.16.0,clef-2')
+  await save(wrapper)
+  expect(updateAccountMock).toHaveBeenCalledTimes(1)
+  const payload = updateAccountMock.mock.calls[0][1]
+  expect(payload.credentials).toMatchObject({
+    base_url: 'https://api.typesafe.ai', model_mapping: { 'jev-1.16.0': 'jev-1.16.0', 'clef-2': 'clef-2' }
+  })
+  expect(payload.extra).not.toHaveProperty('allowed_models')
 })
 
 describe('EditAccountModal pool error-rate policy', () => {

@@ -175,6 +175,24 @@ describe('EmailVerifyView', () => {
     wrapper.unmount()
   })
 
+  it('restores resend only after the server cooldown expires', async () => {
+    vi.useFakeTimers()
+    try {
+      saveRegisterData()
+      sendVerifyCodeMock.mockRejectedValueOnce({ status: 429, metadata: { retry_after: '97' } })
+      const wrapper = await mountView()
+      await vi.advanceTimersByTimeAsync(96000)
+      expect(wrapper.text()).toContain('auth.resendCountdown')
+      expect(wrapper.find('.verify-resend').exists()).toBe(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.get('.verify-resend').text()).toBe('auth.clickToResend')
+      expect(sendVerifyCodeMock).toHaveBeenCalledOnce()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps incomplete code feedback associated until editing without resending', async () => {
     saveRegisterData({ email: 'demo@example.invalid', password: 'example' })
     const wrapper = await mountView(true, { attachTo: document.body })

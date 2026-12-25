@@ -23,7 +23,10 @@
         <div v-if="item.provider === 'email' && showEmailForm" data-testid="profile-binding-email-form" class="email-form">
           <div class="grid gap-2 sm:flex sm:items-end">
             <AuthField id="profile-binding-email" v-model.trim="emailBindingForm.email" class="min-w-0 flex-1" data-testid="profile-binding-email-input" type="email" autocomplete="email" :label="t('profile.authBindings.emailPlaceholder')" :disabled="isSendingEmailCode || isBindingEmail" @input="isEmailBindingFormDirty = true" />
-            <button data-testid="profile-binding-email-send-code" type="button" class="btn btn-secondary" :disabled="isSendingEmailCode || isBindingEmail" @click="sendEmailCode">{{ isSendingEmailCode ? t('common.loading') : t('profile.authBindings.sendCodeAction') }}</button>
+            <button data-testid="profile-binding-email-send-code" type="button" class="btn btn-secondary"
+              :disabled="isSendingEmailCode || isBindingEmail || bindingCountdown > 0" @click="sendEmailCode">
+              {{ isSendingEmailCode ? t('common.loading') : bindingCountdown > 0 ? `${bindingCountdown}s` : t('profile.authBindings.sendCodeAction') }}
+            </button>
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
             <AuthField id="profile-binding-code" v-model.trim="emailBindingForm.verifyCode" data-testid="profile-binding-email-code-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :label="t('profile.authBindings.codePlaceholder')" :disabled="isBindingEmail" @input="isEmailBindingFormDirty = true" @keyup.enter="bindEmail" />
@@ -37,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { useProfileEmailCode } from './useProfileEmailCode'
 import AuthField from '@/components/auth/AuthField.vue'
 import ProviderMark from '@/components/auth/ProviderMark.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
@@ -90,7 +94,6 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 
 const localUser = ref<User | null>(null)
-const isSendingEmailCode = ref(false)
 const isBindingEmail = ref(false)
 const isEmailBindingFormDirty = ref(false)
 const isEmailFormExpanded = ref(!props.compact)
@@ -100,6 +103,10 @@ const emailBindingForm = reactive({
   verifyCode: '',
   password: '',
 })
+
+const {
+  sending: isSendingEmailCode, countdown: bindingCountdown, request: requestEmailCode, reset: resetEmailCode
+} = useProfileEmailCode(() => emailBindingForm.email, sendEmailBindingCode)
 
 function resetEmailBindingForm(user: User | null): void {
   emailBindingForm.email =
@@ -113,6 +120,7 @@ watch(
   () => props.user,
   (user, previousUser) => {
     localUser.value = null
+    if (user?.id !== previousUser?.id) resetEmailCode()
     // Profile polling must not overwrite an in-progress email verification flow.
     if (user?.id !== previousUser?.id || !isEmailBindingFormDirty.value) {
       resetEmailBindingForm(user)
@@ -424,20 +432,9 @@ function validateEmailBindingForm(requireCode: boolean): boolean {
 }
 
 async function sendEmailCode(): Promise<void> {
-  if (!validateEmailBindingForm(false)) {
-    return
-  }
-
+  if (isBindingEmail.value || !validateEmailBindingForm(false)) return
   isEmailBindingFormDirty.value = true
-  isSendingEmailCode.value = true
-  try {
-    await sendEmailBindingCode(emailBindingForm.email)
-    appStore.showSuccess(t('profile.authBindings.codeSentTo', { email: emailBindingForm.email }))
-  } catch (error) {
-    appStore.showError((error as { message?: string }).message || t('auth.sendCodeFailed'))
-  } finally {
-    isSendingEmailCode.value = false
-  }
+  await requestEmailCode()
 }
 
 async function bindEmail(): Promise<void> {
@@ -455,6 +452,7 @@ async function bindEmail(): Promise<void> {
     })
     const replacingBoundEmail = emailBound.value
     applyUpdatedUser(user)
+    resetEmailCode()
     resetEmailBindingForm(user)
     if (compact.value) {
       isEmailFormExpanded.value = false

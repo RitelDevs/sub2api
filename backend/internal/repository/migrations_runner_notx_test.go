@@ -450,3 +450,24 @@ func prepareMigrationsBootstrapExpectations(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM atlas_schema_revisions").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 }
+
+func TestUserRechargeIndexRetryOnlyDropsInvalidBuild(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	for _, name := range []string{
+		"idx_redeem_positive_receipts", "idx_payment_receipt_code",
+		"idx_catfk_receipt_ids", "idx_catfk_receipt_time",
+	} {
+		invalid := name == "idx_payment_receipt_code"
+		mock.ExpectQuery("SELECT EXISTS").WithArgs(name).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(invalid))
+		if invalid {
+			mock.ExpectExec("DROP INDEX CONCURRENTLY IF EXISTS idx_payment_receipt_code").
+				WillReturnResult(sqlmock.NewResult(0, 0))
+		}
+	}
+	require.NoError(t, prepareNonTransactionalMigration(context.Background(), db, "438_user_recharge_indexes_notx.sql"))
+	require.NoError(t, mock.ExpectationsWereMet())
+}

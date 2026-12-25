@@ -76,8 +76,9 @@
 
 <script setup lang="ts">
 import { BRAND_NAME } from '@/utils/branding'
-import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import { focusInvalidField, useValidationToast } from './formFeedback'
+import { retryEmailCodeAfter, useEmailCodeCooldown } from '@/composables/useEmailCodeCooldown'
 import { useRouter } from 'vue-router'
 import { registrationRedirect } from '@/utils/embedded-url'
 import { useI18n } from 'vue-i18n'
@@ -125,8 +126,7 @@ const isSendingCode = ref<boolean>(false)
 const errorMessage = ref<string>('')
 const codeSent = ref<boolean>(false)
 const verifyCode = ref<string>('')
-const countdown = ref<number>(0)
-let countdownTimer: ReturnType<typeof setInterval> | null = null
+const { seconds: countdown, start: startCountdown } = useEmailCodeCooldown()
 
 // Registration data from sessionStorage
 type PendingAuthTokenField = 'pending_auth_token' | 'pending_oauth_token'
@@ -282,34 +282,6 @@ onMounted(async () => {
     await sendCode()
   }
 })
-
-onUnmounted(() => {
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-    countdownTimer = null
-  }
-})
-
-// ==================== Countdown ====================
-
-function startCountdown(seconds: number): void {
-  countdown.value = seconds
-
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-  }
-
-  countdownTimer = setInterval(() => {
-    if (countdown.value > 0) {
-      countdown.value--
-    } else {
-      if (countdownTimer) {
-        clearInterval(countdownTimer)
-        countdownTimer = null
-      }
-    }
-  }, 1000)
-}
 
 // ==================== Turnstile Handlers ====================
 
@@ -488,6 +460,7 @@ async function sendCode(): Promise<void> {
       await nextTick()
       turnstileRef.value?.reportFailure(error)
     }
+    startCountdown(retryEmailCodeAfter(error))
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.sendCodeFailed'))
 
     appStore.showError(errorMessage.value)

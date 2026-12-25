@@ -13,6 +13,12 @@
       <div class="sheet">
         <SegmentedControl v-if="workspaceOptions.length > 1" :model-value="workspace" :options="workspaceOptions" :label="navText.workspace" @update:model-value="switchWorkspace" />
         <ConsoleAccount />
+        <CustomerSidebarSummary
+          v-if="open && customerSummaryUserId != null"
+          :key="customerSummaryUserId"
+          :show-purchase="canPurchase && app.cachedPublicSettings?.payment_balance_disabled !== true"
+          @navigate="handleNavigate"
+        />
         <ConsoleNavLinks secondary-only />
       </div>
     </BaseDialog>
@@ -33,11 +39,15 @@ import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ConsoleAccount from './ConsoleAccount.vue'
 import ConsoleNavLinks from './ConsoleNavLinks.vue'
+import CustomerSidebarSummary from './customer/CustomerSidebarSummary.vue'
 
 const app = useAppStore()
 const route = useRoute()
 const { locale } = useI18n()
-const { sections, activeLocation, workspace, workspaceOptions, navText, switchWorkspace, handleNavigate } = useConsoleNav()
+const {
+  sections, activeLocation, workspace, workspaceOptions, navText, switchWorkspace, handleNavigate,
+  customerSummaryUserId, canPurchase,
+} = useConsoleNav()
 const copy = computed(() => consoleShellCopy(locale.value))
 const open = computed({ get: () => app.mobileOpen, set: value => app.setMobileOpen(value) })
 const docked = computed(() => sections.value.filter(section => (primarySections[workspace.value] as readonly string[]).includes(section.key)).slice(0, 4))

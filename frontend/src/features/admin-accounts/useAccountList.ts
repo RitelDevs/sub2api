@@ -163,7 +163,9 @@ export function useAccountList(paused: Ref<boolean>) {
   function patch(updated: Account) {
     const index = accounts.value.findIndex(row => row.id === updated.id)
     if (index < 0) return
-    const next = mergeRuntimeFields(accounts.value[index], updated)
+    // Keep in-place status changes on the same row so the quota cell retains its reauthorization message.
+    const current = accounts.value[index]
+    const next = current === updated ? current : mergeRuntimeFields(current, updated)
     if (!accountMatchesCurrentFilters(next, query)) {
       invalidate()
       const count = Math.max(0, total.value - 1)

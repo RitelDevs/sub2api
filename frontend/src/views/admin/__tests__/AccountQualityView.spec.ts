@@ -12,6 +12,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import * as accountsAPI from '@/api/admin/accounts'
 import scheduledTests from '@/api/admin/scheduledTests'
+import { getStrictQualityPatrol, updateStrictQualityPatrol, type StrictQualityPatrolConfig } from '@/api/admin/accountQuality'
 import { type QualityOperation, updateQualityPreset, reconcileQualityOwnership, previewQualityOwnership, restoreQualityOwnership, removeQualityOwnedModel, createQualityPreset, listQualityPresets, type QualityRulePreset, createQualityTemplate, deleteQualityTemplate, listQualityPlans, listQualityOperations, listQualityTemplates, runQualityPlan, updateQualityTemplate, type QualityRuleTemplate } from '@/api/admin/accountQuality'
 import { useAccountQualityStore } from '@/stores/accountQuality'
 import { useAuthStore } from '@/stores/auth'
@@ -25,7 +26,8 @@ vi.mock('@/stores/auth', async () => {
 })
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
 vi.mock('vue-i18n', async () => ({ ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'), useI18n: () => ({ t: (key: string) => key, te: () => true }) }))
-vi.mock('@/api/admin/accountQuality', () => ({ listQualityPlans: vi.fn(), runQualityPlan: vi.fn(), listQualityOperations: vi.fn().mockResolvedValue({items:[],next_cursor:0}),
+vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn().mockResolvedValue({ data: { items: [] } }) } }))
+vi.mock('@/api/admin/accountQuality', () => ({ getStrictQualityPatrol: vi.fn(), updateStrictQualityPatrol: vi.fn(), listQualityPlans: vi.fn(), runQualityPlan: vi.fn(), listQualityOperations: vi.fn().mockResolvedValue({items:[],next_cursor:0}),
   previewQualityOwnership: vi.fn().mockResolvedValue({ plan_id: 1, models: [], group_ids: [], entries: [], action: '', ownership_retained: false, relinquishable_count: 0 }), reconcileQualityOwnership: vi.fn(), restoreQualityOwnership: vi.fn(), removeQualityOwnedModel: vi.fn(), listQualityPresets: vi.fn(), createQualityPreset: vi.fn(), updateQualityPreset: vi.fn(), listQualityTemplates: vi.fn().mockResolvedValue([]), createQualityTemplate: vi.fn(), updateQualityTemplate: vi.fn(), deleteQualityTemplate: vi.fn() }))
 // IQTestModal also imports these modules through the admin barrel and named APIs.
 vi.mock('@/api/admin/scheduledTests', () => {
@@ -82,6 +84,61 @@ describe('quality operations', () => {
   const preset = (): QualityRulePreset => ({ id: 17, name: 'Saved probe', model_id: 'preset-model', cron_expression: '0 * * * *', enabled: false, max_results: 75,
     pelican_config: { question_kind: 'state_probe', test_channel: 'account', prompt: '', reasoning_effort: 'high', parallel_count: 1,
       quality: { action: 'observe_only', expected_answer: '', remove_group_ids: [], auto_restore: false } }, created_at: '', updated_at: '' })
+  const patrol = (): StrictQualityPatrolConfig => ({
+    enabled: false, group_ids: [], model_id: 'probe', reasoning_effort: 'low', parallel_count: 8, min_correct: 7,
+    min_reasoning_tokens: 0, confirm_rounds: 2, cron_expression: '*/30 * * * *', max_results: 50, updated_at: '2026-12-21T00:00:00Z',
+  })
+  it('loads strict patrol on demand, keeps the draft after an error and refreshes rules only on success', async () => {
+    vi.mocked(getStrictQualityPatrol).mockResolvedValueOnce(patrol())
+    vi.mocked(updateStrictQualityPatrol).mockRejectedValueOnce({ message: 'Save unavailable' }).mockImplementationOnce(async config => config)
+    const w = mountView()
+    await flushPromises()
+    expect(w.get('[data-testid="upstream-pools"]').attributes('open')).toBeUndefined()
+    expect(w.find('[data-testid="strict-patrol-form"]').exists()).toBe(false)
+    expect(getStrictQualityPatrol).not.toHaveBeenCalled()
+    await w.get('[data-testid="quality-panel-patrol"]').trigger('click')
+    await flushPromises()
+    const form = w.get('[data-testid="strict-patrol-form"]')
+    await form.get('[data-testid="strict-patrol-enabled"]').trigger('click')
+    expect(form.get('[data-testid="strict-patrol-save"]').attributes('disabled')).toBeDefined()
+    await form.get('input[type="checkbox"][value="21"]').setValue(true)
+    await form.get('[data-testid="strict-patrol-model"]').setValue(' next-model ')
+    await form.get('[data-testid="strict-patrol-confirm-rounds"]').setValue(4)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.get('[role="alert"]').text()).toContain('Save unavailable')
+    expect(listQualityPlans).toHaveBeenCalledTimes(1)
+    await w.get('[data-testid="quality-panel-rules"]').trigger('click')
+    await w.get('[data-testid="quality-panel-patrol"]').trigger('click')
+    expect(getStrictQualityPatrol).toHaveBeenCalledOnce()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(updateStrictQualityPatrol).toHaveBeenLastCalledWith({ ...patrol(), enabled: true, group_ids: [21], model_id: 'next-model', confirm_rounds: 4 })
+    expect(form.get('[role="status"]').text()).toContain('qualityOps.strictPatrol.saved')
+    expect(listQualityPlans).toHaveBeenCalledTimes(2)
+    expect(scheduledTests.update).not.toHaveBeenCalled()
+    w.unmount()
+  })
+  it('retries an unavailable patrol without a default write and discards late results on role changes', async () => {
+    let resolve!: (config: StrictQualityPatrolConfig) => void
+    vi.mocked(getStrictQualityPatrol).mockRejectedValueOnce(Error('Offline')).mockReturnValueOnce(new Promise(done => { resolve = done }))
+    const w = mountView()
+    await flushPromises()
+    await w.get('[data-testid="quality-panel-patrol"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="strict-patrol-save"]').exists()).toBe(false)
+    const retry = w.findAll('[role="alert"]').find(item => item.text().includes('Offline'))!
+    await retry.get('button').trigger('click')
+    useAuthStore().user!.role = 'observer'
+    resolve(patrol())
+    await flushPromises()
+    expect(w.find('[data-testid="quality-panel-patrol"]').exists()).toBe(false)
+    expect(w.find('[data-testid="strict-patrol-form"]').exists()).toBe(false)
+    expect(w.find('[data-testid="upstream-pools"]').exists()).toBe(false)
+    expect(w.get('[data-testid="quality-workspace"]').attributes('data-panel')).toBe('rules')
+    expect(updateStrictQualityPatrol).not.toHaveBeenCalled()
+    w.unmount()
+  })
   it('selects only editable rules and opens the selected account records on narrow screens', async () => {
     const plans = rules()
     plans[1]!.pelican_config!.quality!.action = 'openai_two_fa_admission'
@@ -1869,7 +1926,7 @@ describe('quality operations', () => {
   })
 
   it('selects only eligible accounts on this page and keeps selections across filters', async () => {
-    vi.mocked(listQualityPlans).mockResolvedValue([{ id: 4, account_id: 1 }] as any)
+    vi.mocked(listQualityPlans).mockResolvedValue([{ ...rules()[0]!, id: 4, account_id: 1, enabled: false }])
     vi.mocked(accountsAPI.list).mockResolvedValue({ items: [{ id: 1, name: 'Rule exists' }, { id: 2, name: 'New account' }], total: 51 } as any)
     const wrapper = mountView(); await flushPromises(); const editor = wrapper.editor
     editor.newPlan(); editor.picker.accountScope = 'manual'; await flushPromises(); editor.picker.selectedAccounts = [99]
@@ -1911,7 +1968,7 @@ describe('quality operations', () => {
     wrapper.unmount()
   })
   it('selects all filtered pages without duplicate IDs or accounts with rules', async () => {
-    vi.mocked(listQualityPlans).mockResolvedValue([{ id: 4, account_id: 1 }] as any)
+    vi.mocked(listQualityPlans).mockResolvedValue([{ ...rules()[0]!, id: 4, account_id: 1, enabled: false }])
     const wrapper = mountView(); await flushPromises(); const editor = wrapper.editor
     editor.newPlan(); editor.picker.accountScope = 'manual'; await flushPromises()
     await wrapper.get('[data-testid="quality-account-type"]').setValue('oauth')

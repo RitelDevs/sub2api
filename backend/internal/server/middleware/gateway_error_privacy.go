@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/clienterror"
 	"github.com/gin-gonic/gin"
@@ -39,6 +40,11 @@ type gatewayPrivacyWriter struct {
 	sseScanned   int
 	sseLineStart int
 	writeErr     error
+}
+
+// Forward upload deadlines without exposing the unsanitized response writer.
+func (w *gatewayPrivacyWriter) SetReadDeadline(deadline time.Time) error {
+	return http.NewResponseController(w.ResponseWriter).SetReadDeadline(deadline)
 }
 
 func removeGatewayRequestIDHeaders(h http.Header) {

@@ -25,7 +25,7 @@
             <template #default="{ item }">
               <div class="kw-row" :data-current="focused?.id === item.id" :data-off="!item.active || undefined" @click="inspectRow($event, item.id)">
                 <label class="kw-select" :title="item.managed ? undefined : copy.select">
-                  <input type="checkbox" class="sr-only" :checked="selectedIds.includes(item.id)" :disabled="item.managed || item.busy"
+                  <input type="checkbox" class="sr-only" :checked="selectedIds.includes(item.id)" :disabled="!!item.managed || item.busy"
                     :aria-label="`${copy.select} ${item.name}`" @change="emit('toggle-selection', item.id)" />
                   <BrandShape :shape="markFor(item.name).shape" :tone="selectedIds.includes(item.id) || focused?.id === item.id ? 'solid' : item.active ? markFor(item.name).tone : 'neutral'" :size="44" class="kw-mark" aria-hidden="true">
                     <Icon v-if="selectedIds.includes(item.id)" name="check" size="sm" :stroke-width="3" /><b v-else>{{ initial(item.name) }}</b>
@@ -36,7 +36,7 @@
                   <strong :title="item.name">{{ item.name }}</strong>
                   <code>{{ item.maskedKey }}</code>
                 </button>
-                <span class="kw-row-group">{{ item.active ? item.groupName : item.statusLabel }}</span>
+                <span class="kw-row-group">{{ item.active && !item.dailyExhausted ? item.groupName : item.statusLabel }}</span>
                 <span class="kw-row-spend" :title="copy.spend" :aria-busy="item.usagePending || undefined">
                   <span class="sr-only">{{ copy.spend }} </span>
                   <span v-if="item.usagePending" class="kw-spend-placeholder skeleton"><span class="sr-only">{{ t('common.loading') }}</span></span>
@@ -77,9 +77,10 @@
           <button v-if="!focused.managed" type="button" class="btn btn-tonal" :disabled="focused.busy" data-testid="copy-key" @click="emit('copy', focused.id)">{{ focused.copied ? copy.copied : copy.copy }}</button>
         </header>
         <KeyQuotaGauge :key="focused.id" :used="focused.quotaUsed" :limit="focused.quotaLimit" />
+        <slot v-if="focused.dailyLimit > 0" name="daily" :row="focused" />
         <dl class="kw-metadata segmented">
           <div><dt>{{ copy.group }}</dt><dd>{{ focused.groupName }}</dd></div>
-          <div><dt>{{ copy.status }}</dt><dd :data-off="!focused.active || undefined">{{ focused.statusLabel }}</dd></div>
+          <div><dt>{{ copy.status }}</dt><dd :data-off="!focused.active || focused.dailyExhausted || undefined">{{ focused.statusLabel }}</dd></div>
           <div v-if="focused.usageLabel !== undefined">
             <dt>{{ copy.spend }}</dt>
             <dd class="kw-amount" :aria-busy="focused.usagePending || undefined">
@@ -90,14 +91,17 @@
           <div v-if="focused.expiryLabel !== undefined"><dt>{{ copy.expires }}</dt><dd>{{ focused.expiryLabel }}</dd></div>
         </dl>
         <div class="kw-detail-actions">
-          <router-link v-if="focused.managed" class="btn btn-primary" to="/settings/app-grants">{{ t('apps.grants') }}</router-link>
+          <button v-if="focused.managed === 'pelican'" type="button" class="btn btn-danger" :disabled="focused.busy" @click="emit('delete-pelican', focused.id)">
+            <Icon name="trash" size="sm" aria-hidden="true" />{{ t('common.delete') }}
+          </button>
+          <router-link v-else-if="focused.managed" class="btn btn-primary" to="/settings/app-grants">{{ t('apps.grants') }}</router-link>
           <template v-else>
             <button type="button" class="btn btn-primary" :disabled="!focused.active || focused.busy" @click="emit('connect', focused.id)">{{ copy.connect }}</button>
             <button type="button" class="btn btn-secondary" :disabled="focused.busy" @click="emit('edit', focused.id)">{{ copy.edit }}</button>
             <button v-if="focused.switchable" type="button" class="btn btn-secondary" :disabled="focused.busy" data-testid="toggle-key-status" @click="emit('toggle-status', focused.id)">{{ focused.active ? copy.disable : copy.enable }}</button>
           </template>
         </div>
-        <div class="kw-more">
+        <div v-if="focused.managed !== 'pelican'" class="kw-more">
           <button type="button" class="btn btn-ghost btn-sm" data-testid="key-requests" @click="emit('usage', focused.id)">{{ copy.usage }}</button>
           <button v-if="!focused.managed" type="button" class="btn btn-ghost btn-sm kw-remove" :disabled="focused.busy" data-testid="delete-key" @click="emit('remove', focused.id)">{{ copy.remove }}</button>
         </div>
@@ -144,6 +148,7 @@ const emit = defineEmits<{
   'toggle-status': [id: number]
   usage: [id: number]
   remove: [id: number]
+  'delete-pelican': [id: number]
   'clear-filters': []
   retry: []
   'retry-usage': []

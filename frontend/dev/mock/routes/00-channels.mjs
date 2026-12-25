@@ -65,8 +65,13 @@ function rule(model, billing_mode = 'token', per_request_price = null) {
 }
 let nextId = 100
 const createChannel = data => ({ id: nextId++, status: 'active', group_ids: [], description: '', model_pricing: [], model_mapping: {}, billing_model_source: 'requested', restrict_models: false, apply_pricing_to_account_stats: false, account_stats_pricing_rules: [], created_at: ago(0), updated_at: ago(0), ...data })
+const sale = {
+  ...rule(models[0]), platform: 'openai', input_price: 4.8e-6, output_price: 24e-6,
+  cache_write_price: 6e-6, cache_write_12h_price: 12e-6, cache_read_price: .24e-6,
+  sale_discount: { multiplier: .6, input_price: 8e-6, output_price: 40e-6, cache_write_price: 10e-6, cache_write_12h_price: 20e-6, cache_read_price: .4e-6 },
+}
 const channels = [
-  createChannel({ name: '通用模型', description: '文本与推理', group_ids: [10], model_pricing: [rule(models[0]), rule(models[1])], created_at: ago(52000) }),
+  createChannel({ name: '通用模型', description: '文本与推理', group_ids: [10], model_pricing: [sale, rule(models[1])], created_at: ago(52000) }),
   createChannel({ name: 'Claude 专线', description: '按 Token 计费', group_ids: [11], model_pricing: [rule(models[3])], created_at: ago(28000) }),
   createChannel({ name: 'Visora', description: '图片和视频', group_ids: [14], model_pricing: [rule('gpt-image-2', 'image', .05), rule('minimax-h3', 'video', .12), rule('seedance-2.5', 'video', .09)], created_at: ago(5100) }),
   createChannel({ name: 'Gemini 备用', status: 'disabled', group_ids: [12], model_pricing: [rule(models[5])], created_at: ago(3200) }),
@@ -132,6 +137,7 @@ export default function channelRoutes(context) {
   if (path === '/admin/channel-monitor-v3/settings') return v3
   if (path === '/admin/channel-monitor-v3/config') return Object.assign(v3.config, body)
   if (path === '/admin/channel-monitor-v3/idle-probe') return Object.assign(v3.idle_probe, body)
+  if (path === '/admin/channel-costs/targets') return { items: [{ id: String(provider.id), name: provider.name, platform_url: provider.base_url }] }
   if (path === '/admin/price-catalog') return catalog
   if (path.startsWith('/admin/price-catalog/')) return updateCatalog(path.split('/').pop(), body)
   if (path === '/admin/channels/model-pricing') {

@@ -3,6 +3,7 @@ import type { UserPricingInterval } from '@/api/channels'
 import type { BillingMode } from '@/constants/channel'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { resolveIntervalPrices } from '@/utils/pricing'
+import { platformLabel } from '@/utils/platformColors'
 
 export interface PlazaOffer {
   group: ModelPlazaGroup
@@ -16,11 +17,27 @@ export interface CatalogEntry {
   offers: PlazaOffer[]
 }
 
+export function isVisibleModel(model: PlazaModel) {
+  return model.profile?.status !== 'hidden'
+}
+
+export function matchesModel(model: PlazaModel, query: string) {
+  const { profile } = model
+  const matches = (value?: string) => value?.toLowerCase().includes(query) ?? false
+  return matches(model.name) || matches(profile?.display_name) || matches(model.provider) ||
+    matches(profile?.provider) || profile?.tags?.some(matches) || !!profile?.endpoints?.some(matches)
+}
+
+export function modelProvider(model: PlazaModel) {
+  return model.provider || model.profile?.provider || platformLabel(model.platform)
+}
+
 // The group can be composite. Preserve the model's own platform and exact API ID.
 export function buildCatalog(groups: ModelPlazaGroup[]): CatalogEntry[] {
   const entries = new Map<string, CatalogEntry>()
   for (const group of groups) {
     for (const model of group.models) {
+      if (!isVisibleModel(model)) continue
       const { name, platform } = model
       const key = JSON.stringify([platform, name])
       let entry = entries.get(key)
@@ -39,6 +56,7 @@ export const billingLabels = {
   image: 'modelPlaza.table.perImage',
   video: 'modelPlaza.table.perSecond',
   per_request: 'modelPlaza.table.perRequest',
+  expression: 'modelPlaza.catalog.rulePricing',
   unknown: 'modelPlaza.detail.noPricing'
 }
 
@@ -49,20 +67,57 @@ export const tokenPriceColumns = [
   { label: 'modelPlaza.catalog.cacheWrite', field: 'cache_write_price' }
 ] as const
 
-// Match the channel price editor. A resolved OpenAI interval may also
-// contain an inherited 1h price, which is not a separate OpenAI write tier.
-export function catalogCacheWrites(platform: string, pricing: PlazaModel['pricing'] | UserPricingInterval) {
+// 显式费率即使为空也不推断时长。普通写入和每种时长可以同时计价。
+export function explicitCacheWrites(price: number | null | undefined, rates: NonNullable<PlazaModel['token_rates']>) {
+  return [
+    { duration: '', price },
+    { duration: '5m', price: rates.write_5m },
+    { duration: '30m', price: rates.write_30m },
+    { duration: '1h', price: rates.write_1h },
+    { duration: '12h', price: rates.write_12h }
+  ].filter(write => write.price != null)
+}
+
+// 旧响应只显示平台对应的两种时长，避免把 OpenAI 阶梯继承的 1h 当作独立报价。
+export function catalogCacheWrites(
+  platform: string, pricing: PlazaModel['pricing'] | UserPricingInterval, rates?: PlazaModel['token_rates']
+) {
   const openAI = platform === 'openai'
-  const writes = [
+  const writes = rates ? explicitCacheWrites(pricing?.cache_write_price, rates) : [
     { duration: openAI ? '30m' : '5m', price: pricing?.cache_write_price },
     { duration: openAI ? '12h' : '1h', price: openAI ? pricing?.cache_write_12h_price : pricing?.cache_write_1h_price }
   ].filter(write => write.price != null)
   return writes.length ? writes : [{ duration: '', price: null }]
 }
 
-export function offerMode({ model }: PlazaOffer): BillingMode | 'unknown' {
+// 附加费率在详情中列出。仅有媒体或存储报价的模型也有定价。
+export function extraTokenRates({ pricing, token_rates: rates, tariff_mode }: PlazaModel) {
+  if (tariff_mode === 'expression' || pricing?.billing_mode !== 'token') return []
+  return ([
+    ['modelPlaza.catalog.imageTokenInput', pricing.image_input_price],
+    ['modelPlaza.catalog.imageTokenCached', rates?.image_cached],
+    ['modelPlaza.catalog.imageTokenOutput', pricing.image_output_price],
+    ['modelPlaza.catalog.audioTokenInput', rates?.audio_input],
+    ['modelPlaza.catalog.audioTokenCached', rates?.audio_cached],
+    ['modelPlaza.catalog.audioTokenOutput', rates?.audio_output],
+    ['modelPlaza.catalog.storageTokenHour', rates?.storage_per_hour]
+  ] as const).flatMap(([label, value]) => value != null && Number.isFinite(value) ? [{ label, value }] : [])
+}
+
+export function offerMode({ model }: PlazaOffer): BillingMode | 'expression' | 'unknown' {
+  if (model.tariff_mode === 'expression') return 'expression'
   const mode = model.pricing?.billing_mode
   return mode === 'token' || mode === 'image' || mode === 'video' || mode === 'per_request' ? mode : 'unknown'
+}
+
+export function priceSchedule(model: PlazaModel) {
+  if (model.pricing?.billing_mode === 'token' || model.tariff_mode === 'per_request' || model.tariff_mode === 'expression') {
+    return model.time_pricing
+  }
+}
+
+export function effectiveRate(group: ModelPlazaGroup) {
+  return group.user_rate_multiplier ?? group.rate_multiplier
 }
 
 export function offerRate({ group, model }: PlazaOffer): number {
@@ -72,7 +127,7 @@ export function offerRate({ group, model }: PlazaOffer): number {
   if (model.pricing?.billing_mode === 'video' && group.video_rate_independent) {
     return Math.max(0, group.video_rate_multiplier ?? 1)
   }
-  return group.user_rate_multiplier ?? group.rate_multiplier
+  return effectiveRate(group)
 }
 
 /**
@@ -124,7 +179,7 @@ export function summarizePricing(
   model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0
 ): CatalogPrice[] {
   const { pricing } = model
-  if (!pricing) return []
+  if (!pricing || model.tariff_mode === 'expression') return []
   const unit = pricing.billing_mode === 'token' ? scale : 1
   const line = (price: number | null | undefined, qualifier?: string) =>
     price == null || !Number.isFinite(price) ? [] : [{
@@ -144,7 +199,7 @@ export function summarizePricing(
   const prices = tokenPriceColumns.map(({ label, field }) => ({
     label,
     lines: field === 'cache_write_price'
-      ? catalogCacheWrites(model.platform, row).flatMap(write => line(write.price, write.duration))
+      ? catalogCacheWrites(model.platform, row, model.token_rates).flatMap(write => line(write.price, write.duration))
       : line(row[field])
   }))
   return prices.some(price => price.lines.length) ? prices : []
@@ -154,10 +209,19 @@ export function summarizePricing(
 export interface PlazaFilterSection {
   id: string
   label: string
-  options: { id: string; label: string; count?: number; disabled?: boolean }[]
+  options: { id: string; label: string; count?: number; rate?: number; disabled?: boolean }[]
 }
 
-// The same model can have several offers with the same billing mode or rate.
+// 分组选择按生效倍率排序，图片和视频的独立倍率只用于具体报价。
+export function catalogGroups(entries: CatalogEntry[]) {
+  const groups = new Map<number, ModelPlazaGroup>()
+  for (const entry of entries) {
+    for (const { group } of entry.offers) groups.set(group.id, group)
+  }
+  return [...groups.values()].map(group => ({ id: String(group.id), label: group.name, rate: effectiveRate(group) }))
+    .sort((a, b) => a.rate - b.rate || a.label.localeCompare(b.label))
+}
+
 // Counts describe distinct models, not the number of quotes.
 export function catalogOptions(entries: CatalogEntry[], get: (offer: PlazaOffer) => [string, string]) {
   const options = new Map<string, { id: string; label: string; count: number }>()

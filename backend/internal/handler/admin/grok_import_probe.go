@@ -214,6 +214,7 @@ func ProvideAccountHandler(
 	grokQuotaService *service.GrokQuotaService,
 	performance *service.AccountPerformanceService,
 	db *sql.DB,
+	antiDistillation *service.AccountAntiDistillationService,
 ) *AccountHandler {
 	handler := NewAccountHandler(
 		adminService,
@@ -234,6 +235,7 @@ func ProvideAccountHandler(
 	handler.grokImportProber = grokQuotaService
 	handler.cfg = cfg
 	handler.performance = performance
+	handler.antiDistillation = antiDistillation
 	if cfg != nil {
 		handler.acceptance = service.NewAccountAcceptance(db, accountTestService, cfg.JWT.Secret)
 	}

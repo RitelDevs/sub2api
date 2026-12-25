@@ -19,11 +19,14 @@
           <Select v-if="enabled.status" v-model="status" :aria-labelledby="`${uid}-status`" :aria-label="t('keys.statusLabel')" :options="statusOptions" :disabled="submitting" data-test="status-input" />
         </div>
         <div v-for="field in limitFields" :key="field.key" class="bulk-field">
-          <label><input v-model="enabled[field.key]" type="checkbox" :data-test="`enable-${field.key}`" />{{ t(field.label) }}</label>
+          <div class="flex items-center gap-2">
+            <label><input v-model="enabled[field.key]" type="checkbox" :data-test="`enable-${field.key}`" />{{ t(field.label) }}</label>
+            <slot v-if="field.key === 'rate_limit_1d'" name="daily-notice" />
+          </div>
           <div v-if="enabled[field.key]">
             <input v-model="limits[field.key]" type="number" min="0" :step="field.key === 'concurrency_limit' ? 1 : 'any'" :max="field.key === 'concurrency_limit' ? Number.MAX_SAFE_INTEGER : undefined" required
               class="input" :aria-label="t(field.label)" :data-test="`${field.key}-input`" />
-            <p class="input-hint">{{ t(field.key === 'concurrency_limit' ? 'keys.concurrencyLimitHint' : 'keys.bulkEdit.limitHint') }}</p>
+            <p class="input-hint">{{ t(field.hint ?? 'keys.bulkEdit.limitHint') }}</p>
           </div>
         </div>
         <div class="bulk-field">
@@ -118,11 +121,11 @@ const limits = reactive<Record<LimitField, string | number>>({
 const ipLists = reactive<Record<IPField, string>>({ ip_whitelist: '', ip_blacklist: '' })
 const neverExpires = ref(false)
 const expirationDate = ref('')
-const limitFields: Array<{ key: LimitField; label: string }> = [
-  { key: 'concurrency_limit', label: 'keys.concurrencyLimit' },
+const limitFields: Array<{ key: LimitField; label: string; hint?: string }> = [
+  { key: 'concurrency_limit', label: 'keys.concurrencyLimit', hint: 'keys.concurrencyLimitHint' },
   { key: 'quota', label: 'keys.quotaAmount' },
+  { key: 'rate_limit_1d', label: 'keys.rateLimit1d', hint: 'keys.dailyQuotaHint' },
   { key: 'rate_limit_5h', label: 'keys.rateLimit5h' },
-  { key: 'rate_limit_1d', label: 'keys.rateLimit1d' },
   { key: 'rate_limit_7d', label: 'keys.rateLimit7d' }
 ]
 const ipFields: Array<{ key: IPField; label: string }> = [

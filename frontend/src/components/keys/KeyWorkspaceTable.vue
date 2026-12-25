@@ -8,6 +8,8 @@ import { useDocumentRows } from '@/composables/useDocumentRows'
 import Icon from '@/components/icons/Icon.vue'
 import SortIndicator from '@/components/common/table/SortIndicator.vue'
 import SelectAll from '@/components/common/table/SelectAll.vue'
+import { provideNoticeScope } from '@/components/common/table/noticeScope'
+import { isPersonalKey } from '@/features/user-keys/keyAccess'
 import TableSortControl from '@/components/common/TableSortControl.vue'
 import type { Column } from '@/components/common/types'
 import type { ApiKey } from '@/types'
@@ -30,6 +32,7 @@ const emit = defineEmits<{
   sort: [key: string, order: 'asc' | 'desc']
 }>()
 const { t } = useI18n()
+provideNoticeScope()
 const inheritedToolbarTarget = inject<Ref<HTMLElement | null> | null>('tableToolbarTarget', null)
 const toolbarReady = ref(false)
 onMounted(async () => { await nextTick(); toolbarReady.value = true })
@@ -59,7 +62,7 @@ const mainColumns = computed(() => {
 })
 const detailColumns = computed(() => props.columns.filter(column => column.key !== 'id' && !(column.primary ?? mainKeys.has(column.key))))
 const sortableColumns = computed(() => props.columns.filter(column => column.sortable))
-const selectableIds = computed(() => props.data.filter(row => row.key).map(row => row.id))
+const selectableIds = computed(() => props.data.filter(isPersonalKey).map(row => row.id))
 const allSelected = computed(() => selectableIds.value.length > 0 && selectableIds.value.every(id => props.selectedKeys.includes(id)))
 const someSelected = computed(() => selectableIds.value.some(id => props.selectedKeys.includes(id)))
 const selectionState = computed(() => allSelected.value ? true : someSelected.value ? 'mixed' : false)
@@ -251,9 +254,9 @@ watch(() => props.data.map(row => row.id), ids => {
               <tr v-if="gapBefore" aria-hidden="true"><td :colspan="mainColumns.length + 1" :style="{ height: `${gapBefore}px`, padding: 0, border: 0 }" /></tr>
               <tr :ref="measureRow" :data-index="index" :aria-rowindex="index + 2" class="key-main-row" :data-key-id="row.id" :aria-busy="rowBusy(row)" :class="{ 'is-selected': selectedKeys.includes(row.id), 'is-expanded': expanded.has(row.id) }" @click="rowClick($event, row.id)">
                 <td v-for="column in mainColumns" :key="column.key" :data-column-key="column.key" :class="[`cell-${column.key}`, column.class]">
-                  <button v-if="column.key === 'id'" type="button" class="workspace-id-button" role="checkbox" :disabled="!row.key" :aria-checked="selectedKeys.includes(row.id)" :aria-label="t('keys.bulkEdit.selectKey', { name: row.name })" data-test="select-row" :data-key-id="row.id" @click.stop="toggleSelected(row.id)"><slot name="cell-id" :row="row" :value="row.id">{{ row.id }}</slot></button>
+                  <button v-if="column.key === 'id'" type="button" class="workspace-id-button" role="checkbox" :disabled="!isPersonalKey(row)" :aria-checked="selectedKeys.includes(row.id)" :aria-label="t('keys.bulkEdit.selectKey', { name: row.name })" data-test="select-row" :data-key-id="row.id" @click.stop="toggleSelected(row.id)"><slot name="cell-id" :row="row" :value="row.id">{{ row.id }}</slot></button>
                   <template v-else-if="column.key === 'name'">
-                    <span v-if="!row.key">{{ row.name }}</span>
+                    <span v-if="!isPersonalKey(row)">{{ row.name }}</span>
                     <div v-else-if="nameSession?.id === row.id" class="workspace-name-editor" @click.stop>
                       <label :for="`${componentId}-name-input-${row.id}`" class="sr-only">{{ kw.rename }}</label><div class="workspace-name-controls"><input :id="`${componentId}-name-input-${row.id}`" v-model="nameSession.draft" class="workspace-name-input" :aria-label="`${kw.rename}: ${row.name}`" :aria-invalid="!!nameError" :aria-describedby="nameError ? `${componentId}-name-error` : undefined" :disabled="rowBusy(row)" :aria-busy="savingId === row.id" maxlength="100" data-test="rename-input" @input="nameError = ''" @blur="nameBlur($event, row)" @keydown.enter.prevent.stop="saveName(row, true)" @keydown.esc.prevent.stop="cancelName(row)"><button type="button" class="workspace-icon-button" :aria-label="t('common.save')" :disabled="rowBusy(row)" data-test="save-name" @click="saveName(row, true)"><Icon name="check" size="sm" aria-hidden="true" /></button><button type="button" class="workspace-icon-button" :aria-label="t('common.cancel')" :disabled="rowBusy(row)" data-test="cancel-name" @click="cancelName(row)"><Icon name="x" size="sm" aria-hidden="true" /></button></div>
                       <span v-if="savingId === row.id" class="sr-only" role="status">{{ kw.saving }}</span><p v-if="nameError" :id="`${componentId}-name-error`" class="workspace-name-error" role="alert">{{ nameError }}</p>

@@ -22,7 +22,7 @@ import type { ContentModerationLog, ContentModerationTestAuditResult, Moderation
 import QuotaBar from '@/components/brand/QuotaBar.vue'
 import { moderationScoreRows } from '@/utils/contentModerationCategories'
 import { engineDefaults } from './riskControlRules'
-import { percent } from './riskControlPresentation'
+import { percent, policyResults } from './riskControlPresentation'
 
 const props = defineProps<{ entry: ContentModerationLog | ContentModerationTestAuditResult; engine?: ModerationEngine }>()
 const { t } = useI18n()
@@ -31,7 +31,7 @@ const source = computed(() => {
   const saved = meta.value
   if (saved) return `${engineDefaults[saved.engine].label} · ${saved.model || '-'} · ${saved.rules_version || '-'}`
   if (props.engine) return engineDefaults[props.engine].label
-  if ('action' in props.entry && ['cyber_policy', 'image_safety', 'keyword_block', 'hash_block'].includes(props.entry.action)) return '-'
+  if ('action' in props.entry && (policyResults.has(props.entry.action) || props.entry.action === 'hash_block')) return '-'
   return t('admin.riskControl.legacyAuditSource')
 })
 const scores = computed(() => {

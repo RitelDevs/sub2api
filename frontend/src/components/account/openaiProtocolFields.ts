@@ -24,7 +24,7 @@ export function normalizeCompactMode(mode: unknown): OpenAICompactMode {
 // 未勾选批量修改端点时，不能用未提交的端点草稿限制 Responses。
 export function responsesOverride(mode: unknown, capabilities?: OpenAIEndpointCapability[]) {
   if (capabilities && !capabilities.includes('chat_completions')) return null
-  return mode === 'force_responses' || mode === 'force_chat_completions' ? mode : null
+  return mode === 'follow_inbound' || mode === 'force_responses' || mode === 'force_chat_completions' ? mode : null
 }
 
 type WSAccount = 'oauth' | 'apikey'
@@ -46,6 +46,7 @@ export function applyWSMode(extra: Record<string, unknown>, type: WSAccount, val
 interface ProtocolFields {
   capabilities: OpenAIEndpointCapability[]
   responses: OpenAIResponsesMode
+  azureHeaders: boolean
   compact: OpenAICompactMode
   ws: Record<WSAccount, OpenAIWSMode>
 }
@@ -55,6 +56,7 @@ export function readOpenAIProtocol(extra?: Record<string, unknown>, rawCapabilit
   return {
     capabilities,
     responses: responsesOverride(extra?.openai_responses_mode, capabilities) ?? 'auto',
+    azureHeaders: extra?.openai_azure_response_headers === true,
     compact: normalizeCompactMode(extra?.openai_compact_mode),
     ws: {
       oauth: resolveOpenAIWSModeFromExtra(extra, wsKeys('oauth')),
@@ -88,5 +90,7 @@ export function applyOpenAIProtocol(extra: Record<string, unknown>, fields: Prot
     const responses = responsesOverride(fields.responses, fields.capabilities)
     if (responses) extra.openai_responses_mode = responses
     else delete extra.openai_responses_mode
+    if (fields.azureHeaders) extra.openai_azure_response_headers = true
+    else delete extra.openai_azure_response_headers
   }
 }

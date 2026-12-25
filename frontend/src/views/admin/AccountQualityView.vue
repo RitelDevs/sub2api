@@ -8,6 +8,7 @@
       </span>
       <RefreshButton :label="t('qualityOps.refresh')" :spinning="refreshing" :disabled="refreshing" @click="load" />
       <button
+        v-if="mobilePanel !== 'patrol'"
         class="btn inline-flex items-center gap-2 btn-primary"
         data-testid="quality-create-rule"
         @click="editor?.newPlan()"
@@ -80,10 +81,15 @@
         :options="
           [
             { value: 'rules', label: t('qualityOps.ruleLibrary') },
-            { value: 'operations', label: t('qualityOps.operations') }
+            { value: 'operations', label: t('qualityOps.operations') },
+            ...(isAdmin ? [{ value: 'patrol' as const, label: t('qualityOps.strictPatrol.title') }] : [])
           ] as const
         "
       />
+      <UpstreamPools v-if="isAdmin && auth.user" v-show="mobilePanel !== 'patrol'" :key="session.revision.value"
+        :user-id="auth.user.id" @changed="load" />
+      <QualityStrictPatrol v-if="patrolVisited && isAdmin && auth.user" v-show="mobilePanel === 'patrol'"
+        :key="`patrol-${session.revision.value}`" :session="session" :user-id="auth.user.id" />
       <QualityRulesPanel
           v-show="mobilePanel === 'rules'"
           :context-plans="contextPlans"
@@ -135,6 +141,9 @@ import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ConsoleObjectLinks from '@/components/admin/ConsoleObjectLinks.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
+import { useAuthStore } from '@/stores/auth'
+import QualityStrictPatrol from '@/features/account-quality/QualityStrictPatrol.vue'
 import QualityRulesPanel from '@/features/account-quality/QualityRulesPanel.vue'
 import QualityOperationsPanel from '@/features/account-quality/QualityOperationsPanel.vue'
 import QualityHistoryDialog from '@/features/account-quality/QualityHistoryDialog.vue'
@@ -148,11 +157,12 @@ import { useQualityDeletion } from '@/features/account-quality/useQualityDeletio
 import { objectQueryId } from './objectContext'
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const store = useAccountQualityStore()
 const route = useRoute()
 const contextAccountId = computed(() => objectQueryId(route.query.account_id))
 const session = useQualitySession(contextAccountId)
-const { error, notice, canCopyRules } = session
+const { error, notice, canCopyRules, isAdmin } = session
 const {
   contextPlans,
   contextOperations,
@@ -161,6 +171,7 @@ const {
   selectedPlan,
   filteredOperations,
   mobilePanel,
+  patrolVisited,
   showRecords,
   showAttention,
   refreshing,

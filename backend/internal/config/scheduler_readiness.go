@@ -29,8 +29,8 @@ func (c *Config) validateSchedulerReadiness() error {
 	if !r.Enabled {
 		return nil
 	}
-	if c.Runtime.Role != RuntimeRoleGateway || c.WritesSchedulerSnapshots() || c.Runtime.RegionalSchedulerFile != "" {
-		return fmt.Errorf("runtime.scheduler_readiness requires a gateway reading shared Redis snapshots")
+	if c.RunsBackgroundJobs() || c.WritesSchedulerSnapshots() || c.Runtime.RegionalSchedulerFile != "" {
+		return fmt.Errorf("runtime.scheduler_readiness requires a gateway or serving replica reading shared Redis snapshots")
 	}
 	if len(r.Buckets) == 0 || len(r.Buckets) > 16 {
 		return fmt.Errorf("runtime.scheduler_readiness.buckets requires 1 to 16 explicit buckets")

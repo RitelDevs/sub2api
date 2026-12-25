@@ -98,6 +98,8 @@ const messages: Record<string, string> = {
   'keys.total': 'Last 30 days',
   'keys.selectedPeriod': 'Selected period',
   'keys.quota': 'Quota',
+  'keys.dailyResetIn': 'Resets in {time}',
+  'keys.resetDailyConfirm': 'Reset {name} (${used})?',
 }
 
 vi.mock('@/api', () => ({
@@ -225,6 +227,7 @@ const DataTableStub = {
         >
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
+        <slot name="cell-key" :value="row.key" :row="row" />
         <slot name="cell-name" :value="row.name" :row="row">{{ row.name }}</slot>
         <div data-test="key-status"><slot name="cell-status" :value="row.status" :row="row" /></div>
         <div data-test="key-group"><slot name="cell-group" :row="row" /></div>
@@ -390,6 +393,7 @@ describe('user KeysView column settings', () => {
     listKeys.mockReset()
     createKey.mockReset().mockResolvedValue(createApiKey())
     updateKey.mockReset().mockResolvedValue(createApiKey())
+    vi.mocked(keysAPI.delete).mockReset()
     vi.mocked(keysAPI.toggleStatus).mockReset().mockResolvedValue(createApiKey())
     getConcurrency.mockReset().mockResolvedValue({
       queue_policy: { max_waiting: 7, timeout_seconds: 12 },
@@ -484,6 +488,59 @@ describe('user KeysView column settings', () => {
     await nextTick()
     expect(table.props('selectedKeys')).toEqual([])
     expect(wrapper.text()).toContain('apps.grants')
+  })
+
+  it('offers only confirmed deletion for a Pelican key in the workbench and checks the targeted row', async () => {
+    routeState.query = {}
+    const app = { ...createApiKey(), id: 41, key: '', name: 'OAuth app' }
+    const pelican = { ...createApiKey(), id: 42, key: '', name: 'Self test', pelican_self_test: true }
+    const personal = { ...createApiKey(), id: 43 }
+    setKeys(app, pelican, personal)
+    const wrapper = await mountView()
+    const workbench = wrapper.getComponent({ name: 'KeyWorkbench' })
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/settings/app-grants')
+    for (const id of [app.id, personal.id, 999]) workbench.vm.$emit('delete-pelican', id)
+    await nextTick()
+    const openConfirmation = () => wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(dialog => dialog.props('show'))
+    expect(openConfirmation()).toBeUndefined()
+
+    await wrapper.get('.kw-identity[data-key-id="42"]').trigger('click')
+    expect(wrapper.get('.kw-signature').text()).toContain('pelicanTests.self.managedKey')
+    expect(wrapper.get('input[aria-label="Select Self test"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.kw-row[data-current="true"]').find('.kw-row-connect').exists()).toBe(false)
+    const actions = wrapper.get('.kw-detail-actions')
+    expect(actions.findComponent(RouterLinkStub).exists()).toBe(false)
+    expect(actions.findAll('button').map(button => button.text())).toEqual(['common.delete'])
+    for (const action of ['connect', 'edit', 'usage', 'copy', 'toggle-status', 'toggle-selection', 'remove']) workbench.vm.$emit(action, pelican.id)
+    await nextTick()
+    expect(workbench.props('selectedIds')).toEqual([])
+    expect(openConfirmation()).toBeUndefined()
+    expect(copyToClipboard).not.toHaveBeenCalled()
+    expect(keysAPI.toggleStatus).not.toHaveBeenCalled()
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(wrapper.find('#key-form').exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
+
+    await actions.get('button').trigger('click')
+    expect(openConfirmation()?.props('message')).toBe('pelicanTests.self.deleteKey')
+    openConfirmation()!.vm.$emit('cancel')
+    await nextTick()
+    expect(keysAPI.delete).not.toHaveBeenCalled()
+    const deletion = deferred<{ message: string }>()
+    vi.mocked(keysAPI.delete).mockReturnValueOnce(deletion.promise)
+    await actions.get('button').trigger('click')
+    const confirmation = openConfirmation()!
+    confirmation.vm.$emit('confirm')
+    confirmation.vm.$emit('confirm')
+    await nextTick()
+    expect(actions.get('button').attributes('disabled')).toBeDefined()
+    expect(keysAPI.delete).toHaveBeenCalledTimes(1)
+    expect(keysAPI.delete).toHaveBeenCalledWith(pelican.id)
+    setKeys(app, personal)
+    deletion.resolve({ message: 'Deleted' })
+    await flushPromises()
+    expect(wrapper.find('.kw-identity[data-key-id="42"]').exists()).toBe(false)
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/settings/app-grants')
   })
 
   it('drops editor access and selection when a refresh returns a managed key', async () => {
@@ -688,7 +745,12 @@ describe('user KeysView column settings', () => {
 
   it('opens an authenticated key chooser without selecting a key or showing configuration', async () => {
     routeState.query = { connect: '1' }
+    setKeys(createApiKey(), { ...createApiKey(), id: 2, name: 'Self test', pelican_self_test: true })
     const wrapper = await mountView()
+    const chooser = wrapper.get('[role="dialog"]')
+    expect(chooser.text()).toContain('pelicanTests.self.managedKey')
+    expect(chooser.find('[data-testid="choose-connection-key-2"]').exists()).toBe(false)
+    expect(chooser.findComponent(RouterLinkStub).exists()).toBe(false)
     expect(wrapper.find('[data-testid="choose-connection-key-1"]').exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     expect(createKey).not.toHaveBeenCalled()
@@ -738,6 +800,28 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     expect(wrapper.get('[role="dialog"]').text()).toContain('apps.managed')
+  })
+
+  it('honors the Pelican flag in a direct connection and full management even if a key value is present', async () => {
+    routeState.query = { view: 'table', connect: '1', key_id: '73' }
+    const key = { ...createApiKey(), id: 73, pelican_self_test: true }
+    getKeyById.mockResolvedValue(key)
+    setKeys(key)
+    const wrapper = await mountView()
+    expect(wrapper.get('[role="dialog"]').text()).toContain('pelicanTests.self.managedKey')
+    const connection = wrapper.getComponent({ name: 'UseKeyModal' })
+    expect(connection.props('show')).toBe(false)
+    expect(connection.props('apiKey')).toBe('')
+    expect(wrapper.find('.keys-key-copy').exists()).toBe(false)
+    expect(wrapper.find('.keys-status-switch').exists()).toBe(false)
+    expect(wrapper.get('.keys-group-button').attributes('disabled')).toBeDefined()
+    const table = wrapper.getComponent({ name: 'DataTable' })
+    expect(table.props('data')[0].key).toBe('')
+    table.vm.$emit('update:selectedKeys', [73])
+    await nextTick()
+    expect(table.props('selectedKeys')).toEqual([])
+    expect(await table.props('rename')(key, 'change')).toBe(false)
+    expect(updateKey).not.toHaveBeenCalled()
   })
 
   it('clears directed query state on direct modal close without reopening the old intermediary', async () => {
@@ -1025,6 +1109,25 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(1)
   })
 
+  it('allows deleting a Pelican key but keeps app keys in the grants page', async () => {
+    setKeys(
+      { ...createApiKey(), key: '', pelican_self_test: true },
+      { ...createApiKey(), id: 2, key: '' },
+    )
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('pelicanTests.self.managedKey')
+    expect(wrapper.text()).not.toContain('keys.selectGroup')
+    expect(wrapper.findAllComponents(RouterLinkStub).filter(link => link.props('to') === '/settings/app-grants')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="magpie-import-button"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('common.edit')
+    await getButtonByText(wrapper, 'common.delete').trigger('click')
+    const confirm = wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(d => d.props('show'))!
+    expect(confirm.props('message')).toBe('pelicanTests.self.deleteKey')
+    confirm.vm.$emit('confirm')
+    await flushPromises()
+    expect(keysAPI.delete).toHaveBeenCalledWith(1)
+  })
+
   it('keeps usage available alongside risk notices', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('user-key-risk-notices-stub').exists()).toBe(true)
@@ -1118,6 +1221,185 @@ describe('user KeysView column settings', () => {
     expect(updateKey.mock.calls[0][1]).not.toHaveProperty('allow_long_context')
   })
 
+  it('creates a daily-only key with the rate switch off', async () => {
+    const wrapper = await mountView()
+    await fillNewKey(wrapper, 'daily')
+    expect(wrapper.get('[data-test="toggle-rate-limit"]').attributes('aria-checked')).toBe('false')
+    await wrapper.get('#key-daily-quota').setValue('10.25')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(createKey.mock.calls[0][7]).toEqual({ rate_limit_5h: 0, rate_limit_1d: 10.25, rate_limit_7d: 0 })
+    wrapper.unmount()
+  })
+
+  it('keeps daily spending independent when disabling 5h and 7d or resetting their usage', async () => {
+    const key = { ...createApiKey(), group_id: 1, rate_limit_1d: 10, usage_1d: 8, rate_limit_5h: 4, rate_limit_7d: 50 }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1 })
+    updateKey.mockResolvedValueOnce(key)
+    const wrapper = await mountView()
+    expect(wrapper.get('.key-usage-cell .key-quota-values').attributes('data-tone')).toBe('orange')
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await getButtonByText(wrapper, 'keys.resetRateLimitUsage').trigger('click')
+    wrapper.findAllComponents({ name: 'ConfirmDialog' })
+      .find(dialog => dialog.props('title') === 'keys.resetRateLimitTitle')!.vm.$emit('confirm')
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(key.id, { reset_rate_limit_usage: true })
+    await wrapper.get('[data-test="toggle-rate-limit"]').trigger('click')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey).toHaveBeenLastCalledWith(key.id, expect.objectContaining({
+      rate_limit_5h: 0, rate_limit_1d: 10, rate_limit_7d: 0
+    }))
+    wrapper.unmount()
+  })
+
+  it('resets only today after confirmation and preserves unsaved daily limit edits', async () => {
+    const key = { ...createApiKey(), group_id: 1, quota: 100, quota_used: 65, rate_limit_1d: 10, usage_1d: 10 }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1 })
+    updateKey.mockResolvedValueOnce({ ...key, usage_1d: 0 })
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('keys.dailyExhausted')
+    expect(wrapper.find('[data-testid="reset-key-rate-limit"]').exists()).toBe(false)
+    expect(wrapper.get('.keys-status-switch').attributes('aria-checked')).toBe('true')
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    expect(wrapper.text()).not.toContain('keys.rateLimit5h')
+    await wrapper.get('#key-daily-quota').setValue('15')
+    await wrapper.get('[data-test="reset-daily"]').trigger('click')
+    expect(updateKey).not.toHaveBeenCalled()
+    const confirmation = wrapper.findAllComponents({ name: 'ConfirmDialog' })
+      .find(dialog => dialog.props('title') === 'keys.resetDaily')!
+    expect(confirmation.props('show')).toBe(true)
+    expect(confirmation.props('message')).toBe('Reset test-key ($10.0000)?')
+    confirmation.vm.$emit('confirm')
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(key.id, { reset_daily_quota: true })
+    expect(wrapper.text()).not.toContain('keys.dailyExhausted')
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('data')[0]).toMatchObject({ usage_1d: 0, quota_used: 65 })
+    expect((wrapper.get('#key-daily-quota').element as HTMLInputElement).value).toBe('15')
+    await wrapper.get('#key-daily-quota').setValue('')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey).toHaveBeenLastCalledWith(key.id, expect.objectContaining({ rate_limit_1d: 0, quota: 100 }))
+    wrapper.unmount()
+  })
+
+  it.each(['initial', 'poll'])('ignores pre-reset counters from a late %s read and lets the user retry a failed reset', async phase => {
+    const key = { ...createApiKey(), rate_limit_1d: 5, usage_1d: 5, usage_7d: 12 }
+    setKeys(key)
+    const late = deferred<unknown>()
+    if (phase === 'poll') getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: { 1: { today_actual_cost: 1, total_actual_cost: 8 } } })
+    getDashboardApiKeysUsage.mockReturnValueOnce(late.promise)
+    const wrapper = await mountView()
+    if (phase === 'poll') await vi.advanceTimersByTimeAsync(5000)
+    const signal = getDashboardApiKeysUsage.mock.lastCall?.[1].signal
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get('[data-test="reset-daily"]').trigger('click')
+    const dialog = wrapper.getComponent({ name: 'ConfirmDialog' })
+    updateKey.mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ ...key, usage_1d: 0 })
+    dialog.vm.$emit('confirm')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('keys.dailyResetFailed')
+    expect(wrapper.text()).toContain('keys.dailyExhausted')
+    dialog.vm.$emit('confirm')
+    dialog.vm.$emit('confirm')
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledTimes(2)
+    expect(signal.aborted).toBe(phase === 'poll')
+    late.resolve({ stats: { 1: { today_actual_cost: 2, total_actual_cost: 9 } }, quotas: { 1: key } })
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('data')[0]).toMatchObject({ usage_1d: 0, usage_7d: 12 })
+    expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe(phase === 'initial' ? '$2.00' : '$1.00')
+    expect(wrapper.text()).not.toContain('keys.dailyExhausted')
+  })
+
+  it('refreshes spending and both quotas together every five seconds without touching edits', async () => {
+    const key = { ...createApiKey(), quota: 100, quota_used: 12, rate_limit_1d: 10, usage_1d: 1 }
+    setKeys(key)
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get('#key-daily-quota').setValue('20')
+    getDashboardApiKeysUsage.mockResolvedValue({
+      stats: { 1: { api_key_id: 1, today_actual_cost: 19, total_actual_cost: 88 } },
+      quotas: { 1: { ...key, quota_used: 21, usage_1d: 10 } },
+    })
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(2)
+    expect(getConcurrency).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('$19.00')
+    expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('$88.0000')
+    expect(wrapper.get('[data-test="key-details"] .key-quota-values').text()).toContain('$21.0000')
+    expect(wrapper.get('.key-usage-cell .key-quota-values').text()).toContain('$10.00')
+    expect(wrapper.text()).toContain('keys.dailyExhausted')
+    expect((wrapper.get('#key-daily-quota').element as HTMLInputElement).value).toBe('20')
+    expect(listKeys).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('skips overlapping requests, pauses while hidden and discards late usage after resuming', async () => {
+    setKeys(createApiKey())
+    const wrapper = await mountView()
+    const slow = deferred<unknown>()
+    getDashboardApiKeysUsage.mockReturnValueOnce(slow.promise)
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(2)
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(getDashboardApiKeysUsage.mock.lastCall?.[1].signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(2)
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(3)
+    slow.resolve({ stats: { 1: { today_actual_cost: 999, total_actual_cost: 999 } } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('$999')
+    wrapper.unmount()
+  })
+
+  it('rolls the default 30-day range forward while the tab stays open', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 58))
+    setKeys(createApiKey())
+    const wrapper = await mountView()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getDashboardApiKeysUsage).toHaveBeenLastCalledWith([1], expect.objectContaining({
+      start_date: '2026-12-03', end_date: '2027-01-01',
+    }))
+    wrapper.unmount()
+  })
+
+  it('refreshes at Beijing midnight without overriding inactive status', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-12-24T15:59:59Z'))
+    const key = { ...createApiKey(), status: 'inactive' as const, rate_limit_1d: 10, usage_1d: 10 }
+    setKeys(key)
+    getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {} })
+      .mockResolvedValueOnce({ stats: {}, quotas: { 1: { ...key, usage_1d: 0 } } })
+    const wrapper = await mountView()
+    const localDate = formatDateLocalInput(new Date())
+    expect(wrapper.text()).toContain('00:00:01')
+    expect(wrapper.text()).not.toContain('keys.dailyExhausted')
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get('#key-daily-quota').setValue('12')
+    await wrapper.get('[data-test="reset-daily"]').trigger('click')
+    expect(wrapper.getComponent({ name: 'ConfirmDialog' }).props('show')).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'ConfirmDialog' }).exists()).toBe(false)
+    expect(updateKey).not.toHaveBeenCalled()
+    expect(wrapper.get<HTMLInputElement>('#key-daily-quota').element.value).toBe('12')
+    expect(wrapper.get('.key-usage .key-quota-values').text()).toContain('$0.0000')
+    // Only a simultaneous browser-day rollover can require a new sorted list.
+    expect(listKeys).toHaveBeenCalledTimes(formatDateLocalInput(new Date()) === localDate ? 1 : 2)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('.key-quota-values').text()).toContain('$0.00')
+    wrapper.unmount()
+  })
+
   it.each([
     { initialStatus: 'quota_exhausted', status: 'active', formStatus: 'active' },
     { initialStatus: 'inactive', status: 'inactive', formStatus: 'inactive' },
@@ -1154,7 +1436,7 @@ describe('user KeysView column settings', () => {
   })
 
   it('resets only the selected key from its row action and blocks repeat confirmation', async () => {
-    const other = { ...createApiKey(), id: 2, rate_limit_1d: 5, usage_1d: 2 }
+    const other = { ...createApiKey(), id: 2, rate_limit_1d: 5, usage_1d: 2, rate_limit_5h: 8, usage_5h: 3 }
     setKeys(createApiKey(), other)
     const wrapper = await mountView()
     const reset = wrapper.get('[data-testid="reset-key-rate-limit"][data-key-id="2"]')
@@ -1171,9 +1453,10 @@ describe('user KeysView column settings', () => {
     expect(updateKey).toHaveBeenCalledOnce()
     expect(updateKey).toHaveBeenCalledWith(2, { reset_rate_limit_usage: true })
     expect(reset.attributes('disabled')).toBeDefined()
-    setKeys(createApiKey(), { ...other, usage_1d: 0 })
-    pending.resolve({ ...other, usage_1d: 0 })
+    pending.resolve({ ...other, usage_5h: 0 })
     await flushPromises()
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('data')[1]).toMatchObject({ usage_1d: 2, usage_5h: 0 })
+    expect(listKeys).toHaveBeenCalledOnce()
     expect(wrapper.find('[data-testid="reset-key-rate-limit"]').exists()).toBe(false)
   })
 
@@ -1773,7 +2056,7 @@ describe('user KeysView column settings', () => {
     expect(getConcurrency).toHaveBeenCalledTimes(5)
   })
 
-  it('polls after completion without reloading the list, usage, row order or modal input', async () => {
+  it('polls usage independently of slow concurrency without reloading rows or modal input', async () => {
     setKeys({ ...createApiKey(), concurrency_limit: 1 })
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'common.edit').trigger('click')
@@ -1790,7 +2073,7 @@ describe('user KeysView column settings', () => {
     expect(wrapper.get('#key-queue-policy').text()).toContain('4 waiting requests')
     expect((wrapper.get('#key-concurrency-limit').element as HTMLInputElement).value).toBe('6')
     expect(listKeys).toHaveBeenCalledTimes(1)
-    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(1)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(5)
     await vi.advanceTimersByTimeAsync(4999)
     expect(getConcurrency).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
@@ -1953,6 +2236,29 @@ describe('user KeysView column settings', () => {
     expect(showError).toHaveBeenCalledWith('keys.invalidUsageDateRange')
   })
 
+  it('shares the daily notice between quota rows and the form without reviving other notices', async () => {
+    auth.isAdmin = true
+    const storage = 'sub2api:new-feature-notices:v1:41'
+    localStorage.setItem(storage, JSON.stringify([NEW_FEATURE_NOTICES.apiKeyModelPolicy]))
+    setKeys({ ...createApiKey(), rate_limit_1d: 10 })
+    const wrapper = await mountView()
+    const row = '.key-usage-cell [data-testid="new-feature-badge"]'
+    const field = '[data-test="daily-quota-field"] [data-testid="new-feature-badge"]'
+    expect(wrapper.find(row).exists()).toBe(true)
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get(field).trigger('click')
+    expect(wrapper.find(row).exists()).toBe(false)
+    expect(wrapper.find(field).exists()).toBe(false)
+    wrapper.unmount()
+    const reloaded = await mountView()
+    expect(reloaded.find(row).exists()).toBe(false)
+    expect(reloaded.find('[data-test="key-usage-date-range"] [data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(JSON.parse(localStorage.getItem(storage) ?? '[]')).toEqual([
+      NEW_FEATURE_NOTICES.apiKeyModelPolicy, NEW_FEATURE_NOTICES.apiKeyDailyQuota,
+    ])
+    reloaded.unmount()
+  })
+
   it('dismisses the admin date-range notice while older notices stay dismissed', async () => {
     auth.isAdmin = true
     localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.apiKeyModelPolicy]))
@@ -2069,6 +2375,35 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'Pagination' }).exists()).toBe(false)
   })
 
+  it('keeps the previous readings if a later poll batch fails, including an off-page detail', async () => {
+    routeState.query = { key: '101' }
+    const linked = { ...createApiKey(), id: 101, rate_limit_1d: 10, usage_1d: 3 }
+    getKeyById.mockResolvedValue(linked)
+    setKeys(...Array.from({ length: 100 }, (_, i) => ({ ...createApiKey(), id: i + 1 })))
+    const amounts = (today: number) => ({ today_actual_cost: today, total_actual_cost: today })
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: { 1: amounts(1), 101: amounts(3) } })
+    const wrapper = await mountView()
+    const batch = deferred<unknown>()
+    getDashboardApiKeysUsage.mockClear().mockReturnValueOnce(batch.promise).mockRejectedValueOnce(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(getDashboardApiKeysUsage.mock.calls.map(([ids]) => ids.length)).toEqual([100])
+    batch.resolve({ stats: { 1: amounts(8) } })
+    await flushPromises()
+    expect(getDashboardApiKeysUsage.mock.lastCall?.[0]).toEqual([101])
+    expect(wrapper.get('.kw-row-spend').text()).toContain('$1.00')
+    expect(wrapper.get('.kw-amount').text()).toBe('$3.00')
+    expect(showError).not.toHaveBeenCalled()
+    getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: { 1: amounts(8) } }).mockResolvedValueOnce({
+      stats: { 101: amounts(12) }, quotas: { 101: { ...linked, usage_1d: 10 } },
+    })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(wrapper.get('.kw-row-spend').text()).toContain('$8.00')
+    expect(wrapper.get('.kw-amount').text()).toBe('$12.00')
+    expect(wrapper.get('.kw-detail').text()).toContain('keys.dailyExhausted')
+    expect(wrapper.get('.kw-detail .key-quota-values').attributes('data-tone')).toBe('danger')
+    expect(listKeys).toHaveBeenCalledOnce()
+  })
+
   it('retains loaded keys when the next batch fails and retries only on request', async () => {
     setKeys(createApiKey())
     const wrapper = await mountView()
@@ -2175,7 +2510,7 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'SearchInput' }).props('modelValue')).toBe('target')
     expect(wrapper.findComponent({ name: 'DataTable' }).props('data').map((key: ApiKey) => key.id)).toEqual([2, 3])
     expect(listKeys).toHaveBeenCalledTimes(2)
-    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(2)
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(3)
     const rows = wrapper.findAll('[data-testid="key-concurrency"]')
     expect(rows[0].text()).toContain('Concurrency 1 / 1')
     expect(rows[1].text()).toContain('Concurrency 8 / 1')

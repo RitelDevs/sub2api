@@ -52,7 +52,7 @@ const items = computed((): SmartOpsNavItem[] => [
   SMART_OPS.controlledExperiments,
   SMART_OPS.accountOps,
   SMART_OPS.tokenGuardV2,
-  SMART_OPS.pelicanTests,
+  { ...SMART_OPS.pelicanTests, noticeId: NEW_FEATURE_NOTICES.pelicanSelfTests },
   SMART_OPS.groupCacheTests,
   ...(adminSettingsStore.requestCaptureEnabled ? [SMART_OPS.requestCaptures] : []),
   ...(authStore.isAdmin ? [

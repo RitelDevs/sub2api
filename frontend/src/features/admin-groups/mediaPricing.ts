@@ -2,17 +2,8 @@ import type { AdminGroup, GroupPlatform } from '@/types'
 import { formatAmount } from '@/utils/consoleDisplay'
 import { createVideoModelPricesForm, serializeVideoModelPrices } from '@/views/admin/groupsVideoModelPricing'
 import { getImagePricePlaceholder, getVideoPricePlaceholder } from '@/views/admin/groupsImagePricing'
+import { imageTiers, videoTiers } from './mediaTiers'
 
-export const imageTiers = [
-  { key: 'image_price_1k', label: '1K' },
-  { key: 'image_price_2k', label: '2K' },
-  { key: 'image_price_4k', label: '4K' },
-] as const
-export const videoTiers = [
-  { key: 'video_price_480p', label: '480p' },
-  { key: 'video_price_720p', label: '720p' },
-  { key: 'video_price_1080p', label: '1080p' },
-] as const
 export const grokPrices = [
   ['search_price_per_1k', 'explicitPricing.searchPricePer1k', 'search-price'],
   ['audio_realtime_price_per_min', 'voicePricing.audioRealtimePerMin', 'audio-realtime-price'],
@@ -85,10 +76,15 @@ export function previewPrice(value: Input, fallback: Input, rate: Input) {
   return price == null ? null : `$${formatAmount(price * multiplier(rate), 6).replace(/0+$/, '').replace(/\.$/, '')}`
 }
 
-export function previewTiers(media: MediaPricing, platform: GroupPlatform, groupRate: number, kind: 'image' | 'video') {
-  const rate = media[`${kind}_rate_independent`] ? media[`${kind}_rate_multiplier`] : groupRate
-  const tiers = kind === 'image'
+export function mediaTierFields(platform: GroupPlatform, kind: 'image' | 'video') {
+  return kind === 'image'
     ? imageTiers.map(tier => ({ ...tier, placeholder: getImagePricePlaceholder(platform, tier.key) }))
     : videoTiers.map(tier => ({ ...tier, placeholder: getVideoPricePlaceholder(platform, tier.key) }))
-  return tiers.map(tier => ({ ...tier, preview: previewPrice(media.prices[tier.key], tier.placeholder, rate) }))
+}
+
+export function previewTiers(media: MediaPricing, platform: GroupPlatform, groupRate: number, kind: 'image' | 'video') {
+  const rate = media[`${kind}_rate_independent`] ? media[`${kind}_rate_multiplier`] : groupRate
+  return mediaTierFields(platform, kind)
+    .map(tier => ({ ...tier, preview: previewPrice(media.prices[tier.key], tier.placeholder, rate) }))
+    .filter(tier => !('optional' in tier && tier.optional) || tier.preview !== null)
 }

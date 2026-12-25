@@ -23,6 +23,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// ProvideSupportTicketService builds the ticket service with its image
+// attachment store rooted at the configured directory (#1418).
+func ProvideSupportTicketService(repo SupportTicketRepository, settings *SettingService, cfg *config.Config, review *SupportTicketAIReviewService) *SupportTicketService {
+	svc := NewSupportTicketService(repo, settings)
+	svc.SetAttachmentStore(NewSupportTicketAttachmentStore(ResolveSupportTicketAttachmentsDir(cfg)))
+	svc.SetAIReviewHook(review)
+	return svc
+}
+
 func ProvideGrokOAuthService(proxyRepo ProxyRepository, oauthClient GrokOAuthClient, cfg *config.Config, redisClient *redis.Client) *GrokOAuthService {
 	svc := NewGrokOAuthService(proxyRepo, oauthClient, cfg)
 	// wire.go is depguard-exempt for redis; construct the Redis session store here.
@@ -360,7 +369,9 @@ func ProvideAccountTestService(
 	service.SetOpenAIGatewayService(openAIGatewayService)
 	service.SetSettingService(settingService)
 	service.SetPluginManager(pluginManager)
-	openAIGatewayService.stopAstraSetup = service.startAstraAccountScheduling()
+	if cfg.RunsBackgroundJobs() {
+		openAIGatewayService.stopAstraSetup = service.startAstraAccountScheduling()
+	}
 	return service
 }
 
@@ -553,12 +564,19 @@ func ProvideDeferredService(accountRepo AccountRepository, timingWheel *TimingWh
 	return svc
 }
 
+// SkipStartupSlotCleanupEnv is set automatically by the graceful supervisor when
+// spawning a replacement worker while the retiring worker still serves live requests.
+const SkipStartupSlotCleanupEnv = "SUB2API_SKIP_STARTUP_SLOT_CLEANUP"
+
 // ProvideConcurrencyService creates ConcurrencyService and starts slot cleanup worker.
 func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountRepository, cfg *config.Config, snapshot *SchedulerSnapshotService) *ConcurrencyService {
 	svc := NewConcurrencyService(cache)
+	poolReader, _ := accountRepo.(UpstreamPoolAccountReader)
+	svc.SetUpstreamPoolAccountReader(poolReader)
 	svc.performancePauses, _ = accountRepo.(PerformancePauseReader)
 	if snapshot != nil && snapshot.localSnapshotReader != nil {
 		svc.performancePauses = localPerformancePauseReader{reader: snapshot.localSnapshotReader}
+		svc.SetUpstreamPoolAccountReader(localPoolReader{reader: snapshot.localSnapshotReader})
 	}
 	if runtime, ok := cache.(interface{ RunRegionalRuntime(context.Context) }); ok {
 		go runtime.RunRegionalRuntime(svc.apiKeyQueueStopContext())
@@ -566,7 +584,9 @@ func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountReposi
 	// This scans shared expired-slot indexes, not this process's live requests.
 	// Keep request leases and regional runtime active on every role; let full
 	// nodes maintain the shared backlog instead of repeating scans per gateway.
-	if cfg.RunsBackgroundJobs() {
+	skipCleanup := (cfg != nil && cfg.Gateway.Scheduling.SkipStartupSlotCleanup) ||
+		os.Getenv(SkipStartupSlotCleanupEnv) == "1"
+	if cfg != nil && cfg.RunsBackgroundJobs() && !skipCleanup {
 		if err := svc.CleanupStaleProcessSlots(context.Background()); err != nil {
 			logger.LegacyPrintf("service.concurrency", "Warning: startup cleanup stale process slots failed: %v", err)
 		}
@@ -587,7 +607,7 @@ func ProvideConcurrencyService(cache ConcurrencyCache, accountRepo AccountReposi
 // ProvideUserMessageQueueService 创建用户消息串行队列服务并启动清理 worker
 func ProvideUserMessageQueueService(cache UserMsgQueueCache, rpmCache RPMCache, cfg *config.Config) *UserMessageQueueService {
 	svc := NewUserMessageQueueService(cache, rpmCache, &cfg.Gateway.UserMessageQueue)
-	if cfg.Gateway.UserMessageQueue.CleanupIntervalSeconds > 0 {
+	if cfg.RunsBackgroundJobs() && cfg.Gateway.UserMessageQueue.CleanupIntervalSeconds > 0 {
 		svc.StartCleanupWorker(time.Duration(cfg.Gateway.UserMessageQueue.CleanupIntervalSeconds) * time.Second)
 	}
 	return svc
@@ -799,16 +819,28 @@ func ProvideGeminiCachedContentService(repo GeminiCachedContentRepository, compa
 	return svc
 }
 
+// Wire needs a single repository binding for the optional settings dependency.
+func ProvideScheduledTestServiceWithSettings(
+	plans ScheduledTestPlanRepository, results ScheduledTestResultRepository,
+	templates QualityRuleTemplateRepository, tests *AccountTestService, settings SettingRepository,
+) *ScheduledTestService {
+	return ProvideScheduledTestService(plans, results, templates, tests, settings)
+}
+
 // ProvideScheduledTestService creates ScheduledTestService.
 func ProvideScheduledTestService(
 	planRepo ScheduledTestPlanRepository,
 	resultRepo ScheduledTestResultRepository,
 	templateRepo QualityRuleTemplateRepository,
 	accountTests *AccountTestService,
+	settings ...SettingRepository,
 ) *ScheduledTestService {
 	svc := NewScheduledTestService(planRepo, resultRepo)
 	svc.templateRepo = templateRepo
 	svc.accountTests = accountTests
+	if len(settings) > 0 {
+		svc.settings = settings[0]
+	}
 	if accountTests != nil {
 		svc.qualityModels = svc.accountQualityModels
 	}
@@ -821,6 +853,8 @@ func ProvideScheduledTestRunnerService(
 	scheduledSvc *ScheduledTestService,
 	accountTestSvc *AccountTestService,
 	rateLimitSvc *RateLimitService,
+	lockCache LeaderLockCache,
+	db *sql.DB,
 	cfg *config.Config,
 	judge *QualityJudgeService,
 	rdb *redis.Client,
@@ -836,9 +870,14 @@ func ProvideScheduledTestRunnerService(
 		svc.oauth429Repo, _ = accountTestSvc.accountRepo.(OAuth429Repository)
 	}
 	svc.oauth429Slots = concurrency
-	svc.judgeQuality = judge.Judge
+	if judge != nil {
+		svc.judgeQuality = judge.Judge
+	}
 	svc.groupTests = groupTests
-	svc.candyMonitor = monitor.candy
+	if monitor != nil {
+		svc.candyMonitor = monitor.candy
+	}
+	svc.SetLeaderLock(lockCache, db)
 	startBackgroundService(cfg, svc)
 	return svc
 }
@@ -888,8 +927,12 @@ func ProvideImageStorageSettingService(
 // 对象存储是异步图片任务的启用前提：仅当开关打开且凭证齐全时功能才可用，否则整体禁用
 // （handler 返回 404，不创建任务、不写 Redis），从而避免大 base64 结果撑爆 Redis。
 // 启用状态由 settings 服务在运行时解析，因此后台改开关后无需重启即可生效。
-func ProvideImageTaskService(store ImageTaskStore, settings *ImageStorageSettingService) *ImageTaskService {
-	return NewImageTaskServiceWithResolver(store, settings.Resolver(), defaultImageTaskTTL, defaultImageTaskExecutionTimeout)
+func ProvideImageTaskService(store ImageTaskStore, settings *ImageStorageSettingService, cfg *config.Config) *ImageTaskService {
+	resultTTL := defaultImageTaskTTL
+	if cfg.ImageTaskResultTTLSeconds > 0 {
+		resultTTL = time.Duration(cfg.ImageTaskResultTTLSeconds) * time.Second
+	}
+	return NewImageTaskServiceWithResolverAndResultTTL(store, settings.Resolver(), defaultImageTaskTTL, defaultImageTaskExecutionTimeout, resultTTL)
 }
 
 // ProvideBackupService creates and starts BackupService
@@ -979,14 +1022,16 @@ func ProvideSettingService(scopedKeys ScopedAdminKeyRepository, settingRepo Sett
 	if err := svc.LoadForwardedClientIPSettings(context.Background()); err != nil {
 		logger.LegacyPrintf("service.setting", "Warning: load forwarded client IP settings failed: %v", err)
 	}
-	if err := svc.MigrateOpenAIAllowClaudeCodeCodexPluginSetting(context.Background()); err != nil {
-		logger.LegacyPrintf("service.setting", "Warning: migrate openai allow Claude Code Codex plugin setting failed: %v", err)
-	}
-	if err := svc.MigrateCodexBodyFingerprintToSignals(context.Background()); err != nil {
-		logger.LegacyPrintf("service.setting", "Warning: migrate codex body fingerprint to signals failed: %v", err)
-	}
-	if err := svc.MigrateGrokDefaultTextModel(context.Background()); err != nil {
-		logger.LegacyPrintf("service.setting", "Warning: migrate Grok default text model failed: %v", err)
+	if cfg.RunsBackgroundJobs() {
+		if err := svc.MigrateOpenAIAllowClaudeCodeCodexPluginSetting(context.Background()); err != nil {
+			logger.LegacyPrintf("service.setting", "Warning: migrate openai allow Claude Code Codex plugin setting failed: %v", err)
+		}
+		if err := svc.MigrateCodexBodyFingerprintToSignals(context.Background()); err != nil {
+			logger.LegacyPrintf("service.setting", "Warning: migrate codex body fingerprint to signals failed: %v", err)
+		}
+		if err := svc.MigrateGrokDefaultTextModel(context.Background()); err != nil {
+			logger.LegacyPrintf("service.setting", "Warning: migrate Grok default text model failed: %v", err)
+		}
 	}
 	antigravity.SetUserAgentVersionResolver(svc.GetAntigravityUserAgentVersion)
 	// enforceCodexIdentityHeaders 是所有 Codex 出站路径共用的纯函数收口点，拿不到 ctx，
@@ -1054,7 +1099,7 @@ func ProvideAPIKeyService(
 			svc.localAuth = reader
 		}
 	}
-	if cfg == nil || cfg.Runtime.Role != config.RuntimeRoleGateway {
+	if cfg.ServesFullRoutes() {
 		svc.SetAutoCredit(autoCredit, billingCacheService)
 	}
 	return svc, nil
@@ -1067,6 +1112,7 @@ func ProvideAPIKeyServiceWithGroupProtection(
 	cache APIKeyCache, cfg *config.Config, billingCacheService *BillingCacheService,
 	concurrencyService *ConcurrencyService, authority RegionalAuthAuthority,
 	autoCredit AutoCreditRepository, protection *GroupAntiDistillationService, settings SettingRepository,
+	accountProtection *AccountAntiDistillationService,
 	teams *TeamService, sites *SubsiteService, db *sql.DB,
 ) (*APIKeyService, error) {
 	svc, err := ProvideAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg, billingCacheService, concurrencyService, authority, autoCredit)
@@ -1074,6 +1120,7 @@ func ProvideAPIKeyServiceWithGroupProtection(
 		svc.SetCollaboration(teams, sites)
 		svc.AppOAuth = NewAppOAuthService(db, svc)
 		svc.groupAntiDistillation = protection
+		svc.accountAntiDistillation = accountProtection
 		svc.SetGroupPolicy(NewSettingService(settings, nil))
 	}
 	return svc, err
@@ -1093,6 +1140,7 @@ var ProviderSet = wire.NewSet(
 	NewUserService,
 	ProvideAPIKeyServiceWithGroupProtection,
 	NewGroupAntiDistillationService,
+	NewAccountAntiDistillationService,
 	NewSecurityPenaltyService,
 	NewMCPOAuthService,
 	ProvideAPIKeyAuthCacheInvalidator,
@@ -1211,11 +1259,11 @@ var ProviderSet = wire.NewSet(
 	ProvideIdempotencyCoordinator,
 	ProvideSystemOperationLockService,
 	ProvideIdempotencyCleanupService,
-	NewPelicanShowcaseService,
+	ProvidePelicanShowcaseService,
 	NewPelicanGroupTestService,
 	NewControlledExperimentGateway,
 	NewControlledExperimentService,
-	ProvideScheduledTestService,
+	ProvideScheduledTestServiceWithSettings,
 	ProvideScheduledTestRunnerService,
 	NewQualityJudgeService,
 	NewGroupCapacityService,
@@ -1239,7 +1287,8 @@ var ProviderSet = wire.NewSet(
 	ProvideChannelMonitorV2Aggregator,
 	ProvideChannelMonitorV3Service,
 	ProvideChannelMonitorV3Prober,
-	NewSupportTicketService,
+	ProvideSupportTicketService,
+	NewSupportTicketAIReviewService,
 	NewChannelMonitorRequestTemplateService,
 	ProvideUserPlatformQuotaUsageFlusher,
 	NewUsageBillingLaneCombiner,
@@ -1382,13 +1431,17 @@ func ProvideChannelMonitorRunner(
 	settingService *SettingService,
 	quotaFetcher *ChannelMonitorQuotaFetcher,
 	cfg *config.Config,
+	lockCache LeaderLockCache,
 ) *ChannelMonitorRunner {
 	r := NewChannelMonitorRunner(svc, settingService)
+	r.SetLeaderLock(lockCache)
 	if svc != nil {
 		// Ensure runtime reader is set even if ProvideChannelMonitorService
 		// was constructed without settings (tests / alternate providers).
 		svc.SetRuntimeReader(settingService)
-		svc.SetScheduler(r)
+		if cfg.RunsBackgroundJobs() {
+			svc.SetScheduler(r)
+		}
 		svc.SetQuotaFetcher(quotaFetcher)
 	}
 	startBackgroundService(cfg, r)
@@ -1536,7 +1589,7 @@ func ProvideGeminiMessagesCompatService(accountRepo AccountRepository, groupRepo
 func ProvideUsageService(repo UsageLogRepository, users UserRepository, client *dbent.Client, invalidator APIKeyAuthCacheInvalidator, cfg *config.Config, wheel *TimingWheelService) *UsageService {
 	s := NewUsageService(repo, users, client, invalidator)
 	s.discountDisabled = cfg != nil && cfg.RunMode == config.RunModeSimple
-	if pub, ok := repo.(discountPublisher); ok && !s.discountDisabled && wheel != nil {
+	if pub, ok := repo.(discountPublisher); ok && !s.discountDisabled && wheel != nil && cfg.RunsBackgroundJobs() {
 		refresh := func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 			defer cancel()

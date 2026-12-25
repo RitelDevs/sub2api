@@ -38,17 +38,19 @@ export function useModelCandidates(draft: GroupDraft, simple: () => boolean) {
   const loading = ref(false)
   const failed = ref(false)
   const retry = ref(0)
-  watch([() => draft.platform, simple, retry], async ([platform, skip], _, cleanup) => {
+  watch([() => draft.platform, () => draft.allowlist, simple, retry], async ([platform, state, skip], _, cleanup) => {
+    loading.value = !skip
+    failed.value = false
     if (skip) return
     let active = true
     cleanup(() => { active = false })
-    loading.value = true
-    failed.value = false
     try {
       const models = await adminAPI.groups.getModelAllowlistCandidates(draft.id ?? 0, platform)
-      if (active) setModelAllowlistCandidates(draft.allowlist, models)
+      if (active) setModelAllowlistCandidates(state, models)
     } catch {
-      if (active) failed.value = true
+      if (!active) return
+      state.candidates = []
+      failed.value = true
     } finally {
       if (active) loading.value = false
     }

@@ -2,11 +2,11 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isValidAlipayFeeRateBps } from '@/components/payment/gelvAlipay'
 import {
-  PAYMENT_MODE_POPUP, PAYMENT_MODE_QRCODE, PAYMENT_MODE_REDIRECT,
+  LEGACY_QUFU_NOTIFY_PATH, PAYMENT_MODE_POPUP, PAYMENT_MODE_QRCODE, PAYMENT_MODE_REDIRECT,
   PROVIDER_CALLBACK_PATHS, PROVIDER_CONFIG_FIELDS, PROVIDER_SUPPORTED_TYPES,
   extractBaseUrl, getAvailableTypes, getDefaultSupportedTypes, getVisibleProviderConfigFields,
   isValidSquarespacePayLink, isValidSquarespaceProductId,
-  parseEasyPayCustomMethods, serializeEasyPayCustomMethods,
+  parseEasyPayCustomMethods, providerSupportsRefunds, serializeEasyPayCustomMethods,
   type ConfigFieldDef, type EasyPayCustomMethod, type TypeOption,
 } from '@/components/payment/providerConfig'
 import type { ProviderInstance } from '@/types/payment'
@@ -32,10 +32,6 @@ const modes: Record<string, TypeOption[]> = {
   ],
 }
 
-function supportsRefund(key: string) {
-  return !['squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay'].includes(key)
-}
-
 function applyDefaults(key: string, config: Record<string, string>) {
   for (const field of getVisibleProviderConfigFields(key, config)) {
     if (field.defaultValue) config[field.key] ||= field.defaultValue
@@ -49,9 +45,12 @@ function createDraft(source: string | ProviderInstance) {
   const credentials: ProviderCredentials = {
     config,
     cleared: {},
-    callbacks: Object.entries(PROVIDER_CALLBACK_PATHS[key] ?? {}).map(([field, path]) => ({
-      key: field, path, base: extractBaseUrl(config[field], path),
-    })),
+    callbacks: Object.entries(PROVIDER_CALLBACK_PATHS[key] ?? {}).map(([field, defaultPath]) => {
+      // Pending orders can still point at the merchant's original webhook.
+      const legacy = key === 'qufu' && field === 'notifyUrl' && config[field]?.endsWith(LEGACY_QUFU_NOTIFY_PATH)
+      const path = legacy ? LEGACY_QUFU_NOTIFY_PATH : defaultPath
+      return { key: field, path, base: extractBaseUrl(config[field], path) }
+    }),
   }
   delete config.notifyUrl
   delete config.returnUrl
@@ -65,7 +64,7 @@ function createDraft(source: string | ProviderInstance) {
   applyDefaults(key, config)
 
   const options = modes[key] ?? []
-  const refund = supportsRefund(key) && !!provider?.refund_enabled
+  const refund = providerSupportsRefunds(key) && !!provider?.refund_enabled
   return {
     key, name: provider?.name ?? '', enabled: provider?.enabled ?? true,
     refund, userRefund: refund && !!provider?.allow_user_refund,
@@ -157,7 +156,7 @@ export function useProviderDraft(props: EditorOptions) {
   const draft = ref(createDraft(props.editing ?? 'easypay'))
   const feeError = ref(false)
   const origin = typeof window === 'undefined' ? '' : window.location.origin
-  const canRefund = computed(() => supportsRefund(draft.value.key))
+  const canRefund = computed(() => providerSupportsRefunds(draft.value.key))
   const paymentModes = computed(() => (modes[draft.value.key] ?? []).map(({ value, label }) => ({ value, label: t(label) })))
   const fields = computed<ProviderField[]>(() => {
     const { key, credentials: { config } } = draft.value
@@ -247,9 +246,10 @@ export function useProviderDraft(props: EditorOptions) {
       const invalid = squarespaceError(config)
       if (invalid) return t(invalid)
     }
+    const refund = canRefund.value && form.refund
     return {
       provider_key: key, name: form.name, enabled: form.enabled, supported_types: [...supported],
-      payment_mode: form.paymentMode, refund_enabled: form.refund, allow_user_refund: form.refund && form.userRefund,
+      payment_mode: form.paymentMode, refund_enabled: refund, allow_user_refund: refund && form.userRefund,
       config: serializeConfig(form, fields.value, custom.value, origin), ...terms,
     }
   }

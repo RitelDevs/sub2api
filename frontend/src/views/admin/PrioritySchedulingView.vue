@@ -4,6 +4,8 @@
     <ConsoleObjectLinks v-if="contextAccountId" kind="account" :id="contextAccountId" context class="mb-4" />
     <div ref="readingRoot" class="open-page">
       <SegmentedControl v-model="view" :options="viewOptions" :label="t('priorityScheduling.title')" test-id-prefix="priority-view" />
+      <UpstreamPools v-if="auth.user?.role === 'admin'" v-show="view === 'candidates'" :key="auth.user.id"
+        :user-id="auth.user.id" @changed="refresh" />
       <div v-if="error" role="alert" class="text-[var(--ritel-danger)]">{{ error }} <button v-if="!draft" class="underline" @click="load">{{ t('priorityScheduling.retry') }}</button></div>
       <p v-if="notice" role="status" class="text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
       <p v-if="loading">{{ t('priorityScheduling.loading') }}</p>
@@ -170,6 +172,7 @@
   </AppLayout>
 </template>
 <script setup lang="ts">
+import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { useConfirmation } from '@/composables/useConfirmation'
 import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"

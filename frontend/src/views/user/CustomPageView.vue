@@ -8,7 +8,7 @@
 
     <AppAuthorization
       v-else-if="menuItem.url?.startsWith('oauth:') && authStore.user"
-      :key="`${menuItem.url}:${authStore.user.id}`"
+      :key="`${menuItemId}:${menuItem.url}:${authStore.user.id}`"
       :client="menuItem.url.slice(6)"
     />
 

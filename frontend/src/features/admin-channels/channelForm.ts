@@ -135,7 +135,7 @@ export function channelRequest(form: ChannelForm, channel?: Channel): CreateChan
   const enabled = form.platforms.filter(section => section.enabled)
   return {
     name: form.name.trim(),
-    description: form.description.trim() || undefined,
+    description: form.description.trim() || (channel ? '' : undefined),
     ...(channel && { status: form.status, expected_updated_at: channel.updated_at }),
     billing_model_source: form.billing_model_source,
     restrict_models: form.restrict_models,

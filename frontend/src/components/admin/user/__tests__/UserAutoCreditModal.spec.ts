@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({ getAutoCredit: vi.fn(), saveAutoCredit: vi.fn(
 vi.mock('@/api/admin/autoCredit', () => mocks)
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: mocks.role === 'admin', user: { id: 41 } }) }))
 enableAutoUnmount(afterEach)
+afterEach(() => vi.unstubAllEnvs())
 function state(): AutoCreditState {
   return { config: { enabled: true, version: 3, threshold: '1.00000001', amount: '5.00000001', cap: '10.00000001' }, outstanding: '5.00000001', cap_blocked: true, has_more: true, next_before_id: 9,
     entries: [{ id: 9, user_id: 2, epoch: 0, source: 'auto_credit', trigger: 'initial-admission', amount: '5.00000001', balance_before: '0.00000000', balance_after: '5.00000001', note: '自动充值需索取费用', status: 'pending', created_at: '2026-11-04T00:00:00Z', settled_at: null, settled_by: null }] }
@@ -52,6 +53,22 @@ describe('VIP auto credit', () => {
     await w.get('form').trigger('submit'); await flushPromises()
     expect(mocks.saveAutoCredit).toHaveBeenLastCalledWith(2, expect.objectContaining({ amount: '5.12345678' }))
     expect(w.emitted('success')).toBeTruthy()
+  })
+  it('renders entry timestamps in browser-local format instead of raw ISO strings', async () => {
+    vi.stubEnv('TZ', 'Asia/Shanghai')
+    expect(new Date().getTimezoneOffset()).toBe(-480)
+    const data = state()
+    const created = '2026-12-21T01:37:22.750457+09:00'
+    const settled = '2026-12-21T01:38:01.786573+09:00'
+    data.entries = [{ ...data.entries[0]!, status: 'settled', created_at: created, settled_at: settled, settled_by: 1 }]
+    mocks.getAutoCredit.mockResolvedValue(data)
+    const w = render('zh')
+    await flushPromises()
+    const text = w.get('article').text()
+    expect(text).not.toContain(created)
+    expect(text).not.toContain(settled)
+    expect(text).toContain('2026-12-21 00:37')
+    expect(text).toContain('2026-12-21 00:38')
   })
   it('shows two decimals for whole-dollar settings and preserves cleared fields', async () => {
     mocks.getAutoCredit.mockResolvedValue({ ...state(), config: { ...state().config, threshold: '1000.00000000', amount: '5000.00000000', cap: '70000.00000000' } })

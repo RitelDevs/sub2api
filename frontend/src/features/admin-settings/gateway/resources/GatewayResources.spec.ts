@@ -6,6 +6,7 @@ import GatewayResources from '../GatewayResources.vue'
 enableAutoUnmount(afterEach)
 const { settings, accounts, getAll, showError } = vi.hoisted(() => ({
   settings: {
+    getOpenAIWebSocketIngressSettings: vi.fn(), updateOpenAIWebSocketIngressSettings: vi.fn(),
     getOpenAIResponseHeaderTimeoutSettings: vi.fn(), updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
     getOverloadCooldownSettings: vi.fn(), updateOverloadCooldownSettings: vi.fn(),
     getRateLimit429CooldownSettings: vi.fn(), updateRateLimit429CooldownSettings: vi.fn(),
@@ -35,6 +36,7 @@ beforeEach(() => {
     if (name.startsWith('update')) method.mockImplementation(async value => value)
   }
   getAll.mockResolvedValue([{ id: 5, name: 'Images', platform: 'openai' }])
+  settings.getOpenAIWebSocketIngressSettings.mockResolvedValue({ mode: 'auto', enabled: true })
   settings.getOpenAIResponseHeaderTimeoutSettings.mockResolvedValue({ enabled: false, seconds: 20 })
   settings.getOverloadCooldownSettings.mockResolvedValue({ enabled: true, cooldown_minutes: 10 })
   settings.getRateLimit429CooldownSettings.mockResolvedValue({ enabled: true, cooldown_seconds: 5 })
@@ -71,7 +73,7 @@ describe('GatewayResources', () => {
     settings.getRateLimit429CooldownSettings.mockRejectedValueOnce(new Error('busy'))
     getAll.mockRejectedValueOnce(new Error('groups unavailable'))
     const { wrapper, editor, input } = await open()
-    expect(wrapper.findAll('h2[id^="settings-section-"]')).toHaveLength(10)
+    expect(wrapper.findAll('h2[id^="settings-section-"]')).toHaveLength(11)
     expect(wrapper.get('#settings-section-rate-limit429cooldown').element.closest('fieldset')?.disabled).toBe(true)
     expect(wrapper.find('[data-testid="openai-header-timeout-save"]').exists()).toBe(false)
     expect(editor.dirty).toBe(false)
@@ -88,6 +90,26 @@ describe('GatewayResources', () => {
     expect(getAll).toHaveBeenCalledTimes(2)
     expect(settings.getStreamTimeoutSettings).toHaveBeenCalledTimes(1)
     expect(editor.dirty).toBe(false)
+  })
+
+  it('keeps failed ingress reads locked, retries old boolean settings and reconciles a mismatched readback', async () => {
+    settings.getOpenAIWebSocketIngressSettings.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ enabled: false })
+    const { editor, byId, wrapper } = await open()
+    expect(wrapper.find('[data-testid="openai-ws-ingress-save"]').exists()).toBe(false)
+    await byId('openai-ws-ingress-retry').trigger('click')
+    await flushPromises()
+    expect(byId('openai-ws-ingress-mode-disabled').attributes('aria-checked')).toBe('true')
+    await byId('openai-ws-ingress-mode-enabled').trigger('click')
+    settings.updateOpenAIWebSocketIngressSettings.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ mode: 'auto' })
+    await editor.save()
+    expect(editor.dirty).toBe(true)
+    expect(byId('openai-ws-ingress-mode-enabled').attributes('aria-checked')).toBe('true')
+    await editor.save()
+    expect(settings.updateOpenAIWebSocketIngressSettings).toHaveBeenLastCalledWith({ mode: 'enabled' })
+    expect(byId('openai-ws-ingress-mode-auto').attributes('aria-checked')).toBe('true')
+    expect(byId('openai-ws-ingress-settings').text()).toContain('admin.settings.openaiWebSocketIngress.mismatch')
+    expect(editor.dirty).toBe(false)
+    expect(settings.getOpenAIResponseHeaderTimeoutSettings).toHaveBeenCalledOnce()
   })
 
   it('acknowledges in order, stops on a failure and retries only unsaved changes', async () => {
@@ -209,14 +231,14 @@ describe('GatewayResources', () => {
     await editor.save()
     expect(settings.updateRectifierSettings).toHaveBeenCalledWith(expect.objectContaining({ apikey_signature_patterns: ['signature'] }))
     expect(settings.updateBetaPolicySettings).toHaveBeenCalledWith({ rules: [{
-      beta_token: 'context-1m-2025-08-07', scope: 'all', action: 'pass',
+      beta_token: 'context-1m-2025-08-07', scope: 'all', action: 'pass', allow_account_ids: [], allow_group_ids: [],
       model_whitelist: ['claude-opus-4-6'], fallback_action: 'filter',
     }] })
     expect(patterns()).toHaveLength(2)
     await patterns()[0].setValue('  ')
     await editor.save()
     expect(settings.updateBetaPolicySettings).toHaveBeenLastCalledWith({ rules: [
-      { beta_token: 'context-1m-2025-08-07', scope: 'all', action: 'pass' },
+      { beta_token: 'context-1m-2025-08-07', scope: 'all', action: 'pass', allow_account_ids: [], allow_group_ids: [] },
     ] })
     expect(editor.dirty).toBe(false)
   })

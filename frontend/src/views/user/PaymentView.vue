@@ -30,8 +30,11 @@
             <strong class="break-words">{{ returnPlan.name }}</strong>
             <button type="button" class="btn btn-sm btn-secondary" :disabled="busy" @click="resumePlan">{{ bt('billing.resume') }}</button>
           </div>
+          <p v-if="waiver" class="pay-note is-good text-sm font-medium" role="status" data-testid="waiver-threshold">
+            {{ t(waiver.applied ? 'payment.waiverApplied' : 'payment.waiverFrom', { amount: formatPaymentAmount(waiver.threshold, currency) }) }}
+          </p>
           <RechargePanel
-            :key="user?.id" v-model:amount="amount" v-model:choice="choice" :checkout="checkout"
+            :key="user?.id" v-model:amount="amount" v-model:choice="choice" :checkout="rechargeCheckout ?? checkout"
             :balance="user?.balance" :initial-coupon="Number(route.query.coupon) || undefined" :busy="busy" @submit="submit"
           />
         </template>
@@ -64,6 +67,8 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import { formatPaymentAmount } from '@/components/payment/currency'
+import { rechargeMethods, rechargeWaiver } from '@/components/payment/fees'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import { billingMessages } from '@/components/user/billingNavigation'
 import CheckoutHelp from '@/features/checkout/CheckoutHelp.vue'
@@ -81,6 +86,15 @@ const {
   busy, notice, buyWithBalance, pending, submit, gateway, currency, done,
 } = useCheckoutFeature(route, useRouter())
 const { order, error } = gateway
+const waiver = computed(() => checkout.value && rechargeWaiver(checkout.value, choice.value.method, amount.value ?? 0))
+// RechargePanel holds its checkout for the lifetime of the draft. Keep the rates live
+// without remounting the coupon picker or changing subscription and order data.
+const rechargeCheckout = computed(() => {
+  const info = checkout.value
+  if (!info || info.balance_retail_pricing_enabled || !(info.recharge_fee_waiver_min || info.usdt_recharge_fee_waiver_min)) return
+  const methods = computed(() => rechargeMethods(info, amount.value ?? 0))
+  return { ...info, get methods() { return methods.value } }
+})
 const title = computed(() => bt(checkout.value?.balance_disabled ? 'billing.plans' : subscriptionEnabled.value ? 'billing.purchase' : 'billing.topUp'))
 </script>
 

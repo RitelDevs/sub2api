@@ -61,6 +61,7 @@ export interface ConsoleNavSource {
   homePath: ComputedRef<string>
   pageTitle: ComputedRef<string>
   canPurchase: ComputedRef<boolean>
+  customerSummaryUserId: ComputedRef<number | undefined>
   switchWorkspace: (value: string) => void
   handleNavigate: (path: string) => void
 }
@@ -129,6 +130,13 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
   const accountsItem = computed(() => ({ path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon }))
   const usageRecords = computed(() => ({ path: '/usage?view=records', label: navText.value.records }))
 
+  function channelNavItems(): NavItem[] {
+    return [
+      { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, featureFlag: flagAvailableChannels },
+      { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+    ]
+  }
+
   function buildSelfNavItems(): NavItem[] {
     return [
       { path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
@@ -141,8 +149,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/model-plaza?embedded=1', label: navText.value.models, icon: GalleryIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
       { path: '/usage?view=analysis', label: navText.value.analysis, icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
       { ...usageRecords.value, icon: OrderListIcon, hideInSimpleMode: !authStore.isObserver },
-      { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-      { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+      ...channelNavItems(),
       { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: GalleryIcon, featureFlag: flagPelicanShowcase },
       { path: '/catfk', label: navText.value.catfk, icon: TicketIcon, featureFlag: () => appStore.cachedPublicSettings?.catfk_enabled === true },
       { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
@@ -188,22 +195,25 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
 
   const adminNavItems = computed((): NavItem[] => {
     const ordersItem = translatedLink(ADMIN_LINKS.orders, OrderIcon)
+    const monitor: NavItem = {
+      path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor,
+    }
     const baseItems: NavItem[] = [
       { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
       { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
       { path: '/admin/public-transit', label: t('publicTransit.nav'), icon: GlobeIcon, noticeId: NEW_FEATURE_NOTICES.publicTransit, featureFlag: () => router.getRoutes?.().some(record => record.path === '/admin/public-transit') ?? false },
       { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
       { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
-      {
+      ...channelNavItems(),
+      authStore.isSimpleMode ? monitor : {
         path: '/admin/channels',
         label: t('nav.channelManagement'),
         icon: ChannelIcon,
-        hideInSimpleMode: true,
         expandOnly: true,
         children: [
           { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
           { path: '/admin/price-catalog', label: t('priceCatalog.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.globalPriceCatalog },
-          { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+          monitor,
         ],
       },
       { ...translatedLink(ADMIN_LINKS.subscriptions, CreditCardIcon), hideInSimpleMode: true, featureFlag: flagSubscription },
@@ -235,7 +245,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       },
       { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
       { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon, noticeId: NEW_FEATURE_NOTICES.announcementHeader },
-      { path: '/admin/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketInboxIcon, featureFlag: flagSupportTickets, badge: () => supportTicketStore.adminPending },
+      { path: '/admin/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketInboxIcon, noticeId: NEW_FEATURE_NOTICES.supportTicketAIReview, featureFlag: flagSupportTickets, badge: () => supportTicketStore.adminPending },
       translatedLink(ADMIN_LINKS.proxies, ServerIcon),
       {
         ...translatedLink(ADMIN_LINKS.securityAudit, ShieldIcon),
@@ -292,6 +302,11 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       if (isCustomAdminPage && !isCustomUserPage) return 'management'
     }
     return 'personal'
+  })
+  const customerSummaryUserId = computed(() => {
+    if (workspace.value !== 'personal' || appStore.backendModeEnabled || authStore.isSimpleMode) return undefined
+    if (!authStore.isAuthenticated || authStore.user?.role !== 'user') return undefined
+    return authStore.user.id
   })
   const workspaceOptions = computed(() => {
     const management = { value: 'management', label: navText.value.management }
@@ -400,7 +415,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
 
   const source: ConsoleNavSource = {
     navText, userNavItems, adminNavItems, workspace, workspaceOptions, sections, activeLocation,
-    searchItems, homePath, pageTitle, canPurchase, switchWorkspace, handleNavigate,
+    searchItems, homePath, pageTitle, canPurchase, customerSummaryUserId, switchWorkspace, handleNavigate,
   }
   provide(ConsoleNavSourceKey, source)
   return source

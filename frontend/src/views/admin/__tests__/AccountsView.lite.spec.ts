@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 
+import * as accountApi from '@/api/admin/accounts'
 import AccountsView from '../AccountsView.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
@@ -103,6 +104,7 @@ const DataTableStub = defineComponent({
         <slot name="cell-groups" :row="row" />
         <slot name="cell-status" :row="row" />
         <slot name="cell-capacity" :row="row" />
+        <slot name="cell-schedulable" :row="row" />
         <slot name="cell-performance" :row="row" />
         <slot name="cell-upstream_billing_rate" :row="row" />
         <div data-test="main-actions"><slot name="cell-actions" :row="row" /></div>
@@ -171,13 +173,16 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
         PlatformTypeBadge: true,
         AccountCapacityCell: false,
         AccountPerformanceCell: true,
-        AccountStatusIndicator: true,
+        // Even a false stub shadows AccountStatusIndicator's recursive details component.
+        ...(realUsageCell ? {} : {
+          AccountStatusIndicator: true,
+          AccountUsageCell: true,
+          OpenAIQuotaResetCell: true,
+          HelpTooltip: true
+        }),
         AccountTodayStatsCell: true,
         AccountGroupsCell: AccountGroupsCellStub,
-        AccountUsageCell: !realUsageCell,
-        OpenAIQuotaResetCell: true,
         UpstreamBillingRateCell: true,
-        HelpTooltip: true,
         Icon: true,
         Teleport: stubActionMenu
       }
@@ -301,6 +306,73 @@ describe('admin AccountsView lite account list', () => {
     expect(listAccounts).toHaveBeenLastCalledWith(1, 20,
       expect.objectContaining({ sort_by: 'name', sort_order: 'desc' }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    wrapper.unmount()
+  })
+
+  it.each([
+    { query: 'count', previousState: {} },
+    { query: 'count', previousState: { rate_limit_reset_at: '2099-01-01T00:00:00Z' } },
+    { query: 'count', previousState: { overload_until: '2099-01-01T00:00:00Z' } },
+    { query: 'count', previousState: { temp_unschedulable_until: '2099-01-01T00:00:00Z' } },
+    { query: 'count without usage', previousState: {} },
+    { query: 'points', previousState: {} }
+  ])('shows the error and disables scheduling immediately on $query revocation $previousState', async ({ query, previousState }) => {
+    vi.useFakeTimers()
+    if (query === 'count without usage') getBatchUsage.mockResolvedValue({ usage: {}, errors: {} })
+    listAccounts.mockResolvedValue({ items: [{ ...listRow, ...previousState }], total: 1, page: 1, page_size: 20, pages: 1 })
+    const message = 'Token revoked (401)'
+    const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
+      status: 401, reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message, metadata: { account_error_id: '42' }
+    })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(wrapper.find('button[title="admin.accounts.schedulableEnabled"]').exists()).toBe(true)
+    if (query === 'points') {
+      await wrapper.get('[data-test="expand-row"]').trigger('click')
+      await wrapper.get('[data-testid="codex-credits"]').trigger('click')
+    } else {
+      await wrapper.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
+    }
+    await flushPromises()
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledWith(42)
+    expect(wrapper.findComponent({ name: 'AccountUsageCell' }).props('account')).toMatchObject({
+      id: 42, status: 'error', schedulable: false, error_message: message
+    })
+    expect(wrapper.text()).toContain('admin.accounts.needsReauth')
+    const summary = wrapper.get('[data-testid="compact-account-status"]')
+    expect(summary.get('.account-status-primary').text()).toBe('admin.accounts.status.error')
+    await summary.trigger('click')
+    expect(wrapper.get('[data-testid="account-status-details"] .badge-danger').text()).toBe('admin.accounts.status.error')
+    expect(wrapper.find('button[title="admin.accounts.schedulableDisabled"]').exists()).toBe(true)
+    expect(listAccounts).toHaveBeenCalledTimes(1)
+    expect(getById).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('removes only the confirmed credential owner from the active filter when a shadow query fails', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('account-filter-values', JSON.stringify({ status: 'active' }))
+    const shadow = { ...listRow, id: 43, name: 'shadow', parent_account_id: 42 }
+    listAccounts.mockResolvedValue({ items: [{ ...listRow }, shadow], total: 2, page: 1, pages: 1 })
+    const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
+      reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message: 'Token revoked', metadata: { account_error_id: '42' }
+    })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    const row = wrapper.get('[data-account-name="shadow"]')
+    await row.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledWith(43)
+    expect(wrapper.find('[data-account-name="compact row"]').exists()).toBe(false)
+    expect(row.get('button[title="admin.accounts.schedulableEnabled"]').attributes('aria-checked')).toBe('true')
+    expect(row.text()).toContain('admin.accounts.needsReauth')
+    expect(wrapper.get('.result-tools strong').text()).toBe('1')
+    expect(listAccounts).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

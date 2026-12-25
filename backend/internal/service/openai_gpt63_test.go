@@ -819,7 +819,7 @@ func TestGPT63RelayManifestTemplate(t *testing.T) {
 func TestGPT63LocalCatalogBaseInstructions(test *testing.T) {
 	const model = "gpt-6.3-astra"
 	const dated = "gpt-6.3-astra-2026-12-11"
-	body, changed, err := mergeConfiguredCodexModelsManifest([]byte(`{"models":[]}`), []string{model, dated, "gpt-6.1-sol"}, nil, false, false)
+	body, changed, err := mergeConfiguredCodexModelsManifest([]byte(`{"models":[]}`), []string{model, dated, "gpt-6.1-sol"}, nil, false, nil, false)
 	require.NoError(test, err)
 	require.True(test, changed)
 	entries := decodeCodexManifestModels(test, body)

@@ -44,6 +44,7 @@
     :mode="compact ? 'primary' : 'all'"
     :account="account"
     @account-updated="emit('account-updated', $event)"
+    @account-error="emit('account-error', $event)"
   >
     <template #pre-actions>
       <UsageQueryButton v-if="compact || bars.length" :busy="busy" @click="emit('query')" />
@@ -58,7 +59,7 @@ import type { Account } from '@/types'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import OpenAIQuotaResetCell from '../OpenAIQuotaResetCell.vue'
+import OpenAIQuotaResetCell, { type AccountQuotaError } from '../OpenAIQuotaResetCell.vue'
 import UsageQueryButton from './UsageQueryButton.vue'
 import UsageRows from './UsageRows.vue'
 import { standardWindows, type RemoteUsageProps } from './usageWindows'
@@ -68,7 +69,11 @@ const props = defineProps<RemoteUsageProps & {
   noticeUserId: number | null
   busy: boolean
 }>()
-const emit = defineEmits<{ query: []; 'account-updated': [account: Account] }>()
+const emit = defineEmits<{
+  query: []
+  'account-updated': [account: Account]
+  'account-error': [failure: AccountQuotaError]
+}>()
 const { t } = useI18n()
 const bars = computed(() => standardWindows(props.usage, props.mode))
 const initialLoad = computed(() => props.loading && (props.mode === 'claude' ? !props.usage : !bars.value.length))

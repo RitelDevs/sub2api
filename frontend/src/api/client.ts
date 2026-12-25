@@ -216,13 +216,16 @@ apiClient.interceptors.response.use(
         })
       }
 
-      // The BFF owns native credentials. Never refresh or replay browser mutations.
-      if (centralAccountEnabled && status === 401) {
-        markCentralUnavailable()
-        return Promise.reject({ status, code: apiData.code, message: apiData.message || 'Account session check required', metadata: apiData.metadata })
-      }
+      // A quota 401 belongs to the upstream account, even when the admin uses the BFF.
+      const quotaAuthFailure = apiData.reason === 'OPENAI_QUOTA_UPSTREAM_ERROR' ||
+        apiData.reason === 'OPENAI_QUOTA_RESET_UPSTREAM_ERROR'
+      if (status === 401 && !quotaAuthFailure) {
+        // The BFF owns native credentials. Never refresh or replay browser mutations.
+        if (centralAccountEnabled) {
+          markCentralUnavailable()
+          return Promise.reject({ status, code: apiData.code, message: apiData.message || 'Account session check required', metadata: apiData.metadata })
+        }
 
-      if (status === 401) {
         const accessToken = localStorage.getItem('auth_token')
         const refreshToken = localStorage.getItem('refresh_token')
         const userID = getStoredUserID()

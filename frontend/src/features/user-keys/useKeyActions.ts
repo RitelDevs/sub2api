@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
@@ -6,16 +6,31 @@ import { useClipboard } from '@/composables/useClipboard'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import type { ApiKey } from '@/types'
 import { isPersonalKey, isSwitchable } from './keyAccess'
+import { beijingDay } from './dailyQuota'
 import { groupBindings } from './keyDraft'
 import type { KeyDirectory } from './useKeyDirectory'
 
-type ConfirmationKind = 'delete' | 'quota' | 'rate'
-type Confirmation = { kind: ConfirmationKind; target: ApiKey }
+const resets = {
+  quota: {
+    title: 'keys.resetQuotaTitle', message: 'keys.resetQuotaConfirmMessage', update: { reset_quota: true },
+    success: 'keys.quotaResetSuccess', failure: 'keys.failedToResetQuota',
+  },
+  daily: {
+    title: 'keys.resetDaily', message: 'keys.resetDailyConfirm', update: { reset_daily_quota: true },
+    success: 'keys.dailyResetSuccess', failure: 'keys.dailyResetFailed',
+  },
+  rate: {
+    title: 'keys.resetRateLimitTitle', message: 'keys.resetRateLimitConfirmMessage', update: { reset_rate_limit_usage: true },
+    success: 'keys.rateLimitResetSuccess', failure: 'keys.failedToResetRateLimit',
+  },
+} as const
+export type ResetKind = keyof typeof resets
+type ConfirmationKind = 'delete' | ResetKind
+type Confirmation = { kind: ConfirmationKind; target: ApiKey; day: number }
 
 export function useKeyActions(
   directory: Pick<KeyDirectory, 'findKey' | 'replaceKey' | 'removeKey' | 'loadApiKeys' | 'resetApiKeys' |
-    'appliedSearch' | 'sortState' | 'loading' | 'refreshing' | 'loadingMore'>,
-  onReset: (saved: ApiKey) => void,
+    'appliedSearch' | 'sortState' | 'loading' | 'refreshing' | 'loadingMore' | 'quotaDay'>,
 ) {
   const app = useAppStore()
   const { t } = useI18n()
@@ -106,26 +121,40 @@ export function useKeyActions(
     const request = confirmation.value
     if (!request) return null
     const { kind, target } = request
-    const params = { name: target.name, used: target.quota_used?.toFixed(4) }
-    const reset = kind === 'quota' ? 'resetQuota' : 'resetRateLimit'
+    if (kind === 'delete') return {
+      title: t('keys.deleteKey'),
+      message: t(target.pelican_self_test ? 'pelicanTests.self.deleteKey' : 'keys.deleteConfirmMessage', { name: target.name }),
+      confirmText: t('common.delete'),
+    }
+    const used = kind === 'daily' ? target.usage_1d : target.quota_used
     return {
-      title: t(kind === 'delete' ? 'keys.deleteKey' : `keys.${reset}Title`),
-      message: t(kind === 'delete' ? 'keys.deleteConfirmMessage' : `keys.${reset}ConfirmMessage`, params),
-      confirmText: t(kind === 'delete' ? 'common.delete' : 'keys.reset'),
+      title: t(resets[kind].title),
+      message: t(resets[kind].message, { name: target.name, used: (used ?? 0).toFixed(4) }),
+      confirmText: t('keys.reset'),
     }
   })
+  function allowed(kind: ConfirmationKind, key: ApiKey) {
+    if (key.pelican_self_test) return kind === 'delete' && !disposed && !busyKeyIds.value.has(key.id)
+    return canManage(key) && (kind !== 'daily' || key.rate_limit_1d > 0)
+  }
   function ask(kind: ConfirmationKind, target: ApiKey) {
-    if (canManage(target) && !confirming.value && !confirmation.value) confirmation.value = { kind, target }
+    if (allowed(kind, target) && !confirming.value && !confirmation.value) {
+      confirmation.value = { kind, target, day: directory.quotaDay.value }
+    }
   }
   function cancel() { confirmation.value = undefined }
+  watch(directory.quotaDay, () => {
+    if (confirmation.value?.kind === 'daily') cancel()
+  }, { flush: 'sync' })
 
   function confirm() {
     return run(async isCurrent => {
       const request = confirmation.value
-      if (!request || !canManage(request.target)) return
+      if (!request) return
       const { kind, target } = request
       const current = directory.findKey(target.id)
-      if (!current || !isPersonalKey(current)) return cancel()
+      if (!current || !allowed(kind, current) || !!current.pelican_self_test !== !!target.pelican_self_test) return cancel()
+      if (kind === 'daily' && request.day !== beijingDay(Date.now())) return cancel()
       busyKeyIds.value.add(target.id)
       try {
         if (kind === 'delete') {
@@ -133,22 +162,19 @@ export function useKeyActions(
           // A completed deletion still changes this user's list if the prompt was dismissed.
           if (!disposed) directory.removeKey(target.id)
         } else {
-          const saved = await keysAPI.update(target.id, kind === 'quota' ? { reset_quota: true } : { reset_rate_limit_usage: true })
-          if (disposed) return
-          if (saved.id === target.id) {
-            directory.replaceKey(saved)
-            if (isCurrent()) onReset(saved)
-          }
-          if (kind === 'rate') await directory.loadApiKeys()
+          const saved = await keysAPI.update(target.id, resets[kind].update)
+          if (!isCurrent()) return
+          if (saved.id !== target.id) throw new Error()
+          directory.replaceKey(saved)
         }
         if (!isCurrent()) return
-        app.showSuccess(t(kind === 'delete' ? 'keys.keyDeletedSuccess' : kind === 'quota' ? 'keys.quotaResetSuccess' : 'keys.rateLimitResetSuccess'))
+        app.showSuccess(t(kind === 'delete' ? 'keys.keyDeletedSuccess' : resets[kind].success))
         cancel()
       } catch (cause) {
         if (!isCurrent()) return
         const error = cause as { message?: string; response?: { data?: { detail?: string } } }
         app.showError(kind === 'delete' ? error?.message || t('keys.failedToDelete')
-          : error?.response?.data?.detail || t(kind === 'quota' ? 'keys.failedToResetQuota' : 'keys.failedToResetRateLimit'))
+          : error?.response?.data?.detail || t(resets[kind].failure))
       } finally {
         busyKeyIds.value.delete(target.id)
       }

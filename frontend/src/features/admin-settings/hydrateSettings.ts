@@ -4,6 +4,9 @@ import {
   type SystemSettings,
 } from '@/api/admin/settings'
 import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS } from '@/constants/smartOpsMenu'
+import { defaultEmailCodeProtection } from '@/utils/emailCodeProtection'
+import { ticketConfigForEdit } from './features/supportTicketConfig'
+import { paymentSources } from './payment/paymentPayload'
 import { normalizeRechargeBonusTiers, normalizeRechargeBonusMode } from '@/utils/rechargeBonus'
 import { normalizeRegistrationEmailSuffixDomains } from '@/utils/registrationEmailPolicy'
 import { normalizeForwardedClientIpHeaders } from './security/useSecurityFilters'
@@ -28,6 +31,9 @@ export function hydrateSettings(form: SettingsForm, settings: SystemSettings, t:
       (form as unknown as Record<string, unknown>)[key] = value
     }
   }
+  form.email_code_protection = { ...defaultEmailCodeProtection, ...settings.email_code_protection }
+  form.support_ticket_config = ticketConfigForEdit(settings.support_ticket_config)
+  Object.assign(form, paymentSources(settings))
   form.payment_load_balance_strategy = settings.payment_load_balance_strategy || 'round-robin'
   form.claude_oauth_system_prompt_blocks = settings.claude_oauth_system_prompt_blocks?.trim() || defaultClaudeOAuthSystemPromptBlocks
   form.login_agreement_mode = normalizeLoginAgreementMode(settings.login_agreement_mode)

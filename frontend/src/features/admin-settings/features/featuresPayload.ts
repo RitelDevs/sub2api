@@ -2,6 +2,7 @@ import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
 import type { UpdateSettingsRequest } from '@/api/admin/settings'
 import type { SettingsForm } from '../settingsForm'
 import { InvalidSettings, type Translate } from '../validation'
+import { ticketConfigForSubmit } from './supportTicketConfig'
 import { checkImageLimits } from './imageLimits'
 import { excelBPSImageLimits } from '@/utils/excelBPSImageLimits'
 
@@ -53,7 +54,7 @@ export function featuresPayload(form: SettingsForm, t: Translate, saved: Setting
       wallet_currency: currency.wallet_currency,
       wallet_unit_value: currency.wallet_unit_value,
     } : currency,
-    support_ticket_config: { categories: form.support_ticket_config.categories.map((category) => category.trim()).filter(Boolean), max_open_per_user: Number(form.support_ticket_config.max_open_per_user) || 5, notice: form.support_ticket_config.notice, },
+    support_ticket_config: ticketConfigForSubmit(form.support_ticket_config, t),
     excel_bps_image_base_url: imageBaseUrl,
     model_plaza_performance_enabled: inV2 && form.model_plaza_performance_enabled !== saved.model_plaza_performance_enabled
       ? form.model_plaza_performance_enabled : undefined,

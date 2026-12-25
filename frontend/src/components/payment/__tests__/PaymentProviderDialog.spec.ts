@@ -149,6 +149,80 @@ describe('PaymentProviderDialog fees', () => {
   })
 })
 
+describe('PaymentProviderDialog Qufu', () => {
+  const merchant = { apiBase: 'https://pay.example.test/pay/gateway', mchId: 'example-merchant' }
+  const qufu = providerFactory({ provider_key: 'qufu', name: 'Wanfubao', supported_types: ['alipay', 'wxpay'] })
+
+  it('creates a merchant with a masked key, QR channels and generated callbacks', async () => {
+    const { wrapper } = mountDialog()
+    await nextTick()
+    await wrapper.get('[aria-label="admin.settings.payment.refundEnabled"]').trigger('click')
+    await wrapper.get('select[name=provider_key]').setValue('qufu')
+    await wrapper.get('input[name=name]').setValue(qufu.name)
+    const gateway = wrapper.get('[data-testid="provider-config-apiBase"]')
+    expect(gateway.element).toMatchObject({ value: '', placeholder: 'https://gateway.example.com/pay/gateway' })
+    await gateway.setValue(merchant.apiBase)
+    await wrapper.get('[data-testid="provider-config-mchId"]').setValue(merchant.mchId)
+    const secret = wrapper.get('[data-testid="provider-config-merchantKey"]')
+    expect(secret.attributes('type')).toBe('password')
+    expect(secret.attributes('aria-required')).toBe('true')
+    await secret.setValue('fixture-signing-key')
+    expect(wrapper.find('[aria-label="admin.settings.payment.refundEnabled"]').exists()).toBe(false)
+    const site = wrapper.get('[data-testid="wanfubao-website"]')
+    expect(site.attributes('href')).toBe('https://www.5fbao.com/')
+    expect(site.attributes('rel')).toContain('noreferrer')
+    expect(wrapper.get('[data-testid="qufu-split-hint"]').text()).toContain('admin.settings.payment.qufuHint')
+    expect(wrapper.text()).toContain('admin.settings.payment.qufuAlipayChannelHint')
+    expect(wrapper.text()).toContain('admin.settings.payment.qufuWxpayChannelHint')
+    expect(wrapper.get('input[name=returnUrl]').element.closest('label')?.textContent).toContain('common.optional')
+    await wrapper.get('#provider-form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
+      provider_key: 'qufu', supported_types: ['alipay', 'wxpay'], refund_enabled: false, allow_user_refund: false,
+      config: {
+        ...merchant, merchantKey: 'fixture-signing-key', alipayChannel: '10', wxpayChannel: '11', ipv6Compatibility: 'native',
+        notifyUrl: `${location.origin}/api/v1/payment/webhook/5fbao`, returnUrl: `${location.origin}/payment/result`,
+      },
+    })
+  })
+
+  it('keeps the legacy callback, H5 channels and stored key while clearing stale refund flags', async () => {
+    const config = {
+      ...merchant, notifyUrl: 'https://merchant.example.test/store/api/v1/payment/webhook/qufu',
+      alipayChannel: '20', wxpayChannel: '21',
+    }
+    const { wrapper, reset } = mountDialog({ editing: { ...qufu, config, refund_enabled: true, allow_user_refund: true } })
+    await nextTick()
+    expect(wrapper.get('[data-testid="provider-config-merchantKey"]').element).toHaveProperty('value', '')
+    expect(wrapper.find('[aria-label="admin.settings.payment.refundEnabled"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="admin.settings.payment.allowUserRefund"]').exists()).toBe(false)
+    await wrapper.get('#provider-form').trigger('submit')
+    const saved = wrapper.emitted('save')?.[0]?.[0] as ProviderInstance
+    expect(saved).toMatchObject({ config, refund_enabled: false, allow_user_refund: false })
+    expect(saved.config).not.toHaveProperty('merchantKey')
+    reset('qufu')
+    await nextTick()
+    expect(wrapper.get('input[name=notifyUrl]').element).toHaveProperty('value', '')
+    expect(wrapper.text()).toContain('/api/v1/payment/webhook/5fbao')
+  })
+
+  it.each([undefined, 'native', 'pseudo_ipv4'])('loads and explicitly changes IPv6 compatibility from %s', async stored => {
+    const config: Record<string, string> = { ...merchant }
+    if (stored) config.ipv6Compatibility = stored
+    const { wrapper } = mountDialog({ editing: { ...qufu, config } })
+    await nextTick()
+    const selector = wrapper.get('[data-testid="provider-config-ipv6Compatibility"]')
+    expect(selector.element).toHaveProperty('value', stored ?? 'native')
+    await wrapper.get('#provider-form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ config: { ipv6Compatibility: stored ?? 'native' } })
+    const next = stored === 'pseudo_ipv4' ? 'native' : 'pseudo_ipv4'
+    await selector.setValue(next)
+    await wrapper.get('#provider-form').trigger('submit')
+    const changed = wrapper.emitted('save')?.[1]?.[0] as ProviderInstance
+    expect(changed.config.ipv6Compatibility).toBe(next)
+    expect(changed.config).not.toHaveProperty('merchantKey')
+  })
+})
+
 describe('PaymentProviderDialog callback URLs', () => {
   it('defaults to built-in collection and saves without gateway credentials', async () => {
     const { wrapper } = mountDialog({ defaultKey: 'bepusdt' })

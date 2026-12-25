@@ -12,7 +12,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useFloatingMenu } from '@/composables/useFloatingMenu'
 import { intervals, syncTypes, type RefreshDisplay } from './useAccountRefresh'
 
-export type AccountTool = 'sync' | 'import' | 'export' | 'rules' | 'tls'
+export type AccountTool = 'sync' | 'import' | 'export' | 'rules' | 'tls' | 'pools'
 defineProps<{ loading: boolean; selectedCount: number; refresh: RefreshDisplay }>()
 const emit = defineEmits<{
   reload: []
@@ -29,7 +29,7 @@ const id = useId()
 const notice = NEW_FEATURE_NOTICES.accountAutoRefreshUpstreamModels
 const intervalOptions = computed(() => intervals.map(value => ({ value, label: t(`admin.accounts.refreshInterval${value}s`) })))
 const { trigger, panel, open, position, toggle, onKeydown, close } = useFloatingMenu({ width: 340, height: 340 })
-const tools = useFloatingMenu({ width: 300, height: 376, teleported: true })
+const tools = useFloatingMenu({ width: 300, height: 420, teleported: true })
 const { trigger: toolsButton, panel: toolsPanel, open: toolsOpen, position: toolsPosition } = tools
 watch(() => open.value || toolsOpen.value, value => emit('menu-state', value))
 // The panel also contains a router link. Include it in the arrow-key order.
@@ -118,6 +118,9 @@ function leaveSettings(event: FocusEvent) {
           <template v-if="auth.isAdmin">
             <button type="button" class="dropdown-item" @click="choose('rules')"><Icon name="shield" size="sm" />{{ t('admin.errorPassthrough.title') }}</button>
             <button type="button" class="dropdown-item" @click="choose('tls')"><Icon name="lock" size="sm" />{{ t('admin.tlsFingerprintProfiles.title') }}</button>
+            <button type="button" class="dropdown-item" data-testid="open-upstream-pools" @click="choose('pools')">
+              <Icon name="database" size="sm" />{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}
+            </button>
           </template>
           <RouterLink to="/admin/upstream-channels" class="dropdown-item" data-testid="manage-upstream-channels" @click="tools.close">
             <Icon name="server" size="sm" />{{ t('upstreamEntities.manage') }}

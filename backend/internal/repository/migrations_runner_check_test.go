@@ -179,3 +179,68 @@ func TestCheckMigrationsFSHistoricalChecksumAllowlist(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckMigrationsFSHistoricalFastDuplicates(t *testing.T) {
+	const force = "232_group_force_openai_fast.sql"
+	const free = "233_group_free_openai_fast.sql"
+	forceSQL, err := migrations.FS.ReadFile(force)
+	require.NoError(t, err)
+	freeSQL, err := migrations.FS.ReadFile(free)
+	require.NoError(t, err)
+	files := fstest.MapFS{force: {Data: forceSQL}, free: {Data: freeSQL}}
+	forceHash := migrationTestChecksum(strings.TrimSpace(string(forceSQL)))
+	freeHash := migrationTestChecksum(strings.TrimSpace(string(freeSQL)))
+	for _, tc := range []struct {
+		name, oldChecksum, wantError string
+		missingCanonical             bool
+	}{
+		{"confirmed duplicates", forceHash, "", false},
+		{"different legacy SQL", freeHash, "checksum mismatch", false},
+		{"canonical missing", forceHash, "unknown applied migration", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			expectReadOnlyMigrationCheck(mock)
+			rows := sqlmock.NewRows([]string{"filename", "checksum"}).
+				AddRow("229_group_force_openai_fast.sql", tc.oldChecksum).
+				AddRow("231_group_force_openai_fast.sql", forceHash).
+				AddRow("232_group_free_openai_fast.sql", freeHash).
+				AddRow(free, freeHash)
+			if !tc.missingCanonical {
+				rows.AddRow(force, forceHash)
+			}
+			mock.ExpectQuery("SELECT filename, checksum FROM schema_migrations").WillReturnRows(rows)
+			mock.ExpectRollback()
+			err = checkMigrationsFS(context.Background(), db, files)
+			if tc.wantError == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantError)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestCheckMigrationsRetiredSchedulerHistory(t *testing.T) {
+	const name = "233_managed_scheduled_test_recovery.sql"
+	const checksum = "00166c758f48092a56326737de8878f92282059f064380d3d95758fc78099b25"
+	for _, hash := range []string{checksum, strings.Repeat("0", 64)} {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		expectReadOnlyMigrationCheck(mock)
+		mock.ExpectQuery("SELECT filename, checksum FROM schema_migrations").
+			WillReturnRows(sqlmock.NewRows([]string{"filename", "checksum"}).AddRow(name, hash))
+		mock.ExpectRollback()
+		err = checkMigrationsFS(context.Background(), db, fstest.MapFS{})
+		if hash == checksum {
+			require.NoError(t, err)
+		} else {
+			require.ErrorContains(t, err, "checksum mismatch")
+		}
+		require.NoError(t, mock.ExpectationsWereMet())
+		_ = db.Close()
+	}
+}

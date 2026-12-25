@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import DialogLoadError from '@/components/common/DialogLoadError.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useTaskDialogs } from '@/composables/useTaskDialogs'
 import { adminAPI } from '@/api/admin'
 import type { Account, AccountListItem } from '@/types'
 import type { SelectOption } from '@/components/common/Select.vue'
 import type { AccountDialog } from './useAccountDialogs'
+import { accountEditorLoaders } from './accountEditorLoaders'
 
 const props = withDefaults(defineProps<{
   dialog: AccountDialog
@@ -18,7 +23,10 @@ const emit = defineEmits<{
   updated: [account: Account]
   reload: []
   performance: []
+  poolImported: []
 }>()
+const { t } = useI18n()
+const auth = useAuthStore()
 // Legacy editors initialize on the first false → true transition after mount.
 const { lazy, ready, retry } = useTaskDialogs()
 const NewAPIUpstreamConfigDialog = lazy(() => import('@/components/account/NewAPIUpstreamConfigDialog.vue'))
@@ -36,6 +44,16 @@ const TLSFingerprintProfilesModal = lazy(() => import('@/components/admin/TLSFin
 const AccountPerformanceDialog = lazy(() => import('@/components/account/AccountPerformanceDialog.vue'))
 const BulkExport2FADialog = lazy(() => import('@/components/admin/account/BulkExport2FADialog.vue'))
 const AccountExportDialog = lazy(() => import('./AccountExportDialog.vue'))
+const UpstreamPools = lazy(accountEditorLoaders.pools)
+const pools = shallowRef<InstanceType<typeof UpstreamPools> | null>(null)
+
+// The inner instance becomes available after its chunk loads, including on retry.
+watch(pools, panel => {
+  const task = props.dialog
+  if (!panel || !auth.isAdmin || task.kind !== 'pools' || !task.seed) return
+  if (panel.startImport(task.seed)) emit('poolImported')
+  else emit('close')
+})
 
 const models = ref<SelectOption[]>([])
 watch(() => props.dialog, async (dialog, _, cleanup) => {
@@ -66,5 +84,12 @@ watch(() => props.dialog, async (dialog, _, cleanup) => {
   <AccountPerformanceDialog v-else-if="dialog.kind === 'performance'" :account-id="dialog.account.id" :account-name="dialog.account.name" :upstream-error-threshold="threshold" @close="emit('close')" @updated="emit('performance')" />
   <BulkExport2FADialog v-else-if="dialog.kind === '2fa'" :account-ids="dialog.ids" @close="emit('close')" />
   <AccountExportDialog v-else-if="dialog.kind === 'export'" :ids="dialog.ids" :filters="dialog.filters" @close="emit('close')" />
+  <BaseDialog v-else-if="dialog.kind === 'pools' && auth.isAdmin && !retry" show width="full"
+    :title="t('upstreamPools.upstreamAccountsAndSharedConcurrency')" @close="emit('close')">
+    <div v-if="!pools" class="flex items-center gap-3" role="status">
+      <LoadingSpinner size="sm" aria-hidden="true" />{{ t('common.loading') }}
+    </div>
+    <UpstreamPools ref="pools" :user-id="auth.user?.id" in-dialog @changed="emit('reload')" />
+  </BaseDialog>
   <DialogLoadError v-if="retry" @retry="retry" @close="emit('close')" />
 </template>

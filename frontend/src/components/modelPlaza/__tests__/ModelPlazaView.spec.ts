@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
-import zh from '@/i18n/locales/zh/dashboard'
+import dashboard from '@/i18n/locales/zh/dashboard'
+import common from '@/i18n/locales/zh/common'
 import ModelPlazaView from '@/views/ModelPlazaView.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 
 enableAutoUnmount(afterEach)
+const zh = { ...common, ...dashboard }
 const { getModelPlaza, fetchPublicSettings } = vi.hoisted(() => ({
   getModelPlaza: vi.fn(),
   fetchPublicSettings: vi.fn()

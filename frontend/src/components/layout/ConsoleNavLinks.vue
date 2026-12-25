@@ -42,7 +42,7 @@ const primary = computed(() => visible.value.filter(isPrimary))
 const secondary = computed(() => visible.value.filter(section => !isPrimary(section)))
 const extras = computed(() => {
   if (workspace.value !== 'personal') return []
-  const guide = sanitizeUrl(app.docUrl)
+  const guide = sanitizeUrl(app.docUrl || '')
   const links: { href: string; label: string; icon: ConsoleIcon }[] = [{ href: visoraHref, label: 'Visora', icon: 'image' }]
   if (guide) links.push({ href: guide, label: copy.value.guide, icon: 'book' })
   return links

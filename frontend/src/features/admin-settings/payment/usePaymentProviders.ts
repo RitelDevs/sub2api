@@ -2,7 +2,6 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api'
 import type PaymentProviderDialog from '@/components/payment/PaymentProviderDialog.vue'
-import { normalizeVisibleMethod } from '@/components/payment/paymentFlow'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAppStore } from '@/stores'
@@ -18,6 +17,7 @@ const paymentTypes = [
   { value: 'okx_pay', label: 'admin.settings.payment.providerOKXPay', notice: NEW_FEATURE_NOTICES.okxUIDPayment },
   { value: 'bepusdt', label: 'admin.settings.payment.providerBEpusdt', notice: NEW_FEATURE_NOTICES.bepusdtPayment },
   { value: 'easypay', label: 'payment.methods.easypay', provider: 'admin.settings.payment.providerEasypay' },
+  { value: 'qufu', label: 'payment.methods.qufu', provider: 'admin.settings.payment.providerQufu', notice: NEW_FEATURE_NOTICES.wanfubaoPayment },
   { value: 'alipay', label: 'payment.methods.alipay', provider: 'admin.settings.payment.providerAlipay' },
   { value: 'wxpay', label: 'payment.methods.wxpay', provider: 'admin.settings.payment.providerWxpay' },
   { value: 'stripe', label: 'payment.methods.stripe', provider: 'admin.settings.payment.providerStripe' },
@@ -26,18 +26,6 @@ const paymentTypes = [
 ]
 
 type ProviderField = 'enabled' | 'refund_enabled' | 'allow_user_refund'
-type Candidate = Pick<ProviderInstance, 'id' | 'provider_key' | 'supported_types' | 'enabled'>
-
-function visibleMethods(provider: Candidate) {
-  const { provider_key: key, supported_types: types, enabled } = provider
-  if (!enabled) return []
-  const supported = Array.isArray(types) ? types : []
-  if (key === 'alipay' || key === 'wxpay') {
-    return !supported.length || supported.some(type => normalizeVisibleMethod(type) === key) ? [key] : []
-  }
-  if (key !== 'easypay') return []
-  return supported.map(normalizeVisibleMethod).filter(method => method === 'alipay' || method === 'wxpay')
-}
 
 export function usePaymentProviders(form: SettingsForm, active: () => boolean) {
   const { t } = useI18n()
@@ -64,23 +52,6 @@ export function usePaymentProviders(form: SettingsForm, active: () => boolean) {
   const enabledProviderKeyOptions = computed(() => providerKeyOptions.value.filter(
     option => form.payment_enabled_types.includes(option.value),
   ))
-
-  function hasConflict(candidate: Candidate): boolean {
-    const methods = visibleMethods(candidate)
-    if (!methods.length) return false
-    for (const other of providers.value) {
-      if (other.id === candidate.id) continue
-      const claimed = visibleMethods(other)
-      const method = methods.find(item => claimed.includes(item))
-      if (method) {
-        appStore.showError(t('admin.settings.payment.enableConflict', {
-          method: t(`payment.methods.${method}`), provider: other.name,
-        }))
-        return true
-      }
-    }
-    return false
-  }
 
   function reportError(error: unknown) {
     appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
@@ -166,13 +137,6 @@ export function usePaymentProviders(form: SettingsForm, active: () => boolean) {
   async function saveProvider(payload: Partial<ProviderInstance>) {
     if (busy.value || !showEditor.value) return
     const current = editing.value
-    if (hasConflict({
-      id: current?.id ?? 0,
-      provider_key: payload.provider_key ?? current?.provider_key ?? '',
-      supported_types: payload.supported_types ?? current?.supported_types ?? [],
-      enabled: payload.enabled ?? current?.enabled ?? false,
-    })) return
-
     saving.value = true
     try {
       if (current) await adminAPI.payment.updateProvider(current.id, payload)
@@ -188,7 +152,6 @@ export function usePaymentProviders(form: SettingsForm, active: () => boolean) {
 
   async function updateProvider(provider: ProviderInstance, patch: Partial<ProviderInstance>) {
     if (busy.value) return
-    if ((patch.enabled || patch.supported_types) && hasConflict({ ...provider, ...patch })) return
     updating.value = true
     try {
       await adminAPI.payment.updateProvider(provider.id, patch)

@@ -1,5 +1,5 @@
 import type { AdminGroup, CodexModelsManifestConfig, CreateGroupRequest, GroupPlatform, UpdateGroupRequest } from '@/types'
-import { buildModelAllowlistConfig, hydrateModelAllowlistState } from '@/views/admin/groupModelAllowlist'
+import { buildModelAllowlistConfig, createModelAllowlistState, selectedModelAllowlistCount } from '@/views/admin/groupModelAllowlist'
 import { defaultAllowImageGenerationForPlatform } from '@/views/admin/groupsImagePricing'
 import { normalizeSupportedModelScopesForPlatform } from '@/views/admin/groupsSupportedModelScopes'
 import { normalizeGroupOpenAIFast } from '@/views/admin/groupsOpenAIFast'
@@ -102,7 +102,7 @@ export function createGroupDraft(group?: AdminGroup, mediaEntry = false) {
       overLimit: normalizeReasoningEffortOverLimit(group?.max_reasoning_effort_over_limit),
       mappings: reasoningEffortMappingsToRows(group?.reasoning_effort_mappings, platform),
     },
-    allowlist: hydrateModelAllowlistState(group?.model_allowlist, []),
+    allowlist: createModelAllowlistState(group?.model_allowlist),
     manifest: manifestConfig(group?.codex_models_manifest_config),
     routing: { enabled: group?.model_routing_enabled ?? false, rules: readRoutes(group?.model_routing ?? null) },
     messages: {
@@ -123,7 +123,7 @@ export function changePlatform(draft: GroupDraft, platform: GroupPlatform) {
   draft.platform = platform
   draft.copyFrom = []
   draft.billing.subscription_fallback_group_id = null
-  draft.allowlist = hydrateModelAllowlistState(null, [])
+  draft.allowlist = createModelAllowlistState()
   if (!supportsInvalidFallback(platform)) draft.access.fallback_group_id_on_invalid_request = null
   if (!supportsMessagesDispatchPlatform(platform)) {
     resetMessagesDispatchFormState(draft.messages)
@@ -214,8 +214,7 @@ export function groupFormError(draft: GroupDraft, simple: boolean, t: Parameters
   if (profit) return { section: 'pricing', message: t(`admin.groups.profitControl.${profit}`) }
   const error = pricingError(draft.pricing, t)
   if (error) return { section: 'pricing', message: error }
-  const allowlist = buildModelAllowlistConfig(draft.allowlist)
-  if (allowlist.enabled && !allowlist.models.length) {
+  if (draft.allowlist.enabled && !selectedModelAllowlistCount(draft.allowlist)) {
     return { section: 'models', message: t('admin.groups.modelAllowlist.emptySelectionError') }
   }
   if (draft.id != null && draft.platform === 'openai' && draft.manifest.enabled && !draft.manifest.account_ids.length) {

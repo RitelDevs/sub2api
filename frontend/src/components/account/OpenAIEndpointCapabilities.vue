@@ -48,6 +48,7 @@ const selection = computed({
   }
 })
 const textLabel = computed(() => {
+  if (responses.value === 'follow_inbound') return t('admin.accounts.openai.responsesModeFollowInbound')
   if (responses.value === 'force_responses') return t('admin.accounts.openai.capabilityResponses')
   if (responses.value === 'force_chat_completions') return t('admin.accounts.openai.capabilityChatCompletions')
   if (props.responsesSupported === true) return t('admin.accounts.openai.capabilityResponsesAuto')

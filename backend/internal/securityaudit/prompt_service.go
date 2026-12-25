@@ -53,6 +53,12 @@ func NewPromptService(
 }
 
 func (s *PromptService) Start(ctx context.Context) error {
+	return s.StartWithWorkers(ctx, true)
+}
+
+// StartWithWorkers keeps enforcement, settings refresh and enqueueing local.
+// Only the primary needs to claim and reclaim jobs from the shared queue.
+func (s *PromptService) StartWithWorkers(ctx context.Context, runWorkers bool) error {
 	if s == nil || s.config == nil || s.runner == nil {
 		return errors.New("prompt audit service unavailable")
 	}
@@ -66,6 +72,9 @@ func (s *PromptService) Start(ctx context.Context) error {
 	s.background, s.cancel = background, cancel
 	s.lifecycleMu.Unlock()
 	configErr := s.config.Start(background)
+	if !runWorkers {
+		return configErr
+	}
 	workerErr := s.runner.Start(background)
 	return errors.Join(configErr, workerErr)
 }

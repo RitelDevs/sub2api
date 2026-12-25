@@ -13,12 +13,15 @@
         <span class="input-label">{{ label(kind, `${kind}Multiplier`) }}</span>
         <input v-model.number="media[`${kind}_rate_multiplier`]" type="number" class="input" step="0.0001" min="0" placeholder="1" />
       </label>
-      <div class="grid gap-3 sm:grid-cols-3">
-        <label v-for="tier in previews[kind]" :key="tier.key" class="min-w-0">
-          <span class="input-label">{{ tier.label }} {{ kind === 'image' ? '($)' : '($/s)' }}</span>
-          <input v-model.number="media.prices[tier.key]" type="number" min="0" step="0.001" class="input"
+      <div class="grid items-end gap-3" :class="kind === 'image' ? 'grid-cols-2 sm:grid-cols-4' : 'sm:grid-cols-3'">
+        <div v-for="tier in mediaTierFields(platform, kind)" :key="tier.key" class="min-w-0">
+          <div class="flex items-center gap-1">
+            <label class="input-label" :for="`${scope}-${tier.key}`">{{ tier.label }} {{ kind === 'image' ? '($)' : '($/s)' }}</label>
+            <NewFeatureBadge v-if="tier.key === 'image_price_8k' && userId != null" :notice-id="NEW_FEATURE_NOTICES.geminiImage8kPricing" :user-id="userId" />
+          </div>
+          <input :id="`${scope}-${tier.key}`" v-model.number="media.prices[tier.key]" type="number" min="0" step="0.001" class="input"
             :name="tier.key" :placeholder="tier.placeholder" />
-        </label>
+        </div>
       </div>
       <div class="rounded-2xl bg-surface-2 p-3 text-sm" aria-live="polite">
         <p class="font-medium">{{ label(kind, 'finalPricePreview') }}</p>
@@ -82,19 +85,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { GroupPlatform } from '@/types'
 import AppHeading from '@/components/common/AppHeading.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import MiniMaxH3VideoPricing from '@/views/admin/MiniMaxH3VideoPricing.vue'
 import { supportsImagePricingPlatform, supportsVideoPricingPlatform } from '@/views/admin/groupsImagePricing'
 import { grokVideoPriceResolutions, videoModelPriceFamilyRows } from '@/views/admin/groupsVideoModelPricing'
-import { grokPrices, normalizeImageOptions, previewPrice, previewTiers, type MediaPricing } from './mediaPricing'
+import { grokPrices, mediaTierFields, normalizeImageOptions, previewPrice, previewTiers, type MediaPricing } from './mediaPricing'
 import type { GroupMode } from './groupFormModel'
 import SwitchField from '@/components/common/SwitchField.vue'
 
 const media = defineModel<MediaPricing>({ required: true })
-const props = defineProps<{ platform: GroupPlatform, rate: number, mode: GroupMode }>()
+const props = defineProps<{ platform: GroupPlatform, rate: number, mode: GroupMode, userId?: number }>()
+const scope = useId()
 const { t } = useI18n()
 const label = (kind: string, key: string) => t(`admin.groups.${kind}Pricing.${key}`)
 const kinds = computed(() => (['image', 'video'] as const).filter(kind => kind === 'image'

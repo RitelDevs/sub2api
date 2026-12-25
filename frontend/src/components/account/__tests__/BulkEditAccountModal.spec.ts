@@ -135,6 +135,8 @@ describe('BulkEditAccountModal', () => {
     ['openai,anthropic', ['apikey'], '#bulk-edit-openai-long-context-billing-enabled', false],
     ['openai,anthropic', ['apikey'], '#bulk-edit-openai-endpoint-capabilities-enabled', false],
     ['openai,anthropic', ['apikey'], '#bulk-edit-openai-responses-mode-enabled', false],
+    ['openai,anthropic', ['apikey'], '[data-testid="bulk-apply-azure-headers"]', false],
+    ['openai', ['oauth', 'apikey'], '#bulk-edit-codex-video-read-bridge-enabled', false],
     ['openai', ['apikey'], '#bulk-edit-openai-endpoint-capabilities-enabled', true],
     ['openai', ['apikey'], '#bulk-edit-openai-responses-mode-enabled', true],
     ['openai', ['oauth'], '#bulk-edit-openai-endpoint-capabilities-enabled', false],
@@ -197,6 +199,14 @@ describe('BulkEditAccountModal', () => {
       [enable('openai-endpoint-capabilities')], { credentials: { openai_capabilities: null } }],
     ['Responses 路由独立启用，auto 提交 null', openaiAPIKey,
       [enable('openai-responses-mode')], { extra: { openai_responses_mode: null } }],
+    ['按入站协议转发不改 Azure 响应头', openaiAPIKey,
+      [enable('openai-responses-mode'), pick('bulk-edit-openai-responses-mode-select', 'follow_inbound')],
+      { extra: { openai_responses_mode: 'follow_inbound' } }],
+    ['开启 Azure 响应头不改路由', openaiAPIKey,
+      [['[data-testid="bulk-apply-azure-headers"]', true], ['[data-testid="openai-azure-response-headers"]']],
+      { extra: { openai_azure_response_headers: true } }],
+    ['批量关闭 Azure 响应头显式提交 false', openaiAPIKey,
+      [['[data-testid="bulk-apply-azure-headers"]', true]], { extra: { openai_azure_response_headers: false } }],
     ['Responses 路由强制模式提交明确值', openaiAPIKey,
       [enable('openai-responses-mode'), pick('bulk-edit-openai-responses-mode-select', 'force_responses')],
       { extra: { openai_responses_mode: 'force_responses' } }],
@@ -684,6 +694,16 @@ describe('BulkEditAccountModal', () => {
     expect(wrapper.text()).not.toContain('GPT-5.3 Codex Spark')
   })
 
+  it('批量更新 TypeSafe 白名单时清除历史 allowed_models', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['typesafe'], selectedTypes: ['apikey'] })
+    await wrapper.get('#bulk-edit-model-restriction-enabled').setValue(true)
+    wrapper.getComponent(ModelWhitelistSelector).vm.$emit('update:modelValue', ['clef-2'])
+    await save(wrapper)
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: { model_mapping: { 'clef-2': 'clef-2' } }, extra: { allowed_models: null }
+    })
+  })
+
   it('仅勾选模型限制且白名单留空时，必须明确确认才提交空 model_mapping', async () => {
     const wrapper = mountModal({
       selectedPlatforms: ['anthropic'],
@@ -837,6 +857,10 @@ describe('BulkEditAccountModal', () => {
     await wrapper.get('#bulk-edit-openai-endpoint-capabilities-enabled').setValue(true)
     await wrapper.get('[data-testid="bulk-edit-openai-endpoint-capability-chat_completions"]').setValue(false)
     await wrapper.get('#bulk-edit-openai-responses-mode-enabled').setValue(true)
+    await wrapper.get('[data-testid="bulk-apply-azure-headers"]').setValue(true)
+    await wrapper.get('[data-testid="openai-azure-response-headers"]').trigger('click')
+    await wrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    await wrapper.get('[data-testid="bulk-codex-video-read-bridge-select"]').setValue('enabled')
 
     await wrapper.setProps({ show: false })
     await nextTick()
@@ -846,6 +870,10 @@ describe('BulkEditAccountModal', () => {
     expect((wrapper.get('#bulk-edit-openai-endpoint-capabilities-enabled').element as HTMLInputElement).checked).toBe(false)
     expect((wrapper.get('[data-testid="bulk-edit-openai-endpoint-capability-chat_completions"]').element as HTMLInputElement).checked).toBe(true)
     expect((wrapper.get('[data-testid="bulk-edit-openai-responses-mode-select"]').element as HTMLSelectElement).value).toBe('auto')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="bulk-apply-azure-headers"]').element.checked).toBe(false)
+    expect(wrapper.get('[data-testid="openai-azure-response-headers"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.get<HTMLInputElement>('#bulk-edit-codex-video-read-bridge-enabled').element.checked).toBe(false)
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="bulk-codex-video-read-bridge-select"]').element.value).toBe('disabled')
   })
 
   it('筛选全量模式固定展示影子继承说明并按 filters 提交', async () => {
@@ -902,6 +930,23 @@ describe('BulkEditAccountModal', () => {
 
     expect(showError).toHaveBeenCalledWith('admin.accounts.bulkEdit.longContextParentRequired')
     expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('按筛选快照判断视频和路由资格，不提交已取消的 Azure 修改', async () => {
+    const filters = { platform: 'openai', type: 'apikey', status: 'active' }
+    const wrapper = mountModal({ accountIds: [], target: { mode: 'filtered', filters, previewCount: 20, ...openaiAPIKey } })
+    const azure = wrapper.get('[data-testid="bulk-apply-azure-headers"]')
+    await azure.setValue(true)
+    await wrapper.get('[data-testid="openai-azure-response-headers"]').trigger('click')
+    await azure.setValue(false)
+    await wrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-openai-responses-mode-enabled').setValue(true)
+    await wrapper.get('[data-testid="bulk-edit-openai-responses-mode-select"]').setValue('follow_inbound')
+    expect(wrapper.text()).toContain('admin.accounts.openai.responsesFollowInboundHint')
+    await save(wrapper)
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith({
+      filters, extra: { openai_responses_mode: 'follow_inbound', codex_video_read_bridge: null, codex_video_read_bridge_enabled: null }
+    })
   })
 
   it('筛选结果批量编辑可统一开启上游倍率自动探测', async () => {
@@ -1324,6 +1369,27 @@ describe('BulkEditAccountModal', () => {
     await save(wrapper)
     expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
       extra: { codex_video_read_audio: false }
+    })
+    wrapper.unmount()
+  })
+
+  it('OpenAI API Key 批量视频中继默认关闭，显式启用写 true，关闭清除新旧键', async () => {
+    const wrapper = mountModal(openaiAPIKey)
+    const bridge = wrapper.get<HTMLSelectElement>('[data-testid="bulk-codex-video-read-bridge-select"]')
+    expect(bridge.element.value).toBe('disabled')
+    expect(bridge.element.disabled).toBe(true)
+    expect(bridge.findAll('option').map(option => option.attributes('value'))).toEqual(['disabled', 'enabled'])
+    expect(wrapper.find('[data-testid="bulk-codex-video-read-audio"]').exists()).toBe(false)
+    await wrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    await bridge.setValue('enabled')
+    await save(wrapper)
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: { codex_video_read_bridge: true, codex_video_read_bridge_enabled: null }
+    })
+    await bridge.setValue('disabled')
+    await save(wrapper)
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+      extra: { codex_video_read_bridge: null, codex_video_read_bridge_enabled: null }
     })
     wrapper.unmount()
   })

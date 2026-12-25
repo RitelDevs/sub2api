@@ -8,13 +8,35 @@ import (
 
 func TestRuntimeRolesPreserveDefaultsAndRejectTypos(t *testing.T) {
 	require.True(t, (*Config)(nil).RunsBackgroundJobs())
-	for _, role := range []string{"", RuntimeRoleFull, RuntimeRoleGateway} {
-		cfg := &Config{Runtime: RuntimeConfig{Role: role}}
+	for _, tc := range []struct {
+		role                       string
+		routes, jobs, validateOnly bool
+	}{
+		{"", true, true, false},
+		{RuntimeRoleFull, true, true, false},
+		{RuntimeRoleGateway, false, false, false},
+		{RuntimeRoleServing, true, false, true},
+	} {
+		cfg := &Config{Runtime: RuntimeConfig{Role: tc.role}}
 		require.NoError(t, cfg.validateRuntime())
-		require.Equal(t, role != RuntimeRoleGateway, cfg.RunsBackgroundJobs())
+		require.Equal(t, tc.routes, cfg.ServesFullRoutes(), tc.role)
+		require.Equal(t, tc.jobs, cfg.RunsBackgroundJobs(), tc.role)
+		require.Equal(t, tc.validateOnly, cfg.ValidateOnlyStartup(), tc.role)
 	}
 	cfg := &Config{Runtime: RuntimeConfig{Role: "gateawy"}}
 	require.ErrorContains(t, cfg.validateRuntime(), "runtime.role")
+}
+
+func TestServingRolePreventsAutoSetupBeforeBootstrap(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("RUNTIME_ROLE", RuntimeRoleServing)
+	t.Setenv("DATABASE_MIGRATION_MODE", DatabaseMigrationModeApply)
+	for _, load := range []func() (*Config, error){LoadForMigrations, LoadForBootstrap} {
+		cfg, err := load()
+		require.NoError(t, err)
+		require.Equal(t, RuntimeRoleServing, cfg.Runtime.Role)
+		require.True(t, cfg.ValidateOnlyStartup())
+	}
 }
 
 func TestRuntimeDrainBudgets(t *testing.T) {

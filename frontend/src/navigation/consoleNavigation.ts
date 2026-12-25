@@ -73,6 +73,7 @@ const aliases: Record<string, string> = {
   '/affiliate': 'Invite referral rebate 邀请 邀請 返利',
   '/profile': 'Account security password MFA 帳戶 账户 密码 密碼 安全',
   '/security-records': 'Security records 安全 記錄 记录 限制',
+  '/available-channels': 'Available channels 可用渠道',
   '/monitor': 'Service channel status 服務 服务 狀態 状态',
   '/support-tickets': 'Support help 工单 工單 帮助 幫助',
 }
@@ -144,6 +145,8 @@ const managementTable: Record<string, SectionKey> = {
   '/admin/channels/pricing': 'pricing',
   '/admin/price-catalog': 'pricing',
   '/admin/channels/monitor': 'pricing',
+  '/available-channels': 'pricing',
+  '/monitor': 'pricing',
   [SMART_OPS.channelConfig.path]: 'pricing',
   [SMART_OPS.usageDiscount.path]: 'pricing',
   [ADMIN_LINKS.usage.path]: 'requests',

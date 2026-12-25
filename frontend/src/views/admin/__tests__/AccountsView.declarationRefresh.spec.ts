@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { routeLocationKey } from 'vue-router'
 import { createPinia } from 'pinia'
 import { AxiosHeaders, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import AccountsView from '../AccountsView.vue'
@@ -109,6 +110,7 @@ async function mountView(admin = false, realEdit = false) {
     attachTo: document.body,
     global: {
       plugins: [pinia, i18n],
+      provide: { [routeLocationKey]: { path: '/admin/accounts', query: {} } },
       stubs: {
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
@@ -514,6 +516,31 @@ describe('AccountsView automatic declaration refresh', () => {
       expect(name()).toBeNull()
       expect(document.activeElement).toBe(trigger.element)
     }
+  })
+
+  it('hands a real gateway draft to the lazy pool form without submitting either form', async () => {
+    const view = await mountView(true)
+    const body = new DOMWrapper(document.body)
+    for (const path of ['/admin/upstream-channels', '/admin/accounts/upstream-pools']) {
+      overrides.set(path, async config => reply(config, { items: [], total: 0 }))
+    }
+    await view.findAll('button').find(button => button.text() === i18n.global.t('admin.accounts.createAccount'))!.trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const create = body.get('#create-account-form')
+    await create.get('[data-testid="platform-button-gateway"]').trigger('click')
+    await create.get('[data-testid="account-form-name"]').setValue('Gateway draft')
+    const fields = create.get('[data-testid="gateway-account-fields"]')
+    await fields.get('input[type="url"]').setValue('https://relay.example.test')
+    await fields.get('input[type="password"]').setValue('fixture-only')
+    await create.get('[data-testid="open-upstream-pool"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(body.find('#create-account-form').exists()).toBe(false)
+    const pool = body.get('[data-testid="upstream-pools"] form')
+    expect(pool.get<HTMLInputElement>('input[type="url"]').element.value).toBe('https://relay.example.test')
+    expect(pool.get<HTMLInputElement>('input[type="password"]').element.value).toBe('fixture-only')
+    expect(requests.some(({ method, url }) => method === 'post' && ['/admin/accounts', '/admin/accounts/upstream-pools'].includes(url ?? ''))).toBe(false)
   })
 
   it('preserves an open real edit draft when an automatic list was already in flight', async () => {

@@ -7,7 +7,16 @@
     @update:search="updateWorkbenchSearch" @submit-search="applyPendingSearch" @toggle-selection="toggleWorkbenchSelection" @edit-selected="openBulkEdit"
     @connect="onWorkbenchAction('connect', $event)" @copy="onWorkbenchAction('copy', $event)" @edit="onWorkbenchAction('edit', $event)"
     @toggle-status="onWorkbenchAction('toggle-status', $event)" @usage="onWorkbenchAction('usage', $event)" @remove="onWorkbenchAction('remove', $event)"
+    @delete-pelican="onWorkbenchAction('delete-pelican', $event)"
     @clear-filters="clearWorkbenchFilters" @retry="retryKeys" @retry-usage="retryUsage" @load-more="loadMoreKeys" @create="create()">
+    <template #daily="{ row }">
+      <div>
+        <KeyQuotaReading :used="row.dailyUsed" :limit="row.dailyLimit" :label="t('keys.dailyQuota')" :digits="2">
+          <template #notice><KeyDailyNotice /></template>
+        </KeyQuotaReading>
+        <p class="input-hint tabular-nums">{{ dailyResetLabel }}</p>
+      </div>
+    </template>
     <template v-if="teamKeysVisible" #tools>
       <RouterLink to="/teams?tab=keys" class="btn btn-ghost" data-testid="team-keys-shortcut">
         {{ workbenchCopy.teamKeys }}<NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
@@ -67,7 +76,7 @@
         <template #cell-id="{ value }">{{ value }}</template>
 
         <template #cell-key="{ row }">
-          <span v-if="!isPersonalKey(row)">{{ t('apps.managed') }}</span>
+          <span v-if="!isPersonalKey(row)">{{ t(managedKeyLabel(row)) }}</span>
           <button v-else type="button" class="keys-key-copy" :title="copiedKeyId === row.id ? t('common.copied') : t('keys.copyToClipboard')" :disabled="busyKeyIds.has(row.id)" :aria-label="`${t('keys.copyToClipboard')}: ${row.name}`" @click.stop="copyKey(row)">
             <span aria-live="polite">{{ copiedKeyId === row.id ? t('common.copied') : maskApiKey(row.key) }}</span><Icon :name="copiedKeyId === row.id ? 'check' : 'copy'" size="sm" />
           </button>
@@ -90,10 +99,20 @@
         </template>
 
         <template #cell-usage="{ row }">
-          <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="skeleton inline-block h-4 w-14" />
-          <span v-else class="tabular-nums" :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
-            <span class="text-ink-muted">{{ t('keys.today') }}</span> <strong class="font-semibold" data-testid="key-today-usage">{{ formatUsageCost(row.id, 'today_actual_cost', 2) }}</strong>
-          </span>
+          <div class="key-usage-cell">
+            <div class="usage-today">
+              <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="skeleton inline-block h-4 w-14" />
+              <span v-else :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
+                <span class="text-ink-muted">{{ t('keys.today') }}</span> <strong class="font-semibold" data-testid="key-today-usage">{{ formatUsageCost(row.id, 'today_actual_cost', 2) }}</strong>
+              </span>
+              <span v-if="row.rate_limit_1d > 0" class="daily-countdown" :title="dailyResetLabel" role="timer" :aria-label="dailyResetLabel">
+                <Icon name="clock" size="xs" aria-hidden="true" />{{ dailyCountdown }}
+              </span>
+            </div>
+            <KeyQuotaReading v-if="row.rate_limit_1d > 0" :used="row.usage_1d" :limit="row.rate_limit_1d" :label="t('keys.dailyQuota')" :digits="2" class="text-sm">
+              <template #notice><KeyDailyNotice /></template>
+            </KeyQuotaReading>
+          </div>
         </template>
 
         <template #cell-rate_limit="{ row }">
@@ -112,12 +131,15 @@
         </template>
 
         <template #cell-status="{ row }">
-          <StatusBadge v-if="!isPersonalKey(row)" :status="row.status" :label="t('keys.status.' + row.status)" />
-          <Toggle v-else-if="isSwitchable(row)" class="keys-status-switch" size="small" :model-value="row.status === 'active'"
-            :aria-label="`${t('common.status')}: ${row.name}`" :title="t('keys.status.' + row.status)" :disabled="busyKeyIds.has(row.id) || loading" @click.stop="toggleKeyStatus(row)" />
-          <button v-else type="button" class="min-h-11" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" @click.stop="editKey(row)">
-            <StatusBadge :status="row.status" :tone="row.status === 'expired' ? 'danger' : 'warning'" :label="t('keys.status.' + row.status)" />
-          </button>
+          <StatusBadge v-if="dailyExhausted(row)" class="daily-exhausted" status="daily_exhausted" tone="warning" :label="t('keys.dailyExhausted')" :title="t('keys.dailyQuotaHint')" />
+          <StatusBadge v-else-if="!isPersonalKey(row)" :status="row.status" :label="t('keys.status.' + row.status)" />
+          <template v-if="isPersonalKey(row)">
+            <Toggle v-if="isSwitchable(row)" class="keys-status-switch" size="small" :model-value="row.status === 'active'"
+              :aria-label="`${t('common.status')}: ${row.name}`" :title="t('keys.status.' + row.status)" :disabled="busyKeyIds.has(row.id) || loading" @click.stop="toggleKeyStatus(row)" />
+            <button v-else type="button" class="min-h-11" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" @click.stop="editKey(row)">
+              <StatusBadge :status="row.status" :tone="row.status === 'expired' ? 'danger' : 'warning'" :label="t('keys.status.' + row.status)" />
+            </button>
+          </template>
         </template>
 
         <template #cell-last_used_at="{ row }">{{ row.last_used_at ? formatDateTime(row.last_used_at) : '—' }}</template>
@@ -125,12 +147,15 @@
         <template #cell-created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
 
         <template #cell-actions="{ row }">
-          <RouterLink v-if="!isPersonalKey(row)" to="/settings/app-grants" class="btn btn-ghost btn-sm">{{ t('apps.grants') }}</RouterLink>
+          <button v-if="row.pelican_self_test" type="button" class="btn btn-danger btn-sm" :disabled="busyKeyIds.has(row.id) || confirming" @click.stop="ask('delete', row)">
+            <Icon name="trash" size="sm" />{{ t('common.delete') }}
+          </button>
+          <RouterLink v-else-if="!isPersonalKey(row)" to="/settings/app-grants" class="btn btn-ghost btn-sm">{{ t('apps.grants') }}</RouterLink>
           <div v-else class="keys-row-actions workspace-row-actions">
             <button type="button" class="workspace-icon-action text-primary-600" data-testid="connect-key-row" :disabled="!!connectionStatus(row, now.getTime()) || busyKeyIds.has(row.id)" :title="kw.use" :aria-label="kw.use" @click.stop="openConnection(row)"><Icon name="link" size="md" /></button>
             <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="editKey(row)"><Icon name="edit" size="md" /><span class="sr-only">{{ t('common.edit') }}</span></button>
             <button type="button" class="workspace-icon-action" :title="kc.requests" :aria-label="kc.requests" @click.stop="emit('usage', row.id)"><Icon name="document" size="md" /><span class="sr-only">{{ kc.requests }}</span></button>
-            <button v-if="hasRateLimit(row) && (row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0)" type="button" class="workspace-icon-action" data-testid="reset-key-rate-limit" :data-key-id="row.id" :disabled="busyKeyIds.has(row.id) || confirming || loading" :title="t('keys.resetRateLimitUsage')" :aria-label="t('keys.resetRateLimitUsage')" @click.stop="ask('rate', row)"><Icon name="refresh" size="md" /><span class="sr-only">{{ t('keys.resetRateLimitUsage') }}</span></button>
+            <button v-if="canResetRate(row)" type="button" class="workspace-icon-action" data-testid="reset-key-rate-limit" :data-key-id="row.id" :disabled="busyKeyIds.has(row.id) || confirming || loading" :title="t('keys.resetRateLimitUsage')" :aria-label="t('keys.resetRateLimitUsage')" @click.stop="ask('rate', row)"><Icon name="refresh" size="md" /><span class="sr-only">{{ t('keys.resetRateLimitUsage') }}</span></button>
             <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" :title="t('common.delete')" :aria-label="t('common.delete')" @click.stop="ask('delete', row)"><Icon name="trash" size="md" /><span class="sr-only">{{ t('common.delete') }}</span></button>
           </div>
         </template>
@@ -151,7 +176,7 @@
                 <template v-else>{{ formatUsageCost(row.id, 'total_actual_cost') }}</template>
               </dd>
             </div>
-            <div><dt>{{ t('keys.quota') }}</dt><dd class="key-quota-values flex flex-wrap gap-x-1"><span class="key-usage-amount break-all">${{ (row.quota_used ?? 0).toFixed(4) }}</span><span>/</span><span class="key-usage-amount break-all">{{ row.quota > 0 ? '$' + row.quota.toFixed(2) : kw.unlimited }}</span></dd></div>
+            <div><dt>{{ t('keys.quota') }}</dt><dd><KeyQuotaReading :used="row.quota_used" :limit="row.quota" /></dd></div>
           </dl>
         </template>
 
@@ -173,7 +198,9 @@
     :settings-ready="!!settings" :settings-loading="settingsLoading" :queue-policy="queuePolicy" :policy-status="policyStatus"
     @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @reset="ask"
     @retry="loadPricing" @retry-settings="loadSettings" @policy-updated="policyUpdated" />
-  <BulkEditKeysModal :show="bulkOpen" :selected-keys="selectedApiKeys" :groups="groups" @close="bulkOpen = false" @updated="handleBulkUpdated" />
+  <BulkEditKeysModal :show="bulkOpen" :selected-keys="selectedApiKeys" :groups="groups" @close="bulkOpen = false" @updated="handleBulkUpdated">
+    <template #daily-notice><KeyDailyNotice /></template>
+  </BulkEditKeysModal>
   <ConfirmDialog v-if="prompt" v-bind="prompt" :show="true" danger :busy="confirming" :cancel-text="t('common.cancel')" @confirm="confirm" @cancel="cancel" />
   <KeyConnectionDialogs :request="connection" :settings="settings" @close="closeConnection" @create="create" />
 </template>
@@ -216,7 +243,9 @@ import KeyConcurrencyCell from './KeyConcurrencyCell.vue'
 import KeyConnectionDialogs, { type ConnectionRequest } from './KeyConnectionDialogs.vue'
 import KeyEditor from './KeyEditor.vue'
 import KeyGroupMenu from './KeyGroupMenu.vue'
-import { connectionStatus, isPersonalKey, isSwitchable } from './keyAccess'
+import KeyDailyNotice from './KeyDailyNotice.vue'
+import KeyQuotaReading from './KeyQuotaReading.vue'
+import { connectionStatus, dailyExhausted, isPersonalKey, isSwitchable, managedKeyLabel } from './keyAccess'
 import { hasRateLimit, rateLimits, usageTone } from './keyDraft'
 import { useKeyDirectory } from './useKeyDirectory'
 import { useKeyActions } from './useKeyActions'
@@ -239,9 +268,11 @@ const {
   filterSearch, filterGroupId, filterStatus, hasWorkbenchFilters, sortState, applyPendingSearch,
   updateWorkbenchSearch, clearWorkbenchFilters, handleSort, onGroupFilterChange, resetApiKeys,
   selectedIds, selectedApiKeys, canBulkEdit, clearSelection, handleSelectionChange, toggleWorkbenchSelection, handleBulkUpdated,
-  now, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
+  now, dailyCountdown, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
   usagePreset, usageStartDate, usageEndDate, onUsageDateRangeChange, inspectedId, inspect,
 } = directory
+const dailyResetLabel = computed(() => t('keys.dailyResetIn', { time: dailyCountdown.value }))
+const canResetRate = (key: ApiKey) => rateLimits.some(({ field, usage }) => key[field] > 0 && key[usage] > 0)
 watch(() => props.table, () => {
   applyPendingSearch()
   if (props.table) directory.cancelInspection()
@@ -257,10 +288,10 @@ const editor = useKeyEditor(loadApiKeys, (saved, client) => {
 })
 const { session, saving } = editor
 watch(() => session.value?.record && directory.findKey(session.value.record.id), key => {
-  // A background refresh can revoke management while an editor is open.
-  if (key && !isPersonalKey(key)) editor.close()
+  // Replace the live counters without remounting the draft. Revoked access closes the editor.
+  if (key) editor.reconcile(key)
 })
-const actions = useKeyActions(directory, editor.reconcile)
+const actions = useKeyActions(directory)
 const { busyKeyIds, copiedKeyId, copyKey, canManage, renameKey, toggleKeyStatus, changeGroup,
   ask, cancel, prompt, confirming, confirm } = actions
 const { workbenchRows, linkedRow } = useKeyWorkbench(directory, actions)
@@ -276,7 +307,6 @@ function editKey(key: ApiKey) {
 function policyUpdated(key: ApiKey) {
   if (!authStore.isAdmin || session.value?.record?.id !== key.id) return
   directory.replaceKey(key)
-  editor.reconcile(key)
 }
 function openBulkEdit() {
   if (canBulkEdit.value) bulkOpen.value = true
@@ -288,9 +318,14 @@ function closeConnection() {
   connection.value = undefined
   if (props.entry?.kind === 'connect') emit('consume')
 }
-function onWorkbenchAction(action: 'connect' | 'copy' | 'edit' | 'toggle-status' | 'usage' | 'remove', id: number) {
+function onWorkbenchAction(action: 'connect' | 'copy' | 'edit' | 'toggle-status' | 'usage' | 'remove' | 'delete-pelican', id: number) {
   const key = directory.findKey(id)
   if (!key) return
+  if (action === 'delete-pelican') {
+    if (key.pelican_self_test) ask('delete', key)
+    return
+  }
+  if (key.pelican_self_test) return
   switch (action) {
     case 'usage': return emit('usage', id)
     case 'edit': return editKey(key)
@@ -300,7 +335,10 @@ function onWorkbenchAction(action: 'connect' | 'copy' | 'edit' | 'toggle-status'
     case 'connect': return openConnection(key)
   }
 }
-watch(() => session.value?.revision, () => { needsPolicy.value = false }, { flush: 'sync' })
+watch(() => session.value?.revision, () => {
+  needsPolicy.value = false
+  cancel()
+}, { flush: 'sync' })
 // Consume one-time actions before the initial pricing watch so direct creation shares the table request.
 watch(() => props.entry, (entry, previous) => {
   if (previous?.kind === 'connect') connection.value = undefined
@@ -411,6 +449,10 @@ function formatResetTime(resetAt: string | null): string {
 .keys-key-copy > :not(:first-child) { flex: none; }
 .keys-key-copy:hover:not(:disabled) { color: var(--ritel-primary); }
 .keys-key-copy:disabled { opacity: .5; cursor: not-allowed; }
+.key-usage-cell { display: grid; min-width: 0; gap: 4px; font-variant-numeric: tabular-nums; }
+.usage-today, .daily-countdown { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; }
+.daily-countdown { color: var(--ritel-muted); font-size: .8125rem; }
+.daily-exhausted { max-width: 100%; white-space: normal; }
 .keys-rates { display: grid; max-width: 260px; gap: 10px; font-size: .875rem; }
 .keys-rates p { display: flex; justify-content: space-between; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
 .keys-rates small { color: var(--ritel-muted); font-size: .8125rem; }

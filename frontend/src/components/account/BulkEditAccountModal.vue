@@ -230,8 +230,10 @@
           />
           <OpenAIProtocolMode
             v-if="allOpenAIAPIKey" v-model="openAIProtocol.responses" v-model:enabled="enableOpenAIResponsesMode"
-            kind="responses" bulk-id="bulk-edit-openai-responses-mode" :unavailable="responsesUnavailable"
+            kind="responses" bulk-id="bulk-edit-openai-responses-mode" :unavailable="responsesUnavailable" :user-id="authStore.user?.id"
           />
+          <OpenAIAzureResponseHeaders v-if="allOpenAIAPIKey" v-model="openAIProtocol.azureHeaders"
+            v-model:apply="enableOpenAIAzureHeaders" :user-id="authStore.user?.id" bulk />
           <OpenAIProtocolMode
             v-if="allOpenAIAPIKey" v-model="openAIProtocol.ws.apikey" v-model:enabled="enableOpenAIAPIKeyWSMode"
             kind="ws" bulk-id="bulk-edit-openai-apikey-ws-mode"
@@ -250,6 +252,7 @@
           </BulkChangeField>
           <CodexVideoReadSettings
             v-if="showVideoSettings"
+            :api-key="allOpenAIAPIKey"
             :user-id="authStore.user?.id"
             v-model:mode="videoMode"
             v-model:audio="videoAudio"
@@ -446,20 +449,21 @@
 </template>
 
 <script setup lang="ts">
-import { fingerprintLabels, fingerprintModes, type CodexFingerprintMode } from './openaiAccountSettings'
+import { fingerprintLabels, fingerprintModes, readVideoBridge, writeVideoBridge, type CodexFingerprintMode } from './openaiAccountSettings'
 import AccountNumberField from './AccountNumberField.vue'
 import { bulkAccountNumbers, bulkNumberPatch, hasNumberChanges, validBulkCost } from './bulkAccountNumbers'
 import BulkChangeField from './BulkChangeField.vue'
 import AccountFormLayout from './AccountFormLayout.vue'
 import AccountFormSection from './AccountFormSection.vue'
 import OpenAIEndpointCapabilities from './OpenAIEndpointCapabilities.vue'
+import OpenAIAzureResponseHeaders from './OpenAIAzureResponseHeaders.vue'
 import OpenAIProtocolMode from './OpenAIProtocolMode.vue'
 import {
   applyOpenAIEndpointCapabilities, applyWSMode, normalizeCompactMode, readOpenAIProtocol, responsesOverride
 } from './openaiProtocolFields'
 import ModelRestrictionFields from './ModelRestrictionFields.vue'
 import ModelMappingEditor from './ModelMappingEditor.vue'
-import { useAccountModels } from './useAccountModels'
+import { useAccountModels, usesLegacyAllowedModels } from './useAccountModels'
 import CustomErrorCodesField from './CustomErrorCodesField.vue'
 import { applyCustomErrorCodes } from './accountRetry'
 import Toggle from '@/components/common/Toggle.vue'
@@ -493,7 +497,6 @@ import AccountUpstreamChannelBinding from './AccountUpstreamChannelBinding.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
-import { type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -575,42 +578,14 @@ const allTargetsGrok = computed(
 )
 const isMixedPlatform = computed(() => targetSelectedPlatforms.value.length > 1)
 
-const allOpenAIPassthroughCapable = computed(() => {
-  return (
-    targetSelectedPlatforms.value.length === 1 &&
-    targetSelectedPlatforms.value[0] === 'openai' &&
-    targetSelectedTypes.value.length > 0 &&
-    targetSelectedTypes.value.every(t => t === 'oauth' || t === 'setup-token' || t === 'apikey')
-  )
-})
-
-const allOpenAIOAuth = computed(() => {
-  return (
-    targetSelectedPlatforms.value.length === 1 &&
-    targetSelectedPlatforms.value[0] === 'openai' &&
-    targetSelectedTypes.value.length > 0 &&
-    targetSelectedTypes.value.every(t => t === 'oauth' || t === 'setup-token')
-  )
-})
-
-// 严格 OAuth（不含 setup-token）：namespace 摊平兼容开关只对 OAuth 账号生效
-const allOpenAIOAuthOnly = computed(() => {
-  return (
-    targetSelectedPlatforms.value.length === 1 &&
-    targetSelectedPlatforms.value[0] === 'openai' &&
-    targetSelectedTypes.value.length > 0 &&
-    targetSelectedTypes.value.every(t => t === 'oauth')
-  )
-})
-
-const allOpenAIAPIKey = computed(() => {
-  return (
-    targetSelectedPlatforms.value.length === 1 &&
-    targetSelectedPlatforms.value[0] === 'openai' &&
-    targetSelectedTypes.value.length > 0 &&
-    targetSelectedTypes.value.every(t => t === 'apikey')
-  )
-})
+function onlyOpenAITypes(...types: AccountType[]) {
+  return computed(() => targetSelectedPlatforms.value.length === 1 && targetSelectedPlatforms.value[0] === 'openai' &&
+    targetSelectedTypes.value.length > 0 && targetSelectedTypes.value.every(type => types.includes(type)))
+}
+const allOpenAIPassthroughCapable = onlyOpenAITypes('oauth', 'setup-token', 'apikey')
+const allOpenAIOAuth = onlyOpenAITypes('oauth', 'setup-token')
+const allOpenAIOAuthOnly = onlyOpenAITypes('oauth')
+const allOpenAIAPIKey = onlyOpenAITypes('apikey')
 
 // 上游倍率自动探测已放宽到全部 API-key 平台：只要求所选类型全为 apikey，
 // 平台不限（sub2api 上游即可应答 /v1/sub2api/billing）。
@@ -668,6 +643,7 @@ const enableOpenAIFlattenNamespaces = ref(false)
 const enableOpenAILongContextBilling = ref(false)
 const enableOpenAIIgnoreDefaultServiceTierDowngrade = ref(false)
 const enableOpenAIEndpointCapabilities = ref(false)
+const enableOpenAIAzureHeaders = ref(false)
 const enableOpenAIResponsesMode = ref(false)
 const enableOpenAIWSMode = ref(false)
 const enableOpenAIAPIKeyWSMode = ref(false)
@@ -747,13 +723,21 @@ const openAIProtocol = ref(readOpenAIProtocol())
 const upstreamBillingAutoProbeMode = ref<'enabled' | 'disabled'>('enabled')
 const codexCLIOnlyEnabled = ref(false)
 const codexCLIOnlyAppServerEnabled = ref(false)
-const videoMode = ref<VideoReadMode>('inherit')
+const videoMode = ref(readVideoBridge(allOpenAIAPIKey.value))
 const videoAudio = ref(false)
 const applyVideoBridge = ref(false)
 const applyVideoAudio = ref(false)
-const showVideoSettings = computed(() => allOpenAIOAuthOnly.value && props.directVideoEligible
+const showVideoSettings = computed(() => allOpenAIAPIKey.value || (allOpenAIOAuthOnly.value && props.directVideoEligible
   && !(enableOpenAIPassthrough.value && openaiPassthroughEnabled.value)
-  && !(enableExcelBPS.value && excelBPSEnabled.value))
+  && !(enableExcelBPS.value && excelBPSEnabled.value)))
+watch([allOpenAIAPIKey, () => props.show], ([apiKey]) => {
+  applyVideoBridge.value = false
+  applyVideoAudio.value = false
+  videoMode.value = readVideoBridge(apiKey)
+  videoAudio.value = false
+  enableOpenAIAzureHeaders.value = false
+  openAIProtocol.value.azureHeaders = false
+})
 
 const enableCodexFingerprintMode = ref(false)
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
@@ -892,6 +876,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
 
   if (allOpenAIAPIKey.value) {
     const { capabilities, responses } = openAIProtocol.value
+    if (enableOpenAIAzureHeaders.value) ensureExtra().openai_azure_response_headers = openAIProtocol.value.azureHeaders
     if (enableOpenAIEndpointCapabilities.value) {
       applyOpenAIEndpointCapabilities(credentials, capabilities, 'merge')
       credentialsChanged = true
@@ -907,7 +892,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     // An empty object explicitly clears restrictions, subject to the existing confirmation.
     credentials.model_mapping = buildModelRestrictionMapping() ?? {}
     credentialsChanged = true
-    if (targetSelectedPlatforms.value.includes('ollama_cloud')) {
+    if (targetSelectedPlatforms.value.some(usesLegacyAllowedModels)) {
       ensureExtra().allowed_models = null
     }
   }
@@ -960,8 +945,8 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   }
 
   if (showVideoSettings.value) {
-    if (applyVideoBridge.value) writeVideoReadMode(ensureExtra(), videoMode.value, true)
-    if (applyVideoAudio.value) ensureExtra().codex_video_read_audio = videoAudio.value
+    if (applyVideoBridge.value) writeVideoBridge(ensureExtra(), videoMode.value, allOpenAIAPIKey.value, true)
+    if (applyVideoAudio.value && !allOpenAIAPIKey.value) ensureExtra().codex_video_read_audio = videoAudio.value
   }
 
   if (enableCodexFingerprintMode.value) {
@@ -1107,6 +1092,7 @@ const handleSubmit = async (approvedClearContext?: string) => {
     (enableOpenAILongContextBilling.value && allOpenAIPassthroughCapable.value) ||
     (enableOpenAIIgnoreDefaultServiceTierDowngrade.value && allOpenAIAPIKey.value) ||
     (enableOpenAIEndpointCapabilities.value && allOpenAIAPIKey.value) ||
+    (enableOpenAIAzureHeaders.value && allOpenAIAPIKey.value) ||
     (enableOpenAIResponsesMode.value && allOpenAIAPIKey.value) ||
     enableModelRestriction.value ||
     (enableOpenAIModelAliases.value && allOpenAIOAuthOnly.value) ||
@@ -1318,10 +1304,6 @@ watch(
       enableUpstreamBillingAutoProbe.value = false
       enableCodexCLIOnly.value = false
       enableCodexCLIOnlyAppServer.value = false
-      applyVideoBridge.value = false
-      applyVideoAudio.value = false
-      videoMode.value = 'inherit'
-      videoAudio.value = false
       enableCodexFingerprintMode.value = false
       codexFingerprintMode.value = 'off'
       enableOpenAICompactMode.value = false

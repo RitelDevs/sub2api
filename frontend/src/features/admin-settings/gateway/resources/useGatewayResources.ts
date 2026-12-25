@@ -1,12 +1,29 @@
 import { computed, onMounted, ref } from 'vue'
 import { useSettingsResources } from '../../useSettingsResources'
 import { adminAPI } from '@/api'
-import type { BetaPolicySettings } from '@/api/admin/settings'
+import type { BetaPolicySettings, OpenAIWebSocketIngressSettings } from '@/api/admin/settings'
 import type AccountPerformanceSettings from '@/components/settings/AccountPerformanceSettings.vue'
 import type { AdminGroup } from '@/types'
 
 function nonEmpty(patterns: string[]) {
   return patterns.filter(pattern => pattern.trim() !== '')
+}
+
+function ingressDraft({ mode, enabled }: OpenAIWebSocketIngressSettings): Pick<OpenAIWebSocketIngressSettings, 'mode'> {
+  if (mode === 'auto' || mode === 'enabled' || mode === 'disabled') return { mode }
+  if (typeof enabled === 'boolean') return { mode: enabled ? 'auto' : 'disabled' }
+  throw new Error('Invalid WebSocket ingress settings')
+}
+
+function betaDraft({ rules }: BetaPolicySettings): BetaPolicySettings {
+  if (!Array.isArray(rules)) throw new Error('Invalid Beta policy')
+  return {
+    rules: rules.map(rule => ({
+      ...rule,
+      allow_account_ids: rule.allow_account_ids ?? [],
+      allow_group_ids: rule.allow_group_ids ?? [],
+    })),
+  }
 }
 
 function betaPayload({ rules }: BetaPolicySettings): BetaPolicySettings {
@@ -16,6 +33,8 @@ function betaPayload({ rules }: BetaPolicySettings): BetaPolicySettings {
       const fallback = whitelist.length ? rule.fallback_action || 'pass' : undefined
       return {
         beta_token: rule.beta_token,
+        allow_account_ids: rule.allow_account_ids ?? [],
+        allow_group_ids: rule.allow_group_ids ?? [],
         action: rule.action,
         scope: rule.scope,
         error_message: rule.error_message,
@@ -30,7 +49,7 @@ function betaPayload({ rules }: BetaPolicySettings): BetaPolicySettings {
 export function useGatewayResources() {
   const imageGroups = ref<AdminGroup[]>([])
   const performanceSettings = ref<InstanceType<typeof AccountPerformanceSettings>>()
-  let batch: Promise<void> | undefined
+  let batch: Promise<boolean> | undefined
 
   const { source, dirty: anyDirty } = useSettingsResources(() => !!batch)
   const { settings, accounts } = adminAPI
@@ -45,6 +64,10 @@ export function useGatewayResources() {
       imageGroups.value = groups
       return timeout
     }, settings.updateOpenAIResponseHeaderTimeoutSettings),
+    ingress: source('openaiWebSocketIngress', { mode: 'auto' },
+      async () => ingressDraft(await settings.getOpenAIWebSocketIngressSettings()),
+      async ({ mode }) => ingressDraft(await settings.updateOpenAIWebSocketIngressSettings({ mode })),
+      undefined, (submitted, result) => result.mode === submitted.mode),
     overload: source('overloadCooldown', { enabled: true, cooldown_minutes: 10 },
       settings.getOverloadCooldownSettings, settings.updateOverloadCooldownSettings),
     rateLimit429: source('rateLimit429Cooldown', { enabled: true, cooldown_seconds: 5 },
@@ -60,7 +83,8 @@ export function useGatewayResources() {
       ...form, apikey_signature_patterns: nonEmpty(form.apikey_signature_patterns),
     })),
     betaPolicy: source('betaPolicy', { rules: [] },
-      settings.getBetaPolicySettings, settings.updateBetaPolicySettings, betaPayload),
+      async () => betaDraft(await settings.getBetaPolicySettings()),
+      async payload => betaDraft(await settings.updateBetaPolicySettings(payload)), betaPayload),
     upstreamBillingProbe: source('upstreamBillingProbe', { enabled: true, interval_minutes: 30 },
       accounts.getUpstreamBillingProbeSettings, accounts.updateUpstreamBillingProbeSettings),
     ollamaCloudUsage: source('ollamaCloudUsage', { enabled: false, interval_minutes: 60, debounce_minutes: 1 },
@@ -80,10 +104,11 @@ export function useGatewayResources() {
   // The page can interleave its own web search editor at the original boundary.
   async function commit(beforePerformance?: () => Promise<boolean>) {
     for (const item of ordered) {
-      if ((item.dirty || item.saving) && !(await item.save())) return
+      if ((item.dirty || item.saving) && !(await item.save())) return false
     }
-    if (beforePerformance && !(await beforePerformance())) return
+    if (beforePerformance && !(await beforePerformance())) return false
     if (performanceSettings.value?.dirty) await performanceSettings.value.save()
+    return !dirty.value
   }
 
   function save(beforePerformance?: () => Promise<boolean>) {

@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
@@ -55,6 +56,10 @@ type captureResponseWriter struct {
 	gin.ResponseWriter
 	session *requestcapture.Session
 	stream  *requestcapture.Stream
+}
+
+func (w *captureResponseWriter) SetReadDeadline(deadline time.Time) error {
+	return http.NewResponseController(w.ResponseWriter).SetReadDeadline(deadline)
 }
 
 func (w *captureResponseWriter) observe(p []byte) {

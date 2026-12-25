@@ -1,16 +1,19 @@
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { computed, inject, onMounted, onScopeDispose, shallowRef, watch } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import type { Account, AccountListItem } from '@/types'
+import type UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AccountQueryFilters } from './accountQuery'
 import type { AccountTool } from './AccountManagementToolbar.vue'
 import type { BulkEdit } from './useAccountSelection'
 
 type Detail = 'edit' | 'stats' | 'test' | 'iq'
+export type PoolImportSeed = Parameters<InstanceType<typeof UpstreamPools>['startImport']>[0]
 type RowDialog = Exclude<Detail, 'edit'> | 'reauth' | 'temp' | 'schedule' | 'acceptance' | 'performance' | 'upstream'
 export type AccountEditor =
   | { kind: 'create' }
@@ -19,13 +22,15 @@ export type AccountEditor =
 export type AccountDialog =
   | AccountEditor
   | { kind: RowDialog; account: Account }
-  | { kind: Exclude<AccountTool, 'export'> }
+  | { kind: Exclude<AccountTool, 'export' | 'pools'> }
+  | { kind: 'pools'; seed?: PoolImportSeed }
   | { kind: 'export'; ids: number[]; filters: AccountQueryFilters }
   | { kind: '2fa'; ids: number[] }
   | { kind: 'delete' | 'shadow'; account: Account }
 
 export function useAccountDialogs(reload: () => Promise<void>) {
   const auth = useAuthStore()
+  const route = inject(routeLocationKey, undefined)
   const app = useAppStore()
   const { t } = useI18n()
   const dialog = shallowRef<AccountDialog>()
@@ -34,7 +39,11 @@ export function useAccountDialogs(reload: () => Promise<void>) {
     return current?.kind === 'create' || current?.kind === 'edit' || current?.kind === 'bulk' ? current : undefined
   })
   const loadingDetail = shallowRef<{ id: number; kind: Detail }>()
-  const singleEditor = computed(() => editor.value?.kind !== 'bulk' ? editor.value : undefined)
+  // Keep the keyed create form mounted until the lazy pool editor accepts the draft.
+  const singleEditor = computed(() => {
+    if (dialog.value?.kind === 'pools' && dialog.value.seed) return { kind: 'create' } as const
+    return editor.value?.kind !== 'bulk' ? editor.value : undefined
+  })
   const singleEditorKey = computed(() => {
     const current = singleEditor.value
     if (current?.kind === 'create') return 'create'
@@ -58,10 +67,17 @@ export function useAccountDialogs(reload: () => Promise<void>) {
   }
   function open(value: AccountDialog) {
     if (decision.busy.value) return
-    if (!auth.isAdmin && ['2fa', 'upstream', 'rules', 'tls', 'sync', 'performance'].includes(value.kind)) return
+    if (!auth.isAdmin && ['2fa', 'upstream', 'rules', 'tls', 'sync', 'performance', 'pools'].includes(value.kind)) return
     loadingDetail.value = undefined
     dialog.value = value
   }
+  function closeTool() {
+    if (dialog.value?.kind === 'pools' && dialog.value.seed) open({ kind: 'create' })
+    else close()
+  }
+  onMounted(() => {
+    if (route?.query?.account_id || route?.query?.pool_id) open({ kind: 'pools' })
+  })
   function configure(account: Account) {
     if (account.type === 'apikey' || (account.type === 'gateway' && account.credentials?.upstream_kind === 'new_api')) {
       open({ kind: 'upstream', account })
@@ -113,6 +129,6 @@ export function useAccountDialogs(reload: () => Promise<void>) {
   }
   return {
     dialog, editor, singleEditor, singleEditorKey, bulkEditor, loadingDetail,
-    open, close, detail, rowDialogs, configure, confirm, decisionBusy: decision.busy
+    open, close, closeTool, detail, rowDialogs, configure, confirm, decisionBusy: decision.busy
   }
 }

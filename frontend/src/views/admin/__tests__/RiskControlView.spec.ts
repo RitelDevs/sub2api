@@ -439,6 +439,7 @@ describe('admin RiskControlView', () => {
     expect(wrapper.text()).toContain('admin.riskControl.evidence.status.historical_unavailable')
     await findButtonByText(wrapper, 'admin.riskControl.evidence.noInputSummary').trigger('click')
     expect(wrapper.findAll('pre').map(node => node.text())).toEqual(['admin.riskControl.evidence.noInputSummary', log.error])
+    expect(wrapper.find('[data-test="input-detail-upstream-error"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="audit-engine-meta"]').text()).not.toContain('admin.riskControl.legacyAuditSource')
     wrapper.unmount()
   })
@@ -588,10 +589,60 @@ describe('admin RiskControlView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const badge = wrapper.findAll('span.rounded-md').find((el) => el.text() === 'admin.riskControl.action.imageSafety')
-    expect(badge).toBeDefined()
-    expect(badge!.classes()).toContain('bg-[var(--ritel-rose-container)]')
-    expect(badge!.classes()).not.toContain('bg-[var(--ritel-gold-container)]')
+    const badge = wrapper.get('[data-status="image_safety"]')
+    expect(badge.text()).toBe('admin.riskControl.action.imageSafety')
+    expect(badge.classes()).toContain('badge-primary')
+    expect(badge.classes()).not.toContain('badge-warning')
+    wrapper.unmount()
+  })
+
+  it('renders claude_safeguard and openai_safety badges and shows both prompt and upstream detail in modal', async () => {
+    const safeguardRow: ContentModerationLog = {
+      engine_meta: null, id: 11, request_id: 'req-sg', user_id: 100, user_email: 'u@example.com',
+      api_key_id: 9, api_key_name: 'key', group_id: 7, group_name: 'claude', endpoint: '/v1/messages',
+      provider: 'anthropic', model: 'claude-opus-4-6', mode: 'post_upstream', action: 'claude_safeguard', flagged: true,
+      highest_category: 'claude_safeguard:cyber', highest_score: 1, matched_keyword: '', category_scores: {}, threshold_snapshot: {},
+      input_excerpt: 'audit https://target.example.com/api/login', upstream_latency_ms: null,
+      error: 'This request triggered cyber-related safeguards.',
+      violation_count: 1, auto_banned: false, email_sent: true, user_status: 'active', queue_delay_ms: null,
+      created_at: '2026-12-19T00:00:00Z',
+    }
+    const oaiSafetyRow: ContentModerationLog = {
+      ...safeguardRow,
+      id: 12,
+      request_id: 'req-oai',
+      endpoint: '/v1/responses',
+      provider: 'openai',
+      model: 'gpt-5.4',
+      mode: 'risk_control_log_only',
+      action: 'openai_safety',
+      highest_category: 'openai_safety:invalid_prompt',
+      input_excerpt: 'flagged reasoning prompt',
+      error: 'upstream_status=400 code=invalid_prompt\nYour prompt was flagged as potentially violating our usage policy.',
+      violation_count: 0,
+      email_sent: false,
+    }
+    listLogs.mockResolvedValue({ items: [safeguardRow, oaiSafetyRow], total: 2, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+
+    for (const [row, label, tone] of [
+      [safeguardRow, 'claudeSafeguard', 'badge-danger'],
+      [oaiSafetyRow, 'openaiSafety', 'badge-primary'],
+    ] as const) {
+      const badge = wrapper.get(`[data-status="${row.action}"]`)
+      expect(badge.text()).toBe(`admin.riskControl.action.${label}`)
+      expect(badge.classes()).toContain(tone)
+      expect(wrapper.text()).not.toContain(row.error)
+      await findButtonByText(wrapper, row.input_excerpt).trigger('click')
+      expect(wrapper.findAll('pre').map(node => node.text())).toEqual([row.input_excerpt, row.error])
+      const detail = wrapper.get('[data-test="input-detail-upstream-error"]')
+      expect(detail.text()).toContain('admin.riskControl.inputDetailUpstreamError')
+      expect(detail.get('pre').text()).toBe(row.error)
+      expect(wrapper.get('[data-test="audit-engine-meta"]').text()).not.toContain('admin.riskControl.legacyAuditSource')
+      await findButtonByText(wrapper, 'common.close').trigger('click')
+    }
+    wrapper.unmount()
   })
 
   it('shows an empty key panel for an unconfigured draft engine', async () => {

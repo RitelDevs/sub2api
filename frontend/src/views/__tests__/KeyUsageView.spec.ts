@@ -147,6 +147,17 @@ describe('KeyUsageView daily detail', () => {
     return wrapper
   }
 
+  it.each([
+    [{ mode: 'quota_limited', rate_limits: [{ window: '1d', limit: 20, used: 5 }] }, 'keyUsage.keyDailyQuota'],
+    [{ mode: 'unlimited', subscription: { daily_limit_usd: 20, daily_usage_usd: 5 } }, 'keyUsage.limitDaily'],
+  ] as const)('distinguishes key and subscription day limits for %o', async (data, label) => {
+    stubBrowser(data)
+    const wrapper = await queryKey()
+    expect(wrapper.get('[role="meter"]').attributes('aria-label')).toBe(label)
+    expect(wrapper.get('.key-quota').text()).toContain('$5.00 / $20.00')
+    wrapper.unmount()
+  })
+
   it('uses inclusive calendar presets and keeps unsubmitted custom dates out of daily queries', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 2, 10, 0, 15))

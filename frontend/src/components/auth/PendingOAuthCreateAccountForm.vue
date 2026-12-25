@@ -65,6 +65,7 @@
 
 <script setup lang="ts">
 import AuthSettingsError from '@/components/auth/AuthSettingsError.vue'
+import { retryEmailCodeAfter, useEmailCodeCooldown } from '@/composables/useEmailCodeCooldown'
 import { useAuthSettings } from '@/components/auth/useAuthSettings'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -105,7 +106,7 @@ const invitationCode = ref('')
 const isSendingCode = ref(false)
 const sendCodeError = ref('')
 const sendCodeSuccess = ref(false)
-const countdown = ref(0)
+const { seconds: countdown, start: startCountdown } = useEmailCodeCooldown()
 const invitationCodeEnabled = ref(false)
 const turnstileEnabled = ref(false)
 const turnstileSiteKey = ref('')
@@ -136,7 +137,6 @@ const captchaEnabled = computed(
     (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) || actionCaptchaEnabled.value
 )
 
-let countdownTimer: ReturnType<typeof setInterval> | null = null
 let disposed = false
 
 watch(
@@ -172,32 +172,6 @@ watch(
   },
   { immediate: true, flush: 'post' }
 )
-
-function clearCountdown() {
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-    countdownTimer = null
-  }
-}
-
-function startCountdown(seconds: number) {
-  clearCountdown()
-  countdown.value = Math.max(0, seconds)
-
-  if (countdown.value <= 0) {
-    return
-  }
-
-  countdownTimer = setInterval(() => {
-    if (countdown.value <= 1) {
-      countdown.value = 0
-      clearCountdown()
-      return
-    }
-
-    countdown.value -= 1
-  }, 1000)
-}
 
 function getRequestErrorMessage(error: unknown, fallback: string): string {
   const err = error as { message?: string; response?: { data?: { detail?: string; message?: string } } }
@@ -271,7 +245,9 @@ async function handleSendCode() {
     sendCodeSuccess.value = true
     startCountdown(response.countdown)
   } catch (error: unknown) {
+    if (disposed) return
     turnstileRef.value?.reportFailure(error)
+    startCountdown(retryEmailCodeAfter(error))
     sendCodeError.value = getRequestErrorMessage(error, t('auth.sendCodeFailed'))
   } finally {
     if (captchaEnabled.value) {
@@ -342,6 +318,5 @@ onMounted(loadSettings)
 
 onUnmounted(() => {
   disposed = true
-  clearCountdown()
 })
 </script>

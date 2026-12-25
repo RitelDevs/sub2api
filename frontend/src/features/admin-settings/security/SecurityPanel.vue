@@ -6,6 +6,8 @@ import type { SecurityFilters } from './useSecurityFilters'
 import LegacyAdminKey from './LegacyAdminKey.vue'
 import RegistrationSettings from './RegistrationSettings.vue'
 import NetworkSettings from './NetworkSettings.vue'
+import { useAuthStore } from '@/stores'
+import EmailCodeProtectionSettings from './EmailCodeProtectionSettings.vue'
 import CaptchaSettings from './CaptchaSettings.vue'
 import LinuxDoSettings from './LinuxDoSettings.vue'
 import EmailOAuthSettings from './EmailOAuthSettings.vue'
@@ -19,6 +21,7 @@ import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ form: SettingsForm; active: boolean; filters: SecurityFilters }>()
 const form = props.form
+const auth = useAuthStore()
 const { t } = useI18n()
 const { panelRateLimit, dirty, save, discard } = usePanelRateLimit()
 defineExpose({ dirty, save, discard })
@@ -27,6 +30,7 @@ defineExpose({ dirty, save, discard })
 <template>
   <SettingsGroup task="identity">
     <RegistrationSettings :form="form" :email="filters.email" />
+    <EmailCodeProtectionSettings v-model="form.email_code_protection" :user-id="auth.user?.id" />
   </SettingsGroup>
   <SettingsGroup task="network" :failed="!panelRateLimit.loading && !panelRateLimit.ready">
     <div v-if="!panelRateLimit.loading && !panelRateLimit.ready" role="alert" class="open-section flex flex-wrap items-center justify-between gap-3">
@@ -34,7 +38,7 @@ defineExpose({ dirty, save, discard })
       <button type="button" class="btn btn-secondary" @click="panelRateLimit.load">{{ t('common.retry') }}</button>
     </div>
     <NetworkSettings :form="form" :headers="filters.headers" :panel-rate-limit="panelRateLimit" />
-    <CaptchaSettings :form="form" />
+    <CaptchaSettings :form="form" :user-id="auth.user?.id" />
   </SettingsGroup>
   <SettingsGroup task="signin">
     <LinuxDoSettings :form="form" />

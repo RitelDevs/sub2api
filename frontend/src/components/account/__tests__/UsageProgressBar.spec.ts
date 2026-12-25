@@ -2,8 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import UsageProgressBar from '../UsageProgressBar.vue'
+import accountMessages from '@/i18n/locales/en/admin/accounts'
 
-const { translate } = vi.hoisted(() => ({ translate: vi.fn((key: string) => key) }))
+const translate = vi.fn((key: string, params?: { count?: number }) => {
+  const { standardWindowLabel, standardWindowShort, referenceUnpriced, referenceExcluded } = accountMessages.accounts.usageWindow
+  const labels: Record<string, string> = { standardWindowLabel, standardWindowShort, referenceUnpriced, referenceExcluded }
+  return labels[key.replace('admin.accounts.usageWindow.', '')]?.replace('{count}', String(params?.count)) ?? key
+})
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')

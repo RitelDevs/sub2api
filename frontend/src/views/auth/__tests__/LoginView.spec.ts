@@ -85,7 +85,10 @@ function mountLogin() {
         OidcOAuthSection: true,
         RouterLink: { template: '<a><slot /></a>' },
         TotpLoginModal: true,
-        TurnstileWidget: true,
+        TurnstileWidget: {
+          template: `<button type="button" data-testid="challenge" @click="$emit('verify', 'proof')" />`,
+          methods: { reset: vi.fn(), reportFailure: vi.fn() }
+        },
         WechatOAuthSection: true,
         transition: false
       }
@@ -123,6 +126,21 @@ describe('LoginView', () => {
     await flushPromises()
 
     expect(wrapper.text().includes('auth.signUp')).toBe(enabled)
+  })
+
+  it.each(['', 'proof'])('lets the server decide password login with Turnstile token "%s"', async token => {
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: true, turnstile_site_key: 'site-key' })
+    const wrapper = mountLogin()
+    await flushPromises()
+    await wrapper.get('#email').setValue('user@example.org')
+    await wrapper.get('#password').setValue('synthetic-password')
+    if (token) await wrapper.get('[data-testid="challenge"]').trigger('click')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(loginMock).toHaveBeenCalledWith(expect.objectContaining({ turnstile_token: token }))
+    expect(pushMock).toHaveBeenCalledWith('/dashboard')
+    wrapper.unmount()
   })
 
   it('submits normal login and returns the exact encoded error filters', async () => {

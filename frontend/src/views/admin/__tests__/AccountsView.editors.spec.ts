@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, reactive } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import AccountsView from '../AccountsView.vue'
 
-const { loaders, getById, list } = vi.hoisted(() => ({
-  loaders: { create: vi.fn(), edit: vi.fn(), bulk: vi.fn() }, getById: vi.fn(), list: vi.fn()
+const { loaders, getById, list, listWithEtag } = vi.hoisted(() => ({
+  loaders: { create: vi.fn(), edit: vi.fn(), bulk: vi.fn(), pools: vi.fn() },
+  getById: vi.fn(), list: vi.fn(), listWithEtag: vi.fn()
 }))
 vi.mock('@/features/admin-accounts/accountEditorLoaders', () => ({ accountEditorLoaders: loaders }))
 vi.mock('@/api/admin', () => ({ adminAPI: {
   accounts: {
-    getById, list, getManagementCapabilities: async () => ({}), getPerformance: async () => ({}),
+    getById, list, listWithEtag, getManagementCapabilities: async () => ({}), getPerformance: async () => ({}),
     getUpstreamBillingProbeSettings: async () => ({ enabled: false }), getBatchTodayStats: async () => ({ stats: {} })
   },
   proxies: { getAllWithCount: async () => [] }, groups: { getAll: async () => [] }
@@ -23,18 +25,26 @@ vi.mock('vue-i18n', async () => ({ ...await vi.importActual('vue-i18n'), useI18n
 const items = [41, 42].map(id => ({ id, name: `Row ${id}`, platform: 'anthropic', type: 'apikey', credentials: {} }))
 const page = { items, total: 2, page: 1, pages: 1, page_size: 20 }
 const mounted = vi.fn()
+const seed = { kind: 'new_api', name: 'Draft', url: 'https://example.test', key: 'fixture', concurrency: 4, groups: [7], models: ['model-a'] }
+const startImport = vi.fn()
+const pools = { default: defineComponent({
+  props: { userId: Number, inDialog: Boolean }, emits: ['changed'],
+  methods: { startImport },
+  template: `<button data-test="pools" @click="$emit('changed')">{{ userId }}|{{ inDialog }}</button>`
+}) }
 // Use the real modal lifecycle. Like the create editor, this form initializes
 // only when the parent changes show from false to true after mounting.
-function form(kind: keyof typeof loaders) {
+function form(kind: 'create' | 'edit' | 'bulk') {
   return { default: defineComponent({
     components: { BaseDialog }, inheritAttrs: false,
-    props: { show: Boolean, account: Object, accountIds: Array }, emits: ['close', 'updated'],
-    data: () => ({ draft: '', opens: 0 }),
+    props: { show: Boolean, account: Object, accountIds: Array }, emits: ['close', 'updated', 'start-pool'],
+    data: () => ({ draft: '', opens: 0, seed }),
     mounted() { mounted(kind, this.show) },
     watch: { show(value: boolean) { if (value) { this.opens++; this.draft = this.account?.name ?? '' } } },
     template: `<BaseDialog :show="show" title="${kind}" @close="$emit('close')">
       <input data-form="${kind}" v-model="draft" :data-opens="opens" :data-ids="accountIds?.join(',')" />
       <button @click="$emit('updated')">save</button>
+      <button v-if="'${kind}' === 'create'" data-test="start-pool" @click="$emit('start-pool', { ...seed, name: draft })">pool</button>
     </BaseDialog>`
   }) }
 }
@@ -62,18 +72,25 @@ async function key(key: string, shiftKey = false) {
   await flushPromises()
 }
 
-beforeEach(async () => {
+beforeEach(() => {
   localStorage.clear()
   auth.user.id = 1
+  auth.isAdmin = true
   mounted.mockClear()
+  startImport.mockReset().mockReturnValue(true)
+  loaders.pools.mockReset().mockResolvedValue(pools)
   for (const kind of ['create', 'edit', 'bulk'] as const) loaders[kind].mockReset().mockResolvedValue(form(kind))
   getById.mockReset().mockImplementation(async id => ({ ...items.find(item => item.id === id), name: `Detail ${id}` }))
   list.mockReset().mockResolvedValue(page)
+  listWithEtag.mockReset().mockResolvedValue({ notModified: true })
+})
+async function mountView(query: Record<string, string> = {}) {
   view = mount(AccountsView, {
     attachTo: document.body,
-    global: { stubs: {
+    global: { provide: { [routeLocationKey]: { query } }, stubs: {
       AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
-      AccountManagementToolbar: { template: `<button data-test="create" @click="$emit('create')">create</button>` },
+      AccountTableActions: { template: `<div><slot name="after" /><button data-test="create" @click="$emit('create')">create</button></div>` },
+      NewFeatureBadge: true, RouterLink: true,
       TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /></div>' },
       DataTable: { props: ['data'], emits: ['update:selectedKeys'], template: `<div>
         <div v-for="row in data" :key="row.id" :data-row="row.id">
@@ -85,10 +102,97 @@ beforeEach(async () => {
     } }
   })
   await flushPromises()
+}
+afterEach(() => { view.unmount(); document.body.replaceChildren(); vi.useRealTimers() })
+
+describe('upstream pools from the account list', () => {
+  it('loads from the admin tools menu only on demand and refreshes the list on change', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    await mountView()
+    const trigger = await activate('[data-testid="account-tools"]')
+    expect(loaders.pools).not.toHaveBeenCalled()
+    await body().get('[data-testid="open-upstream-pools"]').trigger('click')
+    await flushPromises()
+    expect(dialogs()).toHaveLength(1)
+    expect(body().get('[data-test="pools"]').text()).toBe('1|true')
+    expect(startImport).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(listWithEtag).not.toHaveBeenCalled()
+    await body().get('[data-test="pools"]').trigger('click')
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(2)
+    await key('Escape')
+    expect(dialogs()).toHaveLength(0)
+    expect(document.activeElement).toBe(trigger)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(listWithEtag).toHaveBeenCalledOnce()
+  })
+
+  it.each(['account_id', 'pool_id'])('opens the admin pool dialog for a %s deep link', async field => {
+    await mountView({ [field]: '41' })
+    expect(body().get('[data-test="pools"]').text()).toBe('1|true')
+    expect(startImport).not.toHaveBeenCalled()
+  })
+
+  it('blocks the menu, deep link and create-form handoff for non-admins', async () => {
+    auth.isAdmin = false
+    await mountView({ pool_id: '42' })
+    await activate('[data-testid="account-tools"]')
+    expect(body().find('[data-testid="open-upstream-pools"]').exists()).toBe(false)
+    await activate(create)
+    await body().get('[data-test="start-pool"]').trigger('click')
+    expect(loaders.pools).not.toHaveBeenCalled()
+    expect(body().find('[data-form="create"]').exists()).toBe(true)
+  })
+
+  it('passes the draft once after a failed import is retried and closes create only on acceptance', async () => {
+    loaders.pools.mockRejectedValueOnce(new Error('offline'))
+    await mountView()
+    await activate(create)
+    await body().get('[data-form="create"]').setValue(seed.name)
+    await body().get('[data-test="start-pool"]').trigger('click')
+    await flushPromises()
+    expect(body().get('[role="alert"]').text()).toBe('errors.networkError')
+    expect(body().get<HTMLInputElement>('[data-form="create"]').element.value).toBe(seed.name)
+    expect(startImport).not.toHaveBeenCalled()
+    await body().get('[role="dialog"] .btn-primary').trigger('click')
+    await flushPromises()
+    expect(loaders.pools).toHaveBeenCalledTimes(2)
+    expect(startImport.mock.calls).toEqual([[seed]])
+    expect(body().find('[data-form="create"]').exists()).toBe(false)
+    expect(body().find('[data-test="pools"]').exists()).toBe(true)
+    expect(dialogs()).toHaveLength(1)
+  })
+
+  it.each(['decline', 'cancel', 'identity'])('protects the draft during a delayed pool import on %s', async reason => {
+    const pending = deferred<typeof pools>()
+    loaders.pools.mockReturnValueOnce(pending.promise)
+    startImport.mockReturnValue(false)
+    await mountView()
+    await activate(create)
+    const input = body().get<HTMLInputElement>('[data-form="create"]')
+    await input.setValue('unsaved')
+    await body().get('[data-test="start-pool"]').trigger('click')
+    await flushPromises()
+    expect(body().get('[role="dialog"] [role="status"]').text()).toContain('common.loading')
+    if (reason === 'cancel') await key('Escape')
+    if (reason === 'identity') auth.user.id++
+    pending.resolve(pools)
+    await flushPromises()
+    expect(startImport).toHaveBeenCalledTimes(reason === 'decline' ? 1 : 0)
+    expect(body().find('[data-test="pools"]').exists()).toBe(false)
+    if (reason === 'identity') expect(dialogs()).toHaveLength(0)
+    else {
+      expect(body().get('[data-form="create"]').element).toBe(input.element)
+      expect(input.element.value).toBe('unsaved')
+    }
+  })
 })
-afterEach(() => { view.unmount(); document.body.replaceChildren() })
 
 describe('account editor loading from the list', () => {
+  beforeEach(() => mountView())
+
   it('loads only the requested editor, initializes on first show and discards a closed draft', async () => {
     for (const load of Object.values(loaders)) expect(load).not.toHaveBeenCalled()
     expect(mounted).not.toHaveBeenCalled()

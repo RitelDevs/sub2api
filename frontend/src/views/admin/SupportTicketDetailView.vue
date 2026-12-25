@@ -8,7 +8,7 @@
     <div v-else-if="loadError" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
       {{ loadError }}<button type="button" class="btn btn-secondary btn-sm" @click="load()">{{ t('common.retry') }}</button>
     </div>
-    <div v-else-if="detail" class="open-page">
+    <div v-else-if="detail" :key="ticketId" class="open-page">
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-ink-muted">
         <TicketStatusBadge :status="detail.ticket.status" />
         <span>{{ detail.ticket.category || t('supportTickets.noCategory') }}</span>
@@ -21,104 +21,146 @@
             <span>{{ detail.ticket.closed_by_role === 'user' ? t('supportTickets.admin.closedByUser') : t('supportTickets.admin.closedByAdmin') }}</span>
             <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-reopen" @click="setStatus('pending')">{{ t('supportTickets.admin.reopen') }}</button>
           </div>
-          <TicketReplyBox v-else v-model="reply" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')" :sending="busy" @submit="send">
+          <TicketReplyBox
+            v-else v-model="reply" admin :placeholder="t('supportTickets.detail.adminReplyPlaceholder')" :sending="busy"
+            :attachment-max-bytes="ticketStore.attachmentMaxBytes"
+            :attachment-max-per-message="ticketStore.attachmentMaxPerMessage"
+            @submit="send"
+          >
             <template #extra>
-              <label class="flex min-w-0 items-center gap-3 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-                <span class="shrink-0 text-ink-muted">{{ t('supportTickets.admin.replyStatus') }}</span>
-                <Select v-model="replyStatus" :aria-label="t('supportTickets.admin.replyStatus')" :options="replyStatusOptions" class="w-full min-w-0 sm:w-52" data-testid="ticket-reply-status" />
+              <label class="flex min-w-0 flex-wrap items-center gap-3 max-sm:w-full">
+                <span class="text-ink-muted">{{ t('supportTickets.admin.replyStatus') }}</span>
+                <select v-model="replyStatus" class="input min-w-0 sm:w-52" :disabled="busy" data-testid="ticket-reply-status">
+                  <option v-for="status in replyStatuses" :key="status" :value="status">{{ t(`supportTickets.admin.replyStatusOptions.${status}`) }}</option>
+                </select>
               </label>
             </template>
           </TicketReplyBox>
+          <div class="flex flex-wrap gap-2">
+            <button v-if="!closed && detail.ticket.status !== 'processing'" type="button" class="btn btn-tonal" :disabled="busy" data-testid="ticket-mark-processing" @click="setStatus('processing')">{{ t('supportTickets.admin.markProcessing') }}</button>
+            <button v-if="!closed" type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-close" @click="setStatus('closed')">{{ t('supportTickets.admin.close') }}</button>
+            <button type="button" class="btn btn-danger" :disabled="busy" data-testid="ticket-delete" @click="confirmDelete = true">{{ t('supportTickets.admin.delete') }}</button>
+          </div>
         </div>
 
-        <aside class="card card-body grid grid-cols-1 gap-5" data-testid="ticket-user">
-          <div class="flex items-center gap-4">
-            <BrandShape :shape="mark.shape" :tone="mark.tone" :size="56" class="font-heading text-xl font-semibold" aria-hidden="true">{{ initial }}</BrandShape>
-            <div class="min-w-0">
-              <AppHeading variant="subsection" as="h2" class="truncate">{{ user?.username || `#${detail.ticket.user_id}` }}</AppHeading>
-              <button v-if="user?.email" type="button" class="inline-flex max-w-full items-center gap-1.5 text-ink-muted" :title="t('supportTickets.admin.copyEmail')" :aria-label="`${t('supportTickets.admin.copyEmail')} ${user.email}`" @click="copyEmail">
-                <span class="truncate">{{ user.email }}</span><Icon name="copy" size="sm" class="shrink-0" />
+        <aside class="grid grid-cols-1 gap-5">
+          <TicketAIReviewCard :review="detail.ticket.ai_review" :busy="busy" @re-review="reReview" />
+          <section class="card card-body grid grid-cols-1 gap-5" data-testid="ticket-user">
+            <div class="flex items-center gap-4">
+              <BrandShape :shape="mark.shape" :tone="mark.tone" :size="56" class="font-heading text-xl font-semibold" aria-hidden="true">{{ initial }}</BrandShape>
+              <div class="min-w-0">
+                <AppHeading variant="subsection" as="h2" class="truncate">{{ user?.username || `#${detail.ticket.user_id}` }}</AppHeading>
+                <button v-if="user?.email" type="button" class="inline-flex max-w-full items-center gap-1.5 text-ink-muted" :title="t('supportTickets.admin.copyEmail')" :aria-label="`${t('supportTickets.admin.copyEmail')} ${user.email}`" @click="copyEmail">
+                  <span class="truncate">{{ user.email }}</span><Icon name="copy" size="sm" class="shrink-0" />
+                </button>
+              </div>
+            </div>
+            <StatusBadge v-if="user?.deleted" status="deleted" tone="neutral" :label="t('supportTickets.admin.deletedUser')" class="w-fit" />
+            <dl class="segmented">
+              <div v-for="fact in facts" :key="fact.label" class="flex flex-wrap justify-between gap-2 px-5 py-3">
+                <dt class="text-ink-muted">{{ fact.label }}</dt><dd class="font-semibold tabular-nums">{{ fact.value }}</dd>
+              </div>
+              <div v-if="user" class="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+                <dt class="text-ink-muted">{{ t('supportTickets.admin.ticketAccess') }}</dt>
+                <dd>
+                  <StatusBadge v-if="banned" status="banned" tone="danger" :label="t('supportTickets.admin.ticketAccessBanned')" />
+                  <StatusBadge v-else-if="tempBanUntil" status="temporary" tone="warning" :label="t('supportTickets.admin.tempBan')" />
+                  <StatusBadge v-else status="active" :label="t('supportTickets.admin.ticketAccessNormal')" />
+                </dd>
+              </div>
+              <div v-if="tempBanUntil" class="flex flex-wrap justify-between gap-2 px-5 py-3">
+                <dt class="text-ink-muted">{{ t('supportTickets.admin.tempBan') }}</dt>
+                <dd class="tabular-nums">{{ t('supportTickets.admin.tempBanUntil', { time: formatTimestamp(tempBanUntil) }) }}</dd>
+              </div>
+            </dl>
+            <div v-if="user && !user.deleted" class="flex flex-wrap items-center gap-2">
+              <button type="button" class="btn whitespace-normal" :class="banned ? 'btn-secondary' : 'btn-danger'" :disabled="busy || banBusy" data-testid="ticket-ban-toggle" @click="confirmBan = true">
+                {{ banLabel }}
+              </button>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.supportTicketUserBan" :user-id="authStore.user?.id" />
+              <button v-if="tempBanUntil" type="button" class="btn btn-secondary whitespace-normal" :disabled="busy" data-testid="ticket-temp-ban-clear" @click="clearTempBan">
+                {{ t('supportTickets.admin.clearTempBan') }}
               </button>
             </div>
-          </div>
-          <p v-if="user?.deleted" class="badge badge-gray w-fit">{{ t('supportTickets.admin.deletedUser') }}</p>
-          <dl class="segmented">
-            <div v-for="fact in facts" :key="fact.label" class="flex justify-between gap-3 px-5 py-3">
-              <dt class="shrink-0 text-ink-muted">{{ fact.label }}</dt><dd class="min-w-0 truncate font-semibold tabular-nums">{{ fact.value }}</dd>
+          </section>
+          <section v-if="events?.length || historyFailed" class="card card-body grid grid-cols-1 gap-3" data-testid="ticket-penalty-events">
+            <AppHeading variant="subsection" as="h2">{{ t('supportTickets.admin.penaltyEvents') }}</AppHeading>
+            <div v-if="historyFailed" class="flex flex-wrap items-center justify-between gap-2" role="alert">
+              {{ t('supportTickets.loadFailed') }}
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="loadHistory">{{ t('common.retry') }}</button>
             </div>
-          </dl>
-          <div class="flex flex-wrap gap-2">
-            <button v-if="!closed && detail.ticket.status !== 'processing'" type="button" class="btn btn-tonal flex-1" :disabled="busy" data-testid="ticket-mark-processing" @click="setStatus('processing')">{{ t('supportTickets.admin.markProcessing') }}</button>
-            <button v-if="!closed" type="button" class="btn btn-secondary flex-1" :disabled="busy" data-testid="ticket-close" @click="setStatus('closed')">{{ t('supportTickets.admin.close') }}</button>
-            <button type="button" class="btn btn-ghost ticket-delete" :disabled="busy" data-testid="ticket-delete" @click="confirmDelete = true">{{ t('supportTickets.admin.delete') }}</button>
-          </div>
+            <ul v-if="events?.length" class="segmented">
+              <li v-for="event in events" :key="event.id" class="px-5 py-3">
+                <p>{{ t(`supportTickets.admin.penaltyEventKinds.${event.kind}`) }}</p>
+                <p class="text-sm tabular-nums text-ink-muted">
+                  {{ formatTimestamp(event.created_at) }}
+                  <template v-if="event.reason"> · {{ t('supportTickets.admin.penaltyReason', { reason: t(`supportTickets.admin.penaltyReasons.${event.reason}`) }) }}</template>
+                  <template v-if="event.expires_at"> · {{ t('supportTickets.admin.tempBanUntil', { time: formatTimestamp(event.expires_at) }) }}</template>
+                </p>
+              </li>
+            </ul>
+          </section>
         </aside>
       </div>
     </div>
 
-    <ConfirmDialog :busy="removeAction.busy.value || busy"
-      :show="confirmDelete"
+    <ConfirmDialog
+      :busy="removeAction.busy.value || busy" :show="confirmDelete"
       :title="t('supportTickets.admin.deleteTitle')"
       :message="t('supportTickets.admin.deleteConfirm', { id: detail?.ticket.id ?? '', title: detail?.ticket.title ?? '' })"
-      :confirm-text="t('supportTickets.admin.delete')"
-      danger
-      @confirm="remove"
-      @cancel="confirmDelete = false"
+      :confirm-text="t('supportTickets.admin.delete')" danger
+      @confirm="remove" @cancel="confirmDelete = false"
+    />
+    <ConfirmDialog
+      :busy="banBusy || busy" :show="confirmBan"
+      :title="banned ? t('supportTickets.admin.unbanTitle') : t('supportTickets.admin.banTitle')"
+      :message="banned ? t('supportTickets.admin.unbanConfirm') : t('supportTickets.admin.banConfirm')"
+      :confirm-text="banLabel" :danger="!banned"
+      @confirm="toggleBan" @cancel="confirmBan = false"
     />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
-
-import LoadingRegion from '@/components/common/LoadingRegion.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import BrandShape from '@/components/brand/BrandShape.vue'
-import { markFor } from '@/brand/shapes'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { deleteTicket, getTicket, reReviewTicket, replyTicket, setTicketStatus, type SupportTicketReplyStatus } from '@/api/supportTickets'
+import { markFor } from '@/brand/shapes'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import LoadingRegion from '@/components/common/LoadingRegion.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { useConfirmedAction } from '@/composables/useConfirmation'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import TicketAIReviewCard from '@/features/support-tickets/TicketAIReviewCard.vue'
 import TicketConversation from '@/features/support-tickets/TicketConversation.vue'
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
-import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
-import {
-  deleteTicket,
-  getTicket,
-  replyTicket,
-  setTicketStatus,
-  type SupportTicketDetail,
-  type SupportTicketReplyStatus,
-} from '@/api/supportTickets'
+import { useTicketDetail } from '@/features/support-tickets/useTicketDetail'
+import { useTicketModeration } from '@/features/support-tickets/useTicketModeration'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import { useSupportTicketStore } from '@/stores/supportTickets'
-import { formatDateTimeToMinute } from '@/utils/format'
-
-const POLL_MS = 30_000
+import { formatAmount, formatTimestamp } from '@/utils/consoleDisplay'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const ticketStore = useSupportTicketStore()
-
-const detail = ref<SupportTicketDetail | null>(null)
-const loading = ref(false)
-const loadError = ref('')
-const busy = ref(false)
-const reply = ref('')
-const replyStatus = ref<SupportTicketReplyStatus>('replied')
-const confirmDelete = ref(false)
-let timer: ReturnType<typeof setInterval> | undefined
-
 const ticketId = computed(() => Number(route.params.id))
-const closed = computed(() => detail.value?.ticket.status === 'closed')
+const { detail, closed, reply, loading, loadError, busy, load, run, update } = useTicketDetail(ticketId, getTicket)
 const user = computed(() => detail.value?.ticket.user)
+const {
+  banned, stage, tempBanUntil, events, historyFailed, loadHistory, confirmBan, banBusy, toggleBan, clearTempBan,
+} = useTicketModeration(user, run)
+const banLabel = computed(() => banned.value ? t('supportTickets.admin.unbanUser') : t('supportTickets.admin.banUser'))
 const accountStatus = computed(() => {
   const status = user.value?.status
   if (!status) return '—'
@@ -128,73 +170,45 @@ const initial = computed(() => [...(user.value?.username || user.value?.email ||
 const mark = computed(() => markFor(user.value?.username || user.value?.email || String(detail.value?.ticket.user_id ?? '')))
 const facts = computed(() => [
   { label: t('supportTickets.admin.userId'), value: detail.value?.ticket.user_id },
-  { label: t('supportTickets.admin.balance'), value: `$${formatDisplayAmount(user.value?.balance ?? 0, 2)}` },
+  { label: t('supportTickets.admin.balance'), value: `$${formatAmount(user.value?.balance ?? 0, 2)}` },
   { label: t('supportTickets.admin.accountStatus'), value: accountStatus.value },
-  { label: t('supportTickets.admin.registeredAt'), value: user.value?.created_at ? formatDateTimeToMinute(user.value.created_at) : '—' },
+  { label: t('supportTickets.admin.registeredAt'), value: formatTimestamp(user.value?.created_at) || '—' },
+  { label: t('supportTickets.admin.penaltyStage'), value: stage.value > 0 ? t('supportTickets.admin.penaltyStageValue', { stage: stage.value }) : t('supportTickets.admin.penaltyNone') },
 ])
-const replyStatusOptions = computed(() => [
-  { value: 'replied', label: t('supportTickets.admin.replyStatusOptions.replied') },
-  { value: 'processing', label: t('supportTickets.admin.replyStatusOptions.processing') },
-  { value: 'closed', label: t('supportTickets.admin.replyStatusOptions.closed') },
-])
+const replyStatuses: SupportTicketReplyStatus[] = ['replied', 'processing', 'closed']
+const replyStatus = ref<SupportTicketReplyStatus>('replied')
+const confirmDelete = ref(false)
+const removeAction = useConfirmedAction(() => ({ active: confirmDelete.value, identity: ticketId.value }))
+watch(ticketId, () => {
+  confirmDelete.value = false
+  confirmBan.value = false
+  replyStatus.value = 'replied'
+}, { flush: 'sync' })
 
-async function load(quiet = false) {
-  if (!quiet) {
-    loading.value = true
-    loadError.value = ''
-  }
-  try {
-    detail.value = await getTicket(ticketId.value)
-    if (!quiet) ticketStore.refresh(true)
-  } catch (err) {
-    if (!quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
-  } finally {
-    loading.value = false
-  }
-}
-
-async function run(action: () => Promise<SupportTicketDetail>, successKey: string) {
-  busy.value = true
-  try {
-    detail.value = await action()
-    appStore.showSuccess(t(successKey))
-    ticketStore.refresh(true)
-    return true
-  } catch (err) {
-    appStore.showError(supportTicketErrorMessage(err, t))
-    return false
-  } finally {
-    busy.value = false
-  }
-}
-
-async function send(body: string) {
-  if (await run(() => replyTicket(ticketId.value, body, replyStatus.value), 'supportTickets.detail.sent')) {
+function send(body: string, attachmentIds: number[]) {
+  return update(id => replyTicket(id, body, replyStatus.value, attachmentIds), 'supportTickets.detail.sent', () => {
     reply.value = ''
     replyStatus.value = 'replied'
-  }
+  })
 }
 
 function setStatus(status: 'processing' | 'closed' | 'pending') {
-  return run(() => setTicketStatus(ticketId.value, status), 'supportTickets.admin.statusUpdated')
+  return update(id => setTicketStatus(id, status), 'supportTickets.admin.statusUpdated')
+}
+
+function reReview() {
+  if (detail.value?.ticket.ai_review?.status === 'pending') return
+  return run(reReviewTicket, 'supportTickets.aiReview.queued', review => {
+    if (detail.value) detail.value.ticket.ai_review = review
+  })
 }
 
 function remove() {
-  if (busy.value) return
-  return removeAction.run(async (isCurrent) => {
-      const id = ticketId.value
-      busy.value = true
-      try {
-        await deleteTicket(id)
-        if (!isCurrent()) return
-        appStore.showSuccess(t('supportTickets.admin.deleted'))
-        ticketStore.refresh(true)
-        confirmDelete.value = false
-        router.push('/admin/support-tickets')
-      } catch (err) {
-        if (isCurrent()) appStore.showError(supportTicketErrorMessage(err, t))
-      } finally { busy.value = false }
-  })
+  return removeAction.run(isCurrent => run(deleteTicket, 'supportTickets.admin.deleted', () => {
+    void ticketStore.refresh(true)
+    confirmDelete.value = false
+    void router.push('/admin/support-tickets')
+  }, isCurrent))
 }
 
 async function copyEmail() {
@@ -207,29 +221,4 @@ async function copyEmail() {
     appStore.showError(t('supportTickets.actionFailed'))
   }
 }
-
-function poll() {
-  if (document.visibilityState === 'visible' && !busy.value && detail.value) load(true)
-}
-
-watch(ticketId, () => {
-  confirmDelete.value = false
-  detail.value = null
-  load()
-})
-
-onMounted(() => {
-  load()
-  timer = setInterval(poll, POLL_MS)
-})
-
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer)
-})
-const removeAction = useConfirmedAction(() => ({ active: confirmDelete.value, identity: ticketId.value }))
-watch(ticketId, () => { confirmDelete.value = false }, { flush: 'sync' })
 </script>
-
-<style scoped>
-.ticket-delete { color: var(--ritel-danger); }
-</style>

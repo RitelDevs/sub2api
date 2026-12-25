@@ -7,7 +7,10 @@
     <p v-if="error" role="alert" class="input-error-text">{{ error }}</p>
     <DocumentRows v-if="keys.length" as="ul" :items="keys" item-key="id" :estimate-height="68" item-class="connection-key" class="mt-4">
       <template #default="{ item: key }">
-        <RouterLink v-if="!isPersonalKey(key)" to="/settings/app-grants" class="connection-row">
+        <div v-if="key.pelican_self_test" class="connection-row">
+          <strong>{{ key.name }}</strong><span>{{ t('pelicanTests.self.managedKey') }}</span>
+        </div>
+        <RouterLink v-else-if="!isPersonalKey(key)" to="/settings/app-grants" class="connection-row">
           <strong>{{ key.name }}</strong><span>{{ t('apps.managed') }}</span>
         </RouterLink>
         <button v-else type="button" class="connection-row" :data-testid="`choose-connection-key-${key.id}`"
@@ -58,7 +61,7 @@ import { useInfiniteList } from '@/composables/useInfiniteList'
 import type { ApiKey, PublicSettings } from '@/types'
 import { maskApiKey } from '@/utils/maskApiKey'
 import { isCodexQuickConfigPlatform } from '@/utils/codexQuickConfig'
-import { connectionStatus, isPersonalKey } from './keyAccess'
+import { connectionStatus, isPersonalKey, redactManagedKey } from './keyAccess'
 import { useKeyLookup } from './useKeyLookup'
 
 export type ConnectionRequest = { id: number | null } | { record: ApiKey }
@@ -84,9 +87,12 @@ const pageSize = 10
 const list = useInfiniteList<ApiKey>({
   pageSize,
   keyOf: key => key.id,
-  fetchPage: (page, signal) => keysAPI.list(page, pageSize, {
-    search: query.value || undefined, sort_by: 'created_at', sort_order: 'desc',
-  }, { signal }),
+  async fetchPage(page, signal) {
+    const result = await keysAPI.list(page, pageSize, {
+      search: query.value || undefined, sort_by: 'created_at', sort_order: 'desc',
+    }, { signal })
+    return { ...result, items: result.items.map(redactManagedKey) }
+  },
 })
 const { items: keys, hasMore, loadingMore } = list
 const loading = computed(() => step.value.kind === 'lookup' ? !step.value.error : list.loading.value)

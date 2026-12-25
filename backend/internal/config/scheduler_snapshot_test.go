@@ -18,6 +18,10 @@ func TestSchedulerSnapshotModeDefaultsAndValidation(t *testing.T) {
 		{RuntimeRoleFull, SchedulerSnapshotModeReader, false, true},
 		{RuntimeRoleGateway, SchedulerSnapshotModeReader, false, true},
 		{RuntimeRoleGateway, SchedulerSnapshotModeWriter, false, false},
+		{RuntimeRoleServing, "", false, true},
+		{RuntimeRoleServing, SchedulerSnapshotModeAuto, false, true},
+		{RuntimeRoleServing, SchedulerSnapshotModeReader, false, true},
+		{RuntimeRoleServing, SchedulerSnapshotModeWriter, false, false},
 		{RuntimeRoleFull, "raeder", false, false},
 	} {
 		t.Run(tc.role+"/"+tc.mode, func(t *testing.T) {

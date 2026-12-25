@@ -65,6 +65,20 @@ describe('PendingOAuthCreateAccountForm', () => {
     })
   })
 
+  it('honours retry_after while keeping the verification input usable', async () => {
+    sendPendingOAuthVerifyCode.mockRejectedValueOnce({ status: 429, metadata: { retry_after: '117' } })
+    const wrapper = mountForm({ initialEmail: 'user@example.org' })
+    await flushPromises()
+    const button = wrapper.get('[data-testid="linuxdo-create-account-send-code"]')
+    await button.trigger('click')
+    await flushPromises()
+    expect(button.text()).toBe('117s')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('input[autocomplete="one-time-code"]').attributes('disabled')).toBeUndefined()
+    expect(showError).toHaveBeenCalledWith('auth.sendCodeFailed')
+    wrapper.unmount()
+  })
+
   it('does not restart the code cooldown after switching away during a send', async () => {
     vi.useFakeTimers()
     let finish!: (value: { countdown: number }) => void

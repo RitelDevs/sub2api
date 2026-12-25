@@ -100,6 +100,43 @@ func TestSchedulerCacheAccountOmitsExpandedGroups(t *testing.T) {
 	}
 }
 
+func TestSchedulerCacheStreamOnlyAcrossSnapshotAndAccountUpdates(t *testing.T) {
+	ctx := t.Context()
+	cache := newSchedulerCacheUnit(t)
+	bucket := service.SchedulerBucket{GroupID: 1, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
+	account := service.Account{
+		ID: 8844, Platform: bucket.Platform, Type: service.AccountTypeAPIKey,
+		GroupIDs: []int64{bucket.GroupID}, Status: service.StatusActive, Schedulable: true, StreamOnly: true,
+	}
+	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
+	require.NoError(t, err)
+	require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
+
+	check := func(streamOnly bool) {
+		t.Helper()
+		candidates, hit, err := cache.GetSnapshot(ctx, bucket)
+		require.NoError(t, err)
+		require.True(t, hit)
+		require.Len(t, candidates, 1)
+		full, err := cache.GetAccount(ctx, account.ID)
+		require.NoError(t, err)
+		require.NotNil(t, full)
+		for _, got := range []*service.Account{candidates[0], full} {
+			require.Equal(t, streamOnly, got.StreamOnly)
+			require.True(t, service.AccountEligibleForRequestStreamMode(got, service.RequestStreamModeStream))
+			require.Equal(t, !streamOnly, service.AccountEligibleForRequestStreamMode(got, service.RequestStreamModeNonStream))
+		}
+	}
+	check(true)
+	account.StreamOnly = false
+	require.NoError(t, cache.SetAccount(ctx, &account))
+	check(false)
+
+	legacy, err := decodeCachedAccountPayload(`{"ID":8844,"Platform":"openai"}`)
+	require.NoError(t, err)
+	require.True(t, service.AccountEligibleForRequestStreamMode(legacy, service.RequestStreamModeNonStream))
+}
+
 func TestSchedulerCacheReadsLegacyExpandedGroups(t *testing.T) {
 	ctx := context.Background()
 	cache := newSchedulerCacheUnit(t)

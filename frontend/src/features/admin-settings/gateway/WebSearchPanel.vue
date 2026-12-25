@@ -32,7 +32,7 @@ const {
 
 defineExpose({ dirty, save, discard })
 
-const types = { brave: 'Brave Search', tavily: 'Tavily', deepseek: 'DeepSeek', exa: 'Exa' }
+const types = { brave: 'Brave Search', tavily: 'Tavily', deepseek: 'DeepSeek', exa: 'Exa', searchapi: 'SearchApi' } satisfies Record<WebSearchProviderConfig['type'], string>
 const notices: Partial<Record<WebSearchProviderConfig['type'], string>> = {
   deepseek: NEW_FEATURE_NOTICES.deepSeekSearch,
   exa: NEW_FEATURE_NOTICES.exaSearch,
@@ -124,7 +124,10 @@ onScopeDispose(() => { wsTestDialogOpen.value = false })
         </div>
         <div v-if="webSearchConfig.enabled" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <span class="text-sm font-medium text-ink">{{ t('admin.settings.webSearchEmulation.providers') }}</span>
+            <span class="inline-flex items-center gap-2 text-sm font-medium text-ink">
+              {{ t('admin.settings.webSearchEmulation.providers') }}
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.searchApiProvider" :user-id="authStore.user?.id" />
+            </span>
             <button type="button" class="btn btn-secondary btn-sm" @click="stateFor(addProvider()).expanded = true">
               {{ t('admin.settings.webSearchEmulation.addProvider') }}
             </button>

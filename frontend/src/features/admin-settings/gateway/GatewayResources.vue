@@ -5,6 +5,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import OpenAIWebSocketIngressSettings from '@/components/settings/OpenAIWebSocketIngressSettings.vue'
 import AccountPerformanceSettings from '@/components/settings/AccountPerformanceSettings.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores'
@@ -17,13 +18,13 @@ import { useGatewayResources } from './resources/useGatewayResources'
 const { t } = useI18n()
 const authStore = useAuthStore()
 const { sources, imageGroups, performanceSettings, dirty, save, discard } = useGatewayResources()
-const { overload, rateLimit429, streamTimeout, headerTimeout } = sources
+const { overload, rateLimit429, streamTimeout, headerTimeout, ingress } = sources
 
 defineExpose({ dirty, save, discard })
 </script>
 
 <template>
-  <SettingsGroup task="limits" :failed="overload.failed || rateLimit429.failed || streamTimeout.failed || headerTimeout.failed">
+  <SettingsGroup task="limits" :failed="overload.failed || rateLimit429.failed || streamTimeout.failed || headerTimeout.failed || ingress.failed">
     <ResourceSection id="settings-section-overload-cooldown" :source="overload">
       <ResourceNumber
         id="overload-cooldown-minutes"
@@ -70,6 +71,19 @@ defineExpose({ dirty, save, discard })
         v-model="streamTimeout.form.threshold_window_minutes"
         label="admin.settings.streamTimeout.thresholdWindowMinutes"
         :max="60"
+      />
+    </ResourceSection>
+
+    <ResourceSection
+      id="settings-section-openai-websocket-ingress" :source="ingress" retry-test-id="openai-ws-ingress-retry"
+      load-error="admin.settings.openaiWebSocketIngress.loadFailed"
+    >
+      <template #badge>
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.openaiWebSocketIngress" :user-id="authStore.user?.id" />
+      </template>
+      <OpenAIWebSocketIngressSettings
+        v-model="ingress.form.mode" :dirty="ingress.dirty" :saving="ingress.saving"
+        :feedback="ingress.feedback" @save="ingress.saveOnly()"
       />
     </ResourceSection>
 

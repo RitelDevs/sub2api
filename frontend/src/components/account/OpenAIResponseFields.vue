@@ -1,11 +1,12 @@
 <template>
   <div class="space-y-4">
-    <OpenAIProtocolMode v-model="protocol.responses" kind="responses"
+    <OpenAIProtocolMode v-model="protocol.responses" kind="responses" :user-id="auth.user?.id"
       :unavailable="!protocol.capabilities.includes('chat_completions')">
       <div v-if="editing" class="rounded-[18px] bg-surface-2 px-3 py-2 text-sm text-ink-muted">
         <span class="font-medium">{{ t(status) }}</span>
       </div>
     </OpenAIProtocolMode>
+    <OpenAIAzureResponseHeaders v-model="protocol.azureHeaders" :user-id="auth.user?.id" />
     <OpenAIEndpointCapabilities v-model="protocol.capabilities" v-model:responses="protocol.responses"
       :user-id="auth.user?.id" :responses-supported="supported" />
   </div>
@@ -18,6 +19,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import AccountOptionToggle from './AccountOptionToggle.vue'
+import OpenAIAzureResponseHeaders from './OpenAIAzureResponseHeaders.vue'
 import OpenAIEndpointCapabilities from './OpenAIEndpointCapabilities.vue'
 import OpenAIProtocolMode from './OpenAIProtocolMode.vue'
 import type { OpenAISettings } from './openaiAccountSettings'

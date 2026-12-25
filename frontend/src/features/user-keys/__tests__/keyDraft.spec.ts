@@ -46,7 +46,7 @@ describe('shared key form payload', () => {
     draft.use_custom_key = true
     draft.custom_key = 'not-valid'
     const { update } = buildKeySave(draft, record, groups, false)
-    expect(update).toMatchObject({ ip_whitelist: [], ip_blacklist: [], rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 })
+    expect(update).toMatchObject({ ip_whitelist: [], ip_blacklist: [], rate_limit_5h: 0, rate_limit_1d: 15, rate_limit_7d: 0 })
     expect(update).not.toHaveProperty('custom_key')
     expect(update).not.toHaveProperty('group_ids')
     expect(update).not.toHaveProperty('force_openai_fast')
@@ -65,6 +65,7 @@ describe('shared key form payload', () => {
     [{ group_id: 0 }, 'keys.groupRequired'],
     [{ quota: -1 }, 'keys.bulkEdit.invalidLimit'],
     [{ rate_limit_5h: Number.NaN }, 'keys.bulkEdit.invalidLimit'],
+    [{ enable_rate_limit: false, rate_limit_1d: -1 }, 'keys.bulkEdit.invalidLimit'],
     [{ concurrency_limit: '9007199254740992' }, 'keys.concurrencyLimitInvalid'],
   ] as const)('rejects invalid fields in both modes (%o)', (change, error) => {
     const draft = { ...createKeyDraft(record), ...change }

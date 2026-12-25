@@ -1,27 +1,28 @@
 <template>
   <AppLayout :title="t('companySites.adminTitle')">
     <template #actions>
-      <button v-if="loaded" type="submit" form="collaboration-settings" class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
+      <button v-if="settings" type="submit" form="collaboration-settings" class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
     </template>
     <div class="open-page">
       <p v-if="error" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-3 rounded-[22px] py-3 pl-5 pr-3">
-        {{ error }}<button v-if="!loaded" type="button" class="btn btn-secondary btn-sm" @click="action(load)">{{ t('common.retry') }}</button>
+        {{ error }}<button v-if="!settings" type="button" class="btn btn-secondary btn-sm" @click="action(load)">{{ t('common.retry') }}</button>
       </p>
-      <LoadingRegion v-if="!loaded && busy" class="grid gap-3.5"><div v-for="index in 2" :key="index" class="skeleton h-40 !rounded-[36px]"></div></LoadingRegion>
-      <template v-if="loaded">
-        <form id="collaboration-settings" class="card card-body flex flex-wrap items-center gap-x-10 gap-y-4" @submit.prevent="saveSettings">
-          <div v-for="item in switches" :key="item.key" class="flex min-h-11 items-center gap-4 max-sm:w-full max-sm:justify-between">
-            <span class="font-semibold">{{ item.label }}</span><Toggle v-model="settings[item.key]" :disabled="busy" :aria-label="item.label" />
-          </div>
-        </form>
+      <LoadingRegion v-if="!settings && busy" class="grid gap-3.5"><div v-for="index in 2" :key="index" class="skeleton h-40 !rounded-[36px]"></div></LoadingRegion>
+      <template v-if="settings">
+        <CollaborationSettingsForm :initial="settings" :busy="busy" @save="saveSettings" />
 
         <AppHeading as="h2" variant="section" class="mt-4">{{ t('companySites.sites') }}</AppHeading>
         <ul v-if="sites.length" class="segmented">
           <li v-for="site in sites" :key="site.id" class="segmented-row flex-wrap justify-between">
-            <div class="flex min-w-0 items-center gap-4">
+            <div class="flex min-w-0 max-w-full items-center gap-4">
               <BrandShape v-bind="markFor(site.site_name)" :size="44" class="font-heading text-lg font-semibold" aria-hidden="true">{{ [...site.site_name][0] }}</BrandShape>
-              <div class="min-w-0"><p class="truncate font-semibold">{{ site.site_name }}</p><p class="text-sm text-ink-muted">{{ t('companySites.owner') }} #{{ site.owner_user_id }}</p></div>
-              <span class="badge" :class="siteBadge[site.status] ?? 'badge-gray'">{{ t(`companySites.status.${site.status}`) }}</span>
+              <div class="grid min-w-0 gap-1">
+                <div class="flex flex-wrap items-center gap-x-3">
+                  <p class="truncate font-semibold">{{ site.site_name }}</p>
+                  <span class="text-sm text-ink-muted">{{ t('companySites.owner') }} #{{ site.owner_user_id }}</span>
+                </div>
+                <SubsiteStatus :site="site" />
+              </div>
             </div>
             <div class="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
               <button v-if="site.status === 'active'" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="status(site, 'suspended')">{{ t('companySites.suspend') }}</button>
@@ -75,7 +76,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
 import Select from '@/components/common/Select.vue'
-import Toggle from '@/components/common/Toggle.vue'
+import CollaborationSettingsForm, { type CollaborationSettings } from '@/features/subsites/CollaborationSettingsForm.vue'
+import SubsiteStatus from '@/features/subsites/SubsiteStatus.vue'
 import { markFor } from '@/brand/shapes'
 import { apiClient } from '@/api/client'
 import type { Subsite, SubsiteGroup } from '@/api/subsites'
@@ -86,7 +88,7 @@ import { extractTeamErrorMessage } from '@/utils/teamFormat'
 const { t } = useI18n()
 const app = useAppStore()
 const stepUp = useStepUp()
-const loaded = ref(false)
+const settings = ref<CollaborationSettings | null>(null)
 const busy = ref(false)
 const error = ref('')
 const sites = ref<Subsite[]>([])
@@ -94,17 +96,11 @@ const selected = ref<Subsite | null>(null)
 const panel = ref<'pricing' | 'settle'>('pricing')
 const groups = ref<{ id: number; name: string }[]>([])
 const prices = ref<SubsiteGroup[]>([])
-const settings = reactive({ teams_enabled: false, subsites_enabled: false })
 const rate = reactive({ group_id: 0, purchase_multiplier: 1, sell_multiplier: 1, enabled: true, display_name: '' })
 const operation = ref('')
 const start = ref('')
 const end = ref('')
 
-const siteBadge: Record<string, string> = { active: 'badge-success', pending: 'badge-warning', suspended: 'badge-danger' }
-const switches = computed(() => [
-  { key: 'teams_enabled' as const, label: t('companySites.teamsEnabled') },
-  { key: 'subsites_enabled' as const, label: t('companySites.subsitesEnabled') },
-])
 const panels = computed(() => [
   { value: 'pricing' as const, label: t('companySites.pricing') },
   { value: 'settle' as const, label: t('companySites.settle') },
@@ -117,25 +113,25 @@ async function action(fn: () => Promise<unknown>) {
   error.value = ''
   try { await fn() } catch (cause) { if (!isStepUpCancelled(cause)) error.value = extractTeamErrorMessage(cause, t('common.error')) } finally { busy.value = false }
 }
+const loadSites = async () => (await apiClient.get<Subsite[]>('/admin/subsites')).data
 async function load() {
   const [config, siteList, groupList] = await Promise.all([
-    apiClient.get('/admin/collaboration/settings'),
-    apiClient.get<Subsite[]>('/admin/subsites'),
+    apiClient.get<CollaborationSettings>('/admin/collaboration/settings'),
+    loadSites(),
     apiClient.get<{ items: { id: number; name: string }[] }>('/admin/groups', { params: { page_size: 100 } }),
   ])
-  Object.assign(settings, config.data)
-  sites.value = siteList.data
+  settings.value = config.data
+  sites.value = siteList
   groups.value = groupList.data.items || []
-  loaded.value = true
 }
-const saveSettings = () => action(async () => {
-  await stepUp.run(() => apiClient.put('/admin/collaboration/settings', settings))
+const saveSettings = (payload: CollaborationSettings) => action(async () => {
+  await stepUp.run(() => apiClient.put('/admin/collaboration/settings', payload))
   await app.fetchPublicSettings(true)
   app.showSuccess(t('common.saved'))
 })
 const status = (site: Subsite, value: string) => action(async () => {
   await stepUp.run(() => apiClient.put(`/admin/subsites/${site.id}/status`, { status: value }))
-  await load()
+  sites.value = await loadSites()
 })
 const loadPrices = async (id: number) => (await apiClient.get<SubsiteGroup[]>(`/admin/subsites/${id}/groups`)).data
 const selectSite = (site: Subsite) => action(async () => {

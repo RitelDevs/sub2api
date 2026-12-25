@@ -50,6 +50,21 @@ func TestEnsureBootstrapSecretsNilInputs(t *testing.T) {
 	require.Contains(t, err.Error(), "nil config")
 }
 
+func TestServingBootstrapRequiresExistingIdentity(t *testing.T) {
+	client := newSecuritySecretTestClient(t)
+	ctx := context.Background()
+	cfg := &config.Config{Runtime: config.RuntimeConfig{Role: config.RuntimeRoleServing}, RunMode: config.RunModeSimple}
+	cfg.SimpleMode.AutoCreateDefaultGroups = true
+	require.NoError(t, ensureSimpleModeStartup(ctx, nil, cfg))
+	cfg.JWT.Secret = strings.Repeat("a", 32)
+	require.Error(t, ensureBootstrapSecrets(ctx, client, cfg))
+	require.Zero(t, client.SecuritySecret.Query().CountX(ctx))
+	stored := strings.Repeat("b", 32)
+	client.SecuritySecret.Create().SetKey(securitySecretKeyJWT).SetValue(stored).SaveX(ctx)
+	require.NoError(t, ensureBootstrapSecrets(ctx, client, cfg))
+	require.Equal(t, stored, cfg.JWT.Secret)
+}
+
 func TestEnsureBootstrapSecretsGenerateAndPersistJWTSecret(t *testing.T) {
 	client := newSecuritySecretTestClient(t)
 	cfg := &config.Config{}

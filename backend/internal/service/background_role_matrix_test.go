@@ -30,7 +30,7 @@ func (c *roleMatrixConcurrencyCache) RunRegionalRuntime(ctx context.Context) {
 }
 
 func TestRuntimeRoleGatesGlobalMaintenanceAndPreservesRegionalRuntime(t *testing.T) {
-	for _, role := range []string{"", config.RuntimeRoleFull, config.RuntimeRoleGateway} {
+	for _, role := range []string{"", config.RuntimeRoleFull, config.RuntimeRoleGateway, config.RuntimeRoleServing} {
 		t.Run(role, func(t *testing.T) {
 			cfg := &config.Config{Runtime: config.RuntimeConfig{Role: role}}
 			cfg.Gateway.Scheduling.SlotCleanupInterval = time.Hour
@@ -44,7 +44,7 @@ func TestRuntimeRoleGatesGlobalMaintenanceAndPreservesRegionalRuntime(t *testing
 			case <-time.After(time.Second):
 				t.Fatal("regional admission runtime must remain active on every role")
 			}
-			if role == config.RuntimeRoleGateway {
+			if role == config.RuntimeRoleGateway || role == config.RuntimeRoleServing {
 				require.Zero(t, cache.startupScans.Load())
 				require.Never(t, func() bool { return cache.periodicScans.Load() > 0 }, 30*time.Millisecond, time.Millisecond)
 			} else {
@@ -54,8 +54,8 @@ func TestRuntimeRoleGatesGlobalMaintenanceAndPreservesRegionalRuntime(t *testing
 
 			collector := ProvideOpsMetricsCollector(nil, nil, nil, nil, nil, nil, cfg)
 			defer collector.Stop()
-			if role == config.RuntimeRoleGateway {
-				require.Nil(t, collector.stopCh, "gateway must not enter collector polling/leader-lock contention")
+			if role == config.RuntimeRoleGateway || role == config.RuntimeRoleServing {
+				require.Nil(t, collector.stopCh, "replica must not enter collector polling/leader-lock contention")
 			} else {
 				require.NotNil(t, collector.stopCh)
 			}
@@ -66,7 +66,7 @@ func TestRuntimeRoleGatesGlobalMaintenanceAndPreservesRegionalRuntime(t *testing
 			defer gemini.Stop()
 			recoveryNotStarted := false
 			gemini.startOnce.Do(func() { recoveryNotStarted = true })
-			require.Equal(t, role == config.RuntimeRoleGateway, recoveryNotStarted)
+			require.Equal(t, role == config.RuntimeRoleGateway || role == config.RuntimeRoleServing, recoveryNotStarted)
 		})
 	}
 }
@@ -84,7 +84,7 @@ func (r *roleMatrixAuditRepository) BatchInsert(_ context.Context, entries []*Au
 }
 
 func TestRuntimeRoleKeepsLocalAuditWritesAndGatesSharedRetention(t *testing.T) {
-	for _, role := range []string{"", config.RuntimeRoleFull, config.RuntimeRoleGateway} {
+	for _, role := range []string{"", config.RuntimeRoleFull, config.RuntimeRoleGateway, config.RuntimeRoleServing} {
 		t.Run(role, func(t *testing.T) {
 			cfg := &config.Config{Runtime: config.RuntimeConfig{Role: role}}
 			repo := &roleMatrixAuditRepository{written: make(chan []*AuditLog, 1)}
@@ -92,7 +92,7 @@ func TestRuntimeRoleKeepsLocalAuditWritesAndGatesSharedRetention(t *testing.T) {
 			defer svc.Stop()
 			retentionNotStarted := false
 			svc.retentionOnce.Do(func() { retentionNotStarted = true })
-			require.Equal(t, role == config.RuntimeRoleGateway, retentionNotStarted)
+			require.Equal(t, role == config.RuntimeRoleGateway || role == config.RuntimeRoleServing, retentionNotStarted)
 			svc.Record(&AuditLog{Action: "role_matrix.audit"})
 			svc.Stop()
 			select {
@@ -104,4 +104,25 @@ func TestRuntimeRoleKeepsLocalAuditWritesAndGatesSharedRetention(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The embedded repository panics on any write or unexpected migration read.
+type servingStartupSettings struct{ SettingRepository }
+
+func (*servingStartupSettings) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return map[string]string{SettingKeyAPIKeyACLTrustForwardedIP: "true"}, nil
+}
+
+func (*servingStartupSettings) GetValue(context.Context, string) (string, error) {
+	return "", ErrSettingNotFound
+}
+
+func TestServingStartupLoadsSettingsWithoutSeeding(t *testing.T) {
+	cfg := &config.Config{Runtime: config.RuntimeConfig{Role: config.RuntimeRoleServing}}
+	repo := &servingStartupSettings{}
+	ProvideSettingService(nil, repo, nil, nil, cfg)
+	require.True(t, cfg.TrustForwardedIPForAPIKeyACL())
+	ops := &OpsService{cfg: cfg, settingRepo: repo}
+	_, err := ops.GetRuntimeLogConfig(context.Background())
+	require.NoError(t, err)
 }

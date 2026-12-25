@@ -25,6 +25,7 @@
       :notice-user-id="noticeUserId"
       @query="query"
       @account-updated="emit('account-updated', $event)"
+      @account-error="emit('account-error', $event)"
     />
     <GoogleUsage
       v-else-if="mode === 'gemini' || mode === 'antigravity'"
@@ -74,6 +75,7 @@ import { formatCompactNumber } from '@/utils/format'
 import AccountStatsReadStatus from './AccountStatsReadStatus.vue'
 import ApiEquivalentCost from './ApiEquivalentCost.vue'
 import ExcelBPSCredentialStatus from './ExcelBPSCredentialStatus.vue'
+import type { AccountQuotaError } from './OpenAIQuotaResetCell.vue'
 import GoogleUsage from './usage/GoogleUsage.vue'
 import GrokUsage from './usage/GrokUsage.vue'
 import KeyUsage from './usage/KeyUsage.vue'
@@ -101,6 +103,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   'retry-stats': []
   'account-updated': [account: Account]
+  'account-error': [failure: AccountQuotaError]
   'usage-loaded': [usage: AccountUsageInfo]
 }>()
 const { t } = useI18n()

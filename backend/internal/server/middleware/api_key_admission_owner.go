@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -38,8 +39,9 @@ func nextWithAPIKeyAdmissionOwner(c *gin.Context, apiKeyService *service.APIKeyS
 		}
 	}
 	if _, ok := c.Get("oauth.principal"); ok {
+		origin := c.GetHeader("Origin")
 		lookup = func(ctx context.Context, token string) (*service.APIKey, error) {
-			principal, err := apiKeyService.AppOAuth.Authenticate(ctx, token)
+			principal, err := apiKeyService.AppOAuth.AuthenticateGateway(ctx, token, origin)
 			if err != nil || !principal.Has("inference:invoke") {
 				return nil, service.ErrAPIKeyNotFound
 			}
@@ -381,6 +383,10 @@ type apiKeyAdmissionWriter struct {
 	head        bool
 	rejected    bool
 	writeErr    error
+}
+
+func (w *apiKeyAdmissionWriter) SetReadDeadline(deadline time.Time) error {
+	return http.NewResponseController(w.ResponseWriter).SetReadDeadline(deadline)
 }
 
 // Once headers are committed, preserve streaming behavior. Before that point,

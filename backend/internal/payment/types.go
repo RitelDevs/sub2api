@@ -20,6 +20,7 @@ const (
 	TypeCard         PaymentType = "card"
 	TypeLink         PaymentType = "link"
 	TypeEasyPay      PaymentType = "easypay"
+	TypeQufu         PaymentType = "qufu"
 	TypeAirwallex    PaymentType = "airwallex"
 	TypeSquarespace  PaymentType = "squarespace"
 	TypeGelv         PaymentType = "gelv"
@@ -223,7 +224,7 @@ type RefundResponse struct {
 // CanSubmitRefund reports whether the provider accepts refund submissions here.
 func CanSubmitRefund(providerKey string) bool {
 	switch providerKey {
-	case TypeBEpusdt, TypeGelv, TypeSquarespace:
+	case TypeBEpusdt, TypeGelv, TypeSquarespace, TypeQufu:
 		return false
 	default:
 		return true

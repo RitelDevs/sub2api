@@ -15,6 +15,14 @@ const provider: ProviderInstance = {
 }
 
 describe('provider fee summaries', () => {
+  it('hides unsupported Qufu refund controls even with stale enabled flags', () => {
+    const wrapper = mount(ProviderCard, { props: {
+      provider: { ...provider, provider_key: 'qufu', refund_enabled: true, allow_user_refund: true },
+      enabled: true, availableTypes: [],
+    } })
+    expect(wrapper.findAll('[role="switch"]').map(toggle => toggle.attributes('aria-label'))).toEqual(['common.enabled'])
+  })
+
   it('distinguishes inherited rates, explicit zero, and method overrides on cards', async () => {
     const wrapper = mount(ProviderCard, { props: { provider, enabled: true, availableTypes: [], globalFeeRate: 2.5 } })
     expect(wrapper.get('[data-testid="provider-card-fee"]').text()).toContain('feeGlobalSummary 2.5')

@@ -1,26 +1,46 @@
 <template>
-  <section class="space-y-2 border-y py-3" data-testid="provider-links">
-    <div class="flex flex-wrap items-center gap-2"><h3 class="font-semibold">{{ t('profitOps.profitChannel') }}</h3><button type="button" class="btn btn-secondary" :disabled="busy" @click="load(page)">{{ t('matureProviders.refreshList') }}</button></div>
-    <p v-if="loading" role="status">{{ t('matureProviders.loading') }}</p>
-    <p v-else-if="loadError" role="alert">{{ t('profitOps.providerLoadFailed') }}</p>
+  <section class="min-w-0 space-y-3" data-testid="provider-links">
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <AppHeading variant="subsection">{{ t('profitOps.profitChannel') }}</AppHeading>
+      <RefreshButton :label="t('matureProviders.refreshList')" :spinning="loading" :disabled="busy" @click="load(page)" />
+    </header>
+    <div v-if="loading" role="status" class="skeleton h-24" :aria-label="t('matureProviders.loading')" />
+    <div v-else-if="loadError" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-[var(--ritel-danger)]">
+      {{ t('profitOps.providerLoadFailed') }}
+      <button type="button" class="btn btn-secondary" @click="load(page)">{{ t('common.retry') }}</button>
+    </div>
     <template v-else-if="result">
-      <p v-if="!result.items.length">{{ t('profitOps.providersEmpty') }}</p>
-      <div v-for="p in result.items" :key="p.provider_id" class="space-y-2" :data-testid="`provider-link-${p.provider_id}`">
-        <div class="flex flex-wrap items-center gap-2"><span>{{ p.provider_name }} #{{ p.provider_id }} → {{ channelName(p) }}</span><button type="button" class="btn btn-secondary btn-sm" :aria-expanded="editing === p.provider_id" :disabled="busy" @click="begin(p)">{{ t('profitOps.linkChannel') }}</button></div>
-        <label class="flex flex-wrap items-center gap-2 text-sm">{{ t('channelConfig.costMode') }}
-          <select :value="p.cost_mode || 'wallet'" :disabled="busy" class="input" @change="setCostMode(p, $event)"><option value="estimate">{{ t('channelConfig.estimate') }}</option><option value="wallet">{{ t('channelConfig.wallet') }}</option></select>
-        </label>
-        <p class="text-xs text-gray-500">{{ t('channelConfig.costHelp') }}</p>
-        <ProfitChannelLink v-if="editing === p.provider_id" :provider="p" :current-channel="channelName(p)" @cancel="editing = null" @busy="writing = $event" @reread="linkResult" />
+      <EmptyState v-if="!result.items.length" :title="t('profitOps.providersEmpty')" />
+      <div v-else class="segmented">
+        <div v-for="p in result.items" :key="p.provider_id" class="space-y-3 p-4" :data-testid="`provider-link-${p.provider_id}`">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0 break-words">
+              <span class="font-medium">{{ p.provider_name }} #{{ p.provider_id }} → {{ channelName(p) }}</span>
+              <p v-if="p.auth_mode === 'key_probe'" class="text-sm text-ink-muted">{{ t('matureProviders.balanceFromKeyProbe') }}</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" :aria-expanded="editing === p.provider_id" :disabled="busy" @click="begin(p)">
+              {{ t('profitOps.linkChannel') }}
+            </button>
+          </div>
+          <label class="flex flex-wrap items-center gap-2 text-sm">{{ t('channelConfig.costMode') }}
+            <select :value="p.cost_mode || 'wallet'" :disabled="busy || !p.channel_id" class="input w-auto max-w-full" @change="setCostMode(p, $event)">
+              <option value="estimate">{{ t('channelConfig.estimate') }}</option>
+              <option value="wallet">{{ t('channelConfig.wallet') }}</option>
+            </select>
+          </label>
+          <ProfitChannelLink v-if="editing === p.provider_id" :provider="p" :current-channel="channelName(p)"
+            @cancel="editing = null" @busy="writing = $event" @reread="linkResult" />
+        </div>
       </div>
-      <div v-if="result.total > result.page_size || page > 1" class="flex flex-wrap items-center gap-3 text-sm">
+      <p v-if="result.items.length" class="text-sm text-ink-muted">{{ t('channelConfig.costHelp') }}</p>
+      <div v-if="result.total > result.page_size || page > 1" class="flex flex-wrap items-center gap-2 text-sm">
+        <span class="mr-auto text-ink-muted">{{ t('matureProviders.page') }} {{ page }} · {{ t('matureProviders.total') }} {{ result.total }}</span>
         <button type="button" class="btn btn-secondary" :disabled="busy || page <= 1" @click="load(page - 1)">{{ t('profitOps.previous') }}</button>
-        <span>{{ t('matureProviders.page') }} {{ page }} · {{ t('matureProviders.total') }}: {{ result.total }}</span>
         <button type="button" class="btn btn-secondary" :disabled="busy || page * result.page_size >= result.total" @click="load(page + 1)">{{ t('profitOps.next') }}</button>
       </div>
     </template>
     <p v-if="message" role="status" class="text-sm">{{ message }}</p>
-    <p v-if="actionError" role="alert" class="text-sm text-red-600">{{ actionError }}</p>
+    <p v-if="actionError" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ actionError }}</p>
   </section>
 </template>
 
@@ -28,6 +48,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { linkProfitChannel, listProfitProviders, type ProfitProvider, type ProfitProviderPage } from '@/api/admin/profitOperations'
+import AppHeading from '@/components/common/AppHeading.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import ProfitChannelLink from './ProfitChannelLink.vue'
 
 const emit = defineEmits<{ changed: [] }>()
@@ -41,9 +64,15 @@ function channelName(p: ProfitProvider) {
 }
 async function load(next: number) {
   if (busy.value || lifetime.signal.aborted) return
-  editing.value = null; message.value = ''; actionError.value = ''; loading.value = true; loadError.value = false
+  page.value = next
+  editing.value = null
+  message.value = ''
+  actionError.value = ''
+  loading.value = true
+  loadError.value = false
   try {
-    result.value = await listProfitProviders(next, lifetime.signal); page.value = result.value.page
+    result.value = await listProfitProviders(next, lifetime.signal)
+    page.value = result.value.page
   } catch { result.value = null; loadError.value = !lifetime.signal.aborted }
   finally { loading.value = false }
 }
@@ -68,6 +97,7 @@ async function setCostMode(p: ProfitProvider, event: Event) {
  finally{writing.value=false}
  await linkResult(p.provider_id,p.channel_id,state,mode)
 }
+defineExpose({ refresh: () => load(page.value) })
 onMounted(() => load(1))
 onBeforeUnmount(() => lifetime.abort())
 </script>

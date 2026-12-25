@@ -1,7 +1,7 @@
 <template>
   <div class="otp" role="group" :aria-label="label">
     <!-- 密码管理器和短信自动填充只认完整的一次性验证码框。 -->
-    <input ref="autofill" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="otp-autofill" aria-hidden="true" tabindex="-1" @input="fill(($event.target as HTMLInputElement).value, false)" />
+    <input ref="autofill" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="otp-autofill" :aria-label="t('auth.verificationCode')" :disabled="disabled" tabindex="-1" @input="fill(($event.target as HTMLInputElement).value, false)" />
     <input
       v-for="(digit, index) in digits"
       :key="index"

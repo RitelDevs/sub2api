@@ -107,6 +107,7 @@ const modelPlazaModes = ['v1', 'v2'] as const
       <div class="min-w-0 flex-[1_1_18rem]">
         <AppHeading id="settings-section-features-pelican-showcase" tabindex="-1" variant="subsection" as="h3">
           {{ t('admin.settings.features.pelicanShowcase.title') }}
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanSelfTests" :user-id="authStore.user?.id" />
         </AppHeading>
         <p class="input-hint">{{ t('admin.settings.features.pelicanShowcase.movedHint') }}</p>
       </div>

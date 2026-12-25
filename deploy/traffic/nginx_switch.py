@@ -2,7 +2,8 @@
 """Temporarily switch the five inner nginx files. Run under the outer release lock.
 
 Pass an existing empty --backup-dir, then repeat the same arguments with
---restore. The directory lock covers only one command, never the rollout.
+--restore. Pass --wait-workers on both calls to confirm each worker handoff.
+The directory lock covers only one command, never the rollout.
 """
 
 import argparse
@@ -18,8 +19,11 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
+PROC = Path("/proc")
+WORKER_TIMEOUT = 10
 ACL = "system.posix_acl_access"
 FILES = (
     "sub2api-sites/api.ritel.si.conf",
@@ -60,6 +64,28 @@ class Config:
         if data == self.data:
             raise SwitchError("missing source proxy_pass in " + name)
         return replace(self, data=data)
+
+
+# Inspect arguments independently of PASS. Quoted URLs, comments between
+# arguments and adjacent directives must not hide a route left on the old port.
+TOKENS = re.compile(rb"""(?x)
+    \#[^\n]* | "(?:\\.|[^"\\])*" | '(?:\\.|[^'\\])*' | [;{}]
+    | (?:\\.|[^\s;{}"'\\])+
+""")
+
+
+def check_routes(data, old, name):
+    source = b"http://127.0.0.1:" + old
+    expect_url = False
+    for match in TOKENS.finditer(data):
+        token = match[0]
+        if token.startswith(b"#"):
+            continue
+        if token.startswith((b'"', b"'")):
+            token = token[1:-1]
+        if expect_url and (token == source or token.startswith((source + b"/", source + b"?"))):
+            raise SwitchError("source proxy_pass remains in " + name)
+        expect_url = token == b"proxy_pass"
 
 
 def read_config(path):
@@ -141,6 +167,9 @@ def prepare(args, current):
                 raise SwitchError("config drift in " + name)
         return original
 
+    for name, config in switched.items():
+        check_routes(config.data, old, name)
+
     for directory in sorted({(backup / name).parent for name in FILES}):
         directory.mkdir(mode=0o700)
     for name, config in original.items():
@@ -155,14 +184,91 @@ def prepare(args, current):
     return switched
 
 
-def command(argv, label):
+def command(argv, label, *, capture=False):
     try:
-        subprocess.run(
+        result = subprocess.run(
             argv, check=True, timeout=15, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE if capture else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
+        return result.stdout
     except (OSError, subprocess.SubprocessError):
         raise SwitchError(label + " failed") from None
+
+
+def process_info(pid):
+    # Fields 4 (parent) and 22 (start ticks) follow a parenthesized comm
+    # which may itself contain spaces or parentheses.
+    fields = (PROC / pid / "stat").read_bytes().rsplit(b") ", 1)[-1].split()
+    if len(fields) < 20 or not fields[19].isdigit():
+        raise SwitchError("invalid process identity")
+    return fields[1].decode("ascii"), fields[19]
+
+
+def main_process(unit):
+    value = command(
+        ["systemctl", "show", unit, "--property=MainPID", "--value"],
+        "MainPID query", capture=True,
+    ).strip()
+    if not value.isdigit() or int(value) <= 1:
+        raise SwitchError("invalid nginx MainPID")
+    pid = value.decode("ascii")
+    return pid, process_info(pid)[1]
+
+
+def active_workers(master):
+    pid, started = master
+    children = (PROC / pid / "task" / pid / "children").read_text().split()
+    active = set()
+    for child in children:
+        try:
+            parent, birth = process_info(child)
+            if parent != pid:
+                continue
+            title = (PROC / child / "cmdline").read_bytes().split(b"\0", 1)[0].strip()
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # An exiting child can disappear between procfs reads.
+        # Gracefully draining workers may retain streams long after handoff.
+        if title == b"nginx: worker process":
+            active.add((child, birth))
+    if process_info(pid)[1] != started:
+        raise SwitchError("nginx master changed")
+    return active
+
+
+def worker_generation(unit):
+    master = main_process(unit)
+    return master, active_workers(master)
+
+
+def reload_unit(unit, generation, *, recovery=False):
+    argv = ["systemctl", "reload", unit]
+    if generation is None:
+        command(argv, "reload")
+        return
+
+    master, old = generation
+    required = len(old)
+    if recovery:
+        # Both generations may be accepting after a timeout. Exclude both,
+        # but require only the original worker count for the rollback.
+        try:
+            master, old = worker_generation(unit)
+        except (OSError, SwitchError):
+            command(argv, "rollback reload")
+            raise
+
+    command(argv, "reload")
+    deadline = time.monotonic() + WORKER_TIMEOUT
+    previous = None
+    while time.monotonic() < deadline:
+        active = active_workers(master)
+        if active == previous and active.isdisjoint(old) and len(active) >= required:
+            if main_process(unit) != master:
+                raise SwitchError("nginx MainPID changed")
+            return
+        previous = active
+        time.sleep(0.1)
+    raise SwitchError("nginx worker handoff timed out")
 
 
 def verify(root, expected):
@@ -191,10 +297,9 @@ def execute(args):
         return "already restored"
 
     check = ["nginx", "-p", str(root) + "/", "-c", str(root / "nginx.stage.conf"), "-t"]
-    reload_unit = ["systemctl", "reload", args.unit]
     # Keep this marker until the original config has also been reloaded. A
     # retry after interruption must not infer the running state from disk.
-    if not args.restore:
+    if not args.restore or not pending.exists():
         pending.touch(exist_ok=False)
         sync_dir(args.backup_dir)
     reload_attempted = False
@@ -205,8 +310,11 @@ def execute(args):
         verify(root, target)
         command(check, "nginx check")
         verify(root, target)
+        generation = worker_generation(args.unit) if args.wait_workers else None
+        if generation is not None and not generation[1]:
+            raise SwitchError("no active nginx workers before reload")
         reload_attempted = True
-        command(reload_unit, "reload")
+        reload_unit(args.unit, generation)
         verify(root, target)
     except (Exception, KeyboardInterrupt) as error:
         reason = str(error) if isinstance(error, SwitchError) else "operation failed"
@@ -215,9 +323,9 @@ def execute(args):
             if reload_attempted:
                 command(check, "rollback check")
                 verify(root, before)
-                command(reload_unit, "rollback reload")
+                reload_unit(args.unit, generation, recovery=True)
                 verify(root, before)
-            if not args.restore:
+            if not args.restore and not args.wait_workers:
                 pending.unlink()
                 sync_dir(args.backup_dir)
         except (Exception, KeyboardInterrupt):
@@ -243,6 +351,10 @@ def main():
     parser.add_argument("--to-port", type=int, default=18083)
     parser.add_argument("--backup-dir", type=Path, required=True)
     parser.add_argument("--restore", action="store_true")
+    parser.add_argument(
+        "--wait-workers", action="store_true",
+        help="confirm new nginx workers after each reload (10s per handoff)",
+    )
     args = parser.parse_args()
     if not (1 <= args.from_port <= 65535 and 1 <= args.to_port <= 65535
             and args.from_port != args.to_port):

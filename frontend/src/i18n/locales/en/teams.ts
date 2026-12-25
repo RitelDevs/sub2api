@@ -5,6 +5,13 @@ export default {
   title: navigation.teams.title,
   description: 'Collaborate with shared team wallets, API keys, member quotas, and usage attribution',
   fallbackName: 'Team #{id}',
+  join: {
+    field: 'Team invitation link or token',
+    hint: 'Ask the team owner or an admin for an invitation. You can review it before joining.',
+    preview: 'Review invitation',
+    invalid: 'Paste a complete team invitation link or token.',
+    withLink: 'Join with a link',
+  },
   actions: {
     createTeam: 'Create Team',
     openWorkspace: 'Open Workspace',
@@ -59,13 +66,17 @@ export default {
     admin_adjust: 'Admin Adjustment',
   },
   cards: {
+    manage: 'Members & invites',
+    title: 'My teams',
+    memberCount: 'Members · {count}',
+    used: 'My usage',
     balance: 'Team Balance',
     members: 'Members',
     myQuota: 'My Quota',
   },
   empty: {
     title: 'No teams yet',
-    description: 'Share one balance and its keys with members, each with their own quota.',
+    description: 'Create a team to share a wallet and keys, or ask a team admin for an invitation link.',
   },
   createDialog: {
     title: 'Create Team',
@@ -74,6 +85,7 @@ export default {
     submit: 'Create Team',
   },
   fields: {
+    limits: 'Budgets, seats and key limits',
     name: 'Team Name',
     description: 'Description',
     status: 'Status',
@@ -100,6 +112,9 @@ export default {
     declineFailed: 'Failed to decline invitation',
   },
   invitePage: {
+    account: 'Joining as',
+    quota: 'Member quota',
+    directAccount: 'Sign in with the email address that received this invitation.',
     invitedYou: '{name} invited you to join',
     disabled: "This team is paused. Contact its owner.",
     otherSite: "Sign in on the site where this invitation was issued.",
@@ -228,6 +243,7 @@ export default {
     settings: 'Settings',
   },
   overview: {
+    attentionError: 'Could not load invitation and quota alerts',
     walletSource: "Team API keys charge this wallet",
     personalSource: "Billed to the team wallet. Your personal balance is unchanged.",
     remaining: "My remaining quota",
@@ -240,7 +256,7 @@ export default {
     unlimited: "No limit set",
     actionTitle: "Team tasks",
     myActions: "My tasks",
-    pendingInvites: "Invitations awaiting a response · {count}",
+    pendingInvites: 'Invitations pending · {count}',
     highUsage: "{name} has used {percent}% of their quota",
     tasksClear: "No requests need your attention",
     requestError: "Request status is unavailable",
@@ -326,6 +342,8 @@ export default {
     },
   },
   invitations: {
+    linkHint: 'Anyone with the link can join until it expires or reaches its use limit. Share it only with people you trust.',
+    delivery: 'Delivery',
     limited: "Email rate limit reached. The in-app invitation is available.",
     sendEmail: "Also send an invitation email",
     directHint: "The in-app invitation is automatic. Email is optional. Sign in with the invited address.",
@@ -337,9 +355,9 @@ export default {
     unknown: "Email status unknown. Check before sharing the link.",
     policy: "Access on joining",
     groupCount: "Limited to {count} groups",
-    title: 'Invitations',
+    title: 'Sent invitations',
     subtitle: 'Invite teammates directly by email or generate a shareable invite link.',
-    createAction: 'Invite Member',
+    createAction: 'Invite member',
     createDialogTitle: 'Create Team Invitation',
     createdTitle: 'Invitation Ready',
     createdOnceHint: 'Share this invite link now. For security, the full token cannot be viewed again after closing.',
@@ -591,6 +609,7 @@ export default {
     },
   },
   settings: {
+    availability: 'Pause and resume',
     limitsTitle: 'Limits and permissions',
     pauseTitle: "Pause this team?",
     pauseMessage: "Team keys will stop working. Members will be unable to join or submit new requests. The owner can resume the team in settings.",

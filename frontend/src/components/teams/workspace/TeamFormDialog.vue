@@ -1,7 +1,7 @@
 <template>
   <BaseDialog :show="true" :title="title" :description="description" :width="width" :placement="placement"
     :show-close-button="!busy" :close-on-escape="!busy" @close="close">
-    <form :id="formId" class="space-y-5" @submit.prevent="submit">
+    <form :id="formId" :data-testid="formId" class="space-y-5" @submit.prevent="submit">
       <slot />
     </form>
     <template #footer>

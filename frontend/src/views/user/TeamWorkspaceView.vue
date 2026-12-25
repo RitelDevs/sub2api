@@ -1,17 +1,14 @@
 <template>
   <AppLayout :title="team?.name || t('teams.workspace.title')">
     <template #actions>
-      <UButton variant="ghost" icon="i-lucide-arrow-left" to="/teams" :title="t('teams.workspace.backToList')"
-        :aria-label="t('teams.workspace.backToList')" data-testid="workspace-back-btn" />
-      <div v-if="options.length > 1" class="min-w-0 flex-1 basis-20 sm:basis-40 sm:max-w-52">
-        <Select :model-value="teamId" :disabled="locked" :options="options" :searchable="options.length > 5"
-          :aria-label="t('teams.workspace.switchTeam')" data-testid="workspace-team-switcher" @update:model-value="switchTeam" />
-      </div>
-      <UButton icon="i-lucide-refresh-cw" :disabled="loading || refreshing || locked" :title="t('common.refresh')"
-        :aria-label="t('common.refresh')" data-testid="workspace-refresh-btn" @click="refresh" />
+      <UButton variant="ghost" icon="i-lucide-arrow-left" to="/teams" class="workspace-back" :title="t('teams.workspace.backToList')"
+        :aria-label="t('teams.workspace.backToList')" data-testid="workspace-back-btn">
+        <span class="hidden sm:inline">{{ t('teams.workspace.backToList') }}</span>
+      </UButton>
+      <RefreshButton :disabled="loading || refreshing || locked" :spinning="loading || refreshing" data-testid="workspace-refresh-btn" @click="refresh" />
       <template v-if="access">
-        <UButton v-if="tab === 'members' && access.invite" color="primary" icon="i-lucide-user-plus"
-          :label="t('teams.invitations.createAction')" data-testid="create-invite-btn" @click="members?.invite()" />
+        <UButton v-if="(tab === 'overview' || tab === 'members') && access.invite" color="primary" icon="i-lucide-user-plus"
+          :label="t('teams.invitations.createAction')" data-testid="create-invite-btn" @click="openEditor('members')" />
         <template v-if="tab === 'keys'">
           <UButton v-if="metrics?.ready_to_claim" color="primary" data-testid="go-claim-key" :label="t('teams.access.claim')" @click="navigate('requests')" />
           <UButton v-if="access.create" :color="metrics?.ready_to_claim ? 'neutral' : 'primary'" icon="i-lucide-plus"
@@ -34,28 +31,55 @@
       <div v-else-if="loading && !team" class="min-h-64" aria-busy="true" />
       <TeamLoadError v-if="error" :message="error" data-testid="team-workspace-error" @retry="loadDetail" />
       <div v-if="team && access" :key="team.id" class="open-page">
-        <p class="flex flex-wrap items-center gap-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <Select v-if="options.length > 1" class="team-switcher max-w-full" :model-value="teamId" :disabled="locked" :options="options"
+            :searchable="options.length > 5" :aria-label="t('teams.workspace.switchTeam')" data-testid="workspace-team-switcher" @update:model-value="switchTeam">
+            <template #selected>{{ t('teams.workspace.switchTeam') }}</template>
+            <template #option="{ option, selected }">
+              <Avatar :alt="String(option.label)" :size="32" /><span class="min-w-0 flex-1 break-words">{{ option.label }}</span>
+              <Icon v-if="selected" name="check" size="sm" />
+            </template>
+          </Select>
           <UBadge :color="teamRoleColor(team.my_role)" data-testid="workspace-role-badge">{{ formatTeamRole(t, team.my_role, te) }}</UBadge>
           <UBadge :color="teamStatusColor(team.status)" data-testid="workspace-status-badge">{{ formatTeamStatus(t, team.status, te) }}</UBadge>
           <NewFeatureBadge v-if="auth.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="auth.user?.id" />
-          <span v-if="team.description && tab === 'overview'" class="min-w-0 break-words text-muted">{{ team.description }}</span>
-        </p>
+          <template v-if="team.description && tab === 'overview'">
+            <details v-if="team.description.length > 60" class="min-w-0 flex-1 basis-40">
+              <summary class="text-sm text-muted">{{ t('teams.fields.description') }}</summary>
+              <p class="break-words">{{ team.description }}</p>
+            </details>
+            <span v-else class="min-w-0 flex-1 basis-24 break-words text-balance text-sm text-muted">{{ team.description }}</span>
+          </template>
+        </div>
         <UAlert v-if="!access.active" color="warning" icon="i-lucide-triangle-alert" data-testid="workspace-disabled-alert"
           :title="t(team.paused_by_owner ? 'teams.overview.pauseTitle' : 'teams.workspace.disabledNotice')" />
         <TeamLoadError v-if="auxiliaryError" :message="auxiliaryError" @retry="loadOptions" />
-        <ConsoleTabs id="team-workspace" data-testid="workspace-tabs-bar" :label="t('teams.workspace.tabsLabel')"
+        <div class="flex min-w-0 items-center gap-2 md:hidden">
+          <select ref="viewPicker" class="input min-w-0 flex-1" data-testid="workspace-view-picker" :value="tab"
+            :aria-label="t('teams.workspace.tabsLabel')" :aria-controls="`team-workspace-panel-${tab}`"
+            @change="navigate(($event.target as HTMLSelectElement).value)">
+            <option v-for="item in tabs" :key="item.key" :value="item.key">
+              {{ item.key === 'requests' && taskCount ? requestLabel : item.label }}
+            </option>
+          </select>
+          <button v-if="requestLabel && taskCount && tab !== 'requests'" type="button" class="btn btn-tonal btn-md tabular-nums"
+            :aria-label="requestLabel" :title="requestLabel" data-testid="workspace-tasks" @click="openTasks">
+            <Icon name="inbox" size="sm" aria-hidden="true" />{{ taskCount }}
+          </button>
+        </div>
+        <ConsoleTabs id="team-workspace" class="workspace-tabs" data-testid="workspace-tabs-bar" :label="t('teams.workspace.tabsLabel')"
           :model-value="tab" :items="tabs" @update:model-value="navigate">
           <template #after-tab="{ item }">
-            <span v-if="item.key === 'requests' && (!metrics || taskCount)" class="min-w-[3ch] tabular-nums">{{ taskCount ? `(${taskCount})` : '' }}</span>
+            <span v-if="item.key === 'requests' && taskCount" class="tabular-nums">({{ taskCount }})</span>
             <NewFeatureBadge v-if="auth.isAdmin && notices[item.key]" :notice-id="notices[item.key]" :user-id="auth.user?.id" />
           </template>
         </ConsoleTabs>
 
         <TeamOverviewPanel v-if="tab === 'overview'" id="team-workspace-panel-overview" role="tabpanel" aria-labelledby="team-workspace-tab-overview"
           :team="team" :groups="mine" :metrics="metrics" :summary="overview.data?.summary ?? null" :key-count="overview.data?.keyCount ?? null"
-          :attention="overview.data?.attention ?? null" :loading="overview.loading" :error="overview.error || overview.data?.error || ''"
+          :attention="overview.data?.attention ?? null" :attention-error="overview.data?.attentionError" :loading="overview.loading" :error="overview.error || overview.data?.error || ''"
           @navigate="navigate" @usage="usage" @retry="overview.load" @request="request" @deposit="fundsAction = 'deposit'"
-          @invite="openEditor('members')" @create="openEditor('keys')" />
+          @invitations="showInvitations" @create="openEditor('keys')" />
         <TeamRequestsPanel v-if="access.active" v-show="tab === 'requests'" ref="requests" :key="team.my_role"
           id="team-workspace-panel-requests" role="tabpanel" aria-labelledby="team-workspace-tab-requests"
           :active="tab === 'requests'" :team="team" :groups="mine" :factors="factors" :claim="claim"
@@ -92,6 +116,9 @@ import type { TeamRequestKind } from '@/types/teams'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import Avatar from '@/components/teams/Avatar.vue'
+import Icon from '@/components/icons/Icon.vue'
 import Select from '@/components/common/Select.vue'
 import UAlert from '@/components/teams/Alert.vue'
 import UBadge from '@/components/teams/Badge.vue'
@@ -126,7 +153,12 @@ const { team, access, loading, error, options, showSkeleton, loadDetail, reload,
 const { tabs, tab, navigate, usage, drill, metrics } = useWorkspaceTabs(team)
 const { roster, overview, refreshPanels } = useWorkspacePanels(team, tab)
 const { receipt, receive, dismiss, claim, claimPending } = useTeamReceipts(team)
-const taskCount = computed(() => (metrics.value?.pending_review ?? 0) + (metrics.value?.ready_to_claim ?? 0))
+const taskCount = computed(() => (access.value?.manager ? metrics.value?.pending_review ?? 0 : 0) + (metrics.value?.ready_to_claim ?? 0))
+const viewPicker = ref<HTMLSelectElement>()
+const requestLabel = computed(() => {
+  const requestsTab = tabs.value.find(item => item.key === 'requests')
+  return requestsTab ? `${requestsTab.label} (${taskCount.value})` : ''
+})
 const notices: Record<string, string> = {
   requests: NEW_FEATURE_NOTICES.teamRequests, activity: NEW_FEATURE_NOTICES.teamActivity, usage: NEW_FEATURE_NOTICES.teamReports,
 }
@@ -164,6 +196,16 @@ async function openEditor(target: 'keys' | 'members') {
   if (target === 'keys') keys.value?.create()
   else members.value?.invite()
 }
+async function openTasks() {
+  const picker = viewPicker.value
+  await navigate('requests')
+  if (tab.value === 'requests' && picker === viewPicker.value) picker?.focus({ preventScroll: true })
+}
+async function showInvitations() {
+  const panel = members.value
+  await navigate('members')
+  if (tab.value === 'members' && panel === members.value) panel?.showInvitations()
+}
 async function request(kind: TeamRequestKind) {
   const panel = requests.value
   await navigate('requests')
@@ -196,3 +238,23 @@ async function refresh() {
   }
 }
 </script>
+
+<style scoped>
+.team-switcher { width: 10.5rem; }
+@media (max-width: 639px) {
+  .workspace-back { width: 48px; }
+  .team-switcher:not(:lang(en)) { width: 8rem; }
+}
+@media (min-width: 1101px) {
+  .workspace-tabs :deep(#team-workspace-tab-activity),
+  .workspace-tabs:not(:has(#team-workspace-tab-activity)) :deep(#team-workspace-tab-settings) { margin-left: auto; }
+}
+@media (max-width: 767px) {
+  .workspace-tabs { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1100px) {
+  .workspace-tabs { flex-wrap: wrap; }
+  .workspace-tabs:lang(en) :deep(button[role=tab]) { padding-inline: 7px; }
+  .workspace-tabs :deep(button[role=tab]) { flex: 1 0 auto; padding-inline: 10px; font-size: .9375rem; }
+}
+</style>

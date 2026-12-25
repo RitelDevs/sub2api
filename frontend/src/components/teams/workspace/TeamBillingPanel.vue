@@ -8,67 +8,70 @@
       <dl class="team-balance-facts min-w-0 break-words tabular-nums">
         <div v-for="fact in walletFacts" :key="fact.label"><dt>{{ fact.label }}</dt><dd class="font-semibold">{{ fact.value }}</dd></div>
       </dl>
-      <div class="flex flex-wrap gap-2">
-        <UButton v-if="team.my_role === 'owner'" icon="i-lucide-arrow-up-from-line" :label="t('teams.billing.withdrawAction')" data-testid="open-withdraw-btn"
+      <div v-if="team.my_role === 'owner'" class="flex flex-wrap gap-2">
+        <UButton icon="i-lucide-arrow-up-from-line" :label="t('teams.billing.withdrawAction')" data-testid="open-withdraw-btn"
           :disabled="!workspaceAccess(team).withdraw" @click="emit('withdraw')" />
       </div>
     </div>
 
-    <div class="card card-body">
-      <header class="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <AppHeading variant="subsection" as="h2">{{ t('teams.billing.ledgerTitle') }}</AppHeading>
-        <div class="flex flex-wrap items-center gap-2">
+    <TablePageLayout>
+      <template #filters>
+        <FilterBar>
+          <AppHeading variant="section" as="h2" class="px-3">{{ t('teams.billing.ledgerTitle') }}</AppHeading>
           <template v-if="data.total">
             <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamReports" :user-id="authStore.user?.id" />
-            <button v-if="data.total > pagination.pageSize" class="btn btn-ghost btn-sm" type="button" :disabled="loading || !data.items.length" @click="exportLedgerPage">{{ t('teams.billing.exportPage') }}</button>
-            <button class="btn btn-secondary btn-sm" type="button" data-testid="ledger-export" :disabled="loading || ledgerExporting" @click="exportLedger">{{ t(ledgerExporting ? 'teams.usage.exporting' : 'teams.billing.exportAll') }}</button>
+            <button v-if="data.total > pagination.pageSize" class="btn btn-ghost btn-sm min-h-11 whitespace-normal" type="button" :disabled="loading || !data.items.length" @click="exportLedgerPage">{{ t('teams.billing.exportPage') }}</button>
+            <button class="btn btn-secondary btn-sm min-h-11 whitespace-normal" type="button" data-testid="ledger-export" :disabled="loading || ledgerExporting" @click="exportLedger">{{ t(ledgerExporting ? 'teams.usage.exporting' : 'teams.billing.exportAll') }}</button>
           </template>
-          <div ref="toolbar" class="table-header-tools" />
-        </div>
-      </header>
-      <TeamLoadError v-if="error" :message="error" @retry="refresh" />
-      <DataTable v-else :toolbar-target="toolbar" :columns="ledgerColumns" :data="data.items" :loading="loading" :sticky-actions-column="false" row-key="id">
-        <template #cell-created_at="{ row }">
-          <span class="tabular-nums text-muted">{{ formatTeamDateTime(row.created_at) }}</span>
-        </template>
-        <template #cell-action="{ row }">
-          <UBadge :color="teamLedgerActionColor(row.action)" size="xs">
-            {{ t(`teams.ledgerActions.${row.action}`) }}
-          </UBadge>
-        </template>
-        <template #cell-actor="{ row }">
-          <span class="break-all">
-            {{ row.actor_username || row.actor_email || `#${row.actor_user_id}` }}
-          </span>
-        </template>
-        <template #cell-amount="{ row }">
-          <span
-            :class="[
-              'font-semibold tabular-nums',
-              row.amount >= 0 ? 'text-ledger-in' : '',
-            ]"
-          >
-            {{ row.amount >= 0 ? '+' : '' }}{{ formatTeamUsd(row.amount, 4) }}
-          </span>
-        </template>
-        <template #cell-team_balance_after="{ row }">
-          <span class="tabular-nums">{{ formatTeamUsd(row.team_balance_after, 4) }}</span>
-        </template>
-        <template #cell-note="{ row }">
-          <span class="text-muted break-all">{{ row.note || row.ref_id || '—' }}</span>
-        </template>
-        <template #empty>
-          <EmptyState icon="document" :title="t('teams.billing.emptyLedger')">
-          </EmptyState>
-        </template>
-      </DataTable>
-      <Pagination v-if="data.total > pagination.pageSize" v-bind="pagination" @update:page="goTo" @update:page-size="resize" />
-    </div>
+        </FilterBar>
+      </template>
+      <template #table>
+        <TeamLoadError v-if="error" :message="error" @retry="refresh" />
+        <DataTable v-else :columns="ledgerColumns" :data="data.items" :loading="loading" :sticky-actions-column="false" row-key="id">
+          <template #cell-created_at="{ row }">
+            <span class="tabular-nums text-muted">{{ formatTimestamp(row.created_at) }}</span>
+          </template>
+          <template #cell-action="{ row }">
+            <UBadge :color="teamLedgerActionColor(row.action)" size="xs">
+              {{ t(`teams.ledgerActions.${row.action}`) }}
+            </UBadge>
+          </template>
+          <template #cell-actor="{ row }">
+            <span class="break-all">
+              {{ row.actor_username || row.actor_email || `#${row.actor_user_id}` }}
+            </span>
+          </template>
+          <template #cell-amount="{ row }">
+            <span
+              :class="[
+                'font-semibold tabular-nums',
+                row.amount >= 0 ? 'text-ledger-in' : '',
+              ]"
+            >
+              {{ row.amount >= 0 ? '+' : '' }}{{ formatTeamUsd(row.amount, 4) }}
+            </span>
+          </template>
+          <template #cell-team_balance_after="{ row }">
+            <span class="tabular-nums">{{ formatTeamUsd(row.team_balance_after, 4) }}</span>
+          </template>
+          <template #cell-note="{ row }">
+            <span class="text-muted break-all">{{ row.note || row.ref_id || '—' }}</span>
+          </template>
+          <template #empty>
+            <EmptyState icon="document" :title="t('teams.billing.emptyLedger')">
+            </EmptyState>
+          </template>
+        </DataTable>
+      </template>
+      <template #pagination>
+        <Pagination v-if="data.total > pagination.pageSize" v-bind="pagination" @update:page="goTo" @update:page-size="resize" />
+      </template>
+    </TablePageLayout>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import { teamsAPI } from '@/api/teams'
@@ -76,11 +79,14 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import type { TeamDetail } from '@/types/teams'
-import { formatTeamUsd, formatTeamDateTime, teamLedgerActionColor } from '@/utils/teamFormat'
+import { formatTeamUsd, teamLedgerActionColor } from '@/utils/teamFormat'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { ledgerCSV } from '@/utils/teamUsageCSV'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -94,7 +100,6 @@ import { useTeamPage } from './useTeamWorkspaceResource'
 const props = defineProps<{ team: TeamDetail; active: boolean }>()
 const emit = defineEmits<{ withdraw: [] }>()
 const { t } = useI18n()
-const toolbar = ref<HTMLElement>()
 const authStore = useAuthStore()
 const app = useAppStore()
 const { data, pagination, loading, error, refresh, goTo, resize } = useTeamPage(

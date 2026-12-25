@@ -26,10 +26,10 @@
 - [x] 0.1 `CNProviderQuotaCell.spec.ts` 补一条：额度查询请求被拒绝时显示错误信息，保留已有数据，可以再次查询。这是测试精简后唯一值得补回的缺口。
 - [x] 0.2 给真实的 `isTotp2FARequired` 补一条「需要两步验证」的测试，现有测试都把它模拟掉了。
 - [x] 0.3 清理对已删测试的引用：`docs/OKX_UID_PAYMENT.md` 第 67 行。删除 `.github/scripts/` 里已停用的 `pr1050-acceptance.py`、`upstream-v0222-acceptance.py` 和同名 `.json`。`docs/verification/` 和 `retired-workflows-*.json` 是历史记录，不动。
-- [ ] 0.4 合并 `origin/main`。已知冲突：`AccountsView.vue`、`ChannelsView.vue`、`ChannelsView.pricingTransfer.spec.ts`。保留主干的功能，界面按本分支的结构接入。
-- [ ] 0.5 检查主干新带入的界面（Codex 窗口参考价、周用量估算编辑、用量账单）是否符合 `DESIGN.md`，三种语言齐全。
-- [ ] 0.6 完整验收。前端构建后在 `backend/` 运行 `go build -tags embed ./...`，不带这个标签不会检查前端产物。
-- [ ] 0.7 **等所有者确认**：推送并开 PR 到 `main`。合并前提醒协作者，手上的前端分支需要重新对齐。
+- [x] 0.4 将 `origin/main` 整合到改版分支，基线为 `3b5bf7db6`。保留主干新增功能，界面使用改版分支的结构。
+- [x] 0.5 核对 Codex 窗口参考价、周用量估算编辑、用量账单及其他主干新增界面。已在桌面和手机模拟环境检查简中、繁中及英文交互。
+- [x] 0.6 本地验收通过。前端检查、784 个测试文件（9,412 条通过，34 条跳过）、生产构建、三语响应式验证、122 个场景的 488 组前后截图对比、Go 嵌入构建与网页测试、工单服务及接口测试均已完成。浏览器使用本地模拟数据。
+- [x] 0.7 所有者已确认推送改版分支并向 `main` 开 PR，在 PR 内提醒协作者重新对齐前端分支。CI 通过后合并，再从更新后的 `main` 开始下一阶段。
 
 完成标准：`main` 上就是新界面，之后的阶段都从 `main` 开始。
 

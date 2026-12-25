@@ -73,7 +73,7 @@ type AccountHandler struct {
 	grokImportProber        grokImportProber
 	upstreamBillingProbe    *service.UpstreamBillingProbeService
 	ollamaCloudUsage        *service.OllamaCloudUsageService
-	codexTicketSettings     *service.SettingService
+	settingService          *service.SettingService
 	openAIGatewayService    *service.OpenAIGatewayService
 	cfg                     *config.Config
 	opencodeGoUsage         *service.OpenCodeGoUsageService
@@ -88,9 +88,9 @@ func (h *AccountHandler) SetOllamaCloudUsageService(usage *service.OllamaCloudUs
 	h.ollamaCloudUsage = usage
 }
 
-// SetCodexTicketSettings supplies the live policy without mutating shared config.
-func (h *AccountHandler) SetCodexTicketSettings(settings *service.SettingService) {
-	h.codexTicketSettings = settings
+// SetSettingService supplies live Codex ticket and weekly quota settings.
+func (h *AccountHandler) SetSettingService(settings *service.SettingService) {
+	h.settingService = settings
 }
 
 func (h *AccountHandler) SetOpenAIGatewayService(gateway *service.OpenAIGatewayService) {
@@ -236,10 +236,11 @@ type CheckMixedChannelRequest struct {
 type AccountWithConcurrency struct {
 	ModerationScopeEligible bool `json:"moderation_scope_eligible"`
 	*dto.Account
-	simpleMode         bool                         `json:"-"`
-	CurrentConcurrency *int                         `json:"current_concurrency"`
-	SchedulerScore     *AccountSchedulerScore       `json:"scheduler_score,omitempty"`
-	SchedulerScores    []AccountSchedulerGroupScore `json:"scheduler_scores,omitempty"`
+	simpleMode         bool                               `json:"-"`
+	WeeklyQuota        *service.OpenAIWeeklyQuotaEstimate `json:"weekly_quota,omitempty"`
+	CurrentConcurrency *int                               `json:"current_concurrency"`
+	SchedulerScore     *AccountSchedulerScore             `json:"scheduler_score,omitempty"`
+	SchedulerScores    []AccountSchedulerGroupScore       `json:"scheduler_scores,omitempty"`
 	// 以下字段仅在对应账号启用运行时容量控制时返回；OpenAI OAuth 仅使用 RPM 字段
 	CurrentWindowCost *float64 `json:"current_window_cost,omitempty"` // 当前窗口费用
 	ActiveSessions    *int     `json:"active_sessions,omitempty"`     // 当前活跃会话数
@@ -408,10 +409,10 @@ func (h *AccountHandler) accountListResponseFromService(account *service.Account
 func (h *AccountHandler) enrichCodexTicketStatus(account *service.Account, out *dto.Account) {
 	if h != nil && h.cfg != nil && out != nil {
 		cfg := h.cfg.Gateway.OpenAICodexTicket
-		if h.codexTicketSettings != nil {
-			cfg.Enabled = h.codexTicketSettings.GetOpenAICodexTicketEnabled(context.Background(), cfg.Enabled)
-			cfg.Models = h.codexTicketSettings.GetOpenAICodexTicketModels(context.Background(), cfg.Models)
-			cfg.FailClosed = h.codexTicketSettings.GetOpenAICodexTicketFailClosed(context.Background())
+		if h.settingService != nil {
+			cfg.Enabled = h.settingService.GetOpenAICodexTicketEnabled(context.Background(), cfg.Enabled)
+			cfg.Models = h.settingService.GetOpenAICodexTicketModels(context.Background(), cfg.Models)
+			cfg.FailClosed = h.settingService.GetOpenAICodexTicketFailClosed(context.Background())
 		}
 		out.CodexTurnTickets = service.OpenAICodexTicketStatuses(account, cfg, time.Now())
 	}
@@ -976,6 +977,9 @@ func (h *AccountHandler) List(c *gin.Context) {
 		return
 	}
 
+	if pageHasOpenAIAccounts && parseBoolQueryWithDefault(c.Query("include_weekly_quota"), false) {
+		h.enrichOpenAIWeeklyQuota(c.Request.Context(), accounts, result)
+	}
 	etag := buildAccountsListETag(result, total, page, pageSize, platform, accountType, status, search, false)
 	if etag != "" {
 		c.Header("ETag", etag)

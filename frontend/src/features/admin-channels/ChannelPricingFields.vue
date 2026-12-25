@@ -14,7 +14,7 @@
     <div v-else class="min-w-0 space-y-2">
       <PricingEntryCard
         v-for="(entry, index) in entries" :key="entryKey(entry)" :entry="entry" :platform="platform"
-        :notice-user-id="auth.user?.id" :enable-time-pricing="!stats" :enable-tier-multipliers="!stats"
+        :notice-user-id="auth.user?.id" :enable-time-pricing="!stats" :enable-tier-multipliers="!stats" :enable-sale-discount="!stats"
         @update="update(entry, $event)" @remove="entries.splice(index, 1)"
       />
     </div>

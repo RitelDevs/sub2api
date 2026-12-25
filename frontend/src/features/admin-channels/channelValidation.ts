@@ -2,6 +2,7 @@ import {
   findModelConflict, isValidPositiveMultiplier, validateIntervals, validateReasoningEffortMultipliers,
   validateTimePricing, type PricingFormEntry,
 } from '@/components/admin/channel/types'
+import { saleDiscountPreview } from '@/components/admin/channel/channelPricingForm'
 import type { ChannelForm, PlatformSection } from './channelForm'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
@@ -31,7 +32,8 @@ function validatePlatform(section: PlatformSection, platform: string, t: Transla
     return `${platform} · ${entry.models.join(', ') || t('admin.channels.form.unnamed')} · ${message}`
   }
   for (const entry of section.pricing) {
-    const error = validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t) || pricingError(entry, t)
+    const sale = saleDiscountPreview(entry, section.platform).error
+    const error = (sale && t(sale)) || validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t) || pricingError(entry, t)
     if (error) return { field: 'pricing', message: describe(entry, error) }
   }
   for (const rule of section.rules) {

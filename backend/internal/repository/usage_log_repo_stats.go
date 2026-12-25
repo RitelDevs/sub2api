@@ -313,20 +313,28 @@ func (r *usageLogRepository) getAccountWindowStatsRange(ctx context.Context, acc
 		where += " AND created_at < $3"
 		args = append(args, *endTime)
 	}
-	query := accountAPIEquivalentRowsCTE(where) + `
+	stats := &usagestats.AccountStats{}
+	dest := []any{
+		&stats.Requests, &stats.Tokens, &stats.Cost, &stats.StandardCost, &stats.UserCost,
+		&stats.APIEquivalentCost, &stats.APIEquivalentUnpricedRequests, &stats.APIEquivalentInternalPricedRequests,
+	}
+	query := accountAPIEquivalentRowsCTE(where)
+	projection := accountAPIEquivalentAggregate + " FROM api_equivalent_rows"
+	if endTime != nil {
+		// Only observed quota cycles need a Standard reference. Leave rolling
+		// and lifetime queries on the existing cost path.
+		query += accountWindowReferenceRowsCTE
+		projection = accountAPIEquivalentAggregate + accountWindowReferenceAggregate + " FROM window_reference_rows"
+		dest = append(dest, &stats.ReferenceCost, &stats.ReferenceUnpricedRequests, &stats.ReferenceExcludedRequests)
+	}
+	query += `
   SELECT
    COUNT(*) as requests,
    COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as tokens,
    COALESCE(SUM(COALESCE(account_stats_cost, usage_free_tier_quote(customer_cost_details, rate_multiplier), total_cost) * COALESCE(account_rate_multiplier, 1)), 0) as cost,
    COALESCE(SUM(total_cost), 0) as standard_cost,
-   COALESCE(SUM(actual_cost), 0) as user_cost` + accountAPIEquivalentAggregate + `
-  FROM api_equivalent_rows
- `
-	stats := &usagestats.AccountStats{}
-	if err := scanSingleRow(ctx, r.sql, query, args,
-		&stats.Requests, &stats.Tokens, &stats.Cost, &stats.StandardCost, &stats.UserCost,
-		&stats.APIEquivalentCost, &stats.APIEquivalentUnpricedRequests, &stats.APIEquivalentInternalPricedRequests,
-	); err != nil {
+   COALESCE(SUM(actual_cost), 0) as user_cost` + projection
+	if err := scanSingleRow(ctx, r.sql, query, args, dest...); err != nil {
 		return nil, err
 	}
 	return stats, nil

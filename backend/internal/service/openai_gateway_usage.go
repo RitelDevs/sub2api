@@ -430,10 +430,12 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Free Fast/UltraFast changes only the customer charge. Keep actual-tier TotalCost and
 	// service_tier for upstream accounting, but evaluate ActualCost once more at
 	// the Standard tier using the same channel, peak, and long-context policy.
+	customerQuote := cost
 	freeFastApplied := false
 	var customerCostDetails *CustomerCostDetails
 	customerResult, freeFast, freeUltrafast := openAICustomerTierResult(apiKey, billingAccount, result, serviceTier)
 	if freeFast || freeUltrafast {
+		customerQuote = nil
 		standardCost, standardErr := s.calculateOpenAIRecordUsageCost(
 			ctx,
 			customerResult,
@@ -455,6 +457,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		// Missing pricing already fell back to a zero-cost log above; keep that
 		// usage row instead of dropping it on the Standard re-evaluation.
 		if standardErr == nil && cost != nil && standardCost != nil {
+			customerQuote = standardCost
 			cost.ActualCost = standardCost.ActualCost
 			freeFastApplied = true
 			customerCostDetails = newFreeFastCustomerCostDetails(standardCost, multiplier*costModelBillingMultiplier(standardCost))
@@ -465,7 +468,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		}
 	}
 
-	if subscription == nil && result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 && result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil && result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil && customerCostDetails == nil && s.resolver != nil {
+	tokenOnly := result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 &&
+		result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil &&
+		result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil
+	if subscription == nil && tokenOnly && customerCostDetails == nil && s.resolver != nil {
 		multiplier = applyUsageDiscount(ctx, s.usageLogRepo, s.cfg, apiKey, user, account, pricingAt, cost, multiplier, func() bool {
 			for _, model := range billingModels {
 				if s.resolveOpenAIChannelPricing(ctx, model, apiKey) != nil {
@@ -474,6 +480,22 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			}
 			return len(billingModels) == 0
 		})
+	}
+
+	// Add display evidence only after the existing discount decision. It must
+	// never affect eligibility, customer debits or upstream accounting.
+	if tokenOnly {
+		if sale := customerQuote.modelSaleReceipt(result.HeaderTimeoutRetries); sale != nil {
+			if !freeFastApplied {
+				customerCostDetails = newCustomerTokenCostDetails(customerQuote, multiplier*costModelBillingMultiplier(customerQuote))
+			}
+			if customerCostDetails != nil {
+				customerCostDetails.ModelSale = sale
+				if len(result.TurnUsages) > 1 {
+					customerCostDetails.mergeTurnCacheCosts()
+				}
+			}
+		}
 	}
 
 	// Determine billing type
@@ -995,6 +1017,10 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 		}
 		if i == 0 {
 			combined.BillingMode = turnCost.BillingMode
+			combined.saleDiscount = turnCost.saleDiscount
+		} else if combined.saleDiscount != nil && (turnCost.saleDiscount == nil || *combined.saleDiscount != *turnCost.saleDiscount) {
+			// A card can change between turns. Never attribute a mixed sum to the first rule.
+			combined.saleDiscount = nil
 		}
 		if turnCost.customerCacheCosts != nil {
 			if combined.customerCacheCosts == nil {

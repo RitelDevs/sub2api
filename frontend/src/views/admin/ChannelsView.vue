@@ -137,7 +137,7 @@ let revision = 0
 onScopeDispose(() => { revision++ })
 
 function openEditor(channel?: Channel, drafts: PricingBundle[] = []) {
-  editor.value = { key: ++revision, channel, drafts }
+  editor.value = { key: ++revision, channel: channel && { ...channel }, drafts }
   saving.value = false
 }
 function create() { openEditor() }

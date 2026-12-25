@@ -30,20 +30,22 @@ describe('AccountUsageCell quota calculations', () => {
       .toBe('2026-12-01T08:00:00Z')
   })
 
-  it('uses standard cost bounds for both providers but limits the forecast to known Claude windows', () => {
+  it('shares window bounds but uses reference pricing for OpenAI and standard billing with forecasts for Claude', () => {
     const five_hour = {
       ...progress(40), window_starts_at: 'start', window_stats_until: 'until',
       window_stats: { requests: 2, tokens: 10, cost: 4, standard_cost: 3, user_cost: 5 }
     }
     const data = usage({ five_hour, seven_day: { ...five_hour, utilization_unknown: true }, seven_day_fable: five_hour })
-    const common = { showStandardCost: true, windowStats: five_hour.window_stats, windowStartsAt: 'start', windowStatsUntil: 'until' }
+    const common = { windowStats: five_hour.window_stats, windowStartsAt: 'start', windowStatsUntil: 'until' }
     const claude = standardWindows(data, 'claude')
-    expect(claude[0]).toMatchObject({ ...common, estimatedTotalCost: 10 })
+    expect(claude[0]).toMatchObject({ ...common, showStandardCost: true, estimatedTotalCost: 10 })
+    expect(claude[0].showReferenceCost).toBeFalsy()
     expect(claude[1].estimatedTotalCost).toBeNull()
     expect(claude[2]).toEqual({ label: '7d F', utilization: 40, resetsAt: null })
     const openai = standardWindows(data, 'openai')
     expect(openai).toHaveLength(2)
-    expect(openai[1]).toMatchObject({ ...common, utilizationUnknown: true, showNowWhenIdle: true })
+    expect(openai[1]).toMatchObject({ ...common, showReferenceCost: true, utilizationUnknown: true, showNowWhenIdle: true })
+    expect(openai[1].showStandardCost).toBeFalsy()
     expect(openai[0].estimatedTotalCost).toBeUndefined()
     expect(standardWindows(data, 'tickets')).toEqual([])
   })

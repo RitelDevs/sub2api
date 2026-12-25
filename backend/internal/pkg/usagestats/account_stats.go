@@ -16,4 +16,9 @@ type AccountStats struct {
 	APIEquivalentCost                   *float64 `json:"api_equivalent_cost"`
 	APIEquivalentUnpricedRequests       int64    `json:"api_equivalent_unpriced_requests"`
 	APIEquivalentInternalPricedRequests int64    `json:"api_equivalent_internal_priced_requests"`
+	// Only the bounded quota window query calculates the independent Standard
+	// text-token estimate. The service selects which windows expose it.
+	ReferenceCost             *float64 `json:"-"`
+	ReferenceUnpricedRequests int64    `json:"-"`
+	ReferenceExcludedRequests int64    `json:"-"`
 }

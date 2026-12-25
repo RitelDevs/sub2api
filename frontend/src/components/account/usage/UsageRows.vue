@@ -13,14 +13,14 @@
     </button>
   </div>
   <div v-else-if="bars.length" :class="compact ? 'space-y-1' : 'space-y-2'" class="usage-windows tabular-nums">
-    <!-- Standard cost still needs the stats when the detail line is hidden. -->
+    <!-- A window cost still needs the stats when the detail line is hidden. -->
     <UsageProgressBar
       v-for="{ key, windowStats, ...bar } in bars"
       :key="key ?? bar.label"
       v-bind="bar"
-      :window-stats="compact && !bar.showStandardCost ? null : windowStats"
+      :window-stats="compact && !bar.showStandardCost && !bar.showReferenceCost ? null : windowStats"
       :show-window-details="!compact"
-      :compact-standard-cost="compact && bar.showStandardCost"
+      :compact-standard-cost="compact && (bar.showStandardCost || bar.showReferenceCost)"
     />
   </div>
   <slot v-else>

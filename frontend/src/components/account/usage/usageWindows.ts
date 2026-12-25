@@ -23,6 +23,7 @@ export interface UsageBar {
   windowStartsAt?: string | null
   windowStatsUntil?: string | null
   showStandardCost?: boolean
+  showReferenceCost?: boolean
   estimatedTotalCost?: number | null
 }
 
@@ -39,19 +40,28 @@ function estimateCost(window: UsageProgress) {
   return Number.isFinite(estimate) && estimate > 0 ? estimate : null
 }
 
+function windowLabel(minutes: number | undefined, fallback: string) {
+  if (!minutes || !Number.isInteger(minutes) || minutes <= 0) return fallback
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`
+  if (minutes % 60 === 0) return `${minutes / 60}h`
+  return `${minutes}m`
+}
+
 export function standardWindows(usage: AccountUsageInfo | null, mode: 'claude' | 'openai' | 'tickets') {
   const bars: UsageBar[] = []
   if (!usage || mode === 'tickets') return bars
-  for (const [label, window] of [['5h', usage.five_hour], ['7d', usage.seven_day]] as const) {
+  // A real short window may be idle at 0%. Only suppress a reported placeholder.
+  const shortWindow = mode === 'openai' && usage.long_window_only === true ? null : usage.five_hour
+  for (const [key, window] of [['5h', shortWindow], ['7d', usage.seven_day]] as const) {
     if (!window) continue
     bars.push({
-      ...windowBar(label, window),
-      showStandardCost: true,
+      ...windowBar(mode === 'openai' ? windowLabel(window.window_minutes, key) : key, window),
+      key,
       windowStartsAt: window.window_starts_at,
       windowStatsUntil: window.window_stats_until,
       ...(mode === 'openai'
-        ? { utilizationUnknown: window.utilization_unknown, showNowWhenIdle: true }
-        : { estimatedTotalCost: estimateCost(window) })
+        ? { showReferenceCost: true, utilizationUnknown: window.utilization_unknown, showNowWhenIdle: true }
+        : { showStandardCost: true, estimatedTotalCost: estimateCost(window) })
     })
   }
   // Model-specific limits do not share the account window's billing data.

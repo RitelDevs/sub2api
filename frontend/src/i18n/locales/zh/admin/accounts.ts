@@ -15,9 +15,15 @@ export default {
       "global": "全部 OpenAI OAuth 账号 · 不随表格筛选变化",
       "tier": "套餐",
       "count": "账号数",
-      "limit": "单账号周限",
+      "limit": "单账号周估值 (USD)",
+      "edit": "修改 {plan} 的单账号周估值（美元）",
+      "estimateOnly": "仅用于估算剩余额度，不影响实际计费或上游限额。",
+      "invalidLimit": "请输入大于 0 且不超过 1,000,000 的美元金额，最多保留两位小数。",
+      "changed": "该套餐的估值已更新，请取消后重新编辑。",
+      "saveFailed": "未能确认保存结果，请核对最新估值。",
+      "saved": "已更新 {plan} 的周估值。",
       "remaining": "估计剩余",
-      "formula": "剩余周额度百分比 × 套餐周限后求和。Plus 140 · Pro100 700 · Pro200 1,400 · Pro500 3,500 · Business/Team 140 · Business Premium 700。",
+      "formula": "按表中的单账号周估值（美元）乘以各账号的剩余周额度百分比，再求和。",
       "snapshots": "使用已记录的额度快照 · 最早 {time}",
       "generated": "计算于 {time}",
       "excluded": "未计入：{reasons}",
@@ -318,7 +324,7 @@ export default {
         ungrouped: '未分组',
         hint: '显示格式为“分组名 / 基础分 / 粘性加分”。基础分按当前筛选条件限定的候选账号计算，包含优先级、负载、排队、错误率、首包延迟、重置窗口、额度余量、计费倍率等因子；粘性加分只在开启粘性加权时用于 previous_response_id 或 session_hash。分数越大越优先。'
       },
-      usageWindowsHint: '“5h / 7d”是上游账号（如 OpenAI ChatGPT、Claude）官方的滚动用量窗口限制，由上游对账号设定，并非 sub2api 配置，也与你映射的模型无关。窗口滚动到期后用量会自动重置，无法在 sub2api 端解除该限制。',
+      usageWindowsHint: '上游决定账号的额度周期、已用百分比和重置时间。只有周额度的 OpenAI 账号只显示 7d。原价按本地记录的文本 Token 折算，不能用百分比推算美元上限。≥ 表示部分请求未定价，悬停查看明细。',
       ollamaCloud: {
         title: 'Ollama Cloud 用量',
         accountMode: {
@@ -845,6 +851,10 @@ export default {
         }
       },
       usageWindow: {
+        referenceWindowLabel: '原价',
+        referenceWindowShort: '原价',
+        referenceWindowTooltip: '按已记录的文本 Token 和公开标准单价估算。忽略销售折扣和倍率，不计 Fast、长上下文及重试加价。未定价 {unpriced} 笔，另计的工具请求 {excluded} 笔。原标准计费 {standard}。本地统计时间 {start} – {until}。',
+        referenceWindowUnavailable: '当前额度周期或本地用量尚未确认，暂时无法估算原价。',
         standardWindowCostTooltip: '当前额度周期内已记录请求的标准计费，按请求保存的价格计算，不含分组或账号倍率，不由额度百分比估算。{start} – {until}。',
         standardWindowUnavailable: '当前额度周期或本地用量尚未确认，标准计费暂不可用。',
         statsTitle: '5小时窗口用量统计',

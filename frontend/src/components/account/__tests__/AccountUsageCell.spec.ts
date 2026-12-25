@@ -327,6 +327,33 @@ describe('AccountUsageCell', () => {
     wrapper.unmount()
   })
 
+  it.each([[1440, '1d'], [10080, '7d'], [43200, '30d']] as const)(
+    'renders only the observed OpenAI long window of %i minutes when 5h is a placeholder', async (minutes, label) => {
+      const windowStats = { requests: 204, tokens: 518000, standard_cost: 1132.15, cost: 4.98, reference_cost: 898.398006 }
+      getUsage.mockResolvedValue({
+        long_window_only: true, updated_at: '2026-12-23T14:18:22Z',
+        five_hour: { utilization: 0, resets_at: null, remaining_seconds: 0 },
+        seven_day: { utilization: 40, window_minutes: minutes, resets_at: '2099-10-25T12:00:00Z',
+          window_starts_at: new Date(Date.now() - 3600000).toISOString(),
+          window_stats_until: new Date(Date.now() - 5000).toISOString(), window_stats: windowStats }
+      })
+      const wrapper = mount(AccountUsageCell, {
+        props: { account: makeAccount({ id: 9802 + minutes, platform: 'openai' }), compact: true },
+        global: { stubs: { AccountQuotaInfo: true } }
+      })
+      await flushPromises()
+      // The countdown text may itself contain '5h', so compare the row labels.
+      expect(wrapper.findAllComponents({ name: 'UsageProgressBar' }).map(bar => bar.props('label'))).toEqual([label])
+      expect(wrapper.text()).toContain(label)
+      expect(wrapper.text()).toContain('40%')
+      expect(wrapper.get('[data-test="reference-window-cost"]').text()).toContain('$898.40')
+      // Compact rows keep the observation time in the window list's tooltip.
+      expect(wrapper.find('[title^="admin.accounts.usageWindow.quotaObservedAt"]').exists()).toBe(true)
+      expect(wrapper.findAll('button')).toHaveLength(3)
+      wrapper.unmount()
+    }
+  )
+
   it('keeps compact OpenAI rows to standard windows and the first three actions', async () => {
     const windowStats = { requests: 204, tokens: 518000, standard_cost: 3.21, cost: 4.98, user_cost: 4.98, api_equivalent_cost: 8.3 }
     const until = new Date(Date.now() - 5000).toISOString()
@@ -1025,6 +1052,22 @@ describe('AccountUsageCell', () => {
       UsageProgressBar: usageBar('label', 'utilization'),
       OpenAIQuotaResetCell: { template: '<div><slot name="pre-actions" /></div>' }
     }
+
+    it('distinguishes a missing short window from a genuine 0% short window in batched data', async () => {
+      const wrapper = mount(AccountUsageCell, {
+        props: { account: makeAccount({ id: 8100, platform: 'openai' }), requestBatchedUsage: vi.fn(), batchedUsage: snapshot() },
+        global: { stubs }
+      })
+      await flushPromises()
+      expect(wrapper.findAll('.usage-bar').map(bar => bar.text())).toEqual(['7d|100'])
+      await wrapper.setProps({ batchedUsage: {
+        ...snapshot(), long_window_only: false,
+        five_hour: { utilization: 0, window_minutes: 300, remaining_seconds: 0, resets_at: null }
+      } })
+      await flushPromises()
+      expect(wrapper.findAll('.usage-bar').map(bar => bar.text())).toEqual(['5h|0', '7d|100'])
+      wrapper.unmount()
+    })
 
     it('marks a degraded HTTP 200 response as failed without hiding the last observation', async () => {
       getUsage.mockResolvedValue({

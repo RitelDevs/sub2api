@@ -1,6 +1,7 @@
 import type { ChannelModelPricing } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
-import { apiIntervalsToForm, apiTimePricingToForm, mTokToPerToken, perTokenToMTok } from '@/components/admin/channel/types'
+import { channelPriceToForm, saleDiscountPreview, salePriceLabels } from '@/components/admin/channel/channelPricingForm'
+import { mTokToPerToken, perTokenToMTok } from '@/components/admin/channel/types'
 import { listPlatformIds } from '@/constants/platformCatalog'
 import type { GroupPlatform } from '@/types'
 import { MAX_PRICING_FILE_BYTES, parseChannelPricing, serializeChannelPricing } from './channelPricingTransfer'
@@ -132,36 +133,27 @@ export function channelPricingToPlatforms(pricing: ChannelModelPricing[]): Prici
   const sections = new Map<GroupPlatform, PricingFormEntry[]>()
   for (const row of pricing) {
     const platform = platformId(row.platform)
-    for (const field of TOKEN_PRICE_FIELDS) requireLosslessTokenPrice(row[field])
+    const form = channelPriceToForm(row)
+    if (row.sale_discount) {
+      const { prices } = saleDiscountPreview(form, platform)
+      if (!prices) return invalid()
+      for (const key of Object.keys(salePriceLabels) as (keyof typeof salePriceLabels)[]) {
+        if (prices[key] !== row[key] || prices.sale_discount[key] !== row.sale_discount[key]) return invalid()
+      }
+    } else {
+      for (const field of TOKEN_PRICE_FIELDS) requireLosslessTokenPrice(row[field])
+    }
     requireLosslessTokenPrice(row.image_input_price)
     requireLosslessTokenPrice(row.image_output_price)
     for (const interval of row.intervals || []) {
       for (const field of TOKEN_PRICE_FIELDS) requireLosslessTokenPrice(interval[field])
     }
-    const timePricing = apiTimePricingToForm(row.time_pricing)
+    const timePricing = form.time_pricing
     for (const [index, period] of (row.time_pricing?.periods || []).entries()) {
       if (!Number.isFinite(period.multiplier) || Number(timePricing.periods[index].multiplier) !== period.multiplier) return invalid()
     }
     const entries = sections.get(platform) || []
-    entries.push({
-      models: [...row.models],
-      billing_mode: row.billing_mode,
-      input_price: perTokenToMTok(row.input_price),
-      output_price: perTokenToMTok(row.output_price),
-      cache_write_price: perTokenToMTok(row.cache_write_price),
-      cache_write_1h_price: perTokenToMTok(row.cache_write_1h_price),
-      cache_write_12h_price: perTokenToMTok(row.cache_write_12h_price),
-      cache_read_price: perTokenToMTok(row.cache_read_price),
-      fast_multiplier: row.fast_multiplier ?? null,
-      flex_multiplier: row.flex_multiplier ?? null,
-      ...(row.ultrafast_multiplier !== undefined ? { ultrafast_multiplier: row.ultrafast_multiplier } : {}),
-      reasoning_effort_multipliers: row.reasoning_effort_multipliers ? { ...row.reasoning_effort_multipliers } : null,
-      image_input_price: perTokenToMTok(row.image_input_price),
-      image_output_price: perTokenToMTok(row.image_output_price),
-      per_request_price: row.per_request_price,
-      intervals: apiIntervalsToForm(row.intervals),
-      time_pricing: timePricing,
-    })
+    entries.push(form)
     sections.set(platform, entries)
   }
   return [...sections].map(([platform, entries]) => ({ platform, entries }))

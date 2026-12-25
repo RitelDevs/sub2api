@@ -95,6 +95,31 @@ describe('overview recent requests', () => {
     expect(charges.textContent!.includes('$0.40')).toBe(valid)
   })
 
+  it('itemizes the saved sale separately from the user rate and submitted retries', async () => {
+    const row = usage(10, 8, {
+      service_tier: 'priority', free_fast_applied: true, rate_multiplier: .6, actual_cost: 72,
+      total_cost: 240, input_cost: 120, output_cost: 0, cache_creation_tokens: 0, cache_read_tokens: 0,
+      customer_cost_details: {
+        version: 1, free_fast: true, image_input_cost: 0, image_output_cost: 0, cache_creation_cost: 0,
+        cache_read_cost: 0, input_cost: 60, output_cost: 0, total_cost: 60, multiplier: 1.2, actual_cost: 72,
+        model_sale: { multiplier: .6, original_cost: 100, discount_amount: 40, sale_cost: 60, submissions: 2 },
+      },
+    })
+    const wrapper = await render([row])
+    await wrapper.get('[data-request="usage:10"] button').trigger('click')
+    await flushPromises()
+    const receipt = dialog()!
+    const text = receipt.querySelector('.receipt-charges')!.textContent
+    expect(text).toContain('Free Fast')
+    expect(text).toContain('Model list price$100.00')
+    expect(text).toContain('Model discount (×0.60)−$40.00')
+    expect(text).toContain('Discounted price$60.00')
+    expect(text).toContain('Customer rate×0.60')
+    expect(text).toContain('Charges incl. retries2')
+    expect(text).not.toMatch(/1\.20|\$240\.00|\$120\.00/)
+    expect(receipt.querySelector('article footer strong')!.textContent).toBe('$72.00')
+  })
+
   it('merges the latest five without dropping colliding source IDs or mutating input', () => {
     const data = [usage(1, 1), usage(2, 5), usage(3, 3), usage(4, 8)]
     const errors = [failure(4, 9), failure(2, 4), failure(6, 0)]

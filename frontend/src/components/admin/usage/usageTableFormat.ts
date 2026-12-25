@@ -13,7 +13,7 @@ export function accountBilled(row: AdminUsageLog): number {
 }
 
 export function serviceTierLabel(row: UsageLog, t: Translate): string {
-  return row.free_fast_applied === true ? t('usage.serviceTierFreeFast') : getUsageServiceTierLabel(row.service_tier, t)
+  return getUsageServiceTierLabel(row.service_tier, t, row.free_fast_applied, row.customer_cost_details)
 }
 
 export function formatDuration(ms: number | null | undefined, missing = '-'): string {

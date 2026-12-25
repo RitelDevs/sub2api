@@ -18,7 +18,7 @@
           />
         </div>
         <div class="account-summary">
-          <OpenAIWeeklyQuotaSummary :refresh-token="usageRefresh" :account-state-key="quotaKey" />
+          <OpenAIWeeklyQuotaSummary :can-configure="authStore.isAdmin" :refresh-token="usageRefresh" :account-state-key="quotaKey" />
           <div class="account-tools">
             <TableToolbarTarget />
             <ColumnSettings :columns="orderedColumns" :hidden-columns="hiddenColumns" :required-columns="requiredColumns"

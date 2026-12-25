@@ -104,6 +104,7 @@
                   :entry="entry"
                   :platform="section.platform"
                   enable-time-pricing
+                  enable-sale-discount
                   enable-tier-multipliers
                   @update="section.entries.splice(index, 1, $event)"
                   @remove="section.entries.splice(index, 1)"
@@ -147,13 +148,8 @@ import type { Channel, ChannelModelPricing, UpdateChannelRequest } from '@/api/a
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import PricingEntryCard from './PricingEntryCard.vue'
-import {
-  createDefaultTimePricingForm,
-  formIntervalsToAPI,
-  formReasoningEffortMultipliersToAPI,
-  formTimePricingToAPI,
-  mTokToPerToken,
-} from './types'
+import { channelPriceToAPI } from './channelPricingForm'
+import { createDefaultTimePricingForm } from './types'
 import { MAX_PRICING_FILE_BYTES } from '@/views/admin/channelPricingTransfer'
 import {
   channelPricingToPlatforms,
@@ -179,7 +175,7 @@ const emit = defineEmits<{
 }>()
 const { t, te } = useI18n()
 const appStore = useAppStore()
-type Target = Pick<Channel, 'id' | 'name'>
+type Target = Pick<Channel, 'id' | 'name' | 'updated_at'>
 const sourceChannels = ref<Channel[]>([])
 const pendingTargets = ref<Target[]>([])
 const failures = ref<Array<Target & { message: string }>>([])
@@ -269,7 +265,7 @@ watch(() => props.show, show => {
   generation++
   if (!show || saving.value) return
   sourceChannels.value = JSON.parse(JSON.stringify(props.channels)) as Channel[]
-  pendingTargets.value = sourceChannels.value.map(({ id, name }) => ({ id, name }))
+  pendingTargets.value = sourceChannels.value.map(({ id, name, updated_at }) => ({ id, name, updated_at }))
   failures.value = []
   completedCount.value = 0
   enableStatus.value = false
@@ -327,26 +323,7 @@ async function importPricing(event: Event) {
 }
 
 function pricingToAPI(platforms: PricingPlatform[]): ChannelModelPricing[] {
-  return platforms.flatMap(section => section.entries.map(entry => ({
-    platform: section.platform,
-    models: [...entry.models],
-    billing_mode: entry.billing_mode,
-    input_price: mTokToPerToken(entry.input_price),
-    output_price: mTokToPerToken(entry.output_price),
-    cache_write_price: mTokToPerToken(entry.cache_write_price),
-    cache_write_1h_price: mTokToPerToken(entry.cache_write_1h_price),
-    cache_write_12h_price: mTokToPerToken(entry.cache_write_12h_price),
-    cache_read_price: mTokToPerToken(entry.cache_read_price),
-    image_input_price: mTokToPerToken(entry.image_input_price),
-    image_output_price: mTokToPerToken(entry.image_output_price),
-    per_request_price: entry.per_request_price == null || entry.per_request_price === '' ? null : Number(entry.per_request_price),
-    fast_multiplier: entry.fast_multiplier == null || entry.fast_multiplier === '' ? null : Number(entry.fast_multiplier),
-    flex_multiplier: entry.flex_multiplier == null || entry.flex_multiplier === '' ? null : Number(entry.flex_multiplier),
-    ultrafast_multiplier: entry.ultrafast_multiplier == null || entry.ultrafast_multiplier === '' ? null : Number(entry.ultrafast_multiplier),
-    reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
-    intervals: formIntervalsToAPI(entry.intervals),
-    time_pricing: formTimePricingToAPI(entry.time_pricing),
-  })))
+  return platforms.flatMap(section => section.entries.map(entry => channelPriceToAPI(entry, section.platform)))
 }
 
 function withoutPricingIDs(pricing: ChannelModelPricing): ChannelModelPricing {
@@ -392,6 +369,7 @@ async function submit() {
         if (template) {
           const current = await adminAPI.channels.getById(target.id)
           const replacedPlatforms = new Set<string>(template.platforms.map(section => section.platform))
+          update.expected_updated_at = target.updated_at
           update.model_pricing = [
             ...(current.model_pricing || []).filter(pricing => !replacedPlatforms.has(pricing.platform || 'anthropic')).map(withoutPricingIDs),
             ...pricingToAPI(template.platforms),
@@ -404,7 +382,7 @@ async function submit() {
       }
     }
     completedCount.value += successfulIds.length
-    pendingTargets.value = failed.map(({ id, name }) => ({ id, name }))
+    pendingTargets.value = failed.map(({ id, name, updated_at }) => ({ id, name, updated_at }))
     failures.value = failed
     if (successfulIds.length) emit('updated', successfulIds)
     if (failed.length) {

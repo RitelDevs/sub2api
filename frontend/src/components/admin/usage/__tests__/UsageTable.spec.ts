@@ -85,6 +85,11 @@ const messages: Record<string, string> = {
   'usage.serviceTierStandard': 'Standard',
   'usage.rate': 'Rate',
   'usage.accountMultiplier': 'Account rate',
+  'usage.modelListPrice': enDashboard.usage.modelListPrice,
+  'usage.modelDiscount': enDashboard.usage.modelDiscount,
+  'usage.modelSalePrice': enDashboard.usage.modelSalePrice,
+  'usage.customerRate': enDashboard.usage.customerRate,
+  'usage.billableSubmissions': enDashboard.usage.billableSubmissions,
   'usage.original': 'Original',
   'usage.userBilled': 'User billed',
   'usage.accountBilled': 'Account billed',
@@ -1106,6 +1111,40 @@ describe('Free Fast customer cost snapshot', () => {
 })
 
 describe('Free Fast screenshot arithmetic and history', () => {
+  async function openCost(row: Record<string, unknown>, showAccountBilling = true) {
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [], showAccountBilling },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
+    await nextTick()
+    return wrapper
+  }
+
+  it.each([true, false])('separates the model sale, effective customer rate and account amount, admin=%s', async admin => {
+    const wrapper = await openCost({
+      ...freeFastCustomerCostFixture, service_tier: null, free_fast_applied: false,
+      total_cost: 60, actual_cost: 36, rate_multiplier: .6, account_stats_cost: 97,
+      input_cost: 60, output_cost: 0, cache_creation_tokens: 0, cache_read_tokens: 0,
+      cache_read_cost: 0, cache_creation_cost: 0,
+      customer_cost_details: {
+        version: 2, free_fast: false, image_input_cost: 0, image_output_cost: 0, cache_creation_cost: 0,
+        cache_read_cost: 0, input_cost: 60, output_cost: 0, total_cost: 60, multiplier: .6, actual_cost: 36,
+        model_sale: { multiplier: .6, original_cost: 100, discount_amount: 40, sale_cost: 60, submissions: 1 },
+      },
+    }, admin)
+    try {
+      const text = wrapper.get('[role="tooltip"]').text()
+      expect(text).toContain('Model list price$100.00000000')
+      expect(text).toContain('Model discount (×0.60)−$40.00000000')
+      expect(text).toContain('Discounted price$60.00000000')
+      expect(text).toContain('Customer rate×0.60')
+      expect(text).toContain('User billed$36.00000000')
+      expect(text.includes('$97.00000000')).toBe(admin)
+      expect(text).not.toMatch(/Free Fast|incl. retries/)
+    } finally { wrapper.unmount() }
+  })
+
   it('renders the penalty adjustment using the personal catalogue in customer receipts', async () => {
     const wrapper = await openCost({
       ...freeFastCustomerCostFixture,
@@ -1218,10 +1257,11 @@ describe('Free Fast screenshot arithmetic and history', () => {
     expect(wrapper.get('[role="tooltip"]').text()).toContain('$0.01496250')
   })
 
-  it('G1 localized read and TTL labels render with real translations', async () => {
-    const messages = enDashboard.usage
-    localizedMessages.en['usage.cacheReadTokenPrice'] = messages.cacheReadTokenPrice
-    localizedMessages.en['usage.cacheWriteTTLTokenPrice'] = messages.cacheWriteTTLTokenPrice
+  it.each(['en', 'zh'] as const)('G1 localized read and TTL labels render with real translations: %s', async language => {
+    locale = language
+    const messages = language === 'zh' ? zhDashboard.usage : enDashboard.usage
+    localizedMessages[language]['usage.cacheReadTokenPrice'] = messages.cacheReadTokenPrice
+    localizedMessages[language]['usage.cacheWriteTTLTokenPrice'] = messages.cacheWriteTTLTokenPrice
     const wrapper = await openCost({ ...freeFastCustomerCostFixture })
     expect(wrapper.get('[data-testid="cache-unit-read"]').text()).toContain(messages.cacheReadTokenPrice)
     expect(wrapper.get('[data-testid="cache-unit-write_30m"]').text()).toContain(messages.cacheWriteTTLTokenPrice.replace('{ttl}', '30m'))

@@ -155,6 +155,15 @@ func NewUsageCache() *UsageCache {
 	return &UsageCache{}
 }
 
+// WindowReferenceStats is attached only to OpenAI quota windows. A null price
+// means there is no priced subtotal, while a non-nil zero is a known amount.
+// Keep the promoted fields absent from other providers and today's statistics.
+type WindowReferenceStats struct {
+	ReferenceCost             *float64 `json:"reference_cost"`
+	ReferenceUnpricedRequests int64    `json:"reference_unpriced_requests"`
+	ReferenceExcludedRequests int64    `json:"reference_excluded_requests"`
+}
+
 // WindowStats 窗口期统计
 //
 // cost: 既有账号统计口径（可含自定义定价和账号倍率）
@@ -162,6 +171,7 @@ func NewUsageCache() *UsageCache {
 // standard_cost: 标准费用（total_cost，不含倍率）
 // user_cost: 用户/API Key 口径费用（actual_cost，受分组倍率影响）
 type WindowStats struct {
+	*WindowReferenceStats
 	Requests                            int64    `json:"requests"`
 	Tokens                              int64    `json:"tokens"`
 	Cost                                float64  `json:"cost"`
@@ -199,6 +209,7 @@ func (stats WindowStats) MarshalJSON() ([]byte, error) {
 
 // UsageProgress 使用量进度
 type UsageProgress struct {
+	WindowMinutes      int          `json:"window_minutes,omitempty"`      // Observed duration, since 5h/7d are normalized bucket names.
 	Utilization        float64      `json:"utilization"`                   // 使用率百分比 (0-100+，100表示100%)
 	UtilizationUnknown bool         `json:"utilization_unknown,omitempty"` // Upstream utilization is unavailable.
 	ResetsAt           *time.Time   `json:"resets_at"`                     // 重置时间
@@ -237,6 +248,7 @@ type AICredit struct {
 
 // UsageInfo 账号使用量信息
 type UsageInfo struct {
+	LongWindowOnly     bool           `json:"long_window_only,omitempty"`     // OpenAI short window is an explicit upstream placeholder.
 	Source             string         `json:"source,omitempty"`               // "passive" or "active"
 	UpdatedAt          *time.Time     `json:"updated_at,omitempty"`           // 更新时间
 	FiveHour           *UsageProgress `json:"five_hour"`                      // 5小时窗口
@@ -1088,6 +1100,41 @@ func applyExtraToUsage(usage *UsageInfo, extra map[string]any, now time.Time) {
 	if progress := buildCodexUsageProgressFromExtra(extra, "7d", now); progress != nil {
 		usage.SevenDay = progress
 	}
+	usage.LongWindowOnly = codexLongWindowOnly(extra, usage, now)
+}
+
+// A zero-duration window with zero counters is the upstream sentinel for no
+// short limit. Never infer this from plan names, a displayed 0%, missing data,
+// or an expired reset. Keep the actual FiveHour snapshot for probe decisions.
+func codexLongWindowOnly(extra map[string]any, usage *UsageInfo, now time.Time) bool {
+	long := usage.SevenDay
+	if long == nil || long.WindowMinutes <= 360 || usage.UpdatedAt == nil || usage.FiveHour == nil {
+		return false
+	}
+	if _, known := currentUsageWindowStart(long, time.Duration(long.WindowMinutes)*time.Minute, now); !known {
+		return false
+	}
+	if used, ok := openAIWeeklyQuotaNumber(extra["codex_7d_used_percent"]); !ok || used < 0 || used > 100 {
+		return false
+	}
+	for _, key := range []string{"codex_5h_window_minutes", "codex_5h_used_percent", "codex_5h_reset_after_seconds"} {
+		if value, ok := openAIWeeklyQuotaNumber(extra[key]); !ok || value != 0 {
+			return false
+		}
+	}
+	// Upstream reset_at is recorded at second precision. A different reset
+	// can be a partial merge from a real short window, so keep the row.
+	if reset := usage.FiveHour.ResetsAt; reset == nil || reset.Unix() != usage.UpdatedAt.Unix() {
+		return false
+	}
+	for _, key := range []string{"codex_primary_window_minutes", "codex_secondary_window_minutes"} {
+		if raw, present := extra[key]; present {
+			if value, ok := openAIWeeklyQuotaNumber(raw); !ok || (value != 0 && value != float64(long.WindowMinutes)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // errorCodeQuotaRefreshFailed 标记 OpenAI OAuth 额度主动刷新失败：返回值仍是上次
@@ -1571,6 +1618,13 @@ func (s *AccountUsageService) attachCurrentWindowStats(ctx context.Context, acco
 		return
 	}
 	progress.WindowStats = windowStatsFromAccountStats(stats)
+	if account.Platform == PlatformOpenAI && account.Type == AccountTypeOAuth {
+		progress.WindowStats.WindowReferenceStats = &WindowReferenceStats{
+			ReferenceCost:             stats.ReferenceCost,
+			ReferenceUnpricedRequests: stats.ReferenceUnpricedRequests,
+			ReferenceExcludedRequests: stats.ReferenceExcludedRequests,
+		}
+	}
 	progress.WindowStatsUntil = &now
 	if s.cache != nil {
 		s.cache.windowStatsCache.Store(key, &windowStatsCache{stats: progress.WindowStats, timestamp: now, windowStart: start, windowReset: reset})
@@ -1676,7 +1730,10 @@ func buildCodexUsageProgressFromExtra(extra map[string]any, window string, now t
 		return nil
 	}
 
-	progress := &UsageProgress{Utilization: parseExtraFloat64(usedRaw)}
+	progress := &UsageProgress{
+		Utilization:   parseExtraFloat64(usedRaw),
+		WindowMinutes: int(codexWindowDuration(extra, window, 0) / time.Minute),
+	}
 	if resetAtRaw, ok := extra[resetAtKey]; ok {
 		if resetAt, err := parseTime(fmt.Sprint(resetAtRaw)); err == nil {
 			progress.ResetsAt = &resetAt

@@ -1714,6 +1714,9 @@ export interface WindowStats {
   lifetime_api_equivalent_unpriced_requests?: number
   lifetime_api_equivalent_internal_priced_requests?: number
   standard_cost?: number
+  reference_cost?: number | null // OpenAI window only. Absent on older servers, null if unpriced.
+  reference_unpriced_requests?: number
+  reference_excluded_requests?: number
   user_cost?: number
   lifetime_tokens?: number // All-time totals (no time filter)
   lifetime_cost?: number
@@ -1721,6 +1724,7 @@ export interface WindowStats {
 }
 
 export interface UsageProgress {
+  window_minutes?: number
   utilization: number // Percentage (0-100+, 100 = 100%)
   utilization_unknown?: boolean
   resets_at: string | null
@@ -1795,6 +1799,7 @@ export interface GrokBillingSummary {
 }
 
 export interface AccountUsageInfo {
+  long_window_only?: boolean // Upstream has no short window, even if a placeholder is present
   source?: 'passive' | 'active'
   updated_at: string | null
   five_hour: UsageProgress | null
@@ -2138,7 +2143,7 @@ export type UsageRequestType = 'unknown' | 'sync' | 'stream' | 'ws_v2' | 'cyber'
 export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
-// Immutable display evidence from the Standard calculation that set actual_cost.
+// Immutable evidence from the customer quote that set actual_cost.
 export type CustomerCacheCostKind = 'read' | 'read_image' | 'write' | 'write_5m' | 'write_1h' | 'write_30m' | 'write_12h'
 export interface CustomerCacheCostDetail {
   kind: CustomerCacheCostKind
@@ -2146,7 +2151,17 @@ export interface CustomerCacheCostDetail {
   unit_price: number
 }
 
+/** Quoted for a single submission, before the customer multiplier. */
+export interface CustomerModelSale {
+  multiplier: number
+  original_cost: number
+  discount_amount: number
+  sale_cost: number
+  submissions: number
+}
+
 export interface CustomerCostDetails {
+  model_sale?: CustomerModelSale
   cache_cost_details?: CustomerCacheCostDetail[]
   image_minimum_charge?: number
   image_minimum_charge_adjustment?: number

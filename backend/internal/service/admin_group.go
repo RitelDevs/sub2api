@@ -1226,6 +1226,9 @@ func normalizeGroupModelPricing(platform string, pricing []ChannelModelPricing) 
 		out[i] = pricing[i].Clone()
 		out[i].ID = 0
 		out[i].ChannelID = 0
+		if out[i].SaleDiscount != nil {
+			return nil, infraerrors.BadRequest("GROUP_MODEL_SALE_UNSUPPORTED", "model sale discounts are only supported on channel prices")
+		}
 		if out[i].TimePricing != nil && len(out[i].TimePricing.Periods) > 0 {
 			return nil, infraerrors.BadRequest(
 				"GROUP_MODEL_TIME_PRICING_UNSUPPORTED",

@@ -39,6 +39,9 @@
           </span>
         </div>
 
+        <span v-if="sale.prices" class="shrink-0 text-xs font-medium text-[var(--ritel-leaf-deep)]">
+          {{ t('admin.channels.form.saleDiscount') }} ×{{ sale.prices.sale_discount.multiplier }}
+        </span>
         <!-- Billing mode badge -->
         <span
           class="flex-shrink-0 rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
@@ -89,6 +92,7 @@
             </label>
             <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.channels.form.billingMode')"
               :modelValue="entry.billing_mode"
+              :disabled="saleEnabled"
               @update:modelValue="emit('update', {
                 ...entry,
                 billing_mode: $event as BillingMode,
@@ -103,9 +107,32 @@
 
         <!-- Token mode -->
         <div v-if="entry.billing_mode === 'token'">
+          <div v-if="enableSaleDiscount && platform === 'openai'" class="mt-3 space-y-2">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label class="flex min-h-11 items-center gap-2 text-sm font-medium text-ink md:min-h-8">
+                <input type="checkbox" data-testid="sale-toggle" :checked="saleEnabled"
+                  @change="emit('update', { ...entry, sale_multiplier: ($event.target as HTMLInputElement).checked ? '' : null })" />
+                {{ t('admin.channels.form.saleDiscount') }}
+              </label>
+              <label v-if="saleEnabled" class="flex items-center gap-2 text-xs text-ink-muted">
+                {{ t('admin.channels.form.saleMultiplier') }}
+                <input type="number" step="0.0001" min="0.0001" max="0.9999" required placeholder="0.6"
+                  class="input w-28 text-sm" data-testid="sale-multiplier" :value="entry.sale_multiplier"
+                  :aria-invalid="sale.error === 'admin.channels.form.saleMultiplierError'"
+                  @input="emit('update', { ...entry, sale_multiplier: ($event.target as HTMLInputElement).value })" />
+              </label>
+            </div>
+            <p v-if="saleEnabled" class="text-xs text-ink-muted">{{ t('admin.channels.form.saleHelp') }}</p>
+            <p v-if="sale.error" role="alert" class="text-xs text-[var(--ritel-danger)]">{{ t(sale.error) }}</p>
+            <button v-if="saleEnabled && hasOtherSalePrices(entry)" type="button" data-testid="clear-non-text-prices"
+              class="theme-action-link min-h-11 text-xs md:min-h-8"
+              @click="emit('update', { ...entry, cache_write_1h_price: null, image_input_price: null, image_output_price: null, per_request_price: null, image_minimum_charge: null })">
+              {{ t('admin.channels.form.clearNonTextPrices') }}
+            </button>
+          </div>
           <!-- Default prices (fallback when no interval matches) -->
           <label class="mt-3 block text-xs font-medium text-ink-muted">
-            {{ t('admin.channels.form.defaultPrices') }}
+            {{ t(saleEnabled ? 'admin.channels.form.saleOriginal' : 'admin.channels.form.defaultPrices') }}
             <span class="ml-1 font-normal text-gray-400">$/MTok</span>
           </label>
           <div class="pricing-default-grid mt-1 grid gap-2">
@@ -139,16 +166,28 @@
               <input :aria-labelledby="'field-' + fieldLabelScope + '-6'" :value="entry.cache_read_price" @input="emitField('cache_read_price', ($event.target as HTMLInputElement).value)"
                 type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
             </div>
-            <div>
+            <div v-if="!saleEnabled || entry.image_input_price != null">
               <label :id="'field-' + fieldLabelScope + '-7'" class="text-xs text-gray-400">{{ t('admin.channels.form.imageInputPrice') }}</label>
               <input :aria-labelledby="'field-' + fieldLabelScope + '-7'" :value="entry.image_input_price" @input="emitField('image_input_price', ($event.target as HTMLInputElement).value)"
                 type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
             </div>
-            <div>
+            <div v-if="!saleEnabled || entry.image_output_price != null">
               <label :id="'field-' + fieldLabelScope + '-8'" class="text-xs text-gray-400">{{ t('admin.channels.form.imageTokenPrice') }}</label>
               <input :aria-labelledby="'field-' + fieldLabelScope + '-8'" :value="entry.image_output_price" @input="emitField('image_output_price', ($event.target as HTMLInputElement).value)"
                 type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
             </div>
+          </div>
+
+          <div v-if="sale.prices" aria-live="polite" class="mt-3 rounded-[18px] bg-[var(--ritel-leaf-container)] p-3 text-[var(--ritel-on-leaf-container)]" data-testid="sale-preview">
+            <p class="text-xs font-medium">
+              {{ t('admin.channels.form.saleEffective', { percent: Math.round((1 - sale.prices.sale_discount.multiplier) * 10000) / 100 }) }} · $/MTok
+            </p>
+            <dl class="pricing-default-grid mt-2 grid gap-2">
+              <div v-for="(label, field) in salePriceLabels" :key="field">
+                <dt class="text-xs opacity-80">{{ t(`admin.channels.form.${label}`) }}</dt>
+                <dd class="text-sm font-semibold tabular-nums" :data-sale-price="field">{{ salePricePerMillion(sale.prices[field]) }}</dd>
+              </div>
+            </dl>
           </div>
 
           <div v-if="hideTokenIntervals && props.platform === 'openai'" class="mt-3 max-w-xl">
@@ -180,7 +219,7 @@
           </div>
 
           <!-- Channel token intervals; the group long-context toggle controls whether tiers apply. -->
-          <div v-if="!hideTokenIntervals" class="mt-3">
+          <div v-if="!hideTokenIntervals && (!saleEnabled || entry.intervals.length)" class="mt-3">
             <div class="flex items-center justify-between">
               <label class="text-xs font-medium text-ink-muted">
                 {{ t('admin.channels.form.intervals') }}
@@ -341,6 +380,7 @@ import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'
 import TimePricingSection from './TimePricingSection.vue'
 import type { PricingFormEntry, IntervalFormEntry } from './types'
+import { hasOtherSalePrices, saleDiscountPreview, salePriceLabels, salePricePerMillion } from './channelPricingForm'
 import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
 import { REASONING_EFFORT_LEVELS, type ReasoningEffortLevel } from '@/constants/channel'
 import type { BillingMode } from '@/api/admin/channels'
@@ -355,10 +395,12 @@ const props = withDefaults(defineProps<{
   hideTokenIntervals?: boolean
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
+  enableSaleDiscount?: boolean
 }>(), {
   hideTokenIntervals: false,
   enableTimePricing: false,
   enableTierMultipliers: false,
+  enableSaleDiscount: false,
 })
 
 const emit = defineEmits<{
@@ -368,6 +410,9 @@ const emit = defineEmits<{
 
 // Collapse state: entries with existing models default to collapsed
 const collapsed = ref(props.entry.models.length > 0)
+
+const saleEnabled = computed(() => props.enableSaleDiscount && props.platform === 'openai' && props.entry.sale_multiplier != null)
+const sale = computed(() => saleDiscountPreview(props.entry, props.platform ?? ''))
 
 const billingModeOptions = computed(() => [
   { value: 'token', label: t('admin.channels.billingMode.token') },
@@ -444,6 +489,11 @@ function removeInterval(idx: number) {
   emit('update', { ...props.entry, intervals })
 }
 
+function hasTextPrices(entry: PricingFormEntry) {
+  return entry.input_price != null || entry.output_price != null || entry.cache_write_price != null ||
+    entry.cache_write_1h_price != null || entry.cache_write_12h_price != null || entry.cache_read_price != null
+}
+
 async function onModelsUpdate(newModels: string[]) {
   const oldModels = props.entry.models
   emit('update', { ...props.entry, models: newModels })
@@ -454,15 +504,14 @@ async function onModelsUpdate(newModels: string[]) {
   const addedModels = newModels.filter(m => !oldModels.includes(m))
   if (oldModels.length !== 0 || addedModels.length !== 1) return
 
-  // 检查是否所有价格字段都为空
-  const e = props.entry
-  const hasPrice = e.input_price != null || e.output_price != null ||
-                   e.cache_write_price != null || e.cache_write_1h_price != null || e.cache_write_12h_price != null || e.cache_read_price != null
-  if (hasPrice) return
+  if (hasTextPrices(props.entry)) return
 
   // 查询第一个新增模型的默认价格
   try {
     const result = await channelsAPI.getModelDefaultPricing(addedModels[0])
+    // A slow catalog response must not overwrite a price typed while it was in flight.
+    if (props.enableSaleDiscount && (props.entry.models.length !== 1 || props.entry.models[0] !== addedModels[0] ||
+        hasTextPrices(props.entry) || hasOtherSalePrices(props.entry))) return
     if (result.found) {
       emit('update', {
         ...props.entry,

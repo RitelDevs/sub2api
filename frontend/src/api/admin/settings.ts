@@ -1580,6 +1580,22 @@ export async function updateAccountPerformanceSettings(
   return data;
 }
 
+export interface OpenAIWeeklyQuotaLimit {
+  plan: string;
+  weekly_limit: number;
+}
+
+/** Update only the selected plan's per-account weekly estimate. */
+export async function updateOpenAIWeeklyQuotaLimit(
+  settings: OpenAIWeeklyQuotaLimit,
+): Promise<OpenAIWeeklyQuotaLimit> {
+  const { data } = await apiClient.put<OpenAIWeeklyQuotaLimit>(
+    "/admin/settings/openai-weekly-quota",
+    settings,
+  );
+  return data;
+}
+
 // ==================== Rectifier Settings ====================
 
 /**
@@ -1776,6 +1792,7 @@ export const settingsAPI = {
   updateOpenAIResponseHeaderTimeoutSettings,
   getAccountPerformanceSettings,
   updateAccountPerformanceSettings,
+  updateOpenAIWeeklyQuotaLimit,
   getRectifierSettings,
   updateRectifierSettings,
   getBetaPolicySettings,

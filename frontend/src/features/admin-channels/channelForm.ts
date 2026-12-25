@@ -1,7 +1,8 @@
 import type { AccountStatsPricingRule, Channel, ChannelModelPricing, CreateChannelRequest } from '@/api/admin/channels'
+import { channelPriceToAPI, channelPriceToForm } from '@/components/admin/channel/channelPricingForm'
 import {
-  apiIntervalsToForm, apiTimePricingToForm, formIntervalsToAPI, formReasoningEffortMultipliersToAPI,
-  formTimePricingToAPI, mTokToPerToken, perTokenToMTok, toNullableNumber, type PricingFormEntry,
+  formIntervalsToAPI, formReasoningEffortMultipliersToAPI, mTokToPerToken, toNullableNumber,
+  type PricingFormEntry,
 } from '@/components/admin/channel/types'
 import { listPlatformIds } from '@/constants/platformCatalog'
 import type { AdminGroup, GroupPlatform } from '@/types'
@@ -20,28 +21,11 @@ export const billingSources = {
 export const webSearchPlatforms = new Set(['anthropic', 'openai', 'command_code', 'opencode_go', 'minimax', 'zhipu'])
 
 export function pricingEntry(row?: ChannelModelPricing): PricingFormEntry {
-  return {
-    models: [...(row?.models ?? [])],
-    billing_mode: row?.billing_mode ?? 'token',
-    input_price: perTokenToMTok(row?.input_price),
-    output_price: perTokenToMTok(row?.output_price),
-    cache_write_price: perTokenToMTok(row?.cache_write_price),
-    cache_write_1h_price: perTokenToMTok(row?.cache_write_1h_price),
-    cache_write_12h_price: perTokenToMTok(row?.cache_write_12h_price),
-    cache_read_price: perTokenToMTok(row?.cache_read_price),
-    image_input_price: perTokenToMTok(row?.image_input_price),
-    image_output_price: perTokenToMTok(row?.image_output_price),
-    per_request_price: row?.per_request_price ?? null,
-    fast_multiplier: row?.fast_multiplier ?? null,
-    flex_multiplier: row?.flex_multiplier ?? null,
-    ultrafast_multiplier: row?.ultrafast_multiplier ?? null,
-    reasoning_effort_multipliers: row?.reasoning_effort_multipliers ? { ...row.reasoning_effort_multipliers } : null,
-    intervals: apiIntervalsToForm(row?.intervals ?? []),
-    time_pricing: apiTimePricingToForm(row?.time_pricing),
-  }
+  // A new row is an empty token price; a stored one opens on its pre-discount prices.
+  return channelPriceToForm({ models: [], billing_mode: 'token', per_request_price: null, ...row } as ChannelModelPricing)
 }
 
-function serializePricing(platform: string, entries: PricingFormEntry[], scope: 'channel' | 'stats'): ChannelModelPricing[] {
+function statsPricing(platform: string, entries: PricingFormEntry[]): ChannelModelPricing[] {
   return entries.filter(entry => entry.models.length).map(entry => ({
     platform,
     models: [...entry.models],
@@ -57,12 +41,7 @@ function serializePricing(platform: string, entries: PricingFormEntry[], scope: 
     per_request_price: toNullableNumber(entry.per_request_price),
     reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
     intervals: formIntervalsToAPI(entry.intervals),
-    ...(scope === 'channel' ? {
-      fast_multiplier: toNullableNumber(entry.fast_multiplier),
-      flex_multiplier: toNullableNumber(entry.flex_multiplier),
-      ultrafast_multiplier: toNullableNumber(entry.ultrafast_multiplier),
-      time_pricing: formTimePricingToAPI(entry.time_pricing),
-    } : { time_pricing: null }),
+    time_pricing: null,
   }))
 }
 
@@ -152,12 +131,12 @@ function featuresFor(form: ChannelForm, enabled: PlatformSection[], previous?: C
   return features
 }
 
-export function channelRequest(form: ChannelForm, channel?: Channel): CreateChannelRequest & { status?: Channel['status'] } {
+export function channelRequest(form: ChannelForm, channel?: Channel): CreateChannelRequest & { status?: Channel['status']; expected_updated_at?: string } {
   const enabled = form.platforms.filter(section => section.enabled)
   return {
     name: form.name.trim(),
     description: form.description.trim() || undefined,
-    ...(channel && { status: form.status }),
+    ...(channel && { status: form.status, expected_updated_at: channel.updated_at }),
     billing_model_source: form.billing_model_source,
     restrict_models: form.restrict_models,
     apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
@@ -166,10 +145,10 @@ export function channelRequest(form: ChannelForm, channel?: Channel): CreateChan
     model_mapping: Object.fromEntries(enabled.filter(s => s.mappings.length).map(s => [
       s.platform, Object.fromEntries(s.mappings.map(row => [row.source.trim(), row.target])),
     ])),
-    model_pricing: enabled.flatMap(s => serializePricing(s.platform, s.pricing, 'channel')),
+    model_pricing: enabled.flatMap(s => s.pricing.filter(entry => entry.models.length).map(entry => channelPriceToAPI(entry, s.platform))),
     account_stats_pricing_rules: enabled.flatMap(s => s.rules.map(rule => ({
       name: rule.name, group_ids: [...rule.group_ids], account_ids: [...rule.account_ids],
-      pricing: serializePricing(s.platform, rule.pricing, 'stats'),
+      pricing: statsPricing(s.platform, rule.pricing),
     }))),
   }
 }

@@ -12,18 +12,26 @@ import (
 	"github.com/lib/pq"
 )
 
-// --- 模型定价 ---
+// Keep the list and cache reload projections in the same order as scanModelPricingRows.
+const channelModelPricingSelect = `SELECT id, channel_id, platform, models, billing_mode,
+       input_price, output_price, cache_write_price, cache_write_1h_price, cache_write_12h_price, cache_read_price,
+       fast_multiplier, flex_multiplier, ultrafast_multiplier, reasoning_effort_multipliers,
+       image_input_price, image_output_price, per_request_price, time_pricing, sale_discount, created_at, updated_at
+  FROM channel_model_pricing`
 
 func (r *channelRepository) ListModelPricing(ctx context.Context, channelID int64) ([]service.ChannelModelPricing, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, channel_id, platform, models, billing_mode, input_price, output_price, cache_write_price, cache_write_1h_price, cache_write_12h_price, cache_read_price, fast_multiplier, flex_multiplier, ultrafast_multiplier, reasoning_effort_multipliers, image_input_price, image_output_price, per_request_price, time_pricing, created_at, updated_at
-		 FROM channel_model_pricing WHERE channel_id = $1 ORDER BY id`, channelID,
+		channelModelPricingSelect+` WHERE channel_id = $1 ORDER BY id`, channelID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list model pricing: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
+	return r.readModelPricing(ctx, rows)
+}
+
+func (r *channelRepository) readModelPricing(ctx context.Context, rows *sql.Rows) ([]service.ChannelModelPricing, error) {
 	result, pricingIDs, err := scanModelPricingRows(rows)
 	if err != nil {
 		return nil, err
@@ -36,6 +44,11 @@ func (r *channelRepository) ListModelPricing(ctx context.Context, channelID int6
 		}
 		for i := range result {
 			result[i].Intervals = intervalMap[result[i].ID]
+			if result[i].SaleDiscount != nil {
+				if err := service.ValidateChannelSaleDiscount(&result[i]); err != nil {
+					return nil, fmt.Errorf("invalid sale discount on model pricing %d: %w", result[i].ID, err)
+				}
+			}
 		}
 	}
 
@@ -59,23 +72,37 @@ func (r *channelRepository) UpdateModelPricing(ctx context.Context, pricing *ser
 	if err != nil {
 		return err
 	}
+	saleDiscountJSON, err := marshalChannelSaleDiscount(pricing)
+	if err != nil {
+		return err
+	}
 	billingMode := pricing.BillingMode
 	if billingMode == "" {
 		billingMode = service.BillingModeToken
 	}
+	// A standalone update only changes the parent row. Reject an attempt to
+	// activate a flat sale on a card that still has persisted pricing intervals.
 	result, err := r.db.ExecContext(ctx,
 		`UPDATE channel_model_pricing
-		 SET models = $1, billing_mode = $2, input_price = $3, output_price = $4, cache_write_price = $5, cache_write_1h_price = $6, cache_write_12h_price = $7, cache_read_price = $8, fast_multiplier = $9, flex_multiplier = $10, ultrafast_multiplier = $11, reasoning_effort_multipliers = $12, image_input_price = $13, image_output_price = $14, per_request_price = $15, time_pricing = $16, platform = $17, updated_at = NOW()
-		 WHERE id = $18`,
+		 SET models = $1, billing_mode = $2, input_price = $3, output_price = $4, cache_write_price = $5, cache_write_1h_price = $6, cache_write_12h_price = $7, cache_read_price = $8, fast_multiplier = $9, flex_multiplier = $10, ultrafast_multiplier = $11, reasoning_effort_multipliers = $12, image_input_price = $13, image_output_price = $14, per_request_price = $15, time_pricing = $16, platform = $17, sale_discount = $18, updated_at = NOW()
+		 WHERE id = $19 AND ($18::jsonb IS NULL OR NOT EXISTS (
+             SELECT 1 FROM channel_pricing_intervals WHERE pricing_id = $19
+         ))`,
 		modelsJSON, billingMode, pricing.InputPrice, pricing.OutputPrice, pricing.CacheWritePrice, pricing.CacheWrite1hPrice, pricing.CacheWrite12hPrice, pricing.CacheReadPrice,
 		pricing.FastMultiplier, pricing.FlexMultiplier, pricing.UltrafastMultiplier, reasoningEffortMultipliersJSON, pricing.ImageInputPrice, pricing.ImageOutputPrice, pricing.PerRequestPrice,
-		timePricingJSON, pricing.Platform, pricing.ID,
+		timePricingJSON, pricing.Platform, saleDiscountJSON, pricing.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update model pricing: %w", err)
 	}
-	rows, _ := result.RowsAffected()
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check model pricing update: %w", err)
+	}
 	if rows == 0 {
+		if pricing.SaleDiscount != nil {
+			return fmt.Errorf("sale discount requires an existing flat pricing entry: %d", pricing.ID)
+		}
 		return fmt.Errorf("pricing entry not found: %d", pricing.ID)
 	}
 	return nil
@@ -100,8 +127,7 @@ func (r *channelRepository) ReplaceModelPricing(ctx context.Context, channelID i
 // batchLoadModelPricing 批量加载多个渠道的模型定价（含区间）
 func (r *channelRepository) batchLoadModelPricing(ctx context.Context, channelIDs []int64) (map[int64][]service.ChannelModelPricing, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, channel_id, platform, models, billing_mode, input_price, output_price, cache_write_price, cache_write_1h_price, cache_write_12h_price, cache_read_price, fast_multiplier, flex_multiplier, ultrafast_multiplier, reasoning_effort_multipliers, image_input_price, image_output_price, per_request_price, time_pricing, created_at, updated_at
-		 FROM channel_model_pricing WHERE channel_id = ANY($1) ORDER BY channel_id, id`,
+		channelModelPricingSelect+` WHERE channel_id = ANY($1) ORDER BY channel_id, id`,
 		pq.Array(channelIDs),
 	)
 	if err != nil {
@@ -109,7 +135,7 @@ func (r *channelRepository) batchLoadModelPricing(ctx context.Context, channelID
 	}
 	defer func() { _ = rows.Close() }()
 
-	allPricing, allPricingIDs, err := scanModelPricingRows(rows)
+	allPricing, err := r.readModelPricing(ctx, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -118,19 +144,6 @@ func (r *channelRepository) batchLoadModelPricing(ctx context.Context, channelID
 	pricingMap := make(map[int64][]service.ChannelModelPricing, len(channelIDs))
 	for _, p := range allPricing {
 		pricingMap[p.ChannelID] = append(pricingMap[p.ChannelID], p)
-	}
-
-	// 批量加载所有区间
-	if len(allPricingIDs) > 0 {
-		intervalMap, err := r.batchLoadIntervals(ctx, allPricingIDs)
-		if err != nil {
-			return nil, err
-		}
-		for chID := range pricingMap {
-			for i := range pricingMap[chID] {
-				pricingMap[chID][i].Intervals = intervalMap[pricingMap[chID][i].ID]
-			}
-		}
 	}
 
 	return pricingMap, nil
@@ -180,13 +193,13 @@ func scanModelPricingRows(rows *sql.Rows) ([]service.ChannelModelPricing, []int6
 	for rows.Next() {
 		var p service.ChannelModelPricing
 		var modelsJSON []byte
-		var timePricingJSON []byte
+		var timePricingJSON, saleDiscountJSON []byte
 		var reasoningEffortMultipliersJSON []byte
 		if err := rows.Scan(
 			&p.ID, &p.ChannelID, &p.Platform, &modelsJSON, &p.BillingMode,
 			&p.InputPrice, &p.OutputPrice, &p.CacheWritePrice, &p.CacheWrite1hPrice, &p.CacheWrite12hPrice, &p.CacheReadPrice,
 			&p.FastMultiplier, &p.FlexMultiplier, &p.UltrafastMultiplier, &reasoningEffortMultipliersJSON,
-			&p.ImageInputPrice, &p.ImageOutputPrice, &p.PerRequestPrice, &timePricingJSON, &p.CreatedAt, &p.UpdatedAt,
+			&p.ImageInputPrice, &p.ImageOutputPrice, &p.PerRequestPrice, &timePricingJSON, &saleDiscountJSON, &p.CreatedAt, &p.UpdatedAt,
 		); err != nil {
 			return nil, nil, fmt.Errorf("scan model pricing: %w", err)
 		}
@@ -203,6 +216,12 @@ func scanModelPricingRows(rows *sql.Rows) ([]service.ChannelModelPricing, []int6
 			return nil, nil, err
 		}
 		p.TimePricing = timePricing
+		// SQL NULL and JSON null are both legacy cards without a promotion.
+		if saleDiscountJSON != nil {
+			if err := json.Unmarshal(saleDiscountJSON, &p.SaleDiscount); err != nil {
+				return nil, nil, fmt.Errorf("unmarshal sale discount on model pricing %d: %w", p.ID, err)
+			}
+		}
 		pricingIDs = append(pricingIDs, p.ID)
 		result = append(result, p)
 	}
@@ -252,6 +271,10 @@ func createModelPricingExec(ctx context.Context, exec dbExec, pricing *service.C
 	if err != nil {
 		return err
 	}
+	saleDiscountJSON, err := marshalChannelSaleDiscount(pricing)
+	if err != nil {
+		return err
+	}
 	billingMode := pricing.BillingMode
 	if billingMode == "" {
 		billingMode = service.BillingModeToken
@@ -261,12 +284,12 @@ func createModelPricingExec(ctx context.Context, exec dbExec, pricing *service.C
 		platform = "anthropic"
 	}
 	err = exec.QueryRowContext(ctx,
-		`INSERT INTO channel_model_pricing (channel_id, platform, models, billing_mode, input_price, output_price, cache_write_price, cache_write_1h_price, cache_write_12h_price, cache_read_price, fast_multiplier, flex_multiplier, ultrafast_multiplier, reasoning_effort_multipliers, image_input_price, image_output_price, per_request_price, time_pricing)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id, created_at, updated_at`,
+		`INSERT INTO channel_model_pricing (channel_id, platform, models, billing_mode, input_price, output_price, cache_write_price, cache_write_1h_price, cache_write_12h_price, cache_read_price, fast_multiplier, flex_multiplier, ultrafast_multiplier, reasoning_effort_multipliers, image_input_price, image_output_price, per_request_price, time_pricing, sale_discount)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING id, created_at, updated_at`,
 		pricing.ChannelID, platform, modelsJSON, billingMode,
 		pricing.InputPrice, pricing.OutputPrice, pricing.CacheWritePrice, pricing.CacheWrite1hPrice, pricing.CacheWrite12hPrice, pricing.CacheReadPrice,
 		pricing.FastMultiplier, pricing.FlexMultiplier, pricing.UltrafastMultiplier, reasoningEffortMultipliersJSON, pricing.ImageInputPrice, pricing.ImageOutputPrice,
-		pricing.PerRequestPrice, timePricingJSON,
+		pricing.PerRequestPrice, timePricingJSON, saleDiscountJSON,
 	).Scan(&pricing.ID, &pricing.CreatedAt, &pricing.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert model pricing: %w", err)
@@ -305,6 +328,20 @@ func unmarshalReasoningEffortMultipliers(data []byte) (map[string]float64, error
 		multipliers = make(map[string]float64)
 	}
 	return multipliers, nil
+}
+
+func marshalChannelSaleDiscount(pricing *service.ChannelModelPricing) (any, error) {
+	if pricing.SaleDiscount == nil {
+		return nil, nil
+	}
+	if err := service.ValidateChannelSaleDiscount(pricing); err != nil {
+		return nil, fmt.Errorf("invalid sale discount: %w", err)
+	}
+	data, err := json.Marshal(pricing.SaleDiscount)
+	if err != nil {
+		return nil, fmt.Errorf("marshal sale discount: %w", err)
+	}
+	return string(data), nil
 }
 
 func marshalChannelTimePricing(config *service.ChannelTimePricing) (any, error) {

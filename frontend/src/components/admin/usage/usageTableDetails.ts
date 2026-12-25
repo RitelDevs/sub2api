@@ -1,6 +1,6 @@
 import type { AdminUsageLog, CustomerCacheCostKind, UsageLog } from '@/types'
 import { BILLING_MODE_TOKEN, imageUnitPrice, isImageUsage } from '@/utils/billingMode'
-import { customerCachePrices, customerCostSnapshot, customerCostsUnknown, type CostComponent } from '@/utils/customerCostDetails'
+import { customerCachePrices, customerCostSnapshot, customerCostsUnknown, modelSaleLines, type CostComponent } from '@/utils/customerCostDetails'
 import { formatMultiplier } from '@/utils/formatters'
 import {
   formatImageBillingSize, formatImageInputSize, formatImageOutputSize, formatImageSizeBreakdown,
@@ -143,10 +143,14 @@ export function costBreakdown(row: AdminUsageLog, showAccountBilling: boolean, t
   addCharge('cache_creation_cost', 'admin.usage.cacheCreationCost')
   addCharge('cache_read_cost', 'admin.usage.cacheReadCost')
 
+  // A discounted model shows its recorded quote instead of the plain rate and original price.
+  const sale = modelSaleLines(snapshot, t, amount)
   const summary: Breakdown['summary'] = [
     { label: t('usage.serviceTier'), value: serviceTierLabel(row, t) },
-    { label: t('usage.rate'), value: `${formatMultiplier(snapshot?.multiplier ?? row.rate_multiplier ?? 1)}x` },
-    { label: t('usage.original'), value: unavailable ? '—' : amount(customer.total_cost) },
+    ...(sale.length ? sale : [
+      { label: t('usage.rate'), value: `${formatMultiplier(snapshot?.multiplier ?? row.rate_multiplier ?? 1)}x` },
+      { label: t('usage.original'), value: unavailable ? '—' : amount(customer.total_cost) },
+    ]),
     { label: t('usage.userBilled'), value: amount(row.actual_cost) },
   ]
   if (showAccountBilling) {

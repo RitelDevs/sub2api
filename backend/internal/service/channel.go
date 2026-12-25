@@ -88,6 +88,9 @@ type AccountStatsPricingRule struct {
 
 // ChannelModelPricing 渠道模型定价条目
 type ChannelModelPricing struct {
+	// Only channel text cards may carry a sale. Ordinary scalar prices always
+	// remain the effective unit prices consumed by every billing reader.
+	SaleDiscount *ChannelSaleDiscount `json:"sale_discount,omitempty"`
 	// Group-only final charge floor; persisted in groups.model_pricing JSON.
 	ImageMinimumCharge         *float64            `json:"image_minimum_charge,omitempty"`
 	ID                         int64               `json:"id,omitempty"`
@@ -218,6 +221,10 @@ func (p *ChannelModelPricing) GetTierByLabel(label string) *PricingInterval {
 func (p ChannelModelPricing) Clone() ChannelModelPricing {
 	cp := p
 	cp.ReasoningEffortMultipliers = maps.Clone(p.ReasoningEffortMultipliers)
+	if p.SaleDiscount != nil {
+		sale := *p.SaleDiscount
+		cp.SaleDiscount = &sale
+	}
 	if p.Models != nil {
 		cp.Models = make([]string, len(p.Models))
 		copy(cp.Models, p.Models)

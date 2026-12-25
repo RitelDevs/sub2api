@@ -37,7 +37,7 @@ vi.mock('vue-i18n', async () => {
 
 function mountView() {
   return mount(RedeemView, {
-    global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
+    global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true, RouterLink: true } },
   })
 }
 
@@ -69,7 +69,7 @@ describe('RedeemView refresh after redemption', () => {
   it('submits an embedded redemption only once while waiting for confirmation', async () => {
     let done!: (data: unknown) => void
     redeem.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
-    const wrapper = mount(RedeemView, { props: { embedded: true } })
+    const wrapper = mount(RedeemView, { props: { embedded: true }, global: { stubs: { RouterLink: true } } })
     await wrapper.get('#code').setValue('CODE')
     await wrapper.get('form').trigger('submit')
     await wrapper.get('form').trigger('submit')

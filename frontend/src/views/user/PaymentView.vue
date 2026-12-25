@@ -1,12 +1,14 @@
 <template>
   <AppLayout :title="title">
     <template #actions>
-      <SegmentedControl
-        v-if="browsing && tabs.length > 1" :model-value="tab" :options="tabs"
-        :label="title" :disabled="busy" @update:model-value="switchTab"
-      />
+      <button v-if="browsing && returnPlan && selection.step === 'recharge'" type="button" class="btn btn-secondary return-plan" data-test="subscription-return" :disabled="busy" @click="resumePlan">
+        {{ bt('billing.resume') }} · {{ returnPlan.name }}
+      </button>
+      <button v-else-if="browsing && selection.step === 'plans' && selection.renewals" type="button" class="btn btn-secondary" :disabled="busy" @click="browse('subscription')">
+        {{ t('billing.allPlans') }}
+      </button>
     </template>
-    <div class="open-page">
+    <div ref="page" class="open-page">
       <LoadingSpinner v-if="loadState === 'loading'" class="mx-auto my-24" />
       <EmptyState
         v-else-if="loadState === 'failed' || !checkout" class="card" :title="t('billing.checkoutError')"
@@ -25,31 +27,31 @@
           @done="done" @success="gateway.finish('success')" @settled="gateway.settled"
         />
         <EmptyState v-else-if="!tabs.length" :title="t('payment.billingUnavailable')" />
-        <template v-else-if="selection.step === 'recharge'">
-          <div v-if="returnPlan" class="pay-note" data-test="subscription-return">
-            <strong class="break-words">{{ returnPlan.name }}</strong>
-            <button type="button" class="btn btn-sm btn-secondary" :disabled="busy" @click="resumePlan">{{ bt('billing.resume') }}</button>
-          </div>
-          <p v-if="waiver" class="pay-note is-good text-sm font-medium" role="status" data-testid="waiver-threshold">
-            {{ t(waiver.applied ? 'payment.waiverApplied' : 'payment.waiverFrom', { amount: formatPaymentAmount(waiver.threshold, currency) }) }}
-          </p>
-          <RechargePanel
-            :key="user?.id" v-model:amount="amount" v-model:choice="choice" :checkout="rechargeCheckout ?? checkout"
-            :balance="user?.balance" :initial-coupon="Number(route.query.coupon) || undefined" :busy="busy" @submit="submit"
-          />
-        </template>
         <template v-else>
+          <CheckoutBalance v-if="browsing && !checkout.balance_disabled" :balance="user?.balance">
+            <button v-if="tabs.length > 1 && !returnPlan" type="button" class="btn btn-secondary" data-test="change-task" :disabled="busy" @click="browse(tab === 'recharge' ? 'subscription' : 'recharge')">
+              <Icon :name="tab === 'recharge' ? 'badge' : 'plus'" size="sm" />
+              {{ t(tab === 'recharge' ? 'billing.buySubscription' : 'billing.recharge') }}
+            </button>
+            <RouterLink v-if="tab === 'recharge' && !isSimpleMode && !busy" class="btn btn-secondary" to="/billing?tab=redeem">
+              <Icon name="gift" size="sm" />{{ t('billing.redeemAction') }}
+            </RouterLink>
+          </CheckoutBalance>
           <p v-if="notice" class="pay-note" :class="{ 'is-good': notice.kind === 'success' }" :role="notice.kind === 'success' ? 'status' : 'alert'">
             {{ t(notice.key) }}
           </p>
-          <p v-if="error" class="pay-note" role="alert">{{ error }}</p>
+          <RechargePanel
+            v-if="selection.step === 'recharge'" :key="`${user?.id}-${route.query.coupon ?? ''}`"
+            v-model:amount="amount" v-model:choice="choice" v-model:coupon-id="couponId" :checkout="rechargeCheckout ?? checkout"
+            :order-error="error" :busy="busy" @submit="submit"
+          />
           <PlanCatalog
-            v-if="selection.step === 'plans'" :plans="checkout.plans" :subscriptions="activeSubscriptions"
-            :group-id="selection.groupId" @select="selectPlan" @dismiss="switchTab('subscription')"
+            v-else-if="selection.step === 'plans'" :plans="selection.renewals ?? checkout.plans"
+            :subscriptions="activeSubscriptions" @select="selectPlan"
           />
           <SubscriptionReview
             v-else v-model:choice="choice" v-model:renewal-mode="selection.renewalMode" :checkout="checkout"
-            :plan="selection.plan" :subscriptions="activeSubscriptions" :balance="user?.balance ?? 0" :pending="!!pending" :busy="busy"
+            :order-error="error" :plan="selection.plan" :subscriptions="activeSubscriptions" :balance="user?.balance ?? 0" :pending="!!pending" :busy="busy"
             @cancel="cancelPlan" @submit="submit" @buy="buyWithBalance" @top-up="topUp"
           />
         </template>
@@ -60,15 +62,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import Icon from '@/components/icons/Icon.vue'
+import CheckoutBalance from '@/features/checkout/CheckoutBalance.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import { formatPaymentAmount } from '@/components/payment/currency'
-import { rechargeMethods, rechargeWaiver } from '@/components/payment/fees'
+import { rechargeMethods } from '@/components/payment/fees'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import { billingMessages } from '@/components/user/billingNavigation'
 import CheckoutHelp from '@/features/checkout/CheckoutHelp.vue'
@@ -81,12 +83,18 @@ const { t } = useI18n()
 const { t: bt } = useI18n({ useScope: 'local', messages: billingMessages })
 const route = useRoute()
 const {
-  checkout, loadState, loadCheckout, user, activeSubscriptions, subscriptionEnabled, tabs, tab, browsing,
-  selection, switchTab, choice, amount, returnPlan, selectPlan, cancelPlan, resumePlan, topUp,
+  checkout, loadState, loadCheckout, user, activeSubscriptions, isSimpleMode, tabs, tab, browsing,
+  selection, browse, choice, amount, couponId, returnPlan, selectPlan, cancelPlan, resumePlan, topUp,
   busy, notice, buyWithBalance, pending, submit, gateway, currency, done,
 } = useCheckoutFeature(route, useRouter())
 const { order, error } = gateway
-const waiver = computed(() => checkout.value && rechargeWaiver(checkout.value, choice.value.method, amount.value ?? 0))
+const page = ref<HTMLElement>()
+// A plan can be selected several screens down. Start the review at its terms, even on phones.
+watch([() => selection.value.step, loadState], ([step], [previousStep, previousState]) => {
+  if (step === previousStep || previousState !== 'ready' || !page.value?.isConnected || order.value) return
+  page.value.querySelector<HTMLElement>('#selected-plan-title')?.focus({ preventScroll: true })
+  if (page.value.getBoundingClientRect().top < 0) page.value.scrollIntoView({ block: 'start' })
+}, { flush: 'post' })
 // RechargePanel holds its checkout for the lifetime of the draft. Keep the rates live
 // without remounting the coupon picker or changing subscription and order data.
 const rechargeCheckout = computed(() => {
@@ -95,10 +103,16 @@ const rechargeCheckout = computed(() => {
   const methods = computed(() => rechargeMethods(info, amount.value ?? 0))
   return { ...info, get methods() { return methods.value } }
 })
-const title = computed(() => bt(checkout.value?.balance_disabled ? 'billing.plans' : subscriptionEnabled.value ? 'billing.purchase' : 'billing.topUp'))
+const title = computed(() => {
+  if (order.value || !tabs.value.length || loadState.value !== 'ready') return t('payment.title')
+  if (selection.value.step === 'review') return t('billing.reviewPlan')
+  if (selection.value.step === 'plans' && selection.value.renewals) return t('billing.chooseRenewal')
+  return t(tab.value === 'recharge' ? 'billing.recharge' : 'payment.selectPlan')
+})
 </script>
 
 <style scoped>
+.return-plan { white-space: normal; overflow-wrap: anywhere; }
 .pay-note { display: flex; min-height: 60px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px 10px 24px; border-radius: 28px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); overflow-wrap: anywhere; }
 .pay-note.is-good { background: var(--ritel-leaf-container); color: var(--ritel-on-leaf-container); }
 </style>

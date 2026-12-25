@@ -238,6 +238,7 @@ async function mountPage(stubs: Record<string, unknown> = checkoutStubs) {
   const wrapper = shallowMount(PaymentView, {
     global: {
       stubs: {
+        RouterLink: true,
         AppHeading: false,
         EmptyState: { props: ['title'], template: '<p>{{ title }}</p>' },
         Teleport: true,
@@ -352,6 +353,26 @@ describe('PaymentView subscription plan list', () => {
 })
 
 describe('PaymentView subscription renewal mode', () => {
+  it('shows one inline list for a renewal group and can return to all plans', async () => {
+    routeState.query = { tab: 'subscription', group: '3' }
+    const plan = checkoutInfoWithPlansFixture().data.plans[0]
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ plans: [plan, { ...plan, id: 8 }, { ...plan, id: 9, group_id: 4 }] }))
+    const wrapper = await mountPage()
+    const ids = () => wrapper.findAllComponents(SubscriptionPlanCard).map(card => card.props('plan').id)
+    expect(ids()).toEqual([7, 8])
+    await wrapper.findAll('button').find(button => button.text() === 'billing.allPlans')!.trigger('click')
+    expect(ids()).toEqual([7, 8, 9])
+    expect(routerReplace).toHaveBeenCalledWith(expect.objectContaining({ query: { tab: 'subscription' } }))
+    expect(createOrder).not.toHaveBeenCalled()
+  })
+
+  it('does not open a checkout for an unavailable single-plan renewal link', async () => {
+    const wrapper = await mountSubscriptionConfirm({ plan: { group_status: 'inactive' } })
+    expect(wrapper.find('[data-test="confirm-subscription"]').exists()).toBe(false)
+    expect(wrapper.getComponent(SubscriptionPlanCard).props('plan').group_status).toBe('inactive')
+    expect(createOrder).not.toHaveBeenCalled()
+  })
+
   function activeSubscription() {
     return {
       id: 11,
@@ -764,20 +785,40 @@ describe('PaymentView WeChat JSAPI flow', () => {
 })
 
 describe('PaymentView subscription feature flag', () => {
-  function tabLabels(wrapper: Awaited<ReturnType<typeof mountSubscriptionPlanList>>) {
-    return wrapper
-      .findAll('button')
-      .map((button) => button.text())
-      .filter((text) => text === 'payment.tabTopUp' || text === 'payment.tabSubscribe')
+  function taskActions(wrapper: Awaited<ReturnType<typeof mountSubscriptionPlanList>>) {
+    return wrapper.findAll('[data-test="change-task"]').map(button => button.text())
   }
 
   it('shows the lottery notice only on the top-up tab before checkout', async () => {
     const wrapper = await mountSubscriptionPlanList(2)
     expect(wrapper.findComponent(LotteryRechargeNotice).exists()).toBe(false)
-    await wrapper.findAll('button').find(button => button.text() === 'payment.tabTopUp')!.trigger('click')
+    await wrapper.get('[data-test="change-task"]').trigger('click')
+    expect(taskActions(wrapper)).toEqual(['billing.buySubscription'])
+    expect(routerReplace).toHaveBeenCalledWith(expect.objectContaining({ query: { tab: 'recharge' } }))
     expect(wrapper.getComponent(LotteryRechargeNotice).props('source')).toBe('recharge')
-    await wrapper.findAll('button').find(button => button.text() === 'payment.tabSubscribe')!.trigger('click')
+    await wrapper.get('[data-test="change-task"]').trigger('click')
+    expect(routerReplace).toHaveBeenCalledWith(expect.objectContaining({ query: { tab: 'subscription' } }))
     expect(wrapper.findComponent(LotteryRechargeNotice).exists()).toBe(false)
+  })
+
+  it('only offers confirmation after choosing an amount and retains it across task changes', async () => {
+    getCheckoutInfo.mockResolvedValue(checkoutInfoWithPlansFixture())
+    const wrapper = await mountPage({ ...checkoutStubs, AmountInput: false })
+    expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$0.00')
+    expect(wrapper.find('[data-test="create-recharge-order"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="quick-amount-50"]').trigger('click')
+    expect(wrapper.get('[data-test="create-recharge-order"]').text()).toContain('¥50.00')
+    wrapper.getComponent(RechargeCouponPicker).vm.$emit('change', 7, { pay_base: 40, credited: 50 }, false)
+    await flushPromises()
+    expect(wrapper.get('[data-test="create-recharge-order"]').text()).toContain('¥40.00')
+    await wrapper.get('[data-test="change-task"]').trigger('click')
+    expect(wrapper.find('[data-test="create-recharge-order"]').exists()).toBe(false)
+    await wrapper.get('[data-test="change-task"]').trigger('click')
+    expect(wrapper.get('[data-testid="quick-amount-50"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.getComponent(RechargeCouponPicker).props('initialId')).toBe(7)
+    await wrapper.get('input[inputmode="decimal"]').setValue('')
+    expect(wrapper.find('[data-test="create-recharge-order"]').exists()).toBe(false)
+    expect(createOrder).not.toHaveBeenCalled()
   })
 
   it('offers a safe checkout retry if payment methods fail to load', async () => {
@@ -801,10 +842,11 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.findComponent(AmountInput).exists()).toBe(false)
   })
 
-  it('keeps the top-up / subscribe switcher when subscription_enabled is absent (opt-out default)', async () => {
+  it('offers only the other task when subscription_enabled is absent (opt-out default)', async () => {
     const wrapper = await mountSubscriptionPlanList(2)
 
-    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabSubscribe'])
+    expect(taskActions(wrapper)).toEqual(['billing.recharge'])
+    expect(wrapper.find('[role=radiogroup]').exists()).toBe(false)
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(2)
   })
 
@@ -812,7 +854,7 @@ describe('PaymentView subscription feature flag', () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionPlanList(2)
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(taskActions(wrapper)).toEqual([])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.currentBalance')
   })
@@ -821,7 +863,7 @@ describe('PaymentView subscription feature flag', () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionConfirm({ checkout: { balance_disabled: true } })
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(taskActions(wrapper)).toEqual([])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).not.toContain('payment.confirmSubscription')
     expect(wrapper.text()).not.toContain('payment.currentBalance')
@@ -835,7 +877,7 @@ describe('PaymentView subscription feature flag', () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     await flushPromises()
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(taskActions(wrapper)).toEqual([])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.currentBalance')
   })

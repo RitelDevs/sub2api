@@ -1,19 +1,22 @@
 <template>
-  <template v-if="!methods.length">
-    <EmptyState :title="t('payment.notAvailable')" />
-    <LotteryRechargeNotice source="recharge" />
-  </template>
+  <EmptyState v-if="!methods.length" class="card" :title="t('payment.notAvailable')" />
   <CheckoutReview
     v-else v-model:choice="choice" recharge :methods="methods" :sub-methods="checkout.methods.stripe?.sub_methods"
-    :fees="fees" :ready="ready" :busy="busy" :label="label" @confirm="confirm"
+    :has-amount="amount > 0" :error="orderError" :fees="fees" :ready="ready" :busy="busy" :label="label" @confirm="confirm"
   >
     <section class="card card-body pay-step">
-      <h2><BrandShape shape="cookie9" tone="dot" :size="34">1</BrandShape>{{ t(amountLabel) }}</h2>
+      <AppHeading as="h2" variant="subsection">{{ t(amountLabel) }}</AppHeading>
       <p v-if="retail && choice.method === 'squarespace'" data-test="gbp-payment-notice" class="text-ink-muted">{{ t('paymentRetail.gbpPaymentNotice') }}</p>
       <p v-if="retail" class="text-ink-muted">{{ t(amountHint) }}</p>
-      <div v-if="bonusNotice" class="bonus-notice" data-testid="recharge-bonus-notice" v-html="bonusNotice" />
       <AmountInput v-model="input" v-bind="inputOptions" />
       <p v-if="error" class="input-error-text" role="alert">{{ error }}</p>
+      <p v-if="waiver" class="text-sm font-semibold" role="status" data-testid="waiver-threshold">
+        {{ t(waiver.applied ? 'payment.waiverApplied' : 'payment.waiverFrom', { amount: money(waiver.threshold) }) }}
+      </p>
+      <details v-if="bonusNotice">
+        <summary class="font-semibold">{{ t('billing.bonusTerms') }}</summary>
+        <div class="bonus-notice" data-testid="recharge-bonus-notice" v-html="bonusNotice" />
+      </details>
     </section>
     <template #methodHint>
       <p v-if="choice.method === 'binance_pay'" class="text-ink-muted">{{ t('payment.binancePay.quoteNotice') }}</p>
@@ -24,7 +27,7 @@
       <RechargeCouponPicker
         v-else-if="!['binance_pay', 'okx_pay'].includes(choice.method)"
         :amount="amount" :method="choice.method" :currency="inputOptions.currency"
-        :disabled="busy" :initial-id="initialCoupon" @change="changeCoupon"
+        :disabled="busy" :initial-id="couponId" @change="selectCoupon"
       />
     </template>
     <template #summary>
@@ -47,14 +50,14 @@
         </button>
       </template>
       <template v-else>
-        <div data-testid="recharge-credited-row">
-          <p class="font-semibold">{{ t('payment.creditedBalance') }}</p>
-          <p class="pay-total ritel-number-display">{{ couponReady ? '$' + formatAmount(credited, 2) : '—' }}</p>
-        </div>
-        <dl v-if="amount > 0 && couponReady && (fees || showBonus)" class="pay-rows">
-          <div v-if="fees">
+        <p data-testid="recharge-credited-row" class="flex flex-wrap items-baseline justify-between gap-2 font-semibold">
+          {{ t('paymentRetail.siteCredit') }}
+          <strong class="pay-total ritel-number-display">{{ couponReady ? '$' + formatAmount(credited, 2) : '—' }}</strong>
+        </p>
+        <dl v-if="couponReady && (discount > 0 || showBonus)" class="pay-rows">
+          <div v-if="discount > 0">
             <dt>{{ t('payment.paymentAmount') }}</dt>
-            <dd :class="{ 'line-through': discount > 0 }">{{ money(amount) }}</dd>
+            <dd class="line-through">{{ money(amount) }}</dd>
           </div>
           <div v-if="discount > 0" data-testid="recharge-discount-row">
             <dt>{{ coupon ? t('coupon.discount') : t('payment.rechargeBonus.discountLabelWithPercent', { percent }) }}</dt>
@@ -70,11 +73,8 @@
         </p>
       </template>
     </template>
-    <template #footer>
-      <p class="text-center text-sm">{{ t('payment.currentBalance') }} {{ Number.isFinite(balance) ? '$' + formatAmount(balance, 2) : '—' }}</p>
-    </template>
-    <template #aside><LotteryRechargeNotice source="recharge" /></template>
   </CheckoutReview>
+  <CheckoutRewards source="recharge" />
 </template>
 
 <script setup lang="ts">
@@ -84,9 +84,10 @@ import { useAppStore } from '@/stores'
 import type { CheckoutInfoResponse } from '@/types/payment'
 import { formatAmount, formatTimestamp } from '@/utils/consoleDisplay'
 import { formatBalanceRechargeMultiplier, formatRechargeBonusNumber } from '@/utils/rechargeBonus'
-import BrandShape from '@/components/brand/BrandShape.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import { rechargeWaiver } from '@/components/payment/fees'
 import EmptyState from '@/components/common/EmptyState.vue'
-import LotteryRechargeNotice from '@/components/lottery/LotteryRechargeNotice.vue'
+import CheckoutRewards from './CheckoutRewards.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import RechargeCouponPicker from '@/components/payment/RechargeCouponPicker.vue'
 import RetailQuoteSummary from '@/components/payment/RetailQuoteSummary.vue'
@@ -96,7 +97,8 @@ import { useRechargeQuote } from './useRechargeQuote'
 import type { PaymentChoice } from './pricing'
 import type { OrderIntent } from './gateway'
 
-const props = defineProps<{ checkout: CheckoutInfoResponse; balance?: number; initialCoupon?: number; busy: boolean }>()
+const props = defineProps<{ checkout: CheckoutInfoResponse; orderError?: string; busy: boolean }>()
+const couponId = defineModel<number>('couponId')
 const input = defineModel<number | null>('amount', { required: true })
 const choice = defineModel<PaymentChoice>('choice', { required: true })
 const emit = defineEmits<{ submit: [intent: OrderIntent, refresh: () => Promise<void>] }>()
@@ -107,6 +109,7 @@ const {
   changeCoupon, coupon, couponReady, bonus, credited, discount, money, fees,
 } = useRechargeQuote(props.checkout, input, choice)
 const { quote, loading, expired, confirmed, failed, refresh } = server
+const waiver = computed(() => rechargeWaiver(props.checkout, choice.value.method, amount.value))
 const amountLabel = computed(() => {
   if (!retail.value) return 'payment.amountLabel'
   return ['gelv', 'gelv_alipay'].includes(choice.value.method) ? 'gelv.cashLabel' : 'paymentRetail.amountLabel'
@@ -118,6 +121,10 @@ const amountHint = computed(() => {
 const bonusNotice = computed(() => retail.value ? '' : checkoutMarkdown(props.checkout.recharge_bonus_notice, true))
 const showBonus = computed(() => !coupon.value && bonus.value.mode !== 'discount' && bonus.value.bonus > 0)
 const percent = computed(() => formatRechargeBonusNumber(bonus.value.percent))
+function selectCoupon(...args: Parameters<typeof changeCoupon>) {
+  couponId.value = args[0] || undefined
+  changeCoupon(...args)
+}
 function confirm() {
   if (props.busy) return
   const intent = prepare()

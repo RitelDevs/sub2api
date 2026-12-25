@@ -1,40 +1,45 @@
 <template>
   <component :is="embedded ? 'section' : AppLayout">
     <template v-if="!embedded" #actions><button type="button" class="btn btn-primary" @click="router.push('/purchase')">{{ bt('billing.purchase') }}</button></template>
-    <div class="open-page">
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="flex flex-wrap gap-2" role="group" :aria-label="t('payment.orders.status')">
-          <button v-for="option in statusFilters" :key="option.value" type="button" class="chip" :data-on="currentFilter === option.value" :aria-pressed="currentFilter === option.value" @click="setFilter(option.value)">{{ option.label }}</button>
-        </div>
-        <div class="ml-auto flex items-center gap-2">
-          <div ref="tableToolbarTarget" class="min-w-0" />
-          <RefreshButton :spinning="loading || refreshing" :disabled="loading || refreshing" @click="fetchOrders" />
-        </div>
-      </div>
-
-      <OrderTable :orders="orders" :loading="loading">
-        <template #actions="{ row }">
-          <div class="flex flex-wrap items-center gap-1 whitespace-nowrap">
-            <button v-if="row.payment_type === 'squarespace' && (row.retail_quote?.payment_claim_mode || row.payment_claim_mode) === 'receipt_otp'" type="button" data-test="open-square-order" class="btn btn-ghost btn-sm" @click="openResult(row)">{{ t(['PENDING', 'EXPIRED'].includes(row.status) ? 'paymentRetail.claim.openOrder' : 'paymentRetail.claim.viewResult') }}</button>
-            <RouterLink v-else-if="row.payment_type === 'binance_pay'" :to="{ path: '/payment/binance', query: { order_id: String(row.id) } }" class="btn btn-ghost btn-sm">{{ t('payment.binancePay.openOrder') }}</RouterLink>
-            <RouterLink v-else-if="row.payment_type === 'okx_pay'" :to="{ path: '/payment/okx', query: { order_id: String(row.id) } }" class="btn btn-ghost btn-sm">{{ t('payment.okxPay.openOrder') }}</RouterLink>
-            <button v-else type="button" data-test="view-original-order" class="btn btn-ghost btn-sm" @click="openResult(row)">{{ t('paymentRetail.claim.viewResult') }}</button>
-            <button v-if="row.status === 'PENDING'" type="button" class="btn btn-ghost btn-sm" @click="handleCancel(row.id)">{{ t('payment.orders.cancel') }}</button>
-            <MoreActions v-if="canContactSupport || canRequestRefund(row)">
-              <router-link v-if="canContactSupport" :to="{ path: '/support-tickets', query: { order_id: String(row.id) } }">{{ bt('billing.support') }}</router-link>
-              <button v-if="canRequestRefund(row)" type="button" @click="openRefundDialog(row)">{{ t('payment.orders.requestRefund') }}</button>
-            </MoreActions>
+    <TablePageLayout class="order-list">
+      <template #filters>
+        <FilterBar>
+          <div class="hidden flex-wrap gap-2 sm:flex" role="group" :aria-label="t('payment.orders.status')">
+            <button v-for="option in statusFilters" :key="option.value" type="button" class="chip" :data-on="currentFilter === option.value" :aria-pressed="currentFilter === option.value" @click="setFilter(option.value)">{{ option.label }}</button>
           </div>
-        </template>
-      </OrderTable>
-
-      <InfiniteListSentinel :loading="loading || loadingMore || refreshing" :error="listError" :has-more="hasMore" @load-more="loadMore" @retry="retry" />
-    </div>
+          <select class="input sm:hidden" :value="currentFilter" :aria-label="t('payment.orders.status')" @change="setFilter(($event.target as HTMLSelectElement).value)">
+            <option v-for="option in statusFilters" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+          <template #tools><RefreshButton :spinning="loading || refreshing" :disabled="loading || refreshing" @click="fetchOrders" /></template>
+        </FilterBar>
+      </template>
+      <template #table>
+        <EmptyState v-if="listError && !orders.length" :title="bt('ordersFailure')" :action-text="t('common.retry')" :action-icon="false" @action="retry" />
+        <UserOrderTable v-else :orders="ordered" :loading="loading">
+          <template #actions="{ row }">
+            <div class="flex flex-wrap items-center gap-1">
+              <RouterLink v-if="transferRoute(row)" :to="transferRoute(row)!" class="btn btn-sm" :class="actionStyle(row)">
+                {{ t(row.payment_type === 'binance_pay' ? 'payment.binancePay.openOrder' : 'payment.okxPay.openOrder') }}
+              </RouterLink>
+              <button v-else type="button" :data-test="isReceiptOrder(row) ? 'open-square-order' : 'view-original-order'" class="btn btn-sm" :class="actionStyle(row)" @click="openResult(row)">
+                {{ resultLabel(row) }}
+              </button>
+              <MoreActions v-if="canCancelOrder(row) || canContactSupport || canRequestRefund(row)">
+                <router-link v-if="canContactSupport" class="btn btn-ghost btn-sm" :to="{ path: '/support-tickets', query: { order_id: String(row.id) } }">{{ bt('billing.support') }}</router-link>
+                <button v-if="canRequestRefund(row)" type="button" class="btn btn-ghost btn-sm" @click="openRefundDialog(row)">{{ t('payment.orders.requestRefund') }}</button>
+                <button v-if="canCancelOrder(row)" type="button" class="btn btn-danger btn-sm" @click="handleCancel(row.id)">{{ t('payment.orders.cancel') }}</button>
+              </MoreActions>
+            </div>
+          </template>
+        </UserOrderTable>
+        <InfiniteListSentinel v-if="!listError || orders.length" :loading="loading || loadingMore || refreshing" :progress="orders.length" :error="listError" :has-more="hasMore" @load-more="loadMore" @retry="retry" />
+      </template>
+    </TablePageLayout>
 
     <!-- Cancel Confirm Dialog -->
-    <ConfirmDialog :show="!!cancelTargetId" :busy="cancelAction.busy.value || actionLoading" :title="t('payment.orders.cancel')"
+    <ConfirmDialog :show="!!cancelTargetId" :busy="cancelAction.busy.value || actionLoading" :title="`${t('payment.orders.cancel')} #${cancelTargetId}`"
       :message="t(orders.find(order => order.id === cancelTargetId)?.payment_type === 'squarespace' ? 'paymentRetail.claim.cancelHint' : 'payment.confirmCancel')"
-      :confirm-text="t('payment.orders.cancel')" danger @confirm="confirmCancel" @cancel="closeCancelDialog" />
+      :confirm-text="t('payment.orders.cancel')" :cancel-text="bt('keepOrder')" danger @confirm="confirmCancel" @cancel="closeCancelDialog" />
 
     <!-- Refund Dialog -->
     <BaseDialog :show="!!refundTarget" :title="t('payment.orders.requestRefund')" :close-on-escape="!actionLoading" :show-close-button="!actionLoading" @close="closeRefundDialog">
@@ -62,13 +67,17 @@
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import MoreActions from '@/components/common/MoreActions.vue'
 import { formatPaymentAmount } from '@/components/payment/currency'
-import { provide, ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
-import { billingMessages } from '@/components/user/billingNavigation'
+import FilterBar from '@/components/common/FilterBar.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import { usePurchaseCopy } from './purchases/messages'
+import { canCancelOrder, isReceiptOrder, needsReview, transferRoute } from './purchases/orders'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { PaymentOrder } from '@/types/payment'
@@ -78,13 +87,11 @@ import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useConfirmedAction, useConfirmationContext } from '@/composables/useConfirmation'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import OrderTable from '@/components/payment/OrderTable.vue'
+import UserOrderTable from './purchases/UserOrderTable.vue'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const { t } = useI18n()
-const tableToolbarTarget = ref<HTMLElement | null>(null)
-provide('tableToolbarTarget', tableToolbarTarget)
-const { t: bt } = useI18n({ useScope: 'local', messages: billingMessages })
+const bt = usePurchaseCopy()
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -113,17 +120,36 @@ const { items: orders, loading, loadingMore, refreshing, error: listError, hasMo
     return { items: res.data.items || [], total: res.data.total || 0 }
   },
 })
+// Preserve server order within each group, including across appended pages.
+const ordered = computed(() => [
+  ...orders.value.filter(row => row.status === 'PENDING'),
+  ...orders.value.filter(row => row.status !== 'PENDING'),
+])
+const actionStyle = (row: PaymentOrder) => row.status === 'PENDING' ? 'btn-tonal' : 'btn-ghost'
+function resultLabel(row: PaymentOrder) {
+  if (needsReview(row) || row.status === 'FAILED' || row.status === 'REFUND_FAILED') return bt('resolve')
+  if (canCancelOrder(row) || (isReceiptOrder(row) && row.status === 'EXPIRED')) return t('paymentRetail.claim.openOrder')
+  if (['PENDING', 'PAID', 'RECHARGING'].includes(row.status)) return bt('checkStatus')
+  return t('paymentRetail.claim.viewResult')
+}
 const fetchOrders = () => refresh()
-function setFilter(status: string) { if (status === currentFilter.value) return; currentFilter.value = status; void reset() }
+function setFilter(status: string) {
+  if (status === currentFilter.value) return
+  currentFilter.value = status
+  void reset()
+}
 function openResult(order: PaymentOrder) { return router.push({ path: '/payment/result', query: { order_id: String(order.id) } }) }
 
-function handleCancel(orderId: number) { if (!actionLoading.value) cancelTargetId.value = orderId }
+function handleCancel(orderId: number) {
+  if (!actionLoading.value) cancelTargetId.value = orderId
+}
 function closeCancelDialog() { if (!actionLoading.value) cancelTargetId.value = null }
 function closeRefundDialog() { if (!actionLoading.value) refundTarget.value = null }
 
 function confirmCancel() {
   if (actionLoading.value || !cancelTargetId.value) return
   const id = cancelTargetId.value
+  if (!orders.value.some(order => order.id === id && canCancelOrder(order))) return closeCancelDialog()
   return cancelAction.run(async (isCurrent) => {
     actionLoading.value = true
     try {
@@ -147,6 +173,7 @@ function openRefundDialog(order: PaymentOrder) {
 function confirmRefund() {
   if (actionLoading.value || !refundTarget.value || !refundReason.value.trim()) return
   const id = refundTarget.value.id
+  if (!orders.value.some(order => order.id === id && canRequestRefund(order))) return closeRefundDialog()
   const reason = refundReason.value.trim()
   return refundAction.run(async (isCurrent) => {
     actionLoading.value = true
@@ -171,15 +198,24 @@ function canRequestRefund(order: PaymentOrder): boolean {
 }
 
 async function loadRefundEligibility() {
+  const owner = authStore.user?.id
+  refundEligibleProviders.value = new Set()
   try {
     const res = await paymentAPI.getRefundEligibleProviders()
-    refundEligibleProviders.value = new Set(res.data.provider_instance_ids || [])
+    if (owner === authStore.user?.id) refundEligibleProviders.value = new Set(res.data.provider_instance_ids || [])
   } catch { /* ignore — default to hiding refund button */ }
 }
 
 onMounted(() => { fetchOrders(); loadRefundEligibility() })
+watch(() => authStore.user?.id, () => { void reset(); void loadRefundEligibility() })
 const cancelAction = useConfirmedAction(() => ({ active: cancelTargetId.value !== null, identity: cancelTargetId.value }))
 const refundAction = useConfirmedAction(() => ({ active: refundTarget.value !== null, identity: refundTarget.value?.id }))
 const orderSession = useConfirmationContext(() => ({ active: true, identity: authStore.user?.id }))
 watch(orderSession, () => { cancelTargetId.value = null; refundTarget.value = null; refundReason.value = '' }, { deep: true, flush: 'sync' })
 </script>
+
+<style scoped>
+.order-list :deep(.table-row[data-pending]) { --table-row-background: var(--ritel-orange-container); }
+.order-list :deep(.table-record[data-pending]) { background: var(--ritel-orange-container); }
+.order-list :deep(.table-record .table-details-toggle) { min-height: 44px; }
+</style>

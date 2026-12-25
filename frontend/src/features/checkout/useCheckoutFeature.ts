@@ -12,7 +12,7 @@ import { normalizePaymentCurrency } from '@/components/payment/currency'
 import { clearSubscriptionReturn, readSubscriptionReturn, saveSubscriptionReturn } from '@/views/user/paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from '@/views/user/paymentWechatResume'
 import type { CheckoutInfoResponse, SubscriptionPlan, SubscriptionRenewalMode } from '@/types/payment'
-import { defaultChoice, isRetailRecharge, rechargeBounds, type PaymentChoice } from './pricing'
+import { defaultChoice, isRetailRecharge, planAvailable, rechargeBounds, type PaymentChoice } from './pricing'
 import type { OrderIntent } from './gateway'
 import { useCheckoutOrder } from './useCheckoutOrder'
 import { useBalancePurchase } from './useBalancePurchase'
@@ -20,7 +20,7 @@ import { useBalancePurchase } from './useBalancePurchase'
 type Tab = 'recharge' | 'subscription'
 type Selection =
   | { step: 'recharge' }
-  | { step: 'plans'; groupId?: number }
+  | { step: 'plans'; renewals?: SubscriptionPlan[] }
   | { step: 'review'; plan: SubscriptionPlan; renewalMode: SubscriptionRenewalMode }
 
 type Notice = { kind: 'success' | 'error'; key: string }
@@ -42,6 +42,12 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   const selection = ref<Selection>({ step: 'recharge' })
   const choice = ref<PaymentChoice>({ method: '', subtype: '' })
   const amount = ref<number | null>(null)
+  // Only the selection survives browsing plans. Returning to top-up requires a fresh coupon quote.
+  const couponId = ref<number>()
+  watch(() => route.query.coupon, value => {
+    const id = Number(value)
+    couponId.value = Number.isSafeInteger(id) && id > 0 ? id : undefined
+  }, { immediate: true })
   const returnPlanId = ref<number>()
   const notice = ref<Notice>()
   let wechatOpenid = ''
@@ -50,18 +56,19 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   const user = computed(() => auth.user)
   const activeSubscriptions = computed(() => subscriptions.ownerUserId === user.value?.id
     ? subscriptions.activeSubscriptions.filter(sub => sub.user_id === user.value?.id) : [])
+  const isSimpleMode = computed(() => auth.isSimpleMode)
   const subscriptionEnabled = computed(() => resolveFeatureFlag(app.cachedPublicSettings, FeatureFlags.subscription))
   const tabs = computed(() => {
-    const available: { value: Tab; label: string }[] = []
-    if (!checkout.value?.balance_disabled) available.push({ value: 'recharge', label: t('payment.tabTopUp') })
-    if (subscriptionEnabled.value) available.push({ value: 'subscription', label: t('payment.tabSubscribe') })
+    const available: Tab[] = []
+    if (!checkout.value?.balance_disabled) available.push('recharge')
+    if (subscriptionEnabled.value) available.push('subscription')
     return available
   })
   const tab = computed<Tab>(() => selection.value.step === 'recharge' ? 'recharge' : 'subscription')
   const busy = computed(() => gateway.creating.value || credit.buying.value)
   const currency = computed(() => normalizePaymentCurrency(checkout.value?.methods[choice.value.method]?.currency))
   const returnPlan = computed(() => subscriptionEnabled.value
-    ? checkout.value?.plans.find(plan => plan.id === returnPlanId.value && plan.for_sale !== false) : undefined)
+    ? checkout.value?.plans.find(plan => plan.id === returnPlanId.value && planAvailable(plan)) : undefined)
   const browsing = computed(() => loadState.value === 'ready' && !gateway.order.value && selection.value.step !== 'review')
 
   function switchTab(next: Tab) {
@@ -70,8 +77,17 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
     notice.value = undefined
   }
   watch(tabs, available => {
-    if (!available.some(item => item.value === tab.value)) switchTab(available[0]?.value ?? 'recharge')
+    if (!available.includes(tab.value)) switchTab(available[0] ?? 'recharge')
   })
+
+  function browse(next: Tab) {
+    if (!tabs.value.includes(next) || busy.value || gateway.order.value || credit.pending.value) return
+    switchTab(next)
+    const query = { ...route.query }
+    query.tab = next
+    delete query.group
+    void router.replace({ path: route.path, query, hash: route.hash })
+  }
 
   function clearReturn() {
     returnPlanId.value = undefined
@@ -79,7 +95,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   }
 
   function selectPlan(plan: SubscriptionPlan, renewalMode: SubscriptionRenewalMode = 'restart') {
-    if (!subscriptionEnabled.value || busy.value) return
+    if (!subscriptionEnabled.value || busy.value || !planAvailable(plan)) return
     clearReturn()
     notice.value = undefined
     gateway.error.value = ''
@@ -90,7 +106,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   function cancelPlan() {
     if (busy.value || credit.pending.value) return
     clearReturn()
-    switchTab('subscription')
+    browse('subscription')
   }
 
   function topUp() {
@@ -122,6 +138,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
     const previous = gateway.order.value
     if (!previous) return
     gateway.finish('done')
+    if (previous.orderType === 'balance') couponId.value = undefined
     if (credit.pending.value && subscriptionEnabled.value) {
       selection.value = { step: 'review', plan: credit.pending.value.plan, renewalMode: 'restart' }
     } else if (previous.orderType === 'balance' && returnPlan.value) resumePlan()
@@ -199,13 +216,25 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
       if (!returnPlan.value) clearReturn()
       else if (!gateway.order.value) return resumePlan()
     }
-    if (route.query.tab !== 'subscription' || selection.value.step === 'review') return
+    if (route.query.tab === 'subscription' && selection.value.step !== 'review') showPlans(info)
+  }
+
+  function showPlans(info: CheckoutInfoResponse) {
     const groupId = Number(route.query.group)
     const matching = groupId ? info.plans.filter(plan => plan.group_id === groupId) : []
-    selection.value = matching.length === 1
+    selection.value = matching.length === 1 && planAvailable(matching[0])
       ? { step: 'review', plan: matching[0], renewalMode: 'restart' }
-      : { step: 'plans', groupId: matching.length > 1 ? groupId : undefined }
+      : { step: 'plans', renewals: matching.length > 1 ? matching : undefined }
   }
+
+  // Query-only navigation reuses this view. Never replay checkout restoration on a task switch.
+  watch([() => route.query.tab, () => route.query.group], () => {
+    if (!checkout.value || loadState.value !== 'ready' || busy.value || gateway.order.value || credit.pending.value) return
+    const next = route.query.tab === 'subscription' ? 'subscription' : 'recharge'
+    if (!tabs.value.includes(next)) return
+    switchTab(next)
+    if (next === 'subscription') showPlans(checkout.value)
+  })
 
   async function loadCheckout(restore = true) {
     const { signal } = session
@@ -246,6 +275,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
     credit.reset()
     gateway.reset()
     amount.value = null
+    couponId.value = undefined
     wechatOpenid = ''
     returnPlanId.value = undefined
     switchTab(tab.value)
@@ -268,8 +298,8 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   onMounted(() => loadCheckout())
 
   return {
-    checkout, loadState, loadCheckout, user, activeSubscriptions, subscriptionEnabled, tabs, tab, browsing,
-    selection, switchTab, choice, amount, returnPlan, selectPlan, cancelPlan, resumePlan, topUp,
+    checkout, loadState, loadCheckout, user, activeSubscriptions, isSimpleMode, tabs, tab, browsing,
+    selection, browse, choice, amount, couponId, returnPlan, selectPlan, cancelPlan, resumePlan, topUp,
     busy, notice, buyWithBalance, pending: credit.pending, submit, gateway, currency, done,
   }
 }

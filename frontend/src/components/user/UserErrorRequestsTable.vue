@@ -31,19 +31,20 @@
         </template>
 
         <template #cell-status="{ row }">
-          <div class="error-actions">
+          <button type="button" class="btn btn-ghost btn-sm error-detail-trigger" :data-error-detail="row.id" aria-haspopup="dialog"
+            :aria-label="[t('usage.personal.diagnose'), row.failure.title, row.status_code || '', formatTimestamp(row.created_at), `#${row.id}`].filter(Boolean).join(' · ')"
+            @click.stop="openDetail(row.id)">
             <StatusBadge :status="String(row.status_code)" :tone="row.failure.tone" :label="String(row.status_code || '—')" />
-            <button type="button" class="btn btn-ghost btn-sm error-detail-trigger" :data-error-detail="row.id" aria-haspopup="dialog"
-              :aria-label="`${t('usage.personal.diagnose')} · ${row.failure.title} · ${formatTimestamp(row.created_at)} · #${row.id}`"
-              @click.stop="openDetail(row.id)">{{ t('usage.personal.diagnose') }}</button>
-          </div>
+            <span class="diagnose-label">{{ t('usage.personal.diagnose') }}</span>
+            <Icon name="arrowRight" size="sm" aria-hidden="true" />
+          </button>
         </template>
 
         <template #cell-category="{ row }">{{ row.failure.classification }}</template>
 
         <template #cell-message="{ row }">
           <strong>{{ row.failure.title }}</strong>
-          <span v-if="row.failure.message" class="cell-note" :title="row.failure.message">{{ row.failure.message }}</span>
+          <span v-if="row.failure.warning" class="cell-note">{{ row.failure.warning }}</span>
         </template>
 
         <template #cell-group="{ row }">
@@ -112,6 +113,7 @@
 <script setup lang="ts">
 import { failurePresentation } from '@/features/user-usage/failurePresentation'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BrandShape from '@/components/brand/BrandShape.vue'
@@ -190,11 +192,12 @@ watch(() => props.linkedId, (id, previous) => {
 <style scoped>
 .error-table { min-width: 0; }
 .error-model { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.error-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.error-detail-trigger { min-height: 44px; padding-inline: 10px; }
-.cell-note { display: block; color: var(--ritel-muted); font-size: .875rem; white-space: normal; overflow-wrap: anywhere; }
-@media (min-width: 768px) {
-  .cell-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
+.error-detail-trigger { min-height: 44px; padding-inline: 6px; }
+.error-detail-trigger svg { display: none; }
+.cell-note { display: block; color: var(--ritel-orange-deep); font-size: .875rem; white-space: normal; }
 @media (max-width: 767px) { .error-model { flex-direction: row-reverse; } }
+@media (max-width: 380px) {
+  .diagnose-label { display: none; }
+  .error-detail-trigger svg { display: block; }
+}
 </style>

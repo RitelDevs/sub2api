@@ -45,6 +45,7 @@ describe('usage troubleshooting', () => {
   })
   it('hides missing ID copy and keeps the record reference usable', () => {
     const wrapper = render({ ...detail, request_id: undefined })
+    expect(wrapper.get('[data-testid="error-request-id"]').text()).toBe('#42')
     expect(wrapper.find('[data-testid="copy-error-request-id"]').exists()).toBe(false)
     expect(usageSupportSummary({ ...detail, request_id: undefined })).toContain('Error record: 42')
   })

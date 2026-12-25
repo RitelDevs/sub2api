@@ -50,20 +50,21 @@
         <dl>
           <div v-for="item in chartMetrics.filter(field => field !== metric)" :key="item"><dt>{{ text[item] }}</dt><dd>{{ format(current.row[item] ?? NaN, item) }}</dd></div>
         </dl>
-        <details v-if="current.parts" :open="stacked">
-          <summary>{{ t('usage.tokenDetails') }}</summary>
-          <dl class="usage-composition">
+        <component :is="stacked ? 'div' : 'details'" v-if="current.parts">
+          <summary v-if="!stacked">{{ t('usage.tokenDetails') }}</summary>
+          <dl class="usage-composition" :aria-label="t('usage.tokenDetails')">
             <div v-for="part in partNames" :key="part">
-              <dt>{{ text[part] }}</dt><dd>{{ format(current.parts[part], 'total_tokens') }}</dd>
+              <dt><i :class="`is-${part}`" aria-hidden="true" />{{ text[part] }}</dt>
+              <dd>{{ format(current.parts[part], 'total_tokens') }}</dd>
             </div>
           </dl>
           <p v-if="current.row.cache_creation_tokens" class="text-sm text-ink-muted">
             {{ text.cacheRead }} {{ format(current.row.cache_read_tokens ?? NaN, 'total_tokens') }} · {{ text.cacheWrite }} {{ format(current.row.cache_creation_tokens, 'total_tokens') }}
           </p>
-        </details>
+        </component>
       </div>
       <footer v-if="points.length" class="usage-chart-foot">
-        <ul v-if="stacked"><li v-for="part in partNames" :key="part"><i :class="`is-${part}`" />{{ text[part] }}</li></ul>
+        <ul v-if="stacked && !current?.parts"><li v-for="part in partNames" :key="part"><i :class="`is-${part}`" />{{ text[part] }}</li></ul>
         <span v-if="stats?.average_duration_ms">{{ text.average }} {{ overviewDuration(Math.round(stats.average_duration_ms)) }}</span>
         <span v-if="timezone" class="usage-zone">{{ timezone }}</span>
       </footer>
@@ -220,15 +221,15 @@ watch([() => props.start, () => props.end, distribution], () => { all.value = fa
 .usage-part + .usage-part { border-top: 3px solid var(--ritel-surface-2); }
 .usage-part.is-input { background: var(--ritel-line); }
 .usage-part.is-output { background: var(--ritel-muted); }
-.day-bar[data-active] .is-cache, .usage-chart-foot .is-cache { background: var(--ritel-primary-mid); }
-.day-bar[data-active] .is-input, .usage-chart-foot .is-input { background: var(--ritel-primary-soft); }
-.day-bar[data-active] .is-output, .usage-chart-foot .is-output { background: var(--ritel-primary); }
+.day-bar[data-active] .is-cache, .usage-composition .is-cache, .usage-chart-foot .is-cache { background: var(--ritel-primary-mid); }
+.day-bar[data-active] .is-input, .usage-composition .is-input, .usage-chart-foot .is-input { background: var(--ritel-primary-soft); }
+.day-bar[data-active] .is-output, .usage-composition .is-output, .usage-chart-foot .is-output { background: var(--ritel-primary); }
 .usage-plot-skeleton { display: flex; height: 258px; align-items: flex-end; gap: 12px; margin-top: 22px; }
 .usage-plot-skeleton i { flex: 1; border-radius: 30px 30px 12px 12px; }
 .usage-chart-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-top: 8px; color: var(--ritel-muted); font-size: .875rem; }
 .usage-chart-foot ul { display: flex; gap: 16px; }
-.usage-chart-foot li { display: flex; align-items: center; gap: 8px; }
-.usage-chart-foot li i { width: 12px; height: 12px; border-radius: 4px; }
+.usage-composition dt, .usage-chart-foot li { display: flex; align-items: center; gap: 8px; }
+.usage-composition i, .usage-chart-foot li i { width: 12px; height: 12px; border-radius: 4px; }
 .usage-zone { margin-left: auto; }
 .usage-day { display: grid; gap: 12px; margin-top: 20px; }
 .usage-day-head { justify-content: space-between; }
@@ -238,6 +239,8 @@ watch([() => props.start, () => props.end, distribution], () => { all.value = fa
 .usage-day dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .usage-day dd { font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .usage-day summary { color: var(--ritel-primary); font-size: .9375rem; font-weight: 600; }
+.usage-day .usage-composition { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px; border-radius: var(--ritel-radius-field); background: var(--ritel-surface-2); }
+.usage-composition > div { min-width: 0; }
 .usage-composition + p { margin-top: 8px; }
 .usage-distribution { min-width: 0; }
 .usage-distribution header { margin: 16px 8px 16px 20px; }

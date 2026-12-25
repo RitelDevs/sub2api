@@ -395,8 +395,9 @@ describe('user UsageView', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('retries just the linked request without replacing the current results', async () => {
-    getById.mockRejectedValueOnce(new Error('offline'))
+  it.each(['offline', 'mismatched ID'])('retries just the linked request without replacing the current results (%s)', async reason => {
+    if (reason === 'offline') getById.mockRejectedValueOnce(new Error('offline'))
+    else getById.mockResolvedValueOnce({ ...usageLog, id: 43 })
     const router = await usageRouter('/usage?view=records&usage_id=42')
     const wrapper = mountUsageView(router)
     try {

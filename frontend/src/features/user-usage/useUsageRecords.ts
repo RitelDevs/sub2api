@@ -57,7 +57,9 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
     detailRequest = controller
     try {
       const result = await usageAPI.getById(id, { signal: controller.signal })
-      if (!controller.signal.aborted) selected.value = result
+      if (controller.signal.aborted) return
+      if (result?.id === id) selected.value = result
+      else detailFailed.value = true
     } catch {
       if (!controller.signal.aborted) detailFailed.value = true
     } finally {

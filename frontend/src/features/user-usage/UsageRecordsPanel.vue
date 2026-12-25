@@ -101,6 +101,16 @@ function ipGeoFailed() { appStore.showError(t('usage.ipGeo.batchFailed')) }
 .usage-ledger :deep(.usage-row-details .usage-reading) { justify-items: start; text-align: left; }
 @media (max-width: 767px) {
   .usage-ledger :deep(.table-details-toggle), .usage-ledger :deep(.usage-reading) { min-height: 44px; align-content: center; }
+  .usage-ledger :deep(.usage-row-actions) { align-items: stretch; gap: 4px; }
+  .usage-ledger :deep(.usage-row-actions .btn) { flex: 1 1 0; min-width: 0; padding-inline: 6px; font-size: .875rem; text-align: center; }
+  .usage-ledger :deep(.usage-row-details > dl), .usage-ledger :deep(.table-details-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border-radius: var(--ritel-radius-tile); background: var(--ritel-surface-1);
+  }
+  .usage-ledger :deep(dl > :is([data-field='latency'], [data-field='request_id'], [data-field='user_agent'], [data-field='ip_address'], [data-field='client_ip'])) { grid-column: 1 / -1; }
+  .usage-ledger :deep(dl > [data-field='latency']) { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+  .usage-ledger :deep(dl > [data-field='request_id'] dd > div) { max-width: none; justify-content: space-between; }
+  .usage-ledger :deep(dl > [data-field='request_id'] button) { width: 44px; height: 44px; }
+  .usage-ledger :deep(dl > [data-field] .truncate) { white-space: normal; overflow-wrap: anywhere; }
   .compact :deep(.table-card) { padding: 12px 16px; }
   .compact :deep(.table-card > div) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 38%); align-items: center; gap: 4px 8px; }
   .compact :deep(.table-card > div > *) { min-width: 0; margin-block: 0; }
@@ -111,7 +121,7 @@ function ipGeoFailed() { appStore.showError(t('usage.ipGeo.batchFailed')) }
   .compact :deep([data-field='api_key'] button) { min-height: 44px; margin-left: auto; }
   .compact :deep(.table-record-field[data-field='model']) { grid-area: 2 / 1; }
   .compact :deep(.table-record-field:is([data-field='cost'], [data-field='status'])) { grid-area: 2 / 2; }
-  .compact :deep(.table-record-field[data-field='message']) { grid-column: 1 / -1; }
+  .compact :deep(.table-record-field[data-field='message']) { grid-column: 1; }
   .compact :deep(.error-table .table-details-toggle) { grid-column: 2; }
   .compact :deep(.table-record-field:is([data-field='message'], [data-field='tokens'], [data-field='model']) .table-record-value) { text-align: left; }
   .compact :deep(.table-record-field :is(.usage-model, .error-model)) { flex-direction: row; justify-content: flex-start; gap: 8px; text-align: left; }

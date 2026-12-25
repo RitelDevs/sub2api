@@ -8,25 +8,31 @@
     </div>
 
     <div v-else-if="detail && failure" class="error-detail">
-      <header>
-        <div class="flex flex-wrap items-center gap-3">
-          <StatusBadge :status="String(detail.status_code)" :tone="failure.tone" :label="`HTTP ${detail.status_code || '—'}`" />
-          <AppHeading as="h3" variant="section">{{ failure.title }}</AppHeading>
+      <UsageRequestHeader :id="detail.id" :model="detail.model" :created-at="detail.created_at" :group="detail.group_name" />
+      <div class="diagnosis card-tone-orange">
+        <div class="diagnosis-result">
+          <StatusBadge v-if="detail.status_code" :status="String(detail.status_code)" :tone="failure.tone" :label="`HTTP ${detail.status_code}`" />
+          <span v-if="failure.interrupted" class="interruption" aria-hidden="true"><Icon name="xCircle" /></span>
+          <AppHeading as="h3" variant="subsection">{{ failure.title }}</AppHeading>
         </div>
-        <p class="text-sm text-ink-muted">{{ [formatTimestamp(detail.created_at), detail.model, detail.key_name].filter(Boolean).join(' · ') }}</p>
-        <p v-if="failure.message" class="error-detail-message">{{ failure.message }}</p>
-        <p v-if="failure.interrupted">{{ t('usage.errors.detail.streamFailedAfterHeaders') }}</p>
-      </header>
+        <p v-if="failure.warning">{{ failure.warning }}</p>
+        <p v-if="detail.key_deleted" class="flex flex-wrap items-center gap-2">
+          {{ detail.key_name || t('usage.apiKeyFilter') }}
+          <StatusBadge status="deleted" tone="danger" :label="t('usage.errors.keyDeleted')" />
+        </p>
+      </div>
       <UsageTroubleshooting :key="detail.id" :detail="detail" @compare="emit('compare', detail)" />
-      <details>
+      <details class="error-evidence">
         <summary>{{ t('usage.personal.technical') }}</summary>
         <dl>
           <div v-for="fact in facts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
         </dl>
-      </details>
-      <details v-if="detail.error_body">
-        <summary>{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.gatewayErrorBody' : 'usage.errors.detail.responseBody') }}</summary>
-        <pre tabindex="0">{{ detail.error_body }}</pre>
+        <p v-if="failure.interrupted && detail.status_code === 200">{{ t('usage.errors.detail.streamFailedAfterHeaders') }}</p>
+        <p v-if="message">{{ message }}</p>
+        <details v-if="detail.error_body">
+          <summary>{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.gatewayErrorBody' : 'usage.errors.detail.responseBody') }}</summary>
+          <pre tabindex="0">{{ detail.error_body }}</pre>
+        </details>
       </details>
     </div>
   </BaseDialog>
@@ -38,9 +44,12 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { getMyErrorDetail } from '@/api/usage'
-import { formatTimestamp } from '@/utils/consoleDisplay'
+import Icon from '@/components/icons/Icon.vue'
+import UsageRequestHeader from '@/features/user-usage/UsageRequestHeader.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import { formatErrorMessageForStatus } from '@/utils/errorBadges'
+import { userErrorMessage } from '@/utils/userErrorMessage'
 import { failurePresentation } from '@/features/user-usage/failurePresentation'
 import type { UserErrorRequestDetail } from '@/types'
 import UsageTroubleshooting from './UsageTroubleshooting.vue'
@@ -62,18 +71,22 @@ const loadError = ref(false)
 const detail = ref<UserErrorRequestDetail | null>(null)
 let request: AbortController | undefined
 const failure = computed(() => detail.value && failurePresentation(detail.value, t))
+const message = computed(() => {
+  const item = detail.value
+  return item && formatErrorMessageForStatus(item.status_code, userErrorMessage(item, t), t)
+})
 const facts = computed(() => {
   const item = detail.value
   if (!item) return []
   return [
-    { label: t('usage.personal.errorId'), value: `#${item.id}` },
+    { label: t('usage.personal.errorId'), value: item.request_id && `#${item.id}` },
+    { label: t('usage.apiKeyFilter'), value: !item.key_deleted && item.key_name },
     { label: t('usage.errors.category'), value: failure.value?.classification },
-    { label: t(item.category === 'transport_error' ? 'usage.errors.detail.clientHttpStatus' : 'usage.errors.status'), value: String(item.status_code) },
-    ...(item.upstream_status_code != null ? [{ label: t('usage.errors.detail.upstreamStatus'), value: String(item.upstream_status_code) }] : []),
-    { label: t('admin.usage.group'), value: item.group_name || '-' },
-    { label: t('usage.errors.platform'), value: item.platform || '-' },
-    { label: t('usage.errors.endpoint'), value: item.inbound_endpoint || '-' },
-  ]
+    { label: t(item.category === 'transport_error' ? 'usage.errors.detail.clientHttpStatus' : 'usage.errors.status'), value: item.status_code },
+    { label: t('usage.errors.detail.upstreamStatus'), value: item.upstream_status_code },
+    { label: t('usage.errors.platform'), value: item.platform },
+    { label: t('usage.errors.endpoint'), value: item.inbound_endpoint },
+  ].filter(fact => fact.value)
 })
 
 watch(
@@ -120,12 +133,22 @@ async function fetchDetail(id: number) {
 </script>
 
 <style scoped>
-.error-detail, .error-detail header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
-.error-detail header { gap: 8px; }
-.error-detail-message { font-weight: 600; white-space: pre-wrap; }
-.error-detail summary { font-weight: 600; }
-.error-detail dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); gap: 12px; padding-block: 8px; }
-.error-detail dt { color: var(--ritel-muted); font-size: .875rem; }
-.error-detail dd { font-weight: 600; overflow-wrap: anywhere; }
-.error-detail pre { max-height: 40vh; padding: 16px 18px; overflow: auto; border-radius: 18px; background: var(--ritel-surface-3); font-size: .875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.error-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
+.diagnosis { display: grid; gap: 6px; padding: 14px 16px; border-radius: var(--ritel-radius-tile); }
+.diagnosis-result { display: flex; align-items: center; gap: 8px; }
+.diagnosis-result h3 { text-wrap: balance; }
+.interruption { display: flex; flex: 1 0 30px; align-items: center; color: var(--ritel-orange-deep); }
+.interruption::before { content: ''; flex: 1; height: 3px; border-radius: 3px; background: currentColor; }
+.error-evidence { background: var(--ritel-surface-2); padding: 2px 14px; border-radius: var(--ritel-radius-field); font-size: .875rem; }
+.error-evidence summary { font-weight: 600; }
+.error-evidence dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-block: 6px 12px; }
+.error-evidence dt { color: var(--ritel-muted); }
+.error-evidence dd { font-weight: 600; }
+.error-evidence p { margin-bottom: 10px; white-space: pre-wrap; }
+.error-evidence pre { max-height: 40vh; padding: 12px; margin-bottom: 12px; overflow: auto; border-radius: 14px; background: var(--ritel-surface-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 360px) {
+  .diagnosis { padding-inline: 12px; }
+  .diagnosis-result { gap: 6px; }
+  .diagnosis-result h3 { font-size: 1rem; }
+}
 </style>

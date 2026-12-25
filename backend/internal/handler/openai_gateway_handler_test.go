@@ -2548,7 +2548,12 @@ func (s *openAIWSUsageHandlerChannelRepoStub) Update(ctx context.Context, channe
 	defer s.mu.Unlock()
 	for i := range s.channels {
 		if s.channels[i].ID == channel.ID {
-			s.channels[i] = *channel.Clone()
+			updated := channel.Clone()
+			// A mapping-only update leaves the channel's groups untouched.
+			if channel.GroupIDs == nil {
+				updated.GroupIDs = s.channels[i].GroupIDs
+			}
+			s.channels[i] = *updated
 			return nil
 		}
 	}

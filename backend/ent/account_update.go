@@ -377,20 +377,6 @@ func (_u *AccountUpdate) SetNillableAutoPauseOnExpired(v *bool) *AccountUpdate {
 	return _u
 }
 
-// SetStreamOnly sets the "stream_only" field.
-func (_u *AccountUpdate) SetStreamOnly(v bool) *AccountUpdate {
-	_u.mutation.SetStreamOnly(v)
-	return _u
-}
-
-// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
-func (_u *AccountUpdate) SetNillableStreamOnly(v *bool) *AccountUpdate {
-	if v != nil {
-		_u.SetStreamOnly(*v)
-	}
-	return _u
-}
-
 // SetSchedulable sets the "schedulable" field.
 func (_u *AccountUpdate) SetSchedulable(v bool) *AccountUpdate {
 	_u.mutation.SetSchedulable(v)
@@ -595,6 +581,20 @@ func (_u *AccountUpdate) SetQuotaDimension(v account.QuotaDimension) *AccountUpd
 func (_u *AccountUpdate) SetNillableQuotaDimension(v *account.QuotaDimension) *AccountUpdate {
 	if v != nil {
 		_u.SetQuotaDimension(*v)
+	}
+	return _u
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (_u *AccountUpdate) SetStreamOnly(v bool) *AccountUpdate {
+	_u.mutation.SetStreamOnly(v)
+	return _u
+}
+
+// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
+func (_u *AccountUpdate) SetNillableStreamOnly(v *bool) *AccountUpdate {
+	if v != nil {
+		_u.SetStreamOnly(*v)
 	}
 	return _u
 }
@@ -933,9 +933,6 @@ func (_u *AccountUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AutoPauseOnExpired(); ok {
 		_spec.SetField(account.FieldAutoPauseOnExpired, field.TypeBool, value)
 	}
-	if value, ok := _u.mutation.StreamOnly(); ok {
-		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
-	}
 	if value, ok := _u.mutation.Schedulable(); ok {
 		_spec.SetField(account.FieldSchedulable, field.TypeBool, value)
 	}
@@ -989,6 +986,9 @@ func (_u *AccountUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.QuotaDimension(); ok {
 		_spec.SetField(account.FieldQuotaDimension, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.StreamOnly(); ok {
+		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
 	}
 	if _u.mutation.GroupsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1553,20 +1553,6 @@ func (_u *AccountUpdateOne) SetAutoPauseOnExpired(v bool) *AccountUpdateOne {
 	return _u
 }
 
-// SetStreamOnly sets the "stream_only" field.
-func (_u *AccountUpdateOne) SetStreamOnly(v bool) *AccountUpdateOne {
-	_u.mutation.SetStreamOnly(v)
-	return _u
-}
-
-// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
-func (_u *AccountUpdateOne) SetNillableStreamOnly(v *bool) *AccountUpdateOne {
-	if v != nil {
-		_u.SetStreamOnly(*v)
-	}
-	return _u
-}
-
 // SetNillableAutoPauseOnExpired sets the "auto_pause_on_expired" field if the given value is not nil.
 func (_u *AccountUpdateOne) SetNillableAutoPauseOnExpired(v *bool) *AccountUpdateOne {
 	if v != nil {
@@ -1779,6 +1765,20 @@ func (_u *AccountUpdateOne) SetQuotaDimension(v account.QuotaDimension) *Account
 func (_u *AccountUpdateOne) SetNillableQuotaDimension(v *account.QuotaDimension) *AccountUpdateOne {
 	if v != nil {
 		_u.SetQuotaDimension(*v)
+	}
+	return _u
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (_u *AccountUpdateOne) SetStreamOnly(v bool) *AccountUpdateOne {
+	_u.mutation.SetStreamOnly(v)
+	return _u
+}
+
+// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
+func (_u *AccountUpdateOne) SetNillableStreamOnly(v *bool) *AccountUpdateOne {
+	if v != nil {
+		_u.SetStreamOnly(*v)
 	}
 	return _u
 }
@@ -2147,9 +2147,6 @@ func (_u *AccountUpdateOne) sqlSave(ctx context.Context) (_node *Account, err er
 	if value, ok := _u.mutation.AutoPauseOnExpired(); ok {
 		_spec.SetField(account.FieldAutoPauseOnExpired, field.TypeBool, value)
 	}
-	if value, ok := _u.mutation.StreamOnly(); ok {
-		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
-	}
 	if value, ok := _u.mutation.Schedulable(); ok {
 		_spec.SetField(account.FieldSchedulable, field.TypeBool, value)
 	}
@@ -2203,6 +2200,9 @@ func (_u *AccountUpdateOne) sqlSave(ctx context.Context) (_node *Account, err er
 	}
 	if value, ok := _u.mutation.QuotaDimension(); ok {
 		_spec.SetField(account.FieldQuotaDimension, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.StreamOnly(); ok {
+		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
 	}
 	if _u.mutation.GroupsCleared() {
 		edge := &sqlgraph.EdgeSpec{

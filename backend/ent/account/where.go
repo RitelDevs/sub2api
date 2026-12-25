@@ -150,11 +150,6 @@ func AutoPauseOnExpired(v bool) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldAutoPauseOnExpired, v))
 }
 
-// StreamOnly applies equality check predicate on the "stream_only" field.
-func StreamOnly(v bool) predicate.Account {
-	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
-}
-
 // Schedulable applies equality check predicate on the "schedulable" field. It's identical to SchedulableEQ.
 func Schedulable(v bool) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldSchedulable, v))
@@ -203,6 +198,11 @@ func SessionWindowStatus(v string) predicate.Account {
 // ParentAccountID applies equality check predicate on the "parent_account_id" field. It's identical to ParentAccountIDEQ.
 func ParentAccountID(v int64) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldParentAccountID, v))
+}
+
+// StreamOnly applies equality check predicate on the "stream_only" field. It's identical to StreamOnlyEQ.
+func StreamOnly(v bool) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
@@ -1145,16 +1145,6 @@ func AutoPauseOnExpiredNEQ(v bool) predicate.Account {
 	return predicate.Account(sql.FieldNEQ(FieldAutoPauseOnExpired, v))
 }
 
-// StreamOnlyEQ applies the EQ predicate on the "stream_only" field.
-func StreamOnlyEQ(v bool) predicate.Account {
-	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
-}
-
-// StreamOnlyNEQ applies the NEQ predicate on the "stream_only" field.
-func StreamOnlyNEQ(v bool) predicate.Account {
-	return predicate.Account(sql.FieldNEQ(FieldStreamOnly, v))
-}
-
 // SchedulableEQ applies the EQ predicate on the "schedulable" field.
 func SchedulableEQ(v bool) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldSchedulable, v))
@@ -1663,6 +1653,16 @@ func QuotaDimensionIn(vs ...QuotaDimension) predicate.Account {
 // QuotaDimensionNotIn applies the NotIn predicate on the "quota_dimension" field.
 func QuotaDimensionNotIn(vs ...QuotaDimension) predicate.Account {
 	return predicate.Account(sql.FieldNotIn(FieldQuotaDimension, vs...))
+}
+
+// StreamOnlyEQ applies the EQ predicate on the "stream_only" field.
+func StreamOnlyEQ(v bool) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
+}
+
+// StreamOnlyNEQ applies the NEQ predicate on the "stream_only" field.
+func StreamOnlyNEQ(v bool) predicate.Account {
+	return predicate.Account(sql.FieldNEQ(FieldStreamOnly, v))
 }
 
 // HasGroups applies the HasEdge predicate on the "groups" edge.

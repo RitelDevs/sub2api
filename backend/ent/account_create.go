@@ -279,20 +279,6 @@ func (_c *AccountCreate) SetNillableAutoPauseOnExpired(v *bool) *AccountCreate {
 	return _c
 }
 
-// SetStreamOnly sets the "stream_only" field.
-func (_c *AccountCreate) SetStreamOnly(v bool) *AccountCreate {
-	_c.mutation.SetStreamOnly(v)
-	return _c
-}
-
-// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
-func (_c *AccountCreate) SetNillableStreamOnly(v *bool) *AccountCreate {
-	if v != nil {
-		_c.SetStreamOnly(*v)
-	}
-	return _c
-}
-
 // SetSchedulable sets the "schedulable" field.
 func (_c *AccountCreate) SetSchedulable(v bool) *AccountCreate {
 	_c.mutation.SetSchedulable(v)
@@ -443,6 +429,20 @@ func (_c *AccountCreate) SetQuotaDimension(v account.QuotaDimension) *AccountCre
 func (_c *AccountCreate) SetNillableQuotaDimension(v *account.QuotaDimension) *AccountCreate {
 	if v != nil {
 		_c.SetQuotaDimension(*v)
+	}
+	return _c
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (_c *AccountCreate) SetStreamOnly(v bool) *AccountCreate {
+	_c.mutation.SetStreamOnly(v)
+	return _c
+}
+
+// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
+func (_c *AccountCreate) SetNillableStreamOnly(v *bool) *AccountCreate {
+	if v != nil {
+		_c.SetStreamOnly(*v)
 	}
 	return _c
 }
@@ -605,9 +605,6 @@ func (_c *AccountCreate) defaults() error {
 		v := account.DefaultAutoPauseOnExpired
 		_c.mutation.SetAutoPauseOnExpired(v)
 	}
-	if _, ok := _c.mutation.StreamOnly(); !ok {
-		_c.mutation.SetStreamOnly(account.DefaultStreamOnly)
-	}
 	if _, ok := _c.mutation.Schedulable(); !ok {
 		v := account.DefaultSchedulable
 		_c.mutation.SetSchedulable(v)
@@ -615,6 +612,10 @@ func (_c *AccountCreate) defaults() error {
 	if _, ok := _c.mutation.QuotaDimension(); !ok {
 		v := account.DefaultQuotaDimension
 		_c.mutation.SetQuotaDimension(v)
+	}
+	if _, ok := _c.mutation.StreamOnly(); !ok {
+		v := account.DefaultStreamOnly
+		_c.mutation.SetStreamOnly(v)
 	}
 	return nil
 }
@@ -695,6 +696,9 @@ func (_c *AccountCreate) check() error {
 		if err := account.QuotaDimensionValidator(v); err != nil {
 			return &ValidationError{Name: "quota_dimension", err: fmt.Errorf(`ent: validator failed for field "Account.quota_dimension": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.StreamOnly(); !ok {
+		return &ValidationError{Name: "stream_only", err: errors.New(`ent: missing required field "Account.stream_only"`)}
 	}
 	return nil
 }
@@ -803,10 +807,6 @@ func (_c *AccountCreate) createSpec() (*Account, *sqlgraph.CreateSpec) {
 		_spec.SetField(account.FieldAutoPauseOnExpired, field.TypeBool, value)
 		_node.AutoPauseOnExpired = value
 	}
-	if value, ok := _c.mutation.StreamOnly(); ok {
-		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
-		_node.StreamOnly = value
-	}
 	if value, ok := _c.mutation.Schedulable(); ok {
 		_spec.SetField(account.FieldSchedulable, field.TypeBool, value)
 		_node.Schedulable = value
@@ -846,6 +846,10 @@ func (_c *AccountCreate) createSpec() (*Account, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.QuotaDimension(); ok {
 		_spec.SetField(account.FieldQuotaDimension, field.TypeEnum, value)
 		_node.QuotaDimension = value
+	}
+	if value, ok := _c.mutation.StreamOnly(); ok {
+		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
+		_node.StreamOnly = value
 	}
 	if nodes := _c.mutation.GroupsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -1303,18 +1307,6 @@ func (u *AccountUpsert) SetAutoPauseOnExpired(v bool) *AccountUpsert {
 	return u
 }
 
-// SetStreamOnly sets the "stream_only" field.
-func (u *AccountUpsert) SetStreamOnly(v bool) *AccountUpsert {
-	u.Set(account.FieldStreamOnly, v)
-	return u
-}
-
-// UpdateStreamOnly updates the "stream_only" field to the value that was provided on create.
-func (u *AccountUpsert) UpdateStreamOnly() *AccountUpsert {
-	u.SetExcluded(account.FieldStreamOnly)
-	return u
-}
-
 // UpdateAutoPauseOnExpired sets the "auto_pause_on_expired" field to the value that was provided on create.
 func (u *AccountUpsert) UpdateAutoPauseOnExpired() *AccountUpsert {
 	u.SetExcluded(account.FieldAutoPauseOnExpired)
@@ -1504,6 +1496,18 @@ func (u *AccountUpsert) SetQuotaDimension(v account.QuotaDimension) *AccountUpse
 // UpdateQuotaDimension sets the "quota_dimension" field to the value that was provided on create.
 func (u *AccountUpsert) UpdateQuotaDimension() *AccountUpsert {
 	u.SetExcluded(account.FieldQuotaDimension)
+	return u
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (u *AccountUpsert) SetStreamOnly(v bool) *AccountUpsert {
+	u.Set(account.FieldStreamOnly, v)
+	return u
+}
+
+// UpdateStreamOnly sets the "stream_only" field to the value that was provided on create.
+func (u *AccountUpsert) UpdateStreamOnly() *AccountUpsert {
+	u.SetExcluded(account.FieldStreamOnly)
 	return u
 }
 
@@ -2144,6 +2148,20 @@ func (u *AccountUpsertOne) SetQuotaDimension(v account.QuotaDimension) *AccountU
 func (u *AccountUpsertOne) UpdateQuotaDimension() *AccountUpsertOne {
 	return u.Update(func(s *AccountUpsert) {
 		s.UpdateQuotaDimension()
+	})
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (u *AccountUpsertOne) SetStreamOnly(v bool) *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetStreamOnly(v)
+	})
+}
+
+// UpdateStreamOnly sets the "stream_only" field to the value that was provided on create.
+func (u *AccountUpsertOne) UpdateStreamOnly() *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateStreamOnly()
 	})
 }
 
@@ -2950,6 +2968,20 @@ func (u *AccountUpsertBulk) SetQuotaDimension(v account.QuotaDimension) *Account
 func (u *AccountUpsertBulk) UpdateQuotaDimension() *AccountUpsertBulk {
 	return u.Update(func(s *AccountUpsert) {
 		s.UpdateQuotaDimension()
+	})
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (u *AccountUpsertBulk) SetStreamOnly(v bool) *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetStreamOnly(v)
+	})
+}
+
+// UpdateStreamOnly sets the "stream_only" field to the value that was provided on create.
+func (u *AccountUpsertBulk) UpdateStreamOnly() *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateStreamOnly()
 	})
 }
 

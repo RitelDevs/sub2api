@@ -83,7 +83,7 @@ type Account struct {
 	ParentAccountID *int64 `json:"parent_account_id,omitempty"`
 	// 'global' (default) or 'spark' (shadow reads codex_bengalfox).
 	QuotaDimension account.QuotaDimension `json:"quota_dimension,omitempty"`
-	// StreamOnly disables this account for non-stream requests.
+	// Whether this account only accepts streaming requests.
 	StreamOnly bool `json:"stream_only,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the AccountQuery when eager-loading is set.
@@ -175,7 +175,7 @@ func (*Account) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case account.FieldCredentials, account.FieldExtra:
 			values[i] = new([]byte)
-		case account.FieldAutoPauseOnExpired, account.FieldStreamOnly, account.FieldSchedulable:
+		case account.FieldAutoPauseOnExpired, account.FieldSchedulable, account.FieldStreamOnly:
 			values[i] = new(sql.NullBool)
 		case account.FieldRateMultiplier, account.FieldGroupRateMultiplier:
 			values[i] = new(sql.NullFloat64)
@@ -344,12 +344,6 @@ func (_m *Account) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.AutoPauseOnExpired = value.Bool
 			}
-		case account.FieldStreamOnly:
-			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field stream_only", values[i])
-			} else if value.Valid {
-				_m.StreamOnly = value.Bool
-			}
 		case account.FieldSchedulable:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field schedulable", values[i])
@@ -424,6 +418,12 @@ func (_m *Account) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field quota_dimension", values[i])
 			} else if value.Valid {
 				_m.QuotaDimension = account.QuotaDimension(value.String)
+			}
+		case account.FieldStreamOnly:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field stream_only", values[i])
+			} else if value.Valid {
+				_m.StreamOnly = value.Bool
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -620,6 +620,9 @@ func (_m *Account) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("quota_dimension=")
 	builder.WriteString(fmt.Sprintf("%v", _m.QuotaDimension))
+	builder.WriteString(", ")
+	builder.WriteString("stream_only=")
+	builder.WriteString(fmt.Sprintf("%v", _m.StreamOnly))
 	builder.WriteByte(')')
 	return builder.String()
 }

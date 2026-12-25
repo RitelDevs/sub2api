@@ -30,6 +30,7 @@
       <PlazaModelPricingTable
         v-if="group.models.length > 0"
         :models="group.models"
+        :group="group"
         :price-display="priceDisplay"
         :platform="group.platform"
         :rate-multiplier="group.rate_multiplier"
@@ -111,9 +112,9 @@ const longContextNote = computed(() => {
 </script>
 
 <style scoped>
-.group-section { display: grid; min-width: 0; gap: 18px; padding: 24px 28px 28px; }
-header { display: flex; align-items: center; gap: 16px; }
+.group-section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 18px; padding: 24px 28px 28px; }
+header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; overflow-wrap: anywhere; }
 .group-rate { flex: none; font-size: 1.75rem; }
 .group-rate del { margin-right: 6px; color: var(--ritel-muted); font-size: 1rem; }
-@media (max-width: 767px) { .group-section { padding: 20px 14px 14px; border-radius: 28px; } header { padding-inline: 6px; } }
+@media (max-width: 767px) { .group-section { padding: 20px 14px 14px; border-radius: 28px; } header { padding-inline: 6px; gap: 8px; } header > div { flex-basis: 55%; } .group-rate { font-size: 1.25rem; } }
 </style>

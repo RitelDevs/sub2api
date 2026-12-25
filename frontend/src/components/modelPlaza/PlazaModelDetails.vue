@@ -11,7 +11,8 @@
       <span class="inline-flex min-w-0 flex-wrap items-center gap-2 text-ink-muted">
         <PlazaModelIcon :platform="entry.platform" :icon="model.profile?.icon" size="md" />
         {{ modelProvider(model) }} · {{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}
-        <code v-if="model.profile?.display_name" class="text-sm">{{ entry.name }}</code>
+        <code v-if="model.profile?.display_name" class="min-w-0 text-sm [overflow-wrap:anywhere]">{{ entry.name }}</code>
+        <ModelCopyButton :name="entry.name" />
       </span>
     </div>
     <PlazaModelProfile :profile="model.profile" />
@@ -24,7 +25,7 @@
         v-if="tab === 'prices' && (active === tab || visitedBoth)"
         :offers="offers" :price-display="priceDisplay" :token-unit="tokenUnit"
       />
-      <div v-else-if="tab === 'status' && (active === tab || visitedBoth)" class="grid gap-3">
+      <div v-else-if="tab === 'status' && (active === tab || visitedBoth)" class="grid min-w-0 grid-cols-1 gap-3">
         <PlazaGroupSection v-for="{ group, model } in offers" :key="group.id" status-only :group="{ ...group, models: [model] }" />
       </div>
     </div>
@@ -34,6 +35,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ModelCopyButton from './ModelCopyButton.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
 import PlazaModelProfile from './PlazaModelProfile.vue'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
@@ -94,3 +96,10 @@ function navigate(event: KeyboardEvent) {
   tablist.value?.querySelector<HTMLButtonElement>(`[data-plaza-tab="${next}"]`)?.focus()
 }
 </script>
+
+<style scoped>
+@media (max-width: 480px) {
+  .button-group { width: 100%; }
+  .button-group > button { min-width: 0; flex: 1 1 0; padding-inline: 8px; white-space: normal; }
+}
+</style>

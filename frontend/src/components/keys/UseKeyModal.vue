@@ -17,9 +17,9 @@
             <button type="button" class="btn btn-secondary btn-sm" @click="copyToClipboard(apiKey)">{{ t('common.copy') }}</button>
           </div>
         </div>
-        <Panel v-if="Panel" ref="connectionPanel" v-bind="props" />
+        <Panel v-if="Panel" ref="connectionPanel" v-bind="props" :key="keyRecord?.id" />
         <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-3">
-          {{ t('consoleUi.dashboard.loadFailed') }}
+          {{ kc.setupError }}
           <button type="button" class="btn btn-secondary" @click="retry">{{ t('common.retry') }}</button>
         </div>
         <div v-else role="status" class="grid place-items-center py-16"><LoadingSpinner /><span class="sr-only">{{ t('common.loading') }}</span></div>
@@ -37,6 +37,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useClipboard } from '@/composables/useClipboard'
@@ -45,6 +46,7 @@ import { loadKeyConnectionPanel, type KeyConnectionProps } from './keyConnection
 const props = defineProps<KeyConnectionProps & { templateOnly?: boolean; oneTime?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
+const kc = useKeyConnectionCopy()
 const { copyToClipboard } = useClipboard()
 const title = computed(() => props.templateOnly ? t('teams.keys.configTemplate') : [t('keys.useKeyModal.title'), props.keyRecord?.name].filter(Boolean).join(' · '))
 const body = ref<HTMLElement>()

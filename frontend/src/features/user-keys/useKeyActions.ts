@@ -49,8 +49,8 @@ export function useKeyActions(
     return !disposed && isPersonalKey(key) && !busyKeyIds.value.has(key.id)
   }
 
-  async function copyKey(key: ApiKey) {
-    if (!canManage(key) || !await copyToClipboard(key.key, t('keys.copied')) || disposed) return
+  async function copyKey(key: ApiKey, message = 'keys.copied') {
+    if (!canManage(key) || !await copyToClipboard(key.key, t(message)) || disposed) return
     copiedKeyId.value = key.id
     clearTimeout(copiedTimer)
     copiedTimer = setTimeout(() => { copiedKeyId.value = null }, 1800)

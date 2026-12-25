@@ -2,50 +2,47 @@
   <section ref="workbench" class="key-workbench" :aria-label="copy.details">
     <div class="kw-layout" :class="{ 'is-single': !focused && !loadingFirst, 'kw-inspected': detailRequested && focused }">
       <div class="kw-directory">
-        <div class="kw-bar">
-          <label class="kw-search">
-            <Icon name="search" size="md" aria-hidden="true" />
-            <span class="sr-only">{{ copy.search }}</span>
-            <input ref="searchInput" v-model="keyword" type="search" :placeholder="copy.search" autocomplete="off" @keydown.enter="submitSearch" />
-          </label>
-          <slot name="tools" />
-        </div>
-        <div v-if="usageError" class="kw-notice" role="status">
-          {{ t('usage.statsUnavailable') }}
-          <button class="btn btn-secondary btn-sm" type="button" data-test="retry-key-usage" @click="emit('retry-usage')">{{ copy.retry }}</button>
-        </div>
-        <div v-if="selectedIds.length" class="kw-notice is-selection">
-          {{ copy.selected(selectedIds.length) }}
-          <button class="btn btn-secondary btn-sm" type="button" data-test="edit-selected-keys" @click="emit('edit-selected')">{{ copy.editSelected }}</button>
-        </div>
-
-        <template v-if="rows.length">
+        <template v-if="displayRows.length">
+          <div class="kw-columns" aria-hidden="true">
+            <span>{{ copy.name }}</span><span>{{ copy.group }}</span><span>{{ copy.spend }}</span>
+          </div>
           <!-- 虚拟列表替换行时，给足高度，免得 WebKit 夹断滚动位置。 -->
-          <DocumentRows as="ul" :items="rows" item-key="id" :estimate-height="rowHeight" item-class="kw-item" class="kw-list" :style="{ minHeight: `${rows.length * rowHeight}px` }">
+          <DocumentRows as="ul" :items="displayRows" item-key="id" :estimate-height="rowHeight" item-class="kw-item" class="kw-list" :style="{ minHeight: `${displayRows.length * rowHeight}px` }">
             <template #default="{ item }">
-              <div class="kw-row" :data-current="focused?.id === item.id" :data-off="!item.active || undefined" @click="inspectRow($event, item.id)">
-                <label class="kw-select" :title="item.managed ? undefined : copy.select">
-                  <input type="checkbox" class="sr-only" :checked="selectedIds.includes(item.id)" :disabled="!!item.managed || item.busy"
+              <div class="kw-row" :data-current="focused?.id === item.id" @click="inspectRow($event, item.id)">
+                <label class="kw-select" :title="item.managed || !rows.length ? undefined : copy.select">
+                  <input type="checkbox" class="sr-only" :checked="selectedIds.includes(item.id)" :disabled="!rows.length || !!item.managed || item.busy"
                     :aria-label="`${copy.select} ${item.name}`" @change="emit('toggle-selection', item.id)" />
                   <BrandShape :shape="markFor(item.name).shape" :tone="selectedIds.includes(item.id) || focused?.id === item.id ? 'solid' : item.active ? markFor(item.name).tone : 'neutral'" :size="44" class="kw-mark" aria-hidden="true">
                     <Icon v-if="selectedIds.includes(item.id)" name="check" size="sm" :stroke-width="3" /><b v-else>{{ initial(item.name) }}</b>
                   </BrandShape>
                 </label>
                 <button type="button" class="kw-identity" :aria-pressed="focused?.id === item.id" :data-key-id="item.id"
-                  :aria-label="`${copy.details} · ${item.name}`" :aria-controls="`${uid}-detail`" @click="inspect(item.id)">
+                  :aria-label="`${copy.details} · ${item.name}`" :aria-controls="`${uid}-detail`" @click.stop="inspect(item.id)">
                   <strong :title="item.name">{{ item.name }}</strong>
                   <code>{{ item.maskedKey }}</code>
                 </button>
-                <span class="kw-row-group">{{ item.active && !item.dailyExhausted ? item.groupName : item.statusLabel }}</span>
+                <span v-if="item.active && !item.dailyExhausted" class="kw-row-group" :title="item.groupName">{{ item.groupName }}</span>
+                <span v-else class="kw-row-group" data-warning :title="item.statusLabel">{{ item.statusLabel }}</span>
                 <span class="kw-row-spend" :title="copy.spend" :aria-busy="item.usagePending || undefined">
                   <span class="sr-only">{{ copy.spend }} </span>
                   <span v-if="item.usagePending" class="kw-spend-placeholder skeleton"><span class="sr-only">{{ t('common.loading') }}</span></span>
                   <template v-else>{{ item.usageLabel ?? '—' }}</template>
                 </span>
-                <button v-if="!item.managed" type="button" class="kw-row-connect workspace-icon-action" :disabled="!item.active || item.busy"
-                  :aria-label="`${copy.connect} · ${item.name}`" :title="item.active ? copy.connect : item.statusLabel" @click="emit('connect', item.id)">
-                  <Icon name="link" size="md" aria-hidden="true" />
-                </button>
+                <div v-if="!item.managed" class="kw-shortcuts" @click.stop>
+                  <button type="button" class="btn btn-ghost btn-sm kw-row-copy" :disabled="item.busy"
+                    :aria-label="`${item.copied ? copy.copied : t('keys.copyKey')} · ${item.name}`" :title="item.copied ? copy.copied : t('keys.copyKey')" @click="emit('copy', item.id)">
+                    <Icon :name="item.copied ? 'check' : 'copy'" size="md" aria-hidden="true" />
+                    <span v-if="!item.copied">{{ copy.copy }}</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm kw-row-connect" :disabled="!item.active || item.busy"
+                    :aria-label="`${connectLabel} · ${item.name}`" :title="item.active ? connectLabel : item.statusLabel" @click="emit('connect', item.id)">
+                    {{ t('keys.connectShort') }}
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm kw-row-edit" :disabled="item.busy" :aria-label="`${copy.edit} · ${item.name}`" :title="copy.edit" @click="emit('edit', item.id)">
+                    <Icon name="edit" size="md" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </template>
           </DocumentRows>
@@ -56,55 +53,65 @@
           </div>
         </template>
         <div v-else-if="loadingFirst" class="segmented" role="status" :aria-label="copy.loading"><i v-for="n in 6" :key="n" class="skeleton kw-row-skeleton" /></div>
-        <div v-else class="kw-empty empty-state" :role="loadError ? 'alert' : 'status'" :aria-busy="loading">
-          <BrandShape :shape="loadError ? 'burst' : 'cookie9'" :tone="loadError ? 'rose' : 'orange'" :size="96" aria-hidden="true"><Icon :name="loadError ? 'exclamationCircle' : filtered ? 'search' : 'key'" size="xl" /></BrandShape>
-          <AppHeading as="h3" variant="empty">{{ loading ? copy.loading : loadError ? copy.error : filtered ? copy.noMatch : copy.empty }}</AppHeading>
-          <template v-if="!loading">
-            <button v-if="loadError" class="btn btn-secondary" type="button" @click="emit('retry')">{{ copy.retry }}</button>
-            <button v-else-if="filtered" class="btn btn-secondary" type="button" @click="clearFilters">{{ copy.clear }}</button>
-            <button v-else class="btn btn-primary" type="button" @click="emit('create')">{{ copy.create }}</button>
+        <EmptyState v-else-if="loadError" class="kw-empty" role="alert" shape="burst" tone="rose" icon="exclamationCircle"
+          :title="copy.error" :action-text="copy.retry" :action-icon="false" @action="emit('retry')" />
+        <EmptyState v-else-if="hasFilters" class="kw-empty" role="status" icon="search" :title="copy.noMatch"
+          :action-text="copy.clear" :action-icon="false" @action="emit('clear-filters')" />
+        <EmptyState v-else class="kw-empty" role="status" icon="key" shape="cookie9" :title="copy.empty" :description="t('keys.createFirstKey')">
+          <template #action>
+            <button type="button" class="btn btn-tonal" @click="emit('create')"><Icon name="plus" size="sm" />{{ copy.create }}</button>
           </template>
-        </div>
+        </EmptyState>
       </div>
 
       <section v-if="focused" :id="`${uid}-detail`" class="kw-detail card card-body" :aria-label="copy.details">
         <button v-if="detailRequested" type="button" class="kw-return btn btn-secondary btn-sm" @click="returnToDirectory"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ copy.backToList }}</button>
         <header>
-          <div class="min-w-0">
-            <h2 ref="detailTitle" class="kw-credential-name" tabindex="-1">{{ focused.name }}</h2>
-            <p class="kw-signature"><code>{{ focused.maskedKey }}</code></p>
+          <BrandShape v-bind="markFor(focused.name)" :size="56" aria-hidden="true"><Icon name="key" size="lg" /></BrandShape>
+          <div ref="detailTitle" class="kw-title" tabindex="-1">
+            <AppHeading as="h2" variant="section" class="kw-credential-name">{{ focused.name }}</AppHeading>
+            <code class="kw-signature">{{ focused.maskedKey }}</code>
           </div>
-          <button v-if="!focused.managed" type="button" class="btn btn-tonal" :disabled="focused.busy" data-testid="copy-key" @click="emit('copy', focused.id)">{{ focused.copied ? copy.copied : copy.copy }}</button>
+          <StatusBadge :label="focused.statusLabel" :status="focused.active && !focused.dailyExhausted ? 'active' : 'inactive'" />
         </header>
-        <KeyQuotaGauge :key="focused.id" :used="focused.quotaUsed" :limit="focused.quotaLimit" />
-        <slot v-if="focused.dailyLimit > 0" name="daily" :row="focused" />
-        <dl class="kw-metadata segmented">
-          <div><dt>{{ copy.group }}</dt><dd>{{ focused.groupName }}</dd></div>
-          <div><dt>{{ copy.status }}</dt><dd :data-off="!focused.active || focused.dailyExhausted || undefined">{{ focused.statusLabel }}</dd></div>
-          <div v-if="focused.usageLabel !== undefined">
-            <dt>{{ copy.spend }}</dt>
-            <dd class="kw-amount" :aria-busy="focused.usagePending || undefined">
-              <span v-if="focused.usagePending" class="kw-spend-placeholder skeleton"><span class="sr-only">{{ t('common.loading') }}</span></span>
-              <template v-else>{{ focused.usageLabel }}</template>
-            </dd>
-          </div>
-          <div v-if="focused.expiryLabel !== undefined"><dt>{{ copy.expires }}</dt><dd>{{ focused.expiryLabel }}</dd></div>
-        </dl>
         <div class="kw-detail-actions">
           <button v-if="focused.managed === 'pelican'" type="button" class="btn btn-danger" :disabled="focused.busy" @click="emit('delete-pelican', focused.id)">
             <Icon name="trash" size="sm" aria-hidden="true" />{{ t('common.delete') }}
           </button>
-          <router-link v-else-if="focused.managed" class="btn btn-primary" to="/settings/app-grants">{{ t('apps.grants') }}</router-link>
+          <router-link v-else-if="focused.managed" class="btn btn-tonal" to="/settings/app-grants">{{ t('apps.grants') }}</router-link>
           <template v-else>
-            <button type="button" class="btn btn-primary" :disabled="!focused.active || focused.busy" @click="emit('connect', focused.id)">{{ copy.connect }}</button>
-            <button type="button" class="btn btn-secondary" :disabled="focused.busy" @click="emit('edit', focused.id)">{{ copy.edit }}</button>
-            <button v-if="focused.switchable" type="button" class="btn btn-secondary" :disabled="focused.busy" data-testid="toggle-key-status" @click="emit('toggle-status', focused.id)">{{ focused.active ? copy.disable : copy.enable }}</button>
+            <button type="button" class="btn btn-tonal" :disabled="focused.busy" data-testid="copy-key" @click="emit('copy', focused.id)">
+              <Icon :name="focused.copied ? 'check' : 'copy'" size="md" aria-hidden="true" />{{ focused.copied ? copy.copied : t('keys.copyKey') }}
+            </button>
+            <button v-if="focused.active" type="button" class="btn btn-secondary" :disabled="focused.busy" @click="emit('connect', focused.id)">
+              <Icon name="link" size="md" aria-hidden="true" />{{ connectLabel }}
+            </button>
+            <button v-else-if="focused.switchable" type="button" class="btn btn-secondary" :disabled="focused.busy" data-testid="toggle-key-status" @click="emit('toggle-status', focused.id)">{{ copy.enable }}</button>
+            <button v-else type="button" class="btn btn-secondary" :disabled="focused.busy" @click="emit('edit', focused.id)">{{ t('keys.editKey') }}</button>
           </template>
         </div>
-        <div v-if="focused.managed !== 'pelican'" class="kw-more">
-          <button type="button" class="btn btn-ghost btn-sm" data-testid="key-requests" @click="emit('usage', focused.id)">{{ copy.usage }}</button>
-          <button v-if="!focused.managed" type="button" class="btn btn-ghost btn-sm kw-remove" :disabled="focused.busy" data-testid="delete-key" @click="emit('remove', focused.id)">{{ copy.remove }}</button>
+        <div class="kw-metrics">
+          <div class="kw-spent">
+            <span>{{ copy.spend }}</span>
+            <strong class="kw-amount ritel-number-display" :aria-busy="focused.usagePending || undefined">
+              <span v-if="focused.usagePending" class="kw-spend-placeholder skeleton"><span class="sr-only">{{ t('common.loading') }}</span></span>
+              <template v-else>{{ focused.usageLabel }}</template>
+            </strong>
+          </div>
+          <KeyQuotaGauge :used="focused.quotaUsed" :limit="focused.quotaLimit" />
+          <div v-if="focused.dailyLimit > 0" class="col-span-full"><slot name="daily" :row="focused" /></div>
         </div>
+        <div v-if="focused.managed !== 'pelican'" class="kw-more">
+          <button v-if="!focused.managed && (focused.active || focused.switchable)" type="button" class="btn btn-ghost btn-sm" :disabled="focused.busy" @click="emit('edit', focused.id)"><Icon name="edit" size="sm" />{{ copy.edit }}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-testid="key-requests" @click="emit('usage', focused.id)">{{ copy.usage }}</button>
+          <button v-if="!focused.managed && focused.switchable && focused.active" type="button" class="btn btn-ghost btn-sm" :disabled="focused.busy" data-testid="toggle-key-status" @click="emit('toggle-status', focused.id)">{{ copy.disable }}</button>
+          <button v-if="!focused.managed" type="button" class="btn btn-danger btn-sm ml-auto" :disabled="focused.busy" data-testid="delete-key" @click="emit('remove', focused.id)">{{ copy.remove }}</button>
+        </div>
+        <dl class="kw-metadata">
+          <div><dt>{{ copy.group }}</dt><dd>{{ focused.groupName }}</dd></div>
+          <div><dt>{{ copy.expires }}</dt><dd>{{ focused.expiryLabel }}</dd></div>
+          <div><dt>{{ t('keys.lastUsedAt') }}</dt><dd>{{ focused.lastUsedLabel }}</dd></div>
+        </dl>
       </section>
       <div v-else-if="loadingFirst" class="kw-detail kw-detail-skeleton skeleton" aria-hidden="true" />
     </div>
@@ -118,6 +125,8 @@ import { markFor } from '@/brand/shapes'
 import BrandShape from '@/components/brand/BrandShape.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import DocumentRows from '@/components/common/DocumentRows.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import KeyQuotaGauge from './KeyQuotaGauge.vue'
 import { keyWorkbenchText, type KeyWorkbenchRow } from './keyWorkbenchTypes'
@@ -127,21 +136,16 @@ const props = defineProps<{
   /** 从链接打开、但还没出现在列表里的密钥。 */
   linked?: KeyWorkbenchRow | null
   activeId: number | null
-  search: string
   selectedIds: number[]
   loading?: boolean
   loadError?: boolean
-  usageError?: boolean
   hasFilters?: boolean
   hasMore?: boolean
   loadingMore?: boolean
 }>()
 const emit = defineEmits<{
-  'update:search': [value: string]
   'update:activeId': [id: number | null]
-  'submit-search': []
   'toggle-selection': [id: number]
-  'edit-selected': []
   connect: [id: number]
   copy: [id: number]
   edit: [id: number]
@@ -150,38 +154,35 @@ const emit = defineEmits<{
   remove: [id: number]
   'delete-pelican': [id: number]
   'clear-filters': []
+  'focus-search': []
   retry: []
-  'retry-usage': []
   'load-more': []
   create: []
 }>()
 
 const { locale, t } = useI18n()
 const copy = computed(() => keyWorkbenchText(locale.value))
+const connectLabel = computed(() => t('consoleUi.navigation.connect'))
 const uid = useId()
 const workbench = ref<HTMLElement | null>(null)
 const detailTitle = ref<HTMLElement | null>(null)
-const searchInput = ref<HTMLInputElement | null>(null)
 const detailRequested = ref(false)
 const rowHeight = 76
 let directoryScroll = 0
 const initial = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? '?'
 const loadingFirst = computed(() => props.loading && !props.rows.length)
+// A first creation can precede the refreshed list. Keep the confirmed key visible until it catches up.
+const displayRows = computed(() => !props.rows.length && props.linked && !props.hasFilters && !props.loadError && !props.loading
+  ? [props.linked] : props.rows)
 const focused = computed(() => props.rows.find(row => row.id === props.activeId)
   ?? (props.linked?.id === props.activeId ? props.linked : undefined) ?? props.rows[0])
-const filtered = computed(() => props.hasFilters || Boolean(props.search.trim()))
-const keyword = computed({ get: () => props.search, set: value => emit('update:search', value) })
-
-function submitSearch(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229) return
-  event.preventDefault()
-  emit('submit-search')
-}
-
 // 链接指定的密钥直接打开详情；手机上详情和列表是两屏。
-watch(() => props.linked, linked => { if (linked && linked.id === props.activeId) detailRequested.value = true }, { immediate: true })
+watch(() => props.linked?.id, id => {
+  if (id && id === props.activeId) detailRequested.value = true
+}, { immediate: true })
 watch(() => props.rows, rows => {
-  if (props.activeId === null || rows.some(row => row.id === props.activeId) || props.linked?.id === props.activeId) return
+  if (props.activeId === null) { detailRequested.value = false; return }
+  if (rows.some(row => row.id === props.activeId) || props.linked?.id === props.activeId) return
   emit('update:activeId', null)
   detailRequested.value = false
 })
@@ -217,12 +218,6 @@ watch(() => props.loadingMore, async loading => {
   if (stillCurrent()) findRow()?.focus()
 })
 
-async function clearFilters() {
-  emit('clear-filters')
-  await nextTick()
-  searchInput.value?.focus()
-}
-
 const singlePane = () => (workbench.value?.clientWidth ?? 0) < 760
 
 async function returnToDirectory() {
@@ -236,9 +231,10 @@ async function returnToDirectory() {
     await new Promise(requestAnimationFrame)
     if (detailRequested.value || id !== focused.value?.id) return
   }
-  const target = findRow() ?? searchInput.value
-  target?.focus({ preventScroll: true })
-  target?.scrollIntoView?.({ block: 'nearest' })
+  const target = findRow()
+  if (!target) return emit('focus-search')
+  target.focus({ preventScroll: true })
+  target.scrollIntoView?.({ block: 'nearest' })
 }
 
 function inspectRow(event: MouseEvent, id: number) {
@@ -261,61 +257,80 @@ async function inspect(id: number) {
 .kw-layout { display: grid; align-items: start; grid-template-columns: minmax(0, 1.42fr) minmax(330px, 1fr); gap: var(--ritel-gap); }
 .kw-layout.is-single { grid-template-columns: minmax(0, 1fr); }
 .kw-directory { display: grid; min-width: 0; gap: var(--ritel-gap); container: keylist / inline-size; }
-.kw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.kw-search { display: flex; flex: 1 1 220px; min-width: 0; height: 56px; align-items: center; gap: 14px; padding: 0 22px; border-radius: 28px; background: var(--ritel-surface-2); color: var(--ritel-muted); cursor: text; transition: background-color var(--ritel-duration-fx); }
-.kw-search:focus-within { background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
-.kw-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ritel-fg); font-size: 1rem; }
-.kw-search input::placeholder { color: var(--ritel-muted); opacity: 1; }
-.kw-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 8px 8px 22px; border-radius: 28px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
-.kw-notice.is-selection { background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); font-weight: 600; }
 .kw-list :deep(.kw-item) { padding-bottom: 4px; }
-.kw-row { display: grid; grid-template-columns: 44px minmax(0, 1.5fr) minmax(0, 1fr) minmax(64px, auto) 40px; align-items: center; gap: 16px; min-height: 72px; padding: 8px 12px 8px 20px; border-radius: 10px; background: var(--ritel-surface-2); cursor: pointer; transition: border-radius var(--ritel-move-def), background-color var(--ritel-duration-fx); }
+.kw-columns, .kw-row { display: grid; grid-template-columns: 44px minmax(0, 1.35fr) minmax(0, 1fr) minmax(70px, .7fr) 140px; align-items: center; gap: 10px; padding-inline: 16px 10px; }
+.kw-columns { color: var(--ritel-muted); font-size: .875rem; }
+.kw-columns span:first-child { grid-column: 2; }
+.kw-columns span:last-child { text-align: right; }
+.kw-row { min-height: 72px; padding-block: 8px; border-radius: 10px; background: var(--ritel-surface-2); cursor: pointer; transition: border-radius var(--ritel-move-def), background-color var(--ritel-duration-fx); }
 .kw-list :deep(.kw-item:first-child) .kw-row { border-top-left-radius: 26px; border-top-right-radius: 26px; }
 .kw-list :deep(.kw-item:last-child) .kw-row { border-bottom-left-radius: 26px; border-bottom-right-radius: 26px; }
 .kw-list :deep(.kw-item) .kw-row[data-current='true'] { border-radius: 36px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
 .kw-select { position: relative; display: grid; width: 44px; height: 44px; cursor: pointer; }
 .kw-mark { display: grid; place-items: center; transition: transform var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
-.kw-select:hover .kw-mark { transform: rotate(-12deg) scale(1.08); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .kw-select:hover .kw-mark { transform: rotate(-12deg) scale(1.08); }
+}
 .kw-select:focus-within { border-radius: 14px; outline: 3px solid var(--ritel-focus); outline-offset: 2px; }
 .kw-identity { display: grid; min-width: 0; min-height: 44px; align-content: center; gap: 1px; text-align: left; }
 .kw-identity strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.kw-identity code, .kw-signature code { overflow-wrap: anywhere; color: var(--ritel-muted); font-family: var(--ritel-mono); font-size: .875rem; }
+.kw-identity code, .kw-signature { overflow-wrap: anywhere; color: var(--ritel-muted); font-family: var(--ritel-mono); font-size: .875rem; }
 .kw-row[data-current='true'] code { color: inherit; opacity: .8; }
 .kw-row-group { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kw-row[data-off] .kw-row-group { color: var(--ritel-muted); }
-.kw-row-spend { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.kw-row-group[data-warning] { color: var(--ritel-orange-deep); white-space: normal; overflow-wrap: anywhere; font-size: .875rem; }
+.kw-row-spend { overflow-wrap: anywhere; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .kw-spend-placeholder { display: inline-block; width: 6ch; height: .8em; }
-.kw-row-connect { color: var(--ritel-primary); }
-.kw-row-connect:disabled { opacity: .3; cursor: not-allowed; }
+.kw-shortcuts { display: flex; align-items: center; justify-content: flex-end; }
+.kw-shortcuts .btn { min-width: 44px; min-height: 44px; padding-inline: 6px; font-size: .875rem; }
+.kw-shortcuts .kw-row-connect { min-width: 52px; }
+.kw-row-copy span { display: none; }
 .kw-row-skeleton { display: block; height: 72px; }
 .kw-list-foot { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--ritel-muted); }
-.kw-empty { gap: 18px; padding-block: 72px; }
-.kw-empty .brand-shape { display: grid; place-items: center; }
-.kw-detail { position: sticky; top: 18px; display: grid; min-width: 0; gap: 22px; }
-.kw-detail header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.kw-credential-name { font-family: var(--ritel-heading); font-size: 2rem; font-weight: 800; line-height: 1.25; outline: none; overflow-wrap: anywhere; }
-.kw-metadata > div { display: flex; min-height: 50px; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 20px; }
-.kw-metadata dt { flex: none; color: var(--ritel-muted); }
-.kw-metadata dd { min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
-.kw-metadata dd[data-off] { color: var(--ritel-orange-deep); }
+.kw-detail { position: sticky; top: 18px; display: grid; min-width: 0; gap: 20px; overflow-wrap: anywhere; }
+.kw-detail header, .kw-more { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.kw-detail header .badge { max-width: 100%; white-space: normal; }
+.kw-title { min-width: min(128px, 100%); flex: 1; outline: none; }
 .kw-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.kw-detail-actions .btn { flex: 1 1 auto; }
-.kw-detail-actions .btn-primary { flex-grow: 1.6; }
-.kw-more { display: flex; justify-content: space-between; margin: -10px -6px -8px; }
-.kw-remove { color: var(--ritel-danger); }
-.kw-detail-skeleton { min-height: 560px; border-radius: var(--ritel-radius-card); }
+.kw-detail-actions .btn { min-width: 0; flex: 1 1 auto; padding-inline: 14px; white-space: normal; }
+.kw-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 20px; border-radius: 26px; background: var(--ritel-surface-2); }
+
+.kw-spent { display: grid; align-content: start; gap: 4px; color: var(--ritel-muted); font-size: .875rem; }
+.kw-amount { color: var(--ritel-fg); font-size: clamp(1.375rem, 2.1vw, 2rem); }
+.kw-metadata { display: grid; gap: 12px; }
+.kw-metadata > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.kw-metadata dt { flex: none; color: var(--ritel-muted); }
+.kw-metadata dd { min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.kw-more { gap: 0; margin: -6px -10px; }
+.kw-more .btn { min-height: 44px; padding-inline: 10px; }
+.kw-detail-skeleton { min-height: 430px; border-radius: var(--ritel-radius-card); }
 @container workbench (min-width: 760px) { .kw-return { position: absolute; clip-path: inset(50%); } .kw-return:focus-visible { position: static; justify-self: start; clip-path: none; } }
 @container workbench (max-width: 759px) {
   .kw-layout { grid-template-columns: minmax(0, 1fr); }
   .kw-layout:not(.kw-inspected) .kw-detail, .kw-inspected .kw-directory { display: none; }
-  .kw-detail { position: static; }
+  .kw-detail { position: static; padding: 18px 20px 20px; gap: 16px; }
+  .kw-list :deep(.kw-item) .kw-row[data-current='true'] { background: var(--ritel-surface-2); color: var(--ritel-fg); }
   .kw-return { justify-self: start; min-height: 44px; }
 }
-@container keylist (max-width: 560px) {
-  .kw-row { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 0 14px; padding: 8px 18px 8px 14px; }
-  .kw-select, .kw-identity { grid-row: 1 / 3; }
+@container keylist (max-width: 570px) {
+  .kw-columns, .kw-row { grid-template-columns: 44px minmax(0, 1fr) minmax(72px, .7fr) 140px; gap: 0 8px; padding-inline: 12px 8px; }
+  .kw-columns span:nth-child(2) { display: none; }
+  .kw-select, .kw-identity, .kw-shortcuts { grid-row: 1 / 3; }
   .kw-row-spend { grid-area: 1 / 3; align-self: end; }
-  .kw-row-group { grid-area: 2 / 3; max-width: 9em; align-self: start; color: var(--ritel-muted); font-size: .875rem; text-align: right; }
-  .kw-row-connect { display: none; }
+  .kw-row-group { grid-area: 2 / 3; align-self: start; font-size: .875rem; text-align: right; }
+  .kw-shortcuts { grid-column: 4; }
+}
+@container keylist (max-width: 453px) {
+  .kw-columns, .kw-row-spend, .kw-row-copy:has(span) :deep(svg) { display: none; }
+  .kw-row-copy span { display: inline; }
+  .kw-row { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 0 8px; padding-block: 10px; }
+  .kw-identity { grid-row: 1; }
+  .kw-row-group { grid-area: 2 / 2; text-align: left; }
+  .kw-shortcuts { grid-column: 3; }
+  .kw-row-group:not([data-warning]) { color: var(--ritel-muted); }
+}
+@container keylist (max-width: 335px) {
+  .kw-shortcuts .kw-row-edit { display: none; }
+  .kw-row { gap: 0 4px; padding-inline: 8px; }
+  .kw-identity code { font-size: .8125rem; }
 }
 </style>

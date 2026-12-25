@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import AvailableChannelsList from '../AvailableChannelsList.vue'
 import type { UserAvailableChannel } from '@/api/channels'
 
+vi.mock('@/navigation/useConsoleNavSource', () => ({ useConsoleNav: () => ({ sections: { value: [] } }) }))
+
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return {
@@ -60,6 +62,7 @@ function mountList(props = {}) {
       stubs: {
         Icon: { props: ['name'], template: '<i :data-icon="name" />' },
         PlatformIcon: true,
+        RouterLink: true,
         SupportedModelChip: {
           props: ['model', 'noPricingLabel'],
           template: '<span data-model-chip>{{ model.name }}:{{ noPricingLabel }}</span>',

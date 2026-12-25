@@ -54,6 +54,7 @@ const {
 
 const messages: Record<string, string> = {
   'common.actions': 'Actions',
+  'consoleUi.navigation.connect': 'Connect an app',
   'common.name': 'Name',
   'common.refresh': 'Refresh',
   'common.status': 'Status',
@@ -252,15 +253,8 @@ const DataTableStub = {
 const SelectStub = {
   name: 'Select',
   props: ['modelValue', 'options'],
-  emits: ['update:modelValue'],
+  emits: ['update:modelValue', 'open'],
   template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"></select>',
-}
-
-const SearchInputStub = {
-  name: 'SearchInput',
-  props: ['modelValue'],
-  emits: ['update:modelValue', 'search'],
-  template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
 }
 
 const InfiniteListSentinelStub = {
@@ -304,9 +298,7 @@ const mountView = async (renderConnection = false, realDatePicker = false) => {
           template: '<div v-if="show" role="dialog"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
         },
         ConfirmDialog: true,
-        EmptyState: true,
         Select: SelectStub,
-        SearchInput: SearchInputStub,
         DateRangePicker: !realDatePicker,
         Icon: IconStub,
         UseKeyModal: !renderConnection,
@@ -455,10 +447,10 @@ describe('user KeysView column settings', () => {
 
     expect(wrapper.find('.key-workbench').exists()).toBe(true)
     expect(wrapper.text()).not.toContain(active.key)
-    expect(wrapper.get('button[aria-label="Connect app · Paused client"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="Connect an app · Paused client"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="key-requests"]').trigger('click')
     expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '37' } })
-    await wrapper.get('button[aria-label="Connect app · Live client"]').trigger('click')
+    await wrapper.get('button[aria-label="Connect an app · Live client"]').trigger('click')
     const connection = wrapper.findComponent({ name: 'UseKeyModal' })
     expect(connection.props('show')).toBe(true)
     expect(connection.props('apiKey')).toBe(active.key)
@@ -469,6 +461,45 @@ describe('user KeysView column settings', () => {
     expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([37])
     expect(createKey).not.toHaveBeenCalled()
     expect(listKeys).toHaveBeenCalledTimes(1)
+  })
+
+  it('copies and edits the requested row without exposing the credential or changing the detail', async () => {
+    routeState.query = {}
+    copyToClipboard.mockResolvedValue(true)
+    const second = { ...createApiKey(), id: 19, name: 'Second', key: 'sk-second-private-fixture' }
+    setKeys(createApiKey(), second)
+    const wrapper = await mountView()
+    const row = wrapper.findAll('.kw-row')[1]
+    await row.get('.kw-row-copy').trigger('click')
+    await flushPromises()
+    expect(copyToClipboard).toHaveBeenCalledWith(second.key, 'keys.copied')
+    expect(row.get('.kw-row-copy').attributes('aria-label')).toContain('Copied')
+    expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
+    await row.get('.kw-row-edit').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="key-form-name"]').element.value).toBe(second.name)
+    expect(wrapper.html()).not.toContain(second.key)
+  })
+
+  it('filters the directory before switching to the table and resets all rows in one request', async () => {
+    routeState.query = {}
+    const wrapper = await mountView()
+    expect(getAvailableGroups).not.toHaveBeenCalled()
+    await wrapper.get('.filter-bar-toggle').trigger('click')
+    wrapper.getComponent('#keys-filter-group').vm.$emit('open')
+    await flushPromises()
+    expect(getAvailableGroups).toHaveBeenCalledOnce()
+    wrapper.getComponent('#keys-filter-group').vm.$emit('update:modelValue', 42)
+    await flushPromises()
+    await wrapper.get('select[aria-label="Status"]').setValue('inactive')
+    await flushPromises()
+    expect(listKeys.mock.lastCall?.[2]).toMatchObject({ group_id: 42, status: 'inactive' })
+    await wrapper.get('.kw-mode').trigger('click')
+    expect(wrapper.get('.filter-bar-count').text()).toBe('2')
+    listKeys.mockClear()
+    await wrapper.get('.filter-bar-actions button').trigger('click')
+    await flushPromises()
+    expect(listKeys).toHaveBeenCalledOnce()
+    expect(listKeys.mock.lastCall?.[2]).toMatchObject({ group_id: undefined, status: undefined })
   })
 
   it('keeps app-managed keys read-only in the workspace and full table', async () => {
@@ -568,15 +599,15 @@ describe('user KeysView column settings', () => {
     routeState.query = {}
     const wrapper = await mountView()
     listKeys.mockResolvedValueOnce({ items: [], total: 0, pages: 1 })
-    await wrapper.get('input[type="search"]').setValue('gone')
+    await wrapper.get('.kw-search input').setValue('gone')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
-    expect(wrapper.get('.kw-empty h3').text()).toBe('No matching keys')
+    expect(wrapper.get('.kw-empty h2').text()).toBe('No matching keys')
     expect(listKeys.mock.calls.at(-1)?.[2]).toMatchObject({ search: 'gone' })
     listKeys.mockRejectedValueOnce(new Error('offline'))
     await wrapper.get('.kw-empty button').trigger('click')
     await flushPromises()
-    expect(wrapper.get('.kw-empty[role="alert"] h3').text()).toBe('Unable to load keys')
+    expect(wrapper.get('.kw-empty[role="alert"] h2').text()).toBe('Unable to load keys')
     expect(listKeys.mock.calls.at(-1)?.[2]?.search).toBeUndefined()
     await wrapper.get('.kw-empty button').trigger('click')
     await flushPromises()
@@ -695,6 +726,33 @@ describe('user KeysView column settings', () => {
     await flushPromises()
     expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
     expect(getKeyById).toHaveBeenCalledOnce()
+  })
+
+  it('opens the exact off-page key in edit mode and keeps other query options', async () => {
+    routeState.query = { edit: '73', keep: 'yes' }
+    const key = { ...createApiKey(), id: 73, group_id: 42, name: 'Remote', quota: 12, quota_used: 12 }
+    getKeyById.mockResolvedValue(key)
+    const wrapper = await mountView()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="key-form-name"]').element.value).toBe('Remote')
+    expect(wrapper.get<HTMLDetailsElement>('[data-testid="key-limits"]').element.open).toBe(true)
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { keep: 'yes' } })
+    await wrapper.get('[data-testid="key-form-name"]').setValue('Updated')
+    await submitKeyForm(wrapper)
+    expect(updateKey).toHaveBeenCalledWith(73, expect.objectContaining({ name: 'Updated', quota: 12 }))
+  })
+
+  it('does not replace a new draft with the late result of an edit link', async () => {
+    routeState.query = { edit: '73' }
+    const remote = deferred<ApiKey>()
+    getKeyById.mockReturnValue(remote.promise)
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
+    await wrapper.get('[data-testid="key-form-name"]').setValue('Latest')
+    remote.resolve({ ...createApiKey(), id: 73, name: 'Old' })
+    await flushPromises()
+    expect(getKeyById.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="key-form-name"]').element.value).toBe('Latest')
+    expect(wrapper.find('[data-testid="key-form-provider"]').exists()).toBe(true)
   })
 
   it.each(['change', 'search', 'close'])('drops a late directed lookup after %s', async action => {
@@ -848,7 +906,8 @@ describe('user KeysView column settings', () => {
 
   it('returns to the chosen client with only the new key ID after creating from Connect', async () => {
     routeState.query = { create: '1', returnTo: 'connect', client: 'codex', preserved: 'yes' }
-    createKey.mockResolvedValue({ ...createApiKey(), id: 27, key: 'fixture-secret' })
+    getAvailableGroups.mockResolvedValue([{ id: 42, name: 'Everyday', platform: 'openai', status: 'active' }])
+    createKey.mockResolvedValue({ ...createApiKey(), id: 27, group_id: 42, key: 'fixture-secret' })
     const wrapper = await mountView()
     expect(routerReplace).toHaveBeenCalledWith({ path: '/keys', query: { preserved: 'yes' } })
     await wrapper.get('[data-testid="key-form-name"]').setValue('Code')
@@ -888,6 +947,7 @@ describe('user KeysView column settings', () => {
       vi.spyOn(Date, 'now').mockReturnValue(Date.parse(now))
       const wrapper = await mountView()
       await fillNewKey(wrapper, 'Temporary')
+      await wrapper.get('[data-testid="key-limits"] summary').trigger('click')
       await wrapper.get('[aria-label="Expires"]').trigger('click')
       return wrapper
     }
@@ -2800,6 +2860,7 @@ describe('user KeysView column settings', () => {
       id: index + 1,
       // Deliberately ambiguous names: classification must follow the platform.
       name: `Shared group ${index + 1}`,
+      status: 'active',
       platform,
       rate_multiplier: 1,
       subscription_type: 'standard',
@@ -2815,6 +2876,76 @@ describe('user KeysView column settings', () => {
 
     beforeEach(() => {
       getAvailableGroups.mockResolvedValue(availableGroups)
+    })
+
+    it('offers a ready-to-create draft, then keeps the returned key accessible outside the current page', async () => {
+      routeState.query = { create: '1' }
+      setKeys({ ...createApiKey(), name: 'Shared group 1' })
+      const saved = { ...createApiKey(), name: 'Shared group 1 2', key: 'sk-new-secret-fixture', group_id: 1, id: 73 }
+      createKey.mockResolvedValue(saved)
+      const wrapper = await mountView()
+      expect(groupSelect(wrapper).props('modelValue')).toBe(1)
+      expect(wrapper.get<HTMLInputElement>('[data-testid="key-form-name"]').element.value).toBe(saved.name)
+      expect(wrapper.findAll('#key-form details[open]')).toHaveLength(0)
+      expect(wrapper.get<HTMLButtonElement>('[data-testid="key-form-submit"]').element.disabled).toBe(false)
+      await submitKeyForm(wrapper)
+      expect(createKey.mock.calls[0].slice(0, 2)).toEqual([saved.name, 1])
+      const modal = wrapper.getComponent({ name: 'UseKeyModal' })
+      expect(modal.props('apiKey')).toBe(saved.key)
+      modal.vm.$emit('close')
+      await nextTick()
+      expect(wrapper.get('.kw-credential-name').text()).toBe(saved.name)
+      await wrapper.get('[data-testid="copy-key"]').trigger('click')
+      expect(copyToClipboard).toHaveBeenCalledWith(saved.key, 'keys.copied')
+    })
+
+    it.each([true, false])('creates once and keeps a copy target when clipboard success is %s', async copied => {
+      routeState.query = { create: '1' }
+      copyToClipboard.mockResolvedValue(copied)
+      listKeys.mockResolvedValue({ items: [], total: 0, pages: 1 })
+      const saved = { ...createApiKey(), name: 'Saved key', key: 'sk-create-and-copy-fixture', group_id: 1, id: 96 }
+      const pending = deferred<ApiKey>()
+      createKey.mockReturnValue(pending.promise)
+      const wrapper = await mountView()
+      const button = wrapper.get<HTMLButtonElement>('[data-testid="key-form-copy"]')
+      const form = wrapper.get('#key-form')
+      await form.trigger('submit', { submitter: button.element })
+      await form.trigger('submit')
+      expect(button.element.disabled).toBe(true)
+      expect(copyToClipboard).not.toHaveBeenCalled()
+      pending.resolve(saved)
+      await flushPromises()
+      expect(createKey).toHaveBeenCalledOnce()
+      expect(copyToClipboard).toHaveBeenCalledWith(saved.key, 'keys.createdAndCopied')
+      expect(wrapper.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
+      expect(wrapper.get('.kw-credential-name').text()).toBe(saved.name)
+      expect(wrapper.get('[data-testid="copy-key"]').text()).toBe(copied ? 'Copied' : 'keys.copyKey')
+      expect(wrapper.find('.kw-empty').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain(saved.key)
+    })
+
+    it('uses only a matching site default and preserves a typed name across provider changes', async () => {
+      getPublicSettings.mockResolvedValue({ quick_key_default_groups: { domestic: 5, openai: 1 } })
+      const wrapper = await openCreate()
+      await wrapper.get('[data-testid="key-form-name"]').setValue('Personal')
+      await chooseProvider(wrapper, 'domestic')
+      expect(groupSelect(wrapper).props('modelValue')).toBe(5)
+      await chooseProvider(wrapper, 'openai')
+      expect(groupSelect(wrapper).props('modelValue')).toBe(2)
+      expect(wrapper.get<HTMLInputElement>('[data-testid="key-form-name"]').element.value).toBe('Personal')
+    })
+
+    it('reopens the relevant section when a collapsed field prevents submission', async () => {
+      const wrapper = await openCreate()
+      const section = wrapper.get<HTMLDetailsElement>('[data-testid="key-advanced-settings"]')
+      section.element.open = true
+      await section.get('[aria-label="keys.customKeyLabel"]').trigger('click')
+      await section.get('input[type="text"]').setValue('short')
+      section.element.open = false
+      await submitKeyForm(wrapper)
+      expect(section.element.open).toBe(true)
+      expect(showError).toHaveBeenCalledWith('keys.customKeyTooShort')
+      expect(createKey).not.toHaveBeenCalled()
     })
 
     it('selects the Codex provider when groups arrive after opening the form from Connect', async () => {
@@ -2916,7 +3047,8 @@ describe('user KeysView column settings', () => {
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await wrapper.get('[data-testid="keys-create-btn"]').trigger('click')
       expect(optionIds(wrapper)).toEqual([1])
-      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
+      expect(groupSelect(wrapper).props('modelValue')).toBe(1)
+      expect(wrapper.get<HTMLInputElement>('[data-testid="key-form-name"]').element.value).toBe('Shared group 1')
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await getButtonByText(wrapper, 'common.edit').trigger('click')
       expect(wrapper.find('[data-testid="key-form-provider"]').exists()).toBe(false)

@@ -1,5 +1,5 @@
 import { ref, computed, watch, onMounted, onScopeDispose } from 'vue'
-import { useDebounceFn, useEventListener } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
@@ -193,14 +193,20 @@ export function useKeyDirectory() {
     inspectedId.value = id
   }
 
+  // A newly created key may not be on the current page or match the current search.
+  function revealKey(key: ApiKey) {
+    inspect(key.id)
+    linkedKey.value = redactManagedKey(key)
+    if (linkedOutsideList() !== null && !loading.value && !refreshing.value) usage.load([key.id])
+  }
+
   async function inspectLinkedKey(id: number) {
     inspect(null)
     try {
       const key = await resolve(id)
       if (!key) return
-      linkedKey.value = key
-      inspectedId.value = id
-      if (linkedOutsideList() !== null && !loading.value) usage.load([id])
+      revealKey(key)
+      return findKey(id)
     } catch {
       appStore.showError(t('keys.failedToLoad'))
     }
@@ -241,17 +247,15 @@ export function useKeyDirectory() {
   function applyPendingSearch() {
     if (filterSearch.value !== appliedSearch.value) resetApiKeys()
   }
-  const applyWorkbenchSearch = useDebounceFn((value: string) => {
-    if (!disposed && filterSearch.value === value) applyPendingSearch()
-  }, 300)
-  function updateWorkbenchSearch(value: string) {
-    filterSearch.value = value
-    void applyWorkbenchSearch(value)
-  }
   function clearWorkbenchFilters() {
     filterSearch.value = ''
     filterGroupId.value = ''
     filterStatus.value = ''
+    sortState.value = { sort_by: 'usage', sort_order: 'desc' }
+    const range = getDatePresetRange('30days', now.value)!
+    usagePreset.value = '30days'
+    usageStartDate.value = range.start
+    usageEndDate.value = range.end
     resetApiKeys()
   }
   const handleSort = (key: string, order: 'asc' | 'desc') => {
@@ -278,11 +282,11 @@ export function useKeyDirectory() {
   return {
     apiKeys, loading, loadingMore, refreshing, listError, hasMoreKeys, loadApiKeys, resetApiKeys, loadMoreKeys, retryKeys,
     filterSearch, appliedSearch, filterGroupId, filterStatus, hasWorkbenchFilters, sortState,
-    applyPendingSearch, updateWorkbenchSearch, clearWorkbenchFilters, handleSort, onGroupFilterChange,
+    applyPendingSearch, clearWorkbenchFilters, handleSort, onGroupFilterChange,
     selectedIds, selectedApiKeys, canBulkEdit, clearSelection, handleSelectionChange, toggleWorkbenchSelection, handleBulkUpdated,
     now, quotaDay, dailyCountdown, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
     usagePreset, usageStartDate, usageEndDate, onUsageDateRangeChange,
-    inspectedId, linkedKey, inspect, inspectLinkedKey, cancelInspection, findKey, replaceKey, removeKey,
+    inspectedId, linkedKey, inspect, revealKey, inspectLinkedKey, cancelInspection, findKey, replaceKey, removeKey,
   }
 }
 

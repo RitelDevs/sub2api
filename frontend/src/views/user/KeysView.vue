@@ -3,16 +3,16 @@
     <template #actions>
       <template v-if="authorized">
         <button type="button" class="btn btn-secondary kw-mode" @click="table = !table">
-          <Icon :name="table ? 'key' : 'grid'" size="sm" class="md:hidden" />
-          <span class="max-md:sr-only">{{ table ? copy.back : copy.advanced }}</span>
+          <Icon :name="table ? 'key' : 'grid'" size="sm" aria-hidden="true" />
+          <span>{{ table ? copy.back : copy.advanced }}</span>
         </button>
-        <button type="button" class="btn btn-accent" data-testid="keys-create-btn" @click="panel?.create()">
+        <button type="button" class="btn btn-primary" data-testid="keys-create-btn" @click="panel?.create()">
           <Icon name="plus" size="sm" aria-hidden="true" />{{ copy.create }}
         </button>
       </template>
     </template>
     <KeyDirectoryPanel v-if="authorized" ref="panel" :key="`${auth.user?.id}:${auth.sessionIdentity}`" :table="table" :entry="entry"
-      @consume="clearEntry" @usage="viewRequests" @return-to-connect="returnToConnect" />
+      @consume="clearEntry" @show-directory="table = false" @usage="viewRequests" @return-to-connect="returnToConnect" />
     <div v-else-if="auth.isSessionPending" role="status" class="skeleton h-20">{{ t('common.loading') }}</div>
   </AppLayout>
 </template>
@@ -24,7 +24,8 @@ import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { keyWorkbenchText } from '@/components/keys/keyWorkbenchTypes'
-import { CONNECT_CLIENTS, type ConnectClient } from '@/data/connectHub'
+import { CONNECT_CLIENTS, readGroupHint, readModelHint } from '@/data/connectHub'
+import type { KeyCreationHints } from '@/features/user-keys/useKeyEditor'
 import KeyDirectoryPanel, { type KeyEntry } from '@/features/user-keys/KeyDirectoryPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -42,30 +43,37 @@ watch(() => route.query.view, view => { table.value = view === 'table' })
 const entry = shallowRef<KeyEntry>()
 watch([
   () => route.query.create, () => route.query.connect, () => route.query.key_id ?? route.query.key,
-  () => route.query.returnTo, () => route.query.client,
-], ([create, connect, rawId, returnTo, requested]) => {
+  () => route.query.returnTo, () => route.query.client, () => route.query.edit,
+  () => readGroupHint(route.query.group_id), () => readModelHint(route.query.model),
+], ([create, connect, rawId, returnTo, requested, edit, groupId, model]) => {
   if (create === '1') {
-    const client = returnTo === 'connect' ? CONNECT_CLIENTS.find(item => item === requested) ?? 'claude' : undefined
-    entry.value = { kind: 'create', client }
+    const returnToConnect = returnTo === 'connect'
+    const client = CONNECT_CLIENTS.find(item => item === requested) ?? (returnToConnect ? 'claude' : undefined)
+    const hints = client || groupId || model ? { client, groupId, model, returnToConnect } : undefined
+    entry.value = { kind: 'create', hints }
     return
   }
-  const id = typeof rawId === 'string' && /^\d+$/.test(rawId) ? Number(rawId) : 0
+  const target = connect === '1' ? rawId : edit ?? rawId
+  const id = typeof target === 'string' && /^\d+$/.test(target) ? Number(target) : 0
   const valid = Number.isSafeInteger(id) && id > 0
   if (connect === '1') entry.value = { kind: 'connect', id: valid ? id : null }
   else if (valid) {
     table.value = false
-    entry.value = { kind: 'inspect', id }
+    entry.value = { kind: edit == null ? 'inspect' : 'edit', id }
   } else entry.value = undefined
 }, { immediate: true })
 
 function clearEntry() {
   const query = { ...route.query }
-  if (!['create', 'connect', 'key', 'key_id'].some(name => name in query)) return
-  if (query.create === '1' && query.returnTo === 'connect') {
+  if (!['create', 'connect', 'key', 'key_id', 'edit'].some(name => name in query)) return
+  if (query.create === '1') {
+    delete query.group_id
+    delete query.model
     delete query.returnTo
     delete query.client
   }
   delete query.create
+  delete query.edit
   delete query.connect
   delete query.key
   delete query.key_id
@@ -74,8 +82,13 @@ function clearEntry() {
 function viewRequests(id: number) {
   void router.push({ path: '/usage', query: { view: 'records', api_key_id: String(id) } })
 }
-function returnToConnect(id: number, client: ConnectClient) {
-  const query = { key: String(id), ...(client === 'claude' ? {} : { client }) }
+function returnToConnect(id: number, { client, model, groupId }: KeyCreationHints) {
+  const query = {
+    key: String(id),
+    ...(client && client !== 'claude' ? { client } : {}),
+    ...(model ? { model } : {}),
+    ...(groupId ? { group_id: String(groupId) } : {}),
+  }
   void router.replace({ path: '/connect', query })
 }
 </script>

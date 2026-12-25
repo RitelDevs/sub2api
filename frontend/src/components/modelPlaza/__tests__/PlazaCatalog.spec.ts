@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { BillingMode } from '@/constants/channel'
@@ -14,6 +14,7 @@ import enCore from '@/i18n/locales/en/core'
 import Pagination from '@/components/common/Pagination.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 import PlazaCatalog from '../PlazaCatalog.vue'
+import { plazaGroupAccess } from '../plazaAccess'
 import { buildCatalog, summarizeOffer } from '../plazaCatalog'
 
 enableAutoUnmount(afterEach)
@@ -775,5 +776,87 @@ describe('Model Plaza V2', () => {
     await wrapper.findAll('[data-filter="group"]')[1].trigger('click')
     expect(wrapper.findAll('[data-model-card]')).toHaveLength(21)
     expect(wrapper.findComponent(Pagination).exists()).toBe(false)
+  })
+})
+
+describe('Choosing a model', () => {
+  it('checks bindable groups separately from public visibility and handles a missing access snapshot', async () => {
+    const available = shallowRef<ReadonlySet<number> | null>(new Set([1]))
+    const groups = [group(1), group(2, [model(), model('subscription-only')])]
+    const wrapper = mount(ModelPlazaContent, {
+      props: { embedded: true, mode: 'v2', response: { description: '', groups }, loading: false },
+      global: { ...plazaGlobal(), provide: { [plazaGroupAccess as symbol]: available } }
+    })
+    await flushPromises()
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-model-card] .model-setup')).toHaveLength(1)
+    await wrapper.get('.basis-row .chip').trigger('click')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
+    await wrapper.get('.card-open').trigger('click')
+    expect(wrapper.findAll('[data-plaza-offer]')).toHaveLength(1)
+    expect(wrapper.get('[data-plaza-offer] h3').text()).toBe('Group 1')
+    available.value = null
+    await flushPromises()
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.find('.basis-row .chip').exists()).toBe(false)
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(2)
+  })
+
+  it('sorts by the requested token field, keeping a single matching group, tier and setup target', async () => {
+    const a = model('A')
+    const b = model('B')
+    const second = model('A')
+    second.pricing!.intervals = [{
+      min_tokens: 0, max_tokens: 1000, input_price: null, input_multiplier: 0.25,
+      output_price: 40e-6, cache_read_price: null, cache_write_price: null, per_request_price: null
+    }]
+    b.pricing!.output_price = 0
+    const groups = [group(1, [model('movie', 'video'), b, a]), { ...group(2, [second]), user_rate_multiplier: 0.5 }]
+    const wrapper = render(groups)
+    expect(wrapper.get('.filter-bar-toggle').attributes('aria-expanded')).toBe('false')
+    const sort = wrapper.get('.filter-bar-row select')
+    const names = () => wrapper.findAll('[data-model-card] h2').map(h => h.text())
+    await sort.setValue('input_price')
+    expect(names()).toEqual(['A', 'B', 'movie'])
+    const first = wrapper.get('[data-model-card]')
+    expect(first.findAll('.catalog-period dd').map(d => d.text())).toEqual(['$0.50', '$20.00'])
+    expect(first.get('summary').text()).toContain('≤1K')
+    expect(first.get('details').element.open).toBe(false)
+    await first.get('.model-setup').trigger('click')
+    expect(wrapper.get('[role=dialog] code').text()).toBe('A')
+    expect(wrapper.get('[role=dialog] li[data-selected=true]').text()).toBe('Group 2')
+    expect(wrapper.findAll('[role=dialog] input[type=radio]')).toHaveLength(2)
+    await wrapper.get('.modal-close').trigger('click')
+    await sort.setValue('output_price')
+    expect(names()).toEqual(['B', 'A', 'movie'])
+    expect(wrapper.get('[data-model-card]').text()).toContain('$0.00')
+    expect(wrapper.findAll('[data-model-card]')[1].text()).toContain('Group 1')
+    await wrapper.get('.filter-bar-toggle').trigger('click')
+    await wrapper.findAll('[data-filter="group"]').find(btn => btn.text().includes('Group 2'))!.trigger('click')
+    expect(names()).toEqual(['A'])
+    expect(wrapper.get('[data-model-card]').text()).toContain('$20.00')
+    expect(groups[0].models).toEqual([expect.objectContaining({ name: 'movie' }), b, a])
+  })
+
+  it('opens only the requested platform and exact visible ID from a channel, then releases the constraint on clear', async () => {
+    const visible = model('Vendor/X+1')
+    const groups = [group(1, [visible, model('vendor/x+1'), model('Vendor/X+1-mini')]),
+      group(2, [model('Vendor/X+1', 'token', 'gemini')]), group(3, [{ ...visible, profile: { status: 'hidden' } }])]
+    const wrapper = mount(ModelPlazaContent, {
+      props: { mode: 'v2', response: { description: '', groups }, loading: false, target: { name: visible.name, platform: visible.platform } },
+      global: plazaGlobal()
+    })
+    await flushPromises()
+    expect(wrapper.findAll('[data-plaza-offer]')).toHaveLength(1)
+    expect(wrapper.get('[data-plaza-offer] h3').text()).toBe('Group 1')
+    expect(wrapper.get('[data-plaza-default]').element.hasAttribute('open')).toBe(false)
+    await wrapper.get('[role=dialog] .model-copy').trigger('click')
+    expect(copy).toHaveBeenLastCalledWith('Vendor/X+1')
+    await wrapper.get('.modal-close').trigger('click')
+    await wrapper.get('input[type=text]').setValue('')
+    expect(wrapper.findAll('[data-model-card]')).toHaveLength(4)
+    await wrapper.setProps({ target: { name: visible.name, platform: 'missing' } })
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.text()).toContain(zh.modelPlaza.noSearchResult)
   })
 })

@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import type { User } from '@/types'
 
+const account = vi.hoisted(() => ({ central: false }))
+vi.mock('@/utils/accountConfig', async importOriginal => ({
+  ...await importOriginal<typeof import('@/utils/accountConfig')>(),
+  get centralAccountEnabled() { return account.central },
+  accountPageURL: (page: string) => `/account/#${page}`
+}))
+
 vi.mock('@/components/user/UserAutoCredit.vue', () => ({ default: { template: '<div data-testid="auto-credit-stub" />' } }))
 
 vi.mock('vue-router', () => ({
@@ -74,20 +81,35 @@ function mountCard(props: Partial<InstanceType<typeof ProfileInfoCard>['$props']
 }
 
 describe('ProfileInfoCard', () => {
+  it('keeps the three account center targets and removes local identity controls in central mode', () => {
+    account.central = true
+    try {
+      const wrapper = mountCard({ linuxdoEnabled: true })
+      expect(wrapper.findAll('a').map(link => link.attributes('href'))).toEqual([
+        '/account/#profile', '/account/#security', '/account/#sessions'
+      ])
+      expect(wrapper.find('[data-testid=profile-auth-bindings-panel]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=profile-overview-hero] :is(button, input)').exists()).toBe(false)
+      wrapper.unmount()
+    } finally {
+      account.central = false
+    }
+  })
+
   it('only offers notification recipients when enabled, and clears drafts on account changes', async () => {
     const hidden = mountCard()
-    expect(hidden.find('details').exists()).toBe(false)
+    expect(hidden.find('[data-testid=balance-notify-recipients]').exists()).toBe(false)
     hidden.unmount()
     app.cachedPublicSettings.balance_low_notify_enabled = true
     const wrapper = mountCard()
     try {
-      const field = wrapper.get<HTMLInputElement>('details input[type=email]')
+      const field = wrapper.get<HTMLInputElement>('[data-testid=balance-notify-recipients] input[type=email]')
       expect(field.element.value).toBe('alice@example.com')
       await field.setValue('draft@example.org')
       await wrapper.setProps({ user: createUser({ id: 8, email: 'bob@example.com' }) })
-      expect(wrapper.get<HTMLInputElement>('details input[type=email]').element.value).toBe('bob@example.com')
+      expect(wrapper.get<HTMLInputElement>('[data-testid=balance-notify-recipients] input[type=email]').element.value).toBe('bob@example.com')
       await wrapper.setProps({ user: createUser({ balance_notify_enabled: false }) })
-      expect(wrapper.find('details').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=balance-notify-recipients]').exists()).toBe(false)
     } finally {
       wrapper.unmount()
       app.cachedPublicSettings.balance_low_notify_enabled = false

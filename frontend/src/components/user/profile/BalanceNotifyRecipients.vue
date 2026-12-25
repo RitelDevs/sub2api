@@ -82,7 +82,7 @@ async function update(entry: NotifyEmailEntry, remove = false) {
 </script>
 
 <template>
-  <details class="card card-body min-w-0">
+  <details data-testid="balance-notify-recipients" class="card card-body min-w-0">
     <summary class="gap-3 font-semibold">
       <span class="flex-1">{{ t('consoleInline.lowBalanceAlert_f322aa') }} · {{ t('common.email') }}</span>
       <span class="tabular-nums text-ink-muted">{{ count }} / {{ maxRecipients }}</span>

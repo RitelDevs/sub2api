@@ -22,6 +22,8 @@ beforeEach(() => {
 async function openCard() {
   const wrapper = mount(ProfilePasskeyCard, { props: { enabled: true }, attachTo: document.body, global: { stubs: { teleport: true } } })
   await flushPromises()
+  const details = wrapper.get<HTMLDetailsElement>('#passkey')
+  if (!details.element.open) await details.get('summary').trigger('click')
   return wrapper
 }
 
@@ -34,6 +36,7 @@ describe('Passkey shared dialogs', () => {
     await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Laptop')
+    expect(wrapper.get<HTMLDetailsElement>('#passkey').element.open).toBe(true)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 

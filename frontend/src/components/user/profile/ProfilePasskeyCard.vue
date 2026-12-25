@@ -1,26 +1,40 @@
 <template>
-  <div v-if="enabled" class="passkeys">
-    <div class="segmented-row">
+  <div v-if="enabled && !supported && !loading && !loadFailed && !credentials.length" id="passkey" tabindex="-1" class="segmented-row">
+    <BrandShape shape="cookie6" tone="neutral" :size="44"><Icon name="key" size="md" aria-hidden="true" /></BrandShape>
+    <div class="min-w-0">
+      <strong>{{ t('profile.passkey.title') }}</strong>
+      <p class="text-sm text-ink-muted">{{ t('profile.passkey.unsupported') }}</p>
+    </div>
+  </div>
+  <details v-else-if="enabled" id="passkey" ref="panel">
+    <summary class="segmented-row">
       <BrandShape shape="cookie6" :tone="credentials.length ? 'leaf' : 'neutral'" :size="44"><Icon name="key" size="md" aria-hidden="true" /></BrandShape>
       <span class="min-w-0 flex-1">
-        <strong class="block">{{ t('profile.passkey.title') }}</strong>
+        <span class="flex flex-wrap items-center gap-2">
+          <strong>{{ t('profile.passkey.title') }}</strong>
+          <StatusBadge v-if="!loading && !loadFailed && credentials.length" status="active" :label="profileCopy(locale).passkeys(credentials.length)" />
+        </span>
         <span v-if="loadFailed" role="alert" class="block text-sm text-ink-muted">{{ t('profile.passkey.loadFailed') }}</span>
         <span v-else-if="!supported" class="block text-sm text-ink-muted">{{ t('profile.passkey.unsupported') }}</span>
         <span v-else-if="!loading && !credentials.length" class="block text-sm text-ink-muted">{{ t('profile.passkey.description') }}</span>
       </span>
-      <span v-if="loading" class="spinner text-primary-600" role="status" :aria-label="t('common.loading')" />
+      <span v-if="loading" class="spinner" role="status" :aria-label="t('common.loading')" />
+    </summary>
+    <div v-if="!loading && (loadFailed || supported)" class="px-4 pb-3">
       <button v-if="loadFailed" type="button" class="btn btn-secondary btn-sm" @click="loadCredentials">{{ t('common.retry') }}</button>
-      <button v-else-if="supported" type="button" class="btn btn-tonal btn-sm" :aria-label="t('profile.passkey.add')" :disabled="busy" @click="showAddForm = true">{{ t('common.add') }}</button>
+      <button v-else type="button" class="btn btn-tonal btn-sm" :disabled="busy" @click="showAddForm = true">
+        <Icon name="plus" size="sm" aria-hidden="true" />{{ t('profile.passkey.add') }}
+      </button>
     </div>
     <ul v-if="credentials.length" class="passkey-list">
       <li v-for="credential in credentials" :key="credential.id">
         <span class="min-w-0 flex-auto basis-52">
-          <span class="flex flex-wrap items-center gap-2"><strong class="[overflow-wrap:anywhere]">{{ credential.name }}</strong><span v-if="credential.backup" class="badge badge-success">{{ t('profile.passkey.synced') }}</span></span>
+          <span class="flex flex-wrap items-center gap-2"><strong class="[overflow-wrap:anywhere]">{{ credential.name }}</strong><StatusBadge v-if="credential.backup" status="active" :label="t('profile.passkey.synced')" /></span>
           <span class="block text-sm text-ink-muted">{{ credential.last_used_at ? t('profile.passkey.lastUsed', { date: formatDate(credential.last_used_at) }) : t('profile.passkey.createdAt', { date: formatDate(credential.created_at) }) }}</span>
         </span>
         <span class="ml-auto flex">
           <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="renamePasskey(credential)">{{ t('common.edit') }}</button>
-          <button type="button" class="btn btn-ghost btn-sm text-[var(--ritel-danger)]" :disabled="busy" @click="deletePasskey(credential)">{{ t('common.delete') }}</button>
+          <button type="button" class="btn btn-danger btn-sm" :disabled="busy" @click="deletePasskey(credential)">{{ t('common.delete') }}</button>
         </span>
       </li>
     </ul>
@@ -93,12 +107,14 @@
         </button>
       </template>
     </BaseDialog>
-  </div>
+  </details>
 </template>
 
 <script setup lang="ts">
 import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
 
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { profileCopy } from '@/i18n/profileTasks'
 import AuthField from '@/components/auth/AuthField.vue'
 import BrandShape from '@/components/brand/BrandShape.vue'
 import { computed, ref, watch, useId } from 'vue'
@@ -111,7 +127,7 @@ import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{ enabled: boolean }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appStore = useAppStore()
 const addFormId = useId()
 const deleteFormId = useId()
@@ -123,6 +139,7 @@ const canRename = computed(() => !!renameName.value.trim() && renameName.value.t
 const supported = passkeyAPI.isSupported()
 const loading = ref(false)
 const loadFailed = ref(false)
+const panel = ref<HTMLDetailsElement>()
 let loadId = 0
 const busy = ref(false)
 const showAddForm = ref(false)
@@ -160,6 +177,7 @@ async function loadCredentials(): Promise<void> {
     const reason = (error as { reason?: string }).reason
     if (id === loadId && reason !== 'PASSKEY_DISABLED') {
       loadFailed.value = true
+      if (panel.value) panel.value.open = true
     }
   } finally {
     if (id === loadId) loading.value = false

@@ -3,6 +3,7 @@
 No account/group PUT, cookie probe, quota refresh, or reset-credit use occurs.
 """
 import concurrent.futures
+from collections import Counter
 import copy
 from datetime import datetime, timedelta, timezone
 import fcntl
@@ -352,6 +353,10 @@ def probe_skip_reason(account, *, limited_audio=False, skip_degraded=False, mode
     extra = account.get('extra') or {}
     if (extra.get('openai_gateway_borrow_quality_pending') is True
             and extra.get('openai_gateway_borrow_initial_ready') is not True):
+        # A Free account without this native model cannot reach initial sampling.
+        if (model and (account.get('credentials') or {}).get('plan_type') == 'free'
+                and not model_supported(account, model)):
+            return 'unsupported_model'
         return 'initial_defaults_pending'
     if account.get('status') not in (None, 'active') or account.get('schedulable') is False:
         return 'paused_or_inactive'
@@ -758,6 +763,7 @@ def compact(summary):
     output = {'run_id': summary['run_id'], 'route_mode': 'borrow',
         'accounts': len({r['id'] for r in results}), 'probes': sum(r['total'] for r in results),
         'quality_mode': QUALITY_MODE,
+        'probe_skipped': dict(Counter(r['skipped'] for r in results if r.get('skipped'))),
         'models': {model: {state: sum(r['model'] == model and r['state'] == state for r in results)
             for state in ('healthy', 'degraded', 'inconclusive')} for model in models},
         'changed': sum(bool(c.get('applied')) for c in summary.get('changes', [])),
@@ -766,6 +772,8 @@ def compact(summary):
         'limited_schedule_errors': [result['id'] for result in results if result.get('skipped') in (
             'invalid_limited_probe_state', 'limited_preflight_failed')],
         'apply_errors': [c['id'] for c in summary.get('changes', []) if c.get('error')],
+        'isolation_errors': [c['isolation'] for c in summary.get('changes', [])
+                             if c.get('error') and 'isolation' in c],
         'skipped_concurrent': [c['id'] for c in summary.get('changes', []) if c.get('skipped') in (
             'concurrent_policy_change', 'policy_or_identity_changed', 'stale_observation', 'stale_model_result')],
         'apply_skipped': {reason: sum(c.get('skipped') == reason for c in summary.get('changes', []))
@@ -806,7 +814,7 @@ def prune_old_run_dirs(runs_root, keep=CANDY_RUNS_KEEP):
 def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoning='medium',
                expected_answer='21', apply_record=None, max_age_minutes=180, workers=4,
                pending_only=False, isolation=False, sol_low=False, astra_candy=False, astra_audio=False,
-               skip_degraded=False):
+               skip_degraded=False, manual=False):
     if workers not in range(1, 5) or not re.fullmatch(r'\d+', expected_answer):
         raise ValueError('invalid candy run arguments')
     if reasoning != 'medium' or expected_answer != '21':
@@ -829,14 +837,17 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
         raise ValueError('borrow mode requires fresh native probes; replay is disabled')
     os.umask(0o077)
     state_dir = Path(state_dir)
-    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (state_dir / 'cycle.lock').open('a') as lock:
+    with candy.legacy.open_cycle_lock(state_dir) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             output = {'route_mode': 'isolate' if isolation else 'borrow', 'pending_only': pending_only, 'skipped': 'cycle_busy'}
             print(json.dumps(output, sort_keys=True), flush=True)
             return output
+        prefix = 'manual-' if manual else ''
+        last_path = state_dir / ('pending-last-run.json' if pending_only else prefix + 'last-run.json')
+        history_path = None if pending_only else state_dir / (prefix + 'candy-history.json')
+        history = candy.legacy.prepare_records(state_dir, last_path, history_path)
         isolator = None
         if isolation:
             import importlib.util
@@ -846,6 +857,8 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
             spec.loader.exec_module(isolator)
         accounts = candy.inventory()
         selected = [a for a in accounts if not account_ids or a['id'] in account_ids]
+        if manual and account_ids and set(account_ids) != {a['id'] for a in selected}:
+            raise ValueError('manual quality selection contains unknown OAuth accounts')
         if len({account['id'] for account in selected}) != len(selected):
             raise ValueError('duplicate account in quality inventory')
         retry_path = state_dir / 'pending-retry.json'
@@ -911,13 +924,15 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                     # probe; failed probes must never return a degraded account to service.
                     change['isolation'] = isolator.reconcile_account(account['id'], key, state_dir, run_dir)
                     if change['isolation'].get('skipped') in (
-                            'concurrent_account_change', 'isolation_marker_conflict', 'isolation_membership_changed'):
-                        raise RuntimeError('isolation transition needs reconciliation')
+                            'concurrent_account_change', 'isolation_marker_conflict',
+                            'isolation_membership_changed', 'isolation_groups_unavailable'):
+                        change['error'] = change['isolation']['skipped']
 
             except Exception as exc:
                 change = {'id': account['id'], 'error': type(exc).__name__}
             summary['changes'].append(change)
-            verified = change.get('applied') or change.get('skipped') == 'unchanged'
+            verified = not change.get('error') and (
+                change.get('applied') or change.get('skipped') == 'unchanged')
             if limited and verified:
                 isolation_result = change['isolation']
                 verified = isolation_result.get('applied') or isolation_result.get('skipped') in (
@@ -966,7 +981,8 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                 candy.legacy.save_private(run_dir / 'result.json', summary)
         if apply:
             try:
-                verified_ids = {c['id'] for c in summary['changes'] if c.get('applied') or c.get('skipped') == 'unchanged'}
+                verified_ids = {c['id'] for c in summary['changes'] if not c.get('error')
+                                and (c.get('applied') or c.get('skipped') == 'unchanged')}
                 routing_results = [r for r in summary['results'] if r['id'] in verified_ids]
                 summary['routing'] = (isolator.disable_routing(key, run_dir) if isolation else
                     update_routing(candy.inventory(), routing_results, key, run_dir,
@@ -976,16 +992,14 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                 summary['routing'] = {'updated': False, 'error': type(exc).__name__}
         summary['completed_at'] = candy.utcnow()
         candy.legacy.save_private(run_dir / ('applied.json' if apply else 'result.json'), summary)
-        candy.legacy.save_private(state_dir / ('pending-last-run.json' if pending_only else 'last-run.json'), summary)
         prune_old_run_dirs(state_dir / 'candy-runs')
         output = compact(summary)
         if isolation:
             output['route_mode'] = 'isolate'
-        if not pending_only:
-            history_path = state_dir / 'candy-history.json'
-            history = json.loads(history_path.read_text()) if history_path.exists() else []
+        if history_path is not None:
             history.append({'at': summary['at'], **output})
             candy.legacy.save_private(history_path, history[-96:])
+        candy.legacy.save_private(last_path, summary)
         print(json.dumps(output, sort_keys=True), flush=True)
         if (output['apply_errors'] or output['skipped_concurrent'] or output['recovery_errors']
                 or output['quota_errors'] or output['limited_schedule_errors'] or (summary.get('routing') or {}).get('error')):

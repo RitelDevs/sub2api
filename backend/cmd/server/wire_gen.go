@@ -388,7 +388,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	scheduledTestPlanRepository := repository.NewScheduledTestPlanRepository(db)
 	scheduledTestResultRepository := repository.NewScheduledTestResultRepository(db)
 	qualityRuleTemplateRepository := repository.NewQualityRuleTemplateRepository(client, db)
-	scheduledTestService := service.ProvideScheduledTestService(scheduledTestPlanRepository, scheduledTestResultRepository, qualityRuleTemplateRepository, accountTestService, settingRepository)
+	scheduledTestService := service.ProvideScheduledTestServiceWithSettings(scheduledTestPlanRepository, scheduledTestResultRepository, qualityRuleTemplateRepository, accountTestService, settingRepository)
 	scheduledTestHandler := admin.NewScheduledTestHandler(scheduledTestService)
 	pelicanGroupTestHandler := admin.NewPelicanGroupTestHandler(pelicanGroupTestService)
 	controlledExperimentRepository := repository.NewControlledExperimentRepository(db)
@@ -538,7 +538,7 @@ func provideApplication(
 	subsiteService *service.SubsiteService,
 	authService *service.AuthService,
 ) *Application {
-	// Auth depends on the subsite service. Attach its verifier once both are built.
+
 	subsiteService.SetCaptchaVerifier(authService)
 	return &Application{
 		Server:          httpServer,

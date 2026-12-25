@@ -819,10 +819,15 @@ func ProvideGeminiCachedContentService(repo GeminiCachedContentRepository, compa
 	return svc
 }
 
+// Wire needs a single repository binding for the optional settings dependency.
+func ProvideScheduledTestServiceWithSettings(
+	plans ScheduledTestPlanRepository, results ScheduledTestResultRepository,
+	templates QualityRuleTemplateRepository, tests *AccountTestService, settings SettingRepository,
+) *ScheduledTestService {
+	return ProvideScheduledTestService(plans, results, templates, tests, settings)
+}
+
 // ProvideScheduledTestService creates ScheduledTestService.
-// ProvideSupportTicketService builds the ticket service with the AI
-// pre-review hook attached; the engine reads tickets through the repository,
-// so there is no service-to-service cycle.
 func ProvideScheduledTestService(
 	planRepo ScheduledTestPlanRepository,
 	resultRepo ScheduledTestResultRepository,
@@ -1258,7 +1263,7 @@ var ProviderSet = wire.NewSet(
 	NewPelicanGroupTestService,
 	NewControlledExperimentGateway,
 	NewControlledExperimentService,
-	ProvideScheduledTestService,
+	ProvideScheduledTestServiceWithSettings,
 	ProvideScheduledTestRunnerService,
 	NewQualityJudgeService,
 	NewGroupCapacityService,

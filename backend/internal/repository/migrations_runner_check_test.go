@@ -223,3 +223,24 @@ func TestCheckMigrationsFSHistoricalFastDuplicates(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckMigrationsRetiredSchedulerHistory(t *testing.T) {
+	const name = "233_managed_scheduled_test_recovery.sql"
+	const checksum = "00166c758f48092a56326737de8878f92282059f064380d3d95758fc78099b25"
+	for _, hash := range []string{checksum, strings.Repeat("0", 64)} {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		expectReadOnlyMigrationCheck(mock)
+		mock.ExpectQuery("SELECT filename, checksum FROM schema_migrations").
+			WillReturnRows(sqlmock.NewRows([]string{"filename", "checksum"}).AddRow(name, hash))
+		mock.ExpectRollback()
+		err = checkMigrationsFS(context.Background(), db, fstest.MapFS{})
+		if hash == checksum {
+			require.NoError(t, err)
+		} else {
+			require.ErrorContains(t, err, "checksum mismatch")
+		}
+		require.NoError(t, mock.ExpectationsWereMet())
+		_ = db.Close()
+	}
+}

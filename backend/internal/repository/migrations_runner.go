@@ -294,6 +294,15 @@ func checkMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 			return fmt.Errorf("migration %s checksum mismatch (db=%s file=%s)", name, dbChecksum, fileChecksum)
 		}
 	}
+	// The retired scheduler migration from 57d097ca2 has no replacement.
+	// Historical installations retain its journal row. Never replay its SQL.
+	const retired = "233_managed_scheduled_test_recovery.sql"
+	if hash, exists := applied[retired]; exists && !recognized[retired] {
+		if hash != "00166c758f48092a56326737de8878f92282059f064380d3d95758fc78099b25" {
+			return fmt.Errorf("migration %s checksum mismatch for retired migration", retired)
+		}
+		recognized[retired] = true
+	}
 	var unknown []string
 	for name := range applied {
 		if !recognized[name] {

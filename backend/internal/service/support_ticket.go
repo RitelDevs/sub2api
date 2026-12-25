@@ -210,8 +210,9 @@ type SupportTicketUserSummary struct {
 }
 
 type SupportTicketAdminSummary struct {
-	PendingCount int64    `json:"pending_count"`
-	Categories   []string `json:"categories"`
+	PendingCount    int64    `json:"pending_count"`
+	Categories      []string `json:"categories"`
+	MaxMessageChars int      `json:"max_message_chars"`
 	// Attachment limits so the reply box can pre-validate before uploading.
 	AttachmentMaxBytes      int64 `json:"attachment_max_bytes"`
 	AttachmentMaxPerMessage int   `json:"attachment_max_per_message"`
@@ -644,6 +645,7 @@ func (s *SupportTicketService) AdminSummary(ctx context.Context) (*SupportTicket
 	maxBytes, maxPerMessage := supportTicketAttachmentLimits(cfg)
 	return &SupportTicketAdminSummary{
 		PendingCount: pending, Categories: cfg.Categories,
+		MaxMessageChars:    supportTicketMaxMessageChars(cfg),
 		AttachmentMaxBytes: maxBytes, AttachmentMaxPerMessage: maxPerMessage,
 	}, nil
 }

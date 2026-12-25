@@ -44,6 +44,7 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
     try {
       const summary = await (authStore.isAdmin ? getAdminSummary() : getMySummary())
       if (current !== generation) return
+      maxMessageChars.value = summary.max_message_chars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
       attachmentMaxBytes.value = summary.attachment_max_bytes || SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES
       attachmentMaxPerMessage.value = summary.attachment_max_per_message || SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE
       if ('pending_count' in summary) {
@@ -52,7 +53,6 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
         setUserUnread(summary.unread_count)
         banned.value = summary.banned
         tempBannedUntil.value = summary.temp_banned_until
-        maxMessageChars.value = summary.max_message_chars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
       }
     } catch {
       // Let the next navigation retry.

@@ -23,7 +23,7 @@ vi.mock('vue-router', async () => ({
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
-vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setAdminPending: mocks.setAdminPending, refresh: mocks.refresh }) }))
+vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setAdminPending: mocks.setAdminPending, refresh: mocks.refresh, maxMessageChars: 120 }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
   listTickets: mocks.listTickets, getAdminSummary: mocks.getAdminSummary, getTicket: mocks.getTicket,
@@ -315,7 +315,10 @@ describe('admin ticket detail', () => {
     expect(wrapper.findAll('[data-testid="ticket-message-author"]').map((item) => item.text())).toEqual(['supportTickets.detail.user', 'root'])
 
     await wrapper.get('[data-testid="ticket-reply-status"]').setValue('processing')
-    await wrapper.get('[data-testid="ticket-reply-body"]').setValue('checking')
+    const body = wrapper.get('[data-testid="ticket-reply-body"]')
+    await body.setValue('字'.repeat(121))
+    expect(wrapper.get('[data-testid="ticket-reply-send"]').attributes('disabled')).toBeDefined()
+    await body.setValue('checking')
     await wrapper.get('[data-testid="ticket-reply"]').trigger('submit')
     await flushPromises()
     expect(mocks.replyTicket).toHaveBeenCalledWith(7, 'checking', 'processing', [])

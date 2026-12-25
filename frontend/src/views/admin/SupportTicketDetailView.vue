@@ -23,6 +23,7 @@
           </div>
           <TicketReplyBox
             v-else v-model="reply" admin :placeholder="t('supportTickets.detail.adminReplyPlaceholder')" :sending="busy"
+            :max-chars="ticketStore.maxMessageChars"
             :attachment-max-bytes="ticketStore.attachmentMaxBytes"
             :attachment-max-per-message="ticketStore.attachmentMaxPerMessage"
             @submit="send"

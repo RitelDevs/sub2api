@@ -69,9 +69,9 @@ describe('support ticket badge store', () => {
     expect(store).toMatchObject({ banned: false, maxMessageChars: 10000, attachmentMaxBytes: 5 * 1024 * 1024, attachmentMaxPerMessage: 4 })
     expect(store.tempBannedUntil).toBeUndefined()
     mocks.auth.isAdmin = true
-    mocks.getAdminSummary.mockResolvedValueOnce({ pending_count: 4, attachment_max_bytes: 512, attachment_max_per_message: 2 })
+    mocks.getAdminSummary.mockResolvedValueOnce({ pending_count: 4, max_message_chars: 240, attachment_max_bytes: 512, attachment_max_per_message: 2 })
     await store.refresh()
-    expect(store).toMatchObject({ adminPending: 4, attachmentMaxBytes: 512, attachmentMaxPerMessage: 2 })
+    expect(store).toMatchObject({ adminPending: 4, maxMessageChars: 240, attachmentMaxBytes: 512, attachmentMaxPerMessage: 2 })
   })
 
   it('ignores a summary that arrives after the feature was disabled', async () => {

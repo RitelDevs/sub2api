@@ -505,8 +505,16 @@ func TestSupportTicketSummaries(t *testing.T) {
 	require.Equal(t, &SupportTicketUserSummary{UnreadCount: 2, OpenCount: 3, MaxOpen: 3, Categories: []string{"API 使用问题", "其他"}, Notice: "9–21 点回复", MaxMessageChars: SupportTicketDefaultMaxMessageChars}, summary)
 	admin, err := s.AdminSummary(ctx)
 	require.NoError(t, err)
+	require.Equal(t, summary.MaxMessageChars, admin.MaxMessageChars)
 	require.Equal(t, int64(9), admin.PendingCount)
 	require.Equal(t, []string{"API 使用问题", "其他"}, admin.Categories)
+
+	s.settings = supportTicketSettingsFake{runtime: SupportTicketRuntime{
+		Enabled: true, Config: SupportTicketConfig{MaxMessageChars: 120},
+	}}
+	admin, err = s.AdminSummary(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 120, admin.MaxMessageChars)
 }
 
 func TestSupportTicketBannedUserWritesRejected(t *testing.T) {

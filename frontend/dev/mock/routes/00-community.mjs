@@ -101,7 +101,9 @@ export default ({ path, method, query, body, role }) => {
       }
       return { user_id: userId, support_ticket_banned: bannedUsers.has(userId), penalty_stage: 0, events: [] }
     }
-    if (rest === '/summary') return { unread_count: 1, open_count: 3, max_open: 5, pending_count: 1, categories, notice: '工作日 10:00 到 19:00 回复' }
+    if (rest === '/summary') return admin
+      ? { pending_count: 1, categories, max_message_chars: 10000 }
+      : { unread_count: 1, open_count: 3, max_open: 5, categories, max_message_chars: 10000, banned: false, notice: '工作日 10:00 到 19:00 回复' }
     if (!rest) {
       if (method === 'POST') return thread(tickets[0])
       const status = query.get('status'), category = query.get('category')

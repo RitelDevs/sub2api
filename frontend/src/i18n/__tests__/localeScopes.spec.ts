@@ -77,6 +77,10 @@ describe('locale scope loading', () => {
         expect(core).toHaveProperty(key, complete[key])
       }
       expect(consoleMessages).not.toHaveProperty('admin.accounts')
+      for (const feature of ['controlledExperiments', 'fundsLedger', 'priorityScheduling', 'profitOps', 'userRecharges']) {
+        expect(consoleMessages).not.toHaveProperty(feature)
+        expect(admin).toHaveProperty(`${feature}.title`)
+      }
       for (const key of ['admin.users.roles.user', 'admin.usage.group', 'admin.dashboard.timeRange']) {
         expect(Object.fromEntries(leaves(consoleMessages))[key], key).toEqual(complete[key])
       }

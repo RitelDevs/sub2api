@@ -2,8 +2,6 @@ import personal from './personal'
 import overview from './admin/overview'
 import resources from './admin/resources'
 import batchImage from './batchImage'
-import fundsLedger from './fundsLedger'
-import userRecharges from './userRecharges'
 import publicTransit from './publicTransit'
 import companySites from './companySites'
 import connections from './connections'
@@ -32,13 +30,10 @@ import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
 import priceCatalog from './priceCatalog'
 import mediaGeneration from './mediaGeneration'
-import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
 import channelOps from './channelOps'
 import siwc from './siwc'
-import priorityScheduling from './priorityScheduling'
 import qualityOps from './qualityOps'
-import controlledExperiments from './controlledExperiments'
 import accountOps from './accountOps'
 import aiOps from './aiOps'
 import aiOpsFoundation from './aiOpsFoundation'
@@ -91,17 +86,12 @@ export default {
   upstreamEntities,
   siwc,
   autoConfig,
-  priorityScheduling,
   qualityOps,
   channelOps,
   upstreamOps,
   channelConfig,
   priceCatalog,
   mediaGeneration,
-  profitOps,
-  userRecharges,
-  fundsLedger,
-  controlledExperiments,
   usageDiscount: {
     enable: "启动用量优惠",
     stop: "停用优惠",

@@ -1,5 +1,5 @@
 // Complete catalogue for tooling and explicitly requested full loads.
 import consoleMessages from './console'
-import admin from './admin'
-export default {
- ...consoleMessages, admin }
+import adminMessages from './adminLazy'
+
+export default { ...consoleMessages, ...adminMessages }

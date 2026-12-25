@@ -8,14 +8,8 @@
       <span class="text-sm text-ink-muted">{{ t('fundsLedger.unit') }}</span>
     </header>
     <div class="space-y-3">
-      <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('userRecharges.period')" data-testid="funds-time-presets">
-        <template v-for="preset in presets" :key="preset">
-          <button type="button" class="chip" :aria-pressed="activePreset === preset" :data-on="activePreset === preset"
-            :data-testid="`funds-${preset}`" :disabled="loading" @click="setPreset(preset)">{{ t(`profitOps.${preset}`) }}</button>
-          <NewFeatureBadge v-if="preset === 'today'" :notice-id="NEW_FEATURE_NOTICES.profitOperationsToday" :user-id="auth.user?.id" />
-        </template>
-        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.profitOperationsTimeRanges" :user-id="auth.user?.id" />
-      </div>
+      <TimePresetFilter data-testid="funds-time-presets" :label="t('userRecharges.period')" :active="activePreset"
+        :loading="loading" :user-id="auth.user?.id" :test-id="preset => `funds-${preset}`" @select="setPreset" />
       <FilterBar data-testid="funds-query" @submit="apply">
         <label class="filter-bar-search text-sm">{{ t('fundsLedger.from') }}
           <input v-model="from" type="datetime-local" step="1" required class="input mt-1 block w-full min-w-0" data-testid="funds-from" @input="activePreset = null" />
@@ -73,6 +67,8 @@
 </template>
 
 <script setup lang="ts">
+import TimePresetFilter from './TimePresetFilter.vue'
+import { timeRange, type TimePreset } from './timeRange'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { readFundsLedger, type FundsLedgerQuery, type FundsLedgerSnapshot } from '@/api/admin/fundsLedger'
@@ -92,9 +88,8 @@ const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true }
 const { t } = useI18n()
 const auth = useAuthStore()
 const timezone = browserTimezone()
-const presets = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'last24h', 'last48h', 'thisMonth', 'lastMonth'] as const
 const summaryKeys = ['income', 'cost', 'profit', 'margin'] as const
-const activePreset = ref<typeof presets[number] | null>(null)
+const activePreset = ref<TimePreset | null>(null)
 const from = ref('')
 const until = ref('')
 const loading = ref(false)
@@ -105,36 +100,8 @@ const failedQuery = shallowRef<FundsLedgerQuery | null>(null)
 let controller: AbortController | undefined
 
 function percent(value: string | null) { return value === null ? '—' : Number(value).toFixed(2) + '%' }
-function setPreset(preset: typeof presets[number], submit = true) {
-  let end = new Date()
-  let start = new Date(end)
-  start.setHours(0, 0, 0, 0)
-  switch (preset) {
-    case 'yesterday':
-      end = new Date(start)
-      start.setDate(start.getDate() - 1)
-      break
-    case 'thisWeek':
-    case 'lastWeek':
-      start.setDate(start.getDate() - (start.getDay() + 6) % 7)
-      if (preset === 'lastWeek') {
-        end = new Date(start)
-        start.setDate(start.getDate() - 7)
-      }
-      break
-    case 'last24h':
-    case 'last48h':
-      start = new Date(end.getTime() - (preset === 'last24h' ? 24 : 48) * 3_600_000)
-      break
-    case 'thisMonth':
-    case 'lastMonth':
-      start.setDate(1)
-      if (preset === 'lastMonth') {
-        end = new Date(start)
-        start.setMonth(start.getMonth() - 1)
-      }
-      break
-  }
+function setPreset(preset: TimePreset, submit = true) {
+  const { start, end } = timeRange(preset)
   activePreset.value = preset
   from.value = localRechargeTime(start)
   until.value = localRechargeTime(end)

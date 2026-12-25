@@ -4,11 +4,8 @@
       <UpstreamChannelManager v-if="!embedded" @changed="load"><ProfitProviders v-if="auth.isAdmin" @changed="load" /></UpstreamChannelManager>
       <AppHeading v-if="!embedded" as="h1" :id="headingId" variant="page">{{ t('profitOps.title') }}</AppHeading>
       <h2 v-else :id="headingId" class="sr-only">{{ t('profitOps.title') }}</h2>
-      <div class="profit-presets" role="group" :aria-label="t('profitOps.from')">
-        <button v-for="preset in timePresets" :key="preset" type="button" class="chip" :data-on="activePreset === preset" :aria-pressed="activePreset === preset" :data-testid="`${preset}-filter`" :disabled="loading" @click="selectTimeRange(preset)">{{ t(`profitOps.${preset}`) }}</button>
-        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.profitOperationsToday" :user-id="auth.user?.id" />
-        <NewFeatureBadge v-if="auth.user && notices.isDismissed(auth.user.id, NEW_FEATURE_NOTICES.profitOperationsToday)" :notice-id="NEW_FEATURE_NOTICES.profitOperationsTimeRanges" :user-id="auth.user.id" />
-      </div>
+      <TimePresetFilter :active="activePreset" :loading="loading" :label="t('profitOps.from')"
+        :user-id="auth.user?.id" :test-id="preset => `${preset}-filter`" @select="selectTimeRange" />
       <FilterBar data-testid="profit-filters" :active="activeFilters" :resettable="false" @submit="apply">
         <select v-model="draft.dimension" class="input" :aria-label="t('profitOps.dimension')" @change="apply"><option value="upstream">{{ t('profitOps.upstream') }}</option><option value="account">{{ t('profitOps.account') }}</option><option value="model">{{ t('profitOps.model') }}</option></select>
         <input v-model="draft.model" data-testid="model-filter" maxlength="200" class="input filter-bar-search" :aria-label="t('profitOps.model')" :placeholder="t('profitOps.model')" />
@@ -77,14 +74,13 @@
   </component>
 </template>
 <script setup lang="ts">
+import TimePresetFilter from './TimePresetFilter.vue'
+import { timeRange, type TimePreset } from './timeRange'
 import { computed, watch, onBeforeUnmount, onMounted, ref } from 'vue'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import Icon from '@/components/icons/Icon.vue'
 import FilterBar from '@/components/common/FilterBar.vue'
 import RefreshButton from '@/components/common/RefreshButton.vue'
@@ -96,13 +92,11 @@ const props = withDefaults(defineProps<{ embedded?: boolean; headingId?: string;
 const emit = defineEmits<{ scope: [value: OperationsQuery]; refreshed: [] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
-const notices = useNewFeatureNoticeStore()
 const amountKeys = ['requests','standard_charge','request_income','upstream_cost','gross_profit','gross_margin'] as const
 type Metric = typeof amountKeys[number]
 const estimateLabels = { upstream_cost: 'estimated_cost', gross_profit: 'estimated_profit', gross_margin: 'margin' } as const
 function isCostMetric(key: Metric): key is keyof typeof estimateLabels { return key in estimateLabels }
 const sortKeys = [...amountKeys, 'name']
-const timePresets = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'last24h', 'last48h', 'thisMonth', 'lastMonth'] as const
 const at = new Date(), start = new Date(at)
 start.setHours(0,0,0,0)
 const local = (d: Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -112,7 +106,7 @@ Object.assign(initial, props.scope)
 from.value=local(new Date(initial.from)); until.value=local(new Date(initial.until))
 const draft=ref<OperationsQuery>({...initial}), applied=ref<OperationsQuery>({...initial})
 const snapshot=ref<OperationsSnapshot|null>(null), loading=ref(false), error=ref('')
-const activePreset = ref<typeof timePresets[number] | ''>(props.scope?.from ? '' : 'today')
+const activePreset = ref<TimePreset | ''>(props.scope?.from ? '' : 'today')
 const scoped = computed(() => !!(applied.value.channel_id || applied.value.upstream || applied.value.account_id))
 const activeFilters = computed(() => [!activePreset.value, draft.value.account_id, draft.value.group_id, draft.value.upstream, draft.value.model_scope !== 'public', draft.value.sort !== 'requests', draft.value.direction !== 'desc'].filter(Boolean).length)
 const accountUsage = computed(() => !snapshot.value || snapshot.value.usage.basis === 'account_usage')
@@ -171,36 +165,8 @@ async function load(forceWallet = false, forceReport = false) {
  finally { if(alive && request===id) loading.value=false }
 }
 function apply() { if (from.value !== local(new Date(applied.value.from)) || until.value !== local(new Date(applied.value.until))) activePreset.value = ''; const a=new Date(from.value), b=new Date(until.value); if(!Number.isFinite(a.getTime())||!Number.isFinite(b.getTime())||b<=a||b.getTime()-a.getTime()>32*86400000){error.value=t('profitOps.invalidRange');return} applied.value={...draft.value,from:a.toISOString(),until:b.toISOString(),page:1};void load() }
-function selectTimeRange(preset: typeof timePresets[number]) {
- let end = new Date()
- let start = new Date(end)
- start.setHours(0, 0, 0, 0)
- switch (preset) {
-  case 'yesterday':
-   end = new Date(start)
-   start.setDate(start.getDate() - 1)
-   break
-  case 'thisWeek':
-  case 'lastWeek':
-   start.setDate(start.getDate() - (start.getDay() + 6) % 7)
-   if (preset === 'lastWeek') {
-    end = new Date(start)
-    start.setDate(start.getDate() - 7)
-   }
-   break
-  case 'last24h':
-  case 'last48h':
-   start = new Date(end.getTime() - (preset === 'last24h' ? 24 : 48) * 3600000)
-   break
-  case 'thisMonth':
-  case 'lastMonth':
-   start.setDate(1)
-   if (preset === 'lastMonth') {
-    end = new Date(start)
-    start.setMonth(start.getMonth() - 1)
-   }
-   break
- }
+function selectTimeRange(preset: TimePreset) {
+ const { start, end } = timeRange(preset)
  activePreset.value = preset
  applied.value = { ...draft.value, from: start.toISOString(), until: end.toISOString(), page: 1 }
  from.value = local(start)

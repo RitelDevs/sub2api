@@ -1,5 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import Panel from '../FundsLedgerPanel.vue'
 import { readFundsLedger, type FundsLedgerSnapshot } from '@/api/admin/fundsLedger'
@@ -16,7 +17,7 @@ const base: FundsLedgerSnapshot = {
  summary: { income: '100.00000000', cost: '70.00000000', profit: '30.00000000', margin: '30.00000000', complete: true, unknown_income: 0, book_value_income: 1, refunded_orders: 0 },
  income: { items: [], total: 40, page: 1, page_size: 20 }, costs: { items: [], total: 50, page: 1, page_size: 20 }, unlinked_legacy_card_orders: 0,
 }
-const open = () => mount(Panel, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, userRecharges, fundsLedger, profitOps } } })] } })
+const open = () => mount(Panel, { global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, userRecharges, fundsLedger, profitOps } } })] } })
 beforeEach(() => {
  vi.resetAllMocks()
  read.mockImplementation(async query => ({ ...base, from: query.from, until: query.until, income: { ...base.income, page: query.income_page }, costs: { ...base.costs, page: query.cost_page } }))

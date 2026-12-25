@@ -1,10 +1,11 @@
 <template>
-  <span v-if="!selected || !model" class="text-sm text-ink-muted" data-setup-unavailable>
-    {{ text(checking ? 'checking' : 'noAccess') }}
+  <span v-if="!selected || !model" class="inline-flex items-center gap-1 text-sm text-ink-muted" data-setup-unavailable :title="statusLabel">
+    <Icon :name="checking ? 'clock' : 'lock'" size="sm" aria-hidden="true" />
+    <span :class="{ 'sr-only': compactStatus && !selected }">{{ statusLabel }}</span>
   </span>
-  <button v-else type="button" class="btn btn-sm model-setup" :class="tonal ? 'btn-tonal' : 'btn-ghost'"
-    :aria-label="text('connectModel', { model: name })" aria-haspopup="dialog" @click.stop="start"
-  >{{ text('connect') }}<Icon name="arrowRight" size="sm" aria-hidden="true" /></button>
+  <button v-else type="button" class="btn btn-sm btn-icon model-setup" :class="tonal ? 'btn-tonal' : 'btn-ghost'"
+    :aria-label="label" :title="label" aria-haspopup="dialog" @click.stop="start"
+  ><Icon name="link" size="md" aria-hidden="true" /></button>
   <BaseDialog v-if="open && selected && hints" show :title="text('setup')" close-on-click-outside @close="open = false">
     <div class="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-surface-2 px-4 py-3">
@@ -58,10 +59,14 @@ const props = defineProps<{
   groups: SetupGroup[]
   preferredId?: number
   tonal?: boolean
+  compactStatus?: boolean
 }>()
 const auth = useAuthStore()
 const { t } = useI18n()
 const text = useModelText()
+const label = computed(() => props.groups.length === 1
+  ? text('connectGroup', { model: props.name, group: props.groups[0].name })
+  : text('connectModel', { model: props.name }))
 const available = usePlazaGroupAccess()
 const field = useId()
 const open = ref(false)
@@ -70,6 +75,7 @@ const model = computed(() => readModelHint(props.name))
 // Channel rows already come from /channels/available. The plaza separately
 // confirms bindable groups. Never treat a pending/failed lookup as permission.
 const checking = computed(() => auth.isAuthenticated && available !== null && available.value === null)
+const statusLabel = computed(() => text(checking.value ? 'checking' : 'noAccess'))
 const choices = computed(() => props.groups.map(group => ({
   group,
   allowed: readGroupHint(String(group.id)) === group.id && !checking.value &&
@@ -108,6 +114,6 @@ const destination = computed(() => {
 </script>
 
 <style scoped>
-.model-setup { position: relative; flex: none; }
+.model-setup { position: relative; flex: none; padding: 0; }
 [data-setup-connect] { max-width: 100%; white-space: normal; text-align: center; }
 </style>

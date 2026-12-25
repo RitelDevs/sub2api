@@ -2,7 +2,7 @@
   <div class="base-price">
     <span v-if="!prices.length" class="text-ink-muted">{{ t('availableChannels.noPricing') }}</span>
     <template v-else>
-      <span v-if="context" class="context">{{ context }}</span>
+      <span v-if="context" class="context"><span class="sr-only">{{ t('modelPlaza.catalog.context') }} </span>{{ context }}</span>
       <span v-for="price in prices" :key="price.label" class="amount">
         <span v-if="!price.suffix" class="text-ink-muted">{{ t(price.label) }}</span>
         <PlazaPriceLines :price="price" />
@@ -43,10 +43,12 @@ const prices = computed(() => {
 <style scoped>
 .base-price, .amount { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .base-price { font-size: .9375rem; overflow-wrap: anywhere; }
-.amount { gap: 2px 6px; }
+.amount { min-width: min(100%, 7rem); gap: 2px 6px; }
 .context { color: var(--ritel-muted); font-size: .875rem; }
 @media (min-width: 1120px) {
   .base-price { justify-content: flex-end; }
-  .amount { min-width: min(100%, 7rem); }
+}
+@media (max-width: 1119px) {
+  .context { order: 1; margin-left: auto; }
 }
 </style>

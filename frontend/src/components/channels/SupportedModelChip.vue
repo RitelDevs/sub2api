@@ -1,10 +1,10 @@
 <template>
-  <div class="min-w-0 max-w-full">
+  <div class="-ml-2 min-w-0 max-w-full">
     <button ref="triggerEl" type="button" class="model-chip" :aria-label="text('details', { model: model.name })"
       :aria-describedby="show ? tooltipId : undefined" @mouseenter="onHover" @mouseleave="onLeave"
       @focusin="onFocus" @focusout="onLeave" @click.stop="onClick"
     >
-      <PlatformIcon v-if="effectivePlatform" :platform="effectivePlatform as GroupPlatform" size="sm" />
+      <PlatformIcon v-if="effectivePlatform && (showPlatform || effectivePlatform !== platformHint)" :platform="effectivePlatform as GroupPlatform" size="sm" />
       <span v-if="showPlatform && model.platform" class="text-ink-muted">{{ platformLabel(model.platform) }}</span>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ model.name }}</span>
       <Icon name="infoCircle" size="sm" aria-hidden="true" class="shrink-0 text-ink-muted" />
@@ -226,7 +226,7 @@ onBeforeUnmount(closePopover)
 </script>
 
 <style scoped>
-.model-chip { display: inline-flex; max-width: 100%; min-height: 44px; align-items: center; gap: 8px; padding: 4px 8px; margin-left: -8px; text-align: left; border-radius: 22px; font-size: 1rem; font-weight: 600; cursor: help; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
+.model-chip { display: inline-flex; max-width: 100%; min-height: 44px; align-items: center; gap: 6px; padding: 4px 8px; text-align: left; border-radius: 22px; font-size: 1rem; font-weight: 600; cursor: help; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
 .model-chip:hover, .model-chip:focus { background: var(--ritel-surface-3); }
 .model-popover { position: fixed; z-index: 50; overflow-y: auto; padding: 18px 20px; border-radius: 24px; background: var(--ritel-surface-2); box-shadow: var(--ritel-lift); font-size: .9375rem; overflow-wrap: anywhere; }
 .model-chip:active { border-radius: 12px; }

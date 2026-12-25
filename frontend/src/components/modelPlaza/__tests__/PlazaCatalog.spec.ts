@@ -245,6 +245,7 @@ describe('Model Plaza group performance', () => {
     expect(wrapper.get(statusTab).attributes('aria-selected')).toBe('true')
     expect(wrapper.get('[role=dialog]').find('[data-plaza-default], [data-plaza-offer], table').exists()).toBe(false)
     const toggles = wrapper.get(activePanel).findAll('[data-plaza-performance]')
+    expect(toggles.map(toggle => toggle.attributes('aria-label'))).toEqual(['收起 Group 22', '收起 Group 11'])
     expect(toggles.map(toggle => toggle.attributes('aria-expanded'))).toEqual(['true', 'true'])
     const panels = wrapper.findAllComponents({ name: 'PerformanceStub' })
     expect(panels.map(panel => panel.props())).toMatchObject([
@@ -780,6 +781,22 @@ describe('Model Plaza V2', () => {
 })
 
 describe('Choosing a model', () => {
+  it('keeps a single visible group restriction in V1 and restores every action when access changes', async () => {
+    const available = shallowRef<ReadonlySet<number>>(new Set())
+    const restricted = { ...group(1, [model('one'), model('two')]), peak_rate_enabled: true, peak_start: '14:00', peak_end: '18:00', peak_rate_multiplier: 1.5 }
+    const wrapper = mount(ModelPlazaContent, {
+      props: { embedded: true, mode: 'v1', response: { description: '', groups: [restricted] }, loading: false },
+      global: { ...plazaGlobal(), provide: { [plazaGroupAccess as symbol]: available } }
+    })
+    expect(wrapper.get('.group-section header').text().match(/×1\.5/g)).toHaveLength(1)
+    expect(wrapper.findAll('[data-setup-unavailable]').map(item => item.text())).toEqual(['暂不可绑定', '暂不可绑定'])
+    expect(wrapper.findAll('[data-setup-unavailable] .sr-only')).toHaveLength(1)
+    available.value = new Set([1])
+    await flushPromises()
+    expect(wrapper.findAll('.model-setup')).toHaveLength(2)
+    expect(wrapper.find('[data-setup-unavailable]').exists()).toBe(false)
+  })
+
   it('checks bindable groups separately from public visibility and handles a missing access snapshot', async () => {
     const available = shallowRef<ReadonlySet<number> | null>(new Set([1]))
     const groups = [group(1), group(2, [model(), model('subscription-only')])]
@@ -822,7 +839,8 @@ describe('Choosing a model', () => {
     expect(first.findAll('.catalog-period dd').map(d => d.text())).toEqual(['$0.50', '$20.00'])
     expect(first.get('summary').text()).toContain('≤1K')
     expect(first.get('details').element.open).toBe(false)
-    await first.get('.model-setup').trigger('click')
+    expect(first.get('.card-open').text()).toContain('2 个分组')
+    await first.get('button[aria-label="接入 A"][aria-haspopup="dialog"]').trigger('click')
     expect(wrapper.get('[role=dialog] code').text()).toBe('A')
     expect(wrapper.get('[role=dialog] li[data-selected=true]').text()).toBe('Group 2')
     expect(wrapper.findAll('[role=dialog] input[type=radio]')).toHaveLength(2)

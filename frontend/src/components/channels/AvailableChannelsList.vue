@@ -22,20 +22,22 @@
               <StatusBadge v-if="group.subscription_type === 'subscription'" status="subscription" tone="info" :label="t('modelPlaza.badges.subscription')" />
               <small v-if="hasPeakRate(group)" :title="peakRateTitle(group)"><Icon name="clock" size="xs" />{{ peakRateLabel(group) }}</small>
             </span>
-            <span v-if="!section.groups.length" class="text-ink-muted" :title="text('noGroup')">-</span>
+            <StatusBadge v-if="!section.groups.length" status="inactive" :label="text('noGroup')" />
           </dd>
           <dt class="sr-only">{{ t('availableChannels.columns.supportedModels') }}</dt>
           <dd class="segmented">
             <div v-for="model in section.supported_models" :key="JSON.stringify([model.platform, model.name])" class="model-row">
-              <SupportedModelChip :model="model" :no-pricing-label="t('availableChannels.noPricing')" :show-platform="false" :platform-hint="section.platform" />
-              <ChannelModelPrice :model="model" />
-              <div class="model-actions">
+              <div class="flex min-w-0 items-center">
+                <SupportedModelChip :model="model" :no-pricing-label="t('availableChannels.noPricing')" :show-platform="false" :platform-hint="section.platform" />
                 <ModelCopyButton :name="model.name" />
-                <RouterLink v-if="hasPlaza" class="btn btn-ghost btn-sm" :to="{ path: '/model-plaza', query: { embedded: '1', model: model.name, platform: model.platform || section.platform } }">
-                  {{ text('groupPrice') }}
-                </RouterLink>
-                <ModelSetupButton v-if="section.groups.length" :name="model.name" :platform="model.platform || section.platform" :groups="sorted(section.groups)" />
-                <span v-else class="text-sm text-ink-muted">{{ text('noGroup') }}</span>
+              </div>
+              <ChannelModelPrice :model="model" class="model-price" />
+              <div v-if="hasPlaza || section.groups.length" class="model-actions">
+                <RouterLink v-if="hasPlaza" class="btn btn-ghost btn-sm btn-icon p-0" :title="text('groupPrice')"
+                  :aria-label="t('modelPlaza.catalog.open', { model: model.name })"
+                  :to="{ path: '/model-plaza', query: { embedded: '1', model: model.name, platform: model.platform || section.platform } }"
+                ><Icon name="calculator" size="md" aria-hidden="true" /></RouterLink>
+                <ModelSetupButton v-if="section.groups.length" :name="model.name" :platform="model.platform || section.platform" :groups="sorted(section.groups)" tonal />
               </div>
             </div>
             <span v-if="!section.supported_models.length" class="p-4 text-ink-muted">{{ t('availableChannels.noModels') }}</span>
@@ -104,21 +106,19 @@ dl { display: contents; }
 .group del { margin-right: 4px; font-weight: 400; color: var(--ritel-muted); }
 .group small { font-size: .875rem; color: var(--ritel-orange-deep); }
 .segmented { grid-column: 1 / -1; }
-.model-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) max-content; gap: 4px 20px; align-items: center; padding: 6px 14px; }
+.model-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) max-content; gap: 4px 20px; align-items: center; padding: 6px 14px; }
 .model-actions { justify-content: flex-end; }
-.model-actions :deep(.model-copy) { color: var(--ritel-fg); }
 @media (max-width: 1119px) {
   .model-row { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 18px; }
+  .model-price { grid-column: 1; }
   .model-actions { grid-column: 2; grid-row: 1 / 3; }
 }
 @media (max-width: 720px) {
   .channel { padding: 18px 14px 14px; border-radius: 28px; }
   .channel header, .groups, h3 { padding-inline: 6px; }
   .platform { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .model-row { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px 16px; }
-  .model-actions .btn { padding-inline: 6px; }
-  .model-actions:lang(en) :deep(.model-copy span) { display: none; }
-  .model-actions:lang(en) :deep(.model-copy) { width: 44px; }
-  .model-actions { grid-column: auto; grid-row: auto; justify-content: space-between; margin: 4px -8px 0; }
+  .model-row { gap: 2px 0; padding: 6px 12px 12px; }
+  .model-actions { grid-row: 1; gap: 4px; }
+  .model-price { grid-column: 1 / -1; }
 }
 </style>

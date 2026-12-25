@@ -10,7 +10,7 @@
         </div>
         <template v-if="!statusOnly">
           <p v-if="group.description" class="text-ink-muted">{{ group.description }}</p>
-          <p v-if="peakNote" :title="sourcePeakWindow" class="text-sm text-[var(--ritel-orange-deep)]">{{ peakNote }}</p>
+          <p v-if="peakWindow" :title="sourcePeakWindow" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('modelPlaza.catalog.peakNote', { window: peakWindow }) }}</p>
           <p v-if="longContextNote" class="text-sm text-ink-muted">{{ longContextNote }}</p>
         </template>
       </div>
@@ -18,10 +18,10 @@
         <del v-if="group.user_rate_multiplier != null && group.user_rate_multiplier !== group.rate_multiplier">{{ group.rate_multiplier }}×</del>
         <strong class="ritel-number-display">{{ group.user_rate_multiplier ?? group.rate_multiplier }}×</strong>
       </p>
-      <button v-else type="button" data-plaza-performance class="btn btn-ghost btn-sm" :aria-expanded="showPerformance" @click="showPerformance = !showPerformance">
-        {{ t(showPerformance ? 'modelPlaza.performance.collapse' : 'modelPlaza.performance.expand') }}
-        <span class="sr-only">{{ group.name }}</span>
-        <Icon :name="showPerformance ? 'chevronUp' : 'chevronDown'" size="sm" />
+      <button v-else type="button" data-plaza-performance class="btn btn-ghost btn-sm btn-icon p-0" :aria-expanded="showPerformance"
+        :title="toggleLabel" :aria-label="toggleLabel" @click="showPerformance = !showPerformance"
+      >
+        <Icon :name="showPerformance ? 'chevronUp' : 'chevronDown'" size="md" aria-hidden="true" />
       </button>
     </header>
 
@@ -77,6 +77,7 @@ const props = defineProps<{
 
 const showPerformance = ref(true)
 const { t } = useI18n()
+const toggleLabel = computed(() => `${t(showPerformance.value ? 'modelPlaza.performance.collapse' : 'modelPlaza.performance.expand')} ${props.group.name}`)
 const appStore = useAppStore()
 
 const sourcePeakWindow = computed(() => sourcePeakRateWindow(props.group, appStore.cachedPublicSettings?.server_timezone || serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset)))
@@ -88,14 +89,6 @@ const peakWindow = computed(() => {
     props.group,
     appStore.cachedPublicSettings?.server_timezone || serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset)
   )
-})
-
-const peakNote = computed(() => {
-  if (!peakWindow.value) return ''
-  return t('modelPlaza.detail.peakNote', {
-    window: peakWindow.value,
-    multiplier: props.group.peak_rate_multiplier
-  })
 })
 
 /**

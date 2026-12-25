@@ -52,8 +52,10 @@ describe('Available channels workflow', () => {
     const search = wrapper.get('input[type=text]')
     await search.setValue('  name+X ')
     expect(wrapper.findAll('.model-row')).toHaveLength(1)
-    await wrapper.get('.model-copy').trigger('click')
+    await wrapper.get('button[aria-label="复制模型 ID Name+X/1"]').trigger('click')
     expect(copy).toHaveBeenCalledWith('Name+X/1')
+    expect(wrapper.get('.model-setup').attributes('aria-label')).toBe('通过「Studio」接入 Name+X/1')
+    expect(wrapper.getComponent(RouterLinkStub).attributes('aria-label')).toBe('查看 Name+X/1 的分组价格')
     expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({
       path: '/model-plaza', query: { model: 'Name+X/1', platform: 'openai', embedded: '1' }
     })

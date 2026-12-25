@@ -18,6 +18,7 @@
             <span v-if="!row.token">· {{ row.billing }}</span>
           </div>
         </div>
+        <ModelCopyButton :name="row.entry.name" />
       </header>
       <PlazaModelProfile :profile="row.profile" compact />
       <p v-if="row.expression" class="text-sm text-ink-muted">{{ t('modelPlaza.catalog.ruleHint') }}</p>
@@ -30,8 +31,12 @@
       <p v-else-if="row.knownMode" class="text-ink-muted">{{ t('modelPlaza.detail.noPricing') }}</p>
       <p v-if="row.minimum" class="card-note">{{ row.minimum }}</p>
       <details v-if="row.additional.length || row.tiers.length || row.periods.length > 1" class="card-rates">
-        <summary>
-          <span>{{ row.conditions }}</span>
+        <summary :title="row.cacheLabel">
+          <template v-if="row.cacheLabel">
+            <Icon name="database" size="sm" aria-hidden="true" />
+            <span class="sr-only">{{ row.cacheLabel }}</span>
+          </template>
+          <span v-if="row.conditions">{{ row.conditions }}</span>
           <span v-if="row.peak" class="card-note">{{ text('peak') }}</span>
         </summary>
         <div v-if="row.tiers.length || row.periods.length > 1" class="card-controls">
@@ -61,9 +66,12 @@
       </details>
       <p v-else-if="row.peak" class="card-note">{{ text('peak') }}</p>
       <footer>
-        <ModelCopyButton :name="row.entry.name" />
-        <button type="button" class="card-open" :aria-label="t('modelPlaza.catalog.open', { model: row.entry.name })" @click="emit('open', row.entry)">
-          {{ row.more ? text('compare', { count: row.more + 1 }) : t('modelPlaza.catalog.details') }}
+        <button type="button" class="btn btn-ghost btn-sm card-open" aria-haspopup="dialog"
+          :aria-label="t('modelPlaza.catalog.open', { model: row.entry.name })"
+          :title="row.more ? text('compare', { count: row.more + 1 }) : t('modelPlaza.catalog.details')" @click="emit('open', row.entry)"
+        >
+          <Icon name="calculator" size="md" aria-hidden="true" />
+          <span v-if="row.more">{{ t('modelPlaza.catalog.offers', { count: row.more + 1 }) }}</span>
         </button>
         <ModelSetupButton :name="row.entry.name" :platform="row.entry.platform" :groups="row.groups" :preferred-id="row.groupId" tonal />
       </footer>
@@ -94,9 +102,11 @@
                     <code v-if="row.profile?.display_name">{{ row.entry.name }} · </code>{{ row.provider }}
                     <StatusBadge v-if="row.profile?.status === 'preview'" status="preview" tone="warning" :label="t('modelPlaza.catalog.previewStatus')" />
                   </p>
+                </div>
+                <div class="flex items-center gap-1">
+                  <ModelCopyButton :name="row.entry.name" />
                   <ModelSetupButton :name="row.entry.name" :platform="row.entry.platform" :groups="row.groups" :preferred-id="row.groupId" />
                 </div>
-                <ModelCopyButton :name="row.entry.name" compact />
               </div>
             </td>
             <td class="max-w-56">
@@ -202,12 +212,12 @@ const rows = computed(() => props.entries.map(entry => {
     tiers.length ? `${t('modelPlaza.catalog.context')} ${tiers[index]}` : '',
     current.label,
     periodIndex && schedule?.weekdays_only ? t('modelPlaza.table.timePricingWeekdays') : '',
-    periodIndex ? schedule?.timezone : '',
-    additional.length && !current.label ? text('cache') : ''
+    periodIndex ? schedule?.timezone : ''
   ].filter(Boolean)
   return {
     entry, offer, key, tiers, index, periods, expression, profile: model.profile, provider: modelProvider(model),
     primary, additional, periodIndex, conditions: conditions.join(' · '),
+    cacheLabel: additional.length ? text('cache', { model: entry.name }) : undefined,
     precise: primary.some(p => p.lines.some(line => line.value.length > 7)),
     peak: (mode === 'token' || mode === 'per_request' || expression) && sourcePeakRateWindow(group, timezone.value),
     tierHint: t(model.long_context_basis === 'marginal' ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
@@ -228,15 +238,15 @@ const rows = computed(() => props.entries.map(entry => {
 
 <style scoped>
 .catalog-cards { display: grid; gap: var(--ritel-gap); grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); align-items: start; }
-.catalog-card { container-type: inline-size; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; padding: 20px 22px 16px; border-radius: var(--ritel-radius-card); background: var(--ritel-surface-1); overflow-wrap: anywhere; }
+.catalog-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 10px; min-width: 0; padding: 20px 22px 16px; border-radius: var(--ritel-radius-card); background: var(--ritel-surface-1); overflow-wrap: anywhere; }
+.catalog-card > * { grid-column: 1 / -1; }
 .catalog-card header, .catalog-card footer { display: flex; align-items: center; gap: 6px 10px; }
 .catalog-card h2 { font-family: var(--ritel-ui); font-size: 1.125rem; font-weight: 650; line-height: 1.3; }
 .catalog-card :deep(.model-copy), .catalog-card :deep(.model-setup), .group-link, .card-rates { position: relative; z-index: 1; }
-.catalog-card :deep(.model-copy) { margin-left: -8px; color: var(--ritel-fg); }
+.catalog-card :deep(.model-copy) { margin-right: -8px; }
 .byline { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--ritel-muted); font-size: .875rem; }
 .byline .group-link { margin-block: -10px; color: inherit; }
 .byline .group-link:hover { color: var(--ritel-primary); }
-.catalog-card footer :deep(.model-setup) { padding-inline: 14px; }
 dl { display: grid; gap: 10px; }
 dl[data-token] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .catalog-period.precise :deep(.price-value) { font-size: 1.25rem; }
@@ -244,25 +254,19 @@ dl[data-token] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 dt, .rate-note, .card-rates { color: var(--ritel-muted); font-size: .875rem; }
 .catalog-period :deep(.price-value) { font-family: var(--ritel-heading); font-size: 1.75rem; font-weight: 560; letter-spacing: -.02em; line-height: 1.2; }
 .card-note { color: var(--ritel-orange-deep); font-size: .875rem; }
-.card-rates { margin-block: -6px; }
-.card-rates summary { width: fit-content; gap: 8px; flex-wrap: wrap; }
-.card-rates[open] { padding-bottom: 12px; }
+.card-rates:not([open]) { grid-column: 1; align-self: center; }
+.card-rates summary { width: fit-content; gap: 4px 6px; flex-wrap: wrap; }
 .card-rates dl { margin-top: 8px; color: var(--ritel-fg); }
 .card-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .card-controls select { flex: 1 1 7rem; min-height: 44px; padding-block: 6px; font-size: .9375rem; }
 .rate-note { margin-top: 6px; }
-.catalog-card footer { justify-content: space-between; color: var(--ritel-muted); font-size: .9375rem; }
+.catalog-card footer { grid-column: 2; justify-content: flex-end; gap: 4px; }
 .group-link { display: inline-flex; min-width: 0; max-width: 100%; min-height: 44px; align-items: center; gap: 6px; text-align: left; color: var(--ritel-fg); font-weight: 500; }
-.group-link:hover, .card-open:hover { color: var(--ritel-primary); text-decoration: underline; text-underline-offset: 4px; }
-.card-open { min-width: 0; min-height: 44px; margin-left: auto; color: var(--ritel-primary); font-weight: 600; }
+.group-link:hover { color: var(--ritel-primary); text-decoration: underline; text-underline-offset: 4px; }
+.card-open { min-width: 44px; min-height: 44px; padding-inline: 8px; gap: 4px; }
 .card-open::after { content: ''; position: absolute; inset: 0; border-radius: var(--ritel-radius-card); }
 .card-open:focus-visible { outline: none; }
 .card-open:focus-visible::after { outline: 3px solid var(--ritel-focus); outline-offset: 3px; }
-@container (max-width: 330px) {
-  .catalog-card:lang(en) footer :deep(.model-copy span) { display: none; }
-  .catalog-card:lang(en) footer :deep(.model-copy) { width: 44px; flex-basis: 44px; }
-  .catalog-card:lang(en) footer :deep(.model-setup) { flex: none; padding-inline: 10px; }
-}
 @media (max-width: 767px) {
   .catalog-card { padding: 16px 18px 12px; border-radius: 28px; }
 }

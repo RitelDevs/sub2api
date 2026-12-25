@@ -22,10 +22,10 @@
                 <div class="min-w-0" :class="{ 'sm:pl-[52px]': period }">
                   <span class="inline-flex max-w-full items-center gap-1">
                     <span data-model-name class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ m.profile?.display_name || m.name }}</span>
-                    <ModelCopyButton :name="m.name" compact />
+                    <ModelCopyButton :name="m.name" />
                   </span>
                   <code v-if="m.profile?.display_name" class="muted block [overflow-wrap:anywhere]">{{ m.name }}</code>
-                  <ModelSetupButton v-if="group && !period" :name="m.name" :platform="m.platform" :groups="[group]" />
+                  <ModelSetupButton v-if="group && !period" :name="m.name" :platform="m.platform" :groups="[group]" :compact-status="m !== sortedModels[0]" />
                   <span v-if="period" class="muted block" :title="timePricingRowHint(m)">
                     <span v-if="m.time_pricing?.weekdays_only" class="mr-1">{{ t('modelPlaza.table.timePricingWeekdays') }}</span>{{ formatTimeWindow(period, m) }}
                   </span>

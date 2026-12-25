@@ -2,10 +2,29 @@ import navigation from './navigation'
 
 export default {
   description: '查看和下载视频生成结果',
+  create: '用 API 创建视频',
+  prompt: '视频提示词',
+  examplePrompt: '清晨的海面，镜头缓慢向灯塔推进。',
+  exampleHint: '以 MiniMax-H3 为例。将已开通该模型的 API 密钥设为终端环境变量 SUB2API_KEY，再复制并运行命令。',
+  exampleRequest: '查看请求',
+  copyRequest: '复制 cURL 命令',
+  chargeHint: '运行命令会提交一次计费请求。提交后回到这里刷新，确认任务状态后再决定是否重发。',
+  findTask: '按完整任务 ID 搜索',
+  viewResult: '查看视频',
+  recovery: '如何处理',
+  checkStatus: '查看进度',
+  stale: '刷新失败',
+  resume: '恢复刷新',
+  noMatches: '没有匹配的视频任务',
+  emptyHint: '用 API 提交视频后，可以在这里查看进度和下载结果。',
+  billing: '费用与退款',
+  parameters: '生成参数',
+  resubmitHint: '请核对生成参数和费用。如需重新生成，请在原客户端用完整提示词重新提交，可能产生新的费用。',
+  copySummary: '复制提示词摘要',
   allKeys: '全部密钥',
   allStatuses: '全部状态',
   keyID: '内部 ID',
-  title: navigation.videoTasks.title, taskID: '任务 ID', model: '模型', status: '状态', apiKey: 'API Key', unnamedKey: '未命名 Key',
+  title: navigation.videoTasks.title, taskID: '任务 ID', model: '模型', status: '状态', apiKey: 'API 密钥', unnamedKey: '未命名密钥',
   createdAfter: '开始时间', createdBefore: '结束时间', search: '搜索', reset: '重置', refresh: '刷新', details: '任务详情', copy: '复制 ID', unknown: '未知', empty: '没有视频任务', loading: '读取中…', retry: '重试',
   invalidDates: '结束时间要晚于开始时间。', readError: '没能读取任务，请重试。',
   statusUnavailable: '暂时读不到最新状态，显示的是上次结果。',
@@ -17,5 +36,5 @@ export default {
   output: '输出 {number}', preview: '加载预览', download: '下载', retryMedia: '重试读取视频',
   mediaError: '视频还没就绪或已过期。重试只会重新读取，不会重新生成。',
   statuses: { submitted: '已提交', queued: '排队中', in_progress: '生成中', completed: '已完成', failed: '失败', cancelled: '已取消', unknown: '未知' },
-  columns: { task_id: '任务', model: '模型', status: '状态', api_key_name: 'API Key', created_at: '创建时间', generation_duration_ms: '生成耗时', actual_cost: '实际扣费' }
+  columns: { task_id: '任务', model: '模型', status: '状态', api_key_name: 'API 密钥', created_at: '创建时间', generation_duration_ms: '生成耗时', actual_cost: '实际扣费' }
 }

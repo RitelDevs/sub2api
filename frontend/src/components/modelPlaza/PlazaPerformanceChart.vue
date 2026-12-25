@@ -1,6 +1,6 @@
 <template>
-  <div class="tabular-nums">
-    <div class="grid grid-cols-3 gap-1">
+  <div class="min-w-0 tabular-nums">
+    <div class="metrics grid grid-cols-3 gap-1">
       <button
         v-for="key in keys" :key="key" type="button" :aria-pressed="metric === key" :disabled="data.summary[key] == null" :data-metric="key" class="metric"
         @click="metric = key"
@@ -32,7 +32,7 @@
         </button>
       </div>
     </div>
-    <div class="ml-16 mt-10 flex justify-between text-sm text-ink-muted">
+    <div class="ticks ml-16 mt-10 flex justify-between text-sm text-ink-muted">
       <span v-for="i in [0, 6, 12, 18, 23]" :key="i">{{ times[i].clock }}</span>
     </div>
   </div>
@@ -131,4 +131,11 @@ const line = computed(() => points.value.map((y, i, all) => {
 [data-heat='fair'] { background: var(--ritel-leaf-mid); }
 [data-heat='poor'] { background: var(--ritel-gold); }
 [data-heat='bad'] { background: var(--ritel-danger); }
+@media (max-width: 480px) {
+  .metrics { grid-template-columns: minmax(0, 1fr); }
+  .metric { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; min-height: 44px; padding: 8px 12px; }
+  .metric:first-child { border-radius: 20px 20px 10px 10px; }
+  .metric:last-child { border-radius: 10px 10px 20px 20px; }
+  .ticks > :nth-child(even) { display: none; }
+}
 </style>

@@ -1,6 +1,9 @@
 <template>
-  <header class="mb-8 [overflow-wrap:anywhere]">
-    <AppHeading variant="auth" as="h1">{{ title }}</AppHeading>
+  <header class="mb-6 [overflow-wrap:anywhere]">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <AppHeading variant="auth" as="h1">{{ title }}</AppHeading>
+      <slot name="action" />
+    </div>
     <p v-if="$slots.default" class="auth-lead"><slot /></p>
   </header>
 </template>

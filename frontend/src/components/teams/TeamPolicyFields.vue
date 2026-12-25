@@ -21,12 +21,11 @@
         {{ t('teams.members.groupScope') }}
         <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamMemberPolicy" :user-id="authStore.user?.id" />
       </legend>
-      <div class="flex flex-wrap gap-2">
-        <button
-          v-for="group in groupList" :key="group.id" type="button" class="chip"
-          :aria-pressed="selected.includes(group.id)" :data-testid="`policy-group-${group.id}`"
-          @click="toggle(group.id)"
-        >{{ group.name }}</button>
+      <div class="choice-list">
+        <label v-for="group in groupList" :key="group.id">
+          <input v-model="selected" type="checkbox" :value="group.id" :data-testid="`policy-group-${group.id}`" />
+          <span class="min-w-0 break-words">{{ group.name }}</span>
+        </label>
       </div>
       <p class="input-hint" aria-live="polite">
         {{ selected.length ? t('teams.members.selectedGroups', { count: selected.length })
@@ -55,7 +54,4 @@ const groupList = computed(() => [
   ...props.groups,
   ...selected.value.filter(id => !props.groups.some(g => g.id === id)).map(id => ({ id, name: '#' + id })),
 ])
-function toggle(id: number) {
-  selected.value = selected.value.includes(id) ? selected.value.filter(x => x !== id) : [...selected.value, id]
-}
 </script>

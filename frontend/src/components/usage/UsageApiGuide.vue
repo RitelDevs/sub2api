@@ -7,9 +7,20 @@
     </div>
 
     <div class="usage-api-body">
+      <div class="usage-api-examples">
+        <details v-for="example in examples" :key="example.id" class="card" :open="example.id === 'curl'">
+          <summary>{{ t('usageApi.examples.' + example.id) }}</summary>
+          <div class="usage-api-copy">
+            <button type="button" class="btn btn-secondary btn-sm" :aria-label="`${t('common.copy')} · ${t('usageApi.examples.' + example.id)}`" @click="copyToClipboard(example.code)">{{ t('common.copy') }}</button>
+          </div>
+          <p v-if="example.id === 'csv'">{{ t('usageApi.csvHelp') }}</p>
+          <p v-if="example.id === 'python'">{{ t('usageApi.pythonHelp') }}</p>
+          <pre tabindex="0"><code>{{ example.code }}</code></pre>
+        </details>
+      </div>
       <div class="usage-api-notes">
-        <section>
-          <AppHeading as="h2" variant="subsection">{{ t('usageApi.parameters') }}</AppHeading>
+        <details>
+          <summary>{{ t('usageApi.parameters') }}</summary>
           <table>
             <thead class="sr-only"><tr><th scope="col">{{ t('usageApi.name') }}</th><th scope="col">{{ t('usageApi.description') }}</th></tr></thead>
             <tbody>
@@ -19,28 +30,16 @@
               </tr>
             </tbody>
           </table>
-        </section>
-        <section>
-          <AppHeading as="h2" variant="subsection">{{ t('usageApi.matchTitle') }}</AppHeading>
+        </details>
+        <details>
+          <summary>{{ t('usageApi.matchTitle') }}</summary>
           <p>{{ t('usageApi.match') }}</p>
           <p>{{ t('usageApi.exceptions') }}</p>
-        </section>
-        <section>
-          <AppHeading as="h2" variant="subsection">{{ t('usageApi.reconcileTitle') }}</AppHeading>
+        </details>
+        <details>
+          <summary>{{ t('usageApi.reconcileTitle') }}</summary>
           <ul><li v-for="note in notes" :key="note">{{ t('usageApi.' + note) }}</li></ul>
-        </section>
-      </div>
-
-      <div class="usage-api-examples">
-        <section v-for="example in examples" :key="example.id" class="card">
-          <header>
-            <AppHeading as="h2" variant="subsection">{{ t('usageApi.examples.' + example.id) }}</AppHeading>
-            <button type="button" class="btn btn-secondary btn-sm" :aria-label="`${t('common.copy')} · ${t('usageApi.examples.' + example.id)}`" @click="copyToClipboard(example.code)">{{ t('common.copy') }}</button>
-          </header>
-          <p v-if="example.id === 'csv'">{{ t('usageApi.csvHelp') }}</p>
-          <p v-if="example.id === 'python'">{{ t('usageApi.pythonHelp') }}</p>
-          <pre tabindex="0"><code>{{ example.code }}</code></pre>
-        </section>
+        </details>
       </div>
     </div>
   </article>
@@ -48,7 +47,6 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
@@ -93,26 +91,27 @@ const examples = computed(() => {
 </script>
 
 <style scoped>
-.usage-api, .usage-api-lead, .usage-api-notes, .usage-api-examples, .usage-api section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-content: start; }
-.usage-api { gap: 32px; }
+.usage-api, .usage-api-lead, .usage-api-notes, .usage-api-examples { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-content: start; }
+.usage-api { gap: 16px; }
 .usage-api-lead { overflow-wrap: anywhere; gap: 12px; padding: 28px; }
 .usage-api-lead code { font-size: 1.25rem; overflow-wrap: anywhere; }
-.usage-api-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; }
-.usage-api-notes { gap: 36px; padding: 8px 8px 0 20px; }
-.usage-api-examples { gap: 14px; }
-.usage-api section { gap: 12px; overflow-wrap: anywhere; }
-.usage-api header button { flex: none; min-height: 44px; }
-.usage-api section.card { padding: 20px 24px 24px; }
-.usage-api h2 { font-size: 1.25rem; }
-.usage-api header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.usage-api-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+.usage-api-notes { gap: 8px; padding: 8px 18px; }
+.usage-api-examples { gap: 8px; }
+.usage-api details { min-width: 0; overflow-wrap: anywhere; }
+.usage-api summary { font-size: 1.125rem; font-weight: 600; }
+.usage-api details > :is(p, ul, pre) { margin-block: 10px; }
+.usage-api-copy button { flex: none; min-height: 44px; }
+.usage-api details.card { padding: 12px 22px; }
+.usage-api-copy { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .usage-api tr { display: grid; gap: 2px; padding-block: 8px; }
 .usage-api tbody th { font-family: var(--ritel-mono); font-weight: 600; text-align: left; }
 .usage-api td { color: var(--ritel-muted); }
 .usage-api ul { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 8px; padding-left: 1.2em; list-style: disc; }
-.usage-api pre { max-height: 420px; padding: 16px 18px; overflow: auto; border-radius: var(--ritel-radius-field, 18px); background: var(--ritel-surface-3); font-size: .875rem; line-height: 1.6; }
+.usage-api pre { max-height: 420px; padding: 16px 18px; overflow: auto; border-radius: var(--ritel-radius-field, 18px); background: var(--ritel-surface-3); font-size: .875rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .usage-api-body { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 767px) {
-  .usage-api-lead, .usage-api section.card { padding: 18px; }
+  .usage-api-lead, .usage-api details.card { padding: 18px; }
   .usage-api-lead code { font-size: .875rem; }
   .usage-api-notes { padding: 0 8px; }
 }

@@ -20,6 +20,17 @@ describe('usage route schema',()=>{
     expect(isUsageDetailChange(receipt, { api_key_id: '9', model: 'gpt-6' })).toBe(false)
   })
 
+  it('keeps failure and usage IDs in separate data sources and rejects malformed detail links', () => {
+    const link = { tab: 'errors', usage_id: '32', error_id: '82' }
+    const failure = parseUsageLocation(link, defaults)
+    expect(failure).toMatchObject({ usageId: undefined, errorId: 82 })
+    expect(usageLocationQuery(failure).error_id).toBe(82)
+    expect(parseUsageLocation({ ...link, tab: 'usage' }, defaults)).toMatchObject({ usageId: 32, errorId: undefined })
+    for (const error_id of ['0', '-8', '9.1', '9007199254740992', ['9', '7']]) {
+      expect(parseUsageLocation({ ...link, error_id }, defaults).errorId).toBeUndefined()
+    }
+  })
+
   it('round-trips stream failure and session filters through a reload', () => {
     for (const category of ['transport_error', 'session_blocked', 'session_identity']) {
       const state = parseUsageLocation({status: 'errors', category, status_code: '200'}, defaults)

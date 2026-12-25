@@ -7,7 +7,15 @@ import type { ConnectClient } from '@/data/connectHub'
 import { isPersonalKey } from './keyAccess'
 import type { KeySave } from './keyDraft'
 
-type EditorSession = { revision: number; record?: ApiKey; client?: ConnectClient }
+export type AfterCreate = 'connect' | 'copy'
+// URL hints belong to one draft, even after the one-time query has been consumed.
+export type KeyCreationHints = {
+  client?: ConnectClient
+  model?: string
+  groupId?: number
+  returnToConnect: boolean
+}
+type EditorSession = { revision: number; record?: ApiKey; hints?: KeyCreationHints }
 
 function persist(save: KeySave) {
   if (save.update) return keysAPI.update(save.id, save.update)
@@ -17,7 +25,7 @@ function persist(save: KeySave) {
 }
 
 /** A late save can refresh the list, but never dismiss or navigate from a newer draft. */
-export function useKeyEditor(refresh: () => void, created: (key: ApiKey, client?: ConnectClient) => void) {
+export function useKeyEditor(refresh: () => void, created: (key: ApiKey, action: AfterCreate, hints?: KeyCreationHints) => void) {
   const { t } = useI18n()
   const app = useAppStore()
   const session = shallowRef<EditorSession>()
@@ -26,9 +34,9 @@ export function useKeyEditor(refresh: () => void, created: (key: ApiKey, client?
   let disposed = false
   onScopeDispose(() => { disposed = true })
 
-  function open(record?: ApiKey, client?: ConnectClient) {
+  function open(record?: ApiKey, hints?: KeyCreationHints) {
     if (record && !isPersonalKey(record)) return
-    session.value = { revision: ++revision, record, client }
+    session.value = { revision: ++revision, record, hints }
     saving.value = false
   }
   function close() {
@@ -41,7 +49,7 @@ export function useKeyEditor(refresh: () => void, created: (key: ApiKey, client?
     if (!isPersonalKey(record)) close()
     else session.value = { ...current, record }
   }
-  async function submit(save: KeySave) {
+  async function submit(save: KeySave, action: AfterCreate = 'connect') {
     const current = session.value
     if (!current || saving.value || disposed || current.record?.id !== save.id) return
     saving.value = true
@@ -51,9 +59,15 @@ export function useKeyEditor(refresh: () => void, created: (key: ApiKey, client?
       if (disposed) return
       refresh()
       if (!isCurrent()) return
-      app.showSuccess(t(current.record ? 'keys.keyUpdatedSuccess' : 'keys.keyCreatedSuccess'))
+      if (current.record || action !== 'copy') app.showSuccess(t(current.record ? 'keys.keyUpdatedSuccess' : 'keys.keyCreatedSuccess'))
       close()
-      if (!current.record) created(saved, current.client)
+      if (save.create) {
+        const hints = current.hints
+        // Only carry a group filter for a directed link, using the confirmed primary binding.
+        const groupId = hints?.groupId && saved.group_id === save.create.group_id &&
+          (!saved.group || saved.group.id === saved.group_id) ? saved.group_id : undefined
+        created(saved, action, hints && { ...hints, groupId })
+      }
     } catch (cause) {
       if (!isCurrent()) return
       const error = cause as { response?: { data?: { detail?: string } } }

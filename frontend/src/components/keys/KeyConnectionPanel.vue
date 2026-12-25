@@ -1,172 +1,181 @@
 <template>
   <div class="connection">
-    <dl v-if="keyRecord" class="segmented" data-testid="key-connection-summary">
-      <div v-for="endpoint in connectionUrls" :key="endpoint.url" class="connection-row">
-        <dt>{{ kc.configUrl }}<template v-if="endpoint.label"> · {{ endpoint.label }}</template></dt>
-        <dd><code data-testid="connection-url">{{ endpoint.url }}</code></dd>
-        <button type="button" class="btn btn-secondary btn-sm" data-testid="copy-connection-url" :aria-label="`${kc.copyUrl} ${kc.configUrl}`" @click="clipboardCopy(endpoint.url)">{{ kc.copyUrl }}</button>
-      </div>
-      <div class="connection-row">
-        <dt>API Key</dt>
-        <dd><code data-testid="connection-key">{{ apiKey }}</code></dd>
-        <button type="button" class="btn btn-secondary btn-sm" data-testid="copy-connection-key" :aria-label="`${kc.copyKey} API Key`" @click="clipboardCopy(apiKey)">{{ kc.copyKey }}</button>
-      </div>
-    </dl>
-
     <div v-if="!platform" class="connection-warning card-tone-orange">
       <AppHeading as="h3" variant="subsection">{{ t('keys.useKeyModal.noGroupTitle') }}</AppHeading>
       <p>{{ t('keys.useKeyModal.noGroupDescription') }}</p>
     </div>
 
     <template v-else>
-      <nav v-if="applicationTabs.length" class="connection-apps" role="tablist" :aria-label="kc.application">
-        <button
-          v-for="tab in applicationTabs"
-          :id="`connection-tab-${tab.id}`"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          class="chip"
-          :data-app-tab="tab.id"
-          :data-on="activeApplication === tab.id"
-          :aria-selected="activeApplication === tab.id"
-          :tabindex="activeApplication === tab.id ? 0 : -1"
-          aria-controls="connection-application-panel"
-          @keydown="onApplicationTabKeydown($event, tab.id)"
-          @click="activeClientTab = tab.id"
-        >
-          <CcsAppIcon :app="tab.id" />{{ tab.label }}
-        </button>
-      </nav>
+      <p v-if="applicationTabs.length === 1" class="flex items-center gap-2 font-semibold"><CcsAppIcon :app="activeApplication" />{{ activeLabel }}</p>
+      <details v-else-if="applicationTabs.length" class="connection-disclosure app-picker" :open="choosing" @toggle="choosing = ($event.currentTarget as HTMLDetailsElement).open">
+        <summary ref="appSummary" tabindex="0">
+          <template v-if="choosing">{{ kc.chooseClient }}</template>
+          <template v-else>
+            <CcsAppIcon :app="activeApplication" />{{ activeLabel }}
+            <span class="ml-auto text-sm text-ink-muted">{{ kc.switchApp }}</span>
+          </template>
+        </summary>
+        <nav class="connection-apps" role="tablist" :aria-label="kc.application">
+          <button
+            v-for="tab in applicationTabs"
+            :id="`connection-tab-${tab.id}`"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="chip"
+            :data-app-tab="tab.id"
+            :data-on="activeApplication === tab.id"
+            :aria-selected="activeApplication === tab.id"
+            :tabindex="activeApplication === tab.id ? 0 : -1"
+            aria-controls="connection-application-panel"
+            @keydown="onApplicationTabKeydown($event, tab.id)"
+            @click="chooseApplication(tab.id)"
+          >
+            <CcsAppIcon :app="tab.id" />{{ tab.label }}
+          </button>
+        </nav>
+      </details>
 
-      <section id="connection-application-panel" class="connection" :role="applicationTabs.length ? 'tabpanel' : undefined" :aria-labelledby="applicationTabs.length ? `connection-tab-${activeApplication}` : undefined" :data-application="activeApplication">
-        <section v-if="platform !== 'typesafe'" class="card connection-models" data-testid="application-model-selection" aria-live="polite">
+      <section v-show="!choosing" id="connection-application-panel" class="connection" :role="applicationTabs.length > 1 ? 'tabpanel' : undefined" :aria-label="activeLabel" :data-application="activeApplication">
+        <template v-if="platform !== 'typesafe'">
+          <div v-if="modelMismatch && requestedModel" class="grid justify-items-start gap-3" data-testid="model-hint-unavailable">
+            <p role="alert">{{ kc.unsupportedModel(requestedModel) }}</p>
+            <button v-if="profileReady" type="button" class="btn btn-primary" data-testid="use-default-model" @click="acceptDefault = true">
+              {{ nativeClaude ? kc.clientDefault : kc.useModel(selectedModel) }}
+            </button>
+          </div>
+          <p v-else-if="verifiedModel && (nativeClaude || activeApplication === 'claude-desktop') && !selectedModels[activeApplication]" role="status" data-testid="model-hint-native">
+            {{ kc.selectInApp(verifiedModel, activeLabel) }}
+          </p>
           <div v-if="unavailableMessage()" class="flex flex-wrap items-center gap-3">
             <LoadingSpinner v-if="['idle', 'loading'].includes(codexModelManifestState)" size="sm" />
             <p :role="codexModelManifestState === 'error' ? 'alert' : 'status'" class="min-w-0 flex-1" data-testid="model-selection-status">{{ unavailableMessage() }}</p>
             <button v-if="codexModelManifestState === 'error'" type="button" class="btn btn-secondary btn-sm" data-testid="models-retry" @click="retryModelManifest">{{ kc.modelsRetry }}</button>
           </div>
-          <template v-if="modelSetupReady">
-            <p v-if="nativeClaude" data-testid="native-claude-model">{{ kc.nativeClaudeModel }}</p>
+        </template>
+        <SegmentedControl v-if="modes.length > 1 && !modelMismatch" v-model="mode" :options="modes" :label="kc.importOptions" class="setup-modes" test-id-prefix="setup-mode">
+          <template #default="{ option }">
+            <Icon v-if="option.value === 'manual'" name="terminal" size="sm" aria-hidden="true" />
+            <SetupToolIcon v-else :tool="option.value" />
+            <span>{{ option.label }}</span>
+            <span v-if="option.value === 'magpie'" class="recommend badge">{{ kc.recommended }}</span>
+          </template>
+        </SegmentedControl>
+        <div v-if="!modelMismatch && (selectedCcsProfiles.length || showMagpieImport)" v-show="mode !== 'manual'" class="connection" data-testid="selected-application-import">
+          <ToolSetupSteps v-if="showMagpieImport" v-show="mode === 'magpie'" tool="magpie" :app="activeApplication" :model="nativeClaude ? verifiedModel : selectedModel">
+            <button type="button" class="btn btn-secondary" :disabled="!canImportMagpie" data-testid="magpie-copy-key" @click="copyForMagpie(apiKey)">
+              <Icon :name="copied ? 'check' : 'clipboard'" size="sm" aria-hidden="true" />{{ copied ? t('keys.useKeyModal.copied') : kc.copySecret }}
+            </button>
+            <button type="button" class="btn btn-primary magpie-import" :aria-label="kc.magpieImport" :disabled="!canImportMagpie" data-testid="connection-magpie" @click="importMagpie">
+              <span class="long-label">{{ kc.magpieImport }}</span><span class="short-label">{{ kc.importShort }}</span><Icon name="externalLink" size="sm" aria-hidden="true" />
+            </button>
+            <template #error><p v-if="magpieImportFailed" role="alert" class="input-error-text" data-testid="magpie-import-error">{{ kc.magpieImportError }}</p></template>
+          </ToolSetupSteps>
+          <ToolSetupSteps v-if="selectedCcsProfiles.length" v-show="mode === 'ccswitch'" tool="ccswitch" :app="activeApplication">
+            <button v-for="(profile, index) in selectedCcsProfiles" :key="profile.id" type="button" class="btn" :class="index ? 'btn-tonal' : 'btn-primary'" :disabled="!canImportApplication(profile)" :title="unavailableMessage(profile) || undefined" :data-testid="`connection-ccs-${profile.id}`" @click="importConnection(profile)">
+              {{ kc.oneClickImport }}<template v-if="selectedCcsProfiles.length > 1"> · {{ profile.label }}</template><Icon name="externalLink" size="sm" aria-hidden="true" />
+            </button>
+            <template #error><p v-if="ccsImportFailed" role="alert" class="input-error-text">{{ t('keys.ccSwitchNotInstalled') }}</p></template>
+          </ToolSetupSteps>
+        </div>
+        <div v-if="currentFiles.length || (activeClientTab === 'dsh' && modelSetupReady)" v-show="mode === 'manual'" class="connection">
+          <template v-if="currentFiles.length">
+            <SegmentedControl v-model="activeTab" :options="currentTabs" :label="kc.operatingSystem" class="shell-tabs justify-self-start" />
+            <div v-if="showCodexModelCatalog && codexModelCatalogMode === 'file'" class="flex flex-wrap items-center gap-2">
+              <p class="min-w-0 flex-1 basis-48">{{ kc.localCatalog(codexModelCatalogPath) }}</p>
+              <button type="button" class="btn btn-secondary btn-sm" @click="downloadCodexModelManifest">{{ t('keys.useKeyModal.codexModelCatalog.download') }}</button>
+            </div>
+            <KeySetupSteps :key="`${activeApplication}-${activeTab}-${codexAuthMode}-${mode}`" :application="activeApplication" :files="currentFiles" />
+            <p v-if="platform === 'typesafe'" class="connection-note">{{ platformNote }}</p>
+          </template>
+          <HarnessSetup v-if="activeClientTab === 'dsh' && modelSetupReady" :endpoint="dshConnectionUrl" :protocol="dshProtocol" @copy-key="clipboardCopy(apiKey)" />
+        </div>
+
+        <details v-if="modelSetupReady" class="connection-disclosure" :key="`options-${activeApplication}-${mode}`" data-testid="advanced-configuration">
+          <summary tabindex="0">{{ kc.advanced }}<span v-if="!nativeClaude && mode !== 'magpie'" class="ml-auto min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{{ selectedModel }}</span></summary>
+          <div class="connection-disclosure-body" data-testid="application-model-selection">
+            <p v-if="showMagpieImport" v-show="mode === 'magpie'" class="connection-note" data-testid="magpie-import-guide">{{ kc.magpieImportScope }}</p>
+            <p v-if="nativeClaude" v-show="mode !== 'magpie'" data-testid="native-claude-model">{{ kc.nativeClaudeModel }}</p>
             <KeyModelPicker v-else v-model="selectedModel" :options="modelOptions" :label="kc.defaultModel" />
-            <KeyEffortControl v-if="effortOptions.length" v-model="requestedEffort" :options="effortOptions" :label="kc.reasoningEffort" />
-            <div v-if="effortOptions.includes('persistent')" class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <KeyEffortControl v-show="mode !== 'magpie'" v-if="effortOptions.length" v-model="requestedEffort" :options="effortOptions" :label="kc.reasoningEffort" />
+            <div v-show="mode !== 'magpie'" v-if="effortOptions.includes('persistent')" class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <button type="button" class="chip" :aria-pressed="persistentActive" data-testid="codex-persistent" @click="requestedEffort = persistentActive ? '' : 'persistent'">
                 <span aria-hidden="true" class="text-xl leading-none">∞</span>Persistent
               </button>
               <p class="connection-note min-w-0 flex-1 basis-48">{{ persistentActive ? kc.persistentActive : kc.persistentHint }}</p>
             </div>
-            <p v-else-if="persistentNotice" class="connection-note" data-testid="codex-persistent-notice">
+            <p v-show="mode !== 'magpie'" v-else-if="persistentNotice" class="connection-note" data-testid="codex-persistent-notice">
               {{ persistentNotice }}
               <button v-if="!persistentRestricted" type="button" class="theme-action-link" data-testid="refresh-models" @click="retryModelManifest">{{ kc.refreshModels }}</button>
             </p>
-            <ul v-if="!nativeClaude" class="flex flex-wrap gap-1.5" data-testid="model-catalog-capabilities">
+            <ul v-show="mode !== 'magpie'" v-if="!nativeClaude" class="flex flex-wrap gap-1.5" data-testid="model-catalog-capabilities">
               <li v-for="capability in capabilities" :key="capability" class="badge badge-gray">{{ capability }}</li>
             </ul>
-            <dl v-if="roleModels || nativeClaude" class="connection-roles" data-testid="model-role-table">
+            <dl v-show="mode !== 'magpie'" v-if="roleModels || nativeClaude" class="connection-roles" data-testid="model-role-table">
               <div v-for="(model, role) in roleModels" :key="role"><dt class="capitalize">{{ role }}</dt><dd>{{ model }}</dd></div>
               <div v-if="activeApplication === 'claude'"><dt>Subagent</dt><dd>{{ kc.subagentInherit }}</dd></div>
             </dl>
-          </template>
-        </section>
-
-        <div v-if="selectedCcsProfiles.length || showMagpieImport" class="connection" data-testid="selected-application-import">
-          <div class="flex flex-wrap gap-2">
-            <button v-for="(profile, index) in selectedCcsProfiles" :key="profile.id" type="button" class="btn" :class="index ? 'btn-tonal' : 'btn-primary'" :disabled="!canImportApplication(profile)" :title="unavailableMessage(profile) || undefined" :data-testid="`connection-ccs-${profile.id}`" @click="importConnection(profile)">
-              <Icon name="download" size="sm" />{{ kc.oneClickImport }}<template v-if="selectedCcsProfiles.length > 1"> · {{ profile.label }}</template>
-            </button>
-            <button v-if="showMagpieImport" type="button" class="btn btn-tonal" :disabled="!canImportMagpie" data-testid="connection-magpie" @click="importMagpie">
-              <Icon name="download" size="sm" />{{ kc.magpieImport }}
-            </button>
-            <button v-if="fullProviderConfig" type="button" class="btn btn-secondary" data-testid="copy-full-provider-config" @click="clipboardCopy(fullProviderConfig.content)">
-              <Icon name="clipboard" size="sm" />{{ kc.copyFullProviderConfig }}
-            </button>
-          </div>
-          <p v-if="ccsImportFailed" role="alert" class="input-error-text">{{ t('keys.ccSwitchNotInstalled') }}</p>
-          <p v-if="magpieImportFailed" role="alert" class="input-error-text" data-testid="magpie-import-error">{{ kc.magpieImportError }}</p>
-
-          <details class="connection-disclosure" data-testid="import-notes">
-            <summary>{{ kc.importNotes }}</summary>
-            <div class="connection-disclosure-body">
-              <ul class="connection-notes">
-                <li v-for="note in importNotes" :key="note.text" :data-testid="note.id">{{ note.text }}</li>
-                <li v-if="fullProviderConfig" data-testid="full-provider-config">{{ kc.copyFullProviderConfig }} ({{ fullProviderConfig.formatLabel }}): {{ kc.fullProviderConfigScope }}<template v-if="fullProviderConfig.requiresProviderId"> {{ kc.providerIdPlaceholder }}</template></li>
-              </ul>
-              <p class="flex flex-wrap gap-x-5 gap-y-2">
-                <a v-if="activeApplication === 'claude-desktop'" href="https://github.com/farion1231/cc-switch/blob/v4.0.26/docs/user-manual/zh/2-providers/2.6-claude-desktop.md" target="_blank" rel="noopener noreferrer" class="theme-action-link">{{ kc.officialGuide }}</a>
-                <a v-if="selectedCcsProfiles.length" href="https://ccswitch.io" target="_blank" rel="noopener noreferrer" class="theme-action-link">{{ kc.downloadCcs }}</a>
-                <a v-if="showMagpieImport" href="https://usemagpie.ai" target="_blank" rel="noopener noreferrer" class="theme-action-link">{{ kc.downloadMagpie }}</a>
-              </p>
-            </div>
-          </details>
-        </div>
-
-        <section v-if="activeClientTab === 'dsh'" class="card connection-models" data-testid="dsh-guide">
-          <AppHeading as="h3" variant="subsection">DeepSeek Harness</AppHeading>
-          <ol class="connection-notes list-decimal">
-            <li>{{ kc.dshStart }} <code class="code">npx @deepseek-ai/dsh web</code></li>
-            <li>{{ kc.dshProvider }}</li>
-            <li>{{ kc.dshConnection }} <code class="code">{{ dshConnectionUrl }}</code> · {{ dshProtocol }}</li>
-            <li>{{ kc.dshModels }}</li>
-          </ol>
-          <a href="https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md" target="_blank" rel="noopener noreferrer" class="theme-action-link">{{ kc.officialGuide }}</a>
-        </section>
-
-        <details v-else-if="hasManualConfiguration" class="connection-advanced connection-disclosure" data-testid="advanced-configuration" :open="advancedOpen" @toggle="advancedOpen = ($event.target as HTMLDetailsElement).open">
-          <summary tabindex="0">{{ kc.advancedConfiguration }}</summary>
-          <div class="connection-disclosure-body" :inert="!advancedOpen">
-            <div class="connection-options">
-              <div v-if="platform === 'openai' && activeClientTab === 'codex'" data-testid="codex-transport">
+            <div v-if="showCodexAuthMode" v-show="mode !== 'magpie'" class="connection-options">
+              <div data-testid="codex-transport">
                 <span class="input-label">{{ kc.connectionMethod }}</span>
                 <SegmentedControl v-model="codexWebSocket" :options="transportOptions" :label="kc.connectionMethod" />
               </div>
-              <div v-if="showCodexAuthMode">
+              <div>
                 <span class="input-label">{{ t('keys.useKeyModal.openai.authModeTitle') }}</span>
                 <SegmentedControl v-model="codexAuthMode" :options="authOptions" :label="t('keys.useKeyModal.openai.authModeTitle')">
                   <template #default="{ option }"><span :data-testid="`codex-auth-mode-${option.value}`">{{ option.label }}</span></template>
                 </SegmentedControl>
               </div>
-              <div v-if="showShellTabs">
-                <span class="input-label">{{ kc.operatingSystem }}</span>
-                <SegmentedControl v-model="activeTab" :options="currentTabs" :label="kc.operatingSystem" />
-              </div>
             </div>
-            <p v-if="showCodexAuthMode && codexAuthMode === 'api-key'" class="connection-note" data-testid="codex-api-key-restart-notice">{{ t('keys.useKeyModal.openai.authModeApiKeyRestartNotice') }}</p>
-
-            <div v-for="(file, index) in currentFiles" :key="index" class="connection-file relative">
-              <div class="flex items-center justify-between gap-3">
-                <p class="min-w-0"><strong class="connection-path">{{ file.path }}</strong><span v-if="file.hint" class="connection-note block">{{ file.hint }}</span></p>
-                <button type="button" class="btn btn-secondary btn-sm shrink-0" @click="copyContent(file.content, index)">
-                  <Icon :name="copiedIndex === index ? 'check' : 'clipboard'" size="sm" />{{ copiedIndex === index ? t('keys.useKeyModal.copied') : t('keys.useKeyModal.copy') }}
-                </button>
-              </div>
-              <pre class="code-block" tabindex="0"><code v-text="file.content"></code></pre>
-            </div>
-            <p v-if="showPlatformNote" class="connection-note">{{ platformNote }}</p>
-
-            <section v-if="showCodexModelCatalog" class="connection-file" data-testid="codex-model-catalog">
+            <p v-show="mode !== 'magpie'" v-if="showCodexAuthMode && codexAuthMode === 'api-key'" class="connection-note" data-testid="codex-api-key-restart-notice">{{ t('keys.useKeyModal.openai.authModeApiKeyRestartNotice') }}</p>
+            <p v-if="hasManualConfiguration && showPlatformNote" v-show="mode === 'manual'" class="connection-note">{{ platformNote }}</p>
+            <section v-if="showCodexModelCatalog" v-show="mode !== 'magpie'" class="connection-file" data-testid="codex-model-catalog">
               <AppHeading as="h3" variant="subsection">{{ t('keys.useKeyModal.codexModelCatalog.title') }}</AppHeading>
               <div class="flex flex-wrap items-center gap-2">
                 <select v-model="codexModelCatalogMode" data-testid="codex-model-catalog-mode" :aria-label="t('keys.useKeyModal.codexModelCatalog.mode')" class="input min-w-0 flex-1 basis-64">
                   <option value="remote" :disabled="codexModelCatalogOversized">{{ t('keys.useKeyModal.codexModelCatalog.remote') }}</option>
                   <option value="file">{{ t('keys.useKeyModal.codexModelCatalog.local') }}</option>
                 </select>
-                <button v-if="codexModelManifestState === 'ready'" type="button" class="btn btn-secondary" @click="downloadCodexModelManifest">
+                <button type="button" class="btn btn-secondary" @click="downloadCodexModelManifest">
                   <Icon name="download" size="sm" />{{ t('keys.useKeyModal.codexModelCatalog.download') }}
-                </button>
-                <button v-else type="button" data-testid="codex-model-catalog-fetch" class="btn btn-secondary" :disabled="codexModelManifestState === 'loading' || !apiKey" @click="retryModelManifest">
-                  {{ codexModelManifestState === 'error' ? t('keys.useKeyModal.codexModelCatalog.retry') : t('keys.useKeyModal.codexModelCatalog.fetch') }}
                 </button>
               </div>
               <p class="connection-note"><code class="break-all">{{ codexModelCatalogMode === 'remote' ? codexModelCatalogUrl : codexModelCatalogPath }}</code></p>
               <p v-if="codexModelCatalogMode === 'file'" class="connection-note">{{ t(codexModelCatalogOversized ? 'keys.useKeyModal.codexModelCatalog.oversized' : 'keys.useKeyModal.codexModelCatalog.description') }}</p>
-              <p v-if="codexModelManifestState === 'ready'" class="connection-note">{{ t('keys.useKeyModal.codexModelCatalog.modelsCount', { count: codexModelManifest?.modelCount }) }}</p>
-              <p v-else-if="codexModelManifestState === 'error'" class="input-error-text">{{ t('keys.useKeyModal.codexModelCatalog.errorDescription') }}</p>
+              <p class="connection-note">{{ t('keys.useKeyModal.codexModelCatalog.modelsCount', { count: codexModelManifest?.modelCount }) }}</p>
             </section>
+            <details v-if="selectedCcsProfiles.length" v-show="mode === 'ccswitch'" class="ccs-options" data-testid="import-notes">
+              <summary>{{ kc.importNotes }}</summary>
+              <div class="setting-facts">
+                <p v-for="note in importNotes" :key="note.text" :data-testid="note.id"><Icon name="infoCircle" size="sm" aria-hidden="true" />{{ note.text }}</p>
+                <a v-if="activeApplication === 'claude-desktop'" href="https://github.com/farion1231/cc-switch/blob/main/docs/user-manual/zh/2-providers/2.6-claude-desktop.md" target="_blank" rel="noopener noreferrer" class="theme-action-link">{{ kc.officialGuide }}</a>
+              </div>
+            </details>
+            <div v-if="fullProviderConfig && selectedCcsProfiles.length" v-show="mode === 'ccswitch'" class="connection-file">
+              <button type="button" class="btn btn-secondary justify-self-start" data-testid="copy-full-provider-config" @click="clipboardCopy(fullProviderConfig.content)">
+                <Icon name="clipboard" size="sm" />{{ kc.copyFullProviderConfig }} · {{ fullProviderConfig.formatLabel }}
+              </button>
+              <p class="connection-note" data-testid="full-provider-config">{{ kc.fullProviderConfigScope }}<template v-if="fullProviderConfig.requiresProviderId"> {{ kc.providerIdPlaceholder }}</template></p>
+            </div>
           </div>
         </details>
       </section>
     </template>
+    <details v-if="keyRecord" v-show="!choosing" :key="`key-${activeApplication}-${mode}`" class="connection-disclosure" :open="!platform">
+      <summary tabindex="0">{{ kc.credentials }}</summary>
+      <dl class="segmented" data-testid="key-connection-summary">
+        <div v-for="endpoint in connectionUrls" :key="endpoint.url" class="connection-row">
+          <dt>{{ kc.configUrl }}<template v-if="endpoint.label"> · {{ endpoint.label }}</template></dt>
+          <dd><code data-testid="connection-url">{{ endpoint.url }}</code></dd>
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="copy-connection-url" :aria-label="`${kc.copyUrl} ${kc.configUrl}`" @click="clipboardCopy(endpoint.url)">{{ kc.copyUrl }}</button>
+        </div>
+        <div class="connection-row">
+          <dt>API Key</dt>
+          <dd><code data-testid="connection-key">{{ maskApiKey(apiKey) }}</code></dd>
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="copy-connection-key" :aria-label="`${kc.copyKey} API Key`" @click="clipboardCopy(apiKey)">{{ kc.copyKey }}</button>
+        </div>
+      </dl>
+    </details>
   </div>
 </template>
 
@@ -174,7 +183,7 @@
 import AppHeading from '@/components/common/AppHeading.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useKeyConnectionCopy } from './keyConnectionCopy'
 import KeyEffortControl from './KeyEffortControl.vue'
@@ -185,29 +194,31 @@ import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, type CodexModelsManifestResult } from '@/api/codex'
 import { escapeTomlBasicString } from '@/utils/codexQuickConfig'
-import type { CodexQuickConfigSelection, KeyConnectionProps } from './keyConnection'
+import { APPLICATION_IDS, APPLICATIONS, manualClients, readModelHint } from '@/data/connectHub'
+import { maskApiKey } from '@/utils/maskApiKey'
+import KeySetupSteps from './KeySetupSteps.vue'
+import SetupToolIcon from './SetupToolIcon.vue'
+import ToolSetupSteps from './ToolSetupSteps.vue'
+import HarnessSetup from './HarnessSetup.vue'
+import { setupTools, type SetupTool } from '@/data/setupTools'
+import type { CodexQuickConfigSelection, FileConfig, KeyConnectionProps } from './keyConnection'
 import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, isCcSwitchOmpKeyReference, type CcSwitchApplicationProfile } from '@/utils/ccswitchImport'
 import { buildCcSwitchProviderConfig } from '@/utils/ccsProviderConfig'
 import { buildCodexImportConfig } from '@/utils/codexImportConfig'
 import { buildMagpieImportUrl } from '@/utils/magpieImport'
 import { CODEX_PERSISTENT_MODEL, parseCcSwitchModels, ccSwitchContextWindow, ccSwitchEffortOptions, type CcSwitchImportContext, type CcsModelInfo } from '@/utils/ccsModelSelection'
 
-interface FileConfig {
-  path: string
-  content: string
-  hint?: string
-}
-
 const props = defineProps<KeyConnectionProps>()
 
 const { t } = useI18n()
 const kc = useKeyConnectionCopy()
 const { copyToClipboard: clipboardCopy } = useClipboard()
+const { copyToClipboard: copyForMagpie, copied } = useClipboard()
 
 const ccsImportFailed = ref(false)
 const magpieImportFailed = ref(false)
-const showMagpieImport = computed(() => !!props.keyRecord && !!props.platform && props.platform !== 'typesafe')
-const canImportMagpie = computed(() => props.show && showMagpieImport.value && !!props.apiKey && codexModelManifestState.value === 'ready' && !!modelOptions.value.length && !props.keyRecord?.group?.claude_code_only)
+const showMagpieImport = computed(() => !!props.keyRecord && !!props.platform && props.platform !== 'typesafe' && !props.keyRecord.group?.claude_code_only)
+const canImportMagpie = computed(() => props.show && showMagpieImport.value && !!props.apiKey && modelSetupReady.value)
 function importMagpie() {
   if (!canImportMagpie.value || !props.keyRecord || !props.platform) return
   magpieImportFailed.value = false
@@ -216,7 +227,7 @@ function importMagpie() {
       baseUrl: props.baseUrl || window.location.origin, apiKey: props.apiKey,
       dashboardOrigin: window.location.origin, keyId: props.keyRecord.id, keyName: props.keyRecord.name,
       platform: props.platform,
-      app: activeApplication.value === 'grok' ? 'grokbuild' : activeApplication.value as CcSwitchApplicationProfile['app'],
+      app: profileApp.value,
       context: importContext.value
     })
     window.open(url, '_blank', 'noopener,noreferrer')
@@ -228,9 +239,27 @@ const codexEfforts = ref<Record<string, string>>({})
 const selectedModels = ref<Record<string, string>>({})
 const availableModels = ref<CcsModelInfo[]>([])
 const activeApplication = computed(() => activeClientTab.value)
+const profileApp = computed(() => activeApplication.value === 'grok' ? 'grokbuild' : activeApplication.value as CcSwitchApplicationProfile['app'])
+const requestedModel = computed(() => readModelHint(props.initialModel))
+const acceptDefault = ref(false)
+// Only pass a catalog entry into configuration. A matching slug alone doesn't
+// guarantee that the application supports its protocol or can select it.
+const verifiedModel = computed(() => {
+  if (!requestedModel.value || !props.platform || codexModelManifestState.value !== 'ready') return
+  const entry = availableModels.value.find(model => model.id === requestedModel.value)
+  if (!entry) return
+  const settings = props.publicSettings?.ccs_import_config
+  const profile = getCcSwitchApplicationProfiles(props.platform, settings?.profiles?.length ? settings : undefined, {
+    models: availableModels.value, selectedModel: entry.id,
+  }).find(item => item.app === profileApp.value)
+  if (!profile?.modelOptions?.includes(entry.id) || profile.unavailableReason) return
+  return profile.nativeClaude || profile.parameters.model === entry.id ? entry.id : undefined
+})
+const modelMismatch = computed(() => !!requestedModel.value && codexModelManifestState.value === 'ready' &&
+  !verifiedModel.value && !acceptDefault.value)
 const importContext = computed<CcSwitchImportContext>(() => ({
   models: availableModels.value,
-  selectedModel: selectedModels.value[activeApplication.value],
+  selectedModel: selectedModels.value[activeApplication.value] ?? verifiedModel.value,
   allowLongContext: props.keyRecord?.allow_long_context,
   contextTokenLimit: props.keyRecord?.context_token_limit,
   maxReasoningEffort: props.keyRecord?.group?.max_reasoning_effort,
@@ -240,10 +269,10 @@ const importContext = computed<CcSwitchImportContext>(() => ({
 }))
 const applicationProfiles = computed(() => props.platform
   ? getCcSwitchApplicationProfiles(props.platform, props.publicSettings?.ccs_import_config, importContext.value) : [])
-const activeProfiles = computed(() => applicationProfiles.value.filter(profile => profile.app === (activeApplication.value === 'grok' ? 'grokbuild' : activeApplication.value)))
+const activeProfiles = computed(() => applicationProfiles.value.filter(profile => profile.app === profileApp.value))
 const selectedCcsProfiles = computed(() => !props.keyRecord || props.publicSettings?.hide_ccs_import_button ? [] : activeProfiles.value)
 const activeProfile = computed(() => activeProfiles.value[0] ?? (props.platform
-  ? getCcSwitchApplicationProfiles(props.platform, undefined, importContext.value).find(profile => profile.app === (activeApplication.value === 'grok' ? 'grokbuild' : activeApplication.value)) : undefined))
+  ? getCcSwitchApplicationProfiles(props.platform, undefined, importContext.value).find(profile => profile.app === profileApp.value) : undefined))
 const modelOptions = computed(() => activeProfile.value?.modelOptions ?? [])
 const selectedModel = computed({
   get: () => String(activeProfile.value?.parameters.model || ''),
@@ -280,18 +309,18 @@ const importNotes = computed(() => {
     if (app === 'claude-desktop') notes.push(
       { id: 'claude-desktop-import-guide', text: kc.value.claudeDesktopSeparate },
       { id: 'desktop-model-limits', text: kc.value.desktopModelLimits },
-      { text: kc.value.claudeDesktopRestart })
+    )
     else notes.push({ text: ['gemini', 'agy'].includes(app) ? kc.value.geminiNativeOnly : kc.value.ccsRouting })
     if (app === 'kimi') notes.push({ text: kc.value.kimiModelNamespace })
     if (app === 'omp') notes.push({ text: kc.value.ompKeyLimit })
     if (!nativeClaude.value) notes.push({ id: 'model-selection-scope', text: kc.value.modelSelectionScope })
     if (['claude-desktop', 'mcode', 'kimi', 'dsh', 'omp'].includes(app)) notes.push({ text: kc.value.ccsNewImportVersion })
   }
-  if (showMagpieImport.value) notes.push({ id: 'magpie-import-guide', text: kc.value.magpieImportScope })
   return notes
 })
 const selectedInputModalities = computed(() => availableModels.value.find(model => model.id === selectedModel.value)?.inputModalities ?? [])
-const modelSetupReady = computed(() => codexModelManifestState.value === 'ready' && !!activeProfile.value && !activeProfile.value.unavailableReason && modelOptions.value.length > 0)
+const profileReady = computed(() => codexModelManifestState.value === 'ready' && !!activeProfile.value && !activeProfile.value.unavailableReason && modelOptions.value.length > 0)
+const modelSetupReady = computed(() => profileReady.value && !modelMismatch.value)
 function unavailableMessage(profile = activeProfile.value): string {
   if (codexModelManifestState.value === 'loading' || codexModelManifestState.value === 'idle') return kc.value.modelsLoading
   if (codexModelManifestState.value === 'error') return kc.value.modelsError
@@ -305,8 +334,8 @@ const fullProviderConfig = computed(() => modelSetupReady.value && activeProfile
   profile: activeProfile.value, baseUrl: props.baseUrl || window.location.origin, apiKey: props.apiKey, context: importContext.value
 }) : null)
 const canImportApplication = (profile: CcSwitchApplicationProfile) =>
-  props.show && !!props.apiKey && codexModelManifestState.value === 'ready' && !unavailableMessage(profile)
-function connectionDeeplink(profile: CcSwitchApplicationProfile) {
+  props.show && !!props.apiKey && !modelMismatch.value && codexModelManifestState.value === 'ready' && !unavailableMessage(profile)
+function connectionDeeplink(profile: CcSwitchApplicationProfile, apiKey: string) {
   return buildCcSwitchImportDeeplink({
     baseUrl: props.baseUrl || window.location.origin,
     platform: props.platform,
@@ -314,12 +343,17 @@ function connectionDeeplink(profile: CcSwitchApplicationProfile) {
     context: importContext.value,
     settings: props.publicSettings?.ccs_import_config,
     providerName: 'Ritel.SI API',
-    apiKey: props.apiKey, keyName: props.keyRecord?.name, userId: props.keyRecord?.user_id
+    apiKey, keyName: props.keyRecord?.name, userId: props.keyRecord?.user_id
   })
 }
-// System One 只有手动配置，直接展开。
-const advancedDefault = () => props.platform === 'typesafe'
-const advancedOpen = ref(advancedDefault())
+const choosing = ref(false)
+const appSummary = ref<HTMLElement>()
+async function chooseApplication(id: string) {
+  activeClientTab.value = id
+  choosing.value = false
+  await nextTick()
+  appSummary.value?.focus()
+}
 const dshConnectionUrl = computed(() => {
   const root = (props.baseUrl || window.location.origin).replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
   if (props.platform === 'antigravity') return root.endsWith('/antigravity') ? root : `${root}/antigravity`
@@ -335,9 +369,10 @@ const connectionUrls = computed(() => {
   const antigravityRoot = root.endsWith('/antigravity') ? root : `${root}/antigravity`
   const client = activeClientTab.value
   const profile = selectedCcsProfiles.value[0]
+  // Resolve the endpoint without including the credential in a link for display.
   if (profile && canImportApplication(profile)) {
     try {
-      return [{ url: new URL(connectionDeeplink(profile)).searchParams.get('endpoint') || root, label: '' }]
+      return [{ url: new URL(connectionDeeplink(profile, '')).searchParams.get('endpoint') || root, label: '' }]
     } catch { /* Preserve manual setup when an import profile cannot be built. */ }
   }
   if (client === 'dsh') return [{ url: dshConnectionUrl.value, label: '' }]
@@ -358,16 +393,15 @@ function importConnection(profile: CcSwitchApplicationProfile) {
   if (!props.show || !record || !canImportApplication(profile) || !selectedCcsProfiles.value.some(item => item.id === profile.id)) return
   ccsImportFailed.value = false
   try {
-    const deeplink = connectionDeeplink(profile)
+    const deeplink = connectionDeeplink(profile, props.apiKey)
     window.open(deeplink, '_self')
   } catch {
     ccsImportFailed.value = true
   }
 }
-watch(() => [props.show, props.keyRecord?.id], () => { ccsImportFailed.value = false; magpieImportFailed.value = false; advancedOpen.value = advancedDefault() })
+watch(() => [props.show, props.keyRecord?.id], () => { ccsImportFailed.value = false; magpieImportFailed.value = false })
 
-const copiedIndex = ref<number | null>(null)
-const activeTab = ref<string>('unix')
+const activeTab = ref('unix')
 const activeClientTab = ref<string>('claude')
 const codexWebSocket = ref(true)
 type CodexAuthMode = 'legacy' | 'api-key'
@@ -414,38 +448,30 @@ const codexManifestContext = computed(() => {
   return JSON.stringify([props.platform, props.baseUrl, props.apiKey, props.keyRecord?.id])
 })
 
-// Reset tabs when platform changes
-const defaultClientTab = computed(() => {
-  switch (props.platform) {
-    case 'openai':
-      return 'codex'
-    case 'grok':
-      return 'grok'
-    case 'gemini':
-      return 'gemini'
-    case 'antigravity':
-      return 'claude'
-    case 'typesafe':
-      return 'systemone'
-    default:
-      return 'claude'
-  }
+const clientTabs = computed(() => {
+  const clients = manualClients(props.platform, props.allowMessagesDispatch)
+  return props.keyRecord?.group?.claude_code_only ? clients.filter(id => id === 'claude') : clients
 })
+const applicationTabs = computed(() => {
+  if (!props.platform || props.platform === 'typesafe') return []
+  return APPLICATION_IDS.filter(id => {
+    if (props.keyRecord?.group?.claude_code_only) return id === 'claude'
+    return !!props.keyRecord || clientTabs.value.includes(id)
+  }).map(id => ({ id, label: id === 'codex' ? 'Codex / ChatGPT' : APPLICATIONS[id] }))
+})
+const activeLabel = computed(() => applicationTabs.value.find(tab => tab.id === activeApplication.value)?.label ?? 'System One')
 
-watch(() => props.platform, () => {
-  activeTab.value = 'unix'
-  activeClientTab.value = defaultClientTab.value
+watch([() => props.initialClient, () => props.show, () => props.keyRecord?.id, clientTabs], () => {
+  const id = props.initialClient
+  const requested = applicationTabs.value.find(tab => tab.id === id)?.id
+  activeClientTab.value = requested && (!['claude', 'gemini'].includes(requested) || clientTabs.value.includes(requested))
+    ? requested : clientTabs.value[0] ?? applicationTabs.value[0]?.id ?? ''
+  choosing.value = false
   codexAuthMode.value = 'api-key'
 }, { immediate: true })
 
-watch(() => props.show, (show) => {
-  if (show) {
-    codexAuthMode.value = 'api-key'
-  } else {
-    resetCodexModelManifest()
-  }
-})
-
+watch([requestedModel, activeApplication, codexManifestContext], () => { acceptDefault.value = false })
+watch(requestedModel, () => { selectedModels.value = {} })
 watch(codexManifestContext, (context, previousContext) => {
   if (context !== previousContext) {
     resetCodexModelManifest()
@@ -458,32 +484,13 @@ watch(codexManifestContext, (context, previousContext) => {
 
 onBeforeUnmount(resetCodexModelManifest)
 
-// Reset shell tab when client changes
-watch(activeClientTab, () => {
-  activeTab.value = 'unix'
-  advancedOpen.value = advancedDefault()
+const usesWindowsTab = (app: string) => ['codex', 'grok', 'opencode'].includes(app)
+watch(activeClientTab, app => {
+  activeTab.value = /windows/i.test(navigator.userAgent)
+    ? usesWindowsTab(app) ? 'windows' : 'powershell'
+    : 'unix'
   ccsImportFailed.value = false
   magpieImportFailed.value = false
-})
-
-// 能给出手动配置的客户端，由平台决定。
-const clientTabs = computed((): string[] => {
-  switch (props.platform) {
-    case null: return []
-    case 'openai': return props.allowMessagesDispatch ? ['codex', 'claude', 'opencode'] : ['codex', 'opencode']
-    case 'gemini': return ['gemini', 'codex', 'opencode']
-    case 'antigravity': return ['claude', 'gemini', 'codex', 'opencode']
-    case 'grok': return ['grok', 'claude', 'codex', 'opencode']
-    case 'typesafe': return ['systemone']
-    default: return ['claude', 'codex', 'opencode']
-  }
-})
-
-// The hub requests a tab, but the existing platform capability list remains authoritative.
-watch([() => props.initialClient, () => props.show, clientTabs], () => {
-  if (props.show && props.initialClient && clientTabs.value.includes(props.initialClient)) {
-    activeClientTab.value = props.initialClient
-  }
 }, { immediate: true })
 
 const shellTabs = [
@@ -497,23 +504,25 @@ const openaiTabs = [
   { value: 'windows', label: 'Windows' }
 ]
 
-const applicationTabs = computed(() => props.platform === 'typesafe' ? [] : [
-  { id: 'codex', label: 'Codex / ChatGPT' },
-  { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode') },
-  { id: 'claude-desktop', label: 'Claude Desktop' },
-  { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode') },
-  { id: 'openclaw', label: 'OpenClaw' },
-  { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli') },
-  { id: 'agy', label: 'Antigravity' },
-  { id: 'grok', label: 'Grok Build' },
-  { id: 'hermes', label: 'Hermes' },
-  { id: 'pi', label: 'Pi' },
-  { id: 'mcode', label: 'MiniMax Code' },
-  { id: 'kimi', label: 'Kimi Code' },
-  { id: 'dsh', label: 'DeepSeek Harness' },
-  { id: 'omp', label: 'Oh My Pi' }
-])
 const hasManualConfiguration = computed(() => clientTabs.value.includes(activeClientTab.value))
+type SetupMode = SetupTool | 'manual'
+const modes = computed(() => {
+  const items: { value: SetupMode; label: string }[] = []
+  if (showMagpieImport.value) items.push({ value: 'magpie', label: setupTools.magpie.name })
+  if (selectedCcsProfiles.value.length) items.push({ value: 'ccswitch', label: setupTools.ccswitch.name })
+  if (hasManualConfiguration.value || activeApplication.value === 'dsh') items.push({ value: 'manual', label: kc.value.manual })
+  return items
+})
+const chosenMode = ref<SetupMode>()
+const mode = computed<SetupMode>({
+  get() {
+    const preferred = chosenMode.value ?? (props.preferImport ? 'ccswitch' : 'magpie')
+    return modes.value.find(item => item.value === preferred)?.value ?? modes.value[0]?.value ?? 'manual'
+  },
+  set(value) { chosenMode.value = value },
+})
+watch([codexManifestContext, () => props.preferImport], () => { chosenMode.value = undefined })
+
 function onApplicationTabKeydown(event: KeyboardEvent, current: string) {
   const tabs = applicationTabs.value
   const index = tabs.findIndex(tab => tab.id === current)
@@ -534,20 +543,13 @@ const authOptions = computed(() => [
   { value: 'legacy' as const, label: t('keys.useKeyModal.openai.authModeLegacy') },
   { value: 'api-key' as const, label: t('keys.useKeyModal.openai.authModeApiKey') }
 ])
-const showShellTabs = computed(() => activeClientTab.value !== 'opencode')
 
 const showCodexAuthMode = computed(() =>
   props.platform === 'openai' &&
   activeClientTab.value === 'codex'
 )
 
-const currentTabs = computed(() => {
-  if (!showShellTabs.value) return []
-  if (activeClientTab.value === 'codex' || activeClientTab.value === 'grok') {
-    return openaiTabs
-  }
-  return shellTabs
-})
+const currentTabs = computed(() => usesWindowsTab(activeClientTab.value) ? openaiTabs : shellTabs)
 
 const platformNote = computed(() => {
   const windows = activeTab.value === 'windows'
@@ -574,8 +576,7 @@ function resetCodexModelManifest() {
 }
 
 function retryModelManifest() {
-  // The retry button is removed during loading. Tab should continue into the model picker.
-  document.getElementById(`connection-tab-${activeApplication.value}`)?.focus()
+  appSummary.value?.focus()
   void loadCodexModelManifest()
 }
 
@@ -620,7 +621,7 @@ function downloadCodexModelManifest() {
 
 // Generate file configs based on platform and active tab
 const currentFiles = computed((): FileConfig[] => {
-  if (props.platform !== 'typesafe' && !modelSetupReady.value) return []
+  if (!hasManualConfiguration.value || (props.platform !== 'typesafe' && !modelSetupReady.value)) return []
   const root = (props.baseUrl || window.location.origin).replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
   const endpoint = connectionUrls.value[0]?.url || root
   const apiKey = props.apiKey
@@ -805,70 +806,72 @@ function generateOpenCodeConfig(): FileConfig {
   provider.name = 'Ritel.SI API'
   provider.options.apiKey = '{env:RITEL_API_KEY}'
   return {
-    path: 'opencode.json',
+    path: activeTab.value === 'windows' ? '%USERPROFILE%\\.config\\opencode\\opencode.json' : '~/.config/opencode/opencode.json',
     content: JSON.stringify({
       $schema: 'https://opencode.ai/config.json',
       model: `ritel/${selectedModel.value}`,
       provider: { ritel: provider }
     }, null, 2),
-    hint: t('keys.useKeyModal.opencode.hint')
+    hint: activeTab.value === 'windows' ? undefined : t('keys.useKeyModal.opencode.hint')
   }
 }
 
-let copyRequest = 0
-let copyTimer: ReturnType<typeof setTimeout> | undefined
-function clearCopyFeedback() {
-  copyRequest++
-  clearTimeout(copyTimer)
-  copiedIndex.value = null
-}
-watch([currentFiles, () => props.show], clearCopyFeedback)
-onBeforeUnmount(clearCopyFeedback)
-const copyContent = async (content: string, index: number) => {
-  clearCopyFeedback()
-  const request = copyRequest
-  const success = await clipboardCopy(content, t('keys.copied'))
-  if (success && request === copyRequest) {
-    copiedIndex.value = index
-    copyTimer = setTimeout(() => {
-      copiedIndex.value = null
-    }, 2000)
-  }
-}
 </script>
 
 <style scoped>
-.connection { display: grid; min-width: 0; gap: 20px; }
+.short-label { display: none; }
+.setup-modes { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; width: 100%; }
+.setup-modes :deep(button) { min-width: 0; gap: 7px; padding-inline: 8px; min-height: 52px; }
+.setup-modes .tool-icon { width: 26px; height: 26px; }
+.recommend { font-size: .8125rem; font-weight: 600; color: var(--ritel-on-primary-container); background: var(--ritel-primary-container); }
+.setting-facts { display: grid; gap: 4px; }
+.setting-facts p { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: var(--ritel-surface-2); border-radius: var(--ritel-radius-field); }
+.setting-facts svg { flex: none; margin-top: 3px; color: var(--ritel-primary); }
+@media (max-width: 840px) { .recommend { display: none; } }
+@media (max-width: 600px) {
+  .magpie-import .long-label { display: none; }
+  .magpie-import .short-label { display: inline; }
+  .setup-modes :deep(button) { flex-direction: column; gap: 4px; min-height: 72px; padding: 8px 2px; font-size: .875rem; line-height: 1.12; white-space: normal; }
+  .setup-modes :deep(button svg) { width: 22px; height: 26px; }
+}
+.connection { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; }
 .connection-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 60px; padding: 8px 12px 8px 20px; }
 .connection-row dt { color: var(--ritel-muted); font-size: .9375rem; }
 .connection-row code { overflow-wrap: anywhere; font-family: var(--ritel-mono); font-size: .9375rem; }
 .connection-warning { padding: 20px 24px; border-radius: 26px; }
-.connection-apps { display: flex; flex-wrap: wrap; gap: 6px; }
-.connection-apps .chip { padding-inline: 12px 16px; }
-.connection-models { display: grid; gap: 22px; padding: 24px 28px 26px; }
+.connection-apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 6px; padding: 4px 16px 18px; }
+.connection-apps .chip { min-width: 0; min-height: 52px; padding-inline: 12px; justify-content: flex-start; white-space: normal; text-align: left; }
 .connection-note { color: var(--ritel-muted); font-size: .9375rem; font-weight: 400; }
+.connection-disclosure.app-picker { background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.app-picker[open] { background: var(--ritel-surface-1); color: var(--ritel-fg); }
+.connection :deep(.button-group) { max-width: 100%; }
+.connection .btn { min-width: 0; max-width: 100%; white-space: normal; }
 .connection-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px; overflow: hidden; border-radius: 20px; }
 .connection-roles div { padding: 12px 16px; border-radius: 8px; background: var(--ritel-surface-3); }
 .connection-roles dt { color: var(--ritel-muted); font-size: .875rem; }
 .connection-roles dd { overflow-wrap: anywhere; font-weight: 600; font-size: .9375rem; }
-.connection-disclosure { border-radius: 26px; background: var(--ritel-surface-1); }
-.connection-disclosure summary { min-height: 60px; padding-block: 8px; padding-inline-start: 24px; border-radius: inherit; font-weight: 600; }
-.connection-disclosure-body { display: grid; min-width: 0; gap: 22px; padding: 6px 24px 24px; }
-.connection-notes { display: grid; gap: 8px; padding-left: 20px; }
-.connection-notes:not(.list-decimal) { list-style: disc; }
+.connection-disclosure { min-width: 0; border-radius: 26px; background: var(--ritel-surface-1); }
+/* Match native disclosure visibility for the dialog's computed-style focus loop. */
+.connection-disclosure:not([open]) > :not(summary) { display: none; }
+.connection-disclosure > summary { gap: 12px; min-height: 52px; padding-block: 8px; padding-inline-start: 24px; border-radius: inherit; font-weight: 600; }
+.connection-disclosure-body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 22px; padding: 6px 24px 24px; }
 .connection-options { display: flex; flex-wrap: wrap; gap: 18px 32px; }
 .connection-options > div { min-width: 0; max-width: 100%; }
-.connection-file { display: grid; min-width: 0; gap: 10px; }
-.connection-path { overflow-wrap: anywhere; font-family: var(--ritel-mono); font-size: .9375rem; font-weight: 600; }
+.connection-file { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; }
 
 @media (max-width: 767px) {
+  .shell-tabs { flex-wrap: wrap; }
+  .connection :deep(.tool-steps .btn) { min-height: 44px; }
+  .connection-options :deep(.button-group) { flex-wrap: wrap; }
+  .connection-options :deep(.button-group button) { padding-inline: 12px; font-size: .875rem; }
+  .shell-tabs :deep(button) { padding-inline: 8px; font-size: .8125rem; }
   .connection-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding-block: 12px; }
   .connection-row dt { grid-column: 1; }
   .connection-row dd { grid-column: 1; }
   .connection-row button { grid-area: 1 / 2 / span 2; }
-  .connection-apps { flex-wrap: nowrap; overflow-x: auto; margin-inline: -22px; padding-inline: 22px; scrollbar-width: none; }
-  .connection-models { padding: 20px 18px 22px; border-radius: 28px; }
-  .connection-disclosure summary { padding-inline-start: 18px; }
+  .connection-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 8px; }
+  .connection-apps .chip { padding-inline: 8px; font-size: .875rem; }
+  .connection-disclosure > summary { padding-inline-start: 18px; }
   .connection-disclosure-body { padding-inline: 18px; }
 }
 </style>

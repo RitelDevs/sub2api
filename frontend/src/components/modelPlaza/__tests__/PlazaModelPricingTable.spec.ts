@@ -441,7 +441,11 @@ describe('PlazaModelPricingTable', () => {
     const model = tokenModel({ token_rates: { write_5m: 0, write_30m: 2e-6, write_12h: 4e-6 } })
     model.pricing!.cache_write_1h_price = 99e-6
     const table = mountTable([model], 2)
-    const cache = () => table.get('.pricing-main-row').findAll('td')[3].text()
+    const cell = table.get('.pricing-main-row').findAll('td')[3]
+    expect(cell.get('details').element.open).toBe(false)
+    await cell.get('summary').trigger('click')
+    expect(cell.get('details').element.open).toBe(true)
+    const cache = () => cell.get('[data-cache-amounts]').text()
     expect(cache()).toContain('$7.50 (5m $0.00) (30m $4.00) (12h $8.00)')
     expect(cache()).not.toContain('1h')
     expect(table.get('[data-reference-field="cache"]').text()).toContain('(1h $6.00)')

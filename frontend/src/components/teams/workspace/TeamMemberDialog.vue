@@ -6,27 +6,25 @@
     :submit-label="t(member ? 'common.save' : 'teams.invitations.submit')"
     :submit-test="member ? undefined : 'submit-create-invite-btn'" @submit="save" @close="emit('close')">
     <template v-if="!member">
-      <SegmentedControl v-model="type" :label="t('teams.invitations.typeLabel')"
+      <SegmentedControl v-model="type" test-id-prefix="invite-type" :label="t('teams.invitations.typeLabel')"
         :options="[{ value: 'direct', label: t('teams.inviteTypes.direct') }, { value: 'link', label: t('teams.inviteTypes.link') }]" />
       <template v-if="type === 'direct'">
         <UFormField :label="t('teams.invitations.emailLabel')" required>
           <UInput v-model.trim="email" type="email" required :placeholder="t('teams.invitations.emailPlaceholder')" data-testid="invite-email-input" />
         </UFormField>
-        <div>
-          <USwitch v-model="sendEmail" data-testid="invite-send-email" :label="t('teams.invitations.sendEmail')" />
-          <p class="input-hint !mt-1">{{ t('teams.invitations.directHint') }}</p>
-        </div>
+        <SwitchField v-model="sendEmail" data-testid="invite-send-email" :label="t('teams.invitations.sendEmail')" :hint="t('teams.invitations.directHint')" />
       </template>
-      <div class="grid gap-4 sm:grid-cols-2">
+      <p v-else class="text-sm text-ink-muted">{{ t('teams.invitations.linkHint') }}</p>
+    </template>
+    <div class="grid items-end gap-4" :class="{ 'sm:grid-cols-2': canAssign || type === 'link' }">
+      <template v-if="!member">
         <UFormField :label="t('teams.invitations.expiresHoursLabel')">
           <UInput v-model.number="hours" type="number" min="1" max="720" step="1" />
         </UFormField>
         <UFormField v-if="type === 'link'" :label="t('teams.invitations.maxUsesLabel')">
           <UInput v-model.number="uses" type="number" min="1" max="1000" step="1" />
         </UFormField>
-      </div>
-    </template>
-    <div class="grid gap-4" :class="{ 'sm:grid-cols-2': member && canAssign }">
+      </template>
       <UFormField v-if="canAssign" :label="t(member ? 'teams.members.roleLabel' : 'teams.invitations.roleLabel')">
         <select v-model="form.role" class="input">
           <option v-for="value in ['member', 'admin']" :key="value" :value="value">{{ t(`teams.roles.${value}`) }}</option>
@@ -58,7 +56,7 @@ import { defaultTeamPolicy, memberChanges, validQuota, type TeamPolicyForm } fro
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import UFormField from '../FormField.vue'
 import UInput from '../Input.vue'
-import USwitch from '../Switch.vue'
+import SwitchField from '@/components/common/SwitchField.vue'
 import TeamPolicyFields from '../TeamPolicyFields.vue'
 import TeamFormDialog from './TeamFormDialog.vue'
 import { useTeamAction } from './useTeamAction'

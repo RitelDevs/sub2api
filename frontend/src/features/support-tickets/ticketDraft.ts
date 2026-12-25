@@ -1,4 +1,4 @@
-import type { CreateSupportTicketRequest } from '@/api/supportTickets'
+import type { CreateSupportTicketRequest, SupportTicketUserSummary } from '@/api/supportTickets'
 
 export function supportTicketDraft(query: Record<string, unknown>): Partial<CreateSupportTicketRequest> | null {
   const identifier = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_.:-]{1,160}$/.test(value) ? value : ''
@@ -9,4 +9,8 @@ export function supportTicketDraft(query: Record<string, unknown>): Partial<Crea
   if (!references.length) return null
   // References belong to the user's editable message; never infer categories from arbitrary URL text.
   return { body: references.join('\n') + '\n\n' }
+}
+
+export function ticketLimitReached(summary: SupportTicketUserSummary | null): boolean {
+  return !!summary && summary.open_count >= summary.max_open
 }

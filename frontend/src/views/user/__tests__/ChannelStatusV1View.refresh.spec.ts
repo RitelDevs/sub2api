@@ -1,4 +1,4 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChannelStatusV1View from '../ChannelStatusV1View.vue'
 
@@ -9,13 +9,12 @@ vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
   useI18n: () => ({ t: (key: string) => key }),
 }))
-const mountView = () => shallowMount(ChannelStatusV1View, {
+const mountView = () => mount(ChannelStatusV1View, {
   global: { stubs: {
     AppLayout: { template: '<div><slot /></div>' },
-    MonitorHero: { props: ['autoRefresh'], emits: ['refresh'], template: `<div>
-      <button class="interval" @click="autoRefresh.setInterval(120)">120 seconds</button>
-      <button class="refresh" @click="$emit('refresh')">Refresh</button>
-      <button class="disable" @click="autoRefresh.setEnabled(false)">Disable</button>
+    AutoRefreshButton: { emits: ['update:interval', 'update:enabled'], template: `<div>
+      <button class="interval" @click="$emit('update:interval', 120)">120 seconds</button>
+      <button class="disable" @click="$emit('update:enabled', false)">Disable</button>
     </div>` },
   } },
 })
@@ -33,7 +32,7 @@ describe('channel monitor refresh interval', () => {
     await vi.advanceTimersByTimeAsync(240000)
     expect(list).toHaveBeenCalledTimes(calls)
     expect(JSON.parse(localStorage.getItem('channel-status-auto-refresh')!).enabled).toBe(false)
-    await wrapper.get('.refresh').trigger('click'); await flushPromises()
+    await wrapper.get('.refresh-button').trigger('click'); await flushPromises()
     expect(list).toHaveBeenCalledTimes(calls + 1)
   })
 
@@ -59,7 +58,7 @@ describe('channel monitor refresh interval', () => {
   it('preserves the selected interval after a manual refresh', async () => {
     wrapper = mountView(); await flushPromises()
     await wrapper.get('.interval').trigger('click')
-    await wrapper.get('.refresh').trigger('click'); await flushPromises()
+    await wrapper.get('.refresh-button').trigger('click'); await flushPromises()
     expect(list).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(119000)
     expect(list).toHaveBeenCalledTimes(2)

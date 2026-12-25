@@ -1,4 +1,4 @@
-import { ago, day, groups, keys, models, noise, paged, person, trend, usage } from '../fixtures.mjs'
+import { withinUsageRange, ago, day, groups, keys, models, noise, paged, person, trend, usage } from '../fixtures.mjs'
 
 export const settings = {
   registration_enabled: true, registration_email_suffix_whitelist: [], email_verify_enabled: false, registration_agreement_enabled: false, password_reset_enabled: true, promo_code_enabled: true, invitation_code_enabled: false,
@@ -29,7 +29,7 @@ export default ({ path, method, query, role }) => {
   if (path === '/subscriptions/active') return []
   if (path === '/usage' || path === '/admin/usage') {
     const rows = usage.filter(row => !query.get('api_key_id') || row.api_key_id === Number(query.get('api_key_id'))).filter(row => !query.get('model') || row.model === query.get('model'))
-    return paged(rows, query)
+    return paged(path === '/usage' ? withinUsageRange(rows, query) : rows, query)
   }
   if (path === '/usage/errors') return { items: [], total: 0, page: 1, page_size: 5, pages: 0 }
   if (path.endsWith('/dashboard/trend') || path === '/usage/trend') return { trend: trend(range(query)), start_date: query.get('start_date'), end_date: query.get('end_date'), granularity: 'day' }

@@ -53,7 +53,7 @@ interface MagpieImportInput {
   context: CcSwitchImportContext
 }
 
-/** Native provider import; credentials stay in the official HTTPS bridge fragment.
+/** The bridge supports entering the key in the native dialog. Keep it out of browser history.
  * Roles, reasoning, context and service tier are not Magpie import parameters.
  */
 export function buildMagpieImportUrl(input: MagpieImportInput): string {
@@ -90,9 +90,11 @@ export function buildMagpieImportUrl(input: MagpieImportInput): string {
     name += character
   }
   const query = new URLSearchParams({
-    name, id: `sub2api-${instanceId(input.dashboardOrigin || base.origin, instanceRoot)}-${input.keyId}`, key,
+    name, id: `sub2api-${instanceId(input.dashboardOrigin || base.origin, instanceRoot)}-${input.keyId}`,
     [protocol]: endpoint, models: models.join(','), website: base.origin,
     balance: `${root.replace(/\/antigravity$/, '')}/v1/usage`, balance_path: 'remaining'
   })
+  // A user-supplied label or endpoint may itself contain a pasted credential.
+  if (Array.from(query.values()).some(value => value.includes(key))) throw new Error('Invalid provider metadata')
   return `https://usemagpie.ai/import#${query.toString()}`
 }

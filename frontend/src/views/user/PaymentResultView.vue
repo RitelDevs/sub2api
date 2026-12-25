@@ -3,48 +3,45 @@
     <template #back>
       <button type="button" class="btn btn-secondary" @click="router.push('/purchase')"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ t('payment.result.backToRecharge') }}</button>
     </template>
-    <section class="card card-body grid gap-6">
+    <section class="card card-body result">
       <PaymentState v-if="loading" kind="waiting" as="h1" :title="t('payment.result.title')" />
       <template v-else>
-        <PaymentState as="h1" :kind="isSuccess ? 'success' : isPending ? 'waiting' : 'failed'" :title="statusTitle" :hint="statusHint" />
-        <button v-if="!order && canLookup" type="button" class="btn btn-secondary" @click="loadResult">{{ t('common.retry') }}</button>
-        <button v-if="needsRefresh && paused" type="button" class="btn btn-secondary" @click="retryStatus">{{ t('common.refresh') }}</button>
-        <PaymentAccountUpdate v-if="order && normalizeOrderStatus(order.status) === 'COMPLETED'" :user-id="hasOrderId(order) ? order.user_id : undefined" :subscription="hasOrderId(order) && order.order_type === 'subscription'" />
-        <RetailQuoteSummary v-if="order && resultRetailQuote" :quote="resultRetailQuote" />
-        <dl v-if="order" class="rows">
-          <template v-if="hasAmountFields(order) && !resultRetailQuote">
-            <div class="is-total"><dt>{{ t(hasOrderPayment(order) ? 'payment.orders.payAmount' : 'billing.payable') }}</dt><dd>{{ formatGatewayAmount(order.pay_amount) }}</dd></div>
-            <div v-if="order.order_type === 'balance' && hasOrderCredit(order)"><dt>{{ t('payment.orders.creditedAmount') }}</dt><dd>{{ '$' + formatDisplayAmount(order.amount, 2) }}</dd></div>
-            <div v-if="hasOrderCredit(order) && orderBonusAmount(order) > 0"><dt>{{ t('payment.orders.bonusAmount') }}</dt><dd>+${{ orderBonusAmount(order).toFixed(2) }}</dd></div>
-            <div v-if="baseAmount !== order.pay_amount"><dt>{{ t('payment.orders.baseAmount') }}</dt><dd>{{ formatGatewayAmount(baseAmount) }}</dd></div>
-            <div v-if="order.fee_rate > 0"><dt>{{ t('payment.orders.fee') }} ({{ order.fee_rate }}%)</dt><dd>{{ formatGatewayAmount(feeAmount) }}</dd></div>
-          </template>
-          <div v-if="hasPaymentType(order)"><dt>{{ t('payment.orders.paymentMethod') }}</dt><dd>{{ t(paymentMethodI18nKey(order.payment_type), normalizedOrderPaymentType(order.payment_type)) }}</dd></div>
-          <div v-if="!isSuccess && !isPending && order.status === 'FAILED'"><dt>{{ t('payment.orders.status') }}</dt><dd><OrderStatusBadge :status="displayOrderStatus(order.status)" /></dd></div>
-          <div v-if="hasOrderId(order)"><dt>{{ t('payment.orders.orderId') }}</dt><dd>#{{ order.id }}</dd></div>
-          <div v-if="order.out_trade_no"><dt>{{ t('payment.orders.orderNo') }}</dt><dd>{{ displayOrderNumber(order.out_trade_no) }}</dd></div>
-        </dl>
-        <!-- 只有网关回跳参数、没有订单时 -->
-        <dl v-else-if="returnInfo" class="rows">
-          <div v-if="returnInfo.money" class="is-total"><dt>{{ t(returnInfo.type === 'gelv_alipay' ? 'gelv.orderPayable' : 'payment.orders.payAmount') }}</dt><dd>{{ formatGatewayAmount(Number(returnInfo.money) || 0) }}</dd></div>
-          <div v-if="returnInfo.type"><dt>{{ t('payment.orders.paymentMethod') }}</dt><dd>{{ t(paymentMethodI18nKey(returnInfo.type), normalizedOrderPaymentType(returnInfo.type)) }}</dd></div>
-          <div v-if="returnInfo.outTradeNo"><dt>{{ t('payment.orders.orderId') }}</dt><dd>{{ returnInfo.outTradeNo }}</dd></div>
-        </dl>
-        <p v-if="order?.payment_type === 'squarespace' && order.status === 'CANCELLED'" class="notice">{{ t('paymentRetail.claim.cancelledManual') }}</p>
-        <SquarespaceReceiptClaim v-if="claimableOwnedOrder" :order-id="claimableOwnedOrder.id" :account-email="authStore.user?.email" @updated="onClaimUpdated" @refresh="refreshOwnedOrder" />
+        <PaymentState class="result-state" as="h1" aria-live="polite" :kind="stateKind" :title="statusTitle" :hint="statusHint" />
+        <OrderReceipt v-if="order" :order="order" :currency="currency" :quote="resultRetailQuote" />
+        <details v-else-if="returnInfo" class="break-words">
+          <summary class="font-semibold">{{ copy('orderDetails') }}</summary>
+          <p>{{ t('payment.orders.orderNo') }} {{ returnInfo.outTradeNo }}</p>
+          <p v-if="returnInfo.type">{{ t(paymentMethodI18nKey(returnInfo.type), normalizePaymentMethodForDisplay(returnInfo.type)) }}</p>
+          <p v-if="returnInfo.money">{{ copy('original') }} {{ formatPaymentAmount(Number(returnInfo.money) || 0, currency) }}</p>
+        </details>
+        <PaymentAccountUpdate v-if="completed" :user-id="fullOrder?.user_id" :subscription="fullOrder?.order_type === 'subscription'" />
+        <SquarespaceReceiptClaim v-if="claimableOwnedOrder && destination?.kind !== 'instructions'" :order-id="claimableOwnedOrder.id" :account-email="authStore.user?.email" @updated="onClaimUpdated" @refresh="refreshOwnedOrder" />
         <div class="grid gap-2">
-          <button type="button" class="btn btn-primary btn-lg w-full" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
-          <router-link v-if="lottery.enabled && order?.status === 'COMPLETED' && hasAmountFields(order) && order.order_type === 'balance'" to="/lottery" class="btn btn-secondary btn-lg w-full">{{ t('lottery.goLottery') }}</router-link>
+          <button v-if="!order && canLookup" type="button" class="btn btn-primary btn-lg" @click="loadResult">{{ t('common.retry') }}</button>
+          <button v-else-if="needsRefresh && paused" type="button" class="btn btn-primary btn-lg" @click="retryStatus">{{ t('paymentRetail.claim.refreshStatus') }}</button>
+          <RouterLink v-else-if="showSubscriptions" class="btn btn-primary btn-lg" to="/subscriptions">{{ copy('openSubscriptions') }}</RouterLink>
+          <RouterLink v-else-if="showSupport && fullOrder" class="btn btn-primary btn-lg" :to="{ path: '/support-tickets', query: { order_id: String(fullOrder.id) } }">{{ copy('billing.support') }}</RouterLink>
+          <button v-else-if="destination && destination.kind !== 'instructions'" type="button" data-test="continue-payment" class="btn btn-primary btn-lg" @click="continuePayment">{{ copy('continuePayment') }}</button>
+          <button type="button" class="btn btn-lg" :class="secondaryOrders ? 'btn-secondary' : 'btn-primary'" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
+          <RouterLink v-if="lottery.enabled && completed && fullOrder?.order_type === 'balance'" to="/lottery" class="btn btn-secondary btn-lg">{{ t('lottery.goLottery') }}</RouterLink>
         </div>
       </template>
     </section>
+    <SquarespaceCheckoutInstructions v-if="!loading && destination?.kind === 'instructions'" :order-id="destination.order.id" :account-email="authStore.user?.email"
+      :order-number="destination.order.out_trade_no" :payment-claim-mode="destination.order.payment_claim_mode" :pay-url="destination.url"
+      :quote="destination.quote" @updated="onClaimUpdated" @refresh="refreshOwnedOrder" />
   </CheckoutShell>
 </template>
 
 <script setup lang="ts">
-import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
-
-import { displayOrderNumber } from '@/utils/consoleDisplay'
+import OrderReceipt from './purchases/OrderReceipt.vue'
+import { usePurchaseCopy } from './purchases/messages'
+import { isReceiptOrder, needsReview } from './purchases/orders'
+import { paymentDestination } from './purchases/continuePayment'
+import { useMerchantTestPaymentAccess } from '@/composables/useMerchantTestPaymentAccess'
+import SquarespaceCheckoutInstructions from '@/components/payment/SquarespaceCheckoutInstructions.vue'
+import { useAppStore } from '@/stores/app'
+import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import PaymentAccountUpdate from '@/components/payment/PaymentAccountUpdate.vue'
 import CheckoutShell from '@/components/payment/CheckoutShell.vue'
 import PaymentState from '@/components/payment/PaymentState.vue'
@@ -53,9 +50,7 @@ import { isGelvPaymentType, onPaymentPageReturn, paymentPollInterval } from '@/c
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { hasOrderPayment, hasOrderCredit } from '@/components/payment/orderPaymentState'
-import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
-import RetailQuoteSummary from '@/components/payment/RetailQuoteSummary.vue'
+import { hasOrderPayment } from '@/components/payment/orderPaymentState'
 import SquarespaceReceiptClaim from '@/components/payment/SquarespaceReceiptClaim.vue'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
@@ -67,12 +62,15 @@ import { useAuthStore } from '@/stores/auth'
 import { useLotteryStore } from '@/stores/lottery'
 import { paymentAPI } from '@/api/payment'
 import type { PublicOrderVerifyResult } from '@/api/payment'
-import type { OrderStatus, PaymentOrder, RetailQuote } from '@/types/payment'
+import type { PaymentOrder, RetailQuote } from '@/types/payment'
 import { formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import { normalizePaymentMethodForDisplay, paymentMethodI18nKey } from './paymentUx'
 
-const i18n = useI18n()
-const { t } = i18n
+const { t } = useI18n()
+const copy = usePurchaseCopy()
+const app = useAppStore()
+const { merchantTestPaymentAccess } = useMerchantTestPaymentAccess()
+const paymentEnabled = computed(() => app.cachedPublicSettings?.payment_enabled === true || merchantTestPaymentAccess.value)
 const route = useRoute()
 const router = useRouter()
 const paymentStore = usePaymentStore()
@@ -87,13 +85,23 @@ const authenticatedOrderLoaded = ref(false)
 const currency = ref('CNY')
 const recoveryRetailQuote = ref<RetailQuote | null>(null)
 const resultRetailQuote = computed(() => order.value?.retail_quote || recoveryRetailQuote.value)
-const claimableOwnedOrder = computed(() => {
-  const candidate = order.value
-  if (!authenticatedOrderLoaded.value || !hasOrderId(candidate) || candidate.payment_type !== 'squarespace'
-    || (candidate.retail_quote?.payment_claim_mode || candidate.payment_claim_mode) !== 'receipt_otp'
-    || !['PENDING', 'EXPIRED'].includes(candidate.status)) return null
-  return candidate
+const fullOrder = computed(() => hasOrderId(order.value) ? order.value : null)
+const ownedOrder = computed(() => {
+  const candidate = fullOrder.value
+  return authenticatedOrderLoaded.value && candidate?.user_id && candidate.user_id === authStore.user?.id ? candidate : null
 })
+const claimableOwnedOrder = computed(() => {
+  const candidate = ownedOrder.value
+  return candidate && !needsReview(candidate) && isReceiptOrder(candidate) && ['PENDING', 'EXPIRED'].includes(candidate.status) ? candidate : null
+})
+const destination = computed(() => paymentEnabled.value && ownedOrder.value ? paymentDestination(ownedOrder.value) : null)
+function continuePayment() {
+  // Recheck expiry, review holds and the saved order after a long idle tab.
+  const target = paymentEnabled.value && ownedOrder.value && paymentDestination(ownedOrder.value)
+  if (!target) return retryStatus()
+  if (target.kind === 'route') return router.push(target.to)
+  if (target.kind === 'hosted') window.open(target.url, '_blank', 'noopener,noreferrer')
+}
 const isRetailOrder = computed(() => !!resultRetailQuote.value || order.value?.payment_type === 'squarespace'
   || !!(order.value && 'retail_pricing' in order.value && order.value.retail_pricing))
 
@@ -117,45 +125,48 @@ let removePageReturnListener = () => {}
 const waitsForCompletion = computed(() => isRetailOrder.value || isGelvPaymentType(order.value?.payment_type))
 const refreshAttempts = ref(0)
 
-/** 充值金额 = pay_amount / (1 + fee_rate/100)，fee_rate=0 时等于 pay_amount */
-const baseAmount = computed(() => {
-  if (!hasAmountFields(order.value)) return 0
-  const feeRate = Number(order.value.fee_rate) || 0
-  if (feeRate <= 0) return order.value.pay_amount ?? 0
-  return Math.round((order.value.pay_amount / (1 + feeRate / 100)) * 100) / 100
-})
-
-/** 手续费 = pay_amount - baseAmount */
-const feeAmount = computed(() => {
-  if (!hasAmountFields(order.value)) return 0
-  const feeRate = Number(order.value.fee_rate) || 0
-  if (feeRate <= 0) return 0
-  return Math.round((order.value.pay_amount - baseAmount.value) * 100) / 100
-})
-
-const localeCode = computed(() => {
-  const raw = i18n.locale as unknown
-  if (typeof raw === 'string') return raw
-  if (raw && typeof raw === 'object' && 'value' in raw) {
-    return String((raw as { value?: string }).value || '')
-  }
-  return undefined
-})
-
-const isSuccess = computed(() => {
-  return isSuccessStatus(order.value?.status)
-})
+const isSuccess = computed(() => isSuccessStatus(order.value?.status))
 
 const isPending = computed(() => isPendingStatus(order.value?.status))
 const fulfilling = computed(() => ['PAID', 'RECHARGING'].includes(normalizeOrderStatus(order.value?.status)))
 const needsRefresh = computed(() => isPending.value || fulfilling.value)
 const paused = computed(() => !waitsForCompletion.value && refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS)
+const completed = computed(() => normalizeOrderStatus(order.value?.status) === 'COMPLETED')
+const reviewing = computed(() => !!order.value && !completed.value && (
+  (fullOrder.value && needsReview(fullOrder.value)) ||
+  ('refund_reconciliation_pending' in order.value && order.value.refund_reconciliation_pending === true)
+))
+const paidFailure = computed(() => fullOrder.value?.status === 'FAILED' && hasOrderPayment(fullOrder.value))
+const showSupport = computed(() => fullOrder.value && authStore.user?.role === 'user'
+  && fullOrder.value.user_id === authStore.user.id && resolveFeatureFlag(app.cachedPublicSettings, FeatureFlags.supportTickets)
+  && (reviewing.value || ['FAILED', 'REFUND_FAILED', 'CANCELLED', 'EXPIRED'].includes(fullOrder.value.status))
+  && !claimableOwnedOrder.value)
+const showSubscriptions = computed(() => completed.value && fullOrder.value?.order_type === 'subscription'
+  && !authStore.isSimpleMode && resolveFeatureFlag(app.cachedPublicSettings, FeatureFlags.subscription))
+const secondaryOrders = computed(() => (!order.value && canLookup.value) || (needsRefresh.value && paused.value)
+  || showSupport.value || showSubscriptions.value || destination.value || claimableOwnedOrder.value)
+const stateKind = computed(() => {
+  if (!order.value || reviewing.value || order.value.status === 'EXPIRED') return 'expired'
+  if (needsRefresh.value) return 'waiting'
+  if (isSuccess.value || ['REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.value.status)) return 'success'
+  return order.value.status.startsWith('REFUND_') && order.value.status !== 'REFUND_FAILED' ? 'expired' : 'failed'
+})
 const statusHint = computed(() => {
-  if (hasOrderId(order.value) && order.value.coupon?.review_required) return t('coupon.reviewRequired')
+  if (!order.value) return copy(canLookup.value ? 'lookupHint' : 'missingHint')
+  if (fullOrder.value?.coupon?.review_required) return t('coupon.reviewRequired')
+  if (reviewing.value) return isGelvPaymentType(order.value.payment_type) ? t('gelv.alipayHoldHint') : copy('reviewHint')
+  if (paidFailure.value) return copy('paidHint')
+  if (order.value.status === 'FAILED') return copy('failedHint')
+  if (order.value.status === 'REFUND_FAILED') return copy('refundHint')
+  if (order.value.status === 'CANCELLED' && order.value.payment_type === 'squarespace') return t('paymentRetail.claim.cancelledManual')
+  if (claimableOwnedOrder.value?.status === 'EXPIRED') return t('paymentRetail.claim.paidOnHint')
+  if (['EXPIRED', 'CANCELLED'].includes(order.value.status)) return copy('closedHint')
   if (needsRefresh.value && paused.value) return t('billing.checkAgain')
-  if (fulfilling.value && !isRetailOrder.value) return t('billing.fulfilling')
-  if (isPending.value) return t(isRetailOrder.value ? 'paymentRetail.creditProcessing' : 'payment.result.processingHint')
-  return ''
+  if (fulfilling.value) return t(isRetailOrder.value ? 'paymentRetail.creditProcessing' : 'billing.fulfilling')
+  if (isPending.value && destination.value) return copy('resumeHint')
+  if (claimableOwnedOrder.value) return t('paymentRetail.claim.hint')
+  if (order.value.status === 'PENDING' && ownedOrder.value && paymentEnabled.value && !hasOrderPayment(ownedOrder.value)) return copy('pendingHint')
+  return isPending.value ? t('payment.result.processingHint') : ''
 })
 
 // Qufu's orderNo is a lookup reference only. Status and amounts come from the stored order.
@@ -169,10 +180,13 @@ const canLookup = computed(() => !!(readRouteQueryString('order_id') || readRout
   || (gatewayReturn.value.outTradeNo && gatewayReturn.value.hasContext)))
 const statusTitle = computed(() => {
   if (!order.value && canLookup.value) return t('billing.orderUnavailable')
-  if (!order.value && !readRouteQueryString('trade_status')) return t('billing.invalidPaymentLink')
+  if (!order.value && !readRouteQueryString('trade_status')) return copy('missingOrder')
+  if (reviewing.value) return copy('review')
+  if (paidFailure.value) return copy('paidFailure')
   if (order.value && !isSuccess.value && !isPending.value && order.value.status !== 'FAILED') {
     return t(`payment.status.${normalizeOrderStatus(order.value.status).toLowerCase()}`, order.value.status)
   }
+  if (ownedOrder.value?.status === 'PENDING' && !hasOrderPayment(ownedOrder.value)) return t('payment.status.pending')
   if (isSuccess.value) {
     const subscribed = hasOrderId(order.value) && order.value.order_type === 'subscription' && !fulfilling.value
     return t(subscribed ? 'payment.result.subscriptionSuccess' : 'payment.result.success')
@@ -182,14 +196,6 @@ const statusTitle = computed(() => {
   }
   return t('payment.result.failed')
 })
-
-function normalizedOrderPaymentType(paymentType: string): string {
-  return normalizePaymentMethodForDisplay(paymentType || '') || paymentType || ''
-}
-
-function formatGatewayAmount(value: number): string {
-  return formatPaymentAmount(value, currency.value, localeCode.value)
-}
 
 function setResolvedOrder(nextOrder: ResolvedOrder | null): void {
   if (unmounted) return
@@ -224,26 +230,8 @@ function hasOrderId(nextOrder: ResolvedOrder | null): nextOrder is PaymentOrder 
   return !!nextOrder && 'id' in nextOrder && typeof nextOrder.id === 'number'
 }
 
-function hasAmountFields(nextOrder: ResolvedOrder | null): nextOrder is PaymentOrder {
-  return !!nextOrder && 'pay_amount' in nextOrder && typeof nextOrder.pay_amount === 'number' && 'amount' in nextOrder && typeof nextOrder.amount === 'number'
-}
-
-/** 充值赠送额度（USD）；老接口/订阅订单没有该字段时视为 0 */
-function orderBonusAmount(target: unknown): number {
-  const value = (target as { bonus_amount?: unknown } | null | undefined)?.bonus_amount
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
-}
-
-function hasPaymentType(nextOrder: ResolvedOrder | null): nextOrder is PaymentOrder {
-  return !!nextOrder && 'payment_type' in nextOrder && typeof nextOrder.payment_type === 'string' && nextOrder.payment_type.trim() !== ''
-}
-
 function normalizeOrderStatus(status: string | null | undefined): string {
   return String(status || '').trim().toUpperCase()
-}
-
-function displayOrderStatus(status: string): OrderStatus {
-  return normalizeOrderStatus(status) as OrderStatus
 }
 
 function isSuccessStatus(status: string | null | undefined): boolean {
@@ -272,7 +260,8 @@ function restoreRecoverySnapshot(context: {
     return null
   }
 
-  const rawSnapshot = window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)
+  let rawSnapshot: string | null
+  try { rawSnapshot = window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY) } catch { return null }
   if (!rawSnapshot) {
     return null
   }
@@ -335,7 +324,8 @@ function clearStatusRefreshTimer(): void {
 
 function clearRecoverySnapshot(): void {
   if (typeof window === 'undefined') return
-  const saved = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))
+  let saved
+  try { saved = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)) } catch { return }
   if (saved) {
     const matchesToken = saved.resumeToken && saved.resumeToken === readRouteQueryString('resume_token')
     const matchesOrder = hasOrderId(order.value)
@@ -343,7 +333,7 @@ function clearRecoverySnapshot(): void {
       : saved.outTradeNo && saved.outTradeNo === order.value?.out_trade_no
     if (!matchesToken && !matchesOrder) return
   }
-  clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY)
+  try { clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY) } catch { /* Storage is optional. */ }
 }
 
 function clearRecoverySnapshotForTerminalStatus(status: string | null | undefined): void {
@@ -542,10 +532,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.rows { display: grid; gap: 10px; }
-.rows div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
-.rows dt { flex: none; color: var(--ritel-muted); }
-.rows dd { min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
-.rows .is-total dd { font-size: 1.5rem; font-weight: 700; }
-.notice { padding: 16px 22px; border-radius: 24px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
+.result .btn { white-space: normal; }
+.result-state { padding-block: 6px; }
+@media (max-width: 639px) { .result { padding: 20px; } }
 </style>

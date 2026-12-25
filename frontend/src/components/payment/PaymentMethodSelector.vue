@@ -2,25 +2,20 @@
   <div>
     <div data-testid="payment-method-grid" class="methods" role="radiogroup" :aria-label="t('payment.paymentMethod')">
       <div v-for="method in sortedMethods" :key="method.type" class="method" :data-selected="selected === method.type || undefined">
-        <button
-          type="button"
-          role="radio"
-          :aria-checked="selected === method.type"
-          :title="methodLabel(method)"
-          :disabled="!method.available"
-          @click="method.available && emit('select', method.type)"
-        >
+        <label class="method-choice" :title="methodLabel(method)">
           <span class="method-icon"><img :src="methodIcon(method.type)" alt="" /></span>
           <span class="min-w-0 flex-1">
             <span
               data-testid="payment-method-label"
-              class="block font-semibold"
-              :class="method.type === 'gelv_alipay' || isUidMethod(method.type) ? 'break-words leading-tight' : 'truncate'"
+              class="block break-words font-semibold leading-tight"
             >{{ methodLabel(method) }}</span>
             <small v-if="method.type !== 'gelv_alipay' && (method.fee_rate_max ?? method.fee_rate) > 0">{{ t('payment.fee') }} {{ methodFeeLabel(method) }}%</small>
           </span>
-          <span class="method-mark" aria-hidden="true"><Icon v-if="selected === method.type" name="check" size="sm" :stroke-width="3" /></span>
-        </button>
+          <input
+            type="radio" name="checkout-method" :value="method.type" :checked="selected === method.type"
+            :disabled="!method.available" @change="method.available && emit('select', method.type)"
+          />
+        </label>
         <button
           v-if="isUidMethod(method.type)"
           type="button"
@@ -121,17 +116,16 @@ function methodFeeLabel(method: PaymentMethodOption): string {
 </script>
 
 <style scoped>
-.methods { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 6px; }
+.methods { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr)); gap: 6px; }
 .method { display: flex; min-width: 0; align-items: center; border-radius: 20px; background: var(--ritel-surface-2); transition: border-radius var(--ritel-move-def), background-color var(--ritel-duration-fx); }
 .method[data-selected] { border-radius: 34px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
-.method > button:first-child { display: flex; min-width: 0; min-height: 68px; flex: 1; align-items: center; gap: 14px; padding: 10px 18px 10px 14px; border-radius: inherit; text-align: left; }
-.method > button:disabled { cursor: not-allowed; opacity: .45; }
-.method-icon { display: grid; width: 40px; height: 40px; flex: none; place-items: center; border-radius: 50%; background: #fff; }
-.method-icon img { width: 26px; height: 26px; object-fit: contain; }
+.method-choice { display: flex; cursor: pointer; min-width: 0; min-height: 60px; flex: 1; align-items: center; gap: 10px; padding: 8px 12px; border-radius: inherit; text-align: left; }
+.method-choice:has(:disabled) { cursor: not-allowed; opacity: .45; }
+.method-icon { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border-radius: 50%; background: white; }
+.method-icon img { width: 22px; height: 22px; object-fit: contain; }
 .method small { display: block; font-size: .875rem; opacity: .75; }
-.method-mark { display: grid; width: 26px; height: 26px; flex: none; place-items: center; clip-path: var(--ritel-shape-circle); background: var(--ritel-surface-4); transition: clip-path var(--ritel-move-slow); }
-[data-selected] .method-mark { clip-path: var(--ritel-shape-cookie9); background: var(--ritel-primary); color: var(--ritel-on-primary); }
-.method-help { display: grid; width: 44px; height: 44px; flex: none; margin-right: 8px; place-items: center; border-radius: 50%; }
-.method:has(.method-help) > button:first-child { padding-right: 6px; }
+.method-choice input { flex: none; }
+.method-help { display: grid; width: 44px; height: 44px; flex: none; margin-right: 2px; place-items: center; border-radius: 50%; }
+.method:has(.method-help) .method-choice { padding-right: 0; gap: 6px; }
 @media (hover: hover) { .method:not([data-selected]):not(:has(:disabled)):hover, .method-help:hover { background: var(--ritel-surface-3); } }
 </style>

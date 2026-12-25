@@ -56,7 +56,7 @@ export function useRechargeQuote(checkout: CheckoutInfoResponse, input: Ref<numb
   const discount = computed(() => roundCash(amount.value - payBase.value, currency.value))
   const credited = computed(() => coupon.value?.quote?.credited ?? bonus.value.credited)
   const gateway = computed(() => gatewayQuote(checkout, choice.value, payBase.value))
-  const fees = computed(() => !retail.value && amount.value > 0 && couponReady.value && (gateway.value.hasFee || discount.value > 0)
+  const fees = computed(() => !retail.value && amount.value > 0 && couponReady.value
     ? gateway.value : undefined)
   const money = (value: number) => formatPaymentAmount(value, currency.value)
 

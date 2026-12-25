@@ -10,7 +10,7 @@ export function useWorkspaceTabs(team: Ref<TeamDetail | null>) {
   const route = useRoute()
   const router = useRouter()
   const { t } = useI18n()
-  const metrics = ref<TeamRequestMetrics | null>(null)
+  const metrics = ref<TeamRequestMetrics | null>()
   const drill = ref<{ member: number | null; key: number | null } | null>(null)
   const tabs = computed(() => {
     if (!team.value) return []
@@ -20,15 +20,14 @@ export function useWorkspaceTabs(team: Ref<TeamDetail | null>) {
       items.push({ key, label: t(`teams.${label}`) })
     }
     add('overview', 'tabs.overview')
-    if (active) {
-      if (manager) add('requests', 'access.tab')
-      add('keys', manager ? 'tabs.keys' : 'overview.myKeysTab')
-      if (!manager) add('requests', 'overview.myTab')
-    }
     if (manager) add('members', 'tabs.members')
+    if (ledger) add('billing', 'tabs.billing')
+    if (active) {
+      add('keys', manager ? 'tabs.keys' : 'overview.myKeysTab')
+      add('requests', manager ? 'access.tab' : 'overview.myTab')
+    }
     add('usage', manager ? 'tabs.usage' : 'overview.personalUse')
     if (!manager) add('members', 'members.title')
-    if (ledger) add('billing', 'tabs.billing')
     if (activity) add('activity', 'activity.title')
     add('settings', 'tabs.settings')
     return items
@@ -45,7 +44,8 @@ export function useWorkspaceTabs(team: Ref<TeamDetail | null>) {
   }
   watch(tab, next => { if (next !== 'usage') drill.value = null })
   watch([() => team.value?.id, () => team.value?.my_role, () => team.value?.status], () => {
-    drill.value = metrics.value = null
+    drill.value = null
+    metrics.value = undefined
   }, { flush: 'sync' })
   return { tabs, tab, navigate, usage, drill, metrics }
 }

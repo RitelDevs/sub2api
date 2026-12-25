@@ -1,7 +1,26 @@
 <template>
-  <div class="grid gap-5">
+  <div class="amount-input">
+    <div v-if="paymentType !== 'gelv_alipay' && filteredAmounts.length" class="amount-presets" role="group" :aria-label="t('payment.quickAmounts')">
+      <button
+        v-for="amt in filteredAmounts"
+        :key="amt"
+        type="button"
+        :aria-pressed="modelValue === amt"
+        :data-testid="`quick-amount-${amt}`"
+        @click="selectAmount(amt)"
+      >
+        <strong>{{ fixedOptions?.length ? `¥${fixedOptions.find(option => option.credits === amt)?.cash_cny}` : `${prefix}${amt}` }}</strong>
+        <span v-if="quoteFor(amt).percent > 0" class="amount-bonus" data-testid="quick-amount-bonus-badge">{{ badgeText(amt) }}</span>
+        <template v-if="fixedOptions?.length">
+          <small>{{ t('gelv.androidCredit', { amount: fixedOptions.find(option => option.credits === amt)?.android_credits }) }}</small>
+          <small>{{ t('gelv.iosCredit', { amount: fixedOptions.find(option => option.credits === amt)?.ios_credits }) }}</small>
+        </template>
+        <small v-if="showSecondLine" data-testid="quick-amount-credited">{{ secondLine(amt) }}</small>
+      </button>
+    </div>
     <label v-if="paymentType === 'gelv_alipay' || !fixedOptions?.length" class="amount-field">
-      <span aria-hidden="true">{{ prefix }}</span>
+      <span>{{ t('payment.customAmount') }}</span>
+      <b aria-hidden="true">{{ prefix }}</b>
       <input
         type="text"
         inputmode="decimal"
@@ -13,24 +32,6 @@
         @input="handleInput"
       />
     </label>
-    <div v-if="paymentType !== 'gelv_alipay'" class="amount-presets" role="group" :aria-label="t('payment.quickAmounts')">
-      <button
-        v-for="amt in filteredAmounts"
-        :key="amt"
-        type="button"
-        :aria-pressed="modelValue === amt"
-        :data-testid="`quick-amount-${amt}`"
-        @click="selectAmount(amt)"
-      >
-        <strong>{{ fixedOptions?.length ? `¥${fixedOptions.find(option => option.credits === amt)?.cash_cny}` : amt }}</strong>
-        <span v-if="quoteFor(amt).percent > 0" class="amount-bonus" data-testid="quick-amount-bonus-badge">{{ badgeText(amt) }}</span>
-        <template v-if="fixedOptions?.length">
-          <small>{{ t('gelv.androidCredit', { amount: fixedOptions.find(option => option.credits === amt)?.android_credits }) }}</small>
-          <small>{{ t('gelv.iosCredit', { amount: fixedOptions.find(option => option.credits === amt)?.ios_credits }) }}</small>
-        </template>
-        <small v-if="showSecondLine" data-testid="quick-amount-credited">{{ secondLine(amt) }}</small>
-      </button>
-    </div>
   </div>
 </template>
 
@@ -162,23 +163,28 @@ watch(() => props.modelValue, (v) => {
 </script>
 
 <style scoped>
-.amount-field { display: flex; min-width: 0; align-items: baseline; gap: 10px; padding: 14px 24px; border-radius: 28px; background: var(--ritel-surface-2); cursor: text; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
-.amount-field:focus-within { border-radius: 40px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
-.amount-field span { color: var(--ritel-muted); font-size: 1.75rem; font-weight: 600; }
-.amount-field input[type][inputmode][autocomplete] { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font-size: clamp(2.5rem, 5vw, 3.75rem); line-height: 1.2; }
-.amount-field input::placeholder { color: var(--ritel-muted); font-size: 1.75rem; opacity: .7; }
+.amount-input { display: grid; gap: 14px; container-type: inline-size; }
+.amount-field { display: flex; min-width: 0; align-items: baseline; gap: 8px; padding: 12px 16px; border-radius: 18px; background: var(--ritel-surface-2); cursor: text; }
+.amount-field:focus-within { outline: 2px solid var(--ritel-focus); }
+.amount-field span { margin-inline-end: auto; font-weight: 600; }
+.amount-field b { color: var(--ritel-muted); }
+.amount-field input[type][inputmode][autocomplete] { min-width: 0; width: 50%; border: 0; outline: 0; background: transparent; color: inherit; font-size: 1.5rem; line-height: 1.25; }
+.amount-field input::placeholder { color: var(--ritel-muted); font-size: 1.1rem; }
 .amount-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.amount-presets button { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; min-width: 0; min-height: 72px; align-content: center; gap: 2px; padding: 10px 16px; border-radius: 20px; background: var(--ritel-surface-2); text-align: left; transition: border-radius var(--ritel-move-def), background-color var(--ritel-duration-fx), color var(--ritel-duration-fx); }
+.amount-presets button { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; align-items: center; gap: 3px 6px; overflow-wrap: anywhere; min-width: 0; min-height: 72px; padding: 10px 6px; border-radius: 20px; background: var(--ritel-surface-2); transition: background-color var(--ritel-duration-fx), color var(--ritel-duration-fx); }
 .amount-presets strong { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.amount-presets small { font-size: .8125rem; font-variant-numeric: tabular-nums; opacity: .78; }
-.amount-bonus { position: absolute; top: 10px; right: 10px; padding: 1px 9px; border-radius: 999px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); font-size: .8125rem; font-weight: 700; }
-.amount-presets [aria-pressed='true'] { border-radius: 36px; background: var(--ritel-primary); color: var(--ritel-on-primary); }
-.amount-presets [aria-pressed='true'] .amount-bonus { top: 12px; right: 16px; }
+.amount-presets small { flex-basis: 100%; font-size: .8125rem; font-variant-numeric: tabular-nums; opacity: .85; text-wrap: balance; }
+.amount-bonus { padding: 1px 6px; border-radius: 999px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); font-size: .8125rem; font-weight: 700; }
+.amount-presets [aria-pressed='true'] { background: var(--ritel-primary); color: var(--ritel-on-primary); }
 @media (hover: hover) { .amount-presets [aria-pressed='false']:hover { background: var(--ritel-surface-3); } }
-@media (max-width: 639px) {
-  .amount-field { padding: 12px 18px; }
-  .amount-presets button { padding: 10px 6px; text-align: center; }
-  .amount-presets small { min-width: 0; letter-spacing: -.02em; overflow-wrap: anywhere; text-wrap: balance; }
-  .amount-bonus { position: static; justify-self: center; }
+@container (max-width: 370px) {
+  .amount-presets button { gap: 2px 4px; min-height: 62px; padding-block: 7px; }
+  .amount-presets strong { flex-basis: 100%; font-size: 1.125rem; }
+  .amount-field { flex-wrap: wrap; padding: 10px 12px; }
+  .amount-field input[type][inputmode][autocomplete] { flex: 1 1 7rem; }
+}
+@container (max-width: 285px) {
+  .amount-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .amount-field span { flex-basis: 100%; }
 }
 </style>

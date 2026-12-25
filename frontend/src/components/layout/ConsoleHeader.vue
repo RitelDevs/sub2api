@@ -6,33 +6,23 @@
     <div class="console-tools">
       <FeatureSearch :items="searchItems" @navigate="handleNavigate" />
       <AnnouncementBell v-if="authStore.user" ref="bell" />
-      <router-link v-if="showConnect" to="/connect" class="btn btn-primary console-connect">{{ copy.connect }}</router-link>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { useI18n } from 'vue-i18n'
+import { ref } from 'vue'
 import { useAuthStore } from '@/stores'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
-import { consoleShellCopy } from '@/utils/consoleShellUi'
 import AppHeading from '@/components/common/AppHeading.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import FeatureSearch from './FeatureSearch.vue'
 import HeaderNotice from './HeaderNotice.vue'
 
 defineProps<{ title: string; showTitle: boolean }>()
-const slots = defineSlots<{ actions?: () => unknown }>()
-const route = useRoute()
 const bell = ref<InstanceType<typeof AnnouncementBell> | null>(null)
-const { locale } = useI18n()
 const authStore = useAuthStore()
-const { searchItems, workspace, sections, handleNavigate } = useConsoleNav()
-const copy = computed(() => consoleShellCopy(locale.value))
-// 一页只留一个主按钮：页面有自己的操作时不再放“接入应用”。
-const showConnect = computed(() => !slots.actions && workspace.value === 'personal' && !['/keys', '/connect', '/settings/mcp', '/settings/app-grants'].includes(route.path) && sections.value.some(section => section.key === 'keys'))
+const { searchItems, handleNavigate } = useConsoleNav()
 </script>
 
 <style scoped>
@@ -60,11 +50,11 @@ const showConnect = computed(() => !slots.actions && workspace.value === 'person
 }
 @media (max-width: 480px) {
   .console-header { column-gap: 8px; }
+  .console-header .console-title:lang(en) { font-size: clamp(1.375rem, 6.65vw, 1.625rem); text-wrap: balance; }
   .console-tools { gap: 6px; }
   .console-actions :deep(.btn:not(.btn-icon)) { padding-inline: 14px; }
 }
 @media (max-width: 960px) {
   .console-header { min-height: 56px; padding-inline: 6px; }
-  .console-connect { display: none; }
 }
 </style>

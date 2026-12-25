@@ -1,102 +1,35 @@
 <template>
-  <div class="min-w-0 max-w-full">
-    <button type="button" ref="triggerEl" class="model-chip" :aria-describedby="show ? tooltipId : undefined" @mouseenter="onEnter" @mouseleave="onLeave" @focusin="onEnter" @focusout="onLeave" @click.stop="onEnter">
-      <PlatformIcon v-if="effectivePlatform" :platform="effectivePlatform as GroupPlatform" size="sm" />
+  <div class="-ml-2 min-w-0 max-w-full">
+    <button ref="triggerEl" type="button" class="model-chip" :aria-label="text('details', { model: model.name })"
+      :aria-describedby="show ? tooltipId : undefined" @mouseenter="onHover" @mouseleave="onLeave"
+      @focusin="onFocus" @focusout="onLeave" @click.stop="onClick"
+    >
+      <PlatformIcon v-if="effectivePlatform && (showPlatform || effectivePlatform !== platformHint)" :platform="effectivePlatform as GroupPlatform" size="sm" />
       <span v-if="showPlatform && model.platform" class="text-ink-muted">{{ platformLabel(model.platform) }}</span>
       <span class="min-w-0 [overflow-wrap:anywhere]">{{ model.name }}</span>
+      <Icon name="infoCircle" size="sm" aria-hidden="true" class="shrink-0 text-ink-muted" />
     </button>
 
     <!-- 挂到 body，避免被卡片裁掉；坐标跟随触发元素。 -->
     <Teleport to="body">
-      <div v-show="show" ref="popoverEl" :id="tooltipId" role="tooltip" class="model-popover" :style="popoverStyle" @mouseenter="onEnter" @mouseleave="onLeave">
+      <div v-if="show" ref="popoverEl" :id="tooltipId" role="tooltip" class="model-popover" :style="popoverStyle" @mouseenter="onEnter" @mouseleave="onLeave">
         <p class="font-semibold">{{ model.name }}</p>
         <p v-if="!model.pricing" class="text-ink-muted">{{ noPricingLabel }}</p>
         <div v-else class="mt-2 grid gap-1.5">
           <div class="flex justify-between gap-3"><span class="text-ink-muted">{{ t(prefixKey('billingMode')) }}</span><span>{{ billingModeLabel }}</span></div>
-<template v-if="model.pricing.billing_mode === BILLING_MODE_TOKEN">
-          <PricingRow
-            :label="t(prefixKey('inputPrice'))"
-            :value="model.pricing.input_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-          <PricingRow
-            :label="t(prefixKey('outputPrice'))"
-            :value="model.pricing.output_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-          <PricingRow
-            :label="t(prefixKey('cacheWrite5mPrice'))"
-            :value="model.pricing.cache_write_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-          <PricingRow
-            v-if="model.pricing.cache_write_1h_price != null"
-            :label="t(prefixKey('cacheWrite1hPrice'))"
-            :value="model.pricing.cache_write_1h_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-          <PricingRow
-            v-if="model.pricing.cache_write_12h_price != null"
-            :label="t(prefixKey('cacheWrite12hPrice'))"
-            :value="model.pricing.cache_write_12h_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-          <PricingRow
-            :label="t(prefixKey('cacheReadPrice'))"
-            :value="model.pricing.cache_read_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-          <PricingRow
-            v-if="model.pricing.image_input_price != null && model.pricing.image_input_price > 0"
-            :label="t(prefixKey('imageInputPrice'))"
-            :value="model.pricing.image_input_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-          <PricingRow
-            v-if="model.pricing.image_output_price != null && model.pricing.image_output_price > 0"
-            :label="t(prefixKey('imageOutputPrice'))"
-            :value="model.pricing.image_output_price"
-            :unit="t(prefixKey('unitPerMillion'))"
-            :scale="perMillionScale"
-          />
-        </template>
-
-        <PricingRow
-          v-if="
-            model.pricing.billing_mode === BILLING_MODE_PER_REQUEST &&
-            model.pricing.per_request_price != null
-          "
-          :label="t(prefixKey('perRequestPrice'))"
-          :value="model.pricing.per_request_price"
-          :unit="t(prefixKey('unitPerRequest'))"
-          :scale="1"
-        />
-
-        <PricingRow
-          v-if="
-            model.pricing.billing_mode === BILLING_MODE_IMAGE &&
-            model.pricing.image_output_price != null
-          "
-          :label="t(prefixKey('imageOutputPrice'))"
-          :value="model.pricing.image_output_price"
-          :unit="t(prefixKey('unitPerRequest'))"
-          :scale="1"
-        />
-
-        <PricingRow
-          v-if="model.pricing.billing_mode === BILLING_MODE_VIDEO && model.pricing.per_request_price != null"
-          :label="t(prefixKey('videoPrice'))"
-          :value="model.pricing.per_request_price"
-          :unit="t(prefixKey('unitPerSecond'))"
-          :scale="1"
-        />
+          <template v-if="model.pricing.billing_mode === BILLING_MODE_TOKEN">
+            <PricingRow v-for="field in tokenFields" :key="field.label" :label="t(prefixKey(field.label))"
+              :value="field.value" :unit="t(prefixKey('unitPerMillion'))" :scale="perMillionScale" />
+            <p v-if="(model.pricing.image_minimum_charge ?? 0) > 0">
+              {{ t('modelPlaza.currency.minimumCharge', { amount: formatScaled(model.pricing.image_minimum_charge!, 1) }) }}
+            </p>
+            <p v-for="(multiplier, effort) in model.pricing.reasoning_effort_multipliers" :key="effort">
+              {{ t('modelPlaza.table.reasoningMultiplierBadge', { effort, multiplier }) }}
+            </p>
+          </template>
+          <PricingRow v-else-if="fixedPrice" v-bind="fixedPrice" :scale="1" />
+          <PricingRow v-if="model.pricing.billing_mode === BILLING_MODE_IMAGE && model.pricing.image_output_price != null && model.pricing.image_output_price !== fixedPrice?.value"
+            :label="t(prefixKey('imageOutputPrice'))" :value="model.pricing.image_output_price" :unit="t('modelPlaza.table.perUnitImage')" :scale="1" />
           <div v-if="model.pricing.intervals?.length" class="mt-2 grid gap-1.5">
             <p class="font-semibold">{{ t(prefixKey('intervals')) }}</p>
             <div v-for="(iv, idx) in model.pricing.intervals" :key="idx" class="flex justify-between gap-3">
@@ -114,6 +47,8 @@ import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { useOwnedPopover } from '@/composables/overlayLifecycle'
 import { popoverLayout } from '@/utils/floatingPanel'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
+import { useModelText } from '@/components/modelPlaza/useModelText'
 import PricingRow from './PricingRow.vue'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
 import {
@@ -153,6 +88,7 @@ const props = withDefaults(
 const effectivePlatform = computed<string>(() => props.model.platform || props.platformHint || '')
 
 const { t } = useI18n()
+const text = useModelText()
 
 /** 按 token 定价展示时的换算单位：每百万 token。 */
 const perMillionScale = 1_000_000
@@ -160,6 +96,35 @@ const perMillionScale = 1_000_000
 function prefixKey(k: string): string {
   return `${props.pricingKeyPrefix}.${k}`
 }
+
+const tokenFields = computed(() => {
+  const p = props.model.pricing
+  if (!p) return []
+  return [
+    { label: 'inputPrice', value: p.input_price },
+    { label: 'outputPrice', value: p.output_price },
+    { label: 'cacheWrite5mPrice', value: p.cache_write_price },
+    { label: 'cacheWrite1hPrice', value: p.cache_write_1h_price ?? null, optional: true },
+    { label: 'cacheWrite12hPrice', value: p.cache_write_12h_price ?? null, optional: true },
+    { label: 'cacheReadPrice', value: p.cache_read_price },
+    { label: 'imageInputPrice', value: p.image_input_price, optional: true },
+    { label: 'imageOutputPrice', value: p.image_output_price, optional: true }
+  ].filter(field => !field.optional || field.value != null)
+})
+
+const fixedPrice = computed(() => {
+  const p = props.model.pricing
+  if (!p) return null
+  const image = p.billing_mode === BILLING_MODE_IMAGE
+  const video = p.billing_mode === BILLING_MODE_VIDEO
+  const value = p.per_request_price ?? (image ? p.image_output_price : null)
+  if (value == null) return null
+  return {
+    label: image && p.per_request_price != null ? t('modelPlaza.table.perImage') : t(prefixKey(image ? 'imageOutputPrice' : video ? 'videoPrice' : 'perRequestPrice')),
+    unit: image ? t('modelPlaza.table.perUnitImage') : t(prefixKey(video ? 'unitPerSecond' : 'unitPerRequest')),
+    value
+  }
+})
 
 const billingModeLabel = computed(() => {
   const mode = props.model.pricing?.billing_mode
@@ -187,7 +152,8 @@ function formatInterval(iv: UserPricingInterval, pricing: UserSupportedModelPric
     return `${formatScaled(iv.per_request_price, 1)} ${t(prefixKey('unitPerSecond'))}`
   }
   if (pricing.billing_mode === BILLING_MODE_PER_REQUEST || pricing.billing_mode === BILLING_MODE_IMAGE) {
-    return formatScaled(iv.per_request_price, 1)
+    const unit = pricing.billing_mode === BILLING_MODE_IMAGE ? t('modelPlaza.table.perUnitImage') : t(prefixKey('unitPerRequest'))
+    return `${formatScaled(iv.per_request_price, 1)} ${unit}`
   }
   const resolved = resolveIntervalPrices(iv, pricing)
   const input = formatScaled(resolved.input_price, perMillionScale)
@@ -215,12 +181,29 @@ function updatePosition() {
 
 let closeTimer: ReturnType<typeof setTimeout> | undefined
 useOwnedPopover(show, { root: () => popoverEl.value, trigger: () => triggerEl.value, close: closePopover })
+// Touch browsers synthesize mouseenter when a filtered row moves under a finger.
+// Only an explicit tap should open its price sheet in that case.
+const canHover = () => window.matchMedia('(hover: hover)').matches
+function onHover() {
+  if (canHover()) onEnter()
+}
+function onFocus() {
+  if (triggerEl.value?.matches(':focus-visible')) onEnter()
+}
+function onClick() {
+  if (!canHover() && show.value) closePopover()
+  else onEnter()
+}
+function dismissOutside(event: PointerEvent) {
+  if (event.target instanceof Node && !triggerEl.value?.contains(event.target) && !popoverEl.value?.contains(event.target)) closePopover()
+}
 function onEnter() {
   clearTimeout(closeTimer)
   show.value = true
   nextTick(() => {
     if (!show.value || !triggerEl.value) return
     updatePosition()
+    document.addEventListener('pointerdown', dismissOutside, true)
     window.addEventListener('scroll', updatePosition, true)
     window.addEventListener('resize', updatePosition)
   })
@@ -234,20 +217,17 @@ function onLeave() {
 function closePopover() {
   clearTimeout(closeTimer)
   show.value = false
+  document.removeEventListener('pointerdown', dismissOutside, true)
   window.removeEventListener('scroll', updatePosition, true)
   window.removeEventListener('resize', updatePosition)
 }
 
-onBeforeUnmount(() => {
-  clearTimeout(closeTimer)
-  window.removeEventListener('scroll', updatePosition, true)
-  window.removeEventListener('resize', updatePosition)
-})
+onBeforeUnmount(closePopover)
 </script>
 
 <style scoped>
-.model-chip { display: inline-flex; max-width: 100%; min-height: 44px; align-items: center; gap: 8px; padding: 4px 14px; border-radius: 24px; background: var(--ritel-surface-3); font-size: .9375rem; font-weight: 500; cursor: help; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
-.model-chip:hover, .model-chip:focus { border-radius: 22px; background: var(--ritel-surface-4); }
+.model-chip { display: inline-flex; max-width: 100%; min-height: 44px; align-items: center; gap: 6px; padding: 4px 8px; text-align: left; border-radius: 22px; font-size: 1rem; font-weight: 600; cursor: help; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
+.model-chip:hover, .model-chip:focus { background: var(--ritel-surface-3); }
 .model-popover { position: fixed; z-index: 50; overflow-y: auto; padding: 18px 20px; border-radius: 24px; background: var(--ritel-surface-2); box-shadow: var(--ritel-lift); font-size: .9375rem; overflow-wrap: anywhere; }
 .model-chip:active { border-radius: 12px; }
 @media (prefers-reduced-motion: reduce) { .model-chip { transition: none; } }

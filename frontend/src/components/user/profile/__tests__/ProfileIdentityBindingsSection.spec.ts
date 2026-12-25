@@ -48,6 +48,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
         if (key === 'profile.authBindings.bindAction') return `Bind ${params?.providerName || ''}`.trim()
         if (key === 'profile.authBindings.replaceEmailPasswordPlaceholder')
           return 'Current password'
+        if (key === 'profile.authBindings.confirmEmailBindAction') return 'Link email'
         if (key === 'profile.authBindings.manageEmailAction') return 'Manage email'
         if (key === 'profile.authBindings.confirmEmailReplaceAction') return 'Replace primary email'
         if (key === 'profile.authBindings.codeSentTo') return `Code sent to ${params?.email || ''}`.trim()
@@ -81,7 +82,7 @@ function createUser(overrides: Partial<User> = {}): User {
 
 function mountSection(props: Partial<InstanceType<typeof ProfileIdentityBindingsSection>['$props']> = {}) {
   return mount(ProfileIdentityBindingsSection, {
-    global: { plugins: [pinia] },
+    global: { plugins: [pinia], stubs: { teleport: true } },
     props: { user: createUser(), ...props },
   })
 }
@@ -212,7 +213,7 @@ describe('ProfileIdentityBindingsSection', () => {
 
     await wrapper.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
     await wrapper.get('[data-testid="profile-binding-email-password-input"]').setValue('new-password')
-    await wrapper.get('[data-testid="profile-binding-email-submit"]').trigger('click')
+    await wrapper.get('[data-testid="profile-binding-email-form"]').trigger('submit')
 
     expect(userApiMocks.bindEmailIdentity).toHaveBeenCalledWith({
       email: 'bound@example.com',
@@ -299,7 +300,7 @@ describe('ProfileIdentityBindingsSection', () => {
     await wrapper.get('[data-testid="profile-binding-email-password-input"]').setValue(
       'current-password'
     )
-    await wrapper.get('[data-testid="profile-binding-email-submit"]').trigger('click')
+    await wrapper.get('[data-testid="profile-binding-email-form"]').trigger('submit')
 
     expect(userApiMocks.bindEmailIdentity).toHaveBeenCalledWith({
       email: 'new@example.com',
@@ -334,7 +335,7 @@ describe('ProfileIdentityBindingsSection', () => {
       await wrapper.setProps({
         user: createUser({ email: 'updated-elsewhere@example.com', email_bound: emailBound }),
       })
-      await wrapper.get('[data-testid="profile-binding-email-submit"]').trigger('click')
+      await wrapper.get('[data-testid="profile-binding-email-form"]').trigger('submit')
       await flushPromises()
 
       expect(userApiMocks.bindEmailIdentity).toHaveBeenCalledWith({
@@ -460,7 +461,7 @@ describe('ProfileIdentityBindingsSection', () => {
       await wrapper.get('[data-testid="profile-binding-email-input"]').setValue('new@example.com')
       await wrapper.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
       await wrapper.get('[data-testid="profile-binding-email-password-input"]').setValue('current-password')
-      await wrapper.get('[data-testid="profile-binding-email-submit"]').trigger('click')
+      await wrapper.get('[data-testid="profile-binding-email-form"]').trigger('submit')
       await flushPromises()
       await wrapper.setProps({ user: createUser({ email_bound: true, balance: 20 }) })
 
@@ -478,7 +479,7 @@ describe('ProfileIdentityBindingsSection', () => {
       await wrapper.get('[data-testid="profile-binding-email-input"]').setValue('New@Example.com')
       await wrapper.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
       await wrapper.get('[data-testid="profile-binding-email-password-input"]').setValue('current-password')
-      await wrapper.get('[data-testid="profile-binding-email-submit"]').trigger('click')
+      await wrapper.get('[data-testid="profile-binding-email-form"]').trigger('submit')
       await flushPromises()
 
       expect(wrapper.get<HTMLInputElement>('[data-testid="profile-binding-email-input"]').element.value).toBe('new@example.com')
@@ -506,11 +507,41 @@ describe('ProfileIdentityBindingsSection', () => {
 
     expect(wrapper.get('[data-testid="profile-binding-email-status"]').text()).toBe('Not bound')
     expect(wrapper.find('[data-testid="profile-binding-email-input"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="profile-binding-email-toggle"]').text()).toBe('Manage email')
+    expect(wrapper.get('[data-testid="profile-binding-email-toggle"]').text()).toBe('Link email')
 
-    await wrapper.get('[data-testid="profile-binding-email-toggle"]').trigger('click')
+    const details = wrapper.get<HTMLDetailsElement>('details#email')
+    expect(details.element.open).toBe(false)
+    await details.get('summary').trigger('click')
+    expect(details.element.open).toBe(true)
+    await details.trigger('toggle')
 
     expect(wrapper.get('[data-testid="profile-binding-email-input"]').exists()).toBe(true)
+    await wrapper.get('#profile-binding-password').setValue('private')
+    await details.get('summary').trigger('click')
+    await details.trigger('toggle')
+    await details.get('summary').trigger('click')
+    await details.trigger('toggle')
+    expect(wrapper.get<HTMLInputElement>('#profile-binding-password').element.value).toBe('')
+  })
+
+  it('cancels a pending unlink when its permission is withdrawn', async () => {
+    const user = (canUnbind: boolean) => createUser({ auth_bindings: { linuxdo: { bound: true, can_unbind: canUnbind } } })
+    const wrapper = mountSection({ user: user(true), compact: true })
+    await wrapper.get('#bindings summary').trigger('click')
+    await wrapper.get('[data-testid="profile-binding-linuxdo-unbind"]').trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+    await wrapper.setProps({ user: user(false) })
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="profile-binding-linuxdo-unbind"]').exists()).toBe(false)
+    expect(userApiMocks.unbindAuthIdentity).not.toHaveBeenCalled()
+  })
+
+  it('preserves the profile query and fragment when linking a provider', async () => {
+    routeState.fullPath = '/profile?source=oauth#bindings'
+    const wrapper = mountSection({ linuxdoEnabled: true, compact: true })
+    await wrapper.get('#bindings summary').trigger('click')
+    await wrapper.get('[data-testid=profile-binding-linuxdo-action]').trigger('click')
+    expect(new URL(locationState.current.href, 'http://localhost').searchParams.get('redirect')).toBe(routeState.fullPath)
   })
 
   it('shows third-party binding details and unbinds a connected provider', async () => {
@@ -548,7 +579,14 @@ describe('ProfileIdentityBindingsSection', () => {
     expect(wrapper.text()).toContain('lin***3456')
     expect(wrapper.text()).toContain('Linked from LinuxDo')
 
-    await wrapper.get('[data-testid="profile-binding-linuxdo-unbind"]').trigger('click')
+    const links = wrapper.get<HTMLDetailsElement>('details#bindings')
+    expect(links.element.open).toBe(false)
+    await links.get('summary').trigger('click')
+    await links.get('[data-testid="profile-binding-linuxdo-unbind"]').trigger('click')
+    expect(userApiMocks.unbindAuthIdentity).not.toHaveBeenCalled()
+    expect(wrapper.get('[role=dialog]').text()).toContain('sign in')
+    await wrapper.get('[role=dialog] .btn-danger').trigger('click')
+    await flushPromises()
 
     expect(userApiMocks.unbindAuthIdentity).toHaveBeenCalledWith('linuxdo')
     expect(wrapper.get('[data-testid="profile-binding-linuxdo-status"]').text()).toBe('Not bound')

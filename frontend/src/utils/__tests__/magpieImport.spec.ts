@@ -16,11 +16,12 @@ function input(platform: GroupPlatform = 'openai', ids = gpt) {
 const params = (url: string) => new URLSearchParams(new URL(url).hash.slice(1))
 
 describe('Magpie native provider import', () => {
-  it('keeps the key in the bridge fragment and round-trips all UTF-8 and reserved characters', () => {
+  it('keeps credentials out of the entire bridge URL and round-trips public UTF-8 metadata', () => {
     const value = input(), url = new URL(buildMagpieImportUrl(value)), q = params(url.href)
     expect(url.origin + url.pathname).toBe('https://usemagpie.ai/import')
     expect(url.search).toBe('')
-    expect(q.get('key')).toBe(value.apiKey)
+    expect(q.has('key')).toBe(false)
+    expect(decodeURIComponent(url.href)).not.toContain(value.apiKey)
     expect(q.get('name')).toBe('Ritel.SI API · 我的密钥 & test')
     expect(q.get('id')).toMatch(/^sub2api-[a-f0-9]{16}-17$/)
     expect(q.get('responses')).toBe('https://api.example.test/v1')
@@ -83,6 +84,7 @@ describe('Magpie native provider import', () => {
     expect(() => buildMagpieImportUrl(input('typesafe'))).toThrow()
     expect(() => buildMagpieImportUrl(input('openai', []))).toThrow()
     expect(() => buildMagpieImportUrl({ ...input(), keyId: 0 })).toThrow()
+    expect(() => buildMagpieImportUrl({ ...input(), keyName: `My ${input().apiKey}` })).toThrow()
     expect(() => buildMagpieImportUrl({ ...input(), apiKey: '' })).toThrow()
     expect(() => buildMagpieImportUrl({ ...input(), apiKey: 'sk-test\nheader' })).toThrow()
     expect(() => buildMagpieImportUrl({ ...input(), apiKey: 'k'.repeat(4097) })).toThrow()

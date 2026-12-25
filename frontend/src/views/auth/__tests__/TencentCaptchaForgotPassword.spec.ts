@@ -93,6 +93,26 @@ describe('忘记密码腾讯验证码门禁', () => {
     wrapper.unmount()
   })
 
+  it('lets a visitor correct the recipient and completes a fresh challenge when resending', async () => {
+    const wrapper = mountForgotPassword()
+    await flushPromises()
+    await wrapper.get('#email').setValue('first@example.test')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('authEntry.checkEmail')
+    await wrapper.get('.outcome button').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('first@example.test')
+    await wrapper.get('#email').setValue('second@example.test')
+    verifyActionMock.mockResolvedValueOnce({ token: 'new-ticket', randstr: 'new-randstr' })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(verifyActionMock).toHaveBeenCalledTimes(2)
+    expect(forgotPasswordMock).toHaveBeenLastCalledWith({
+      email: 'second@example.test', tencent_captcha_ticket: 'new-ticket', tencent_captcha_randstr: 'new-randstr'
+    })
+    wrapper.unmount()
+  })
+
   it('把公开设置中的站点传给验证码组件', async () => {
     const wrapper = mountForgotPassword()
     await flushPromises()

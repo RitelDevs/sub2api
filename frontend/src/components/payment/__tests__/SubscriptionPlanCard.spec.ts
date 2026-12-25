@@ -12,6 +12,7 @@ const i18n = createI18n({
   missingWarn: false,
   messages: {
     en: {
+      billing: { choosePlan: "Select plan", chooseRenewal: "Select renewal" },
       payment: {
         days: "days",
         weeks: "weeks",
@@ -23,7 +24,6 @@ const i18n = createI18n({
           rate: "Rate",
           unlimited: "Unlimited",
         },
-        subscribeNow: "Subscribe now",
       },
     },
   },
@@ -103,7 +103,8 @@ describe("SubscriptionPlanCard", () => {
     expect(price?.text()).toBe("123.45");
     expect(badge?.element.parentElement?.textContent).toContain("/ 30days");
     expect(wrapper.get("p").text()).toBe("Includes advanced models and priority support.");
-    expect(wrapper.get("button").text()).toBe("Subscribe now");
+    expect(wrapper.get("button").text()).toBe("Select plan");
+    expect(wrapper.get("button").attributes("aria-label")).toContain(title.text());
   });
 });
 

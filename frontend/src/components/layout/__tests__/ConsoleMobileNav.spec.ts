@@ -10,7 +10,7 @@ const pending = ref(103)
 const item = (path: string, badge?: () => number) => ({ path, label: path, icon: null, badge })
 const text = consoleNavigationText('en')
 const sections = computed(() => arrangeConsoleSections([
-  item('/dashboard'), item('/usage?view=analysis'), item('/usage?view=records'), item('/keys'), item('/purchase'), item('/support-tickets', () => pending.value), item('/profile'),
+  item('/dashboard'), item('/connect'), item('/model-plaza?embedded=1'), item('/usage?view=analysis'), item('/usage?view=records'), item('/keys'), item('/purchase'), item('/support-tickets', () => pending.value), item('/profile'),
 ], 'personal', text))
 const nav = {
   navText: ref(text), sections, activeLocation: computed(() => resolveConsoleLocation(sections.value, route.path, {})),
@@ -33,7 +33,7 @@ const sheet = () => document.querySelector<HTMLElement>('[role="dialog"]')
 
 describe('mobile navigation', () => {
   it('docks the primary sections and marks the current one', () => {
-    expect(wrapper.findAll('.dock a').map(link => link.attributes('href'))).toEqual(['/dashboard', '/usage?view=analysis', '/usage?view=records', '/keys'])
+    expect(wrapper.findAll('.dock a').map(link => link.attributes('href'))).toEqual(['/dashboard', '/connect', '/model-plaza?embedded=1', '/usage?view=analysis'])
     expect(wrapper.get('.dock a[aria-current="page"]').attributes('href')).toBe('/dashboard')
   })
   it('opens every other visible section in a dialog, with capped badges and full counts', async () => {

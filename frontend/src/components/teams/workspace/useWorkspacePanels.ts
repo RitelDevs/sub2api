@@ -27,6 +27,7 @@ export function useWorkspacePanels(team: Ref<TeamDetail | null>, tab: Ref<string
         summary: usage.status === 'fulfilled' ? usage.value : null,
         keyCount: keys.status === 'fulfilled' ? keys.value?.total ?? null : null,
         attention: attention.status === 'fulfilled' ? attention.value : null,
+        attentionError: attention.status === 'rejected' ? t('teams.overview.attentionError') : '',
         error: usage.status === 'rejected' ? extractTeamErrorMessage(usage.reason, t('teams.usage.loadFailed')) : '',
       }
     },

@@ -2,44 +2,57 @@
   <CheckoutReview
     v-model:choice="choice" :busy="busy" :ready="ready" :label="label"
     :methods="useBalance ? undefined : methods" :sub-methods="checkout.methods.stripe?.sub_methods"
-    :fees="!useBalance && plan.price > 0 && gateway.hasFee ? gateway : undefined" @confirm="confirm"
+    :fees="!useBalance && plan.price > 0 ? gateway : undefined" :error="orderError" @confirm="confirm"
   >
-    <section v-if="useBalance" data-test="balance-subscription-summary" class="card card-body pay-step">
-      <h2>{{ t('paymentRetail.balanceSubscription.notice') }}</h2>
-      <dl class="pay-rows">
-        <div><dt>{{ t('paymentRetail.balanceSubscription.available') }}</dt><dd>${{ formatAmount(balance, 2) }}</dd></div>
-        <div class="font-bold"><dt>{{ t('paymentRetail.balanceSubscription.debit') }}</dt><dd>${{ formatAmount(plan.price, 2) }}</dd></div>
-      </dl>
-      <p v-if="pending && !busy" role="status" class="font-semibold">{{ t('paymentRetail.balanceSubscription.pending') }}</p>
-      <div v-else-if="!pending && balance < plan.price" class="flex flex-wrap items-center justify-between gap-3">
-        <p class="font-semibold">{{ t('paymentRetail.balanceSubscription.insufficient') }}</p>
-        <button v-if="!checkout.balance_disabled" type="button" class="btn btn-secondary" data-test="subscription-top-up" @click="emit('topUp')">
-          {{ t('paymentRetail.balanceSubscription.recharge') }}
-        </button>
-      </div>
+    <section class="card card-body pay-step" aria-labelledby="selected-plan-title">
+      <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div>
+          <AppHeading id="selected-plan-title" as="h2" variant="subsection" tabindex="-1">{{ plan.name }}</AppHeading>
+          <p class="text-sm text-ink-muted">{{ platformLabel(plan.group_platform || '') }} / {{ planValiditySuffix(plan, t) }}</p>
+        </div>
+        <p class="grid text-right">
+          <strong class="pay-total ritel-number-display">{{ priceLabel(plan.price) }}</strong>
+          <s v-if="plan.original_price" class="text-sm text-ink-muted">{{ priceLabel(plan.original_price) }}</s>
+        </p>
+      </header>
+      <PlanTerms :plan="plan" />
     </section>
-    <section v-else-if="active" class="card card-body pay-step" data-test="renewal-mode-selector">
-      <h2>{{ t('payment.renewalMode.title') }}</h2>
-      <p class="text-ink-muted">{{ t('payment.renewalMode.currentExpiry', { date: formatDateTimeToMinute(active.expires_at) }) }}</p>
-      <SegmentedControl v-model="renewalMode" class="justify-self-start" :options="modes" :label="t('payment.renewalMode.title')" />
-      <p>{{ t(`payment.renewalMode.${renewalMode}Hint`) }}</p>
-    </section>
-    <template #summary>
-      <div>
-        <h2 class="text-xl font-bold">{{ plan.name }}</h2>
-        <p class="pay-total ritel-number-display">{{ priceLabel(plan.price) }}</p>
-        <p>
-          <s v-if="plan.original_price" class="mr-2 opacity-70">{{ priceLabel(plan.original_price) }}</s>
-          {{ platformLabel(plan.group_platform || '') }} / {{ planValiditySuffix(plan, t) }}
+    <section v-if="!useBalance && active" class="card card-body pay-step" data-test="renewal-mode-selector">
+      <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <AppHeading as="h2" variant="subsection">{{ t('payment.renewalMode.title') }}</AppHeading>
+        <span class="text-sm tabular-nums text-ink-muted">{{ active.expires_at ? t('userSubscriptions.expiresOn', { date: formatTimestamp(active.expires_at) }) : t('userSubscriptions.noExpiration') }}</span>
+      </header>
+      <SegmentedControl v-model="renewalMode" class="renewal-modes" :disabled="busy" :options="modes" :label="t('payment.renewalMode.title')" />
+      <div class="renewal-effects" aria-live="polite" aria-atomic="true">
+        <p><Icon name="chart" size="sm" aria-hidden="true" />{{ t(`billing.renewal.${renewalMode}Quota`) }}</p>
+        <p :class="{ 'term-warning': renewalMode === 'restart' }">
+          <Icon :name="renewalMode === 'restart' ? 'exclamationTriangle' : 'clock'" size="sm" aria-hidden="true" />{{ t(`billing.renewal.${renewalMode}Term`) }}
         </p>
       </div>
-      <p v-if="plan.description">{{ plan.description }}</p>
-      <dl class="pay-rows">
-        <div v-for="row in limits" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
-      </dl>
+    </section>
+    <template #summary>
+      <p class="flex flex-wrap justify-between gap-2">
+        <strong>{{ plan.name }}</strong>
+        <span v-if="!useBalance && active">{{ t(`payment.renewalMode.${renewalMode}`) }}</span>
+        <span v-else>{{ planValiditySuffix(plan, t) }}</span>
+      </p>
+      <div v-if="useBalance" data-test="balance-subscription-summary" class="grid gap-4">
+        <strong>{{ t('paymentRetail.balanceSubscription.notice') }}</strong>
+        <dl class="pay-rows">
+          <div><dt>{{ t('paymentRetail.balanceSubscription.available') }}</dt><dd>${{ formatAmount(balance, 2) }}</dd></div>
+          <div class="font-bold"><dt>{{ t('paymentRetail.balanceSubscription.debit') }}</dt><dd>${{ formatAmount(plan.price, 2) }}</dd></div>
+        </dl>
+        <p v-if="pending && !busy" role="status" class="font-semibold">{{ t('paymentRetail.balanceSubscription.pending') }}</p>
+        <div v-else-if="!pending && balance < plan.price" class="flex flex-wrap items-center justify-between gap-3">
+          <p class="font-semibold">{{ t('paymentRetail.balanceSubscription.insufficient') }}</p>
+          <button v-if="!checkout.balance_disabled" type="button" class="btn btn-secondary" data-test="subscription-top-up" @click="emit('topUp')">
+            {{ t('paymentRetail.balanceSubscription.recharge') }}
+          </button>
+        </div>
+      </div>
     </template>
     <template #footer>
-      <button type="button" class="btn cancel w-full" :disabled="pending || busy" @click="emit('cancel')">{{ t('common.cancel') }}</button>
+      <button type="button" class="btn btn-secondary w-full" :disabled="pending || busy" @click="emit('cancel')">{{ t('billing.changePlan') }}</button>
     </template>
   </CheckoutReview>
 </template>
@@ -52,9 +65,10 @@ import type { CheckoutInfoResponse, SubscriptionPlan, SubscriptionRenewalMode } 
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import { formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import { planValiditySuffix } from '@/components/payment/validity'
-import { hasPositivePlanLimit } from '@/components/payment/planGroupTerms'
-import { formatAmount } from '@/utils/consoleDisplay'
-import { formatDateTimeToMinute } from '@/utils/format'
+import AppHeading from '@/components/common/AppHeading.vue'
+import Icon from '@/components/icons/Icon.vue'
+import PlanTerms from './PlanTerms.vue'
+import { formatAmount, formatTimestamp } from '@/utils/consoleDisplay'
 import { platformLabel } from '@/utils/platformColors'
 import CheckoutReview from './CheckoutReview.vue'
 import { gatewayQuote, methodOptions, subscriptionCash, type PaymentChoice } from './pricing'
@@ -67,6 +81,7 @@ const props = defineProps<{
   balance: number
   pending: boolean
   busy: boolean
+  orderError?: string
 }>()
 const choice = defineModel<PaymentChoice>('choice', { required: true })
 const renewalMode = defineModel<SubscriptionRenewalMode>('renewalMode', { required: true })
@@ -74,14 +89,6 @@ const emit = defineEmits<{ submit: [intent: OrderIntent]; buy: []; topUp: []; ca
 const { t } = useI18n()
 const active = computed(() => props.subscriptions.find(sub => sub.group_id === props.plan.group_id && sub.status === 'active'))
 const modes = computed(() => (['restart', 'extend'] as const).map(value => ({ value, label: t(`payment.renewalMode.${value}`) })))
-const limits = computed(() => {
-  const plan = props.plan
-  const rows = ([['dailyLimit', plan.daily_limit_usd], ['weeklyLimit', plan.weekly_limit_usd], ['monthlyLimit', plan.monthly_limit_usd]] as const)
-    .filter(([, value]) => hasPositivePlanLimit(value))
-    .map(([key, value]) => ({ label: t(`payment.planCard.${key}`), value: `$${value}` }))
-  return rows.length ? rows : [{ label: t('payment.planCard.quota'), value: t('payment.planCard.unlimited') }]
-})
-
 // An unresolved balance purchase always retries its saved terms, regardless of available gateways.
 const useBalance = computed(() => props.pending || (props.checkout.balance_retail_pricing_enabled === true && props.plan.currency === 'CNY'))
 const currency = computed(() => normalizePaymentCurrency(props.checkout.methods[choice.value.method]?.currency))
@@ -113,5 +120,12 @@ function confirm() {
 </script>
 
 <style scoped>
-.cancel { background: var(--ritel-primary-mid); color: var(--ritel-on-primary-container); }
+.renewal-modes :deep(button[role="radio"]) { flex: 1 1 auto; white-space: normal; }
+.renewal-effects { display: grid; gap: 6px; font-size: .9375rem; }
+.renewal-effects p { display: flex; gap: 8px; }
+.renewal-effects svg { flex: none; margin-top: .2em; }
+.term-warning { color: var(--ritel-orange-deep); font-weight: 600; }
+@media (max-width: 400px) {
+  .renewal-modes :deep(button[role="radio"]) { padding: 6px 12px; }
+}
 </style>

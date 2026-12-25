@@ -1,100 +1,107 @@
 <template>
-  <section v-show="active" id="team-workspace-panel-members" role="tabpanel" aria-labelledby="team-workspace-tab-members" class="card card-body" data-testid="team-panel-members">
-    <header v-if="active" class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <AppHeading variant="subsection" as="h2">{{ t('teams.members.title') }} <span class="text-base font-normal text-muted">{{ roster.loaded ? members.length : team.member_count }} / {{ team.max_members }}</span></AppHeading>
-      <span v-if="roster.loading" role="status" class="text-sm text-muted">{{ t('common.loading') }}</span>
-      <div ref="toolbar" class="table-header-tools" />
-    </header>
-    <TeamInvitations v-if="access.manager" ref="invitations" class="mb-4" :active="active" :team="team" />
-    <template v-if="active">
-      <div v-if="members.length > 5 || hasMemberFilters" class="filter-controls mb-4">
-        <input v-model.trim="memberSearch" class="input min-w-0 flex-1 basis-56 sm:max-w-80" type="search" data-testid="member-search"
-          :aria-label="t('teams.members.search')" :placeholder="t('teams.members.search')" />
-        <select v-model="memberRole" class="input !w-auto grow sm:grow-0" data-testid="member-role" :aria-label="t('teams.members.columns.role')">
-          <option value="">{{ t('teams.members.allRoles') }}</option>
-          <option v-for="r in ['owner', 'admin', 'member']" :key="r" :value="r">{{ t(`teams.roles.${r}`) }}</option>
-        </select>
-        <select v-if="access.manager" v-model="memberStatus" class="input !w-auto grow sm:grow-0" data-testid="member-status" :aria-label="t('common.status')">
-          <option value="">{{ t('teams.members.allStatuses') }}</option>
-          <option v-for="s in ['active', 'suspended']" :key="s" :value="s">{{ t(`teams.memberStatus.${s}`) }}</option>
-        </select>
-        <button v-if="hasMemberFilters" type="button" class="btn btn-ghost" @click="resetMemberFilters">{{ t('teams.usage.clear') }}</button>
-      </div>
-      <TeamLoadError v-if="roster.error" :message="roster.error" @retry="roster.load" />
-      <DataTable v-else :toolbar-target="toolbar" :columns="memberColumns" :data="visibleMembers" :loading="roster.loading" :sticky-actions-column="false" row-key="user_id">
-        <template #cell-member="{ row }">
-          <div class="flex min-w-0 items-center gap-2.5">
-            <UAvatar :alt="row.username || String(row.user_id)" />
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button v-if="access.manager" type="button" class="theme-action-link min-h-11 break-all text-left"
-                  :title="t('teams.overview.viewUsage')" @click="emit('usage', row.user_id)">{{ row.username || `#${row.user_id}` }}</button>
-                <span v-else class="break-all font-semibold">{{ row.username || `#${row.user_id}` }}</span>
-                <UBadge v-if="row.user_id === currentUserId" color="primary" size="xs">
-                  {{ t('teams.members.youBadge') }}
-                </UBadge>
+  <section v-show="active" id="team-workspace-panel-members" role="tabpanel" aria-labelledby="team-workspace-tab-members" class="open-page" data-testid="team-panel-members">
+    <TeamInvitations v-if="access.manager" ref="invitations" :active="active" :team="team" />
+    <TablePageLayout v-if="active">
+      <template #filters>
+        <FilterBar :active="Number(!!memberRole) + Number(!!memberStatus)" :submittable="false" @reset="resetMemberFilters">
+          <AppHeading variant="subsection" as="h2">{{ t('teams.members.title') }} <span class="text-base font-normal text-muted">{{ roster.loaded ? members.length : team.member_count }} / {{ team.max_members }}</span></AppHeading>
+          <input v-if="canFilter" v-model.trim="memberSearch" class="input filter-bar-search" type="search" data-testid="member-search"
+            :aria-label="t('teams.members.search')" :placeholder="t('teams.members.search')" />
+          <template v-if="canFilter" #more>
+            <label>{{ t('teams.members.columns.role') }}
+              <select v-model="memberRole" class="input" data-testid="member-role">
+                <option value="">{{ t('teams.members.allRoles') }}</option>
+                <option v-for="r in ['owner', 'admin', 'member']" :key="r" :value="r">{{ t(`teams.roles.${r}`) }}</option>
+              </select>
+            </label>
+            <label v-if="access.manager">{{ t('common.status') }}
+              <select v-model="memberStatus" class="input" data-testid="member-status">
+                <option value="">{{ t('teams.members.allStatuses') }}</option>
+                <option v-for="s in ['active', 'suspended']" :key="s" :value="s">{{ t(`teams.memberStatus.${s}`) }}</option>
+              </select>
+            </label>
+          </template>
+        </FilterBar>
+      </template>
+      <template #table>
+        <TeamLoadError v-if="roster.error" :message="roster.error" @retry="roster.load" />
+        <DataTable v-else :columns="memberColumns" :data="visibleMembers" :loading="roster.loading" :sticky-actions-column="false" row-key="user_id">
+          <template #cell-member="{ row }">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <UAvatar :alt="row.username || String(row.user_id)" />
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button v-if="access.manager" type="button" class="theme-action-link min-h-11 break-all text-left"
+                    :title="t('teams.overview.viewUsage')" @click="emit('usage', row.user_id)">{{ row.username || `#${row.user_id}` }}</button>
+                  <span v-else class="break-all font-semibold">{{ row.username || `#${row.user_id}` }}</span>
+                  <UBadge v-if="row.user_id === currentUserId" color="primary" size="xs">
+                    {{ t('teams.members.youBadge') }}
+                  </UBadge>
+                </div>
+                <p v-if="row.email && canSeeDetails(row)" class="cell-note break-all">{{ row.email }}</p>
               </div>
-              <p v-if="row.email && canSeeDetails(row)" class="break-all text-sm text-muted">{{ row.email }}</p>
             </div>
-          </div>
-        </template>
+          </template>
 
-        <template #cell-role="{ row }">
-          <UBadge :color="teamRoleColor(row.role)" size="sm">
-            {{ formatTeamRole(t, row.role, te) }}
-          </UBadge>
-        </template>
+          <template #cell-role="{ row }">
+            <UBadge :color="teamRoleColor(row.role)" size="sm">
+              {{ formatTeamRole(t, row.role, te) }}
+            </UBadge>
+          </template>
 
-        <template #cell-quota="{ row }">
-          <div v-if="canSeeDetails(row) && (row.quota_limit != null || row.quota_used != null)" class="space-y-1.5 sm:min-w-40">
-            <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
-              <span class="font-semibold">{{ formatTeamUsd(row.quota_used ?? 0, 2) }}</span>
-              <span class="text-muted">
-                {{ (row.quota_limit ?? 0) > 0 ? formatTeamUsd(row.quota_limit, 2) : t('teams.common.unlimited') }}
+          <template #cell-quota="{ row }">
+            <div v-if="canSeeDetails(row) && (row.quota_limit != null || row.quota_used != null)" class="space-y-1.5 sm:min-w-40">
+              <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                <span class="font-semibold">{{ formatTeamUsd(row.quota_used ?? 0, 2) }}</span>
+                <span class="text-muted">
+                  {{ (row.quota_limit ?? 0) > 0 ? formatTeamUsd(row.quota_limit, 2) : t('teams.common.unlimited') }}
+                </span>
+              </div>
+              <span class="block text-sm text-muted">
+                {{ t(`teams.members.${row.quota_period || 'lifetime'}`) }}
+                <template v-if="row.allowed_group_ids?.length"> · {{ t('teams.invitations.groupCount', { count: row.allowed_group_ids.length }) }}</template>
               </span>
+              <QuotaBar v-if="(row.quota_limit ?? 0) > 0" :value="quotaPercent(row.quota_used ?? 0, row.quota_limit ?? 0)" :label="t('teams.members.columns.quota')" :tone="quotaPercent(row.quota_used ?? 0, row.quota_limit ?? 0) >= 90 ? 'danger' : 'primary'" />
             </div>
-            <span class="block text-sm text-muted">
-              {{ t(`teams.members.${row.quota_period || 'lifetime'}`) }}
-              <template v-if="row.allowed_group_ids?.length"> · {{ t('teams.invitations.groupCount', { count: row.allowed_group_ids.length }) }}</template>
-            </span>
-            <QuotaBar v-if="(row.quota_limit ?? 0) > 0" :value="quotaPercent(row.quota_used ?? 0, row.quota_limit ?? 0)" :label="t('teams.members.columns.quota')" :tone="quotaPercent(row.quota_used ?? 0, row.quota_limit ?? 0) >= 90 ? 'danger' : 'primary'" />
-          </div>
-          <span v-else class="text-sm text-muted">—</span>
-        </template>
+            <span v-else class="text-sm text-muted">—</span>
+          </template>
 
-        <template #cell-status="{ row }">
-          <UBadge :color="teamMemberStatusColor(row.status)" size="sm">
-            {{ t(`teams.memberStatus.${row.status}`) }}
-          </UBadge>
-        </template>
+          <template #cell-status="{ row }">
+            <UBadge :color="teamMemberStatusColor(row.status)" size="sm">
+              {{ t(`teams.memberStatus.${row.status}`) }}
+            </UBadge>
+          </template>
 
-        <template #cell-joined_at="{ row }">
-          <span class="tabular-nums text-muted">{{ formatTeamDateTime(row.joined_at) }}</span>
-        </template>
+          <template #cell-joined_at="{ row }">
+            <span class="tabular-nums text-muted">{{ formatTimestamp(row.joined_at) }}</span>
+          </template>
 
-        <template #cell-actions="{ row }">
-          <div v-if="access.member(currentUserId, row, 'edit')" class="flex flex-wrap items-center justify-end gap-1">
-            <UButton variant="ghost" icon="i-lucide-pencil" :label="t('common.edit')" :data-testid="`edit-member-${row.user_id}`" @click="editor = row" />
-            <MoreActions v-if="canReset(row) || canRemove(row)">
-              <UButton v-if="canReset(row)" variant="ghost" icon="i-lucide-rotate-ccw" :label="t('teams.members.resetQuota')"
-                :data-testid="`reset-member-quota-${row.user_id}`" @click="changeMember(row, 'reset')" />
-              <UButton v-if="canRemove(row)" variant="ghost" icon="i-lucide-user-minus" color="error" :label="t('teams.members.remove')"
-                :data-testid="`remove-member-${row.user_id}`" @click="changeMember(row, 'remove')" />
-            </MoreActions>
-          </div>
-          <span v-else class="text-muted">—</span>
-        </template>
+          <template #cell-actions="{ row }">
+            <div v-if="access.member(currentUserId, row, 'edit')" class="flex flex-wrap items-center justify-end gap-1">
+              <UButton variant="ghost" icon="i-lucide-pencil" :label="t('common.edit')" :data-testid="`edit-member-${row.user_id}`" @click="editor = row" />
+              <MoreActions v-if="canReset(row) || canRemove(row)">
+                <UButton v-if="canReset(row)" variant="ghost" icon="i-lucide-rotate-ccw" :label="t('teams.members.resetQuota')"
+                  :data-testid="`reset-member-quota-${row.user_id}`" @click="changeMember(row, 'reset')" />
+                <UButton v-if="canRemove(row)" variant="ghost" icon="i-lucide-user-minus" color="error" :label="t('teams.members.remove')"
+                  :data-testid="`remove-member-${row.user_id}`" @click="changeMember(row, 'remove')" />
+              </MoreActions>
+            </div>
+            <span v-else class="text-muted">—</span>
+          </template>
 
-        <template #empty>
-          <EmptyState icon="users" :title="t(members.length ? 'teams.members.noResults' : 'teams.members.empty')">
-          </EmptyState>
-        </template>
-      </DataTable>
-      <Pagination v-if="!roster.error && filteredMembers.length > membersPageSize"
-        :page="membersPage" :page-size="membersPageSize" :total="filteredMembers.length"
-        @update:page="membersPage = $event"
-        @update:page-size="s => { membersPageSize = s; membersPage = 1 }" />
-    </template>
+          <template #empty>
+            <EmptyState icon="users" :title="t(members.length ? 'teams.members.noResults' : 'teams.members.empty')">
+            </EmptyState>
+          </template>
+        </DataTable>
+      </template>
+      <template #pagination>
+        <Pagination v-if="!roster.error && filteredMembers.length > membersPageSize"
+          :page="membersPage" :page-size="membersPageSize" :total="filteredMembers.length"
+          @update:page="membersPage = $event"
+          @update:page-size="s => { membersPageSize = s; membersPage = 1 }" />
+      </template>
+    </TablePageLayout>
     <TeamMemberDialog v-if="editor" :member="editor === 'invite' ? undefined : editor" :team="team" :groups="groups" :receive="receive"
       @close="editor = null" @saved="memberChanged" @invited="editor = null; invitations?.refresh()" />
     <ConfirmationPrompt :confirmation="confirmation" />
@@ -108,9 +115,12 @@ import { useAuthStore } from '@/stores/auth'
 import { teamsAPI } from '@/api/teams'
 import type { Group } from '@/types'
 import type { TeamDetail, TeamMember } from '@/types/teams'
-import { formatTeamDateTime, formatTeamRole, formatTeamUsd, teamMemberStatusColor, teamRoleColor } from '@/utils/teamFormat'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import { formatTeamRole, formatTeamUsd, teamMemberStatusColor, teamRoleColor } from '@/utils/teamFormat'
 import type { Column } from '@/components/common/types'
 import AppHeading from '@/components/common/AppHeading.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -138,7 +148,6 @@ const members = computed(() => props.roster.data)
 const canSeeDetails = (row: TeamMember) => access.value.manager || row.user_id === currentUserId.value
 const canReset = (row: TeamMember) => access.value.member(currentUserId.value, row, 'reset_quota')
 const canRemove = (row: TeamMember) => access.value.member(currentUserId.value, row, 'remove')
-const toolbar = ref<HTMLElement>()
 const invitations = ref<InstanceType<typeof TeamInvitations>>()
 const editor = ref<TeamMember | 'invite' | null>(null)
 const { confirmation, confirm } = useTeamConfirmation()
@@ -161,7 +170,7 @@ const visibleMembers = computed(() => {
   const offset = (membersPage.value - 1) * membersPageSize.value
   return filteredMembers.value.slice(offset, offset + membersPageSize.value)
 })
-const hasMemberFilters = computed(() => !!(memberSearch.value || memberRole.value || memberStatus.value))
+const canFilter = computed(() => members.value.length > 5 || !!(memberSearch.value || memberRole.value || memberStatus.value))
 function resetMemberFilters() {
   memberSearch.value = ''
   memberRole.value = ''
@@ -211,5 +220,6 @@ async function changeMember(row: TeamMember, action: 'reset' | 'remove') {
 }
 function invite() { if (access.value.invite) editor.value = 'invite' }
 function refresh() { return invitations.value?.refresh() }
-defineExpose({ invite, refresh })
+function showInvitations() { if (access.value.manager) invitations.value?.expand() }
+defineExpose({ invite, refresh, showInvitations })
 </script>

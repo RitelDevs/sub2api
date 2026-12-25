@@ -1,4 +1,5 @@
 import type { LocationQuery } from 'vue-router'
+import { chartMetrics, type UsageMetric } from '@/components/user/usageAnalytics'
 import { usageViewForQuery } from '@/router/usageNavigation'
 import type { UsageQueryParams, UserErrorListParams } from '@/types'
 import { browserTimezone } from '@/utils/consoleDisplay'
@@ -7,7 +8,6 @@ import { requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import { parseUsageLocation, usageLocationQuery } from '@/views/user/usageLocation'
 
 export type UsageTask = 'analysis' | 'usage' | 'errors' | 'api'
-export type RecordTab = Exclude<UsageTask, 'analysis'>
 export type Granularity = 'day' | 'hour'
 export interface RecordSort {
   sort_by: string
@@ -15,6 +15,7 @@ export interface RecordSort {
 }
 export interface UsageQuery {
   task: UsageTask
+  metric: UsageMetric
   start: string
   end: string
   preset: string | null
@@ -24,6 +25,7 @@ export interface UsageQuery {
   category: string
   status_code: number | null
   usageId?: number
+  errorId?: number
   sort: RecordSort
   errorSort: RecordSort
 }
@@ -58,10 +60,12 @@ export function readUsageQuery(location: LocationQuery | undefined, allowErrors:
   const sort = { sort_by: parsed.sortBy, sort_order: parsed.sortOrder }
   return {
     task, start, end, timezone: browserTimezone(),
+    metric: chartMetrics.find(metric => metric === query.metric) ?? 'actual_cost',
     preset: range ? preset : parsed.customRange ? null : fallback,
     granularity: parsed.granularity ?? getGranularityForRange(start, end),
     filters: parsed.filters, category: parsed.category, status_code: parsed.statusCode,
     usageId: task === 'usage' ? parsed.usageId : undefined,
+    errorId: task === 'errors' ? parsed.errorId : undefined,
     sort: parsed.tab === 'errors' ? previous?.sort ?? defaultSort : sort,
     errorSort: parsed.tab === 'errors' ? sort : previous?.errorSort ?? defaultSort,
   }
@@ -72,10 +76,11 @@ export function writeUsageQuery(state: UsageQuery) {
   const sort = task === 'errors' ? state.errorSort : state.sort
   const query = usageLocationQuery({
     view: task === 'analysis' ? 'analysis' : 'records', tab: task === 'analysis' ? 'usage' : task,
-    usageId, start, end, customRange: true, page: 1, pageSize: recordPageSize, granularity,
+    usageId, errorId: state.errorId, start, end, customRange: true, page: 1, pageSize: recordPageSize, granularity,
     sortBy: sort.sort_by, sortOrder: sort.sort_order, filters, category, statusCode: status_code,
   })
   if (state.preset) query.range = state.preset
+  if (state.metric !== 'actual_cost') query.metric = state.metric
   return query
 }
 

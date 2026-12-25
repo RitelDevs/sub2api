@@ -1,11 +1,13 @@
 <template>
   <AppLayout>
-    <div data-testid="profile-shell" class="open-page profile-page">
+    <template #actions><ProfileLinks actions /></template>
+    <div ref="shell" data-testid="profile-shell" class="open-page">
       <div v-if="refreshFailed" role="alert" class="card-tone-orange flex flex-wrap items-center gap-3 rounded-[28px] py-3 pl-6 pr-3 font-semibold">
         <span class="flex-1">{{ hasBalance ? copy.refreshFailed : copy.dashboard.loadFailed }}</span>
         <button type="button" class="btn btn-secondary" @click="refreshProfile(true)">{{ copy.retry }}</button>
       </div>
       <ProfileInfoCard
+        :key="authStore.user?.id"
         :user="authStore.user"
         :linuxdo-enabled="settings?.linuxdo_oauth_enabled"
         :dingtalk-enabled="settings?.dingtalk_oauth_enabled"
@@ -15,25 +17,24 @@
         :wechat-open-enabled="settings?.wechat_oauth_open_enabled"
         :wechat-mp-enabled="settings?.wechat_oauth_mp_enabled"
       >
-        <template #main><ProfileQQBotCard /></template>
-        <ProfileSecurityCard v-if="!centralAccountEnabled" :passkey-enabled="settings?.passkey_enabled === true" />
-        <div class="segmented">
-          <router-link to="/security-records" class="segmented-row is-interactive font-semibold"><Icon name="shield" size="md" aria-hidden="true" /><span class="flex-1">{{ t('securityRecords.title') }}</span><Icon name="chevronRight" size="md" aria-hidden="true" /></router-link>
-          <router-link to="/coupons" class="segmented-row is-interactive font-semibold"><Icon name="gift" size="md" aria-hidden="true" /><span class="flex-1">{{ t('coupon.title') }}</span><Icon name="chevronRight" size="md" aria-hidden="true" /></router-link>
-          <div v-if="appStore.contactInfo" class="segmented-row flex-wrap gap-y-0"><Icon name="chat" size="md" aria-hidden="true" /><strong>{{ t('common.contactSupport') }}</strong><span class="ml-auto select-all [overflow-wrap:anywhere]">{{ appStore.contactInfo }}</span></div>
-        </div>
+        <template v-if="!centralAccountEnabled" #security>
+          <ProfileSecurityCard :passkey-enabled="settings?.passkey_enabled === true" />
+        </template>
+        <ProfileQQBotCard />
       </ProfileInfoCard>
+      <ProfileLinks :contact="appStore.contactInfo" />
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import { centralAccountEnabled } from '@/utils/accountConfig'
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { useI18n } from 'vue-i18n'
 import { useProfileBalance } from '@/composables/useProfileBalance'
-import { Icon } from '@/components/icons'
+import ProfileLinks from '@/components/user/profile/ProfileLinks.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import ProfileQQBotCard from '@/components/user/profile/ProfileQQBotCard.vue'
@@ -42,22 +43,34 @@ import { isWeChatWebOAuthEnabled } from '@/api/auth'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
-const { t, locale } = useI18n()
+const { locale } = useI18n()
 const copy = computed(() => consoleUiMessages(locale.value))
 const { failed: refreshFailed, hasBalance, refresh: refreshProfile } = useProfileBalance()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const settings = computed(() => appStore.cachedPublicSettings)
 
+const shell = ref<HTMLElement>()
+const route = useRoute()
+// The account center owns legacy identity anchors in central mode. Locally,
+// wait for capability flags before looking for an optional sign-in method.
+const anchorReady = computed(() => !['#passkey', '#bindings'].includes(route.hash) || !!settings.value)
+watch([shell, () => route.hash, anchorReady] as const, ([root, hash, ready], _, onCleanup) => {
+  if (centralAccountEnabled || !root || !ready || !['#password', '#totp', '#passkey', '#security', '#email', '#bindings'].includes(hash)) return
+  const frame = requestAnimationFrame(() => {
+    const target = root.querySelector<HTMLElement>(hash)
+    if (!target) return
+    if (target instanceof HTMLDetailsElement) target.open = true
+    const focus = target.querySelector<HTMLElement>(':scope > summary') ?? target
+    focus.focus({ preventScroll: true })
+    focus.scrollIntoView({ block: 'nearest' })
+    if (hash === '#password') target.click()
+  })
+  onCleanup(() => cancelAnimationFrame(frame))
+}, { flush: 'post' })
+
 onMounted(() => {
   void refreshProfile()
   if (!settings.value) void appStore.fetchPublicSettings()
 })
 </script>
-
-<style scoped>
-@media (max-width: 767px) {
-  .profile-page :deep(.btn-sm) { min-height: 44px; }
-  .profile-page :deep(.btn-icon) { min-width: 44px; }
-}
-</style>

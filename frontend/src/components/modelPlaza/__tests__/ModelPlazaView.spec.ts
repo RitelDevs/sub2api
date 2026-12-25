@@ -40,6 +40,26 @@ describe('ModelPlazaView', () => {
     expect(wrapper.text()).not.toContain('官方')
   })
 
+  it('discards a late personal quote when the viewer signs out of the embedded page', async () => {
+    route.query.embedded = '1'
+    auth.isAuthenticated = true
+    let finish!: (result: { description: string; groups: never[] }) => void
+    getModelPlaza.mockReset().mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ groups: [], description: 'Public quote' })
+    const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
+      plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
+    } })
+    auth.isAuthenticated = false
+    await flushPromises()
+    expect(getModelPlaza.mock.calls[0][0].signal.aborted).toBe(true)
+    finish({ description: 'Private quote', groups: [] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Public quote')
+    expect(wrapper.text()).not.toContain('Private quote')
+    expect(wrapper.getComponent(ModelPlazaContent).props('embedded')).toBe(false)
+  })
+
   it.each([
     { embedded: '', login: false, inApp: false },
     { embedded: '1', login: false, inApp: false },

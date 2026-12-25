@@ -1,62 +1,91 @@
 <template>
-  <div class="board">
-    <section v-if="!hideWallet" class="wallet" :aria-busy="states.balance === 'loading'">
-      <span class="wallet-shape" aria-hidden="true" />
-      <span class="font-semibold">{{ text.balance }}</span>
-      <strong class="wallet-amount ritel-number-display" data-metric="balance">{{ balance === null ? '—' : formatMoney(balance) }}</strong>
-      <template v-if="runway !== null">
-        <span class="wallet-line"><span>{{ text.usedToday }} {{ cost }}</span></span>
-        <WavyProgress :value="runway" :label="text.usedToday" />
-      </template>
-      <div class="wallet-actions">
-        <router-link v-if="canTopUp" to="/purchase" class="btn btn-primary">{{ text.topUp }}</router-link>
-        <router-link to="/billing?tab=redeem" class="btn wallet-second">{{ text.redeem }}</router-link>
+  <div class="board" :class="{ 'is-quiet': quiet, 'has-errors': hasErrors, 'is-starting': starting, 'is-new': firstKey && starting, 'without-wallet': hideWallet }">
+    <slot v-if="firstKey" name="first-key" :onboarding="starting" />
+    <section v-else-if="starting && nextKey" class="start" aria-labelledby="start-title" data-testid="start-using">
+      <BrandShape shape="clover" tone="solid" :size="60" aria-hidden="true"><Icon name="link" size="xl" /></BrandShape>
+      <AppHeading id="start-title" as="h2" variant="section">{{ copy.connectFirst }}</AppHeading>
+      <p class="created"><Icon name="checkCircle" aria-hidden="true" /><span class="sr-only">{{ copy.keyCreated }}</span>{{ nextKey.name }}</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn btn-primary" data-testid="continue-setup" aria-haspopup="dialog" @click="$emit('resume', nextKey.id)">
+          {{ copy.steps }} <Icon name="arrowRight" aria-hidden="true" />
+        </button>
+        <router-link :to="connection(nextKey.id)" class="btn btn-ghost" data-testid="change-app">{{ copy.changeApp }}</router-link>
       </div>
     </section>
-    <div class="tiles" :class="{ 'is-full': hideWallet }" :aria-busy="states.stats === 'loading'">
-      <MetricTile :label="text.cost" :value="cost" icon="dollar" shape="cookie9" tone="orange" to="/usage" data-metric="cost" />
-      <MetricTile :label="text.request" :value="reading(stats?.today_requests)" :title="stats?.today_requests?.toLocaleString()" icon="sparkles" shape="clover" tone="blue" pill to="/usage?view=records" data-metric="requests" />
-      <MetricTile :label="text.tokens" :value="reading(stats?.today_tokens)" :title="stats?.today_tokens?.toLocaleString()" icon="cube" shape="gem" to="/usage" data-metric="tokens" />
+
+    <div v-if="!hideWallet || !quiet" class="summary">
+      <section v-if="!hideWallet" class="wallet" :aria-busy="states.balance === 'loading'">
+        <div class="wallet-art" aria-hidden="true"><i /><i /><i /></div>
+        <router-link to="/billing" class="wallet-link">
+          <span>{{ copy.balance }} <Icon name="chevronRight" size="sm" aria-hidden="true" /></span>
+          <strong class="wallet-amount ritel-number-display" data-metric="balance">{{ balance === null ? '—' : formatMoney(balance) }}</strong>
+        </router-link>
+        <div class="wallet-actions">
+          <router-link v-if="canTopUp" to="/purchase?tab=recharge" class="btn" :class="starting ? 'btn-tonal' : 'btn-primary'">{{ copy.topUp }}</router-link>
+          <router-link to="/billing?tab=redeem" class="btn wallet-second">{{ text.redeem }}</router-link>
+        </div>
+      </section>
+      <div v-if="!quiet" class="readings" :aria-busy="states.stats === 'loading'">
+        <router-link v-for="item in readings" :key="item.key" :to="item.to" :data-metric="item.key" :title="item.title">
+          <span>{{ item.label }}</span>
+          <strong class="metric-value ritel-number-display">{{ item.value }}</strong>
+        </router-link>
+      </div>
     </div>
     <p v-if="stale || states.stats === 'error' || states.balance === 'error'" class="board-alert" role="alert">
-      {{ stale ? text.partial : text.error }}<button type="button" class="btn btn-sm btn-secondary" @click="$emit('retry-summary')">{{ text.retry }}</button>
+      {{ stale ? text.partial : text.error }}<button type="button" class="btn btn-sm btn-secondary" @click="$emit('retry-summary')">{{ copy.retry }}</button>
     </p>
 
-    <section class="card card-body spending" :aria-label="text.spending" :aria-busy="states.trend === 'loading'">
-      <header>
-        <p v-if="picked && states.trend === 'ready'"><strong class="ritel-number-display">{{ money(picked.value) }}</strong><span>{{ picked.label }}</span></p>
-        <SegmentedControl v-model="range" :options="ranges" :label="text.range" />
-      </header>
-      <DayBars v-if="states.trend === 'ready'" ref="bars" v-model="selected" :points="points" :label="text.spending" :format="money" :height="250" />
-      <div v-else-if="states.trend === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-trend')">{{ text.retry }}</button></div>
-      <div v-else class="spending-skeleton" role="status" :aria-label="text.loading"><i v-for="n in range" :key="n" class="skeleton" /></div>
-      <p v-if="missingCost" class="mt-3 text-sm text-ink-muted" role="status">{{ text.missingCost }} <button type="button" class="btn btn-ghost btn-sm" @click="$emit('retry-trend')">{{ text.retry }}</button></p>
-    </section>
+    <div v-if="!quiet || hasErrors" class="recent-slot">
+      <slot name="recent" />
+    </div>
 
-    <section class="card card-body quotas" aria-labelledby="overview-quotas">
-      <header><AppHeading id="overview-quotas" as="h2" variant="section">{{ firstKey ? text.firstKey : text.quotas }}</AppHeading><router-link v-if="!firstKey" to="/keys" class="btn btn-ghost btn-sm">{{ text.manage }}</router-link></header>
-      <div v-if="states.keys === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-keys')">{{ text.retry }}</button></div>
-      <slot v-else-if="firstKey" name="first-key" />
+    <section v-if="!firstKey" class="card card-body quotas" aria-labelledby="overview-quotas">
+      <header>
+        <AppHeading id="overview-quotas" as="h2" variant="section">{{ text.quotas }}</AppHeading>
+        <router-link to="/keys" class="btn btn-ghost btn-sm">{{ text.manage }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
+      </header>
+      <div v-if="states.keys === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-keys')">{{ copy.retry }}</button></div>
       <ul v-else-if="keys.length">
         <li v-for="row in quotaRows" :key="row.key.id">
           <router-link :to="{ path: '/keys', query: { key: row.key.id } }" class="quota-row">
-            <span><strong>{{ row.key.name }}</strong><small :class="{ 'is-issue': row.issue }">{{ row.label }}</small></span>
-            <QuotaBar :value="row.percent" :label="`${row.key.name} ${row.label}`" :tone="row.issue ? 'danger' : row.percent < 20 ? 'orange' : 'primary'" />
+            <BrandShape v-bind="markFor(row.key.name)" :size="42" aria-hidden="true"><Icon name="key" /></BrandShape>
+            <span class="key-info">
+              <span class="key-line"><strong>{{ row.key.name }}</strong><small :class="{ 'is-issue': row.issue }">{{ row.label }}</small></span>
+              <QuotaBar v-if="row.percent !== null" :value="row.percent" :label="`${row.key.name} ${row.label}`" :tone="row.issue ? 'danger' : row.percent < 20 ? 'orange' : 'primary'" />
+            </span>
+            <Icon name="chevronRight" size="sm" aria-hidden="true" />
           </router-link>
         </li>
       </ul>
-      <div v-else role="status" :aria-label="text.loading" class="grid gap-6"><i v-for="n in 4" :key="n" class="skeleton h-11" /></div>
+      <div v-else role="status" :aria-label="copy.loading" class="grid gap-6"><i v-for="n in 3" :key="n" class="skeleton h-11" /></div>
+      <router-link v-if="!starting && nextKey" :to="quiet ? connection(nextKey.id) : '/connect'" class="btn btn-tonal connect-action">
+        <Icon name="link" aria-hidden="true" />{{ copy.connectApp }}
+      </router-link>
     </section>
 
-    <div class="recent-slot"><slot name="recent" /></div>
-
-    <section v-if="states.trend === 'ready'" class="activity" aria-labelledby="overview-activity">
-      <AppHeading id="overview-activity" as="h2" variant="section">{{ text.activity }}</AppHeading>
-      <p>{{ states.trend === 'ready' ? text.activitySummary(30, totalRequests.toLocaleString()) : text.loading }}</p>
-      <div class="activity-grid">
-        <router-link v-for="day in activity" :key="day.date" :to="{ path: '/usage', query: { view: 'records', start_date: day.date, end_date: day.date } }"
-          :data-level="day.level" :style="{ '--size': day.size }" :title="text.dayRecords(day.label, day.requests.toLocaleString())" :aria-label="text.dayRecords(day.label, day.requests.toLocaleString())"><i /></router-link>
-      </div>
+    <section v-if="!quiet" class="card card-body spending" :aria-label="text.spending" :aria-busy="states.trend === 'loading'">
+      <header>
+        <AppHeading as="h2" variant="section">{{ text.spending }}</AppHeading>
+        <SegmentedControl v-model="range" :options="ranges" :label="text.range" />
+        <p v-if="picked && states.trend === 'ready'" class="day-reading">
+          <strong class="ritel-number-display">{{ money(picked.value) }}</strong><span>{{ picked.label }}</span>
+          <router-link :to="records(picked.key)" class="btn btn-ghost btn-sm">{{ copy.viewRequests }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
+        </p>
+      </header>
+      <DayBars v-if="states.trend === 'ready'" ref="bars" v-model="selected" :points="points" :label="text.spending" :format="money" :height="152" />
+      <div v-else-if="states.trend === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-trend')">{{ copy.retry }}</button></div>
+      <div v-else class="spending-skeleton" role="status" :aria-label="copy.loading"><i v-for="n in range" :key="n" class="skeleton" /></div>
+      <p v-if="missingCost" class="mt-3 text-sm text-ink-muted" role="status">{{ text.missingCost }} <button type="button" class="btn btn-ghost btn-sm" @click="$emit('retry-trend')">{{ copy.retry }}</button></p>
+      <details v-if="states.trend === 'ready'" class="activity">
+        <summary><Icon name="calendar" size="sm" class="mr-2" aria-hidden="true" />{{ text.activitySummary(30, totalRequests.toLocaleString(locale)) }}</summary>
+        <div class="activity-grid">
+          <router-link v-for="day in activity" :key="day.date" :to="records(day.date)" :data-level="day.level" :style="{ '--size': day.size }"
+            :title="text.dayRecords(day.label, day.requests.toLocaleString(locale))" :aria-label="text.dayRecords(day.label, day.requests.toLocaleString(locale))">
+            <i aria-hidden="true" /><span>{{ Number(day.date.slice(-2)) }}</span>
+          </router-link>
+        </div>
+      </details>
     </section>
   </div>
 </template>
@@ -66,33 +95,37 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppHeading from '@/components/common/AppHeading.vue'
 import DayBars from '@/components/brand/DayBars.vue'
-import MetricTile from '@/components/brand/MetricTile.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import { markFor } from '@/brand/shapes'
+import Icon from '@/components/icons/Icon.vue'
+import { useOverviewCopy } from './overviewCopy'
 import QuotaBar from '@/components/brand/QuotaBar.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
-import WavyProgress from '@/components/brand/WavyProgress.vue'
 import { formatMoney } from '@/utils/consoleDisplay'
 import { calendarDays, keyAccessIssue, overviewWords, spendingRanges, tightestQuota, type OverviewKey, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from './overview'
 
 const props = defineProps<{
   endDate: string; now: number; trend: OverviewTrend[] | null; stats: OverviewStats | null; balance: number | null; keys: OverviewKey[]
-  hideWallet: boolean; canTopUp: boolean; states: OverviewStates; stale: boolean
+  quiet: boolean; hasErrors: boolean; hideWallet: boolean; canTopUp: boolean; states: OverviewStates; stale: boolean
 }>()
-defineEmits<{ 'retry-summary': []; 'retry-trend': []; 'retry-keys': [] }>()
+defineEmits<{ resume: [id: number]; 'retry-summary': []; 'retry-trend': []; 'retry-keys': [] }>()
 const { locale } = useI18n()
+const copy = useOverviewCopy()
 const text = computed(() => overviewWords(locale.value))
 
 // 汉语按万、亿进位，英语按 K、M；都交给 Intl。
 const compact = computed(() => new Intl.NumberFormat(locale.value, { notation: 'compact', maximumSignificantDigits: 4 }))
 const reading = (value?: number) => value == null ? '—' : value < 10_000 ? value.toLocaleString(locale.value) : compact.value.format(value)
-const money = (value: number) => !Number.isFinite(value) ? '—' : value > 0 && value < .01 ? '<$0.01' : `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const money = (value: number) => !Number.isFinite(value) ? '—' : value > 0 && value < .01 ? '<$0.01' : formatMoney(value)
 // 接口可能只给出一部分读数，缺的显示横线。
 const cost = computed(() => Number.isFinite(props.stats?.today_actual_cost) ? money(props.stats!.today_actual_cost) : '—')
-/** 余额里还剩多少没被今天用掉。用量太小时不画，免得只剩一个点。 */
-const runway = computed(() => {
-  const spent = props.stats?.today_actual_cost ?? 0
-  const share = props.balance !== null && props.balance > 0 ? spent / (spent + props.balance) * 100 : 0
-  return share >= 3 ? share : null
-})
+const records = (date: string) => ({ path: '/usage', query: { view: 'records', start_date: date, end_date: date } })
+const connection = (key: number) => ({ path: '/connect', query: { key } })
+const readings = computed(() => [
+  { key: 'cost', label: copy.value.cost, value: cost.value, to: '/usage?view=analysis&range=today' },
+  { key: 'requests', label: copy.value.requests, value: reading(props.stats?.today_requests), title: props.stats?.today_requests?.toLocaleString(locale.value), to: records(props.endDate) },
+  { key: 'tokens', label: copy.value.tokens, value: reading(props.stats?.today_tokens), title: props.stats?.today_tokens?.toLocaleString(locale.value), to: '/usage?view=analysis&range=today&metric=total_tokens' },
+])
 
 const range = ref<SpendingRange>(7)
 const ranges = computed(() => spendingRanges.map(value => ({ value, label: text.value.days(value) })))
@@ -109,11 +142,13 @@ const bars = ref<{ shown: number } | null>(null)
 const picked = computed(() => points.value[bars.value?.shown ?? selected.value])
 
 const firstKey = computed(() => props.states.keys === 'ready' && !props.keys.length)
+const nextKey = computed(() => props.states.keys === 'ready' && props.keys.find(key => key.canConnect && !keyAccessIssue(key, props.now)))
+const starting = computed(() => props.quiet && !props.hasErrors && (firstKey.value || !!nextKey.value))
 const quotaRows = computed(() => props.keys.map(key => {
   const issue = keyAccessIssue(key, props.now)
   const quota = tightestQuota(key, props.now)
   if (issue) return { key, issue, percent: 0, label: text.value.issues[issue] }
-  if (typeof quota === 'string') return { key, issue, percent: quota === 'unlimited' ? 100 : 0, label: quota === 'unlimited' ? text.value.noLimit : text.value.unknown }
+  if (typeof quota === 'string') return { key, issue, percent: null, label: quota === 'unlimited' ? text.value.noLimit : text.value.unknown }
   return { key, issue, percent: quota.percent, label: [text.value.windows[quota.window], text.value.left(money(quota.left))].filter(Boolean).join(' ') }
 }))
 
@@ -129,53 +164,104 @@ const activity = computed(() => {
 </script>
 
 <style scoped>
-.board { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ritel-gap); }
-.wallet { position: relative; display: flex; min-height: 292px; grid-column: span 5; flex-direction: column; overflow: hidden; padding: 26px 28px; border-radius: 40px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); isolation: isolate; }
-.wallet-shape { position: absolute; z-index: -1; top: -70px; right: -50px; width: 260px; height: 260px; background: var(--ritel-primary-mid); clip-path: var(--ritel-shape-cookie12); opacity: .55; animation: ritel-turn 60s linear infinite; }
-.wallet-amount { margin-bottom: auto; font-size: clamp(2.75rem, 5.2vw, 4.5rem); line-height: 1.15; letter-spacing: -.03em; overflow-wrap: anywhere; }
-.wallet-line { margin: 12px 0 6px; font-variant-numeric: tabular-nums; }
-.wallet-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+.board { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr); grid-template-areas: 'summary summary' 'notice notice' 'recent keys' 'spending spending'; column-gap: 24px; align-items: start; }
+.board > * { min-width: 0; margin-bottom: var(--ritel-gap); }
+.board > :last-child { margin-bottom: 0; }
+@media (min-width: 761px) {
+  .is-starting { grid-template-areas: 'start summary' 'start keys' 'notice notice'; grid-template-rows: auto 1fr auto; }
+  .is-new { grid-template-areas: 'start summary' 'start tools' 'notice notice'; }
+  .is-quiet.has-errors { grid-template-areas: 'recent summary' 'recent keys' 'notice notice'; grid-template-rows: auto 1fr auto; }
+  .is-quiet:not(.is-starting):not(.has-errors) { grid-template-areas: 'keys summary' 'notice notice'; }
+  .is-quiet.without-wallet:not(.has-errors) { grid-template-areas: 'start start' 'keys keys' 'notice notice'; }
+  .is-new.without-wallet:has(> .setup-tools) { grid-template-areas: 'start tools' 'notice notice'; }
+  .is-new > *, .is-starting:not(.without-wallet) > .start { margin-bottom: 0; }
+  .is-new:has(> .setup-tools) .summary { margin-bottom: var(--ritel-gap); }
+  .is-starting .board-alert { margin-top: var(--ritel-gap); }
+}
+.start { grid-area: start; display: grid; align-self: stretch; align-content: center; gap: 16px; justify-items: start; padding: clamp(20px, 3vw, 36px); border-radius: var(--ritel-radius-card); background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
+.start h2 { font-size: clamp(1.625rem, 2.4vw, 2.25rem); }
+.start .created { display: flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; }
+.summary { grid-area: summary; display: grid; grid-template-columns: minmax(290px, 2fr) minmax(0, 3fr); align-items: center; overflow: clip; border-radius: var(--ritel-radius-card); background: var(--ritel-surface-1); }
+.summary:has(> :only-child), .is-starting .summary { grid-template-columns: minmax(0, 1fr); }
+.wallet { position: relative; isolation: isolate; display: grid; gap: 18px; padding: 24px 30px; overflow: clip; border-radius: var(--ritel-radius-card); background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.wallet-art { position: absolute; z-index: -1; width: 170px; aspect-ratio: 1; right: -22px; top: -14px; transform: rotate(14deg); pointer-events: none; }
+.wallet-art i { position: absolute; inset: 0; clip-path: var(--ritel-shape-cookie12); background: var(--ritel-primary-mid); }
+.wallet-art i:nth-child(2) { inset: 19%; background: var(--ritel-primary-container); clip-path: var(--ritel-shape-clover); }
+.wallet-art i:nth-child(3) { inset: 41%; background: var(--ritel-dot); clip-path: var(--ritel-shape-circle); }
+.wallet-link { display: grid; justify-self: start; min-width: 0; gap: 2px; }
+.wallet-link span { display: flex; align-items: center; gap: 4px; font-weight: 600; }
+.wallet-link:hover span { text-decoration: underline; }
+.wallet-amount { font-size: clamp(2.2rem, 3.5vw, 3.5rem); line-height: 1.15; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.wallet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wallet-second { background: var(--ritel-primary-mid); color: var(--ritel-on-primary-container); }
-.tiles { display: grid; grid-column: span 7; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ritel-gap); }
-.tiles.is-full { grid-column: 1 / -1; }
-.board-alert { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 12px 10px 24px; border-radius: 28px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
-.board-error { display: flex; min-height: 160px; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
-.spending { grid-column: span 8; }
-.quotas { grid-column: span 4; }
-.spending header, .quotas header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
-.spending header p { display: flex; align-items: baseline; gap: 14px; }
-.spending header strong { font-size: 2.25rem; line-height: 1.2; }
-.spending header span { color: var(--ritel-muted); }
-.spending-skeleton { display: flex; height: 280px; align-items: stretch; gap: 12px; }
-.spending-skeleton i { flex: 1; border-radius: 32px; }
-.quotas ul { display: grid; gap: 12px; }
-.quota-row { display: grid; gap: 10px; margin-inline: -12px; padding: 12px; border-radius: 20px; transition: background-color var(--ritel-duration-fx); }
+.readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 14px; }
+.readings a { min-width: 0; display: grid; padding: 16px 6px; place-content: center; gap: 6px; border-radius: var(--ritel-radius-tile); }
+.readings a:hover { background: var(--ritel-surface-2); }
+.readings a span { font-weight: 500; color: var(--ritel-text-muted); }
+.metric-value { font-size: clamp(1.6rem, 2.55vw, 2.65rem); line-height: 1.25; overflow-wrap: anywhere; }
+.board-alert { grid-area: notice; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 12px 10px 24px; border-radius: var(--ritel-radius-menu); background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.board-error { display: flex; min-height: 140px; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.quotas { grid-area: keys; }
+.recent-slot { grid-area: recent; }
+.quotas header, .spending header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.quotas header { margin-bottom: 10px; }
+.quota-row { display: flex; align-items: center; gap: 12px; min-height: 68px; margin-inline: -10px; padding: 10px; border-radius: var(--ritel-radius-tile); }
 .quota-row:hover { background: var(--ritel-surface-2); }
-.quota-row > span:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.quota-row strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.quota-row small { flex: none; color: var(--ritel-muted); font-size: .9375rem; font-variant-numeric: tabular-nums; }
-.quota-row .is-issue { color: var(--ritel-danger); }
-.recent-slot { min-width: 0; grid-column: span 7; }
-.activity { align-self: start; grid-column: span 5; padding: 26px 28px; border-radius: 40px; background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
-.activity-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 18px; }
-.activity-grid a { display: grid; aspect-ratio: 1; place-items: center; border-radius: 22px; }
-.activity-grid i { width: var(--size); height: var(--size); background: var(--ritel-blue-mid); clip-path: var(--ritel-shape-circle); transition: clip-path .5s, transform var(--ritel-move-def); }
+.key-info { display: grid; flex: 1; min-width: 0; gap: 6px; }
+.key-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px; }
+.key-line strong { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.key-line small { color: var(--ritel-text-muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.key-line .is-issue { color: var(--ritel-danger); }
+.connect-action { margin-top: 16px; width: 100%; }
+.spending { grid-area: spending; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.4fr); gap: 12px 32px; align-items: center; }
+.spending header { flex-direction: column; align-items: flex-start; min-width: 0; }
+.spending .day-reading { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
+.spending .day-reading strong { font-size: 2rem; line-height: 1.2; overflow-wrap: anywhere; }
+.spending .day-reading span { color: var(--ritel-text-muted); }
+.day-reading a { margin-left: -12px; }
+.spending-skeleton { display: flex; height: 174px; gap: 10px; }
+.spending-skeleton i { flex: 1; border-radius: var(--ritel-radius-pill); }
+.activity, .spending > p { grid-column: 1 / -1; }
+.activity summary { color: var(--ritel-text-muted); }
+.activity-grid { display: grid; grid-template-columns: repeat(15, 1fr); gap: 4px; margin-top: 10px; }
+.activity-grid a { display: grid; justify-items: center; gap: 4px; padding-block: 8px; border-radius: var(--ritel-radius-field); font-size: .875rem; }
+.activity-grid i { display: block; width: 32px; height: 32px; transform: scale(var(--size)); background: var(--ritel-blue-mid); clip-path: var(--ritel-shape-circle); }
 .activity-grid [data-level='0'] i { opacity: .55; }
 .activity-grid [data-level='2'] i { background: var(--ritel-blue); clip-path: var(--ritel-shape-cookie9); }
 .activity-grid [data-level='3'] i { background: var(--ritel-dot); clip-path: var(--ritel-shape-clover8); }
-.activity-grid a:hover i { transform: rotate(45deg) scale(1.15); }
-@media (max-width: 1240px) {
-  .wallet, .tiles, .spending, .quotas, .recent-slot, .activity { grid-column: 1 / -1; }
-  .activity-grid { grid-template-columns: repeat(10, 1fr); }
+.activity-grid a:hover { background: var(--ritel-surface-2); }
+@media (max-width: 1140px) {
+  .board { grid-template-columns: minmax(0, 1.3fr) minmax(315px, 1fr); column-gap: var(--ritel-gap); }
+  .activity-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+  .readings a span { font-size: .875rem; }
+  .wallet-art { width: 130px; }
 }
-@media (max-width: 640px) {
-  .wallet { min-height: 260px; padding: 24px; }
-  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tiles > :first-child { grid-column: 1 / -1; }
-  .tiles > :not(:first-child) { flex-direction: column; justify-content: center; gap: 8px; padding: 20px 10px; text-align: center; }
-  .spending header strong { font-size: 1.875rem; }
-  .activity { padding: 24px; }
-  .activity-grid { grid-template-columns: repeat(6, 1fr); }
+@media (max-width: 760px) {
+  .board { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'start' 'tools' 'summary' 'notice' 'recent' 'keys' 'spending'; }
+  .summary, .spending { grid-template-columns: minmax(0, 1fr); }
+  .wallet { padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .wallet-amount { font-size: 1.75rem; }
+  .wallet-actions .btn { padding-inline: 14px; }
+  .wallet-art { display: none; }
+  .is-starting .start { gap: 12px; }
+  .is-starting .start > .brand-shape { display: none; }
+  .is-quiet.has-errors .recent-slot { grid-area: summary; }
+  .is-quiet.has-errors .summary { grid-area: recent; }
+  .readings { padding: 4px 6px; }
+  .readings a { align-content: end; justify-items: center; padding: 14px 2px; gap: 2px; text-align: center; }
+  .readings a span { font-size: .8125rem; }
+  .metric-value { font-size: clamp(1.125rem, 4.9vw, 1.625rem); }
+  .spending header { flex-direction: row; align-items: center; }
+  .spending :deep([role="radio"]) { padding-inline: 12px; }
+  .spending .day-reading { width: 100%; align-items: center; }
+  .day-reading a { margin-left: auto; }
+  .spending header strong { font-size: 1.5rem; }
+  .activity-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
-@media (prefers-reduced-motion: reduce) { .wallet-shape { animation: none; } }
+@media (max-width: 380px) {
+  .wallet, .quotas, .spending { padding-inline: 16px; }
+  .wallet-actions .btn { padding-inline: 10px; min-height: 44px; font-size: .9375rem; }
+  .spending :deep([role="radio"]) { padding-inline: 8px; }
+  .activity-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 </style>

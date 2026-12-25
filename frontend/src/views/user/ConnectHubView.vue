@@ -1,99 +1,110 @@
 <template>
   <AppLayout>
-    <ol class="connect-steps" data-testid="connect-hub">
-      <li>
-        <BrandShape class="step-mark" shape="clover8" :size="52">1</BrandShape>
-        <section aria-labelledby="connect-client-heading">
-          <AppHeading id="connect-client-heading" as="h2" variant="section">{{ t('connectHub.chooseClient') }} <NewFeatureBadge v-if="auth.isAdmin" :notice-id="NEW_FEATURE_NOTICES.connectHub" :user-id="auth.user?.id" /></AppHeading>
-          <ConnectAgentGrid v-model="selectedClient" :items="clientCards" />
-          <details v-if="guide" :key="selectedClient" class="connect-install">
-            <summary>{{ t('connectHub.install', { client: t(`connectHub.clients.${selectedClient}`) }) }}</summary>
-            <SegmentedControl v-model="installTab" :options="installOptions" :label="t('connectHub.installMethod')" />
-            <div v-if="install" class="connect-command">
-              <pre tabindex="0" class="code-block"><code>{{ install.command }}</code></pre>
-              <button type="button" class="btn btn-secondary" @click="copyToClipboard(install.command)">{{ t('common.copy') }}</button>
-            </div>
-            <a :href="guide.officialDocsUrl" target="_blank" rel="noopener noreferrer" class="theme-action-link">{{ t('connectHub.officialDocs') }}</a>
-          </details>
-        </section>
-      </li>
+    <div class="connect-hub" data-testid="connect-hub">
+      <section class="card card-body connect-choices" aria-labelledby="connect-client-heading">
+        <AppHeading id="connect-client-heading" as="h2" variant="section">
+          {{ t('connectHub.tools') }}
+          <NewFeatureBadge v-if="auth.isAdmin" :notice-id="NEW_FEATURE_NOTICES.connectHub" :user-id="auth.user?.id" />
+        </AppHeading>
+        <p v-if="modelHint" class="flex min-w-0 flex-wrap items-center gap-x-2" data-testid="connect-model">
+          <span class="text-ink-muted">{{ t('connectHub.chosenModel') }}</span>
+          <strong class="min-w-0 [overflow-wrap:anywhere]">{{ modelHint }}</strong>
+        </p>
+        <ConnectAgentGrid :model-value="client" :items="mainClients" @select="chooseClient" />
+        <template v-if="!mobile">
+          <AppHeading as="h2" variant="minor">{{ t('connectHub.apps') }}</AppHeading>
+          <ConnectAgentGrid compact :model-value="client" :items="commonApps" @select="chooseClient" />
+        </template>
+        <details ref="more" class="connect-more">
+          <summary>
+            {{ mobile ? t('connectHub.apps') : t('connectHub.more') }}
+            <span v-if="selectedExtra" class="flex min-w-0 items-center gap-2"><CcsAppIcon :app="selectedExtra" />{{ clientName(selectedExtra) }}</span>
+            <span v-else class="flex gap-3" aria-hidden="true"><CcsAppIcon v-for="item in extraApps.slice(0, 4)" :key="item" :app="item" /></span>
+          </summary>
+          <ConnectAgentGrid compact :model-value="client" :items="extraApps" @select="chooseClient" />
+        </details>
+      </section>
 
-      <li>
-        <BrandShape class="step-mark" shape="cookie9" tone="blue" :size="52">2</BrandShape>
-        <section aria-labelledby="connect-key-heading" :aria-busy="loading">
-          <AppHeading id="connect-key-heading" as="h2" variant="section">{{ t('connectHub.chooseKey') }}</AppHeading>
-          <form v-show="total > pageSize || search || searched" class="flex gap-2" @submit.prevent="page = 1; loadKeys()">
-            <label for="connect-search" class="sr-only">{{ t('connectHub.search') }}</label>
-            <input id="connect-search" v-model="search" type="search" class="input min-w-0 flex-1" :placeholder="t('connectHub.search')" />
-            <button type="submit" class="btn btn-secondary" :disabled="loading">{{ t('connectHub.searchButton') }}</button>
-          </form>
-          <div v-if="loading" role="status" class="skeleton h-14"><span class="sr-only">{{ t('connectHub.loading') }}</span></div>
-          <div v-else-if="error" role="alert" class="flex flex-wrap items-center gap-3">
-            <p class="input-error-text">{{ t('connectHub.loadError') }}</p>
-            <button type="button" class="btn btn-secondary" @click="loadKeys()">{{ t('connectHub.retry') }}</button>
+      <div v-if="loading && !settings" role="status" class="skeleton h-14"><span class="sr-only">{{ t('connectHub.loading') }}</span></div>
+      <div v-if="error" role="alert" class="flex flex-wrap items-center gap-3">
+        <p class="input-error-text">{{ t('connectHub.loadError') }}</p>
+        <button type="button" class="btn btn-secondary" @click="loadKeys()">{{ t('connectHub.retry') }}</button>
+      </div>
+      <section v-else-if="client && settings" ref="setup" tabindex="-1" class="card card-body connect-setup" aria-labelledby="connect-key-heading" :aria-busy="loading">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <AppHeading id="connect-key-heading" as="h2" variant="section">{{ t('connectHub.configure', { client: clientName(client) }) }}</AppHeading>
+          <RouterLink v-if="hasAvailable || searched" :to="createLink" class="btn btn-ghost btn-sm" data-testid="connect-create">
+            <Icon name="plus" size="sm" aria-hidden="true" />{{ t('connectHub.createKey') }}
+          </RouterLink>
+        </div>
+        <p v-if="missingReturnKey" role="alert" class="input-error-text">{{ t('connectHub.missingKey') }}</p>
+        <form v-if="total > pageSize || searched" class="flex gap-2" @submit.prevent="submitSearch">
+          <input id="connect-search" v-model="search" type="search" class="input min-w-0 flex-1" autocomplete="off"
+            :aria-label="t('connectHub.search')" :placeholder="t('connectHub.search')" />
+          <button type="submit" class="btn btn-secondary" :disabled="loading">{{ t('connectHub.searchButton') }}</button>
+        </form>
+        <div v-if="loading" class="skeleton h-14" role="status" :aria-label="t('connectHub.loading')" />
+        <template v-else>
+          <div v-if="!keys.length && searched" class="flex flex-wrap items-center gap-3" data-testid="connect-empty">
+            {{ t('connectHub.empty') }}
+            <button type="button" class="btn btn-secondary" @click="search = ''; submitSearch()">{{ t('connectHub.clearSearch') }}</button>
           </div>
-          <template v-else>
-            <p v-if="missingReturnKey" role="alert" class="input-error-text">{{ t('connectHub.missingKey') }}</p>
-            <p v-if="keys.length === 0" data-testid="connect-empty">{{ t('connectHub.empty') }}</p>
-            <select v-else id="connect-key" v-model="selectedKeyId" class="input" :aria-label="t('connectHub.selectKey')" data-testid="connect-key-select">
-              <option :value="null">{{ t('connectHub.selectKey') }}</option>
+          <div v-else-if="keys.length" class="key-row">
+            <label for="connect-key" class="font-semibold">{{ t('connectHub.chooseKey') }}</label>
+            <select id="connect-key" v-model="selectedKeyId" class="input" @change="pinnedId = selectedKeyId" data-testid="connect-key-select">
+              <option :value="null" disabled>{{ t('connectHub.selectKey') }}</option>
               <option v-for="key in keys" :key="key.id" :value="key.id" :disabled="!isAvailable(key)">
                 {{ key.name }} · {{ key.group?.name || t('connectHub.noGroup') }}{{ isAvailable(key) ? '' : ` — ${t('connectHub.unavailable')}` }}
               </option>
             </select>
-            <div v-if="total > pageSize" class="flex flex-wrap items-center gap-3">
-              <button type="button" class="btn btn-secondary btn-sm" :disabled="page <= 1" @click="page--; loadKeys()">{{ t('connectHub.previous') }}</button>
-              <span>{{ t('connectHub.page', { page, pages: Math.ceil(total / pageSize) }) }}</span>
-              <button type="button" class="btn btn-secondary btn-sm" :disabled="page * pageSize >= total" @click="page++; loadKeys()">{{ t('connectHub.next') }}</button>
+            <button v-if="selectedKey && (client !== 'ccswitch' || modelHint)" type="button" class="btn btn-primary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">
+              {{ t('connectHub.manual') }}
+            </button>
+          </div>
+          <div v-if="total > pageSize" class="flex flex-wrap items-center gap-3">
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="page <= 1" @click="page--; loadKeys()">{{ t('connectHub.previous') }}</button>
+            <span>{{ t('connectHub.page', { page, pages: Math.ceil(total / pageSize) }) }}</span>
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="page * pageSize >= total" @click="page++; loadKeys()">{{ t('connectHub.next') }}</button>
+          </div>
+          <template v-if="!hasAvailable">
+            <p v-if="!searched && groupHint && total <= pageSize" class="text-ink-muted" data-testid="connect-group-empty">{{ t('connectHub.noGroupKey') }}</p>
+            <p v-else-if="keys.length || total > pageSize" class="text-ink-muted">{{ t('connectHub.noneAvailable') }}</p>
+            <RouterLink v-if="!searched" :to="createLink" class="btn btn-primary md:justify-self-start" data-testid="connect-create">
+              <Icon name="plus" size="sm" aria-hidden="true" />{{ t('connectHub.createKey') }}
+            </RouterLink>
+          </template>
+          <p v-if="selectedKey && (selectedKey.group_ids?.length || 0) > 1" class="text-ink-muted">{{ t('connectHub.multiGroup', { group: selectedKey.group?.name }) }}</p>
+          <template v-if="selectedKey && client === 'ccswitch' && !modelHint">
+            <SegmentedControl v-if="selectedKey.group?.platform === 'antigravity' && !selectedKey.group.claude_code_only" v-model="ccClient" :options="ccClients" :label="t('connectHub.importClient')" />
+            <p>{{ kc.importConsent }}</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="btn btn-primary" data-testid="connect-import" @click="importKey">{{ t('connectHub.import') }}</button>
+              <button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">{{ t('connectHub.manualFallback') }}</button>
             </div>
-            <p v-if="keys.length && !keys.some(isAvailable)" class="text-ink-muted">{{ t('connectHub.noneAvailable') }}</p>
+            <p v-if="importAttempted" role="status" data-testid="connect-import-help">{{ t('connectHub.importHelp') }}</p>
           </template>
-          <RouterLink :to="createLink" class="btn btn-secondary justify-self-start" data-testid="connect-create">
-            <Icon name="plus" size="sm" aria-hidden="true" />{{ t('connectHub.createKey') }}
-          </RouterLink>
-        </section>
-      </li>
-
-      <li :data-waiting="!canConfigure || undefined">
-        <BrandShape class="step-mark" shape="sunny" tone="orange" :size="52">3</BrandShape>
-        <section aria-labelledby="connect-config-heading">
-          <AppHeading id="connect-config-heading" as="h2" variant="section">{{ t(selectedClient === 'ccswitch' ? 'connectHub.configureImport' : 'connectHub.configure') }}</AppHeading>
-          <template v-if="selectedKey && canConfigure">
-            <p v-if="(selectedKey.group_ids?.length || 0) > 1" class="text-ink-muted">{{ t('connectHub.multiGroup', { group: selectedKey.group?.name }) }}</p>
-            <template v-if="selectedClient === 'ccswitch'">
-              <SegmentedControl v-if="selectedKey.group?.platform === 'antigravity'" v-model="ccClient" :options="ccClients" :label="t('connectHub.importClient')" />
-              <p>{{ t('connectHub.importConsent') }}</p>
-              <div class="flex flex-wrap gap-2">
-                <button type="button" class="btn btn-primary btn-lg" data-testid="connect-import" @click="importKey">{{ t('connectHub.import') }}</button>
-                <button type="button" class="btn btn-secondary btn-lg" data-testid="connect-manual" @click="openManual">{{ t('connectHub.manual') }}</button>
-              </div>
-              <p v-if="importAttempted" role="status" data-testid="connect-import-help">{{ t('connectHub.importHelp') }}</p>
-            </template>
-            <template v-else>
-              <button type="button" class="btn btn-primary btn-lg justify-self-start" data-testid="connect-manual" @click="openManual">{{ t('connectHub.manual') }}</button>
-              <i18n-t v-if="guide" keypath="connectHub.launch" tag="p" class="text-ink-muted"><template #command><code class="code">{{ guide.launchCommand }}</code></template></i18n-t>
-            </template>
-          </template>
-          <p v-else class="text-ink-muted">{{ t('connectHub.selectHint') }}</p>
-        </section>
-      </li>
-    </ol>
-    <UseKeyModal v-if="showManual && selectedKey && canConfigure" :show="showManual"
-      :api-key="selectedKey.key" :key-record="selectedKey" :public-settings="settings" :base-url="settings?.api_base_url || origin" :site-name="settings?.site_name"
-      :platform="selectedKey.group?.platform || null" :allow-messages-dispatch="selectedKey.group?.allow_messages_dispatch || false"
-      :initial-client="selectedClient === 'ccswitch' ? undefined : selectedClient" @close="showManual = false" />
+        </template>
+        <ConnectInstall v-if="hasAvailable" :key="client" :client="client" />
+      </section>
+    </div>
+    <UseKeyModal v-if="showManual && selectedKey && settings" show
+      :api-key="selectedKey.key" :key-record="selectedKey" :public-settings="settings" :base-url="settings.api_base_url || origin" :site-name="settings.site_name"
+      :platform="selectedKey.group?.platform || null" :allow-messages-dispatch="selectedKey.group?.allow_messages_dispatch"
+      :initial-client="initialClient" :initial-model="modelHint" :prefer-import="client === 'ccswitch'" @close="showManual = false" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { I18nT, useI18n } from 'vue-i18n'
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { useI18n } from 'vue-i18n'
+import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import { RouterLink, useRoute } from 'vue-router'
 import ConnectAgentGrid from '@/components/connect/ConnectAgentGrid.vue'
-import { CONNECT_GUIDES } from '@/data/connectHubGuides'
+import ConnectInstall from '@/components/connect/ConnectInstall.vue'
+import CcsAppIcon from '@/components/keys/CcsAppIcon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
-import BrandShape from '@/components/brand/BrandShape.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import Icon from '@/components/icons/Icon.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
@@ -102,36 +113,60 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import { keysAPI } from '@/api/keys'
 import { authAPI } from '@/api/auth'
-import type { ApiKey } from '@/types'
-import { CONNECT_CLIENTS, isConnectKeyUsable, supportsConnectClient, type ConnectClient } from '@/data/connectHub'
+import type { ApiKey, PublicSettings } from '@/types'
+import {
+  APPLICATION_IDS, CONNECT_CLIENTS, MAIN_CLIENTS, clientName, firstManualClient, isConnectKeyUsable,
+  isSetupTool, readGroupHint, readModelHint, suggestedKey, supportsConnectClient, type Application, type ConnectClient,
+} from '@/data/connectHub'
+import { redactManagedKey } from '@/features/user-keys/keyAccess'
 import { buildCcSwitchImportDeeplink, CC_SWITCH_USAGE_SCRIPT, type CcSwitchClientType } from '@/utils/ccswitchImport'
 import { resolveSiteProviderName } from '@/utils/codexQuickConfig'
-import { useClipboard } from '@/composables/useClipboard'
 
 const { t } = useI18n()
-const { copyToClipboard } = useClipboard()
+const kc = useKeyConnectionCopy()
 const auth = useAuthStore()
+const authorized = computed(() => !auth.isSessionPending && auth.isAuthenticated && !!auth.user?.id)
 const route = useRoute()
+const groupHint = computed(() => readGroupHint(route.query.group_id))
+const modelHint = computed(() => readModelHint(route.query.model))
 const origin = window.location.origin
-const keys = ref<ApiKey[]>([])
-const settings = ref<Awaited<ReturnType<typeof authAPI.getPublicSettings>> | null>(null)
-const requestedClient = CONNECT_CLIENTS.find(client => client === route.query.client)
-const selectedClient = ref<ConnectClient>(requestedClient ?? 'claude')
+const keys = shallowRef<ApiKey[]>([])
+const settings = shallowRef<PublicSettings | null>(null)
+const client = ref<ConnectClient>()
+const more = ref<HTMLDetailsElement>()
+const setup = ref<HTMLElement>()
 const createLink = computed(() => ({
-  path: '/keys', query: { create: '1', returnTo: 'connect', client: selectedClient.value === 'claude' ? undefined : selectedClient.value }
+  path: '/keys',
+  query: {
+    create: '1', returnTo: 'connect', client: client.value === 'claude' ? undefined : client.value,
+    group_id: groupHint.value, model: modelHint.value,
+  },
 }))
-const clientCards = computed(() => CONNECT_CLIENTS.filter(client => client !== 'ccswitch' || (settings.value && !settings.value.hide_ccs_import_button)).map(id => ({ id, name: t(`connectHub.clients.${id}`) })))
-const guide = computed(() => CONNECT_GUIDES[selectedClient.value])
-const installTab = ref(guide.value?.installTabs[0]?.id || '')
-const install = computed(() => guide.value?.installTabs.find(tab => tab.id === installTab.value) || guide.value?.installTabs[0])
-const installOptions = computed(() => guide.value?.installTabs.map(tab => ({ value: tab.id, label: tab.label })) || [])
+const showSwitch = computed(() => !!settings.value && !settings.value.hide_ccs_import_button && settings.value.ccs_import_config?.profiles?.length !== 0)
+const mainClients = computed(() => MAIN_CLIENTS.filter(id => id !== 'ccswitch' || showSwitch.value))
+const mobile = useMediaQuery('(max-width: 767px)')
+const commonApps: Application[] = ['codex', 'claude', 'gemini', 'opencode']
+const otherApps = APPLICATION_IDS.filter(id => !commonApps.includes(id))
+const extraApps = computed(() => mobile.value ? [...commonApps, ...otherApps] : otherApps)
+const selectedExtra = computed(() => extraApps.value.find(id => id === client.value))
 const ccClients: { value: CcSwitchClientType; label: string }[] = [{ value: 'claude', label: 'Claude Code' }, { value: 'gemini', label: 'Gemini CLI' }]
 const selectedKeyId = ref<number | null>(null)
-const selectedKey = computed(() => keys.value.find(key => key.id === selectedKeyId.value))
-const canConfigure = computed(() => !loading.value && !error.value && !!settings.value && (selectedClient.value !== 'ccswitch' || !settings.value.hide_ccs_import_button) && !!selectedKey.value && isAvailable(selectedKey.value))
-const isAvailable = (key: ApiKey) => isConnectKeyUsable(key) && supportsConnectClient(key, selectedClient.value)
+const pinnedId = ref<number | null>(null)
+// The list API also matches secondary groups. Setup always uses the primary group.
+const matchesGroup = (key: ApiKey) => !groupHint.value ||
+  (key.group_id === groupHint.value && key.group?.id === groupHint.value)
+const isAvailable = (key: ApiKey) => !!client.value && matchesGroup(key) && isConnectKeyUsable(key) && supportsConnectClient(key, client.value)
+const hasAvailable = computed(() => keys.value.some(isAvailable))
+const selectedKey = computed(() => authorized.value && !loading.value && !error.value
+  ? keys.value.find(key => key.id === selectedKeyId.value && isAvailable(key)) : undefined)
 const showManual = ref(false)
 const ccClient = ref<CcSwitchClientType>('claude')
+const initialClient = computed(() => {
+  if (!client.value || !isSetupTool(client.value)) return client.value
+  const group = selectedKey.value?.group
+  if (client.value === 'ccswitch' && group?.platform === 'antigravity' && !group.claude_code_only) return ccClient.value
+  return firstManualClient(group)
+})
 const importAttempted = ref(false)
 const search = ref('')
 const searched = ref('')
@@ -142,121 +177,134 @@ const total = ref(0)
 const loading = ref(false)
 const error = ref(false)
 let controller: AbortController | undefined
-let sequence = 0
-const queryId = typeof route.query.key === 'string' ? Number(route.query.key) : NaN
-let preferredKeyId = Number.isSafeInteger(queryId) && queryId > 0 ? queryId : null
+let preferredKeyId: number | undefined
 
-async function loadKeys() {
-  if (!auth.user?.id) return
-  const returnKeyId = preferredKeyId
-  const request = ++sequence
+async function chooseClient(id: ConnectClient) {
+  if (more.value) more.value.open = false
+  if (client.value !== id) {
+    client.value = id
+    missingReturnKey.value = false
+    const pinned = keys.value.find(key => key.id === pinnedId.value && isAvailable(key))
+    selectedKeyId.value = pinned?.id ?? suggestedKey(keys.value, id)?.id ?? null
+  }
+  await nextTick()
+  setup.value?.focus({ preventScroll: true })
+  setup.value?.scrollIntoView?.({ block: 'nearest' })
+}
+function submitSearch() {
   searched.value = search.value.trim()
+  page.value = 1
+  void loadKeys()
+}
+async function loadKeys() {
+  if (!authorized.value || route.path !== '/connect') return
   controller?.abort()
   controller = new AbortController()
+  const { signal } = controller
+  const returnId = preferredKeyId
   loading.value = true
   error.value = false
   showManual.value = false
   importAttempted.value = false
   try {
-    const [result, publicSettings] = await Promise.all([
-      keysAPI.list(page.value, pageSize, { search: searched.value }, { signal: controller.signal }),
-      authAPI.getPublicSettings()
-    ])
-    if (request !== sequence) return
-    // The return path contains an ID only; fetch it through the authenticated API.
-    const preferred = returnKeyId ? await keysAPI.getById(returnKeyId).catch(() => null) : null
-    if (request !== sequence) return
-    missingReturnKey.value = !!returnKeyId && !preferred
-    settings.value = publicSettings
-    if (publicSettings.hide_ccs_import_button && selectedClient.value === 'ccswitch') selectedClient.value = 'claude'
-    keys.value = preferred && !result.items.some(key => key.id === preferred.id) ? [preferred, ...result.items] : result.items
+    const configuration = settings.value ?? authAPI.getPublicSettings().catch(() => null)
+    const result = await keysAPI.list(page.value, pageSize, { search: searched.value, group_id: groupHint.value }, { signal })
+    if (signal.aborted) return
+    const linked = returnId ? await keysAPI.getById(returnId, { signal }).catch(() => null) : null
+    if (signal.aborted) return
+    const preferred = linked && linked.id === returnId && matchesGroup(linked) ? redactManagedKey(linked) : null
+    const publicSettings = await configuration
+    if (signal.aborted) return
+    if (!publicSettings) throw new Error('Missing connection settings')
+    preferredKeyId = undefined
+    const rows = result.items.filter(matchesGroup).map(redactManagedKey)
+    keys.value = preferred ? [preferred, ...rows.filter(row => row.id !== preferred.id)] : rows
     total.value = result.total
-    if (preferred && isConnectKeyUsable(preferred)) {
-      selectedKeyId.value = preferred.id
-      if (!supportsConnectClient(preferred, selectedClient.value)) {
-        selectedClient.value = CONNECT_CLIENTS.find(client => supportsConnectClient(preferred, client)) || 'claude'
-      }
+    pinnedId.value = preferred?.id ?? null
+    settings.value = publicSettings
+    if (client.value === 'ccswitch' && !showSwitch.value) client.value = undefined
+    if (returnId && !client.value) {
+      client.value = firstManualClient(preferred?.group) ?? 'claude'
     }
-    preferredKeyId = null
-    if (!keys.value.some(key => key.id === selectedKeyId.value && isAvailable(key))) selectedKeyId.value = null
+    // Never silently substitute a different key for an explicit selection.
+    missingReturnKey.value = !!returnId && (!preferred || !isAvailable(preferred))
+    const selected = preferred ?? (client.value && suggestedKey(keys.value, client.value))
+    selectedKeyId.value = missingReturnKey.value ? null : selected?.id ?? null
   } catch {
-    if (request !== sequence) return
+    if (signal.aborted) return
     keys.value = []
     selectedKeyId.value = null
-    settings.value = null
     error.value = true
-    preferredKeyId = null
   } finally {
-    if (request === sequence) loading.value = false
+    if (!signal.aborted) loading.value = false
   }
 }
 
-watch(selectedClient, () => {
-  installTab.value = guide.value?.installTabs[0]?.id || ''
-  if (selectedKey.value && !supportsConnectClient(selectedKey.value, selectedClient.value)) selectedKeyId.value = null
+watch([client, selectedKeyId], () => {
   showManual.value = false
   importAttempted.value = false
+  ccClient.value = 'claude'
+  if (selectedKeyId.value) missingReturnKey.value = false
 })
-watch(selectedKeyId, () => { showManual.value = false; importAttempted.value = false; ccClient.value = 'claude' })
-watch(() => auth.user?.id, (_userId, previousUserId) => {
-  if (previousUserId !== undefined) preferredKeyId = null
-  sequence++
-  controller?.abort()
-  keys.value = []
-  settings.value = null
-  selectedKeyId.value = null
-  showManual.value = false
-  importAttempted.value = false
-  page.value = 1
-  search.value = ''
-  searched.value = ''
-  missingReturnKey.value = false
-  loading.value = false
-  error.value = false
-  total.value = 0
-  if (auth.user?.id) void loadKeys()
-}, { immediate: true })
-onUnmounted(() => { sequence++; controller?.abort(); keys.value = []; settings.value = null })
+watch(ccClient, () => { importAttempted.value = false })
+watch([authorized, () => auth.user?.id, () => auth.sessionIdentity, () => route.query.key, () => route.query.client, groupHint, modelHint],
+  ([ready, , , rawId, requested], previous) => {
+    controller?.abort()
+    keys.value = []
+    settings.value = null
+    pinnedId.value = null
+    selectedKeyId.value = null
+    showManual.value = false
+    importAttempted.value = false
+    page.value = 1
+    search.value = ''
+    searched.value = ''
+    missingReturnKey.value = false
+    loading.value = false
+    error.value = false
+    total.value = 0
+    client.value = CONNECT_CLIENTS.find(id => id === requested)
+    const id = typeof rawId === 'string' && /^\d+$/.test(rawId) ? Number(rawId) : 0
+    const changedAccount = previous?.[1] != null && previous[1] !== auth.user?.id
+    preferredKeyId = !changedAccount && Number.isSafeInteger(id) && id > 0 ? id : undefined
+    if (ready) void loadKeys()
+  }, { immediate: true })
+onUnmounted(() => controller?.abort())
 
 function openManual() {
-  if (canConfigure.value && selectedKey.value && isConnectKeyUsable(selectedKey.value)) showManual.value = true
+  if (selectedKey.value && isAvailable(selectedKey.value)) showManual.value = true
 }
 function importKey() {
   const key = selectedKey.value
-  if (!canConfigure.value || !key || !isConnectKeyUsable(key) || selectedClient.value !== 'ccswitch') return
-  const deeplink = buildCcSwitchImportDeeplink({
-    baseUrl: settings.value?.api_base_url || origin,
-    platform: key.group?.platform,
-    clientType: key.group?.platform === 'gemini' ? 'gemini' : ccClient.value,
-    providerName: resolveSiteProviderName(settings.value?.site_name),
-    apiKey: key.key,
-    usageScript: CC_SWITCH_USAGE_SCRIPT
-  })
-  // This is an explicit secret export to the local client, never a web fallback.
+  if (modelHint.value || !key || !settings.value || !isAvailable(key) || client.value !== 'ccswitch' || !showSwitch.value) return
   importAttempted.value = true
-  try { window.open(deeplink, '_self') } catch { /* The persistent help also covers unsupported handlers. */ }
+  try {
+    const deeplink = buildCcSwitchImportDeeplink({
+      baseUrl: settings.value.api_base_url || origin, platform: key.group?.platform,
+      clientType: key.group?.platform === 'gemini' ? 'gemini' : ccClient.value,
+      providerName: resolveSiteProviderName(settings.value.site_name), apiKey: key.key,
+      usageScript: CC_SWITCH_USAGE_SCRIPT
+    })
+    window.open(deeplink, '_self')
+  } catch { /* Keep the manual fallback and help visible. */ }
 }
 </script>
 
 <style scoped>
-.connect-steps { display: grid; max-width: 860px; }
-.connect-steps > li { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 0 24px; padding-bottom: 44px; }
-.connect-steps > li:not(:last-child)::before { position: absolute; top: 62px; bottom: 10px; left: 24px; width: 4px; border-radius: 2px; background: var(--ritel-surface-3); content: ''; }
-.step-mark { display: grid; place-items: center; font-family: var(--ritel-heading); font-size: 1.375rem; font-weight: 700; }
-section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-content: start; gap: 16px; padding-top: 8px; }
-[data-waiting] .step-mark { background: var(--ritel-surface-3); color: var(--ritel-muted); }
-.connect-install { min-width: 0; }
-.connect-install summary { display: inline-flex; min-height: 44px; cursor: pointer; align-items: center; color: var(--ritel-primary); font-weight: 600; }
-.connect-install[open] { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 12px; }
-.connect-command { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; }
-.connect-command pre { min-width: 0; flex: 1; }
-.connect-install > :deep(.button-group) { max-width: 100%; }
+.connect-hub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 960px; }
+.connect-choices, .connect-setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.connect-choices { padding-bottom: 14px; }
+.connect-more summary { display: flex; gap: 14px; width: fit-content; color: var(--ritel-primary); font-weight: 600; }
+.connect-more[open] summary { margin-bottom: 10px; }
+.connect-more[open] summary span { display: none; }
+.connect-setup { scroll-margin-block: 16px 110px; overflow-wrap: anywhere; }
+.connect-setup:focus { outline: none; }
+.key-row { display: flex; align-items: center; gap: 14px; }
+.key-row select { flex: 1; }
 @media (max-width: 767px) {
-  .connect-steps > li { grid-template-columns: 40px minmax(0, 1fr); gap: 0 14px; padding-bottom: 32px; }
-  .connect-steps > li:not(:last-child)::before { top: 50px; left: 18px; }
-  .step-mark { width: 40px !important; height: 40px !important; }
-  section { padding-top: 3px; }
-  .connect-command { flex-wrap: wrap; }
-  .connect-command pre { flex-basis: 100%; }
+  .connect-choices, .connect-setup { gap: 12px; padding: 20px 16px 14px; }
+  .key-row { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  .key-row label { font-size: .9375rem; }
+  .connect-more summary { width: 100%; }
 }
 </style>

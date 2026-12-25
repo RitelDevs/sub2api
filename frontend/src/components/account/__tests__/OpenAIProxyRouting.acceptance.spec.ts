@@ -47,6 +47,9 @@ vi.mock('@/api/admin/credentialEncryption', () => ({
   getCredentialEncryption: vi.fn().mockResolvedValue({ configured: true, source: 'server_config' }),
   initializeCredentialEncryption: vi.fn()
 }))
+vi.mock('@/api/admin/openaiAuthConnections', () => ({
+  listAuthConnections: vi.fn(async () => [])
+}))
 vi.mock('@/api/admin/siwc', async () => ({
   ...await vi.importActual<typeof import('@/api/admin/siwc')>('@/api/admin/siwc'),
   getSIWCStatus: mocks.getSIWCStatus
@@ -88,7 +91,7 @@ function options() {
   return {
     plugins: [createPinia()],
     stubs: {
-      BaseDialog: BaseDialogStub, teleport: true, OAuthAuthorizationFlow: AuthorizationFlow,
+      BaseDialog: BaseDialogStub, teleport: true, RouterLink: true, OAuthAuthorizationFlow: AuthorizationFlow,
       Select: true, Icon: true, PlatformIcon: true, ProxyAdBanner: true, ConfirmDialog: true,
       GroupSelector: true, ModelWhitelistSelector: true, QuotaLimitCard: true
     }

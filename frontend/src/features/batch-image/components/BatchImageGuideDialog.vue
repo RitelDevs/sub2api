@@ -13,7 +13,7 @@ defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const app = useAppStore()
-const instruction = computed(() => agentInstruction(app.apiBaseUrl?.trim() || window.location.origin))
+const instruction = computed(() => agentInstruction((app.apiBaseUrl?.trim() || window.location.origin).replace(/\/v1\/*$/i, '')))
 const steps = [
   { icon: 'key', shape: 'cookie9', tone: 'blue', label: 'columns.apiKey' },
   { icon: 'image', shape: 'clover8', tone: 'violet', label: 'actions.createJob' },
@@ -29,17 +29,19 @@ const steps = [
         <BrandShape :tone="step.tone" :shape="step.shape" :size="44" aria-hidden="true"><Icon :name="step.icon" size="md" /></BrandShape>
         <div class="min-w-0">
           <AppHeading variant="minor" as="h3">{{ t(`batchImage.${step.label}`) }}</AppHeading>
-          <p class="mt-1 text-pretty text-sm leading-6 text-ink-muted">{{ t(`batchImage.guide.step${i + 1}`) }}</p>
+          <p class="mt-1 text-pretty leading-6 text-ink-muted">{{ t(`batchImage.guide.step${i + 1}`) }}</p>
         </div>
       </li>
     </ol>
-    <details class="card-tone-blue mt-4 rounded-[26px] p-3 sm:px-5">
-      <summary class="font-medium">{{ t('batchImage.guide.skillTitle') }}</summary>
-      <p class="mb-3 text-sm">{{ t('batchImage.guide.skillDesc') }}</p>
-      <textarea class="input h-[clamp(12rem,40dvh,26rem)] resize-y font-mono text-sm" :aria-label="t('consoleFields.agentInstructions')" :value="instruction" readonly />
-      <button type="button" class="btn btn-secondary mt-2" @click="copyToClipboard(instruction, t('batchImage.messages.copiedInstruction'))">
-        <Icon name="copy" size="sm" />{{ t('batchImage.actions.copyInstruction') }}
-      </button>
+    <details class="group card-tone-blue mt-4 rounded-[26px] p-3 sm:px-5">
+      <summary tabindex="0" class="font-medium">{{ t('batchImage.guide.skillTitle') }}</summary>
+      <div class="hidden group-open:block">
+        <p class="mb-3">{{ t('batchImage.guide.skillDesc') }}</p>
+        <textarea class="input h-[clamp(12rem,40dvh,26rem)] resize-y font-mono text-sm" :aria-label="t('consoleFields.agentInstructions')" :value="instruction" readonly />
+        <button type="button" class="btn btn-secondary mt-2" @click="copyToClipboard(instruction, t('batchImage.messages.copiedInstruction'))">
+          <Icon name="copy" size="sm" />{{ t('batchImage.actions.copyInstruction') }}
+        </button>
+      </div>
     </details>
     <template #footer>
       <button type="button" class="btn btn-secondary" @click="$emit('close')">{{ t('common.close') }}</button>

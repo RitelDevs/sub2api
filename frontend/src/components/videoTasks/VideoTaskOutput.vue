@@ -1,12 +1,12 @@
 <template>
-  <section class="grid min-w-0 content-start gap-3 rounded-[26px] bg-surface-2 p-4" :data-output="output.id">
-    <video v-if="url" :src="url" controls playsinline preload="metadata" class="max-h-[60vh] w-full rounded-[18px] bg-black" :aria-label="t('videoTasks.output', { number: index + 1 })" @error="playbackError = true" />
+  <section class="grid min-w-0 grid-cols-1 content-start gap-3 rounded-[26px] p-4" :class="error || playbackError ? 'card-tone-orange' : 'bg-surface-2'" :data-output="output.id">
+    <video v-if="url && !playbackError" :src="url" controls playsinline preload="metadata" class="max-h-[60vh] w-full rounded-[18px] bg-black" :aria-label="t('videoTasks.output', { number: index + 1 })" @error="playbackError = true" />
     <p v-if="error || playbackError" role="alert" class="px-1">{{ t('videoTasks.mediaError') }}</p>
     <div class="flex flex-wrap items-center justify-between gap-2 pl-1">
       <AppHeading as="h3" variant="minor">{{ t('videoTasks.output', { number: index + 1 }) }}</AppHeading>
       <div class="flex flex-wrap gap-2">
-        <a v-if="url" :href="url" :download="filename" class="btn btn-secondary min-h-11" data-testid="video-download">{{ t('videoTasks.download') }}</a>
-        <button v-if="!url || playbackError" type="button" class="btn btn-tonal min-h-11" :disabled="loading || !visible" data-testid="video-load" @click="load">
+        <a v-if="url" :href="url" :download="filename" class="btn btn-secondary min-h-11" data-testid="video-download"><Icon name="download" size="sm" />{{ t('videoTasks.download') }}</a>
+        <button v-if="!url || playbackError" type="button" class="btn btn-tonal min-h-11 !whitespace-normal" :disabled="loading || !visible" data-testid="video-load" @click="load">
           {{ loading ? t('videoTasks.loading') : (error || playbackError ? t('videoTasks.retryMedia') : t('videoTasks.preview')) }}
         </button>
       </div>
@@ -17,6 +17,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { videoTasksAPI, type VideoOutput } from '@/api/videoTasks'
 

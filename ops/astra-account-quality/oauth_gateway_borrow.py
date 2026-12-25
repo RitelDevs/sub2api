@@ -200,6 +200,10 @@ def limited_probe_interval(account, now, receipt=None):
             or not limited <= observed <= now or now - observed >= LIMITED_QUOTA_FRESHNESS
             or not quota_identity_matches(account)):
         return LIMITED_FAST_SECONDS
+    return quota_interval(extra, now, observed, receipt)
+
+
+def quota_interval(extra, now, observed, receipt):
     invalid_key = 'codex_7d_permanent_disable_invalid_at'
     if invalid_key in extra:
         invalid = candy.timestamp(extra[invalid_key])
@@ -252,6 +256,43 @@ def limited_probe_interval(account, now, receipt=None):
                 return LIMITED_FAST_SECONDS
         exhausted = True
     return LIMITED_SLOW_SECONDS if exhausted else LIMITED_FAST_SECONDS
+
+
+def scheduled_quota_holds(previous, accounts, now):
+    """Carry a matched native 429 forward only while the same quota proof is current."""
+    receipts = {item['id']: item for item in previous.get('quota_updates', []) if item.get('readback') == 'matched'}
+    holds = {}
+    for result in previous.get('results', []):
+        account = accounts.get(result['id'])
+        if (not account or result.get('model') != candy.ASTRA_CANDY_MODEL
+                or not model_supported(account, candy.ASTRA_CANDY_MODEL)):
+            continue
+        if result.get('skipped') == 'confirmed_quota_backoff':
+            packet = result.get('deferred_quota')
+        elif result.get('stopped') == 'confirmed_shared_quota_exhausted':
+            receipt = receipts.get(account['id'], {})
+            samples = result.get('samples') or []
+            if not samples or not exhausted_quota(samples[-1]) or not receipt.get('updated'):
+                continue
+            packet = receipt.get('quota')
+            if not packet or candy.timestamp(samples[-1].get('quota_observed_at')) != candy.timestamp(
+                    packet.get('codex_usage_updated_at')):
+                continue
+        else:
+            continue
+        baseline = result.get('baseline_recovery') or {}
+        if (not isinstance(packet, dict) or not baseline.get('access_token_sha256')
+                or baseline != candy.recovery_snapshot(account)):
+            continue
+        observed = candy.timestamp(packet.get('codex_usage_updated_at'))
+        extra = account.get('extra') or {}
+        if (not observed or not 0 <= (now - observed).total_seconds() < LIMITED_SLOW_SECONDS
+                or packet.get('codex_usage_updated_at') != extra.get('codex_usage_updated_at')
+                or not quota_identity_matches(account)
+                or quota_interval(extra, now, observed, packet) != LIMITED_SLOW_SECONDS):
+            continue
+        holds[account['id']] = packet
+    return holds
 
 
 def limited_probe_plan(account, directory, now):
@@ -886,6 +927,11 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
         limited_dir = None
         if apply and isolation and astra_audio and not (pending_only or initial or account_ids):
             limited_dir = state_dir / 'native-limit-probes'
+        holds = {}
+        if (apply and isolation and astra_candy and last_path.exists()
+                and not (manual or pending_only or initial or account_ids)):
+            previous = json.loads(last_path.read_text())
+            holds = scheduled_quota_holds(previous, {a['id']: a for a in selected}, datetime.now(timezone.utc))
         run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
         run_dir = state_dir / 'candy-runs' / run_id
         run_dir.mkdir(mode=0o700, parents=True)
@@ -896,7 +942,8 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                    'changes': [], 'recoveries': [], 'quota_updates': [], 'applied': apply}
         def task(account):
             out = []
-            stop_reason = None
+            deferred = holds.get(account['id'])
+            stop_reason = 'confirmed_quota_backoff' if deferred else None
             for model in detection_models:
                 path = run_dir / f"account-{account['id']}-{model}.json"
                 result = None if initial or sol_low or astra_candy or astra_audio else reusable_classification(account, reasoning, expected_answer, run_id)
@@ -906,6 +953,8 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
                         limited_dir=limited_dir, limited_key=key if limited_dir else None,
                         skip_degraded=skip_degraded and not initial and not account_ids and not pending_only,
                         on_sample=lambda partial: candy.legacy.save_private(path, partial))
+                if deferred:
+                    result['deferred_quota'] = deferred
                 candy.legacy.save_private(path, result)
                 out.append(result)
                 if result.get('stopped') and result['stopped'] not in ('transient_model_rate_limit', 'confirmed_model_quota_exhausted'):

@@ -12,7 +12,7 @@ it('orders platform sections by the configured display order', () => {
     health: { overall: 'unknown' }, buckets: [],
   }) as MonitorMatrixRow
   const wrapper = mount(MonitorStatusCards, {
-    props: { items: [row('openai'), row('deepseek'), row('kimi')], platformOrder: ['kimi', 'deepseek', 'openai'], countdown: 1, loading: false, now: Date.now() },
+    props: { items: [row('openai'), row('deepseek'), row('kimi')], platformOrder: ['kimi', 'deepseek', 'openai'], loading: false, now: Date.now() },
     global: { stubs: { ProviderIcon: true } },
   })
   expect(wrapper.findAll('[data-platform]').map((section) => section.attributes('data-platform'))).toEqual(['kimi', 'deepseek', 'openai'])
@@ -26,7 +26,7 @@ it('renders platform groups, three passive metrics and observed-only candy bars'
     health: { overall: 'healthy', error_rate: 'healthy' }, buckets: [],
     candy: { model: 'model', reasoning_effort: 'medium', interval_minutes: 1, results: [{ checked_at: '2026-09-28T00:59:00Z', verdict: 'incorrect', latency_ms: 50 }] },
   } as MonitorMatrixRow
-  const wrapper = mount(MonitorStatusCards, { props: { items: [row], countdown: 32, loading: false, now }, global: { stubs: { ProviderIcon: true } } })
+  const wrapper = mount(MonitorStatusCards, { props: { items: [row], loading: false, now }, global: { stubs: { ProviderIcon: true } } })
   expect(wrapper.text()).toContain('Group One')
   expect(wrapper.text()).toContain('83.7%')
   expect(wrapper.text()).toContain('99.9%')
@@ -39,7 +39,7 @@ it('renders platform groups, three passive metrics and observed-only candy bars'
 
 it('does not show zero traffic as 100 percent availability or invent candy records', () => {
   const row = { platform: 'openai', group_id: 7, group_name: 'No samples', metrics: { has_samples: false, request_count: 0, cache_rate: 0, error_rate: 0, ttft: { p50_ms: null } }, health: { overall: 'unknown' }, buckets: [], candy: { model: 'model', reasoning_effort: 'medium', interval_minutes: 1, results: [] } } as unknown as MonitorMatrixRow
-  const wrapper = mount(MonitorStatusCards, { props: { items: [row], countdown: 32, loading: false, now: Date.now() }, global: { stubs: { ProviderIcon: true } } })
+  const wrapper = mount(MonitorStatusCards, { props: { items: [row], loading: false, now: Date.now() }, global: { stubs: { ProviderIcon: true } } })
   expect(wrapper.text()).not.toContain('100.0%')
   expect(wrapper.text()).toContain('channelMonitorV2.candy.waiting')
   expect(wrapper.findAll('[data-testid="candy-history-bar"]')).toHaveLength(0)
@@ -65,7 +65,7 @@ function hoverFixture() {
     candy: { model: 'demo', reasoning_effort: 'medium', interval_minutes: 1, results: [{ checked_at: '2026-09-28T00:59:00Z', verdict: 'error', latency_ms: 1500 }] },
   } as MonitorMatrixRow
   const coverage = { requested_start: '2026-09-28T00:00:00Z', requested_end: '2026-09-28T01:30:00Z' } as MonitorCoverage
-  const wrapper = mount(MonitorStatusCards, { attachTo: document.body, props: { items: [row], coverage, countdown: 32, loading: false, now: Date.now() }, global: { stubs: { ProviderIcon: true } } })
+  const wrapper = mount(MonitorStatusCards, { attachTo: document.body, props: { items: [row], coverage, loading: false, now: Date.now() }, global: { stubs: { ProviderIcon: true } } })
   mounted.push(wrapper)
   return { wrapper, row }
 }
@@ -264,7 +264,7 @@ it('shows each configured model with its own history limit', async () => {
 
 
 it('exposes one localized loading status for the decorative card placeholders', async () => {
-  const wrapper = mount(MonitorStatusCards, { props: { items: [], countdown: 0, loading: true, now: Date.now() } })
+  const wrapper = mount(MonitorStatusCards, { props: { items: [], loading: true, now: Date.now() } })
   const statuses = wrapper.findAll('[role="status"]')
   expect(statuses).toHaveLength(1)
   expect(statuses[0].attributes('aria-label')).toBe('common.loading')
@@ -278,7 +278,7 @@ it('hides internal group names and multiplier codes for the customer caller', ()
   const row = { platform: 'openai', group_id: 7, group_name: 'ChatGPT Plus .3', group_rate_multiplier: 0.3,
     metrics: { has_samples: false, request_count: 0, cache_rate: 0, error_rate: 0, ttft: { p50_ms: null } },
     health: { overall: 'unknown' }, buckets: [] } as unknown as MonitorMatrixRow
-  const wrapper = mount(MonitorStatusCards, { props: { items: [row], showGroupDetails: false, countdown: 1, loading: false, now: Date.now() }, global: { stubs: { ProviderIcon: true } } })
+  const wrapper = mount(MonitorStatusCards, { props: { items: [row], showGroupDetails: false, loading: false, now: Date.now() }, global: { stubs: { ProviderIcon: true } } })
   expect(wrapper.text()).not.toContain('ChatGPT Plus .3')
   expect(wrapper.text()).not.toContain('channelMonitorV2.cards.groupRate')
   expect(wrapper.text()).toContain('consoleFields.channel')

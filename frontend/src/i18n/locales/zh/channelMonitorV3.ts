@@ -1,6 +1,10 @@
 /** Channel Monitor V3 (component status page over passive traffic + admin editor) */
 export default {
   channelMonitorV3: {
+    user: {
+      incidents: '事件记录', combined: '综合状态', noRecent: '暂无近期数据',
+      historyFailed: '历史记录加载失败',
+    },
     status: {
       operational: '正常',
       degraded: '性能下降',

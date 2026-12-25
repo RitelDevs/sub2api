@@ -1,11 +1,19 @@
 /** Channel Monitor V2 (user + admin passive monitor UI) */
 export default {
+  userChannelStatus: {
+    search: '搜尋模型或渠道', noMatch: '找不到相符的模型或渠道', empty: '暫無狀態資料',
+    state: {
+      operational: '可用', slow: '可用 · 較慢', degraded: '不穩定', down: '暫不可用',
+      disruption: '經常失敗', failed: '回應異常', error: '檢測失敗', unknown: '暫無資料',
+    },
+  },
   channelMonitorV2: {
+    recent: '近 90 分鐘', history: '更多時段', channels: '按渠道',
     "cards": {
         "bucketDetails": "時段內採樣詳情",
         "sampleDetails": "{time} · 可用率 {availability} · 快取率 {cache} · 首 Token P50 {ttft}",
-        "showCards": "卡片視圖",
-        "showAnalytics": "詳細數據",
+        "showCards": "模型狀態",
+        "showAnalytics": "詳細分析",
         "passive": "V2 被動用量 · 快取率與可用率",
         "groupRate": "分組倍率 {value}x",
         "cache": "快取率",
@@ -19,7 +27,6 @@ export default {
             "windows": "時間段採樣",
             "samples": "近18次有採樣"
         },
-        "refreshIn": "{seconds}s 後刷新",
         "trafficHistory": "真實請求健康狀態時間線",
         "health": {
             "healthy": "正常",

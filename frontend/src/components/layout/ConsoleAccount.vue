@@ -13,6 +13,7 @@
         </component>
         <a v-if="centralAccountEnabled" :href="accountPageURL()" class="dropdown-item"><Icon name="userCircle" aria-hidden="true" />{{ t('consoleExperience.accountLink') }}</a>
         <router-link v-else to="/profile" class="dropdown-item"><Icon name="userCircle" aria-hidden="true" />{{ t('consoleExperience.accountLink') }}</router-link>
+        <router-link v-if="security" :to="security.path" class="dropdown-item"><Icon name="shield" aria-hidden="true" />{{ security.label }}</router-link>
         <div class="account-setting"><span>{{ copy.theme }}</span><SegmentedControl :model-value="preference" :options="themes" :label="copy.theme" @update:model-value="setTheme"><template #default="{ option }"><Icon :name="themeIcons[option.value]" size="md" :stroke-width="2" aria-hidden="true" /><span class="sr-only">{{ option.label }}</span></template></SegmentedControl></div>
         <div class="account-setting"><span>{{ copy.language }}</span><LocaleSwitcher /></div>
         <p v-if="appStore.contactInfo" class="account-contact">{{ t('common.contactSupport') }}<span>{{ appStore.contactInfo }}</span></p>
@@ -49,7 +50,8 @@ const { t, locale } = useI18n()
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
-const { workspace, canPurchase } = useConsoleNav()
+const { workspace, canPurchase, sections } = useConsoleNav()
+const security = computed(() => sections.value.find(section => section.key === 'account')?.tabs.find(tab => tab.path === '/security-records'))
 const { preference, setTheme } = useTheme()
 const copy = computed(() => consoleShellCopy(locale.value))
 const user = computed(() => authStore.user)

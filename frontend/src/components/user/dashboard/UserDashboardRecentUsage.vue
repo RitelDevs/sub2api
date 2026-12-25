@@ -1,9 +1,10 @@
 <template>
   <section ref="recent" class="recent" aria-labelledby="recent-title" :aria-busy="loading">
     <header>
-      <AppHeading as="h2" variant="section" id="recent-title">{{ copy.recent }}</AppHeading>
+      <AppHeading as="h2" variant="section" id="recent-title">{{ firstFailure ? copy.firstFailure : copy.recent }}</AppHeading>
       <LoadingSpinner v-if="loading && rows.length" size="sm" class="recent-progress" />
-      <router-link to="/usage?view=records" class="btn btn-ghost btn-sm">{{ all }}</router-link>
+      <router-link v-if="latestFailure && !firstFailure" :to="requestLink(latestFailure)" class="btn btn-ghost btn-sm recent-help">{{ copy.seeFailures }}</router-link>
+      <router-link to="/usage?view=records" class="btn btn-ghost btn-sm">{{ all }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
     </header>
     <div v-if="error" class="mb-3 flex flex-wrap items-center gap-3 px-5" role="alert">
       <span>{{ rows.length ? copy.partialRequests : copy.loadFailed }}</span><button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry')">{{ copy.retry }}</button>
@@ -30,7 +31,7 @@
             <span class="recent-duration" data-metric="duration">{{ overviewDuration(row.record.duration_ms) }}</span>
             <strong class="recent-cost" data-metric="cost">{{ usageCharge(row.record.actual_cost) }}</strong>
           </template>
-          <strong v-else class="recent-cost" :title="row.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : undefined">{{ failureLabel(row.record) }}</strong>
+          <strong v-else class="recent-cost" :title="row.record.status_code === 200 ? t('usage.errors.http200StreamFailure') : undefined">{{ firstFailure ? copy.seeFailures : failureLabel(row.record) }}<Icon v-if="firstFailure" name="chevronRight" size="sm" aria-hidden="true" /></strong>
         </component>
       </li>
     </ul>
@@ -42,6 +43,7 @@ import { consoleUiMessages } from '@/i18n/consoleCopy'
 
 import { computed, nextTick, ref, watch } from 'vue'
 import BrandShape from '@/components/brand/BrandShape.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { markFor } from '@/brand/shapes'
 import AppHeading from '@/components/common/AppHeading.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -56,7 +58,7 @@ import type { UsageLog, UserErrorRequest } from '@/types'
 import { useOverviewCopy } from './overviewCopy'
 import { overviewWords } from './overview'
 import { overviewDuration, recentOverviewRequests, requestLink, usageCharge } from './overviewRequests'
-const props = defineProps<{ data: UsageLog[]; errors?: UserErrorRequest[]; loading: boolean; error?: boolean}>()
+const props = defineProps<{ data: UsageLog[]; errors?: UserErrorRequest[]; firstFailure?: boolean; loading: boolean; error?: boolean}>()
 defineEmits<{ retry: [] }>()
 const copy = useOverviewCopy()
 const { t, locale } = useI18n()
@@ -64,6 +66,7 @@ const all = computed(() => overviewWords(locale.value).all)
 const appStore = useAppStore()
 const recent = ref<HTMLElement>()
 const rows = computed(() => recentOverviewRequests(props.data, props.errors))
+const latestFailure = computed(() => rows.value.find(row => row.kind === 'error'))
 watch(rows, async () => {
   const focused = recent.value?.querySelector('[data-request] :focus')
   if (!focused) return
@@ -86,7 +89,10 @@ const visibleResponseModel = (log: UsageLog) => userVisibleUpstreamResponseModel
 <style scoped>
 .recent { min-width: 0; }
 .recent header { display: flex; min-height: 60px; align-items: center; gap: 12px; padding: 6px 8px 6px 20px; }
-.recent header > a { margin-left: auto; }
+.recent header { flex-wrap: wrap; column-gap: 4px; }
+.recent header > a:first-of-type { margin-left: auto; }
+.recent .recent-help { color: var(--ritel-danger); }
+.is-failed strong.recent-cost:has(svg) { display: flex; align-items: center; gap: 4px; }
 .recent-progress { animation: recent-progress .2s .25s backwards; }
 @keyframes recent-progress { from { opacity: 0; } }
 .recent-row { width: 100%; text-align: left; }

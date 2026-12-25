@@ -146,7 +146,9 @@ describe('overview recent requests', () => {
     const failed = wrapper.get('[data-request="error:4"]')
     expect(failed.text()).toContain('Failed · 429')
     expect(failed.find('[data-metric]').exists()).toBe(false)
-    expect(wrapper.get('header a').attributes('href')).toBe('/usage?view=records')
+    expect(wrapper.get('header a[href="/usage?view=records"]').text()).toContain('All')
+    expect(wrapper.get('header .recent-help').attributes('href')).toBe(failed.get('a').attributes('href'))
+    expect(failed.get('a').attributes('href')).toContain('error_id=4')
   })
 
   it('explains failures after HTTP 200 and preserves the status filter', async () => {

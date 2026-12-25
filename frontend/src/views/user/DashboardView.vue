@@ -1,12 +1,12 @@
 <template>
   <AppLayout :title="title">
     <OverviewBoard :end-date="endDate" :now="now" :trend="displayTrend" :stats="stats" :balance="balance" :keys="quotaKeys" :hide-wallet="hideWallet"
-      :can-top-up="!hideWallet && paymentEnabled" :states="boardStates" :stale="staleSummary" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys">
+      :quiet="quiet" :has-errors="recentErrors.length > 0" :can-top-up="!hideWallet && paymentEnabled" :states="boardStates" :stale="staleSummary" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys" @resume="resumeSetup">
       <template #first-key>
         <FirstKey v-if="authStore.user" :groups="groups" :groups-loading="states.groups.loading" :groups-error="states.groups.error" @retry-groups="loadGroups" @created="onKeyCreated" />
       </template>
       <template #recent>
-        <UserDashboardRecentUsage :data="recentUsage" :errors="recentErrors" :loading="recentLoading" :error="recentError" @retry="retryRecent" />
+        <UserDashboardRecentUsage :data="recentUsage" :errors="recentErrors" :first-failure="quiet && recentErrors.length > 0" :loading="recentLoading" :error="recentError" @retry="retryRecent" />
       </template>
     </OverviewBoard>
     <div v-if="yesterdayRanks.length || showReferral" class="dashboard-more">
@@ -20,7 +20,7 @@
       </router-link>
     </div>
     <!-- 建好第一把密钥后，“首把密钥”卡片会让位给额度列表，所以接入弹窗放在页面上。 -->
-    <UseKeyModal v-if="connecting" show :api-key="connecting.key" :key-record="connecting" :public-settings="appStore.cachedPublicSettings" :base-url="baseUrl" :platform="connecting.group?.platform ?? null" :allow-messages-dispatch="connecting.group?.allow_messages_dispatch" @close="connecting = null" />
+    <UseKeyModal v-if="connecting" show :initial-client="quickClient(connecting.group?.platform)" :api-key="connecting.key" :key-record="connecting" :public-settings="appStore.cachedPublicSettings" :base-url="baseUrl" :platform="connecting.group?.platform ?? null" :allow-messages-dispatch="connecting.group?.allow_messages_dispatch" @close="connecting = null" />
   </AppLayout>
 </template>
 
@@ -40,6 +40,7 @@ import { usageAPI, type PrivateUsageRank } from '@/api/usage'
 import { yesterdaySiteRankKey } from '@/navigation/consoleNavigation'
 import PrivateUsageRankStrip from '@/components/user/dashboard/PrivateUsageRankStrip.vue'
 import { keysAPI } from '@/api/keys'
+import { isConnectKeyUsable, quickClient } from '@/data/connectHub'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import BrandShape from '@/components/brand/BrandShape.vue'
@@ -62,7 +63,7 @@ const now = ref(Date.now())
 let trendTimezone = browserTimezone()
 const endDate = ref(formatLocalDate(new Date()))
 const trend = ref<OverviewTrend[] | null>(null)
-const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled !== false)
+const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled !== false && appStore.cachedPublicSettings?.payment_balance_disabled !== true)
 const hideWallet = computed(() => Boolean(authStore.isSimpleMode || authStore.isObserver || appStore.backendModeEnabled))
 const copy = useOverviewCopy()
 const words = computed(() => overviewWords(locale.value))
@@ -97,9 +98,8 @@ const balance = computed(() => {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 })
 const recentKeys = ref<ApiKey[]>([])
-const connectableKeys = computed(() => recentKeys.value.filter(key => key.key))
 const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
-  id: key.id, name: key.name, status: key.status, expires_at: key.expires_at,
+  id: key.id, name: key.name, canConnect: isConnectKeyUsable(key, now.value) && key.group?.platform !== 'typesafe', status: key.status, expires_at: key.expires_at,
   quota: key.quota, quota_used: key.quota_used,
   rate_limit_5h: key.rate_limit_5h, usage_5h: key.usage_5h, reset_5h_at: key.reset_5h_at,
   rate_limit_1d: key.rate_limit_1d, usage_1d: key.usage_1d, reset_1d_at: key.reset_1d_at,
@@ -116,6 +116,12 @@ type Section = typeof sectionNames[number]
 const states = reactive(Object.fromEntries(sectionNames.map(name => [name, { loading: true, error: false, generation: 0 }])) as Record<Section, { loading: boolean; error: boolean; generation: number }>)
 const recentLoading = computed(() => states.recent.loading || states.errors.loading)
 const recentError = computed(() => states.recent.error || states.errors.error)
+// A missing or failed response must not be mistaken for a first visit.
+const quiet = computed(() => !recentLoading.value && !recentError.value && !recentUsage.value.length &&
+  !states.keys.loading && !states.keys.error && !recentKeys.value.some(key => key.last_used_at) &&
+  !states.stats.error && !states.trend.error && !states.stats.loading && !states.trend.loading &&
+  stats.value?.today_requests === 0 && stats.value.today_actual_cost === 0 && stats.value.today_tokens === 0 &&
+  trend.value?.every(day => day.requests === 0 && day.total_tokens === 0 && day.actual_cost === 0) === true)
 const hasSummary = (data: OverviewStats | null) => Number.isFinite(data?.today_actual_cost) &&
   Number.isFinite(data?.today_tokens) && Number.isFinite(data?.today_requests)
 const completeSummary = computed(() => hasSummary(stats.value))
@@ -203,7 +209,7 @@ function retrySummary() {
 }
 const loadKeys = () => load('keys', signal => keysAPI.list(1, 4, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
   recentKeys.value = data.items.slice(0, 4)
-  if (!connectableKeys.value.length) void loadGroups()
+  if (!recentKeys.value.length) void loadGroups()
 })
 const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
 function loadTrend(force = false) {
@@ -279,6 +285,11 @@ function loadErrors() {
 function retryRecent() {
   if (states.recent.error) void loadRecent()
   if (states.errors.error) void loadErrors()
+}
+function resumeSetup(id: number) {
+  const key = recentKeys.value.find(row => row.id === id)
+  if (key && isConnectKeyUsable(key)) connecting.value = key
+  else void loadKeys()
 }
 function onKeyCreated(key: ApiKey) {
   connecting.value = key
@@ -357,7 +368,7 @@ function syncClock(reason?: ConsoleResume) {
     if (reason === 'online') {
       retrySummary()
       if (states.keys.error) void loadKeys()
-      else if (states.groups.error && !connectableKeys.value.length) void loadGroups()
+      else if (states.groups.error && !recentKeys.value.length) void loadGroups()
       retryRecent()
     }
   }

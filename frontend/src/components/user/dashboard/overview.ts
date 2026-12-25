@@ -6,7 +6,7 @@ export const spendingRanges = [7, 14, 30] as const
 export type SpendingRange = typeof spendingRanges[number]
 export type OverviewTrend = Pick<TrendDataPoint, 'date' | 'requests' | 'total_tokens' | 'actual_cost'>
 export type OverviewStats = TodayStats
-export type OverviewKey = Pick<ApiKey, 'id' | 'name' | 'quota' | 'quota_used'> & Partial<Pick<ApiKey,
+export type OverviewKey = Pick<ApiKey, 'id' | 'name' | 'quota' | 'quota_used'> & { canConnect?: boolean } & Partial<Pick<ApiKey,
   'status' | 'expires_at' | 'rate_limit_5h' | 'usage_5h' | 'rate_limit_1d' | 'usage_1d' |
   'rate_limit_7d' | 'usage_7d' | 'reset_5h_at' | 'reset_1d_at' | 'reset_7d_at'>>
 export type OverviewStates = Partial<Record<'trend' | 'activity' | 'stats' | 'balance' | 'keys', 'ready' | 'error' | 'loading'>>
@@ -66,7 +66,7 @@ const en = {
   morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', all: 'All', today: 'Today',
   balance: 'Wallet balance', topUp: 'Top up', redeem: 'Redeem', usedToday: 'Spent today', cost: 'Spent today', request: 'Requests today', tokens: 'Tokens today',
   spending: 'Daily spending', range: 'Date range', days: (n: number) => `${n} days`, missingCost: 'Some daily charges are unavailable.',
-  quotas: 'Key quota', manage: 'Manage', noLimit: 'No limit', unknown: 'Unavailable', left: (value: string) => `${value} left`, firstKey: 'Connect your first app',
+  quotas: 'Key quota', manage: 'Manage', noLimit: 'No limit', unknown: 'Unavailable', left: (value: string) => `${value} left`, firstKey: 'Which app do you use?',
   activity: 'Request activity', activitySummary: (n: number, count: string) => `${n} days, ${count} requests`, dayRecords: (day: string, count: string) => `${day}, ${count} requests`,
   loading: 'Loading…', error: 'Could not load this section.', retry: 'Retry', partial: 'Refresh failed. Showing the last reading.',
   windows: { total: '', '5h': '5 hours', '1d': '24 hours', '7d': '7 days' },
@@ -76,7 +76,7 @@ const zh: typeof en = {
   morning: '早上好', afternoon: '下午好', evening: '晚上好', all: '全部', today: '今日',
   balance: '钱包余额', topUp: '充值', redeem: '兑换', usedToday: '今日已用', cost: '今日实扣', request: '今日请求', tokens: '今日 Token',
   spending: '每日消费', range: '日期范围', days: n => `${n} 天`, missingCost: '部分日期缺少实扣数据。',
-  quotas: '密钥额度', manage: '管理', noLimit: '不限额', unknown: '暂无数据', left: value => `剩 ${value}`, firstKey: '接入第一个应用',
+  quotas: '密钥额度', manage: '管理', noLimit: '不限额', unknown: '暂无数据', left: value => `剩 ${value}`, firstKey: '你用哪个应用？',
   activity: '请求活跃', activitySummary: (n, count) => `${n} 天，${count} 次`, dayRecords: (day, count) => `${day}，${count} 次请求`,
   loading: '正在加载…', error: '这部分没有加载出来。', retry: '重试', partial: '刷新失败，显示的是上次的数据。',
   windows: { total: '', '5h': '5 小时', '1d': '24 小时', '7d': '7 天' },
@@ -84,7 +84,7 @@ const zh: typeof en = {
 }
 const hk: typeof en = {
   ...zh, redeem: '兌換', usedToday: '今日已用', cost: '今日實扣', request: '今日請求', topUp: '增值', balance: '錢包餘額',
-  spending: '每日消費', range: '日期範圍', missingCost: '部分日期缺少實扣資料。', quotas: '金鑰額度', noLimit: '不限額', unknown: '暫無資料', left: value => `剩 ${value}`, firstKey: '連接第一個應用程式',
+  spending: '每日消費', range: '日期範圍', missingCost: '部分日期缺少實扣資料。', quotas: '金鑰額度', noLimit: '不限額', unknown: '暫無資料', left: value => `剩 ${value}`, firstKey: '你使用哪個應用程式？',
   activity: '請求活躍', dayRecords: (day, count) => `${day}，${count} 次請求`, loading: '正在載入…', error: '未能載入這部分。', retry: '重試', partial: '重新整理失敗，顯示的是上次的資料。',
   windows: { total: '', '5h': '5 小時', '1d': '24 小時', '7d': '7 天' },
   issues: { inactive: '已停用', expired: '已過期', total: '額度已用完', '5h': '5 小時額度已用完', '1d': '24 小時額度已用完', '7d': '7 天額度已用完' },

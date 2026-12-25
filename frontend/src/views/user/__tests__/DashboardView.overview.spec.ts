@@ -18,7 +18,7 @@ vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardTodayStats: api.stats, g
 vi.mock('@/api/keys', () => ({ keysAPI: { list: api.listKeys, create: api.createKey } }))
 vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: api.groups } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { props: ['title'], template: '<main><h1>{{ title }}</h1><slot /></main>' } }))
-vi.mock('@/components/keys/UseKeyModal.vue', () => ({ default: { props: ['apiKey', 'keyRecord', 'platform', 'show'], emits: ['close'], template: '<div data-test="use-dialog">{{ keyRecord.name }} {{ platform }}<button @click="$emit(\'close\')">Close</button></div>' } }))
+vi.mock('@/components/keys/UseKeyModal.vue', () => ({ default: { props: ['apiKey', 'keyRecord', 'platform', 'show', 'initialClient'], emits: ['close'], template: '<div data-test="use-dialog" :data-client="initialClient">{{ keyRecord.name }} {{ platform }}<button @click="$emit(\'close\')">Close</button></div>' } }))
 enableAutoUnmount(afterEach)
 const group = { id: 12, name: 'OpenAI default', platform: 'openai', status: 'active' } as Group
 function key(overrides: Partial<ApiKey> = {}): ApiKey {
@@ -27,7 +27,7 @@ function key(overrides: Partial<ApiKey> = {}): ApiKey {
 const statistics = { total_api_keys: 1, active_api_keys: 1, today_requests: 4, today_tokens: 1800, today_actual_cost: 0.25 }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r }); return { promise, resolve } }
 async function render(url = '/dashboard') {
-  const router = createRouter({ history: createMemoryHistory(), routes: ['/dashboard', '/usage', '/keys', '/purchase', '/billing', '/affiliate'].map(path => ({ path, component: { template: '<div />' } })) })
+  const router = createRouter({ history: createMemoryHistory(), routes: ['/dashboard', '/usage', '/keys', '/purchase', '/billing', '/affiliate', '/connect'].map(path => ({ path, component: { template: '<div />' } })) })
   await router.push(url); await router.isReady()
   const wrapper = mount(DashboardView, { global: { plugins: [router] } })
   await flushPromises()
@@ -397,6 +397,53 @@ describe('key quota on the overview', () => {
   })
 })
 
+describe('overview journeys', () => {
+  beforeEach(() => {
+    api.recent.mockResolvedValue({ items: [], total: 0 })
+    api.stats.mockResolvedValue({ ...statistics, today_requests: 0, today_actual_cost: 0, today_tokens: 0 })
+  })
+  it('starts with the app, then offers to resume exactly the new key without exposing its value', async () => {
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    const view = await render()
+    const codex = view.get('[data-platform="openai"]')
+    expect(codex.text()).toContain('Codex')
+    expect(view.find('.spending').exists()).toBe(false)
+    await codex.trigger('click'); await flushPromises()
+    expect(view.get('[data-test="use-dialog"]').attributes('data-client')).toBe('codex')
+    await view.get('[data-test="use-dialog"] button').trigger('click')
+    expect(view.get('[data-testid="change-app"]').attributes('href')).toBe('/connect?key=8')
+    await view.get('[data-testid="continue-setup"]').trigger('click')
+    expect(view.get('[data-test="use-dialog"]').text()).toContain('OpenAI Key')
+    expect(api.createKey).toHaveBeenCalledOnce()
+    expect(view.html()).not.toContain('test-key')
+    expect(view.find('#recent-title').exists()).toBe(false)
+  })
+  it('prioritizes a failed first request and keeps the original key available for setup', async () => {
+    api.errors.mockResolvedValue({ total: 1, items: [{ id: 571, model: 'test', status_code: 429, created_at: new Date().toISOString() }] })
+    const view = await render()
+    expect(view.find('[data-testid="continue-setup"]').exists()).toBe(false)
+    expect(view.get('#recent-title').text()).toBe('Request failed')
+    expect(view.get('[data-request="error:571"] a').attributes('href')).toContain('error_id=571')
+    expect(view.get('.connect-action').attributes('href')).toBe('/connect?key=4')
+  })
+  it('never suggests a managed key or a top-up when only subscriptions are sold', async () => {
+    app.cachedPublicSettings.payment_balance_disabled = true
+    api.listKeys.mockResolvedValue({ total: 1, items: [key({ pelican_self_test: true })] })
+    const view = await render()
+    expect(view.find('[data-testid="continue-setup"]').exists()).toBe(false)
+    expect(view.find('a[href^="/purchase"]').exists()).toBe(false)
+    expect(view.get('.quota-row').attributes('href')).toBe('/keys?key=4')
+  })
+  it('opens the matching date or metric instead of dropping into a generic usage view', async () => {
+    api.trend.mockResolvedValue({ trend: [point()] })
+    const view = await render()
+    expect(view.get('[data-metric="tokens"]').attributes('href')).toContain('range=today&metric=total_tokens')
+    await view.findAll('.spending .day-bar')[0]!.trigger('click')
+    const first = overviewDates(today(), 7)[0]
+    expect(view.get('.day-reading a').attributes('href')).toContain(`start_date=${first}&end_date=${first}`)
+  })
+})
+
 describe('first key', () => {
   beforeEach(() => { api.listKeys.mockResolvedValue({ total: 0, items: [] }) })
   const platforms = (view: View) => view.findAll('.first-key [data-platform]')
@@ -431,7 +478,9 @@ describe('first key', () => {
       { ...group, id: 32, platform: 'grok', status: 'inactive' }, { ...group, id: 75, platform: 'grok' },
     ])
     const view = await render()
-    expect(platforms(view).map(row => row.attributes('data-platform'))).toEqual(['openai', 'domestic', 'grok'])
+    expect(platforms(view).map(row => row.attributes('data-platform'))).toEqual(['openai', 'grok', 'domestic'])
+    expect(view.get('details.first-options').attributes('open')).toBeUndefined()
+    await view.get('details.first-options summary').trigger('click')
     await view.get('[data-platform="domestic"]').trigger('click'); await flushPromises()
     expect(api.createKey).toHaveBeenCalledWith('Chinese models Key', 817)
   })

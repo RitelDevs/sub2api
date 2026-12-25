@@ -1,3 +1,12 @@
-<template><label class="block space-y-2"><span class="text-sm font-medium">{{ label }}<span v-if="required"> *</span></span><slot/><span v-if="hint" class="text-xs text-gray-500">{{ hint }}</span><span v-if="error" role="alert" class="text-xs text-red-600">{{ error }}</span><span v-if="description" class="text-xs text-gray-500">{{ description }}</span></label></template><script setup lang="ts">
-defineProps<{label?:string;description?:string;hint?:string;error?:string|boolean;required?:boolean;name?:string;ui?:unknown}>();
+<template>
+  <label class="block">
+    <span class="input-label">{{ label }}<span v-if="required" aria-hidden="true"> *</span></span>
+    <slot />
+    <span v-if="hint || description" class="input-hint block">{{ hint || description }}</span>
+    <span v-if="error" role="alert" class="input-error-text block">{{ error }}</span>
+  </label>
+</template>
+
+<script setup lang="ts">
+defineProps<{ label?: string; description?: string; hint?: string; error?: string | boolean; required?: boolean; name?: string }>()
 </script>

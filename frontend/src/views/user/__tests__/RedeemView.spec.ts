@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import RedeemView from '../RedeemView.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 const { refreshLottery } = vi.hoisted(() => ({ refreshLottery: vi.fn() }))
@@ -35,16 +35,22 @@ vi.mock('vue-i18n', async () => {
   return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
 })
 
-async function submitCode() {
-  const wrapper = mount(RedeemView, {
+function mountView() {
+  return mount(RedeemView, {
     global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
   })
+}
+
+async function submitCode() {
+  const wrapper = mountView()
   await flushPromises()
   await wrapper.get('input#code').setValue(' REDEEM-CODE ')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   return wrapper
 }
+
+enableAutoUnmount(afterEach)
 
 describe('RedeemView refresh after redemption', () => {
   beforeEach(() => {
@@ -58,6 +64,19 @@ describe('RedeemView refresh after redemption', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('submits an embedded redemption only once while waiting for confirmation', async () => {
+    let done!: (data: unknown) => void
+    redeem.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+    const wrapper = mount(RedeemView, { props: { embedded: true } })
+    await wrapper.get('#code').setValue('CODE')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit')
+    expect(redeem).toHaveBeenCalledOnce()
+    done({ type: 'balance', value: 5, message: 'OK' })
+    await flushPromises()
+    expect(refreshUser).toHaveBeenCalledOnce()
   })
 
   it.each(['balance', 'concurrency', 'subscription'])(
@@ -87,7 +106,6 @@ describe('RedeemView refresh after redemption', () => {
       }
       expect(refreshLottery).toHaveBeenCalledTimes(type === 'balance' ? 2 : 1)
       if (type === 'balance') expect(refreshLottery).toHaveBeenLastCalledWith(true)
-      wrapper.unmount()
     }
   )
 
@@ -95,9 +113,7 @@ describe('RedeemView refresh after redemption', () => {
     getHistory.mockImplementation((page: number) => Promise.resolve({ items: [{
       id: page, code: `ROW-${page}`, type: 'balance', value: 20, used_at: '2026-03-08T00:00:00Z',
     }], total: 2 }))
-    const wrapper = mount(RedeemView, {
-      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
-    })
+    const wrapper = mountView()
     await flushPromises()
     wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
     await flushPromises()
@@ -112,15 +128,12 @@ describe('RedeemView refresh after redemption', () => {
     expect(getHistory.mock.calls.slice(-2)).toEqual([[1, 50], [2, 50]])
     expect(wrapper.text()).toContain('ROW-1')
     expect(wrapper.text()).toContain('ROW-2')
-    wrapper.unmount()
   })
 
   it('keeps history after append failure and retries only explicitly', async () => {
     const first = { id: 1, code: 'OLD-ROWS', type: 'balance', value: 20, used_at: '2026-03-08T00:00:00Z' }
     getHistory.mockResolvedValueOnce({ items: [first], total: 2 })
-    const wrapper = mount(RedeemView, {
-      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
-    })
+    const wrapper = mountView()
     await flushPromises()
     getHistory.mockRejectedValueOnce(new Error('Network error'))
     wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
@@ -135,16 +148,13 @@ describe('RedeemView refresh after redemption', () => {
     await flushPromises()
     expect(getHistory).toHaveBeenLastCalledWith(2, 50)
     expect(wrapper.text()).toContain('NEW-ROWS')
-    wrapper.unmount()
   })
 
   it.each(['success', 'failure'])('ignores a stale history %s after a redemption refresh', async outcome => {
     let resolveOld!: (value: unknown) => void
     let rejectOld!: (error: Error) => void
     getHistory.mockReturnValueOnce(new Promise((resolve, reject) => { resolveOld = resolve; rejectOld = reject }))
-    const wrapper = mount(RedeemView, {
-      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
-    })
+    const wrapper = mountView()
     await flushPromises()
     getHistory.mockResolvedValueOnce({ items: [{ id: 2, code: 'NEW-ROWS', type: 'balance', value: 30, used_at: '2026-03-08T00:00:00Z' }], total: 1 })
     await wrapper.get('input#code').setValue('NEW-CODE')
@@ -155,7 +165,6 @@ describe('RedeemView refresh after redemption', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('NEW-ROWS')
     expect(showError).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('finishes normally without a warning when profile refresh succeeds', async () => {
@@ -166,19 +175,17 @@ describe('RedeemView refresh after redemption', () => {
     expect(showError).not.toHaveBeenCalled()
     expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
     expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe('')
-    wrapper.unmount()
   })
 
   it('preserves the existing subscription refresh warning after successful redemption', async () => {
     redeem.mockResolvedValue({ type: 'subscription', value: 20, message: 'Code applied' })
     fetchActiveSubscriptions.mockRejectedValue(new Error('Network Error'))
-    const wrapper = await submitCode()
+    await submitCode()
 
     expect(showWarning).toHaveBeenCalledWith('redeem.subscriptionRefreshFailed')
     expect(showError).not.toHaveBeenCalled()
     expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
     expect(getHistory).toHaveBeenCalledTimes(2)
-    wrapper.unmount()
   })
 
   it('keeps the code and reports failure when the redemption request itself fails', async () => {
@@ -194,6 +201,5 @@ describe('RedeemView refresh after redemption', () => {
     expect(getHistory).toHaveBeenCalledOnce()
     expect(showSuccess).not.toHaveBeenCalled()
     expect(showWarning).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 })

@@ -16,6 +16,32 @@ afterEach(() => { document.body.innerHTML = '' })
 const render = () => mount(ThemeSwitcher, { attachTo: document.body, global: { stubs: { Teleport: true } } })
 
 describe('theme switcher', () => {
+  it('keeps clicks inside the body portal and tabs relative to the trigger', async () => {
+    preference.value = 'dark'
+    const wrapper = mount({
+      components: { ThemeSwitcher },
+      template: '<div><ThemeSwitcher /><button class="after">After</button></div>'
+    }, { attachTo: document.body })
+    const trigger = wrapper.get('.theme-switcher-trigger')
+    for (const shiftKey of [true, false]) {
+      await trigger.trigger('click')
+      await flushPromises()
+      const menu = document.querySelector<HTMLElement>('.theme-switcher-menu')!
+      expect(menu.parentElement).toBe(document.body)
+      expect(document.activeElement).toBe(menu.querySelector('[aria-checked="true"]'))
+      menu.click()
+      await flushPromises()
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Tab', shiftKey, bubbles: true, cancelable: true
+      }))
+      await flushPromises()
+      expect(menu.isConnected).toBe(false)
+      expect(document.activeElement).toBe(shiftKey ? trigger.element : wrapper.get('.after').element)
+    }
+    expect(setTheme).not.toHaveBeenCalled()
+  })
+
   it('keeps an open menu inside a short viewport and repositions on resize', async () => {
     const oldWidth = window.innerWidth
     const oldHeight = window.innerHeight
@@ -41,16 +67,14 @@ describe('theme switcher', () => {
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: oldHeight })
     }
   })
-  it('uses the branded icon menu and commits exactly one explicit choice', async () => {
+  it('commits exactly one explicit choice from the menu', async () => {
     const wrapper = render()
-    expect(wrapper.find('select').exists()).toBe(false)
     const trigger = wrapper.get('button[aria-haspopup="menu"]')
     expect(trigger.attributes('aria-label')).toBe('Appearance')
     expect(trigger.attributes('aria-expanded')).toBe('false')
     await trigger.trigger('click'); await flushPromises()
     const options = wrapper.findAll('[role="menuitemradio"]')
     expect(options.map(option => option.text())).toEqual(['System', 'Light', 'Dark'])
-    expect(options.every(option => option.find('svg').exists())).toBe(true)
     expect(options[0].attributes('aria-checked')).toBe('true')
     await options[1].trigger('click')
     expect(setTheme).toHaveBeenCalledTimes(1)

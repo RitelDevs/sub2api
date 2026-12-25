@@ -1,107 +1,44 @@
 <template>
-  <div class="subscription-offer">
-    <div class="subscription-offer-layout">
-      <!-- Header: name + badge + price -->
-      <div class="subscription-offer-identity">
-        <div class="min-w-0 flex-1">
-          <AppHeading as="h3" variant="subsection"
-            :title="plan.name"
-            class="min-w-0 break-words [overflow-wrap:anywhere] text-gray-900 dark:text-white"
-          >
-            {{ plan.name }}
-          </AppHeading>
-          <p v-if="plan.description" class="mt-2 text-sm leading-relaxed text-gray-500 dark:text-dark-400">
-            {{ plan.description }}
-          </p>
-        </div>
-        <div class="mt-4">
-          <div class="flex items-baseline gap-1">
-            <span class="text-xs text-gray-400 dark:text-dark-500">{{ planCurrencySymbol }}</span>
-            <span :class="['text-2xl font-extrabold tracking-tight', textClass]">{{ plan.price }}</span>
-            <span v-if="plan.currency" class="text-xs font-medium text-gray-400 dark:text-dark-500">{{ plan.currency }}</span>
-          </div>
-          <div class="flex items-center gap-1">
-            <span :class="['inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', badgeLightClass]">
-              {{ pLabel }}
-            </span>
-            <span class="text-xs text-gray-400 dark:text-dark-500">/ {{ validitySuffix }}</span>
-          </div>
-          <div v-if="plan.original_price" class="mt-0.5 flex items-center gap-1.5">
-            <span class="text-xs text-gray-400 line-through dark:text-dark-500">{{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template></span>
-            <span :class="['rounded px-1 py-0.5 text-xs font-semibold', discountClass]">{{ discountText }}</span>
-          </div>
-        </div>
-      </div>
-
-
-      <!-- Group quota info (compact) -->
-      <div class="subscription-offer-terms grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-        <div v-if="hasPositivePlanLimit(plan.daily_limit_usd)" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.dailyLimit') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">${{ plan.daily_limit_usd }}</span>
-        </div>
-        <div v-if="hasPositivePlanLimit(plan.weekly_limit_usd)" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.weeklyLimit') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">${{ plan.weekly_limit_usd }}</span>
-        </div>
-        <div v-if="hasPositivePlanLimit(plan.monthly_limit_usd)" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.monthlyLimit') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">${{ plan.monthly_limit_usd }}</span>
-        </div>
-        <div v-if="!hasPositivePlanLimit(plan.daily_limit_usd) && !hasPositivePlanLimit(plan.weekly_limit_usd) && !hasPositivePlanLimit(plan.monthly_limit_usd)" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.quota') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.planCard.unlimited') }}</span>
-        </div>
-        <div v-if="modelScopeLabels.length > 0" class="col-span-2 flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.models') }}</span>
-          <div class="flex flex-wrap gap-1">
-            <span v-for="scope in modelScopeLabels" :key="scope"
-              class="rounded bg-gray-200/80 px-1.5 py-0.5 text-xs font-medium text-gray-600 dark:bg-dark-600 dark:text-gray-300">
-              {{ scope }}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Features list (compact) -->
-      <div v-if="displayFeatures.length > 0" class="subscription-offer-features space-y-2">
-        <div v-for="feature in displayFeatures" :key="feature" class="flex items-start gap-1.5">
-          <svg :class="['mt-0.5 h-3.5 w-3.5 flex-shrink-0', iconClass]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-          </svg>
-          <span class="text-xs text-gray-600 dark:text-gray-300">{{ feature }}</span>
-        </div>
-      </div>
-
-      <!-- Subscribe Button -->
-      <button
-        type="button"
-        class="subscription-offer-action btn btn-primary"
-        :disabled="!availableForSale"
-        @click="availableForSale && emit('select', plan)"
-      >
-        {{ isRenewal ? t('payment.renewNow') : t('payment.subscribeNow') }}
-      </button>
+  <article class="plan">
+    <header>
+      <BrandShape v-bind="markFor(plan.name)" :size="52"><PlatformIcon :platform="platform as GroupPlatform" size="lg" /></BrandShape>
+      <span v-if="discountText" class="badge plan-discount">{{ discountText }}</span>
+    </header>
+    <h3 :title="plan.name">{{ plan.name }}</h3>
+    <div class="plan-price">
+      <span class="text-lg font-semibold">{{ planCurrencySymbol }}</span>
+      <span class="ritel-number-display">{{ plan.price }}</span>
+      <span v-if="plan.currency" class="font-semibold">{{ plan.currency }}</span>
+      <span class="plan-term"><span>{{ pLabel }}</span> <span>/ {{ validitySuffix }}</span></span>
+      <s v-if="plan.original_price">{{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template></s>
     </div>
-  </div>
+    <p v-if="plan.description" class="text-ink-muted">{{ plan.description }}</p>
+    <dl>
+      <div v-for="row in limits" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+      <div v-if="modelScopeLabels.length"><dt>{{ t('payment.planCard.models') }}</dt><dd>{{ modelScopeLabels.join(' · ') }}</dd></div>
+    </dl>
+    <ul v-if="displayFeatures.length">
+      <li v-for="feature in displayFeatures" :key="feature"><Icon name="check" size="sm" :stroke-width="2.5" />{{ feature }}</li>
+    </ul>
+    <button type="button" class="btn btn-tonal" :disabled="!availableForSale" @click="availableForSale && emit('select', plan)">
+      {{ isRenewal ? t('payment.renewNow') : t('payment.subscribeNow') }}
+    </button>
+  </article>
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SubscriptionPlan } from '@/types/payment'
-import type { UserSubscription } from '@/types'
+import type { GroupPlatform, UserSubscription } from '@/types'
 import { planValiditySuffix } from './validity'
 import { currencySymbol } from '@/components/payment/currency'
 import { hasPositivePlanLimit, planCustomFeatures } from './planGroupTerms'
-import {
-  platformBadgeLightClass,
-  platformTextClass,
-  platformIconClass,
-  platformDiscountClass,
-  platformLabel,
-} from '@/utils/platformColors'
+import { platformLabel } from '@/utils/platformColors'
+import { markFor } from '@/brand/shapes'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import Icon from '@/components/icons/Icon.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
 
 const props = defineProps<{ plan: SubscriptionPlan; activeSubscriptions?: UserSubscription[] }>()
 const emit = defineEmits<{ select: [plan: SubscriptionPlan] }>()
@@ -114,11 +51,6 @@ const isRenewal = computed(() =>
   props.activeSubscriptions?.some(s => s.group_id === props.plan.group_id && s.status === 'active') ?? false
 )
 
-// Derived color classes from central config
-const badgeLightClass = computed(() => platformBadgeLightClass(platform.value))
-const textClass = computed(() => platformTextClass(platform.value))
-const iconClass = computed(() => platformIconClass(platform.value))
-const discountClass = computed(() => platformDiscountClass(platform.value))
 const pLabel = computed(() => platformLabel(platform.value))
 
 const discountText = computed(() => {
@@ -127,10 +59,7 @@ const discountText = computed(() => {
   return pct > 0 ? `-${pct}%` : ''
 })
 
-
 const planCurrencySymbol = computed(() => currencySymbol(props.plan.currency || 'USD'))
-
-
 
 const MODEL_SCOPE_LABELS: Record<string, string> = {
   claude: 'Claude',
@@ -145,18 +74,32 @@ const modelScopeLabels = computed(() => {
   return scopes.map(s => MODEL_SCOPE_LABELS[s] || s)
 })
 
+const limits = computed(() => {
+  const rows = ([['dailyLimit', props.plan.daily_limit_usd], ['weeklyLimit', props.plan.weekly_limit_usd], ['monthlyLimit', props.plan.monthly_limit_usd]] as const)
+    .filter(([, value]) => hasPositivePlanLimit(value))
+    .map(([key, value]) => ({ label: t(`payment.planCard.${key}`), value: `$${value}` }))
+  return rows.length ? rows : [{ label: t('payment.planCard.quota'), value: t('payment.planCard.unlimited') }]
+})
+
 const validitySuffix = computed(() => planValiditySuffix(props.plan, t))
 </script>
 
 <style scoped>
-.subscription-offer { border-top: 1px solid var(--ritel-border); padding-block: 2rem; }
-.subscription-offer-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.5fr) auto; gap: 1rem 3rem; align-items: start; }
-.subscription-offer-identity { grid-column: 1; grid-row: 1 / 3; min-width: 0; }
-.subscription-offer-terms { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
-.subscription-offer-terms > div { gap: .75rem; }
-.subscription-offer-group { grid-column: 1; overflow-wrap: anywhere; }
-.subscription-offer-features { grid-column: 2; }
-.subscription-offer-action { grid-column: 3; grid-row: 1; align-self: start; white-space: nowrap; }
-@media (max-width: 1100px) { .subscription-offer-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 1.5rem; } .subscription-offer-action { grid-column: 1; grid-row: auto; justify-self: start; } }
-@media (max-width: 639px) { .subscription-offer-layout { display: flex; flex-direction: column; gap: 1.5rem; } .subscription-offer-layout > * { width: 100%; } .subscription-offer-action { width: auto; } }
+.plan { display: flex; min-width: 0; flex-direction: column; gap: 14px; padding: 26px; border-radius: 36px; background: var(--ritel-surface-1); }
+.plan header { display: flex; align-items: center; justify-content: space-between; }
+.plan-discount { background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.plan h3 { font-size: 1.25rem; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.plan-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
+.plan-price .ritel-number-display { font-size: 2.75rem; line-height: 1.1; }
+.plan-term, .plan-price s { color: var(--ritel-muted); font-size: .9375rem; }
+.plan-term { flex-basis: 100%; }
+.plan-price s { order: 1; }
+.plan dl { display: grid; gap: 8px; }
+.plan dl div { display: flex; justify-content: space-between; gap: 16px; }
+.plan dt { flex: none; color: var(--ritel-muted); }
+.plan dd { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.plan ul { display: grid; gap: 6px; font-size: .9375rem; }
+.plan li { display: flex; align-items: baseline; gap: 10px; }
+.plan li :deep(svg) { position: relative; top: 3px; flex: none; color: var(--ritel-primary); }
+.plan .btn { margin-top: auto; }
 </style>

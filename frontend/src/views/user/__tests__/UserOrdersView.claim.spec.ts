@@ -18,8 +18,8 @@ beforeEach(() => {
   api.requestRefund.mockReset()
   api.getRefundEligibleProviders.mockResolvedValue({ data: { provider_instance_ids: ['provider-1'] } })
 })
-async function page(status: string, type = 'squarespace') {
-  api.getMyOrders.mockResolvedValue({ data: { items: [{ id: 42, amount: 10, status, payment_type: type, payment_claim_mode: 'receipt_otp', provider_instance_id: 'provider-1' }], total: 1 } })
+async function page(status: string, type = 'squarespace', orderType = 'balance') {
+  api.getMyOrders.mockResolvedValue({ data: { items: [{ id: 42, amount: 10, pay_amount: 72, currency: 'CNY', order_type: orderType, status, payment_type: type, payment_claim_mode: 'receipt_otp', provider_instance_id: 'provider-1' }], total: 1 } })
   const wrapper = mount(UserOrdersView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' },
         MoreActions: { template: '<div><slot /></div>' },
     OrderTable: { props: ['orders'], template: '<div><div v-for="row in orders" :key="row.id"><slot name="actions" :row="row" /></div></div>' },
@@ -47,6 +47,10 @@ describe('receipt claim order entry', () => {
   it('offers only the completed result and hides unsupported Squarespace self-service refund', async () => {
     const wrapper = await page('COMPLETED')
     expect(wrapper.text()).toContain('paymentRetail.claim.viewResult')
+    expect(wrapper.text()).not.toContain('payment.orders.requestRefund')
+  })
+  it('does not offer balance-only refunds on subscription orders', async () => {
+    const wrapper = await page('COMPLETED', 'alipay', 'subscription')
     expect(wrapper.text()).not.toContain('payment.orders.requestRefund')
   })
   it('keeps existing refund eligibility for other gateways', async () => {
@@ -77,6 +81,8 @@ describe('receipt claim order entry', () => {
     api.requestRefund.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
     const wrapper = await page('COMPLETED', 'alipay')
     await wrapper.findAll('button').find(button => button.text() === 'payment.orders.requestRefund')!.trigger('click')
+    expect(wrapper.get('[data-test=refund-summary]').text()).toContain('¥72.00')
+    expect(wrapper.get('[data-test=refund-summary]').text()).not.toContain('$10.00')
     await wrapper.get('textarea').setValue('  original reason  ')
     const confirm = wrapper.get('[data-test="refund-form"] .btn-primary')
     const first = confirm.trigger('click')

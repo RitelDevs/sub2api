@@ -1,8 +1,11 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import Panel from '../FundsLedgerPanel.vue'
 import { readFundsLedger, type FundsLedgerSnapshot } from '@/api/admin/fundsLedger'
+import common from '@/i18n/locales/en/common'
+import userRecharges from '@/i18n/locales/en/userRecharges'
 import fundsLedger from '@/i18n/locales/en/fundsLedger'
 import profitOps from '@/i18n/locales/en/profitOps'
 vi.mock('@/api/admin/fundsLedger', () => ({ readFundsLedger: vi.fn() }))
@@ -14,7 +17,7 @@ const base: FundsLedgerSnapshot = {
  summary: { income: '100.00000000', cost: '70.00000000', profit: '30.00000000', margin: '30.00000000', complete: true, unknown_income: 0, book_value_income: 1, refunded_orders: 0 },
  income: { items: [], total: 40, page: 1, page_size: 20 }, costs: { items: [], total: 50, page: 1, page_size: 20 }, unlinked_legacy_card_orders: 0,
 }
-const open = () => mount(Panel, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { fundsLedger, profitOps } } })] } })
+const open = () => mount(Panel, { global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, userRecharges, fundsLedger, profitOps } } })] } })
 beforeEach(() => {
  vi.resetAllMocks()
  read.mockImplementation(async query => ({ ...base, from: query.from, until: query.until, income: { ...base.income, page: query.income_page }, costs: { ...base.costs, page: query.cost_page } }))
@@ -67,4 +70,49 @@ it.each([
   income_page: 1, cost_page: 1,
  }), expect.anything())
  w.unmount()
+})
+it('keeps unknown amounts distinct from zero and retries the failed query without applying later edits', async () => {
+  read.mockResolvedValueOnce({
+    ...base,
+    summary: { ...base.summary, complete: false, unknown_income: 1, refunded_orders: 1 },
+    income: { ...base.income, items: [{
+      id: 'order:1', user_account: '', user_id: 8, user_name: '', source: 'payment', kind: 'balance', method: 'alipay', method_detail: '',
+      amount_basis: 'paid', amount: null, included: false, currency: null, credited_amount: null, status: 'COMPLETED',
+      refund_amount: null, refund_currency: null, recharged_at: base.from,
+    }] },
+    costs: { ...base.costs, items: [{ id: 3, channel_id: 'manual-test', channel_name: 'Channel', payment_method: 'okx',
+      amount: '9.10000100', currency: 'CNY', recharged_at: base.from, created_at: base.until }] },
+  })
+  const w = open()
+  await flushPromises()
+  expect(w.get('[data-testid="funds-income"]').text()).toContain(fundsLedger.notCounted)
+  expect(w.get('[data-testid="funds-costs"]').text()).toContain('¥ 9.100001')
+  expect(w.text()).toContain(fundsLedger.knownOnly)
+  expect(w.text()).toContain(fundsLedger.refundNote.replace('{count}', '1'))
+  const period = w.get('[data-testid="funds-applied-range"]').text()
+  read.mockRejectedValueOnce(new Error('offline'))
+  await w.get('[data-testid="funds-yesterday"]').trigger('click')
+  await flushPromises()
+  const failed = read.mock.calls.at(-1)![0]
+  expect(w.get('[data-testid="funds-applied-range"]').text()).toBe(period)
+  await w.get('[data-testid="funds-from"]').setValue('2020-01-01T11:00')
+  await w.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(read).toHaveBeenLastCalledWith(failed, expect.anything())
+  expect(w.find('[role="alert"]').exists()).toBe(false)
+  w.unmount()
+})
+
+it('discards delayed snapshots after leaving the ledger', async () => {
+  let resolve!: (data: FundsLedgerSnapshot) => void
+  read.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  const w = open()
+  await w.setProps({ active: false })
+  expect(read.mock.calls[0][1]?.aborted).toBe(true)
+  await w.setProps({ active: true })
+  await flushPromises()
+  resolve({ ...base, summary: { ...base.summary, profit: '999' } })
+  await flushPromises()
+  expect(w.get('[data-summary="profit"]').text()).toContain('30.00')
+  w.unmount()
 })

@@ -33,14 +33,6 @@ export function normalizeAstraGateway(value: AstraGatewaySettings): AstraGateway
     revision: value.revision || ''
   }
 }
-export async function getAstraGateway(): Promise<AstraGatewaySettings> {
-  const { data } = await apiClient.get<AstraGatewaySettings>('/admin/settings/astra-routing')
-  return normalizeAstraGateway(data)
-}
-export async function saveAstraGateway(value: AstraGatewaySettings): Promise<AstraGatewaySettings> {
-  const { data } = await apiClient.put<AstraGatewaySettings>('/admin/settings/astra-routing', value)
-  return normalizeAstraGateway(data)
-}
 
 export interface AstraRouteStatus {
   account_id: number; model?: string; state: string; reason: string; proxy_node?: string; proxy_country?: string; checked_at?: string
@@ -72,27 +64,6 @@ export interface AstraGatewayHistoryRecord {
   first_seen: string; last_seen: string; last_pass?: string; last_failure?: string; last_answer: string; last_reason: string
 }
 export interface AstraGatewayHistoryPage { items: AstraGatewayHistoryRecord[]; total: number; unique_gateways: number }
-export async function getAstraGatewayHistory(host = '', passed = true, page = 1, options?: { signal?: AbortSignal }): Promise<AstraGatewayHistoryPage> {
-  return (await apiClient.get<AstraGatewayHistoryPage>('/admin/accounts/astra-gateway/history', { params: { host, passed, page }, signal: options?.signal })).data
-}
 export async function getAstraGatewayRuntime(): Promise<AstraGatewayRuntime> {
   return (await apiClient.get<AstraGatewayRuntime>('/admin/accounts/astra-gateway/status')).data
-}
-export async function testAstraGateway(action: 'prepare' | 'verify' | 'ws', account_id = 0, test_kind = 'state_probe'): Promise<AstraTestResult> {
-  return (await apiClient.post<AstraTestResult>('/admin/accounts/astra-gateway/test', { action, account_id, test_kind }, { timeout: 305000 })).data
-}
-
-export function resolveAstraDependencies(value: AstraGatewaySettings): AstraGatewaySettings {
-  const next = normalizeAstraGateway(value)
-  if (next.auto_quality) {
-    next.cookie_pool.enabled = true
-    next.cookie_pool.models = ['gpt-6-astra', 'gpt-6.1-sol']
-    return next
-  }
-  if (next.cookie_pool.rotate_nodes) next.cookie_pool.ip_affinity = true
-  if (next.ws_session.enabled) {
-    next.cookie_pool.enabled = true
-    next.cookie_pool.target_account_ids = [...new Set([...next.cookie_pool.target_account_ids, ...next.ws_session.account_ids.filter(id => !next.cookie_pool.source_account_ids.includes(id))])]
-  }
-  return next
 }

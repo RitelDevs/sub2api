@@ -25,7 +25,7 @@ vi.mock('@/api/client', () => {
 })
 
 const stubs = {
-  AppLayout: { template: '<main><slot /></main>' },
+  AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
   SmartOpsNav: { template: '<nav />' },
   PrivateUsageRankStrip: true,
   ConfirmDialog: true,

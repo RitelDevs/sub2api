@@ -1,3 +1,6 @@
+import { ADMIN_LINKS, SECURITY_AUDIT } from './adminNavigation'
+import { SMART_OPS } from '@/constants/smartOpsMenu'
+import { usageViewForQuery } from '@/router/usageNavigation'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import type { SearchNavItem } from '@/utils/featureSearch'
 import type { ComputedRef, InjectionKey } from 'vue'
@@ -12,10 +15,7 @@ export function consoleNavigationText(locale: string) {
 export type ConsoleNavigationText = ReturnType<typeof consoleNavigationText>
 export type ConsoleWorkspace = 'personal' | 'management'
 
-export const consoleProductLinks = [
-  { href: 'https://images.ritel.si', label: 'Visora 生图' },
-  { href: 'https://store.ritel.si', label: '代充小铺' },
-] as const
+export const visoraHref = 'https://images.ritel.si'
 
 const aliases: Record<string, string> = {
   '/admin/dashboard': 'Overview 总览 總覽 仪表盘 儀表板',
@@ -25,35 +25,35 @@ const aliases: Record<string, string> = {
   '/admin/channels/pricing': 'Channel pricing 渠道 价格 價格 定价 定價',
   '/admin/price-catalog': 'Global price catalog 价格目录 價格目錄',
   '/admin/channels/monitor': 'Channel monitoring 渠道 监控 監控',
-  '/admin/usage': 'Usage request logs 用量 请求 請求 记录 記錄',
+  [ADMIN_LINKS.usage.path]: 'Usage request logs 用量 请求 請求 记录 記錄',
   '/admin/settings': 'Settings 系统 系統 设置 設定 設置',
-  '/admin/load-balancer': 'Load balancer rolling upgrade 负载均衡 負載均衡 滚动 滾動 升级 升級',
-  '/admin/collaboration': 'Teams subsites collaboration 团队 團隊 分站 协作 協作',
+  [SMART_OPS.loadBalancer.path]: 'Load balancer rolling upgrade 负载均衡 負載均衡 滚动 滾動 升级 升級',
+  [SMART_OPS.collaboration.path]: 'Teams subsites collaboration 团队 團隊 分站 协作 協作',
   '/admin/ops': 'Operations monitoring 运维 運維 监控 監控',
-  '/admin/auto-config': 'Auto configuration 自动 自動 配置',
-  '/admin/priority-scheduling': 'Priority scheduling 优先级 優先級 调度 調度',
-  '/admin/account-quality': 'Account quality 账号 帳號 质量 質量',
-  '/admin/controlled-experiments': 'Controlled experiments 对照 對照 实验 實驗',
-  '/admin/account-ops': 'Account operations 账号 帳號 运维 運維',
-  '/admin/token-guard-v2': 'Credential protection Token guard V2 凭据 憑據 保护 保護',
-  '/admin/pelican-tests': 'Pelican tests 鹈鹕 鵜鶘 测试 測試',
-  '/admin/group-cache-tests': 'Group cache test 分组 分組 缓存 快取 测试 測試',
-  '/admin/request-captures': 'Request captures 请求 請求 抓取 捕获 擷取',
+  [SMART_OPS.autoConfig.path]: 'Auto configuration 自动 自動 配置',
+  [SMART_OPS.priorityScheduling.path]: 'Priority scheduling 优先级 優先級 调度 調度',
+  [SMART_OPS.accountQuality.path]: 'Account quality 账号 帳號 质量 質量',
+  [SMART_OPS.controlledExperiments.path]: 'Controlled experiments 对照 對照 实验 實驗',
+  [SMART_OPS.channelConfig.path]: 'Channel configuration account operations profit 渠道配置 账号 帳號 运维 運維 利润 利潤',
+  [SMART_OPS.tokenGuardV2.path]: 'Credential protection Token guard V2 凭据 憑據 保护 保護',
+  [SMART_OPS.pelicanTests.path]: 'Pelican tests 鹈鹕 鵜鶘 测试 測試',
+  [SMART_OPS.groupCacheTests.path]: 'Group cache test 分组 分組 缓存 快取 测试 測試',
+  [SMART_OPS.requestCaptures.path]: 'Request captures 请求 請求 抓取 捕获 擷取',
   '/admin/plugins': 'Plugins 插件 外掛',
   '/admin/announcements': 'Announcements 公告',
   '/admin/support-tickets': 'Support tickets 工单 工單 支援',
-  '/admin/proxies': 'Proxies 代理',
-  '/admin/risk-control': 'Risk control content moderation 风控 風控 内容 內容 审核 審核',
-  '/admin/prompt-audit': 'Prompt audit 提示词 提示詞 审计 審計',
-  '/admin/ip-audit': 'IP audit 风险 風險 封禁 审计 審計',
+  [ADMIN_LINKS.proxies.path]: 'Proxies 代理',
+  [SECURITY_AUDIT.riskControl.path]: 'Risk control content moderation 风控 風控 内容 內容 审核 審核',
+  [SECURITY_AUDIT.promptAudit.path]: 'Prompt audit 提示词 提示詞 审计 審計',
+  [SECURITY_AUDIT.ipAudit.path]: 'IP audit 风险 風險 封禁 审计 審計',
   '/admin/redeem': 'Redeem codes 兑换 兌換',
   '/admin/promo-codes': 'Promotion codes 优惠 優惠',
-  '/admin/subscriptions': 'Subscriptions 订阅 訂閱 套餐',
+  [ADMIN_LINKS.subscriptions.path]: 'Subscriptions 订阅 訂閱 套餐',
   '/admin/affiliates/invites': 'Affiliate invites 邀请 邀請 记录 記錄',
   '/admin/affiliates/rebates': 'Affiliate rebates 返利 记录 記錄',
   '/admin/affiliates/transfers': 'Affiliate transfers 转账 轉帳 记录 記錄',
   '/admin/affiliates/agents': 'Agent reseller 代理 分销 分銷',
-  '/admin/orders': 'refund reimburse 退款 退費 Orders 訂單 订单',
+  [ADMIN_LINKS.orders.path]: 'refund reimburse 退款 退費 Orders 訂單 订单',
   '/admin/orders/dashboard': 'Payment billing dashboard 支付 账务 帳務 总览 總覽',
   '/admin/orders/plans': 'Payment plans 套餐 方案',
   '/admin/audit-logs': 'Audit logs 审计 審計 日志 日誌',
@@ -67,10 +67,13 @@ const aliases: Record<string, string> = {
   '/usage?view=records': 'Request records logs 请求 請求 记录 記錄 日志 日誌 错误 錯誤',
   '/purchase': 'Balance top up recharge subscription 充值 余额 餘額 套餐',
   '/orders': 'refund reimburse 退款 退費 Orders payment 支付 訂單 订单 付款',
-  '/redeem': 'Redeem code 兑换 兌換',
+  '/billing': 'Billing balance redeem code 余额 餘額 兑换 兌換',
+  '/coupons': 'Coupons 优惠券 優惠券',
+  '/connect': 'Connect SDK 接入 连接 連接',
   '/affiliate': 'Invite referral rebate 邀请 邀請 返利',
   '/profile': 'Account security password MFA 帳戶 账户 密码 密碼 安全',
   '/security-records': 'Security records 安全 記錄 记录 限制',
+  '/available-channels': 'Available channels 可用渠道',
   '/monitor': 'Service channel status 服務 服务 狀態 状态',
   '/support-tickets': 'Support help 工单 工單 帮助 幫助',
 }
@@ -81,7 +84,6 @@ export interface ConsoleNavItem extends SearchNavItem {
   noticeId?: string
   children?: ConsoleNavItem[]
   badge?: () => number
-  mergeTabs?: boolean
 }
 
 export interface ConsoleSection {
@@ -98,90 +100,103 @@ export interface ConsoleTab {
   path: string
   label: string
   matches: string[]
-  children?: ConsoleNavItem[]
 }
 
 type SectionKey = keyof ConsoleNavigationText['sections']
 
 const personalTable: Record<string, SectionKey> = {
   '/dashboard': 'overview',
-  '/keys': 'access',
-  '/my-sites': 'access',
-  '/teams': 'access',
-  '/model-plaza': 'access',
-  '/batch-image': 'access',
-  '/video-tasks': 'access',
-  '/available-channels': 'access',
-  '/pelican-showcase': 'access',
   '/usage?view=analysis': 'usage',
-  '/usage?view=records': 'usage',
-  '/catfk': 'billing',
+  '/usage?view=records': 'records',
+  '/keys': 'keys',
+  '/connect': 'keys',
+  '/settings/app-grants': 'keys',
+  '/settings/mcp': 'keys',
+  '/model-plaza': 'models',
+  '/available-channels': 'models',
+  '/pelican-showcase': 'models',
+  '/batch-image': 'create',
+  '/video-tasks': 'create',
   '/purchase': 'billing',
   '/subscriptions': 'billing',
   '/orders': 'billing',
-  '/redeem': 'billing',
+  '/billing': 'billing',
+  '/coupons': 'billing',
   '/affiliate': 'billing',
   '/lottery': 'billing',
+  '/catfk': 'billing',
+  '/teams': 'teams',
+  '/my-sites': 'teams',
+  '/monitor': 'status',
   '/support-tickets': 'support',
-  '/monitor': 'support',
-  '/profile': 'account',
-  '/settings/app-grants': 'access',
-  '/settings/mcp': 'access',
   '/security-records': 'support',
+  '/profile': 'account',
 }
 
 const managementTable: Record<string, SectionKey> = {
   '/admin/dashboard': 'overview',
-  '/admin/accounts': 'resources',
-  '/admin/media-generation': 'resources',
-  '/admin/groups': 'resources',
-  '/admin/channels/pricing': 'resources',
-  '/admin/price-catalog': 'resources',
-  '/admin/proxies': 'resources',
-  '/keys': 'resources',
+  '/admin/ops': 'overview',
+  '/admin/public-transit': 'overview',
+  '/admin/accounts': 'upstream',
+  '/admin/groups': 'upstream',
+  [ADMIN_LINKS.proxies.path]: 'upstream',
+  '/admin/media-generation': 'upstream',
+  '/keys': 'upstream',
+  '/admin/channels/pricing': 'pricing',
+  '/admin/price-catalog': 'pricing',
+  '/admin/channels/monitor': 'pricing',
+  '/available-channels': 'pricing',
+  '/monitor': 'pricing',
+  [SMART_OPS.channelConfig.path]: 'pricing',
+  [SMART_OPS.usageDiscount.path]: 'pricing',
+  [ADMIN_LINKS.usage.path]: 'requests',
+  [SMART_OPS.requestCaptures.path]: 'requests',
+  '/usage?view=records': 'requests',
+  [SMART_OPS.channelOperations.path]: 'automation',
+  [SMART_OPS.accountOps.path]: 'automation',
+  [SMART_OPS.accountQuality.path]: 'automation',
+  [SMART_OPS.priorityScheduling.path]: 'automation',
+  [SMART_OPS.autoConfig.path]: 'automation',
+  [SMART_OPS.tokenGuardV2.path]: 'automation',
+  [SMART_OPS.aiOps.path]: 'automation',
+  [SMART_OPS.controlledExperiments.path]: 'automation',
+  [SMART_OPS.pelicanTests.path]: 'automation',
+  [SMART_OPS.groupCacheTests.path]: 'automation',
   '/admin/users': 'users',
-  '/admin/collaboration': 'users',
-  '/admin/subscriptions': 'users',
-  '/admin/usage': 'operations',
-  '/admin/ops': 'operations',
-  '/admin/auto-config': 'operations',
-  '/admin/ai-ops': 'operations',
-  '/admin/usage-discount': 'operations',
-  '/admin/oauth-apps': 'operations',
-  '/admin/priority-scheduling': 'operations',
-  '/admin/account-quality': 'operations',
-  '/admin/controlled-experiments': 'operations',
-  '/admin/account-ops': 'operations',
-  '/admin/token-guard-v2': 'operations',
-  '/admin/pelican-tests': 'operations',
-  '/admin/group-cache-tests': 'operations',
-  '/admin/request-captures': 'operations',
-  '/admin/channels/monitor': 'operations',
-  '/admin/risk-control': 'operations',
-  '/admin/prompt-audit': 'operations',
-  '/admin/ip-audit': 'operations',
+  [ADMIN_LINKS.subscriptions.path]: 'users',
+  [SMART_OPS.collaboration.path]: 'users',
   '/admin/orders/dashboard': 'revenue',
-  '/admin/orders': 'revenue',
+  [ADMIN_LINKS.orders.path]: 'revenue',
   '/admin/orders/plans': 'revenue',
+  '/admin/orders/coupons': 'revenue',
   '/admin/redeem': 'revenue',
   '/admin/promo-codes': 'revenue',
-  '/admin/affiliates/invites': 'revenue',
-  '/admin/affiliates/rebates': 'revenue',
-  '/admin/affiliates/transfers': 'revenue',
-  '/admin/affiliates/agents': 'revenue',
-  '/admin/support-tickets': 'support',
-  '/admin/announcements': 'support',
+  [SMART_OPS.lottery.path]: 'revenue',
+  '/admin/affiliates/invites': 'affiliates',
+  '/admin/affiliates/rebates': 'affiliates',
+  '/admin/affiliates/transfers': 'affiliates',
+  '/admin/affiliates/agents': 'affiliates',
+  ...Object.fromEntries(Object.values(SECURITY_AUDIT).map(({ path }) => [path, 'safety' as const])),
+  '/admin/audit-logs': 'safety',
+  '/admin/support-tickets': 'messages',
+  '/admin/announcements': 'messages',
+  [SMART_OPS.qqBot.path]: 'messages',
   '/admin/settings': 'system',
-  '/admin/load-balancer': 'system',
   '/admin/plugins': 'system',
+  [SMART_OPS.oauthApps.path]: 'system',
+  [SMART_OPS.loadBalancer.path]: 'system',
   '/settings/app-grants': 'system',
   '/settings/mcp': 'system',
-  '/admin/audit-logs': 'system',
 }
 
 const sectionOrder: Record<ConsoleWorkspace, SectionKey[]> = {
-  personal: ['overview', 'access', 'usage', 'billing', 'support', 'account'],
-  management: ['overview', 'resources', 'users', 'operations', 'revenue', 'support', 'system'],
+  personal: ['overview', 'usage', 'records', 'keys', 'models', 'create', 'billing', 'teams', 'status', 'support', 'account'],
+  management: ['overview', 'upstream', 'pricing', 'requests', 'automation', 'users', 'revenue', 'affiliates', 'safety', 'messages', 'system'],
+}
+/** 导航栏里排在最前、手机底栏也显示的几项。 */
+export const primarySections: Record<ConsoleWorkspace, readonly SectionKey[]> = {
+  personal: ['overview', 'usage', 'records', 'keys'],
+  management: ['overview', 'upstream', 'requests', 'users'],
 }
 // Reached through the avatar menu and search; a top-level link would duplicate them.
 const hiddenSections = new Set<SectionKey>(['account'])
@@ -222,14 +237,6 @@ export function arrangeConsoleSections(
   const placed: { key: SectionKey; index: number; order: number; tab: ConsoleTab }[] = []
   const visit = (items: ConsoleNavItem[], parents: string[]) => {
     for (const item of items) {
-      if (item.mergeTabs && item.children?.length) {
-        const children = item.children.map(child => withKeywords(child, [...parents, item.label]))
-        const [key, index] = classifyKnown(item.path, workspace)
-          ?? children.map(child => classifyKnown(child.path, workspace)).find((entry): entry is [SectionKey, number] => Boolean(entry))
-          ?? classify(children[0]!.path, workspace)
-        placed.push({ key, index, order: placed.length, tab: { item, path: children[0]!.path, label: item.label, matches: children.map(child => child.path), children } })
-        continue
-      }
       if (!item.expandOnly) {
         const leaf = withKeywords(item, parents)
         const [key, index] = classify(item.path, workspace)
@@ -265,7 +272,7 @@ export function sectionBadge(section: ConsoleSection): number {
 }
 
 export function tabBadge(tab: ConsoleTab): number {
-  return itemBadge(tab.children ? { ...tab.item, children: tab.children } : tab.item)
+  return itemBadge(tab.item)
 }
 
 // Longest matching base path wins; an exact query match breaks ties, so
@@ -293,9 +300,7 @@ export function consoleSearchTree(sections: ConsoleSection[]): ConsoleNavItem[] 
     label: section.label,
     icon: null,
     expandOnly: true,
-    children: section.tabs.map(tab => tab.children
-      ? { path: `#console-tab-${tab.item.path.replace(/[^a-z0-9]/gi, '-')}`, label: tab.label, icon: null, expandOnly: true, children: tab.children }
-      : tab.item),
+    children: section.tabs.map(tab => tab.item),
   }))
 }
 
@@ -304,14 +309,16 @@ export function isConsoleLocationActive(destination: string, currentPath: string
   if (currentPath !== path && !currentPath.startsWith(`${path}/`)) return false
   if (!search) return true
   return [...new URLSearchParams(search)].every(([key, value]) => {
-    const actual = query[key] ?? (key === 'view' && currentPath === '/usage' ? 'records' : undefined)
+    const actual = key === 'view' && currentPath === '/usage'
+      ? usageViewForQuery(query, true) : query[key]
     return actual === value
   })
 }
 
 const workspaceQueryValues: Record<string, readonly string[]> = {
   view: ['analysis', 'records'], embedded: ['1'],
-  tab: ['general', 'agreement', 'features', 'security', 'users', 'gateway', 'payment', 'email', 'backup'],
+  panel: ['profit', 'accounts', 'channels'],
+  tab: ['redeem', 'orders', 'general', 'agreement', 'features', 'security', 'users', 'gateway', 'payment', 'email', 'backup'],
   status: ['active', 'inactive', 'enabled', 'disabled', 'success', 'error', 'failed', 'pending', 'paid', 'completed', 'cancelled', 'expired', 'all'],
   platform: ['claude', 'openai', 'gemini', 'antigravity', 'all'],
   type: ['recharge', 'subscription', 'payment', 'all'],

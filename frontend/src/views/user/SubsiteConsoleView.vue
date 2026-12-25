@@ -1,185 +1,260 @@
 <template>
-<AppLayout :show-page-title="false"><div class="collaboration-page space-y-6">
- <UserPageHeader :title="t('companySites.title')" :description="t('companySites.description')"><template #actions><button class="btn btn-secondary" :disabled="busy" @click="load">{{t('common.refresh')}}</button></template></UserPageHeader>
- <p v-if="error" role="alert" class="rounded-xl bg-red-50 p-4 text-red-700 dark:bg-red-950">{{error}}</p>
+  <AppLayout :title="t('companySites.title')">
+    <template #actions>
+      <RefreshButton :spinning="busy" :disabled="busy || opening?.submitting" @click="load" />
+    </template>
 
- <!-- 分站中心开通页（未开通时） -->
- <template v-if="!site">
-  <div class="card p-6 sm:p-8">
-   <h2 class="text-2xl font-bold">{{t('companySites.opening.heroTitle')}}</h2>
-   <p class="mt-2 text-gray-500">{{t('companySites.opening.heroSubtitle')}}</p>
-  </div>
-  <div class="grid items-start gap-6 lg:grid-cols-2">
-   <div class="space-y-6">
-    <section class="card p-6">
-     <h3 class="text-sm font-medium text-gray-500">{{t('companySites.opening.preview')}}</h3>
-     <div class="mt-4 overflow-hidden rounded-xl border dark:border-dark-700">
-      <div class="flex items-center gap-2 border-b bg-gray-50 px-4 py-2 dark:bg-dark-800"><span class="h-2.5 w-2.5 rounded-full bg-red-400"></span><span class="h-2.5 w-2.5 rounded-full bg-yellow-400"></span><span class="h-2.5 w-2.5 rounded-full bg-green-400"></span><span class="ml-2 truncate text-xs text-gray-500">{{previewAddress || t('companySites.opening.previewAddressPending')}}</span></div>
-      <div class="flex items-center gap-4 p-5">
-       <img v-if="logo" :src="logo" alt="" class="h-14 w-14 rounded-xl object-contain"/>
-       <span v-else class="flex h-14 w-14 items-center justify-center rounded-xl bg-primary-100 text-xl font-bold text-primary-700 dark:bg-dark-700">{{previewInitial}}</span>
-       <div class="min-w-0"><p class="truncate text-lg font-semibold">{{name || t('companySites.opening.previewNamePlaceholder')}}</p><p class="truncate text-sm text-gray-500">{{previewAddress || t('companySites.opening.previewAddressPending')}}</p></div>
-      </div>
-     </div>
-    </section>
-    <section class="card p-6">
-     <h3 class="font-semibold">{{t('companySites.opening.capabilities')}}</h3>
-     <ul class="mt-4 space-y-4">
-      <li v-for="cap in capabilities" :key="cap.title" class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700 dark:bg-dark-700">✓</span><div><p class="font-medium">{{cap.title}}</p><p class="text-sm text-gray-500">{{cap.desc}}</p></div></li>
-     </ul>
-    </section>
-   </div>
+    <div class="open-page">
+      <p v-if="error" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-5 py-3.5">
+        {{ error }}<button v-if="!loaded" type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('common.retry') }}</button>
+      </p>
+      <LoadingRegion v-if="!loaded && busy"><div class="skeleton h-72 !rounded-[36px]"></div></LoadingRegion>
 
-   <form class="card space-y-5 p-6" @submit.prevent="submitOpening">
-    <h3 class="font-semibold">{{t('companySites.opening.formTitle')}}</h3>
-    <label class="block">{{t('companySites.name')}}<input v-model="name" required maxlength="100" class="input mt-2 w-full"/></label>
-    <div>
-     <span class="mb-2 block">{{t('companySites.opening.logoUpload')}}</span>
-     <ImageUpload v-model="logo" mode="image" size="sm" :max-size="300 * 1024" :hint="t('companySites.opening.logoHint')"/>
-     <input v-model="logo" type="url" class="input mt-2 w-full" :placeholder="t('companySites.opening.logoUrlPlaceholder')"/>
+      <template v-else-if="!site && config">
+        <SubsiteOpeningForm v-if="config.enabled" ref="opening" :config="config" :busy="busy" @opened="opened" />
+        <div v-else class="card"><EmptyState icon="home" shape="arch" tone="orange" :title="t('common.disabled')" /></div>
+      </template>
+
+      <template v-else-if="site">
+        <div class="flex flex-wrap items-center gap-4">
+          <BrandShape :shape="mark.shape" :tone="mark.tone" :size="64" class="font-heading text-2xl font-semibold" aria-hidden="true">{{ [...savedName][0] }}</BrandShape>
+          <div class="min-w-0">
+            <AppHeading as="h2" variant="section" class="truncate">{{ savedName }}</AppHeading>
+            <SubsiteStatus class="mt-1" :site="site" />
+          </div>
+        </div>
+        <ConsoleTabs id="subsite-console" v-model="tab" :label="t('companySites.title')" :items="tabs" />
+
+        <form v-if="tab === 'brand'" class="card card-body grid gap-5 sm:grid-cols-2" @submit.prevent="saveBrand">
+          <label><span class="input-label">{{ t('companySites.name') }}</span><input v-model="site.site_name" required maxlength="100" class="input" /></label>
+          <label><span class="input-label">{{ t('companySites.subtitle') }}</span><input v-model="site.site_subtitle" maxlength="200" class="input" /></label>
+          <SubsiteLogoField v-model="site.logo_url" :label="t('companySites.logo')" />
+          <label><span class="input-label">{{ t('companySites.contact') }}</span><input v-model="site.contact_url" type="url" class="input" placeholder="https://" /></label>
+          <label class="sm:col-span-2"><span class="input-label">{{ t('companySites.footer') }}</span><input v-model="site.footer_text" maxlength="500" class="input" /></label>
+          <button class="btn btn-primary justify-self-end max-sm:w-full sm:col-span-2" :disabled="busy">{{ t('common.save') }}</button>
+        </form>
+
+        <template v-else-if="tab === 'domains'">
+          <form class="flex flex-wrap gap-3" @submit.prevent="addDomain">
+            <input v-model="domain" required class="input min-w-0 flex-1 basis-60 sm:max-w-md" placeholder="ai.example.com" :aria-label="t('companySites.domain')" />
+            <button class="btn btn-primary max-sm:w-full" :disabled="busy">{{ t('companySites.addDomain') }}</button>
+          </form>
+          <ul v-if="domains.length" class="segmented">
+            <li v-for="item in domains" :key="item.id" class="px-5 py-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="break-all font-semibold">{{ item.domain }}</p>
+                  <p v-if="item.kind === 'platform' || item.kind === 'custom'" class="text-sm text-ink-muted">
+                    {{ t(item.kind === 'platform' ? 'companySites.opening.domainPlatform' : 'companySites.opening.domainCustom') }}
+                  </p>
+                </div>
+                <span class="flex items-center gap-3">
+                  <StatusBadge :status="item.status" :tone="domainTone[item.status]" :label="domainStatus(item.status)" />
+                  <button v-if="item.status === 'pending' || item.status === 'revoked'" type="button" class="btn btn-secondary btn-sm" :disabled="busy || item.status === 'revoked'" @click="verify(item.id)">{{ t('companySites.verify') }}</button>
+                </span>
+              </div>
+              <div v-if="item.status === 'pending' && item.verification_token" class="mt-3 grid gap-2">
+                <p class="text-ink-muted">{{ t('companySites.dnsHint') }}</p>
+                <dl class="grid gap-x-4 gap-y-2 rounded-[18px] bg-surface-3 px-5 py-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+                  <template v-for="record in txtRecord(item)" :key="record.label">
+                    <dt class="text-ink-muted">{{ record.label }}</dt>
+                    <dd class="flex min-w-0 items-center gap-2"><code class="min-w-0 break-all">{{ record.value }}</code><button v-if="record.copy" type="button" class="btn btn-ghost btn-sm shrink-0" :aria-label="`${t('common.copy')} ${record.label}`" @click="copyToClipboard(record.value)"><Icon name="copy" size="sm" /></button></dd>
+                  </template>
+                </dl>
+              </div>
+              <p v-else-if="item.kind !== 'platform' && (item.status === 'verified' || item.status === 'active')" class="mt-1 text-sm text-ink-muted">{{ t('companySites.tlsHint') }}</p>
+            </li>
+          </ul>
+          <div v-else class="card"><EmptyState icon="globe" shape="cookie9" tone="blue" :title="t('companySites.noDomains')" /></div>
+        </template>
+
+        <template v-else-if="tab === 'groups'">
+          <div v-if="groups.length" class="segmented">
+            <form v-for="group in groups" :key="group.group_id" class="grid items-end gap-4 px-5 py-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_90px_140px_auto]" @submit.prevent="saveGroup(group)">
+              <label class="sm:max-lg:col-span-2"><span class="input-label">{{ group.group_name }}</span><input v-model="group.display_name" class="input" :placeholder="group.group_name" /></label>
+              <div><span class="input-label">{{ t('companySites.purchase') }}</span><p class="flex min-h-12 items-center font-semibold tabular-nums">{{ multiplier(group.purchase_multiplier) }}×</p></div>
+              <label><span class="input-label">{{ t('companySites.sale') }}</span><input v-model.number="group.sell_multiplier" type="number" :min="group.purchase_multiplier" max="100" step="0.000001" class="input" /></label>
+              <div class="flex min-h-12 items-center justify-between gap-4 sm:max-lg:col-span-2">
+                <Toggle v-model="group.enabled" :aria-label="`${t('companySites.enabled')} ${group.group_name}`" />
+                <button class="btn btn-secondary btn-sm" :disabled="busy">{{ t('common.save') }}</button>
+              </div>
+            </form>
+          </div>
+          <div v-else class="card"><EmptyState icon="grid" shape="cookie4" tone="orange" :title="t('companySites.noGroups')" /></div>
+        </template>
+
+        <DataTable v-else-if="tab === 'customers'" :columns="customerColumns" :data="customers" row-key="id">
+          <template #cell-username="{ row }"><span class="font-semibold">{{ row.username || row.email }}</span><span v-if="row.username" class="block break-all text-sm text-ink-muted">{{ row.email }}</span></template>
+          <template #cell-balance="{ row }"><span class="tabular-nums">{{ formatTeamUsd(row.balance) }}</span></template>
+          <template #cell-status="{ row }"><span class="badge" :class="row.status === 'active' ? 'badge-success' : 'badge-gray'">{{ row.status === 'active' ? t('common.active') : t('common.disabled') }}</span></template>
+          <template #empty><EmptyState icon="users" shape="clover8" tone="violet" :title="t('companySites.noCustomers')" /></template>
+        </DataTable>
+
+        <template v-else>
+          <div class="grid gap-3.5 sm:grid-cols-3">
+            <div class="card card-body card-tone-primary"><p>{{ t('companySites.commission') }}</p><p class="ritel-number-display mt-2 text-4xl">{{ formatTeamUsd(ledger?.totals.commission) }}</p></div>
+            <div class="card card-body"><p class="text-ink-muted">{{ t('companySites.pending') }}</p><p class="ritel-number-display mt-2 text-4xl">{{ formatTeamUsd(ledger?.totals.pending) }}</p></div>
+            <div class="card card-body"><p class="text-ink-muted">{{ t('companySites.settled') }}</p><p class="ritel-number-display mt-2 text-4xl">{{ formatTeamUsd(ledger?.totals.settled) }}</p></div>
+          </div>
+          <DataTable :columns="ledgerColumns" :data="ledger?.entries ?? []" row-key="id">
+            <template #cell-user_id="{ row }">{{ customerName(row.user_id) }}</template>
+            <template #cell-actual_cost="{ row }"><span class="tabular-nums">{{ formatTeamUsd(row.actual_cost) }}</span></template>
+            <template #cell-purchase_amount="{ row }"><span class="tabular-nums">{{ formatTeamUsd(row.purchase_amount) }}</span></template>
+            <template #cell-commission_amount="{ row }"><span class="font-semibold tabular-nums">{{ formatTeamUsd(row.commission_amount) }}</span></template>
+            <template #cell-settlement_status="{ row }"><span class="badge" :class="row.settlement_status === 'settled' ? 'badge-success' : 'badge-gray'">{{ row.settlement_status === 'settled' ? t('companySites.settled') : t('companySites.pending') }}</span></template>
+            <template #cell-created_at="{ row }">{{ formatTimestamp(row.created_at) }}</template>
+            <template #empty><EmptyState icon="dollar" shape="sunny" tone="gold" :title="t('companySites.noLedger')" /></template>
+          </DataTable>
+        </template>
+      </template>
     </div>
-    <fieldset>
-     <legend class="mb-2">{{t('companySites.opening.domainMode')}}</legend>
-     <div class="flex flex-wrap gap-2">
-      <label v-if="suffixes.length" class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2" :class="domainMode==='platform' ? 'border-primary-500' : 'dark:border-dark-700'"><input v-model="domainMode" type="radio" value="platform"/>{{t('companySites.opening.domainPlatform')}}</label>
-      <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2" :class="domainMode==='custom' ? 'border-primary-500' : 'dark:border-dark-700'"><input v-model="domainMode" type="radio" value="custom"/>{{t('companySites.opening.domainCustom')}}</label>
-      <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2" :class="domainMode==='none' ? 'border-primary-500' : 'dark:border-dark-700'"><input v-model="domainMode" type="radio" value="none"/>{{t('companySites.opening.domainLater')}}</label>
-     </div>
-     <div v-if="domainMode==='platform'" class="mt-3 space-y-3">
-      <div class="flex flex-wrap items-end gap-2">
-       <label class="min-w-0 flex-1">{{t('companySites.opening.prefix')}}<input v-model="prefix" class="input mt-2 w-full" placeholder="my-site" autocomplete="off"/></label>
-       <span class="pb-3 text-gray-400">.</span>
-       <label>{{t('companySites.opening.suffix')}}<select v-model="suffix" class="input mt-2 w-full"><option v-for="s in suffixes" :key="s" :value="s">{{s}}</option></select></label>
-      </div>
-      <p class="text-xs text-gray-500">{{t('companySites.opening.prefixHint',{min:prefixMinLength})}}</p>
-      <p v-if="prefixError" class="text-xs text-red-600">{{prefixError}}</p>
-     </div>
-     <div v-else-if="domainMode==='custom'" class="mt-3 space-y-2">
-      <input v-model="customDomain" class="input w-full" placeholder="ai.example.com" :aria-label="t('companySites.opening.customDomain')" autocomplete="off"/>
-      <p class="text-xs text-gray-500">{{t('companySites.opening.customDomainHint')}}</p>
-     </div>
-    </fieldset>
-    <label class="block">{{t('companySites.opening.adminPassword')}}<input v-model="adminPassword" type="password" required autocomplete="new-password" class="input mt-2 w-full"/><span class="mt-1 block text-xs text-gray-500">{{t('companySites.opening.adminPasswordHint')}}</span></label>
-    <div v-if="openingConfig" class="rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
-     <p v-if="openingConfig.opening_fee > 0"><span class="font-medium">{{t('companySites.opening.feeLabel')}}：{{formatTeamUsd(openingConfig.opening_fee)}}</span><span class="mt-1 block text-sm text-gray-500">{{t('companySites.opening.feeHint')}}</span></p>
-     <p v-else class="font-medium">{{t('companySites.opening.feeFree')}}</p>
-    </div>
-    <fieldset>
-     <legend class="mb-2 font-medium">{{t('companySites.opening.declarationTitle')}}</legend>
-     <label v-for="(text, i) in declarations" :key="i" class="mb-2 flex items-start gap-2 text-sm"><input v-model="declarationChecks[i]" type="checkbox" class="mt-0.5"/><span>{{text}}</span></label>
-    </fieldset>
-    <CaptchaChallenge v-if="captchaEnabled" ref="captchaRef" :turnstile-enabled="turnstileEnabled" :turnstile-site-key="turnstileSiteKey" :tencent-enabled="tencentEnabled" :tencent-app-id="tencentAppId" :tencent-region="tencentRegion" :aliyun-enabled="aliyunEnabled" :aliyun-scene-id="aliyunSceneId" :aliyun-prefix="aliyunPrefix" :aliyun-region="aliyunRegion" @verify="onCaptchaVerify" @expire="onCaptchaExpire" @error="onCaptchaExpire"/>
-    <button class="btn btn-primary w-full" :disabled="busy || !canSubmit">{{t('companySites.opening.submit')}}</button>
-   </form>
-  </div>
-  <div v-if="receipt" class="card p-6"><p>{{t('companySites.dnsHint')}}</p><code class="mt-2 block break-all">_sub2api-verification.{{receipt.domain}} TXT {{receipt.verification_token}}</code></div>
- </template>
-
- <template v-else>
- <div class="card flex flex-wrap items-center justify-between gap-4 p-5"><div><h2 class="font-semibold">{{site.site_name}}</h2><p class="text-sm text-gray-500">{{t(`companySites.status.${site.status}`)}}<span v-if="site.opening_fee_status==='charged'"> · {{t('companySites.feeStatus.charged')}} {{formatTeamUsd(site.opening_fee_amount)}}</span><span v-else-if="site.opening_fee_status==='refunded'"> · {{t('companySites.feeStatus.refunded')}}</span></p></div><router-link class="btn btn-secondary" to="/teams">{{t('teams.title')}}</router-link></div>
- <ConsoleTabs id="subsite-console" v-model="tab" :label="t('companySites.title')" :items="tabs"/>
- <form v-if="tab==='brand'" class="card grid gap-4 p-6 sm:grid-cols-2" @submit.prevent="saveBrand">
-  <label>{{t('companySites.name')}}<input v-model="site.site_name" required maxlength="100" class="input mt-2 w-full"/></label>
-  <label>{{t('companySites.subtitle')}}<input v-model="site.site_subtitle" maxlength="200" class="input mt-2 w-full"/></label>
-  <div><span class="mb-2 block">{{t('companySites.logo')}}</span><ImageUpload v-model="site.logo_url" mode="image" size="sm" :max-size="300 * 1024" :hint="t('companySites.opening.logoHint')"/><input v-model="site.logo_url" type="url" class="input mt-2 w-full" placeholder="https://"/></div>
-  <label>{{t('companySites.contact')}}<input v-model="site.contact_url" type="url" class="input mt-2 w-full" placeholder="https://"/></label>
-  <label class="sm:col-span-2">{{t('companySites.footer')}}<input v-model="site.footer_text" maxlength="500" class="input mt-2 w-full"/></label>
-  <button class="btn btn-primary sm:col-span-2" :disabled="busy">{{t('common.save')}}</button>
- </form>
- <section v-if="tab==='domains'" class="card space-y-5 p-6">
-  <form class="flex flex-wrap gap-3" @submit.prevent="addDomain"><input v-model="domain" required class="input min-w-0 flex-1" placeholder="ai.example.com" :aria-label="t('companySites.domain')"/><button class="btn btn-primary" :disabled="busy">{{t('companySites.addDomain')}}</button></form>
-  <div v-if="receipt" class="rounded-xl bg-gray-50 p-4 dark:bg-dark-800"><p>{{t('companySites.dnsHint')}}</p><code class="mt-2 block break-all">_sub2api-verification.{{receipt.domain}} TXT {{receipt.verification_token}}</code></div>
-  <ul class="space-y-3"><li v-for="d in domains" :key="d.id" class="flex flex-wrap items-center justify-between gap-3 border-b pb-3"><div><span class="font-medium">{{d.domain}}</span><p class="text-xs text-gray-500">{{d.status}}<span v-if="d.kind==='platform'"> · {{t('companySites.opening.domainPlatform')}}</span><span v-else-if="d.kind==='custom'"> · {{t('companySites.opening.domainCustom')}}</span></p></div><button class="btn btn-secondary" :disabled="busy||d.status==='revoked'" @click="verify(d.id)">{{t('companySites.verify')}}</button></li></ul>
-  <SubsiteDomainGuidePanel variant="provider-steps" :provider="provider" :domain="domain||domains[0]?.domain||'ai.example.com'" cname-target="" @select-provider="provider=$event"/>
-  <p class="text-sm text-gray-500">{{t('companySites.tlsHint')}}</p>
- </section>
- <section v-if="tab==='groups'" class="card space-y-4 p-6"><p class="text-sm text-gray-500">{{t('companySites.pricingHint')}}</p><form v-for="g in groups" :key="g.group_id" class="grid items-end gap-3 border-b pb-4 sm:grid-cols-4" @submit.prevent="saveGroup(g)"><label>{{g.group_name}}<input v-model="g.display_name" class="input mt-2 w-full"/></label><p>{{t('companySites.purchase')}} {{g.purchase_multiplier}}×</p><label>{{t('companySites.sale')}}<input v-model.number="g.sell_multiplier" type="number" :min="g.purchase_multiplier" max="100" step="0.000001" class="input mt-2 w-full"/></label><div class="flex items-center gap-3"><input v-model="g.enabled" type="checkbox" :aria-label="t('companySites.enabled')"/><button class="btn btn-primary" :disabled="busy">{{t('common.save')}}</button></div></form></section>
- <section v-if="tab==='customers'" class="card overflow-x-auto p-5"><table class="w-full text-left text-sm"><thead><tr><th>{{t('companySites.customer')}}</th><th>{{t('companySites.balance')}}</th><th>{{t('common.status')}}</th></tr></thead><tbody><tr v-for="u in customers" :key="u.id" class="border-t"><td class="py-3">{{u.username||u.email}}</td><td>{{formatTeamUsd(u.balance)}}</td><td>{{u.status}}</td></tr></tbody></table></section>
- <section v-if="tab==='ledger'" class="space-y-4"><div class="grid gap-4 sm:grid-cols-3"><div v-for="key in ['commission','pending','settled'] as const" :key="key" class="card p-5"><p>{{t(`companySites.${key}`)}}</p><strong class="mt-2 block text-2xl">{{formatTeamUsd(ledger?.totals[key])}}</strong></div></div><div class="card overflow-x-auto p-5"><p class="mb-4 text-sm text-gray-500">{{t('companySites.settlementHint')}}</p><table class="w-full text-left text-sm"><thead><tr><th>{{t('companySites.customer')}}</th><th>{{t('companySites.spend')}}</th><th>{{t('companySites.purchase')}}</th><th>{{t('companySites.commission')}}</th></tr></thead><tbody><tr v-for="entry in ledger?.entries" :key="entry.id" class="border-t"><td class="py-3">#{{entry.user_id}}</td><td>{{formatTeamUsd(entry.actual_cost)}}</td><td>{{formatTeamUsd(entry.purchase_amount)}}</td><td>{{formatTeamUsd(entry.commission_amount)}}</td></tr></tbody></table></div></section>
- </template>
-</div></AppLayout>
+  </AppLayout>
 </template>
+
 <script setup lang="ts">
-import {computed,onMounted,ref} from 'vue'
-import {useI18n} from 'vue-i18n'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import UserPageHeader from '@/components/user/UserPageHeader.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
-import ImageUpload from '@/components/common/ImageUpload.vue'
-import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
-import SubsiteDomainGuidePanel from '@/components/user/subsite/SubsiteDomainGuidePanel.vue'
-import {subsitesAPI,type Subsite,type SubsiteDomain,type SubsiteGroup,type SubsiteCustomer,type SubsiteLedger,type SubsiteOpeningConfig} from '@/api/subsites'
-import {useAppStore} from '@/stores'
-import {extractTeamErrorMessage,formatTeamUsd} from '@/utils/teamFormat'
-const {t}=useI18n();const appStore=useAppStore();const site=ref<Subsite|null>(null);const tab=ref('brand');const name=ref('');const domain=ref('');const busy=ref(false);const error=ref('');const domains=ref<SubsiteDomain[]>([]);const groups=ref<SubsiteGroup[]>([]);const customers=ref<SubsiteCustomer[]>([]);const ledger=ref<SubsiteLedger|null>(null);const receipt=ref<SubsiteDomain|null>(null);const provider=ref<'cloudflare'|'aliyun'|'dnspod'|'other'>('other')
-const tabs=computed(()=>['brand','domains','groups','customers','ledger'].map(key=>({key,label:t(`companySites.${key}`)})))
-// Opening form state
-const openingConfig=ref<SubsiteOpeningConfig|null>(null);const logo=ref('');const domainMode=ref<'platform'|'custom'|'none'>('custom');const prefix=ref('');const suffix=ref('');const customDomain=ref('');const adminPassword=ref('');const declarationChecks=ref<boolean[]>([false,false,false])
-const suffixes=computed(()=>openingConfig.value?.platform_domain_suffixes??[])
-const prefixMinLength=computed(()=>openingConfig.value?.platform_prefix_min_length??5)
-const reservedPrefixes=computed(()=>openingConfig.value?.platform_reserved_prefixes??[])
-const prefixError=computed(()=>{
- if(domainMode.value!=='platform')return ''
- const p=prefix.value.trim().toLowerCase()
- if(!p)return ''
- if(p.length<prefixMinLength.value)return t('companySites.opening.prefixTooShort',{min:prefixMinLength.value})
- if(reservedPrefixes.value.includes(p))return t('companySites.opening.prefixReserved')
- return ''
-})
-const declarations=computed(()=>[t('companySites.opening.declaration1'),t('companySites.opening.declaration2'),t('companySites.opening.declaration3')])
-const capabilities=computed(()=>[
- {title:t('companySites.opening.capHosting'),desc:t('companySites.opening.capHostingDesc')},
- {title:t('companySites.opening.capBranding'),desc:t('companySites.opening.capBrandingDesc')},
- {title:t('companySites.opening.capAI'),desc:t('companySites.opening.capAIDesc')},
- {title:t('companySites.opening.capDomain'),desc:t('companySites.opening.capDomainDesc')},
+import DataTable from '@/components/common/DataTable.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import LoadingRegion from '@/components/common/LoadingRegion.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import StatusBadge, { type BadgeTone } from '@/components/common/StatusBadge.vue'
+import SubsiteLogoField from '@/features/subsites/SubsiteLogoField.vue'
+import SubsiteOpeningForm from '@/features/subsites/SubsiteOpeningForm.vue'
+import SubsiteStatus from '@/features/subsites/SubsiteStatus.vue'
+import Icon from '@/components/icons/Icon.vue'
+import { markFor } from '@/brand/shapes'
+import { useClipboard } from '@/composables/useClipboard'
+import {
+  subsitesAPI, type Subsite, type SubsiteDomain, type SubsiteGroup, type SubsiteCustomer,
+  type SubsiteLedger, type SubsiteOpeningConfig, type SubsiteOpeningResult,
+} from '@/api/subsites'
+import { extractTeamErrorMessage, formatTeamUsd } from '@/utils/teamFormat'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import { useAppStore } from '@/stores'
+
+const { t } = useI18n()
+const appStore = useAppStore()
+const { copyToClipboard } = useClipboard()
+const site = ref<Subsite | null>(null)
+const savedName = ref('')
+const tab = ref('brand')
+const config = ref<SubsiteOpeningConfig | null>(null)
+const loaded = computed(() => Boolean(site.value || config.value))
+const opening = ref<InstanceType<typeof SubsiteOpeningForm> | null>(null)
+const domain = ref('')
+const busy = ref(false)
+const error = ref('')
+const domains = ref<SubsiteDomain[]>([])
+const groups = ref<SubsiteGroup[]>([])
+const customers = ref<SubsiteCustomer[]>([])
+const ledger = ref<SubsiteLedger | null>(null)
+
+const mark = computed(() => markFor(savedName.value))
+const tabs = computed(() => ['brand', 'domains', 'groups', 'customers', 'ledger'].map(key => ({ key, label: t(`companySites.${key}`) })))
+const domainTone: Record<string, BadgeTone> = { active: 'success', verified: 'info', pending: 'warning', revoked: 'neutral' }
+const domainStatus = (status: string) => ['pending', 'verified', 'active', 'revoked'].includes(status) ? t(`companySites.domainStatus.${status}`) : status
+const txtRecord = (item: SubsiteDomain) => [
+  { label: t('companySites.recordType'), value: 'TXT', copy: false },
+  { label: t('companySites.recordName'), value: `_sub2api-verification.${item.domain}`, copy: true },
+  { label: t('companySites.recordValue'), value: item.verification_token ?? '', copy: true },
+]
+const multiplier = (value: number) => Number(value.toFixed(6))
+const customerName = (id: number) => { const user = customers.value.find(item => item.id === id); return user?.username || user?.email || `#${id}` }
+const customerColumns = computed(() => [
+  { key: 'username', label: t('companySites.customer'), primary: true },
+  { key: 'balance', label: t('companySites.balance'), primary: true },
+  { key: 'status', label: t('common.status'), primary: true },
 ])
-const previewAddress=computed(()=>{
- if(domainMode.value==='platform'&&suffix.value)return `${prefix.value.trim()||'my-site'}.${suffix.value}`
- if(domainMode.value==='custom')return customDomain.value.trim()
- return ''
+const ledgerColumns = computed(() => [
+  { key: 'user_id', label: t('companySites.customer'), primary: true },
+  { key: 'actual_cost', label: t('companySites.spend'), primary: true },
+  { key: 'purchase_amount', label: t('companySites.purchase'), primary: true },
+  { key: 'commission_amount', label: t('companySites.margin'), primary: true },
+  { key: 'settlement_status', label: t('common.status'), primary: true },
+  { key: 'created_at', label: t('companySites.time'), primary: true },
+])
+
+async function action(fn: () => Promise<unknown>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try { await fn() } catch (cause) { error.value = extractTeamErrorMessage(cause, t('common.error')) } finally { busy.value = false }
+}
+// The list omits verification tokens. Only carry them forward for the same pending domain.
+function updateDomains(rows: SubsiteDomain[]) {
+  const pending = new Map(domains.value.map(item => [item.id, item]))
+  domains.value = rows.map(item => {
+    const previous = pending.get(item.id)
+    if (item.status !== 'pending' || item.verification_token || previous?.domain !== item.domain) return item
+    return { ...item, verification_token: previous.verification_token }
+  })
+}
+async function loadSite(next: Subsite, initialDomains?: SubsiteDomain[]) {
+  const id = next.id
+  const [domainList, groupList, customerList, earnings] = await Promise.all([
+    initialDomains ?? subsitesAPI.domains(id), subsitesAPI.groups(id), subsitesAPI.customers(id), subsitesAPI.ledger(id),
+  ])
+  if (site.value?.id !== id) domains.value = []
+  updateDomains(domainList)
+  groups.value = groupList
+  customers.value = customerList
+  ledger.value = earnings
+  site.value = next
+  savedName.value = next.site_name
+}
+const load = () => action(async () => {
+  const [next] = await subsitesAPI.list()
+  if (next) {
+    await loadSite(next)
+  } else {
+    const [policy, settings] = await Promise.all([subsitesAPI.openingConfig(), appStore.fetchPublicSettings()])
+    if (!Number.isFinite(policy?.opening_fee) || (!settings && !appStore.cachedPublicSettings)) {
+      throw new Error(t('common.unknownError'))
+    }
+    config.value = policy
+    site.value = null
+    domains.value = []
+    groups.value = []
+    customers.value = []
+    ledger.value = null
+  }
 })
-const previewInitial=computed(()=> (name.value.trim()||t('companySites.opening.previewNamePlaceholder')).slice(0,1).toUpperCase())
-const passwordBytes=computed(()=>new TextEncoder().encode(adminPassword.value).length)
-const canSubmit=computed(()=> name.value.trim()!=='' && passwordBytes.value>=12 && passwordBytes.value<=72 && declarationChecks.value.every(Boolean)
- && (domainMode.value!=='platform' || (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(prefix.value.trim()) && prefix.value.trim().length>=prefixMinLength.value && !reservedPrefixes.value.includes(prefix.value.trim().toLowerCase()) && suffix.value!==''))
- && (domainMode.value!=='custom' || customDomain.value.trim()!==''))
-// Captcha (platform-wide mechanism, same wiring as registration)
-const pub=computed(()=>appStore.cachedPublicSettings)
-const turnstileEnabled=computed(()=>Boolean(pub.value?.turnstile_enabled&&pub.value?.turnstile_site_key))
-const turnstileSiteKey=computed(()=>pub.value?.turnstile_site_key??'')
-const tencentEnabled=computed(()=>Boolean(pub.value?.tencent_captcha_enabled&&pub.value?.tencent_captcha_app_id))
-const tencentAppId=computed(()=>pub.value?.tencent_captcha_app_id??'')
-const tencentRegion=computed(()=>pub.value?.tencent_captcha_region??'cn')
-const aliyunEnabled=computed(()=>Boolean(pub.value?.aliyun_captcha_enabled&&pub.value?.aliyun_captcha_scene_id&&pub.value?.aliyun_captcha_prefix))
-const aliyunSceneId=computed(()=>pub.value?.aliyun_captcha_scene_id??'')
-const aliyunPrefix=computed(()=>pub.value?.aliyun_captcha_prefix??'')
-const aliyunRegion=computed(()=>pub.value?.aliyun_captcha_region??'cn')
-const actionCaptchaEnabled=computed(()=>tencentEnabled.value||aliyunEnabled.value)
-const captchaEnabled=computed(()=>turnstileEnabled.value||actionCaptchaEnabled.value)
-const captchaRef=ref<InstanceType<typeof CaptchaChallenge>|null>(null);const captchaToken=ref('');const captchaRandstr=ref('')
-function onCaptchaVerify(token:string,randstr=''){captchaToken.value=token;captchaRandstr.value=randstr}
-function onCaptchaExpire(){captchaToken.value='';captchaRandstr.value=''}
-async function action(fn:()=>Promise<unknown>){if(busy.value)return;busy.value=true;error.value='';try{await fn()}catch(e){error.value=extractTeamErrorMessage(e,t('common.error'))}finally{busy.value=false}}
-async function refresh(){const rows=await subsitesAPI.list();site.value=rows[0]??null;if(site.value){const id=site.value.id;const results=await Promise.all([subsitesAPI.domains(id),subsitesAPI.groups(id),subsitesAPI.customers(id),subsitesAPI.ledger(id)]);[domains.value,groups.value,customers.value,ledger.value]=results}else{openingConfig.value=await subsitesAPI.openingConfig().catch(()=>null);if(suffixes.value.length){if(!suffix.value)suffix.value=suffixes.value[0];if(domainMode.value==='custom'&&!customDomain.value)domainMode.value='platform'}}}
-const load=()=>action(async()=>{await appStore.fetchPublicSettings().catch(()=>undefined);await refresh()})
-const submitOpening=()=>action(async()=>{
- let turnstileToken='';let tencentTicket='';let tencentRandstr=''
- if(actionCaptchaEnabled.value){
-  const proof=await captchaRef.value?.verifyAction()
-  if(!proof){error.value=t('companySites.opening.captchaRequired');return}
-  if(tencentEnabled.value){tencentTicket=proof.token;tencentRandstr=proof.randstr}else{turnstileToken=proof.token}
- }else if(turnstileEnabled.value){
-  if(!captchaToken.value){error.value=t('companySites.opening.captchaRequired');return}
-  turnstileToken=captchaToken.value
- }
- const result=await subsitesAPI.create({site_name:name.value.trim(),logo_url:logo.value||undefined,domain_mode:domainMode.value,platform_prefix:domainMode.value==='platform'?prefix.value.trim():undefined,platform_suffix:domainMode.value==='platform'?suffix.value:undefined,custom_domain:domainMode.value==='custom'?customDomain.value.trim():undefined,admin_password:adminPassword.value,turnstile_token:turnstileToken||undefined,tencent_ticket:tencentTicket||undefined,tencent_randstr:tencentRandstr||undefined})
- receipt.value=result.domain?.verification_token?result.domain:null
- captchaRef.value?.reset();onCaptchaExpire()
- await refresh()
+const opened = (result: SubsiteOpeningResult) => action(async () => {
+  // Opening has committed. Even if a follow-up read fails, keep the site and its TXT receipt.
+  site.value = result.site
+  savedName.value = result.site.site_name
+  domains.value = result.domain ? [result.domain] : []
+  tab.value = result.domain?.verification_token ? 'domains' : 'brand'
+  await loadSite(result.site, domains.value)
 })
-const saveBrand=()=>action(async()=>{if(site.value)await subsitesAPI.brand(site.value.id,site.value)})
-const addDomain=()=>action(async()=>{if(!site.value)return;receipt.value=await subsitesAPI.addDomain(site.value.id,domain.value);domains.value=await subsitesAPI.domains(site.value.id)})
-const verify=(id:number)=>action(async()=>{if(!site.value)return;await subsitesAPI.verify(site.value.id,id);domains.value=await subsitesAPI.domains(site.value.id)})
-const saveGroup=(g:SubsiteGroup)=>action(async()=>{if(site.value)await subsitesAPI.saveGroup(site.value.id,g)})
+const saveBrand = () => action(async () => {
+  if (!site.value) return
+  await subsitesAPI.brand(site.value.id, site.value)
+  savedName.value = site.value.site_name
+  appStore.showSuccess(t('common.saved'))
+})
+const addDomain = () => action(async () => {
+  if (!site.value) return
+  const added = await subsitesAPI.addDomain(site.value.id, domain.value)
+  domains.value.push(added)
+  domain.value = ''
+  updateDomains(await subsitesAPI.domains(site.value.id))
+})
+const verify = (id: number) => action(async () => {
+  if (!site.value) return
+  await subsitesAPI.verify(site.value.id, id)
+  updateDomains(await subsitesAPI.domains(site.value.id))
+})
+const saveGroup = (group: SubsiteGroup) => action(async () => {
+  if (!site.value) return
+  await subsitesAPI.saveGroup(site.value.id, group)
+  appStore.showSuccess(t('common.saved'))
+})
 onMounted(load)
 </script>

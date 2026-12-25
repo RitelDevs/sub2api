@@ -50,7 +50,7 @@ describe('AccountTableFilters', () => {
     const filters = { ...defaultFilters(), type: 'oauth', group: '42', status: 'error' }
     const wrapper = mountFilters(filters)
     await wrapper.setProps({ compact: true })
-    const toggle = wrapper.get('.directory-filter-toggle')
+    const toggle = wrapper.get('.filter-toggle')
     const visibleFilters = () => wrapper.findAllComponents(Select).filter(select => select.isVisible())
     expect(visibleFilters().map(select => select.props('modelValue'))).toEqual(['error'])
     expect(toggle.text()).toContain('(2)')

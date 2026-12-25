@@ -15,6 +15,15 @@ vi.mock('vue-i18n', () => ({
 
 afterEach(() => vi.unstubAllGlobals())
 
+async function mountVirtualized(data: Record<string, unknown>[], props: Record<string, unknown> = {}) {
+  const wrapper = mount(DataTable, {
+    props: { columns: [{ key: 'name', label: 'Name' }], data, open: false, virtualizeThreshold: 1, ...props }
+  })
+  await wrapper.vm.$nextTick()
+  const exposed = (wrapper.vm as any).virtualizer
+  return { wrapper, instance: exposed?.value ?? exposed }
+}
+
 describe('DataTable', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -152,7 +161,7 @@ describe('DataTable', () => {
     wrapper.unmount()
   })
 
-  it('renders paired sort arrows and highlights the active direction', async () => {
+  it('reflects the active sort direction on a custom header', async () => {
     const wrapper = mount(DataTable, {
       props: {
         columns: [
@@ -176,16 +185,11 @@ describe('DataTable', () => {
     const nameHeader = wrapper.findAll('th')[0]
     expect(nameHeader.find('[data-test="custom-name-header"]').exists()).toBe(true)
     expect(nameHeader.attributes('aria-sort')).toBe('ascending')
-    expect(nameHeader.findAll('svg')).toHaveLength(2)
-    expect(nameHeader.findAll('svg')[0].classes()).toContain('text-primary-600')
-    expect(nameHeader.findAll('svg')[1].classes()).toContain('text-gray-300')
 
     await nameHeader.trigger('click')
     await wrapper.vm.$nextTick()
 
     expect(nameHeader.attributes('aria-sort')).toBe('descending')
-    expect(nameHeader.findAll('svg')[0].classes()).toContain('text-gray-300')
-    expect(nameHeader.findAll('svg')[1].classes()).toContain('text-primary-600')
   })
 
   it('renders every row with no virtual padding spacer for small datasets (virtualization off)', async () => {
@@ -207,41 +211,12 @@ describe('DataTable', () => {
     expect(wrapper.findAll('tbody tr[aria-hidden="true"]')).toHaveLength(0)
   })
 
-  it('switches to windowed rendering once row count exceeds virtualizeThreshold', async () => {
-    const data = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, name: `Row ${i + 1}` }))
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [{ key: 'name', label: 'Name' }],
-        data,
-        open: false, virtualizeThreshold: 3
-      }
-    })
-
-    await wrapper.vm.$nextTick()
-
-    // Virtualization is ON: the mode-switch decision flipped…
-    expect((wrapper.vm as any).shouldVirtualize).toBe(true)
-    // …and the virtualizer drives off the full row count.
-    const exposed = (wrapper.vm as any).virtualizer
-    const instance = exposed?.value ?? exposed
-    expect(instance.options.count).toBe(data.length)
-  })
-
-  it('keys the virtualizer size cache by row identity, not index (avoids stale heights on sort/filter)', async () => {
+  it('windows rows past virtualizeThreshold and keys the size cache by row identity, not index', async () => {
     const data = Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, name: `Row ${i + 1}` }))
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [{ key: 'name', label: 'Name' }],
-        data,
-        rowKey: 'id',
-        open: false, virtualizeThreshold: 3
-      }
-    })
+    const { wrapper, instance } = await mountVirtualized(data, { rowKey: 'id', virtualizeThreshold: 3 })
 
-    await wrapper.vm.$nextTick()
-
-    const exposed = (wrapper.vm as any).virtualizer
-    const instance = exposed?.value ?? exposed
+    expect((wrapper.vm as any).shouldVirtualize).toBe(true)
+    expect(instance.options.count).toBe(data.length)
     // getItemKey must resolve to the row's stable key (id), not the positional index.
     expect(instance.options.getItemKey(0)).toBe(100)
     expect(instance.options.getItemKey(5)).toBe(105)
@@ -250,19 +225,7 @@ describe('DataTable', () => {
   it('clears stale row and element caches when pagination replaces the row ID set', async () => {
     const firstPage = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `First ${i + 1}` }))
     const secondPage = Array.from({ length: 100 }, (_, i) => ({ id: i + 101, name: `Second ${i + 1}` }))
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [{ key: 'name', label: 'Name' }],
-        data: firstPage,
-        rowKey: 'id',
-        open: false, virtualizeThreshold: 1
-      }
-    })
-
-    await wrapper.vm.$nextTick()
-
-    const exposed = (wrapper.vm as any).virtualizer
-    const instance = exposed?.value ?? exposed
+    const { wrapper, instance } = await mountVirtualized(firstPage, { rowKey: 'id' })
     const firstPageIDs = firstPage.map(row => row.id)
     ;(instance as any).itemSizeCache = new Map(firstPageIDs.map(id => [id, 156]))
     instance.elementsCache.clear()
@@ -279,78 +242,29 @@ describe('DataTable', () => {
     expect(instance.elementsCache.size).toBeLessThanOrEqual(secondPage.length)
     expect(firstPageIDs.some(id => sizeCache.has(id))).toBe(false)
     expect(firstPageIDs.some(id => instance.elementsCache.has(id))).toBe(false)
-    expect(measureElementSpy.mock.calls.some(([node]) => node === null)).toBe(true)
+    expect(measureElementSpy.mock.calls.some(([node]: unknown[]) => node === null)).toBe(true)
   })
 
-  it('clears stale caches when equal-length pages replace rows without stable keys', async () => {
-    const firstPage = Array.from({ length: 12 }, (_, i) => ({ name: `First ${i + 1}` }))
-    const secondPage = Array.from({ length: 12 }, (_, i) => ({ name: `Second ${i + 1}` }))
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [{ key: 'name', label: 'Name' }],
-        data: firstPage,
-        open: false, virtualizeThreshold: 1
-      }
-    })
-
-    await wrapper.vm.$nextTick()
-
-    const exposed = (wrapper.vm as any).virtualizer
-    const instance = exposed?.value ?? exposed
+  it.each([
+    ['equal-length pages replace rows without stable keys', {},
+      Array.from({ length: 12 }, (_, i) => ({ name: `First ${i + 1}` })),
+      Array.from({ length: 12 }, (_, i) => ({ name: `Second ${i + 1}` }))],
+    ['duplicate row-key multiplicity changes', { rowKey: 'id' },
+      [{ id: 1, name: 'First A' }, { id: 1, name: 'First B' }, { id: 2, name: 'First C' }],
+      [{ id: 1, name: 'Second A' }, { id: 2, name: 'Second B' }, { id: 2, name: 'Second C' }]],
+  ])('clears stale caches when %s', async (_case, props, firstPage, secondPage) => {
+    const { wrapper, instance } = await mountVirtualized(firstPage, props)
     const measureElementSpy = vi.spyOn(instance, 'measureElement')
 
     await wrapper.setProps({ data: secondPage })
     await wrapper.vm.$nextTick()
 
-    expect(measureElementSpy.mock.calls.some(([node]) => node === null)).toBe(true)
-  })
-
-  it('conservatively clears caches when duplicate row-key multiplicity changes', async () => {
-    const firstPage = [
-      { id: 1, name: 'First A' },
-      { id: 1, name: 'First B' },
-      { id: 2, name: 'First C' }
-    ]
-    const secondPage = [
-      { id: 1, name: 'Second A' },
-      { id: 2, name: 'Second B' },
-      { id: 2, name: 'Second C' }
-    ]
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [{ key: 'name', label: 'Name' }],
-        data: firstPage,
-        rowKey: 'id',
-        open: false, virtualizeThreshold: 1
-      }
-    })
-
-    await wrapper.vm.$nextTick()
-
-    const exposed = (wrapper.vm as any).virtualizer
-    const instance = exposed?.value ?? exposed
-    const measureElementSpy = vi.spyOn(instance, 'measureElement')
-
-    await wrapper.setProps({ data: secondPage })
-    await wrapper.vm.$nextTick()
-
-    expect(measureElementSpy.mock.calls.some(([node]) => node === null)).toBe(true)
+    expect(measureElementSpy.mock.calls.some(([node]: unknown[]) => node === null)).toBe(true)
   })
 
   it('preserves cache when rows without stable keys only reorder the same objects', async () => {
     const data = Array.from({ length: 12 }, (_, i) => ({ name: `Row ${i + 1}` }))
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [{ key: 'name', label: 'Name' }],
-        data,
-        open: false, virtualizeThreshold: 1
-      }
-    })
-
-    await wrapper.vm.$nextTick()
-
-    const exposed = (wrapper.vm as any).virtualizer
-    const instance = exposed?.value ?? exposed
+    const { wrapper, instance } = await mountVirtualized(data)
     const measureSpy = vi.spyOn(instance, 'measure')
 
     await wrapper.setProps({ data: [...data].reverse() })
@@ -361,19 +275,7 @@ describe('DataTable', () => {
 
   it('preserves stable row height cache when the same row IDs are only reordered', async () => {
     const data = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `Row ${i + 1}` }))
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [{ key: 'name', label: 'Name' }],
-        data,
-        rowKey: 'id',
-        open: false, virtualizeThreshold: 1
-      }
-    })
-
-    await wrapper.vm.$nextTick()
-
-    const exposed = (wrapper.vm as any).virtualizer
-    const instance = exposed?.value ?? exposed
+    const { wrapper, instance } = await mountVirtualized(data, { rowKey: 'id' })
     ;(instance as any).itemSizeCache = new Map(data.map(row => [row.id, 156]))
     const measureSpy = vi.spyOn(instance, 'measure')
 
@@ -414,35 +316,6 @@ describe('DataTable', () => {
     expect(wrapper.emitted('selectionChange')?.at(-1)?.[0]).toEqual([99, 2])
   })
 
-  it('keeps the single usage field shrinkable in a 320px mobile card', () => {
-    vi.stubGlobal('innerWidth', 320)
-    const viewport = document.createElement('div')
-    viewport.style.width = '320px'
-    document.body.appendChild(viewport)
-    const wrapper = mount(DataTable, {
-      attachTo: viewport,
-      props: {
-        columns: [{ key: 'usage', label: 'Usage' }],
-        data: [{ id: 1, usage: 'snapshot' }],
-        rowKey: 'id'
-      },
-      slots: {
-        'cell-usage': '<div data-test="usage-cell">snapshot</div>'
-      }
-    })
-
-    expect(viewport.style.width).toBe('320px')
-    expect(wrapper.findAll('[data-field="usage"]')).toHaveLength(1)
-    expect(wrapper.find('[data-field="ollama_cloud_usage"]').exists()).toBe(false)
-    const field = wrapper.get('[data-field="usage"]')
-    expect(field.classes()).toContain('min-w-0')
-    expect(field.get('div').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full']))
-    expect(wrapper.findAll('[data-test="usage-cell"]')).toHaveLength(1)
-
-    wrapper.unmount()
-    viewport.remove()
-  })
-
   it('offers current-page select all in the mobile card layout', async () => {
     vi.stubGlobal('innerWidth', 390)
     const wrapper = mount(DataTable, {
@@ -458,7 +331,7 @@ describe('DataTable', () => {
       }
     })
 
-    await wrapper.get('[data-test="select-all-mobile"]').trigger('click')
+    await wrapper.get('[data-test="select-all-mobile"]').setValue(true)
 
     expect(wrapper.emitted('update:selectedKeys')?.at(-1)?.[0]).toEqual([99, 1, 2])
   })
@@ -664,7 +537,8 @@ describe('DataTable', () => {
     expect(wrapper.find('[data-test="status-control"]').exists()).toBe(false)
     await wrapper.get('[data-test="toggle-details"]').trigger('click')
     expect(wrapper.get('.table-detail-row [data-test="status-control"]').text()).toBe('Change status')
-    expect(wrapper.findComponent(TableSortControl).props('columns').some(column => column.key === 'notes')).toBe(true)
+    // 能在表头排序的字段不再重复给一个排序框
+    expect(wrapper.findComponent(TableSortControl).exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -672,7 +546,7 @@ describe('DataTable', () => {
     const target = document.createElement('div')
     document.body.append(target)
     const targetRef = ref<HTMLElement | null>(null)
-    const wrapper = mount(DataTable, { props: { columns: [{ key: 'name', label: 'Name', sortable: true }], data: [] }, global: { provide: { tableToolbarTarget: targetRef } } })
+    const wrapper = mount(DataTable, { props: { columns: [{ key: 'name', label: 'Name' }, { key: 'created_at', label: 'Created', sortable: true, primary: false }], data: [] }, global: { provide: { tableToolbarTarget: targetRef } } })
     targetRef.value = target
     await nextTick()
     await nextTick()
@@ -697,7 +571,7 @@ describe('DataTable', () => {
   it('mounts a sibling string toolbar target before moving controls and retains rows after refresh', async () => {
     const rows = ref([{ id: 1, name: 'One' }])
     const Parent = defineComponent({
-      components: { DataTable }, setup: () => ({ rows, columns: [{ key: 'name', label: 'Name', sortable: true }] }),
+      components: { DataTable }, setup: () => ({ rows, columns: [{ key: 'name', label: 'Name' }, { key: 'created_at', label: 'Created', sortable: true, primary: false }] }),
       template: '<div><div id="table-filter-target"></div><DataTable toolbar-target="#table-filter-target" :columns="columns" :data="rows" /></div>',
     })
     const host = document.createElement('div')
@@ -763,7 +637,8 @@ describe('disabled controlled selection', () => {
     await wrapper.setProps({ selectionDisabled: false })
     const selectAll = wrapper.get(desktop ? '[data-test="select-all"]' : '[data-test="select-all-mobile"]')
     expect(selectAll.attributes('disabled')).toBeUndefined()
-    await selectAll.trigger('click')
+    ;(selectAll.element as HTMLInputElement).checked = !desktop
+    await selectAll.trigger(desktop ? 'click' : 'change')
     expect(wrapper.emitted('update:selectedKeys')?.at(-1)).toEqual([[99, 1, 2]])
     wrapper.unmount()
   })

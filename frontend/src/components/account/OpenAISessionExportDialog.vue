@@ -2,13 +2,13 @@
   <BaseDialog :show="!!account" :title="t('tokenGuardV2.totpManage.sessionExport.title')" width="normal" @close="close">
     <div class="space-y-4">
       <p class="text-sm font-medium">{{ account?.name }}</p>
-      <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('tokenGuardV2.totpManage.sessionExport.hint') }}</p>
-      <div v-if="task" class="rounded-lg bg-gray-50 p-3 dark:bg-dark-700" role="status">
+      <p class="text-sm text-ink-muted">{{ t('tokenGuardV2.totpManage.sessionExport.hint') }}</p>
+      <div v-if="task" class="rounded-[18px] bg-surface-2 p-3" role="status">
         <p class="text-sm font-medium">{{ stageLabel(task.stage) }}</p>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ task.status }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ task.status }}</p>
       </div>
       <p v-else-if="busy" class="text-sm" role="status">{{ t('tokenGuardV2.totpManage.sessionExport.starting') }}</p>
-      <p v-if="error" class="text-sm text-red-600" role="alert">{{ error }}</p>
+      <p v-if="error" class="text-sm text-[var(--ritel-danger)]" role="alert">{{ error }}</p>
       <div class="flex justify-end gap-2">
         <button type="button" data-testid="close" class="btn btn-secondary" @click="close">{{ t('common.cancel') }}</button>
         <button type="button" data-testid="export" class="btn btn-primary" :disabled="busy || !account" @click="start">{{ t(busy ? 'tokenGuardV2.totpManage.sessionExport.exporting' : 'tokenGuardV2.totpManage.sessionExport.download') }}</button>

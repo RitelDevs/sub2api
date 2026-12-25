@@ -1,13 +1,13 @@
 <template>
   <BaseDialog :show="show" :title="t('admin.accounts.upstreamBilling.newAPI.title')" width="wide" @close="close">
     <div class="space-y-5">
-      <p v-if="loading" class="text-sm text-gray-500" role="status">{{ t('common.loading') }}</p>
-      <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
+      <p v-if="loading" class="text-sm text-ink-muted" role="status">{{ t('common.loading') }}</p>
+      <p v-if="error" role="alert" class="badge-danger rounded-[18px] p-3 text-sm">{{ error }}</p>
       <template v-if="config">
-        <div class="break-all text-sm text-gray-500 dark:text-gray-400">{{ config.site_url }}</div>
+        <div class="break-all text-sm text-ink-muted">{{ config.site_url }}</div>
         <form id="new-api-upstream-form" class="space-y-4" @submit.prevent="verify(true)">
           <fieldset :disabled="busy" class="space-y-4 disabled:opacity-70">
-            <label v-if="savedAuthorizations.length" class="block text-sm font-medium text-gray-700 dark:text-gray-200">
+            <label v-if="savedAuthorizations.length" class="block text-sm font-medium text-ink">
               {{ t('admin.accounts.upstreamBilling.newAPI.savedAuthorization') }}
               <select :value="canRetainCredential ? Number(userId) : ''" class="input mt-1 w-full" data-testid="new-api-saved-authorization" @change="selectAuthorization">
                 <option value="">{{ t('admin.accounts.upstreamBilling.newAPI.chooseAuthorization') }}</option>
@@ -15,72 +15,72 @@
               </select>
             </label>
             <div class="grid gap-4 sm:grid-cols-[10rem_1fr]">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">
+              <label class="block text-sm font-medium text-ink">
                 {{ t('admin.accounts.upstreamBilling.newAPI.userId') }}
                 <input v-model="userId" type="number" min="1" step="1" autocomplete="off" class="input mt-1 w-full" data-testid="new-api-user-id" />
               </label>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">
+              <label class="block text-sm font-medium text-ink">
                 {{ t('admin.accounts.upstreamBilling.newAPI.accessToken') }}
                 <input v-model="accessToken" type="password" autocomplete="new-password" spellcheck="false" class="input mt-1 w-full" data-testid="new-api-access-token" :placeholder="canRetainCredential ? t('admin.accounts.upstreamBilling.newAPI.retainToken') : ''" />
               </label>
             </div>
-            <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+            <p class="text-xs leading-relaxed text-ink-muted">
               {{ t('admin.accounts.upstreamBilling.newAPI.tokenHelp') }}
-              <a href="https://docs.newapi.pro/en/docs/guide/feature-guide/user/personal-setting" target="_blank" rel="noopener noreferrer" class="text-primary-600 underline dark:text-primary-400">{{ t('admin.accounts.upstreamBilling.newAPI.tokenHelpLink') }}</a>
+              <a href="https://docs.newapi.pro/en/docs/guide/feature-guide/user/personal-setting" target="_blank" rel="noopener noreferrer" class="text-[var(--ritel-primary)] underline">{{ t('admin.accounts.upstreamBilling.newAPI.tokenHelpLink') }}</a>
             </p>
-            <p v-if="canRetainCredential" class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.retainTokenHint') }}</p>
-            <fieldset class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
-              <legend class="px-1 text-sm font-medium text-gray-700 dark:text-gray-200">{{ t('admin.accounts.upstreamBilling.newAPI.applyToPeers') }}</legend>
-              <div class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+            <p v-if="canRetainCredential" class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.retainTokenHint') }}</p>
+            <fieldset class="space-y-2 rounded-[18px] p-3 bg-surface-2">
+              <legend class="px-1 text-sm font-medium text-ink">{{ t('admin.accounts.upstreamBilling.newAPI.applyToPeers') }}</legend>
+              <div class="flex items-center gap-2 text-sm font-medium text-ink">
                 {{ t('admin.accounts.upstreamBilling.newAPI.costConversion') }}
                 <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.newAPICostConversion" :user-id="authStore.user?.id" />
               </div>
-              <p class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.costConversionHint') }}</p>
-              <div v-for="candidate in config.accounts" :key="candidate.account_id" class="space-y-2 rounded-md border border-gray-100 p-2 dark:border-dark-700">
-              <label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
-                <input v-model="accountIds" :value="candidate.account_id" type="checkbox" :disabled="candidate.account_id === account?.id" class="mt-0.5 h-4 w-4 rounded border-gray-300" :data-testid="`new-api-account-${candidate.account_id}`" />
+              <p class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.costConversionHint') }}</p>
+              <div v-for="candidate in config.accounts" :key="candidate.account_id" class="space-y-2 rounded-[18px] p-2 bg-surface-2">
+              <label class="flex items-start gap-2 text-sm text-ink">
+                <input v-model="accountIds" :value="candidate.account_id" type="checkbox" :disabled="candidate.account_id === account?.id" class="mt-0.5" :data-testid="`new-api-account-${candidate.account_id}`" />
                 <span class="min-w-0 break-words">{{ candidate.name }}
-                  <span v-if="candidate.account_id === account?.id" class="text-xs text-gray-500"> · {{ t('admin.accounts.upstreamBilling.newAPI.currentAccount') }}</span>
-                  <span v-if="candidate.configured_user_id != null" class="text-xs text-gray-500"> · {{ t('admin.accounts.upstreamBilling.newAPI.boundUser', { id: candidate.configured_user_id }) }}</span>
+                  <span v-if="candidate.account_id === account?.id" class="text-xs text-ink-muted"> · {{ t('admin.accounts.upstreamBilling.newAPI.currentAccount') }}</span>
+                  <span v-if="candidate.configured_user_id != null" class="text-xs text-ink-muted"> · {{ t('admin.accounts.upstreamBilling.newAPI.boundUser', { id: candidate.configured_user_id }) }}</span>
                 </span>
               </label>
-              <label v-if="accountIds.includes(candidate.account_id)" class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-                <input v-model="applyUSDRate[candidate.account_id]" type="checkbox" class="h-4 w-4 rounded border-gray-300" :data-testid="`new-api-apply-usd-rate-${candidate.account_id}`" />
+              <label v-if="accountIds.includes(candidate.account_id)" class="flex items-center gap-2 text-sm text-ink-muted">
+                <input v-model="applyUSDRate[candidate.account_id]" type="checkbox" :data-testid="`new-api-apply-usd-rate-${candidate.account_id}`" />
                 {{ t('admin.accounts.upstreamBilling.newAPI.applyUSDRate') }}
-                <span v-if="candidate.cost_multiplier_scale === 0" class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.requestPlatformFactor') }}</span>
-                <span v-else class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.costPlatformFactor', { factor: conversionFactor(candidate) }) }}</span>
+                <span v-if="candidate.cost_multiplier_scale === 0" class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.requestPlatformFactor') }}</span>
+                <span v-else class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.costPlatformFactor', { factor: conversionFactor(candidate) }) }}</span>
               </label>
-              <p v-if="accountIds.includes(candidate.account_id) && candidate.cost_auto_sync_enabled === false" class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.costSyncPaused') }}</p>
+              <p v-if="accountIds.includes(candidate.account_id) && candidate.cost_auto_sync_enabled === false" class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.costSyncPaused') }}</p>
               </div>
             </fieldset>
           </fieldset>
         </form>
-        <div v-if="result" class="space-y-3 rounded-lg bg-gray-50 p-4 dark:bg-dark-800" aria-live="polite">
-          <p class="text-sm font-medium text-gray-800 dark:text-gray-100" data-testid="new-api-wallet">{{ t('admin.accounts.upstreamBilling.newAPI.wallet', { amount: formatWallet(result.wallet.amount, result.wallet.unit) }) }}</p>
-          <p class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.groupRatioHint') }}</p>
-          <div v-for="row in result.accounts" :key="row.account_id" class="space-y-2 border-t border-gray-200 pt-3 text-sm dark:border-dark-600" :data-testid="`new-api-result-${row.account_id}`">
+        <div v-if="result" class="space-y-3 rounded-[18px] bg-surface-2 p-4" aria-live="polite">
+          <p class="text-sm font-medium text-ink" data-testid="new-api-wallet">{{ t('admin.accounts.upstreamBilling.newAPI.wallet', { amount: formatWallet(result.wallet.amount, result.wallet.unit) }) }}</p>
+          <p class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.groupRatioHint') }}</p>
+          <div v-for="row in result.accounts" :key="row.account_id" class="space-y-2 border-t pt-3 text-sm" :data-testid="`new-api-result-${row.account_id}`">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span class="font-medium text-gray-800 dark:text-gray-100">{{ row.name }}</span>
-              <span :class="row.matched ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'">{{ row.matched ? t('admin.accounts.upstreamBilling.newAPI.matched') : t('admin.accounts.upstreamBilling.newAPI.needsSelection') }}</span>
-              <span v-if="row.group" class="text-gray-600 dark:text-gray-300">{{ t('admin.accounts.upstreamBilling.newAPI.group', { name: row.group }) }}</span>
-              <span class="text-gray-600 dark:text-gray-300">{{ row.group !== 'auto' && isFixedRate(row.rate) ? t('admin.accounts.upstreamBilling.newAPI.ratio', { value: row.rate }) : t('admin.accounts.upstreamBilling.newAPI.noFixedRatio') }}</span>
+              <span class="font-medium text-ink">{{ row.name }}</span>
+              <span :class="row.matched ? 'text-[var(--ritel-leaf-deep)]' : 'text-[var(--ritel-gold-deep)]'">{{ row.matched ? t('admin.accounts.upstreamBilling.newAPI.matched') : t('admin.accounts.upstreamBilling.newAPI.needsSelection') }}</span>
+              <span v-if="row.group" class="text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.group', { name: row.group }) }}</span>
+              <span class="text-ink-muted">{{ row.group !== 'auto' && isFixedRate(row.rate) ? t('admin.accounts.upstreamBilling.newAPI.ratio', { value: row.rate }) : t('admin.accounts.upstreamBilling.newAPI.noFixedRatio') }}</span>
             </div>
-            <p v-if="convertedCost(row) != null" class="text-emerald-700 dark:text-emerald-400" :data-testid="`new-api-cost-preview-${row.account_id}`">{{ t('admin.accounts.upstreamBilling.newAPI.costPreview', { rate: row.rate, scale: conversionFactor(row), cost: convertedCost(row) }) }}</p>
-            <p v-else-if="row.cost_auto_sync_enabled === false" class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.costSyncPaused') }}</p>
-            <p v-else-if="row.matched && row.cost_multiplier_scale === 0 && isFixedRate(row.rate)" class="text-xs text-gray-500">{{ t('admin.accounts.upstreamBilling.newAPI.requestPlatformFactor') }}</p>
-            <p v-else-if="row.matched" class="text-xs text-amber-700 dark:text-amber-400">{{ t('admin.accounts.upstreamBilling.newAPI.costUnavailable') }}</p>
-            <label v-if="row.token_options?.length && (!row.matched || row.token_options.length > 1)" class="block text-sm text-gray-700 dark:text-gray-200">
+            <p v-if="convertedCost(row) != null" class="text-[var(--ritel-leaf-deep)]" :data-testid="`new-api-cost-preview-${row.account_id}`">{{ t('admin.accounts.upstreamBilling.newAPI.costPreview', { rate: row.rate, scale: conversionFactor(row), cost: convertedCost(row) }) }}</p>
+            <p v-else-if="row.cost_auto_sync_enabled === false" class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.costSyncPaused') }}</p>
+            <p v-else-if="row.matched && row.cost_multiplier_scale === 0 && isFixedRate(row.rate)" class="text-xs text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.requestPlatformFactor') }}</p>
+            <p v-else-if="row.matched" class="text-xs text-[var(--ritel-gold-deep)]">{{ t('admin.accounts.upstreamBilling.newAPI.costUnavailable') }}</p>
+            <label v-if="row.token_options?.length && (!row.matched || row.token_options.length > 1)" class="block text-sm text-ink">
               {{ t('admin.accounts.upstreamBilling.newAPI.chooseToken') }}
               <select v-model="tokenSelections[row.account_id]" :disabled="busy" class="input mt-1 w-full" :data-testid="`new-api-token-${row.account_id}`">
                 <option :value="undefined">{{ t('admin.accounts.upstreamBilling.newAPI.chooseTokenPlaceholder') }}</option>
                 <option v-for="option in row.token_options" :key="option.token_id" :value="option.token_id">{{ option.name }} · #{{ option.token_id }} · {{ option.group }} · {{ option.masked_key }}</option>
               </select>
             </label>
-            <p v-if="row.error" class="text-xs text-red-600 dark:text-red-400">{{ rowError(row.error) }}</p>
+            <p v-if="row.error" class="text-xs text-[var(--ritel-danger)]">{{ rowError(row.error) }}</p>
           </div>
         </div>
-        <div v-if="confirmRemove" class="space-y-3 rounded-lg border border-red-200 p-3 dark:border-red-900">
-          <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('admin.accounts.upstreamBilling.newAPI.removeConfirm') }}</p>
+        <div v-if="confirmRemove" class="space-y-3 rounded-[18px] p-3 bg-surface-2">
+          <p class="text-sm text-ink-muted">{{ t('admin.accounts.upstreamBilling.newAPI.removeConfirm') }}</p>
           <div class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-danger" :disabled="busy" data-testid="new-api-confirm-remove" @click="remove">{{ t('common.confirm') }}</button>
             <button type="button" class="btn btn-secondary" :disabled="busy" @click="confirmRemove = false">{{ t('common.cancel') }}</button>
@@ -90,7 +90,7 @@
     </div>
     <template #footer>
       <div class="flex w-full flex-wrap items-center justify-end gap-2">
-        <button v-if="config?.configured" type="button" class="mr-auto text-sm text-red-600 hover:underline disabled:opacity-50 dark:text-red-400" :disabled="busy" data-testid="new-api-remove" @click="confirmRemove = true">{{ t('admin.accounts.upstreamBilling.newAPI.remove') }}</button>
+        <button v-if="config?.configured" type="button" class="mr-auto text-sm text-[var(--ritel-danger)] hover:underline disabled:opacity-50" :disabled="busy" data-testid="new-api-remove" @click="confirmRemove = true">{{ t('admin.accounts.upstreamBilling.newAPI.remove') }}</button>
         <button type="button" class="btn btn-secondary" data-testid="new-api-close" @click="close">{{ t('common.cancel') }}</button>
         <button type="button" class="btn btn-secondary" :disabled="!canVerify" data-testid="new-api-preview" @click="verify(false)">{{ t('admin.accounts.upstreamBilling.newAPI.preview') }}</button>
         <button type="submit" form="new-api-upstream-form" class="btn btn-primary" :disabled="!canVerify" data-testid="new-api-save" @click.prevent="verify(true)">{{ busy ? t('common.loading') : t('admin.accounts.upstreamBilling.newAPI.save') }}</button>

@@ -1,7 +1,13 @@
 export default {
+  payable: 'Amount due',
+  fulfilling: 'Payment received. Your order is being fulfilled. Please do not pay again.',
+  checkAgain: 'Automatic checks paused. Refresh the order status without paying again.',
+  checkoutError: 'Could not load payment methods and plans.',
+  invalidPaymentLink: 'This payment link has no valid order. Check your orders for details.',
+  orderUnavailable: 'Could not retrieve this order.',
   catfk: {
     title: 'Card top-up',
-    hint: 'Choose a card value and pay with Alipay. Your cards will be redeemed automatically on this account.',
+    recover: 'Look up an existing order',
     stock: '{count} in stock', soldOut: 'Insufficient stock', quantity: 'Quantity', pay: 'Pay with Alipay',
     stockStatus: { low: 'Low stock', normal: 'In stock', high: 'Plenty in stock', unavailable: 'Insufficient stock' },
     coupon: 'Coupon code (optional)', apply: 'Apply', remove: 'Remove', checking: 'Checking…',
@@ -15,7 +21,6 @@ export default {
     waiting: 'Waiting for payment. Your balance will update automatically.', paid: 'Payment received. Redeeming your cards…',
     open: 'Open Alipay checkout', scan: 'Scan with Alipay to pay',
     qrLoading: 'Fetching the payment code for this order…', qrUnavailable: 'The payment code is unavailable. No new order is needed.', qrRetry: 'Retry payment code',
-    qrError: 'Could not generate the QR code. Keep your order number and contact support.',
     success: '{amount} credited', retry: 'Check and redeem', stop: 'Stop checking',
     paused: 'Automatic checks have paused. If you paid, check again without paying twice.',
     checkError: 'Could not confirm your credit yet. Check again later without paying twice.',

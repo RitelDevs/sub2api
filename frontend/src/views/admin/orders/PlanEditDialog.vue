@@ -1,13 +1,13 @@
 <template>
-  <BaseDialog :show="show" :title="plan ? t('payment.admin.editPlan') : t('payment.admin.createPlan')" width="wide" @close="emit('close')">
+  <BaseDialog :show="show" :title="plan ? t('payment.admin.editPlan') : t('payment.admin.createPlan')" width="wide" :show-close-button="!saving" :close-on-escape="!saving" @close="!saving && emit('close')">
     <form id="plan-form" @submit.prevent="handleSavePlan" class="space-y-4">
-      <div class="grid grid-cols-2 gap-4">
+      <div class="grid min-w-0 gap-4 sm:grid-cols-2">
         <div>
-          <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('payment.admin.planName') }} <span class="text-red-500">*</span></label>
+          <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('payment.admin.planName') }} <span class="text-[var(--ritel-danger)]">*</span></label>
           <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="planForm.name" type="text" class="input" required />
         </div>
         <div>
-          <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('payment.admin.group') }} <span class="text-red-500">*</span></label>
+          <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('payment.admin.group') }} <span class="text-[var(--ritel-danger)]">*</span></label>
           <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('payment.admin.group')" v-model="planForm.group_id" :options="groupOptions" :placeholder="t('payment.admin.selectGroup')" class="w-full">
             <template #selected="{ option }">
               <span v-if="option?.platform" :class="platformTextClass(String(option.platform))">{{ option.label }}</span>
@@ -15,64 +15,64 @@
             </template>
             <template #option="{ option, selected }">
               <span class="flex-1 truncate text-left" :class="option.platform ? platformTextClass(String(option.platform)) : ''">{{ option.label }}</span>
-              <Icon v-if="selected" name="check" size="sm" class="text-primary-500" :stroke-width="2" />
+              <Icon v-if="selected" name="check" size="sm" class="text-[var(--ritel-primary)]" :stroke-width="2" />
             </template>
           </Select>
         </div>
       </div>
 
       <!-- Group Info Preview -->
-      <div v-if="selectedGroupInfo" class="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-dark-600 dark:bg-dark-800">
+      <div v-if="selectedGroupInfo" class="rounded-[22px] bg-surface-2 p-4">
         <div class="mb-2 flex items-center gap-2">
           <GroupBadge :name="selectedGroupInfo.name" :platform="selectedGroupInfo.platform" :rate-multiplier="selectedGroupInfo.rate_multiplier" />
         </div>
         <div class="grid grid-cols-2 gap-2 text-xs">
-          <div><span class="text-gray-500">{{ t('payment.admin.dailyLimit') }}:</span> <span class="ml-1 font-medium text-gray-700 dark:text-gray-300">{{ hasPositivePlanLimit(selectedGroupInfo.daily_limit_usd) ? '$' + selectedGroupInfo.daily_limit_usd : t('payment.admin.unlimited') }}</span></div>
-          <div><span class="text-gray-500">{{ t('payment.admin.weeklyLimit') }}:</span> <span class="ml-1 font-medium text-gray-700 dark:text-gray-300">{{ hasPositivePlanLimit(selectedGroupInfo.weekly_limit_usd) ? '$' + selectedGroupInfo.weekly_limit_usd : t('payment.admin.unlimited') }}</span></div>
-          <div><span class="text-gray-500">{{ t('payment.admin.monthlyLimit') }}:</span> <span class="ml-1 font-medium text-gray-700 dark:text-gray-300">{{ hasPositivePlanLimit(selectedGroupInfo.monthly_limit_usd) ? '$' + selectedGroupInfo.monthly_limit_usd : t('payment.admin.unlimited') }}</span></div>
+          <div><span class="text-ink-muted">{{ t('payment.admin.dailyLimit') }}:</span> <span class="ml-1 font-medium text-ink">{{ hasPositivePlanLimit(selectedGroupInfo.daily_limit_usd) ? '$' + selectedGroupInfo.daily_limit_usd : t('payment.admin.unlimited') }}</span></div>
+          <div><span class="text-ink-muted">{{ t('payment.admin.weeklyLimit') }}:</span> <span class="ml-1 font-medium text-ink">{{ hasPositivePlanLimit(selectedGroupInfo.weekly_limit_usd) ? '$' + selectedGroupInfo.weekly_limit_usd : t('payment.admin.unlimited') }}</span></div>
+          <div><span class="text-ink-muted">{{ t('payment.admin.monthlyLimit') }}:</span> <span class="ml-1 font-medium text-ink">{{ hasPositivePlanLimit(selectedGroupInfo.monthly_limit_usd) ? '$' + selectedGroupInfo.monthly_limit_usd : t('payment.admin.unlimited') }}</span></div>
         </div>
       </div>
 
-      <div><label class="input-label">{{ t('payment.admin.planDescription') }} <span class="text-red-500">*</span></label><label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.description') }}</span><textarea v-model="planForm.description" rows="2" class="input" required></textarea></label></div>
+      <label class="block"><span class="input-label">{{ t('payment.admin.planDescription') }} <span class="text-[var(--ritel-danger)]">*</span></span><textarea v-model="planForm.description" rows="2" class="input" required></textarea></label>
       <div class="grid grid-cols-2 gap-4">
         <div>
-          <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('payment.admin.price') }} <span class="text-red-500">*</span></label>
+          <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('payment.admin.price') }} <span class="text-[var(--ritel-danger)]">*</span></label>
           <input :aria-labelledby="'field-' + fieldLabelScope + '-3'" v-model.number="planForm.price" type="number" step="0.01" min="0.01" class="input" required />
-          <p v-if="subscriptionCnyPreview" class="mt-1 text-xs font-medium text-primary-600 dark:text-primary-400">
+          <p v-if="subscriptionCnyPreview" class="mt-1 text-xs font-medium text-[var(--ritel-primary)]">
             {{ t('payment.admin.subscriptionCnyPayPreview', { amount: subscriptionCnyPreview.amount }) }}
             <span v-if="subscriptionCnyPreview.feeRate > 0">
               {{ t('payment.admin.subscriptionCnyPayPreviewWithFee', { feeRate: subscriptionCnyPreview.feeRate, total: subscriptionCnyPreview.total }) }}
             </span>
           </p>
-          <p v-if="subscriptionCnyPreview" class="mt-1 text-xs text-gray-500">{{ t('payment.providerFeeEstimateHint') }}</p>
+          <p v-if="subscriptionCnyPreview" class="mt-1 text-xs text-ink-muted">{{ t('payment.providerFeeEstimateHint') }}</p>
         </div>
         <div><label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('payment.admin.originalPrice') }}</label><input :aria-labelledby="'field-' + fieldLabelScope + '-4'" v-model.number="planForm.original_price" type="number" step="0.01" min="0" class="input" /></div>
       </div>
       <div class="grid grid-cols-2 gap-4">
-        <div><label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('payment.admin.validity') }} <span class="text-red-500">*</span></label><input :aria-labelledby="'field-' + fieldLabelScope + '-5'" v-model.number="planForm.validity_days" type="number" min="1" class="input" required /></div>
-        <div><label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('payment.admin.validityUnit') }} <span class="text-red-500">*</span></label><Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('payment.admin.validityUnit')" v-model="planForm.validity_unit" :options="validityUnitOptions" /></div>
+        <div><label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('payment.admin.validity') }} <span class="text-[var(--ritel-danger)]">*</span></label><input :aria-labelledby="'field-' + fieldLabelScope + '-5'" v-model.number="planForm.validity_days" type="number" min="1" class="input" required /></div>
+        <div><label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('payment.admin.validityUnit') }} <span class="text-[var(--ritel-danger)]">*</span></label><Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('payment.admin.validityUnit')" v-model="planForm.validity_unit" :options="validityUnitOptions" /></div>
       </div>
       <div class="grid grid-cols-2 gap-4">
         <div><label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('payment.admin.sortOrder') }}</label><input :aria-labelledby="'field-' + fieldLabelScope + '-7'" v-model.number="planForm.sort_order" type="number" min="0" class="input" /></div>
         <div>
           <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('payment.admin.currency') }}</label>
           <input :aria-labelledby="'field-' + fieldLabelScope + '-8'" v-model="planForm.currency" type="text" maxlength="3" class="input uppercase" :placeholder="t('payment.admin.currencyPlaceholder')" />
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.currencyHint') }}</p>
+          <p class="mt-1 text-xs text-ink-muted">{{ t('payment.admin.currencyHint') }}</p>
         </div>
       </div>
       <div>
         <label :id="'field-' + fieldLabelScope + '-9'" class="input-label">{{ t('payment.admin.features') }}</label>
         <textarea :aria-labelledby="'field-' + fieldLabelScope + '-9'" v-model="planFeaturesText" rows="3" class="input" :placeholder="t('payment.admin.featuresPlaceholder')"></textarea>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.featuresHint') }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ t('payment.admin.featuresHint') }}</p>
       </div>
       <div class="flex items-center gap-3">
-        <label class="text-sm text-gray-700 dark:text-gray-300">{{ t('payment.admin.forSale') }}</label>
-        <Toggle :model-value="!!planForm.for_sale" :aria-label="t('payment.admin.forSale')" @click="planForm.for_sale = !planForm.for_sale" />
+        <label class="text-sm text-ink">{{ t('payment.admin.forSale') }}</label>
+        <Toggle v-model="planForm.for_sale" :aria-label="t('payment.admin.forSale')" />
       </div>
     </form>
     <template #footer>
       <div class="flex justify-end gap-3">
-        <button type="button" @click="emit('close')" class="btn btn-secondary">{{ t('common.cancel') }}</button>
+        <button type="button" :disabled="saving" @click="emit('close')" class="btn btn-secondary">{{ t('common.cancel') }}</button>
         <button type="submit" form="plan-form" :disabled="saving" class="btn btn-primary">{{ saving ? t('common.saving') : t('common.save') }}</button>
       </div>
     </template>
@@ -151,6 +151,7 @@ function ceilCnyAmount(value: number): number {
 const subscriptionCnyPreview = computed(() => {
   const price = Number(planForm.price) || 0
   const rate = Number(props.paymentConfig?.subscription_usd_to_cny_rate) || 0
+  if (planForm.currency.trim() && planForm.currency.trim().toUpperCase() !== 'USD') return null
   if (price <= 0 || rate <= 0) return null
 
   const amount = roundCnyAmount(price * rate)
@@ -196,6 +197,7 @@ function buildPlanPayload() {
 }
 
 async function handleSavePlan() {
+  if (saving.value) return
   if (!planForm.group_id) {
     appStore.showError(t('payment.admin.groupRequired'))
     return

@@ -57,7 +57,7 @@ describe('channel monitor site mode switch', () => {
     const wrapper = mount(ChannelMonitorView, { global: { stubs } })
     await flushPromises()
     expect(wrapper.find('[data-testid="v2-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="monitor-mode-v2"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('button:has([data-testid="monitor-mode-v2"])').attributes('aria-checked')).toBe('true')
 
     await wrapper.get('[data-testid="monitor-mode-v3"]').trigger('click')
     expect(wrapper.find('[data-testid="confirm"]').exists()).toBe(false)
@@ -71,7 +71,7 @@ describe('channel monitor site mode switch', () => {
     expect(mocks.setMonitorMode).toHaveBeenCalledWith('v3')
     expect(mocks.fetchPublicSettings).toHaveBeenCalledWith(true)
     expect(wrapper.find('[data-testid="v3-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="monitor-mode-v3"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('button:has([data-testid="monitor-mode-v3"])').attributes('aria-checked')).toBe('true')
     expect(mocks.showSuccess).toHaveBeenCalled()
   })
 
@@ -91,7 +91,7 @@ describe('channel monitor site mode switch', () => {
     store.settings!.channel_monitor_enabled = false
     const wrapper = mount(ChannelMonitorView, { global: { stubs } })
     await flushPromises()
-    expect(wrapper.get('[data-testid="monitor-mode-v3"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button:has([data-testid="monitor-mode-v3"])').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('channelMonitorV3.admin.siteModeOff')
   })
 })

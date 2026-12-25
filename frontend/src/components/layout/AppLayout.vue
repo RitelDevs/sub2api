@@ -1,50 +1,48 @@
 <template>
-  <MaterialConsoleLayout v-if="appearance" :direction="appearance" :show-page-title="showPageTitle" :skip-label="skipLabel">
-    <template v-if="$slots.activity" #activity><slot name="activity" /></template>
-    <slot />
-  </MaterialConsoleLayout>
-  <div v-else class="ritel-app" :class="{ 'wide-layout': wide }">
-    <a href="#console-main" class="console-skip" @click.prevent="focusMain">{{ skipLabel }}</a>
-    <ConsoleTopBar />
+  <div class="console-shell">
+    <a href="#console-main" class="console-skip" @click.prevent="focusMain">{{ copy.skip }}</a>
+    <ConsoleRail class="console-rail" />
     <main id="console-main" ref="mainRef" class="ritel-main" tabindex="-1">
-      <ConsolePageTitle v-if="showPageTitle" />
+      <ConsoleHeader :title="title ?? pageTitle" :show-title="showPageTitle"><template v-if="$slots.actions" #actions><slot name="actions" /></template></ConsoleHeader>
+      <ConsoleSectionTabs />
       <slot />
     </main>
+    <ConsoleMobileNav class="console-mobile-nav" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, provide, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { provideConsoleNav } from '@/navigation/useConsoleNavSource'
 import { consoleShellCopy } from '@/utils/consoleShellUi'
-import ConsoleTopBar from './ConsoleTopBar.vue'
-import ConsolePageTitle from './ConsolePageTitle.vue'
-import MaterialConsoleLayout from './MaterialConsoleLayout.vue'
-import { consoleAppearanceKey, useConsoleDirection, type ConsoleDirection } from '@/design/console/appearance'
+import ConsoleRail from './ConsoleRail.vue'
+import ConsoleHeader from './ConsoleHeader.vue'
+import ConsoleSectionTabs from './ConsoleSectionTabs.vue'
+import ConsoleMobileNav from './ConsoleMobileNav.vue'
 
-const props = withDefaults(defineProps<{ wide?: boolean; showPageTitle?: boolean; appearance?: ConsoleDirection }>(), { showPageTitle: true })
+/** `actions` 里放本页的主要操作，它们和标题在同一行。 */
+withDefaults(defineProps<{ title?: string; showPageTitle?: boolean }>(), { showPageTitle: true })
+const { pageTitle } = provideConsoleNav()
 const route = useRoute()
 const { locale } = useI18n()
+const copy = computed(() => consoleShellCopy(locale.value))
 const mainRef = ref<HTMLElement | null>(null)
 
-const consoleNav = provideConsoleNav({ deferMenu: true })
-const preferred = useConsoleDirection(route)
-const appearance = computed(() => props.appearance ?? (consoleNav.workspace.value === 'personal' && preferred.value === 'prism' ? 'prism' : undefined))
-provide(consoleAppearanceKey, appearance)
-
-const skipLabel = computed(() => consoleShellCopy(locale.value).skip)
-
-function focusMain() { (mainRef.value ?? document.getElementById('console-main'))?.focus({ preventScroll: true }) }
+function focusMain() { mainRef.value?.focus({ preventScroll: true }) }
 watch(() => route.path, async () => { await nextTick(); focusMain() })
-
 </script>
 
 <style scoped>
-@media (max-width: 900px) {
-  .ritel-app { --console-header-height: 104px; --console-bottom-nav-height: 0px; }
-  .ritel-main { padding-bottom: max(28px, env(safe-area-inset-bottom)); }
+.console-shell { display: grid; min-height: 100dvh; max-width: 1560px; grid-template-columns: 236px minmax(0, 1fr); gap: 22px; margin: 0 auto; padding: 18px 22px 28px 18px; }
+.console-rail { position: sticky; z-index: 40; top: 18px; align-self: start; max-height: calc(100dvh - 36px); }
+.console-mobile-nav { display: none; }
+.console-skip { position: fixed; z-index: 1000; top: -100px; left: 16px; padding: 12px 24px; border-radius: 24px; background: var(--ritel-primary); color: var(--ritel-on-primary); font-weight: 600; }
+.console-skip:focus { top: 16px; }
+@media (max-width: 960px) {
+  .console-shell { grid-template-columns: minmax(0, 1fr); padding: 14px 14px calc(104px + env(safe-area-inset-bottom)); }
+  .console-rail { display: none; }
+  .console-mobile-nav { display: block; }
 }
-.wide-layout { --console-content-width: 100%; }
 </style>

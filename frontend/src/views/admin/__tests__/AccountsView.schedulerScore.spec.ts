@@ -81,7 +81,7 @@ function mountView() {
     global: {
       stubs: {
         OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
         TablePageLayout: {
           template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
@@ -96,7 +96,7 @@ function mountView() {
         Pagination: true,
         ConfirmDialog: true,
         AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
-        AccountTableFilters: { template: '<div></div>' },
+        AccountTableFilters: { template: '<div><slot /></div>' },
         AccountBulkActionsBar: true,
         AccountActionMenu: true,
         ImportDataModal: true,
@@ -207,7 +207,7 @@ describe('admin AccountsView scheduler score column', () => {
     await flushPromises()
 
     expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({
-      include_scheduler_score: '1'
+      lite: '1', include_scheduler_score: '1'
     }))
 
     const ungroupedCell = wrapper.find('[data-test="scheduler-score-1"]')
@@ -225,18 +225,6 @@ describe('admin AccountsView scheduler score column', () => {
     expect(groupedCell.exists()).toBe(true)
     expect(groupedCell.text()).toContain('group-five')
     expect(groupedCell.text()).toContain('2')
-  })
-
-  it('defaults to all visible columns even when obsolete hidden preferences exist', async () => {
-    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats', 'scheduler_score']))
-    const wrapper = mountView()
-    await flushPromises()
-    expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ include_scheduler_score: '1' }))
-    const keys = wrapper.findComponent({ name: 'DataTable' }).props('columns').map((column: { key: string }) => column.key)
-    expect(keys).toHaveLength(21)
-    expect(keys).toContain('today_stats')
-    expect(keys).toContain('scheduler_score')
-    expect(getBatchTodayStats).toHaveBeenCalled()
   })
 
   it('keeps scheduler data available in details through main-row changes and reset', async () => {

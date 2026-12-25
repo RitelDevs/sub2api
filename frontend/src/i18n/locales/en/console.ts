@@ -2,8 +2,6 @@ import personal from './personal'
 import overview from './admin/overview'
 import resources from './admin/resources'
 import batchImage from './batchImage'
-import fundsLedger from './fundsLedger'
-import userRecharges from './userRecharges'
 import publicTransit from './publicTransit'
 import companySites from './companySites'
 import connections from './connections'
@@ -17,7 +15,6 @@ import securityRecords from './securityRecords'
 import supportTickets from './supportTickets'
 import teams from './teams'
 import videoTasks from './videoTasks'
-import subsiteAdmin from './subsiteAdmin'
 import loadBalancer from './loadBalancer'
 import connectHub from './connectHub'
 import billing from './billing'
@@ -33,13 +30,10 @@ import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
 import priceCatalog from './priceCatalog'
 import mediaGeneration from './mediaGeneration'
-import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
 import channelOps from './channelOps'
 import siwc from './siwc'
-import priorityScheduling from './priorityScheduling'
 import qualityOps from './qualityOps'
-import controlledExperiments from './controlledExperiments'
 import accountOps from './accountOps'
 import aiOps from './aiOps'
 import aiOpsFoundation from './aiOpsFoundation'
@@ -75,7 +69,6 @@ export default {
   securityRecords,
   teams,
   videoTasks,
-  subsiteAdmin,
   loadBalancer,
   connectHub,
   billing,
@@ -93,17 +86,12 @@ export default {
   upstreamEntities,
   siwc,
   autoConfig,
-  priorityScheduling,
   qualityOps,
   channelOps,
   upstreamOps,
   channelConfig,
   priceCatalog,
   mediaGeneration,
-  profitOps,
-  userRecharges,
-  fundsLedger,
-  controlledExperiments,
   usageDiscount: {
     enable: "Enable discounts",
     stop: "Disable discounts",
@@ -218,7 +206,7 @@ export default {
   adminAccessKeys,
   apps: {
     ...personal.apps,
-    adminDescription: 'Manage OAuth apps and user grants, and review requests and costs for each app.',
+    grantCount: 'Authorized users', emptyGrants: 'No authorized apps yet',
     accountChanged: 'Your account changed. Reopen the app.',
     group_unavailable: 'Group unavailable. Check your access or subscription.',
     model_unavailable: 'Default model unavailable. Contact your administrator.',
@@ -236,7 +224,7 @@ export default {
     app_disabled: 'This app is disabled.',
     invalid_scope: 'Requested permissions do not match the app configuration.',
     title: 'OAuth apps', authorize: 'Authorize', open: 'Open in a new window',
-    error: 'Check the app configuration or restart authorization.', cost: 'This creates or reuses a dedicated key. Model calls will be billed to:',
+    error: 'Check the app configuration or restart authorization.', cost: 'This app will use a dedicated key. Model calls will be billed to your account.',
     wallet: 'Wallet', subscription: 'Subscription', quota: 'Spending cap (USD)', unlimited: 'Unlimited', revoke: 'Revoke access',
     create: 'Create app', rotate: 'Rotate secret', once: 'This client secret is shown only once. Store it on the app server.', empty: 'No entries yet',
     confirm: 'Confirm this action?', change: 'Changes beyond the name, description, icon or default model require reauthorization.', calls: 'Requests', spend: 'Spend (USD)', last: 'Last used', user: 'User',

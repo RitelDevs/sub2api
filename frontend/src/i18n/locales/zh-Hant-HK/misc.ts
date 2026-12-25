@@ -349,6 +349,7 @@ export default {
       revenueDate: '日期',
       paymentDistribution: '支付方式分佈',
       colUser: '用戶',
+      colCoupon: '優惠券',
       topUsers: '消費排行',
       noData: '暫無數據',
       days: '天',

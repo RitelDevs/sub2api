@@ -48,7 +48,7 @@ describe('startup recovery', () => {
     let resolve!: () => void
     const finish = vi.fn(() => new Promise<void>(done => { resolve = done }))
     const recovery = start(finish)
-    expect(recovery.root.textContent).toContain('Ritel.SI')
+    expect(recovery.root.querySelector('img')!.alt).toBe('API.ritel.si')
     expect(recovery.root.textContent).toContain('正在连接')
     expect(recovery.root.querySelector('button')!.hidden).toBe(true)
     const first = recovery.retry()

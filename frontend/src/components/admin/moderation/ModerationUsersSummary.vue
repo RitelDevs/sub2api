@@ -1,16 +1,16 @@
 <template>
   <section class="open-section space-y-3" data-test="moderation-user-summary">
     <AppHeading as="h2" variant="section" >{{ t('admin.moderationUsers.listTitle') }}</AppHeading>
-    <p v-if="total !== undefined" class="text-sm text-gray-500">{{ t('common.total') }}: {{ total }}</p>
-    <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('admin.moderationUsers.listTitle')">
-      <button v-for="tab in tabs" :key="tab" :data-test="`filter-${tab}`" type="button" role="tab" class="btn btn-secondary" :aria-selected="filter === tab" @click="filter = tab; search()">{{ t(`admin.moderationUsers.${tab}`) }}</button>
+    <p v-if="total !== undefined" class="text-sm text-ink-muted">{{ t('common.total') }}: {{ total }}</p>
+    <div class="button-group flex-wrap" role="tablist" :aria-label="t('admin.moderationUsers.listTitle')">
+      <button v-for="tab in tabs" :key="tab" :data-test="`filter-${tab}`" type="button" role="tab" class="max-w-full whitespace-normal" :aria-selected="filter === tab" @click="filter = tab; search()">{{ t(`admin.moderationUsers.${tab}`) }}</button>
     </div>
     <form class="workspace-filter-controls flex flex-wrap items-end gap-2" @submit.prevent="search">
       <label class="text-sm">UID<input v-model="uid" type="number" min="1" step="1" class="input" /></label>
       <button type="submit" class="btn btn-secondary">{{ t('common.search') }}</button>
-      <button type="button" class="btn btn-secondary" :disabled="loading || refreshing" @click="refresh">{{ t('common.refresh') }}</button>
+      <RefreshButton :label="t('common.refresh')" :disabled="loading || refreshing" @click="refresh" />
     </form>
-    <p v-if="error" role="alert" class="text-red-600">{{ errorMessage }}</p>
+    <p v-if="error" role="alert" class="text-[var(--ritel-rose-deep)]">{{ errorMessage }}</p>
     <DataTable column-order-key="admin-moderation-users" :columns="columns" :data="items" :loading="loading" row-key="user_id">
       <template #cell-auto_ban_exempt="{ row }">{{ exemptionLabels(row).join(' · ') || t('common.no') }}</template>
       <template #cell-status="{ row }">{{ row.status }} · {{ row.current_count }}</template>
@@ -27,6 +27,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
 
 import AppHeading from '@/components/common/AppHeading.vue'

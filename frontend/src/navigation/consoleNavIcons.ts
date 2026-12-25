@@ -10,14 +10,11 @@ function outlineIcon(...paths: string[]) {
     ),
   }
 }
-
-export const RequestCaptureIcon = { render: () => h(Icon, { name: 'requestCapture', size: 'sm' }) }
 export const OpsMonitoringIcon = { render: () => h(Icon, { name: 'monitorPulse' }) }
 export const SmartOpsIcon = { render: () => h(Icon, { name: 'cpu' }) }
 export const QualityOpsIcon = { render: () => h(Icon, { name: 'badge', size: 'sm' }) }
 export const AccountOpsIcon = { render: () => h(Icon, { name: 'userCog', size: 'sm' }) }
 export const CredentialOpsIcon = { render: () => h(Icon, { name: 'credentialOps', size: 'sm' }) }
-export const PelicanTestsIcon = { render: () => h(Icon, { name: 'beaker', size: 'sm' }) }
 export const SupportTicketIcon = { render: () => h(Icon, { name: 'chat' }) }
 export const SupportTicketInboxIcon = { render: () => h(Icon, { name: 'inbox' }) }
 

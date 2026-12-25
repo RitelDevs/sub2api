@@ -182,48 +182,6 @@ export const CC_SWITCH_USAGE_SCRIPT = `({
     }
   })`
 
-function withV1Endpoint(baseUrl: string): string {
-  const normalizedBaseUrl = baseUrl.replace(/\/+$/, '')
-  return normalizedBaseUrl.endsWith('/v1') ? normalizedBaseUrl : `${normalizedBaseUrl}/v1`
-}
-
-export function resolveCcSwitchImportConfig(
-  platform: GroupPlatform | undefined | null,
-  clientType: CcSwitchClientType,
-  baseUrl: string
-): CcSwitchImportConfig {
-  switch (platform || 'anthropic') {
-    case 'antigravity':
-      return {
-        app: clientType === 'gemini' ? 'gemini' : 'claude',
-        endpoint: `${baseUrl.replace(/\/+$/, '')}/antigravity`
-      }
-    case 'openai':
-      return {
-        app: 'codex',
-        // CC Switch v4.0.14 writes the endpoint directly to Codex base_url.
-        endpoint: withV1Endpoint(baseUrl),
-        model: OPENAI_CC_SWITCH_CODEX_MODEL
-      }
-    case 'gemini':
-      return {
-        app: 'gemini',
-        endpoint: baseUrl
-      }
-    case 'grok':
-      return {
-        app: 'grokbuild',
-        endpoint: withV1Endpoint(baseUrl),
-        model: GROK_CC_SWITCH_MODEL
-      }
-    default:
-      return {
-        app: 'claude',
-        endpoint: baseUrl
-      }
-  }
-}
-
 // This is deliberately an allowlist: resource/app/key are controlled by the
 // selected profile and key, and configUrl is rejected by CC Switch itself.
 const PROVIDER_PARAMETERS = new Set([

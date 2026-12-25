@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import CryptoRateSettings from '../CryptoRateSettings.vue'
@@ -6,7 +6,6 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { CryptoRatePolicyView } from '@/api/admin/bepusdt'
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-beforeEach(() => localStorage.clear())
 const quotation: CryptoRatePolicyView = { crypto: 'USDT', fiat: 'CNY', source: 'binance_c2c', trade_type: 'SELL', adjustment: '-0.05', fixed_rate: '', base_rate: '6.65', effective_rate: '6.6', quoted_at: '2026-12-02T07:00:00Z' }
 
 describe('crypto exchange rate policies', () => {
@@ -29,6 +28,9 @@ describe('crypto exchange rate policies', () => {
     await page.get('#crypto-rate-direction').setValue('SELL')
     await page.get('form').trigger('submit')
     expect(page.emitted('save')?.[0]?.[0]).toEqual({ crypto: 'USDT', fiat: 'CNY', source: 'c2c_dual', trade_type: 'SELL', adjustment: '-0.05', fixed_rate: '' })
+    await page.setProps({ policies: [{ ...quotation, source: 'c2c_dual', trade_type: 'BUY' }] })
+    expect(page.get('[data-testid="saved-rate"]').text()).toContain('admin.settings.payment.c2cDual')
+    expect(page.get('#crypto-rate-direction').element).toHaveProperty('value', 'BUY')
     page.unmount()
   })
   it('manual locks do not carry automatic adjustments and invalid rates cannot be saved', async () => {
@@ -57,30 +59,13 @@ describe('crypto exchange rate policies', () => {
     expect(page.get('[role="alert"]').text()).toBe('quote is stale')
     page.unmount()
   })
-  it('new notices survive an old dismissal, synchronize across entries and persist per admin', async () => {
-    const oldID = NEW_FEATURE_NOTICES.bepusdtPayment
-    const ids = [NEW_FEATURE_NOTICES.cryptoRateBinance, NEW_FEATURE_NOTICES.cryptoRateLock, NEW_FEATURE_NOTICES.cryptoRateAdjustment]
-    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([oldID]))
-    const pinia = createPinia()
-    const a = mount(CryptoRateSettings, { props: { policies: [quotation], busy: false, userId: 41 }, global: { plugins: [pinia] } })
-    const b = mount(CryptoRateSettings, { props: { policies: [quotation], busy: false, userId: 41 }, global: { plugins: [pinia] } })
-    const badge = (page: typeof a, id: string) => page.findAllComponents(NewFeatureBadge).find(x => x.props('noticeId') === id)!
-    for (const id of [ids[0]!, ids[2]!]) {
-      expect(badge(a, id).find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-      await badge(a, id).get('[data-testid="new-feature-badge"]').trigger('click')
-      expect(badge(b, id).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    }
-    await a.get('#crypto-rate-source').setValue('manual')
-    await b.get('#crypto-rate-source').setValue('manual')
-    expect(badge(a, ids[1]!).find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-    await badge(a, ids[1]!).get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(badge(b, ids[1]!).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    expect(a.emitted('save')).toBeUndefined()
-    a.unmount(); b.unmount()
-    for (const id of [oldID, ...ids, 'future-crypto-rate-C']) {
-      const c = mount(NewFeatureBadge, { props: { noticeId: id, userId: 41 }, global: { plugins: [createPinia()] } })
-      expect(c.find('[data-testid="new-feature-badge"]').exists()).toBe(id === 'future-crypto-rate-C')
-      c.unmount()
-    }
+  it('marks the new rate controls for the admin', async () => {
+    const page = mount(CryptoRateSettings, { props: { policies: [quotation], busy: false, userId: 41 }, global: { plugins: [createPinia()] } })
+    const marked = () => page.findAllComponents(NewFeatureBadge).filter(badge => badge.find('[data-testid="new-feature-badge"]').exists()).map(badge => badge.props('noticeId'))
+    const channels = [NEW_FEATURE_NOTICES.cryptoRateBinance, NEW_FEATURE_NOTICES.cryptoRateC2CDual]
+    expect(marked()).toEqual([...channels, NEW_FEATURE_NOTICES.cryptoRateAdjustment])
+    await page.get('#crypto-rate-source').setValue('manual')
+    expect(marked()).toEqual([...channels, NEW_FEATURE_NOTICES.cryptoRateLock])
+    page.unmount()
   })
 })

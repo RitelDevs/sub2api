@@ -1,4 +1,4 @@
-import { BRAND_LOGO, BRAND_NAME } from '@/utils/branding'
+import { BRAND_NAME } from '@/utils/branding'
 import { InvalidModuleError } from './preload'
 
 type StartupLocale = 'en' | 'zh' | 'zh-Hant-HK'
@@ -45,20 +45,15 @@ export function createStartupRecovery(options: {
   const shell = document.createElement('div')
   shell.className = 'ritel-startup'
   shell.innerHTML = `
-    <header class="ritel-home-header">
-      <div class="ritel-home-nav">
-        <div class="ritel-brand"><img class="ritel-logo" alt="" width="64" height="50"><span></span></div>
-      </div>
-    </header>
     <main class="ritel-startup-main">
-      <div class="ritel-startup-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+      <span class="ritel-startup-shape" aria-hidden="true"><i></i></span>
+      <img alt="${BRAND_NAME}" width="240" height="56">
       <div class="ritel-startup-connection">
         <p role="status" aria-live="polite" aria-atomic="true"></p>
         <button type="button" class="btn btn-secondary" hidden></button>
       </div>
     </main>`
-  shell.querySelector('img')!.src = BRAND_LOGO
-  shell.querySelector('.ritel-brand span')!.textContent = BRAND_NAME
+  shell.querySelector('img')!.src = `/brand/logo/api-${document.documentElement.classList.contains('dark') ? 'reversed' : 'color'}.svg`
   const status = shell.querySelector('p')!
   const button = shell.querySelector('button')!
   button.textContent = copy.retry

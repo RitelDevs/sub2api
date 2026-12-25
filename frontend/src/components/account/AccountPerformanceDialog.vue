@@ -2,41 +2,42 @@
   <BaseDialog :show="true" :title="t('accountPerformance.title') + ' · ' + accountName" width="wide" @close="emit('close')">
     <div class="space-y-4">
       <p v-if="loading">{{ t('accountPerformance.loading') }}</p>
-      <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+      <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
       <template v-if="metrics">
         <AccountPerformanceCell :metrics="metrics" :can-configure="false" :notice-user-id="noticeUserId" :upstream-error-threshold="upstreamErrorThreshold" />
-        <p class="text-xs text-gray-500">{{ t('accountPerformance.samples',{tps:metrics.tps_samples,ttft:metrics.ttft_samples,quality:metrics.quality_samples}) }}</p>
-        <p v-if="metrics.paused" class="text-sm text-amber-600">{{ t('accountPerformance.reason',{reason:metrics.reason}) }}</p>
+        <p class="text-xs text-ink-muted">{{ t('accountPerformance.samples',{tps:metrics.tps_samples,ttft:metrics.ttft_samples,quality:metrics.quality_samples}) }}</p>
+        <p v-if="metrics.paused" class="text-sm text-[var(--ritel-gold-deep)]">{{ t('accountPerformance.reason',{reason:metrics.reason}) }}</p>
         <label class="flex items-center gap-2 text-sm"><input v-model="config.enabled" type="checkbox" data-testid="monitor-enabled">{{ t('accountPerformance.enabled') }}</label>
         <table class="w-full text-left text-sm">
           <thead><tr><th></th><th>{{ t('accountPerformance.min') }}</th><th>{{ t('accountPerformance.max') }}</th></tr></thead>
           <tbody><tr v-for="metric in metricKeys" :key="metric" :data-threshold="metric">
             <th class="py-2 pr-2"><span class="inline-flex items-center gap-1">
               {{ t('accountPerformance.' + metric, { minutes: windowMinutes }) }} {{ metric==='ttft' ? '(' + t('accountPerformance.ms') + ')' : isPercentageMetric(metric)?'(%)':'' }}
-              <NewFeatureBadge v-if="metric==='upstream_error' && noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold" :user-id="noticeUserId" compact />
+              <NewFeatureBadge v-if="metric==='upstream_error' && noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold" :user-id="noticeUserId" />
             </span></th>
             <td v-for="bound in bounds" :key="bound" class="p-1"><label><span class="input-label">{{ t('accountPerformance.'+metric, { minutes: windowMinutes }) }} · {{ t('accountPerformance.'+bound) }}</span><input v-model="fields[metric][bound]" type="number" min="0" :max="isPercentageMetric(metric)?100:1000000000" step="any" :aria-label="t('accountPerformance.'+metric, { minutes: windowMinutes })+' '+t('accountPerformance.'+bound)" :placeholder="t('accountPerformance.noBound')" class="input w-full min-w-0" :data-testid="metric+'-'+bound"></label></td>
           </tr></tbody>
         </table>
-        <p class="text-xs text-gray-500">{{ t('accountPerformance.semantics', { minutes: windowMinutes }) }}</p>
-        <p class="text-xs text-gray-500">{{ t('accountPerformance.qualityNote') }}</p>
-        <p class="text-xs text-gray-500" data-testid="upstream-threshold-samples">{{ t('accountPerformance.upstreamThresholdSamples', { failures: metrics.upstream_error?.failures ?? '—', total: metrics.upstream_error?.total ?? '—' }) }}</p>
-        <p class="text-xs text-gray-500" data-testid="upstream-threshold-note">{{ t('accountPerformance.upstreamThresholdNote', { minutes: windowMinutes }) }}</p>
-        <p class="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">{{ t('accountPerformance.latchNote') }}</p>
+        <p class="text-xs text-ink-muted">{{ t('accountPerformance.semantics', { minutes: windowMinutes }) }}</p>
+        <p class="text-xs text-ink-muted">{{ t('accountPerformance.qualityNote') }}</p>
+        <p class="text-xs text-ink-muted" data-testid="upstream-threshold-samples">{{ t('accountPerformance.upstreamThresholdSamples', { failures: metrics.upstream_error?.failures ?? '—', total: metrics.upstream_error?.total ?? '—' }) }}</p>
+        <p class="text-xs text-ink-muted" data-testid="upstream-threshold-note">{{ t('accountPerformance.upstreamThresholdNote', { minutes: windowMinutes }) }}</p>
+        <p class="badge-warning rounded-[18px] p-3 text-xs">{{ t('accountPerformance.latchNote') }}</p>
         <AppHeading as="h4" variant="minor" class="">{{ t('accountPerformance.audit') }}</AppHeading>
-        <p v-if="auditError" class="text-xs text-red-600">{{ t('accountPerformance.auditUnavailable') }}</p>
-        <p v-else-if="!events.length" class="text-xs text-gray-500">{{ t('accountPerformance.noEvents') }}</p>
-        <ul v-else class="max-h-32 overflow-auto text-xs text-gray-500"><li v-for="event in events" :key="event.id">{{ formatTimestamp(event.created_at) }} · {{ t('accountPerformance.'+event.action+'Event') }} · r{{ event.revision }} / #{{ event.pause_generation }}</li></ul>
+        <p v-if="auditError" class="text-xs text-[var(--ritel-danger)]">{{ t('accountPerformance.auditUnavailable') }}</p>
+        <p v-else-if="!events.length" class="text-xs text-ink-muted">{{ t('accountPerformance.noEvents') }}</p>
+        <ul v-else class="max-h-32 overflow-auto text-xs text-ink-muted"><li v-for="event in events" :key="event.id">{{ formatTimestamp(event.created_at) }} · {{ t('accountPerformance.'+event.action+'Event') }} · r{{ event.revision }} / #{{ event.pause_generation }}</li></ul>
       </template>
     </div>
     <template #footer>
-      <button type="button" class="btn btn-secondary" :disabled="busy||loading" @click="reload">{{ t('accountPerformance.refresh') }}</button>
+      <RefreshButton :label="t('accountPerformance.refresh')" :disabled="busy||loading" @click="reload" />
       <button v-if="metrics?.paused" type="button" class="btn btn-secondary" :disabled="busy||loading" data-testid="performance-release" @click="release">{{ t('accountPerformance.release') }}</button>
       <button type="button" class="btn btn-primary" :disabled="busy||loading||!metrics" data-testid="performance-save" @click="save">{{ t('accountPerformance.save') }}</button>
     </template>
   </BaseDialog>
 </template>
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onMounted, ref, reactive } from 'vue'

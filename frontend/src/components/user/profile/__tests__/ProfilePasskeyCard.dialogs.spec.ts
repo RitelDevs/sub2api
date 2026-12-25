@@ -26,6 +26,17 @@ async function openCard() {
 }
 
 describe('Passkey shared dialogs', () => {
+  it('distinguishes a failed load from no credentials and retries in place', async () => {
+    mocks.list.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await openCard()
+    expect(wrapper.get('[role="alert"]').text()).toBe('profile.passkey.loadFailed')
+    expect(wrapper.text()).not.toContain('profile.passkey.description')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Laptop')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('renames through the shared form with whitespace validation and disabled duplicate submission', async () => {
     const wrapper = await openCard()
     let finish!: () => void

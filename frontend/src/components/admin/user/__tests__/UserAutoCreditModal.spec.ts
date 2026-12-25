@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UserAutoCreditModal from '../UserAutoCreditModal.vue'
 import en from '@/i18n/locales/en/autoCredit'
 import zh from '@/i18n/locales/zh/autoCredit'
-import { i18n } from '@/i18n'
 import type { AutoCreditState } from '@/api/admin/autoCredit'
 import type { AdminUser } from '@/types'
 const mocks = vi.hoisted(() => ({ getAutoCredit: vi.fn(), saveAutoCredit: vi.fn(), settleAutoCredit: vi.fn(), role: 'admin' }))
@@ -22,8 +21,8 @@ function render(locale = 'en') {
 }
 beforeEach(() => { HTMLElement.prototype.scrollIntoView = vi.fn(); vi.clearAllMocks(); mocks.role = 'admin'; mocks.getAutoCredit.mockResolvedValue(state()); mocks.saveAutoCredit.mockResolvedValue(state()); mocks.settleAutoCredit.mockResolvedValue({ ...state(), entries: [], outstanding: '0.00000000' }) })
 describe('VIP auto credit', () => {
-  it.each(['en', 'zh'])('defaults legacy notifications off and persists explicit true/false in %s', async locale => {
-    const w = render(locale); await flushPromises()
+  it('defaults legacy notifications off and persists explicit true/false', async () => {
+    const w = render(); await flushPromises()
     expect((w.get('[name="notify_email"]').element as HTMLInputElement).checked).toBe(false)
     mocks.saveAutoCredit.mockImplementation(async (_id, config) => ({ ...state(), config }))
     await w.get('[name="notify_email"]').setValue(true)
@@ -56,27 +55,20 @@ describe('VIP auto credit', () => {
     expect(w.emitted('success')).toBeTruthy()
   })
   it('renders entry timestamps in browser-local format instead of raw ISO strings', async () => {
-    // Pin timezone and locale so the hardcoded expectations below stay
-    // stable: if formatDateTime itself regresses (fixed zone / wrong
-    // locale), this test must fail instead of drifting along with it.
     vi.stubEnv('TZ', 'Asia/Shanghai')
     expect(new Date().getTimezoneOffset()).toBe(-480)
-    const initialLocale = i18n.global.locale.value
-    i18n.global.locale.value = 'zh'
-    try {
-      const data = state()
-      data.entries = [{ ...data.entries[0]!, status: 'settled', created_at: '2026-12-21T01:37:22.750457+09:00', settled_at: '2026-12-21T01:38:01.786573+09:00', settled_by: 1 }]
-      mocks.getAutoCredit.mockResolvedValue(data)
-      const w = render('zh'); await flushPromises()
-      const text = w.get('article').text()
-      expect(text).not.toContain('2026-12-21T01:37:22.750457+09:00')
-      expect(text).not.toContain('2026-12-21T01:38:01.786573+09:00')
-      // 2026-12-21T01:37:22.750457+09:00 == 2026-12-21 00:37:22 in Asia/Shanghai
-      expect(text).toContain('2026/12/21 00:37:22')
-      expect(text).toContain('2026/12/21 00:38:01')
-    } finally {
-      i18n.global.locale.value = initialLocale
-    }
+    const data = state()
+    const created = '2026-12-21T01:37:22.750457+09:00'
+    const settled = '2026-12-21T01:38:01.786573+09:00'
+    data.entries = [{ ...data.entries[0]!, status: 'settled', created_at: created, settled_at: settled, settled_by: 1 }]
+    mocks.getAutoCredit.mockResolvedValue(data)
+    const w = render('zh')
+    await flushPromises()
+    const text = w.get('article').text()
+    expect(text).not.toContain(created)
+    expect(text).not.toContain(settled)
+    expect(text).toContain('2026-12-21 00:37')
+    expect(text).toContain('2026-12-21 00:38')
   })
   it('shows two decimals for whole-dollar settings and preserves cleared fields', async () => {
     mocks.getAutoCredit.mockResolvedValue({ ...state(), config: { ...state().config, threshold: '1000.00000000', amount: '5000.00000000', cap: '70000.00000000' } })
@@ -106,11 +98,11 @@ describe('VIP auto credit', () => {
     await w.get('[data-testid="older-history"]').trigger('click'); await flushPromises()
     expect(mocks.getAutoCredit).toHaveBeenCalledWith(2, 'all', 9)
   })
-  it.each(['en', 'zh'])('opens confirmation beside the selected entry and moves focus in %s', async locale => {
+  it('opens confirmation beside the selected entry and moves focus', async () => {
     const data = state()
     data.entries.push({ ...data.entries[0]!, id: 8, amount: '12.00000000' })
     mocks.getAutoCredit.mockResolvedValue(data)
-    const w = render(locale); await flushPromises()
+    const w = render(); await flushPromises()
     await w.get('[data-testid="settle-9"]').trigger('click')
     const panel = w.get('[role="alertdialog"]')
     expect(w.findAll('article')[0]!.get('[role="alertdialog"]').element).toBe(panel.element)

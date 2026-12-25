@@ -1,50 +1,41 @@
 import { describe, expect, it } from 'vitest'
-import { arrangeConsoleSections, consoleNavigationText, consoleSearchTree, isConsoleLocationActive, resolveConsoleLocation, tabBadge, workspaceLocation, legalWorkspaceDestination, type ConsoleNavItem } from '../consoleNavigation'
+import { arrangeConsoleSections, consoleNavigationText, consoleSearchTree, isConsoleLocationActive, resolveConsoleLocation, sectionBadge, workspaceLocation, legalWorkspaceDestination, type ConsoleNavItem } from '../consoleNavigation'
 import { buildFeatureSearchEntries, searchFeatures } from '@/utils/featureSearch'
 const item = (path: string, label = path): ConsoleNavItem => ({ path, label, icon: null })
 describe('console navigation organization', () => {
-  it('places every granted leaf once, merges flagged groups and keeps extensions last', () => {
+  it('places every granted leaf once in its own section and keeps extensions last', () => {
     const custom = { ...item('/custom/custom-1'), iconSvg: '<svg />' }
-    const smartOps = { ...item('/admin/smart-ops', 'Smart ops'), expandOnly: true, mergeTabs: true, children: [item('/admin/account-ops'), { ...item('/admin/token-guard-v2'), badge: () => 2 }] }
+    const smartOps = { ...item('/admin/smart-ops', 'Smart ops'), expandOnly: true, children: [item('/admin/account-ops'), { ...item('/admin/token-guard-v2'), badge: () => 2 }, item('/admin/lottery')] }
     const source = [custom, item('/admin/accounts'), item('/admin/dashboard'), smartOps, { ...item('/admin/orders'), expandOnly: true, children: [item('/admin/orders'), item('/admin/orders/plans')] }, item('/keys'), item('/admin/settings')]
     const sections = arrangeConsoleSections(source, 'management', consoleNavigationText('en'))
-    expect(sections.map(section => section.key)).toEqual(['overview', 'resources', 'operations', 'revenue', 'system', 'extensions'])
-    expect(sections.find(section => section.key === 'resources')?.tabs.map(tab => tab.path)).toEqual(['/admin/accounts', '/keys'])
-    const operations = sections.find(section => section.key === 'operations')!
-    expect(operations.tabs).toHaveLength(1)
-    expect(operations.tabs[0]).toMatchObject({ label: 'Smart ops', path: '/admin/account-ops', matches: ['/admin/account-ops', '/admin/token-guard-v2'] })
-    expect(tabBadge(operations.tabs[0]!)).toBe(2)
-    expect(operations.badge?.()).toBe(2)
+    expect(sections.map(section => section.key)).toEqual(['overview', 'upstream', 'automation', 'revenue', 'system', 'extensions'])
+    const tabs = (key: string) => sections.find(section => section.key === key)!.tabs.map(tab => tab.path)
+    expect(tabs('upstream')).toEqual(['/admin/accounts', '/keys'])
+    expect(tabs('automation')).toEqual(['/admin/account-ops', '/admin/token-guard-v2'])
+    // A parent menu does not decide where its children go.
+    expect(tabs('revenue')).toEqual(['/admin/orders', '/admin/orders/plans', '/admin/lottery'])
+    expect(sectionBadge(sections.find(section => section.key === 'automation')!)).toBe(2)
     expect(sections.at(-1)?.tabs[0]?.item.iconSvg).toBe('<svg />')
     const entries = buildFeatureSearchEntries(consoleSearchTree(sections))
-    expect(entries.map(entry => entry.path).sort()).toEqual(['/admin/dashboard', '/admin/accounts', '/admin/account-ops', '/admin/token-guard-v2', '/admin/orders', '/admin/orders/plans', '/keys', '/admin/settings', '/custom/custom-1'].sort())
-    expect(entries.find(entry => entry.path === '/admin/account-ops')?.group).toBe('Operations / Smart ops')
-  })
-  it('places mergeTabs groups using mapped parent or sibling routes when the first child is unmapped', () => {
-    const smartOpsWithUnmappedLead = {
-      ...item('/admin/smart-ops', 'Smart ops'),
-      expandOnly: true,
-      mergeTabs: true,
-      children: [item('/admin/lottery'), item('/admin/account-ops')],
-    }
-    const sections = arrangeConsoleSections([smartOpsWithUnmappedLead], 'management', consoleNavigationText('en'))
-    expect(sections.map(section => section.key)).toEqual(['operations'])
-    expect(sections[0]!.tabs[0]).toMatchObject({ path: '/admin/lottery', matches: ['/admin/lottery', '/admin/account-ops'] })
+    expect(entries.map(entry => entry.path).sort()).toEqual(['/admin/dashboard', '/admin/accounts', '/admin/account-ops', '/admin/token-guard-v2', '/admin/lottery', '/admin/orders', '/admin/orders/plans', '/keys', '/admin/settings', '/custom/custom-1'].sort())
+    expect(entries.find(entry => entry.path === '/admin/account-ops')?.group).toBe('Automation')
   })
   it('groups the personal workspace, resolves the active tab and searches multilingual aliases', () => {
-    const source = ['/profile', '/usage?view=records', '/keys', '/purchase', '/dashboard', '/usage?view=analysis', '/model-plaza?embedded=1', '/redeem'].map(path => item(path))
+    const source = ['/profile', '/usage?view=records', '/keys', '/purchase', '/dashboard', '/usage?view=analysis', '/model-plaza?embedded=1', '/billing'].map(path => item(path))
     const sections = arrangeConsoleSections(source, 'personal', consoleNavigationText('zh'))
     expect(sections.map(section => [section.key, section.label, section.tabs.map(tab => tab.path)])).toEqual([
       ['overview', '总览', ['/dashboard']],
-      ['access', '接入', ['/keys', '/model-plaza?embedded=1']],
-      ['usage', '用量', ['/usage?view=analysis', '/usage?view=records']],
-      ['billing', '账务', ['/purchase', '/redeem']],
+      ['usage', '用量分析', ['/usage?view=analysis']],
+      ['records', '请求记录', ['/usage?view=records']],
+      ['keys', 'API 密钥', ['/keys']],
+      ['models', '模型', ['/model-plaza?embedded=1']],
+      ['billing', '充值和订阅', ['/purchase', '/billing']],
       ['account', '账户', ['/profile']],
     ])
     expect(sections.find(section => section.key === 'account')?.hidden).toBe(true)
-    expect(resolveConsoleLocation(sections, '/usage', {})?.tab.path).toBe('/usage?view=records')
+    expect(resolveConsoleLocation(sections, '/usage', {})?.tab.path).toBe('/usage?view=analysis')
     expect(resolveConsoleLocation(sections, '/usage', { view: 'analysis' })?.tab.path).toBe('/usage?view=analysis')
-    expect(resolveConsoleLocation(sections, '/model-plaza', {})?.section.key).toBe('access')
+    expect(resolveConsoleLocation(sections, '/model-plaza', {})?.section.key).toBe('models')
     expect(resolveConsoleLocation(sections, '/admin/users', {})).toBeUndefined()
     const entries = buildFeatureSearchEntries(consoleSearchTree(sections))
     expect(searchFeatures(entries, '用量')[0]?.path).toBe('/usage?view=analysis')
@@ -53,9 +44,12 @@ describe('console navigation organization', () => {
     expect(searchFeatures(entries, '密碼')[0]?.path).toBe('/profile')
     expect(searchFeatures(entries, 'token guard')).toEqual([])
   })
-  it('never marks analytics and records active together and retains legacy records default', () => {
-    expect(isConsoleLocationActive('/usage?view=analysis', '/usage', {})).toBe(false)
-    expect(isConsoleLocationActive('/usage?view=records', '/usage', {})).toBe(true)
+  it('never marks analytics and records active together and keeps filtered bookmarks on records', () => {
+    expect(isConsoleLocationActive('/usage?view=analysis', '/usage', {})).toBe(true)
+    expect(isConsoleLocationActive('/usage?view=records', '/usage', {})).toBe(false)
+    for (const query of [{ model: 'demo' }, { view: 'errors' }, { usage_id: '7' }]) {
+      expect(isConsoleLocationActive('/usage?view=records', '/usage', query)).toBe(true)
+    }
     expect(isConsoleLocationActive('/usage?view=analysis', '/usage', { view: 'analysis' })).toBe(true)
     expect(isConsoleLocationActive('/usage?view=records', '/usage', { view: 'analysis' })).toBe(false)
     expect(isConsoleLocationActive('/keys', '/keys', { connect: '1' })).toBe(true)

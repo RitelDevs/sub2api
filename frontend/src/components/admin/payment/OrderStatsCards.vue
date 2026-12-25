@@ -1,120 +1,30 @@
 <template>
-  <div class="open-metric-strip order-metrics">
-    <!-- Today Revenue -->
-    <div class="min-w-0 py-5">
-      <div class="flex items-center gap-3">
-        <div class="shrink-0">
-          <Icon name="dollar" size="md" class="text-primary-600 dark:text-primary-300" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('payment.admin.todayRevenue') }}</p>
-          <p v-for="[currency, amount] in sortedAmounts(stats.today_amount)" :key="currency" class="text-xl font-bold text-gray-900 dark:text-white">
-            {{ formatMoney(currency, amount) }}
-          </p>
-          <p class="text-xs text-gray-500 dark:text-gray-400">
-            {{ stats.today_count.toLocaleString() }} {{ t('payment.admin.orders') }}
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Total Revenue -->
-    <div class="min-w-0 py-5">
-      <div class="flex items-center gap-3">
-        <div class="shrink-0">
-          <Icon name="creditCard" size="md" class="text-primary-600 dark:text-primary-300" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('payment.admin.totalRevenue') }}</p>
-          <p v-for="[currency, amount] in sortedAmounts(stats.total_amount)" :key="currency" class="text-xl font-bold text-gray-900 dark:text-white">
-            {{ formatMoney(currency, amount) }}
-          </p>
-          <p class="text-xs text-gray-500 dark:text-gray-400">
-            {{ stats.total_count.toLocaleString() }} {{ t('payment.admin.orders') }}
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Today Orders -->
-    <div class="min-w-0 py-5">
-      <div class="flex items-center gap-3">
-        <div class="shrink-0">
-          <Icon name="chart" size="md" class="text-primary-600 dark:text-primary-300" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('payment.admin.todayOrders') }}</p>
-          <p class="text-xl font-bold text-gray-900 dark:text-white">{{ stats.today_count.toLocaleString() }}</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Average Amount -->
-    <div class="min-w-0 py-5">
-      <div class="flex items-center gap-3">
-        <div class="shrink-0">
-          <Icon name="chart" size="md" class="text-primary-600 dark:text-primary-300" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('payment.admin.avgAmount') }}</p>
-          <p v-for="[currency, amount] in sortedAmounts(stats.avg_amount)" :key="currency" class="text-xl font-bold text-gray-900 dark:text-white">
-            {{ formatMoney(currency, amount) }}
-          </p>
-        </div>
-      </div>
-    </div>
+  <div class="order-metrics grid gap-3 md:grid-cols-3">
+    <MetricTile v-for="tile in tiles" :key="tile.key" :label="tile.label" :value="tile.value" :hint="tile.hint" :icon="tile.icon" :tone="tile.tone" :shape="tile.shape" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { formatMoney as displayMoney } from '@/utils/consoleDisplay'
-
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
+import MetricTile from '@/components/brand/MetricTile.vue'
 import type { CurrencyAmounts, DashboardStats } from '@/types/payment'
+import { formatMoney } from '@/utils/consoleDisplay'
 
+const props = defineProps<{ stats: DashboardStats }>()
 const { t } = useI18n()
 
-defineProps<{
-  stats: DashboardStats
-}>()
-
-function sortedAmounts(amounts: CurrencyAmounts): [string, number][] {
-  return Object.entries(amounts).sort(([left], [right]) => left.localeCompare(right))
+/** 主币种放大，其余币种写进小字，不换算也不相加。 */
+function split(amounts: CurrencyAmounts, count?: number) {
+  const parts = Object.entries(amounts).sort(([, left], [, right]) => right - left).map(([currency, amount]) => formatMoney(amount, currency))
+  const rest = parts.slice(1)
+  if (count !== undefined) rest.push(`${count.toLocaleString()} ${t('payment.admin.orders')}`)
+  return { value: parts[0] ?? '0', hint: rest.join(' · ') || undefined }
 }
 
-function formatMoney(currency: string, amount: number): string { return displayMoney(amount, currency) }
+const tiles = computed(() => [
+  { key: 'total', label: t('payment.admin.totalRevenue'), icon: 'dollar' as const, tone: 'primary' as const, shape: 'cookie9' as const, ...split(props.stats.total_amount, props.stats.total_count) },
+  { key: 'today', label: t('payment.admin.todayRevenue'), icon: 'calendar' as const, tone: 'neutral' as const, shape: 'cookie4' as const, ...split(props.stats.today_amount, props.stats.today_count) },
+  { key: 'average', label: t('payment.admin.avgAmount'), icon: 'chart' as const, tone: 'neutral' as const, shape: 'cookie9' as const, ...split(props.stats.avg_amount) },
+])
 </script>
-
-<style scoped>
-.order-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px;
-  align-items: start;
-  font-variant-numeric: tabular-nums;
-}
-.order-metrics > div { padding: 0; }
-.order-metrics > div > .flex { align-items: start; }
-.order-metrics .flex > div:last-child { min-width: 0; overflow-wrap: anywhere; }
-.order-metrics p + p { margin-top: 4px; }
-.order-metrics .text-xl { font-size: clamp(18px, 1.6vw, 26px); font-weight: 550; }
-@media (max-width: 1030px) {
-  .order-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 520px) {
-  .order-metrics { grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 16px; }
-  .order-metrics > div + div { border-top: 1px solid var(--ritel-border); padding-top: 14px; }
-  .order-metrics .flex > div:first-child { display: none; }
-  .order-metrics .flex > div:last-child {
-    display: grid;
-    width: 100%;
-    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
-    align-items: baseline;
-    gap: 3px 8px;
-  }
-  .order-metrics p + p { margin: 0; }
-  .order-metrics p.text-xl { grid-column: 2; text-align: end; line-height: 1.35; }
-  .order-metrics p.text-xs:last-child { grid-column: 1; grid-row: 2; }
-}
-</style>

@@ -117,7 +117,7 @@ function mountView() {
   return mount(PluginsView, {
     global: {
       stubs: {
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { props: ['title'], template: '<div><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></div>' },
         BaseDialog: { template: '<div><slot /></div>' },
         Icon: true,
         TotpStepUpDialog: true,
@@ -140,6 +140,20 @@ describe('管理员插件页二次验证', () => {
       ui_bridge_version: 1,
       expires_at: '2026-08-22T01:00:00Z',
     })
+  })
+
+  it('列表响应格式异常时允许重试，恢复后只保留一个页面标题', async () => {
+    listPlugins.mockResolvedValueOnce({ items: [] })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('common.error')
+    expect(wrapper.text()).not.toContain('admin.plugins.empty')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('article').text()).toContain(plugin.name)
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    wrapper.unmount()
   })
 
   it('启用插件通过 step-up 控制器执行', async () => {

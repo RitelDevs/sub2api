@@ -23,7 +23,7 @@ function run(status = 'draft'): ExperimentRun {
 function report(status = 'draft'): ExperimentReport {
   return { run: run(status), attempts: [], preflight: [], comparisons: [], routes: [{ route_index: 0, eligibility: 'untested', calls: 0, completed_calls: 0, protocol_failures: 0, unknown_calls: 0, graded_tasks: 0, passed_tasks: 0, mean_score: null, cost_usd: 0, cost_incomplete: false }] }
 }
-const mountView = (attachTo?: HTMLElement) => mount(ControlledExperimentsView, { attachTo, global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, SmartOpsNav: true } } })
+const mountView = (attachTo?: HTMLElement) => mount(ControlledExperimentsView, { attachTo, global: { stubs: { AppLayout: { props: ['title'], template: '<div><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></div>' }, SmartOpsNav: true } } })
 let wrapper: ReturnType<typeof mountView>
 beforeEach(() => {
   vi.useFakeTimers()
@@ -52,7 +52,7 @@ describe('ControlledExperimentsView', () => {
     sentinel.vm.$emit('retry'); await flushPromises()
     expect(wrapper.text()).toContain('Last run')
     expect(api.list.mock.calls.slice(0, 3).map(call => call[0])).toEqual([0, 71, 71])
-    await wrapper.findAll('button').find(button => button.text() === 'controlledExperiments.refresh')!.trigger('click'); await flushPromises()
+    await wrapper.findAll('button').find(button => button.attributes('aria-label') === 'controlledExperiments.refresh')!.trigger('click'); await flushPromises()
     expect(wrapper.text()).toContain('Last run')
     expect(api.list.mock.calls.slice(3).map(call => call[0])).toEqual([0, 71])
     expect(api.start).not.toHaveBeenCalled()
@@ -63,7 +63,7 @@ describe('ControlledExperimentsView', () => {
     wrapper = mountView(); await flushPromises()
     expect(wrapper.text()).toContain('Task catalog unavailable')
     expect(wrapper.get('[data-testid="experiment-create"]').attributes('disabled')).toBeDefined()
-    await wrapper.findAll('button').find(button => button.text() === 'controlledExperiments.refresh')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.attributes('aria-label') === 'controlledExperiments.refresh')!.trigger('click')
     await flushPromises()
     expect(api.catalog).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).not.toContain('Task catalog unavailable')

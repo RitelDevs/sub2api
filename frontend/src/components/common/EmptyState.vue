@@ -1,37 +1,14 @@
 <template>
   <div class="empty-state">
-    <!-- Icon -->
-    <div
-      class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 sm:mb-5 sm:h-20 sm:w-20 dark:bg-dark-800"
-    >
+    <BrandShape :shape="shape" :tone="tone" :size="96" class="empty-state-mark">
       <slot name="icon">
-        <Icon
-          v-if="resolvedIconName"
-          :name="resolvedIconName"
-          size="xl"
-          class="empty-state-icon h-9 w-9"
-          aria-hidden="true"
-        />
-        <component v-else-if="icon && typeof icon !== 'string'" :is="icon" class="empty-state-icon h-10 w-10" aria-hidden="true" />
-        <svg
-          v-else
-          class="empty-state-icon h-10 w-10"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          stroke-width="1.5"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"
-          />
-        </svg>
+        <component v-if="icon && typeof icon !== 'string'" :is="icon" class="h-10 w-10" aria-hidden="true" />
+        <Icon v-else :name="resolvedIconName ?? 'inbox'" size="xl" :stroke-width="1.75" class="h-10 w-10" aria-hidden="true" />
       </slot>
-    </div>
+    </BrandShape>
 
     <!-- Title -->
-    <AppHeading as="h2" variant="empty" class="empty-state-heading text-gray-900 dark:text-white">
+    <AppHeading as="h2" variant="empty" class="empty-state-heading">
       {{ displayTitle }}
     </AppHeading>
 
@@ -50,7 +27,7 @@
           @click="!actionTo && $emit('action')"
           class="btn btn-primary"
         >
-          <Icon v-if="actionIcon" name="plus" size="md" class="mr-2" />
+          <Icon v-if="actionIcon" name="plus" size="md" />
           {{ actionText }}
         </component>
       </slot>
@@ -64,6 +41,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Component } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import type { BrandShapeName, BrandTone } from '@/brand/shapes'
 
 const { t } = useI18n()
 
@@ -75,11 +54,15 @@ interface Props {
   actionTo?: string | object
   actionIcon?: boolean
   message?: string
+  shape?: BrandShapeName
+  tone?: BrandTone
 }
 
 const props = withDefaults(defineProps<Props>(), {
   description: '',
-  actionIcon: true
+  actionIcon: true,
+  shape: 'sunny',
+  tone: 'orange'
 })
 
 const displayTitle = computed(() => props.title || props.message || t('common.noData'))
@@ -112,9 +95,6 @@ defineEmits(['action'])
 </script>
 
 <style scoped>
-.empty-state-heading { margin-bottom: .25rem; }
-.empty-state-icon {
-  margin-bottom: 0;
-  color: var(--console-muted, var(--ritel-muted));
-}
+.empty-state-mark { margin-bottom: 18px; }
+.empty-state-mark :deep(svg) { color: inherit; }
 </style>

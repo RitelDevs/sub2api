@@ -4,7 +4,7 @@
       <div class="min-w-0">
         <AppHeading as="h2" variant="section" id="auto-config-history-title" >{{ t('autoConfig.logs.title') }}</AppHeading>
         <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauth429IndependentTests" :user-id="auth.user?.id" />
-        <p class="mt-1 text-sm leading-6 text-gray-500 dark:text-gray-400">{{ t('autoConfig.logs.description') }}</p>
+        <p class="mt-1 text-sm leading-6 text-muted">{{ t('autoConfig.logs.description') }}</p>
       </div>
       <div class="workspace-filter-controls flex w-full flex-wrap items-center gap-3 sm:w-auto">
         <div ref="tableToolbarTarget" class="flex items-center gap-2" />
@@ -15,26 +15,23 @@
           <option v-for="value in kinds" :key="value" :value="value">{{ t('autoConfig.logs.kinds.' + value) }}</option>
         </select>
         </label>
-        <button type="button" class="btn btn-secondary shrink-0" :disabled="loading" data-testid="history-refresh" @click="historyList.refresh()">
-          <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
-          {{ t('autoConfig.logs.refresh') }}
-        </button>
+        <RefreshButton :label="t('autoConfig.logs.refresh')" :spinning="loading" :disabled="loading" data-testid="history-refresh" @click="historyList.refresh()" />
       </div>
     </header>
-    <div v-if="error" role="alert" class="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">
+    <div v-if="error" role="alert" class="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-danger)]">
       <span>{{ error }}</span>
       <button type="button" class="font-medium underline" :disabled="loading" data-testid="history-retry" @click="historyList.retry()">{{ t('autoConfig.retry') }}</button>
     </div>
     <DataTable :columns="columns" :data="events" :loading="loading && !events.length" row-key="id" column-order-key="admin-auto-config-history" :toolbar-target="tableToolbarTarget" :row-attrs="() => ({ 'data-testid': 'history-row' })">
-      <template #cell-created_at="{ row }"><time class="text-xs tabular-nums text-gray-500 dark:text-gray-400" :datetime="row.created_at">{{ formatDateTime(row.created_at) }}</time></template>
-      <template #cell-account="{ row }"><p class="break-words font-medium">{{ row.account_id ? row.account_name || '#' + row.account_id : t('autoConfig.logs.global') }}</p><p class="mt-1 text-xs text-gray-400">{{ row.platform }}<span v-if="row.account_id"> · #{{ row.account_id }}</span></p></template>
+      <template #cell-created_at="{ row }"><time class="text-xs tabular-nums text-muted" :datetime="row.created_at">{{ formatDateTime(row.created_at) }}</time></template>
+      <template #cell-account="{ row }"><p class="break-words font-medium">{{ row.account_id ? row.account_name || '#' + row.account_id : t('autoConfig.logs.global') }}</p><p class="mt-1 text-xs text-muted">{{ row.platform }}<span v-if="row.account_id"> · #{{ row.account_id }}</span></p></template>
       <template #cell-kind="{ row }"><span class="inline-flex rounded-full px-2.5 py-1 text-xs font-medium" :class="badgeClass(row.kind)">{{ t('autoConfig.logs.kinds.' + row.kind) }}</span></template>
       <template #cell-detail="{ row }">
         {{ details(row) }}
         <p v-if="!(row.kind === 'config_saved' && nativeDefaultsFor(row.details.config)) && row.details.model_mapping && Object.keys(row.details.model_mapping).length" class="mt-1 break-words text-xs">{{ t('autoConfig.mapping.applied') }}：{{ Object.entries(row.details.model_mapping).map(([from, to]) => from + ' → ' + to).join(' / ') }}</p>
                 <details v-if="row.kind === 'config_saved' && row.details.config" class="mt-1 text-xs" @click.stop>
-                  <summary class="w-fit cursor-pointer text-primary-600 dark:text-primary-400">{{ t('autoConfig.logs.snapshot') }}</summary>
-                  <div class="mt-2 space-y-1 rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
+                  <summary class="w-fit text-[var(--ritel-primary)]">{{ t('autoConfig.logs.snapshot') }}</summary>
+                  <div class="mt-2 space-y-1 rounded-2xl bg-surface-2 p-3">
                     <template v-if="row.details.config.model_billing">
                       <p>{{ t('autoConfig.modelBilling.title') }}：{{ t(row.details.config.model_billing.enabled ? 'autoConfig.logs.on' : 'autoConfig.logs.off') }}</p>
                       <p v-for="rule in row.details.config.model_billing.rules" :key="rule.model" class="break-all">{{ rule.model }} · {{ rule.multiplier }}× · {{ rule.group_ids?.length ? t('autoConfig.modelBilling.groups') + '：' + groupIDs(rule.group_ids) : t('autoConfig.modelBilling.allGroups') }}</p>
@@ -58,12 +55,12 @@
                 </details>
       </template>
       <template #empty><div v-if="!error" class="px-5 py-12 text-center" data-testid="history-empty">
-        <Icon name="clock" size="lg" class="mx-auto mb-3 text-gray-400" />
-        <p class="font-medium text-gray-700 dark:text-gray-200">{{ t(kind ? 'autoConfig.logs.emptyFiltered' : 'autoConfig.logs.empty') }}</p>
-        <p class="mt-2 text-sm text-gray-500">{{ t('autoConfig.logs.emptyHint') }}</p>
+        <Icon name="clock" size="lg" class="mx-auto mb-3 text-muted" />
+        <p class="font-medium text-ink">{{ t(kind ? 'autoConfig.logs.emptyFiltered' : 'autoConfig.logs.empty') }}</p>
+        <p class="mt-2 text-sm text-muted">{{ t('autoConfig.logs.emptyHint') }}</p>
       </div></template>
     </DataTable>
-    <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-4 text-xs text-gray-400 dark:border-dark-700">
+    <footer class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-xs text-muted">
       <span>{{ t('autoConfig.logs.scopeHint') }}</span>
       <InfiniteListSentinel :loading="loading" :error="historyList.error.value" :has-more="historyList.hasMore.value" :progress="events.length" @load-more="historyList.loadMore" @retry="historyList.retry" />
     </footer>
@@ -71,6 +68,7 @@
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import { computed, ref, watch } from 'vue'

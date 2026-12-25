@@ -7,6 +7,7 @@ import type { ApiKey } from '@/types'
 import MonitorKeyPickerDialog from '@/components/admin/monitor/MonitorKeyPickerDialog.vue'
 import type { ChannelMonitor } from '@/api/admin/channelMonitor'
 import MonitorFormDialog from '@/components/admin/monitor/MonitorFormDialog.vue'
+import { DEFAULT_GROK_ENDPOINT, DEFAULT_GROK_MODEL } from '@/constants/channelMonitor'
 
 const {
   listTemplates,
@@ -157,6 +158,14 @@ const typeAccountSearch = async (dropdown: HTMLElement, query: string) => {
   await nextTick()
 }
 
+beforeEach(() => {
+  listTemplates.mockReset().mockResolvedValue({ items: [] })
+  accountsList.mockReset().mockResolvedValue({ items: [] })
+  accountsGetById.mockReset()
+  monitorCreate.mockReset().mockResolvedValue({})
+  monitorUpdate.mockReset().mockResolvedValue({})
+})
+
 afterEach(() => {
   unmountWrapper?.()
   unmountWrapper = undefined
@@ -166,14 +175,6 @@ afterEach(() => {
 })
 
 describe('MonitorFormDialog linked account selector', () => {
-  beforeEach(() => {
-    listTemplates.mockReset().mockResolvedValue({ items: [] })
-    accountsList.mockReset().mockResolvedValue({ items: [] })
-    accountsGetById.mockReset()
-    monitorCreate.mockReset().mockResolvedValue({})
-    monitorUpdate.mockReset().mockResolvedValue({})
-  })
-
   it('loads the first page of provider accounts when quota mode is enabled', async () => {
     accountsList.mockResolvedValue({ items: [{ id: 1, name: 'a', platform: 'anthropic' }] })
     const wrapper = mountDialog()
@@ -379,6 +380,58 @@ describe('MonitorFormDialog linked account selector', () => {
   })
 })
 
+
+describe('channel monitor Grok provider', () => {
+  it('offers Grok and prefills its official defaults', async () => {
+    const wrapper = mountDialog()
+    await flushPromises()
+
+    const grokButton = wrapper.get('[data-testid="monitor-provider-grok"]')
+    expect(grokButton.text()).toContain('monitorCommon.providers.grok')
+    await grokButton.trigger('click')
+
+    const endpoint = wrapper.get('[data-testid="monitor-endpoint"]')
+    const model = wrapper.get('[data-testid="monitor-primary-model"]')
+    expect((endpoint.element as HTMLInputElement).value).toBe(DEFAULT_GROK_ENDPOINT)
+    expect((model.element as HTMLInputElement).value).toBe(DEFAULT_GROK_MODEL)
+
+    await wrapper.get('[data-testid="monitor-provider-anthropic"]').trigger('click')
+    expect((endpoint.element as HTMLInputElement).value).toBe('')
+    expect((model.element as HTMLInputElement).value).toBe('')
+
+    await grokButton.trigger('click')
+    await endpoint.setValue('https://gateway.example.com')
+    await model.setValue('grok-custom')
+    await wrapper.get('[data-testid="monitor-provider-openai"]').trigger('click')
+    expect((endpoint.element as HTMLInputElement).value).toBe('https://gateway.example.com')
+    expect((model.element as HTMLInputElement).value).toBe('grok-custom')
+  })
+
+  it('prefills only empty Grok fields and preserves existing provider values', async () => {
+    const wrapper = mountDialog()
+    await flushPromises()
+
+    const endpoint = wrapper.get('[data-testid="monitor-endpoint"]')
+    const model = wrapper.get('[data-testid="monitor-primary-model"]')
+    const grokButton = wrapper.get('[data-testid="monitor-provider-grok"]')
+    const anthropicButton = wrapper.get('[data-testid="monitor-provider-anthropic"]')
+
+    await endpoint.setValue('https://gateway.example.com')
+    await grokButton.trigger('click')
+    expect((endpoint.element as HTMLInputElement).value).toBe('https://gateway.example.com')
+    expect((model.element as HTMLInputElement).value).toBe(DEFAULT_GROK_MODEL)
+
+    await anthropicButton.trigger('click')
+    expect((endpoint.element as HTMLInputElement).value).toBe('https://gateway.example.com')
+    expect((model.element as HTMLInputElement).value).toBe('')
+
+    await endpoint.setValue('')
+    await model.setValue('grok-custom')
+    await grokButton.trigger('click')
+    expect((endpoint.element as HTMLInputElement).value).toBe(DEFAULT_GROK_ENDPOINT)
+    expect((model.element as HTMLInputElement).value).toBe('grok-custom')
+  })
+})
 
 describe('MonitorKeyPickerDialog selection access', () => {
   const keys = [21, 22].map(id => ({

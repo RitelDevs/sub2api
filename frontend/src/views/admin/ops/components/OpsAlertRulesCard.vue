@@ -541,15 +541,15 @@ watch(() => ({ active: showDeleteConfirm.value, identity: JSON.stringify(pending
             <input :aria-labelledby="'field-' + fieldLabelScope + '-9'" v-model.number="draft!.cooldown_minutes" class="input" type="number" min="0" max="1440" />
           </div>
 
-          <div class="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800/50 md:col-span-2">
+          <label class="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-3 md:col-span-2">
             <span :id="'field-' + fieldLabelScope + '-10'" class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.enabled') }}</span>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-10'" v-model="draft!.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
-          </div>
+            <input :aria-labelledby="'field-' + fieldLabelScope + '-10'" v-model="draft!.enabled" type="checkbox" />
+          </label>
 
-          <div class="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800/50 md:col-span-2">
+          <label class="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-3 md:col-span-2">
             <span :id="'field-' + fieldLabelScope + '-11'" class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.notifyEmail') }}</span>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-11'" v-model="draft!.notify_email" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
-          </div>
+            <input :aria-labelledby="'field-' + fieldLabelScope + '-11'" v-model="draft!.notify_email" type="checkbox" />
+          </label>
         </div>
       </div>
 

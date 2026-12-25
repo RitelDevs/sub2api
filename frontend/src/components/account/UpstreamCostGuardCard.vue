@@ -1,11 +1,11 @@
 <template>
-  <section class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-600" data-testid="cost-guard-card">
+  <section class="space-y-3 rounded-[18px] p-4 bg-surface-2" data-testid="cost-guard-card">
     <div class="flex items-center gap-2">
-      <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ t('admin.accounts.costGuard.title') }}</h3>
+      <h3 class="text-sm font-semibold text-ink">{{ t('admin.accounts.costGuard.title') }}</h3>
       <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.upstreamCostGuard" :user-id="userId" />
     </div>
-    <p class="text-xs text-gray-600 dark:text-gray-300">{{ t('admin.accounts.costGuard.hint') }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p class="text-xs text-ink-muted">{{ t('admin.accounts.costGuard.hint') }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     <template v-if="view && config">
       <fieldset :disabled="busy" class="space-y-3">
         <label class="flex items-center gap-2 text-sm"><input :form="controlForm" v-model="config.enabled" type="checkbox" data-testid="cost-guard-enable" />{{ t('admin.accounts.costGuard.enabled') }}</label>
@@ -16,20 +16,20 @@
         </div>
         <label v-if="config.enabled" class="flex items-center gap-2 text-xs"><input :form="controlForm" v-model="config.auto_resume" type="checkbox" />{{ t('admin.accounts.costGuard.resume') }}</label>
       </fieldset>
-      <div class="rounded-lg bg-gray-50 p-3 text-xs dark:bg-dark-800" role="status">
+      <div class="rounded-[18px] bg-surface-2 p-3 text-xs" role="status">
         <p class="font-medium">{{ t(`admin.accounts.costGuard.states.${view.evaluation.status}`) }} · {{ t(`admin.accounts.costGuard.reasons.${view.evaluation.reason}`) }}</p>
         <p>{{ t('admin.accounts.costGuard.applied') }}: {{ t(view.state?.held ? 'admin.accounts.costGuard.held' : 'admin.accounts.costGuard.notHeld') }}</p>
         <p v-if="view.evaluation.rate != null">{{ t('admin.accounts.costGuard.rate') }}: {{ view.evaluation.rate }}×</p>
         <p>{{ t('admin.accounts.costGuard.source') }}: {{ view.evaluation.source }}</p>
         <p>{{ t('admin.accounts.costGuard.observed') }}: {{ view.evaluation.observed_at || '—' }}</p>
       </div>
-      <p class="text-xs text-amber-700 dark:text-amber-300">{{ t('admin.accounts.costGuard.boundary') }}</p>
+      <p class="text-xs text-[var(--ritel-gold-deep)]">{{ t('admin.accounts.costGuard.boundary') }}</p>
       <div class="flex gap-2">
         <button type="button" class="btn btn-primary" :disabled="busy || !valid" data-testid="cost-guard-save" @click="save">{{ t('admin.accounts.costGuard.save') }}</button>
-        <button type="button" class="btn btn-secondary dark:bg-dark-700 dark:text-gray-200" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
       </div>
     </template>
-    <button v-else type="button" class="btn btn-secondary dark:bg-dark-700 dark:text-gray-200" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
+    <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('admin.accounts.costGuard.reload') }}</button>
   </section>
 </template>
 <script setup lang="ts">

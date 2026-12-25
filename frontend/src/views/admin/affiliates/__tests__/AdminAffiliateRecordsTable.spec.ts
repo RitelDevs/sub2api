@@ -46,13 +46,6 @@ const DataTableStub = {
   `,
 }
 
-const WithdrawDialogStub = {
-  name: 'AffiliateOfflineWithdrawDialog',
-  props: ['show'],
-  emits: ['close', 'success'],
-  template: '<div data-test="withdraw-dialog" :data-show="String(show)" />',
-}
-
 function mountTable(type: 'invites' | 'rebates' | 'transfers') {
   return mount(AdminAffiliateRecordsTable, {
     props: { type },
@@ -65,7 +58,6 @@ function mountTable(type: 'invites' | 'rebates' | 'transfers') {
         Icon: true,
         OrderStatusBadge: true,
         BaseDialog: true,
-        AffiliateOfflineWithdrawDialog: WithdrawDialogStub,
       },
     },
   })

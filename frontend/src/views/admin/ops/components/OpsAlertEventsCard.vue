@@ -342,32 +342,31 @@ const openRecordColumns = computed(() => [{ key: 'time', label: t('admin.ops.ale
 
 <template>
   <div class="open-section">
-    <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <div class="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <div>
-        <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('admin.ops.alertEvents.title') }}</AppHeading>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.alertEvents.description') }}</p>
+        <AppHeading variant="subsection" as="h3" class="text-ink">{{ t('admin.ops.alertEvents.title') }}</AppHeading>
       </div>
 
-      <div class="open-filter-toolbar flex flex-wrap items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-end gap-2">
         <div ref="tableTools0" class="min-w-0" />
-        <label class="block min-w-0 w-[120px]">
-          <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}</span>
-          <Select :aria-label="t('admin.dashboard.timeRange')" :model-value="timeRange" :options="timeRangeOptions" class="w-[120px]" @change="timeRange = String($event || '24h')" />
+        <label class="block min-w-0 flex-[1_1_145px] xl:w-40">
+          <span class="mb-1 block text-sm text-ink-muted">{{ t('admin.dashboard.timeRange') }}</span>
+          <Select :aria-label="t('admin.dashboard.timeRange')" :model-value="timeRange" :options="timeRangeOptions" class="w-full" @change="timeRange = String($event || '24h')" />
         </label>
-        <label class="block min-w-0 w-[88px]">
-          <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('common.severity') }}</span>
-          <Select :aria-label="t('common.severity')" :model-value="severity" :options="severityOptions" class="w-[88px]" @change="severity = String($event || '')" />
+        <label class="block min-w-0 flex-[1_1_145px] xl:w-40">
+          <span class="mb-1 block text-sm text-ink-muted">{{ t('common.severity') }}</span>
+          <Select :aria-label="t('common.severity')" :model-value="severity" :options="severityOptions" class="w-full" @change="severity = String($event || '')" />
         </label>
-        <label class="block min-w-0 w-[110px]">
-          <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('common.status') }}</span>
-          <Select :aria-label="t('common.status')" :model-value="status" :options="statusOptions" class="w-[110px]" @change="status = String($event || '')" />
+        <label class="block min-w-0 flex-[1_1_145px] xl:w-40">
+          <span class="mb-1 block text-sm text-ink-muted">{{ t('common.status') }}</span>
+          <Select :aria-label="t('common.status')" :model-value="status" :options="statusOptions" class="w-full" @change="status = String($event || '')" />
         </label>
-        <label class="block min-w-0 w-[110px]">
-          <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('common.emailStatus') }}</span>
-          <Select :aria-label="t('common.emailStatus')" :model-value="emailSent" :options="emailSentOptions" class="w-[110px]" @change="emailSent = String($event || '')" />
+        <label class="block min-w-0 flex-[1_1_145px] xl:w-40">
+          <span class="mb-1 block text-sm text-ink-muted">{{ t('common.emailStatus') }}</span>
+          <Select :aria-label="t('common.emailStatus')" :model-value="emailSent" :options="emailSentOptions" class="w-full" @change="emailSent = String($event || '')" />
         </label>
         <button
-          class="flex items-center gap-1.5 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600"
+          class="btn btn-secondary"
           :disabled="loading"
           @click="loadFirstPage"
         >
@@ -556,7 +555,7 @@ const openRecordColumns = computed(() => [{ key: 'time', label: t('admin.ops.ale
           </div>
 
 
-        <div class="rounded-xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-800">
+        <div class="rounded-xl p-4 bg-surface-2">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div class="text-sm font-bold text-gray-900 dark:text-white">{{ t('admin.ops.alertEvents.detail.historyTitle') }}</div>

@@ -1,4 +1,4 @@
-import { formatMoney } from '@/utils/consoleDisplay'
+import { formatAmount, formatMoney } from '@/utils/consoleDisplay'
 
 export const DEFAULT_PAYMENT_CURRENCY = 'CNY'
 
@@ -56,5 +56,7 @@ export function hasPaymentAmountPrecision(amount: number, currency?: string | nu
 
 export function formatPaymentAmount(amount: number, currency?: string | null, locale?: string): string {
   void locale
-  return formatMoney(amount, normalizePaymentCurrency(currency), paymentCurrencyFractionDigits(currency))
+  const code = normalizePaymentCurrency(currency)
+  if (code === 'USDT') return `${formatAmount(amount, 2)} USDT`
+  return formatMoney(amount, code, paymentCurrencyFractionDigits(code))
 }

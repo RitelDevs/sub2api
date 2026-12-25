@@ -1,7 +1,7 @@
 import type { SearchNavItem } from '@/utils/featureSearch'
 import type { ModelPlazaMode } from '@/types'
 
-export const SETTINGS_TABS = ['general', 'appearance', 'agreement', 'features', 'security', 'users', 'gateway', 'payment', 'email', 'backup'] as const
+export const SETTINGS_TABS = ['general', 'agreement', 'features', 'security', 'users', 'gateway', 'payment', 'email', 'backup'] as const
 export type SettingsTab = typeof SETTINGS_TABS[number]
 
 interface SettingsSection {
@@ -15,7 +15,6 @@ interface SettingsSection {
 // Match the headings and stable anchors in SettingsView. These are settings
 // entry points, including switches for features whose business pages are hidden.
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { tab: 'appearance', id: 'site-theme-title', titleKey: 'admin.settings.siteTheme.title' },
   { tab: 'security', id: 'admin-api-key', titleKey: 'admin.settings.adminApiKey.title' },
   { tab: 'gateway', id: 'overload-cooldown', titleKey: 'admin.settings.overloadCooldown.title' },
   { tab: 'gateway', id: 'rate-limit429cooldown', titleKey: 'admin.settings.rateLimit429Cooldown.title' },
@@ -30,7 +29,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'security', id: 'email-code-protection', titleKey: 'admin.settings.emailCodeProtection.title', keywordKeys: ['admin.settings.emailCodeProtection.description'] },
   { tab: 'security', id: 'api-key-acl', titleKey: 'admin.settings.apiKeyAcl.title' },
   { tab: 'security', id: 'panel-rate-limit', titleKey: 'admin.settings.panelRateLimit.title' },
-  { tab: 'security', id: 'captcha', titleKey: 'admin.settings.captcha.title' },
+  { tab: 'security', id: 'captcha', titleKey: 'admin.settings.captcha.title', keywordKeys: ['admin.settings.turnstile.loginExemptThreshold'] },
   { tab: 'security', id: 'linuxdo', titleKey: 'admin.settings.linuxdo.title' },
   { tab: 'security', id: 'email-oauth', titleKey: 'consoleFields.emailOAuthTitle', title: ['邮箱快捷登录', 'Email OAuth Sign-in'] },
   { tab: 'security', id: 'wechat-connect', titleKey: 'admin.settings.wechatConnect.title' },
@@ -46,8 +45,8 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'gateway', id: 'ollama-cloud-usage', titleKey: 'admin.settings.ollamaCloudUsage.title' },
   { tab: 'gateway', id: 'opencode-go-usage', titleKey: 'admin.settings.opencodeGoUsage.title' },
   { tab: 'gateway', id: 'scheduling', titleKey: 'admin.settings.scheduling.title' },
-  { tab: 'gateway', id: 'gateway-forwarding', titleKey: 'admin.settings.gatewayForwarding.title' },
-  { tab: 'gateway', id: 'web-search-emulation', titleKey: 'admin.settings.webSearchEmulation.title' },
+  { tab: 'gateway', id: 'gateway-forwarding', titleKey: 'admin.settings.gatewayForwarding.title', keywordKeys: ['admin.settings.gatewayForwarding.sameUserContinuation'] },
+  { tab: 'gateway', id: 'web-search-emulation', titleKey: 'admin.settings.webSearchEmulation.title', title: ['SearchApi', 'Search API'] },
   { tab: 'gateway', id: 'usage-records', titleKey: 'admin.settings.usageRecords.title', keywordKeys: ['admin.settings.cache_rate.label', 'admin.settings.cache_rate_to_users.label'] },
   { tab: 'general', id: 'site', titleKey: 'admin.settings.site.title' },
   { tab: 'general', id: 'custom-menu', titleKey: 'admin.settings.customMenu.title' },
@@ -64,10 +63,15 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'features', id: 'features-public-transit', titleKey: 'admin.settings.features.publicTransit.title' },
   { tab: 'features', id: 'features-site-billing-mode', titleKey: 'admin.settings.features.siteBillingMode.title' },
   { tab: 'features', id: 'features-plugin-management', titleKey: 'admin.settings.features.pluginManagement.title' },
-  { tab: 'features', id: 'features-support-tickets', titleKey: 'admin.settings.features.supportTickets.title', keywordKeys: ['enabled', 'categories', 'maxOpen', 'notice'].map(key => `admin.settings.features.supportTickets.${key}`) },
+  { tab: 'features', id: 'features-support-tickets', titleKey: 'admin.settings.features.supportTickets.title', keywordKeys: [
+    'enabled', 'categories', 'maxOpen', 'notice', 'attachmentMaxSize', 'attachmentMaxPerMessage', 'minAccountAgeDays',
+    'minTotalRecharge', 'maxMessageChars', 'maxPendingUserMessages', 'violationLimit', 'violationWindowHours', 'tempBanHours', 'aiReview',
+  ].map(key => `admin.settings.features.supportTickets.${key}`) },
   { tab: 'features', id: 'features-risk-control', titleKey: 'admin.settings.features.riskControl.title', keywordKeys: ['enabled', 'cyberSessionBlock', 'cyberSessionBlockTTL', 'cyberSessionIdentityStrict'].map(key => `admin.settings.features.riskControl.${key}`) },
   { tab: 'features', id: 'features-affiliate', titleKey: 'admin.settings.features.affiliate.title' },
-  { tab: 'payment', id: 'payment', titleKey: 'admin.settings.payment.title' },
+  { tab: 'payment', id: 'payment', titleKey: 'admin.settings.payment.title', keywordKeys: [
+    'admin.settings.paymentVisibleMethods.sourceLabel', 'admin.settings.payment.providerQufu', 'admin.settings.payment.waiverTitle',
+  ] },
   { tab: 'email', id: 'smtp', titleKey: 'admin.settings.smtp.title' },
   { tab: 'email', id: 'test-email', titleKey: 'admin.settings.testEmail.title' }
 ]

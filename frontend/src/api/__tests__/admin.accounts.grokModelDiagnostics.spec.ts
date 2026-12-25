@@ -78,12 +78,7 @@ describe('admin account grok model diagnostics API', () => {
     get.mockResolvedValueOnce({ data: { id: 3, platform: 'openai' } })
     post.mockResolvedValueOnce({ data: { models: ['gpt-6'] } })
 
-    const account = await getById(3)
-    const synced = await syncUpstreamModels(3)
-
-    expect(account).not.toHaveProperty('grok_model_diagnostics')
-    expect(synced).not.toHaveProperty('discovery_source')
-    expect(synced).not.toHaveProperty('grok_model_diagnostics')
-    expect(post).toHaveBeenLastCalledWith('/admin/accounts/3/models/sync-upstream', undefined, undefined)
+    await expect(getById(3)).resolves.toStrictEqual({ id: 3, platform: 'openai' })
+    await expect(syncUpstreamModels(3)).resolves.toStrictEqual({ models: ['gpt-6'] })
   })
 })

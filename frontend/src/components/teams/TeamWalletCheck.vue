@@ -1,24 +1,24 @@
 <template>
-  <section class="space-y-2 rounded-xl border border-gray-200 p-3 text-sm dark:border-gray-700" data-testid="wallet-check" aria-live="polite">
+  <section class="space-y-3 rounded-[22px] bg-surface-2 p-5" data-testid="wallet-check" aria-live="polite">
     <div class="flex items-center justify-between gap-3">
       <strong>{{ t('teams.billing.preview') }}</strong>
-      <button type="button" class="text-primary-600 hover:underline disabled:opacity-50 dark:text-primary-400" :disabled="loading" @click="refresh">
+      <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="refresh">
         {{ loading ? t('common.loading') : t('teams.billing.recheck') }}
       </button>
     </div>
-    <p v-if="failed" class="text-red-600 dark:text-red-300" role="alert">{{ t('teams.billing.previewError') }}</p>
+    <p v-if="failed" class="input-error-text !mt-0" role="alert">{{ t('teams.billing.previewError') }}</p>
     <template v-if="modelValue">
       <dl class="space-y-1 tabular-nums">
         <div v-for="[label, value] in rows" :key="label" class="flex justify-between gap-3">
-          <dt class="text-gray-500 dark:text-gray-400">{{ label }}</dt>
+          <dt class="text-muted">{{ label }}</dt>
           <dd class="font-medium">{{ value }}</dd>
         </div>
       </dl>
-      <ul v-if="reasons.length" class="space-y-1 text-xs text-amber-800 dark:text-amber-300" role="alert">
+      <ul v-if="reasons.length" class="space-y-1 font-semibold" role="alert">
         <li v-for="item in reasons" :key="item">{{ item }}</li>
       </ul>
-      <p v-else-if="action === 'dissolve'" class="text-xs">{{ t('teams.billing.dissolveImpact', { count: modelValue.key_count, amount: usd(modelValue.balance) }) }}</p>
-      <p v-else-if="action === 'withdraw'" class="text-xs text-gray-500 dark:text-gray-400">{{ t('teams.billing.capHint') }}</p>
+      <p v-else-if="action === 'dissolve'" class="text-sm">{{ t('teams.billing.dissolveImpact', { count: modelValue.key_count, amount: usd(modelValue.balance) }) }}</p>
+      <p v-else-if="action === 'withdraw'" class="text-sm text-muted">{{ t('teams.billing.capHint') }}</p>
     </template>
   </section>
 </template>

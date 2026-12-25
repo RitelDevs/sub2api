@@ -140,7 +140,7 @@ describe('unified scheduling tasks with one-shot compatibility', () => {
     await wrapper.get('[data-test="timer-immediate"]').trigger('click')
     expect(wrapper.emitted('toggle')).toHaveLength(1)
   })
-  it('refreshes after manual changes and keeps an accessible narrow-screen dialog', async () => {
+  it('refreshes after manual changes and keeps the dialog controls labelled', async () => {
     render({ accountId: 7, refreshKey: 0 })
     await flushPromises()
     await wrapper.setProps({ refreshKey: 1 })
@@ -148,7 +148,6 @@ describe('unified scheduling tasks with one-shot compatibility', () => {
     expect(api.list).toHaveBeenCalledTimes(2)
     await openOnce()
     expect(wrapper.get('[data-test="timer-manage"]').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('[data-test="timer-form"]').classes()).toContain('max-w-full')
     expect(wrapper.get('[data-test="timer-zone"]').attributes('aria-label')).toBeTruthy()
   })
   it('requests account reconciliation after a persisted one-shot execution changes the switch', async () => {

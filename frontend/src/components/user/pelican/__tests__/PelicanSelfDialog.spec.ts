@@ -15,7 +15,13 @@ const source: SelfSource = {
 function dialog(origin?: SelfSource) {
   return mount(PelicanSelfDialog, {
     props: { source: origin },
-    global: { stubs: { BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' }, ConfirmDialog: true } },
+    global: { stubs: {
+      BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' },
+      ConfirmDialog: {
+        props: ['show'], emits: ['confirm'],
+        template: `<button v-if="show" class="confirm" @click="$emit('confirm')" />`,
+      },
+    } },
   })
 }
 
@@ -99,6 +105,46 @@ describe('Pelican self test privacy and replay', () => {
     await flushPromises()
     expect(self.start.mock.calls[0][0]).toMatchObject({ personal_random: true, public: true })
     expect(self.start.mock.calls[0][0]).not.toHaveProperty('prompt')
+    wrapper.unmount()
+  })
+
+  it('ignores a stale quote and only enables submission after retrying the current quote', async () => {
+    let finish!: (value: unknown) => void
+    self.quote.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('offline'))
+    const wrapper = dialog(source)
+    await flushPromises()
+    await wrapper.get('[data-testid=self-count]').setValue('2')
+    await flushPromises()
+    finish({ estimated: 10 })
+    await flushPromises()
+    expect(wrapper.get('[data-testid=self-submit]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(self.quote).toHaveBeenLastCalledWith(expect.objectContaining({ count: 2, source_id: 18 }))
+    expect(wrapper.text()).toContain('$0.00400')
+    expect(wrapper.get('[data-testid=self-submit]').attributes('disabled')).toBeUndefined()
+    expect(self.start).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('edits and confirms deletion of a personal question using the saved revision without starting a test', async () => {
+    const wrapper = dialog()
+    await flushPromises()
+    await wrapper.get('[data-testid=self-mode-myBank]').trigger('click')
+    await wrapper.get('[data-testid=self-question]').setValue('0')
+    await wrapper.get('[data-testid=self-prompt]').setValue('A heron')
+    await wrapper.get('[data-testid=self-save-question]').trigger('click')
+    await flushPromises()
+    expect(self.saveQuestions).toHaveBeenCalledWith({ revision: 1, questions: ['A heron'] })
+    await wrapper.get('[data-testid=self-delete-question]').trigger('click')
+    expect(self.saveQuestions).toHaveBeenCalledTimes(1)
+    await wrapper.get('.confirm').trigger('click')
+    await flushPromises()
+    expect(self.saveQuestions).toHaveBeenLastCalledWith({ revision: 2, questions: [] })
+    expect(wrapper.text()).toContain('noQuestions')
+    expect(wrapper.get('[data-testid=self-submit]').attributes('disabled')).toBeDefined()
+    expect(self.start).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

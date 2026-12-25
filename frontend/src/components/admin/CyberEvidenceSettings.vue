@@ -1,7 +1,7 @@
 <template>
-  <section class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-600 lg:col-span-2">
+  <section class="space-y-3 rounded-[18px] p-4 lg:col-span-2 bg-surface-2">
     <AppHeading as="h3" variant="subsection" >{{ t('admin.riskControl.evidence.settings') }}</AppHeading>
-    <p class="text-sm text-gray-500">{{ t('admin.riskControl.evidence.policy') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('admin.riskControl.evidence.policy') }}</p>
     <button type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('admin.riskControl.evidence.loadConfig') }}</button>
     <p v-if="message" role="status">{{ message }}</p>
     <template v-if="config && runtime">

@@ -16,7 +16,7 @@ export default {
     "blockConfirm": "Add this IP to the existing blacklist for 24 hours. Enforcement depends on IP protection settings and observation mode; these settings will not be changed.",
     "blockSaved": "Blacklist rule saved. Verify enforcement mode in IP settings.",
     "title": "Key risk",
-    "hint": "Checks cross-IP use per key; shared team IPs alone do not trigger risk. The default is 2 IPs within 30 minutes. Automatic email is opt-in. Source restrictions enforce the key whitelist during authentication; background checks do not automatically block requests. Polling and requests without usage are not covered.",
+    "hint": "Check each key for use across IP addresses. Email alerts require opt-in. Scans never ban users automatically and exclude polling and unbilled requests.",
     "enabled": "Enable background checks",
     "ageEmail": "Key age reminders",
     "autoEmail": "Automatic cross-IP risk email",

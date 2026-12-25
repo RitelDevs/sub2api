@@ -1,86 +1,58 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="mx-auto max-w-5xl space-y-8 py-2 sm:py-5" data-testid="billing-page">
-      <div class="flex items-center gap-2">
-        <AppHeading variant="page" as="h1" class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('billing.title') }}</AppHeading>
-        <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" />
-      </div>
-      <p v-if="authStore.isSimpleMode" class="card p-5" role="status">{{ t('billing.simpleMode') }}</p>
+  <AppLayout>
+    <div class="open-page" data-testid="billing-page">
+      <p v-if="authStore.isSimpleMode" class="card card-body" role="status">{{ t('billing.simpleMode') }}</p>
       <template v-else>
-        <section :aria-label="t('billing.management')">
-          <header class="mb-4 flex items-center justify-between gap-3">
-            <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('billing.management') }}</h2>
-            <RouterLink class="inline-flex min-h-[36px] items-center text-sm text-gray-500 hover:text-primary-600 dark:text-dark-300" to="/usage">{{ t('billing.usage') }}</RouterLink>
-          </header>
-          <div class="card overflow-hidden">
-            <div class="p-5 sm:p-6">
-              <div class="flex flex-wrap items-start justify-between gap-5">
-                <div>
-                  <h3 class="font-semibold text-gray-900 dark:text-white">{{ t('billing.balance') }}</h3>
-                  <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.description') }}</p>
-                </div>
-                <div class="min-w-0 sm:text-right">
-                  <p class="break-words font-mono text-3xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-4xl" data-testid="billing-balance">{{ balance }}</p>
-                  <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.todayCost') }} <span class="inline-block font-mono tabular-nums" data-testid="billing-today">{{ formatMoney(stats?.today_actual_cost, 4) }}</span></p>
-                </div>
-              </div>
-              <dl v-if="authStore.user?.frozen_balance" class="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-500 dark:text-dark-300">
-                <div class="flex gap-2"><dt>{{ t('billing.frozen') }}</dt><dd class="font-mono" data-testid="billing-frozen">{{ frozenBalance }}</dd></div>
-                <div class="flex gap-2"><dt>{{ t('billing.total') }}</dt><dd class="font-mono" data-testid="billing-total">{{ totalBalance }}</dd></div>
-              </dl>
-              <div class="mt-6 border-t border-gray-100 pt-5 dark:border-dark-700">
-                <h3 class="mb-3 text-sm text-gray-500 dark:text-dark-300">{{ t('billing.actions') }}</h3>
-                <nav class="grid gap-3 sm:grid-cols-2" :aria-label="t('billing.actions')">
-                  <RouterLink v-if="canRecharge" class="billing-option" to="/purchase?tab=recharge" data-testid="billing-recharge">
-                    <span class="billing-option-icon bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"><Icon name="creditCard" size="lg" /></span>
-                    <span class="min-w-0 flex-1"><span class="billing-option-title">{{ t('billing.recharge') }}</span><span class="billing-option-description">{{ t('billing.rechargeHint') }}</span></span>
-                    <Icon name="arrowRight" size="md" class="shrink-0 text-gray-400" />
-                  </RouterLink>
-                  <RouterLink class="billing-option" to="/billing?tab=redeem" data-testid="billing-redeem">
-                    <span class="billing-option-icon bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400"><Icon name="gift" size="lg" /></span>
-                    <span class="min-w-0 flex-1"><span class="billing-option-title">{{ t('billing.redeemAction') }}</span><span class="billing-option-description">{{ t('billing.redeemHint') }}</span></span>
-                    <Icon name="arrowRight" size="md" class="shrink-0 text-gray-400" />
-                  </RouterLink>
-                </nav>
-              </div>
-              <div v-if="subscriptionsEnabled" class="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                <RouterLink class="inline-flex min-h-[36px] items-center text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/subscriptions" data-testid="billing-subscriptions">{{ t('billing.subscriptions') }}</RouterLink>
-                <RouterLink v-if="paymentEnabled" class="inline-flex min-h-[36px] items-center text-gray-600 hover:text-primary-600 dark:text-dark-300" to="/purchase?tab=subscription" data-testid="billing-buy-subscription">{{ t('billing.buySubscription') }}</RouterLink>
-              </div>
-              <div v-if="summaryError" role="alert" class="mt-4 flex items-center justify-between gap-3 text-sm text-red-600 dark:text-red-400">
-                <span>{{ t(summaryError) }}</span>
-                <button class="underline" :disabled="summaryLoading" @click="refreshSummary(true)">{{ t('common.tryAgain') }}</button>
-              </div>
-              <div v-if="balanceError" class="mt-4 flex items-center justify-between gap-3 text-sm text-red-600 dark:text-red-400">
-                <p role="alert">{{ t(hasBalance ? 'billing.balanceError' : 'billing.balanceMissing') }}</p>
-                <button class="underline" :disabled="refreshing" @click="refreshBalance(true)">{{ t('common.refresh') }}</button>
-              </div>
-            </div>
+        <section class="wallet" :aria-label="t('billing.management')">
+          <span class="wallet-shape" aria-hidden="true" />
+          <div class="min-w-0">
+            <p class="font-semibold">{{ t('billing.balance') }}</p>
+            <p class="wallet-amount ritel-number-display" data-testid="billing-balance">{{ balance }}</p>
           </div>
-        </section>
-        <section class="min-w-0" :aria-label="t('billing.records')">
-          <nav class="mb-5 flex flex-wrap gap-6 border-b border-gray-200 dark:border-dark-700" :aria-label="t('billing.records')">
-            <RouterLink v-for="tab in tabs" :key="tab.key" class="inline-flex min-h-[36px] items-center border-b-2 pb-3 text-sm font-medium transition-colors" :class="activeTab === tab.key ? 'border-primary-600 text-gray-900 dark:border-primary-400 dark:text-white' : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'" :to="{ path: '/billing', query: { tab: tab.key } }" :aria-current="activeTab === tab.key ? 'page' : undefined" :data-testid="`billing-tab-${tab.key}`">{{ tab.label }}</RouterLink>
+          <dl>
+            <div><dt>{{ t('billing.todayCost') }}</dt><dd><RouterLink to="/usage" data-testid="billing-today">{{ formatMoney(stats?.today_actual_cost, 4) }}</RouterLink></dd></div>
+            <template v-if="authStore.user?.frozen_balance">
+              <div><dt>{{ t('billing.frozen') }}</dt><dd data-testid="billing-frozen">{{ frozenBalance }}</dd></div>
+              <div><dt>{{ t('billing.total') }}</dt><dd data-testid="billing-total">{{ totalBalance }}</dd></div>
+            </template>
+          </dl>
+          <nav :aria-label="t('billing.actions')">
+            <RouterLink v-if="canRecharge" class="btn btn-primary btn-lg" to="/purchase?tab=recharge" data-testid="billing-recharge">{{ t('billing.recharge') }}</RouterLink>
+            <RouterLink class="btn btn-lg wallet-second" to="/billing?tab=redeem" data-testid="billing-redeem">{{ t('billing.redeemAction') }}</RouterLink>
+            <template v-if="subscriptionsEnabled">
+              <RouterLink v-if="paymentEnabled" class="btn btn-lg wallet-second" to="/purchase?tab=subscription" data-testid="billing-buy-subscription">{{ t('billing.buySubscription') }}</RouterLink>
+              <RouterLink class="btn btn-lg wallet-second" to="/subscriptions" data-testid="billing-subscriptions">{{ t('billing.subscriptions') }}</RouterLink>
+            </template>
           </nav>
-          <UserOrdersView v-if="activeTab === 'orders' && paymentEnabled" :key="`orders-${authStore.user?.id}`" embedded />
-          <RedeemView v-else :key="`redeem-${authStore.user?.id}`" embedded />
         </section>
+        <div v-if="summaryError" class="billing-alert">
+          <p role="alert">{{ t(summaryError) }}</p><button type="button" class="btn btn-sm btn-secondary" :disabled="summaryLoading" @click="refreshSummary(true)">{{ t('common.tryAgain') }}</button>
+        </div>
+        <div v-if="balanceError" class="billing-alert">
+          <p role="alert">{{ t(hasBalance ? 'billing.balanceError' : 'billing.balanceMissing') }}</p><button type="button" class="btn btn-sm btn-secondary" :disabled="refreshing" @click="refreshBalance(true)">{{ t('common.retry') }}</button>
+        </div>
+        <div class="flex items-center gap-3">
+          <nav v-if="tabs.length > 1" class="button-group self-start billing-tabs" :aria-label="t('billing.records')">
+            <RouterLink v-for="tab in tabs" :key="tab.key" :to="{ path: '/billing', query: { tab: tab.key } }" :aria-current="activeTab === tab.key ? 'page' : undefined" :data-testid="`billing-tab-${tab.key}`">{{ tab.label }}</RouterLink>
+          </nav>
+          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" />
+        </div>
+        <UserOrdersView v-if="activeTab === 'orders' && paymentEnabled" :key="`orders-${authStore.user?.id}`" embedded />
+        <RedeemView v-else :key="`redeem-${authStore.user?.id}`" embedded />
       </template>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { computed, defineAsyncComponent, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import Icon from '@/components/icons/Icon.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { useProfileBalance } from '@/composables/useProfileBalance'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
@@ -118,8 +90,22 @@ onMounted(() => refreshBalance())
 </script>
 
 <style scoped>
-.billing-option { @apply flex min-w-0 items-center gap-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4 transition-colors hover:border-primary-300 hover:bg-white dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-700 dark:hover:bg-dark-800; }
-.billing-option-icon { @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-lg; }
-.billing-option-title { @apply block font-semibold text-gray-900 dark:text-white; }
-.billing-option-description { @apply mt-1 block text-sm text-gray-500 dark:text-dark-300; }
+.wallet { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px 40px; overflow: hidden; padding: 30px 32px; border-radius: 40px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); isolation: isolate; }
+.wallet-shape { position: absolute; z-index: -1; top: -90px; right: -60px; width: 320px; height: 320px; background: var(--ritel-primary-mid); clip-path: var(--ritel-shape-cookie12); opacity: .55; animation: ritel-turn 60s linear infinite; }
+.wallet-amount { font-size: clamp(3rem, 6.5vw, 5.5rem); line-height: 1.1; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.wallet dl { display: grid; gap: 6px; }
+.wallet dl div { display: flex; justify-content: space-between; gap: 28px; }
+.wallet dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.wallet dd a:hover { text-decoration: underline; }
+.wallet nav { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 6px; }
+.wallet-second { background: var(--ritel-primary-mid); color: var(--ritel-on-primary-container); }
+.billing-alert { display: flex; min-height: 60px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px 10px 24px; border-radius: 28px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+@media (max-width: 767px) {
+  .billing-tabs { width: 100%; }
+  .billing-tabs > a { min-width: 0; padding: 8px 12px; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+  .wallet { grid-template-columns: minmax(0, 1fr); padding: 24px 22px; border-radius: 32px; }
+  .wallet nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wallet nav .btn { min-height: 52px; padding-inline: 10px; font-size: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { .wallet-shape { animation: none; } }
 </style>

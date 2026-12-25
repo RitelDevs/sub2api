@@ -60,7 +60,6 @@ function mountTable(
     videoRateMultiplier?: number | null
     peakWindow?: string
     peakRateMultiplier?: number | null
-    sitePricesOnly?: boolean
   }
 ) {
   return mount(PlazaModelPricingTable, {
@@ -84,17 +83,26 @@ describe('pricing reference disclosure', () => {
 })
 
 describe('PlazaModelPricingTable', () => {
-  it.each([false, true])('shows rule pricing instead of a fixed price in legacy table (site only: %s)', sitePricesOnly => {
-    const expression = tokenModel({name:'expression-model', tariff_mode:'expression', profile:{display_name:'Friendly'}})
-    const hidden = tokenModel({name:'hidden-model', profile:{status:'hidden'}})
-    const wrapper = mountTable([expression, hidden], 1, null, {sitePricesOnly})
-    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
-    const row = wrapper.get('tbody tr')
+  it.each([false, true])('shows rule pricing independently of the official reference (available: %s)', async withReference => {
+    const expression = tokenModel({ name: 'expression-model', tariff_mode: 'expression', profile: { display_name: 'Friendly' } })
+    expression.pricing!.image_minimum_charge = 1
+    expression.pricing!.input_price = 8e-6
+    if (!withReference) expression.official_pricing = null
+    const hidden = tokenModel({ name: 'hidden-model', profile: { status: 'hidden' } })
+    const wrapper = mountTable([expression, hidden], 1)
+    expect(wrapper.findAll('tbody tr.pricing-main-row')).toHaveLength(1)
+    const row = wrapper.get('tbody tr.pricing-main-row')
     expect(row.text()).toContain('Friendly')
+    expect(row.text()).toContain('expression-model')
+    expect(row.text()).not.toContain('$')
+    expect(row.find('[data-image-minimum-charge], [data-base-price-multipliers]').exists()).toBe(false)
     expect(row.findAll('td')[1].text()).toBe('modelPlaza.catalog.rulePricing')
     expect(wrapper.text()).not.toContain('hidden-model')
+    await row.get('.pricing-disclosure').trigger('click')
+    expect(wrapper.get('[data-reference-field="input"]').text()).toBe(withReference ? '$3.00' : '-')
     wrapper.unmount()
   })
+
   it('converts base, time and tier prices without changing discounts or official source values', async () => {
     const model = tokenModel({ time_pricing: { timezone: 'Asia/Shanghai', periods: [{ start_time: '09:00', end_time: '12:00', multiplier: 2 }] } })
     model.pricing!.intervals = [{ min_tokens: 0, max_tokens: null, input_price: 4e-6, output_price: 8e-6, cache_write_price: null, cache_read_price: null, per_request_price: null }]
@@ -411,15 +419,35 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.text()).toContain('(1h')
   })
 
-  it('shows a global fixed tariff with the effective channel time multiplier', () => {
+  it.each([false, true])('applies the channel time multiplier to the global fixed tariff (tiered: %s)', tiered => {
     const model = tokenModel({ name: 'test-call', tariff_mode: 'per_request',
       time_pricing: { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '03:00', multiplier: 0.5 }] } })
     model.pricing!.billing_mode = 'per_request'
-    model.pricing!.per_request_price = 2
+    model.pricing!.per_request_price = tiered ? 9 : 2
+    if (tiered) model.pricing!.intervals = [{
+      min_tokens: 0, max_tokens: null, input_price: null, output_price: null,
+      cache_write_price: null, cache_read_price: null, per_request_price: 2
+    }]
     const table = mountTable([model], 3)
-    expect(table.text()).toContain('$6.00')
-    expect(table.text()).toContain('$3.00')
-    expect(table.text()).toContain('01:00')
+    const [regular, discounted] = table.findAll('tbody tr.pricing-main-row')
+    expect(regular.get('td[colspan="3"]').text()).toContain('$6.00')
+    expect(discounted.get('td[colspan="3"]').text()).toContain('$3.00')
+    expect(discounted.get('span[title]').attributes('title')).toContain('01:00–03:00 (UTC)')
+    expect(discounted.text()).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    table.unmount()
+  })
+
+  it('uses explicit cache durations only for paid prices, including zero and an empty rate set', async () => {
+    const model = tokenModel({ token_rates: { write_5m: 0, write_30m: 2e-6, write_12h: 4e-6 } })
+    model.pricing!.cache_write_1h_price = 99e-6
+    const table = mountTable([model], 2)
+    const cache = () => table.get('.pricing-main-row').findAll('td')[3].text()
+    expect(cache()).toContain('$7.50 (5m $0.00) (30m $4.00) (12h $8.00)')
+    expect(cache()).not.toContain('1h')
+    expect(table.get('[data-reference-field="cache"]').text()).toContain('(1h $6.00)')
+    await table.setProps({ models: [{ ...model, token_rates: {} }] })
+    expect(cache()).toBe('modelPlaza.table.cacheWrite $7.50modelPlaza.table.cacheRead $0.60')
+    table.unmount()
   })
 
   it('per_request 模型按单次价 × 倍率展示,官方价列显示 -', () => {
@@ -852,49 +880,16 @@ describe('PlazaModelPricingTable 分时计价', () => {
     expect(wrapper.findAll('[data-reference-field="input"]')[1].text()).toContain('$3.00')
   })
 
-  it('V2 的 OpenAI 短写入显示 30m，12h 写入分行展示，不重复继承值', () => {
-    const model = tokenModel({ platform: 'openai' })
-    model.pricing!.cache_write_1h_price = model.pricing!.cache_write_price
-    model.pricing!.cache_write_12h_price = 8e-6
-    const wrapper = mountTable([model], 1, null, { sitePricesOnly: true })
-    const writes = wrapper.findAll('tbody td')[4].findAll('div')
-    expect(writes.map(d => d.text().replace(/\s/g, ''))).toEqual(['30m$3.75', '12h$8.00'])
-  })
-
-  it('V2 的缓存读写分列，按档对齐缓存写入时长与分时倍率', () => {
-    const model = timePricedModel()
-    model.platform = 'anthropic'
-    model.pricing!.intervals = [0, 1000].map(min => ({
-      min_tokens: min, max_tokens: min ? null : 1000, input_price: null, output_price: null,
-      cache_read_price: min ? 2e-6 : 0, cache_write_price: 3e-6,
-      cache_write_1h_price: 6e-6, cache_write_12h_price: 12e-6, per_request_price: null
-    }))
-    const wrapper = mountTable([model], 1, null, { sitePricesOnly: true })
-    expect(wrapper.findAll('thead tr')[1].findAll('th').map(c => c.text())).toEqual([
-      'modelPlaza.table.input', 'modelPlaza.table.output', 'modelPlaza.catalog.cacheRead', 'modelPlaza.catalog.cacheWrite'
-    ])
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(6)
-    const standard = rows[0].findAll('td')
-    expect(standard[0].attributes('rowspan')).toBe('2')
-    expect(standard[3].text()).toBe('$0.00')
-    expect(standard[4].findAll('div').map(d => d.text().replace(/\s/g, ''))).toEqual(['5m$3.00', '1h$6.00'])
-    expect(rows[1].findAll('td')[2].text()).toBe('$2.00')
-    expect(rows[2].findAll('td')[4].text()).toContain('$1.50')
-    expect(rows[3].findAll('td')[2].text()).toBe('$1.00')
-  })
-
-  it.each([false, true])('时段报价保留组合倍率的有效小数 (sitePricesOnly=%s)', (sitePricesOnly) => {
+  it('时段报价保留组合倍率的有效小数', () => {
     const model = timePricedModel()
     model.time_pricing!.periods[1].multiplier = 1.15
-    const wrapper = mountTable([model], 1, 0.65, { sitePricesOnly })
+    const wrapper = mountTable([model], 1, 0.65)
     const cells = wrapper.findAll('tbody tr.pricing-main-row')[2].findAll('td')
     expect(cells.at(-1)!.text()).toBe('0.7475x')
     expect(cells[1].text()).toBe('$2.2425')
     expect(cells[2].text()).toBe('$11.2125')
     expect(cells[3].text()).toContain('$0.22425')
-    if (sitePricesOnly) expect(wrapper.find('[data-price-reference]').exists()).toBe(false)
-    else expect(wrapper.findAll('[data-reference-field="input"]')[2].text()).toBe('$3.00')
+    expect(wrapper.findAll('[data-reference-field="input"]')[2].text()).toBe('$3.00')
   })
 
   it('仅工作日生效时时段行带工作日前缀,tooltip 换用周末回落文案', () => {

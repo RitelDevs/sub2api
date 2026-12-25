@@ -1,5 +1,6 @@
 export default {
   publicTransit: {
+    loadFailed: '公開資料載入失敗',
     nav: '公開資料', title: '公開中轉資料', subtitle: '標準化公開模型價格、儲值倍率、模型分組倍率與可用性監測。',
     backHome: '返回首頁', backToSettings: '返回公開資料設定', adminPreview: '後台預覽：以下內容與公開資料頁保持一致', copyDiscovery: '複製發現接口', copyEndpoint: '複製公開接口', copySnapshot: '複製 V1 快照', copySnapshotV2: '複製 V2 快照', disabledTitle: '公開資料出口未啟用', disabledDesc: '站點管理員需要先在系統設定中啟用公開資料出口。',
     rechargeRatio: '儲值倍率', groups: '公開分組', models: '模型數量', generatedAt: '生成時間', modelPricing: '模型價格', modelPricingHint: '價格按 $/MTok 和 $/request 展示，內部帳號資訊不會公開。',

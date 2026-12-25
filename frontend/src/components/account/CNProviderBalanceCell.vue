@@ -4,7 +4,7 @@
     <div class="flex flex-wrap items-center gap-1.5">
       <span
         data-test="cn-provider-balance-value"
-        :class="['text-2xs font-medium leading-4', platformTextClass(account.platform)]"
+        :class="['text-xs font-medium leading-4', platformTextClass(account.platform)]"
         :title="t(probeAllowed ? 'admin.accounts.cnProviders.balanceProbeTooltip' : 'admin.accounts.cnProviders.balanceSnapshotTooltip')"
       >
         {{ balanceLabel }}
@@ -13,7 +13,7 @@
       <!-- Low balance badge (reactive 402/429 marker or probe-detected) -->
       <span
         v-if="balanceLow"
-        class="inline-flex items-center rounded bg-red-100 px-1 py-0.5 text-2xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
+        class="badge-danger inline-flex items-center rounded-full px-1 py-0.5 text-xs font-medium"
       >
         {{ t('admin.accounts.cnProviders.balanceLow') }}
       </span>
@@ -27,7 +27,7 @@
       <button
         type="button"
         data-test="cn-provider-balance-probe"
-        class="theme-action-button inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-2xs font-medium leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        class="theme-action-button inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-medium leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="loading"
         :title="t('admin.accounts.cnProviders.balanceProbeTooltip')"
         @click="handleProbe"
@@ -51,11 +51,11 @@
     </div>
     <div
       v-else
-      class="text-[10px] text-gray-500 dark:text-gray-400"
+      class="text-xs text-ink-muted"
       :title="t('admin.accounts.cnProviders.balanceSnapshotTooltip')"
     >{{ t('admin.accounts.cnProviders.balanceSnapshot') }}</div>
 
-    <div v-if="error" class="truncate text-2xs text-red-600 dark:text-red-400" :title="error">
+    <div v-if="error" class="truncate text-xs text-[var(--ritel-danger)]" :title="error">
       {{ truncatedError }}
     </div>
   </div>

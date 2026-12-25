@@ -1,3 +1,4 @@
+import pelicanKey from './pelicanKey'
 import admin from './admin/shared'
 import ipAudit from './keyNotices'
 import navigation from './navigation'
@@ -15,6 +16,7 @@ import usageApi from './usageApi'
 // Includes navigation and dialog labels reachable without leaving the personal pages.
 export default {
   ...personalPages,
+  pelicanTests: { self: pelicanKey },
   ...navigation,
   admin,
   apiKeyModelPolicy,

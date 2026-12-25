@@ -47,6 +47,21 @@ describe('subscription renewal navigation', () => {
     wrapper.unmount()
   }
 
+  it('checks availability before opening a new subscription from the header', async () => {
+    const wrapper = shallowMount(SubscriptionsView, {
+      global: { stubs: { AppLayout: { template: '<div><slot name="actions" /></div>' } } },
+    })
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(mocks.push).not.toHaveBeenCalled()
+    mocks.app.cachedPublicSettings.payment_enabled = true
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(mocks.push).toHaveBeenCalledWith({ path: '/purchase', query: { tab: 'subscription' } })
+    wrapper.unmount()
+  })
+
   it('stays on subscriptions and explains when payment is disabled', async () => {
     await clickRenew()
     expect(mocks.app.fetchPublicSettings).toHaveBeenCalledWith(true)

@@ -22,6 +22,8 @@ export interface OpsRequestDetailsPreset {
 interface Props {
   modelValue: boolean
   timeRange: string
+  customStartTime?: string | null
+  customEndTime?: string | null
   preset: OpsRequestDetailsPreset
   platform?: string
   groupId?: number | null
@@ -62,7 +64,10 @@ function formatLatency(row: OpsRequestDetail): string {
   return typeof value === 'number' ? `${value} ms` : '-'
 }
 
+const customRange = computed(() => props.timeRange === 'custom' && props.customStartTime && props.customEndTime
+  ? { start_time: props.customStartTime, end_time: props.customEndTime } : null)
 const rangeLabel = computed(() => {
+  if (customRange.value) return `${formatDateTime(customRange.value.start_time)} – ${formatDateTime(customRange.value.end_time)}`
   const minutes = parseTimeRangeMinutes(props.timeRange)
   if (minutes >= 60) return t('admin.ops.requestDetails.rangeHours', { n: Math.round(minutes / 60) })
   return t('admin.ops.requestDetails.rangeMinutes', { n: minutes })
@@ -81,7 +86,7 @@ function buildTimeParams(): Pick<OpsRequestDetailsParams, 'start_time' | 'end_ti
 const fetchData = async () => {
   if (!props.modelValue) return
   const params: OpsRequestDetailsParams = {
-    ...buildTimeParams(),
+    ...(customRange.value ?? buildTimeParams()),
     kind: props.preset.kind ?? 'all',
     sort: props.preset.sort ?? 'created_at_desc'
   }
@@ -113,6 +118,8 @@ watch(
 watch(
   () => [
     props.timeRange,
+    props.customStartTime,
+    props.customEndTime,
     props.platform,
     props.groupId,
     props.preset.kind,

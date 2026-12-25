@@ -1,227 +1,93 @@
 <template>
-  <div class="open-filter-toolbar usage-filters" :class="flat ? 'py-4' : 'open-section'">
-    <div class="usage-filter-layout">
-      <div class="usage-filter-controls">
-        <slot name="before-filters" />
-        <!-- User Search -->
-        <div v-if="!observerMode" ref="userSearchRef" class="usage-filter-dropdown relative usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.usage.userFilter') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-            v-model="userKeyword"
-            type="text"
-            class="input pr-8"
-            :placeholder="t('admin.usage.searchUserPlaceholder')"
-            @input="debounceUserSearch"
-            @focus="showUserDropdown = true"
-          />
-          <button
-            v-if="filters.user_id"
-            type="button"
-            @click="clearUser"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear user filter"
-          >
-            ✕
-          </button>
-          <div
-            v-if="showUserDropdown && (userResults.length > 0 || userKeyword)"
-            class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:bg-dark-800"
-          >
-            <button
-              v-for="u in userResults"
-              :key="u.id"
-              type="button"
-              @click="selectUser(u)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
-            >
-              <span>{{ u.email }}<span v-if="u.deleted" class="ml-1 text-xs text-gray-400">（{{ t('admin.usage.userDeletedBadge') }}）</span></span>
-              <span class="ml-2 text-xs text-gray-400">#{{ u.id }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- API Key Search -->
-        <div ref="apiKeySearchRef" class="usage-filter-dropdown relative usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-2'"
-            v-model="apiKeyKeyword"
-            type="text"
-            class="input pr-8"
-            :placeholder="t('admin.usage.searchApiKeyPlaceholder')"
-            @input="debounceApiKeySearch"
-            @focus="onApiKeyFocus"
-          />
-          <button
-            v-if="filters.api_key_id"
-            type="button"
-            @click="onClearApiKey"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear API key filter"
-          >
-            ✕
-          </button>
-          <div
-            v-if="showApiKeyDropdown && apiKeyResults.length > 0"
-            class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:bg-dark-800"
-          >
-            <button
-              v-for="k in apiKeyResults"
-              :key="k.id"
-              type="button"
-              @click="selectApiKey(k)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
-            >
-              <span class="truncate">{{ k.name || `#${k.id}` }}</span>
-              <span v-if="k.deleted" class="ml-1 text-xs text-gray-400">({{ t('admin.usage.userDeletedBadge') }})</span>
-              <span class="ml-2 text-xs text-gray-400">#{{ k.id }}</span>
-            </button>
-          </div>
-        </div>
-
-        <div v-if="showPlatformFilter" data-testid="usage-platform-filter" class="w-full sm:w-52">
-          <label for="usage-platform" class="input-label flex items-center gap-1.5">
-            {{ t('admin.usage.platform') }}
-            <NewFeatureBadge v-if="noticeUserId != null" :notice-id="mode === 'errors' ? NEW_FEATURE_NOTICES.adminErrorPlatform : NEW_FEATURE_NOTICES.adminUsagePlatform" :user-id="noticeUserId" />
-          </label>
-          <Select
-            id="usage-platform"
-            :model-value="filters.platform ?? null"
-            :options="platformOptions"
-            :aria-label="t('admin.usage.platform')"
-            aria-describedby="usage-platform-hint"
-            searchable
-            @update:model-value="filters.platform = $event || undefined"
-            @change="emitChange"
-          />
-        </div>
-
-        <!-- Model Filter -->
-        <div class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('usage.model') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-3'" :aria-label="t('usage.model')" v-model="filters.model" :options="modelOptions" searchable creatable @change="emitChange" />
-        </div>
-
-        <!-- Account Filter -->
-        <div ref="accountSearchRef" class="usage-filter-dropdown relative usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('admin.usage.account') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-4'"
-            v-model="accountKeyword"
-            type="text"
-            class="input pr-8"
-            :placeholder="t('admin.usage.searchAccountPlaceholder')"
-            @input="debounceAccountSearch"
-            @focus="showAccountDropdown = true"
-          />
-          <button
-            v-if="filters.account_id"
-            type="button"
-            @click="clearAccount"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear account filter"
-          >
-            ✕
-          </button>
-          <div
-            v-if="showAccountDropdown && (accountResults.length > 0 || accountKeyword)"
-            class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:bg-dark-800"
-          >
-            <button
-              v-for="a in accountResults"
-              :key="a.id"
-              type="button"
-              @click="selectAccount(a)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
-            >
-              <span class="truncate">{{ a.name }}</span>
-              <span class="ml-2 text-xs text-gray-400">#{{ a.id }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Request Type Filter (usage only) -->
-        <div v-if="mode !== 'errors' && mode !== 'connections' && mode !== 'latency'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('usage.type') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-5'" :aria-label="t('usage.type')" v-model="filters.request_type" :options="requestTypeOptions" @change="emitChange" />
-        </div>
-
-        <!-- Native compaction is independent of the transport request type. -->
-        <div v-if="mode === 'usage' || mode === 'ranking'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('usage.compactionFilter') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('usage.compactionFilter')" v-model="filters.native_compaction_v2" :options="compactionOptions" @change="emitChange" />
-        </div>
-
-        <!-- Billing Type Filter (usage only) -->
-        <div v-if="mode !== 'errors' && mode !== 'connections' && mode !== 'latency'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.usage.billingType') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.usage.billingType')" v-model="filters.billing_type" :options="billingTypeOptions" @change="emitChange" />
-        </div>
-
-        <!-- Billing dimensions are shared by records and analytics/ranking. -->
-        <div v-if="mode === 'usage' || mode === 'ranking'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('admin.usage.billingMode') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-8'" :aria-label="t('admin.usage.billingMode')" v-model="filters.billing_mode" :options="billingModeOptions" @change="emitChange" />
-        </div>
-
-        <div v-if="mode === 'usage' || mode === 'ranking'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-9'" class="input-label">{{ t('admin.usage.upstreamModelAudit') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-9'" :aria-label="t('admin.usage.upstreamModelAudit')" v-model="filters.upstream_model_mismatch" :options="upstreamModelMismatchOptions" @change="emitChange" />
-        </div>
-
-        <!-- Error Phase Filter (errors only) -->
-        <div v-if="mode === 'errors'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-10'" class="input-label">{{ t('admin.ops.errorLog.type') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-10'" :aria-label="t('admin.ops.errorLog.type')" v-model="filters.error_phase" :options="errorPhaseOptions" @change="emitChange" />
-        </div>
-
-        <!-- Error Category Filter (errors only) -->
-        <div v-if="mode === 'errors'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-11'" class="input-label">{{ t('usage.errors.category') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-11'" :aria-label="t('usage.errors.category')" v-model="filters.error_category" :options="errorCategoryOptions" @change="emitChange" />
-        </div>
-
-        <!-- Status Code Filter (errors only) -->
-        <div v-if="mode === 'errors'" class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-12'" class="input-label">{{ t('admin.ops.errorLog.status') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-12'" :aria-label="t('admin.ops.errorLog.status')" v-model="filters.status_code" :options="statusCodeOptions" @change="emitChange" />
-        </div>
-
-        <!-- Group Filter -->
-        <div class="usage-filter-field">
-          <label :id="'field-' + fieldLabelScope + '-13'" class="input-label">{{ t('admin.usage.group') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-13'" :aria-label="t('admin.usage.group')" v-model="filters.group_id" :options="groupOptions" searchable @change="emitChange" />
-        </div>
+  <div class="usage-filters" :data-mode="mode">
+    <div class="filter-controls usage-filter-controls">
+      <slot name="before-filters" />
+      <UsageSearchField v-if="!observerMode" ref="userSearchRef" v-model="userKeyword" class="usage-filter-field" name="user" :label="t('admin.usage.userFilter')" :placeholder="t('admin.usage.searchUserPlaceholder')"
+        :options="userOptions" :open="showUserDropdown" :clearable="!!filters.user_id" :show-label="isForm"
+        @search="debounceUserSearch" @focus="showUserDropdown = true" @clear="clearUser" @select="selectUser($event.user)" />
+      <div class="usage-filter-field" :data-set="isSet(filters.model)">
+        <label :id="`${uid}-model`" :class="labelClass">{{ t('usage.model') }}</label>
+        <Select v-model="filters.model" :aria-labelledby="`${uid}-model`" :aria-label="t('usage.model')" :placeholder="t('usage.model')" :options="modelOptions" searchable creatable @change="emitChange" />
       </div>
-
-      <!-- Right: actions -->
+      <div class="usage-filter-field" :data-set="isSet(filters.group_id)">
+        <label :id="`${uid}-group_id`" :class="labelClass">{{ t('admin.usage.group') }}</label>
+        <Select v-model="filters.group_id" :aria-labelledby="`${uid}-group_id`" :aria-label="t('admin.usage.group')" :placeholder="t('admin.usage.group')" :options="groupOptions" searchable @change="emitChange" />
+      </div>
+      <button v-if="!isForm" type="button" class="chip" :aria-expanded="moreOpen" :data-on="moreCount > 0" @click="moreOpen = !moreOpen">
+        {{ moreLabel }}<template v-if="moreCount"> {{ moreCount }}</template><Icon name="chevronDown" size="sm" :class="{ 'rotate-180': moreOpen }" />
+      </button>
       <div v-if="showActions" class="usage-filter-actions">
-        <button type="button" @click="$emit('refresh')" class="btn btn-secondary">
-          {{ t('common.refresh') }}
-        </button>
-        <button type="button" @click="$emit('reset')" class="btn btn-secondary">
-          {{ t('common.reset') }}
-        </button>
+        <RefreshButton @click="$emit('refresh')" />
+        <button type="button" class="btn btn-ghost" @click="$emit('reset')">{{ t('common.reset') }}</button>
+      </div>
+      <div v-if="showActions" class="usage-filter-tools">
         <slot name="after-reset" />
         <template v-if="showRecordActions && mode === 'usage'">
-          <MoreActions><button v-if="!observerMode" type="button" @click="$emit('cleanup')" :disabled="!!filters.platform" :title="filters.platform ? t('admin.usage.platformCleanupUnavailable') : undefined" class="btn btn-danger">
-            {{ t('admin.usage.cleanup.button') }}
-          </button></MoreActions>
-          <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
-            {{ t('usage.exportExcel') }}
-          </button>
+          <MoreActions>
+            <button type="button" class="btn btn-ghost justify-start" :disabled="exporting" @click="$emit('export')">{{ t('usage.exportExcel') }}</button>
+            <button v-if="!observerMode" type="button" class="btn btn-danger justify-start" :disabled="!!filters.platform" :title="filters.platform ? t('admin.usage.platformCleanupUnavailable') : undefined" @click="$emit('cleanup')">{{ t('admin.usage.cleanup.button') }}</button>
+          </MoreActions>
         </template>
       </div>
     </div>
-    <p v-if="showPlatformFilter" id="usage-platform-hint" class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.usage.platformHistoryHint') }}</p>
+
+    <div v-show="isForm || moreOpen" class="filter-controls usage-filter-controls">
+      <UsageSearchField ref="apiKeySearchRef" v-model="apiKeyKeyword" class="usage-filter-field" name="api-key" :label="t('usage.apiKeyFilter')" :placeholder="t('admin.usage.searchApiKeyPlaceholder')"
+        :options="apiKeyOptions" :open="showApiKeyDropdown" :clearable="!!filters.api_key_id" :show-label="isForm"
+        @search="debounceApiKeySearch" @focus="onApiKeyFocus" @clear="onClearApiKey" @select="selectApiKey($event.key)" />
+      <div v-if="showPlatformFilter" data-testid="usage-platform-filter" class="usage-filter-field" :data-set="isSet(filters.platform)">
+        <label for="usage-platform" :class="labelClass">{{ t('admin.usage.platform') }}</label>
+        <Select id="usage-platform" :model-value="filters.platform ?? null" :options="platformOptions" :aria-label="t('admin.usage.platform')" :title="t('admin.usage.platformHistoryHint')" searchable
+          @update:model-value="filters.platform = $event || undefined" @change="emitChange" />
+        <NewFeatureBadge v-if="noticeUserId != null" :notice-id="mode === 'errors' ? NEW_FEATURE_NOTICES.adminErrorPlatform : NEW_FEATURE_NOTICES.adminUsagePlatform" :user-id="noticeUserId" />
+      </div>
+      <UsageSearchField ref="accountSearchRef" v-model="accountKeyword" class="usage-filter-field" name="account" :label="t('admin.usage.account')" :placeholder="t('admin.usage.searchAccountPlaceholder')"
+        :options="accountOptions" :open="showAccountDropdown" :clearable="!!filters.account_id" :show-label="isForm"
+        @search="debounceAccountSearch" @focus="showAccountDropdown = true" @clear="clearAccount" @select="selectAccount($event.account)" />
+      <div v-if="showBilling" class="usage-filter-field" :data-set="isSet(filters.request_type)">
+        <label :id="`${uid}-request_type`" :class="labelClass">{{ t('usage.type') }}</label>
+        <Select v-model="filters.request_type" :aria-labelledby="`${uid}-request_type`" :aria-label="t('usage.type')" :options="requestTypeOptions" @change="emitChange" />
+      </div>
+      <div v-if="showDimensions" class="usage-filter-field" :data-set="isSet(filters.native_compaction_v2)">
+        <label :id="`${uid}-native_compaction_v2`" :class="labelClass">{{ t('usage.compactionFilter') }}</label>
+        <Select v-model="filters.native_compaction_v2" :aria-labelledby="`${uid}-native_compaction_v2`" :aria-label="t('usage.compactionFilter')" :options="compactionOptions" @change="emitChange" />
+      </div>
+      <div v-if="showBilling" class="usage-filter-field" :data-set="isSet(filters.billing_type)">
+        <label :id="`${uid}-billing_type`" :class="labelClass">{{ t('admin.usage.billingType') }}</label>
+        <Select v-model="filters.billing_type" :aria-labelledby="`${uid}-billing_type`" :aria-label="t('admin.usage.billingType')" :options="billingTypeOptions" @change="emitChange" />
+      </div>
+      <div v-if="showDimensions" class="usage-filter-field" :data-set="isSet(filters.billing_mode)">
+        <label :id="`${uid}-billing_mode`" :class="labelClass">{{ t('admin.usage.billingMode') }}</label>
+        <Select v-model="filters.billing_mode" :aria-labelledby="`${uid}-billing_mode`" :aria-label="t('admin.usage.billingMode')" :options="billingModeOptions" @change="emitChange" />
+      </div>
+      <div v-if="showDimensions" class="usage-filter-field" :data-set="isSet(filters.upstream_model_mismatch)">
+        <label :id="`${uid}-upstream_model_mismatch`" :class="labelClass">{{ t('admin.usage.upstreamModelAudit') }}</label>
+        <Select v-model="filters.upstream_model_mismatch" :aria-labelledby="`${uid}-upstream_model_mismatch`" :aria-label="t('admin.usage.upstreamModelAudit')" :options="upstreamModelMismatchOptions" @change="emitChange" />
+      </div>
+      <div v-if="mode === 'errors'" class="usage-filter-field" :data-set="isSet(filters.error_phase)">
+        <label :id="`${uid}-error_phase`" :class="labelClass">{{ t('admin.ops.errorLog.type') }}</label>
+        <Select v-model="filters.error_phase" :aria-labelledby="`${uid}-error_phase`" :aria-label="t('admin.ops.errorLog.type')" :options="errorPhaseOptions" @change="emitChange" />
+      </div>
+      <div v-if="mode === 'errors'" class="usage-filter-field" :data-set="isSet(filters.error_category)">
+        <label :id="`${uid}-error_category`" :class="labelClass">{{ t('usage.errors.category') }}</label>
+        <Select v-model="filters.error_category" :aria-labelledby="`${uid}-error_category`" :aria-label="t('usage.errors.category')" :options="errorCategoryOptions" @change="emitChange" />
+      </div>
+      <div v-if="mode === 'errors'" class="usage-filter-field" :data-set="isSet(filters.status_code)">
+        <label :id="`${uid}-status_code`" :class="labelClass">{{ t('admin.ops.errorLog.status') }}</label>
+        <Select v-model="filters.status_code" :aria-labelledby="`${uid}-status_code`" :aria-label="t('admin.ops.errorLog.status')" :options="statusCodeOptions" @change="emitChange" />
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import MoreActions from '@/components/common/MoreActions.vue'
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import { ref, onMounted, onUnmounted, toRef, watch, computed, inject } from 'vue'
+import { useId, ref, onMounted, onUnmounted, toRef, watch, computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
+import UsageSearchField from './UsageSearchField.vue'
+import { usageWords } from '@/components/user/usageAnalytics'
 import { observerUsageAPI, type UsageFilterOption } from '@/api/observerUsage'
 import { observerUsageContext } from './observerUsageContext'
 import { adminAPI } from '@/api/admin'
@@ -251,15 +117,12 @@ interface Props {
    * cleanup 模式:只显示清理接口支持的筛选项(清理弹窗用)
    */
   mode?: 'usage' | 'errors' | 'ranking' | 'connections' | 'latency' | 'cleanup'
-  /** Match the parent page spacing when embedded. */
-  flat?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   showActions: true,
   showRecordActions: true,
-  mode: 'usage',
-  flat: false
+  mode: 'usage'
 })
 const emit = defineEmits([
   'update:modelValue',
@@ -270,13 +133,29 @@ const emit = defineEmits([
   'cleanup'
 ])
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const uid = useId()
+const moreLabel = computed(() => usageWords(locale?.value ?? 'en').moreFilters)
 const observerMode = inject(observerUsageContext, false)
 const filters = toRef(props, 'modelValue')
 
-const userSearchRef = ref<HTMLElement | null>(null)
-const apiKeySearchRef = ref<HTMLElement | null>(null)
-const accountSearchRef = ref<HTMLElement | null>(null)
+// 清理弹窗里它是一张表单：字段名写出来，也不折叠。
+const isForm = computed(() => props.mode === 'cleanup')
+const labelClass = computed(() => isForm.value ? 'input-label' : 'sr-only')
+const showBilling = computed(() => !['errors', 'connections', 'latency'].includes(props.mode))
+const showDimensions = computed(() => props.mode === 'usage' || props.mode === 'ranking')
+const isSet = (value: unknown) => value != null && value !== '' || undefined
+const moreFields = computed(() => ['api_key_id', 'account_id', ...(showPlatformFilter.value ? ['platform'] : []),
+  ...(showBilling.value ? ['request_type', 'billing_type'] : []),
+  ...(showDimensions.value ? ['native_compaction_v2', 'billing_mode', 'upstream_model_mismatch'] : []),
+  ...(props.mode === 'errors' ? ['error_phase', 'error_category', 'status_code'] : [])])
+const moreCount = computed(() => moreFields.value.filter(field => isSet(filters.value[field])).length)
+const moreOpen = ref(false)
+
+type SearchField = { $el: HTMLElement }
+const userSearchRef = ref<SearchField | null>(null)
+const apiKeySearchRef = ref<SearchField | null>(null)
+const accountSearchRef = ref<SearchField | null>(null)
 
 const userKeyword = ref('')
 const userResults = ref<SimpleUser[]>([])
@@ -368,6 +247,10 @@ const upstreamModelMismatchOptions = ref<SelectOption[]>([
   { value: true, label: t('admin.usage.upstreamModelMismatchOnly') },
   { value: false, label: t('admin.usage.upstreamModelMatchedOnly') }
 ])
+
+const userOptions = computed(() => userResults.value.map(user => ({ id: user.id, label: user.email, deleted: user.deleted, user })))
+const apiKeyOptions = computed(() => apiKeyResults.value.map(key => ({ id: key.id, label: key.name, deleted: key.deleted, key })))
+const accountOptions = computed(() => accountResults.value.map(account => ({ id: account.id, label: account.name, account })))
 
 const emitChange = () => emit('change')
 
@@ -528,9 +411,9 @@ const onDocumentClick = (e: MouseEvent) => {
   const target = e.target as Node | null
   if (!target) return
 
-  const clickedInsideUser = userSearchRef.value?.contains(target) ?? false
-  const clickedInsideApiKey = apiKeySearchRef.value?.contains(target) ?? false
-  const clickedInsideAccount = accountSearchRef.value?.contains(target) ?? false
+  const clickedInsideUser = userSearchRef.value?.$el.contains(target) ?? false
+  const clickedInsideApiKey = apiKeySearchRef.value?.$el.contains(target) ?? false
+  const clickedInsideAccount = accountSearchRef.value?.$el.contains(target) ?? false
 
   if (!clickedInsideUser) showUserDropdown.value = false
   if (!clickedInsideApiKey) showApiKeyDropdown.value = false
@@ -619,13 +502,18 @@ defineExpose({ getUserSearchRevision, setUserKeyword })
 </script>
 
 <style scoped>
-.usage-filter-layout, .usage-filter-controls, .usage-filter-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; min-width: 0; }
-.usage-filter-controls { display: contents; }
-.usage-filter-field { flex: 1 1 11rem; min-width: 0; max-width: 17rem; }
-.usage-filter-actions { align-items: center; flex: 0 1 auto; margin-left: auto; }
-.usage-filter-actions > :deep(.data-table-toolbar) { margin: 0; }
-@media (max-width: 639px) {
-  .usage-filter-field { flex-basis: calc(50% - 0.5rem); max-width: none; }
-  .usage-filter-actions { gap: 0.5rem; }
+.usage-filters { display: grid; gap: 8px; }
+.usage-filter-field { position: relative; flex: 0 1 180px; }
+.usage-filter-field[data-set] :deep(.select-trigger), .usage-filter-field :deep([data-set] .input) { border-radius: 22px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.usage-filter-actions, .usage-filter-tools { display: flex; align-items: center; gap: 2px; }
+.usage-filter-actions .btn-icon { padding: 0; }
+.usage-filter-tools { flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.usage-filters[data-mode='cleanup'] { gap: 16px; }
+.usage-filters[data-mode='cleanup'] .filter-controls { align-items: flex-end; gap: 16px; }
+.usage-filters[data-mode='cleanup'] .usage-filter-field { flex: 1 1 220px; }
+@media (max-width: 767px) {
+  .usage-filter-field { flex: 1 1 calc(50% - 4px); }
+  .usage-filter-actions button, .usage-filter-controls > button { min-height: 44px; min-width: 44px; }
+  .usage-filter-controls > :deep(.usage-time-filter) { flex: 1 1 100%; }
 }
 </style>

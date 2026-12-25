@@ -27,7 +27,6 @@ export default {
   "bonusPercent": "Bonus percentage",
   "verificationCode": "Verification code",
   "verificationDigit": "Digit {digit}",
-  "balanceThreshold": "Balance alert threshold",
   "password": "Account password",
   "group": "Service group",
   "apiKeys": "API keys",

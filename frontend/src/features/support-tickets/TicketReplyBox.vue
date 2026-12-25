@@ -1,84 +1,72 @@
 <template>
-  <form class="space-y-3" data-testid="ticket-reply" @submit.prevent="submit" @drop.prevent="picker?.handleDrop($event)">
-    <label class="block min-w-0">
-      <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ placeholder }}</span>
-      <textarea
+  <form
+    class="grid min-w-0 grid-cols-1 gap-3" data-testid="ticket-reply"
+    @submit.prevent="submit" @dragover.prevent @drop.prevent="picker?.handleDrop($event)"
+  >
+    <textarea
       v-model="body"
-      rows="4"
+      rows="3"
       class="input resize-y"
       :placeholder="placeholder"
       :disabled="sending"
       :aria-label="placeholder"
+      :aria-invalid="tooLong || undefined"
       data-testid="ticket-reply-body"
       @keydown.enter.ctrl.prevent="submit"
       @keydown.enter.meta.prevent="submit"
       @paste="picker?.handlePaste($event)"
     ></textarea>
-    </label>
     <TicketAttachmentPicker
       ref="picker"
       :admin="admin"
       :max-bytes="attachmentMaxBytes"
       :max-per-message="attachmentMaxPerMessage"
       :disabled="sending"
-      @change="pickerState = $event"
+      :binding="submitted && sending"
     />
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <span class="text-xs" :class="tooLong ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-400'" data-testid="ticket-reply-counter">
+    <div class="flex flex-wrap items-center justify-end gap-3">
+      <span v-if="length > maxChars * .8" class="mr-auto text-sm tabular-nums" :class="tooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-reply-counter">
         {{ t('supportTickets.form.counter', { count: length, max: maxChars }) }}
       </span>
-      <div class="flex w-full min-w-0 flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-        <slot name="extra" />
-        <button type="submit" class="btn btn-primary" :disabled="!canSend" data-testid="ticket-reply-send">
-          {{ sending ? t('supportTickets.detail.sending') : t('supportTickets.detail.send') }}
-        </button>
-      </div>
+      <slot name="extra" />
+      <button type="submit" class="btn btn-primary max-sm:flex-1" :disabled="sending || !canSend" data-testid="ticket-reply-send">
+        {{ sending ? t('supportTickets.detail.sending') : t('supportTickets.detail.send') }}
+      </button>
     </div>
   </form>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS, supportTicketLength } from '@/api/supportTickets'
-import TicketAttachmentPicker, { type TicketAttachmentPickerState } from './TicketAttachmentPicker.vue'
+import TicketAttachmentPicker from './TicketAttachmentPicker.vue'
+import { useTicketComposer } from './useTicketComposer'
 
 const props = defineProps<{
   placeholder: string
   sending?: boolean
-  /** Per-message length cap; defaults to the built-in default when unset. */
   maxChars?: number
-  /** Upload through the admin endpoints (admin reply box). */
   admin?: boolean
   attachmentMaxBytes?: number
   attachmentMaxPerMessage?: number
 }>()
-const emit = defineEmits<{ (e: 'submit', body: string, attachmentIds: number[]): void }>()
-// The parent owns the draft so it can clear it after a successful send.
+const emit = defineEmits<{ submit: [body: string, attachmentIds: number[]] }>()
 const body = defineModel<string>({ required: true })
 const { t } = useI18n()
+const { picker, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () => props.maxChars)
 
-const picker = ref<InstanceType<typeof TicketAttachmentPicker> | null>(null)
-const pickerState = ref<TicketAttachmentPickerState>({ ids: [], pending: false, failed: false })
-
-const maxChars = computed(() => props.maxChars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS)
-const length = computed(() => supportTicketLength(body.value))
-const tooLong = computed(() => length.value > maxChars.value)
-const canSend = computed(() =>
-  !props.sending &&
-  !pickerState.value.pending &&
-  !pickerState.value.failed &&
-  body.value.trim() !== '' &&
-  !tooLong.value,
-)
-
+// The detail view can also be busy closing or moderating the ticket. Only a
+// message submission can bind uploads, including a reply that closes the ticket.
+const submitted = ref(false)
 function submit() {
-  if (canSend.value) emit('submit', body.value.trim(), pickerState.value.ids)
+  if (props.sending || !canSend.value) return
+  submitted.value = true
+  emit('submit', body.value.trim(), attachmentIds.value)
 }
 
-// The parent clears the draft after a successful send; the picker follows so
-// the sent images do not linger in the next draft.
-watch(body, (value) => {
-  if (value === '') picker.value?.clear()
+watch(() => props.sending, sending => {
+  if (sending || !submitted.value) return
+  if (body.value === '') picker.value?.clear()
+  submitted.value = false
 })
 </script>

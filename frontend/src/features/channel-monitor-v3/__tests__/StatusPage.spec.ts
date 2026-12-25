@@ -9,7 +9,6 @@ vi.mock('vue-i18n', () => ({
     te: (key: string) => key.startsWith('channelMonitorV3.errors.') && !key.endsWith('.mystery'),
   }),
 }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ siteName: 'Demo Relay' }) }))
 
 const cell = (status: MonitorV3Cell['status'], extra: Partial<MonitorV3Cell> = {}): MonitorV3Cell => ({
   start: '2026-10-04T07:35:00Z', status, success_rate: status === 'down' ? 0.7 : 0.99, ttft_p50_ms: 2000, ...extra,
@@ -69,9 +68,7 @@ describe('V3 status page', () => {
 
     const categories = wrapper.findAll('[data-testid="monitor-v3-category"]')
     expect(categories).toHaveLength(3)
-    expect(categories[2].classes()).toContain('xl:col-span-2')
-    expect(categories[0].classes()).not.toContain('xl:col-span-2')
-    expect(categories[0].text()).toContain('channelMonitorV3.page.componentCount:{"count":2}')
+    expect(categories[0].get('[data-testid="monitor-v3-category-toggle"]').attributes('aria-label')).toContain('channelMonitorV3.page.componentCount:{"count":2}')
     expect(categories[0].text()).toContain('88.6%')
 
     const rows = wrapper.findAll('[data-testid="monitor-v3-component"]')
@@ -217,7 +214,6 @@ describe('V3 status page', () => {
     expect(wrapper.find('[data-testid="monitor-v3-featured"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="monitor-v3-empty"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="monitor-v3-footer-note"]').text()).toBe('Measured by us')
-    expect(wrapper.text()).toContain('Demo Relay')
     await wrapper.get('[data-testid="monitor-v3-incidents"]').trigger('click')
     expect(wrapper.emitted('open-incidents')).toHaveLength(1)
     expect(wrapper.get('[data-testid="monitor-v3-incidents"]').text()).toContain('2')

@@ -1,10 +1,11 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SupportTicketsView from '../SupportTicketsView.vue'
 import SupportTicketDetailView from '../SupportTicketDetailView.vue'
 import type { SupportTicket, SupportTicketDetail } from '@/api/supportTickets'
 
 const mocks = vi.hoisted(() => ({
+  upload: vi.fn(), removeAttachment: vi.fn(), restrictions: {} as Record<string, unknown>,
   listMyTickets: vi.fn(), getMySummary: vi.fn(), getMyTicket: vi.fn(), replyMyTicket: vi.fn(), closeMyTicket: vi.fn(), reopenMyTicket: vi.fn(),
   push: vi.fn(), route: { params: { id: '7' }, query: {} as Record<string, string> }, success: vi.fn(), error: vi.fn(), setUserUnread: vi.fn(), refresh: vi.fn(),
 }))
@@ -18,15 +19,16 @@ vi.mock('vue-router', async () => ({
   useRoute: () => mocks.route,
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
-vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setUserUnread: mocks.setUserUnread, refresh: mocks.refresh }) }))
+vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setUserUnread: mocks.setUserUnread, refresh: mocks.refresh, ...mocks.restrictions }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
+  uploadTicketAttachment: mocks.upload, deleteTicketAttachment: mocks.removeAttachment,
   listMyTickets: mocks.listMyTickets, getMySummary: mocks.getMySummary, getMyTicket: mocks.getMyTicket,
   replyMyTicket: mocks.replyMyTicket, closeMyTicket: mocks.closeMyTicket, reopenMyTicket: mocks.reopenMyTicket,
 }))
 
 const stubs = {
-  AppLayout: { template: '<div><slot /></div>' },
+  AppLayout: { props: ['title'], template: '<div><h1 data-testid="ticket-title">{{ title }}</h1><slot name="actions" /><slot /></div>' },
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
   CreateTicketDialog: { props: ['show', 'summary', 'initialDraft'], emits: ['close', 'created'], template: '<div v-if="show" data-testid="create-dialog" />' },
   ConfirmDialog: {
@@ -51,8 +53,11 @@ const detail = (extra: Partial<SupportTicket> = {}): SupportTicketDetail => ({
   ],
 })
 
+enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.restrictions = {}
+  mocks.removeAttachment.mockResolvedValue(undefined)
   mocks.route.query = {}
   mocks.getMySummary.mockResolvedValue({ unread_count: 2, open_count: 1, max_open: 5, categories: ['其他'], notice: '', banned: false, max_message_chars: 10000 })
   mocks.listMyTickets.mockResolvedValue({ items: [ticket(3, { user_unread: true, status: 'replied' }), ticket(2)], total: 2, page: 1, page_size: 20, pages: 1 })
@@ -60,6 +65,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -76,6 +82,29 @@ describe('my tickets', () => {
     wrapper.unmount()
   })
 
+  it('prevents a deep link from opening a blocked draft while keeping ticket history available', async () => {
+    mocks.route.query = { request_id: 'req_123' }
+    mocks.getMySummary.mockResolvedValueOnce({ banned: true, open_count: 2, max_open: 5, unread_count: 0 })
+    const wrapper = mount(SupportTicketsView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-banned"]').text()).toBe('supportTickets.bannedNotice')
+    expect(wrapper.get('[data-testid="ticket-new"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="create-dialog"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="ticket-row"]')).toHaveLength(2)
+  })
+
+  it('allows creation when the temporary ban expires while viewing the list', async () => {
+    vi.useFakeTimers()
+    mocks.getMySummary.mockResolvedValueOnce({ temp_banned_until: new Date(Date.now() + 5000).toISOString(), open_count: 0, max_open: 5, unread_count: 0 })
+    const wrapper = mount(SupportTicketsView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ticket-temp-banned"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="ticket-new"]').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(wrapper.find('[data-testid="ticket-temp-banned"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="ticket-new"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('lists tickets with unread marks and keeps the badge in sync', async () => {
     const wrapper = mount(SupportTicketsView, { global: { stubs } })
     await flushPromises()
@@ -89,7 +118,7 @@ describe('my tickets', () => {
     expect(wrapper.get('[data-testid="ticket-open-count"]').text()).toContain('"count":1')
     expect(mocks.setUserUnread).toHaveBeenCalledWith(2)
 
-    await wrapper.findAll('[data-testid="ticket-filter"]')[1].trigger('click')
+    await wrapper.get('[data-testid="ticket-filter-open"]').trigger('click')
     await flushPromises()
     expect(mocks.listMyTickets).toHaveBeenLastCalledWith({ status: 'open', page: 1, page_size: 50 })
 
@@ -114,6 +143,49 @@ describe('my tickets', () => {
 })
 
 describe('my ticket', () => {
+  it('keeps the conversation readable without exposing moderation or AI results to the author', async () => {
+    mocks.restrictions = { banned: true }
+    mocks.getMyTicket.mockResolvedValueOnce(detail({ ai_review: {
+      ticket_id: 7, status: 'success', summary: 'Internal note', created_at: '2026-12-22T10:00:00Z', updated_at: '2026-12-22T10:00:00Z',
+    } }))
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="ticket-message"]')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('Internal note')
+    expect(wrapper.find('[data-testid="ticket-reply"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ticket-close"]').exists()).toBe(true)
+  })
+
+  it('enforces live limits and resends the same image after a failed reply', async () => {
+    mocks.restrictions = { maxMessageChars: 3, attachmentMaxBytes: 8, attachmentMaxPerMessage: 1 }
+    URL.createObjectURL = vi.fn(() => 'blob:ticket')
+    URL.revokeObjectURL = vi.fn()
+    mocks.upload.mockResolvedValue({ id: 15 })
+    mocks.replyMyTicket.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(detail())
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    const body = wrapper.get('[data-testid="ticket-reply-body"]')
+    const form = wrapper.get('[data-testid="ticket-reply"]')
+    const file = new File(['123'], 'reply.png', { type: 'image/png' })
+    await body.trigger('paste', { clipboardData: { files: [file] } })
+    await flushPromises()
+    expect(mocks.upload).toHaveBeenCalledWith(file, false)
+    expect(wrapper.get('[data-testid="ticket-attachment-add"]').attributes('disabled')).toBeDefined()
+    await body.setValue('abcd')
+    await form.trigger('submit')
+    expect(mocks.replyMyTicket).not.toHaveBeenCalled()
+    await body.setValue('abc')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-attachment-item"]').attributes('data-status')).toBe('ready')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.replyMyTicket.mock.calls).toEqual([[7, 'abc', [15]], [7, 'abc', [15]]])
+    expect(mocks.upload).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="ticket-attachment-item"]').exists()).toBe(false)
+    expect(mocks.removeAttachment).not.toHaveBeenCalled()
+  })
+
   it('shows the conversation and replies', async () => {
     mocks.replyMyTicket.mockResolvedValue(detail({ message_count: 3 }))
     const wrapper = mount(SupportTicketDetailView, { global: { stubs } })

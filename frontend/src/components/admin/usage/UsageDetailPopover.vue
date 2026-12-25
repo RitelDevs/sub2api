@@ -7,7 +7,7 @@
       v-if="show"
       ref="panel"
       role="tooltip"
-      class="fixed z-[9999] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-auto"
+      class="fixed z-[9999] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-auto rounded-[var(--ritel-radius-menu)] bg-surface-2 [box-shadow:var(--ritel-lift)]"
       :style="{ left: position.x + 'px', top: position.y + 'px' }"
       @mouseenter="$emit('mouseenter')"
       @mouseleave="$emit('mouseleave')"

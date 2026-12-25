@@ -6,26 +6,26 @@
     @close="emit('close')"
   >
     <div v-if="report" class="space-y-4">
-      <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-dark-600 dark:bg-dark-700">
+      <div class="card-tone-blue rounded-[26px] p-4 [overflow-wrap:anywhere]">
         <div class="flex items-center justify-between gap-4">
           <div>
-            <div class="text-sm text-gray-500 dark:text-gray-400">
+            <div class="text-sm text-ink-muted">
               {{ name || '-' }}
             </div>
-            <div class="mt-1 text-sm text-gray-700 dark:text-gray-200">
+            <div class="mt-1 text-sm text-ink">
               {{ report.summary }}
             </div>
           </div>
           <div class="text-right">
-            <div class="text-2xl font-semibold text-gray-900 dark:text-white">
+            <div class="ritel-number-display text-2xl font-semibold text-ink">
               {{ report.score }}
             </div>
-            <div class="text-xs text-gray-500 dark:text-gray-400">
+            <div class="text-xs text-ink-muted">
               {{ t('admin.proxies.qualityGrade', { grade: report.grade }) }}
             </div>
           </div>
         </div>
-        <div class="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-300">
+        <div class="mt-3 grid gap-2 sm:grid-cols-2 text-xs text-ink-muted">
           <div>{{ t('admin.proxies.qualityExitIP') }}: {{ report.exit_ip || '-' }}</div>
           <div>{{ t('admin.proxies.qualityCountry') }}: {{ report.country || '-' }}</div>
           <div>
@@ -36,9 +36,9 @@
         </div>
       </div>
 
-      <div class="max-h-80 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
-        <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-700">
-          <thead class="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-dark-800 dark:text-dark-400">
+      <div class="quality-results">
+        <table class="w-full text-sm">
+          <thead class="bg-surface-2 text-xs text-ink-muted">
             <tr>
               <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableTarget') }}</th>
               <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableStatus') }}</th>
@@ -47,19 +47,19 @@
               <th class="px-3 py-2 text-left">{{ t('admin.proxies.qualityTableMessage') }}</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-900">
+          <tbody class="bg-surface-2">
             <tr v-for="item in report.items" :key="item.target">
-              <td class="whitespace-nowrap px-3 py-2 text-gray-900 dark:text-white">{{ qualityTargetLabel(item.target) }}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-ink">{{ qualityTargetLabel(item.target) }}</td>
               <td class="whitespace-nowrap px-3 py-2">
                 <span class="badge whitespace-nowrap" :class="qualityStatusClass(item.status)">{{ qualityStatusLabel(item.status) }}</span>
               </td>
-              <td class="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">{{ item.http_status ?? '-' }}</td>
-              <td class="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">
+              <td class="whitespace-nowrap px-3 py-2 text-ink-muted"><span class="sm:hidden">HTTP </span>{{ item.http_status ?? '-' }}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-ink-muted">
                 {{ typeof item.latency_ms === 'number' ? `${item.latency_ms}ms` : '-' }}
               </td>
-              <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+              <td class="px-3 py-2 text-ink-muted" :class="{ 'max-sm:hidden': !item.message && !item.cf_ray }">
                 <span>{{ item.message || '-' }}</span>
-                <span v-if="item.cf_ray" class="ml-1 text-xs text-gray-400">(cf-ray: {{ item.cf_ray }})</span>
+                <span v-if="item.cf_ray" class="ml-1 text-xs text-ink-muted">(cf-ray: {{ item.cf_ray }})</span>
               </td>
             </tr>
           </tbody>
@@ -131,3 +131,15 @@ const qualityTargetLabel = (target: string) => {
   }
 }
 </script>
+
+<style scoped>
+.quality-results { overflow-wrap: anywhere; }
+@media (max-width: 639px) {
+  .quality-results thead { @apply sr-only; }
+  .quality-results table, .quality-results tbody { display: block; background: transparent; }
+  .quality-results tr { display: grid; grid-template-columns: 1fr auto; background: var(--ritel-surface-2); border-radius: 18px; margin-top: 4px; padding: 8px; }
+  .quality-results td { white-space: normal; padding: 6px; }
+  .quality-results td:nth-child(even) { text-align: right; }
+  .quality-results td:last-child { grid-column: 1 / -1; }
+}
+</style>

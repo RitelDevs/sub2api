@@ -1,68 +1,68 @@
 <template>
   <div class="space-y-6">
-    <p class="text-sm text-gray-500">{{ t('qqbot.checkinHelp') }}</p>
-    <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-950">{{ error }}</p>
-    <p v-if="notice" role="status" class="rounded-lg bg-green-50 p-4 text-green-700 dark:bg-green-950">{{ notice }}</p>
-    <p v-if="dirty" class="text-sm text-amber-700">{{ t('qqbot.workspace.unsaved') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.checkinHelp') }}</p>
+    <p v-if="error" role="alert" class="rounded-[20px] card-tone-orange p-4">{{ error }}</p>
+    <p v-if="notice" role="status" class="rounded-[20px] bg-[var(--ritel-leaf-container)] text-[var(--ritel-on-leaf-container)] p-4">{{ notice }}</p>
+    <p v-if="dirty" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.workspace.unsaved') }}</p>
     <form v-if="form" class="card space-y-5 p-6" @submit.prevent="save">
-      <label class="flex items-center gap-2"><input v-model="form.enabled" type="checkbox" />{{ t('qqbot.enableCheckin') }}</label>
+      <label class="flex min-h-11 items-center gap-2"><input v-model="form.enabled" type="checkbox" />{{ t('qqbot.enableCheckin') }}</label>
       <QQBotRewardItems :model-value="form" prefix="checkin" :allowed-types="['balance', 'coupon']" amount-field="min_amount" range amount-test-id="min-amount" max-amount-test-id="max-amount" @remove="resetDistribution">
         <template #balance-extra>
-          <fieldset class="space-y-3 rounded-lg border p-4 dark:border-dark-700" :disabled="busy">
+          <fieldset class="min-w-0 space-y-3 rounded-[20px] p-4 bg-surface-2" :disabled="busy">
             <legend class="font-medium">{{ t('qqbot.checkinDistributionTitle') }}</legend>
-            <p class="text-sm text-gray-500">{{ t('qqbot.checkinDistributionHelp') }}</p>
+            <p class="text-sm text-ink-muted">{{ t('qqbot.checkinDistributionHelp') }}</p>
             <div class="grid gap-4 sm:grid-cols-3">
               <label class="space-y-1">{{ t('qqbot.checkinLowerHalf') }}<input v-model.number="lowerHalfPercent" data-testid="lower-half-percent" type="number" min="0" max="100" step="0.01" required class="input" /></label>
               <label class="space-y-1">{{ t('qqbot.checkinNextQuarter') }}<input v-model.number="nextQuarterPercent" data-testid="next-quarter-percent" type="number" min="0" max="100" step="0.01" required class="input" /></label>
               <label class="space-y-1">{{ t('qqbot.checkinUpperQuarter') }}<input v-model.number="upperQuarterPercent" data-testid="upper-quarter-percent" type="number" min="0" max="100" step="0.01" required class="input" /></label>
             </div>
-            <p class="text-sm" :class="distributionValid ? 'text-gray-500' : 'text-red-600'" data-testid="probability-total">{{ t('qqbot.checkinDistributionTotal', { total: distributionTotal }) }}</p>
+            <p class="text-sm" :class="distributionValid ? 'text-ink-muted' : 'text-[var(--ritel-danger)]'" data-testid="probability-total">{{ t('qqbot.checkinDistributionTotal', { total: distributionTotal }) }}</p>
           </fieldset>
         </template>
       </QQBotRewardItems>
-      <div class="space-y-3 rounded-lg border p-4 dark:border-dark-700">
+      <div class="space-y-3 rounded-[20px] p-4 bg-surface-2">
         <h2 class="font-medium">{{ t('qqbot.rechargeEligibility') }}</h2>
-        <p class="text-sm text-gray-500">{{ t('qqbot.rechargeEligibilityHelp') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.rechargeEligibilityHelp') }}</p>
         <label class="block space-y-1">{{ t('qqbot.rechargeWindowDays') }}<input v-model.number="form.recharge_window_days" data-testid="recharge-window-days" type="number" min="1" max="3650" step="1" required class="input" /></label>
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="space-y-1">{{ t('qqbot.minimumLifetimeRecharge') }}<input v-model.number="form.min_recharge_total" data-testid="min-recharge-total" type="number" min="0" max="1000000000" step="0.01" required class="input" /></label>
           <label class="space-y-1">{{ t('qqbot.minimumRecentRecharge', { days: form.recharge_window_days }) }}<input v-model.number="form.min_recharge_30d" data-testid="min-recharge-30d" type="number" min="0" max="1000000000" step="0.01" required class="input" /></label>
         </div>
       </div>
-      <fieldset class="min-w-0 space-y-4 rounded-xl border border-primary-200 p-4 dark:border-primary-900" :disabled="busy" data-testid="checkin-milestones">
+      <fieldset class="min-w-0 space-y-4 rounded-[20px] bg-surface-2 p-4" :disabled="busy" data-testid="checkin-milestones">
         <legend class="px-1 font-semibold">{{ t('qqbot.milestones.title') }}</legend>
-        <p class="text-sm text-gray-500">{{ t('qqbot.milestones.help') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.milestones.help') }}</p>
         <div class="flex flex-wrap gap-2">
           <button v-for="days in [7, 30]" :key="days" type="button" class="btn btn-secondary" :data-testid="'milestone-preset-' + days" :disabled="form.milestones.length >= maxMilestones" @click="addMilestone(days)">{{ t('qqbot.milestones.preset', { days }) }}</button>
         </div>
-        <article v-for="(milestone, index) in form.milestones" :key="milestone.id" class="space-y-4 rounded-lg border bg-white p-4 dark:border-dark-700 dark:bg-dark-800" data-testid="checkin-milestone">
+        <article v-for="(milestone, index) in form.milestones" :key="milestone.id" class="space-y-4 rounded-[20px] p-4 bg-surface-2" data-testid="checkin-milestone">
           <div class="flex items-center justify-between gap-3">
-            <label class="flex items-center gap-2 text-sm"><input v-model="milestone.enabled" type="checkbox" :data-testid="'milestone-enabled-' + index" />{{ t('qqbot.milestones.enabled') }}</label>
-            <button type="button" class="text-sm text-red-600" :data-testid="'milestone-remove-' + index" :aria-label="t('qqbot.milestones.remove', { number: index + 1 })" @click="form.milestones.splice(index, 1)">{{ t('common.delete') }}</button>
+            <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="milestone.enabled" type="checkbox" :data-testid="'milestone-enabled-' + index" />{{ t('qqbot.milestones.enabled') }}</label>
+            <button type="button" class="text-sm text-[var(--ritel-danger)]" :data-testid="'milestone-remove-' + index" :aria-label="t('qqbot.milestones.remove', { number: index + 1 })" @click="form.milestones.splice(index, 1)">{{ t('common.delete') }}</button>
           </div>
           <div class="grid gap-4 sm:grid-cols-3">
             <label class="space-y-1">{{ t('qqbot.milestones.name') }}<input v-model="milestone.name" :data-testid="'milestone-name-' + index" maxlength="40" required class="input" /></label>
             <label class="space-y-1">{{ t('qqbot.milestones.kind') }}<select v-model="milestone.kind" class="input" :disabled="persistedMilestoneIDs.has(milestone.id) && milestone.repeat" @change="milestone.repeat = false" :data-testid="'milestone-kind-' + index"><option value="checkin_total">{{ t('qqbot.growth.kinds.checkin_total') }}</option><option value="checkin_streak">{{ t('qqbot.growth.kinds.checkin_streak') }}</option></select></label>
             <label class="space-y-1">{{ t('qqbot.milestones.days') }}<input v-model.number="milestone.days" :data-testid="'milestone-days-' + index" type="number" min="1" max="3650" step="1" required class="input" /></label>
           </div>
-          <label v-if="milestone.kind === 'checkin_total'" class="flex items-center gap-2 text-sm"><input v-model="milestone.repeat" type="checkbox" :disabled="persistedMilestoneIDs.has(milestone.id)" :title="persistedMilestoneIDs.has(milestone.id) ? t('qqbot.milestones.repeatLocked') : undefined" :data-testid="'milestone-repeat-' + index" />{{ t('qqbot.milestones.repeat') }}</label>
+          <label v-if="milestone.kind === 'checkin_total'" class="flex min-h-11 items-center gap-2 text-sm"><input v-model="milestone.repeat" type="checkbox" :disabled="persistedMilestoneIDs.has(milestone.id)" :title="persistedMilestoneIDs.has(milestone.id) ? t('qqbot.milestones.repeatLocked') : undefined" :data-testid="'milestone-repeat-' + index" />{{ t('qqbot.milestones.repeat') }}</label>
           <QQBotGrowthRewardFields v-model="milestone.reward" prefix="milestone" :index="index" :allowed-types="milestone.reward.type === 'balance' || milestone.reward.type === 'chances' ? ['chances', 'balance', 'coupon'] : undefined" />
         </article>
-        <p v-if="!form.milestones.length" class="rounded-lg border border-dashed p-4 text-sm text-gray-500 dark:border-dark-700">{{ t('qqbot.milestones.empty') }}</p>
+        <p v-if="!form.milestones.length" class="rounded-[20px] bg-surface-2 p-4 text-sm text-ink-muted">{{ t('qqbot.milestones.empty') }}</p>
         <button type="button" class="btn btn-secondary" data-testid="add-checkin-milestone" :disabled="form.milestones.length >= maxMilestones" @click="addMilestone(7)">{{ t('qqbot.milestones.add') }}</button>
-        <p class="text-sm text-gray-500">{{ t('qqbot.milestones.identityHelp') }}</p>
-        <p class="text-xs text-gray-500">{{ t('qqbot.milestones.repeatLocked') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.milestones.identityHelp') }}</p>
+        <p class="text-xs text-ink-muted">{{ t('qqbot.milestones.repeatLocked') }}</p>
       </fieldset>
-      <fieldset class="space-y-3 rounded-lg border p-4 dark:border-dark-700" :disabled="busy">
+      <fieldset class="min-w-0 space-y-3 rounded-[20px] p-4 bg-surface-2" :disabled="busy">
         <legend class="font-medium">{{ t('qqbot.growth.streakTitle') }}</legend>
-        <p class="text-sm text-gray-500">{{ t('qqbot.growth.streakHelp') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.growth.streakHelp') }}</p>
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block space-y-1">{{ t('qqbot.growth.streakDays') }}<input v-model.number="form.streak_days" data-testid="streak-days" type="number" min="1" max="3650" step="1" required class="input" /></label>
         </div>
         <QQBotGrowthRewardFields v-model="form.streak_reward" prefix="streak" />
       </fieldset>
-      <p class="rounded-lg bg-gray-50 p-4 text-sm dark:bg-dark-800">{{ t('qqbot.checkinRangeHelp') }}</p>
-      <p class="text-sm text-gray-500">{{ t('qqbot.checkinCommand') }}</p>
+      <p class="rounded-[20px] bg-surface-2 p-4 text-sm">{{ t('qqbot.checkinRangeHelp') }}</p>
+      <p class="text-sm text-ink-muted">{{ t('qqbot.checkinCommand') }}</p>
       <button type="submit" class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
     </form>
     <p v-else-if="!error">{{ t('common.loading') }}</p>

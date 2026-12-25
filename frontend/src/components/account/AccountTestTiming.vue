@@ -1,20 +1,20 @@
 <template>
-  <section v-if="delivery !== 'idle'" data-testid="account-test-timing" class="min-w-0 rounded-lg border border-gray-200 p-3 text-xs dark:border-dark-500" aria-live="polite">
+  <section v-if="delivery !== 'idle'" data-testid="account-test-timing" class="min-w-0 rounded-[18px] p-3 text-xs bg-surface-2" aria-live="polite">
     <dl class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      <div class="min-w-0"><dt class="text-gray-500">{{ t('accountTestTiming.started') }}</dt><dd class="break-words">{{ timestamp(timing?.started_at) }}</dd></div>
-      <div class="min-w-0"><dt class="text-gray-500">{{ t('accountTestTiming.finished') }}</dt><dd class="break-words">{{ timestamp(timing?.finished_at) }}</dd></div>
-      <div><dt class="text-gray-500">{{ t('accountTestTiming.total') }}</dt><dd>{{ duration(timing?.total_ms) }}</dd></div>
-      <div><dt class="text-gray-500">{{ t('accountTestTiming.first_content') }}</dt><dd>{{ duration(timing?.first_content?.duration_ms) }}<span v-if="!isDuration(timing?.first_content?.duration_ms)" class="ml-1 text-gray-500">{{ t(`accountTestTiming.reasons.${reason('first_content')}`) }}</span></dd></div>
+      <div class="min-w-0"><dt class="text-ink-muted">{{ t('accountTestTiming.started') }}</dt><dd class="break-words">{{ timestamp(timing?.started_at) }}</dd></div>
+      <div class="min-w-0"><dt class="text-ink-muted">{{ t('accountTestTiming.finished') }}</dt><dd class="break-words">{{ timestamp(timing?.finished_at) }}</dd></div>
+      <div><dt class="text-ink-muted">{{ t('accountTestTiming.total') }}</dt><dd>{{ duration(timing?.total_ms) }}</dd></div>
+      <div><dt class="text-ink-muted">{{ t('accountTestTiming.first_content') }}</dt><dd>{{ duration(timing?.first_content?.duration_ms) }}<span v-if="!isDuration(timing?.first_content?.duration_ms)" class="ml-1 text-ink-muted">{{ t(`accountTestTiming.reasons.${reason('first_content')}`) }}</span></dd></div>
     </dl>
     <p class="mt-2 break-words">{{ t(`accountTestTiming.delivery.${delivery}`) }}<span v-if="timing?.finished_at"> · {{ t(`accountTestTiming.outcome.${safeOutcome}`) }}</span></p>
     <p v-if="delivery !== 'finished' && delivery !== 'running'" class="mt-1">{{ t('accountTestTiming.missingFinal') }}</p>
     <details class="mt-2">
-      <summary class="cursor-pointer">{{ t('accountTestTiming.details') }}</summary>
-      <p class="my-2 text-gray-500">{{ t('accountTestTiming.overlap') }}</p>
+      <summary>{{ t('accountTestTiming.details') }}</summary>
+      <p class="my-2 text-ink-muted">{{ t('accountTestTiming.overlap') }}</p>
       <dl class="space-y-3">
         <div v-for="key in metrics" :key="key" :data-metric="key" class="min-w-0">
           <dt class="font-medium">{{ t(`accountTestTiming.${key}`) }} · {{ duration(timing?.[key]?.duration_ms) }}</dt>
-          <dd class="break-words text-gray-500">{{ t(`accountTestTiming.boundaries.${key}`) }}</dd>
+          <dd class="break-words text-ink-muted">{{ t(`accountTestTiming.boundaries.${key}`) }}</dd>
           <dd v-if="isDuration(timing?.[key]?.duration_ms)">
             {{ t('accountTestTiming.range', { start: duration(timing?.[key]?.start_ms), end: duration(timing?.[key]?.end_ms) }) }}
             <span v-if="key === 'local_processing'"> · {{ t('accountTestTiming.segments', { count: timing?.[key]?.segments || 0 }) }}</span>

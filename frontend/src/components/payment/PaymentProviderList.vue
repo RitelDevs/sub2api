@@ -13,15 +13,7 @@
           </p>
         </div>
         <div class="flex items-center gap-2">
-          <button
-            type="button"
-            @click="emit('refresh')"
-            :disabled="loading"
-            class="btn btn-secondary btn-sm"
-            :title="t('common.refresh')"
-          >
-            <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
-          </button>
+          <RefreshButton class="btn-sm" :spinning="loading" @click="emit('refresh')" :disabled="loading" />
           <button
             type="button"
             @click="emit('create')"
@@ -95,11 +87,11 @@
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VueDraggable } from 'vue-draggable-plus'
-import Icon from '@/components/icons/Icon.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import ProviderCard from './ProviderCard.vue'

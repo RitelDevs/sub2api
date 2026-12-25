@@ -2,7 +2,7 @@
   <div class="space-y-1.5" data-testid="test-model-select">
     <div class="flex items-center justify-between gap-2">
       <label :for="id" class="input-label">{{ label }}</label>
-      <button type="button" class="text-xs text-primary-600 disabled:opacity-50 dark:text-primary-400"
+      <button type="button" class="text-xs text-[var(--ritel-primary)] disabled:opacity-50"
         :disabled="disabled" data-testid="model-input-toggle" @click="manual = !manual">
         {{ t(manual ? 'admin.accounts.pelicanTest.chooseModel' : 'admin.accounts.pelicanTest.enterModel') }}
       </button>

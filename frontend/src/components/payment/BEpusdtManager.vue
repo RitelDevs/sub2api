@@ -1,6 +1,6 @@
 <template>
   <details class="card" @toggle="onToggle">
-    <summary class="cursor-pointer px-6 py-4 font-medium text-gray-900 dark:text-white">
+    <summary class="px-6 py-4 font-medium text-gray-900 dark:text-white">
       {{ t(`${prefix}.collectionTitle`) }}
       <NewFeatureBadge
         v-if="userId != null"
@@ -19,7 +19,7 @@
             <h3 class="font-medium">{{ t(`${prefix}.wallets`) }}</h3>
             <button type="button" class="btn btn-secondary" :disabled="busy" @click="resetWallet">{{ t(`${prefix}.addWallet`) }}</button>
           </div>
-          <div v-for="wallet in wallets" :key="wallet.id" class="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+          <div v-for="wallet in wallets" :key="wallet.id" class="flex flex-wrap items-center gap-3 rounded-lg p-3 bg-surface-2">
             <div class="min-w-0 flex-1">
               <p class="font-medium">{{ wallet.name || networkName(wallet.trade_type) }} · {{ networkName(wallet.trade_type) }} · {{ t(wallet.status === 1 ? 'common.enabled' : 'common.disabled') }}</p>
               <p class="break-all font-mono text-xs text-gray-500">{{ wallet.address }}</p>
@@ -64,7 +64,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h3 class="font-medium">{{ t(`${prefix}.scanStatus`) }}</h3>
             <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="check-payment-nodes" @click="checkNodes">{{ t(`${prefix}.checkNodes`) }}</button>
-            <button type="button" class="btn btn-secondary" :disabled="busy" @click="run()">{{ t('common.refresh') }}</button>
+            <RefreshButton :label="t('common.refresh')" :disabled="busy" @click="run()" />
           </div>
           <p class="text-xs text-gray-500">{{ t(`${prefix}.scanHint`) }}</p>
           <p v-if="Object.keys(stats).length === 0" class="text-sm text-gray-500">{{ t(`${prefix}.scanIdle`) }}</p>
@@ -73,12 +73,12 @@
             <span>{{ t(`${prefix}.scanBlock`) }}: {{ stat.block || '—' }}</span>
             <span v-if="stat.head">{{ t(`${prefix}.scanHead`) }}: {{ stat.head }}</span>
             <span>{{ t(`${prefix}.scanSuccess`) }}: {{ stat.succ }}</span>
-            <span>{{ stat.time ? new Date(stat.time * 1000).toLocaleString() : t(`${prefix}.scanNeverSucceeded`) }}</span>
+            <span>{{ stat.time ? formatTimestamp(stat.time * 1000) : t(`${prefix}.scanNeverSucceeded`) }}</span>
             <span v-if="stat.endpoint">{{ stat.endpoint }} <span v-if="stat.failover" class="text-amber-600">{{ t(`${prefix}.usingFallback`) }}</span></span>
             <p v-if="stat.status === 'error'" role="alert" class="basis-full text-red-600">{{ t(`${prefix}.scanRetrying`) }}: {{ stat.error }}</p>
           </div>
           <div v-for="(check, network) in nodeChecks" :key="network" class="rounded-lg border p-3 text-sm" :class="check.status === 'healthy' ? 'border-green-200 text-green-700 dark:border-green-800 dark:text-green-400' : 'border-red-200 text-red-600 dark:border-red-800'">
-            {{ network }} · {{ t(`${prefix}.${check.status === 'healthy' ? 'nodeHealthy' : 'nodeUnavailable'}`) }} · {{ new Date(check.checked_at * 1000).toLocaleString() }}
+            {{ network }} · {{ t(`${prefix}.${check.status === 'healthy' ? 'nodeHealthy' : 'nodeUnavailable'}`) }} · {{ formatTimestamp(check.checked_at * 1000) }}
             <p v-if="check.error" class="mt-1 break-words">{{ check.error }}</p>
           </div>
         </section>
@@ -89,6 +89,8 @@
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { bepusdtAPI, type CollectionConfig, type CryptoWallet, type CryptoRatePolicy, type CryptoRatePolicyView } from '@/api/admin/bepusdt'

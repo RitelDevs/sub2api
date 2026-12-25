@@ -1,8 +1,12 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import PricingEntryCard from '../PricingEntryCard.vue'
 import type { PricingFormEntry } from '../types'
 import channelsAPI from '@/api/admin/channels'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
 vi.mock('@/api/admin/channels', () => ({
   default: { getModelDefaultPricing: vi.fn() },
@@ -36,6 +40,80 @@ function createEntry(billingMode: PricingFormEntry['billing_mode'] = 'token'): P
     },
   }
 }
+
+const getModelDefaultPricing = vi.mocked(channelsAPI.getModelDefaultPricing)
+
+const createModelEntry = (models: string[] = []): PricingFormEntry =>
+  ({ ...createEntry(), models, time_pricing: { timezone: 'Asia/Shanghai', weekdays_only: false, periods: [] } })
+
+function addModels(entry: PricingFormEntry, models: string[]) {
+  const wrapper = shallowMount(PricingEntryCard, { props: { entry } })
+  wrapper.findComponent({ name: 'ModelTagInput' }).vm.$emit('update:models', models)
+  return wrapper
+}
+
+const emittedEntries = (wrapper: ReturnType<typeof shallowMount>) =>
+  (wrapper.emitted('update') ?? []).map(e => e[0] as PricingFormEntry)
+
+describe('PricingEntryCard default price auto-fill', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getModelDefaultPricing.mockResolvedValue({ found: true, input_price: 3e-6, output_price: 15e-6 })
+  })
+
+  it('auto-fills the default price when a model is added to an empty entry', async () => {
+    const wrapper = addModels(createModelEntry(), ['claude-opus-4-8'])
+    await flushPromises()
+
+    expect(getModelDefaultPricing).toHaveBeenCalledTimes(1)
+    expect(getModelDefaultPricing).toHaveBeenCalledWith('claude-opus-4-8')
+    expect(emittedEntries(wrapper).at(-1)).toMatchObject({
+      models: ['claude-opus-4-8'],
+      input_price: 3,
+      output_price: 15,
+    })
+  })
+
+  it('does not overwrite prices when appending a model to an entry that already has one', async () => {
+    const entry = createModelEntry(['claude-opus-4-7'])
+    const wrapper = addModels(entry, ['claude-opus-4-7', 'claude-opus-4-8'])
+    await flushPromises()
+
+    expect(getModelDefaultPricing).not.toHaveBeenCalled()
+    expect(emittedEntries(wrapper).at(-1)).toMatchObject({
+      models: ['claude-opus-4-7', 'claude-opus-4-8'],
+    })
+    for (const emitted of emittedEntries(wrapper)) {
+      expect(emitted.input_price).toBeNull()
+      expect(emitted.output_price).toBeNull()
+      expect(emitted.cache_write_price).toBeNull()
+      expect(emitted.cache_read_price).toBeNull()
+    }
+  })
+
+  it('does not auto-fill a shared price when several models are added to an empty entry at once', async () => {
+    const wrapper = addModels(createModelEntry(), ['claude-opus-4-7', 'claude-opus-4-8'])
+    await flushPromises()
+
+    expect(getModelDefaultPricing).not.toHaveBeenCalled()
+    expect(emittedEntries(wrapper).at(-1)).toMatchObject({
+      models: ['claude-opus-4-7', 'claude-opus-4-8'],
+      input_price: null,
+      output_price: null,
+    })
+  })
+
+  it('keeps manual prices untouched when a model is appended', async () => {
+    const entry = { ...createModelEntry(['claude-opus-4-7']), input_price: '1.5' }
+    const wrapper = addModels(entry, ['claude-opus-4-7', 'claude-opus-4-8'])
+    await flushPromises()
+
+    expect(getModelDefaultPricing).not.toHaveBeenCalled()
+    for (const emitted of emittedEntries(wrapper)) {
+      expect(emitted.input_price).toBe('1.5')
+    }
+  })
+})
 
 describe('PricingEntryCard time pricing visibility', () => {
   it('is hidden by default', () => {
@@ -146,7 +224,7 @@ describe('PricingEntryCard request multipliers', () => {
   })
 
   it('keeps custom effort multipliers when auto-filling model token prices', async () => {
-    vi.mocked(channelsAPI.getModelDefaultPricing).mockResolvedValue({
+    getModelDefaultPricing.mockResolvedValue({
       found: true, input_price: 3e-6, output_price: 15e-6,
     })
     const wrapper = shallowMount(PricingEntryCard, {
@@ -158,5 +236,31 @@ describe('PricingEntryCard request multipliers', () => {
       models: ['example-model'], input_price: 3, output_price: 15,
       reasoning_effort_multipliers: { high: 0.5 },
     })
+  })
+})
+
+describe('image usage billing notice in group pricing entries', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('dismisses every entry at once without showing the older dismissed notice', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useNewFeatureNoticeStore().dismiss(41, NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h)
+    const card = () => shallowMount(PricingEntryCard, {
+      props: { entry: createModelEntry(), platform: 'openai', hideTokenIntervals: true, noticeUserId: 41 },
+      global: { plugins: [pinia], stubs: { NewFeatureBadge: false } },
+    })
+    const badge = (wrapper: ReturnType<typeof card>, id: string) =>
+      wrapper.findAllComponents(NewFeatureBadge).find(item => item.props('noticeId') === id)!
+    const create = card()
+    const edit = card()
+    for (const wrapper of [create, edit]) {
+      expect(badge(wrapper, NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h).find('button').exists()).toBe(false)
+      expect(badge(wrapper, NEW_FEATURE_NOTICES.imageUsageBilling).find('button').exists()).toBe(true)
+    }
+    await badge(create, NEW_FEATURE_NOTICES.imageUsageBilling).get('button').trigger('click')
+    for (const wrapper of [create, edit]) {
+      expect(badge(wrapper, NEW_FEATURE_NOTICES.imageUsageBilling).find('button').exists()).toBe(false)
+    }
   })
 })

@@ -105,14 +105,6 @@ export function platformDisplayName(platform: string | null | undefined): string
   return getPlatformSpec(platform)?.display_name ?? platform ?? ''
 }
 
-export function compositePrecedencePlatformIds(): string[] {
-  return catalogState.value.composite_precedence
-}
-
-export function platformUsesGateway(platform: string | null | undefined, gateway: PlatformGateway): boolean {
-  return getPlatformSpec(platform)?.gateway === gateway
-}
-
 export function getProviderProfile(platform: string | null | undefined): ProviderProfileInfo | undefined {
   return getPlatformSpec(platform)?.multi_protocol ?? undefined
 }

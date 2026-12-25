@@ -100,15 +100,15 @@ export default {
       selectedCount: '已选择 {count} 个密钥',
       selectKey: '选择密钥 {name}',
       clearSelection: '取消选择',
-      hint: '勾选需要修改的字段，未勾选的字段保持原值。',
-      limitHint: '输入 0 表示不限制；已用额度保持不变。',
-      ipHint: '每行一个 IP 或 CIDR；留空将清空所选密钥的此项名单。',
+      hint: '勾选要改的项，其余保持不变。',
+      limitHint: '0 表示不限，已用额度不变。',
+      ipHint: '每行一个 IP 或 CIDR，留空会清空名单。',
       invalidLimit: '请输入大于或等于 0 的有效金额。',
       invalidExpiration: '请选择有效的过期时间，或勾选永久有效。',
       apply: '应用到 {count} 个密钥',
       success: '已更新 {count} 个密钥',
       partialFailure: '已更新 {success} 个密钥，{failed} 个失败',
-      failureHint: '以下密钥更新失败，可修改设置后重试。再次提交只会更新失败的密钥。'
+      failureHint: '这些密钥没有更新成功，再次提交只处理它们。'
     },
     deleteKey: '删除密钥',
     deleteConfirmMessage: "确定要删除 '{name}' 吗？此操作无法撤销。",
@@ -121,9 +121,9 @@ export default {
     waitingCount: '等待',
     queueFull: '已满',
     queueOff: '全局排队已关闭',
-    queuePolicy: '统一排队设置：此密钥最多额外等待 {max} 个请求，每个请求最长等待 {seconds} 秒。由管理员统一配置。',
+    queuePolicy: '占满后最多排队 {max} 个请求，每个最长等 {seconds} 秒。',
     queuePolicyOff: '全局排队已关闭，达到此密钥的并发上限后直接拒绝新请求。',
-    queueNotApplicable: '此密钥未设置额外并发上限，不启用密钥级排队。',
+    queueNotApplicable: '没有单独设上限，不启用密钥排队。',
     queuePolicyLoading: '正在加载统一排队设置…',
     queuePolicyUnavailable: '统一排队设置暂不可用。',
     queueHint: '等待名额分别适用于每个密钥；名额已满时拒绝新请求，超时后结束等待。不保证按到达顺序处理。',
@@ -131,7 +131,7 @@ export default {
     concurrencyUnavailable: '统计暂不可用',
     concurrencyStale: '未更新',
     concurrencyLimit: '并发上限',
-    concurrencyLimitHint: '此密钥可同时处理的最大请求数。0 表示无额外限制，用户和账号的并发限制仍然生效。',
+    concurrencyLimitHint: '0 表示不另设上限，账户的并发上限仍然有效。',
     concurrencyLimitInvalid: '并发上限必须为非负整数。',
     noAdditionalConcurrencyLimit: '无额外限制',
     noGroup: '无分组',
@@ -155,7 +155,7 @@ export default {
     nameLabel: '名称',
     namePlaceholder: '我的 API 密钥',
     groupLabel: '分组',
-    singleGroupHint: '站点已关闭多分组，只使用主分组。已有额外绑定会保留，重新开启后恢复。',
+    singleGroupHint: '站点关闭了多分组，只用主分组。',
     additionalGroups: '同时使用其他分组',
     groupPlatformFilter: '平台筛选',
     allGroupPlatforms: '全部平台',
@@ -163,8 +163,8 @@ export default {
     groupDefaultOrder: '默认排序',
     groupRateAscending: '倍率从低到高',
     groupRateDescending: '倍率从高到低',
-    groupSelectionSummary: '显示 {visible} 个分组 · 已选 {selected}/{max}（含主分组）',
-    multiGroupHint: '每次请求按站点策略选择可用分组，并按实际使用分组的当前价格计费；各组倍率可能不同。最多选择 20 个分组。',
+    groupSelectionSummary: '已选 {selected}/{max}',
+    multiGroupHint: '请求会按站点策略在这些分组里选用，按实际用到的分组计费。',
     multiGroupCount: '自动分配 · {count} 个分组',
     providerLabel: '厂商',
     providers: {
@@ -212,153 +212,100 @@ export default {
     quickConfigure: '一键配置',
     quickConfigureModal: {
       title: 'Codex 一键配置',
-      warning: '脚本内含当前 API 密钥，请仅在本人电脑上运行，不要分享或提交到代码仓库。',
-      description: '下载并运行脚本后，会自动生成 Codex 配置文件并覆盖同名旧配置。Windows / macOS 使用系统组件弹窗反馈结果；弹窗不可用时请查看终端提示。',
-      openaiDescription: '下载并运行脚本以更新 Codex 配置。默认使用 WebSocket，已有的 HTTPS 选择会保留。Windows 和 macOS 会在系统弹窗或终端显示结果。',
+      warning: '脚本里有这个密钥，只在自己的电脑上运行，不要分享。',
+      description: '运行后会生成 Codex 配置，并覆盖同名文件。',
+      openaiDescription: '运行后会更新 Codex 配置，已有的 HTTPS 选择会保留。',
       macLinux: 'macOS / Linux',
       windows: 'Windows',
-      importCatalog: '同时导入当前 API Key 的模型目录',
-      noCatalog: '不使用自定义目录',
-      importCatalogHint: '默认关闭。开启后会获取当前 Key 可用模型，并一并生成 codex-models.json。',
+      importCatalog: '同时导入模型目录',
+      noCatalog: '不使用模型目录',
+      importCatalogHint: '会一并生成 codex-models.json。',
       importCatalogLoading: '正在获取模型目录…',
-      importCatalogReady: '模型目录已准备好，共 {count} 个模型。',
-      importCatalogError: '模型目录获取失败，请关闭本地文件模式后重试，或检查 API Key 是否可用。',
+      importCatalogReady: '已获取 {count} 个模型。',
+      importCatalogError: '模型目录获取失败。换一种目录来源，或检查密钥是否可用。',
       copy: '复制脚本',
       copied: '已复制',
       download: '下载脚本',
-      copySuccessMessage: '脚本已复制到剪贴板，请粘贴保存后运行脚本完成 Codex 配置。',
-      downloadSuccessMessage: '脚本已下载，请运行脚本完成 Codex 配置；看到配置成功提示后重启 Codex。',
-      errorMessage: '操作未完成，请重试或检查浏览器的剪贴板和下载权限。',
+      copySuccessMessage: '脚本已复制，保存成文件后运行。',
+      downloadSuccessMessage: '脚本已下载。运行成功后重启 Codex。',
+      errorMessage: '没有完成，请重试，或检查浏览器的剪贴板和下载权限。',
       runTitle: '运行方式',
-      windowsRun: '下载 .cmd 文件后双击运行，无需安装额外包。确认系统弹窗或终端结果后按任意键关闭窗口；配置成功后完全退出并重启 Codex。'
+      windowsRun: '双击下载的 .cmd 文件，成功后完全退出并重启 Codex。'
     },
     useKeyModal: {
-      title: '使用 API 密钥',
-      description: '将以下环境变量添加到您的终端配置文件或直接在终端中运行。',
+      title: '使用密钥',
       copy: '复制',
       copied: '已复制',
-      note: '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。',
-      claudeSettingsHint: '用户级持久配置。',
-      noGroupTitle: '请先分配分组',
-      noGroupDescription:
-        '此 API 密钥尚未分配分组，请先在密钥列表中点击分组列进行分配，然后才能查看使用配置。',
+      note: '只在当前终端里生效。要长期使用，写进 ~/.zshrc 或 ~/.bashrc。',
+      claudeSettingsHint: '长期生效，和上面二选一。',
+      noGroupTitle: '这个密钥还没有分组',
+      noGroupDescription: '先在密钥页给它选一个分组。',
       openai: {
-        description: '将以下配置文件添加到 Codex CLI 配置目录中。',
-        authModeTitle: 'Codex 认证模式',
-        authModeDescription: '兼容模式保留旧版 Codex 配置；API Key Mode 用于授权客户端图片执行器。',
-        authModeLegacy: '兼容模式',
-        authModeApiKey: 'API Key Mode',
-        authModeApiKeyRestartNotice: '保存此配置后，必须完全退出并重启 Codex Desktop 或 CLI，然后新建 task，让客户端重新构建工具注册表。',
-        configTomlHint: '请确保以下内容位于 config.toml 文件的开头部分',
-        note: '请确保配置目录存在。macOS/Linux 用户可运行 mkdir -p ~/.codex 创建目录。',
-        noteWindows:
-          '按 Win+R，输入 %userprofile%\\.codex 打开配置目录。如目录不存在，请先手动创建。'
+        authModeTitle: '认证方式',
+        authModeLegacy: '兼容旧版',
+        authModeApiKey: 'API Key',
+        authModeApiKeyRestartNotice: '保存后完全退出并重启 Codex，再新建任务。',
+        configTomlHint: '放在 config.toml 开头。',
+        note: '目录不存在时，先运行 mkdir -p ~/.codex。',
+        noteWindows: '按 Win+R，输入 %userprofile%\\.codex 打开目录，不存在时先新建。'
       },
       cliTabs: {
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         codexCli: 'Codex CLI',
-        codexCliWs: 'Codex CLI (WebSocket)',
+        codexCliWs: 'WebSocket',
         grokCli: 'Grok CLI',
         systemOne: 'System One',
         opencode: 'OpenCode'
       },
       typesafe: {
-        description: '通过 TypeSafe 原生 System One 端点调用 Jev。',
-        note: 'System One 不支持流式请求，也不兼容 Chat Completions、Responses、Claude Code 或 Codex 客户端。'
-      },
-      antigravity: {
-        description: '为 Antigravity 分组配置 API 访问。请根据您使用的客户端选择对应的配置方式。',
-        claudeCode: 'Claude Code',
-        geminiCli: 'Gemini CLI',
-        claudeNote:
-          '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。',
-        geminiNote:
-          '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。'
+        note: 'System One 不支持流式请求，也不能用在 Claude Code、Codex 这类客户端里。'
       },
       gemini: {
-        description:
-          '将以下环境变量添加到您的终端配置文件或直接在终端中运行，以配置 Gemini CLI 访问。',
-        modelComment: '如果你有 Gemini 3 权限可以填：gemini-3-pro-preview',
-        note: '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。'
+        modelComment: '可换成其他可用模型'
       },
       grok: {
-        description:
-          '配置 Grok CLI、Claude Code、Codex 或 OpenCode，让请求通过当前 Ritel.SI API 分组发送。文本模型走 Responses；图片/视频使用 Imagine 模型 ID 与媒体端点。',
-        claudeDescription: '配置 Claude Code，让 Messages API 请求通过当前 Ritel.SI API 分组发送。',
-        codexDescription: '配置 Codex，让 Responses API 请求通过当前 Ritel.SI API 分组发送。',
-        configTomlHint:
-          '路径：~/.grok/config.toml（或 $GROK_HOME）。填写 [endpoints]（models_base_url / models_list_url / xai_api_base_url / cli_chat_proxy_base_url）、[auth] preferred_method=api_key、[models]、[session]、[features] 图片/视频覆盖。优先使用 env_key；文本模型必须使用 api_backend=responses。保存后运行 grok inspect。',
-        codexConfigTomlHint:
-          '保存到 ~/.codex/config.toml。Codex 的 wire_api 仅支持 "responses"。优先使用 env_key，勿与 experimental_bearer_token 混用。非 OpenAI 网关使用 supports_websockets = false；Ritel.SI API 仍可接收客户端 WS 并桥接到 HTTP/SSE。',
-        note:
-          '导出 GROK_MODELS_BASE_URL 与 XAI_API_KEY，将完整 config.toml（endpoints/auth/models/session/features）保存为 ~/.grok/config.toml，运行 grok inspect，再用 /model 选择 grok-4.5（编程场景可用 grok-build-0.1）。',
-        noteWindows:
-          '设置 GROK_MODELS_BASE_URL 与 XAI_API_KEY，将完整 config.toml 保存为 %USERPROFILE%\\.grok\\config.toml，运行 grok inspect，再用 /model 选择 grok-4.5（编程场景可用 grok-build-0.1）。',
-        claudeNote:
-          '二选一：终端环境变量用于当前会话；~/.claude/settings.json 用于持久配置。',
-        codexNote:
-          '导出 RITEL_API_KEY，将 config.toml 保存到 ~/.codex（可用 mkdir -p ~/.codex）。使用 env_key 认证。',
-        codexNoteWindows:
-          '设置 $env:RITEL_API_KEY，将 config.toml 保存到 %USERPROFILE%\\.codex。使用 env_key 认证。'
-      },
-      deepseek: {
-        description: '通过当前 DeepSeek 分组配置 Claude Code、Codex 或 OpenCode。',
-        codexDescription: '使用 API Key 配置 Codex，并通过当前 DeepSeek 分组发送请求。',
-        codexConfigTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
-        codexNote: '启动 Codex 前先导出 RITEL_API_KEY。下载的目录只包含模型元数据，不包含 API Key。'
-      },
-      minimax: {
-        description: '通过当前 MiniMax 分组配置 Claude Code、Codex 或 OpenCode。',
-        codexDescription: '使用 API Key 配置 Codex，并通过当前 MiniMax 分组发送请求。',
-        codexConfigTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
-        codexNote: '启动 Codex 前先导出 RITEL_API_KEY。下载的目录只包含模型元数据，不包含 API Key。'
-      },
-      composite: {
-        description: '通过当前 Composite 路由分组配置受支持的客户端。',
-        codexDescription: '使用 API Key 和当前 Composite 分组的完整模型目录配置 Codex。',
-        codexConfigTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
-        codexNote: '启动 Codex 前先导出 RITEL_API_KEY；分组会根据目录中选中的模型路由请求。'
+        configTomlHint: '保存后运行 grok inspect 检查。',
+        note: '把 config.toml 保存到 ~/.grok，再用 /model 选择模型。',
+        noteWindows: '把 config.toml 保存到 %USERPROFILE%\\.grok，再用 /model 选择模型。',
+        codexNote: '把 config.toml 保存到 ~/.codex，启动前先导出 RITEL_API_KEY。',
+        codexNoteWindows: '把 config.toml 保存到 %USERPROFILE%\\.codex，启动前先设置 RITEL_API_KEY。'
       },
       routedCodex: {
-        description: '使用当前路由分组的完整模型目录配置 Codex。',
-        configTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
-        note: '启动 Codex 前先导出 RITEL_API_KEY。下载的目录只包含模型元数据，不包含 API Key。'
+        note: '启动 Codex 前先导出 RITEL_API_KEY。'
       },
       codexModelCatalog: {
         mode: '目录来源',
-        remote: '远程目录（Codex 0.156.0+）',
+        remote: '远程（Codex 0.156.0+）',
         local: '本地文件（旧版客户端）',
-        oversized: '完整目录超过远程加载的 1 MiB 限制，已改为本地文件。请下载目录并保存到配置中的路径。',
-        title: 'Codex 模型目录',
-        description: 'Codex 会使用配置中的认证信息加载并刷新远程目录。使用本地文件模式时，请在下方获取目录并保存到配置中的路径。',
+        oversized: '目录超过 1 MiB，只能用本地文件。',
+        title: '模型目录',
+        description: '下载后保存到这个路径。',
         fetch: '获取目录',
         retry: '重试',
         download: '下载目录',
-        modelsCount: '已获取 {count} 个模型',
-        errorDescription: '无法使用当前 API Key 获取模型目录。'
+        modelsCount: '共 {count} 个模型',
+        errorDescription: '用这个密钥获取模型目录失败。'
       },
       opencode: {
-        title: 'OpenCode 配置',
-        subtitle: 'opencode.json',
-        hint: '配置文件路径：~/.config/opencode/opencode.json（或 opencode.jsonc），不存在时创建。使用默认 provider（openai/anthropic/google）或自定义 provider_id。API Key 支持直接配置或通过客户端 /connect 命令配置。'
+        hint: '保存到 ~/.config/opencode/opencode.json。'
       }
     },
     customKeyLabel: '自定义密钥',
-    customKeyPlaceholder: '输入自定义密钥（至少16个字符）',
-    customKeyHint: '仅允许字母、数字、下划线和连字符，最少16个字符。',
+    customKeyPlaceholder: '至少 16 个字符',
+    customKeyHint: '只能用字母、数字、下划线和连字符。',
     customKeyTooShort: '自定义密钥至少需要16个字符',
     customKeyInvalidChars: '自定义密钥只能包含字母、数字、下划线和连字符',
     customKeyRequired: '请输入自定义密钥',
     ipRestriction: 'IP 限制',
     forceOpenAIFast: '强制 Fast（OpenAI）',
-    forceOpenAIFastHint: 'Fast 可能增加费用，仍受管理员策略限制。',
+    forceOpenAIFastHint: '费用可能更高。',
     ipWhitelist: 'IP 白名单',
     ipWhitelistPlaceholder: '192.168.1.100\n10.0.0.0/8',
-    ipWhitelistHint: '每行一个 IP 或 CIDR，设置后仅允许这些 IP 使用此密钥',
+    ipWhitelistHint: '每行一个 IP 或 CIDR，只有它们能用这个密钥。',
     ipBlacklist: 'IP 黑名单',
     ipBlacklistPlaceholder: '1.2.3.4\n5.6.0.0/16',
-    ipBlacklistHint: '每行一个 IP 或 CIDR，这些 IP 将被禁止使用此密钥',
+    ipBlacklistHint: '每行一个 IP 或 CIDR，它们不能用这个密钥。',
     ipRestrictionEnabled: '已配置 IP 限制',
     ccSwitchNotInstalled:
       'CC-Switch 未安装或协议处理程序未注册。请先安装 CC-Switch 或手动复制 API 密钥。',
@@ -477,7 +424,7 @@ export default {
     accountBilled: '账号计费',
     apiEquivalentCost: 'API 原价等值',
     apiEquivalentCostTooltip: 'API 原价等值：按记录的模型、输入、缓存、输出 Token 和适用的长上下文规则，以官方 API 价格折算；不代表 Pro 订阅实际扣费。',
-    apiEquivalentInternalPriced: '其中 {count} 条 codex-auto-review 请求按 Ritel.SI API 内部设定的原价计入。',
+    apiEquivalentInternalPriced: '其中 {count} 条 codex-auto-review 请求按 API.ritel.si 内部设定的原价计入。',
     apiEquivalentUnpriced: '未计价请求：{count}。',
     apiEquivalentPartial: '金额仅包含已计价请求。',
     apiEquivalentUnavailable: '暂无可用的 API 原价等值。',
@@ -685,7 +632,9 @@ export default {
   // Errors
   errors: {
     somethingWentWrong: '出错了',
-    pageNotFound: '页面未找到',
+    pageNotFound: '这里什么都没有',
+    goHome: '回到总览',
+    goBack: '返回上一页',
     unauthorized: '未授权',
     forbidden: '禁止访问',
     serverError: '服务器错误',

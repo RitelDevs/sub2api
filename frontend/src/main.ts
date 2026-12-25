@@ -8,12 +8,10 @@ import router from './router'
 import i18n, { getLocale, initI18n } from './i18n'
 import { resolveRouteLocaleScopes } from './i18n/scopes'
 import { useAppStore } from '@/stores/app'
-import { applySiteTheme } from '@/composables/useSiteTheme'
-import { updateFavicon, BRAND_NAME, BRAND_FAVICON } from '@/utils/branding'
+import { BRAND_NAME } from '@/utils/branding'
 import { isIOSDevice } from '@/utils/device'
 import { initializeTheme } from '@/composables/useTheme'
 import './style.css'
-import './styles/open-workspace.css'
 import './styles/startup.css'
 import { createStartupRecovery } from '@/utils/startupRecovery'
 import { isChunkLoadFailure, reportRouteLoadFailure, routeLoadFailure } from '@/utils/routeLoadRecovery'
@@ -85,13 +83,9 @@ function setupApplication() {
   // This must happen after pinia is installed but before router and i18n
   const appStore = useAppStore()
   appStore.initFromInjectedConfig()
-  // Site theme (colors, radius, font) and the light/dark class, before the first paint.
-  // The visitor's saved choice (localStorage "theme") wins over the site default mode.
-  applySiteTheme(appStore.cachedPublicSettings, { colorMode: true })
 
   // Set document title immediately after config is loaded
   document.title = BRAND_NAME
-  updateFavicon(BRAND_FAVICON)
 
   // Everything above is installed once. Only read-only initialization and the
   // initial navigation below can be resumed after a temporary connection failure.

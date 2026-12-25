@@ -7,8 +7,7 @@ import { createPinia } from 'pinia'
 import UserUsageView from '@/views/user/UsageView.vue'
 import AdminUsageView from '@/views/admin/UsageView.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
-
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
+import UsageTable from '@/components/admin/usage/UsageTable.vue'
 
 const {
   userQuery,
@@ -39,49 +38,7 @@ const {
 }))
 
 const messages: Record<string, string> = {
-  'admin.dashboard.timeRange': 'Time range',
-  'admin.dashboard.granularity': 'Granularity',
-  'admin.dashboard.day': 'Day',
-  'admin.dashboard.hour': 'Hour',
-  'admin.users.columnSettings': 'Columns',
-  'common.columnSettings': 'Columns',
-  'admin.usage.group': 'Group',
-  'admin.usage.user': 'User',
-  'admin.usage.account': 'Account',
-  'admin.usage.billingType': 'Billing type',
-  'admin.usage.billingMode': 'Billing mode',
-  'admin.usage.allTypes': 'All types',
-  'admin.usage.allBillingTypes': 'All billing types',
-  'admin.usage.billingTypeBalance': 'Balance',
-  'admin.usage.billingTypeSubscription': 'Subscription',
-  'admin.usage.allBillingModes': 'All billing modes',
-  'admin.usage.billingModeToken': 'Token',
-  'admin.usage.billingModePerRequest': 'Per request',
-  'admin.usage.billingModeImage': 'Image',
-  'admin.usage.allGroups': 'All groups',
-  'admin.usage.allModels': 'All models',
-  'admin.usage.ipAddress': 'IP',
-  'usage.allApiKeys': 'All API Keys',
-  'usage.apiKeyFilter': 'API Key',
-  'usage.model': 'Model',
-  'usage.type': 'Type',
   'usage.reasoningEffort': 'Reasoning Effort',
-  'usage.endpoint': 'Endpoint',
-  'usage.tokens': 'Tokens',
-  'usage.cost': 'Cost',
-  'usage.latency': 'Latency',
-  'usage.time': 'Time',
-  'usage.userAgent': 'User Agent',
-  'usage.ws': 'WS',
-  'usage.stream': 'Stream',
-  'usage.sync': 'Sync',
-  'usage.exporting': 'Exporting',
-  'usage.exportCsv': 'Export CSV',
-  'usage.failedToLoad': 'Failed to load',
-  'usage.noRecords': 'No records',
-  'empty.noData': 'No data',
-  'common.refresh': 'Refresh',
-  'common.reset': 'Reset',
 }
 
 vi.mock('@/api', () => ({
@@ -301,18 +258,7 @@ describe('usage reasoning effort page display', () => {
     expect(cell).not.toContain('XHigh')
     expect(cell).not.toContain('↳')
     expect(wrapper.text()).not.toContain('XHigh')
-  })
-
-  it('admin usage details show BPS requested and forwarded effort by default', async () => {
-    const wrapper = mountAdminUsage()
-    await flushPromises()
-
-    await expandUsageRow(wrapper)
-    const cell = reasoningCellText(wrapper)
-    expect(cell).toContain('Max')
-    expect(cell).toContain('XHigh')
-    expect(cell).toContain('↳')
-    expect(wrapper.text()).toContain('/basispoints/api/responses')
+    expect(wrapper.getComponent(UsageTable).props()).toMatchObject({ cacheRateAudience: 'user', enableTimingDetails: false })
   })
 
   it('persists reasoning main-row placement while retaining the complete BPS mapping in details', async () => {
@@ -320,9 +266,12 @@ describe('usage reasoning effort page display', () => {
     const wrapper = mountAdminUsage()
     await flushPromises()
     expect(wrapper.find('th[data-column-key="reasoning_effort"]').exists()).toBe(false)
+    expect(wrapper.getComponent(UsageTable).props('enableTimingDetails')).toBe(true)
     await expandUsageRow(wrapper)
     expect(reasoningCellText(wrapper)).toContain('Max')
     expect(reasoningCellText(wrapper)).toContain('XHigh')
+    expect(reasoningCellText(wrapper)).toContain('↳')
+    expect(wrapper.text()).toContain('/basispoints/api/responses')
 
     const settings = wrapper.getComponent(ColumnSettings)
     await settings.get('button[aria-haspopup="dialog"]').trigger('click')

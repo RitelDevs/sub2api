@@ -3,55 +3,60 @@ export interface KeyWorkbenchRow {
   id: number
   name: string
   maskedKey: string
-  managed?: boolean
+  managed?: 'app' | 'pelican'
   groupName: string
   statusLabel: string
   active: boolean
+  /** 用户能自己开关的状态；额度耗尽和过期要先改设置。 */
+  switchable?: boolean
   busy?: boolean
+  copied?: boolean
   usagePending?: boolean
   usageLabel?: string
   quotaUsed?: number | null
   quotaLimit?: number | null
+  dailyLimit: number
+  dailyUsed: number
+  dailyExhausted: boolean
   expiryLabel?: string
 }
 
 const messages = {
   en: {
-    title: 'API keys', create: 'Create key', advanced: 'Full management', back: 'Back to workspace',
-    directory: 'Key directory', name: 'Name', search: 'Search keys', details: 'Key details', select: 'Select',
-    status: 'Status', group: 'Group', spend: 'Spent today', connect: 'Connect app', edit: 'Edit', usage: 'Request history',
-    manageSelected: 'Manage selection', clear: 'Clear filters', more: 'Load more keys', retry: 'Retry',
-    empty: 'Create your first API key', emptyHint: 'A key connects an application to a group of models.',
-    noMatch: 'No matching keys', noMatchHint: 'Clear the filters to see your other keys.',
-    error: 'Unable to load keys', partialError: 'Could not update the list. Previously loaded keys are shown.',
+    create: 'Create key', teamKeys: 'Team keys', advanced: 'Table view', back: 'List view', backToList: 'All keys',
+    name: 'Name', search: 'Search by name or key', details: 'Key details', select: 'Select',
+    status: 'Status', group: 'Group', spend: 'Spent today', expires: 'Expires',
+    connect: 'Connect app', edit: 'Edit', usage: 'Requests', enable: 'Enable', disable: 'Disable', remove: 'Delete', copy: 'Copy', copied: 'Copied',
+    clear: 'Clear filters', more: 'Load more', retry: 'Retry',
+    empty: 'No keys yet', noMatch: 'No matching keys',
+    error: 'Unable to load keys', partialError: 'The list could not be updated.',
     pricingError: 'Unable to load groups and rates. Try again.',
-    credential: 'Access credential', expires: 'Expires', backToList: 'Back to directory', enableSummary: (n: number) => `${n} active`,
-    loading: 'Loading keys…', loaded: (n: number) => `${n} ${n === 1 ? 'key' : 'keys'} loaded`,
-    selected: (n: number) => `${n} selected`, activeCount: (n: number) => `${n} active in this list`,
+    loading: 'Loading keys…', selected: (n: number) => `${n} selected`, editSelected: 'Edit selected',
+    quota: 'Quota', quotaLeft: 'Quota left', unlimited: 'No limit', quotaUsed: (amount: string) => `${amount} used`, quotaLimit: (amount: string) => `limit ${amount}`,
   },
   zh: {
-    title: 'API 密钥', create: '创建密钥', advanced: '完整管理', back: '返回工作台',
-    directory: '密钥目录', name: '名称', search: '搜索密钥', details: '密钥详情', select: '选择',
-    status: '状态', group: '分组', spend: '今日实扣', connect: '接入应用', edit: '编辑', usage: '请求记录',
-    manageSelected: '管理所选密钥', clear: '清除筛选', more: '加载更多密钥', retry: '重试',
-    empty: '创建你的第一把 API 密钥', emptyHint: '用密钥将应用接入所选分组的模型。',
-    noMatch: '没有匹配的密钥', noMatchHint: '清除筛选后可以查看其他密钥。',
-    error: '无法加载密钥', partialError: '列表更新失败，当前显示上次加载的密钥。',
-    pricingError: '分组和费率加载失败，请重试。',
-    credential: '访问凭证', expires: '有效期', backToList: '返回密钥目录', enableSummary: (n: number) => `${n} 把已启用`,
-    loading: '正在加载密钥…', loaded: (n: number) => `已加载 ${n} 把`, selected: (n: number) => `已选 ${n} 把`, activeCount: (n: number) => `当前列表中有 ${n} 把已启用`,
+    create: '创建密钥', teamKeys: '团队密钥', advanced: '表格视图', back: '列表视图', backToList: '全部密钥',
+    name: '名称', search: '按名称或密钥搜索', details: '密钥详情', select: '选择',
+    status: '状态', group: '分组', spend: '今日实扣', expires: '有效期',
+    connect: '接入应用', edit: '编辑', usage: '请求记录', enable: '启用', disable: '停用', remove: '删除', copy: '复制', copied: '已复制',
+    clear: '清除筛选', more: '加载更多', retry: '重试',
+    empty: '还没有密钥', noMatch: '没有匹配的密钥',
+    error: '密钥加载失败', partialError: '列表没有更新成功。',
+    pricingError: '分组和倍率加载失败，请重试。',
+    loading: '正在加载密钥…', selected: (n: number) => `已选 ${n} 把`, editSelected: '编辑所选',
+    quota: '额度', quotaLeft: '剩余额度', unlimited: '不限额', quotaUsed: (amount: string) => `已用 ${amount}`, quotaLimit: (amount: string) => `上限 ${amount}`,
   },
   hk: {
-    title: 'API 密鑰', create: '建立密鑰', advanced: '完整管理', back: '返回工作台',
-    directory: '密鑰目錄', name: '名稱', search: '搜尋密鑰', details: '密鑰詳情', select: '選取',
-    status: '狀態', group: '分組', spend: '今日實扣', connect: '連接應用程式', edit: '編輯', usage: '請求記錄',
-    manageSelected: '管理所選密鑰', clear: '清除篩選', more: '載入更多密鑰', retry: '重試',
-    empty: '建立你的第一把 API 密鑰', emptyHint: '使用密鑰將應用程式連接至所選分組的模型。',
-    noMatch: '沒有符合條件的密鑰', noMatchHint: '清除篩選後可查看其他密鑰。',
-    error: '無法載入密鑰', partialError: '未能更新清單，現正顯示上次載入的密鑰。',
-    pricingError: '無法載入分組和費率，請重試。',
-    credential: '存取憑證', expires: '有效期', backToList: '返回密鑰目錄', enableSummary: (n: number) => `${n} 把已啟用`,
-    loading: '正在載入密鑰…', loaded: (n: number) => `已載入 ${n} 把`, selected: (n: number) => `已選 ${n} 把`, activeCount: (n: number) => `目前清單有 ${n} 把已啟用`,
+    create: '建立密鑰', teamKeys: '團隊密鑰', advanced: '表格檢視', back: '清單檢視', backToList: '全部密鑰',
+    name: '名稱', search: '按名稱或密鑰搜尋', details: '密鑰詳情', select: '選取',
+    status: '狀態', group: '分組', spend: '今日實扣', expires: '有效期',
+    connect: '連接應用程式', edit: '編輯', usage: '請求記錄', enable: '啟用', disable: '停用', remove: '刪除', copy: '複製', copied: '已複製',
+    clear: '清除篩選', more: '載入更多', retry: '重試',
+    empty: '尚未有密鑰', noMatch: '沒有符合條件的密鑰',
+    error: '無法載入密鑰', partialError: '清單未能更新。',
+    pricingError: '無法載入分組和倍率，請重試。',
+    loading: '正在載入密鑰…', selected: (n: number) => `已選 ${n} 把`, editSelected: '編輯所選',
+    quota: '額度', quotaLeft: '剩餘額度', unlimited: '不限額', quotaUsed: (amount: string) => `已用 ${amount}`, quotaLimit: (amount: string) => `上限 ${amount}`,
   },
 }
 

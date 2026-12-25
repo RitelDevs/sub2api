@@ -1,197 +1,91 @@
 <template>
   <AuthLayout>
-    <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
-        <AppHeading variant="auth" as="h1" class="text-gray-900 dark:text-white">
-          {{ t('auth.verifyYourEmail') }}
-        </AppHeading>
-        <p v-if="hasRegisterData" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('auth.sendCodeDesc') }}
-          <bdi class="font-medium text-gray-700 [overflow-wrap:anywhere] dark:text-gray-300">{{ email }}</bdi>
-        </p>
-      </div>
+    <AuthOutcome v-if="!hasRegisterData" shape="burst" tone="orange" icon="clock" :title="t('auth.sessionExpired')" :text="t('auth.sessionExpiredDesc')">
+      <button type="button" class="btn btn-primary btn-lg" @click="handleBack">{{ t('auth.backToRegistration') }}</button>
+    </AuthOutcome>
 
-      <!-- No Data Warning -->
-      <div
-        v-if="!hasRegisterData"
-        class="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800/50 dark:bg-amber-900/20"
-      >
-        <div class="flex items-start gap-3">
-          <div class="flex-shrink-0">
-            <Icon name="exclamationCircle" size="md" class="text-amber-500" />
-          </div>
-          <div class="text-sm text-amber-700 dark:text-amber-400">
-            <p class="font-medium">{{ t('auth.sessionExpired') }}</p>
-            <p class="mt-1">{{ t('auth.sessionExpiredDesc') }}</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Verification Form -->
-      <form v-else @submit.prevent="handleVerify" class="space-y-5">
-        <!-- Verification Code Input -->
-        <div>
-          <label for="code" class="input-label text-center">
-            {{ t('auth.verificationCode') }}
-          </label>
-          <input
-            id="code"
-            v-model="verifyCode"
-            type="text"
-            required
-            autocomplete="one-time-code"
-            inputmode="numeric"
-            maxlength="6"
-            :disabled="isLoading"
-            class="input py-3 text-center font-mono text-xl tracking-[0.5em]"
-            :class="{ 'input-error': errors.code }"
-            :aria-invalid="errors.code ? 'true' : undefined"
-            :aria-describedby="errors.code ? 'code-error' : 'code-hint'"
-            @input="errors.code = ''"
-            placeholder="000000"
-          />
-          <p v-if="errors.code" id="code-error" class="input-error-text text-center">{{ errors.code }}</p>
-          <p v-else id="code-hint" class="input-hint text-center">{{ t('auth.verificationCodeHint') }}</p>
-        </div>
-
-        <!-- Code Status -->
-        <div
-          v-if="codeSent"
-          class="rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-800/50 dark:bg-green-900/20"
+    <template v-else>
+      <AuthHead :title="t('auth.verifyYourEmail')">{{ codeSent ? t('auth.codeSentTo') : t('auth.sendCodeDesc') }} <strong><bdi>{{ email }}</bdi></strong></AuthHead>
+      <form class="grid gap-5" @submit.prevent="handleVerify">
+        <AuthField
+          id="code"
+          v-model="verifyCode"
+          class="verify-code"
+          :label="t('auth.verificationCode')"
+          :error="errors.code"
+          :hint="t('auth.verificationCodeHint')"
+          required
+          autocomplete="one-time-code"
+          inputmode="numeric"
+          maxlength="6"
+          :disabled="isLoading"
+          @input="errors.code = ''"
         >
-          <div class="flex items-start gap-3">
-            <div class="flex-shrink-0">
-              <Icon name="checkCircle" size="md" class="text-green-500" />
-            </div>
-            <p class="text-sm text-green-700 dark:text-green-400">
-              {{ t('auth.codeSentSuccess') }}
-            </p>
-          </div>
-        </div>
+          <template #aside>
+            <span v-if="countdown > 0" class="tabular-nums text-ink-muted">{{ t('auth.resendCountdown', { countdown }) }}</span>
+            <button v-else type="button" class="verify-resend" :disabled="isSendingCode || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)" @click="handleResendCode">
+              {{ isSendingCode ? t('auth.sendingCode') : t('auth.clickToResend') }}
+            </button>
+          </template>
+        </AuthField>
 
-        <!-- Turnstile Widget for Resend -->
-        <div v-if="actionCaptchaEnabled || (turnstileEnabled && showResendTurnstile)">
-          <TurnstileWidget
-            ref="turnstileRef"
-            :site-key="turnstileSiteKey"
-            :turnstile-enabled="turnstileEnabled"
-            :turnstile-site-key="turnstileSiteKey"
-            :tencent-enabled="tencentCaptchaEnabled"
-            :tencent-app-id="tencentCaptchaAppId"
-            :tencent-region="tencentCaptchaRegion"
-            :aliyun-enabled="aliyunCaptchaEnabled"
-            :aliyun-scene-id="aliyunCaptchaSceneId"
-            :aliyun-prefix="aliyunCaptchaPrefix"
-            :aliyun-region="aliyunCaptchaRegion"
-            @verify="onTurnstileVerify"
-            @expire="onTurnstileExpire"
-            @error="onTurnstileError"
-          />
-        </div>
+        <TurnstileWidget
+          v-if="actionCaptchaEnabled || (turnstileEnabled && showResendTurnstile)"
+          ref="turnstileRef"
+          :site-key="turnstileSiteKey"
+          :turnstile-enabled="turnstileEnabled"
+          :turnstile-site-key="turnstileSiteKey"
+          :tencent-enabled="tencentCaptchaEnabled"
+          :tencent-app-id="tencentCaptchaAppId"
+          :tencent-region="tencentCaptchaRegion"
+          :aliyun-enabled="aliyunCaptchaEnabled"
+          :aliyun-scene-id="aliyunCaptchaSceneId"
+          :aliyun-prefix="aliyunCaptchaPrefix"
+          :aliyun-region="aliyunCaptchaRegion"
+          @verify="onTurnstileVerify"
+          @expire="onTurnstileExpire"
+          @error="onTurnstileError"
+        />
+        <TurnstileWidget
+          v-if="createAccountCaptchaEnabled"
+          ref="createAccountTurnstileRef"
+          :site-key="turnstileSiteKey"
+          :turnstile-enabled="turnstileEnabled"
+          :turnstile-site-key="turnstileSiteKey"
+          :tencent-enabled="tencentCaptchaEnabled"
+          :tencent-app-id="tencentCaptchaAppId"
+          :tencent-region="tencentCaptchaRegion"
+          :aliyun-enabled="aliyunCaptchaEnabled"
+          :aliyun-scene-id="aliyunCaptchaSceneId"
+          :aliyun-prefix="aliyunCaptchaPrefix"
+          :aliyun-region="aliyunCaptchaRegion"
+          @verify="onCreateAccountTurnstileVerify"
+          @expire="onCreateAccountTurnstileExpire"
+          @error="onCreateAccountTurnstileError"
+        />
 
-        <div v-if="createAccountCaptchaEnabled" class="space-y-2">
-          <TurnstileWidget
-            ref="createAccountTurnstileRef"
-            :site-key="turnstileSiteKey"
-            :turnstile-enabled="turnstileEnabled"
-            :turnstile-site-key="turnstileSiteKey"
-            :tencent-enabled="tencentCaptchaEnabled"
-            :tencent-app-id="tencentCaptchaAppId"
-            :tencent-region="tencentCaptchaRegion"
-            :aliyun-enabled="aliyunCaptchaEnabled"
-            :aliyun-scene-id="aliyunCaptchaSceneId"
-            :aliyun-prefix="aliyunCaptchaPrefix"
-            :aliyun-region="aliyunCaptchaRegion"
-            @verify="onCreateAccountTurnstileVerify"
-            @expire="onCreateAccountTurnstileExpire"
-            @error="onCreateAccountTurnstileError"
-          />
-        </div>
-
-        <!-- Submit Button -->
-        <button
-          type="submit"
-          :disabled="isLoading || !verifyCode || (createAccountTurnstileRequired && !createAccountTurnstileToken)"
-          class="btn btn-primary w-full"
-        >
-          <svg
-            v-if="isLoading"
-            class="-ml-1 mr-2 h-4 w-4 animate-spin text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              class="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              stroke-width="4"
-            ></circle>
-            <path
-              class="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-          </svg>
-          <Icon v-else name="checkCircle" size="md" class="mr-2" />
+        <button type="submit" class="btn btn-primary btn-lg w-full" :disabled="isLoading || !verifyCode || (createAccountTurnstileRequired && !createAccountTurnstileToken)">
+          <span v-if="isLoading" class="spinner" aria-hidden="true" />
           {{ isLoading ? t('auth.verifying') : t('auth.verifyAndCreate') }}
         </button>
-
-        <!-- Resend Code -->
-        <div class="text-center">
-          <button
-            v-if="countdown > 0"
-            type="button"
-            disabled
-            class="cursor-not-allowed text-sm text-gray-400 dark:text-dark-500"
-          >
-            {{ t('auth.resendCountdown', { countdown }) }}
-          </button>
-          <button
-            v-else
-            type="button"
-            @click="handleResendCode"
-            :disabled="
-              isSendingCode || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)
-            "
-            class="text-sm text-primary-600 transition-colors hover:text-primary-500 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-400 dark:hover:text-primary-300"
-          >
-            <span v-if="isSendingCode">{{ t('auth.sendingCode') }}</span>
-            <span v-else-if="captchaEnabled && !showResendTurnstile">
-              {{ t('auth.clickToResend') }}
-            </span>
-            <span v-else>{{ t('auth.resendCode') }}</span>
-          </button>
-        </div>
+        <button type="button" class="btn btn-ghost" @click="handleBack">{{ t('auth.backToRegistration') }}</button>
       </form>
-    </div>
-
-    <!-- Footer -->
-    <template #footer>
-      <button
-        @click="handleBack"
-        class="flex items-center gap-2 text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-gray-300"
-      >
-        <Icon name="arrowLeft" size="sm" />
-        {{ t('auth.backToRegistration') }}
-      </button>
     </template>
   </AuthLayout>
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
 import { BRAND_NAME } from '@/utils/branding'
-import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import { focusInvalidField, useValidationToast } from './formFeedback'
-import { retryEmailCodeAfter } from '@/composables/useEmailCodeCooldown'
+import { retryEmailCodeAfter, useEmailCodeCooldown } from '@/composables/useEmailCodeCooldown'
 import { useRouter } from 'vue-router'
 import { registrationRedirect } from '@/utils/embedded-url'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
-import Icon from '@/components/icons/Icon.vue'
+import AuthField from '@/components/auth/AuthField.vue'
+import AuthHead from '@/components/auth/AuthHead.vue'
+import AuthOutcome from '@/components/auth/AuthOutcome.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
@@ -232,8 +126,7 @@ const isSendingCode = ref<boolean>(false)
 const errorMessage = ref<string>('')
 const codeSent = ref<boolean>(false)
 const verifyCode = ref<string>('')
-const countdown = ref<number>(0)
-let countdownTimer: ReturnType<typeof setInterval> | null = null
+const { seconds: countdown, start: startCountdown } = useEmailCodeCooldown()
 
 // Registration data from sessionStorage
 type PendingAuthTokenField = 'pending_auth_token' | 'pending_oauth_token'
@@ -389,34 +282,6 @@ onMounted(async () => {
     await sendCode()
   }
 })
-
-onUnmounted(() => {
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-    countdownTimer = null
-  }
-})
-
-// ==================== Countdown ====================
-
-function startCountdown(seconds: number): void {
-  countdown.value = seconds
-
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-  }
-
-  countdownTimer = setInterval(() => {
-    if (countdown.value > 0) {
-      countdown.value--
-    } else {
-      if (countdownTimer) {
-        clearInterval(countdownTimer)
-        countdownTimer = null
-      }
-    }
-  }, 1000)
-}
 
 // ==================== Turnstile Handlers ====================
 
@@ -595,8 +460,7 @@ async function sendCode(): Promise<void> {
       await nextTick()
       turnstileRef.value?.reportFailure(error)
     }
-    const remaining = retryEmailCodeAfter(error)
-    if (remaining) startCountdown(remaining)
+    startCountdown(retryEmailCodeAfter(error))
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.sendCodeFailed'))
 
     appStore.showError(errorMessage.value)
@@ -817,14 +681,7 @@ function buildRegistrationErrorMessage(error: unknown, fallback: string): string
 </script>
 
 <style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
+:deep(.verify-code) { min-height: 72px; font-family: var(--ritel-heading); font-size: 2rem; font-weight: 560; letter-spacing: .4em; font-variant-numeric: tabular-nums; }
+.verify-resend { color: var(--ritel-primary); font-size: .9375rem; font-weight: 600; }
+.verify-resend:disabled { opacity: .5; }
 </style>

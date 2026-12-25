@@ -10,7 +10,7 @@ export default {
         "groupRate": "分組倍率 {value}x",
         "cache": "快取率",
         "availability": "可用率",
-        "ttft": "首 TOKEN",
+        "ttft": "首 Token",
         "windows": "近 {count} 個時間段",
         "sampledWindows": "近 {count} 次有採樣，不限時間段",
         "noSamples": "還沒有採樣數據",

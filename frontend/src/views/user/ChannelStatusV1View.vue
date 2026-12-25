@@ -1,7 +1,10 @@
 <template>
   <AppLayout>
     <div class="open-page">
-    <MonitorHero
+    <div v-if="failed" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-3 rounded-[22px] p-4">
+      {{ t('channelStatus.loadError') }}<button type="button" class="btn btn-secondary" :disabled="loading" @click="refresh()">{{ t('common.retry') }}</button>
+    </div>
+    <MonitorHero v-if="!failed || items.length"
       :overall-status="overallStatus"
       :interval-seconds="DEFAULT_INTERVAL_SECONDS"
       :window="currentWindow"
@@ -11,10 +14,9 @@
       @refresh="refresh()"
     />
 
-    <MonitorCardGrid
+    <MonitorCardGrid v-if="!failed || items.length"
       :items="items"
       :window="currentWindow"
-      :countdown-seconds="countdown"
       :loading="loading"
       :detail-cache="detailCache"
       @card-click="openDetail"
@@ -58,6 +60,7 @@ const appStore = useAppStore()
 // ── State ──
 const items = ref<UserMonitorView[]>([])
 const loading = ref(false)
+const failed = ref(false)
 const currentWindow = ref<MonitorWindow>('7d')
 const detailCache = reactive<Record<number, UserMonitorDetail>>({})
 const showDetail = ref(false)
@@ -73,7 +76,6 @@ const autoRefresh = useAutoRefresh({
   onRefresh: () => refresh(true),
   shouldPause: () => document.hidden || loading.value,
 })
-const countdown = autoRefresh.countdown
 
 // ── Computed ──
 const overallStatus = computed<OverallStatus>(() => {
@@ -98,10 +100,12 @@ async function reload(silent = false) {
   try {
     const res = await listChannelMonitorViews({ signal: ctrl.signal })
     if (ctrl.signal.aborted || abortController !== ctrl) return
+    failed.value = false
     items.value = res.items || []
   } catch (err: unknown) {
     const e = err as { name?: string; code?: string }
-    if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
+    if (ctrl.signal.aborted || e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
+    failed.value = true
     appStore.showError(extractApiErrorMessage(err, t('channelStatus.loadError')))
   } finally {
     if (abortController === ctrl) {

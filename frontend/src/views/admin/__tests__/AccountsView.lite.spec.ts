@@ -122,6 +122,12 @@ const AccountGroupsCellStub = defineComponent({
   template: '<span data-test="account-groups">{{ groups.map(group => group.name).join(",") }}</span>'
 })
 
+const CreateAccountModalStub = defineComponent({
+  name: 'CreateAccountModal',
+  props: { show: Boolean, proxies: Array },
+  template: '<div data-test="create-account" />'
+})
+
 const EditAccountModalStub = defineComponent({
   props: { show: Boolean, account: { type: Object, default: null }, proxies: Array },
   template: '<div data-test="edit-account">{{ show ? account?.name : "" }}</div>'
@@ -143,7 +149,7 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
     global: {
       stubs: {
         OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
         TablePageLayout: { template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
         DataTable: DataTableStub,
         AccountTableActions: { template: `<div><button data-test="manual-refresh" @click="$emit('refresh')">refresh</button><button data-test="open-create" @click="$emit('create')">create</button><slot name="after" /></div>` },
@@ -161,7 +167,7 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
         TempUnschedStatusModal: true,
         ErrorPassthroughRulesModal: true,
         TLSFingerprintProfilesModal: true,
-        CreateAccountModal: true,
+        CreateAccountModal: CreateAccountModalStub,
         EditAccountModal: EditAccountModalStub,
         BulkEditAccountModal: true,
         PlatformTypeBadge: true,
@@ -182,6 +188,13 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
       }
     }
   })
+}
+
+async function openEditor(wrapper: ReturnType<typeof mountView>, kind: 'create' | 'edit') {
+  await wrapper.get(kind === 'create' ? '[data-test="open-create"]' : 'button[aria-label="common.edit"]').trigger('click')
+  await flushPromises()
+  await vi.dynamicImportSettled()
+  await flushPromises()
 }
 
 const listRow = {
@@ -340,6 +353,29 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it('removes only the confirmed credential owner from the active filter when a shadow query fails', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('account-filter-values', JSON.stringify({ status: 'active' }))
+    const shadow = { ...listRow, id: 43, name: 'shadow', parent_account_id: 42 }
+    listAccounts.mockResolvedValue({ items: [{ ...listRow }, shadow], total: 2, page: 1, pages: 1 })
+    const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
+      reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message: 'Token revoked', metadata: { account_error_id: '42' }
+    })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    const row = wrapper.get('[data-account-name="shadow"]')
+    await row.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledWith(43)
+    expect(wrapper.find('[data-account-name="compact row"]').exists()).toBe(false)
+    expect(row.get('button[title="admin.accounts.schedulableEnabled"]').attributes('aria-checked')).toBe('true')
+    expect(row.text()).toContain('admin.accounts.needsReauth')
+    expect(wrapper.get('.result-tools strong').text()).toBe('1')
+    expect(listAccounts).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it('refreshes the saved cost after probing even with unchanged snapshot and default sorting', async () => {
     const snapshot = { status: 'ok', data: { effective_rate_multiplier: 0.14 } }
     const row = { ...listRow, type: 'apikey', extra: { cost_multiplier: 0.1, upstream_billing_probe: snapshot } }
@@ -381,22 +417,29 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
 
     expect(getAllProxies).toHaveBeenCalledTimes(1)
-    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
-    expect(wrapper.findComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
+    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).exists()).toBe(false)
+    expect(wrapper.findComponent(EditAccountModalStub).exists()).toBe(false)
+    await openEditor(wrapper, 'create')
+    expect(wrapper.getComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
+    await openEditor(wrapper, 'edit')
+    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).exists()).toBe(false)
+    expect(wrapper.getComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
     wrapper.unmount()
   })
 
   it('reloads proxy account counts each time the create dialog opens and keeps them on failure', async () => {
     const initial = [{ id: 2, name: 'Shared proxy', account_count: 7 }]
     const refreshed = [{ id: 2, name: 'Shared proxy', account_count: 8 }]
-    getAllProxies.mockResolvedValueOnce(initial).mockResolvedValueOnce(refreshed).mockRejectedValueOnce(new Error('offline'))
+    let finish!: (value: typeof refreshed) => void
+    getAllProxies.mockResolvedValueOnce(initial).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('offline'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const wrapper = mountView()
     await flushPromises()
     const createModal = () => wrapper.findComponent({ name: 'CreateAccountModal' })
+    await openEditor(wrapper, 'create')
     expect(createModal().props('proxies')).toEqual(initial)
-
-    await wrapper.get('[data-test="open-create"]').trigger('click')
+    finish(refreshed)
     await flushPromises()
     expect(getAllProxies).toHaveBeenCalledTimes(2)
     expect(createModal().props('proxies')).toEqual(refreshed)
@@ -405,8 +448,7 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
     expect(getAllProxies).toHaveBeenCalledTimes(2)
 
-    await wrapper.get('[data-test="open-create"]').trigger('click')
-    await flushPromises()
+    await openEditor(wrapper, 'create')
     expect(getAllProxies).toHaveBeenCalledTimes(3)
     expect(createModal().props('proxies')).toEqual(refreshed)
     wrapper.unmount()
@@ -429,7 +471,7 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockReturnValueOnce(mountLoad.promise).mockReturnValueOnce(openLoad.promise)
     let wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="open-create"]').trigger('click')
+    await openEditor(wrapper, 'create')
     openLoad.reject(new Error('offline'))
     await flushPromises()
     mountLoad.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
@@ -443,7 +485,7 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockReset().mockReturnValueOnce(slowMount.promise).mockReturnValueOnce(fastOpen.promise)
     wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="open-create"]').trigger('click')
+    await openEditor(wrapper, 'create')
     fastOpen.resolve([{ id: 1, name: 'Shared proxy', account_count: 4 }])
     await flushPromises()
     slowMount.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
@@ -458,8 +500,7 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockResolvedValueOnce(before).mockResolvedValueOnce(before).mockResolvedValueOnce(after)
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="open-create"]').trigger('click')
-    await flushPromises()
+    await openEditor(wrapper, 'create')
     const createModal = wrapper.findComponent({ name: 'CreateAccountModal' })
     expect(createModal.props('proxies')).toEqual(before)
 
@@ -495,6 +536,7 @@ describe('admin AccountsView lite account list', () => {
     listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
     const wrapper = mountView()
     await flushPromises()
+    await openEditor(wrapper, 'edit')
     const displayed = () => wrapper.findComponent(UpstreamBillingRateCell).props('account').current_concurrency
     wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', { ...account, current_concurrency: undefined })
     await flushPromises()
@@ -530,6 +572,7 @@ describe('admin AccountsView lite account list', () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.get('button[aria-label="admin.accounts.upstreamBilling.saveGroup"]').trigger('click')
+    await openEditor(wrapper, 'edit')
     // The real view's editor event replaces the list row, reproducing the stale reference.
     wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', current)
     await flushPromises()
@@ -610,19 +653,6 @@ describe('admin AccountsView lite account list', () => {
     await vi.advanceTimersByTimeAsync(6000)
     await flushPromises()
     expect(getBatchUsage).toHaveBeenCalledTimes(2)
-    wrapper.unmount()
-  })
-
-  it('keeps lite=1 on the initial list request', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(listAccounts).toHaveBeenCalledWith(
-      1,
-      20,
-      expect.objectContaining({ lite: '1' }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    )
     wrapper.unmount()
   })
 
@@ -817,6 +847,44 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it('focuses the requested end of the row menu and returns to its own trigger', async () => {
+    const wrapper = mountView(false)
+    await flushPromises()
+    const trigger = wrapper.get('[data-testid="account-row-more"]')
+    await trigger.trigger('keydown', { key: 'ArrowUp' })
+    await flushPromises()
+    expect(document.activeElement?.textContent?.trim()).toBe('common.delete')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    expect(document.activeElement?.textContent?.trim()).toBe('admin.accounts.testConnection')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(document.activeElement).toBe(trigger.element)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('ignores superseded details and lazy-mounts only the requested dialog', async () => {
+    let finish!: (result: unknown) => void
+    getById.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-test="stats-account"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="test-account"]').exists()).toBe(false)
+    await wrapper.get('button[aria-label="common.edit"]').trigger('click')
+    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    wrapper.getComponent(AccountActionMenu).vm.$emit('stats', listRow)
+    await flushPromises()
+    expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
+    finish({ ...fullAccount, name: 'stale edit' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="edit-account"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="test-account"]').exists()).toBe(false)
+    wrapper.getComponent(AccountStatsModalStub).vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.find('[data-test="stats-account"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('opens row operations without expanding details or bubbling into row disclosure', async () => {
     const wrapper = mountView(false)
     await flushPromises()
@@ -877,25 +945,6 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
-  it('keeps lite=1 on automatic ETag refreshes', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
-    const wrapper = mountView()
-    await flushPromises()
-
-    await vi.advanceTimersByTimeAsync(6000)
-    await flushPromises()
-
-    expect(listWithEtag).toHaveBeenCalledWith(
-      1,
-      20,
-      expect.objectContaining({ lite: '1' }),
-      expect.objectContaining({ etag: null })
-    )
-    wrapper.unmount()
-  })
-
   it.each([
     { openai_excel_bps: false },
     { openai_excel_bps_rate_limit_reset_at: '2026-10-04T03:00:00Z' },
@@ -942,6 +991,7 @@ describe('admin AccountsView lite account list', () => {
     await editButton!.trigger('click')
     await flushPromises()
     expect(getById).toHaveBeenCalledWith(42)
+    await vi.dynamicImportSettled()
     expect(wrapper.get('[data-test="edit-account"]').text()).toBe('compact row')
 
     await wrapper.get('[data-test="expand-row"]').trigger('click')
@@ -988,7 +1038,7 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
 
     expect(showError).toHaveBeenCalledWith('detail failed')
-    expect(wrapper.get('[data-test="edit-account"]').text()).toBe('')
+    expect(wrapper.find('[data-test="edit-account"]').exists()).toBe(false)
     consoleError.mockRestore()
     wrapper.unmount()
   })

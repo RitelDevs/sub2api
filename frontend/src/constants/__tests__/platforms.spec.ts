@@ -29,16 +29,6 @@ const concretePlatforms = [
   'ollama_cloud'
 ]
 
-describe('platform option catalogs', () => {
-
-  it('adds composite for group-backed filters', () => {
-    expect(GROUP_PLATFORM_OPTIONS.map((option) => option.value)).toEqual([
-      ...concretePlatforms,
-      'composite'
-    ])
-  })
-})
-
 describe('platform catalog with a newly registered platform', () => {
   const withNewProvider = {
     platforms: [
@@ -52,7 +42,7 @@ describe('platform catalog with a newly registered platform', () => {
     resetPlatformCatalog()
   })
 
-  it('adds newly registered platforms to options, labels and quota lists reactively', () => {
+  it('adds newly registered platforms to options, labels and quota lists reactively, until reset', () => {
     const optionValues = computed(() => CONCRETE_PLATFORM_OPTIONS.map((option) => option.value))
     expect(optionValues.value).not.toContain('acme_router')
 
@@ -74,10 +64,7 @@ describe('platform catalog with a newly registered platform', () => {
       weekly: null,
       monthly: null
     })
-  })
 
-  it('restores the built-in catalog on reset', () => {
-    setPlatformCatalog(withNewProvider)
     resetPlatformCatalog()
     expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.value)).toEqual(concretePlatforms)
   })

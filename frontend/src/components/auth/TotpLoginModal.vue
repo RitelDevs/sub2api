@@ -1,72 +1,32 @@
 <template>
   <BaseDialog
     :show="true"
-    :title="t('profile.totp.loginTitle')"
+    :title="t('auth.totpTitle')"
+    :description="userEmailMasked ? `${t('auth.totpHint')} · ${userEmailMasked}` : t('auth.totpHint')"
     width="narrow"
     :show-close-button="false"
     :close-on-escape="!verifying"
     @close="handleCancel"
   >
-    <p class="mb-2 text-sm text-gray-500 dark:text-gray-400">{{ t('profile.totp.loginHint') }}</p>
-    <p v-if="userEmailMasked" class="mb-6 text-sm font-medium text-gray-700 dark:text-gray-300">{{ userEmailMasked }}</p>
-    <!-- Code Input -->
-    <div class="mb-6">
-      <!-- Hidden input for password manager autofill (autocomplete="one-time-code") -->
-      <input
-        ref="hiddenOtpInputRef"
-        type="text"
-        inputmode="numeric"
-        autocomplete="one-time-code"
-        maxlength="6"
-        class="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
-        aria-hidden="true"
-        tabindex="-1"
-        @input="handleHiddenOtpInput"
-      />
-      <div class="flex justify-center gap-2">
-        <label v-for="(_, index) in 6" :key="index" class="block min-w-0 w-10"><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.verificationDigit', { digit: index + 1 }) }}</span><input
-
-
-          :value="code[index]"
-          :ref="(el) => setInputRef(el, index)"
-          type="text"
-          maxlength="1"
-          inputmode="numeric"
-          pattern="[0-9]"
-          autocomplete="off"
-          class="h-12 w-10 rounded-lg border border-gray-300 text-center text-lg font-semibold focus:border-primary-500 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-          :disabled="verifying"
-          @input="handleCodeInput($event, index)"
-          @keydown="handleKeydown($event, index)"
-          @paste="handlePaste"
-        /></label>
-      </div>
-      <!-- Loading indicator -->
-      <div v-if="verifying" class="mt-3 flex items-center justify-center gap-2 text-sm text-gray-500">
-        <div role="status" :aria-label="t('common.loading')" class="animate-spin rounded-full h-4 w-4 border-b-2 border-primary-500"></div>
-        {{ t('common.verifying') }}
-      </div>
-    </div>
-
+    <OtpCode ref="otp" v-model="code" :label="t('auth.totpHint')" :disabled="verifying" />
+    <p v-if="verifying" role="status" class="mt-4 flex items-center gap-2 text-ink-muted"><span class="spinner" aria-hidden="true" />{{ t('common.verifying') }}</p>
     <template #footer>
-      <button type="button" class="btn btn-secondary" :disabled="verifying" @click="handleCancel">
-        {{ t('common.cancel') }}
-      </button>
+      <button type="button" class="btn btn-secondary" :disabled="verifying" @click="handleCancel">{{ t('common.cancel') }}</button>
     </template>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import OtpCode from './OtpCode.vue'
 import { useAppStore } from '@/stores'
 
 defineProps<{
   tempToken: string
   userEmailMasked?: string
 }>()
-
 const emit = defineEmits<{
   verify: [code: string]
   cancel: []
@@ -74,126 +34,26 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
-
 const verifying = ref(false)
-const code = ref<string[]>(['', '', '', '', '', ''])
-const inputRefs = ref<(HTMLInputElement | null)[]>([])
-const hiddenOtpInputRef = ref<HTMLInputElement | null>(null)
+const code = ref('')
+const otp = ref<InstanceType<typeof OtpCode> | null>(null)
 
-// Watch for code changes and auto-submit when 6 digits are entered
-watch(
-  () => code.value.join(''),
-  (newCode) => {
-    if (newCode.length === 6 && !verifying.value) {
-      emit('verify', newCode)
-    }
-  }
-)
+// 六位输满即提交。
+watch(code, (value) => {
+  if (value.length === 6 && !verifying.value) emit('verify', value)
+})
 
 defineExpose({
   setVerifying: (value: boolean) => { verifying.value = value },
   setError: (message: string) => {
-    if (message) {
-      appStore.showError(message)
-    }
-    code.value = ['', '', '', '', '', '']
-    // Clear input DOM values
-    inputRefs.value.forEach(input => {
-      if (input) input.value = ''
-    })
-    // Clear hidden autofill input
-    if (hiddenOtpInputRef.value) {
-      hiddenOtpInputRef.value.value = ''
-    }
-    nextTick(() => {
-      inputRefs.value[0]?.focus()
-    })
+    if (message) appStore.showError(message)
+    otp.value?.reset()
   }
 })
 
-const handleCancel = () => {
+function handleCancel() {
   if (!verifying.value) emit('cancel')
 }
 
-const setInputRef = (el: any, index: number) => {
-  inputRefs.value[index] = el as HTMLInputElement | null
-}
-
-const handleCodeInput = (event: Event, index: number) => {
-  const input = event.target as HTMLInputElement
-  const value = input.value.replace(/[^0-9]/g, '')
-  code.value[index] = value
-
-  if (value && index < 5) {
-    nextTick(() => {
-      inputRefs.value[index + 1]?.focus()
-    })
-  }
-}
-
-// Handle autofill from password managers via the hidden autocomplete="one-time-code" input
-const handleHiddenOtpInput = (event: Event) => {
-  const input = event.target as HTMLInputElement
-  const digits = input.value.replace(/[^0-9]/g, '').slice(0, 6).split('')
-
-  digits.forEach((digit, i) => {
-    code.value[i] = digit
-    if (inputRefs.value[i]) {
-      inputRefs.value[i]!.value = digit
-    }
-  })
-
-  for (let i = digits.length; i < 6; i++) {
-    code.value[i] = ''
-    if (inputRefs.value[i]) {
-      inputRefs.value[i]!.value = ''
-    }
-  }
-}
-
-const handleKeydown = (event: KeyboardEvent, index: number) => {
-  if (event.key === 'Backspace') {
-    const input = event.target as HTMLInputElement
-    // If current cell is empty and not the first, move to previous cell
-    if (!input.value && index > 0) {
-      event.preventDefault()
-      inputRefs.value[index - 1]?.focus()
-    }
-    // Otherwise, let the browser handle the backspace naturally
-    // The input event will sync code.value via handleCodeInput
-  }
-}
-
-const handlePaste = (event: ClipboardEvent) => {
-  event.preventDefault()
-  const pastedData = event.clipboardData?.getData('text') || ''
-  const digits = pastedData.replace(/[^0-9]/g, '').slice(0, 6).split('')
-
-  // Update both the ref and the input elements
-  digits.forEach((digit, index) => {
-    code.value[index] = digit
-    if (inputRefs.value[index]) {
-      inputRefs.value[index]!.value = digit
-    }
-  })
-
-  // Clear remaining inputs if pasted less than 6 digits
-  for (let i = digits.length; i < 6; i++) {
-    code.value[i] = ''
-    if (inputRefs.value[i]) {
-      inputRefs.value[i]!.value = ''
-    }
-  }
-
-  const focusIndex = Math.min(digits.length, 5)
-  nextTick(() => {
-    inputRefs.value[focusIndex]?.focus()
-  })
-}
-
-onMounted(() => {
-  nextTick(() => {
-    inputRefs.value[0]?.focus()
-  })
-})
+onMounted(() => otp.value?.focus())
 </script>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Legend, Tooltip } from 'chart.js'
@@ -23,13 +24,14 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const chartTheme = useChartTheme()
+const palette = useThemeChartColors()
 
 const colors = computed(() => ({
   ...chartTheme.value,
-  blue: '#3b82f6',
-  red: '#ef4444',
-  orange: '#f59e0b',
-  gray: '#9ca3af'
+  blue: palette.value.series[2]!,
+  red: palette.value.series[6]!,
+  orange: palette.value.series[1]!,
+  gray: palette.value.text
 }))
 
 const totalSlaErrors = computed(() =>
@@ -98,6 +100,7 @@ const chartData = computed(() => {
 
 const options = computed(() => ({
   responsive: true,
+  animation: false as const,
   maintainAspectRatio: false,
   plugins: {
     legend: { display: false },
@@ -125,7 +128,7 @@ const options = computed(() => ({
       </AppHeading>
       <button
         type="button"
-        class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-2xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
+        class="inline-flex items-center rounded-lg px-2 py-1 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-800 bg-surface-2"
         :disabled="state !== 'ready'"
         :title="t('admin.ops.errorTrend')"
         @click="emit('openDetails')"

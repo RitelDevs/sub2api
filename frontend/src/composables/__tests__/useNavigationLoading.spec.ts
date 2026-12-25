@@ -18,33 +18,20 @@ describe('useNavigationLoading', () => {
     vi.useRealTimers()
   })
 
-  describe('startNavigation', () => {
+  it('导航开始后延迟显示加载指示器（防闪烁），结束后隐藏', () => {
+    const { isLoading, startNavigation, endNavigation, ANTI_FLICKER_DELAY } = useNavigationLoading()
 
-    it('导航开始后延迟显示加载指示器（防闪烁）', () => {
-      const { isLoading, startNavigation, ANTI_FLICKER_DELAY } = useNavigationLoading()
+    startNavigation()
 
-      startNavigation()
+    // 立即检查，不应该显示
+    expect(isLoading.value).toBe(false)
 
-      // 立即检查，不应该显示
-      expect(isLoading.value).toBe(false)
+    // 经过防闪烁延迟后应该显示
+    vi.advanceTimersByTime(ANTI_FLICKER_DELAY)
+    expect(isLoading.value).toBe(true)
 
-      // 经过防闪烁延迟后应该显示
-      vi.advanceTimersByTime(ANTI_FLICKER_DELAY)
-      expect(isLoading.value).toBe(true)
-    })
-  })
-
-  describe('endNavigation', () => {
-    it('导航结束时 isLoading 应变为 false', () => {
-      const { isLoading, startNavigation, endNavigation, ANTI_FLICKER_DELAY } = useNavigationLoading()
-
-      startNavigation()
-      vi.advanceTimersByTime(ANTI_FLICKER_DELAY)
-      expect(isLoading.value).toBe(true)
-
-      endNavigation()
-      expect(isLoading.value).toBe(false)
-    })
+    endNavigation()
+    expect(isLoading.value).toBe(false)
   })
 
   describe('快速导航（< 100ms）防闪烁', () => {

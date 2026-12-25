@@ -7,11 +7,11 @@
           <span class="account-status-lines">
             <span v-if="compactStatusText" class="account-status-primary" :class="compactStatusClass" :title="compactStatusText">{{ compactStatusText }}</span>
             <span v-if="borrowRequiredModels.length" class="account-status-borrowing">
-              <span v-for="model in borrowRequiredModels" :key="model" data-testid="compact-borrow-route" :title="`${model} · ${routeHint(model)}`" :class="routeState(model) === 'ready' ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'">
+              <span v-for="model in borrowRequiredModels" :key="model" data-testid="compact-borrow-route" :title="`${model} · ${routeHint(model)}`" :class="routeState(model) === 'ready' ? 'text-[var(--ritel-leaf-deep)]' : 'text-[var(--ritel-gold-deep)]'">
                 {{ model === 'gpt-6-astra' ? 'Astra' : 'Sol' }} · {{ statusCopy.routes[routeState(model)] }}
               </span>
             </span>
-            <span v-else-if="activeModelStatuses.length" class="account-status-model-limits text-amber-700 dark:text-amber-300" data-testid="compact-model-limits">{{ statusCopy.modelLimits(activeModelStatuses.length) }}</span>
+            <span v-else-if="activeModelStatuses.length" class="account-status-model-limits text-[var(--ritel-gold-deep)]" data-testid="compact-model-limits">{{ statusCopy.modelLimits(activeModelStatuses.length) }}</span>
           </span>
           <span class="account-status-controls" aria-hidden="true">
             <span v-if="protocolEnabled && isExcelBPSEnabled" class="account-status-protocol">bps</span>
@@ -29,32 +29,32 @@
     <span
       v-if="protocolEnabled && isExcelBPSEnabled"
       data-testid="bps-status-badge"
-      class="inline-flex items-center rounded bg-[#217346] px-1.5 py-0.5 text-2xs font-semibold leading-3 text-white"
+      class="inline-flex items-center rounded-full bg-[#217346] px-1.5 py-0.5 text-xs font-semibold leading-3 text-white"
       :title="t('admin.accounts.openai.excelBPS')"
     >bps</span>
     <div v-for="model in borrowRequiredModels" :key="model" class="flex flex-col items-start gap-1">
-      <span data-testid="borrow-required-badge" class="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-2xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" :title="t(nativeBorrowQuality(account, model) === 'degraded' ? 'admin.astraGateway.borrowRequiredDegradedHint' : 'admin.astraGateway.borrowRequiredHint')">{{ model === 'gpt-6-astra' ? 'Astra' : '6.1 Sol' }} · {{ t('admin.astraGateway.borrowRequired') }}</span>
-      <span data-testid="borrow-route-badge" class="text-2xs" :class="routeState(model) === 'ready' ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400'" :title="routeHint(model)">{{ t(`admin.astraGateway.routeStates.${routeState(model)}`) }}</span>
-      <span v-if="retryAt(model)" data-testid="borrow-retry-at" class="text-2xs text-gray-500 dark:text-gray-400">{{ t('admin.astraGateway.retryAt', { time: formatDateTime(retryAt(model)) }) }}</span>
+      <span data-testid="borrow-required-badge" class="badge-warning inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium" :title="t(nativeBorrowQuality(account, model) === 'degraded' ? 'admin.astraGateway.borrowRequiredDegradedHint' : 'admin.astraGateway.borrowRequiredHint')">{{ model === 'gpt-6-astra' ? 'Astra' : '6.1 Sol' }} · {{ t('admin.astraGateway.borrowRequired') }}</span>
+      <span data-testid="borrow-route-badge" class="text-xs" :class="routeState(model) === 'ready' ? 'text-[var(--ritel-leaf-deep)]' : 'text-ink-muted'" :title="routeHint(model)">{{ t(`admin.astraGateway.routeStates.${routeState(model)}`) }}</span>
+      <span v-if="retryAt(model)" data-testid="borrow-retry-at" class="text-xs text-ink-muted">{{ t('admin.astraGateway.retryAt', { time: formatDateTime(retryAt(model)) }) }}</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <span v-if="hasError" :class="['badge text-xs', statusClass]">{{ statusText }}</span>
       <!-- OpenAI OAuth RPM Display - keep the pause reason explicit -->
       <div v-else-if="isRPMPaused" class="flex flex-col items-center gap-1">
         <span class="badge text-xs badge-warning">{{ t('admin.accounts.status.rpmPaused') }}</span>
-        <span class="text-2xs text-gray-400 dark:text-gray-500">{{ rpmResumeText }}</span>
+        <span class="text-xs text-ink-muted">{{ rpmResumeText }}</span>
       </div>
 
       <!-- Rate Limit Display (429) - Two-line layout -->
       <div v-else-if="isRateLimited" class="flex flex-col items-center gap-1">
         <span class="badge text-xs badge-warning">{{ t('admin.accounts.status.rateLimited') }}</span>
-        <span class="text-2xs text-gray-400 dark:text-gray-500">{{ rateLimitResumeText }}</span>
+        <span class="text-xs text-ink-muted">{{ rateLimitResumeText }}</span>
       </div>
 
       <!-- Overload Display (529) - Two-line layout -->
       <div v-else-if="isOverloaded" class="flex flex-col items-center gap-1">
         <span class="badge text-xs badge-danger">{{ t('admin.accounts.status.overloaded') }}</span>
-        <span class="text-2xs text-gray-400 dark:text-gray-500">{{ overloadCountdown }}</span>
+        <span class="text-xs text-ink-muted">{{ overloadCountdown }}</span>
       </div>
 
       <!-- Main Status Badge (shown when not rate limited/overloaded) -->
@@ -68,7 +68,7 @@
           >
             {{ statusText }}
           </button>
-          <span class="max-w-[180px] text-center text-2xs leading-4 text-gray-500 dark:text-gray-400">
+          <span class="max-w-[180px] text-center text-xs leading-4 text-ink-muted">
             {{ tempUnschedRecoveryText }}
           </span>
         </div>
@@ -83,7 +83,7 @@
       <HelpTooltip v-if="hasError && account.error_message" class="!ml-0" width-class="w-72">
         <template #trigger>
           <svg
-            class="h-4 w-4 cursor-help text-red-500 transition-colors hover:text-red-600 dark:text-red-400 dark:hover:text-red-300"
+            class="h-4 w-4 cursor-help text-[var(--ritel-danger)] transition-colors hover:text-[var(--ritel-danger)]"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -103,7 +103,7 @@
       <HelpTooltip v-if="isRateLimited" class="!ml-0" width-class="w-56">
         <template #trigger>
           <span
-            class="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+            class="badge-warning inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
           >
             <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
             429
@@ -128,29 +128,29 @@
             <!-- 积分已用尽 -->
             <span
               v-if="item.kind === 'credits_exhausted'"
-              class="inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400"
+              class="badge-danger inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
             >
               <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
               {{ t('admin.accounts.status.creditsExhausted') }}
-              <span class="text-2xs opacity-70">{{ formatCountdown(item.reset_at) }}</span>
+              <span class="text-xs opacity-70">{{ formatCountdown(item.reset_at) }}</span>
             </span>
             <!-- 正在走积分（模型限流但积分可用）-->
             <span
               v-else-if="item.kind === 'credits_active'"
-              class="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+              class="badge-warning inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
             >
               <span>⚡</span>
               {{ formatScopeName(item.model) }}
-              <span class="text-2xs opacity-70">{{ formatCountdown(item.reset_at) }}</span>
+              <span class="text-xs opacity-70">{{ formatCountdown(item.reset_at) }}</span>
             </span>
             <!-- 普通模型限流 -->
             <span
               v-else
-              class="inline-flex items-center gap-1 rounded bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-400"
+              class="badge-purple inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
             >
               <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
               {{ formatScopeName(item.model) }}
-              <span class="text-2xs opacity-70">{{ item.kind === 'quality_hold' ? t('qualityOps.waitingForRecovery') : formatCountdown(item.reset_at) }}</span>
+              <span class="text-xs opacity-70">{{ item.kind === 'quality_hold' ? t('qualityOps.waitingForRecovery') : formatCountdown(item.reset_at) }}</span>
             </span>
           </template>
           {{
@@ -169,7 +169,7 @@
       <HelpTooltip v-if="isOverloaded" class="!ml-0" width-class="w-56">
         <template #trigger>
           <span
-            class="inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400"
+            class="badge-danger inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
           >
             <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
             529
@@ -192,6 +192,7 @@ import type { Account } from '@/types'
 import type { AstraRouteStatus } from '@/api/admin/astraGateway'
 import { borrowingRouteState, canonicalBorrowModel, gatewayBorrowReasonKey, nativeBorrowQuality, requiredBorrowModels } from '@/utils/gatewayBorrowStatus'
 import { formatCountdown, formatDateTime, formatDateTimeToMinute, formatCountdownWithSuffix, formatTime } from '@/utils/format'
+import { isExcelBPSEligible } from '@/utils/excelBPSEligibility'
 
 const { t, locale } = useI18n()
 const compactCopy = {
@@ -218,19 +219,7 @@ const emit = defineEmits<{
 const protocolEnabled = computed(() => props.globalBpsEnabled)
 const statusNow = computed(() => props.borrowNow ?? Date.now())
 
-// Keep eligibility aligned with Account.IsExcelBPSEnabled on the backend.
-const isExcelBPSEnabled = computed(() => {
-  const account = props.account
-  if (account.platform !== 'openai' || account.type !== 'oauth' || account.parent_account_id != null ||
-      account.extra?.openai_excel_bps !== true) return false
-  const credential = (key: string) => {
-    const value = account.credentials?.[key]
-    return typeof value === 'string' ? value.trim().toLowerCase() : ''
-  }
-  const isPAT = (mode: string) => mode === 'personalaccesstoken' || mode === 'personal_access_token'
-  return credential('plan_type') !== 'free' && credential('auth_mode') !== 'agentidentity' &&
-    !isPAT(credential('auth_mode')) && !isPAT(credential('openai_auth_mode'))
-})
+const isExcelBPSEnabled = computed(() => isExcelBPSEligible(props.account))
 
 // Required policy and current readiness are independent, especially for legacy models without quality evidence.
 const borrowRequiredModels = computed(() => requiredBorrowModels(props.account))
@@ -466,11 +455,11 @@ const compactStatusText = computed(() => {
   return statusText.value
 })
 const compactStatusClass = computed(() => {
-  if (hasError.value || isOverloaded.value) return 'text-red-700 dark:text-red-300'
-  if (props.account.status !== 'active' || !props.account.schedulable) return 'text-gray-500 dark:text-gray-400'
+  if (hasError.value || isOverloaded.value) return 'text-[var(--ritel-danger)]'
+  if (props.account.status !== 'active' || !props.account.schedulable) return 'text-ink-muted'
   if (isRPMPaused.value || isRateLimited.value || isTempUnschedulable.value || isQuotaExceeded.value || hasBpsCooldown.value || activeModelStatuses.value.length ||
-    borrowRequiredModels.value.some(model => routeState(model) !== 'ready')) return 'text-amber-700 dark:text-amber-300'
-  return 'text-emerald-700 dark:text-emerald-300'
+    borrowRequiredModels.value.some(model => routeState(model) !== 'ready')) return 'text-[var(--ritel-gold-deep)]'
+  return 'text-[var(--ritel-leaf-deep)]'
 })
 
 const handleTempUnschedClick = () => {
@@ -481,9 +470,11 @@ const handleTempUnschedClick = () => {
 
 <style scoped>
 .account-status-compact { min-width: 0; max-width: 15rem; }
-.account-status-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .35rem; width: 100%; min-height: 32px; border: 0; padding: 0; background: transparent; font: inherit; font-size: 12px; line-height: 1.4; text-align: left; cursor: pointer; }
+.account-status-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .35rem; width: 100%; min-height: 32px; border: 0; padding: 0; background: transparent; font: inherit; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer; }
 .account-status-lines { display: grid; gap: .15rem; min-width: 0; }
 .account-status-primary, .account-status-borrowing > span, .account-status-model-limits { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+.account-status-primary { font-weight: 600; }
+.account-status-primary::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor; }
 .account-status-borrowing { display: grid; gap: .15rem; min-width: 0; font-size: 12px; }
 .account-status-controls { display: inline-flex; flex: none; align-items: center; gap: .25rem; white-space: nowrap; }
 .account-status-controls > svg { flex: none; color: var(--ritel-muted); }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import {
@@ -36,14 +37,15 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const chartTheme = useChartTheme()
+const palette = useThemeChartColors()
 
 const colors = computed(() => ({
   ...chartTheme.value,
-  red: '#ef4444',
-  redAlpha: '#ef444420',
-  purple: '#8b5cf6',
-  purpleAlpha: '#8b5cf620',
-  gray: '#9ca3af'
+  red: palette.value.series[6]!,
+  redAlpha: palette.value.series[6]! + '20',
+  purple: palette.value.series[3]!,
+  purpleAlpha: palette.value.series[3]! + '20',
+  gray: palette.value.text
 }))
 
 const totalRequestErrors = computed(() => sumNumbers(props.points.map((p) => p.error_count_sla ?? 0)))
@@ -111,13 +113,14 @@ const options = computed(() => {
   const c = colors.value
   return {
     responsive: true,
+    animation: false as const,
     maintainAspectRatio: false,
     interaction: { intersect: false, mode: 'index' as const },
     plugins: {
       legend: {
         position: 'top' as const,
         align: 'end' as const,
-        labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 12 } }
+        labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 13 } }
       },
       tooltip: {
         ...chartTheme.value.tooltip,
@@ -132,7 +135,7 @@ const options = computed(() => {
         grid: { display: false },
         ticks: {
           color: c.text,
-          font: { size: 12 },
+          font: { size: 13 },
           maxTicksLimit: 8,
           autoSkip: true,
           autoSkipPadding: 10
@@ -144,7 +147,7 @@ const options = computed(() => {
         display: true,
         position: 'left' as const,
         grid: { color: c.grid, borderDash: [4, 4] },
-        ticks: { color: c.text, font: { size: 12 }, precision: 0 }
+        ticks: { color: c.text, font: { size: 13 }, precision: 0 }
       }
     }
   }
@@ -153,7 +156,7 @@ const options = computed(() => {
 
 <template>
   <div class="open-section flex h-full flex-col">
-    <div class="mb-4 flex shrink-0 items-center justify-between">
+    <div class="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <AppHeading variant="subsection" as="h3" class="flex items-center gap-2 text-gray-900 dark:text-white">
         <svg class="h-4 w-4 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -169,7 +172,7 @@ const options = computed(() => {
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-2xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
+          class="inline-flex items-center rounded-lg px-2 py-1 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-800 bg-surface-2"
           :disabled="!hasRequestErrors"
           @click="emit('openRequestErrors')"
         >
@@ -177,7 +180,7 @@ const options = computed(() => {
         </button>
         <button
           type="button"
-          class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-2xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
+          class="inline-flex items-center rounded-lg px-2 py-1 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-800 bg-surface-2"
           :disabled="!hasUpstreamErrors"
           @click="emit('openUpstreamErrors')"
         >

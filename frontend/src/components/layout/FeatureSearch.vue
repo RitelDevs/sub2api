@@ -1,31 +1,17 @@
 <template>
-  <div :class="collapsed ? 'console-search-compact' : 'px-3 pb-2'">
-    <button
-      type="button"
-      class="flex h-10 w-full items-center gap-2 border border-gray-200 bg-gray-50 px-3 text-sm text-gray-500 transition-colors hover:border-primary-300 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-dark-600 dark:bg-dark-800 dark:text-dark-300 dark:hover:text-primary-400"
-      :class="{ 'justify-center px-0': collapsed }"
-      :title="`${t('common.featureSearch.title')} (${shortcut})`"
-      :aria-label="t('common.featureSearch.title')"
-      aria-haspopup="dialog"
-      :aria-expanded="show"
-      @click="open"
-    >
-      <Icon name="search" size="md" class="shrink-0" aria-hidden="true" />
-      <template v-if="!collapsed">
-        <span class="flex-1 text-left">{{ t('common.featureSearch.title') }}</span>
-        <kbd class="whitespace-nowrap border border-gray-200 px-1 text-xs dark:border-dark-600">{{ shortcut }}</kbd>
-      </template>
-    </button>
-  </div>
+  <button type="button" class="search-trigger" :title="`${copy.search} (${shortcut})`" :aria-label="copy.search" aria-haspopup="dialog" :aria-expanded="show" @click="open">
+    <Icon name="search" :stroke-width="2" class="h-[22px] w-[22px]" aria-hidden="true" />
+    <span>{{ copy.search }}</span><kbd>{{ shortcut }}</kbd>
+  </button>
   <BaseDialog :show="show" :title="t('common.featureSearch.title')" :close-on-click-outside="true" @close="show = false">
     <div class="relative">
-      <Icon name="search" class="pointer-events-none absolute left-3 top-3 text-gray-400" aria-hidden="true" />
+      <Icon name="search" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
       <label class="block min-w-0 w-full" data-field-role="filter">
         <span class="sr-only">{{ t('common.featureSearch.placeholder') }}</span>
         <input
         ref="inputRef"
         v-model="query"
-        class="input w-full pl-10"
+        class="input !pl-12"
         type="text"
         role="combobox"
         autocomplete="off"
@@ -40,10 +26,10 @@
       />
       </label>
     </div>
-    <p class="my-3 text-xs text-gray-500 dark:text-dark-400" role="status" aria-live="polite">
+    <p class="my-3 px-2 text-sm text-ink-muted" role="status" aria-live="polite">
       {{ t('common.featureSearch.resultCount', { count: results.length }) }}
     </p>
-    <div id="feature-search-results" ref="resultsRef" role="listbox" :aria-label="t('common.featureSearch.title')" class="max-h-[45vh] space-y-1 overflow-y-auto">
+    <div id="feature-search-results" ref="resultsRef" role="listbox" :aria-label="t('common.featureSearch.title')" class="segmented max-h-[45vh] overflow-y-auto">
       <button
         v-for="(item, index) in results"
         :id="`feature-search-option-${index}`"
@@ -52,15 +38,14 @@
         role="option"
         tabindex="-1"
         :aria-selected="selectedIndex === index"
-        class="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors"
-        :class="selectedIndex === index ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'text-gray-700 hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-800'"
+        class="segmented-row"
         @mousemove="selectedIndex = index"
         @mousedown.prevent
         @click="navigate(item)"
       >
         <div class="min-w-0 flex-1">
-          <div class="truncate text-sm font-medium">{{ item.label }}</div>
-          <div v-if="item.group" class="mt-0.5 truncate text-xs text-gray-500 dark:text-dark-400">{{ item.group }}</div>
+          <div class="truncate font-semibold">{{ item.label }}</div>
+          <div v-if="item.group" class="truncate text-sm opacity-75">{{ item.group }}</div>
         </div>
         <Icon name="arrowRight" size="sm" aria-hidden="true" />
       </button>
@@ -79,16 +64,18 @@ import { useRouter } from 'vue-router'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { buildFeatureSearchEntries, searchFeatures, type FeatureSearchEntry, type SearchNavItem } from '@/utils/featureSearch'
+import { consoleShellCopy } from '@/utils/consoleShellUi'
 import { withSettingsSearch } from '@/utils/settingsSearch'
 import { focusSettingsLocation } from '@/composables/useSettingsNavigation'
 import { useAppStore } from '@/stores/app'
 
-const props = defineProps<{ items: SearchNavItem[]; collapsed?: boolean }>()
+const props = defineProps<{ items: SearchNavItem[] }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
 const prepareMenu = inject(prepareConsoleMenuKey, null)
 const appStore = useAppStore()
+const copy = computed(() => consoleShellCopy(locale.value))
 const show = ref(false)
 const query = ref('')
 const selectedIndex = ref(0)
@@ -98,7 +85,7 @@ const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
 const searchItems = computed(() => withSettingsSearch(props.items, t, locale.value, appStore.cachedPublicSettings?.model_plaza_mode))
 const entries = computed(() => buildFeatureSearchEntries(searchItems.value, path => {
   const meta = router.resolve(path).meta
-  return [meta.title, meta.titleKey ? t(meta.titleKey) : ''].filter(Boolean).join(' ')
+  return [meta.title, typeof meta.titleKey === 'string' ? t(meta.titleKey) : ''].filter(Boolean).join(' ')
 }))
 const results = computed(() => show.value ? searchFeatures(entries.value, query.value) : [])
 watch(results, () => { selectedIndex.value = 0 })
@@ -172,5 +159,13 @@ onUnmounted(() => document.removeEventListener('keydown', handleDocumentKeydown)
 </script>
 
 <style scoped>
-.console-search-compact { width: 40px; flex: 0 0 40px; }
+.search-trigger { display: inline-flex; min-width: 200px; min-height: 48px; align-items: center; gap: 10px; padding: 0 18px 0 22px; border-radius: 24px; background: var(--ritel-surface-3); color: var(--ritel-muted); font-weight: 500; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
+.search-trigger:hover { background: var(--ritel-surface-4); }
+.search-trigger:active { border-radius: 12px; }
+.search-trigger span { flex: 1; text-align: left; }
+.search-trigger kbd { font-size: .8125rem; opacity: .75; }
+@media (max-width: 1180px) {
+  .search-trigger { min-width: 48px; width: 48px; justify-content: center; padding: 0; color: var(--ritel-fg); }
+  .search-trigger :is(span, kbd) { display: none; }
+}
 </style>

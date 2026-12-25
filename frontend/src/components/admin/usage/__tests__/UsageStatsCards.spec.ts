@@ -45,6 +45,8 @@ const stats = {
   average_duration_ms: 250,
 }
 
+const mountCards = () => mount(UsageStatsCards, { props: { stats }, global: { stubs: { Icon: true, Teleport: true } } })
+
 describe('UsageStatsCards', () => {
   it('keeps total consumption, standard cost and account cost distinct', () => {
     const wrapper = mount(UsageStatsCards, {
@@ -63,17 +65,7 @@ describe('UsageStatsCards', () => {
   })
 
   it('shows cache token breakdown values', () => {
-    const wrapper = mount(UsageStatsCards, {
-      props: {
-        stats,
-      },
-      global: {
-        stubs: {
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = mountCards()
 
     const text = wrapper.text()
     expect(text).toContain('Cache: 34')
@@ -85,17 +77,7 @@ describe('UsageStatsCards', () => {
   })
 
   it('keeps the cache tooltip out of the layout while it is hidden', () => {
-    const wrapper = mount(UsageStatsCards, {
-      props: {
-        stats,
-      },
-      global: {
-        stubs: {
-          Icon: true,
-          Teleport: true,
-        },
-      },
-    })
+    const wrapper = mountCards()
 
     // 浮层挂到 body 且默认 display: none，固定宽度不会撑宽窄屏页面
     const tooltip = wrapper.get('[role="tooltip"]')
@@ -145,7 +127,6 @@ describe('UsageStatsCards', () => {
       expect(badge.exists()).toBe(true)
       expect(badge.props('noticeId')).toBe(NEW_FEATURE_NOTICES.usageRateCard)
       expect(badge.props('userId')).toBe(7)
-      expect(badge.props('compact')).toBe(true)
 
       const withoutAdmin = mount(UsageStatsCards, { props: { stats, showRate: true, rateWindow: dayWindow }, global })
       expect(withoutAdmin.findComponent({ name: 'NewFeatureBadge' }).exists()).toBe(false)

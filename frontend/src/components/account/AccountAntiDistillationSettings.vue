@@ -1,96 +1,100 @@
 <template>
-  <section class="rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-testid="account-anti-distillation-settings">
-    <div class="mb-2 flex flex-wrap items-center gap-2">
-      <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ t('admin.accounts.antiDistillation.title') }}</h4>
+  <section class="space-y-3" data-testid="account-anti-distillation-settings">
+    <div class="flex flex-wrap items-center gap-2">
+      <h4 class="font-medium text-ink">{{ t('admin.accounts.antiDistillation.title') }}</h4>
       <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.accountAntiDistillation" :user-id="userId" />
     </div>
-    <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.antiDistillation.rule') }}</p>
-    <p class="mt-2 text-xs text-amber-700 dark:text-amber-300">{{ t('admin.accounts.antiDistillation.signalHint') }}</p>
-    <p v-if="loading" class="mt-3 text-sm text-gray-500" role="status">{{ t('common.loading') }}</p>
-    <div v-if="loadFailed" class="mt-3">
-      <p class="text-sm text-red-600 dark:text-red-400" role="alert">{{ t('admin.accounts.antiDistillation.loadFailed') }}</p>
-      <button type="button" class="btn btn-secondary mt-2" data-testid="anti-distillation-retry" @click="load">{{ t('admin.accounts.antiDistillation.retry') }}</button>
+    <p v-if="state === 'loading'" class="input-hint" role="status">{{ t('common.loading') }}</p>
+    <div v-if="state === 'loadFailed'" class="flex flex-wrap items-center gap-2">
+      <p class="text-sm text-[var(--ritel-danger)]" role="alert">{{ t('admin.accounts.antiDistillation.loadFailed') }}</p>
+      <button type="button" class="btn btn-ghost btn-sm" data-testid="anti-distillation-retry" @click="load">
+        {{ t('admin.accounts.antiDistillation.retry') }}
+      </button>
     </div>
-    <fieldset :disabled="loading || saving || !loaded" class="mt-4 space-y-3">
-      <div class="flex items-start justify-between gap-4">
-        <label :for="`${fieldId}-enabled`" class="text-sm text-gray-700 dark:text-gray-300">{{ t('admin.accounts.antiDistillation.enable') }}</label>
-        <Toggle :id="`${fieldId}-enabled`" v-model="enabled" :disabled="loading || saving || !loaded" :aria-label="t('admin.accounts.antiDistillation.enable')" data-testid="anti-distillation-toggle" />
-      </div>
-      <div v-if="enabled">
-        <label :for="`${fieldId}-minutes`" class="input-label">{{ t('admin.accounts.antiDistillation.pauseMinutes') }}</label>
-        <input :id="`${fieldId}-minutes`" v-model="pauseMinutes" type="text" inputmode="numeric" :disabled="loading || saving || !loaded" class="input" :aria-invalid="!validMinutes" :aria-describedby="`${fieldId}-minutes-hint`" data-testid="anti-distillation-minutes" @keydown.enter.prevent="save" />
-        <p :id="`${fieldId}-minutes-hint`" class="input-hint">{{ t('admin.accounts.antiDistillation.minutesHint') }}</p>
-        <p v-if="!validMinutes" class="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">{{ t('admin.accounts.antiDistillation.invalidMinutes') }}</p>
-      </div>
-    </fieldset>
-    <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.antiDistillation.scopeHint') }}</p>
-    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.antiDistillation.saveHint') }}</p>
-    <p v-if="saveFailed" class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{{ t('admin.accounts.antiDistillation.saveFailed') }}</p>
-    <button type="button" class="btn btn-secondary mt-3" :disabled="loading || saving || !loaded || (enabled && !validMinutes)" data-testid="anti-distillation-save" @click="save">{{ saving ? t('common.saving') : t('admin.accounts.antiDistillation.save') }}</button>
+    <SwitchField v-model="enabled" :disabled="locked" :label="t('admin.accounts.antiDistillation.enable')"
+      :hint="t('admin.accounts.antiDistillation.rule')" :warning="t('admin.accounts.antiDistillation.signalHint')"
+      data-testid="anti-distillation-toggle" />
+    <div v-if="enabled">
+      <label :for="minutesId" class="input-label">{{ t('admin.accounts.antiDistillation.pauseMinutes') }}</label>
+      <input :id="minutesId" v-model="pauseMinutes" type="text" inputmode="numeric" :disabled="locked" class="input"
+        :aria-invalid="!validMinutes" :aria-describedby="`${minutesId}-hint`" data-testid="anti-distillation-minutes"
+        @keydown.enter.prevent="save" />
+      <p :id="`${minutesId}-hint`" class="input-hint">{{ t('admin.accounts.antiDistillation.minutesHint') }}</p>
+      <p v-if="!validMinutes" class="text-sm text-[var(--ritel-danger)]" role="alert">
+        {{ t('admin.accounts.antiDistillation.invalidMinutes') }}
+      </p>
+    </div>
+    <p class="input-hint">{{ t('admin.accounts.antiDistillation.scopeHint') }}</p>
+    <p v-if="state === 'saveFailed'" class="text-sm text-[var(--ritel-danger)]" role="alert">
+      {{ t('admin.accounts.antiDistillation.saveFailed') }}
+    </p>
+    <div class="flex flex-wrap items-center gap-3">
+      <button type="button" class="btn btn-secondary" :disabled="!canSave" data-testid="anti-distillation-save" @click="save">
+        {{ state === 'saving' ? t('common.saving') : t('admin.accounts.antiDistillation.save') }}
+      </button>
+      <span class="text-sm text-ink-muted">{{ t('admin.accounts.antiDistillation.saveHint') }}</span>
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import Toggle from '@/components/common/Toggle.vue'
+import type { AccountAntiDistillationConfig } from '@/api/admin/accounts'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import SwitchField from '@/components/common/SwitchField.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAppStore } from '@/stores/app'
 
-const props = withDefaults(defineProps<{ accountId: number; userId?: number | null; active?: boolean }>(), { active: true, userId: null })
+const props = withDefaults(defineProps<{ accountId: number; userId?: number | null; active?: boolean }>(), { active: true })
 const { t } = useI18n()
 const appStore = useAppStore()
-const loading = ref(false)
-const loaded = ref(false)
-const saving = ref(false)
-const loadFailed = ref(false)
-const saveFailed = ref(false)
+const state = ref<'idle' | 'loading' | 'loadFailed' | 'ready' | 'saving' | 'saveFailed'>('idle')
 const enabled = ref(false)
 const pauseMinutes = ref('5')
-const fieldId = computed(() => `account-${props.accountId}-anti-distillation`)
+const minutesId = useId()
 const validMinutes = computed(() => /^\d+$/.test(pauseMinutes.value) && Number(pauseMinutes.value) >= 1 && Number(pauseMinutes.value) <= 1440)
+const locked = computed(() => state.value !== 'ready' && state.value !== 'saveFailed')
+const canSave = computed(() => !locked.value && (!enabled.value || validMinutes.value))
 let generation = 0
 
-async function load(): Promise<void> {
-  if (!props.active) return
+function apply(config: AccountAntiDistillationConfig) {
+  enabled.value = config.enabled
+  pauseMinutes.value = String(config.pause_minutes)
+  state.value = 'ready'
+}
+
+async function load() {
   const current = ++generation
-  loading.value = true
-  loaded.value = false
-  loadFailed.value = false
-  saveFailed.value = false
+  state.value = props.active ? 'loading' : 'idle'
+  enabled.value = false
+  pauseMinutes.value = '5'
+  if (!props.active) return
   try {
     const config = await adminAPI.accounts.getAntiDistillation(props.accountId)
-    if (current !== generation) return
-    enabled.value = config.enabled
-    pauseMinutes.value = String(config.pause_minutes)
-    loaded.value = true
+    if (current === generation) apply(config)
   } catch {
-    if (current === generation) loadFailed.value = true
-  } finally {
-    if (current === generation) loading.value = false
+    if (current === generation) state.value = 'loadFailed'
   }
 }
 
-async function save(): Promise<void> {
-  if (!loaded.value || saving.value || (enabled.value && !validMinutes.value)) return
+async function save() {
+  if (!canSave.value) return
   const current = generation
-  saving.value = true
-  saveFailed.value = false
+  state.value = 'saving'
   try {
-    const config = await adminAPI.accounts.saveAntiDistillation(props.accountId, { enabled: enabled.value, pause_minutes: validMinutes.value ? Number(pauseMinutes.value) : 5 })
+    const config = await adminAPI.accounts.saveAntiDistillation(props.accountId, {
+      enabled: enabled.value, pause_minutes: validMinutes.value ? Number(pauseMinutes.value) : 5
+    })
     if (current !== generation) return
-    enabled.value = config.enabled
-    pauseMinutes.value = String(config.pause_minutes)
+    apply(config)
     appStore.showSuccess(t('admin.accounts.antiDistillation.saved'))
   } catch {
-    if (current === generation) saveFailed.value = true
-  } finally {
-    if (current === generation) saving.value = false
+    if (current === generation) state.value = 'saveFailed'
   }
 }
 
-watch(() => [props.accountId, props.active] as const, load, { immediate: true })
+watch([() => props.accountId, () => props.active], load, { immediate: true })
 onBeforeUnmount(() => { generation++ })
 </script>

@@ -1,92 +1,35 @@
 <template>
   <BaseDialog :show="show" :title="t('usage.errors.detail.title')" width="wide" @close="emit('update:show', false)">
-    <!-- Loading -->
-    <div v-if="loading" class="flex justify-center py-10">
-      <svg role="status" :aria-label="t('common.loading')" class="h-7 w-7 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-      </svg>
-    </div>
+    <div v-if="loading" class="flex justify-center py-12"><LoadingSpinner /></div>
 
-    <!-- Error state -->
-    <div v-else-if="loadError" class="py-8 text-center text-sm text-red-500" role="alert">
+    <div v-else-if="loadError" class="grid justify-items-center gap-4 py-10 text-center" role="alert">
       {{ t('usage.errors.detail.loadFailed') }}
-      <button v-if="errorId != null" type="button" class="btn btn-secondary mt-3" @click="fetchDetail(errorId)">{{ t('usage.troubleshooting.retry') }}</button>
+      <button v-if="errorId != null" type="button" class="btn btn-secondary" @click="fetchDetail(errorId)">{{ t('usage.troubleshooting.retry') }}</button>
     </div>
 
-    <!-- Detail content -->
-    <div v-else-if="detail" class="space-y-4 text-sm">
+    <div v-else-if="detail" class="error-detail">
+      <header>
+        <span class="badge" :class="statusClass(detail.status_code)">{{ formatErrorStatusLabel(detail.status_code, t) }}</span>
+        <p v-if="detail.message || detail.status_code === 499" class="error-detail-message">{{ formatErrorMessageForStatus(detail.status_code, userErrorMessage(detail, t), t) }}</p>
+        <p v-if="detail.category === 'transport_error' && detail.status_code >= 200 && detail.status_code < 300">{{ t('usage.errors.detail.streamFailedAfterHeaders') }}</p>
+      </header>
+      <dl>
+        <div v-for="fact in facts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
+      </dl>
       <UsageTroubleshooting :key="detail.id" :detail="detail" />
-      <div class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 [&>div]:min-w-0 [&_p]:break-words">
-        <!-- Time -->
-        <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.time') }}</span>
-          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ formatDateTime(detail.created_at) }}</p>
-        </div>
-        <!-- Model -->
-        <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.model') }}</span>
-          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.model || '-' }}</p>
-        </div>
-        <!-- Endpoint -->
-        <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.endpoint') }}</span>
-          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.inbound_endpoint || '-' }}</p>
-        </div>
-        <!-- Status Code -->
-        <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.clientHttpStatus' : 'usage.errors.status') }}</span>
-          <p class="mt-0.5">
-            <span class="badge" :class="statusClass(detail.status_code)">{{ formatErrorStatusLabel(detail.status_code, t) }}</span>
-          </p>
-          <p v-if="detail.category === 'transport_error' && detail.status_code >= 200 && detail.status_code < 300" class="mt-1 text-xs text-amber-700 dark:text-amber-300">
-            {{ t('usage.errors.detail.streamFailedAfterHeaders') }}
-          </p>
-        </div>
-        <!-- Category -->
-        <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.category') }}</span>
-          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ t('usage.errors.categories.' + detail.category) }}</p>
-        </div>
-        <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('admin.usage.group') }}</span>
-          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.group_name || '-' }}</p>
-        </div>
-        <!-- Platform -->
-        <div>
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.platform') }}</span>
-          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.platform || '-' }}</p>
-        </div>
-        <!-- Upstream status code -->
-        <div v-if="detail.upstream_status_code != null">
-          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.detail.upstreamStatus') }}</span>
-          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.upstream_status_code }}</p>
-        </div>
-      </div>
-
-      <!-- Message -->
-      <div v-if="detail.message || detail.status_code === 499">
-        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.message') }}</span>
-        <p class="mt-0.5 text-gray-900 dark:text-dark-100 break-all">{{ formatErrorMessageForStatus(detail.status_code, userErrorMessage(detail, t), t) }}</p>
-      </div>
-
-      <!-- Error Body -->
-      <div v-if="detail.error_body">
-        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.gatewayErrorBody' : 'usage.errors.detail.responseBody') }}</span>
-        <pre class="mt-1 overflow-auto max-h-[40vh] whitespace-pre-wrap break-all rounded-lg bg-gray-50 dark:bg-dark-900 border border-gray-200 dark:border-dark-700 p-3 text-xs text-gray-800 dark:text-dark-200">{{ detail.error_body }}</pre>
-      </div>
-      <RouterLink v-if="canContactSupport" class="btn btn-primary" :to="{path:'/support-tickets',query:{error_id:String(errorId)}}">{{ supportLabel }}</RouterLink>
+      <section v-if="detail.error_body">
+        <h3>{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.gatewayErrorBody' : 'usage.errors.detail.responseBody') }}</h3>
+        <pre tabindex="0">{{ detail.error_body }}</pre>
+      </section>
     </div>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { consoleUiMessages } from '@/i18n/consoleCopy'
-
 import { ref, watch, computed } from 'vue'
-import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { getMyErrorDetail } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
 import type { UserErrorRequestDetail } from '@/types'
@@ -97,21 +40,32 @@ import { userErrorMessage } from '@/utils/userErrorMessage'
 const props = defineProps<{
   show: boolean
   errorId: number | null
-  supportEnabled?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'update:show', v: boolean): void
 }>()
 
-const { t, locale } = useI18n()
-const canContactSupport = computed(() => props.supportEnabled === true && props.errorId != null)
-const supportLabel = computed(() => consoleUiMessages(locale?.value ?? 'en').support)
+const { t } = useI18n()
 
 const loading = ref(false)
 const loadError = ref(false)
 const detail = ref<UserErrorRequestDetail | null>(null)
 let request: AbortController | undefined
+const facts = computed(() => {
+  const item = detail.value
+  if (!item) return []
+  return [
+    { label: t('usage.errors.time'), value: formatDateTime(item.created_at) },
+    { label: t('usage.errors.model'), value: item.model || '-' },
+    { label: t('usage.errors.category'), value: t('usage.errors.categories.' + item.category) },
+    { label: t(item.category === 'transport_error' ? 'usage.errors.detail.clientHttpStatus' : 'usage.errors.status'), value: String(item.status_code) },
+    ...(item.upstream_status_code != null ? [{ label: t('usage.errors.detail.upstreamStatus'), value: String(item.upstream_status_code) }] : []),
+    { label: t('admin.usage.group'), value: item.group_name || '-' },
+    { label: t('usage.errors.platform'), value: item.platform || '-' },
+    { label: t('usage.errors.endpoint'), value: item.inbound_endpoint || '-' },
+  ]
+})
 
 watch(
   () => [props.show, props.errorId] as const,
@@ -155,3 +109,15 @@ function statusClass(code: number) {
   return 'badge-gray'
 }
 </script>
+
+<style scoped>
+.error-detail, .error-detail header, .error-detail section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.error-detail { gap: 24px; }
+.error-detail header { justify-items: start; gap: 10px; }
+.error-detail-message { font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.error-detail section { gap: 10px; }
+.error-detail dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px 24px; }
+.error-detail dt { color: var(--ritel-muted); font-size: .875rem; }
+.error-detail dd { font-weight: 600; overflow-wrap: anywhere; }
+.error-detail pre { max-height: 40vh; padding: 16px 18px; overflow: auto; border-radius: 18px; background: var(--ritel-surface-3); font-size: .875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

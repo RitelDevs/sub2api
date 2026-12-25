@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { RouteLocationNormalized, Router, RouteRecordNormalized } from 'vue-router'
 
-import { useRoutePrefetch, _adminPrefetchMap, _userPrefetchMap } from '../useRoutePrefetch'
+import { useRoutePrefetch } from '../useRoutePrefetch'
 
 // Mock 路由对象
 const createMockRoute = (path: string): RouteLocationNormalized => ({
@@ -64,8 +64,8 @@ describe('useRoutePrefetch', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
-describe('triggerPrefetch', () => {
-    it('应该在浏览器空闲时触发预加载', async () => {
+  describe('triggerPrefetch', () => {
+    it('应该在浏览器空闲时触发预加载，且不重复预加载同一路由', async () => {
       const { triggerPrefetch, prefetchedRoutes } = useRoutePrefetch(mockRouter)
       const route = createMockRoute('/admin/dashboard')
 
@@ -73,22 +73,10 @@ describe('triggerPrefetch', () => {
 
       // 等待 requestIdleCallback 执行
       await vi.advanceTimersByTimeAsync(0)
-
       expect(prefetchedRoutes.value.has('/admin/dashboard')).toBe(true)
-    })
-
-    it('应该避免重复预加载同一路由', async () => {
-      const { triggerPrefetch, prefetchedRoutes } = useRoutePrefetch(mockRouter)
-      const route = createMockRoute('/admin/dashboard')
 
       triggerPrefetch(route)
       await vi.advanceTimersByTimeAsync(0)
-
-      // 第二次触发
-      triggerPrefetch(route)
-      await vi.advanceTimersByTimeAsync(0)
-
-      // 只应该预加载一次
       expect(prefetchedRoutes.value.size).toBe(1)
     })
   })
@@ -197,16 +185,6 @@ describe('triggerPrefetch', () => {
       await vi.advanceTimersByTimeAsync(1)
 
       expect(prefetchedRoutes.value.has('/admin/accounts')).toBe(true)
-    })
-  })
-
-  describe('预加载失败处理', () => {
-    it('预加载失败时应该静默处理不影响页面功能', async () => {
-      const { triggerPrefetch } = useRoutePrefetch(mockRouter)
-      const route = createMockRoute('/admin/dashboard')
-
-      // 不应该抛出异常
-      expect(() => triggerPrefetch(route)).not.toThrow()
     })
   })
 

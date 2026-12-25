@@ -98,16 +98,6 @@ describe('administrator CC Switch provider profiles', () => {
     expect(() => buildCcSwitchImportDeeplink({ ...base, profile: { ...codex, platform: 'anthropic' } })).toThrow()
   })
 
-  it.each(['claude', 'codex', 'gemini', 'grokbuild', 'opencode', 'openclaw', 'hermes', 'pi'] as const)(
-    'can generate the CCS %s application parameter without changing the selected user key', app => {
-      const params = new URL(buildCcSwitchImportDeeplink({
-        ...base, profile: profile({ model: 'gpt-6-astra' }, app)
-      })).searchParams
-      expect(params.get('app')).toBe(app)
-      expect(params.get('apiKey')).toBe('sk-user-key')
-    }
-  )
-
   it('carries every supported provider field, booleans and zero interval without lossy encoding', () => {
     const config = 'model_provider = "custom"\nmodel_reasoning_effort = "high"\n# 中文配置 + 🔧\n[model_providers.custom]\nwire_api = "responses"'
     const script = '({ request: { url: "{{baseUrl}}/v1/usage", headers: { Authorization: "Bearer {{apiKey}}" } }, extractor: () => ({planName: "套餐🚀"}) })'

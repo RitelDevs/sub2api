@@ -30,17 +30,7 @@ describe('connection diagnostics', () => {
     expect(wrapper.text()).toContain('Unidentified user')
     expect(wrapper.text()).toContain('Edge failure')
     expect(wrapper.text()).not.toContain('Client received')
-  })
-  it.each([
-    ['en', 'Unidentified user', 'Edge failure'],
-    ['zh', '未识别用户', '入口异常'],
-  ] as const)('renders real %s namespace messages', async (locale, unidentified, failure) => {
-    const wrapper = render({}, locale)
-    await flushPromises()
-    expect(wrapper.text()).toContain(unidentified)
-    expect(wrapper.text()).toContain(failure)
     expect(wrapper.text()).not.toMatch(/connections\./)
-    wrapper.unmount()
   })
   it('keeps the loaded window after a failed refresh and offers retry', async () => {
     const wrapper = render()

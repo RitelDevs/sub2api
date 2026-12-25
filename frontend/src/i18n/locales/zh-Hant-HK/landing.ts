@@ -5,125 +5,42 @@ export default {
   },
   // Home Page
   home: {
+    title: '首頁',
+    copyCode: '複製程式碼',
+    examples: '連接範例',
     copyEndpoint: '複製 API 地址',
-    viewOnGithub: '在 GitHub 上查看',
     viewDocs: '查看文檔',
     docs: '文檔',
-    switchToLight: '切換到淺色模式',
-    switchToDark: '切換到深色模式',
     dashboard: '控制枱',
     login: '登入',
     getStarted: '立即開始',
     goToDashboard: '進入控制枱',
-    // 新增：面向用戶的價值主張
-    heroSubtitle: '一個密鑰，暢用多個 AI 模型',
-    heroDescription: '無需管理多個訂閱帳戶，一站式接入 Claude、GPT、Gemini 等主流 AI 服務',
-    tags: {
-      subscriptionToApi: '訂閱轉 API',
-      stickySession: '會話保持',
-      realtimeBilling: '按量計費'
-    },
-    // 用戶痛點區塊
-    painPoints: {
-      title: '你是否也遇到這些問題？',
-      items: {
-        expensive: {
-          title: '訂閱費用高',
-          desc: '每個 AI 服務都要單獨訂閱，每月支出越來越多'
-        },
-        complex: {
-          title: '多帳戶難管理',
-          desc: '不同平台的帳戶、密鑰分散各處，管理起來很麻煩'
-        },
-        unstable: {
-          title: '服務不穩定',
-          desc: '單一帳戶容易觸發限制，影響正常使用'
-        },
-        noControl: {
-          title: '用量無法控制',
-          desc: '不知道錢花在哪了，也無法限制團隊成員的使用'
-        }
-      }
-    },
-    // 解決方案區塊
-    solutions: {
-      title: '我們幫你解決',
-      subtitle: '簡單三步，開始省心使用 AI'
-    },
-    features: {
-      unifiedGateway: '一鍵接入',
-      unifiedGatewayDesc: '獲取一個 API 密鑰，即可調用所有已接入的 AI 模型，無需分別申請。',
-      multiAccount: '穩定可靠',
-      multiAccountDesc: '智能調度多個上游帳戶，自動切換和負載均衡，告別頻繁報錯。',
-      balanceQuota: '用多少付多少',
-      balanceQuotaDesc: '按實際使用量計費，支持設定配額上限，團隊用量一目瞭然。'
-    },
-    // 優勢對比
-    comparison: {
-      title: '為什麼選擇我們？',
-      headers: {
-        feature: '對比項',
-        official: '官方訂閱',
-        us: '本平台'
-      },
-      items: {
-        pricing: {
-          feature: '付費方式',
-          official: '固定月費，用不完也付',
-          us: '按量付費，用多少付多少'
-        },
-        models: {
-          feature: '模型選擇',
-          official: '單一服務商',
-          us: '多模型隨意切換'
-        },
-        management: {
-          feature: '帳戶管理',
-          official: '每個服務單獨管理',
-          us: '統一密鑰，一站管理'
-        },
-        stability: {
-          feature: '服務穩定性',
-          official: '單帳戶易觸發限制',
-          us: '多帳戶池，自動切換'
-        },
-        control: {
-          feature: '用量控制',
-          official: '無法限制',
-          us: '可設配額、查明細'
-        }
-      }
-    },
-    providers: {
-      title: '已支持的 AI 模型',
-      description: '一個 API，多種選擇',
-      supported: '已支持',
-      soon: '即將推出',
-      claude: 'Claude',
-      gemini: 'Gemini',
-      antigravity: 'Antigravity',
-      more: '更多'
-    },
-    // CTA 區塊
-    cta: {
-      title: '準備好開始了嗎？',
-      description: '註冊即可獲得免費試用額度，體驗一站式 AI 服務',
-      button: '免費註冊'
-    },
-    footer: {
-      allRightsReserved: '保留所有權利。'
-    }
+    heroTitle: '一條金鑰，\n各家模型。',
+    heroText: '把工具接到熟悉的介面。用哪個模型，隨時換。',
+    seeModels: '查看模型',
+    devTitle: '改一行網址，\n就用得到。',
+    devText: '金鑰、額度和用量，在同一個控制台管理。',
+    models: '模型和價格',
+    modelsHint: '每個模型的單價和可用分組。',
+    transit: '公交站',
+    transitHint: '誰在用，用了多少，都看得見。',
+    visoraHint: '圖像創作的工作台。',
+    guide: '連接指南',
+    guideHint: '裝好用戶端，接通 API。',
+    closing: '準備好就開始。',
+    copy: '複製',
+    copied: '已複製',
+    footer: { allRightsReserved: '保留所有權利。' }
   },
 
   // Key Usage Query Page
   keyUsage: {
-    title: 'API Key 用量查詢',
-    subtitle: '輸入您的 API Key 以查看實時消費金額與使用狀態',
-    placeholder: 'sk-ant-mirror-xxxxxxxxxxxx',
+    title: 'API 密鑰用量',
+    placeholder: '輸入 API 密鑰',
     query: '查詢',
     querying: '查詢中...',
-    privacyNote: '您的 Key 僅在瀏覽器本地處理，不會被存儲',
-    dateRange: '統計範圍:',
+    privacyNote: '密鑰只用於本次查詢，本頁不會儲存。',
+    dateRange: '模型統計範圍',
     dateRangeToday: '今日',
     dateRange7d: '7 天',
     dateRange30d: '30 天',
@@ -147,7 +64,7 @@ export default {
     totalTokens: '總 Tokens',
     cost: '費用',
     // Status
-    quotaMode: 'Key 限額模式',
+    quotaMode: '密鑰限額',
     walletBalance: '錢包餘額',
     // Ring card titles
     totalQuota: '累計額度',
@@ -185,29 +102,31 @@ export default {
     totalCost: '累計費用',
     avgDuration: '平均耗時',
     // Messages
-    enterApiKey: '請輸入 API Key',
+    enterApiKey: '請輸入 API 密鑰',
     querySuccess: '查詢成功',
     queryFailed: '查詢失敗',
     queryFailedRetry: '查詢失敗，請稍後重試',
     noDailyUsage: '暫無按日用量數據',
+    showKey: '顯示密鑰',
+    hideKey: '隱藏密鑰',
+    invalidRange: '請填寫起止日期，結束日期不得早於開始日期。',
+    noModelUsage: '這段時間未有傳回模型用量',
+    dailyUnavailable: '暫時無法讀取每日明細。',
   },
 
   // Setup Wizard
   setup: {
     bootstrapToken: '安裝權杖',
-    bootstrapTokenHint: '輸入伺服器啟動記錄中的權杖，或管理員設定的 SETUP_TOKEN。',
-    title: 'Sub2API 安裝嚮導',
-    description: '配置您的 Sub2API 實例',
+    bootstrapTokenHint: '伺服器啟動記錄裏有，也可能是管理員設定的 SETUP_TOKEN。',
+    title: '安裝',
     database: {
-      title: '數據庫配置',
-      description: '連接到您的 PostgreSQL 數據庫',
+      title: '數據庫',
       host: '主機',
       port: '端口',
       username: '用戶名',
       password: '密碼',
       databaseName: '數據庫名稱',
       sslMode: 'SSL 模式',
-      passwordPlaceholder: '密碼',
       ssl: {
         disable: '禁用',
         require: '要求',
@@ -216,45 +135,39 @@ export default {
       }
     },
     redis: {
-      title: 'Redis 配置',
-      description: '連接到您的 Redis 伺服器',
+      title: 'Redis',
       host: '主機',
       port: '端口',
-      username: '用戶名（可選）',
-      password: '密碼（可選）',
-      database: '數據庫',
-      usernamePlaceholder: '預設用戶留空',
-      passwordPlaceholder: '密碼',
+      username: '用戶名',
+      password: '密碼',
+      database: '數據庫編號',
       enableTls: '啟用 TLS',
-      enableTlsHint: '連接 Redis 時使用 TLS（公共 CA 證書）'
+      enableTlsHint: '使用公共 CA 證書'
     },
     admin: {
-      title: '管理員帳戶',
-      description: '建立您的管理員帳戶',
+      title: '管理員',
       email: '電郵',
       password: '密碼',
       confirmPassword: '確認密碼',
-      passwordPlaceholder: '至少 8 個字符',
-      confirmPasswordPlaceholder: '確認密碼',
-      passwordMismatch: '密碼不匹配'
+      passwordHint: '至少 8 個字符',
+      passwordMismatch: '兩次密碼不一致'
     },
     ready: {
-      title: '準備安裝',
-      description: '檢查您的配置並完成安裝',
+      title: '確認並安裝',
       database: '數據庫',
-      redis: 'Redis',
       adminEmail: '管理員電郵'
     },
     status: {
-      testing: '測試中...',
-      success: '連接成功',
-      testConnection: '測試連接',
-      installing: '安裝中...',
-      completeInstallation: '完成安裝',
-      completed: '安裝完成！',
-      redirecting: '正在跳轉到登入頁面...',
-      restarting: '服務正在重啟，請稍候...',
-      timeout: '服務重啟時間超出預期，請手動刷新頁面。'
+      connectionFailed: '連接失敗',
+      installFailed: '安裝失敗',
+      testing: '正在測試',
+      testConnection: '測試並繼續',
+      installing: '正在安裝',
+      completeInstallation: '安裝',
+      completed: '安裝完成',
+      redirecting: '正在打開登入頁',
+      restarting: '服務正在重啟',
+      timeout: '重啟比預期久，重新整理頁面再看看。'
     }
   },
 

@@ -1,9 +1,12 @@
-import type { ConsoleIcon } from '@/design/console/appearance'
+import type Icon from '@/components/icons/Icon.vue'
+
+export type ConsoleIcon = InstanceType<typeof Icon>['$props']['name']
 
 const icons: Record<string, ConsoleIcon> = {
-  overview: 'grid', access: 'key', usage: 'chart', billing: 'creditCard', support: 'chat',
-  resources: 'globe', users: 'users', operations: 'monitorPulse', revenue: 'dollar',
-  account: 'userCircle', system: 'cog', extensions: 'cube',
+  overview: 'home', usage: 'chart', records: 'document', keys: 'key', models: 'cube', create: 'sparkles',
+  billing: 'creditCard', teams: 'users', status: 'monitorPulse', support: 'chat', account: 'userCircle',
+  upstream: 'cloud', pricing: 'dollar', requests: 'requestCapture', automation: 'bolt', users: 'users',
+  affiliates: 'userPlus', revenue: 'trendingUp', safety: 'shield', messages: 'megaphone', system: 'cog', extensions: 'grid',
 }
 
 export function consoleSectionIcon(key: string): ConsoleIcon {

@@ -65,7 +65,7 @@ const formatLocalDate = (date: Date): string => {
 const mountDashboard = () => mount(DashboardView, {
   global: {
     stubs: {
-      AppLayout: { name: 'AppLayout', props: ['appearance'], template: '<div><slot /></div>' },
+      AppLayout: { name: 'AppLayout', props: ['appearance'], template: '<div><slot name="actions" /><slot /></div>' },
       LoadingSpinner: true,
       Icon: true,
       Select: true,
@@ -237,7 +237,7 @@ describe('admin DashboardView', () => {
     expect(getConcurrencySummary).toHaveBeenCalledWith()
 
     getConcurrencySummary.mockResolvedValueOnce({ current_concurrency: 0 })
-    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.attributes('aria-label') === 'common.refresh')!.trigger('click')
     await flushPromises()
     expect(getConcurrencySummary).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[data-testid="account-concurrency"]').get('span').text()).toBe('0')
@@ -255,7 +255,7 @@ describe('admin DashboardView', () => {
     expect(wrapper.get('[data-testid="account-concurrency"]').get('span').text()).toBe('42')
 
     getConcurrencySummary.mockRejectedValueOnce(new Error('Unavailable'))
-    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.attributes('aria-label') === 'common.refresh')!.trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="account-concurrency"]').get('span').text()).toBe('—')
     expect(wrapper.text()).toContain('RPM')
@@ -270,7 +270,7 @@ describe('admin DashboardView', () => {
     expect(wrapper.get('[data-testid="account-concurrency"]').get('span').text()).toBe('—')
 
     getConcurrencySummary.mockResolvedValueOnce({ current_concurrency: 7 })
-    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.attributes('aria-label') === 'common.refresh')!.trigger('click')
     await flushPromises()
     resolveOld({ current_concurrency: 999 })
     await flushPromises()
@@ -284,7 +284,7 @@ describe('admin DashboardView', () => {
     getUserUsageTrend.mockResolvedValueOnce({ trend: [{ date: '2026-01-01', user_id: 2, username: 'spender', email: '', requests: 1, tokens: 10, cost: 5, actual_cost: 5 }] })
     const wrapper = mount(DashboardView, {
       global: { stubs: {
-        AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' }, LoadingSpinner: true,
         Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true,
         TokenUsageTrend: true
       } }
@@ -353,7 +353,7 @@ describe('admin DashboardView', () => {
 
     const refreshedNow = new Date(initialNow.getTime() + 3 * 60 * 60 * 1000)
     vi.setSystemTime(refreshedNow)
-    const refreshButton = wrapper.findAll('button').find(button => button.text() === 'common.refresh')
+    const refreshButton = wrapper.findAll('button').find(button => button.attributes('aria-label') === 'common.refresh')
     expect(refreshButton).toBeDefined()
     await refreshButton!.trigger('click')
     await flushPromises()
@@ -388,7 +388,7 @@ describe('admin DashboardView', () => {
     getUserSpendingRanking.mockClear()
 
     vi.setSystemTime(new Date(2026, 9, 1, 3, 15, 30, 123))
-    const todayRefreshButton = wrapper.findAll('button').find(button => button.text() === 'common.refresh')
+    const todayRefreshButton = wrapper.findAll('button').find(button => button.attributes('aria-label') === 'common.refresh')
     expect(todayRefreshButton).toBeDefined()
     await todayRefreshButton!.trigger('click')
     await flushPromises()
@@ -416,7 +416,7 @@ describe('admin DashboardView', () => {
     getUserSpendingRanking.mockClear()
 
     vi.setSystemTime(new Date(2026, 9, 1, 6, 15, 30, 123))
-    const refreshButton = wrapper.findAll('button').find(button => button.text() === 'common.refresh')
+    const refreshButton = wrapper.findAll('button').find(button => button.attributes('aria-label') === 'common.refresh')
     expect(refreshButton).toBeDefined()
     await refreshButton!.trigger('click')
     await flushPromises()

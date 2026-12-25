@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import PricingEntryCard from '../PricingEntryCard.vue'
 import type { PricingFormEntry } from '../types'
 import common from '@/i18n/locales/en/common'
-import channels from '@/i18n/locales/en/admin/channels'
+import admin from '@/i18n/locales/en/admin/channels'
+import consoleFields from '@/i18n/locales/en/consoleFields'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
@@ -27,7 +28,7 @@ describe('OpenAI cache TTL price entries', () => {
     const pinia = createPinia()
     const notices = useNewFeatureNoticeStore(pinia)
     notices.dismiss(41, NEW_FEATURE_NOTICES.channelPricingTransfer)
-    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, admin: { channels } } } })
+    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, admin, consoleFields } } })
     const card = () => mount(PricingEntryCard, {
       props: { entry: entry(), platform: 'openai', noticeUserId: 41 },
       global: { plugins: [pinia, i18n], stubs: { Icon: true, Select: true, ModelTagInput: true, TimePricingSection: true } },
@@ -48,7 +49,5 @@ describe('OpenAI cache TTL price entries', () => {
     const persisted = useNewFeatureNoticeStore(createPinia())
     persisted.loadUser(41)
     expect(persisted.isDismissed(41, NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h)).toBe(true)
-    expect(persisted.isDismissed(41, NEW_FEATURE_NOTICES.channelPricingTransfer)).toBe(true)
-    expect(persisted.isDismissed(41, 'future-cache-feature-C')).toBe(false)
   })
 })

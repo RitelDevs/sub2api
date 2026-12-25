@@ -9,7 +9,7 @@ export type OverviewRequest =
 export function requestLink(row: OverviewRequest) {
   const timestamp = new Date(row.record.created_at)
   const day = Number.isFinite(timestamp.getTime()) ? formatLocalDate(timestamp) : undefined
-  const query = { appearance: 'prism', view: 'records', start_date: day, end_date: day }
+  const query = { view: 'records', start_date: day, end_date: day }
   return { path: '/usage', query: row.kind === 'usage' ? { ...query, usage_id: row.record.id } : { ...query, tab: 'errors', status_code: row.record.status_code || undefined, model: row.record.model || undefined } }
 }
 
@@ -48,12 +48,6 @@ export function recentOverviewRequests(data: UsageLog[], errors: UserErrorReques
       || subMillisecondNanos(right) - subMillisecondNanos(left)
       || b.record.id - a.record.id || a.kind.localeCompare(b.kind)
   }).slice(0, 5)
-}
-
-/** Same total as UsageTable: cache writes and cache reads are counted once. */
-export function overviewTokenTotal(record: UsageLog): number {
-  return (record.input_tokens || 0) + (record.output_tokens || 0)
-    + (record.cache_creation_tokens || 0) + (record.cache_read_tokens || 0)
 }
 
 export function overviewDuration(ms: number | null | undefined): string {

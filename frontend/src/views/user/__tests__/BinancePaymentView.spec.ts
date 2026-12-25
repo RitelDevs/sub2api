@@ -7,6 +7,10 @@ import { RouterLinkStub } from '@vue/test-utils'
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,fixture') } }))
 
 const mocks = vi.hoisted(() => ({ getOrder: vi.fn(), verifyOrder: vi.fn(), claimBinanceOrder: vi.fn() }))
+const refreshUser = vi.hoisted(() => vi.fn(async () => ({ balance: 225 })))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7, balance: 225 }, refreshUser }) }))
+vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ refresh: vi.fn() }) }))
+vi.mock('@/stores/subscriptions', () => ({ useSubscriptionStore: () => ({}) }))
 vi.mock('@/api/payment', () => ({ paymentAPI: mocks }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: { order_id: '42' } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -18,7 +22,7 @@ const makeOrder = (status = 'PENDING') => ({
 })
 let wrapper: ReturnType<typeof mount> | undefined
 const open = () => { wrapper = mount(BinancePaymentView, { global: { stubs: { RouterLink: RouterLinkStub } } }); return wrapper }
-beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); vi.mocked(QRCode.toDataURL).mockResolvedValue('data:image/png;base64,fixture'); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
+beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); refreshUser.mockResolvedValue({ balance: 225 }); vi.mocked(QRCode.toDataURL).mockResolvedValue('data:image/png;base64,fixture'); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('Binance payment', () => {
@@ -38,6 +42,7 @@ describe('Binance payment', () => {
     expect(view.find('a[target="_blank"]').attributes('href')).toBe('https://app.binance.com/uni-qr/fixture')
     expect(view.text()).not.toContain('exchangeRate')
     expect(view.text()).not.toContain('1 USDT =')
+    expect(refreshUser).not.toHaveBeenCalled()
     mocks.verifyOrder.mockResolvedValue({ data: makeOrder('COMPLETED') })
     await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
     expect(mocks.verifyOrder).toHaveBeenCalledWith('sub2_binance_42')
@@ -46,6 +51,8 @@ describe('Binance payment', () => {
     expect(view.find('[data-testid="binance-receive-qr"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(mocks.verifyOrder).toHaveBeenCalledTimes(1)
+    expect(refreshUser).toHaveBeenCalledOnce()
+    expect(view.get('[data-testid=payment-current-balance]').text()).toBe('$225.00')
   })
   it('verifies a pasted Binance order ID for the current order', async () => {
     mocks.claimBinanceOrder.mockResolvedValue({ data: makeOrder('COMPLETED') })

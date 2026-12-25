@@ -1,83 +1,26 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="open-page w-full min-w-0 pb-8">
-      <header
-        class="open-section page-header mb-0 p-5"
-      >
-        <AppHeading variant="page" as="h1" class="page-title flex items-center gap-2 text-gray-900 dark:text-white">
-          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
-            <Icon name="chart" size="sm" />
-          </span>
-          {{ t('admin.channelMonitor.title') }}
-        </AppHeading>
-        <p class="page-description mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-          {{ t(`channelMonitorV3.admin.description.${siteMode}`) }}
-        </p>
-        <div class="open-section mt-4 flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="monitor-mode-switch">
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ t('channelMonitorV3.admin.siteMode') }}</span>
-          <div class=" inline-flex p-0.5" role="radiogroup" :aria-label="t('channelMonitorV3.admin.siteMode')">
-            <button
-              v-for="mode in modes"
-              :key="mode"
-              type="button"
-              role="radio"
-              :aria-checked="draftMode === mode"
-              class="rounded-md px-3 py-1 text-xs font-medium transition disabled:cursor-not-allowed"
-              :class="draftMode === mode ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'"
-              :disabled="switchingMode || siteMode === 'off'"
-              :data-testid="`monitor-mode-${mode}`"
-              @click="draftMode = mode"
-            >
-              {{ t(`channelMonitorV3.modes.${mode}`) }}
-            </button>
-          </div>
-          <button type="button" class="btn btn-primary" data-testid="monitor-mode-save" :disabled="siteMode === 'off' || draftMode === siteMode || switchingMode" @click="pendingMode = draftMode">{{ t('common.save') }}</button>
-          <span class="text-xs text-gray-500 dark:text-gray-400">
+  <AppLayout>
+    <template v-if="adminMonitorTab === 'legacy'" #actions>
+      <button class="btn btn-secondary" @click="showTemplateManager = true">{{ t('admin.channelMonitor.template.manageButton') }}</button>
+      <button class="btn btn-primary" @click="openCreateDialog">{{ t('admin.channelMonitor.createButton') }}</button>
+    </template>
+    <div class="w-full min-w-0 space-y-4">
+      <div class="space-y-4">
+        <section class="card card-tone-blue flex flex-wrap items-center gap-3 p-5" data-testid="monitor-mode-switch">
+          <span class="text-sm font-medium">{{ t('channelMonitorV3.admin.siteMode') }}</span>
+          <SegmentedControl v-model="draftMode" class="monitor-modes" :label="t('channelMonitorV3.admin.siteMode')"
+            :options="modeOptions" :disabled="switchingMode || siteMode === 'off'">
+            <template #default="{ option }"><span :data-testid="`monitor-mode-${option.value}`">{{ option.label }}</span></template>
+          </SegmentedControl>
+          <button type="button" class="btn btn-tonal" data-testid="monitor-mode-save" :disabled="siteMode === 'off' || draftMode === siteMode || switchingMode" @click="pendingMode = draftMode">{{ t('common.save') }}</button>
+          <span class="text-sm">
             {{ t('consoleExperience.liveVersion', { mode: siteMode.toUpperCase() }) }} ·
             {{ siteMode === 'off' ? t('channelMonitorV3.admin.siteModeOff') : t('channelMonitorV3.admin.siteModeHint') }}
             <router-link v-if="siteMode === 'off'" to="/admin/settings" class="ml-1 text-primary-600 hover:underline dark:text-primary-400">{{ t('admin.settings.tabs.features') }}</router-link>
           </span>
-        </div>
-        <div class="mt-4 border-t border-gray-100 pt-4 dark:border-dark-700">
-          <div
-            class="tabs inline-flex w-full max-w-2xl flex-wrap sm:w-auto"
-            role="tablist"
-            :aria-label="t('channelMonitorV2.admin.tabAria')"
-          >
-            <button
-              type="button"
-              role="tab"
-              class="tab flex-1 sm:flex-none"
-              :class="adminMonitorTab === 'v3' ? 'tab-active' : ''"
-              :aria-selected="adminMonitorTab === 'v3'"
-              data-testid="monitor-tab-v3"
-              @click="adminMonitorTab = 'v3'"
-            >
-              {{ t('channelMonitorV3.admin.tab') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="tab flex-1 sm:flex-none"
-              :class="adminMonitorTab === 'v2' ? 'tab-active' : ''"
-              :aria-selected="adminMonitorTab === 'v2'"
-              @click="adminMonitorTab = 'v2'"
-            >
-              {{ t('channelMonitorV2.admin.tabV2') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="tab flex-1 sm:flex-none"
-              :class="adminMonitorTab === 'legacy' ? 'tab-active' : ''"
-              :aria-selected="adminMonitorTab === 'legacy'"
-              @click="adminMonitorTab = 'legacy'"
-            >
-              {{ isV1Mode ? t('channelMonitorV2.admin.tabV1Active') : t('channelMonitorV2.admin.tabV1History') }}
-            </button>
-          </div>
-        </div>
-      </header>
+        </section>
+        <SegmentedControl v-model="adminMonitorTab" class="monitor-tabs" :options="monitorTabs" :label="t('channelMonitorV2.admin.tabAria')" test-id-prefix="monitor-tab" />
+      </div>
 
       <V3SettingsPanel v-if="adminMonitorTab === 'v3'" />
       <MonitorSettingsPanel v-else-if="adminMonitorTab === 'v2'" />
@@ -90,8 +33,6 @@
           v-model:enabled="enabledFilter"
           :loading="loading"
           @reload="reload"
-          @create="openCreateDialog"
-          @manage-templates="showTemplateManager = true"
           @search-input="handleSearch"
         />
       </template>
@@ -100,7 +41,7 @@
         <DataTable column-order-key="table-columns:channel-monitors:v1" :columns="columns" :data="monitors" :loading="loading">
           <template #cell-name="{ row, value }">
             <div class="flex items-center gap-1.5">
-              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <span class="font-medium text-ink">{{ value }}</span>
               <HelpTooltip v-if="row.api_key_decrypt_failed" :content="t('admin.channelMonitor.apiKeyDecryptFailed')">
                 <Icon name="exclamationTriangle" size="sm" class="text-red-500" />
               </HelpTooltip>
@@ -122,11 +63,11 @@
           </template>
 
           <template #cell-availability_7d="{ row }">
-            <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatAvailability(row) }}</span>
+            <span class="text-sm text-ink">{{ formatAvailability(row) }}</span>
           </template>
 
           <template #cell-latency="{ row }">
-            <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatLatency(row.primary_latency_ms) }}</span>
+            <span class="text-sm text-ink">{{ formatLatency(row.primary_latency_ms) }}</span>
           </template>
 
           <template #cell-enabled="{ row }">
@@ -137,6 +78,7 @@
             <MonitorActionsCell
               :row="row"
               :running="runningId === row.id"
+              :run-disabled="!isV1Mode || runningId !== null"
               :duplicating="duplicatingIds.has(row.id)"
               @run="handleRunNow"
               @duplicate="handleDuplicate"
@@ -205,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -246,8 +188,14 @@ const appStore = useAppStore()
 const isV1Mode = computed(() => isChannelMonitorV1Mode())
 const modes: ChannelMonitorMode[] = ['v1', 'v2', 'v3']
 const siteMode = computed(() => (appStore.cachedPublicSettings?.channel_monitor_enabled === false ? 'off' : getChannelMonitorMode()))
+const modeOptions = computed(() => modes.map(value => ({ value, label: t(`channelMonitorV3.modes.${value}`) })))
 const tabForMode = (mode: ChannelMonitorMode) => (mode === 'v1' ? 'legacy' : mode)
 const adminMonitorTab = ref<'v3' | 'v2' | 'legacy'>(tabForMode(getChannelMonitorMode()))
+const monitorTabs = computed(() => [
+  { value: 'legacy' as const, label: isV1Mode.value ? t('channelMonitorV2.admin.tabV1Active') : t('channelMonitorV2.admin.tabV1History') },
+  { value: 'v2' as const, label: t('channelMonitorV2.admin.tabV2') },
+  { value: 'v3' as const, label: t('channelMonitorV3.admin.tab') },
+])
 const draftMode = ref<ChannelMonitorMode>(getChannelMonitorMode())
 watch(siteMode, mode => { if (mode !== 'off') draftMode.value = mode })
 const pendingMode = ref<ChannelMonitorMode | null>(null)
@@ -447,3 +395,10 @@ watch(() => ({ active: pendingMode.value !== null, identity: JSON.stringify(pend
 const confirmDeleteAction = useConfirmedAction(() => ({ active: showDeleteDialog.value, identity: deleting.value?.id }))
 watch(() => ({ active: showDeleteDialog.value, identity: JSON.stringify(deleting.value?.id) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showDeleteDialog.value = false } }, { flush: 'sync' })
 </script>
+
+<style scoped>
+@media (max-width: 639px) {
+  .monitor-modes, .monitor-tabs { width: 100%; }
+  .monitor-modes :deep(button), .monitor-tabs :deep(button) { flex: 1 1 0; min-width: 0; padding: 6px; font-size: var(--ritel-text-xs); white-space: normal; overflow-wrap: anywhere; }
+}
+</style>

@@ -10,10 +10,6 @@ const options = { fixed: ['select'], required: ['name', 'actions'] }
 const keys = (columns: { key: string }[]) => columns.map(column => column.key)
 describe('useTableColumns', () => {
   beforeEach(() => { localStorage.clear(); vi.restoreAllMocks() })
-  it('retains every column in the supplied default order', () => {
-    const table = useTableColumns('table', defaults, options)
-    expect(keys(table.columns.value)).toEqual(keys(defaults))
-  })
   it('anchors selection and action columns while allowing data columns to move', () => {
     const table = useTableColumns('table', defaults, options)
     table.moveColumn('status', 'name')

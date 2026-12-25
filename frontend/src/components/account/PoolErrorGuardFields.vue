@@ -1,5 +1,5 @@
 <template>
-  <div class="mt-4 space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="pool-error-guard">
+  <div class="mt-4 space-y-3 rounded-[18px] p-3 bg-surface-2" data-testid="pool-error-guard">
     <div class="flex items-center justify-between gap-3">
       <label class="input-label mb-0">{{ t('admin.accounts.poolErrorGuard.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.poolErrorGuard" :user-id="userId" /></label>
       <Toggle :model-value="modelValue.enabled" :aria-label="t('admin.accounts.poolErrorGuard.title')" data-testid="pool-guard-enabled" @update:model-value="update('enabled', $event)" />
@@ -10,7 +10,7 @@
         <input :value="modelValue[field.key]" type="number" class="input mt-1" :min="field.min" :max="field.max" :step="field.step" :data-testid="'pool-guard-' + field.key" @input="update(field.key, Number(($event.target as HTMLInputElement).value))" />
       </label>
     </div>
-    <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.poolErrorGuard.hint') }}</p>
+    <p class="text-xs text-ink-muted">{{ t('admin.accounts.poolErrorGuard.hint') }}</p>
   </div>
 </template>
 <script setup lang="ts">

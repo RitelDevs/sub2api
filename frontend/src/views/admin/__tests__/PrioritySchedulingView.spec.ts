@@ -6,6 +6,26 @@ import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 describe('priority scheduling shares account performance', () => {
+  it('keeps upstream pools collapsed until requested and opens the exact pool from a deep link', async () => {
+    const endpoint = '/admin/accounts/upstream-pools'
+    overrideGet(url => url === endpoint ? { data: { items: [{ id: 1, name: 'Other pool', lines: [] }, { id: 42, name: 'Scoped pool', lines: [] }] } } : undefined)
+    const w = render()
+    await flushPromises()
+    expect(w.get('[data-testid="upstream-pools"]').attributes('open')).toBeUndefined()
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url === endpoint)).toBe(false)
+    w.unmount()
+    fixture.route.query = { pool_id: '42' }
+    const scoped = render()
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const pools = scoped.get('[data-testid="upstream-pools"]')
+    expect(pools.attributes('open')).toBeDefined()
+    expect(pools.text()).toContain('Scoped pool')
+    expect(pools.text()).not.toContain('Other pool')
+    expect(scoped.get('[data-testid="candidate-table"]').text()).toContain('Fixture 1')
+    expect(apiClient.post).not.toHaveBeenCalled()
+  })
+
   it('renders the existing component and the exact evidence used by the server score', async () => {
     render(); await flushPromises()
     const cells=wrapper!.findAllComponents(AccountPerformanceCell)
@@ -19,7 +39,6 @@ describe('priority scheduling shares account performance', () => {
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('0.5%')
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('accountPerformance.localSample')
     expect(wrapper!.get('[data-testid="candidate-table"]').text()).toContain('75.0')
-    expect(wrapper!.find('[data-testid="latency-panel"]').exists()).toBe(false)
     expect(apiClient.put).not.toHaveBeenCalled(); expect(apiClient.post).not.toHaveBeenCalled()
   })
 
@@ -113,12 +132,12 @@ describe('priority cache weight', () => {
     expect(apiClient.put).toHaveBeenLastCalledWith('/admin/priority-scheduling/config', expect.objectContaining({cache_weight:0}))
   })
 
-  it('loads a saved weight and keeps header and field notices on the same ID', async () => {
+  it('loads a saved weight without saving it and marks the new field once', async () => {
     overrideGet(url => url === '/admin/priority-scheduling/config' ? { data: {...config,cache_weight:40} } : undefined)
     render(); await flushPromises()
     expect(wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]').element.value).toBe('40')
     const badges = wrapper!.findAllComponents(NewFeatureBadge).filter(b => b.props('noticeId') === NEW_FEATURE_NOTICES.priorityCacheWeight)
-    expect(badges).toHaveLength(2)
+    expect(badges).toHaveLength(1)
     expect(apiClient.put).not.toHaveBeenCalled()
   })
 })
@@ -127,6 +146,14 @@ vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { templat
 
 
 describe('Ritel priority integration', () => {
+  it('saves the TPS and average TTFT targets', async () => {
+    render(); await flushPromises()
+    await wrapper!.get('[data-testid="target_tps"]').setValue(60)
+    await wrapper!.get('[data-testid="target_ttft_ms"]').setValue(5000)
+    await wrapper!.get('form').trigger('submit'); await flushPromises()
+    expect(apiClient.put).toHaveBeenCalledWith('/admin/priority-scheduling/config',expect.objectContaining({target_tps:60,target_ttft_ms:5000}))
+  })
+
   it('scopes the candidate table to the linked account and retains the global configuration', async () => {
     fixture.route.query = { account_id: '2' }
     render(); await flushPromises()
@@ -147,6 +174,7 @@ describe('Ritel priority integration', () => {
     render(); await flushPromises()
     const table = wrapper!.get('[data-testid="candidate-table"]')
     expect(table.text()).toContain('$1,234.57')
+    await table.get('[data-test="toggle-details"]').trigger('click')
     expect(table.text()).toContain('$2,345.68')
     expect(table.text()).toContain('$1,111.11')
   })

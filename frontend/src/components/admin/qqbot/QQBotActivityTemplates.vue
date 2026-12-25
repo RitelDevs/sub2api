@@ -1,20 +1,20 @@
 <template>
   <section class="card space-y-5 p-6">
-    <h2 class="text-lg font-semibold">{{ t('qqbot.simple.templates') }}</h2><p class="text-sm text-gray-500">{{ t('qqbot.simple.templatesHelp') }}</p>
-    <p v-if="error" role="alert" class="text-red-600">{{ error }}</p><p v-if="notice" role="status" class="text-green-700">{{ notice }}</p>
-    <button v-if="!bundles" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('common.refresh') }}</button>
+    <AppHeading as="h2" variant="section">{{ t('qqbot.simple.templates') }}</AppHeading><p class="text-sm text-ink-muted">{{ t('qqbot.simple.templatesHelp') }}</p>
+    <p v-if="error" role="alert" class="text-[var(--ritel-danger)]">{{ error }}</p><p v-if="notice" role="status" class="text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
+    <button v-if="!bundles" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('common.retry') }}</button>
     <template v-if="bundles">
-      <form class="space-y-3 rounded-lg border p-4 dark:border-dark-700" @submit.prevent="saveBudget">
+      <form class="space-y-3 rounded-[20px] p-4 bg-surface-2" @submit.prevent="saveBudget">
         <h3 class="font-medium">{{ t('qqbot.simple.rewardBudget') }}</h3>
-        <label class="flex items-center gap-2 text-sm"><input v-model="unlimited" type="checkbox" :disabled="busy" />{{ t('qqbot.simple.unlimited') }}</label>
+        <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="unlimited" type="checkbox" :disabled="busy" />{{ t('qqbot.simple.unlimited') }}</label>
         <input v-model.number="budget" :disabled="busy || unlimited" type="number" class="input" min="0" max="1000000" step="0.00000001" required :aria-label="t('qqbot.simple.rewardBudget')" data-testid="reward-budget" />
-        <p class="text-sm text-gray-500">{{ t('qqbot.simple.budgetHelp') }}</p><button class="btn btn-secondary" :disabled="busy">{{ t('qqbot.simple.saveBudget') }}</button>
+        <p class="text-sm text-ink-muted">{{ t('qqbot.simple.budgetHelp') }}</p><button class="btn btn-secondary" :disabled="busy">{{ t('qqbot.simple.saveBudget') }}</button>
       </form>
-      <div class="grid gap-3 sm:grid-cols-2"><button v-for="item in presets" :key="item" type="button" class="rounded-xl border p-4 text-left dark:border-dark-700" :class="selected === item ? 'ring-2 ring-primary-500' : ''" :disabled="busy" @click="selected = item; confirmed = false"><strong>{{ t('qqbot.simple.preset.' + item) }}</strong><p class="mt-2 text-sm text-gray-500">{{ t('qqbot.simple.preset.' + item + 'Help') }}</p></button></div>
+      <div class="grid gap-3 sm:grid-cols-2"><button v-for="item in presets" :key="item" type="button" class="rounded-[20px] p-4 text-left" :aria-pressed="selected === item" :class="selected === item ? 'card-tone-primary' : 'bg-surface-2'" :disabled="busy" @click="selected = item; confirmed = false"><strong>{{ t('qqbot.simple.preset.' + item) }}</strong><p class="mt-2 text-sm text-ink-muted">{{ t('qqbot.simple.preset.' + item + 'Help') }}</p></button></div>
       <template v-if="preview">
-        <ul class="space-y-2 rounded-lg bg-gray-50 p-4 text-sm dark:bg-dark-800"><li>{{ t('qqbot.simple.previewCheckin', { min: preview.checkin.min_amount, max: preview.checkin.max_amount }) }}</li><li>{{ t('qqbot.simple.previewTasks') }}</li><li>{{ t(preview.lottery.enabled ? 'qqbot.simple.previewLottery' : 'qqbot.simple.noLottery') }}</li><li>{{ t(preview.invite.enabled ? 'qqbot.simple.previewInvite' : 'qqbot.simple.noInvite') }}</li><li>{{ t(preview.ranking.rewards_enabled ? 'qqbot.simple.previewRanking' : 'qqbot.simple.noRanking') }}</li></ul>
-        <p class="text-sm text-amber-700 dark:text-amber-400">{{ t('qqbot.simple.preserveTasks') }}</p>
-        <details><summary class="cursor-pointer text-sm">{{ t('qqbot.simple.fullPreview') }}</summary><div class="mt-3 grid gap-3 md:grid-cols-2"><div><h4 class="text-sm font-medium">{{ t('qqbot.simple.currentRules') }}</h4><pre class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-3 text-xs dark:bg-dark-800">{{ JSON.stringify(bundles.current, null, 2) }}</pre></div><div><h4 class="text-sm font-medium">{{ t('qqbot.simple.nextRules') }}</h4><pre class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-3 text-xs dark:bg-dark-800">{{ JSON.stringify({ ...preview, budget: unlimited ? null : budget }, null, 2) }}</pre></div></div></details>
+        <ul class="space-y-2 rounded-[20px] bg-surface-2 p-4 text-sm"><li>{{ t('qqbot.simple.previewCheckin', { min: preview.checkin.min_amount, max: preview.checkin.max_amount }) }}</li><li>{{ t('qqbot.simple.previewTasks') }}</li><li>{{ t(preview.lottery.enabled ? 'qqbot.simple.previewLottery' : 'qqbot.simple.noLottery') }}</li><li>{{ t(preview.invite.enabled ? 'qqbot.simple.previewInvite' : 'qqbot.simple.noInvite') }}</li><li>{{ t(preview.ranking.rewards_enabled ? 'qqbot.simple.previewRanking' : 'qqbot.simple.noRanking') }}</li></ul>
+        <p class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.simple.preserveTasks') }}</p>
+        <details><summary class="min-h-11 py-2.5 text-sm">{{ t('qqbot.simple.fullPreview') }}</summary><div class="mt-3 grid gap-3 md:grid-cols-2"><div><h4 class="text-sm font-medium">{{ t('qqbot.simple.currentRules') }}</h4><pre class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-[20px] bg-surface-2 p-3 text-xs">{{ JSON.stringify(bundles.current, null, 2) }}</pre></div><div><h4 class="text-sm font-medium">{{ t('qqbot.simple.nextRules') }}</h4><pre class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-[20px] bg-surface-2 p-3 text-xs">{{ JSON.stringify({ ...preview, budget: unlimited ? null : budget }, null, 2) }}</pre></div></div></details>
         <label class="flex items-start gap-2 text-sm"><input v-model="confirmed" type="checkbox" class="mt-1" :disabled="busy" />{{ t('qqbot.simple.confirmRewards') }}</label>
         <button type="button" class="btn btn-primary" :disabled="busy || !confirmed || unlimited || !(budget > 0)" data-testid="apply-template" @click="apply">{{ t('qqbot.simple.applyTemplate') }}</button>
       </template>
@@ -22,6 +22,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { qqbotAPI, type QQActivityBundle, type QQBotConfig } from '@/api/qqbot'

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { reactive, nextTick } from 'vue'
+import { reactive, nextTick, ref } from 'vue'
 import CustomPageView from '../CustomPageView.vue'
 
 const route = reactive({ params: { id: 'old' } })
 const fetchPage = vi.fn()
 vi.mock('vue-router', () => ({ useRoute: () => route }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({
   publicSettingsLoaded: true,
   cachedPublicSettings: { custom_menu_items: [
@@ -19,6 +19,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: false, user: {
 vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ customMenuItems: [] }) }))
 const getApp = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({ apiClient: { get: getApp }, buildApiUrl: (path: string) => `/api/v1${path}` }))
+vi.mock('@/components/layout/AuthLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 enableAutoUnmount(afterEach)
 
@@ -34,6 +35,7 @@ const mountPage = () => mount(CustomPageView, { global: { stubs: { Icon: true } 
 beforeEach(() => {
   route.params.id = 'old'
   fetchPage.mockReset()
+  getApp.mockReset()
   vi.stubGlobal('fetch', fetchPage)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
 })
@@ -96,6 +98,17 @@ describe('custom Markdown page request ordering', () => {
     current.resolve(response('# New page'))
     await flushPromises()
     expect(wrapper.get('.markdown-page-content h1').text()).toBe('New page')
+  })
+
+  it('clears the translation fallback when leaving a Markdown article', async () => {
+    fetchPage.mockResolvedValueOnce({ ok: false, status: 404 }).mockResolvedValueOnce(response('# 原文'))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('consoleExperience.noEnglish')
+    route.params.id = 'external'
+    await nextTick()
+    expect(wrapper.get('iframe').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('consoleExperience.noEnglish')
   })
 
   it('shows an embedded page immediately after leaving a pending Markdown page', async () => {

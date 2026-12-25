@@ -1,50 +1,45 @@
 <template>
-  <fieldset :disabled="disabled" :data-kind="kind" class="min-w-0 space-y-2">
-    <button type="button" class="input flex items-center justify-between gap-2 text-sm"
-      :aria-expanded="open" @click="open = !open">
-      <span>{{ label }} ({{ selected.length }})</span>
-      <Icon :name="open ? 'chevronUp' : 'chevronDown'" size="sm" />
-    </button>
-    <div v-if="selected.length" class="flex max-h-28 flex-wrap items-center gap-1.5 overflow-auto">
+  <fieldset :disabled="disabled" :data-kind="kind" class="min-w-0 space-y-2" :aria-label="label">
+    <details class="rounded-2xl bg-surface-2" @toggle="open = ($event.target as HTMLDetailsElement).open">
+      <summary class="min-h-11 py-2 pl-4 text-sm font-medium">{{ label }} ({{ selected.length }})</summary>
+      <div v-if="open" class="space-y-2 p-3 pt-1 text-sm">
+        <input v-model="search" type="search" class="input" :placeholder="placeholder" :aria-label="placeholder" @keydown.enter.prevent />
+        <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+        <p v-else-if="failed" role="alert">
+          {{ t('admin.settings.betaPolicy.pickerFailed') }}
+          <button type="button" class="btn btn-secondary btn-sm" @click="load(page)">{{ t('common.retry') }}</button>
+        </p>
+        <p v-else-if="!options.length">{{ t('admin.settings.betaPolicy.noMatches') }}</p>
+        <div v-else class="choice-list max-h-52 overflow-auto">
+          <label v-for="option in options" :key="option.id" class="flex min-h-11 cursor-pointer items-center gap-2">
+            <input v-model="selected" type="checkbox" :value="option.id" />
+            <span class="min-w-0 truncate" :title="option.name">{{ option.name }}</span>
+            <span class="ml-auto shrink-0 text-xs text-ink-muted">#{{ option.id }} · {{ option.platform }}</span>
+          </label>
+        </div>
+        <div v-if="pages > 1" class="flex items-center justify-end gap-3">
+          <button type="button" class="btn btn-ghost min-h-11 min-w-11" :disabled="loading || page <= 1"
+            :aria-label="t('admin.settings.betaPolicy.previousPage')" @click="load(page - 1)">
+            <Icon name="chevronLeft" size="sm" />
+          </button>
+          <span>{{ page }} / {{ pages }}</span>
+          <button type="button" class="btn btn-ghost min-h-11 min-w-11" :disabled="loading || page >= pages"
+            :aria-label="t('admin.settings.betaPolicy.nextPage')" @click="load(page + 1)">
+            <Icon name="chevronRight" size="sm" />
+          </button>
+        </div>
+      </div>
+    </details>
+    <div v-if="selected.length" class="flex max-h-32 flex-wrap items-center gap-1.5 overflow-auto">
       <button v-for="id in selected" :key="id" type="button" :data-selected-id="id"
         :aria-label="[t('common.remove'), label, names.get(id), '#' + id].join(' ')"
-        class="inline-flex max-w-full items-center gap-1 rounded bg-primary-50 px-2 py-1 text-xs text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
+        class="chip inline-flex min-h-11 max-w-full items-center gap-1" data-on
         @click="selected = selected.filter(item => item !== id)">
         <span v-if="names.has(id)" class="truncate">{{ names.get(id) }}</span>
         <span>#{{ id }}</span>
         <Icon name="x" size="xs" />
       </button>
-      <button type="button" class="text-xs text-primary-600 dark:text-primary-300" @click="selected = []">
-        {{ t('common.clear') }}
-      </button>
-    </div>
-    <div v-if="open" class="space-y-2 rounded-md border border-gray-200 bg-white p-2 text-sm dark:border-dark-600 dark:bg-dark-700">
-      <input v-model="search" type="search" class="input" :placeholder="placeholder"
-        :aria-label="placeholder" @keydown.enter.prevent />
-      <p v-if="loading" role="status">{{ t('common.loading') }}</p>
-      <p v-else-if="failed" role="alert">
-        {{ t('admin.settings.betaPolicy.pickerFailed') }}
-        <button type="button" class="underline" @click="load(page)">{{ t('common.retry') }}</button>
-      </p>
-      <p v-else-if="!options.length">{{ t('admin.settings.betaPolicy.noMatches') }}</p>
-      <div v-else class="max-h-44 space-y-1 overflow-auto">
-        <label v-for="option in options" :key="option.id" class="flex cursor-pointer items-center gap-2 rounded p-1 hover:bg-gray-50 dark:hover:bg-dark-600">
-          <input v-model="selected" type="checkbox" :value="option.id" />
-          <span class="min-w-0 truncate" :title="option.name">{{ option.name }}</span>
-          <span class="ml-auto shrink-0 text-xs text-gray-500 dark:text-gray-400">#{{ option.id }} · {{ option.platform }}</span>
-        </label>
-      </div>
-      <div v-if="pages > 1" class="flex items-center justify-end gap-3">
-        <button type="button" :disabled="loading || page <= 1"
-          :aria-label="t('admin.settings.betaPolicy.previousPage')" @click="load(page - 1)">
-          <Icon name="chevronLeft" size="sm" />
-        </button>
-        <span>{{ page }} / {{ pages }}</span>
-        <button type="button" :disabled="loading || page >= pages"
-          :aria-label="t('admin.settings.betaPolicy.nextPage')" @click="load(page + 1)">
-          <Icon name="chevronRight" size="sm" />
-        </button>
-      </div>
+      <button type="button" class="btn btn-ghost btn-sm" @click="selected = []">{{ t('common.clear') }}</button>
     </div>
   </fieldset>
 </template>

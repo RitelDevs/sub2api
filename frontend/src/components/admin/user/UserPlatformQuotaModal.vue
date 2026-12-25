@@ -8,18 +8,22 @@
     <div v-if="user" class="space-y-4">
       <div
         v-if="hasActiveSubscription"
-        class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+        class="rounded-xl bg-[var(--ritel-orange-container)] px-4 py-3 text-sm text-[var(--ritel-orange-deep)]"
       >
         {{ t('admin.users.platformQuota.subscriptionWarning') }}
       </div>
-      <p class="text-sm text-gray-600 dark:text-gray-400">
+      <p class="text-sm text-ink-muted">
         {{ t('admin.users.platformQuota.subtitle', { email: user.email }) }}
       </p>
-      <div v-if="loading" class="py-10 text-center text-gray-500">{{ t('common.loading') }}</div>
-      <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-sm">
+      <div v-if="loading" class="py-10 text-center text-ink-muted">{{ t('common.loading') }}</div>
+      <div v-else-if="loadFailed" role="alert" class="space-y-3">
+        <p class="input-error-text">{{ t('admin.users.platformQuota.loadFailed') }}</p>
+        <button class="btn btn-secondary" @click="load">{{ t('common.retry') }}</button>
+      </div>
+      <div v-else class="quota-editor">
+        <table class="w-full text-sm">
           <thead>
-            <tr class="border-b border-gray-200 text-gray-700 dark:border-dark-700 dark:text-gray-300">
+            <tr class="text-ink">
               <th class="px-3 py-2 text-left font-medium">{{ t('admin.users.platformQuota.columns.platform') }}</th>
               <th :id="'field-' + fieldLabelScope + '-1'" class="px-3 py-2 text-left font-medium">{{ t('admin.users.platformQuota.columns.daily') }}</th>
               <th :id="'field-' + fieldLabelScope + '-2'" class="px-3 py-2 text-left font-medium">{{ t('admin.users.platformQuota.columns.weekly') }}</th>
@@ -28,72 +32,75 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in quotas" :key="row.platform" class="border-b border-gray-100 dark:border-dark-800">
-              <td class="px-3 py-2 font-mono text-gray-900 dark:text-white">{{ row.platform }}</td>
-              <td class="px-3 py-2">
+            <tr v-for="row in quotas" :key="row.platform">
+              <td class="px-3 py-2 font-mono text-ink">{{ row.platform }}</td>
+              <td class="min-w-0 px-2 py-2" :data-label="t('admin.users.platformQuota.columns.daily')">
                 <div class="flex items-center gap-1">
                   <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
                     v-model.number="row.daily_limit_usd"
                     type="number"
                     min="0"
                     step="0.01"
-                    class="input w-24"
+                    class="input min-w-0"
                     :placeholder="t('admin.users.platformQuota.placeholder')"
                   />
                   <button
                     type="button"
-                    class="text-xs text-gray-400 hover:text-amber-500 disabled:opacity-50"
+                    class="btn btn-ghost btn-icon shrink-0"
                     :disabled="!!resetting[`${row.platform}.daily`] || !savedConfigured.has(row.platform)"
                     :title="t(savedConfigured.has(row.platform) ? 'admin.users.platformQuota.reset.button' : 'admin.users.platformQuota.reset.unavailable')"
+                    :aria-label="`${t('admin.users.platformQuota.reset.button')} · ${row.platform} · ${t('admin.users.platformQuota.columns.daily')}`"
                     @click="onReset(row.platform, 'daily')"
                   >↻</button>
                 </div>
               </td>
-              <td class="px-3 py-2">
+              <td class="min-w-0 px-2 py-2" :data-label="t('admin.users.platformQuota.columns.weekly')">
                 <div class="flex items-center gap-1">
                   <input :aria-labelledby="'field-' + fieldLabelScope + '-2'"
                     v-model.number="row.weekly_limit_usd"
                     type="number"
                     min="0"
                     step="0.01"
-                    class="input w-24"
+                    class="input min-w-0"
                     :placeholder="t('admin.users.platformQuota.placeholder')"
                   />
                   <button
                     type="button"
-                    class="text-xs text-gray-400 hover:text-amber-500 disabled:opacity-50"
+                    class="btn btn-ghost btn-icon shrink-0"
                     :disabled="!!resetting[`${row.platform}.weekly`] || !savedConfigured.has(row.platform)"
                     :title="t(savedConfigured.has(row.platform) ? 'admin.users.platformQuota.reset.button' : 'admin.users.platformQuota.reset.unavailable')"
+                    :aria-label="`${t('admin.users.platformQuota.reset.button')} · ${row.platform} · ${t('admin.users.platformQuota.columns.weekly')}`"
                     @click="onReset(row.platform, 'weekly')"
                   >↻</button>
                 </div>
               </td>
-              <td class="px-3 py-2">
+              <td class="min-w-0 px-2 py-2" :data-label="t('admin.users.platformQuota.columns.monthly')">
                 <div class="flex items-center gap-1">
                   <input :aria-labelledby="'field-' + fieldLabelScope + '-3'"
                     v-model.number="row.monthly_limit_usd"
                     type="number"
                     min="0"
                     step="0.01"
-                    class="input w-24"
+                    class="input min-w-0"
                     :placeholder="t('admin.users.platformQuota.placeholder')"
                   />
                   <button
                     type="button"
-                    class="text-xs text-gray-400 hover:text-amber-500 disabled:opacity-50"
+                    class="btn btn-ghost btn-icon shrink-0"
                     :disabled="!!resetting[`${row.platform}.monthly`] || !savedConfigured.has(row.platform)"
                     :title="t(savedConfigured.has(row.platform) ? 'admin.users.platformQuota.reset.button' : 'admin.users.platformQuota.reset.unavailable')"
+                    :aria-label="`${t('admin.users.platformQuota.reset.button')} · ${row.platform} · ${t('admin.users.platformQuota.columns.monthly')}`"
                     @click="onReset(row.platform, 'monthly')"
                   >↻</button>
                 </div>
               </td>
-              <td class="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+              <td class="px-3 py-2 text-xs text-ink-muted" :data-label="t('admin.users.platformQuota.columns.usage')">
                 {{ formatUsage(row.daily_usage_usd) }} / {{ formatUsage(row.weekly_usage_usd) }} / {{ formatUsage(row.monthly_usage_usd) }}
               </td>
             </tr>
           </tbody>
         </table>
-        <p class="mt-3 text-xs text-gray-500">{{ t('admin.users.platformQuota.hint') }}</p>
+        <p class="mt-3 text-xs text-ink-muted">{{ t('admin.users.platformQuota.hint') }}</p>
         <div class="mt-3">
           <button type="button" class="btn btn-secondary text-sm" @click="onClearAll">
             {{ t('admin.users.platformQuota.clearAll') }}
@@ -106,7 +113,7 @@
         <button type="button" class="btn btn-secondary" @click="$emit('close')">
           {{ t('admin.users.platformQuota.cancel') }}
         </button>
-        <button type="button" class="btn btn-primary" :disabled="submitting || loading" @click="onSave">
+        <button type="button" class="btn btn-primary" :disabled="submitting || loading || loadFailed" @click="onSave">
           {{ submitting ? t('admin.users.platformQuota.saving') : t('admin.users.platformQuota.save') }}
         </button>
       </div>
@@ -155,6 +162,7 @@ const hasActiveSubscription = computed(() =>
 )
 
 const loading = ref(false)
+const loadFailed = ref(false)
 const submitting = ref(false)
 const resetting = reactive<Record<string, boolean>>({})
 const quotas = ref<QuotaRow[]>([])
@@ -229,6 +237,7 @@ async function load() {
   const userId = props.user.id
   const current = () => version === loadVersion && props.show && props.user?.id === userId
   loading.value = true
+  loadFailed.value = false
   try {
     const data = await adminAPI.users.getPlatformQuotas(userId)
     if (!current()) return
@@ -236,8 +245,8 @@ async function load() {
     savedConfigured.value = configuredPlatforms(data.platform_quotas || [])
   } catch {
     if (!current()) return
-    appStore.showError(t('admin.users.platformQuota.loadFailed'))
-    quotas.value = platformQuotaPlatforms().map(emptyRow)
+    loadFailed.value = true
+    quotas.value = []
     savedConfigured.value = new Set()
   } finally {
     if (current()) loading.value = false
@@ -262,7 +271,7 @@ async function onClearAll() {
 }
 
 async function onSave() {
-  if (!props.user) return
+  if (!props.user || loading.value || loadFailed.value || submitting.value) return
   // 拒绝非法数值，避免 normalizeLimit 将其静默转换为 null（无限额）。
   const invalid: string[] = []
   for (const row of quotas.value) {
@@ -330,3 +339,14 @@ async function onReset(platform: PlatformQuotaPlatform, quotaWindow: PlatformQuo
 // Register after the parent state exists; hidden/replaced callers cancel pending decisions.
 const confirmation = useConfirmation(() => ({ active: props.show, identity: props.user?.id }))
 </script>
+
+<style scoped>
+.quota-editor { container-type: inline-size; }
+@container (max-width: 760px) {
+  .quota-editor table, .quota-editor tbody { display: grid; min-width: 0; gap: 4px; }
+  .quota-editor thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .quota-editor tbody tr { display: grid; min-width: 0; padding: 10px; border-radius: 20px; background: var(--ritel-surface-2); }
+  .quota-editor td[data-label] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; gap: 8px; }
+  .quota-editor td[data-label]::before { content: attr(data-label); font-size: var(--ritel-text-xs); color: var(--ritel-muted); }
+}
+</style>

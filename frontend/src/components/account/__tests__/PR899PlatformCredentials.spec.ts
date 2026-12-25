@@ -10,6 +10,16 @@ const { update, checkRisk, showError } = vi.hoisted(() => ({
   update: vi.fn(), checkRisk: vi.fn(), showError: vi.fn()
 }))
 vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn(async () => ({ excel_bps: defaultExcelBPSDefaults() })) }))
+vi.mock('@/api/admin/costGuard', () => ({
+  getCostGuard: vi.fn(async () => ({
+    config: { enabled: false, auto_resume: true, max_rate_multiplier: 2, max_age_seconds: 900, hysteresis_percent: 5 },
+    revision: 'fixture',
+    evaluation: {
+      status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier',
+      held: false, checked_at: '2026-12-06T12:00:00Z'
+    }
+  }))
+}))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' }, isSimpleMode: true }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showWarning: vi.fn(), showSuccess: vi.fn(), showInfo: vi.fn() }) }))
 vi.mock('vue-i18n', async () => ({

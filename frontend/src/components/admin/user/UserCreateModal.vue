@@ -16,9 +16,7 @@
           <div class="relative flex-1">
             <input :aria-labelledby="'field-' + fieldLabelScope + '-2'" v-model="form.password" type="text" required class="input pr-10" :placeholder="t('admin.users.enterPassword')" />
           </div>
-          <button :aria-label="t('admin.users.generatePassword')" type="button" @click="generateRandomPassword" class="btn btn-secondary px-3">
-            <Icon name="refresh" size="md" />
-          </button>
+          <button type="button" class="btn btn-secondary shrink-0" @click="generateRandomPassword">{{ t('admin.users.generatePassword') }}</button>
         </div>
       </div>
       <div>
@@ -80,7 +78,6 @@ import { useI18n } from 'vue-i18n'; import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import ObserverGroupSelector from './ObserverGroupSelector.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 

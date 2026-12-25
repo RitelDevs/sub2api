@@ -1,12 +1,12 @@
 <template>
-  <section class="mb-4 space-y-2 rounded-lg border border-gray-200 p-3 dark:border-dark-600"
+  <section class="mb-4 space-y-2 rounded-[18px] p-3 bg-surface-2"
     data-testid="batch-upstream-status" :aria-label="t('admin.accounts.batchUpstream.statusTitle')">
     <p class="text-sm font-medium" role="status">
       {{ t('admin.accounts.batchUpstream.pageProgress', { total: rows.length, ...counts }) }}
     </p>
     <details data-testid="batch-upstream-results">
-      <summary class="cursor-pointer text-sm text-primary-600">{{ t('admin.accounts.batchUpstream.results') }}</summary>
-      <p class="my-2 text-xs text-gray-600 dark:text-gray-400">{{ t('admin.accounts.batchUpstream.frozenHint') }}</p>
+      <summary class="text-sm text-[var(--ritel-primary)]">{{ t('admin.accounts.batchUpstream.results') }}</summary>
+      <p class="my-2 text-xs text-ink-muted">{{ t('admin.accounts.batchUpstream.frozenHint') }}</p>
       <div class="mb-2 flex flex-wrap gap-2">
         <button v-if="busy && counts.pending" type="button" class="btn btn-secondary"
           data-testid="batch-upstream-status-stop" @click="emit('stop')">{{ t('admin.accounts.batchUpstream.stop') }}</button>

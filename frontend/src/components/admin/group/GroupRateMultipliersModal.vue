@@ -2,27 +2,27 @@
   <BaseDialog :show="show" :title="t('admin.groups.rateMultipliersTitle')" width="wide" @close="handleClose">
     <div v-if="group" class="space-y-4">
       <!-- 分组信息 -->
-      <div class="flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-4 py-2.5 text-sm dark:bg-dark-700">
+      <div class="flex flex-wrap items-center gap-3 rounded-[18px] bg-surface-2 px-4 py-2.5 text-sm">
         <span class="inline-flex items-center gap-1.5" :class="platformColorClass">
           <PlatformIcon :platform="group.platform" size="sm" />
           {{ t('admin.groups.platforms.' + group.platform, platformLabel(group.platform)) }}
         </span>
-        <span class="text-gray-400">|</span>
-        <span class="font-medium text-gray-900 dark:text-white">{{ group.name }}</span>
-        <span class="text-gray-400">|</span>
-        <span class="text-gray-600 dark:text-gray-400">
+        <span class="text-ink-muted">|</span>
+        <span class="font-medium text-ink">{{ group.name }}</span>
+        <span class="text-ink-muted">|</span>
+        <span class="text-ink-muted">
           {{ t('admin.groups.columns.rateMultiplier') }}: {{ group.rate_multiplier }}x
         </span>
       </div>
 
       <!-- 操作区 -->
-      <div class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+      <div class="rounded-[18px] p-3 bg-surface-2">
         <!-- 添加用户 -->
-        <AppHeading as="h4" variant="minor" class="mb-2 text-gray-700 dark:text-gray-300">
+        <AppHeading as="h4" variant="minor" class="mb-2 text-ink">
           {{ t('admin.groups.addUserRate') }}
         </AppHeading>
-        <div class="flex items-end gap-2">
-          <div class="relative flex-1">
+        <div class="flex flex-wrap items-end gap-2">
+          <div class="relative min-w-0 basis-full sm:flex-1">
             <label data-field-role="filter" class="block min-w-0 w-full">
               <span class="sr-only">{{ t('admin.groups.searchUserPlaceholder') }}</span>
               <input
@@ -37,23 +37,23 @@
             </label>
             <div
               v-if="showDropdown && searchResults.length > 0"
-              class="absolute left-0 right-0 top-full z-10 mt-1 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-700"
+              class="absolute left-0 right-0 top-full z-10 mt-1 max-h-48 overflow-y-auto rounded-[18px] bg-surface-2 [box-shadow:var(--ritel-lift)]"
             >
               <button
                 v-for="user in searchResults"
                 :key="user.id"
                 type="button"
-                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-50 dark:hover:bg-dark-600"
+                class="flex min-h-11 w-full flex-wrap items-center gap-2 break-all px-3 py-1.5 text-left text-sm hover:bg-surface-3"
                 @click="selectUser(user)"
               >
-                <span class="text-gray-400">#{{ user.id }}</span>
-                <span class="text-gray-900 dark:text-white">{{ user.username || user.email }}</span>
-                <span v-if="user.username" class="text-xs text-gray-400">{{ user.email }}</span>
+                <span class="text-ink-muted">#{{ user.id }}</span>
+                <span class="text-ink">{{ user.username || user.email }}</span>
+                <span v-if="user.username" class="text-xs text-ink-muted">{{ user.email }}</span>
               </button>
             </div>
           </div>
           <div class="w-24">
-            <label class="block min-w-0 w-full"><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.billingRate') }}</span><input
+            <label class="block min-w-0 w-full"><span class="mb-1 block text-xs text-ink-muted">{{ t('consoleFields.billingRate') }}</span><input
               v-model.number="newRate"
               type="number"
               step="0.001"
@@ -65,7 +65,7 @@
           </div>
           <button
             type="button"
-            class="btn btn-primary shrink-0"
+            class="btn btn-tonal shrink-0"
             :disabled="!selectedUser || newRate == null || newRate <= 0"
             @click="handleAddLocal"
           >
@@ -74,22 +74,22 @@
         </div>
 
         <!-- 批量调整 + 全部清空 -->
-        <div v-if="localEntries.length > 0" class="mt-3 flex items-center gap-3 border-t border-gray-100 pt-3 dark:border-dark-600">
-          <span :id="'field-' + fieldLabelScope + '-1'" class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.batchAdjust') }}</span>
+        <div v-if="localEntries.length > 0" class="mt-3 flex flex-wrap items-center gap-3 pt-3">
+          <span :id="'field-' + fieldLabelScope + '-1'" class="text-xs font-medium text-ink-muted">{{ t('admin.groups.batchAdjust') }}</span>
           <div class="flex items-center gap-1.5">
-            <span class="text-xs text-gray-400">×</span>
+            <span class="text-xs text-ink-muted">×</span>
             <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
               v-model.number="batchFactor"
               type="number"
               step="0.1"
               min="0"
               autocomplete="off"
-              class="hide-spinner w-20 rounded border border-gray-200 bg-white px-2 py-1 text-center text-sm transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
+              class="hide-spinner w-20 rounded px-2 py-1 text-center text-sm transition-colors focus:outline-none focus:ring-1 focus:ring-primary-500/20 bg-surface-2"
               placeholder="0.5"
             />
             <button
               type="button"
-              class="btn btn-primary btn-sm shrink-0 px-2.5 py-1 text-xs"
+              class="btn btn-tonal btn-sm shrink-0 px-2.5 py-1 text-xs"
               :disabled="!batchFactor || batchFactor <= 0"
               @click="applyBatchFactor"
             >
@@ -99,7 +99,7 @@
           <div class="ml-auto">
             <button
               type="button"
-              class="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-100 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40"
+              class="rounded-[18px] bg-[var(--ritel-rose-container)] px-3 py-1.5 text-sm font-medium text-[var(--ritel-danger)] transition-colors hover:bg-[var(--ritel-rose-container)]"
               @click="clearAllLocal"
             >
               {{ t('admin.groups.clearAll') }}
@@ -110,7 +110,7 @@
 
       <!-- 加载状态 -->
       <div v-if="loading" class="flex justify-center py-6">
-        <svg role="status" :aria-label="t('common.loading')" class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
+        <svg role="status" :aria-label="t('common.loading')" class="h-6 w-6 animate-spin text-[var(--ritel-primary)]" fill="none" viewBox="0 0 24 24">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
         </svg>
@@ -118,68 +118,68 @@
 
       <!-- 已设置的用户列表 -->
       <div v-else>
-        <AppHeading as="h4" variant="minor" class="mb-2 text-gray-700 dark:text-gray-300">
+        <AppHeading as="h4" variant="minor" class="mb-2 text-ink">
           {{ t('admin.groups.rateMultipliers') }} ({{ localEntries.length }})
         </AppHeading>
 
-        <div v-if="localEntries.length === 0" class="py-6 text-center text-sm text-gray-400 dark:text-gray-500">
+        <div v-if="localEntries.length === 0" class="py-6 text-center text-sm text-ink-muted">
           {{ t('admin.groups.noRateMultipliers') }}
         </div>
 
         <div v-else>
           <!-- 表格 -->
-          <div class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600">
-            <div class="max-h-[420px] overflow-auto">
-              <table class="w-full min-w-max text-sm">
+          <div class="overflow-hidden rounded-[18px] md:bg-surface-2">
+            <div class="max-h-[420px] overflow-auto max-md:max-h-none max-md:overflow-visible">
+              <table class="override-rows w-full text-sm md:min-w-max">
                 <thead class="sticky top-0 z-[1]">
-                  <tr class="border-b border-gray-200 bg-gray-50 dark:border-dark-600 dark:bg-dark-700">
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userEmail') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">ID</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userName') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userNotes') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userStatus') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.rateMultiplier') }}</th>
-                    <th v-if="showFinalRate" class="px-3 py-2 text-left text-xs font-medium text-primary-600 dark:text-primary-400">{{ t('admin.groups.finalRate') }}</th>
+                  <tr class="bg-surface-2">
+                    <th class="px-3 py-2 text-left text-xs font-medium text-ink-muted">{{ t('admin.groups.columns.userEmail') }}</th>
+                    <th class="px-3 py-2 text-left text-xs font-medium text-ink-muted">ID</th>
+                    <th class="px-3 py-2 text-left text-xs font-medium text-ink-muted">{{ t('admin.groups.columns.userName') }}</th>
+                    <th class="px-3 py-2 text-left text-xs font-medium text-ink-muted">{{ t('admin.groups.columns.userNotes') }}</th>
+                    <th class="px-3 py-2 text-left text-xs font-medium text-ink-muted">{{ t('admin.groups.columns.userStatus') }}</th>
+                    <th class="px-3 py-2 text-left text-xs font-medium text-ink-muted">{{ t('admin.groups.columns.rateMultiplier') }}</th>
+                    <th v-if="showFinalRate" class="px-3 py-2 text-left text-xs font-medium text-[var(--ritel-primary)]">{{ t('admin.groups.finalRate') }}</th>
                     <th class="w-10 px-2 py-2"></th>
                   </tr>
                 </thead>
-                <DocumentRows as="tbody" :items="visibleEntries" item-key="user_id" :colspan="showFinalRate ? 8 : 7" :estimate-height="56" item-class="hover:bg-gray-50 dark:hover:bg-dark-700/50" class="divide-y divide-gray-100 dark:divide-dark-600">
+                <DocumentRows as="tbody" :items="visibleEntries" item-key="user_id" :colspan="showFinalRate ? 8 : 7" :estimate-height="56" item-class="hover:bg-surface-3">
                   <template #default="{ item: entry }">
-                    <td class="px-3 py-2 text-gray-600 dark:text-gray-400">{{ entry.user_email }}</td>
-                    <td class="whitespace-nowrap px-3 py-2 text-gray-400 dark:text-gray-500">{{ entry.user_id }}</td>
-                    <td class="whitespace-nowrap px-3 py-2 text-gray-900 dark:text-white">{{ entry.user_name || '-' }}</td>
-                    <td class="max-w-[160px] truncate px-3 py-2 text-gray-500 dark:text-gray-400" :title="entry.user_notes">{{ entry.user_notes || '-' }}</td>
+                    <td class="px-3 py-2 text-ink-muted">{{ entry.user_email }}</td>
+                    <td class="whitespace-nowrap px-3 py-2 text-ink-muted">{{ entry.user_id }}</td>
+                    <td class="whitespace-nowrap px-3 py-2 text-ink">{{ entry.user_name || '-' }}</td>
+                    <td class="max-w-[160px] truncate px-3 py-2 text-ink-muted" :title="entry.user_notes">{{ entry.user_notes || '-' }}</td>
                     <td class="whitespace-nowrap px-3 py-2">
                       <span
                         :class="[
                           'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
                           entry.user_status === 'active'
-                            ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                            : 'bg-gray-100 text-gray-600 dark:bg-dark-600 dark:text-gray-400'
+                            ? 'bg-[var(--ritel-leaf-container)] text-[var(--ritel-leaf-deep)]'
+                            : 'bg-surface-2 text-ink-muted'
                         ]"
                       >
-                        {{ entry.user_status }}
+                        {{ t('admin.accounts.status.' + entry.user_status, entry.user_status) }}
                       </span>
                     </td>
                     <td class="whitespace-nowrap px-3 py-2">
-                      <label class="block min-w-0 w-20"><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.billingRate') }}</span><input
+                      <label class="block min-w-0 w-20"><span class="mb-1 block text-xs text-ink-muted">{{ t('consoleFields.billingRate') }}</span><input
                         type="number"
                         step="0.001"
                         min="0.001"
                         autocomplete="off"
                         :value="entry.rate_multiplier ?? ''"
                         :placeholder="String(props.group?.rate_multiplier ?? 1)"
-                        class="hide-spinner w-20 rounded border border-gray-200 bg-white px-2 py-1 text-center text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
+                        class="hide-spinner w-20 rounded px-2 py-1 text-center text-sm font-medium transition-colors focus:outline-none focus:ring-1 focus:ring-primary-500/20 bg-surface-2"
                         @change="updateLocalRate(entry.user_id, ($event.target as HTMLInputElement).value)"
                       /></label>
                     </td>
-                    <td v-if="showFinalRate" class="whitespace-nowrap px-3 py-2 font-medium text-primary-600 dark:text-primary-400">
-                      {{ computeFinalRate(entry.rate_multiplier) }}
+                    <td v-if="showFinalRate" class="whitespace-nowrap px-3 py-2 font-medium text-[var(--ritel-primary)]">
+                      <span class="md:hidden">{{ t('admin.groups.finalRate') }} </span>{{ computeFinalRate(entry.rate_multiplier) }}
                     </td>
                     <td class="px-2 py-2">
                       <button :aria-label="t('consoleFields.remove')"
                         type="button"
-                        class="rounded p-1 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                        class="rounded p-1 text-ink-muted transition-colors hover:bg-[var(--ritel-rose-container)] hover:text-[var(--ritel-danger)]"
                         @click="removeLocal(entry.user_id)"
                       >
                         <Icon name="trash" size="sm" />
@@ -202,13 +202,13 @@
       </div>
 
       <!-- 底部操作栏 -->
-      <div class="flex items-center gap-3 border-t border-gray-200 pt-4 dark:border-dark-600">
+      <div class="flex items-center gap-3 pt-4">
         <!-- 左侧：未保存提示 + 撤销 -->
         <template v-if="isDirty">
-          <span class="text-xs text-amber-600 dark:text-amber-400">{{ t('admin.groups.unsavedChanges') }}</span>
+          <span class="text-xs text-[var(--ritel-gold-deep)]">{{ t('admin.groups.unsavedChanges') }}</span>
           <button
             type="button"
-            class="text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
+            class="text-xs font-medium text-[var(--ritel-primary)] hover:text-[var(--ritel-primary)]"
             @click="handleCancel"
           >
             {{ t('admin.groups.revertChanges') }}
@@ -222,7 +222,7 @@
           <button
             v-if="isDirty"
             type="button"
-            class="btn btn-primary btn-sm px-4 py-1.5"
+            class="btn btn-tonal btn-sm px-4 py-1.5"
             :disabled="saving"
             @click="handleSave"
           >
@@ -287,10 +287,10 @@ let loadVersion = 0
 
 const platformColorClass = computed(() => {
   switch (props.group?.platform) {
-    case 'anthropic': return 'text-orange-700 dark:text-orange-400'
-    case 'openai': return 'text-emerald-700 dark:text-emerald-400'
-    case 'antigravity': return 'text-purple-700 dark:text-purple-400'
-    default: return 'text-blue-700 dark:text-blue-400'
+    case 'anthropic': return 'text-[var(--ritel-orange-deep)]'
+    case 'openai': return 'text-[var(--ritel-leaf-deep)]'
+    case 'antigravity': return 'text-[var(--ritel-violet-deep)]'
+    default: return 'text-[var(--ritel-blue)]'
   }
 })
 
@@ -512,3 +512,5 @@ onUnmounted(() => {
   -moz-appearance: textfield;
 }
 </style>
+
+<style scoped src="./overrideRows.css"></style>

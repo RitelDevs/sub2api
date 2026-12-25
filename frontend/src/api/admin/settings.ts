@@ -261,19 +261,6 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     qufu: "qufu_wxpay",
   },
 };
-const WECHAT_CONNECT_MODE_OPTIONS: WeChatConnectModeOption[] = [
-  { value: "open", labelZh: "PC 应用", labelEn: "PC App" },
-  {
-    value: "mp",
-    labelZh: "公众号",
-    labelEn: "Official Account",
-  },
-  {
-    value: "mobile",
-    labelZh: "移动应用",
-    labelEn: "Mobile App",
-  },
-];
 const WECHAT_CONNECT_MODE_ALIASES: Record<string, WeChatConnectMode> = {
   open: "open",
   open_platform: "open",
@@ -381,11 +368,8 @@ export function normalizePaymentVisibleMethodSource(
   const normalized = source.trim().toLowerCase();
   if (!normalized) return "";
 
-  return PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES[method][normalized] ?? "";
-}
-
-export function getWeChatConnectModeOptions(): WeChatConnectModeOption[] {
-  return WECHAT_CONNECT_MODE_OPTIONS;
+  const aliases = PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES[method];
+  return Object.prototype.hasOwnProperty.call(aliases, normalized) ? aliases[normalized] : "";
 }
 
 export function normalizeWeChatConnectMode(source: unknown): WeChatConnectMode {

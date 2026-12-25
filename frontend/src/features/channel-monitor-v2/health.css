@@ -1,0 +1,10 @@
+/* 健康分的颜色：10 最好，0 最差，全部由品牌的绿、金、红调出来。 */
+:is(.status-dot, .pulse-cell) { background: var(--ritel-surface-4); }
+.status-dot { display: inline-block; width: 10px; height: 10px; flex: none; border-radius: 50%; }
+:is(.health-score10, .health-score9, .health-healthy) { background: var(--ritel-leaf); }
+.health-score8 { background: color-mix(in oklab, var(--ritel-leaf) 62%, var(--ritel-surface-1)); }
+.health-score7 { background: color-mix(in oklab, theme('colors.amber.400') 55%, var(--ritel-surface-1)); }
+:is(.health-score6, .health-score5, .health-warning) { background: theme('colors.amber.400'); }
+.health-score4 { background: color-mix(in oklab, theme('colors.amber.400') 65%, theme('colors.red.500')); }
+.health-score3 { background: color-mix(in oklab, theme('colors.amber.400') 35%, theme('colors.red.500')); }
+:is(.health-score2, .health-score1, .health-score0, .health-critical) { background: theme('colors.red.500'); }

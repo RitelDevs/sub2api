@@ -3,11 +3,12 @@ export default {
     nav: 'Safety injection audit',
     title: 'Safety injection audit',
     description: 'Inject a fixed safety policy into OpenAI OAuth requests and, when the model returns this request\'s exact marker, replace it with a fixed refusal and record a reviewable event.',
+    records: 'Matched requests',
     module: 'Module settings',
     enabled: 'Enable safety injection',
-    enabledHint: 'Inject the fixed safety policy into supported OpenAI OAuth outbound requests on this instance. Off by default.',
+    enabledHint: 'Add a fixed safety policy to supported OpenAI OAuth requests.',
     signalEnabled: 'Enable independent refusal detection',
-    signalHint: 'When the complete assistant reply equals this request\'s sp- marker, replace it with the fixed refusal and record an event. Responses transport only.',
+    signalHint: 'Responses only. When the entire reply matches the refusal marker for this request, replace it with a standard refusal and log the event.',
     retentionDays: 'Event retention (days)',
     retentionHint: '1–90 days, up to the latest 500 events. Expired or evicted events cannot be recovered.',
     save: 'Save settings',
@@ -23,7 +24,7 @@ export default {
     filters: {
       from: 'From date (local time)',
       to: 'To date (inclusive)',
-      search: 'Search event ID / request ID / model / summary',
+      search: 'Search events, requests, models, users or summaries',
       all: 'All retained events',
       today: 'Today'
     },
@@ -31,7 +32,8 @@ export default {
     badRange: 'The start date cannot be later than the end date.',
     empty: 'No events match these filters.',
     table: {
-      time: 'Time / event ID',
+      time: 'Time',
+      id: 'Event ID',
       model: 'Model / upstream account',
       user: 'Request user',
       summary: 'Redacted summary'
@@ -42,6 +44,6 @@ export default {
     exportJson: 'Export JSON',
     exportCsv: 'Export CSV',
     noSummary: 'No text summary',
-    scopeNote: 'Covers only OpenAI OAuth requests passing through supported send points; it does not change upstream cyber_policy decisions or auto-ban accounts.'
+    scopeNote: 'Upstream safety decisions stay in effect. Accounts are never automatically banned by this module.'
   }
 }

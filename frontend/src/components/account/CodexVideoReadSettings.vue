@@ -1,74 +1,40 @@
 <template>
-  <div class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-600">
+  <div class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0 flex-1 basis-52">
         <div class="flex flex-wrap items-center gap-2">
-          <label :id="scope + '-video-read-label'" class="input-label mb-0 flex items-center gap-2">
-            <input
-              v-if="scope === 'bulk'"
-              id="bulk-edit-codex-video-read-bridge-enabled"
-              v-model="applyBridge"
-              type="checkbox"
-              class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-            />
+          <label :for="bulk ? 'bulk-edit-codex-video-read-bridge-enabled' : `${scope}-video-read`"
+            :id="`${scope}-video-read-label`" class="input-label mb-0 flex items-center gap-2">
+            <input v-if="bulk" id="bulk-edit-codex-video-read-bridge-enabled" v-model="applyBridge" type="checkbox" />
             {{ t(prefix + 'codexVideoReadBridge') }}
           </label>
-          <NewFeatureBadge
-            v-if="userId != null"
-            :notice-id="apiKey ? NEW_FEATURE_NOTICES.apiKeyVideoRead : NEW_FEATURE_NOTICES.codexVideoReadBridge"
-            :user-id="userId"
-          />
+          <NewFeatureBadge v-if="userId != null" :user-id="userId"
+            :notice-id="apiKey ? NEW_FEATURE_NOTICES.apiKeyVideoRead : NEW_FEATURE_NOTICES.codexVideoReadBridge" />
         </div>
-        <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-          {{ t(prefix + (apiKey ? 'codexVideoReadBridgeApiKeyDesc' : scope === 'channel' ? 'codexVideoReadBridgeHint' : 'codexVideoReadBridgeDesc')) }}
-        </p>
+        <p :id="`${scope}-video-read-hint`" class="input-hint">{{ t(prefix + description) }}</p>
       </div>
-      <div class="w-44 shrink-0">
-        <Select
-          v-model="mode"
-          :aria-label="t(prefix + 'codexVideoReadBridge')"
-          :data-testid="scope + '-codex-video-read-bridge-select'"
-          :disabled="scope === 'bulk' && !applyBridge"
-          :options="options"
-        />
-      </div>
+      <select :id="`${scope}-video-read`" v-model="mode" class="input sm:w-44" :disabled="bulk && !applyBridge"
+        :aria-labelledby="`${scope}-video-read-label`" :aria-describedby="`${scope}-video-read-hint`"
+        :data-testid="`${scope}-codex-video-read-bridge-select`">
+        <option v-for="option in options" :key="option" :value="option">{{ t(prefix + optionKeys[option]) }}</option>
+      </select>
     </div>
-    <template v-if="scope !== 'channel' && !apiKey">
-      <div class="flex items-center justify-between gap-4">
-        <div>
-          <div class="flex flex-wrap items-center gap-2">
-            <label :id="scope + '-video-audio-label'" class="input-label mb-0 flex items-center gap-2">
-              <input
-                v-if="scope === 'bulk'"
-                id="bulk-edit-codex-video-read-audio-enabled"
-                v-model="applyAudio"
-                type="checkbox"
-                class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              />
-              {{ t('admin.accounts.openai.codexVideoReadAudio') }}
-            </label>
-            <NewFeatureBadge
-              v-if="userId != null"
-              :notice-id="NEW_FEATURE_NOTICES.codexVideoReadAudio"
-              :user-id="userId"
-            />
-          </div>
-          <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-            {{ t('admin.accounts.openai.codexVideoReadAudioDesc') }}
-          </p>
+    <div v-if="scope !== 'channel' && !apiKey" class="flex items-center justify-between gap-4">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label :id="`${scope}-video-audio-label`" :for="bulk ? 'bulk-edit-codex-video-read-audio-enabled' : `${scope}-video-audio`"
+            class="input-label mb-0 flex items-center gap-2">
+            <input v-if="bulk" id="bulk-edit-codex-video-read-audio-enabled" v-model="applyAudio" type="checkbox" />
+            {{ t('admin.accounts.openai.codexVideoReadAudio') }}
+          </label>
+          <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.codexVideoReadAudio" :user-id="userId" />
         </div>
-        <Toggle
-          v-model="audio"
-          :aria-labelledby="scope + '-video-audio-label'"
-          :data-testid="scope + '-codex-video-read-audio'"
-          :disabled="scope === 'bulk' && !applyAudio"
-          class="disabled:cursor-not-allowed disabled:opacity-50"
-        />
+        <p :id="`${scope}-video-audio-hint`" class="input-hint">{{ t('admin.accounts.openai.codexVideoReadAudioDesc') }}</p>
       </div>
-    </template>
-    <p v-if="scope !== 'channel'" class="text-xs font-medium text-gray-600 dark:text-gray-300" role="status">
-      {{ summary }}
-    </p>
+      <Toggle :id="`${scope}-video-audio`" v-model="audio" :aria-labelledby="`${scope}-video-audio-label`"
+        :aria-describedby="`${scope}-video-audio-hint`" :data-testid="`${scope}-codex-video-read-audio`" :disabled="bulk && !applyAudio" />
+    </div>
+    <p v-if="scope !== 'channel'" class="text-sm font-medium text-ink-muted" role="status">{{ summary }}</p>
   </div>
 </template>
 
@@ -77,7 +43,6 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import type { VideoReadMode } from '@/utils/codexVideoRead'
 
@@ -91,25 +56,21 @@ const audio = defineModel<boolean>('audio', { default: false })
 const applyBridge = defineModel<boolean>('applyBridge', { default: false })
 const applyAudio = defineModel<boolean>('applyAudio', { default: false })
 const { t } = useI18n()
+const bulk = computed(() => props.scope === 'bulk')
 const prefix = computed(() => props.scope === 'channel' ? 'admin.channels.form.' : 'admin.accounts.openai.')
-const options = computed(() => props.apiKey
-  ? [
-      { value: 'disabled', label: t(prefix.value + 'codexVideoReadBridgeDisabled') },
-      { value: 'enabled', label: t(prefix.value + 'codexVideoReadBridgeEnabled') },
-    ]
-  : [
-      { value: 'inherit', label: t(prefix.value + 'codexVideoReadBridgeInherit') },
-      { value: 'enabled', label: t(prefix.value + 'codexVideoReadBridgeEnabled') },
-      { value: 'disabled', label: t(prefix.value + 'codexVideoReadBridgeDisabled') },
-    ])
+const description = computed(() => props.apiKey ? 'codexVideoReadBridgeApiKeyDesc'
+  : props.scope === 'channel' ? 'codexVideoReadBridgeHint' : 'codexVideoReadBridgeDesc')
+const optionKeys = {
+  inherit: 'codexVideoReadBridgeInherit', enabled: 'codexVideoReadBridgeEnabled', disabled: 'codexVideoReadBridgeDisabled'
+}
+const options = computed<VideoReadMode[]>(() => props.apiKey ? ['disabled', 'enabled'] : ['inherit', 'enabled', 'disabled'])
 const summary = computed(() => {
-  const bulk = props.scope === 'bulk'
-  const bridge = bulk && !applyBridge.value ? t('admin.accounts.openai.codexVideoReadBridgeUnchanged')
+  const bridge = bulk.value && !applyBridge.value ? t('admin.accounts.openai.codexVideoReadBridgeUnchanged')
     : mode.value === 'inherit' ? t('admin.accounts.openai.codexVideoReadBridgeBadgeInherit')
     : mode.value === 'enabled' ? t('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled')
     : t('admin.accounts.openai.codexVideoReadBridgeBadgeDisabled')
   if (props.apiKey) return bridge
-  const track = bulk && !applyAudio.value ? t('admin.accounts.openai.codexVideoReadAudioUnchanged')
+  const track = bulk.value && !applyAudio.value ? t('admin.accounts.openai.codexVideoReadAudioUnchanged')
     : audio.value ? t('admin.accounts.openai.codexVideoReadWithAudio') : t('admin.accounts.openai.codexVideoReadFramesOnly')
   return [bridge, track].join(' · ')
 })

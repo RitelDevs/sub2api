@@ -1,156 +1,145 @@
 <template>
-  <BaseDialog :show="show" :title="t('supportTickets.form.title')" width="normal" @close="emit('close')">
-    <form id="support-ticket-create-form" class="space-y-4" data-testid="ticket-create-form" @submit.prevent="submit" @drop.prevent="picker?.handleDrop($event)">
+  <BaseDialog
+    :show="show" :title="t('supportTickets.form.title')" width="normal"
+    :close-on-escape="!submitting" :show-close-button="!submitting" @close="emit('close')"
+  >
+    <form
+      id="support-ticket-create-form" class="space-y-5" data-testid="ticket-create-form"
+      @submit.prevent="submit" @dragover.prevent @drop.prevent="picker?.handleDrop($event)"
+    >
       <p
         v-if="summary?.notice"
-        class="whitespace-pre-wrap rounded-xl bg-primary-50 px-3 py-2 text-sm text-primary-800 dark:bg-primary-900/30 dark:text-primary-200"
+        class="card-tone-blue whitespace-pre-wrap break-words rounded-[22px] px-5 py-3.5"
         data-testid="ticket-notice"
       >{{ summary.notice }}</p>
+      <p v-if="blocked" role="alert" class="card-tone-orange rounded-[22px] px-5 py-3.5">
+        {{ summary?.banned ? t('supportTickets.errors.SUPPORT_TICKET_BANNED') : t('supportTickets.errors.SUPPORT_TICKET_TEMP_BANNED', { temp_banned_until: formatTimestamp(tempBanUntil) }) }}
+      </p>
       <p
-        v-if="limitReached"
-        class="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+        v-else-if="limitReached"
+        role="alert" class="card-tone-orange rounded-[22px] px-5 py-3.5"
         data-testid="ticket-open-limit"
       >{{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}</p>
 
       <div v-if="categories.length">
         <label class="input-label" for="support-ticket-category">{{ t('supportTickets.form.category') }}</label>
-        <Select
-          id="support-ticket-category"
-          v-model="category"
-          :options="categoryOptions"
-          :placeholder="t('supportTickets.form.categoryPlaceholder')"
-          data-testid="ticket-category"
-        />
+        <select id="support-ticket-category" v-model="category" class="input" :disabled="submitting" data-testid="ticket-category">
+          <option disabled value="">{{ t('supportTickets.form.categoryPlaceholder') }}</option>
+          <option v-for="name in categories" :key="name" :value="name">{{ name }}</option>
+        </select>
       </div>
       <div>
         <label class="input-label" for="support-ticket-title">{{ t('supportTickets.form.subject') }}</label>
         <input
-          id="support-ticket-title"
-          v-model="title"
-          class="input"
-          :maxlength="maxChars"
-          :placeholder="t('supportTickets.form.subjectPlaceholder')"
-          data-testid="ticket-title"
+          id="support-ticket-title" v-model="title" class="input" :disabled="submitting"
+          :aria-invalid="titleTooLong || undefined"
+          :placeholder="t('supportTickets.form.subjectPlaceholder')" data-testid="ticket-title"
         />
+        <p v-if="titleTooLong" class="mt-2 text-sm text-[var(--ritel-danger)]" role="alert">
+          {{ t('supportTickets.errors.SUPPORT_TICKET_TITLE_TOO_LONG', { max: maxChars }) }}
+        </p>
       </div>
       <div>
         <label class="input-label" for="support-ticket-body">{{ t('supportTickets.form.body') }}</label>
         <textarea
-          id="support-ticket-body"
-          v-model="body"
-          rows="7"
-          class="input resize-y"
-          :placeholder="t('supportTickets.form.bodyPlaceholder')"
-          data-testid="ticket-body"
-          @paste="picker?.handlePaste($event)"
+          id="support-ticket-body" v-model="body" rows="7" class="input resize-y" :disabled="submitting"
+          :placeholder="t('supportTickets.form.bodyPlaceholder')" :aria-invalid="tooLong || undefined"
+          data-testid="ticket-body" @paste="picker?.handlePaste($event)"
         ></textarea>
-        <div class="mt-1 flex justify-end text-xs">
-          <span class="shrink-0" :class="bodyTooLong ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-400'" data-testid="ticket-body-counter">
-            {{ t('supportTickets.form.counter', { count: bodyLength, max: maxChars }) }}
-          </span>
-        </div>
-        <div class="mt-3">
-          <TicketAttachmentPicker
-            ref="picker"
-            :max-bytes="summary?.attachment_max_bytes"
-            :max-per-message="summary?.attachment_max_per_message"
-            :disabled="submitting"
-            @change="pickerState = $event"
-          />
-        </div>
+        <p class="mt-2 text-right text-sm tabular-nums" :class="tooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-body-counter">
+          {{ t('supportTickets.form.counter', { count: length, max: maxChars }) }}
+        </p>
       </div>
+      <TicketAttachmentPicker
+        ref="picker"
+        :max-bytes="summary?.attachment_max_bytes"
+        :max-per-message="summary?.attachment_max_per_message"
+        :binding="submitting"
+        :disabled="!summary || submitting || blocked || limitReached"
+      />
     </form>
     <template #footer>
-      <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button type="submit" form="support-ticket-create-form" class="btn btn-primary" :disabled="!canSubmit" data-testid="ticket-submit">
-          {{ submitting ? t('supportTickets.form.submitting') : t('supportTickets.form.submit') }}
-        </button>
-      </div>
+      <button type="button" class="btn btn-secondary" :disabled="submitting" @click="emit('close')">{{ t('common.cancel') }}</button>
+      <button type="submit" form="support-ticket-create-form" class="btn btn-primary" :disabled="!canSubmit" data-testid="ticket-submit">
+        {{ submitting ? t('supportTickets.form.submitting') : t('supportTickets.form.submit') }}
+      </button>
     </template>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
 import {
   createTicket,
-  SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS,
   supportTicketLength,
   type SupportTicketDetail,
   type CreateSupportTicketRequest,
   type SupportTicketUserSummary,
 } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { supportTicketErrorMessage } from './supportTickets'
-import TicketAttachmentPicker, { type TicketAttachmentPickerState } from './TicketAttachmentPicker.vue'
+import TicketAttachmentPicker from './TicketAttachmentPicker.vue'
+import { useTicketComposer } from './useTicketComposer'
+import { useTicketRestriction } from './useTicketRestriction'
 
 const props = defineProps<{ show: boolean; summary: SupportTicketUserSummary | null; initialDraft?: Partial<CreateSupportTicketRequest> | null }>()
-const emit = defineEmits<{
-  (e: 'close'): void
-  (e: 'created', detail: SupportTicketDetail): void
-}>()
+const emit = defineEmits<{ close: []; created: [detail: SupportTicketDetail] }>()
 const { t } = useI18n()
 const appStore = useAppStore()
-
 const category = ref('')
 const title = ref('')
 const body = ref('')
 const submitting = ref(false)
-const picker = ref<InstanceType<typeof TicketAttachmentPicker> | null>(null)
-const pickerState = ref<TicketAttachmentPickerState>({ ids: [], pending: false, failed: false })
+let session = 0
 
+const { blocked, tempBanUntil } = useTicketRestriction(() => props.summary?.banned, () => props.summary?.temp_banned_until)
+const { picker, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () => props.summary?.max_message_chars)
 const categories = computed(() => props.summary?.categories ?? [])
-const categoryOptions = computed(() => categories.value.map((name) => ({ value: name, label: name })))
 const limitReached = computed(() => !!props.summary && props.summary.open_count >= props.summary.max_open)
-const maxChars = computed(() => props.summary?.max_message_chars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS)
-const bodyLength = computed(() => supportTicketLength(body.value))
-const bodyTooLong = computed(() => bodyLength.value > maxChars.value)
+// HTML maxlength counts UTF-16 units. The API counts Unicode code points, including in prefilled titles.
+const titleTooLong = computed(() => supportTicketLength(title.value) > maxChars.value)
 const canSubmit = computed(() =>
-  !submitting.value &&
-  !!props.summary &&
-  !props.summary.banned &&
-  !props.summary.temp_banned_until &&
-  !pickerState.value.pending &&
-  !pickerState.value.failed &&
-  !limitReached.value &&
-  (categories.value.length === 0 || category.value !== '') &&
-  title.value.trim() !== '' &&
-  body.value.trim() !== '' &&
-  !bodyTooLong.value
+  props.show && !submitting.value && !!props.summary && !blocked.value && !limitReached.value &&
+  (!categories.value.length || categories.value.includes(category.value)) &&
+  !!title.value.trim() && !titleTooLong.value && canSend.value
 )
 
-// A fresh form each time the dialog opens; closing it drops unsent uploads.
-watch(() => props.show, (open) => {
+watch(() => props.show, open => {
+  session++
   if (open) {
-    category.value = props.initialDraft?.category && categories.value.includes(props.initialDraft.category) ? props.initialDraft.category : ''
-    title.value = props.initialDraft?.title || ''
-    body.value = props.initialDraft?.body || ''
-  } else {
+    const draft = props.initialDraft
+    category.value = draft?.category && categories.value.includes(draft.category) ? draft.category : ''
+    title.value = draft?.title || ''
+    body.value = draft?.body || ''
+  } else if (!submitting.value) {
     void picker.value?.discard()
   }
+  submitting.value = false
 }, { immediate: true })
+onBeforeUnmount(() => { session++ })
 
 async function submit() {
   if (!canSubmit.value) return
+  const current = session
   submitting.value = true
   try {
     const detail = await createTicket({
-      category: category.value,
+      category: categories.value.length ? category.value : '',
       title: title.value.trim(),
       body: body.value.trim(),
-      attachment_ids: pickerState.value.ids,
+      attachment_ids: attachmentIds.value,
     })
+    if (current !== session) return
     picker.value?.clear()
     appStore.showSuccess(t('supportTickets.form.created'))
     emit('created', detail)
   } catch (err) {
-    appStore.showError(supportTicketErrorMessage(err, t))
+    if (current === session) appStore.showError(supportTicketErrorMessage(err, t))
   } finally {
-    submitting.value = false
+    if (current === session) submitting.value = false
   }
 }
 </script>

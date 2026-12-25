@@ -9,3 +9,7 @@ it('uses an explicit recharge URL before the provider platform', () => {
 it.each(['javascript:alert(1)', '//supplier.example', 'https://user:password@supplier.example', 'https://supplier.example?token=secret'])('rejects an unsafe URL %s', value => {
   expect(validRechargeURL(value)).toBe(false)
 })
+it('falls back to a valid platform URL without accepting browser-repaired links', () => {
+  expect(channelRechargeLink({ recharge_url: 'https:other.example', platform_url: ' https://supplier.example ' })).toBe('https://supplier.example')
+  expect(channelRechargeLink({ recharge_url: 'https:///other.example', platform_url: 'https://supplier.example/#section' })).toBe('')
+})

@@ -109,28 +109,15 @@ describe('PlazaGroupSection 长上下文说明', () => {
     })
     wrapper.unmount()
   })
-  it('分组关闭阶梯且组内有官方阶梯模型时显示说明', () => {
-    const wrapper = mountSection(group({ long_context_pricing_enabled: false }))
-    expect(wrapper.text()).toContain(NOTE)
-  })
 
-  it('分组开启阶梯时不显示', () => {
-    const wrapper = mountSection(group({ long_context_pricing_enabled: true }))
-    expect(wrapper.text()).not.toContain(NOTE)
-  })
-
-  it('分组关闭但没有官方阶梯模型时不显示', () => {
-    const wrapper = mountSection(
-      group({ long_context_pricing_enabled: false, models: [ladderModel(1)] })
-    )
-    expect(wrapper.text()).not.toContain(NOTE)
-  })
-
-  it('旧后端缺少开关字段时不显示', () => {
-    const g = group()
-    delete (g as Partial<ModelPlazaGroup>).long_context_pricing_enabled
-    const wrapper = mountSection(g)
-    expect(wrapper.text()).not.toContain(NOTE)
+  it.each([
+    ['分组关闭阶梯且组内有官方阶梯模型', { long_context_pricing_enabled: false }, true],
+    ['分组开启阶梯', { long_context_pricing_enabled: true }, false],
+    ['分组关闭但没有官方阶梯模型', { long_context_pricing_enabled: false, models: [ladderModel(1)] }, false],
+    ['旧后端缺少开关字段', { long_context_pricing_enabled: undefined }, false],
+  ])('%s时按预期显示说明', (_case, overrides, shown) => {
+    const wrapper = mountSection(group(overrides))
+    expect(wrapper.text().includes(NOTE)).toBe(shown)
   })
 })
 

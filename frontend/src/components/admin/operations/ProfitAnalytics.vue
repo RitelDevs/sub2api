@@ -1,90 +1,90 @@
 <template>
-  <component :is="embedded ? 'div' : AppLayout">
-    <div class="min-w-0 space-y-5">
-      <header class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <component :is="embedded ? 'h2' : 'h1'" :id="headingId" class="font-semibold" :class="embedded ? 'text-lg' : 'text-2xl'">{{ t('profitOps.title') }}</component>
-          <p class="mt-2 text-sm text-gray-500">{{ t('profitOps.description') }}</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button v-if="!accountUsage" class="btn btn-secondary" data-testid="refresh-wallet" :disabled="loading" @click="load(true)">{{ t('profitOps.refreshWallet') }}</button>
-          <button class="btn btn-secondary" data-testid="refresh-operations" :disabled="loading" @click="load(false, true)">{{ t('profitOps.refresh') }}</button>
-        </div>
-      </header>
-      <SmartOpsNav v-if="!embedded" />
+  <component :is="embedded ? 'div' : AppLayout" v-bind="embedded ? {} : { showPageTitle: false }">
+    <div class="open-page">
       <UpstreamChannelManager v-if="!embedded" @changed="load"><ProfitProviders v-if="auth.isAdmin" @changed="load" /></UpstreamChannelManager>
-      <p class="rounded-xl bg-primary-50 p-4 text-sm leading-6 dark:bg-dark-800">{{ t(accountUsage ? 'profitOps.accountUsageAttribution' : 'profitOps.attribution') }}</p>
-      <details class="card p-4" open><summary class="font-semibold">{{ t('profitOps.method') }}</summary><p class="mt-3 text-sm leading-6">{{ t(accountUsage ? 'profitOps.accountUsageFormula' : 'profitOps.formula') }}</p><p v-if="!accountUsage" class="mt-2 text-sm leading-6">{{ t('profitOps.incomeNote') }}</p><p v-if="!accountUsage" class="mt-2 text-sm leading-6">{{ t('profitOps.unknownNote') }}</p></details>
-      <form data-testid="profit-filters" class="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="apply">
-        <label>{{ t('profitOps.from') }}<input v-model="from" type="datetime-local" class="input w-full" required /></label>
-        <label>{{ t('profitOps.until') }}<input v-model="until" type="datetime-local" class="input w-full" required /></label>
-        <label>{{ t('profitOps.account') }}<input v-model.number="draft.account_id" type="number" min="0" class="input w-full" /></label>
-        <label>{{ t('profitOps.group') }}<input v-model.number="draft.group_id" type="number" min="0" class="input w-full" /></label>
-        <label>{{ t('profitOps.upstream') }}<input v-model="draft.upstream" maxlength="2048" class="input w-full" @input="draft.channel_id = 0" /></label>
-        <label>{{ t('profitOps.model') }}<input v-model="draft.model" data-testid="model-filter" maxlength="200" class="input w-full" /></label>
-        <label>{{ t('profitOps.modelScope') }}<select v-model="draft.model_scope" data-testid="model-scope" class="input w-full"><option value="public">{{ t('profitOps.public') }}</option><option value="recorded">{{ t('profitOps.recorded') }}</option><option value="upstream">{{ t('profitOps.upstreamModel') }}</option></select></label>
-        <label>{{ t('profitOps.dimension') }}<select v-model="draft.dimension" class="input w-full"><option value="upstream">{{ t('profitOps.upstream') }}</option><option value="account">{{ t('profitOps.account') }}</option><option value="model">{{ t('profitOps.model') }}</option></select></label>
-        <label>{{ t('profitOps.sort') }}<select v-model="draft.sort" data-testid="sort-filter" class="input w-full"><option v-for="key in sortKeys" :key="key" :value="key">{{ t(`profitOps.${key}`) }}</option></select></label>
-        <label>{{ t('profitOps.direction') }}<select v-model="draft.direction" class="input w-full"><option value="desc">{{ t('profitOps.desc') }}</option><option value="asc">{{ t('profitOps.asc') }}</option></select></label>
-        <div class="col-span-full flex flex-wrap items-center gap-2 self-end">
-          <button class="btn btn-primary" :disabled="loading">{{ t('profitOps.apply') }}</button>
-          <template v-for="preset in timePresets" :key="preset">
-            <button type="button" class="btn btn-secondary" :data-testid="`${preset}-filter`" :disabled="loading" @click="selectTimeRange(preset)">{{ t(`profitOps.${preset}`) }}</button>
-            <NewFeatureBadge v-if="preset === 'today'" :notice-id="NEW_FEATURE_NOTICES.profitOperationsToday" :user-id="auth.user?.id" />
-          </template>
-          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.profitOperationsTimeRanges" :user-id="auth.user?.id" />
-        </div>
-      </form>
+      <AppHeading v-if="!embedded" as="h1" :id="headingId" variant="page">{{ t('profitOps.title') }}</AppHeading>
+      <h2 v-else :id="headingId" class="sr-only">{{ t('profitOps.title') }}</h2>
+      <TimePresetFilter :active="activePreset" :loading="loading" :label="t('profitOps.from')"
+        :user-id="auth.user?.id" :test-id="preset => `${preset}-filter`" @select="selectTimeRange" />
+      <FilterBar data-testid="profit-filters" :active="activeFilters" :resettable="false" @submit="apply">
+        <select v-model="draft.dimension" class="input" :aria-label="t('profitOps.dimension')" @change="apply"><option value="upstream">{{ t('profitOps.upstream') }}</option><option value="account">{{ t('profitOps.account') }}</option><option value="model">{{ t('profitOps.model') }}</option></select>
+        <input v-model="draft.model" data-testid="model-filter" maxlength="200" class="input filter-bar-search" :aria-label="t('profitOps.model')" :placeholder="t('profitOps.model')" />
+        <template #more>
+          <label>{{ t('profitOps.from') }}<input v-model="from" type="datetime-local" class="input" required /></label>
+          <label>{{ t('profitOps.until') }}<input v-model="until" type="datetime-local" class="input" required /></label>
+          <label>{{ t('profitOps.account') }}<input v-model.number="draft.account_id" type="number" min="0" class="input" /></label>
+          <label>{{ t('profitOps.group') }}<input v-model.number="draft.group_id" type="number" min="0" class="input" /></label>
+          <label>{{ t('profitOps.upstream') }}<input v-model="draft.upstream" maxlength="2048" class="input" @input="draft.channel_id = 0" /></label>
+          <label>{{ t('profitOps.modelScope') }}<select v-model="draft.model_scope" data-testid="model-scope" class="input"><option value="public">{{ t('profitOps.public') }}</option><option value="recorded">{{ t('profitOps.recorded') }}</option><option value="upstream">{{ t('profitOps.upstreamModel') }}</option></select></label>
+          <label>{{ t('profitOps.sort') }}<select v-model="draft.sort" data-testid="sort-filter" class="input"><option v-for="key in sortKeys" :key="key" :value="key">{{ t(`profitOps.${key}`) }}</option></select></label>
+          <label>{{ t('profitOps.direction') }}<select v-model="draft.direction" class="input"><option value="desc">{{ t('profitOps.desc') }}</option><option value="asc">{{ t('profitOps.asc') }}</option></select></label>
+        </template>
+        <template #tools>
+          <button v-if="!accountUsage" type="button" class="btn btn-secondary" data-testid="refresh-wallet" :disabled="loading" @click="load(true)">{{ t('profitOps.refreshWallet') }}</button>
+          <RefreshButton data-testid="refresh-operations" :label="t('profitOps.refresh')" :spinning="loading" :disabled="loading" @click="load(false, true)" />
+        </template>
+      </FilterBar>
       <p v-if="error" role="alert" class="text-red-600">{{ error }}</p><p v-if="loading" role="status">{{ t('profitOps.loading') }}</p>
       <template v-if="snapshot && !error">
-        <p class="break-words text-xs text-gray-500" data-testid="applied-scope">{{ formatTimestamp(snapshot.scope.from) }} ≤ t &lt; {{ formatTimestamp(snapshot.scope.until) }} · <span v-if="applied.channel_id" data-testid="profit-current-channel">{{ t('profitOps.entityScope') }} #{{ applied.channel_id }} · </span>{{ snapshot.currency }} · {{ t('profitOps.queried') }} {{ formatTimestamp(snapshot.queried_at) }}<span v-if="snapshot.usage.wallet_synced_at" data-testid="wallet-synced"> · {{ t('profitOps.walletSynced', { time: formatTimestamp(snapshot.usage.wallet_synced_at) }) }}</span></p>
-        <section class="card space-y-3 p-4"><AppHeading as="h2" variant="section">{{ t('profitOps.discovery') }}</AppHeading><p class="text-xs text-gray-500">{{ t('profitOps.discoveryNote') }}</p><div class="flex flex-wrap gap-2"><button v-for="c in snapshot.usage.catalog" :key="c.key" class="btn btn-secondary max-w-full break-all" @click="selectUpstream(c.key,c.channel_id || 0)">{{ c.name }} · {{ c.accounts }}</button></div><p class="text-xs">{{ applied.page }} · {{ snapshot.usage.catalog_total }}</p></section>
-        <section v-if="applied.channel_id || applied.upstream || applied.account_id" class="card space-y-3 p-4"><AppHeading as="h2" variant="section">{{ t('profitOps.currentMembers') }}</AppHeading><p class="text-xs text-gray-500">{{ t('profitOps.memberNote') }}</p><div class="flex flex-wrap gap-2"><button v-for="a in snapshot.usage.members" :key="a.id" class="btn btn-secondary" data-testid="member-drill" @click="selectAccount(a.id)">{{ a.name }} #{{ a.id }} <template v-if="!accountUsage">· {{ a.cost_basis }} × {{ number(a.multiplier,4) }}</template></button></div><p class="text-xs">{{ applied.page }} · {{ snapshot.usage.member_total }}</p></section>
-        <section class="card space-y-4 p-4" data-testid="profit-summary">
-          <AppHeading as="h2" variant="section" class="">{{ t('profitOps.summary') }}</AppHeading>
-          <dl class="grid gap-4 sm:grid-cols-3 lg:grid-cols-6"><div v-for="key in amountKeys" :key="key"><dt class="text-sm text-gray-500">{{ metricLabel(key, snapshot.usage.summary) }}</dt><dd :data-field="key" class="mt-1 break-words text-lg font-semibold tabular-nums">{{ formatMetric(snapshot.usage.summary, key) }}</dd></div></dl>
+        <div v-if="snapshot.usage.catalog?.length" class="profit-presets" role="group" :aria-label="t('profitOps.discovery')" :title="t('profitOps.discoveryNote')">
+          <button v-if="scoped" type="button" class="chip" data-testid="profit-overview" @click="overview"><Icon name="arrowLeft" size="xs" />{{ t('profitOps.overview') }}</button>
+          <button v-for="c in snapshot.usage.catalog" :key="c.key" type="button" class="chip" :data-on="c.channel_id ? applied.channel_id === c.channel_id : applied.upstream === c.key" @click="selectUpstream(c.key, c.channel_id || 0)">{{ c.name }} <span class="opacity-70">{{ c.accounts }}</span></button>
+        </div>
+        <section v-if="scoped" class="card space-y-3 p-6"><AppHeading as="h2" variant="section">{{ t('profitOps.currentMembers') }}</AppHeading><p class="text-sm text-ink-muted">{{ t('profitOps.memberNote') }}</p><div class="flex flex-wrap gap-2"><button v-for="a in snapshot.usage.members" :key="a.id" class="btn btn-secondary" data-testid="member-drill" @click="selectAccount(a.id)">{{ a.name }} #{{ a.id }} <template v-if="!accountUsage">· {{ a.cost_basis }} × {{ number(a.multiplier,4) }}</template></button></div><p class="text-sm">{{ applied.page }} · {{ snapshot.usage.member_total }}</p></section>
+        <section class="card card-tone-primary space-y-4 p-6" data-testid="profit-summary">
+          <AppHeading as="h2" variant="section" >{{ t('profitOps.summary') }}</AppHeading>
+          <dl class="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6"><div v-for="key in amountKeys" :key="key"><dt class="text-sm">{{ metricLabel(key, snapshot.usage.summary) }}</dt><dd :data-field="key" class="ritel-number-display mt-1 break-words text-2xl font-semibold tabular-nums" :title="exact(snapshot.usage.summary, key)">{{ formatMetric(snapshot.usage.summary, key) }}</dd></div></dl>
           <p class="text-sm" data-testid="cost-source">{{ t('profitOps.costSource') }} · {{ sourceLabel(snapshot.usage.summary) }}</p>
-          <p v-if="!accountUsage" class="text-xs leading-6 text-gray-500">{{ t('profitOps.subscription') }} {{ snapshot.usage.summary.subscription_requests }} · {{ t('profitOps.deleted') }} {{ snapshot.usage.summary.deleted_account_requests }} · {{ t('profitOps.unknownUpstream') }} {{ snapshot.usage.summary.unknown_upstream_requests }}</p>
-          <p v-if="snapshot.usage.summary.cost_source === 'procurement_coverage'" class="text-xs text-gray-500">{{ t('profitOps.costEvidence', { settled: number(snapshot.usage.summary.covered_reconciled_cost), estimated: number(snapshot.usage.summary.covered_estimated_cost), unknown: number(snapshot.usage.summary.unknown_cost_income), current: snapshot.usage.summary.current_config_requests }) }}</p>
-          <p v-else-if="!accountUsage" class="text-xs text-gray-500">{{ t('profitOps.unknownIncome') }} {{ snapshot.usage.summary.unknown_income_requests }} · {{ t('profitOps.unknownStandard') }} {{ snapshot.usage.summary.unknown_standard_requests }} · {{ t('profitOps.unmeteredZero') }} {{ snapshot.usage.summary.unmetered_zero_records }}<br />{{ t('profitOps.configUpdated') }} {{ snapshot.usage.summary.oldest_config_updated_at || '—' }} → {{ snapshot.usage.summary.latest_config_updated_at || '—' }}</p>
         </section>
-        <section class="card space-y-4 p-4">
-          <div class="flex flex-wrap items-center justify-between gap-3"><AppHeading as="h2" variant="section" class="">{{ t('profitOps.compare') }} · {{ t(`profitOps.${applied.dimension}`) }}</AppHeading><button class="btn btn-secondary" @click="overview">{{ t('profitOps.overview') }}</button></div>
+        <section class="card space-y-4 p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3"><AppHeading as="h2" variant="section" >{{ t('profitOps.compare') }} · {{ t(`profitOps.${applied.dimension}`) }}</AppHeading></div>
           <p v-if="!snapshot.usage.rows.length">{{ t('profitOps.empty') }}</p>
           <div v-else class="overflow-x-auto">
-            <table class="w-full min-w-[1000px] text-left text-sm" data-testid="profit-drilldown">
+            <table class="profit-comparison w-full min-w-[1000px] text-left text-sm" data-testid="profit-drilldown">
               <thead><tr><th scope="col" class="p-2">{{ t(`profitOps.${applied.dimension}`) }}</th><th v-for="key in amountKeys" :key="key" scope="col" class="p-2">{{ metricLabel(key, snapshot.usage.summary) }}</th><th scope="col" class="p-2">{{ t('profitOps.costSource') }}</th><th v-if="!accountUsage" scope="col">P50 / P90 / P95 (ms)</th><th v-if="!accountUsage" scope="col">{{ t('profitOps.duration') }}</th></tr></thead>
-              <tbody><tr v-for="row in snapshot.usage.rows" :key="row.key" class="border-t dark:border-dark-700">
+              <tbody><tr v-for="row in snapshot.usage.rows" :key="row.key" class="bg-surface-2">
                 <th scope="row" class="max-w-80 break-all p-2 font-normal">
                   <button v-if="applied.dimension !== 'model'" class="text-primary-600 underline" data-testid="drill-row" @click="drill(row)">{{ row.name }}</button><span v-else>{{ row.name }}</span>
-                  <span v-if="applied.dimension === 'upstream'" class="block text-xs text-gray-500">{{ t(`upstreamEntities.${row.assignment || (row.key.startsWith('unknown:') ? 'unbound_unknown' : 'unbound_url')}`) }}<span v-if="row.channel_id"> #{{ row.channel_id }} · {{ row.channel_code }} · {{ row.channel_remark }}</span></span>
+                  <span v-if="applied.dimension === 'upstream'" class="block text-sm text-ink-muted">{{ t(`upstreamEntities.${row.assignment || (row.key.startsWith('unknown:') ? 'unbound_unknown' : 'unbound_url')}`) }}<span v-if="row.channel_id"> #{{ row.channel_id }} · {{ row.channel_code }} · {{ row.channel_remark }}</span></span>
                 </th>
-                <td v-for="key in amountKeys" :key="key" class="whitespace-nowrap p-2 tabular-nums"><span v-if="metricLabel(key, row) !== metricLabel(key, snapshot.usage.summary)" class="block text-xs text-gray-500">{{ metricLabel(key, row) }}</span><span :data-field="key">{{ formatMetric(row, key) }}</span></td>
-                <td class="p-2"><span data-testid="cost-source">{{ sourceLabel(row) }}</span><span v-if="row.wallet_observed_at || row.wallet_error_at" class="block text-xs text-gray-500">{{ formatTimestamp(row.wallet_observed_at || row.wallet_error_at || '') }}</span></td>
-                <td v-if="!accountUsage">{{ number(row.p50_ms, 0) }} / {{ number(row.p90_ms, 0) }} / {{ number(row.p95_ms, 0) }}<span class="block text-xs">{{ t('profitOps.samples') }} {{ row.samples }} / {{ t('profitOps.unknown') }} {{ row.unknown_samples }}</span></td><td v-if="!accountUsage">{{ number(row.duration_p90_ms,0) }}</td>
+                <td v-for="key in amountKeys" :key="key" :data-label="metricLabel(key, row)" class="whitespace-nowrap p-2 tabular-nums"><span v-if="metricLabel(key, row) !== metricLabel(key, snapshot.usage.summary)" class="block text-sm text-ink-muted">{{ metricLabel(key, row) }}</span><span :data-field="key">{{ formatMetric(row, key) }}</span></td>
+                <td :data-label="t('profitOps.costSource')" class="p-2"><span data-testid="cost-source">{{ sourceLabel(row) }}</span><span v-if="row.wallet_observed_at || row.wallet_error_at" class="block text-sm text-ink-muted">{{ formatTimestamp(row.wallet_observed_at || row.wallet_error_at || '') }}</span></td>
+                <td v-if="!accountUsage" data-label="P50 / P90 / P95 (ms)">{{ number(row.p50_ms, 0) }} / {{ number(row.p90_ms, 0) }} / {{ number(row.p95_ms, 0) }}<span class="block text-sm">{{ t('profitOps.samples') }} {{ row.samples }} / {{ t('profitOps.unknown') }} {{ row.unknown_samples }}</span></td><td v-if="!accountUsage" :data-label="t('profitOps.duration')">{{ number(row.duration_p90_ms,0) }}</td>
               </tr></tbody>
             </table>
           </div>
-          <p v-if="!accountUsage" class="text-xs text-gray-500">{{ t('profitOps.latencyNote') }}</p>
+          <p v-if="!accountUsage" class="text-sm text-ink-muted">{{ t('profitOps.latencyNote') }}</p>
           <div class="flex flex-wrap items-center gap-3"><button class="btn btn-secondary" :disabled="loading || applied.page <= 1" @click="page(-1)">{{ t('profitOps.previous') }}</button><span>{{ applied.page }} · {{ snapshot.usage.total }}</span><button class="btn btn-secondary" data-testid="operations-next" :disabled="loading || applied.page * applied.page_size >= Math.max(snapshot.usage.total, snapshot.usage.catalog_total || 0, snapshot.quality.data?.total || 0, applied.channel_id || applied.upstream || applied.account_id ? snapshot.usage.member_total || 0 : 0)" @click="page(1)">{{ t('profitOps.next') }}</button></div>
         </section>
-        <details v-if="!accountUsage" class="card p-4"><summary>{{ t('profitOps.accountBasis') }} ({{ snapshot.usage.accounts.length }} / {{ snapshot.usage.account_details_limit }})</summary><p class="my-2 text-xs">{{ t('profitOps.basisLimit') }}</p><div class="overflow-x-auto"><table class="min-w-[800px] text-left text-sm"><thead><tr><th>{{ t('profitOps.account') }}</th><th>{{ t('profitOps.upstream') }}</th><th>{{ t('profitOps.costBasis') }}</th><th>{{ t('profitOps.configUpdated') }}</th></tr></thead><tbody><tr v-for="a in snapshot.usage.accounts" :key="a.id"><td class="p-2">{{ a.name }} #{{ a.id }} {{ a.deleted ? t('profitOps.deleted') : '' }}</td><td class="max-w-80 break-all">{{ a.key }} · {{ a.attribution }}</td><td>{{ a.cost_basis }} × {{ number(a.multiplier,4) }}</td><td>{{ formatTimestamp(a.updated_at) }}</td></tr></tbody></table></div></details>
-        <section v-if="snapshot.usage.capacity" class="card space-y-2 p-4"><AppHeading as="h2" variant="section">{{ t('profitOps.capacity') }}</AppHeading><p>{{ t('profitOps.account') }} {{ snapshot.usage.capacity.accounts }} · {{ t('profitOps.schedulable') }} {{ snapshot.usage.capacity.schedulable }} · {{ t('profitOps.concurrency') }} {{ snapshot.usage.capacity.configured_concurrency }}</p><p class="text-xs text-gray-500">{{ t('profitOps.capacityNote') }}</p></section>
-        <section v-if="!accountUsage" class="card space-y-3 p-4"><AppHeading as="h2" variant="section">{{ t('profitOps.quality') }}</AppHeading><p class="text-sm text-gray-500">{{ t('profitOps.qualityNote') }}</p><p v-if="snapshot.quality.status !== 'ready'" role="alert">{{ snapshot.quality.error }}</p><template v-else-if="snapshot.quality.data"><p>{{ t('profitOps.rounds') }} {{ snapshot.quality.data.summary.rounds }} · {{ t('profitOps.passed') }} {{ snapshot.quality.data.summary.passed }} · {{ t('profitOps.degraded') }} {{ snapshot.quality.data.summary.degraded }} · {{ t('profitOps.inconclusive') }} {{ snapshot.quality.data.summary.inconclusive }}</p><div class="overflow-x-auto"><table class="w-full min-w-[650px] text-left text-sm"><tbody><tr v-for="round in snapshot.quality.data.rows" :key="round.id"><td class="p-2">#{{ round.account_id }}</td><td>{{ round.measured_model }}</td><td>{{ formatTimestamp(round.observed_at) }}</td><td>{{ round.outcome }} ({{ round.round_probes }} / {{ round.round_expected ?? '—' }})</td><td><RouterLink class="underline text-primary-600" :to="`/admin/account-quality?plan_id=${round.plan_id}`">{{ t('profitOps.plan') }} #{{ round.plan_id }}</RouterLink></td></tr></tbody></table></div><p class="text-xs">{{ t('profitOps.pageScope') }} {{ applied.page }} · {{ snapshot.quality.data.total }}</p></template><RouterLink class="text-primary-600 underline" to="/admin/account-quality">{{ t('profitOps.quality') }}</RouterLink></section>
-        <section v-if="!accountUsage" class="card space-y-3 p-4"><AppHeading as="h2" variant="section">{{ t('profitOps.errors') }}</AppHeading><p class="text-sm text-gray-500">{{ t('profitOps.errorNote') }}</p><p v-if="snapshot.errors.status !== 'ready'" role="alert">{{ snapshot.errors.error }}</p><template v-else-if="snapshot.errors.data"><p>{{ t('profitOps.errorRecords') }} {{ snapshot.errors.data.records }} · 5xx {{ snapshot.errors.data.upstream_5xx }}</p><p v-for="(row, i) in snapshot.errors.data.rows" :key="i" class="text-sm">{{ row.error_type }} / {{ row.error_phase }} / {{ row.status_code }}: {{ row.records }}</p></template><RouterLink class="text-primary-600 underline" to="/admin/ops">{{ t('profitOps.errors') }}</RouterLink></section>
+        <details class="card p-6" data-testid="profit-notes"><summary class="font-semibold">{{ t('profitOps.method') }}</summary>
+          <div class="mt-4 space-y-3 text-sm leading-6">
+            <p class="break-words" data-testid="applied-scope">{{ formatTimestamp(snapshot.scope.from) }} ≤ t &lt; {{ formatTimestamp(snapshot.scope.until) }} · <span v-if="applied.channel_id" data-testid="profit-current-channel">{{ t('profitOps.entityScope') }} #{{ applied.channel_id }} · </span>{{ snapshot.currency }} · {{ t('profitOps.queried') }} {{ formatTimestamp(snapshot.queried_at) }}<span v-if="snapshot.usage.wallet_synced_at" data-testid="wallet-synced"> · {{ t('profitOps.walletSynced', { time: formatTimestamp(snapshot.usage.wallet_synced_at) }) }}</span></p>
+            <p v-if="!accountUsage" class="leading-6 text-ink-muted">{{ t('profitOps.subscription') }} {{ snapshot.usage.summary.subscription_requests }} · {{ t('profitOps.deleted') }} {{ snapshot.usage.summary.deleted_account_requests }} · {{ t('profitOps.unknownUpstream') }} {{ snapshot.usage.summary.unknown_upstream_requests }}</p>
+            <p v-if="snapshot.usage.summary.cost_source === 'procurement_coverage'" class="text-ink-muted">{{ t('profitOps.costEvidence', { settled: number(snapshot.usage.summary.covered_reconciled_cost), estimated: number(snapshot.usage.summary.covered_estimated_cost), unknown: number(snapshot.usage.summary.unknown_cost_income), current: snapshot.usage.summary.current_config_requests }) }}</p>
+            <p v-else-if="!accountUsage" class="text-ink-muted">{{ t('profitOps.unknownIncome') }} {{ snapshot.usage.summary.unknown_income_requests }} · {{ t('profitOps.unknownStandard') }} {{ snapshot.usage.summary.unknown_standard_requests }} · {{ t('profitOps.unmeteredZero') }} {{ snapshot.usage.summary.unmetered_zero_records }}<br />{{ t('profitOps.configUpdated') }} {{ snapshot.usage.summary.oldest_config_updated_at || '—' }} → {{ snapshot.usage.summary.latest_config_updated_at || '—' }}</p>
+            <p>{{ t(accountUsage ? 'profitOps.accountUsageAttribution' : 'profitOps.attribution') }}</p><p>{{ t(accountUsage ? 'profitOps.accountUsageFormula' : 'profitOps.formula') }}</p><p v-if="!accountUsage">{{ t('profitOps.incomeNote') }}</p><p v-if="!accountUsage">{{ t('profitOps.unknownNote') }}</p>
+          </div>
+        </details>
+        <details v-if="!accountUsage" class="card p-6"><summary>{{ t('profitOps.accountBasis') }} ({{ snapshot.usage.accounts.length }} / {{ snapshot.usage.account_details_limit }})</summary><p class="my-2 text-sm">{{ t('profitOps.basisLimit') }}</p><div class="overflow-x-auto"><table class="min-w-[800px] text-left text-sm"><thead><tr><th>{{ t('profitOps.account') }}</th><th>{{ t('profitOps.upstream') }}</th><th>{{ t('profitOps.costBasis') }}</th><th>{{ t('profitOps.configUpdated') }}</th></tr></thead><tbody><tr v-for="a in snapshot.usage.accounts" :key="a.id"><td class="p-2">{{ a.name }} #{{ a.id }} {{ a.deleted ? t('profitOps.deleted') : '' }}</td><td class="max-w-80 break-all">{{ a.key }} · {{ a.attribution }}</td><td>{{ a.cost_basis }} × {{ number(a.multiplier,4) }}</td><td>{{ formatTimestamp(a.updated_at) }}</td></tr></tbody></table></div></details>
+        <section v-if="snapshot.usage.capacity" class="card space-y-2 p-6"><AppHeading as="h2" variant="section">{{ t('profitOps.capacity') }}</AppHeading><p>{{ t('profitOps.account') }} {{ snapshot.usage.capacity.accounts }} · {{ t('profitOps.schedulable') }} {{ snapshot.usage.capacity.schedulable }} · {{ t('profitOps.concurrency') }} {{ snapshot.usage.capacity.configured_concurrency }}</p><p class="text-sm text-ink-muted">{{ t('profitOps.capacityNote') }}</p></section>
+        <section v-if="!accountUsage" class="card space-y-3 p-6"><AppHeading as="h2" variant="section">{{ t('profitOps.quality') }}</AppHeading><p class="text-sm text-ink-muted">{{ t('profitOps.qualityNote') }}</p><p v-if="snapshot.quality.status !== 'ready'" role="alert">{{ snapshot.quality.error }}</p><template v-else-if="snapshot.quality.data"><p>{{ t('profitOps.rounds') }} {{ snapshot.quality.data.summary.rounds }} · {{ t('profitOps.passed') }} {{ snapshot.quality.data.summary.passed }} · {{ t('profitOps.degraded') }} {{ snapshot.quality.data.summary.degraded }} · {{ t('profitOps.inconclusive') }} {{ snapshot.quality.data.summary.inconclusive }}</p><div class="overflow-x-auto"><table class="w-full min-w-[650px] text-left text-sm"><tbody><tr v-for="round in snapshot.quality.data.rows" :key="round.id"><td class="p-2">#{{ round.account_id }}</td><td>{{ round.measured_model }}</td><td>{{ formatTimestamp(round.observed_at) }}</td><td>{{ round.outcome }} ({{ round.round_probes }} / {{ round.round_expected ?? '—' }})</td><td><RouterLink class="underline text-primary-600" :to="`/admin/account-quality?plan_id=${round.plan_id}`">{{ t('profitOps.plan') }} #{{ round.plan_id }}</RouterLink></td></tr></tbody></table></div><p class="text-sm">{{ t('profitOps.pageScope') }} {{ applied.page }} · {{ snapshot.quality.data.total }}</p></template><RouterLink class="text-primary-600 underline" to="/admin/account-quality">{{ t('profitOps.quality') }}</RouterLink></section>
+        <section v-if="!accountUsage" class="card space-y-3 p-6"><AppHeading as="h2" variant="section">{{ t('profitOps.errors') }}</AppHeading><p class="text-sm text-ink-muted">{{ t('profitOps.errorNote') }}</p><p v-if="snapshot.errors.status !== 'ready'" role="alert">{{ snapshot.errors.error }}</p><template v-else-if="snapshot.errors.data"><p>{{ t('profitOps.errorRecords') }} {{ snapshot.errors.data.records }} · 5xx {{ snapshot.errors.data.upstream_5xx }}</p><p v-for="(row, i) in snapshot.errors.data.rows" :key="i" class="text-sm">{{ row.error_type }} / {{ row.error_phase }} / {{ row.status_code }}: {{ row.records }}</p></template><RouterLink class="text-primary-600 underline" to="/admin/ops">{{ t('profitOps.errors') }}</RouterLink></section>
       </template>
     </div>
   </component>
 </template>
 <script setup lang="ts">
+import TimePresetFilter from './TimePresetFilter.vue'
+import { timeRange, type TimePreset } from './timeRange'
 import { computed, watch, onBeforeUnmount, onMounted, ref } from 'vue'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
-import SmartOpsNav from './SmartOpsNav.vue'
+import Icon from '@/components/icons/Icon.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import UpstreamChannelManager from './UpstreamChannelManager.vue'
 import ProfitProviders from './ProfitProviders.vue'
 import { readProfitOperations, type OperationsQuery, type OperationsSnapshot, type OperationsRow, type ProfitMetrics } from '@/api/admin/profitOperations'
@@ -97,7 +97,6 @@ type Metric = typeof amountKeys[number]
 const estimateLabels = { upstream_cost: 'estimated_cost', gross_profit: 'estimated_profit', gross_margin: 'margin' } as const
 function isCostMetric(key: Metric): key is keyof typeof estimateLabels { return key in estimateLabels }
 const sortKeys = [...amountKeys, 'name']
-const timePresets = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'last24h', 'last48h', 'thisMonth', 'lastMonth'] as const
 const at = new Date(), start = new Date(at)
 start.setHours(0,0,0,0)
 const local = (d: Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -107,6 +106,9 @@ Object.assign(initial, props.scope)
 from.value=local(new Date(initial.from)); until.value=local(new Date(initial.until))
 const draft=ref<OperationsQuery>({...initial}), applied=ref<OperationsQuery>({...initial})
 const snapshot=ref<OperationsSnapshot|null>(null), loading=ref(false), error=ref('')
+const activePreset = ref<TimePreset | ''>(props.scope?.from ? '' : 'today')
+const scoped = computed(() => !!(applied.value.channel_id || applied.value.upstream || applied.value.account_id))
+const activeFilters = computed(() => [!activePreset.value, draft.value.account_id, draft.value.group_id, draft.value.upstream, draft.value.model_scope !== 'public', draft.value.sort !== 'requests', draft.value.direction !== 'desc'].filter(Boolean).length)
 const accountUsage = computed(() => !snapshot.value || snapshot.value.usage.basis === 'account_usage')
 let request=0, alive=true, controller: AbortController|undefined
 function number(v: number|null|undefined, decimals=6) { return v==null || !Number.isFinite(v) ? t('profitOps.unknown') : v.toLocaleString(undefined,{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) }
@@ -139,16 +141,19 @@ function sourceLabel(m: ProfitMetrics) {
   default: return m.supplier_requests === 0 ? (estimate || estimateText(m)) : t('profitOps.unknown')
  }
 }
+// 金额看两位就够；不足 1 的零头保留六位，否则会显示成 0.00。
+function moneyDecimals(v: number|null|undefined) { return v && Math.abs(v) < 1 ? 6 : 2 }
+function exact(m: ProfitMetrics, key: Metric) { return key === 'gross_margin' || key === 'requests' || m[key] == null ? undefined : number(m[key]) }
 function formatMetric(m: ProfitMetrics, key: Metric) {
  if (isCostMetric(key) && (m.cost_source === 'wallet_unavailable' || m.cost_source === 'wallet_not_split' || m.cost_source === 'wallet_currency')) return t('profitOps.amountUnavailable')
  if (key === 'gross_margin') return m.gross_margin == null || !Number.isFinite(m.gross_margin) ? t('profitOps.unknown') : `${(m.gross_margin * 100).toFixed(2)}%`
- return number(m[key], key === 'requests' ? 0 : 6)
+ return number(m[key], key === 'requests' ? 0 : moneyDecimals(m[key]))
 }
 async function load(forceWallet = false, forceReport = false) {
  if(props.active===false)return
  emit('scope', {...applied.value})
  const id=++request; controller?.abort(); controller=new AbortController(); loading.value=true; error.value=''; snapshot.value=null
- try { const next=(forceReport ? await readProfitOperations({...applied.value},controller.signal,forceWallet,true) : await readProfitOperations({...applied.value},controller.signal,forceWallet)); if(alive && request===id) { snapshot.value=next; if(forceReport || forceWallet) emit('refreshed') } }
+ try { const next=(forceReport ? await readProfitOperations({...applied.value},controller.signal,forceWallet,true) : await readProfitOperations({...applied.value},controller.signal,forceWallet)); if (!next?.usage?.summary || !next.scope) throw new Error('Invalid profit snapshot'); if(alive && request===id) { snapshot.value=next; if(forceReport || forceWallet) emit('refreshed') } }
  catch (cause) {
   if(alive && request===id) {
    const failure=cause as { status?: number; reason?: string; code?: string } | null
@@ -159,37 +164,10 @@ async function load(forceWallet = false, forceReport = false) {
  }
  finally { if(alive && request===id) loading.value=false }
 }
-function apply() { const a=new Date(from.value), b=new Date(until.value); if(!Number.isFinite(a.getTime())||!Number.isFinite(b.getTime())||b<=a||b.getTime()-a.getTime()>32*86400000){error.value=t('profitOps.invalidRange');return} applied.value={...draft.value,from:a.toISOString(),until:b.toISOString(),page:1};void load() }
-function selectTimeRange(preset: typeof timePresets[number]) {
- let end = new Date()
- let start = new Date(end)
- start.setHours(0, 0, 0, 0)
- switch (preset) {
-  case 'yesterday':
-   end = new Date(start)
-   start.setDate(start.getDate() - 1)
-   break
-  case 'thisWeek':
-  case 'lastWeek':
-   start.setDate(start.getDate() - (start.getDay() + 6) % 7)
-   if (preset === 'lastWeek') {
-    end = new Date(start)
-    start.setDate(start.getDate() - 7)
-   }
-   break
-  case 'last24h':
-  case 'last48h':
-   start = new Date(end.getTime() - (preset === 'last24h' ? 24 : 48) * 3600000)
-   break
-  case 'thisMonth':
-  case 'lastMonth':
-   start.setDate(1)
-   if (preset === 'lastMonth') {
-    end = new Date(start)
-    start.setMonth(start.getMonth() - 1)
-   }
-   break
- }
+function apply() { if (from.value !== local(new Date(applied.value.from)) || until.value !== local(new Date(applied.value.until))) activePreset.value = ''; const a=new Date(from.value), b=new Date(until.value); if(!Number.isFinite(a.getTime())||!Number.isFinite(b.getTime())||b<=a||b.getTime()-a.getTime()>32*86400000){error.value=t('profitOps.invalidRange');return} applied.value={...draft.value,from:a.toISOString(),until:b.toISOString(),page:1};void load() }
+function selectTimeRange(preset: TimePreset) {
+ const { start, end } = timeRange(preset)
+ activePreset.value = preset
  applied.value = { ...draft.value, from: start.toISOString(), until: end.toISOString(), page: 1 }
  from.value = local(start)
  until.value = local(end)
@@ -210,3 +188,16 @@ watch(() => props.active, (active,previous) => { if(active && previous===false &
 onMounted(() => { void load() })
 onBeforeUnmount(()=>{alive=false;request++;controller?.abort()})
 </script>
+
+<style scoped>
+.profit-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+@media (max-width: 960px) {
+  .profit-comparison { display: block; min-width: 0; }
+  .profit-comparison thead { display: none; }
+  .profit-comparison tbody { display: grid; gap: 4px; }
+  .profit-comparison tr { display: grid; min-width: 0; padding: 12px; border-radius: 20px; }
+  .profit-comparison td { display: flex; justify-content: space-between; gap: 8px; white-space: normal; overflow-wrap: anywhere; }
+  td[data-label]::before { content: attr(data-label); color: var(--ritel-text-muted); }
+  .profit-comparison button { min-height: 44px; }
+}
+</style>

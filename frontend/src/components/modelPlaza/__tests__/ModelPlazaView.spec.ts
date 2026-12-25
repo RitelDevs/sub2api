@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
-import zh from '@/i18n/locales/zh/dashboard'
+import dashboard from '@/i18n/locales/zh/dashboard'
+import common from '@/i18n/locales/zh/common'
 import ModelPlazaView from '@/views/ModelPlazaView.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 
 enableAutoUnmount(afterEach)
+const zh = { ...common, ...dashboard }
 const { getModelPlaza, fetchPublicSettings } = vi.hoisted(() => ({
   getModelPlaza: vi.fn(),
   fetchPublicSettings: vi.fn()
@@ -30,6 +32,7 @@ describe('ModelPlazaView', () => {
     app.cachedPublicSettings = { model_plaza_mode: 'v1' }
     getModelPlaza.mockResolvedValueOnce({ mode: 'v2', groups: [], description: '' })
     const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
       plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
     } })
     await flushPromises()
@@ -50,6 +53,7 @@ describe('ModelPlazaView', () => {
       description: '**Notice**<script>alert(1)</script>'
     })
     const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
       plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
     } })
     await flushPromises()

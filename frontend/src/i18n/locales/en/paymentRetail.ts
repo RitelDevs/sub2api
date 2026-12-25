@@ -62,7 +62,7 @@ export default {
     cancelHint: 'Do not cancel after paying. Cancelling does not issue a refund.',
     cancelLocalOrder: 'Cancel order',
     openOrder: 'View payment',
-    viewResult: 'View payment result',
+    viewResult: 'View result',
     start: 'Paid? Complete your top-up',
     title: 'Complete your top-up',
     hint: 'Enter the receipt order number and checkout email, then verify the email code.',

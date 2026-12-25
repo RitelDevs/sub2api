@@ -1,132 +1,59 @@
 <template>
-  <main class="flex min-h-svh items-center justify-center bg-gray-50 px-4 dark:bg-dark-900">
-    <div class="open-page w-full max-w-xl py-8">
-      <!-- Loading -->
-      <div v-if="loading" class="flex items-center justify-center py-20">
-        <div role="status" :aria-label="t('common.loading')" class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
-      </div>
+  <CheckoutShell>
+    <template #back>
+      <button type="button" class="btn btn-secondary" @click="router.push('/purchase')"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ t('payment.result.backToRecharge') }}</button>
+    </template>
+    <section class="card card-body grid gap-6">
+      <PaymentState v-if="loading" kind="waiting" as="h1" :title="t('payment.result.title')" />
       <template v-else>
-        <!-- Status Icon -->
-        <div class="text-center">
-          <div v-if="isSuccess"
-            class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
-            <svg class="h-10 w-10 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-              stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
-          <div v-else-if="isPending"
-            class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-yellow-100 dark:bg-yellow-900/30">
-            <div role="status" :aria-label="t('common.loading')" class="h-10 w-10 animate-spin rounded-full border-4 border-yellow-500 border-t-transparent"></div>
-          </div>
-          <div v-else
-            class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
-            <svg class="h-10 w-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </div>
-          <AppHeading variant="empty" as="h1" class="mt-4 text-gray-900 dark:text-white">
-            {{ statusTitle }}
-          </AppHeading>
-          <p v-if="isPending" class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            {{ t(isRetailOrder ? 'paymentRetail.creditProcessing' : 'payment.result.processingHint') }}
-          </p>
-        </div>
-        <!-- Order Info -->
-        <div v-if="order" class="open-section py-6">
-          <div class="payment-result-details space-y-3 text-sm">
-            <div v-if="hasOrderId(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">#{{ order.id }}</span>
-            </div>
-            <div v-if="order.out_trade_no" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ displayOrderNumber(order.out_trade_no) }}</span>
-            </div>
-            <RetailQuoteSummary v-if="resultRetailQuote" :quote="resultRetailQuote" />
-            <div v-if="hasAmountFields(order) && !resultRetailQuote" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.baseAmount') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(baseAmount) }}</span>
-            </div>
-            <div v-if="hasAmountFields(order) && !resultRetailQuote && order.fee_rate > 0" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.fee') }} ({{ order.fee_rate }}%)</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(feeAmount) }}</span>
-            </div>
-            <div v-if="hasAmountFields(order) && !resultRetailQuote" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t(order?.payment_type === 'gelv_alipay' ? 'gelv.orderPayable' : 'payment.orders.payAmount') }}</span>
-              <span class="font-bold text-primary-600 dark:text-primary-400">{{ formatGatewayAmount(order.pay_amount) }}</span>
-            </div>
-            <div v-if="hasAmountFields(order) && !resultRetailQuote && orderBonusAmount(order) > 0" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.bonusAmount') }}</span>
-              <span class="font-medium text-amber-600 dark:text-amber-400">+${{ orderBonusAmount(order).toFixed(2) }}</span>
-            </div>
-            <div v-if="hasAmountFields(order) && !resultRetailQuote && (order.amount !== order.pay_amount || orderBonusAmount(order) > 0)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.creditedAmount') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ order.order_type === 'balance' ? '$' + formatDisplayAmount(order.amount, 2) : formatGatewayAmount(order.amount) }}</span>
-            </div>
-            <div v-if="hasPaymentType(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ t(paymentMethodI18nKey(order.payment_type), normalizedOrderPaymentType(order.payment_type)) }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</span>
-              <OrderStatusBadge :status="displayOrderStatus(order.status)" />
-            </div>
-          </div>
-        </div>
-        <!-- Gateway return reference (when no persisted order can be loaded) -->
-        <div v-else-if="returnInfo" class="open-section py-6">
-          <div class="payment-result-details space-y-3 text-sm">
-            <div v-if="returnInfo.outTradeNo" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ returnInfo.outTradeNo }}</span>
-            </div>
-            <div v-if="returnInfo.money" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t(returnInfo.type === 'gelv_alipay' ? 'gelv.orderPayable' : 'payment.orders.payAmount') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(Number(returnInfo.money) || 0) }}</span>
-            </div>
-            <div v-if="returnInfo.type" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ t(paymentMethodI18nKey(returnInfo.type), normalizedOrderPaymentType(returnInfo.type)) }}</span>
-            </div>
-          </div>
-        </div>
-        <p v-if="order?.payment_type === 'squarespace' && order.status === 'CANCELLED'" class="rounded-xl border border-amber-200 p-4 text-sm text-amber-800 dark:border-amber-800 dark:text-amber-200">{{ t('paymentRetail.claim.cancelledManual') }}</p>
+        <PaymentState as="h1" :kind="isSuccess ? 'success' : isPending ? 'waiting' : 'failed'" :title="statusTitle" :hint="statusHint" />
+        <button v-if="!order && canLookup" type="button" class="btn btn-secondary" @click="loadResult">{{ t('common.retry') }}</button>
+        <button v-if="needsRefresh && paused" type="button" class="btn btn-secondary" @click="retryStatus">{{ t('common.refresh') }}</button>
+        <PaymentAccountUpdate v-if="order && normalizeOrderStatus(order.status) === 'COMPLETED'" :user-id="hasOrderId(order) ? order.user_id : undefined" :subscription="hasOrderId(order) && order.order_type === 'subscription'" />
+        <RetailQuoteSummary v-if="order && resultRetailQuote" :quote="resultRetailQuote" />
+        <dl v-if="order" class="rows">
+          <template v-if="hasAmountFields(order) && !resultRetailQuote">
+            <div class="is-total"><dt>{{ t(hasOrderPayment(order) ? 'payment.orders.payAmount' : 'billing.payable') }}</dt><dd>{{ formatGatewayAmount(order.pay_amount) }}</dd></div>
+            <div v-if="order.order_type === 'balance' && hasOrderCredit(order)"><dt>{{ t('payment.orders.creditedAmount') }}</dt><dd>{{ '$' + formatDisplayAmount(order.amount, 2) }}</dd></div>
+            <div v-if="hasOrderCredit(order) && orderBonusAmount(order) > 0"><dt>{{ t('payment.orders.bonusAmount') }}</dt><dd>+${{ orderBonusAmount(order).toFixed(2) }}</dd></div>
+            <div v-if="baseAmount !== order.pay_amount"><dt>{{ t('payment.orders.baseAmount') }}</dt><dd>{{ formatGatewayAmount(baseAmount) }}</dd></div>
+            <div v-if="order.fee_rate > 0"><dt>{{ t('payment.orders.fee') }} ({{ order.fee_rate }}%)</dt><dd>{{ formatGatewayAmount(feeAmount) }}</dd></div>
+          </template>
+          <div v-if="hasPaymentType(order)"><dt>{{ t('payment.orders.paymentMethod') }}</dt><dd>{{ t(paymentMethodI18nKey(order.payment_type), normalizedOrderPaymentType(order.payment_type)) }}</dd></div>
+          <div v-if="!isSuccess && !isPending && order.status === 'FAILED'"><dt>{{ t('payment.orders.status') }}</dt><dd><OrderStatusBadge :status="displayOrderStatus(order.status)" /></dd></div>
+          <div v-if="hasOrderId(order)"><dt>{{ t('payment.orders.orderId') }}</dt><dd>#{{ order.id }}</dd></div>
+          <div v-if="order.out_trade_no"><dt>{{ t('payment.orders.orderNo') }}</dt><dd>{{ displayOrderNumber(order.out_trade_no) }}</dd></div>
+        </dl>
+        <!-- 只有网关回跳参数、没有订单时 -->
+        <dl v-else-if="returnInfo" class="rows">
+          <div v-if="returnInfo.money" class="is-total"><dt>{{ t(returnInfo.type === 'gelv_alipay' ? 'gelv.orderPayable' : 'payment.orders.payAmount') }}</dt><dd>{{ formatGatewayAmount(Number(returnInfo.money) || 0) }}</dd></div>
+          <div v-if="returnInfo.type"><dt>{{ t('payment.orders.paymentMethod') }}</dt><dd>{{ t(paymentMethodI18nKey(returnInfo.type), normalizedOrderPaymentType(returnInfo.type)) }}</dd></div>
+          <div v-if="returnInfo.outTradeNo"><dt>{{ t('payment.orders.orderId') }}</dt><dd>{{ returnInfo.outTradeNo }}</dd></div>
+        </dl>
+        <p v-if="order?.payment_type === 'squarespace' && order.status === 'CANCELLED'" class="notice">{{ t('paymentRetail.claim.cancelledManual') }}</p>
         <SquarespaceReceiptClaim v-if="claimableOwnedOrder" :order-id="claimableOwnedOrder.id" :account-email="authStore.user?.email" @updated="onClaimUpdated" @refresh="refreshOwnedOrder" />
-        <!-- Actions -->
-        <router-link v-if="lottery.enabled && order?.status === 'COMPLETED' && hasAmountFields(order) && order.order_type === 'balance'" to="/lottery" class="btn btn-secondary w-full">{{ t('lottery.goLottery') }}</router-link>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <button class="btn btn-secondary flex-1" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
-          <button class="btn btn-primary flex-1" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
+        <div class="grid gap-2">
+          <button type="button" class="btn btn-primary btn-lg w-full" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
+          <router-link v-if="lottery.enabled && order?.status === 'COMPLETED' && hasAmountFields(order) && order.order_type === 'balance'" to="/lottery" class="btn btn-secondary btn-lg w-full">{{ t('lottery.goLottery') }}</router-link>
         </div>
       </template>
-    </div>
-  </main>
+    </section>
+  </CheckoutShell>
 </template>
-
-<style scoped>
-.payment-result-details > .flex {
-  gap: 8px 16px;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-}
-.payment-result-details > .flex > :last-child {
-  min-width: 0;
-  margin-inline-start: auto;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-</style>
 
 <script setup lang="ts">
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
 import { displayOrderNumber } from '@/utils/consoleDisplay'
-import AppHeading from '@/components/common/AppHeading.vue'
+import PaymentAccountUpdate from '@/components/payment/PaymentAccountUpdate.vue'
+import CheckoutShell from '@/components/payment/CheckoutShell.vue'
+import PaymentState from '@/components/payment/PaymentState.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { isGelvPaymentType, onPaymentPageReturn, paymentPollInterval } from '@/components/payment/paymentPolling'
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { hasOrderPayment, hasOrderCredit } from '@/components/payment/orderPaymentState'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import RetailQuoteSummary from '@/components/payment/RetailQuoteSummary.vue'
 import SquarespaceReceiptClaim from '@/components/payment/SquarespaceReceiptClaim.vue'
@@ -172,9 +99,8 @@ const isRetailOrder = computed(() => !!resultRetailQuote.value || order.value?.p
 
 interface ReturnInfo {
   outTradeNo: string
-  money: string
-  type: string
-  tradeStatus: string
+  money?: string
+  type?: string
 }
 const returnInfo = ref<ReturnInfo | null>(null)
 
@@ -184,7 +110,6 @@ const STATUS_REFRESH_INTERVAL_MS = 2000
 const STATUS_REFRESH_MAX_ATTEMPTS = 15
 
 let statusRefreshTimer: ReturnType<typeof setTimeout> | null = null
-let userBalanceRefreshStarted = false
 let unmounted = false
 let statusRefreshInFlight = false
 let pendingStatusRefresh: (() => Promise<ResolvedOrder | null>) | null = null
@@ -221,13 +146,36 @@ const isSuccess = computed(() => {
   return isSuccessStatus(order.value?.status)
 })
 
-const isPending = computed(() => {
-  return isPendingStatus(order.value?.status)
+const isPending = computed(() => isPendingStatus(order.value?.status))
+const fulfilling = computed(() => ['PAID', 'RECHARGING'].includes(normalizeOrderStatus(order.value?.status)))
+const needsRefresh = computed(() => isPending.value || fulfilling.value)
+const paused = computed(() => !waitsForCompletion.value && refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS)
+const statusHint = computed(() => {
+  if (hasOrderId(order.value) && order.value.coupon?.review_required) return t('coupon.reviewRequired')
+  if (needsRefresh.value && paused.value) return t('billing.checkAgain')
+  if (fulfilling.value && !isRetailOrder.value) return t('billing.fulfilling')
+  if (isPending.value) return t(isRetailOrder.value ? 'paymentRetail.creditProcessing' : 'payment.result.processingHint')
+  return ''
 })
 
+// Qufu's orderNo is a lookup reference only. Status and amounts come from the stored order.
+const gatewayReturn = computed(() => {
+  const qufuOrderNo = readRouteQueryString('orderNo').trim()
+  const outTradeNo = readRouteQueryString('out_trade_no') || qufuOrderNo
+  const hasContext = !!qufuOrderNo || !!readRouteQueryString('trade_status').trim()
+  return { outTradeNo, hasContext, qufu: !!qufuOrderNo }
+})
+const canLookup = computed(() => !!(readRouteQueryString('order_id') || readRouteQueryString('resume_token')
+  || (gatewayReturn.value.outTradeNo && gatewayReturn.value.hasContext)))
 const statusTitle = computed(() => {
+  if (!order.value && canLookup.value) return t('billing.orderUnavailable')
+  if (!order.value && !readRouteQueryString('trade_status')) return t('billing.invalidPaymentLink')
+  if (order.value && !isSuccess.value && !isPending.value && order.value.status !== 'FAILED') {
+    return t(`payment.status.${normalizeOrderStatus(order.value.status).toLowerCase()}`, order.value.status)
+  }
   if (isSuccess.value) {
-    return t('payment.result.success')
+    const subscribed = hasOrderId(order.value) && order.value.order_type === 'subscription' && !fulfilling.value
+    return t(subscribed ? 'payment.result.subscriptionSuccess' : 'payment.result.success')
   }
   if (isPending.value) {
     return t('payment.result.processing')
@@ -249,7 +197,6 @@ function setResolvedOrder(nextOrder: ResolvedOrder | null): void {
   if (nextOrder && 'currency' in nextOrder && nextOrder.currency) {
     currency.value = normalizePaymentCurrency(nextOrder.currency)
   }
-  refreshUserBalanceForSuccessfulOrder(nextOrder)
 }
 
 function onClaimUpdated(nextOrder: PaymentOrder) {
@@ -271,21 +218,6 @@ async function refreshOwnedOrder() {
     statusRefreshInFlight = false
     scheduleStatusRefresh(pendingStatusRefresh)
   }
-}
-
-function refreshUserBalanceForSuccessfulOrder(nextOrder: ResolvedOrder | null): void {
-  if (!nextOrder || userBalanceRefreshStarted || normalizeOrderStatus(nextOrder.status) !== 'COMPLETED') {
-    return
-  }
-  if ('order_type' in nextOrder && nextOrder.order_type !== 'balance') {
-    return
-  }
-
-  userBalanceRefreshStarted = true
-  void lottery.refresh(true)
-  void authStore.refreshUser().catch(() => {
-    // The order result remains authoritative even if refreshing profile data fails.
-  })
 }
 
 function hasOrderId(nextOrder: ResolvedOrder | null): nextOrder is PaymentOrder {
@@ -403,6 +335,14 @@ function clearStatusRefreshTimer(): void {
 
 function clearRecoverySnapshot(): void {
   if (typeof window === 'undefined') return
+  const saved = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))
+  if (saved) {
+    const matchesToken = saved.resumeToken && saved.resumeToken === readRouteQueryString('resume_token')
+    const matchesOrder = hasOrderId(order.value)
+      ? saved.orderId === order.value.id
+      : saved.outTradeNo && saved.outTradeNo === order.value?.out_trade_no
+    if (!matchesToken && !matchesOrder) return
+  }
   clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY)
 }
 
@@ -416,8 +356,7 @@ function clearRecoverySnapshotForTerminalStatus(status: string | null | undefine
 function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null>) | null): void {
   pendingStatusRefresh = refreshOrder
   clearStatusRefreshTimer()
-  if (unmounted || statusRefreshInFlight || !refreshOrder || !isPending.value
-    || (!waitsForCompletion.value && refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS)) {
+  if (unmounted || statusRefreshInFlight || !refreshOrder || !needsRefresh.value || paused.value) {
     return
   }
   statusRefreshTimer = setTimeout(() => {
@@ -426,8 +365,14 @@ function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null
   }, paymentPollInterval(order.value?.payment_type, STATUS_REFRESH_INTERVAL_MS))
 }
 
+function retryStatus() {
+  if (statusRefreshInFlight) return
+  refreshAttempts.value = 0
+  void refreshStatus()
+}
+
 async function refreshStatus(ownedOnly = false): Promise<void> {
-  if (unmounted || loading.value || statusRefreshInFlight || !isPending.value || !pendingStatusRefresh) return
+  if (unmounted || loading.value || statusRefreshInFlight || !needsRefresh.value || !pendingStatusRefresh) return
   if (ownedOnly && !hasOrderId(order.value)) return
   clearStatusRefreshTimer()
   statusRefreshInFlight = true
@@ -437,7 +382,7 @@ async function refreshStatus(ownedOnly = false): Promise<void> {
       ? await paymentStore.pollOrderStatus(order.value.id)
       : await pendingStatusRefresh()
     // A late read must neither revive an unmounted view nor replace a terminal result.
-    if (unmounted || !isPending.value) return
+    if (unmounted || !needsRefresh.value) return
     if (refreshedOrder) {
       if (ownedOnly) authenticatedOrderLoaded.value = true
       setResolvedOrder(refreshedOrder)
@@ -451,14 +396,20 @@ async function refreshStatus(ownedOnly = false): Promise<void> {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   removePageReturnListener = onPaymentPageReturn(() => {
     if (isGelvPaymentType(order.value?.payment_type)) void refreshStatus(true)
+    else if (fulfilling.value) retryStatus()
   })
+  void loadResult()
+})
+
+async function loadResult() {
+  loading.value = true
   const resumeToken = readRouteQueryString('resume_token')
   const routeOrderId = Number(readRouteQueryString('order_id')) || 0
-  const qufuOrderNo = readRouteQueryString('orderNo')
-  let outTradeNo = readRouteQueryString('out_trade_no') || qufuOrderNo
+  const gateway = gatewayReturn.value
+  let outTradeNo = gateway.outTradeNo
   let orderId = 0
   let resumeTokenLookupFailed = false
 
@@ -496,10 +447,7 @@ onMounted(async () => {
     orderId = routeOrderId
   }
 
-  // Gateway return parameters are lookup hints only. In particular, Qufu's
-  // orderStatus=2 must never establish success or trigger a balance refresh.
-  const hasLegacyFallbackContext = readRouteQueryString('trade_status').trim() !== '' || qufuOrderNo !== ''
-  const shouldUsePublicOutTradeNo = outTradeNo !== '' && (hasLegacyFallbackContext || routeOrderId > 0 || orderId > 0)
+  const shouldUsePublicOutTradeNo = outTradeNo !== '' && (gateway.hasContext || routeOrderId > 0 || orderId > 0)
 
   if (!order.value && orderId && (!resumeToken || routeOrderId > 0)) {
     try {
@@ -523,12 +471,11 @@ onMounted(async () => {
     }
   }
 
-  if (!order.value && !orderId && outTradeNo && hasLegacyFallbackContext) {
-    returnInfo.value = {
+  if (!order.value && !orderId && outTradeNo && gateway.hasContext) {
+    returnInfo.value = gateway.qufu ? { outTradeNo } : {
       outTradeNo,
-      money: qufuOrderNo ? '' : readRouteQueryString('money'),
-      type: qufuOrderNo ? '' : readRouteQueryString('type'),
-      tradeStatus: qufuOrderNo ? '' : readRouteQueryString('trade_status'),
+      money: readRouteQueryString('money'),
+      type: readRouteQueryString('type'),
     }
   }
 
@@ -576,7 +523,8 @@ onMounted(async () => {
     return null
   }
 
-  if (isPendingStatus(order.value?.status)) {
+  if (needsRefresh.value) {
+    if (isSuccess.value) clearRecoverySnapshot()
     scheduleStatusRefresh(refreshOrder)
   } else if (order.value) {
     clearRecoverySnapshotForTerminalStatus(order.value.status)
@@ -584,7 +532,7 @@ onMounted(async () => {
     clearRecoverySnapshot()
   }
   loading.value = false
-})
+}
 
 onBeforeUnmount(() => {
   unmounted = true
@@ -592,3 +540,12 @@ onBeforeUnmount(() => {
   clearStatusRefreshTimer()
 })
 </script>
+
+<style scoped>
+.rows { display: grid; gap: 10px; }
+.rows div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.rows dt { flex: none; color: var(--ritel-muted); }
+.rows dd { min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.rows .is-total dd { font-size: 1.5rem; font-weight: 700; }
+.notice { padding: 16px 22px; border-radius: 24px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+</style>

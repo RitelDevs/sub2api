@@ -1,118 +1,77 @@
 <template>
-  <form class="space-y-3" @submit.prevent="handleSubmit">
-    <label class="block min-w-0 w-full">
-      <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('auth.emailPlaceholder') }}</span>
-      <input
-      v-model="email"
-      :data-testid="`${testIdPrefix}-create-account-email`"
-      type="email"
-      class="input w-full"
-      :placeholder="t('auth.emailPlaceholder')"
-      :disabled="isSubmitting || isSendingCode"
+  <AuthSettingsError v-if="settingsFailed" @retry="loadSettings" />
+  <form v-else class="grid gap-5" @submit.prevent="handleSubmit">
+    <AuthField :id="`${testIdPrefix}-create-email`" v-model="email" type="email" autocomplete="email" :label="t('auth.emailLabel')" :data-testid="`${testIdPrefix}-create-account-email`" :disabled="isSubmitting || isSendingCode" />
+    <AuthField :id="`${testIdPrefix}-create-password`" v-model="password" type="password" autocomplete="new-password" :label="t('auth.passwordLabel')" :hint="t('auth.passwordHint')" :data-testid="`${testIdPrefix}-create-account-password`" :disabled="isSubmitting" />
+    <TurnstileWidget
+      v-if="captchaEnabled"
+      ref="turnstileRef"
+      :site-key="turnstileSiteKey"
+      :turnstile-enabled="turnstileEnabled"
+      :turnstile-site-key="turnstileSiteKey"
+      :tencent-enabled="tencentCaptchaEnabled"
+      :tencent-app-id="tencentCaptchaAppId"
+      :tencent-region="tencentCaptchaRegion"
+      :aliyun-enabled="aliyunCaptchaEnabled"
+      :aliyun-scene-id="aliyunCaptchaSceneId"
+      :aliyun-prefix="aliyunCaptchaPrefix"
+      :aliyun-region="aliyunCaptchaRegion"
+      @verify="onTurnstileVerify"
+      @expire="onTurnstileExpire"
+      @error="onTurnstileError"
     />
-    </label>
-    <label class="block min-w-0 w-full">
-      <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('auth.passwordPlaceholder') }}</span>
-      <input
-      v-model="password"
-      :data-testid="`${testIdPrefix}-create-account-password`"
-      type="password"
-      class="input w-full"
-      :placeholder="t('auth.passwordPlaceholder')"
-      :disabled="isSubmitting"
-    />
-    </label>
-    <div v-if="captchaEnabled" class="space-y-2">
-      <TurnstileWidget
-        ref="turnstileRef"
-        :site-key="turnstileSiteKey"
-        :turnstile-enabled="turnstileEnabled"
-        :turnstile-site-key="turnstileSiteKey"
-        :tencent-enabled="tencentCaptchaEnabled"
-        :tencent-app-id="tencentCaptchaAppId"
-        :tencent-region="tencentCaptchaRegion"
-        :aliyun-enabled="aliyunCaptchaEnabled"
-        :aliyun-scene-id="aliyunCaptchaSceneId"
-        :aliyun-prefix="aliyunCaptchaPrefix"
-        :aliyun-region="aliyunCaptchaRegion"
-        @verify="onTurnstileVerify"
-        @expire="onTurnstileExpire"
-        @error="onTurnstileError"
-      />
-    </div>
     <!--
       第三方首登建号时后端无条件校验本地邮箱验证码（VerifyOAuthEmailCode 有意独立于
       全局 email_verify_enabled 开关，防止把他人邮箱绑进新账号），发码端点同样不看该开关。
       因此这里不能按全局开关隐藏发码入口，否则关闭邮箱验证后用户无法完成建号。
     -->
-    <div class="flex gap-3">
-      <label class="block min-w-0 flex-1"><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.verificationCode') }}</span><input
+    <div class="flex items-start gap-2">
+      <AuthField
+        :id="`${testIdPrefix}-create-code`"
         v-model="verifyCode"
-        :data-testid="`${testIdPrefix}-create-account-verify-code`"
-        type="text"
+        class="min-w-0"
         inputmode="numeric"
         maxlength="6"
-        class="input min-w-0 flex-1"
-        placeholder="123456"
+        autocomplete="one-time-code"
+        :label="t('auth.verificationCode')"
+        :hint="sendCodeSuccess ? t('auth.codeSentSuccess') : t('auth.verificationCodeHint')"
+        :good="sendCodeSuccess"
+        :data-testid="`${testIdPrefix}-create-account-verify-code`"
         :disabled="isSubmitting"
-      /></label>
+      />
       <button
         :data-testid="`${testIdPrefix}-create-account-send-code`"
         type="button"
-        class="btn btn-secondary shrink-0"
-        :disabled="isSubmitting || isSendingCode || countdown > 0 || !email.trim() || (turnstileEnabled && !turnstileToken)"
+        class="btn btn-tonal mt-[30px] shrink-0"
+        :disabled="!settingsLoaded || isSubmitting || isSendingCode || countdown > 0 || !email.trim() || (turnstileEnabled && !turnstileToken)"
         @click="handleSendCode"
       >
-        {{
-          isSendingCode
-            ? t('auth.sendingCode')
-            : countdown > 0
-              ? t('auth.resendCountdown', { countdown })
-              : t('auth.sendCode')
-        }}
+        {{ isSendingCode ? t('auth.sendingCode') : countdown > 0 ? `${countdown}s` : t('auth.sendCode') }}
       </button>
     </div>
-    <p v-if="sendCodeSuccess" class="text-sm text-green-600 dark:text-green-400">
-      {{ t('auth.codeSentSuccess') }}
-    </p>
-    <p v-else class="text-xs text-gray-500 dark:text-dark-400">
-      {{ t('auth.verificationCodeHint') }}
-    </p>
-    <input :aria-label="t('auth.invitationCodePlaceholder')"
-      v-if="invitationCodeEnabled"
-      v-model="invitationCode"
-      :data-testid="`${testIdPrefix}-create-account-invitation-code`"
-      type="text"
-      class="input w-full"
-      :placeholder="t('auth.invitationCodePlaceholder')"
-      :disabled="isSubmitting"
-    />
+    <AuthField v-if="invitationCodeEnabled" :id="`${testIdPrefix}-create-invitation`" v-model="invitationCode" autocomplete="off" :label="t('auth.invitationCodeLabel')" :data-testid="`${testIdPrefix}-create-account-invitation-code`" :disabled="isSubmitting" />
     <button
       :data-testid="`${testIdPrefix}-create-account-submit`"
       type="button"
-      class="btn btn-primary w-full"
-      :disabled="isSubmitting || !email.trim() || password.length < 6 || (invitationCodeEnabled && !invitationCode.trim()) || (turnstileEnabled && !turnstileToken)"
+      class="btn btn-primary btn-lg w-full"
+      :disabled="!settingsLoaded || isSendingCode || isSubmitting || !email.trim() || password.length < 6 || (invitationCodeEnabled && !invitationCode.trim()) || (turnstileEnabled && !turnstileToken)"
       @click="handleSubmit"
     >
       {{ isSubmitting ? t('common.processing') : t('auth.createAccount') }}
     </button>
-    <button
-      type="button"
-      class="btn btn-secondary w-full"
-      :disabled="isSubmitting"
-      @click="emitSwitchToBind"
-    >
-      {{ t('auth.alreadyHaveAccount') }}
-    </button>
+    <button type="button" class="btn btn-ghost w-full" :disabled="isSubmitting" @click="emitSwitchToBind">{{ t('auth.oauthFlow.bindExistingAccount') }}</button>
   </form>
 </template>
 
 <script setup lang="ts">
-import { retryEmailCodeAfter } from '@/composables/useEmailCodeCooldown'
+import AuthSettingsError from '@/components/auth/AuthSettingsError.vue'
+import { retryEmailCodeAfter, useEmailCodeCooldown } from '@/composables/useEmailCodeCooldown'
+import { useAuthSettings } from '@/components/auth/useAuthSettings'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AuthField from './AuthField.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
-import { getPublicSettings, sendPendingOAuthVerifyCode } from '@/api/auth'
+import { sendPendingOAuthVerifyCode } from '@/api/auth'
 import { useAppStore } from '@/stores'
 
 export type PendingOAuthCreateAccountPayload = {
@@ -147,7 +106,7 @@ const invitationCode = ref('')
 const isSendingCode = ref(false)
 const sendCodeError = ref('')
 const sendCodeSuccess = ref(false)
-const countdown = ref(0)
+const { seconds: countdown, start: startCountdown } = useEmailCodeCooldown()
 const invitationCodeEnabled = ref(false)
 const turnstileEnabled = ref(false)
 const turnstileSiteKey = ref('')
@@ -178,7 +137,6 @@ const captchaEnabled = computed(
     (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) || actionCaptchaEnabled.value
 )
 
-let countdownTimer: ReturnType<typeof setInterval> | null = null
 let disposed = false
 
 watch(
@@ -214,32 +172,6 @@ watch(
   },
   { immediate: true, flush: 'post' }
 )
-
-function clearCountdown() {
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-    countdownTimer = null
-  }
-}
-
-function startCountdown(seconds: number) {
-  clearCountdown()
-  countdown.value = Math.max(0, seconds)
-
-  if (countdown.value <= 0) {
-    return
-  }
-
-  countdownTimer = setInterval(() => {
-    if (countdown.value <= 1) {
-      countdown.value = 0
-      clearCountdown()
-      return
-    }
-
-    countdown.value -= 1
-  }, 1000)
-}
 
 function getRequestErrorMessage(error: unknown, fallback: string): string {
   const err = error as { message?: string; response?: { data?: { detail?: string; message?: string } } }
@@ -282,6 +214,7 @@ async function acquireActionProof(): Promise<boolean> {
 }
 
 async function handleSendCode() {
+  if (!settingsLoaded.value || props.isSubmitting || isSendingCode.value || countdown.value > 0) return
   const trimmedEmail = email.value.trim()
   if (!trimmedEmail) {
     return
@@ -314,8 +247,7 @@ async function handleSendCode() {
   } catch (error: unknown) {
     if (disposed) return
     turnstileRef.value?.reportFailure(error)
-    const remaining = retryEmailCodeAfter(error)
-    if (remaining) startCountdown(remaining)
+    startCountdown(retryEmailCodeAfter(error))
     sendCodeError.value = getRequestErrorMessage(error, t('auth.sendCodeFailed'))
   } finally {
     if (captchaEnabled.value) {
@@ -326,6 +258,7 @@ async function handleSendCode() {
 }
 
 async function handleSubmit() {
+  if (!settingsLoaded.value || props.isSubmitting || isSendingCode.value || (invitationCodeEnabled.value && !invitationCode.value.trim())) return
   const trimmedEmail = email.value.trim()
   if (!trimmedEmail || password.value.length < 6) {
     return
@@ -368,48 +301,22 @@ function emitSwitchToBind() {
   emit('switchToBind', email.value.trim())
 }
 
-onMounted(async () => {
-  try {
-    const settings = await getPublicSettings()
-    invitationCodeEnabled.value = settings.invitation_code_enabled === true
-    turnstileEnabled.value = settings.turnstile_enabled === true
-    turnstileSiteKey.value = settings.turnstile_site_key || ''
-    tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
-    tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
-    tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
-    aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
-    aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
-    aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
-    aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-  } catch {
-    invitationCodeEnabled.value = false
-    turnstileEnabled.value = false
-    turnstileSiteKey.value = ''
-    tencentCaptchaEnabled.value = false
-    tencentCaptchaAppId.value = ''
-    tencentCaptchaRegion.value = 'cn'
-    aliyunCaptchaEnabled.value = false
-    aliyunCaptchaSceneId.value = ''
-    aliyunCaptchaPrefix.value = ''
-    aliyunCaptchaRegion.value = 'cn'
-  }
+const { ready: settingsLoaded, failed: settingsFailed, load: loadSettings } = useAuthSettings(settings => {
+  invitationCodeEnabled.value = settings.invitation_code_enabled === true
+  turnstileEnabled.value = settings.turnstile_enabled === true
+  turnstileSiteKey.value = settings.turnstile_site_key || ''
+  tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
+  tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
+  tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
+  aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
+  aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
+  aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
+  aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
 })
+
+onMounted(loadSettings)
 
 onUnmounted(() => {
   disposed = true
-  clearCountdown()
 })
 </script>
-
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-</style>

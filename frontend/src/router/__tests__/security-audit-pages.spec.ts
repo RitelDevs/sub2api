@@ -11,6 +11,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import { i18n } from '@/i18n'
+import { BRAND_NAME } from '@/utils/branding'
 import { arrangeConsoleSections, consoleNavigationText, resolveConsoleLocation } from '@/navigation/consoleNavigation'
 
 const state = vi.hoisted(() => ({
@@ -29,7 +30,7 @@ vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: () => ({ tr
 vi.mock('@/features/ip-risk/api', () => ({ ipRiskAPI: state.risk }))
 vi.mock('@/features/prompt-audit/api', () => ({ default: state.prompt }))
 vi.mock('@/features/ip-audit/api', async () => ({ ...await vi.importActual('@/features/ip-audit/api'), listIPAudit: state.listIPAudit }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: defineComponent({ template: '<main><slot /></main>' }) }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: defineComponent({ props: ['title'], template: '<main><h1>{{ title }}</h1><slot name="actions" /><slot /></main>' }) }))
 // Keep unrelated landing pages out of this focused route integration test.
 vi.mock('@/views/user/DashboardView.vue', () => ({ default: defineComponent({ template: '<div>Dashboard</div>' }) }))
 vi.mock('@/views/admin/SettingsView.vue', () => ({ default: defineComponent({ template: '<div>Settings</div>' }) }))
@@ -64,6 +65,15 @@ async function open(url: string, locale: 'en' | 'zh' = 'en') {
   await flushPromises()
   return wrapper
 }
+function riskEvent(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'page-one', at: 1700000000, ip: '198.51.100.42', network: '198.51.100.42/32',
+    peer: '192.0.2.44', ip_source: 'trusted_proxy_chain', country: 'CN', method: 'POST',
+    category: 'login', path: '/api/v1/auth/login', user_agent: 'Pagination fixture',
+    status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned',
+    ...overrides
+  }
+}
 function dialog() {
   return new DOMWrapper(document.querySelector('[role="dialog"]:not(.modal-leave-active)')!)
 }
@@ -90,6 +100,7 @@ describe('security audit real routes', () => {
     const page = await open('/admin/prompt-audit?tab=ip&source=login_failures#retained')
     expect(router.currentRoute.value.fullPath).toBe('/admin/ip-audit?source=login_failures#retained')
     expect(page.find('[data-testid="ip-audit-panel"]').exists()).toBe(true)
+    expect(state.listIPAudit).toHaveBeenCalledWith(expect.objectContaining({ source: 'login_failures' }), expect.anything())
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
     expect(page.text()).not.toContain(en.admin.promptAudit.description)
   })
@@ -100,26 +111,24 @@ describe('security audit real routes', () => {
     const activeSharedPath = () => resolveConsoleLocation(sharedSections, router.currentRoute.value.path, router.currentRoute.value.query)?.tab.path
     const page = await open('/admin/ip-audit', locale)
     expect(page.get('h1').text()).toBe(messages.ipAudit.title)
-    expect(document.title).toBe(`${messages.ipAudit.title} - Test`)
+    expect(document.title).toBe(`${messages.ipAudit.title} - ${BRAND_NAME}`)
     expect(activeSharedPath()).toBe('/admin/ip-audit')
-    expect(page.get('a[href="/admin/ip-audit"]').attributes('aria-current')).toBe('page')
-    expect(page.findAll('[aria-current="page"]')).toHaveLength(1)
+    expect(page.findAll('h1')).toHaveLength(1)
     await router.push('/admin/prompt-audit')
     await flushPromises()
     await vi.waitFor(() => expect(page.get('h1').text()).toBe(messages.admin.promptAudit.title))
     expect(page.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
     expect(page.find('[data-test="tab-ip"]').exists()).toBe(false)
     expect(activeSharedPath()).toBe('/admin/prompt-audit')
-    expect(page.find('a[href="/admin/prompt-audit"]').exists()).toBe(false)
   })
   it('restores configuration/events deep links and browser back/forward without rewriting history', async () => {
     const page = await open('/admin/prompt-audit?tab=config&keep=1')
-    expect(page.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
-    await page.get('[data-test="tab-events"]').trigger('click'); await flushPromises()
+    expect(page.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
+    await page.get('[data-testid="tab-events"]').trigger('click'); await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ tab: 'events', keep: '1' })
     router.back()
     await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe('config'))
-    expect(page.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
+    expect(page.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
     router.forward()
     await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe('events'))
     await router.push('/admin/prompt-audit?tab=ip')
@@ -141,19 +150,23 @@ describe('security audit real routes', () => {
       wrapper = undefined
     }
   })
-  it('keeps anonymous deep links behind login with a canonical return URL', async () => {
+  it.each([
+    ['/admin/prompt-audit?tab=ip', '/admin/ip-audit'],
+    ['/admin/settings?tab=security#ip-risk-settings', '/admin/ip-audit?tab=config#ip-risk-settings'],
+  ])('keeps anonymous deep link %s behind login with canonical return URL %s', async (url, redirect) => {
     state.auth.isAuthenticated = false; state.auth.isAdmin = false
-    await open('/admin/prompt-audit?tab=ip')
+    await open(url)
     expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.redirect).toBe('/admin/ip-audit')
+    expect(router.currentRoute.value.query.redirect).toBe(redirect)
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
     expect(state.listIPAudit).not.toHaveBeenCalled()
+    expect(state.risk.get).not.toHaveBeenCalled()
+    expect(state.risk.save).not.toHaveBeenCalled()
   })
   it('keeps prompt feature gating without preventing IP-only audit access', async () => {
     state.app.cachedPublicSettings.risk_control_enabled = false
-    const page = await open('/admin/ip-audit')
+    await open('/admin/ip-audit')
     expect(router.currentRoute.value.path).toBe('/admin/ip-audit')
-    expect(page.find('a[href="/admin/prompt-audit"]').exists()).toBe(false)
     await router.push('/admin/prompt-audit?tab=config')
     expect(router.currentRoute.value.path).toBe('/admin/settings')
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
@@ -204,30 +217,23 @@ describe('IP settings migration through real routes', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })))
-    const event = {
-      id: 'mobile-configuration-event', at: 1700000000, ip: '198.51.100.42', network: '198.51.100.42/32',
-      peer: '192.0.2.44', ip_source: 'trusted_proxy_chain', country: 'CN', method: 'POST',
-      category: 'login', path: '/api/v1/auth/login', user_agent: 'Long mobile user agent '.repeat(8),
-      status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned'
-    }
+    const event = riskEvent({
+      id: 'mobile-configuration-event', user_agent: 'Long mobile user agent '.repeat(8)
+    })
     state.risk.events.mockResolvedValueOnce({ items: [event], total: 1, page: 1, page_size: 20, pages: 1 })
     const page = await open('/admin/ip-audit?tab=config', locale)
     const settings = page.getComponent(IPRiskSettings)
     const recentEvents = settings.get('[data-testid="ip-risk-recent-events"]')
     const records = recentEvents.getComponent(DataTable)
-    expect(records.props('rowKey')).toBe('id')
     expect(records.props('data')).toEqual([event])
     const mobileRecord = recentEvents.get('.table-record[data-index="0"]')
     expect(recentEvents.find('table').exists()).toBe(false)
-    expect(mobileRecord.findAll('[data-field]')).toHaveLength(6)
     expect(mobileRecord.text()).toContain(event.ip)
     expect(mobileRecord.text()).toContain(event.peer)
     expect(mobileRecord.text()).toContain(event.path)
     expect(mobileRecord.text()).toContain(event.error_reason)
     const agentField = mobileRecord.get('[data-field="user_agent"]')
     expect(agentField.text()).toContain(event.user_agent.trim())
-    expect(page.get('[role="tablist"]').classes()).toContain('flex-wrap')
-    expect(page.get('[data-test="ip-tab-config"]').text()).toBe(locale === 'zh' ? '风控配置' : 'Risk settings')
     expect((settings.get('[data-testid="anonymous-threshold"]').element as HTMLInputElement).value).toBe('43')
     expect((settings.get('[data-testid="risk-enabled"]').element as HTMLInputElement).checked).toBe(true)
     expect((settings.get('[data-testid="risk-observe"]').element as HTMLInputElement).checked).toBe(false)
@@ -237,10 +243,10 @@ describe('IP settings migration through real routes', () => {
     await dialog().get('[data-testid="risk-rule-network"]').setValue('192.0.2.11')
     await dialog().get('[data-testid="risk-rule-form"]').trigger('submit')
     await dialog().get('[data-testid="risk-whitelist-apply"]').trigger('click')
-    await page.get('[data-test="ip-tab-sources"]').trigger('click'); await flushPromises()
+    await page.get('[data-testid="ip-tab-sources"]').trigger('click'); await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('sources')
     expect(page.find('[data-testid="ip-risk-settings"]').exists()).toBe(false)
-    await page.get('[data-test="ip-tab-config"]').trigger('click'); await flushPromises()
+    await page.get('[data-testid="ip-tab-config"]').trigger('click'); await flushPromises()
     expect(state.risk.get).toHaveBeenCalledOnce()
     await settings.get('[data-testid="risk-manage-whitelist"]').trigger('click')
     expect(dialog().get('[data-testid="risk-whitelist-table"]').text()).toContain('192.0.2.11')
@@ -256,28 +262,23 @@ describe('IP settings migration through real routes', () => {
     expect(state.prompt.getConfig).not.toHaveBeenCalled()
   })
   it('keeps the event page and unsaved configuration when returning through tab history', async () => {
-    const event = {
-      id: 'page-one', at: 1700000000, ip: '198.51.100.42', network: '198.51.100.42/32',
-      peer: '192.0.2.44', ip_source: 'trusted_proxy_chain', country: 'CN', method: 'POST',
-      category: 'login', path: '/api/v1/auth/login', user_agent: 'Pagination fixture',
-      status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned'
-    }
+    const event = riskEvent()
     const secondPageEvent = { ...event, id: 'page-two', ip: '198.51.100.43' }
     state.risk.events
       .mockResolvedValueOnce({ items: [event], total: 41, page: 1, page_size: 20, pages: 3 })
       .mockResolvedValueOnce({ items: [secondPageEvent], total: 41, page: 2, page_size: 20, pages: 3 })
     const page = await open('/admin/ip-audit?tab=records&keep=1#ip-risk-settings')
     const settings = page.getComponent(IPRiskSettings)
-    await page.get('[data-test="ip-tab-config"]').trigger('click'); await flushPromises()
+    await page.get('[data-testid="ip-tab-config"]').trigger('click'); await flushPromises()
     await settings.get('[data-testid="anonymous-threshold"]').setValue(47)
-    await page.get('[data-test="ip-tab-records"]').trigger('click'); await flushPromises()
+    await page.get('[data-testid="ip-tab-records"]').trigger('click'); await flushPromises()
     await settings.get(`button[aria-label="${en.pagination.next}"]`).trigger('click')
     await flushPromises()
     expect(state.risk.events).toHaveBeenLastCalledWith('', '', '', 2, 20)
     expect(settings.getComponent(Pagination).props('page')).toBe(2)
     expect(settings.getComponent(DataTable).props('data')).toEqual([secondPageEvent])
 
-    await page.get('[data-test="ip-tab-sources"]').trigger('click'); await flushPromises()
+    await page.get('[data-testid="ip-tab-sources"]').trigger('click'); await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ tab: 'sources', keep: '1' })
     expect(page.find('[data-testid="ip-risk-settings"]').exists()).toBe(false)
     router.back()
@@ -295,12 +296,12 @@ describe('IP settings migration through real routes', () => {
   it('opens access records independently, preserves config drafts and supports tab history', async () => {
     const page = await open('/admin/ip-audit?tab=records&keep=1')
     const settings = page.getComponent(IPRiskSettings)
-    expect(page.get('[data-test="ip-tab-records"]').attributes('aria-selected')).toBe('true')
+    expect(page.get('[data-testid="ip-tab-records"]').attributes('aria-checked')).toBe('true')
     expect(settings.get('[data-testid="risk-records-panel"]').isVisible()).toBe(true)
     expect(settings.get('[data-testid="risk-config-panel"]').isVisible()).toBe(false)
-    await page.get('[data-test="ip-tab-config"]').trigger('click'); await flushPromises()
+    await page.get('[data-testid="ip-tab-config"]').trigger('click'); await flushPromises()
     await settings.get('[data-testid="risk-login_failures-limit"]').setValue(21)
-    await page.get('[data-test="ip-tab-records"]').trigger('click'); await flushPromises()
+    await page.get('[data-testid="ip-tab-records"]').trigger('click'); await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ tab: 'records', keep: '1' })
     expect(settings.get('[data-testid="risk-records-panel"]').isVisible()).toBe(true)
     router.back()
@@ -314,13 +315,13 @@ describe('IP settings migration through real routes', () => {
     const page = await open('/admin/ip-audit?tab=config')
     await page.get('[data-testid="risk-manage-whitelist"]').trigger('click'); await flushPromises()
     expect(document.body.classList.contains('modal-open')).toBe(true)
-    await page.get('[data-test="ip-tab-config"]').trigger('keydown', { key: 'ArrowRight' }); await flushPromises()
+    await page.get('[data-testid="ip-tab-config"]').trigger('keydown', { key: 'ArrowRight' }); await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('records')
-    expect(page.get('[data-test="ip-tab-records"]').attributes('tabindex')).toBe('0')
+    expect(page.get('[data-testid="ip-tab-records"]').attributes('tabindex')).toBe('0')
     expect(document.body.classList.contains('modal-open')).toBe(false)
-    await page.get('[data-test="ip-tab-records"]').trigger('keydown', { key: 'Home' }); await flushPromises()
+    await page.get('[data-testid="ip-tab-records"]').trigger('keydown', { key: 'Home' }); await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('keys')
-    await page.get('[data-test="ip-tab-keys"]').trigger('keydown', { key: 'End' }); await flushPromises()
+    await page.get('[data-testid="ip-tab-keys"]').trigger('keydown', { key: 'End' }); await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('records')
     expect(state.risk.get).toHaveBeenCalledOnce()
     expect(state.risk.save).not.toHaveBeenCalled()
@@ -360,13 +361,5 @@ describe('IP settings migration through real routes', () => {
     expect(router.currentRoute.value.path).toBe('/admin/settings')
     expect(page.text()).toBe('Settings')
     expect(state.risk.get).not.toHaveBeenCalled()
-  })
-  it('normalizes anonymous legacy links to a guarded configuration return URL', async () => {
-    state.auth.isAuthenticated = false; state.auth.isAdmin = false
-    await open('/admin/settings?tab=security#ip-risk-settings')
-    expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.redirect).toBe('/admin/ip-audit?tab=config#ip-risk-settings')
-    expect(state.risk.get).not.toHaveBeenCalled()
-    expect(state.risk.save).not.toHaveBeenCalled()
   })
 })

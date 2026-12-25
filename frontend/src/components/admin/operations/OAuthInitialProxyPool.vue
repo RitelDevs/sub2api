@@ -4,12 +4,12 @@
       <label class="flex items-center gap-2 text-sm"><input :checked="enabled" type="checkbox" data-testid="auto-proxy-enabled" @change="emit('update:enabled', ($event.target as HTMLInputElement).checked)" />{{ t('autoConfig.staticProxy.enable') }}</label>
       <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthProxyPoolManagement" :user-id="userId" />
     </div>
-    <p class="text-sm text-gray-500">{{ t('autoConfig.oauthPool.assignmentHint') }}</p>
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-3 dark:bg-dark-800">
+    <p class="text-sm text-muted">{{ t('autoConfig.oauthPool.assignmentHint') }}</p>
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2 p-3">
       <span data-testid="oauth-pool-count" class="text-sm">{{ t('autoConfig.oauthPool.summary', { count: modelValue?.length ?? 0 }) }}</span>
-      <RouterLink to="/admin/proxies#oauth" data-testid="manage-oauth-pool" class="text-sm font-medium text-primary-600 underline">{{ t('autoConfig.oauthPool.manage') }}</RouterLink>
+      <RouterLink to="/admin/proxies#oauth" data-testid="manage-oauth-pool" class="text-sm font-medium text-[var(--ritel-primary)] underline">{{ t('autoConfig.oauthPool.manage') }}</RouterLink>
     </div>
-    <p v-if="enabled && !modelValue?.length" role="alert" class="text-sm text-amber-700">{{ t('autoConfig.oauthPool.empty') }}</p>
+    <p v-if="enabled && !modelValue?.length" role="alert" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('autoConfig.oauthPool.empty') }}</p>
   </fieldset>
 </template>
 <script setup lang="ts">

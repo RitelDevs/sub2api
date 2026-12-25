@@ -1,995 +1,267 @@
 <template>
-  <AppLayout :show-page-title="false">
+  <AppLayout>
+    <template v-if="isProxyList" #actions>
+      <RefreshButton :spinning="loading" :disabled="loading" @click="loadProxies" />
+      <MoreActions>
+        <button v-for="item in checks" :key="item.kind" type="button" class="dropdown-item"
+          :disabled="loading || batching[item.kind] || running[item.kind].size > 0" @click="runBatch(item.kind)">
+          <Icon :name="item.icon" size="md" />{{ t(item.batchLabel) }}
+        </button>
+        <button type="button" class="dropdown-item" @click="showImportData = true">{{ t('admin.proxies.dataImport') }}</button>
+        <button type="button" class="dropdown-item" @click="pending = { kind: 'export' }">
+          {{ t(selectedCount ? 'admin.proxies.dataExportSelected' : 'admin.proxies.dataExport') }}
+        </button>
+        <button type="button" class="dropdown-item text-[var(--ritel-danger)]" :disabled="!selectedCount" @click="pending = { kind: 'batch' }">
+          <Icon name="trash" size="md" />{{ t('admin.proxies.batchDeleteAction') }}
+        </button>
+      </MoreActions>
+      <button type="button" class="btn btn-primary" data-testid="proxy-create" @click="editor = {}">
+        <Icon name="plus" size="md" />{{ t('admin.proxies.createProxy') }}
+      </button>
+    </template>
+
     <TablePageLayout open>
       <template #actions>
-        <div class="workspace-page-header">
-          <AppHeading variant="page" as="h1" class="workspace-page-title">{{ t('admin.proxies.title') }}</AppHeading>
-          <template v-if="isProxyList"><div class="workspace-header-actions">
-            <TableToolbarTarget kind="actions" />
-            <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.proxyExitObservation" :user-id="authStore.user?.id" />
-            <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.oauthDailyProxyUsage" :user-id="authStore.user?.id" />
-            <button
-              @click="loadProxies"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button
-              @click="handleBatchTest"
-              :disabled="batchTesting || loading"
-              class="btn btn-secondary"
-              :title="t('admin.proxies.testConnection')"
-            >
-              <Icon name="play" size="md" class="mr-2" />
-              {{ t('admin.proxies.testConnection') }}
-            </button>
-            <button
-              @click="handleBatchQualityCheck"
-              :disabled="batchQualityChecking || loading"
-              class="btn btn-secondary"
-              :title="t('admin.proxies.batchQualityCheck')"
-            >
-              <Icon name="shield" size="md" class="mr-2" :class="batchQualityChecking ? 'animate-pulse' : ''" />
-              {{ t('admin.proxies.batchQualityCheck') }}
-            </button>
-<MoreActions>            <button
-              @click="openBatchDelete"
-              :disabled="selectedCount === 0"
-              class="btn btn-danger"
-              :title="t('admin.proxies.batchDeleteAction')"
-            >
-              <Icon name="trash" size="md" class="mr-2" />
-              {{ t('admin.proxies.batchDeleteAction') }}
-            </button></MoreActions>
-            <button @click="showImportData = true" class="btn btn-secondary">
-              {{ t('admin.proxies.dataImport') }}
-            </button>
-            <button @click="showExportDataDialog = true" class="btn btn-secondary">
-              {{ selectedCount > 0 ? t('admin.proxies.dataExportSelected') : t('admin.proxies.dataExport') }}
-            </button>
-            <button @click="showCreateModal = true" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('admin.proxies.createProxy') }}
-            </button>
-          </div></template>
-        </div>
-
-        <div class="flex flex-wrap gap-2" role="group" :aria-label="t('admin.proxies.managementSections')">
-          <button v-for="tab in managementTabs" :key="tab.key" type="button"
-            class="btn" :class="activeManagementTab === tab.key ? 'btn-primary' : 'btn-secondary'"
-            :aria-pressed="activeManagementTab === tab.key" @click="selectManagementTab(tab.key)">
-            {{ t(tab.label) }}
-          </button>
-        </div>
+        <SegmentedControl class="min-w-0" :model-value="activeTab" :label="t('admin.proxies.managementSections')"
+          :options="managementTabs.map(tab => ({ value: tab.key, label: t(tab.label) }))" @update:model-value="selectTab" />
       </template>
       <template v-if="isProxyList" #filters>
-        <section class="mb-3 space-y-2 rounded-xl border border-gray-200 p-3 dark:border-dark-700" data-testid="oauth-pool-management">
+        <section class="card-tone-blue mb-3 space-y-2 rounded-[26px] p-4" data-testid="oauth-pool-management">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-medium">{{ oauthPoolLoading ? t('common.loading') : t('autoConfig.oauthPool.summary', { count: oauthPoolIds.length }) }}</h2>
-              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthProxyPoolManagement" :user-id="authStore.user?.id" />
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <details class="min-w-0 flex-1">
+                <summary class="min-h-11 py-2 font-semibold">
+                  {{ poolLoading ? t('common.loading') : t('autoConfig.oauthPool.summary', { count: members.size }) }}
+                </summary>
+                <p class="max-w-prose text-sm">{{ t('autoConfig.oauthPool.actionHint') }}</p>
+              </details>
+              <NewFeatureBadge class="pool-badge" :notice-id="NEW_FEATURE_NOTICES.oauthProxyPoolManagement" :user-id="authStore.user?.id" />
             </div>
-            <div class="flex flex-wrap gap-2">
-              <button v-if="activeManagementTab === 'proxies'" type="button" data-testid="oauth-pool-add" class="btn btn-secondary" :disabled="oauthPoolLoading || oauthPoolSaving || oauthPoolFailed || loading" @click="changePool('add')">{{ t(selectedCount ? 'autoConfig.oauthPool.addSelected' : 'autoConfig.oauthPool.addFiltered') }}</button>
-              <button v-if="missingPoolIds.length" type="button" data-testid="oauth-pool-cleanup" class="btn btn-secondary" :disabled="oauthPoolSaving || oauthPoolLoading || loading" @click="removeMissingPoolMembers">{{ t('autoConfig.oauthPool.removeMissing', { count: missingPoolIds.length }) }}</button>
-              <button type="button" data-testid="oauth-pool-remove" class="btn btn-secondary" :disabled="oauthPoolLoading || oauthPoolSaving || oauthPoolFailed || loading" @click="changePool('remove')">{{ t(selectedCount ? 'autoConfig.oauthPool.removeSelected' : 'autoConfig.oauthPool.removeFiltered') }}</button>
+            <div class="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+              <span v-if="selectedCount" role="status" class="col-span-full text-sm">{{ t('common.selectedCount', { count: selectedCount }) }}</span>
+              <button v-if="!poolOnly" type="button" data-testid="oauth-pool-add" class="btn btn-secondary btn-sm"
+                :disabled="poolUnavailable || loading" @click="changePool('add')">
+                {{ t(selectedCount ? 'autoConfig.oauthPool.addSelected' : 'autoConfig.oauthPool.addFiltered') }}
+              </button>
+              <button v-if="poolOnly && missingCount" type="button" data-testid="oauth-pool-cleanup" class="btn btn-secondary btn-sm"
+                :disabled="poolUnavailable || loading" @click="changePool('cleanup')">
+                {{ t('autoConfig.oauthPool.removeMissing', { count: missingCount }) }}
+              </button>
+              <button type="button" data-testid="oauth-pool-remove" class="btn btn-secondary btn-sm" :class="{ 'col-span-full': poolOnly && !missingCount }"
+                :disabled="poolUnavailable || loading" @click="changePool('remove')">
+                {{ t(selectedCount ? 'autoConfig.oauthPool.removeSelected' : 'autoConfig.oauthPool.removeFiltered') }}
+              </button>
             </div>
           </div>
-          <p class="text-xs text-gray-500">{{ t('autoConfig.oauthPool.actionHint') }}</p>
-          <p v-if="oauthPoolFailed" role="alert" class="text-sm text-red-600">{{ t('autoConfig.oauthPool.loadingFailed') }}</p>
-          <p v-if="oauthPoolNotice" role="status" class="text-sm text-emerald-600">{{ oauthPoolNotice }}</p>
+          <div v-if="poolFailed" role="alert" class="flex flex-wrap items-center gap-2 text-sm text-[var(--ritel-danger)]">
+            {{ t('autoConfig.oauthPool.loadingFailed') }}
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="loading || poolLoading" @click="loadProxies">{{ t('common.retry') }}</button>
+          </div>
+          <p v-else-if="notice" role="status" class="text-sm text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
         </section>
-        <div class="filter-controls">
-          <!-- Left: Search + Filters -->
-          <div class="relative w-full sm:w-64">
-            <Icon
-              name="search"
-              size="md"
-              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-            />
-            <label data-field-role="filter" class="block min-w-0">
-              <span class="sr-only">{{ t('admin.proxies.searchProxies') }}</span>
-              <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.proxies.searchProxies')"
-              class="input pl-10"
-              @input="handleSearch"
-            />
-            </label>
+        <div class="filter-controls proxy-filters">
+          <div class="w-full sm:w-64">
+            <SearchInput v-model="search" :label="t('admin.proxies.searchProxies')" :placeholder="t('admin.proxies.searchProxies')" @search="searchProxies" />
           </div>
-
-          <div class="w-full sm:w-40">
-            <label data-field-role="filter" class="block min-w-0">
-              <span class="sr-only">{{ t('admin.proxies.protocol') }}</span>
-              <Select :aria-label="t('admin.proxies.protocol')"
-              v-model="filters.protocol"
-              :options="protocolOptions"
-              :placeholder="t('admin.proxies.allProtocols')"
-              @change="handleFilterChange"
-            />
-            </label>
+          <label class="sm:w-40" data-field-role="filter">
+            <span class="sr-only">{{ t('admin.proxies.protocol') }}</span>
+            <select v-model="protocol" class="input" @change="loadProxies">
+              <option value="">{{ t('admin.proxies.allProtocols') }}</option>
+              <option v-for="value in protocols" :key="value" :value="value">{{ value.toUpperCase() }}</option>
+            </select>
+          </label>
+          <label class="sm:w-36" data-field-role="filter">
+            <span class="sr-only">{{ t('admin.proxies.status') }}</span>
+            <select v-model="status" class="input" @change="loadProxies">
+              <option value="">{{ t('admin.proxies.allStatus') }}</option>
+              <option v-for="value in statuses" :key="value" :value="value">{{ statusLabel(value) }}</option>
+            </select>
+          </label>
+          <div class="flex flex-1 items-center justify-between gap-2">
+            <TableToolbarTarget />
+            <TableToolbarTarget kind="actions" />
           </div>
-          <div class="w-full sm:w-36">
-            <label data-field-role="filter" class="block min-w-0">
-              <span class="sr-only">{{ t('admin.proxies.status') }}</span>
-              <Select :aria-label="t('admin.proxies.status')"
-              v-model="filters.status"
-              :options="statusOptions"
-              :placeholder="t('admin.proxies.allStatus')"
-              @change="handleFilterChange"
-            />
-            </label>
-          </div>
-
-          <TableToolbarTarget />
         </div>
       </template>
 
       <template #table>
-        <div v-if="!isProxyList" class="min-h-0 flex-1 overflow-y-auto p-4">
-          <HarvestProxySettings v-if="activeManagementTab === 'harvest'" />
-          <MihomoSettings v-else-if="mihomoSection" :section="mihomoSection" @static-proxies-added="loadProxies" />
-        </div>
-        <div v-show="isProxyList" ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <DataTable ref="proxyDataTableRef" column-order-key="table-columns:proxies:v1"
-          :columns="columns"
-          :data="proxies"
-          :loading="loading"
-          :server-side-sort="true"
-          default-sort-key="id"
-          default-sort-order="desc"
-          @sort="handleSort"
-        >
-          <template #header-select>
-            <label class="inline-flex items-center gap-2"><input
-              type="checkbox"
-              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              :checked="allVisibleSelected"
-              @click.stop
-              @change="toggleSelectAllVisible($event)"
-            /><span class="text-2xs">{{ t('consoleFields.selectAll') }}</span></label>
-          </template>
-
-          <template #cell-select="{ row }">
-            <label class="inline-flex items-center gap-2"><input
-              type="checkbox"
-              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              :checked="selectedProxyIds.has(row.id)"
-              @click.stop
-              @change="toggleSelectRow(row.id, $event)"
-            /><span class="text-2xs">{{ t('consoleFields.selectRow') }}</span></label>
-          </template>
-
-          <template #cell-name="{ value, row }">
-            <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
-            <span v-if="row.mihomo_node_id" class="badge badge-primary ml-2">Mihomo</span>
-            <span v-if="oauthPoolSet.has(row.id)" class="badge badge-success ml-2" data-testid="oauth-pool-member">{{ t('autoConfig.oauthPool.member') }}</span>
-          </template>
-
-          <template #cell-protocol="{ value }">
-            <span
-              v-if="value"
-              :class="['badge', value.startsWith('socks5') ? 'badge-primary' : 'badge-gray']"
-            >
-              {{ value.toUpperCase() }}
-            </span>
-            <span v-else class="text-sm text-gray-400">-</span>
-          </template>
-
-          <template #cell-address="{ row }">
-            <div class="flex items-center gap-1.5">
-              <code class="code text-xs">{{ row.host }}:{{ row.port }}</code>
-              <div class="relative">
-                <button
-                  type="button"
-                  class="rounded p-0.5 text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
-                  :title="t('admin.proxies.copyProxyUrl')"
-                  @click.stop="copyProxyUrl(row)"
-                  @contextmenu.prevent="toggleCopyMenu(row.id)"
-                >
-                  <Icon name="copy" size="sm" />
-                </button>
-                <!-- 右键展开格式选择菜单 -->
-                <div
-                  v-if="copyMenuProxyId === row.id"
-                  class="absolute left-0 top-full z-50 mt-1 w-auto min-w-[180px] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-500 dark:bg-dark-700"
-                >
-                  <button
-                    v-for="fmt in getCopyFormats(row)"
-                    :key="fmt.label"
-                    class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-dark-600"
-                    @click.stop="copyFormat(fmt.value)"
-                  >
-                    <span class="truncate font-mono text-gray-600 dark:text-gray-300">{{ fmt.label }}</span>
-                  </button>
+        <HarvestProxySettings v-if="activeTab === 'harvest'" />
+        <MihomoSettings v-else-if="mihomoSection" :section="mihomoSection" @static-proxies-added="loadProxies" />
+        <div v-else ref="proxyTableRef" class="proxy-table min-w-0">
+          <DataTable ref="proxyTable" :columns="columns" :data="proxies" :loading="loading" selectable
+            :selected-keys="selectedIds" :selection-disabled="loading" @update:selected-keys="selection.setSelectedIds($event.map(Number))"
+            column-order-key="table-columns:proxies:v1" :primary-columns="['id', 'name', 'status', 'latency', 'actions']"
+            server-side-sort :default-sort-key="sort.by" :default-sort-order="sort.order" @sort="sortProxies">
+            <template #cell-name="{ value, row }">
+              <span class="font-medium [overflow-wrap:anywhere]">{{ value }}</span>
+              <StatusBadge v-if="row.mihomo_node_id" class="ml-2" status="mihomo" tone="primary" label="Mihomo" />
+              <StatusBadge v-if="members.has(row.id)" class="ml-2" status="oauth" tone="success"
+                data-testid="oauth-pool-member" :label="t('autoConfig.oauthPool.member')" />
+            </template>
+            <template #cell-status="{ value }">
+              <StatusBadge :status="value" :label="statusLabel(value)" :tone="value === 'active' ? 'success' : 'danger'" />
+            </template>
+            <template #cell-latency="{ row }">
+              <div class="flex flex-col items-end gap-1 md:items-start">
+                <StatusBadge v-if="row.latency_status === 'failed'" status="failed" tone="danger"
+                  :label="t('admin.proxies.latencyFailed')" :title="row.latency_message || undefined" />
+                <StatusBadge v-else-if="typeof row.latency_ms === 'number'" status="latency"
+                  :tone="row.latency_ms < 200 ? 'success' : 'warning'" :label="`${row.latency_ms}ms`" />
+                <span v-else class="text-ink-muted">—</span>
+                <div v-if="typeof row.quality_checked === 'number'" class="flex flex-wrap items-center justify-end gap-1 text-sm text-ink-muted md:justify-start"
+                  :title="row.quality_summary || undefined">
+                  {{ t('admin.proxies.qualityInline', { grade: row.quality_grade || '-', score: row.quality_score ?? '-' }) }}
+                  <span class="badge" :class="proxyQualityOverallClass(row.quality_status)">{{ t(proxyQualityOverallLabelKey(row.quality_status)) }}</span>
                 </div>
               </div>
-            </div>
-          </template>
-
-          <template #cell-auth="{ row }">
-            <div v-if="row.username || row.password" class="flex items-center gap-1.5">
-              <div class="flex flex-col text-xs">
-                <span v-if="row.username" class="text-gray-700 dark:text-gray-200">{{ row.username }}</span>
-                <span v-if="row.password" class="font-mono text-gray-500 dark:text-gray-400">
-                  {{ visiblePasswordIds.has(row.id) ? row.password : '••••••' }}
-                </span>
+            </template>
+            <template #cell-location="{ row }">
+              <div class="text-sm [overflow-wrap:anywhere]">
+                <span v-if="row.country_code" aria-hidden="true">{{ flag(row.country_code) }} </span>
+                {{ [row.country || row.country_code, row.city].filter(Boolean).join(' · ') || '—' }}
+                <span v-if="row.ip_address" class="block font-mono text-ink-muted">{{ row.ip_address }}</span>
               </div>
-              <button :aria-label="t('consoleFields.remove')"
-                v-if="row.password"
-                type="button"
-                class="ml-1 rounded p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                @click.stop="visiblePasswordIds.has(row.id) ? visiblePasswordIds.delete(row.id) : visiblePasswordIds.add(row.id)"
-              >
-                <Icon :name="visiblePasswordIds.has(row.id) ? 'eyeOff' : 'eye'" size="sm" />
+            </template>
+            <template #cell-account_count="{ row, value }">
+              <button v-if="value > 0" type="button" class="btn btn-ghost btn-sm" @click="accountsProxy = row">
+                {{ t('admin.groups.accountsCount', { count: value }) }}
               </button>
-            </div>
-            <span v-else class="text-sm text-gray-400">-</span>
-          </template>
-
-          <template #cell-location="{ row }">
-            <div class="flex flex-col">
-              <div class="flex items-center gap-2">
-                <img
-                  v-if="row.country_code"
-                  :src="flagUrl(row.country_code)"
-                  :alt="row.country || row.country_code"
-                  class="h-4 w-6 rounded-sm"
-                />
-                <span v-if="formatLocation(row)" class="text-sm text-gray-700 dark:text-gray-200">
-                  {{ formatLocation(row) }}
-                </span>
-                <span v-else class="text-sm text-gray-400">-</span>
+              <span v-else class="text-sm text-ink-muted">{{ t('admin.groups.accountsCount', { count: 0 }) }}</span>
+            </template>
+            <template #cell-address="{ row }"><ProxyAddress :row="row" /></template>
+            <template #cell-protocol="{ value }">
+              <StatusBadge v-if="value" :status="value" :tone="value.startsWith('socks5') ? 'primary' : 'neutral'" :label="value.toUpperCase()" />
+              <span v-else>—</span>
+            </template>
+            <template #cell-oauth_usage_today="{ row }">
+              <span class="tabular-nums" :title="t('autoConfig.staticProxy.todayHint')" :data-testid="`oauth-usage-${row.id}`">{{ row.oauth_usage_today ?? '—' }}</span>
+            </template>
+            <template #cell-expiry="{ row }">
+              <div v-if="row.expires_at" class="flex flex-col items-start gap-1 text-sm">
+                {{ formatDateTime(row.expires_at) }}
+                <span :class="proxyExpiryBadgeClass(row.expires_at, row.status)">{{ expiryLabel(row) }}</span>
               </div>
-              <span v-if="row.ip_address" class="font-mono text-xs text-gray-500 dark:text-gray-400">
-                {{ row.ip_address }}
-              </span>
-            </div>
-          </template>
-
-          <template #cell-account_count="{ row, value }">
-            <button
-              v-if="(value || 0) > 0"
-              type="button"
-              class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-primary-700 hover:bg-gray-200 dark:bg-dark-600 dark:text-primary-300 dark:hover:bg-dark-500"
-              @click="openAccountsModal(row)"
-            >
-              {{ t('admin.groups.accountsCount', { count: value || 0 }) }}
-            </button>
-            <span
-              v-else
-              class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-300"
-            >
-              {{ t('admin.groups.accountsCount', { count: 0 }) }}
-            </span>
-          </template>
-
-          <template #cell-oauth_usage_today="{ row }">
-            <span class="text-sm tabular-nums" :title="t('autoConfig.staticProxy.todayHint')" :data-testid="'oauth-usage-' + row.id">{{ row.oauth_usage_today ?? '—' }}</span>
-          </template>
-
-          <template #cell-latency="{ row }">
-            <div class="flex flex-col gap-1">
-              <span
-                v-if="row.latency_status === 'failed'"
-                class="badge badge-danger"
-                :title="row.latency_message || undefined"
-              >
-                {{ t('admin.proxies.latencyFailed') }}
-              </span>
-              <span
-                v-else-if="typeof row.latency_ms === 'number'"
-                :class="['badge', row.latency_ms < 200 ? 'badge-success' : 'badge-warning']"
-              >
-                {{ row.latency_ms }}ms
-              </span>
-              <span v-else class="text-sm text-gray-400">-</span>
-              <div
-                v-if="typeof row.quality_checked === 'number'"
-                class="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400"
-                :title="row.quality_summary || undefined"
-              >
-                <span>{{ t('admin.proxies.qualityInline', { grade: row.quality_grade || '-', score: row.quality_score ?? '-' }) }}</span>
-                <span class="badge" :class="proxyQualityOverallClass(row.quality_status)">
-                  {{ t(proxyQualityOverallLabelKey(row.quality_status)) }}
-                </span>
+              <span v-else class="text-sm text-ink-muted">{{ t('admin.proxies.neverExpires') }}</span>
+            </template>
+            <template #cell-auth="{ row }">
+              <div v-if="row.username || row.password" class="flex items-center gap-1 text-sm">
+                <div class="min-w-0 [overflow-wrap:anywhere]">
+                  {{ row.username }}
+                  <span v-if="row.password" class="block font-mono text-ink-muted">{{ visiblePasswords.has(row.id) ? row.password : '••••••' }}</span>
+                </div>
+                <button v-if="row.password" type="button" class="btn btn-ghost btn-icon btn-sm shrink-0"
+                  :aria-label="t(visiblePasswords.has(row.id) ? 'consoleFields.hidePassword' : 'consoleFields.showPassword')"
+                  @click.stop="togglePassword(row.id)">
+                  <Icon :name="visiblePasswords.has(row.id) ? 'eyeOff' : 'eye'" size="sm" />
+                </button>
               </div>
-            </div>
-          </template>
-
-          <template #cell-expiry="{ row }">
-            <span v-if="!row.expires_at" class="text-sm text-gray-400">{{ t('admin.proxies.neverExpires') }}</span>
-            <div v-else class="flex flex-col text-xs">
-              <span class="text-gray-700 dark:text-gray-200">{{ formatDateTime(row.expires_at) }}</span>
-              <span :class="expiryBadgeClass(row)">{{ expiryLabel(row) }}</span>
-            </div>
-          </template>
-
-          <template #cell-created_at="{ row }">
-            <div class="flex flex-col text-xs">
-              <span class="text-gray-600 dark:text-gray-300">{{ formatDateTime(row.created_at) }}</span>
-              <span v-if="row.latency_checked_at" class="text-gray-500 dark:text-gray-400">
-                {{ t('admin.proxies.lastCheckedAt', { time: formatDateTime(row.latency_checked_at) }) }}
-              </span>
-            </div>
-          </template>
-
-          <template #cell-status="{ value }">
-            <span
-              :class="[
-                'badge',
-                value === 'active' ? 'badge-success' : value === 'expired' ? 'badge-danger' : 'badge-danger'
-              ]"
-            >
-              {{ t('admin.accounts.status.' + value) }}
-            </span>
-          </template>
-
-          <template #cell-actions="{ row }">
-            <div class="workspace-row-actions">
-              <button :title="t('admin.proxies.testConnection')" :aria-label="t('admin.proxies.testConnection')"
-                @click="handleTestConnection(row)"
-                :disabled="testingProxyIds.has(row.id)"
-                class="theme-action-button transition-colors disabled:cursor-not-allowed disabled:opacity-50 workspace-icon-action"
-              >
-                <svg
-                  v-if="testingProxyIds.has(row.id)"
-                  class="h-4 w-4 animate-spin"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    class="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    stroke-width="4"
-                  ></circle>
-                  <path
-                    class="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                <Icon v-else name="checkCircle" size="sm" />
-                <span class="sr-only">{{ t('admin.proxies.testConnection') }}</span>
-              </button>
-              <button :title="t('admin.proxies.qualityCheck')" :aria-label="t('admin.proxies.qualityCheck')"
-                @click="handleQualityCheck(row)"
-                :disabled="qualityCheckingProxyIds.has(row.id)"
-                class="theme-action-button transition-colors disabled:cursor-not-allowed disabled:opacity-50 workspace-icon-action"
-              >
-                <svg
-                  v-if="qualityCheckingProxyIds.has(row.id)"
-                  class="h-4 w-4 animate-spin"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    class="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    stroke-width="4"
-                  ></circle>
-                  <path
-                    class="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                <Icon v-else name="shield" size="sm" />
-                <span class="sr-only">{{ t('admin.proxies.qualityCheck') }}</span>
-              </button>
-              <button :title="t('common.edit')" :aria-label="t('common.edit')"
-                @click="handleEdit(row)"
-                class="text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400 workspace-icon-action"
-              >
-                <Icon name="edit" size="sm" />
-                <span class="sr-only">{{ t('common.edit') }}</span>
-              </button>
-              <MoreActions><button :title="t('common.delete')" :aria-label="t('common.delete')"
-                @click="handleDelete(row)"
-                class="text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400 workspace-icon-action"
-              >
-                <Icon name="trash" size="sm" />
-                <span class="sr-only">{{ t('common.delete') }}</span>
-              </button></MoreActions>
-            </div>
-          </template>
-
-          <template #empty>
-            <EmptyState
-              :title="t('admin.proxies.noProxiesYet')"
-              :description="t('admin.proxies.createFirstProxy')"
-              :action-text="t('admin.proxies.createProxy')"
-              @action="showCreateModal = true"
-            />
-          </template>
-        </DataTable>
+              <span v-else>—</span>
+            </template>
+            <template #cell-created_at="{ row }">
+              <div class="text-sm text-ink-muted">
+                {{ formatDateTime(row.created_at) }}
+                <span v-if="row.latency_checked_at" class="block">{{ t('admin.proxies.lastCheckedAt', { time: formatDateTime(row.latency_checked_at) }) }}</span>
+              </div>
+            </template>
+            <template #cell-actions="{ row }">
+              <div class="workspace-row-actions" role="group" :aria-label="row.name">
+                <button v-for="item in checks" :key="item.kind" type="button" class="btn btn-ghost btn-icon btn-sm p-0"
+                  :title="t(item.label)" :aria-label="t(item.label)" :disabled="batching[item.kind] || running[item.kind].has(row.id)"
+                  @click="check(item.kind, row.id)">
+                  <LoadingSpinner v-if="running[item.kind].has(row.id)" size="sm" />
+                  <Icon v-else :name="item.icon" size="md" />
+                </button>
+                <button type="button" class="btn btn-ghost btn-icon btn-sm p-0" :title="t('common.edit')" :aria-label="t('common.edit')" @click="editor = { proxy: row }">
+                  <Icon name="edit" size="md" /><span class="sr-only">{{ t('common.edit') }}</span>
+                </button>
+                <MoreActions>
+                  <button type="button" class="dropdown-item text-[var(--ritel-danger)]" @click="askDelete(row)">
+                    <Icon name="trash" size="sm" />{{ t('common.delete') }}
+                  </button>
+                </MoreActions>
+              </div>
+            </template>
+            <template #empty>
+              <EmptyState v-if="list.error.value" :title="t('admin.proxies.failedToLoad')" icon="exclamationCircle" />
+              <EmptyState v-else-if="hasProxyFilters(query)" :title="t('admin.proxies.noMatch')" shape="gem" tone="blue" icon="search">
+                <template #action><button type="button" class="btn btn-secondary" @click="clearFilters">{{ t('admin.accounts.clearFilters') }}</button></template>
+              </EmptyState>
+              <EmptyState v-else-if="poolOnly" :title="t('admin.proxies.emptyPool')" icon="server">
+                <template #action><button type="button" class="btn btn-secondary" @click="selectTab('proxies')">{{ t('admin.proxies.proxyList') }}</button></template>
+              </EmptyState>
+              <EmptyState v-else :title="t('admin.proxies.noProxiesYet')">
+                <template #action><button type="button" class="btn btn-tonal" @click="editor = {}">{{ t('admin.proxies.createProxy') }}</button></template>
+              </EmptyState>
+            </template>
+          </DataTable>
         </div>
       </template>
-
       <template v-if="isProxyList" #pagination>
-        <InfiniteListSentinel
-          :loading="loading || continuousList.loadingMore.value"
-          :error="continuousList.error.value"
-          :has-more="continuousList.hasMore.value"
-          @load-more="continuousList.loadMore"
-          @retry="continuousList.retry"
-        />
+        <InfiniteListSentinel :loading="loading || list.loadingMore.value" :error="list.error.value" :has-more="list.hasMore.value"
+          :progress="proxies.length" @load-more="list.loadMore" @retry="list.retry" />
       </template>
     </TablePageLayout>
 
-    <!-- Create Proxy Modal -->
-    <BaseDialog
-      :show="showCreateModal"
-      :title="t('admin.proxies.createProxy')"
-      width="normal"
-      @close="closeCreateModal"
-    >
-      <!-- Tab Switch -->
-      <div
-        class="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
-      >
-        <div class="grid w-full min-w-0 grid-cols-2 border-b border-gray-200 dark:border-dark-600 sm:w-auto">
-          <button
-            type="button"
-            @click="createMode = 'standard'"
-            :aria-pressed="createMode === 'standard'"
-            :class="[
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              createMode === 'standard'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-            ]"
-          >
-            <Icon name="plus" size="sm" class="mr-1.5 inline" />
-            {{ t('admin.proxies.standardAdd') }}
-          </button>
-          <button
-            type="button"
-            @click="createMode = 'batch'"
-            :aria-pressed="createMode === 'batch'"
-            :class="[
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              createMode === 'batch'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-            ]"
-          >
-            <svg
-              class="mr-1.5 inline h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="1.5"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"
-              />
-            </svg>
-            {{ t('admin.proxies.batchAdd') }}
-          </button>
-        </div>
-        <ProxyAdBanner class="min-h-8" />
-      </div>
-
-      <!-- Standard Add Form -->
-      <form
-        v-if="createMode === 'standard'"
-        id="create-proxy-form"
-        @submit.prevent="handleCreateProxy"
-        class="space-y-5"
-      >
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.proxies.name') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-            v-model="createForm.name"
-            type="text"
-            required
-            class="input"
-            :placeholder="t('admin.proxies.enterProxyName')"
-          />
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.proxies.protocol') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('admin.proxies.protocol')" v-model="createForm.protocol" :options="protocolSelectOptions" />
-        </div>
-        <div class="grid grid-cols-2 gap-4">
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('admin.proxies.host') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-3'"
-              v-model="createForm.host"
-              type="text"
-              required
-              :placeholder="t('admin.proxies.form.hostPlaceholder')"
-              class="input"
-            />
-          </div>
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('admin.proxies.port') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-4'"
-              v-model.number="createForm.port"
-              type="number"
-              required
-              min="1"
-              max="65535"
-              :placeholder="t('admin.proxies.form.portPlaceholder')"
-              class="input"
-            />
-          </div>
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('admin.proxies.username') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-5'"
-            v-model="createForm.username"
-            type="text"
-            class="input"
-            :placeholder="t('admin.proxies.optionalAuth')"
-          />
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('admin.proxies.password') }}</label>
-          <div class="relative">
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-6'"
-              v-model="createForm.password"
-              :type="createPasswordVisible ? 'text' : 'password'"
-              class="input pr-10"
-              :placeholder="t('admin.proxies.optionalAuth')"
-            />
-            <button :aria-label="createPasswordVisible ? t('consoleFields.hidePassword') : t('consoleFields.showPassword')"
-              type="button"
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-              @click="createPasswordVisible = !createPasswordVisible"
-            >
-              <Icon :name="createPasswordVisible ? 'eyeOff' : 'eye'" size="md" />
-            </button>
-          </div>
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.proxies.expiresAt') }}</label>
-          <div class="mb-2 flex flex-wrap gap-2">
-            <button
-              v-for="d in EXPIRY_PRESETS"
-              :key="d"
-              type="button"
-              class="btn btn-sm"
-              :class="createForm.expires_at === addDaysToBase('', d) ? 'btn-primary' : 'btn-secondary'"
-              @click="createExpiresDays = d"
-            >
-              {{ t('admin.proxies.nDays', { days: d }) }}
-            </button>
-          </div>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-7'"
-            v-model.number="createExpiresDays"
-            type="number"
-            min="0"
-            class="input mb-2"
-            :placeholder="t('admin.proxies.expiryDaysPlaceholder')"
-          />
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-7'" v-model="createForm.expires_at" type="date" max="9999-12-31" class="input" />
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('admin.proxies.fallbackMode') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-8'" :aria-label="t('admin.proxies.fallbackMode')" v-model="createForm.fallback_mode" :options="[
-            { label: t('admin.proxies.fallbackNone'), value: 'none' },
-            { label: t('admin.proxies.fallbackProxy'), value: 'proxy' },
-            { label: t('admin.proxies.fallbackDirect'), value: 'direct' },
-          ]" />
-          <p class="input-hint mt-2">{{ t('admin.proxies.fallbackModeHint') }}</p>
-        </div>
-        <div v-if="createForm.fallback_mode === 'proxy'">
-          <label :id="'field-' + fieldLabelScope + '-9'" class="input-label">{{ t('admin.proxies.backupProxy') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-9'" :aria-label="t('admin.proxies.backupProxy')" v-model="createForm.backup_proxy_id" :options="backupProxyOptions()" />
-        </div>
-
-      </form>
-
-      <!-- Batch Add Form -->
-      <div v-else class="space-y-5">
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-10'" class="input-label">{{ t('admin.proxies.batchInput') }}</label>
-          <textarea :aria-labelledby="'field-' + fieldLabelScope + '-10'"
-            v-model="batchInput"
-            rows="10"
-            class="input font-mono text-sm"
-            :placeholder="t('admin.proxies.batchInputPlaceholder')"
-            @input="parseBatchInput"
-          ></textarea>
-          <p class="input-hint mt-2">
-            {{ t('admin.proxies.batchInputHint') }}
-          </p>
-        </div>
-
-        <!-- Parse Result -->
-        <div v-if="batchParseResult.total > 0" class="rounded-lg bg-gray-50 p-4 dark:bg-dark-700">
-            <div class="flex items-center gap-4 text-sm">
-              <div class="flex items-center gap-1.5">
-              <Icon name="checkCircle" size="sm" :stroke-width="2" class="text-primary-500" />
-              <span class="text-gray-700 dark:text-gray-300">
-                {{ t('admin.proxies.parsedCount', { count: batchParseResult.valid }) }}
-              </span>
-            </div>
-            <div v-if="batchParseResult.invalid > 0" class="flex items-center gap-1.5">
-              <Icon
-                name="exclamationCircle"
-                size="sm"
-                :stroke-width="2"
-                class="text-amber-500"
-              />
-              <span class="text-amber-600 dark:text-amber-400">
-                {{ t('admin.proxies.invalidCount', { count: batchParseResult.invalid }) }}
-              </span>
-            </div>
-            <div v-if="batchParseResult.duplicate > 0" class="flex items-center gap-1.5">
-              <svg
-                class="h-4 w-4 text-gray-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75"
-                />
-              </svg>
-              <span class="text-gray-500 dark:text-gray-400">
-                {{ t('admin.proxies.duplicateCount', { count: batchParseResult.duplicate }) }}
-              </span>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      <template #footer>
-        <div class="flex justify-end gap-3">
-          <button @click="closeCreateModal" type="button" class="btn btn-secondary">
-            {{ t('common.cancel') }}
-          </button>
-          <button
-            v-if="createMode === 'standard'"
-            type="submit"
-            form="create-proxy-form"
-            :disabled="submitting"
-            class="btn btn-primary"
-          >
-            <svg
-              v-if="submitting"
-              class="-ml-1 mr-2 h-4 w-4 animate-spin"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            {{ submitting ? t('admin.proxies.creating') : t('common.create') }}
-          </button>
-          <button
-            v-else
-            @click="handleBatchCreate"
-            type="button"
-            :disabled="submitting || batchParseResult.valid === 0"
-            class="btn btn-primary"
-          >
-            <svg
-              v-if="submitting"
-              class="-ml-1 mr-2 h-4 w-4 animate-spin"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            {{
-              submitting
-                ? t('admin.proxies.importing')
-                : t('admin.proxies.importProxies', { count: batchParseResult.valid })
-            }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
-
-    <!-- Edit Proxy Modal -->
-    <BaseDialog
-      :show="showEditModal"
-      :title="t('admin.proxies.editProxy')"
-      width="normal"
-      @close="closeEditModal"
-    >
-      <form
-        v-if="editingProxy"
-        id="edit-proxy-form"
-        @submit.prevent="handleUpdateProxy"
-        class="space-y-5"
-      >
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-11'" class="input-label">{{ t('admin.proxies.name') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-11'" v-model="editForm.name" type="text" required class="input" />
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-12'" class="input-label">{{ t('admin.proxies.protocol') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-12'" :aria-label="t('admin.proxies.protocol')" v-model="editForm.protocol" :options="protocolSelectOptions" :disabled="!!editingProxy?.mihomo_node_id" />
-        </div>
-        <div class="grid grid-cols-2 gap-4">
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-13'" class="input-label">{{ t('admin.proxies.host') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-13'" v-model="editForm.host" type="text" required class="input" :disabled="!!editingProxy?.mihomo_node_id" />
-          </div>
-          <div>
-            <label :id="'field-' + fieldLabelScope + '-14'" class="input-label">{{ t('admin.proxies.port') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-14'"
-              v-model.number="editForm.port"
-              type="number"
-              required
-              min="1"
-              max="65535"
-              class="input"
-              :disabled="!!editingProxy?.mihomo_node_id"
-            />
-          </div>
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-15'" class="input-label">{{ t('admin.proxies.username') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-15'" v-model="editForm.username" type="text" class="input" :disabled="!!editingProxy?.mihomo_node_id" />
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-16'" class="input-label">{{ t('admin.proxies.password') }}</label>
-          <div class="relative">
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-16'"
-              v-model="editForm.password"
-              :type="editPasswordVisible ? 'text' : 'password'"
-              :placeholder="t('admin.proxies.leaveEmptyToKeep')"
-              class="input pr-10"
-              :disabled="!!editingProxy?.mihomo_node_id"
-              @input="editPasswordDirty = true"
-            />
-            <button :aria-label="editPasswordVisible ? t('consoleFields.hidePassword') : t('consoleFields.showPassword')"
-              type="button"
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-              :disabled="!!editingProxy?.mihomo_node_id"
-              @click="editPasswordVisible = !editPasswordVisible"
-            >
-              <Icon :name="editPasswordVisible ? 'eyeOff' : 'eye'" size="md" />
-            </button>
-          </div>
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-17'" class="input-label">{{ t('admin.proxies.status') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-17'" :aria-label="t('admin.proxies.status')" v-model="editForm.status" :options="editStatusOptions" />
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-18'" class="input-label">{{ t('admin.proxies.expiresAt') }}</label>
-          <div class="mb-2 flex flex-wrap gap-2">
-            <button
-              v-for="d in EXPIRY_PRESETS"
-              :key="d"
-              type="button"
-              class="btn btn-sm"
-              :class="editForm.expires_at === addDaysToBase(editBaseDate, d) ? 'btn-primary' : 'btn-secondary'"
-              @click="editExpiresDays = d"
-            >
-              {{ t('admin.proxies.nDays', { days: d }) }}
-            </button>
-          </div>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-18'"
-            v-model.number="editExpiresDays"
-            type="number"
-            min="0"
-            class="input mb-2"
-            :placeholder="t('admin.proxies.expiryDaysPlaceholder')"
-          />
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-18'" v-model="editForm.expires_at" type="date" max="9999-12-31" class="input" />
-        </div>
-        <div>
-          <label :id="'field-' + fieldLabelScope + '-19'" class="input-label">{{ t('admin.proxies.fallbackMode') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-19'" :aria-label="t('admin.proxies.fallbackMode')" v-model="editForm.fallback_mode" :options="[
-            { label: t('admin.proxies.fallbackNone'), value: 'none' },
-            { label: t('admin.proxies.fallbackProxy'), value: 'proxy' },
-            { label: t('admin.proxies.fallbackDirect'), value: 'direct' },
-          ]" />
-          <p class="input-hint mt-2">{{ t('admin.proxies.fallbackModeHint') }}</p>
-        </div>
-        <div v-if="editForm.fallback_mode === 'proxy'">
-          <label :id="'field-' + fieldLabelScope + '-20'" class="input-label">{{ t('admin.proxies.backupProxy') }}</label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-20'" :aria-label="t('admin.proxies.backupProxy')" v-model="editForm.backup_proxy_id" :options="backupProxyOptions(editingProxy?.id)" />
-        </div>
-
-      </form>
-
-      <template #footer>
-        <div class="flex justify-end gap-3">
-          <button @click="closeEditModal" type="button" class="btn btn-secondary">
-            {{ t('common.cancel') }}
-          </button>
-          <button
-            v-if="editingProxy"
-            type="submit"
-            form="edit-proxy-form"
-            :disabled="submitting"
-            class="btn btn-primary"
-          >
-            <svg
-              v-if="submitting"
-              class="-ml-1 mr-2 h-4 w-4 animate-spin"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            {{ submitting ? t('admin.proxies.updating') : t('common.update') }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
-
-    <!-- Delete Confirmation Dialog -->
-    <ConfirmDialog :busy="confirmDeleteAction.busy.value"
-      :show="showDeleteDialog"
-      :title="t('admin.proxies.deleteProxy')"
-      :message="t('admin.proxies.deleteConfirm', { name: deletingProxy?.name })"
-      :confirm-text="t('common.delete')"
-      :cancel-text="t('common.cancel')"
-      :danger="true"
-      @confirm="confirmDelete"
-      @cancel="showDeleteDialog = false"
-    />
-
-    <!-- Batch Delete Confirmation Dialog -->
-    <ConfirmDialog :busy="confirmBatchDeleteAction.busy.value"
-      :show="showBatchDeleteDialog"
-      :title="t('admin.proxies.batchDelete')"
-      :message="t('admin.proxies.batchDeleteConfirm', { count: selectedCount })"
-      :confirm-text="t('common.delete')"
-      :cancel-text="t('common.cancel')"
-      :danger="true"
-      @confirm="confirmBatchDelete"
-      @cancel="showBatchDeleteDialog = false"
-    />
-    <ConfirmDialog :busy="handleExportDataAction.busy.value"
-      :show="showExportDataDialog"
-      :title="t('admin.proxies.dataExport')"
-      :message="t('admin.proxies.dataExportConfirmMessage')"
-      :confirm-text="t('admin.proxies.dataExportConfirm')"
-      :cancel-text="t('common.cancel')"
-      @confirm="handleExportData"
-      @cancel="showExportDataDialog = false"
-    />
-
-    <ImportDataModal
-      :show="showImportData"
-      @close="showImportData = false"
-      @imported="handleDataImported"
-    />
-
-    <ProxyQualityReportDialog
-      :show="showQualityReportDialog"
-      :name="qualityReportProxy?.name"
-      :report="qualityReport"
-      @close="closeQualityReportDialog"
-    />
-
-    <!-- Proxy Accounts Dialog -->
-    <BaseDialog
-      :show="showAccountsModal"
-      :title="t('admin.proxies.accountsTitle', { name: accountsProxy?.name || '' })"
-      width="normal"
-      @close="closeAccountsModal"
-    >
-      <div v-if="accountsLoading && !proxyAccounts.length" class="flex items-center justify-center py-8 text-sm text-gray-500">
-        <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="md" class="mr-2 animate-spin" />
-        {{ t('common.loading') }}
-      </div>
-      <div v-else-if="proxyAccounts.length === 0" class="py-6 text-center text-sm text-gray-500">
-        {{ t('admin.proxies.accountsEmpty') }}
-      </div>
-      <div v-else class="max-h-80 overflow-y-auto" data-testid="proxy-accounts-table" :aria-busy="accountsLoading">
-        <DataTable :data="proxyAccounts" :columns="proxyAccountColumns" row-key="id" column-order-key="admin-proxy-bound-accounts" :loading="accountsLoading && !proxyAccounts.length">
-          <template #cell-platform_type="{ row }"><PlatformTypeBadge :platform="row.platform" :type="row.type" /></template>
-          <template #cell-notes="{ row }"><span class="whitespace-normal break-words">{{ row.notes || '-' }}</span></template>
-        </DataTable>
-      </div>
-      <template #footer>
-        <div class="flex justify-end">
-          <button @click="closeAccountsModal" class="btn btn-secondary">
-            {{ t('common.close') }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
+    <ProxyForm v-if="editor" :key="editor.proxy?.id ?? 'new'" :proxy="editor.proxy" :saving="saving"
+      @close="editor = null" @submit="saveProxy" />
+    <ConfirmDialog v-if="prompt" :show="true" :busy="confirmation.busy.value" :title="prompt.title" :message="prompt.message"
+      :confirm-text="prompt.confirm" :danger="pending?.kind !== 'export'" @confirm="confirmAction" @cancel="pending = null" />
+    <ImportDataModal v-if="showImportData" :show="true" @close="showImportData = false" @imported="imported" />
+    <ProxyQualityReportDialog v-if="report" :show="true" :name="report.name" :report="report.result" @close="report = undefined" />
+    <ProxyAccountsDialog v-if="accountsProxy" :key="accountsProxy.id" :proxy="accountsProxy" @close="accountsProxy = null" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import MoreActions from '@/components/common/MoreActions.vue'
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import AppHeading from '@/components/common/AppHeading.vue'
-import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useAuthStore } from '@/stores/auth'
-
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { objectQueryId } from './objectContext'
-import MihomoSettings from './settings/MihomoSettings.vue'
-import HarvestProxySettings from '@/components/admin/HarvestProxySettings.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores/app'
+import { useRoute, useRouter } from 'vue-router'
 import { adminAPI } from '@/api/admin'
-import { getAutoConfig, saveOAuthProxyPool } from '@/api/admin/autoConfig'
-import { changeOAuthPool } from '@/utils/oauthProxyPool'
-import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
+import HarvestProxySettings from '@/components/admin/HarvestProxySettings.vue'
+import ImportDataModal from '@/components/admin/proxy/ImportDataModal.vue'
+import ProxyAccountsDialog from '@/components/admin/proxy/ProxyAccountsDialog.vue'
+import ProxyAddress from '@/components/admin/proxy/ProxyAddress.vue'
+import ProxyForm from '@/components/admin/proxy/ProxyForm.vue'
+import ProxyQualityReportDialog from '@/components/admin/proxy/ProxyQualityReportDialog.vue'
+import { editableStatuses, type ProxySubmission } from '@/components/admin/proxy/proxyForm'
+import { protocols } from '@/components/admin/proxy/proxyUrl'
+import { useProxyChecks } from '@/components/admin/proxy/useProxyChecks'
+import { hasProxyFilters, type ProxyQuery } from '@/components/admin/proxy/proxyQuery'
+import { useProxyPool, type PoolAction } from '@/components/admin/proxy/useProxyPool'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DataTable from '@/components/common/DataTable.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import MoreActions from '@/components/common/MoreActions.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
 import type { Column } from '@/components/common/types'
+import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import { useInfiniteList } from '@/composables/useInfiniteList'
-import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useConfirmedAction } from '@/composables/useConfirmation'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
-import ImportDataModal from '@/components/admin/proxy/ImportDataModal.vue'
-import ProxyQualityReportDialog from '@/components/admin/proxy/ProxyQualityReportDialog.vue'
-import Select from '@/components/common/Select.vue'
-import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
-import Icon from '@/components/icons/Icon.vue'
-import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
-import { useClipboard } from '@/composables/useClipboard'
+import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useSwipeSelect } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import type { Proxy } from '@/types'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
-import { proxyQualityOverallClass, proxyQualityOverallLabelKey, summarizeProxyQuality } from '@/utils/proxyQuality'
+import { proxyQualityOverallClass, proxyQualityOverallLabelKey } from '@/utils/proxyQuality'
+import { objectQueryId } from './objectContext'
+import MihomoSettings from './settings/MihomoSettings.vue'
 
+const { t } = useI18n()
+const app = useAppStore()
+const authStore = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const managementTabs = [
@@ -999,1224 +271,279 @@ const managementTabs = [
   { key: 'subscriptions', label: 'admin.proxies.subscriptions' },
   { key: 'dynamic', label: 'admin.proxies.dynamicProxies' },
   { key: 'nodes', label: 'admin.proxies.nodes' },
-  { key: 'kernel', label: 'admin.proxies.kernelRules' }
+  { key: 'kernel', label: 'admin.proxies.kernelRules' },
 ] as const
 type ManagementTab = typeof managementTabs[number]['key']
-function tabFromHash(hash?: string): ManagementTab {
-  if (hash === '#mihomo') return 'subscriptions'
-  return managementTabs.find(tab => '#' + tab.key === hash)?.key || 'proxies'
-}
-const activeManagementTab = ref<ManagementTab>(tabFromHash(route?.hash))
-const isProxyList = computed(() => ['proxies', 'oauth'].includes(activeManagementTab.value))
+const activeTab = ref<ManagementTab>('proxies')
+watch(() => route?.hash, hash => {
+  activeTab.value = hash === '#mihomo' ? 'subscriptions' : managementTabs.find(tab => '#' + tab.key === hash)?.key ?? 'proxies'
+}, { immediate: true })
+const poolOnly = computed(() => activeTab.value === 'oauth')
+const isProxyList = computed(() => activeTab.value === 'proxies' || poolOnly.value)
 const mihomoSection = computed(() => {
-  const tab = activeManagementTab.value
+  const tab = activeTab.value
   return tab !== 'proxies' && tab !== 'oauth' && tab !== 'harvest' ? tab : undefined
 })
-watch(activeManagementTab, () => {
-  if (isProxyList.value) { clearSelectedProxies(); void loadProxies() }
-})
-watch(() => route?.hash, hash => { activeManagementTab.value = tabFromHash(hash) })
-function selectManagementTab(tab: ManagementTab) {
-  activeManagementTab.value = tab
-  if (router) void router.replace({ hash: tab === 'proxies' ? '' : '#' + tab })
+function selectTab(tab: ManagementTab) {
+  activeTab.value = tab
+  void router?.replace({ hash: tab === 'proxies' ? '' : '#' + tab })
 }
-const { t } = useI18n()
-const appStore = useAppStore()
-const { copyToClipboard } = useClipboard()
 
 const columns = computed<Column[]>(() => [
-  { key: 'select', label: '', sortable: false },
+  { key: 'id', label: 'ID', sortable: true },
   { key: 'name', label: t('admin.proxies.columns.name'), sortable: true },
   { key: 'status', label: t('admin.proxies.columns.status'), sortable: true },
-  { key: 'latency', label: t('admin.proxies.columns.latency'), sortable: false },
-  { key: 'location', label: t('admin.proxies.columns.location'), sortable: false },
+  { key: 'latency', label: t('admin.proxies.columns.latency') },
+  { key: 'location', label: t('admin.proxies.columns.location') },
   { key: 'account_count', label: t('admin.proxies.columns.accounts'), sortable: true },
-  { key: 'address', label: t('admin.proxies.columns.address'), sortable: false },
+  { key: 'address', label: t('admin.proxies.columns.address') },
   { key: 'protocol', label: t('admin.proxies.columns.protocol'), sortable: true },
-  { key: 'oauth_usage_today', label: t('autoConfig.staticProxy.todayCount'), sortable: false },
+  { key: 'oauth_usage_today', label: t('autoConfig.staticProxy.todayCount') },
   { key: 'expiry', label: t('admin.proxies.columns.expiry'), sortable: true },
-  { key: 'auth', label: t('admin.proxies.columns.auth'), sortable: false },
+  { key: 'auth', label: t('admin.proxies.columns.auth') },
   { key: 'created_at', label: t('admin.proxies.columns.createdAt'), sortable: true },
-  { key: 'actions', label: t('admin.proxies.columns.actions'), sortable: false }
+  { key: 'actions', label: t('admin.proxies.columns.actions'), width: 228 },
 ])
-
-// Filter options
-const protocolOptions = computed(() => [
-  { value: '', label: t('admin.proxies.allProtocols') },
-  { value: 'http', label: 'HTTP' },
-  { value: 'https', label: 'HTTPS' },
-  { value: 'socks5', label: 'SOCKS5' },
-  { value: 'socks5h', label: 'SOCKS5H' }
-])
-
-const statusOptions = computed(() => [
-  { value: '', label: t('admin.proxies.allStatus') },
-  { value: 'active', label: t('admin.accounts.status.active') },
-  { value: 'inactive', label: t('admin.accounts.status.inactive') },
-  { value: 'expired', label: t('admin.proxies.expired') }
-])
-
-// Form options
-const protocolSelectOptions = computed(() => [
-  { value: 'http', label: t('admin.proxies.protocols.http') },
-  { value: 'https', label: t('admin.proxies.protocols.https') },
-  { value: 'socks5', label: t('admin.proxies.protocols.socks5') },
-  { value: 'socks5h', label: t('admin.proxies.protocols.socks5h') }
-])
-
-const editStatusOptions = computed(() => [
-  { value: 'active', label: t('admin.accounts.status.active') },
-  { value: 'inactive', label: t('admin.accounts.status.inactive') }
-])
-
-const continuousList = useInfiniteList<Proxy>({
-  fetchPage: fetchListPage,
-  keyOf: row => row.id,
-  pageSize: 50
-})
-const { items: proxies, loading } = continuousList
-const oauthPoolIds = ref<number[]>([])
-const oauthPoolSet = computed(() => new Set(oauthPoolIds.value))
-const oauthPoolLoading = ref(true)
-const oauthPoolFailed = ref(false)
-const oauthPoolSaving = ref(false)
-const oauthPoolNotice = ref('')
-const missingPoolIds = ref<number[]>([])
-let poolCleanupController: AbortController | null = null
-let oauthPoolLoadGeneration = 0
-async function loadOAuthPool() {
-  const generation = ++oauthPoolLoadGeneration
-  oauthPoolLoading.value = true
-  try {
-    const config = await getAutoConfig()
-    if (generation === oauthPoolLoadGeneration) {
-      oauthPoolIds.value = config.static_proxy_ids ?? []
-      oauthPoolFailed.value = false
-    }
-    return config
-  } catch (error) {
-    if (generation === oauthPoolLoadGeneration) oauthPoolFailed.value = true
-    throw error
-  } finally {
-    if (generation === oauthPoolLoadGeneration) oauthPoolLoading.value = false
-  }
+const statuses = [...editableStatuses, 'expired'] as const
+const statusLabel = (value: Proxy['status']) => t(value === 'expired' ? 'admin.proxies.expired' : `admin.accounts.status.${value}`)
+function expiryLabel(row: Proxy) {
+  const { key, params } = proxyExpiryLabelKey(row.expires_at, row.status)
+  return params ? t(key, params) : t(key)
+}
+function flag(code: string) {
+  return /^[a-z]{2}$/i.test(code) ? String.fromCodePoint(...Array.from(code.toUpperCase(), letter => letter.charCodeAt(0) + 127397)) : ''
+}
+const visiblePasswords = reactive(new Set<number>())
+function togglePassword(id: number) {
+  if (visiblePasswords.has(id)) visiblePasswords.delete(id)
+  else visiblePasswords.add(id)
 }
 
-// Reject detectable pagination gaps, but offset pages are not a consistent snapshot.
-// Only use returned rows as candidates; absence does not prove a proxy was deleted.
-async function collectPoolScope(query: ReturnType<typeof buildProxyQueryFilters>, signal?: AbortSignal): Promise<Proxy[]> {
-  const result = new Map<number, Proxy>()
-  let expectedTotal: number | undefined
-  for (let page = 1; ; page++) {
-    const batch = await adminAPI.proxies.list(page, 100, query, { signal })
-    if (!Number.isSafeInteger(batch.total) || batch.total < 0 || !Number.isSafeInteger(batch.pages) || batch.pages < 0 ||
-        (expectedTotal !== undefined && batch.total !== expectedTotal)) throw new Error('Proxy list changed; reload before saving')
-    expectedTotal = batch.total
-    for (const proxy of batch.items) result.set(proxy.id, proxy)
-    if (page >= batch.pages) {
-      if (result.size !== expectedTotal) throw new Error('Incomplete proxy list')
-      return [...result.values()]
-    }
-    if (!batch.items.length) throw new Error('Incomplete proxy list')
-  }
-}
-
-const isAbortError = (error: unknown) => {
-  if (!error || typeof error !== 'object') return false
-  const maybeError = error as { name?: string; code?: string }
-  return maybeError.name === 'AbortError' || maybeError.code === 'ERR_CANCELED'
-}
-
-async function findMissingPoolMembers(ids: readonly number[], signal: AbortSignal): Promise<Set<number>> {
-  const missing = new Set<number>()
-  // One request per distinct member, with only one in flight; stop on any uncertainty.
-  for (const id of new Set(ids)) {
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
-    try {
-      await adminAPI.proxies.getById(id, { signal })
-    } catch (error) {
-      // apiClient normalizes HTTP errors to a top-level numeric status, except cancellations.
-      if (isAbortError(error) || !error || typeof error !== 'object' || !('status' in error) || error.status !== 404) throw error
-      missing.add(id)
-    }
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
-  }
-  if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
-  return missing
-}
-
-async function removeMissingPoolMembers() {
-  if (oauthPoolSaving.value) return
-  oauthPoolSaving.value = true
-  oauthPoolNotice.value = ''
-  const controller = new AbortController()
-  poolCleanupController = controller
-  try {
-    const config = await loadOAuthPool()
-    const current = config.static_proxy_ids ?? []
-    const missing = await findMissingPoolMembers(current, controller.signal)
-    if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
-    if (!missing.size) {
-      await loadProxies()
-      return
-    }
-    const ids = current.filter(id => !missing.has(id))
-    if (config.auto_proxy_enabled && !ids.length) {
-      appStore.showError(t('autoConfig.oauthPool.emptyEnabled')); return
-    }
-    await saveOAuthProxyPool(ids, config.revision)
-    if (controller.signal.aborted) return
-    await loadProxies()
-  } catch (error) {
-    if (!isAbortError(error)) appStore.showError(t('autoConfig.oauthPool.saveFailed'))
-  } finally {
-    poolCleanupController = null
-    oauthPoolSaving.value = false
-  }
-}
-
-async function changePool(action: 'add' | 'remove') {
-  if (oauthPoolSaving.value) return
-  oauthPoolSaving.value = true
-  oauthPoolNotice.value = ''
-  // Freeze the operation scope before awaiting network responses.
-  const selected = new Set(selectedProxyIds.value)
-  const poolOnly = activeManagementTab.value === 'oauth'
-  const query = selected.size ? { ...buildProxyQueryFilters(), search: undefined, protocol: undefined, status: undefined } : buildProxyQueryFilters()
-  try {
-    const config = await loadOAuthPool()
-    const current = config.static_proxy_ids ?? []
-    const candidates = (await collectPoolScope(query)).filter(proxy =>
-      (!selected.size || selected.has(proxy.id)) && (!poolOnly || current.includes(proxy.id)))
-    const ids = changeOAuthPool(current, candidates, action)
-    if (action === 'add' && ids.length === new Set(current).size) {
-      appStore.showError(t('autoConfig.oauthPool.noEligible')); return
-    }
-    if (config.auto_proxy_enabled && !ids.length) {
-      appStore.showError(t('autoConfig.oauthPool.emptyEnabled')); return
-    }
-    const saved = await saveOAuthProxyPool(ids, config.revision)
-    ++oauthPoolLoadGeneration
-    oauthPoolIds.value = saved.static_proxy_ids ?? []
-    oauthPoolFailed.value = false
-    oauthPoolNotice.value = t('autoConfig.oauthPool.saved', { count: oauthPoolIds.value.length })
-    clearSelectedProxies()
-    await loadProxies()
-  } catch {
-    appStore.showError(t('autoConfig.oauthPool.saveFailed'))
-  } finally {
-    oauthPoolSaving.value = false
-  }
-}
-const visiblePasswordIds = reactive(new Set<number>())
-const copyMenuProxyId = ref<number | null>(null)
-const searchQuery = ref('')
-const filters = reactive({
-  protocol: '',
-  status: ''
-})
-const sortState = reactive({
-  sort_by: 'id',
-  sort_order: 'desc' as 'asc' | 'desc'
-})
-
-const showCreateModal = ref(false)
-const createPasswordVisible = ref(false)
-const showEditModal = ref(false)
-const editPasswordVisible = ref(false)
-const editPasswordDirty = ref(false)
-const showImportData = ref(false)
-const showDeleteDialog = ref(false)
-const showBatchDeleteDialog = ref(false)
-const showExportDataDialog = ref(false)
-const showAccountsModal = ref(false)
-const submitting = ref(false)
-const exportingData = ref(false)
-const testingProxyIds = ref<Set<number>>(new Set())
-const qualityCheckingProxyIds = ref<Set<number>>(new Set())
-const batchTesting = ref(false)
-const batchQualityChecking = ref(false)
+const search = ref('')
+const protocol = ref<Proxy['protocol'] | ''>('')
+const status = ref<Proxy['status'] | ''>('')
+const sort = reactive({ by: 'id', order: 'desc' as 'asc' | 'desc' })
+const query = computed<ProxyQuery>(() => ({
+  protocol: protocol.value || undefined,
+  status: status.value || undefined,
+  search: search.value.trim() || undefined,
+  sort_by: sort.by,
+  sort_order: sort.order,
+}))
+const { members, missingCount, loading: poolLoading, unavailable: poolUnavailable, failed: poolFailed, notice, read, loadMembers, change } = useProxyPool()
+const pageSize = 50
+let poolRows: Proxy[] = []
+let listQuery: ProxyQuery = {}
+const list = useInfiniteList<Proxy>({ pageSize, keyOf: row => row.id, fetchPage: fetchListPage })
+const { items: proxies, loading } = list
+const selection = useTableSelection({ rows: proxies, getId: row => row.id })
+const { selectedIds, selectedCount } = selection
 const proxyTableRef = ref<HTMLElement | null>(null)
-const proxyDataTableRef = ref<InstanceType<typeof DataTable> | null>(null)
-const {
-  selectedSet: selectedProxyIds,
-  selectedCount,
-  allVisibleSelected,
-  isSelected,
-  select,
-  deselect,
-  clear: clearSelectedProxies,
-  removeMany: removeSelectedProxies,
-  toggleVisible,
-  batchUpdate
-} = useTableSelection<Proxy>({
-  rows: proxies,
-  getId: (proxy) => proxy.id
-})
-useSwipeSelect(proxyTableRef, {
-  isSelected,
-  select,
-  deselect,
-  batchUpdate
-}, {
-  getVirtualizer: () => proxyDataTableRef.value?.virtualizer ?? null,
-  getScrollElement: () => proxyDataTableRef.value?.selectionScrollElement ?? null,
-  getContentOffset: () => proxyDataTableRef.value?.selectionContentOffset ?? 0,
-  getSortedData: () => proxyDataTableRef.value?.sortedData ?? proxies.value,
-  getRowId: (row: Proxy) => row.id
-})
-const accountsProxy = ref<Proxy | null>(null)
-const proxyAccounts = ref<ProxyAccountSummary[]>([])
-const proxyAccountColumns = computed<Column[]>(() => [
-  { key: 'name', label: t('admin.proxies.accountName'), primary: true },
-  { key: 'platform_type', label: t('admin.accounts.columns.platformType'), primary: true },
-  { key: 'notes', label: t('admin.proxies.accountNotes'), primary: true }
-])
-const accountsLoading = ref(false)
-const editingProxy = ref<Proxy | null>(null)
-const deletingProxy = ref<Proxy | null>(null)
-const showQualityReportDialog = ref(false)
-const qualityReportProxy = ref<Proxy | null>(null)
-const qualityReport = ref<ProxyQualityCheckResult | null>(null)
-
-// Batch import state
-const createMode = ref<'standard' | 'batch'>('standard')
-const batchInput = ref('')
-const batchParseResult = reactive({
-  total: 0,
-  valid: 0,
-  invalid: 0,
-  duplicate: 0,
-  proxies: [] as Array<{
-    protocol: ProxyProtocol
-    host: string
-    port: number
-    username: string
-    password: string
-  }>
-})
-
-const createForm = reactive({
-  name: '',
-  protocol: 'http' as ProxyProtocol,
-  host: '',
-  port: 8080,
-  username: '',
-  password: '',
-  expires_at: '' as string,
-  fallback_mode: 'none' as 'none' | 'proxy' | 'direct',
-  backup_proxy_id: null as number | null,
-  expiry_warn_days: 7 as number,
-})
-
-const editForm = reactive({
-  name: '',
-  protocol: 'http' as ProxyProtocol,
-  host: '',
-  port: 8080,
-  username: '',
-  password: '',
-  status: 'active' as 'active' | 'inactive' | 'expired',
-  expires_at: '' as string,
-  fallback_mode: 'none' as 'none' | 'proxy' | 'direct',
-  backup_proxy_id: null as number | null,
-  expiry_warn_days: 7 as number,
-})
-
-const allProxiesForBackup = ref<Proxy[]>([])
-const loadBackupProxyOptions = async () => {
-  allProxiesForBackup.value = await adminAPI.proxies.getAllWithCount()
-}
-const backupProxyOptions = (excludeId?: number) =>
-  allProxiesForBackup.value
-    .filter(p => p.id !== excludeId)
-    .map(p => ({ label: `${p.name} (${p.host}:${p.port})`, value: p.id }))
-
-
-
-const toggleSelectRow = (id: number, event: Event) => {
-  const target = event.target as HTMLInputElement
-  if (target.checked) {
-    select(id)
-    return
-  }
-  deselect(id)
-}
-
-const toggleSelectAllVisible = (event: Event) => {
-  const target = event.target as HTMLInputElement
-  toggleVisible(target.checked)
-}
-
-const buildProxyQueryFilters = () => ({
-  protocol: filters.protocol || undefined,
-  status: (filters.status || undefined) as 'active' | 'inactive' | 'expired' | undefined,
-  search: searchQuery.value.trim() || undefined,
-  sort_by: sortState.sort_by,
-  sort_order: sortState.sort_order
+const proxyTable = ref<InstanceType<typeof DataTable> | null>(null)
+useSwipeSelect(proxyTableRef, selection, {
+  getVirtualizer: () => proxyTable.value?.virtualizer ?? null,
+  getScrollElement: () => proxyTable.value?.selectionScrollElement ?? null,
+  getContentOffset: () => proxyTable.value?.selectionContentOffset ?? 0,
+  getSortedData: () => proxyTable.value?.sortedData ?? proxies.value,
+  getRowId: (row: Proxy) => row.id,
 })
 
 async function fetchListPage(page: number, signal: AbortSignal) {
   try {
-    if (activeManagementTab.value !== 'oauth') {
-      void loadOAuthPool().catch(() => {})
-      return await adminAPI.proxies.list(page, 50, buildProxyQueryFilters(), { signal })
+    if (!poolOnly.value) {
+      if (page === 1 && isProxyList.value) void read().catch(() => { /* The pool has an independent retry. */ })
+      return await adminAPI.proxies.list(page, pageSize, listQuery, { signal })
     }
-    const config = await loadOAuthPool()
-    const members = new Set(config.static_proxy_ids ?? [])
-    const query = buildProxyQueryFilters()
-    const matches = await collectPoolScope(query, signal)
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
-    const existing = new Set(matches.map(proxy => proxy.id))
-    const missing = !query.search && !query.protocol && !query.status
-      ? await findMissingPoolMembers([...members].filter(id => !existing.has(id)), signal)
-      : new Set<number>()
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
-    missingPoolIds.value = [...missing]
-    const rows = matches.filter(proxy => members.has(proxy.id))
-    const offset = (page - 1) * 50
-    return { items: rows.slice(offset, offset + 50), total: rows.length, pages: Math.ceil(rows.length / 50) }
-  } catch (error: unknown) {
-    if (!signal.aborted) appStore.showError(t('admin.proxies.failedToLoad'))
+    // Loading members already scans all matching pages. Reuse that snapshot on scroll.
+    if (page === 1) {
+      const rows = await loadMembers(listQuery, signal)
+      signal.throwIfAborted()
+      poolRows = rows
+    }
+    const offset = (page - 1) * pageSize
+    return { items: poolRows.slice(offset, offset + pageSize), total: poolRows.length, pages: Math.ceil(poolRows.length / pageSize) }
+  } catch (error) {
+    if (!signal.aborted) app.showError(t('admin.proxies.failedToLoad'))
     throw error
   }
 }
-
-const loadProxies = async () => {
-  clearSelectedProxies()
-  await continuousList.reset()
+function loadProxies() {
+  listQuery = query.value
+  selection.clear()
+  visiblePasswords.clear()
+  missingCount.value = 0
+  poolRows = []
+  return list.reset()
+}
+watch(activeTab, () => {
+  if (isProxyList.value) void loadProxies()
+  else {
+    list.clear()
+    selection.clear()
+    visiblePasswords.clear()
+    poolRows = []
+  }
+}, { immediate: true })
+function searchProxies(value: string) {
+  if (value === search.value && (query.value.search !== listQuery.search || list.error.value)) void loadProxies()
+}
+function clearFilters() {
+  search.value = protocol.value = status.value = ''
+  void loadProxies()
+}
+function sortProxies(key: string, order: 'asc' | 'desc') {
+  sort.by = key
+  sort.order = order
+  void loadProxies()
+}
+async function changePool(action: PoolAction) {
+  if (await change(action, selectedIds.value, query.value, poolOnly.value)) await loadProxies()
 }
 
-
-const handleFilterChange = () => {
-
-  loadProxies()
+const checks = [
+  { kind: 'connection', icon: 'checkCircle', label: 'admin.proxies.testConnection', batchLabel: 'admin.proxies.batchTest' },
+  { kind: 'quality', icon: 'shield', label: 'admin.proxies.qualityCheck', batchLabel: 'admin.proxies.batchQualityCheck' },
+] as const
+const { running, batching, report, check, batch } = useProxyChecks(proxies)
+async function runBatch(kind: typeof checks[number]['kind']) {
+  if (await batch(kind, selectedIds.value, query.value)) await loadProxies()
 }
 
-let searchTimeout: ReturnType<typeof setTimeout>
-const handleSearch = () => {
-  clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-
-    loadProxies()
-  }, 300)
-}
-
-
-
-const handleSort = (key: string, order: 'asc' | 'desc') => {
-  sortState.sort_by = key
-  sortState.sort_order = order
-
-  loadProxies()
-}
-
-const closeCreateModal = () => {
-  showCreateModal.value = false
-  createMode.value = 'standard'
-  createForm.name = ''
-  createForm.protocol = 'http'
-  createForm.host = ''
-  createForm.port = 8080
-  createForm.username = ''
-  createForm.password = ''
-  createForm.expires_at = ''
-  createForm.fallback_mode = 'none'
-  createForm.backup_proxy_id = null
-  createForm.expiry_warn_days = 7
-  createPasswordVisible.value = false
-  batchInput.value = ''
-  batchParseResult.total = 0
-  batchParseResult.valid = 0
-  batchParseResult.invalid = 0
-  batchParseResult.duplicate = 0
-  batchParseResult.proxies = []
-}
-
-const handleDataImported = () => {
+const editor = shallowRef<{ proxy?: Proxy } | null>(null)
+const showImportData = ref(false)
+const saving = ref(false)
+let disposed = false
+onScopeDispose(() => { disposed = true })
+function imported() {
   showImportData.value = false
-  loadProxies()
+  void loadProxies()
 }
-
-// Parse proxy URL: protocol://user:pass@host:port or protocol://host:port
-// Host may be a domain, IPv4, or bracketed IPv6 ([2001:db8::1]).
-const parseProxyUrl = (
-  line: string
-): {
-  protocol: ProxyProtocol
-  host: string
-  port: number
-  username: string
-  password: string
-} | null => {
-  const trimmed = line.trim()
-  if (!trimmed) return null
-
-  // Regex to parse proxy URL (supports http, https, socks5, socks5h).
-  // Host alternatives: [bracketed-IPv6] | hostname/IPv4 (colon-free, so the
-  // match stops before the final :port).
-  const regex =
-    /^(https?|socks5h?):\/\/(?:([^:@\[\]]+):([^@\[\]]+)@)?(\[[0-9a-f:.]+\]|[^:\[\]]+):(\d+)$/i
-  const match = trimmed.match(regex)
-
-  if (!match) return null
-
-  const [, protocol, username, password, rawHost, port] = match
-  const portNum = parseInt(port, 10)
-
-  if (portNum < 1 || portNum > 65535) return null
-
-  // Strip brackets from IPv6 literals; the backend re-brackets via net.JoinHostPort.
-  const host = rawHost.replace(/^\[|\]$/g, '').trim()
-
-  return {
-    protocol: protocol.toLowerCase() as ProxyProtocol,
-    host,
-    port: portNum,
-    username: username?.trim() || '',
-    password: password?.trim() || ''
-  }
-}
-
-const parseBatchInput = () => {
-  const lines = batchInput.value.split('\n').filter((l) => l.trim())
-  const seen = new Set<string>()
-  const proxies: typeof batchParseResult.proxies = []
-  let invalid = 0
-  let duplicate = 0
-
-  for (const line of lines) {
-    const parsed = parseProxyUrl(line)
-    if (!parsed) {
-      invalid++
-      continue
-    }
-
-    // Check for duplicates (same host:port:username:password)
-    const key = `${parsed.host}:${parsed.port}:${parsed.username}:${parsed.password}`
-    if (seen.has(key)) {
-      duplicate++
-      continue
-    }
-    seen.add(key)
-    proxies.push(parsed)
-  }
-
-  batchParseResult.total = lines.length
-  batchParseResult.valid = proxies.length
-  batchParseResult.invalid = invalid
-  batchParseResult.duplicate = duplicate
-  batchParseResult.proxies = proxies
-}
-
-const handleBatchCreate = async () => {
-  if (batchParseResult.valid === 0) return
-
-  submitting.value = true
+async function saveProxy(request: ProxySubmission) {
+  if (saving.value || !editor.value) return
+  saving.value = true
   try {
-    const result = await adminAPI.proxies.batchCreate(batchParseResult.proxies)
-    const created = result.created || 0
-    const skipped = result.skipped || 0
-
-    if (created > 0) {
-      appStore.showSuccess(t('admin.proxies.batchImportSuccess', { created, skipped }))
+    if (request.kind === 'batch') {
+      const { created, skipped } = await adminAPI.proxies.batchCreate(request.data)
+      if (disposed) return
+      if (created) app.showSuccess(t('admin.proxies.batchImportSuccess', { created, skipped }))
+      else app.showInfo(t('admin.proxies.batchImportAllSkipped', { skipped }))
     } else {
-      appStore.showInfo(t('admin.proxies.batchImportAllSkipped', { skipped }))
+      if (request.kind === 'create') await adminAPI.proxies.create(request.data)
+      else await adminAPI.proxies.update(request.id, request.data)
+      if (disposed) return
+      app.showSuccess(t(request.kind === 'create' ? 'admin.proxies.proxyCreated' : 'admin.proxies.proxyUpdated'))
     }
-
-    closeCreateModal()
-    loadProxies()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.proxies.failedToImport'))
-    console.error('Error batch creating proxies:', error)
+    editor.value = null
+    void loadProxies()
+  } catch (error) {
+    const failure = { create: 'failedToCreate', update: 'failedToUpdate', batch: 'failedToImport' }
+    if (!disposed) app.showError(extractApiErrorMessage(error, t(`admin.proxies.${failure[request.kind]}`)))
   } finally {
-    submitting.value = false
+    saving.value = false
   }
 }
 
-const handleCreateProxy = async () => {
-  if (!createForm.name.trim()) {
-    appStore.showError(t('admin.proxies.nameRequired'))
-    return
-  }
-  if (!createForm.host.trim()) {
-    appStore.showError(t('admin.proxies.hostRequired'))
-    return
-  }
-  if (createForm.port < 1 || createForm.port > 65535) {
-    appStore.showError(t('admin.proxies.portInvalid'))
-    return
-  }
-  submitting.value = true
-  try {
-    await adminAPI.proxies.create({
-      name: createForm.name.trim(),
-      protocol: createForm.protocol,
-      host: createForm.host.trim(),
-      port: createForm.port,
-      username: createForm.username.trim() || null,
-      password: createForm.password.trim() || null,
-      expires_at: createForm.expires_at ? Math.floor(new Date(createForm.expires_at).getTime() / 1000) : null,
-      fallback_mode: createForm.fallback_mode,
-      backup_proxy_id: createForm.fallback_mode === 'proxy' ? createForm.backup_proxy_id : null,
-      expiry_warn_days: createForm.expiry_warn_days,
-    })
-    appStore.showSuccess(t('admin.proxies.proxyCreated'))
-    closeCreateModal()
-    loadProxies()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.proxies.failedToCreate'))
-    console.error('Error creating proxy:', error)
-  } finally {
-    submitting.value = false
-  }
-}
-
-const handleEdit = (proxy: Proxy) => {
-  editingProxy.value = proxy
-  editForm.name = proxy.name
-  editForm.protocol = proxy.protocol
-  editForm.host = proxy.host
-  editForm.port = proxy.port
-  editForm.username = proxy.username || ''
-  editForm.password = proxy.password || ''
-  editForm.status = proxy.status === 'expired' ? 'inactive' : proxy.status
-  editForm.expires_at = proxy.expires_at ? toLocalDateStr(new Date(proxy.expires_at)) : ''
-  editForm.fallback_mode = proxy.fallback_mode || 'none'
-  editForm.backup_proxy_id = proxy.backup_proxy_id ?? null
-  editForm.expiry_warn_days = proxy.expiry_warn_days ?? 7
-  editPasswordVisible.value = false
-  editPasswordDirty.value = false
-  showEditModal.value = true
-}
-
-const closeEditModal = () => {
-  showEditModal.value = false
-  editingProxy.value = null
-  editPasswordVisible.value = false
-  editPasswordDirty.value = false
-}
-
-const handleUpdateProxy = async () => {
-  if (!editingProxy.value) return
-  if (!editForm.name.trim()) {
-    appStore.showError(t('admin.proxies.nameRequired'))
-    return
-  }
-  if (!editForm.host.trim()) {
-    appStore.showError(t('admin.proxies.hostRequired'))
-    return
-  }
-  if (editForm.port < 1 || editForm.port > 65535) {
-    appStore.showError(t('admin.proxies.portInvalid'))
-    return
-  }
-
-  submitting.value = true
-  try {
-    const updateData: any = {
-      name: editForm.name.trim(),
-      protocol: editForm.protocol,
-      host: editForm.host.trim(),
-      port: editForm.port,
-      username: editForm.username.trim(),
-      status: editForm.status,
-      expires_at: editForm.expires_at ? Math.floor(new Date(editForm.expires_at).getTime() / 1000) : null,
-      fallback_mode: editForm.fallback_mode,
-      backup_proxy_id: editForm.fallback_mode === 'proxy' ? editForm.backup_proxy_id : null,
-      expiry_warn_days: editForm.expiry_warn_days,
-    }
-
-    if (editingProxy.value.mihomo_node_id) {
-      delete updateData.protocol
-      delete updateData.host
-      delete updateData.port
-      delete updateData.username
-    }
-
-    // Only include password if user actually modified the field
-    if (editPasswordDirty.value) {
-      updateData.password = editForm.password.trim()
-    }
-
-    await adminAPI.proxies.update(editingProxy.value.id, updateData)
-    appStore.showSuccess(t('admin.proxies.proxyUpdated'))
-    closeEditModal()
-    loadProxies()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.proxies.failedToUpdate'))
-    console.error('Error updating proxy:', error)
-  } finally {
-    submitting.value = false
-  }
-}
-
-const applyLatencyResult = (
-  proxyId: number,
-  result: {
-    success: boolean
-    latency_ms?: number
-    message?: string
-    ip_address?: string
-    country?: string
-    country_code?: string
-    region?: string
-    city?: string
-  }
-) => {
-  const target = proxies.value.find((proxy) => proxy.id === proxyId)
-  if (!target) return
-  if (result.success) {
-    target.latency_status = 'success'
-    target.latency_ms = result.latency_ms
-    target.ip_address = result.ip_address
-    target.country = result.country
-    target.country_code = result.country_code
-    target.region = result.region
-    target.city = result.city
-  } else {
-    target.latency_status = 'failed'
-    target.latency_ms = undefined
-    target.ip_address = undefined
-    target.country = undefined
-    target.country_code = undefined
-    target.region = undefined
-    target.city = undefined
-  }
-  target.latency_message = result.message
-  target.latency_checked_at = new Date().toISOString()
-}
-
-// Mirrors the backend quality snapshot: it overwrites latency/IP/location whether or not
-// base connectivity passed, so the row stays consistent without a reload.
-const applyQualityLatencyResult = (proxyId: number, result: ProxyQualityCheckResult) => {
-  const baseStep = result.items.find((item) => item.target === 'base_connectivity')
-  applyLatencyResult(proxyId, {
-    success: baseStep?.status === 'pass',
-    latency_ms: result.base_latency_ms || undefined,
-    message: result.summary,
-    ip_address: result.exit_ip,
-    country: result.country,
-    country_code: result.country_code,
-    region: result.region,
-    city: result.city
-  })
-}
-
-const applyQualityResult = (proxyId: number, result: ProxyQualityCheckResult) => {
-  const target = proxies.value.find((proxy) => proxy.id === proxyId)
-  if (!target) return
-  target.quality_status = summarizeProxyQuality(result)
-  target.quality_score = result.score
-  target.quality_grade = result.grade
-  target.quality_summary = result.summary
-  target.quality_checked = result.checked_at
-}
-
-const formatLocation = (proxy: Proxy) => {
-  const parts = [proxy.country, proxy.city].filter(Boolean) as string[]
-  return parts.join(' · ')
-}
-
-const flagUrl = (code: string) =>
-  `https://unpkg.com/flag-icons/flags/4x3/${code.toLowerCase()}.svg`
-
-const startTestingProxy = (proxyId: number) => {
-  testingProxyIds.value = new Set([...testingProxyIds.value, proxyId])
-}
-
-const stopTestingProxy = (proxyId: number) => {
-  const next = new Set(testingProxyIds.value)
-  next.delete(proxyId)
-  testingProxyIds.value = next
-}
-
-const startQualityCheckingProxy = (proxyId: number) => {
-  qualityCheckingProxyIds.value = new Set([...qualityCheckingProxyIds.value, proxyId])
-}
-
-const stopQualityCheckingProxy = (proxyId: number) => {
-  const next = new Set(qualityCheckingProxyIds.value)
-  next.delete(proxyId)
-  qualityCheckingProxyIds.value = next
-}
-
-const runProxyTest = async (proxyId: number, notify: boolean) => {
-  startTestingProxy(proxyId)
-  try {
-    const result = await adminAPI.proxies.testProxy(proxyId)
-    applyLatencyResult(proxyId, result)
-    if (notify) {
-      if (result.success) {
-        const message = result.latency_ms
-          ? t('admin.proxies.proxyWorkingWithLatency', { latency: result.latency_ms })
-          : t('admin.proxies.proxyWorking')
-        appStore.showSuccess(message)
-      } else {
-        appStore.showError(result.message || t('admin.proxies.proxyTestFailed'))
-      }
-    }
-    return result
-  } catch (error: any) {
-    const message = error.response?.data?.detail || t('admin.proxies.failedToTest')
-    applyLatencyResult(proxyId, { success: false, message })
-    if (notify) {
-      appStore.showError(message)
-    }
-    console.error('Error testing proxy:', error)
-    return null
-  } finally {
-    stopTestingProxy(proxyId)
-  }
-}
-
-const handleTestConnection = async (proxy: Proxy) => {
-  await runProxyTest(proxy.id, true)
-}
-
-const handleQualityCheck = async (proxy: Proxy) => {
-  startQualityCheckingProxy(proxy.id)
-  try {
-    const result = await adminAPI.proxies.checkProxyQuality(proxy.id)
-    qualityReportProxy.value = proxy
-    qualityReport.value = result
-    showQualityReportDialog.value = true
-
-    applyQualityLatencyResult(proxy.id, result)
-    applyQualityResult(proxy.id, result)
-
-    appStore.showSuccess(
-      t('admin.proxies.qualityCheckDone', { score: result.score, grade: result.grade })
-    )
-  } catch (error: any) {
-    const message = error.response?.data?.detail || t('admin.proxies.qualityCheckFailed')
-    appStore.showError(message)
-    console.error('Error checking proxy quality:', error)
-  } finally {
-    stopQualityCheckingProxy(proxy.id)
-  }
-}
-
-const runBatchProxyQualityChecks = async (ids: number[]) => {
-  if (ids.length === 0) return { total: 0, healthy: 0, warn: 0, challenge: 0, failed: 0 }
-
-  const concurrency = 3
-  let index = 0
-  let healthy = 0
-  let warn = 0
-  let challenge = 0
-  let failed = 0
-
-  const worker = async () => {
-    while (index < ids.length) {
-      const current = ids[index]
-      index++
-      startQualityCheckingProxy(current)
-      try {
-        const result = await adminAPI.proxies.checkProxyQuality(current)
-        applyQualityLatencyResult(current, result)
-        applyQualityResult(current, result)
-        if (result.challenge_count > 0) {
-          challenge++
-        } else if (result.failed_count > 0) {
-          failed++
-        } else if (result.warn_count > 0) {
-          warn++
-        } else {
-          healthy++
-        }
-      } catch {
-        failed++
-      } finally {
-        stopQualityCheckingProxy(current)
-      }
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(concurrency, ids.length) }, () => worker())
-  await Promise.all(workers)
-  return {
-    total: ids.length,
-    healthy,
-    warn,
-    challenge,
-    failed
-  }
-}
-
-const closeQualityReportDialog = () => {
-  showQualityReportDialog.value = false
-  qualityReportProxy.value = null
-  qualityReport.value = null
-}
-
-// 有效期「选天数」⇄ 日历联动:天数自 base 起算(创建=今天;编辑=代理创建日),本地日历日 round-trip 稳定;canonical 仍是 expires_at 日期串
-const EXPIRY_PRESETS = [7, 30, 90, 180]
-const toLocalDateStr = (dt: Date): string => {
-  const y = dt.getFullYear()
-  const m = String(dt.getMonth() + 1).padStart(2, '0')
-  const d = String(dt.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-// base 为空 → 今天本地 00:00;否则该日期本地 00:00
-const baseDateOrToday = (baseDateStr: string): Date => {
-  const base = baseDateStr ? new Date(`${baseDateStr}T00:00:00`) : new Date()
-  base.setHours(0, 0, 0, 0)
-  return base
-}
-// base + N 天 → 本地 YYYY-MM-DD;N≤0/空 → '' 表示永不过期
-const addDaysToBase = (baseDateStr: string, n: number | null): string => {
-  const days = Number(n)
-  if (!days || days <= 0) return ''
-  const dt = baseDateOrToday(baseDateStr)
-  dt.setDate(dt.getDate() + days)
-  return toLocalDateStr(dt)
-}
-// target 相对 base 的整天数(本地日历差,避免时区/时刻抖动)
-const daysFromBase = (baseDateStr: string, targetDateStr: string): number | null => {
-  if (!targetDateStr) return null
-  const target = new Date(`${targetDateStr}T00:00:00`)
-  return Math.round((target.getTime() - baseDateOrToday(baseDateStr).getTime()) / 86400000)
-}
-// 编辑时有效期自「代理创建日」起算;创建时无 created_at → base='' 用今天
-const editBaseDate = computed(() =>
-  editingProxy.value?.created_at ? toLocalDateStr(new Date(editingProxy.value.created_at)) : '',
-)
-const createExpiresDays = computed<number | null>({
-  get: () => daysFromBase('', createForm.expires_at),
-  set: (v) => {
-    createForm.expires_at = addDaysToBase('', v)
-  },
-})
-const editExpiresDays = computed<number | null>({
-  get: () => daysFromBase(editBaseDate.value, editForm.expires_at),
-  set: (v) => {
-    editForm.expires_at = addDaysToBase(editBaseDate.value, v)
-  },
-})
-
-const expiryLabel = (row: Proxy): string => {
-  const { key, params } = proxyExpiryLabelKey(row.expires_at, row.status)
-  return params ? t(key, params) : t(key)
-}
-
-const expiryBadgeClass = (row: Proxy): string =>
-  proxyExpiryBadgeClass(row.expires_at, row.status)
-
-const fetchAllProxiesForBatch = async (): Promise<Proxy[]> => {
-  const pageSize = 200
-  const result: Proxy[] = []
-  let page = 1
-  let totalPages = 1
-
-  while (page <= totalPages) {
-    const response = await adminAPI.proxies.list(
-      page,
-      pageSize,
-      {
-        protocol: filters.protocol || undefined,
-        status: filters.status as any,
-        search: searchQuery.value.trim() || undefined,
-        sort_by: sortState.sort_by,
-        sort_order: sortState.sort_order
-      }
-    )
-    result.push(...response.items)
-    totalPages = response.pages || 1
-    page++
-  }
-
-  return result
-}
-
-const runBatchProxyTests = async (ids: number[]) => {
-  if (ids.length === 0) return
-  const concurrency = 5
-  let index = 0
-
-  const worker = async () => {
-    while (index < ids.length) {
-      const current = ids[index]
-      index++
-      await runProxyTest(current, false)
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(concurrency, ids.length) }, () => worker())
-  await Promise.all(workers)
-}
-
-const handleBatchTest = async () => {
-  if (batchTesting.value) return
-
-  batchTesting.value = true
-  try {
-    let ids: number[] = []
-    if (selectedCount.value > 0) {
-      ids = Array.from(selectedProxyIds.value)
-    } else {
-      const allProxies = await fetchAllProxiesForBatch()
-      ids = allProxies.map((proxy) => proxy.id)
-    }
-
-    if (ids.length === 0) {
-      appStore.showInfo(t('admin.proxies.batchTestEmpty'))
-      return
-    }
-
-    await runBatchProxyTests(ids)
-    appStore.showSuccess(t('admin.proxies.batchTestDone', { count: ids.length }))
-    loadProxies()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.proxies.batchTestFailed'))
-    console.error('Error batch testing proxies:', error)
-  } finally {
-    batchTesting.value = false
-  }
-}
-
-const handleBatchQualityCheck = async () => {
-  if (batchQualityChecking.value) return
-
-  batchQualityChecking.value = true
-  try {
-    let ids: number[] = []
-    if (selectedCount.value > 0) {
-      ids = Array.from(selectedProxyIds.value)
-    } else {
-      const allProxies = await fetchAllProxiesForBatch()
-      ids = allProxies.map((proxy) => proxy.id)
-    }
-
-    if (ids.length === 0) {
-      appStore.showInfo(t('admin.proxies.batchQualityEmpty'))
-      return
-    }
-
-    const summary = await runBatchProxyQualityChecks(ids)
-    appStore.showSuccess(
-      t('admin.proxies.batchQualityDone', {
-        count: summary.total,
-        healthy: summary.healthy,
-        warn: summary.warn,
-        challenge: summary.challenge,
-        failed: summary.failed
-      })
-    )
-    loadProxies()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.proxies.batchQualityFailed'))
-    console.error('Error batch checking quality:', error)
-  } finally {
-    batchQualityChecking.value = false
-  }
-}
-
-const formatExportTimestamp = () => {
-  const now = new Date()
-  const pad2 = (value: number) => String(value).padStart(2, '0')
-  return `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`
-}
-
-function handleExportData() {
-  return handleExportDataAction.run(async (isCurrent) => {
-    if (exportingData.value) return
-    exportingData.value = true
-    try {
-      const dataPayload = await adminAPI.proxies.exportData(
-        selectedCount.value > 0
-          ? { ids: Array.from(selectedProxyIds.value) }
-          : {
-              filters: buildProxyQueryFilters()
-            }
-      )
-      if (!isCurrent()) return
-      const timestamp = formatExportTimestamp()
-      const filename = `sub2api-proxy-${timestamp}.json`
-      const blob = new Blob([JSON.stringify(dataPayload, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = filename
-      link.click()
-      URL.revokeObjectURL(url)
-      appStore.showSuccess(t('admin.proxies.dataExported'))
-    } catch (error: any) {
-      if (!isCurrent()) return
-      appStore.showError(error?.message || t('admin.proxies.dataExportFailed'))
-    } finally {
-      exportingData.value = false
-      if (isCurrent()) showExportDataDialog.value = false
-    }
-  })
-}
-
-const handleDelete = (proxy: Proxy) => {
-  if ((proxy.account_count || 0) > 0) {
-    appStore.showError(t('admin.proxies.deleteBlockedInUse'))
-    return
-  }
-  deletingProxy.value = proxy
-  showDeleteDialog.value = true
-}
-
-const openBatchDelete = () => {
-  if (selectedCount.value === 0) {
-    return
-  }
-  showBatchDeleteDialog.value = true
-}
-
-function confirmDelete() {
-  return confirmDeleteAction.run(async (isCurrent) => {
-    const targetId = deletingProxy.value?.id
-    if (targetId == null) return
-
-    if (!deletingProxy.value) return
-
-    try {
-      await adminAPI.proxies.delete(targetId)
-      if (!isCurrent()) return
-      appStore.showSuccess(t('admin.proxies.proxyDeleted'))
-      showDeleteDialog.value = false
-      removeSelectedProxies([targetId])
-      deletingProxy.value = null
-      loadProxies()
-    } catch (error: any) {
-      if (!isCurrent()) return
-      appStore.showError(error.response?.data?.detail || t('admin.proxies.failedToDelete'))
-      console.error('Error deleting proxy:', error)
-    }
-  })
-}
-
-function confirmBatchDelete() {
-  return confirmBatchDeleteAction.run(async (isCurrent) => {
-    const ids = Array.from(selectedProxyIds.value)
-    if (ids.length === 0) {
-      showBatchDeleteDialog.value = false
-      return
-    }
-
-    try {
-      const result = await adminAPI.proxies.batchDelete(ids)
-      if (!isCurrent()) return
-      const deleted = result.deleted_ids?.length || 0
-      const skipped = result.skipped?.length || 0
-
-      if (deleted > 0) {
-        appStore.showSuccess(t('admin.proxies.batchDeleteDone', { deleted, skipped }))
-      } else if (skipped > 0) {
-        appStore.showInfo(t('admin.proxies.batchDeleteSkipped', { skipped }))
-      }
-
-      clearSelectedProxies()
-      showBatchDeleteDialog.value = false
-      loadProxies()
-    } catch (error: any) {
-      if (!isCurrent()) return
-      appStore.showError(error.response?.data?.detail || t('admin.proxies.batchDeleteFailed'))
-      console.error('Error batch deleting proxies:', error)
-    }
-  })
-}
-
-const openAccountsModal = async (proxy: Proxy) => {
-  accountsProxy.value = proxy
-  proxyAccounts.value = []
-  accountsLoading.value = true
-  showAccountsModal.value = true
-
-  try {
-    proxyAccounts.value = await adminAPI.proxies.getProxyAccounts(proxy.id)
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.proxies.accountsFailed'))
-    console.error('Error loading proxy accounts:', error)
-  } finally {
-    accountsLoading.value = false
-  }
-}
-
-const closeAccountsModal = () => {
-  showAccountsModal.value = false
+const accountsProxy = shallowRef<Proxy | null>(null)
+watch(() => objectQueryId(route?.query?.proxy_id), async (id, _, onCleanup) => {
   accountsProxy.value = null
-  proxyAccounts.value = []
-}
-
-// ── Proxy URL copy ──
-function buildAuthPart(row: any): string {
-  const user = row.username ? encodeURIComponent(row.username) : ''
-  const pass = row.password ? encodeURIComponent(row.password) : ''
-  if (user && pass) return `${user}:${pass}@`
-  if (user) return `${user}@`
-  if (pass) return `:${pass}@`
-  return ''
-}
-
-function buildProxyUrl(row: any): string {
-  return `${row.protocol}://${buildAuthPart(row)}${row.host}:${row.port}`
-}
-
-function getCopyFormats(row: any) {
-  const hasAuth = row.username || row.password
-  const fullUrl = buildProxyUrl(row)
-  const formats = [
-    { label: fullUrl, value: fullUrl },
-  ]
-  if (hasAuth) {
-    const withoutProtocol = fullUrl.replace(/^[^:]+:\/\//, '')
-    formats.push({ label: withoutProtocol, value: withoutProtocol })
-  }
-  formats.push({ label: `${row.host}:${row.port}`, value: `${row.host}:${row.port}` })
-  return formats
-}
-
-function copyProxyUrl(row: any) {
-  copyToClipboard(buildProxyUrl(row), t('admin.proxies.urlCopied'))
-  copyMenuProxyId.value = null
-}
-
-function toggleCopyMenu(id: number) {
-  copyMenuProxyId.value = copyMenuProxyId.value === id ? null : id
-}
-
-function copyFormat(value: string) {
-  copyToClipboard(value, t('admin.proxies.urlCopied'))
-  copyMenuProxyId.value = null
-}
-
-function closeCopyMenu() {
-  copyMenuProxyId.value = null
-}
-
-async function openRouteProxy() {
-  const id = objectQueryId(route?.query?.proxy_id)
   if (!id) return
+  let current = true
+  onCleanup(() => { current = false })
   try {
-    const proxy = await adminAPI.proxies.getById(id)
-    if (objectQueryId(route?.query?.proxy_id) === id) await openAccountsModal(proxy)
-  } catch { appStore.showError(t('admin.proxies.accountsFailed')) }
+    const row = await adminAPI.proxies.getById(id)
+    if (current && !accountsProxy.value) accountsProxy.value = row
+  } catch {
+    if (current) app.showError(t('admin.proxies.accountsFailed'))
+  }
+}, { immediate: true })
+
+type Pending = { kind: 'delete'; row: Proxy } | { kind: 'batch' } | { kind: 'export' }
+const pending = shallowRef<Pending | null>(null)
+function askDelete(row: Proxy) {
+  if (row.account_count) app.showError(t('admin.proxies.deleteBlockedInUse'))
+  else pending.value = { kind: 'delete', row }
 }
-watch(() => route?.query?.proxy_id, () => { void openRouteProxy() })
-onMounted(() => {
-  void openRouteProxy()
-  loadProxies()
-  loadBackupProxyOptions()
-  document.addEventListener('click', closeCopyMenu)
+const prompt = computed(() => {
+  const action = pending.value
+  if (!action) return null
+  if (action.kind === 'export') return {
+    title: t('admin.proxies.dataExport'), message: t('admin.proxies.dataExportConfirmMessage'), confirm: t('admin.proxies.dataExportConfirm'),
+  }
+  return {
+    title: t(action.kind === 'delete' ? 'admin.proxies.deleteProxy' : 'admin.proxies.batchDelete'),
+    message: action.kind === 'delete' ? t('admin.proxies.deleteConfirm', { name: action.row.name })
+      : t('admin.proxies.batchDeleteConfirm', { count: selectedCount.value }),
+    confirm: t('common.delete'),
+  }
 })
-
-onUnmounted(() => {
-  clearTimeout(searchTimeout)
-  poolCleanupController?.abort()
-  document.removeEventListener('click', closeCopyMenu)
+const identity = computed(() => {
+  const action = pending.value
+  if (!action) return null
+  if (action.kind === 'delete') return [activeTab.value, action.kind, action.row.id]
+  return [activeTab.value, action.kind, selectedIds.value, action.kind === 'export' ? query.value : null]
 })
-
-// Direct confirmations share one execution and stale-context contract.
-const confirmDeleteAction = useConfirmedAction(() => ({ active: showDeleteDialog.value, identity: deletingProxy.value?.id }))
-watch(() => ({ active: showDeleteDialog.value, identity: JSON.stringify(deletingProxy.value?.id) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showDeleteDialog.value = false } }, { flush: 'sync' })
-const confirmBatchDeleteAction = useConfirmedAction(() => ({ active: showBatchDeleteDialog.value, identity: Array.from(selectedProxyIds.value) }))
-watch(() => ({ active: showBatchDeleteDialog.value, identity: JSON.stringify(Array.from(selectedProxyIds.value)) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showBatchDeleteDialog.value = false } }, { flush: 'sync' })
-const handleExportDataAction = useConfirmedAction(() => ({ active: showExportDataDialog.value, identity: [Array.from(selectedProxyIds.value), buildProxyQueryFilters()] }))
-watch(() => ({ active: showExportDataDialog.value, identity: JSON.stringify([Array.from(selectedProxyIds.value), buildProxyQueryFilters()]) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showExportDataDialog.value = false } }, { flush: 'sync' })
-const authStore = useAuthStore()
+watch(identity, (next, previous) => {
+  if (previous && next) pending.value = null
+}, { flush: 'sync' })
+const confirmation = useConfirmedAction(() => ({ active: !!pending.value, identity: identity.value }))
+function confirmAction() {
+  return confirmation.run(async isCurrent => {
+    const action = pending.value
+    if (!action) return
+    const ids = selectedIds.value
+    try {
+      if (action.kind === 'export') {
+        const data = await adminAPI.proxies.exportData(ids.length ? { ids } : { filters: query.value })
+        if (!isCurrent()) return
+        downloadExport(data)
+        app.showSuccess(t('admin.proxies.dataExported'))
+      } else if (action.kind === 'delete') {
+        await adminAPI.proxies.delete(action.row.id)
+        if (!isCurrent()) return
+        app.showSuccess(t('admin.proxies.proxyDeleted'))
+      } else {
+        if (!ids.length) return
+        const result = await adminAPI.proxies.batchDelete(ids)
+        if (!isCurrent()) return
+        const deleted = result.deleted_ids?.length ?? 0
+        const skipped = result.skipped?.length ?? 0
+        if (deleted) app.showSuccess(t('admin.proxies.batchDeleteDone', { deleted, skipped }))
+        else if (skipped) app.showInfo(t('admin.proxies.batchDeleteSkipped', { skipped }))
+      }
+      pending.value = null
+      if (action.kind !== 'export') void loadProxies()
+    } catch (error) {
+      if (!isCurrent()) return
+      const failure = { delete: 'failedToDelete', batch: 'batchDeleteFailed', export: 'dataExportFailed' }
+      app.showError(extractApiErrorMessage(error, t(`admin.proxies.${failure[action.kind]}`)))
+      if (action.kind === 'export') pending.value = null
+    }
+  })
+}
+function downloadExport(data: unknown) {
+  const now = new Date()
+  const timestamp = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(value => String(value).padStart(2, '0')).join('')
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `sub2api-proxy-${timestamp}.json`
+    link.click()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
 </script>
+
+<style scoped>
+@media (max-width: 767px) {
+  .proxy-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .proxy-filters > :first-child, .proxy-filters > :last-child { grid-column: 1 / -1; }
+  .proxy-filters > label { width: 100%; }
+  .workspace-row-actions { flex-wrap: wrap; }
+  .pool-badge { min-width: 44px; min-height: 44px; }
+  .proxy-table :deep(.table-id-button), .proxy-table :deep(.table-details-toggle) { min-width: 44px; min-height: 44px; }
+}
+</style>

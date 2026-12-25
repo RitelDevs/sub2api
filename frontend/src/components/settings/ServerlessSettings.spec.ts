@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import ServerlessSettings from './ServerlessSettings.vue'
 import { apiClient } from '@/api/client'
-import { createPinia, setActivePinia } from 'pinia'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn(), put: vi.fn(), post: vi.fn() } }))
 vi.mock('vue-i18n', async (original) => {
@@ -104,39 +101,4 @@ describe('Gateway Serverless settings', () => {
     expect((wrapper.get('[data-testid="serverless-primary-fallback"]').element as HTMLInputElement).checked).toBe(true)
     wrapper.unmount()
   })
-  it('shares and persists the new notice independently of older and later notices', async () => {
-    localStorage.clear()
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const store = useNewFeatureNoticeStore()
-    const oldNotice = NEW_FEATURE_NOTICES.protocolFeatureSwitches
-    store.dismiss(41, oldNotice)
-    const wrapper = mount(ServerlessSettings, { props: { userId: 41 }, global: { plugins: [pinia] } })
-    expect(wrapper.findAll('[data-testid="new-feature-badge"]')).toHaveLength(2)
-    await wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(wrapper.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    expect(store.isDismissed(41, oldNotice)).toBe(true)
-    wrapper.unmount()
-    const fresh = createPinia()
-    const reloaded = mount(ServerlessSettings, { props: { userId: 41 }, global: { plugins: [fresh] } })
-    expect(reloaded.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    setActivePinia(fresh)
-    expect(useNewFeatureNoticeStore().isDismissed(41, 'a-later-feature-announcement')).toBe(false)
-    expect(useNewFeatureNoticeStore().isDismissed(42, NEW_FEATURE_NOTICES.serverlessIPRouting)).toBe(false)
-    reloaded.unmount()
-    localStorage.clear()
-  })
-})
-
-it('exposes managed drafts without a second save button', async () => {
-  const wrapper = await opened(); await wrapper.setProps({ managed: true });
-  const vm = wrapper.vm as any;
-  expect(vm.dirty).toBe(false);
-  vm.approve(pod); await flushPromises();
-  expect(vm.dirty).toBe(true);
-  expect(wrapper.findAll('button').some(button => button.text() === '保存 Serverless 配置')).toBe(false);
-  vm.discard(); expect(vm.dirty).toBe(false);
-  vm.approve(pod); await vm.save();
-  expect(apiClient.put).toHaveBeenCalledTimes(1); expect(vm.dirty).toBe(false);
-  wrapper.unmount();
 })

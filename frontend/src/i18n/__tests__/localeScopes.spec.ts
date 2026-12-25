@@ -50,11 +50,12 @@ describe('locale scope loading', () => {
         'mcp.title', 'securityRecords.title', 'supportTickets.title', 'teams.title', 'videoTasks.title',
         'supportTickets.form.subject', 'supportTickets.errors.SUPPORT_TICKET_TOO_MANY_OPEN', 'supportTickets.actionFailed',
         'profile.title', 'availableChannels.title', 'modelPlaza.title', 'companySites.title',
+        'pelicanTests.self.managedKey', 'pelicanTests.self.deleteKey',
         'apps.grants', 'apps.managed', 'usageDiscount.viewYesterday', 'usageDiscount.siteRankSummary', 'usageDiscount.chartAlt',
       ]) {
         expect(labels[key], key).toBeTruthy()
       }
-      for (const key of ['subsiteAdmin', 'qqbot', 'consoleInline', 'batchImage', 'admin.proxies', 'admin.users.roles', 'ipAudit.sources', 'payment', 'siwc']) {
+      for (const key of ['qqbot', 'consoleInline', 'batchImage', 'admin.proxies', 'admin.users.roles', 'ipAudit.sources', 'payment', 'siwc']) {
         expect(full).toHaveProperty(key)
         expect(personal).not.toHaveProperty(key)
       }
@@ -76,6 +77,10 @@ describe('locale scope loading', () => {
         expect(core).toHaveProperty(key, complete[key])
       }
       expect(consoleMessages).not.toHaveProperty('admin.accounts')
+      for (const feature of ['controlledExperiments', 'fundsLedger', 'priorityScheduling', 'profitOps', 'userRecharges']) {
+        expect(consoleMessages).not.toHaveProperty(feature)
+        expect(admin).toHaveProperty(`${feature}.title`)
+      }
       for (const key of ['admin.users.roles.user', 'admin.usage.group', 'admin.dashboard.timeRange']) {
         expect(Object.fromEntries(leaves(consoleMessages))[key], key).toEqual(complete[key])
       }

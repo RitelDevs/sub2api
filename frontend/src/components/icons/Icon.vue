@@ -19,7 +19,7 @@ const props = withDefaults(defineProps<{
   strokeWidth?: number
 }>(), {
   size: 'md',
-  strokeWidth: 1.5
+  strokeWidth: 1.9
 })
 
 const icons = {
@@ -68,6 +68,7 @@ const icons = {
   arrowUp: 'M5 10l7-7m0 0l7 7m-7-7v18',
   arrowDown: 'M19 14l-7 7m0 0l-7-7m7 7V3',
   arrowsUpDown: 'M3 7.5L7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5',
+  image: 'M4.5 4.5h15a1.5 1.5 0 011.5 1.5v12a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18V6a1.5 1.5 0 011.5-1.5zM3.5 17l5-5.5 4 4 3-3 5 5M15.5 9.25h.01',
   chevronUp: 'M5 15l7-7 7 7',
   externalLink: 'M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14',
 

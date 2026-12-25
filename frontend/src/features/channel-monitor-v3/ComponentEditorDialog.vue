@@ -24,7 +24,7 @@
         <div>
           <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('channelMonitorV3.editor.group') }}</label>
           <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :model-value="form.group_id" :options="groupOptions" searchable :placeholder="t('channelMonitorV3.editor.groupPlaceholder')" :aria-label="t('channelMonitorV3.editor.group')" data-testid="monitor-v3-group" @update:model-value="changeGroup" />
-          <p class="mt-1 text-xs text-gray-400">{{ t('channelMonitorV3.editor.groupHint') }}</p>
+          <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.editor.groupHint') }}</p>
         </div>
         <div>
           <div class="mb-1 flex items-center gap-2">
@@ -32,20 +32,20 @@
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.monitorV3ComponentModels" :user-id="auth.user?.id" />
           </div>
           <input id="monitor-v3-model" v-model.trim="query" type="search" class="input" maxlength="100" :disabled="!form.group_id" :placeholder="t('channelMonitorV3.editor.modelPlaceholder')" />
-          <div v-if="options.length" class="mt-1 max-h-36 overflow-y-auto rounded border border-gray-200 p-2 dark:border-dark-600">
+          <div v-if="options.length" class="mt-1 max-h-36 overflow-y-auto rounded p-2 bg-surface-2">
             <label v-for="model in options" :key="model" class="flex cursor-pointer items-center gap-2 py-1 text-xs">
               <input v-model="form.models" type="checkbox" :value="model" />
               <span class="break-all font-mono">{{ model }}</span>
             </label>
           </div>
-          <p v-if="candidateError" class="mt-1 text-xs text-amber-600" role="status">{{ t('channelMonitorV3.editor.candidatesFailed') }}</p>
-          <p class="mt-1 text-xs text-gray-400">{{ t('channelMonitorV3.editor.modelHint') }}</p>
+          <p v-if="candidateError" class="mt-1 text-xs text-[var(--ritel-gold-deep)]" role="status">{{ t('channelMonitorV3.editor.candidatesFailed') }}</p>
+          <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.editor.modelHint') }}</p>
         </div>
       </div>
       <div>
         <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('channelMonitorV3.editor.threshold') }}</label>
         <Select :aria-labelledby="'field-' + fieldLabelScope + '-3'" v-model="form.degraded_ttft_ms" :options="thresholdOptions" :aria-label="t('channelMonitorV3.editor.threshold')" data-testid="monitor-v3-threshold" />
-        <p class="mt-1 text-xs text-gray-400">{{ t('channelMonitorV3.editor.thresholdHint') }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.editor.thresholdHint') }}</p>
       </div>
 
       <div>
@@ -57,34 +57,34 @@
             type="button"
             role="radio"
             :aria-checked="form.visibility === visibility"
-            class="rounded-lg border px-3 py-1.5 text-xs font-medium transition"
-            :class="form.visibility === visibility ? 'border-primary-400 bg-primary-50 text-primary-700 dark:border-primary-500 dark:bg-primary-900/20 dark:text-primary-300' : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-dark-600 dark:text-gray-300'"
+            class="btn min-h-11"
+            :class="form.visibility === visibility ? 'card-tone-primary text-[var(--ritel-primary)]' : 'btn-secondary'"
             :data-testid="`monitor-v3-visibility-${visibility}`"
             @click="form.visibility = visibility"
           >
             {{ t(`channelMonitorV3.visibility.${visibility}`) }}
           </button>
         </div>
-        <p class="mt-1 text-xs text-gray-400">{{ t(`channelMonitorV3.visibility.${form.visibility}Hint`) }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ t(`channelMonitorV3.visibility.${form.visibility}Hint`) }}</p>
       </div>
 
       <div class="grid gap-3 sm:grid-cols-2">
-        <label class="flex items-center justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2.5 dark:border-dark-600">
+        <label class="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 bg-surface-2">
           <span>
-            <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ t('channelMonitorV3.editor.showMultiplier') }}</span>
-            <span class="block text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.editor.showMultiplierHint') }}</span>
+            <span class="block text-sm font-medium text-ink">{{ t('channelMonitorV3.editor.showMultiplier') }}</span>
+            <span class="block text-xs text-ink-muted">{{ t('channelMonitorV3.editor.showMultiplierHint') }}</span>
           </span>
           <Toggle :aria-label="t('channelMonitorV3.editor.showMultiplier')" v-model="form.show_multiplier" />
         </label>
-        <label class="flex items-center justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2.5 dark:border-dark-600">
+        <label class="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 bg-surface-2">
           <span>
-            <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ t('channelMonitorV3.editor.enabled') }}</span>
-            <span class="block text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.editor.enabledHint') }}</span>
+            <span class="block text-sm font-medium text-ink">{{ t('channelMonitorV3.editor.enabled') }}</span>
+            <span class="block text-xs text-ink-muted">{{ t('channelMonitorV3.editor.enabledHint') }}</span>
           </span>
           <Toggle :aria-label="t('channelMonitorV3.editor.enabled')" v-model="form.enabled" />
         </label>
       </div>
-      <p v-if="error" class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
+      <p v-if="error" class="text-sm text-[var(--ritel-danger)]" role="alert">{{ error }}</p>
     </form>
     <template #footer>
       <div class="flex w-full justify-end gap-2">

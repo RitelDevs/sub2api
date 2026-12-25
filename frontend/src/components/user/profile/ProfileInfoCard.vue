@@ -1,196 +1,69 @@
 <template>
-  <div class="space-y-6">
-    <section
-      data-testid="profile-overview-hero"
-      class="profile-identity"
-    >
-      <div class="py-6">
-        <div class="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <div
-            class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-600 text-2xl font-semibold text-white"
-          >
-            <img
-              v-if="avatarUrl"
-              :src="avatarUrl"
-              :alt="displayName"
-              class="h-full w-full object-cover"
-            >
-            <span v-else>{{ avatarInitial }}</span>
-          </div>
-
-          <div class="min-w-0 flex-1 space-y-5">
-            <div class="space-y-3">
-              <div class="flex flex-wrap items-center gap-2">
-                <AppHeading as="h2" variant="section" class="truncate text-gray-900 dark:text-white">
-                  {{ displayName }}
-                </AppHeading>
-                <span :class="['badge', user?.role === 'admin' ? 'badge-primary' : 'badge-gray']">
-                  {{ user?.role === 'admin' ? t('profile.administrator') : t('profile.user') }}
-                </span>
-                <span
-                  :class="['badge', user?.status === 'active' ? 'badge-success' : 'badge-danger']"
-                >
-                  {{
-                    user?.status === 'active'
-                      ? t('common.active')
-                      : t('common.disabled')
-                  }}
-                </span>
-              </div>
-
-              <div class="space-y-1">
-                <p class="truncate text-sm text-gray-600 dark:text-gray-300">
-                  {{ primaryEmailDisplay }}
-                </p>
-                <div
-                  v-if="sourceHints.length"
-                  class="flex flex-wrap gap-2 text-xs text-gray-500 dark:text-gray-400"
-                >
-                  <span
-                    v-for="hint in sourceHints"
-                    :key="hint.key"
-                    class="inline-flex items-center gap-1 rounded-full bg-white/80 px-3 py-1 ring-1 ring-primary-100 dark:bg-dark-900/70 dark:ring-primary-900/40"
-                  >
-                    <Icon name="link" size="sm" />
-                    {{ hint.text }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div class="open-metric-strip">
-              <div
-                data-testid="profile-overview-metric-balance"
-                class="min-w-0 py-3"
-              >
-                <p class="text-xs font-medium text-gray-400 dark:text-gray-500">
-                  {{ t('profile.accountBalance') }}
-                </p>
-                <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {{ Number.isFinite(user?.balance) ? formatMoney(user?.balance) : '—' }}
-                </p>
-                <UserAutoCredit v-if="user" :key="user.id" />
-              </div>
-              <div
-                data-testid="profile-overview-metric-concurrency"
-                class="min-w-0 py-3"
-              >
-                <p class="text-xs font-medium text-gray-400 dark:text-gray-500">
-                  {{ t('profile.concurrencyLimit') }}
-                </p>
-                <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {{ user?.concurrency || 0 }}
-                </p>
-              </div>
-              <div
-                data-testid="profile-overview-metric-member-since"
-                class="min-w-0 py-3"
-              >
-                <p class="text-xs font-medium text-gray-400 dark:text-gray-500">
-                  {{ t('profile.memberSince') }}
-                </p>
-                <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {{ memberSinceLabel }}
-                </p>
-              </div>
-            </div>
-          </div>
+  <div class="profile">
+    <section data-testid="profile-overview-hero" class="hero card-tone-primary">
+      <ProfileAvatarCard v-if="!centralAccountEnabled" :user="user" />
+      <BrandShape v-else shape="cookie9" tone="solid" :size="148" class="hero-avatar">
+        <img v-if="avatarUrl" :src="avatarUrl" :alt="displayName" />
+        <span v-else class="ritel-number-display" aria-hidden="true">{{ avatarInitial }}</span>
+      </BrandShape>
+      <div class="hero-body" data-testid="profile-basics-panel">
+        <ProfileEditForm v-if="editing" :initial-username="user?.username || ''" @close="editing = false" />
+        <div v-else class="hero-name">
+          <AppHeading as="h2" variant="page">{{ displayName }}</AppHeading>
+          <button v-if="!centralAccountEnabled" type="button" class="btn btn-ghost btn-icon btn-sm !px-0" :aria-label="t('profile.editProfile')" :title="t('profile.editProfile')" @click="editing = true"><Icon name="edit" size="md" aria-hidden="true" /></button>
+          <span v-if="user?.role === 'admin'" class="badge hero-badge">{{ t('profile.administrator') }}</span>
+          <span v-if="user && user.status !== 'active'" class="badge badge-danger">{{ t('common.disabled') }}</span>
         </div>
+        <p v-if="primaryEmailDisplay && primaryEmailDisplay !== displayName" class="[overflow-wrap:anywhere]">{{ primaryEmailDisplay }}</p>
+        <p class="hero-meta">
+          <span data-testid="profile-overview-metric-member-since">{{ t('profile.memberSince') }} {{ memberSinceLabel }}</span>
+          <span v-for="hint in sourceHints" :key="hint.key">{{ hint.text }}</span>
+        </p>
       </div>
     </section>
-
-    <div v-if="!centralAccountEnabled" class="space-y-6">
-      <div data-testid="profile-main-column" class="space-y-6">
-        <section
-          data-testid="profile-basics-panel"
-          class="open-settings-section"
-        >
-          <div class="mb-5 flex items-start justify-between gap-4">
-            <div>
-              <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-white">
-                {{ t('profile.basicsTitle') }}
-              </AppHeading>
-              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                {{ t('profile.basicsDescription') }}
-              </p>
-            </div>
-          </div>
-
-          <div class="grid min-w-0 gap-6 xl:grid-cols-[minmax(12rem,.7fr)_minmax(0,1.3fr)] xl:gap-8">
-            <div class="min-w-0">
-              <ProfileAvatarCard
-                :user="user"
-                embedded
-              />
-            </div>
-
-            <div class="min-w-0">
-              <ProfileEditForm
-                :initial-username="user?.username || ''"
-                embedded
-              />
-            </div>
-          </div>
-        </section>
-
-        <section
-          data-testid="profile-auth-bindings-panel"
-          class="open-section"
-        >
-          <ProfileIdentityBindingsSection
-            :user="user"
-            :linuxdo-enabled="linuxdoEnabled"
-            :dingtalk-enabled="dingtalkEnabled"
-            :oidc-enabled="oidcEnabled"
-            :oidc-provider-name="oidcProviderName"
-            :wechat-enabled="wechatEnabled"
-            :wechat-open-enabled="wechatOpenEnabled"
-            :wechat-mp-enabled="wechatMpEnabled"
-            embedded
-            compact
-          />
-        </section>
-      </div>
-
-      <div data-testid="profile-side-column" class="space-y-6">
-        <section
-          v-if="sourceHints.length"
-          class="open-section"
-        >
-          <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-white">
-            {{ t('profile.linkedProfileSources') }}
-          </AppHeading>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('profile.linkedProfileSourcesDescription') }}
-          </p>
-
-          <div class="mt-5 grid gap-3">
-            <div
-              v-for="hint in sourceHints"
-              :key="hint.key"
-              class="flex items-start gap-3 border-t border-gray-200 py-3 text-sm text-gray-600 dark:border-dark-700 dark:text-gray-300"
-            >
-              <Icon name="link" size="sm" class="mt-0.5 text-gray-400 dark:text-gray-500" />
-              <span>{{ hint.text }}</span>
-            </div>
-          </div>
-        </section>
-      </div>
+    <div data-testid="profile-overview-metric-balance" class="balance">
+      <MetricTile :label="t('profile.accountBalance')" :value="Number.isFinite(user?.balance) ? formatMoney(user?.balance) : '—'" icon="dollar" tone="orange" class="flex-1" />
+      <UserAutoCredit v-if="user" :key="user.id" />
     </div>
-    <section v-else class="open-section flex flex-wrap gap-4 py-5">
-      <a :href="accountPageURL('profile')" class="btn btn-secondary">{{ t('profile.basicsTitle') }}</a>
-      <a :href="accountPageURL('security')" class="btn btn-secondary">{{ t('consoleFields.accountSecurity') }}</a>
-      <a :href="accountPageURL('sessions')" class="btn btn-secondary">{{ t('consoleFields.sessions') }}</a>
-    </section>
+    <MetricTile data-testid="profile-overview-metric-concurrency" :label="t('profile.concurrencyLimit')" :value="String(user?.concurrency || 0)" icon="bolt" shape="clover" tone="blue" pill />
+
+    <div data-testid="profile-main-column" class="column">
+      <section v-if="!centralAccountEnabled" data-testid="profile-auth-bindings-panel" class="card card-body">
+        <ProfileIdentityBindingsSection
+          :user="user"
+          :linuxdo-enabled="linuxdoEnabled"
+          :dingtalk-enabled="dingtalkEnabled"
+          :oidc-enabled="oidcEnabled"
+          :oidc-provider-name="oidcProviderName"
+          :wechat-enabled="wechatEnabled"
+          :wechat-open-enabled="wechatOpenEnabled"
+          :wechat-mp-enabled="wechatMpEnabled"
+          compact
+        />
+      </section>
+      <nav v-else class="segmented">
+        <a v-for="link in accountLinks" :key="link.page" :href="accountPageURL(link.page)" class="segmented-row is-interactive font-semibold">
+          <span class="flex-1">{{ link.label }}</span><Icon name="externalLink" size="md" aria-hidden="true" />
+        </a>
+      </nav>
+      <BalanceNotifyRecipients v-if="user?.balance_notify_enabled && appStore.cachedPublicSettings?.balance_low_notify_enabled"
+        :key="user.id" :owner="user.id" :entries="user.balance_notify_extra_emails ?? []" :primary-email="primaryEmailDisplay" />
+      <slot name="main" />
+    </div>
+    <div data-testid="profile-side-column" class="column"><slot /></div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { useAppStore } from '@/stores/app'
+import BalanceNotifyRecipients from './BalanceNotifyRecipients.vue'
 import { formatMoney } from '@/utils/consoleDisplay'
 
 import { accountPageURL, centralAccountEnabled } from '@/utils/accountConfig'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import MetricTile from '@/components/brand/MetricTile.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import UserAutoCredit from '@/components/user/UserAutoCredit.vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
@@ -219,6 +92,13 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useI18n()
+const appStore = useAppStore()
+const editing = ref(false)
+const accountLinks = computed(() => [
+  { page: 'profile' as const, label: t('profile.basicsTitle') },
+  { page: 'security' as const, label: t('consoleFields.accountSecurity') },
+  { page: 'sessions' as const, label: t('consoleFields.sessions') },
+])
 
 function normalizeBindingStatus(binding: boolean | UserAuthBindingStatus | undefined): boolean | null {
   if (typeof binding === 'boolean') {
@@ -244,7 +124,7 @@ function isEmailBound(user: User | null | undefined): boolean {
 }
 
 const avatarUrl = computed(() => props.user?.avatar_url?.trim() || '')
-const displayName = computed(() => props.user?.username?.trim() || props.user?.email?.trim() || t('profile.user'))
+const displayName = computed(() => props.user?.username?.trim() || primaryEmailDisplay.value || t('profile.user'))
 const primaryEmailDisplay = computed(() => {
   const email = props.user?.email?.trim() || ''
   if (!email) {
@@ -255,7 +135,7 @@ const primaryEmailDisplay = computed(() => {
   }
   return email
 })
-const avatarInitial = computed(() => displayName.value.charAt(0).toUpperCase() || 'U')
+const avatarInitial = computed(() => Array.from(displayName.value)[0]?.toUpperCase() || 'U')
 const memberSinceLabel = computed(() => {
   const raw = props.user?.created_at?.trim()
   if (!raw) {
@@ -389,3 +269,29 @@ const sourceHints = computed(() => {
   return hints
 })
 </script>
+
+<style scoped>
+.profile { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ritel-gap); }
+.hero { display: flex; grid-column: span 6; align-items: center; gap: clamp(20px, 2.6vw, 36px); padding: 28px clamp(24px, 2.6vw, 36px); border-radius: var(--ritel-radius-card); }
+.hero-avatar { overflow: hidden; font-size: 3.5rem; }
+.hero-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.hero-body { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; min-width: 0; flex: 1; gap: 6px; }
+.hero-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hero-badge { background: var(--ritel-primary-mid); color: inherit; }
+.hero-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: .9375rem; opacity: .85; }
+.hero :deep(.btn-ghost) { color: inherit; }
+.balance { display: flex; grid-column: span 3; min-width: 0; flex-direction: column; }
+.profile > .metric-tile { grid-column: span 3; }
+.column { display: grid; grid-column: span 7; min-width: 0; align-content: start; gap: var(--ritel-gap); }
+.column + .column { grid-column: span 5; }
+@media (max-width: 1180px) {
+  .hero { grid-column: 1 / -1; }
+  .balance, .profile > .metric-tile { grid-column: span 6; }
+  .column, .column + .column { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .hero { flex-direction: column; align-items: flex-start; border-radius: 28px; }
+  .hero-body { width: 100%; }
+  .balance, .profile > .metric-tile { grid-column: 1 / -1; }
+}
+</style>

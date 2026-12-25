@@ -5,6 +5,7 @@ import AffiliateView from '../AffiliateView.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 
+const settlements = vi.hoisted(() => vi.fn())
 const { copyToClipboard, getAffiliateDetail } = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   getAffiliateDetail: vi.fn(),
@@ -14,6 +15,9 @@ vi.mock('@/api/user', () => ({
   default: {
     getAffiliateDetail,
     transferAffiliateQuota: vi.fn(),
+    getMyAgentGroupRates: vi.fn().mockResolvedValue([]),
+    getMyAgentSettlements: settlements,
+    getMyAgentTotals: vi.fn().mockResolvedValue({ commission: 0, pending: 0, settled: 0 }),
   },
 }))
 
@@ -44,6 +48,10 @@ vi.mock('vue-i18n', async (importOriginal) => {
   }
 })
 
+function mountView(stubs: Record<string, unknown> = {}) {
+  return mount(AffiliateView, { global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, Icon: true, ...stubs } } })
+}
+
 describe('AffiliateView', () => {
   const affiliateCode = 'affiliate-code-that-is-long-enough-to-overflow-a-mobile-viewport'
 
@@ -64,12 +72,22 @@ describe('AffiliateView', () => {
     })
   })
 
+  it('stops offering older settlements after reaching the last page', async () => {
+    getAffiliateDetail.mockResolvedValueOnce({ ...await getAffiliateDetail(), is_agent: true })
+    settlements.mockResolvedValueOnce(Array.from({ length: 100 }, (_, i) => ({ id: 101 - i }))).mockResolvedValueOnce([{ id: 1 }])
+    const wrapper = mountView({ DataTable: true })
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'agentReseller.loadMore')!.trigger('click')
+    await flushPromises()
+    expect(settlements).toHaveBeenLastCalledWith(100, 2)
+    expect(wrapper.text()).not.toContain('agentReseller.loadMore')
+    wrapper.unmount()
+  })
+
   it.each([10, 0])('shows the configured extra gift alongside regular rebates for minimum %s', async (minimum) => {
     const current = await getAffiliateDetail();
     getAffiliateDetail.mockResolvedValueOnce({ ...current, first_recharge_bonus: 5, first_recharge_min_amount: minimum });
-    const wrapper = mount(AffiliateView, {
-      global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, Icon: true } },
-    });
+    const wrapper = mountView();
     await flushPromises();
     const gift = wrapper.find('[data-testid="first-recharge-bonus"]');
     expect(gift.exists()).toBe(true);
@@ -81,57 +99,19 @@ describe('AffiliateView', () => {
   });
 
   it('does not advertise a first-recharge gift when disabled or unavailable', async () => {
-    const wrapper = mount(AffiliateView, {
-      global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, Icon: true } },
-    });
+    const wrapper = mountView();
     await flushPromises();
     expect(wrapper.find('[data-testid="first-recharge-bonus"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('10');
   });
 
-  it('stacks long values and copy controls on mobile while retaining desktop rows', async () => {
-    const wrapper = mount(AffiliateView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<main><slot /></main>' },
-          Icon: true,
-        },
-      },
-    })
-
+  it('copies the full affiliate code and invitation link', async () => {
+    const wrapper = mountView()
     await flushPromises()
 
-    const values = wrapper.findAll('code')
-    expect(values).toHaveLength(2)
-    for (const value of values) {
-      expect(value.classes()).toEqual(expect.arrayContaining([
-        'min-w-0',
-        'break-all',
-        'sm:flex-1',
-        'sm:truncate',
-      ]))
-      expect(Array.from(value.element.parentElement?.classList ?? [])).toEqual(expect.arrayContaining([
-        'flex-col',
-        'items-stretch',
-        'sm:flex-row',
-        'sm:items-center',
-      ]))
+    for (const label of ['affiliate.copyCode', 'affiliate.copyLink']) {
+      await wrapper.findAll('button').find((button) => button.text() === label)!.trigger('click')
     }
-
-    const copyButtons = wrapper.findAll('button').filter((button) =>
-      ['affiliate.copyCode', 'affiliate.copyLink'].includes(button.text()),
-    )
-    expect(copyButtons).toHaveLength(2)
-    for (const button of copyButtons) {
-      expect(button.classes()).toEqual(expect.arrayContaining([
-        'w-full',
-        'sm:w-auto',
-        'sm:shrink-0',
-      ]))
-    }
-
-    await copyButtons[0].trigger('click')
-    await copyButtons[1].trigger('click')
     await flushPromises()
 
     expect(copyToClipboard).toHaveBeenNthCalledWith(1, affiliateCode, 'affiliate.codeCopied')
@@ -148,8 +128,7 @@ describe('affiliate invitee records', () => {
     localStorage.clear()
     const data = await getAffiliateDetail()
     getAffiliateDetail.mockResolvedValue({ ...data, invitees: [{ user_id: 17, email: 'invited@example.test', username: 'Original invited name', total_rebate: 0, created_at: '2026-10-24T00:00:00Z' }] })
-    const create = () => mount(AffiliateView, { global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, Icon: true } } })
-    let view = create(); await flushPromises()
+    let view = mountView(); await flushPromises()
     let table = view.findComponent(DataTable)
     expect(table.props('rowKey')).toBe('user_id')
     expect(table.props('data')[0].user_id).toBe(17)
@@ -157,7 +136,7 @@ describe('affiliate invitee records', () => {
     table.findComponent(ColumnSettings).vm.$emit('toggle', 'username')
     await flushPromises()
     view.unmount()
-    view = create(); await flushPromises(); table = view.findComponent(DataTable)
+    view = mountView(); await flushPromises(); table = view.findComponent(DataTable)
     expect(table.findComponent(ColumnSettings).props('hiddenColumns')).toContain('username')
     await table.get('[data-test="toggle-details"]').trigger('click')
     expect(table.text()).toContain('Original invited name')

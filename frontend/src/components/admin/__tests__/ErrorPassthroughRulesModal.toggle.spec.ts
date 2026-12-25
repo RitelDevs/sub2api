@@ -44,7 +44,7 @@ describe('error passthrough enabled state', () => {
     for (const finish of finishes) {
       finish(rule(!enabled))
       await flushPromises()
-      expect(toggle.classes().includes('ritel-toggle-on')).toBe(!enabled)
+      expect(toggle.attributes('aria-checked')).toBe(String(!enabled))
     }
   })
 
@@ -54,10 +54,10 @@ describe('error passthrough enabled state', () => {
     const toggle = wrapper.get('button[role="switch"]')
     await toggle.trigger('click')
     await flushPromises()
-    expect(toggle.classes()).not.toContain('ritel-toggle-on')
+    expect(toggle.attributes('aria-checked')).toBe('false')
     await toggle.trigger('click')
     await flushPromises()
-    expect(toggle.classes()).toContain('ritel-toggle-on')
+    expect(toggle.attributes('aria-checked')).toBe('true')
     expect(mocks.toggleEnabled.mock.calls).toEqual([[7, false], [7, true]])
   })
 
@@ -68,7 +68,7 @@ describe('error passthrough enabled state', () => {
     const toggle = wrapper.get('button[role="switch"]')
     await toggle.trigger('click')
     await flushPromises()
-    expect(toggle.classes()).toContain('ritel-toggle-on')
+    expect(toggle.attributes('aria-checked')).toBe('true')
     expect(mocks.showError).toHaveBeenCalledWith('admin.errorPassthrough.failedToToggle')
   })
 })

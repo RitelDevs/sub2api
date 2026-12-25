@@ -1,431 +1,126 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="teams-page flex min-w-0 flex-col gap-5 pb-6">
-      <UserPageHeader
-        flush
-        :title="t('teams.title')"
-        :description="destination ? t('teams.workspace.selectTeam') : t('teams.description')"
-      >
-        <template #badge>
-          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
-          <UBadge v-if="myTeams.length > 0" color="neutral" variant="subtle" size="sm" class="tabular-nums" data-testid="teams-count-badge">
-            {{ myTeams.length }}
-          </UBadge>
-        </template>
-        <template #actions>
-          <UButton
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-refresh-cw"
-            square
-            class="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0"
-            :disabled="loading"
-            :ui="{ leadingIcon: loading ? 'animate-spin motion-reduce:animate-none' : '' }"
-            :title="t('common.refresh')"
-            :aria-label="t('common.refresh')"
-            data-testid="teams-refresh-btn"
-            @click="loadAll(true)"
-          />
-          <UButton
-            color="primary"
-            icon="i-lucide-plus"
-            class="min-h-11 sm:min-h-0"
-            :label="t('teams.actions.createTeam')"
-            data-testid="create-team-btn"
-            @click="openCreateDialog"
-          />
-        </template>
-      </UserPageHeader>
+  <AppLayout :title="t('teams.title')">
+    <template #actions>
+      <UButton icon="i-lucide-refresh-cw" :loading="loading" :title="t('common.refresh')" :aria-label="t('common.refresh')" data-testid="teams-refresh-btn" @click="loadAll(true)" />
+      <UButton color="primary" icon="i-lucide-plus" :label="t('teams.actions.createTeam')" data-testid="create-team-btn" @click="openCreateDialog" />
+    </template>
 
-      <!-- Structural Skeleton -->
-      <div
-        v-if="showSkeleton"
-        class="space-y-4"
-        role="status"
-        aria-busy="true"
-        :aria-label="t('common.loading')"
-        data-testid="teams-skeleton"
-      >
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <div
-            v-for="n in 3"
-            :key="n"
-            class="surface-card space-y-3 p-5"
-          >
-            <div class="h-5 w-40 animate-pulse rounded bg-elevated/60 motion-reduce:animate-none"></div>
-            <div class="h-4 w-56 animate-pulse rounded bg-elevated/60 motion-reduce:animate-none"></div>
-            <div class="grid grid-cols-2 gap-3 pt-2">
-              <div class="h-12 animate-pulse rounded-lg bg-elevated/60 motion-reduce:animate-none"></div>
-              <div class="h-12 animate-pulse rounded-lg bg-elevated/60 motion-reduce:animate-none"></div>
-            </div>
-            <div class="h-9 w-full animate-pulse rounded-lg bg-elevated/60 motion-reduce:animate-none"></div>
-          </div>
-        </div>
+    <div class="open-page">
+      <div v-if="showSkeleton" class="teams-grid" role="status" aria-busy="true" :aria-label="t('common.loading')" data-testid="teams-skeleton">
+        <div v-for="n in 3" :key="n" class="skeleton h-60 !rounded-[36px]"></div>
       </div>
-
       <div v-else-if="loading && !loaded" class="min-h-48" aria-busy="true" />
 
-      <!-- Load Failure Retry Banner -->
-      <UAlert
-        v-else-if="teamsLoadError && myTeams.length === 0 && pendingInvitations.length === 0"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-circle-alert"
-        :title="t('teams.states.loadFailed')"
-        :description="teamsLoadError"
-        data-testid="teams-error-alert"
-      >
-        <template #actions>
-          <UButton
-            color="error"
-            variant="soft"
-            size="sm"
-            :label="t('common.tryAgain')"
-            data-testid="teams-retry-btn"
-            @click="loadAll(true)"
-          />
-        </template>
-      </UAlert>
-
       <template v-else>
-        <UAlert
-          v-if="teamsLoadError"
-          color="error"
-          variant="subtle"
-          icon="i-lucide-circle-alert"
-          :title="t('teams.states.loadFailed')"
-          :description="teamsLoadError"
-          data-testid="teams-error-alert"
-        >
+        <UAlert v-if="teamsLoadError" color="error" icon="i-lucide-circle-alert" :title="t('teams.states.loadFailed')" :description="teamsLoadError" data-testid="teams-error-alert">
           <template #actions>
-            <UButton
-              color="error"
-              variant="soft"
-              size="sm"
-              :label="t('common.tryAgain')"
-              data-testid="teams-retry-btn"
-              @click="loadAll(true)"
-            />
+            <UButton size="sm" :label="t('common.tryAgain')" data-testid="teams-retry-btn" @click="loadAll(true)" />
+          </template>
+        </UAlert>
+        <UAlert v-if="invitesLoadError" color="error" icon="i-lucide-circle-alert" :title="t('teams.invitations.loadFailed')" :description="invitesLoadError" data-testid="teams-invitations-error-alert">
+          <template #actions>
+            <UButton size="sm" :label="t('common.tryAgain')" data-testid="teams-invitations-retry-btn" @click="retryInvitations" />
           </template>
         </UAlert>
 
-        <UAlert
-          v-if="invitesLoadError"
-          color="error"
-          variant="subtle"
-          icon="i-lucide-circle-alert"
-          :title="t('teams.invitations.loadFailed')"
-          :description="invitesLoadError"
-          data-testid="teams-invitations-error-alert"
-        >
-          <template #actions>
-            <UButton
-              color="error"
-              variant="soft"
-              size="sm"
-              :label="t('common.tryAgain')"
-              data-testid="teams-invitations-retry-btn"
-              @click="retryInvitations"
-            />
-          </template>
-        </UAlert>
-
-        <!-- Pending Direct Invitations Inbox -->
-        <section
-          v-if="pendingInvitations.length > 0"
-          class="surface-card space-y-3 p-4 sm:p-5"
-          data-testid="pending-invitations-section"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <UIcon name="i-lucide-mail-plus" class="size-4 text-primary" aria-hidden="true" />
-              <h2 class="text-sm font-semibold text-highlighted">
-                {{ t('teams.invitationsInbox.title') }}
-              </h2>
-              <UBadge color="primary" variant="subtle" size="xs" class="tabular-nums">
-                {{ pendingInvitations.length }}
-              </UBadge>
+        <ul v-if="pendingInvitations.length" class="grid gap-1" :aria-label="t('teams.invitationsInbox.title')" data-testid="pending-invitations-section">
+          <li v-for="inv in pendingInvitations" :key="inv.id" class="team-invite card-tone-orange" :data-testid="`pending-invite-${inv.id}`">
+            <BrandShape shape="heart" tone="orange" :size="52"><Icon name="mail" size="md" aria-hidden="true" /></BrandShape>
+            <div class="min-w-0 flex-1 basis-52">
+              <p class="break-words font-semibold">
+                {{ t('teams.invitationsInbox.joinAs', { team: inv.team_name || t('teams.fallbackName', { id: inv.team_id }), role: formatTeamRole(t, inv.role, te) }) }}
+              </p>
+              <p class="break-words text-sm">
+                {{ t('teams.invitationsInbox.invitedBy', { name: inv.inviter_name || `#${inv.inviter_user_id}` }) }} · {{ t('teams.invitationsInbox.expiresAt', { time: formatTeamDateTime(inv.expires_at) }) }}
+              </p>
             </div>
-          </div>
+            <div class="flex shrink-0 flex-wrap gap-2">
+              <UButton variant="ghost" :loading="inviteBusyId === inv.id && inviteBusyAction === 'decline'" :disabled="inviteBusyId === inv.id"
+                :label="t('teams.invitationsInbox.decline')" :data-testid="`decline-invite-${inv.id}`" @click="handleDeclineInvitation(inv)" />
+              <UButton class="team-invite-accept" :loading="inviteBusyId === inv.id && inviteBusyAction === 'accept'" :disabled="inviteBusyId === inv.id"
+                :label="t('teams.invitationsInbox.accept')" :data-testid="`accept-invite-${inv.id}`" @click="handleAcceptInvitation(inv)" />
+            </div>
+          </li>
+        </ul>
 
-          <ul class="divide-y divide-default rounded-xl border border-default bg-muted/20">
-            <li
-              v-for="inv in pendingInvitations"
-              :key="inv.id"
-              class="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
-              :data-testid="`pending-invite-${inv.id}`"
-            >
-              <div class="min-w-0 space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-medium text-highlighted wrap-anywhere">
-                    {{ inv.team_name || t('teams.fallbackName', { id: inv.team_id }) }}
+        <div v-if="!myTeams.length && !teamsLoadError" class="card" data-testid="teams-empty-state">
+          <EmptyState icon="users" shape="clover" tone="blue" :title="t('teams.empty.title')" :description="t('teams.empty.description')"
+            :action-text="t('teams.actions.createTeam')" @action="openCreateDialog" />
+        </div>
+
+        <template v-else-if="myTeams.length">
+          <p v-if="destination" class="px-1 text-ink-muted">{{ t('teams.workspace.selectTeam') }}</p>
+          <div class="teams-grid">
+            <article v-for="team in myTeams" :key="team.id" class="min-w-0" :data-testid="`team-card-${team.id}`">
+              <router-link class="team-card" :to="teamLink(team)" :data-testid="`open-team-${team.id}`" @click="teamsStore.setActiveTeamId(team.id)">
+                <span class="flex min-w-0 items-center gap-4">
+                  <UAvatar :alt="team.name" :size="56" class="text-xl" />
+                  <span class="min-w-0 flex-1">
+                    <AppHeading variant="section" as="h2" class="truncate" :title="team.name">{{ team.name }}</AppHeading>
+                    <span v-if="team.description" class="block truncate text-ink-muted">{{ team.description }}</span>
                   </span>
-                  <UBadge :color="teamRoleColor(inv.role)" variant="subtle" size="xs">
-                    {{ formatTeamRole(t, inv.role, te) }}
-                  </UBadge>
-                </div>
-                <p class="text-xs text-muted wrap-anywhere">
-                  {{ t('teams.invitationsInbox.invitedBy', { name: inv.inviter_name || `#${inv.inviter_user_id}` }) }}
-                  ·
-                  {{ t('teams.invitationsInbox.expiresAt', { time: formatTeamDateTime(inv.expires_at) }) }}
-                </p>
-              </div>
-              <div class="flex shrink-0 flex-wrap items-center gap-2">
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  class="min-h-11 flex-1 justify-center sm:min-h-0 sm:flex-none"
-                  :loading="inviteBusyId === inv.id && inviteBusyAction === 'decline'"
-                  :disabled="inviteBusyId === inv.id"
-                  :label="t('teams.invitationsInbox.decline')"
-                  :data-testid="`decline-invite-${inv.id}`"
-                  @click="handleDeclineInvitation(inv)"
-                />
-                <UButton
-                  color="primary"
-                  size="sm"
-                  class="min-h-11 flex-1 justify-center sm:min-h-0 sm:flex-none"
-                  :loading="inviteBusyId === inv.id && inviteBusyAction === 'accept'"
-                  :disabled="inviteBusyId === inv.id"
-                  :label="t('teams.invitationsInbox.accept')"
-                  :data-testid="`accept-invite-${inv.id}`"
-                  @click="handleAcceptInvitation(inv)"
-                />
-              </div>
-            </li>
-          </ul>
-        </section>
-
-        <!-- Empty State -->
-        <div v-if="myTeams.length === 0" class="surface-card" data-testid="teams-empty-state">
-          <EmptyState
-            icon="i-lucide-users-round"
-            :title="t('teams.empty.title')"
-            :description="t('teams.empty.description')"
-            :action-text="t('teams.actions.createTeam')"
-            @action="openCreateDialog"
-          />
-        </div>
-
-        <!-- Active Teams Cards -->
-        <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <article
-            v-for="team in myTeams"
-            :key="team.id"
-            class="surface-card flex min-w-0 flex-col justify-between gap-4 p-5"
-            :data-testid="`team-card-${team.id}`"
-          >
-            <div class="space-y-3">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0 space-y-1">
-                  <h2 class="truncate text-base font-semibold text-highlighted" :title="team.name">
-                    {{ team.name }}
-                  </h2>
-                  <p v-if="team.description" class="line-clamp-2 text-xs text-muted wrap-anywhere">
-                    {{ team.description }}
-                  </p>
-                </div>
-                <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                  <UBadge :color="teamRoleColor(team.my_role)" variant="subtle" size="xs">
-                    {{ formatTeamRole(t, team.my_role, te) }}
-                  </UBadge>
-                  <UBadge :color="teamStatusColor(team.status)" variant="outline" size="xs">
-                    {{ formatTeamStatus(t, team.status, te) }}
-                  </UBadge>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-2 gap-2.5">
-                <div class="rounded-xl border border-default bg-muted/30 p-3">
-                  <p class="text-[11px] font-medium uppercase tracking-wide text-muted">
-                    {{ team.balance !== undefined && team.balance !== null ? t('teams.cards.balance') : t('teams.cards.myQuota') }}
-                  </p>
-                  <p class="mt-1 text-base font-semibold tabular-nums text-highlighted">
-                    <template v-if="team.balance !== undefined && team.balance !== null">
-                      {{ formatTeamUsd(team.balance, 2) }}
-                    </template>
-                    <template v-else>
-                      {{ formatTeamUsd(team.my_quota_used, 2) }}
-                      <span class="text-xs font-normal text-muted">
-                        / {{ team.my_quota_limit > 0 ? formatTeamUsd(team.my_quota_limit, 2) : t('teams.common.unlimited') }}
-                      </span>
-                    </template>
-                  </p>
-                </div>
-
-                <div class="rounded-xl border border-default bg-muted/30 p-3">
-                  <p class="text-[11px] font-medium uppercase tracking-wide text-muted">
-                    {{ t('teams.cards.members') }}
-                  </p>
-                  <p class="mt-1 text-base font-semibold tabular-nums text-highlighted">
-                    {{ team.member_count }}
-                  </p>
-                </div>
-              </div>
-
-              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                <span>
-                  {{ t('teams.cards.mySpend') }}:
-                  <strong class="tabular-nums text-default">{{ formatTeamUsd(team.my_quota_used, 4) }}</strong>
                 </span>
-                <span>
-                  {{
-                    team.allow_member_key_creation
-                      ? t('teams.cards.memberKeysAllowed')
-                      : t('teams.cards.adminKeysOnly')
-                  }}
+                <span class="mt-auto block pt-7">
+                  <span class="block text-ink-muted">{{ t(hasBalance(team) ? 'teams.cards.balance' : 'teams.cards.myQuota') }}</span>
+                  <span class="ritel-number-display block truncate text-4xl">{{ formatTeamUsd(hasBalance(team) ? team.balance : team.my_quota_used, 2) }}</span>
+                  <span v-if="!hasBalance(team)" class="mt-3 grid gap-2">
+                    <QuotaBar v-if="team.my_quota_limit > 0" :value="team.my_quota_used / team.my_quota_limit * 100" :label="t('teams.cards.myQuota')"
+                      :tone="team.my_quota_used >= team.my_quota_limit * .8 ? 'orange' : 'primary'" />
+                    <span class="text-sm tabular-nums text-ink-muted">/ {{ team.my_quota_limit > 0 ? formatTeamUsd(team.my_quota_limit, 2) : t('teams.common.unlimited') }}</span>
+                  </span>
                 </span>
-              </div>
-            </div>
-
-            <div class="border-t border-default pt-3">
-              <UButton
-                color="primary"
-                variant="soft"
-                block
-                trailing-icon="i-lucide-arrow-right"
-                class="min-h-11 justify-center sm:min-h-0"
-                :to="destination && (destination !== 'keys' || team.status === 'active')
-                  ? { path: `/teams/${team.id}`, query: { tab: destination } }
-                  : `/teams/${team.id}`"
-                :label="destination === 'usage' ? t('teams.workspace.teamUsage')
-                  : destination === 'keys' && team.status === 'active' ? t('teams.workspace.teamKeys') : t('teams.actions.openWorkspace')"
-                :data-testid="`open-team-${team.id}`"
-                @click="teamsStore.setActiveTeamId(team.id)"
-              />
-            </div>
-          </article>
-        </div>
+                <span class="mt-5 flex flex-wrap items-center gap-2">
+                  <UBadge :color="teamRoleColor(team.my_role)">{{ formatTeamRole(t, team.my_role, te) }}</UBadge>
+                  <UBadge v-if="team.status !== 'active'" :color="teamStatusColor(team.status)">{{ formatTeamStatus(t, team.status, te) }}</UBadge>
+                  <span class="ml-auto inline-flex items-center gap-1.5 tabular-nums" :title="t('teams.cards.members')">
+                    <span class="sr-only">{{ t('teams.cards.members') }}</span><Icon name="users" size="sm" aria-hidden="true" />{{ team.member_count }}
+                  </span>
+                </span>
+              </router-link>
+            </article>
+          </div>
+        </template>
       </template>
     </div>
 
-    <!-- Create Team Dialog -->
-    <BaseDialog
-      content-class="team-dialog"
-      :show="createDialogOpen"
-      :title="t('teams.createDialog.title')"
-      :description="t('teams.createDialog.description')"
-      width="normal"
-      @close="closeCreateDialog"
-    >
-      <form id="create-team-form" class="space-y-4" data-testid="create-team-form" @submit.prevent="handleCreateTeam">
+    <BaseDialog :show="createDialogOpen" :title="t('teams.createDialog.title')" @close="closeCreateDialog">
+      <form id="create-team-form" class="space-y-5" data-testid="create-team-form" @submit.prevent="handleCreateTeam">
         <UFormField :label="t('teams.fields.name')" required :error="createNameError">
-          <UInput
-            v-model.trim="createForm.name"
-            class="w-full"
-            maxlength="100"
-            required
-            :placeholder="t('teams.createDialog.namePlaceholder')"
-            data-testid="create-team-name-input"
-          />
+          <UInput v-model.trim="createForm.name" maxlength="100" required :placeholder="t('teams.createDialog.namePlaceholder')" data-testid="create-team-name-input" />
         </UFormField>
-
         <UFormField :label="t('teams.fields.description')">
-          <UTextarea
-            v-model.trim="createForm.description"
-            class="w-full"
-            :rows="3"
-            maxlength="1000"
-            :placeholder="t('teams.createDialog.descriptionPlaceholder')"
-            data-testid="create-team-desc-input"
-          />
+          <UTextarea v-model.trim="createForm.description" class="!min-h-0" rows="2" maxlength="1000" :placeholder="t('teams.createDialog.descriptionPlaceholder')" data-testid="create-team-desc-input" />
         </UFormField>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-2 gap-4">
           <UFormField :label="t('teams.fields.maxMembers')">
-            <UInput
-              v-model.number="createForm.max_members"
-              type="number"
-              min="1"
-              max="10000"
-              step="1"
-              class="w-full"
-              data-testid="create-team-max-members-input"
-            />
+            <UInput v-model.number="createForm.max_members" type="number" min="1" max="10000" step="1" data-testid="create-team-max-members-input" />
           </UFormField>
           <UFormField :label="t('teams.fields.maxApiKeys')">
-            <UInput
-              v-model.number="createForm.max_api_keys"
-              type="number"
-              min="1"
-              max="10000"
-              step="1"
-              class="w-full"
-              data-testid="create-team-max-keys-input"
-            />
+            <UInput v-model.number="createForm.max_api_keys" type="number" min="1" max="10000" step="1" data-testid="create-team-max-keys-input" />
+          </UFormField>
+          <UFormField :label="t('teams.fields.dailyLimitUsd')">
+            <UInput v-model.number="createForm.daily_limit_usd" type="number" min="0" step="any" :placeholder="t('teams.common.unlimited')" data-testid="create-team-daily-limit-input" />
+          </UFormField>
+          <UFormField :label="t('teams.fields.monthlyLimitUsd')">
+            <UInput v-model.number="createForm.monthly_limit_usd" type="number" min="0" step="any" :placeholder="t('teams.common.unlimited')" data-testid="create-team-monthly-limit-input" />
           </UFormField>
         </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <UFormField :label="t('teams.fields.dailyLimitUsd')" :hint="t('common.optional')">
-            <UInput
-              v-model.number="createForm.daily_limit_usd"
-              type="number"
-              min="0"
-              step="any"
-              class="w-full"
-              :placeholder="t('teams.common.unlimited')"
-              data-testid="create-team-daily-limit-input"
-            >
-              <template #leading>
-                <span class="text-xs text-muted">$</span>
-              </template>
-            </UInput>
-          </UFormField>
-          <UFormField :label="t('teams.fields.monthlyLimitUsd')" :hint="t('common.optional')">
-            <UInput
-              v-model.number="createForm.monthly_limit_usd"
-              type="number"
-              min="0"
-              step="any"
-              class="w-full"
-              :placeholder="t('teams.common.unlimited')"
-              data-testid="create-team-monthly-limit-input"
-            >
-              <template #leading>
-                <span class="text-xs text-muted">$</span>
-              </template>
-            </UInput>
-          </UFormField>
-        </div>
-
-        <div class="flex items-center justify-between gap-3 rounded-xl border border-default bg-muted/30 px-3.5 py-2.5">
-          <div class="min-w-0">
-            <p class="text-sm font-medium text-highlighted">{{ t('teams.fields.allowMemberKeyCreation') }}</p>
-            <p class="text-xs text-muted">{{ t('teams.createDialog.allowMemberKeyHint') }}</p>
-          </div>
-          <USwitch
-            v-model="createForm.allow_member_key_creation"
-            data-testid="create-team-allow-member-keys-switch"
-          />
-        </div>
+        <USwitch v-model="createForm.allow_member_key_creation" :label="t('teams.fields.allowMemberKeyCreation')" data-testid="create-team-allow-member-keys-switch" />
       </form>
-
       <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton color="neutral" variant="subtle" :label="t('common.cancel')" @click="closeCreateDialog" />
-          <UButton
-            type="submit"
-            form="create-team-form"
-            color="primary"
-            :loading="creating"
-            :label="t('teams.createDialog.submit')"
-            data-testid="create-team-submit-btn"
-          />
-        </div>
+        <UButton :label="t('common.cancel')" @click="closeCreateDialog" />
+        <UButton type="submit" form="create-team-form" color="primary" :loading="creating" :label="t('teams.createDialog.submit')" data-testid="create-team-submit-btn" />
       </template>
     </BaseDialog>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import '@/styles/teams.css'
 import UAlert from '@/components/teams/Alert.vue'
 import UBadge from '@/components/teams/Badge.vue'
 import UButton from '@/components/teams/Button.vue'
 import UFormField from '@/components/teams/FormField.vue'
-import UIcon from '@/components/teams/Icon.vue'
+import UAvatar from '@/components/teams/Avatar.vue'
 import UInput from '@/components/teams/Input.vue'
 import USwitch from '@/components/teams/Switch.vue'
 import UTextarea from '@/components/teams/Textarea.vue'
@@ -433,10 +128,10 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import UserPageHeader from '@/components/user/UserPageHeader.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useAuthStore } from '@/stores/auth'
+import AppHeading from '@/components/common/AppHeading.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import QuotaBar from '@/components/brand/QuotaBar.vue'
+import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { useAppStore } from '@/stores/app'
@@ -466,7 +161,6 @@ const router = useRouter()
 const route = useRoute()
 const destination = computed(() => route.query.tab === 'keys' || route.query.tab === 'usage' ? route.query.tab : null)
 const appStore = useAppStore()
-const authStore = useAuthStore()
 const teamsStore = useTeamsStore()
 
 interface CachedTeamsList {
@@ -525,6 +219,12 @@ const pendingInvitations = computed(() =>
     : (warmTeamsSnapshot.value?.invitations ?? [])
   ).filter((inv) => inv.status === 'pending'),
 )
+
+const hasBalance = (team: TeamSummary) => team.balance !== undefined && team.balance !== null
+function teamLink(team: TeamSummary) {
+  const path = `/teams/${team.id}`
+  return destination.value && (destination.value !== 'keys' || team.status === 'active') ? { path, query: { tab: destination.value } } : path
+}
 
 const createNameError = computed(() => {
   if (!createAttempted.value) return undefined
@@ -711,3 +411,16 @@ onMounted(() => {
   void loadAll(true, hasWarmTeams)
 })
 </script>
+
+<style scoped>
+.teams-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--ritel-gap); }
+.team-card { display: flex; height: 100%; min-height: 264px; flex-direction: column; padding: 26px 28px; border-radius: var(--ritel-radius-card); background: var(--ritel-surface-1); transition: background-color var(--ritel-duration-fx); }
+.team-invite { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 16px 14px 20px; border-radius: 34px; }
+.team-invite :deep(.btn-ghost) { color: inherit; }
+.team-invite :deep(.team-invite-accept) { background: var(--ritel-orange-mid); color: var(--ritel-on-orange-container); }
+@media (hover: hover) {
+  .team-card:hover { background: var(--ritel-surface-2); }
+  .team-card:hover :deep(.brand-shape) { transform: rotate(24deg); }
+}
+@media (max-width: 767px) { .team-card { min-height: 0; padding: 22px; border-radius: 28px; } }
+</style>

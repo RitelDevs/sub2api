@@ -18,6 +18,8 @@ async function openCustomRange(now: Date) {
   vi.useFakeTimers()
   vi.setSystemTime(now)
   const wrapper = mount(OpsDashboardHeader, {
+    // A native submit button only submits a connected form.
+    attachTo: document.body,
     props: { platform: '', groupId: null, timeRange: '1h', queryMode: 'auto', loading: false, lastUpdated: null },
     global: { stubs: {
       Select: true, HelpTooltip: true, Icon: true,
@@ -41,6 +43,15 @@ describe('ops custom time range timezone', () => {
     const wrapper = await openCustomRange(new Date(2026, 9, 9, hour, minute))
     const inputs = wrapper.findAll<HTMLInputElement>('input[type="datetime-local"]')
     expect(inputs.map(input => input.element.value)).toEqual([start, end])
+  })
+
+  it('rejects a reversed range before sending a request', async () => {
+    const wrapper = await openCustomRange(new Date(2026, 9, 9, 14, 23))
+    await wrapper.get('input[type="datetime-local"]').setValue('2026-10-09T15:00')
+    const confirm = wrapper.findAll('button').find(button => button.text() === 'common.confirm')!
+    expect(confirm.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.ops.customTimeRange.invalid')
+    expect(wrapper.emitted('update:customTimeRange')).toBeUndefined()
   })
 
   it('submits the previous real hour without applying the timezone offset twice', async () => {

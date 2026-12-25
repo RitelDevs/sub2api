@@ -63,7 +63,7 @@ function dispose(wrapper: VueWrapper) {
 async function mountedPage() {
   const unmounted = vi.fn()
   // Two different route components each own a real VersionBadge, just as the
-  // page-owned AppLayout/AppSidebar does in production. No badge/store stubs.
+  // page-owned AppLayout/ConsoleAccount does in production. No badge/store stubs.
   const page = (name: string) => defineComponent({
     name,
     setup() {
@@ -79,6 +79,7 @@ async function mountedPage() {
   await router.isReady()
   const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), {
     global: {
+      stubs: { Teleport: true },
       plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'en', messages: { en } })]
     }
   })

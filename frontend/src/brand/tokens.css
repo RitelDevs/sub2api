@@ -1,0 +1,245 @@
+/* ritel.si 设计变量，取自品牌包 4-colors/tokens.css。
+   深浅色由 <html class="dark"> 决定；useTheme 负责跟随系统或手动切换。
+   Tailwind 的色阶在 tailwind.config.js 里映射到同一套颜色。 */
+:root {
+  --ritel-background: #FFF8F7; /* 页面底色 */
+  --ritel-surface-1: #FCF1F1; /* 一层底 */
+  --ritel-surface-2: #F7EBEC; /* 二层底 */
+  --ritel-surface-3: #EEE3E3; /* 三层底，悬停 */
+  --ritel-surface-4: #E5DADB; /* 四层底，轨道 */
+  --ritel-text: #2D2123; /* 正文 */
+  --ritel-text-muted: #6A5A5D; /* 次要文字 */
+  --ritel-line: #E2CDCF; /* 分隔线 */
+  --ritel-primary: #84354B; /* 主色，酒红 */
+  --ritel-on-primary: #FFFBFF; /* 主色上的字 */
+  --ritel-primary-container: #FFDDE2; /* 主色浅底 */
+  --ritel-on-primary-container: #671F35; /* 主色浅底上的字 */
+  --ritel-primary-mid: #FFB5C4; /* 主色中间调 */
+  --ritel-primary-soft: #D2748B; /* 主色淡一档 */
+  --ritel-blue: #305E7A; /* 蓝 */
+  --ritel-blue-container: #D3EBFF; /* 蓝浅底 */
+  --ritel-on-blue-container: #023D58; /* 蓝浅底上的字 */
+  --ritel-blue-mid: #A4D2F2; /* 蓝中间调 */
+  --ritel-orange-deep: #B05223; /* 橙，深 */
+  --ritel-orange-container: #FFDFD0; /* 橙浅底 */
+  --ritel-on-orange-container: #712900; /* 橙浅底上的字 */
+  --ritel-orange-mid: #FFBD9F; /* 橙中间调 */
+  --ritel-dot: #FF5A2E; /* 橙点 */
+
+  /* 产品色：main 用在标志，deep 用在小字和按钮，container 用在卡片底 */
+  --ritel-orange: #FF5A2E; --ritel-orange-deep: #A62E00; --ritel-orange-container: #FFE2DA; --ritel-on-orange-container: #5C2B1C; --ritel-orange-mid: #FFBCA9; /* 橙点 */
+  --ritel-sky: #0090D7; --ritel-sky-deep: #005F8F; --ritel-sky-container: #D7EAFF; --ritel-sky-on-container: #1A3C55; --ritel-sky-mid: #AFD0EE; /* 晴空 */
+  --ritel-violet: #8065CF; --ritel-violet-deep: #6246AF; --ritel-violet-container: #EDE4FF; --ritel-on-violet-container: #3D3458; --ritel-violet-mid: #D2C5F2; /* 暮紫 */
+  --ritel-leaf: #397D40; --ritel-leaf-deep: #20662C; --ritel-leaf-container: #D5EFD0; --ritel-on-leaf-container: #293E29; --ritel-leaf-mid: #B9D3B5; /* 新叶 */
+  --ritel-gold: #AA7800; --ritel-gold-deep: #775300; --ritel-gold-container: #FFE4BE; --ritel-on-gold-container: #4E3400; --ritel-gold-mid: #EFC682; /* 麦金 */
+  --ritel-teal: #007F7F; --ritel-teal-deep: #006464; --ritel-teal-container: #D0EEED; --ritel-on-teal-container: #223E3D; --ritel-teal-mid: #B4D2D1; /* 湖水 */
+  --ritel-rose: #C7376F; --ritel-rose-deep: #A91E59; --ritel-rose-container: #FFE1E7; --ritel-on-rose-container: #5A2A39; --ritel-rose-mid: #FFB9CB; /* 玫瑰 */
+  --ritel-indigo: #2F5CC9; --ritel-indigo-deep: #2252BE; --ritel-indigo-container: #E3E7FF; --ritel-on-indigo-container: #2E3856; --ritel-indigo-mid: #C1CBF0; /* 夜海 */
+  --ritel-lime: #747D00; --ritel-lime-deep: #575E00; --ritel-lime-container: #E8EDB0; --ritel-lime-on-container: #383C10; --ritel-lime-mid: #CCD096; /* 青柠 */
+  --ritel-stone: #756466; --ritel-stone-deep: #655658; --ritel-stone-container: #F5E4E5; --ritel-stone-on-container: #413738; --ritel-stone-mid: #D9C8C9; /* 岩灰 */
+
+  /* 哪个产品用哪种颜色。改产品只改这里。 */
+  --ritel-product-api: var(--ritel-orange);
+  --ritel-product-visora: var(--ritel-sky);
+  --ritel-product-store: var(--ritel-violet);
+
+  --ritel-font-heading: Fraunces, "Noto Serif SC", serif;
+  --ritel-font-body: "Albert Sans", "Noto Sans SC", sans-serif;
+  --ritel-font-code: "JetBrains Mono", ui-monospace, monospace;
+
+  /* 语义别名：界面代码只用这一组，不要直接写色值。 */
+  --ritel-bg: var(--ritel-background);
+  --ritel-fg: var(--ritel-text);
+  --ritel-muted: var(--ritel-text-muted);
+  --ritel-border: var(--ritel-line);
+  --ritel-surface: var(--ritel-surface-1);
+  --ritel-surface-raised: var(--ritel-surface-2);
+  --ritel-surface-inset: var(--ritel-surface-2);
+  --ritel-hover: var(--ritel-surface-3);
+  --ritel-selected: var(--ritel-primary-container);
+  --ritel-selected-hover: color-mix(in srgb, var(--ritel-primary-container) 82%, var(--ritel-primary-mid));
+  --ritel-primary-hover: color-mix(in srgb, var(--ritel-primary) 88%, var(--ritel-text));
+  --ritel-control-fill: var(--ritel-primary);
+  --ritel-control-hover: var(--ritel-primary-hover);
+  --ritel-on-control: var(--ritel-on-primary);
+  --ritel-control-border: transparent;
+  --ritel-focus: var(--ritel-primary);
+  --ritel-scrollbar: var(--ritel-surface-4);
+  --ritel-danger: rgb(var(--ritel-red-600));
+  --ritel-danger-container: rgb(var(--ritel-red-100));
+  --ritel-on-danger-container: rgb(var(--ritel-red-800));
+  --ritel-field-danger: var(--ritel-danger);
+
+  --ritel-ui: var(--ritel-font-body);
+  --ritel-body: var(--ritel-font-body);
+  --ritel-display: var(--ritel-font-heading);
+  --ritel-heading: var(--ritel-font-heading);
+  --ritel-mono: var(--ritel-font-code);
+
+  --ritel-field-height: 48px;
+  --ritel-field-height-compact: 40px;
+  --ritel-field-padding-block: 10px;
+  --ritel-field-padding-inline: 18px;
+  --ritel-radius-pill: 999px;
+  --ritel-radius-control: 14px;
+  --ritel-radius-field: 18px;
+  --ritel-radius-tile: 20px;
+  --ritel-radius-menu: 26px;
+  --ritel-radius-card: 36px;
+  --ritel-radius-dialog: 40px;
+  --ritel-radius-code: 22px;
+  --ritel-gap: 14px;
+
+  --ritel-text-2xs: .75rem;
+  --ritel-text-xs: .8125rem;
+  --ritel-text-sm: .9375rem;
+  --ritel-text-base: 1rem;
+  --ritel-text-lg: 1.125rem;
+  --ritel-text-xl: 1.375rem;
+  --ritel-text-2xl: 1.625rem;
+  --ritel-text-3xl: 2.125rem;
+  --ritel-text-4xl: 2.75rem;
+  --ritel-text-5xl: 3.5rem;
+  --ritel-text-6xl: 4.5rem;
+  --ritel-text-7xl: 5.5rem;
+  --ritel-text-8xl: 7rem;
+  --ritel-text-9xl: 8rem;
+  --ritel-leading-body: 1.5;
+
+  /* transition 里直接写 var(--ritel-move-*)：时长和弹簧成对出现。 */
+  --ritel-move-fast: .35s var(--ritel-spring-fast);
+  --ritel-move-def: .41s var(--ritel-spring-def);
+  --ritel-move-slow: .57s var(--ritel-spring-slow);
+  --ritel-duration-fast: .35s;
+  --ritel-duration-def: .41s;
+  --ritel-duration-slow: .57s;
+  --ritel-duration-fx: .21s;
+  --ritel-overlay: rgb(46 32 34 / .38);
+  --ritel-lift: 0 10px 30px rgb(46 32 34 / .18);
+
+  /* 旧组件读取的名字，全部指回上面的语义色。 */
+  --theme-shadow-rgb: 46, 32, 34;
+  --theme-surface: var(--ritel-surface);
+  --theme-surface-raised: var(--ritel-surface-raised);
+  --theme-surface-inset: var(--ritel-surface-inset);
+  --theme-hover: var(--ritel-hover);
+  --theme-selected: var(--ritel-selected);
+  --theme-selected-hover: var(--ritel-selected-hover);
+  --theme-foreground: var(--ritel-fg);
+  --theme-muted: var(--ritel-muted);
+  --theme-text-secondary: var(--ritel-muted);
+  --theme-border: var(--ritel-border);
+  --theme-primary: var(--ritel-primary);
+  --theme-primary-hover: var(--ritel-primary-hover);
+  --theme-primary-soft: var(--ritel-primary-container);
+  --theme-primary-border: var(--ritel-primary-mid);
+  --theme-control-fill: var(--ritel-control-fill);
+  --theme-control-hover: var(--ritel-control-hover);
+  --theme-on-control: var(--ritel-on-control);
+  --theme-scrollbar: var(--ritel-scrollbar);
+  --theme-scrollbar-hover: var(--ritel-muted);
+  --theme-scrollbar-track: transparent;
+  --theme-selection-fill: color-mix(in srgb, var(--ritel-primary) 12%, transparent);
+  --theme-selection-border: var(--ritel-primary);
+  --theme-focus: var(--ritel-focus);
+  --console-bg: var(--ritel-bg);
+  --console-text: var(--ritel-fg);
+  --console-muted: var(--ritel-muted);
+  --console-line: var(--ritel-border);
+  --console-panel: var(--ritel-surface-1);
+  --console-panel-solid: var(--ritel-surface-1);
+  --console-selected: var(--ritel-primary-container);
+  --console-accent: var(--ritel-primary);
+  --console-accent-ink: var(--ritel-primary);
+  --console-on-accent: var(--ritel-on-primary);
+  --console-success: var(--ritel-leaf-deep);
+  --console-warning: var(--ritel-gold-deep);
+  --console-font: var(--ritel-font-body);
+  --console-radius: var(--ritel-radius-menu);
+  --console-fast: var(--ritel-duration-fx);
+  --console-settle: var(--ritel-duration-def);
+  --console-ease: var(--ritel-spring-def);
+  --console-gap: var(--ritel-gap);
+
+  --ritel-paper-rgb: 252 241 241;
+  /* Tailwind 需要 RGB 分量才能调透明度。 */
+  --ritel-neutral-50: 247 235 236;
+  --ritel-neutral-100: 238 227 227;
+  --ritel-neutral-200: 229 218 219;
+  --ritel-neutral-300: 213 195 198;
+  --ritel-neutral-400: 120 102 106;
+  --ritel-neutral-500: 106 90 93;
+  --ritel-neutral-600: 90 75 78;
+  --ritel-neutral-700: 70 58 60;
+  --ritel-neutral-800: 56 43 45;
+  --ritel-neutral-900: 45 33 35;
+  --ritel-neutral-950: 31 22 23;
+  --ritel-primary-50: 255 240 242;
+  --ritel-primary-100: 255 221 226;
+  --ritel-primary-200: 255 201 211;
+  --ritel-primary-300: 255 181 196;
+  --ritel-primary-400: 210 116 139;
+  --ritel-primary-500: 166 76 101;
+  --ritel-primary-600: 132 53 75;
+  --ritel-primary-700: 103 31 53;
+  --ritel-primary-800: 84 24 44;
+  --ritel-primary-900: 62 15 32;
+  --ritel-primary-950: 45 9 22;
+  --ritel-red-50: 255 240 238;
+  --ritel-red-100: 255 218 214;
+  --ritel-red-200: 255 189 181;
+  --ritel-red-300: 255 160 151;
+  --ritel-red-400: 255 137 128;
+  --ritel-red-500: 217 58 53;
+  --ritel-red-600: 186 26 26;
+  --ritel-red-700: 147 0 10;
+  --ritel-red-800: 112 8 12;
+  --ritel-red-900: 86 14 15;
+  --ritel-red-950: 50 6 7;
+}
+
+:root.dark {
+  --ritel-background: #191415; /* 页面底色 */
+  --ritel-surface-1: #211C1D; /* 一层底 */
+  --ritel-surface-2: #282223; /* 二层底 */
+  --ritel-surface-3: #332D2D; /* 三层底，悬停 */
+  --ritel-surface-4: #3E3838; /* 四层底，轨道 */
+  --ritel-text: #F9E3E5; /* 正文 */
+  --ritel-text-muted: #C5B1B4; /* 次要文字 */
+  --ritel-line: #524345; /* 分隔线 */
+  --ritel-primary: #FFB9C8; /* 主色，酒红 */
+  --ritel-on-primary: #5C152C; /* 主色上的字 */
+  --ritel-primary-container: #5D303A; /* 主色浅底 */
+  --ritel-on-primary-container: #FFDDE2; /* 主色浅底上的字 */
+  --ritel-primary-mid: #91505E; /* 主色中间调 */
+  --ritel-primary-soft: #D2748B; /* 主色淡一档 */
+  --ritel-blue: #A4D2F2; /* 蓝 */
+  --ritel-blue-container: #243E4F; /* 蓝浅底 */
+  --ritel-on-blue-container: #CDE9FF; /* 蓝浅底上的字 */
+  --ritel-blue-mid: #3A6884; /* 蓝中间调 */
+  --ritel-orange-deep: #FFB596; /* 橙，深 */
+  --ritel-orange-container: #58321D; /* 橙浅底 */
+  --ritel-on-orange-container: #FFDFD2; /* 橙浅底上的字 */
+  --ritel-orange-mid: #A55830; /* 橙中间调 */
+  --ritel-dot: #FF6B42; /* 橙点 */
+  --ritel-orange: #FF6B42; --ritel-orange-deep: #FFBCA9; --ritel-orange-container: #643222; --ritel-on-orange-container: #FFDED5; --ritel-orange-mid: #915645; /* 橙点 */
+  --ritel-sky: #84C8FF; --ritel-sky-deep: #AFD0EE; --ritel-sky-container: #22435C; --ritel-sky-on-container: #D1E8FF; --ritel-sky-mid: #496984; /* 晴空 */
+  --ritel-violet: #C9B6FF; --ritel-violet-deep: #D2C5F2; --ritel-violet-container: #443A5F; --ritel-on-violet-container: #EBE1FF; --ritel-violet-mid: #6A6087; /* 暮紫 */
+  --ritel-leaf: #84CC86; --ritel-leaf-deep: #B9D3B5; --ritel-leaf-container: #30452F; --ritel-on-leaf-container: #D2ECCE; --ritel-leaf-mid: #556C53; /* 新叶 */
+  --ritel-gold: #FFB615; --ritel-gold-deep: #EFC682; --ritel-gold-container: #563B02; --ritel-on-gold-container: #FFE1B4; --ritel-gold-mid: #806027; /* 麦金 */
+  --ritel-teal: #64D2D0; --ritel-teal-deep: #B4D2D1; --ritel-teal-container: #294544; --ritel-on-teal-container: #CDEBEA; --ritel-teal-mid: #4F6B6A; /* 湖水 */
+  --ritel-rose: #FF8EB0; --ritel-rose-deep: #FFB9CB; --ritel-rose-container: #62303F; --ritel-on-rose-container: #FFDDE4; --ritel-rose-mid: #8E5565; /* 玫瑰 */
+  --ritel-indigo: #ACBFFF; --ritel-indigo-deep: #C1CBF0; --ritel-indigo-container: #353F5D; --ritel-on-indigo-container: #DFE4FF; --ritel-indigo-mid: #5B6585; /* 夜海 */
+  --ritel-lime: #C3CF52; --ritel-lime-deep: #CCD096; --ritel-lime-container: #3F4316; --ritel-lime-on-container: #E6EAAD; --ritel-lime-mid: #656938; /* 青柠 */
+  --ritel-stone: #D1BCBE; --ritel-stone-deep: #D9C8C9; --ritel-stone-container: #483D3E; --ritel-stone-on-container: #F3E1E3; --ritel-stone-mid: #6F6364; /* 岩灰 */
+
+  --ritel-overlay: rgb(8 5 6 / .6);
+  --ritel-lift: 0 14px 40px rgb(0 0 0 / .5);
+  --ritel-danger: rgb(255 180 171);
+  --ritel-danger-container: rgb(var(--ritel-red-800));
+  --ritel-on-danger-container: rgb(var(--ritel-red-100));
+  --ritel-paper-rgb: 33 28 29;
+  --ritel-neutral-400: 176 156 160;
+  --ritel-neutral-500: 160 141 144;
+  --ritel-primary-400: 255 185 200;
+}

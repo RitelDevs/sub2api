@@ -1,3 +1,11 @@
-<template><span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary-100 text-primary-800">{{ (alt||'U').slice(0,1) }}</span></template><script setup lang="ts">
-defineProps<{alt?:string;src?:string;size?:string;icon?:string;ui?:unknown}>();
+<template>
+  <BrandShape :shape="mark.shape" :tone="mark.tone" :size="size" class="shrink-0 font-heading font-semibold" aria-hidden="true">{{ [...(alt || 'U')][0].toUpperCase() }}</BrandShape>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import { markFor } from '@/brand/shapes'
+const props = withDefaults(defineProps<{ alt?: string; size?: number }>(), { size: 40 })
+const mark = computed(() => markFor(props.alt || 'U'))
 </script>

@@ -7,29 +7,29 @@
         <option value="external">{{ t('qqbot.simple.externalAI') }}</option>
       </select>
     </label>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     <template v-if="source === 'site'">
-      <p class="rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">{{ t('qqbot.imageAI.managedHelp') }}</p>
-      <button v-if="!options" type="button" class="btn btn-secondary" :disabled="loading" @click="load">{{ t('common.refresh') }}</button>
+      <p class="rounded-[20px] card-tone-primary p-3 text-sm">{{ t('qqbot.imageAI.managedHelp') }}</p>
+      <button v-if="!options" type="button" class="btn btn-secondary" :disabled="loading" @click="load">{{ t('common.retry') }}</button>
       <label class="block space-y-1">{{ t('qqbot.imageAI.siteGroup') }}<select v-model.number="model.image_site_group_id" required class="input" data-testid="image-site-group"><option :value="0" disabled>{{ t('qqbot.simple.chooseGroup') }}</option><option v-for="group in options?.image_groups || []" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
-      <p v-if="options && !options.image_groups?.length" class="text-sm text-amber-700">{{ t('qqbot.imageAI.noSiteGroups') }}</p>
+      <p v-if="options && !options.image_groups?.length" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('qqbot.imageAI.noSiteGroups') }}</p>
       <label v-if="model.image_site_api_key_id" class="flex items-start gap-2 text-sm"><input v-model="regenerate" type="checkbox" class="mt-1" data-testid="image-regenerate-key" />{{ t('qqbot.imageAI.regenerateKey') }}</label>
       <label class="block space-y-1">{{ t('qqbot.imageAI.keyQuota') }}<input v-model.number="quota" type="number" class="input" min="0" max="1000000" step="0.01" required :disabled="existingKey && !regenerate" data-testid="image-site-quota" /></label>
-      <p class="text-xs text-gray-500">{{ t('qqbot.simple.quotaHelp') }}</p>
-      <p v-if="existingKey" class="text-sm text-gray-500">{{ t('qqbot.simple.keyUsage', { used: options?.current_image_used ?? 0, quota: options?.current_image_quota ?? 0, id: model.image_site_api_key_id }) }} <RouterLink class="text-primary-600 underline" to="/keys">{{ t('qqbot.simple.manageKey') }}</RouterLink></p>
+      <p class="text-xs text-ink-muted">{{ t('qqbot.simple.quotaHelp') }}</p>
+      <p v-if="existingKey" class="text-sm text-ink-muted">{{ t('qqbot.simple.keyUsage', { used: options?.current_image_used ?? 0, quota: options?.current_image_quota ?? 0, id: model.image_site_api_key_id }) }} <RouterLink class="text-[var(--ritel-primary)] underline" to="/keys">{{ t('qqbot.simple.manageKey') }}</RouterLink></p>
     </template>
     <div v-else-if="source === 'external'" class="grid gap-4 md:grid-cols-2">
       <label class="space-y-1">{{ t('qqbot.imageBase') }}<input v-model.trim="model.image_base_url" class="input" :placeholder="t('qqbot.reuseChat')" data-testid="image-base-url" /></label>
       <label class="space-y-1">{{ t('qqbot.imageKey') }}<input v-model="model.image_api_key" type="password" class="input" autocomplete="new-password" :placeholder="t(model.image_api_key_set ? 'qqbot.secretStored' : 'qqbot.secretEmpty')" data-testid="image-api-key" /><span class="flex gap-2 text-xs"><input v-model="model.clear_image_api_key" type="checkbox" />{{ t('qqbot.clearSecret') }}</span></label>
     </div>
-    <p v-else class="text-sm text-gray-500">{{ t('qqbot.imageAI.reuseHelp') }}</p>
+    <p v-else class="text-sm text-ink-muted">{{ t('qqbot.imageAI.reuseHelp') }}</p>
     <div class="space-y-1">
       <label :for="modelId" class="block">{{ t('qqbot.imageModel') }}</label>
       <Select v-if="source === 'site'" :id="modelId" :model-value="model.image_model" :options="models" :aria-label="t('qqbot.imageModel')" :placeholder="t('qqbot.simple.chooseModel')" :search-placeholder="t('qqbot.simple.searchModel')" :creatable-prefix="t('qqbot.simple.useModel')" :error="!!modelError" :loading="loading" searchable creatable clearable data-testid="image-model" @update:model-value="selectModel" />
       <input v-else :id="modelId" v-model.trim="model.image_model" class="input" maxlength="200" :required="model.image_enabled" data-testid="image-model" />
-      <p v-if="modelError" role="alert" class="text-sm text-red-600">{{ modelError }}</p>
+      <p v-if="modelError" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ modelError }}</p>
     </div>
-    <p v-if="source === 'site'" class="text-xs text-gray-500">{{ t('qqbot.simple.candidates') }}</p>
+    <p v-if="source === 'site'" class="text-xs text-ink-muted">{{ t('qqbot.simple.candidates') }}</p>
   </div>
 </template>
 <script setup lang="ts">

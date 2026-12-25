@@ -1,70 +1,39 @@
 <template>
-  <div class="mt-3 tabular-nums">
-    <div class="grid grid-cols-3 gap-1.5 sm:gap-3">
+  <div class="tabular-nums">
+    <div class="grid grid-cols-3 gap-1">
       <button
-        v-for="key in keys" :key="key" type="button" :aria-pressed="metric === key"
-        :disabled="data.summary[key] == null" :data-metric="key"
-        class="rounded-lg border border-gray-200 px-2 py-2 text-left hover:border-primary-400 disabled:opacity-60 aria-pressed:border-primary-500/60 aria-pressed:bg-primary-50 dark:border-dark-700 dark:hover:border-primary-400 dark:aria-pressed:border-primary-400/60 dark:aria-pressed:bg-primary-500/10 sm:px-3"
+        v-for="key in keys" :key="key" type="button" :aria-pressed="metric === key" :disabled="data.summary[key] == null" :data-metric="key" class="metric"
         @click="metric = key"
       >
-        <span class="block">{{ t('modelPlaza.performance.' + key) }}</span>
-        <span class="mt-0.5 block text-sm font-semibold sm:text-base"
-          :class="metric === key ? 'text-primary-700 dark:text-primary-300' : 'text-gray-900 dark:text-white'"
-        >{{ format(key, data.summary[key]) }}</span>
+        <span>{{ t('modelPlaza.performance.' + key) }}</span>
+        <strong class="ritel-number-display">{{ format(key, data.summary[key]) }}</strong>
       </button>
     </div>
-
-    <div class="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-      <span class="inline-flex items-center gap-1.5">
-        <span class="h-0.5 w-4 rounded bg-primary-500"></span>{{ t('modelPlaza.performance.' + metric) }}
-      </span>
-      <span class="font-medium text-gray-800 dark:text-dark-100">
-        {{ times[active].label }} · {{ format(metric, data.buckets[active][metric]) }}
-      </span>
-    </div>
-    <div class="relative mb-1 mt-4 h-24 ml-12">
-      <div v-for="y in [0, 50, 100]" :key="y" class="absolute inset-x-0 border-t border-dashed border-gray-200 dark:border-dark-600" :style="{ top: y + '%' }">
-        <span class="absolute right-full mr-2 -translate-y-1/2 whitespace-nowrap text-[10px]">
-          {{ format(metric, ceiling * (100 - y) / 100) }}
-        </span>
-      </div>
-      <svg aria-hidden="true" class="absolute h-full w-full text-primary-500 dark:text-primary-400" viewBox="0 0 240 100" preserveAspectRatio="none">
-        <path :d="line" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+    <p class="mt-5 flex flex-wrap items-baseline justify-between gap-x-4">
+      <strong class="font-semibold">{{ times[active].label }} · {{ format(metric, data.buckets[active][metric]) }}</strong>
+      <span class="inline-flex items-center gap-2 text-ink-muted"><i class="heat-dot" :data-heat="heat(data.buckets[active].success_rate)" />{{ t('modelPlaza.performance.success_rate') }} {{ format('success_rate', data.buckets[active].success_rate) }}</span>
+    </p>
+    <div class="relative mb-1 ml-16 mt-4 h-28">
+      <div v-for="y in [0, 50, 100]" :key="y" class="gridline" :style="{ top: y + '%' }"><span>{{ format(metric, ceiling * (100 - y) / 100) }}</span></div>
+      <svg aria-hidden="true" class="line" viewBox="0 0 240 100" preserveAspectRatio="none">
+        <path :d="line" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
       </svg>
       <!-- Each target spans the plot and heat strip. Keep all 24 hours aligned even
            inside a mobile dialog, whose regular buttons have a 44px minimum. -->
-      <div class="absolute inset-x-0 top-0 flex h-[calc(100%+1.75rem)] touch-pan-y" @touchmove.passive="scrub">
+      <div class="absolute inset-x-0 top-0 flex h-[calc(100%+2rem)] touch-pan-y" @touchmove.passive="scrub">
         <button
-          v-for="(bucket, i) in data.buckets" :key="i" type="button"
-          class="relative !min-w-0 flex-1 rounded-sm focus-visible:outline-primary-500"
+          v-for="(bucket, i) in data.buckets" :key="i" type="button" class="hour" :data-active="i === active || undefined"
           :aria-label="hourLabel(i)" :tabindex="active === i ? 0 : -1" :data-hour="i"
           @mouseenter="active = i" @focus="active = i" @click="active = i"
           @keydown.left.prevent="move($event, -1)" @keydown.right.prevent="move($event, 1)"
         >
-          <span class="absolute inset-x-0 top-0 h-24">
-            <span v-if="i === active" class="absolute inset-y-0 left-1/2 border-l border-dashed border-primary-500/60"></span>
-            <span
-              v-if="points[i] != null" class="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-500 dark:bg-primary-400"
-              :class="i === active ? 'h-2.5 w-2.5 ring-2 ring-white dark:ring-dark-800' : 'h-1 w-1'"
-              :style="{ top: points[i] + '%' }"
-            ></span>
-          </span>
-          <span
-            class="absolute inset-x-px bottom-0 h-3 rounded-sm" :class="[heat(bucket.success_rate), { 'ring-1 ring-gray-600 dark:ring-white': i === active }]"
-          ></span>
+          <span class="plot"><b v-if="points[i] != null" :style="{ top: points[i] + '%' }" /></span>
+          <i class="heat" :data-heat="heat(bucket.success_rate)" />
         </button>
       </div>
-      <span class="absolute right-full top-full mr-2 mt-3.5 whitespace-nowrap text-[10px]">{{ t('modelPlaza.performance.success_rate') }}</span>
     </div>
-    <div class="ml-12 mt-8 flex justify-between text-[10px]">
+    <div class="ml-16 mt-10 flex justify-between text-sm text-ink-muted">
       <span v-for="i in [0, 6, 12, 18, 23]" :key="i">{{ times[i].clock }}</span>
-    </div>
-    <div class="mt-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px]">
-      <span>{{ t('modelPlaza.performance.hourly') }}</span>
-      <span class="inline-flex items-center gap-1.5">
-        <span class="h-2 w-2 rounded-sm" :class="heat(data.buckets[active].success_rate)"></span>
-        {{ t('modelPlaza.performance.success_rate') }} {{ format('success_rate', data.buckets[active].success_rate) }}
-      </span>
     </div>
   </div>
 </template>
@@ -97,11 +66,8 @@ function format(key: Metric, value: number | null) {
 }
 
 function heat(rate: number | null) {
-  if (rate == null) return 'bg-gray-200 dark:bg-dark-600'
-  if (rate >= 99) return 'bg-emerald-500'
-  if (rate >= 95) return 'bg-emerald-300'
-  if (rate >= 80) return 'bg-amber-400'
-  return 'bg-rose-500'
+  if (rate == null) return 'none'
+  return rate >= 99 ? 'good' : rate >= 95 ? 'fair' : rate >= 80 ? 'poor' : 'bad'
 }
 
 function hourLabel(i: number) {
@@ -141,3 +107,28 @@ const line = computed(() => points.value.map((y, i, all) => {
   return `${all[i - 1] == null ? 'M' : 'L'}${10 * i + 5},${y}`
 }).join(' '))
 </script>
+
+<style scoped>
+.metric { display: grid; min-width: 0; padding: 14px 16px; border-radius: 10px; background: var(--ritel-surface-3); text-align: left; transition: background-color var(--ritel-duration-fx), border-radius var(--ritel-move-def); }
+.metric:first-child { border-radius: 24px 10px 10px 24px; }
+.metric:last-child { border-radius: 10px 24px 24px 10px; }
+.metric span { font-size: .875rem; }
+.metric strong { font-size: clamp(1.125rem, 2.4vw, 1.625rem); }
+.metric[aria-pressed='true'] { border-radius: 24px; background: var(--ritel-primary); color: var(--ritel-on-primary); }
+.metric:disabled { opacity: .5; }
+.gridline { position: absolute; inset-inline: 0; height: 1px; background: var(--ritel-line); opacity: .7; }
+.gridline span { position: absolute; right: 100%; margin-right: 10px; transform: translateY(-50%); color: var(--ritel-muted); font-size: .8125rem; white-space: nowrap; }
+.line { position: absolute; width: 100%; height: 100%; color: var(--ritel-primary); }
+.hour { position: relative; min-width: 0; min-height: 0; flex: 1; border-radius: 6px; }
+.plot { position: absolute; inset: 0 0 2rem; }
+.hour b { position: absolute; left: 50%; width: 7px; height: 7px; background: var(--ritel-primary); clip-path: var(--ritel-shape-circle); transform: translate(-50%, -50%); }
+.hour[data-active] b { width: 20px; height: 20px; background: var(--ritel-dot); clip-path: var(--ritel-shape-cookie4); }
+.heat { position: absolute; inset: auto 1px 0; height: 14px; border-radius: 5px; }
+.hour[data-active] .heat { height: 20px; }
+.heat-dot { width: 12px; height: 12px; border-radius: 4px; }
+[data-heat='none'] { background: var(--ritel-surface-4); }
+[data-heat='good'] { background: var(--ritel-leaf); }
+[data-heat='fair'] { background: var(--ritel-leaf-mid); }
+[data-heat='poor'] { background: var(--ritel-gold); }
+[data-heat='bad'] { background: var(--ritel-danger); }
+</style>

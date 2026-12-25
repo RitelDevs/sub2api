@@ -13,7 +13,7 @@ vi.mock('@/api', () => ({ adminAPI: { users: { list: mocks.list }, accounts: { l
 vi.mock('@/api/admin/requestCaptures', () => ({ ...mocks, canStreamExport: () => false, stopTask: vi.fn(), deleteTask: vi.fn(), exportCapture: vi.fn() }))
 const task = { id: 'task', target_type: 'user', target_id: 7, target_name: 'fixture', status: 'running', requests: 1, partial: 0, skipped: 0, bytes: 100, expires_at: '2099-01-01' }
 const record = { id: 'record', task_id: 'task', request_id: 'request-id', parts: [{ name: '1-client_request.txt', stage: 'client_request', bytes: 10, attempt: 0, turn: 0 }] }
-const options = { global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } } }
+const options = { global: { stubs: { AppLayout: { template: '<div><slot name="actions" /><slot /></div>' } } } }
 beforeEach(() => { localStorage.removeItem('admin-request-capture-records'); vi.clearAllMocks(); mocks.listTasks.mockResolvedValue({ items: [task], stats: {}, has_more: false }); mocks.list.mockResolvedValue({ items: [{ id: 7, email: 'user@test' }], total: 1 }); mocks.createTask.mockResolvedValue(task); mocks.listRecords.mockResolvedValue({ items: [record], has_more: false }); mocks.getRecord.mockResolvedValue(record); mocks.getContent.mockResolvedValue({ text: '<img src=x onerror=alert(1)>', next_offset: 10, has_more: true }) })
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 describe('request capture page', () => {
@@ -27,7 +27,7 @@ describe('request capture page', () => {
     await wrapper.get('[data-testid="capture-tasks-more"] button').trigger('click'); await flushPromises()
     expect(wrapper.text()).toContain('second-task')
     mocks.listTasks.mockClear()
-    await wrapper.findAll('button').find(b => b.text() === 'admin.requestCapture.refresh')!.trigger('click'); await flushPromises()
+    await wrapper.get('.refresh-button').trigger('click'); await flushPromises()
     expect(mocks.listTasks.mock.calls.map(call => call[0])).toEqual([1, 2])
     expect(wrapper.text()).toContain('second-task')
     wrapper.unmount()

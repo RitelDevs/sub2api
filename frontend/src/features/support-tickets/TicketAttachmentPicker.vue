@@ -1,73 +1,59 @@
 <template>
   <div
+    class="grid min-w-0 grid-cols-1 gap-2 rounded-[22px]"
+    :class="{ 'card-tone-blue': dragging && !disabled }"
     data-testid="ticket-attachment-picker"
     @dragover.prevent="dragging = true"
     @dragleave="dragging = false"
-    @drop.prevent.stop="onDrop"
+    @drop.prevent.stop="handleDrop"
   >
-    <div
-      class="rounded-xl transition-colors"
-      :class="dragging ? 'bg-primary-50 outline-dashed outline-2 outline-primary-400 dark:bg-primary-900/20' : ''"
-    >
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
-          :disabled="disabled || items.length >= maxPerMessage"
-          data-testid="ticket-attachment-add"
-          @click="fileInput?.click()"
-        >
-          <Icon name="upload" size="xs" class="mr-1 inline h-4 w-4" />
-          {{ t('supportTickets.attachments.add') }}
-        </button>
-        <span class="text-xs text-gray-400">
-          {{ t('supportTickets.attachments.hint', { max: maxPerMessage, size: maxSizeLabel }) }}
-        </span>
-        <input
-          ref="fileInput"
-          type="file"
-          class="hidden"
-          :accept="SUPPORT_TICKET_ATTACHMENT_ACCEPT"
-          multiple
-          data-testid="ticket-attachment-input"
-          @change="onPick"
-        />
-      </div>
-      <ul v-if="items.length" class="mt-2 flex flex-wrap gap-2" data-testid="ticket-attachment-list">
-        <li
-          v-for="item in items"
-          :key="item.key"
-          class="relative h-16 w-16 overflow-hidden rounded-lg ring-1 ring-gray-200 dark:ring-dark-600"
-          data-testid="ticket-attachment-item"
-          :data-status="item.status"
-        >
-          <img :src="item.previewUrl" :alt="item.file.name" class="h-full w-full object-cover" />
-          <span
-            v-if="item.status === 'uploading'"
-            class="absolute inset-0 flex items-center justify-center bg-black/40 text-[10px] text-white"
-          >{{ t('supportTickets.attachments.uploading') }}</span>
-          <span
-            v-else-if="item.status === 'error'"
-            class="absolute inset-0 flex items-center justify-center bg-red-600/60 px-1 text-center text-[10px] text-white"
-          >{{ t('supportTickets.attachments.failed') }}</span>
-          <button
-            type="button"
-            class="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
-            :aria-label="t('supportTickets.attachments.remove')"
-            data-testid="ticket-attachment-remove"
-            @click="removeItem(item)"
-          >
-            <Icon name="x" size="xs" class="h-3 w-3" />
-          </button>
-        </li>
-      </ul>
-      <p v-if="errorText" class="mt-1 text-xs text-red-600 dark:text-red-400" data-testid="ticket-attachment-error">{{ errorText }}</p>
+    <div class="flex flex-wrap items-center gap-3">
+      <button
+        type="button" class="btn btn-secondary btn-md"
+        :disabled="disabled || items.length >= maxPerMessage"
+        data-testid="ticket-attachment-add" @click="fileInput?.click()"
+      >
+        <Icon name="upload" size="sm" aria-hidden="true" />{{ t('supportTickets.attachments.add') }}
+      </button>
+      <span class="min-w-0 flex-1 basis-48 text-sm text-ink-muted">
+        {{ t('supportTickets.attachments.hint', { max: maxPerMessage, size: maxSizeLabel }) }}
+      </span>
+      <input
+        ref="fileInput" type="file" class="hidden" :disabled="disabled"
+        :accept="SUPPORT_TICKET_ATTACHMENT_ACCEPT" multiple
+        data-testid="ticket-attachment-input" @change="onPick"
+      />
     </div>
+    <ul v-if="items.length" class="grid gap-1" data-testid="ticket-attachment-list">
+      <li
+        v-for="item in items" :key="item.key"
+        class="flex min-w-0 items-center gap-3 rounded-[18px] bg-surface-2 p-2"
+        data-testid="ticket-attachment-item" :data-status="item.status"
+      >
+        <img :src="item.previewUrl" alt="" class="h-14 w-14 shrink-0 rounded-[14px] object-cover" />
+        <div class="min-w-0 flex-1 text-sm">
+          <p class="truncate" :title="item.file.name">{{ item.file.name }}</p>
+          <span v-if="item.status === 'uploading'" class="text-ink-muted" role="status">{{ t('supportTickets.attachments.uploading') }}</span>
+          <span v-else-if="item.status === 'error'" class="text-[var(--ritel-danger)]">{{ t('supportTickets.attachments.failed') }}</span>
+        </div>
+        <button v-if="item.status === 'error'" type="button" class="btn btn-ghost btn-md" :disabled="disabled" data-testid="ticket-attachment-retry" @click="upload(item)">
+          {{ t('common.retry') }}
+        </button>
+        <button
+          type="button" class="btn btn-ghost btn-icon shrink-0" :disabled="disabled"
+          :aria-label="`${t('supportTickets.attachments.remove')} ${item.file.name}`"
+          data-testid="ticket-attachment-remove" @click="removeItem(item)"
+        >
+          <Icon name="x" size="sm" aria-hidden="true" />
+        </button>
+      </li>
+    </ul>
+    <p v-if="errorText" class="break-words text-sm text-[var(--ritel-danger)]" role="alert" data-testid="ticket-attachment-error">{{ errorText }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import {
@@ -76,16 +62,12 @@ import {
   SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE,
   deleteTicketAttachment,
   uploadTicketAttachment,
-  type SupportTicketAttachment,
 } from '@/api/supportTickets'
 import { supportTicketErrorMessage } from './supportTickets'
 
 export interface TicketAttachmentPickerState {
-  /** Ids of uploads ready to bind to the message being composed. */
   ids: number[]
-  /** An upload is still in flight; sending must wait. */
   pending: boolean
-  /** An upload failed; sending must wait until it is removed or retried. */
   failed: boolean
 }
 
@@ -94,23 +76,22 @@ interface PickerItem {
   file: File
   previewUrl: string
   status: 'uploading' | 'ready' | 'error'
-  attachment?: SupportTicketAttachment
+  id?: number
+  error?: string
 }
 
 const props = withDefaults(defineProps<{
-  /** Upload through the admin endpoints (admin reply box). */
   admin?: boolean
   maxBytes?: number
   maxPerMessage?: number
   disabled?: boolean
+  binding?: boolean
 }>(), { admin: false, disabled: false })
-
-const emit = defineEmits<{ (e: 'change', state: TicketAttachmentPickerState): void }>()
-
+const emit = defineEmits<{ change: [state: TicketAttachmentPickerState] }>()
 const { t } = useI18n()
 const fileInput = ref<HTMLInputElement | null>(null)
 const items = ref<PickerItem[]>([])
-const errorText = ref('')
+const validationError = ref('')
 const dragging = ref(false)
 let nextKey = 1
 
@@ -120,68 +101,66 @@ const maxSizeLabel = computed(() => {
   const mb = maxBytes.value / (1024 * 1024)
   return `${Number.isInteger(mb) ? mb : mb.toFixed(1)}MB`
 })
+const limitError = computed(() => {
+  if (items.value.length > maxPerMessage.value) return t('supportTickets.attachments.tooMany', { max: maxPerMessage.value })
+  if (items.value.some(item => item.file.size > maxBytes.value)) return t('supportTickets.attachments.tooLarge', { size: maxSizeLabel.value })
+  return ''
+})
+const errorText = computed(() => limitError.value || validationError.value || items.value.find(item => item.error)?.error)
+const state = computed<TicketAttachmentPickerState>(() => ({
+  ids: items.value.flatMap(item => item.id == null ? [] : [item.id]),
+  pending: items.value.some(item => item.status === 'uploading'),
+  failed: !!limitError.value || items.value.some(item => item.status === 'error'),
+}))
+watch(state, value => emit('change', value))
 
-function publish() {
-  emit('change', {
-    ids: items.value.filter((item) => item.status === 'ready' && item.attachment).map((item) => item.attachment!.id),
-    pending: items.value.some((item) => item.status === 'uploading'),
-    failed: items.value.some((item) => item.status === 'error'),
-  })
-}
-
-function isAcceptedImage(file: File): boolean {
-  return ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)
-}
-
-/** Adds files from any source: file dialog, clipboard paste or drag & drop. */
+const acceptedTypes = SUPPORT_TICKET_ATTACHMENT_ACCEPT.split(',')
 function addFiles(files: Iterable<File>) {
-  errorText.value = ''
+  if (props.disabled) return
+  validationError.value = ''
   for (const file of files) {
-    if (!isAcceptedImage(file)) {
-      errorText.value = t('supportTickets.attachments.typeOnly')
+    if (!acceptedTypes.includes(file.type)) {
+      validationError.value = t('supportTickets.attachments.typeOnly')
       continue
     }
     if (file.size > maxBytes.value) {
-      errorText.value = t('supportTickets.attachments.tooLarge', { size: maxSizeLabel.value })
+      validationError.value = t('supportTickets.attachments.tooLarge', { size: maxSizeLabel.value })
       continue
     }
     if (items.value.length >= maxPerMessage.value) {
-      errorText.value = t('supportTickets.attachments.tooMany', { max: maxPerMessage.value })
+      validationError.value = t('supportTickets.attachments.tooMany', { max: maxPerMessage.value })
       break
     }
-    const item: PickerItem = { key: nextKey++, file, previewUrl: URL.createObjectURL(file), status: 'uploading' }
-    items.value.push(item)
-    publish()
-    void upload(item)
+    items.value.push({ key: nextKey++, file, previewUrl: URL.createObjectURL(file), status: 'uploading' })
+    void upload(items.value[items.value.length - 1])
   }
+}
+
+// Unbound uploads may already be gone. Never let cleanup block the next draft.
+function release(id: number, admin: boolean) {
+  return deleteTicketAttachment(id, admin).catch(() => {})
 }
 
 async function upload(item: PickerItem) {
-  // Mutate through the reactive array element: writing to the raw object
-  // captured in this closure would not trigger a re-render.
-  const target = items.value.find((candidate) => candidate.key === item.key) ?? item
+  const admin = props.admin
+  item.status = 'uploading'
+  item.error = undefined
   try {
-    target.attachment = await uploadTicketAttachment(item.file, props.admin)
-    target.status = 'ready'
+    const { id } = await uploadTicketAttachment(item.file, admin)
+    if (!items.value.includes(item)) return release(id, admin)
+    item.id = id
+    item.status = 'ready'
   } catch (err) {
-    target.status = 'error'
-    errorText.value = supportTicketErrorMessage(err, t)
+    item.status = 'error'
+    item.error = supportTicketErrorMessage(err, t)
   }
-  publish()
 }
 
-async function removeItem(item: PickerItem) {
-  items.value = items.value.filter((candidate) => candidate.key !== item.key)
+function removeItem(item: PickerItem) {
+  items.value = items.value.filter(candidate => candidate.key !== item.key)
   URL.revokeObjectURL(item.previewUrl)
-  publish()
-  if (item.attachment) {
-    // Best effort: an unbound upload the user dropped should not linger.
-    try {
-      await deleteTicketAttachment(item.attachment.id, props.admin)
-    } catch {
-      // Already bound or already gone; the server quotas bound leftovers anyway.
-    }
-  }
+  validationError.value = ''
+  if (item.id != null) void release(item.id, props.admin)
 }
 
 function onPick(event: Event) {
@@ -190,38 +169,34 @@ function onPick(event: Event) {
   input.value = ''
 }
 
-/** Paste entry point; parents forward the composer's paste events here. */
 function handlePaste(event: ClipboardEvent) {
-  const files = [...(event.clipboardData?.files ?? [])]
-  if (!files.length) return
+  if (!event.clipboardData?.files?.length) return
   event.preventDefault()
-  addFiles(files)
+  addFiles(event.clipboardData.files)
 }
 
-function onDrop(event: DragEvent) {
+function handleDrop(event: DragEvent) {
   dragging.value = false
-  const files = [...(event.dataTransfer?.files ?? [])]
-  if (files.length) addFiles(files)
+  if (event.dataTransfer?.files?.length) addFiles(event.dataTransfer.files)
 }
 
-/** Clears the strip locally (after a successful send the uploads are bound). */
 function clear() {
   for (const item of items.value) URL.revokeObjectURL(item.previewUrl)
   items.value = []
-  errorText.value = ''
-  publish()
+  validationError.value = ''
 }
 
-/** Clears the strip and deletes still-unbound uploads (composer abandoned). */
 async function discard() {
-  const uploaded = items.value.filter((item) => item.attachment)
+  const ids = state.value.ids
   clear()
-  await Promise.allSettled(uploaded.map((item) => deleteTicketAttachment(item.attachment!.id, props.admin)))
+  await Promise.all(ids.map(id => release(id, props.admin)))
 }
 
 onBeforeUnmount(() => {
-  for (const item of items.value) URL.revokeObjectURL(item.previewUrl)
+  // A send may still be binding these IDs if the user leaves mid-request.
+  if (props.binding) clear()
+  else void discard()
 })
 
-defineExpose({ addFiles, handlePaste, handleDrop: onDrop, clear, discard })
+defineExpose({ state, addFiles, handlePaste, handleDrop, clear, discard })
 </script>

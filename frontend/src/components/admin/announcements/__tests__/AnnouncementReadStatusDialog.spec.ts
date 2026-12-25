@@ -45,6 +45,11 @@ const BaseDialogStub = {
   template: '<div><slot /><slot name="footer" /></div>',
 }
 
+const mountDialog = (show: boolean) => mount(AnnouncementReadStatusDialog, {
+  props: { show, announcementId: 1 },
+  global: { stubs: { BaseDialog: BaseDialogStub, DataTable: true, Icon: true } },
+})
+
 describe('AnnouncementReadStatusDialog', () => {
   afterEach(() => vi.useRealTimers())
   beforeEach(() => {
@@ -56,10 +61,7 @@ describe('AnnouncementReadStatusDialog', () => {
   it('appends read statuses, snapshots search, and isolates a different announcement', async () => {
     const item = (id: number) => ({ user_id: id, email: `reader${id}@example.invalid`, balance: 1, eligible: true })
     getReadStatus.mockResolvedValueOnce({ items: [item(1)], total: 3 })
-    const wrapper = mount(AnnouncementReadStatusDialog, {
-      props: { show: true, announcementId: 1 },
-      global: { stubs: { BaseDialog: BaseDialogStub, DataTable: true, Icon: true } },
-    })
+    const wrapper = mountDialog(true)
     await flushPromises()
     await wrapper.get('input').setValue('alice')
     getReadStatus.mockResolvedValueOnce({ items: [item(2)], total: 3 })
@@ -92,20 +94,7 @@ describe('AnnouncementReadStatusDialog', () => {
       return new Promise(() => {})
     })
 
-    const wrapper = mount(AnnouncementReadStatusDialog, {
-      props: {
-        show: false,
-        announcementId: 1,
-      },
-      global: {
-        stubs: {
-          BaseDialog: BaseDialogStub,
-          DataTable: true,
-          Pagination: true,
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountDialog(false)
 
     await wrapper.setProps({ show: true })
     await flushPromises()

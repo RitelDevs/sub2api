@@ -44,13 +44,6 @@ export function monitorIntlLocale(): string {
   return 'zh-CN'
 }
 
-export function formatMonitorNumber(value: number, compactAt = 10000, locale = monitorIntlLocale()): string {
-  return Intl.NumberFormat(locale, {
-    notation: value >= compactAt ? 'compact' : 'standard',
-    maximumFractionDigits: 1,
-  }).format(value || 0)
-}
-
 export function formatMonitorRate(value: number, locale = monitorIntlLocale()): string {
   return Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value || 0)
 }
@@ -92,11 +85,6 @@ export function formatMonitorPercent(value: number, locale = monitorIntlLocale()
 export function formatMonitorMs(value: number | null | undefined): string {
   if (value == null) return '-'
   return value >= 1000 ? `${(value / 1000).toFixed(1)}s` : `${Math.round(value)}ms`
-}
-
-export function formatMonitorSuccessRate(successRequests: number, requestCount: number): string {
-  if (!requestCount) return '-'
-  return formatMonitorPercent(successRequests / requestCount)
 }
 
 export function formatMonitorSuccessRateFromError(errorRate: number): string {

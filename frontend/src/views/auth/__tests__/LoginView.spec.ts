@@ -85,7 +85,10 @@ function mountLogin() {
         OidcOAuthSection: true,
         RouterLink: { template: '<a><slot /></a>' },
         TotpLoginModal: true,
-        TurnstileWidget: true,
+        TurnstileWidget: {
+          template: `<button type="button" data-testid="challenge" @click="$emit('verify', 'proof')" />`,
+          methods: { reset: vi.fn(), reportFailure: vi.fn() }
+        },
         WechatOAuthSection: true,
         transition: false
       }
@@ -93,7 +96,7 @@ function mountLogin() {
   })
 }
 
-describe('LoginView registration entry', () => {
+describe('LoginView', () => {
   beforeEach(() => {
     getPublicSettingsMock.mockReset()
     pushMock.mockReset()
@@ -103,31 +106,44 @@ describe('LoginView registration entry', () => {
     getPublicSettingsMock.mockResolvedValue(publicSettings)
   })
 
-  it('shows the registration entry when registration is enabled', async () => {
+  it('prevents sign-in until the settings request succeeds on retry', async () => {
+    getPublicSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountLogin()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('auth.settingsLoadFailed')
+    expect(wrapper.find('form').exists()).toBe(false)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#email').attributes('disabled')).toBeUndefined()
+    expect(getPublicSettingsMock).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it.each([true, false])('shows the registration entry only while registration is enabled (%s)', async (enabled) => {
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, registration_enabled: enabled })
+
     const wrapper = mountLogin()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('auth.signUp')
+    expect(wrapper.text().includes('auth.signUp')).toBe(enabled)
   })
 
-  it('hides the registration entry when registration is disabled', async () => {
-    getPublicSettingsMock.mockResolvedValueOnce({
-      ...publicSettings,
-      registration_enabled: false
-    })
-
+  it.each(['', 'proof'])('lets the server decide password login with Turnstile token "%s"', async token => {
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: true, turnstile_site_key: 'site-key' })
     const wrapper = mountLogin()
     await flushPromises()
-
-    expect(wrapper.text()).not.toContain('auth.signUp')
+    await wrapper.get('#email').setValue('user@example.org')
+    await wrapper.get('#password').setValue('synthetic-password')
+    if (token) await wrapper.get('[data-testid="challenge"]').trigger('click')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(loginMock).toHaveBeenCalledWith(expect.objectContaining({ turnstile_token: token }))
+    expect(pushMock).toHaveBeenCalledWith('/dashboard')
+    wrapper.unmount()
   })
-})
 
-
-describe('LoginView error report return path', () => {
   it('submits normal login and returns the exact encoded error filters', async () => {
-    getPublicSettingsMock.mockResolvedValue(publicSettings)
-    loginMock.mockResolvedValue({})
     const target = '/admin/usage?' + new URLSearchParams({ tab: 'errors', start_date: '2026-12-04T09:32:00Z', end_date: '2026-12-04T09:37:00Z', account_id: '42', model: 'model/a + 漢', error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32) }).toString()
     loginQuery.redirect = target
     const wrapper = mountLogin()
@@ -139,6 +155,5 @@ describe('LoginView error report return path', () => {
     expect(loginMock).toHaveBeenCalled()
     expect(pushMock).toHaveBeenLastCalledWith(target)
     wrapper.unmount()
-    delete loginQuery.redirect
   })
 })

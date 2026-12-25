@@ -1,0 +1,89 @@
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { SupportTicketDetail } from '@/api/supportTickets'
+import { useAppStore } from '@/stores/app'
+import { useSupportTicketStore } from '@/stores/supportTickets'
+import { supportTicketErrorMessage } from './supportTickets'
+
+/** A poll started before a write or route change must not replace its result. */
+export function useTicketDetail(ticketId: Ref<number>, fetchDetail: (id: number) => Promise<SupportTicketDetail>) {
+  const { t } = useI18n()
+  const appStore = useAppStore()
+  const ticketStore = useSupportTicketStore()
+  const detail = ref<SupportTicketDetail | null>(null)
+  const closed = computed(() => detail.value?.ticket.status === 'closed')
+  const reply = ref('')
+  const loading = ref(false)
+  const loadError = ref('')
+  const busy = ref(false)
+  let generation = 0
+  let timer: ReturnType<typeof setInterval> | undefined
+
+  async function load(quiet = false) {
+    if (busy.value) return
+    const current = ++generation
+    if (!quiet) {
+      loading.value = true
+      loadError.value = ''
+    }
+    try {
+      const response = await fetchDetail(ticketId.value)
+      if (current !== generation) return
+      detail.value = response
+      if (!quiet) void ticketStore.refresh(true)
+    } catch (err) {
+      if (current === generation && !quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
+    } finally {
+      if (current === generation) loading.value = false
+    }
+  }
+
+  async function run<T>(
+    request: (id: number) => Promise<T>, successKey: string, apply: (response: T) => void,
+    isCurrent: () => boolean = () => true,
+  ) {
+    if (busy.value || !detail.value || !isCurrent()) return
+    const current = ++generation
+    busy.value = true
+    try {
+      const response = await request(ticketId.value)
+      if (current !== generation || !isCurrent()) return
+      apply(response)
+      appStore.showSuccess(t(successKey))
+    } catch (err) {
+      if (current === generation && isCurrent()) appStore.showError(supportTicketErrorMessage(err, t))
+    } finally {
+      if (current === generation) busy.value = false
+    }
+  }
+
+  function update(
+    request: (id: number) => Promise<SupportTicketDetail>, successKey: string,
+    onSuccess?: () => void, isCurrent?: () => boolean,
+  ) {
+    return run(request, successKey, response => {
+      detail.value = response
+      onSuccess?.()
+      void ticketStore.refresh(true)
+    }, isCurrent)
+  }
+
+  watch(ticketId, () => {
+    detail.value = null
+    busy.value = false
+    reply.value = ''
+    void load()
+  }, { flush: 'sync' })
+  onMounted(() => {
+    void load()
+    timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && detail.value) void load(true)
+    }, 30_000)
+  })
+  onBeforeUnmount(() => {
+    generation++
+    clearInterval(timer)
+  })
+
+  return { detail, closed, reply, loading, loadError, busy, load, run, update }
+}

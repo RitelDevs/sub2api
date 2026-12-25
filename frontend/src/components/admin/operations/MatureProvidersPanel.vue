@@ -1,164 +1,224 @@
 <template>
-  <section class="space-y-4" :aria-label="t('matureProviders.title')">
+  <section class="min-w-0 space-y-4" :aria-label="t('matureProviders.title')">
     <header class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <div class="flex items-center gap-2"><h2 class="text-xl font-semibold">{{ t('matureProviders.title') }}</h2><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.matureProviders" :user-id="auth.user?.id" /></div>
-        <p class="mt-1 text-sm text-gray-500">{{ t('matureProviders.description') }}</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <AppHeading>{{ t('matureProviders.title') }}</AppHeading>
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.matureProviders" :user-id="auth.user?.id" />
       </div>
-      <div class="flex items-center gap-2"><RouterLink to="/admin/account-ops" class="btn btn-secondary">{{ t('accountOps.accountRules') }}</RouterLink><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountOpsProviderBalance" :user-id="auth.user?.id" /></div>
-      <button class="btn btn-primary" data-testid="provider-add" @click="edit()">{{ t('matureProviders.add') }}</button>
+      <div class="flex flex-wrap items-center gap-2">
+        <RouterLink to="/admin/account-ops" class="btn btn-secondary">{{ t('accountOps.accountRules') }}</RouterLink>
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountOpsProviderBalance" :user-id="auth.user?.id" />
+        <button type="button" class="btn btn-tonal" data-testid="provider-add" :disabled="mutating || loading" @click="edit(null)">{{ t('matureProviders.add') }}</button>
+      </div>
     </header>
-    <form class="flex flex-wrap gap-2" @submit.prevent="search">
-      <input v-model="query" :aria-label="t('matureProviders.search')" :placeholder="t('matureProviders.search')" class="input min-w-0 flex-1" maxlength="120" />
-      <select v-model="status" :aria-label="t('matureProviders.status')" class="input"><option value="">{{ t('matureProviders.allStatuses') }}</option><option v-for="state in states" :key="state" :value="state">{{ t(`matureProviders.${state}`) }}</option></select>
-      <button class="btn btn-secondary" :disabled="loading">{{ t('matureProviders.search') }}</button>
-    </form>
-    <p v-if="error && !formOpen" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950">{{ error }}</p>
-    <p v-if="loading" role="status" class="text-sm text-gray-500">{{ t('matureProviders.loading') }}</p>
-    <p v-else-if="!error && !providers.length" class="card p-6 text-center text-gray-500">{{ t('matureProviders.empty') }}</p>
-    <div class="grid gap-4 xl:grid-cols-2">
-      <article v-for="p in providers" :key="p.id" class="card min-w-0 space-y-4 p-5">
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0"><h3 class="break-words font-semibold">{{ p.name }}</h3><a :href="p.base_url" target="_blank" rel="noopener noreferrer" class="mt-1 block break-all text-sm text-primary-600 underline">{{ p.base_url }}</a></div>
-          <span class="shrink-0 rounded-full px-2.5 py-1 text-xs" :class="p.status === 'connected' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950' : 'bg-gray-100 text-gray-600 dark:bg-dark-800 dark:text-gray-300'">{{ t(`matureProviders.${p.status}`) }}</span>
+    <FilterBar @submit="search">
+      <input v-model="query" :aria-label="t('matureProviders.search')" :placeholder="t('matureProviders.search')" class="input filter-bar-search" maxlength="120" />
+      <select v-model="status" :aria-label="t('matureProviders.status')" class="input">
+        <option value="">{{ t('matureProviders.allStatuses') }}</option>
+        <option v-for="state in states" :key="state" :value="state">{{ t(`matureProviders.${state}`) }}</option>
+      </select>
+      <button type="submit" class="btn btn-secondary" :disabled="busy">{{ t('matureProviders.search') }}</button>
+      <template #tools>
+        <RefreshButton :label="t('matureProviders.refreshList')" :spinning="loading" :disabled="busy" @click="load(page)" />
+      </template>
+    </FilterBar>
+    <div v-if="error" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-[var(--ritel-danger)]">
+      {{ error }}
+      <button v-if="failedPage" type="button" class="btn btn-secondary" :disabled="busy" @click="load(failedPage)">{{ t('common.retry') }}</button>
+    </div>
+    <div v-if="loading && !providers.length" role="status" class="skeleton h-32" :aria-label="t('matureProviders.loading')" />
+    <EmptyState v-else-if="!error && !providers.length" :title="t('matureProviders.empty')" />
+    <div v-else class="segmented">
+      <article v-for="p in providers" :key="p.id" class="space-y-3 p-4 sm:p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <AppHeading variant="subsection" class="break-words">{{ p.name }}</AppHeading>
+            <a :href="p.base_url" target="_blank" rel="noopener noreferrer" class="mt-1 block break-all text-sm text-ink-muted underline">{{ p.base_url }}</a>
+          </div>
+          <StatusBadge :status="p.status" :label="t(`matureProviders.${p.status}`)"
+            :tone="p.status === 'connected' ? 'success' : p.status === 'disconnected' ? 'danger' : 'neutral'" />
         </div>
         <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div v-for="metric in metrics" :key="metric" class="min-w-0"><dt class="text-xs text-gray-500">{{ t(`matureProviders.${metric}`) }}</dt><dd :data-testid="`provider-${p.id}-${metric}`" class="mt-1 break-words text-sm font-medium">{{ amount(p, metric) }}</dd></div>
+          <div v-for="metric in metrics" :key="metric" class="min-w-0">
+            <dt class="text-sm text-ink-muted">{{ t(`matureProviders.${metric}`) }}</dt>
+            <dd :data-testid="`provider-${p.id}-${metric}`" class="mt-1 break-words font-medium tabular-nums">{{ amount(p, metric) }}</dd>
+          </div>
         </dl>
-        <p v-if="lowBalance(p)" class="rounded-lg bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950">{{ t('matureProviders.lowBalance') }}</p>
-        <p v-if="p.last_error" class="text-sm text-red-600">{{ p.last_error }}</p>
-        <p v-if="p.notes" class="break-words text-sm text-gray-500">{{ p.notes }}</p>
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500"><span>{{ p.site_type }}</span><span>{{ t('matureProviders.cost') }}: {{ p.cost_multiplier ?? t('matureProviders.unknown') }}</span><span>{{ t('matureProviders.observed') }}: {{ p.observed_at ? new Date(p.observed_at).toLocaleString() : t('matureProviders.never') }}</span></div>
-        <div class="flex flex-wrap gap-2 border-t border-gray-100 pt-3 dark:border-dark-700">
-          <button class="btn btn-secondary btn-sm" :disabled="busy !== null || (!p.has_credential && p.auth_mode !== 'key_probe')" @click="refresh(p)">{{ t('matureProviders.refresh') }}</button>
-          <button class="btn btn-secondary btn-sm" :data-testid="`provider-${p.id}-edit`" @click="edit(p)">{{ t('matureProviders.edit') }}</button>
-          <a class="btn btn-secondary btn-sm" :href="p.base_url" target="_blank" rel="noopener noreferrer">{{ t('matureProviders.login') }}</a>
-          <button class="btn btn-secondary btn-sm text-red-600" @click="deleting = p">{{ t('matureProviders.remove') }}</button>
+        <p v-if="p.auth_mode === 'key_probe'" class="text-sm text-ink-muted">{{ t('matureProviders.balanceFromKeyProbe') }}</p>
+        <p v-if="lowBalance(p)" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('matureProviders.lowBalance') }}</p>
+        <p v-if="p.last_error" class="break-words text-sm text-[var(--ritel-danger)]">{{ p.last_error }}</p>
+        <p v-if="p.notes" class="break-words text-sm text-ink-muted">{{ p.notes }}</p>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">
+          <span>{{ p.site_type === 'newapi' ? 'New API' : 'Sub2API' }}</span>
+          <span>{{ t('matureProviders.cost') }} · {{ p.cost_multiplier ?? t('matureProviders.unknown') }}</span>
+          <span>{{ t('matureProviders.observed') }} · {{ formatTimestamp(p.observed_at) || t('matureProviders.never') }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <RefreshButton :label="`${t('matureProviders.refresh')} · ${p.name}`" :spinning="refreshing === p.id" :disabled="busy || !canRefresh(p)"
+            :data-testid="`provider-${p.id}-refresh`" @click="refresh(p)" />
+          <button type="button" class="btn btn-ghost btn-sm" :disabled="mutating || loading" :data-testid="`provider-${p.id}-edit`" @click="edit(p)">{{ t('matureProviders.edit') }}</button>
+          <a class="btn btn-ghost btn-sm" :href="p.base_url" target="_blank" rel="noopener noreferrer">{{ t('matureProviders.login') }}</a>
+          <button type="button" class="btn btn-danger btn-sm" :disabled="busy" @click="deleting = p">{{ t('matureProviders.remove') }}</button>
         </div>
       </article>
     </div>
-    <div class="flex items-center justify-between gap-3 text-sm"><span>{{ t('matureProviders.total') }}: {{ total }} · {{ t('matureProviders.page') }} {{ page }}</span><div class="flex gap-2"><button class="btn btn-secondary" :disabled="loading || page <= 1" @click="changePage(-1)">{{ t('matureProviders.previous') }}</button><button class="btn btn-secondary" :disabled="loading || page * pageSize >= total" @click="changePage(1)">{{ t('matureProviders.next') }}</button></div></div>
-    <div v-if="formOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @keydown.esc="close">
-      <section role="dialog" aria-modal="true" :aria-label="t(editID == null ? 'matureProviders.add' : 'matureProviders.edit')" class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl dark:bg-dark-900">
-        <div class="mb-4 flex items-center justify-between"><h3 class="text-lg font-semibold">{{ t(editID == null ? 'matureProviders.add' : 'matureProviders.edit') }}</h3><button type="button" :disabled="saving" :aria-label="t('matureProviders.close')" class="btn btn-secondary" @click="close">×</button></div>
-        <form data-testid="provider-save" class="space-y-4" @submit.prevent="save">
-          <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="text-sm">{{ t('matureProviders.name') }}<input v-model="draft.name" data-testid="provider-name" required maxlength="120" class="input mt-1 w-full" /></label>
-            <label class="text-sm">{{ t('matureProviders.siteType') }}<select v-model="draft.site_type" class="input mt-1 w-full" @change="onSiteTypeChange"><option value="sub2api">Sub2API</option><option value="newapi">New API</option></select></label>
-          </div>
-          <label class="block text-sm">{{ t('matureProviders.url') }}<input v-model="draft.base_url" data-testid="provider-url" type="url" required placeholder="https://provider.example.com" class="input mt-1 w-full" /></label>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="text-sm">{{ t('matureProviders.authMode') }}<select v-model="draft.auth_mode" class="input mt-1 w-full"><option value="token">{{ t('matureProviders.token') }}</option><option value="password">{{ t('matureProviders.passwordMode') }}</option><option v-if="draft.site_type === 'sub2api'" value="key_probe">{{ t('matureProviders.keyProbe') }}</option></select></label>
-            <label v-if="draft.auth_mode === 'password'" class="text-sm">{{ t('matureProviders.account') }}<input v-model="draft.account" autocomplete="off" maxlength="320" class="input mt-1 w-full" /></label>
-            <label v-if="draft.site_type === 'newapi' && draft.auth_mode === 'token'" class="text-sm">{{ t('matureProviders.userID') }}<input v-model="draft.user_id" maxlength="128" class="input mt-1 w-full" /></label>
-          </div>
-          <template v-if="draft.auth_mode === 'key_probe'">
-            <p class="text-xs text-gray-500">{{ t('matureProviders.keyProbeNote') }}</p>
-          </template>
-          <template v-else>
-            <label class="block text-sm">{{ t(draft.auth_mode === 'password' ? 'matureProviders.password' : 'matureProviders.token') }}<input v-model="credential" type="password" autocomplete="new-password" :placeholder="t(editID == null ? 'matureProviders.optionalCredential' : 'matureProviders.keepCredential')" class="input mt-1 w-full" /></label>
-            <label v-if="draft.auth_mode === 'token' && draft.site_type === 'sub2api'" class="block text-sm">{{ t('matureProviders.refreshToken') }}<input v-model="refreshToken" type="password" autocomplete="new-password" class="input mt-1 w-full" /></label>
-            <p class="text-xs text-gray-500">{{ t('matureProviders.credentialNote') }}</p>
-          </template>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="text-sm">{{ t('matureProviders.cost') }}<input v-model="cost" type="number" min="0" max="1000000000" step="any" class="input mt-1 w-full" /></label>
-            <label class="text-sm">{{ t('matureProviders.threshold') }}<input v-model="threshold" type="number" min="0" max="1000000000" step="any" class="input mt-1 w-full" /></label>
-          </div>
-          <label class="block text-sm">{{ t('matureProviders.refreshInterval') }}<input v-model.number="draft.refresh_interval_seconds" type="number" min="0" max="86400" step="1" class="input mt-1 w-full" /></label>
-          <p class="text-xs text-gray-500">{{ t('matureProviders.refreshIntervalNote') }}</p>
-          <p class="text-xs text-gray-500">{{ t('matureProviders.costNote') }}</p>
-          <label class="flex items-center gap-2 text-sm"><input v-model="draft.suppress_low_balance_alert" type="checkbox" />{{ t('matureProviders.suppress') }}</label>
-          <label class="block text-sm">{{ t('matureProviders.notes') }}<textarea v-model="draft.notes" maxlength="1000" rows="2" class="input mt-1 w-full" /></label>
-          <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('matureProviders.cancel') }}</button><button class="btn btn-primary" :disabled="saving">{{ t('matureProviders.save') }}</button></div>
-        </form>
-      </section>
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <span class="mr-auto text-ink-muted">{{ t('matureProviders.total') }} {{ total }} · {{ t('matureProviders.page') }} {{ page }}</span>
+      <button type="button" class="btn btn-secondary" :disabled="busy || page <= 1" @click="load(page - 1)">{{ t('matureProviders.previous') }}</button>
+      <button type="button" class="btn btn-secondary" :disabled="busy || page * pageSize >= total" @click="load(page + 1)">{{ t('matureProviders.next') }}</button>
     </div>
-    <div v-if="deleting" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <section role="dialog" aria-modal="true" :aria-label="t('matureProviders.remove')" class="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 dark:bg-dark-900"><h3 class="font-semibold">{{ t('matureProviders.remove') }} · {{ deleting.name }}</h3><p class="text-sm">{{ t('matureProviders.deleteNote') }}</p><div class="flex justify-end gap-2"><button class="btn btn-secondary" :disabled="busy !== null" @click="deleting = null">{{ t('matureProviders.cancel') }}</button><button class="btn btn-primary" :disabled="busy !== null" @click="remove">{{ t('matureProviders.confirmDelete') }}</button></div></section>
-    </div>
+    <p class="text-sm text-ink-muted">{{ t('matureProviders.description') }}</p>
+    <MatureProviderDialog v-if="editing !== undefined" :key="editing?.id ?? 'create'" :provider="editing" @close="closeEditor" @saved="saved" />
+    <DialogLoadError v-if="retry" @retry="retry" @close="closeEditor" />
+    <ConfirmDialog :show="!!deleting" :busy="removing" danger
+      :title="`${t('matureProviders.remove')} · ${deleting?.name ?? ''}`" :message="t('matureProviders.deleteNote')"
+      :cancel-text="t('matureProviders.cancel')" :confirm-text="t('matureProviders.confirmDelete')"
+      @cancel="deleting = null" @confirm="remove" />
   </section>
 </template>
+
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAuthStore } from '@/stores/auth'
+import { listProviders, refreshProvider, deleteProvider, type MatureProvider } from '@/api/admin/matureProviders'
+import AppHeading from '@/components/common/AppHeading.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DialogLoadError from '@/components/common/DialogLoadError.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { useTaskDialogs } from '@/composables/useTaskDialogs'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { listProviders, saveProvider, refreshProvider, deleteProvider, type MatureProvider, type ProviderInput } from '@/api/admin/matureProviders'
+import { useAuthStore } from '@/stores/auth'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+
 const props = defineProps<{ passive?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
-const { t } = useI18n(), auth = useAuthStore()
-const providers = ref<MatureProvider[]>([]), total = ref(0), page = ref(1), pageSize = 20
-const query = ref(''), status = ref(''), loading = ref(false), error = ref(''), busy = ref<number | null>(null)
+const { t } = useI18n()
+const auth = useAuthStore()
+const { lazy, retry } = useTaskDialogs()
+const createEditor = () => lazy(() => import('./MatureProviderDialog.vue'))
+const MatureProviderDialog = shallowRef(createEditor())
+const editing = shallowRef<MatureProvider | null>()
+const deleting = shallowRef<MatureProvider | null>(null)
+const refreshing = ref<number | null>(null)
+const removing = ref(false)
+const loading = ref(false)
+const mutating = computed(() => removing.value || refreshing.value !== null)
+const busy = computed(() => loading.value || mutating.value || editing.value !== undefined)
+const providers = shallowRef<MatureProvider[]>([])
+const total = ref(0)
+const page = ref(1)
+const pageSize = 20
+const query = ref('')
+const status = ref('')
+let applied = { search: '', status: '' }
+const error = ref('')
+const failedPage = ref<number | null>(null)
 const states = ['unknown', 'connected', 'disconnected'] as const
 const metrics = ['balance', 'today_spend', 'total_spend', 'total_recharge'] as const
-const formOpen = ref(false), editID = ref<number | null>(null), saving = ref(false), deleting = ref<MatureProvider | null>(null)
-const defaults = (): ProviderInput => ({ refresh_interval_seconds: 0, name: '', site_type: 'sub2api', base_url: '', notes: '', cost_multiplier: null, low_balance_threshold: null, suppress_low_balance_alert: false, auth_mode: 'token', account: '', user_id: '' })
-const draft = ref<ProviderInput>(defaults()), credential = ref(''), refreshToken = ref(''), cost = ref<string | number>(''), threshold = ref<string | number>('')
-let controller: AbortController | undefined, generation = 0, alive = true
 const refreshed = new Set<number>()
+let controller: AbortController | undefined
+let alive = true
+
 function amount(p: MatureProvider, field: typeof metrics[number]) {
   const value = p.metrics[field]
-  return value == null || !Number.isFinite(value) ? t('matureProviders.unknown') : `${p.metrics.currency || t('matureProviders.currencyUnknown')} ${value.toLocaleString(undefined, { maximumFractionDigits: 6 })}`
+  if (value == null || !Number.isFinite(value)) return t('matureProviders.unknown')
+  return `${p.metrics.currency || t('matureProviders.currencyUnknown')} ${value.toLocaleString(undefined, { maximumFractionDigits: 6 })}`
 }
-function lowBalance(p: MatureProvider) { return p.status === 'connected' && !p.suppress_low_balance_alert && p.low_balance_threshold != null && p.metrics.balance != null && p.metrics.balance < p.low_balance_threshold }
-function message(e: unknown) { return t((e as { status?: number })?.status === 409 ? 'matureProviders.conflict' : 'matureProviders.failed') }
-async function refreshVisible(items: MatureProvider[], current: number) {
-  if (props.passive || formOpen.value || current !== generation) return
-  const pending = items.filter(p => (p.has_credential || p.auth_mode === 'key_probe') && !refreshed.has(p.id))
+function lowBalance(p: MatureProvider) {
+  return p.status === 'connected' && !p.suppress_low_balance_alert && p.low_balance_threshold != null &&
+    p.metrics.balance != null && p.metrics.balance < p.low_balance_threshold
+}
+function message(cause: unknown) {
+  return t((cause as { status?: number })?.status === 409 ? 'matureProviders.conflict' : 'matureProviders.failed')
+}
+function canRefresh(p: MatureProvider) { return p.has_credential || p.auth_mode === 'key_probe' }
+async function refreshVisible(items: MatureProvider[], signal: AbortSignal) {
+  if (props.passive) return
+  const pending = items.filter(p => canRefresh(p) && !refreshed.has(p.id))
   if (!pending.length) return
   for (const provider of pending) {
+    if (signal.aborted || props.passive || editing.value !== undefined) return
     refreshed.add(provider.id)
-    if (!alive || formOpen.value || current !== generation) return
-    try { await refreshProvider(provider) } catch { /* keep the last saved card */ }
+    try { await refreshProvider(provider) } catch { /* Keep the last saved reading. */ }
   }
-  if (alive && !formOpen.value && current === generation) await load()
+  if (!signal.aborted) await load(page.value)
 }
-async function load() {
-  controller?.abort(); controller = new AbortController(); const current = ++generation; loading.value = true
+async function load(next: number) {
+  if (!alive) return
+  controller?.abort()
+  controller = new AbortController()
+  const { signal } = controller
+  loading.value = true
+  error.value = ''
+  failedPage.value = null
   try {
-    const result = await listProviders({ search: query.value, status: status.value, page: page.value, page_size: pageSize }, controller.signal)
-    if (alive && current === generation) { providers.value = result.items; total.value = result.total; await refreshVisible(result.items, current) }
+    const result = await listProviders({ ...applied, page: next, page_size: pageSize }, signal)
+    if (signal.aborted) return
+    providers.value = result.items
+    total.value = result.total
+    page.value = result.page ?? next
+    await refreshVisible(result.items, signal)
+  } catch (cause) {
+    if (signal.aborted) return
+    error.value = message(cause)
+    failedPage.value = next
+  } finally {
+    if (!signal.aborted) loading.value = false
   }
-  catch (e) { if (alive && current === generation) error.value = message(e) }
-  finally { if (alive && current === generation) loading.value = false }
 }
-function onSiteTypeChange() {
-  // key_probe derives from Sub2API member accounts; it has no New-API meaning.
-  if (draft.value.site_type === 'newapi' && draft.value.auth_mode === 'key_probe') draft.value.auth_mode = 'token'
+function search() {
+  if (busy.value) return
+  applied = { search: query.value.trim(), status: status.value }
+  providers.value = []
+  total.value = 0
+  page.value = 1
+  void load(1)
 }
-function search() { page.value = 1; error.value = ''; void load() }
-function changePage(delta: number) { page.value += delta; error.value = ''; void load() }
-function edit(p?: MatureProvider) {
-  error.value = ''; editID.value = p?.id ?? null
-  draft.value = p ? { refresh_interval_seconds: p.refresh_interval_seconds || 0, name: p.name, site_type: p.site_type, base_url: p.base_url, notes: p.notes, cost_multiplier: p.cost_multiplier, low_balance_threshold: p.low_balance_threshold, suppress_low_balance_alert: p.suppress_low_balance_alert ?? false, auth_mode: p.auth_mode || 'token', account: p.account || '', user_id: p.user_id || '', revision: p.revision } : defaults()
-  credential.value = ''; refreshToken.value = ''; cost.value = p?.cost_multiplier ?? ''; threshold.value = p?.low_balance_threshold ?? ''; formOpen.value = true
+function edit(provider: MatureProvider | null) {
+  if (busy.value) return
+  error.value = ''
+  editing.value = provider
 }
-function close() { if (saving.value) return; formOpen.value = false; credential.value = ''; refreshToken.value = ''; error.value = '' }
-async function save() {
-  if (saving.value) return
-  saving.value = true; error.value = ''
-  const input = { ...draft.value, cost_multiplier: cost.value === '' ? null : Number(cost.value), low_balance_threshold: threshold.value === '' ? null : Number(threshold.value) }
-  if (input.auth_mode === 'key_probe') { input.account = ''; input.user_id = '' }
-  else {
-    if (credential.value) { if (input.auth_mode === 'password') input.password = credential.value; else input.access_token = credential.value }
-    if (refreshToken.value && input.auth_mode === 'token' && input.site_type === 'sub2api') input.refresh_token = refreshToken.value
+function closeEditor() {
+  editing.value = undefined
+  if (retry.value) {
+    retry.value = undefined
+    MatureProviderDialog.value = createEditor()
   }
-  try { await saveProvider(editID.value, input); formOpen.value = false; credential.value = ''; refreshToken.value = ''; await load(); emit('changed') }
-  catch (e) { error.value = message(e) }
-  finally { saving.value = false }
+}
+function saved() {
+  closeEditor()
+  emit('changed')
+  void load(page.value)
 }
 async function refresh(p: MatureProvider) {
-  if (busy.value !== null) return
-  busy.value = p.id; error.value = ''
-  try { await refreshProvider(p); await load() } catch (e) { error.value = message(e) } finally { busy.value = null }
+  if (busy.value || !canRefresh(p)) return
+  refreshing.value = p.id
+  error.value = ''
+  try {
+    await refreshProvider(p)
+    await load(page.value)
+  } catch (cause) { error.value = message(cause) }
+  finally { refreshing.value = null }
 }
 async function remove() {
-  if (!deleting.value || busy.value !== null) return
-  busy.value = deleting.value.id; error.value = ''
-  try { await deleteProvider(deleting.value); deleting.value = null; await load(); emit('changed') } catch (e) { error.value = message(e); deleting.value = null } finally { busy.value = null }
+  if (!deleting.value || busy.value) return
+  removing.value = true
+  error.value = ''
+  try {
+    await deleteProvider(deleting.value)
+    deleting.value = null
+    emit('changed')
+    await load(providers.value.length === 1 ? Math.max(1, page.value - 1) : page.value)
+  } catch (cause) {
+    error.value = message(cause)
+    deleting.value = null
+  } finally { removing.value = false }
 }
-onMounted(load)
-onBeforeUnmount(() => { alive = false; generation++; controller?.abort(); credential.value = ''; refreshToken.value = '' })
+onMounted(() => load(1))
+onBeforeUnmount(() => { alive = false; controller?.abort() })
 </script>

@@ -1,84 +1,54 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="open-page support-workspace">
-      <AppHeading variant="page" as="h1">{{ t('nav.supportTickets') }}</AppHeading>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="inline-flex flex-wrap gap-5 border-b border-gray-200 dark:border-dark-700" role="group" :aria-label="t('supportTickets.columns.status')">
-          <button
-            v-for="option in statusOptions"
-            :key="option.value"
-            type="button"
-            class="border-b-2 px-1 py-3 text-sm font-medium transition-colors"
-            :class="status === option.value
-              ? 'border-current text-gray-900 dark:text-white'
-              : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
-            :aria-pressed="status === option.value"
-            data-testid="ticket-filter"
-            @click="setStatus(option.value)"
-          >
-            {{ option.label }}
-          </button>
-        </div>
-        <div class="flex items-center gap-2">
-          <button type="button" class="btn btn-secondary" :disabled="loading" :title="t('supportTickets.refresh')" :aria-label="t('supportTickets.refresh')" @click="load">
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
-          <button type="button" class="btn btn-primary" data-testid="ticket-new" :disabled="creationBlocked" @click="openCreate">
-            <Icon name="plus" size="md" class="mr-1" />
-            {{ t('supportTickets.newTicket') }}
-          </button>
-        </div>
-      </div>
-      <p v-if="summary?.banned" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300" data-testid="ticket-banned">
-        {{ t('supportTickets.bannedNotice') }}
-      </p>
-      <p v-else-if="summary?.temp_banned_until" class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" data-testid="ticket-temp-banned">
-        {{ t('supportTickets.tempBannedNotice', { time: formatDateTimeToMinute(summary.temp_banned_until) }) }}
-      </p>
-      <p v-if="summary" class="text-xs text-gray-500 dark:text-gray-400" data-testid="ticket-open-count">
-        {{ t('supportTickets.form.openCount', { count: summary.open_count, max: summary.max_open }) }}
-      </p>
+  <AppLayout :title="t('nav.supportTickets')">
+    <template #actions>
+      <RefreshButton :label="t('supportTickets.refresh')" :spinning="loading || refreshing" :disabled="loading || refreshing" @click="load" />
+      <button type="button" class="btn btn-primary" data-testid="ticket-new" :disabled="!summary || blocked" @click="openCreate">
+        <Icon name="plus" size="md" />{{ t('supportTickets.newTicket') }}
+      </button>
+    </template>
 
-      <LoadingRegion v-if="loading && !tickets.length" class="open-record-list">
-        <div v-for="index in 3" :key="index" class="open-section h-20 animate-pulse"></div>
-      </LoadingRegion>
-      <p v-else-if="loadError && !tickets.length" class="open-section p-6 text-sm text-red-600 dark:text-red-400">{{ loadError }}</p>
-      <div v-else-if="!tickets.length" class="open-section" data-testid="ticket-empty">
-        <EmptyState :title="t('supportTickets.empty')" :description="t('supportTickets.emptyHint')" />
+    <div class="open-page">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          :model-value="status" :options="statusOptions" :label="t('supportTickets.columns.status')"
+          test-id-prefix="ticket-filter" @update:model-value="setStatus"
+        />
+        <p v-if="summary" class="px-1 tabular-nums text-ink-muted" data-testid="ticket-open-count">
+          {{ t('supportTickets.form.openCount', { count: summary.open_count, max: summary.max_open }) }}
+        </p>
       </div>
-      <DocumentRows v-else as="ul" :items="tickets" item-key="id" :estimate-height="110" class="open-record-list">
+
+      <TicketRestrictionNotice :banned="summary?.banned" :until="tempBanUntil" />
+      <LoadingRegion v-if="loading && !tickets.length" class="grid gap-1">
+        <div v-for="index in 4" :key="index" class="skeleton h-[84px]"></div>
+      </LoadingRegion>
+      <div v-else-if="loadError && !tickets.length" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert">
+        {{ loadError }}<button type="button" class="btn btn-secondary btn-sm" @click="load">{{ t('common.retry') }}</button>
+      </div>
+      <div v-else-if="!tickets.length" class="card" data-testid="ticket-empty">
+        <EmptyState icon="chat" shape="clover" tone="blue" :title="t('supportTickets.empty')" />
+      </div>
+      <DocumentRows v-else as="ul" :items="tickets" item-key="id" :estimate-height="88" class="ticket-list">
         <template #default="{ item: ticket }">
-          <router-link
-            :to="`/support-tickets/${ticket.id}`"
-            class="open-section block py-6 transition hover:bg-gray-500/5"
-            data-testid="ticket-row"
-          >
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span
-                    v-if="ticket.user_unread"
-                    class="h-2 w-2 shrink-0 rounded-full bg-red-500"
-                    :title="t('supportTickets.unread')"
-                    data-testid="ticket-unread"
-                  ></span>
-                  <span class="truncate font-medium text-gray-900 dark:text-white">{{ ticket.title }}</span>
-                </div>
-                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                  <span>#{{ ticket.id }}</span>
-                  <span v-if="ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ ticket.category }}</span>
-                  <span>{{ t('supportTickets.messageCount', { count: ticket.message_count }) }}</span>
-                  <span>{{ formatRelativeTime(ticket.last_message_at) }}</span>
-                  <span v-if="ticket.user_unread" class="font-medium text-red-600 dark:text-red-400">{{ t('supportTickets.unread') }}</span>
-                </div>
-              </div>
-              <TicketStatusBadge :status="ticket.status" />
-            </div>
+          <router-link :to="`/support-tickets/${ticket.id}`" class="ticket-row" data-testid="ticket-row">
+            <BrandShape :shape="marks[ticket.status]?.shape ?? 'cookie9'" :tone="marks[ticket.status]?.tone ?? 'neutral'" :size="44"><Icon name="chat" size="md" aria-hidden="true" /></BrandShape>
+            <span class="min-w-0 flex-1">
+              <span class="flex items-center gap-2">
+                <span class="min-w-0 truncate font-semibold max-sm:!whitespace-normal max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere]">{{ ticket.title }}</span>
+                <span v-if="ticket.user_unread" class="ticket-unread" data-testid="ticket-unread" :title="t('supportTickets.unread')"><i aria-hidden="true" /><span class="max-sm:sr-only">{{ t('supportTickets.unread') }}</span></span>
+              </span>
+              <span class="block truncate text-sm tabular-nums text-ink-muted">
+                {{ formatTimestamp(ticket.last_message_at) }}<template v-if="ticket.category"> · {{ ticket.category }}</template> · #{{ ticket.id }}
+              </span>
+            </span>
+            <span class="text-sm tabular-nums text-ink-muted max-sm:hidden">{{ t('supportTickets.messageCount', { count: ticket.message_count }) }}</span>
+            <TicketStatusBadge :status="ticket.status" />
           </router-link>
         </template>
       </DocumentRows>
 
       <InfiniteListSentinel
+        v-if="tickets.length"
         :loading="loading || loadingMore || refreshing"
         :error="listError"
         :has-more="hasMore"
@@ -87,14 +57,18 @@
       />
     </div>
 
-    <CreateTicketDialog :show="createOpen" :summary="summary" :initial-draft="draft" @close="createOpen = false" @created="onCreated" />
+    <DialogLoadError v-if="createOpen && retryDialog" @retry="retryDialog" @close="createOpen = false" />
+    <CreateTicketDialog v-if="createOpen" :show="createOpen" :summary="summary" :initial-draft="draft" @close="createOpen = false" @created="onCreated" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import DocumentRows from '@/components/common/DocumentRows.vue'
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import type { BrandShapeName, BrandTone } from '@/brand/shapes'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -103,7 +77,10 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import Icon from '@/components/icons/Icon.vue'
-import CreateTicketDialog from '@/features/support-tickets/CreateTicketDialog.vue'
+import DialogLoadError from '@/components/common/DialogLoadError.vue'
+import { useTaskDialogs } from '@/composables/useTaskDialogs'
+import TicketRestrictionNotice from '@/features/support-tickets/TicketRestrictionNotice.vue'
+import { useTicketRestriction } from '@/features/support-tickets/useTicketRestriction'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
 import {
@@ -115,7 +92,7 @@ import {
   type SupportTicketUserSummary,
 } from '@/api/supportTickets'
 import { useSupportTicketStore } from '@/stores/supportTickets'
-import { formatDateTimeToMinute, formatRelativeTime } from '@/utils/format'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { supportTicketDraft } from '@/features/support-tickets/ticketDraft'
 
 const { t } = useI18n()
@@ -124,15 +101,20 @@ const route = useRoute()
 const draft = computed(() => supportTicketDraft(route.query || {}))
 const ticketStore = useSupportTicketStore()
 
+const marks: Partial<Record<SupportTicket['status'], { shape: BrandShapeName; tone: BrandTone }>> = {
+  pending: { shape: 'sunny', tone: 'gold' }, processing: { shape: 'cookie9', tone: 'blue' }, replied: { shape: 'clover', tone: 'leaf' }, closed: { shape: 'cookie4', tone: 'neutral' },
+}
 const status = ref<SupportTicketStatusFilter>('')
 const summary = ref<SupportTicketUserSummary | null>(null)
 const createOpen = ref(false)
-const creationBlocked = computed(() => !!summary.value?.banned || !!summary.value?.temp_banned_until)
+const { lazy, retry: retryDialog } = useTaskDialogs()
+const CreateTicketDialog = lazy(() => import('@/features/support-tickets/CreateTicketDialog.vue'))
+const { blocked, tempBanUntil } = useTicketRestriction(() => summary.value?.banned, () => summary.value?.temp_banned_until)
 function openCreate() {
-  if (!creationBlocked.value) createOpen.value = true
+  if (summary.value && !blocked.value) createOpen.value = true
 }
-watch(() => route.query, () => { if (draft.value) openCreate() }, { immediate: true })
-watch(creationBlocked, (blocked) => { if (blocked) createOpen.value = false })
+watch([draft, () => !!summary.value], () => { if (draft.value) openCreate() }, { immediate: true })
+watch(blocked, value => { if (value) createOpen.value = false })
 
 const statusOptions = computed<Array<{ value: SupportTicketStatusFilter; label: string }>>(() => [
   { value: '', label: t('supportTickets.filters.all') },
@@ -171,3 +153,14 @@ function onCreated(detail: SupportTicketDetail) {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.ticket-list > :deep(li) { padding-bottom: 4px; }
+.ticket-row { display: flex; min-height: 80px; align-items: center; gap: 18px; padding: 14px 20px; border-radius: 10px; background: var(--ritel-surface-2); transition: background-color var(--ritel-duration-fx); }
+.ticket-list > :deep(li:first-child) .ticket-row { border-top-left-radius: 26px; border-top-right-radius: 26px; }
+.ticket-list > :deep(li:last-child) .ticket-row { border-bottom-left-radius: 26px; border-bottom-right-radius: 26px; }
+.ticket-unread { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: .875rem; font-weight: 600; }
+.ticket-unread i { width: 10px; height: 10px; background: var(--ritel-dot); clip-path: var(--ritel-shape-cookie4); }
+@media (hover: hover) { .ticket-row:hover { background: var(--ritel-surface-3); } }
+@media (max-width: 640px) { .ticket-row { gap: 12px; padding: 14px 16px; } }
+</style>

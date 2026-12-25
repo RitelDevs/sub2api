@@ -25,6 +25,17 @@ describe('per-output media', () => {
     expect(wrapper.find('video').exists()).toBe(false)
     wrapper.unmount()
   })
+  it('clears a failed preview when switching to another output', async () => {
+    vi.mocked(videoTasksAPI.media).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(VideoTaskOutput, { props: { taskId: 'task', output: { id: 'a', availability: 'unverified' }, index: 1, visible: true } })
+    await wrapper.get('[data-testid="video-load"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('videoTasks.mediaError')
+    await wrapper.setProps({ output: { id: 'b', availability: 'unverified' } })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="video-load"]').text()).toBe('videoTasks.preview')
+    wrapper.unmount()
+  })
   it('cancels pending media when hidden and ignores a late response', async () => {
     let finish!: (blob: Blob) => void
     vi.mocked(videoTasksAPI.media).mockImplementation(() => new Promise(resolve => { finish = resolve }))

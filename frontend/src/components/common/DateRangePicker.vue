@@ -43,7 +43,6 @@
           </button>
         </div>
 
-        <div class="date-picker-divider"></div>
 
         <!-- Custom date range inputs -->
         <div class="date-picker-custom">
@@ -83,7 +82,7 @@
 
         <!-- Apply button -->
         <div class="date-picker-actions">
-          <button type="button" @click="apply" :disabled="!validRange" class="date-picker-apply">
+          <button type="button" @click="apply" :disabled="!validRange" class="date-picker-apply btn btn-primary">
             {{ t('dates.apply') }}
           </button>
         </div>
@@ -299,10 +298,10 @@ onUnmounted(() => {
 
 .date-picker-dropdown {
   @apply fixed z-[100];
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-xl;
-  @apply border border-gray-200 dark:border-dark-700;
-  @apply shadow-lg shadow-black/10 dark:shadow-black/30;
+  background: var(--ritel-surface-2);
+  border-radius: var(--ritel-radius-menu);
+  box-shadow: var(--ritel-lift);
+  overscroll-behavior: contain;
   @apply overflow-hidden;
   @apply overflow-y-auto;
 }
@@ -312,19 +311,13 @@ onUnmounted(() => {
 }
 
 .date-picker-preset {
-  @apply rounded-md px-3 py-1.5 text-xs font-medium;
-  @apply text-gray-600 dark:text-gray-400;
-  @apply hover:bg-gray-100 dark:hover:bg-dark-700;
-  @apply transition-colors duration-150;
+  min-height: 44px; padding: 6px 12px; font-size: .9375rem; font-weight: 500;
+  border-radius: 16px; background: var(--ritel-surface-3);
+  transition: background-color var(--ritel-duration-fx), border-radius var(--ritel-move-fast);
 }
-
-.date-picker-preset-active {
-  @apply bg-primary-100 dark:bg-primary-900/30;
-  @apply text-primary-700 dark:text-primary-300;
-}
-
-.date-picker-divider {
-  @apply border-t border-gray-100 dark:border-dark-700;
+.date-picker-preset:hover { background: var(--ritel-surface-4); }
+.date-picker-preset-active, .date-picker-preset-active:hover {
+  border-radius: 24px; background: var(--ritel-primary); color: var(--ritel-on-primary);
 }
 
 .date-picker-custom {
@@ -358,19 +351,10 @@ onUnmounted(() => {
   @apply flex justify-end p-2 pt-0;
 }
 
-.date-picker-apply:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.date-picker-apply {
-  @apply rounded-lg px-4 py-1.5 text-sm font-medium;
-  @apply bg-primary-600 text-white;
-  @apply hover:bg-primary-700;
-  @apply transition-colors duration-150;
-}
-
 /* Dropdown animation */
 .date-picker-dropdown-enter-active,
 .date-picker-dropdown-leave-active {
-  transition: all 0.2s ease;
+  transition: opacity var(--ritel-duration-fx), transform var(--ritel-move-fast);
 }
 
 .date-picker-dropdown-enter-from,

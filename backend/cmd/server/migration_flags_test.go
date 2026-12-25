@@ -86,5 +86,5 @@ func runMigrationCLIWithEnv(t *testing.T, extraEnv []string, args ...string) (in
 func TestSetupRejectsValidateModeBeforePromptOrWrites(t *testing.T) {
 	code, output := runMigrationCLI(t, "-setup")
 	require.Equal(t, 2, code, output)
-	require.Contains(t, output, "-setup cannot run with database.migration_mode=validate")
+	require.Contains(t, output, "-setup requires a writable startup role and database.migration_mode=apply")
 }

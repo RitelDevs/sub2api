@@ -91,11 +91,10 @@ describe('Prompt Audit components', () => {
     }
     const wrapper = mount(EventWorkspace, {
       props: { events: [event], hasMore: false, filters: emptyEventFilters(), selectedIds: [], loading: false, error: '' },
-      global: { stubs: { InfiniteListSentinel: InfiniteListSentinelStub } },
+      global: { stubs: { InfiniteListSentinel: InfiniteListSentinelStub, MoreActions: { template: '<div><slot /></div>' }, CopyableText: { props: ['value'], template: '<span>{{ value }}</span>' } } },
     })
     expect(wrapper.text()).toContain('alice')
     expect(wrapper.text()).toContain('alice@example.test')
-    expect(wrapper.text()).toContain('alice-key')
     expect(wrapper.text()).toContain('admin.promptAudit.decisions.critical · admin.promptAudit.riskLevels.critical')
     expect(wrapper.text()).toContain('admin.promptAudit.scanners.pii')
     expect(wrapper.get('[data-test="filter-delete"]').attributes()).not.toHaveProperty('disabled')
@@ -106,7 +105,8 @@ describe('Prompt Audit components', () => {
     expect(wrapper.text()).not.toContain('redacted preview')
     await wrapper.get('[data-test="toggle-details"]').trigger('click')
     expect(wrapper.text()).toContain('redacted preview')
-    const action = wrapper.findAll('button').find((button) => button.text() === 'common.view')!
+    expect(wrapper.text()).toContain('alice-key')
+    const action = wrapper.get('[aria-label="common.view"]')
     await action.trigger('click')
     expect(wrapper.emitted('view')?.at(-1)?.[0]).toBe(1)
     expect(wrapper.text()).toContain('redacted preview')

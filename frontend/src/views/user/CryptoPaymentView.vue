@@ -1,49 +1,46 @@
 <template>
-  <div class="min-h-screen bg-gray-50 px-4 py-10 dark:bg-dark-900">
-    <main class="mx-auto max-w-xl space-y-5">
-      <div class="flex items-center justify-between gap-4">
-        <h1 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('payment.cryptoCheckout.title') }}</h1>
-        <RouterLink to="/purchase" class="text-sm text-primary-600">{{ t('payment.cryptoCheckout.back') }}</RouterLink>
-      </div>
-      <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-sm text-red-700 dark:bg-red-900/20">{{ error }}</p>
-      <div v-if="!checkout && !error" class="card p-8 text-center">{{ t('common.loading') }}</div>
-      <section v-if="checkout" class="card space-y-5 p-6">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <span class="rounded-full bg-gray-100 px-3 py-1 text-sm font-medium dark:bg-dark-700">{{ networkName }}</span>
-          <span class="text-sm" role="status">{{ statusText }}</span>
-        </div>
-        <p v-if="networkDelayed" role="alert" class="rounded-lg bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300" data-testid="payment-network-delay">{{ t('payment.cryptoCheckout.networkDelayHint') }}</p>
-        <template v-if="payable && !checkout.confirming && !networkDelayed">
-          <p class="text-sm text-amber-700 dark:text-amber-400">{{ t('payment.cryptoCheckout.instruction', { network: networkName }) }}</p>
-          <div class="text-center">
-            <p class="text-sm text-gray-500">{{ t('payment.cryptoCheckout.exactAmount') }}</p>
-            <p class="mt-1 break-all text-3xl font-semibold tabular-nums">{{ checkout.crypto_amount }} {{ coinName }}</p>
-            <p class="mt-1 text-xs text-gray-500">{{ checkout.fiat_amount }} {{ checkout.currency }}</p>
-            <button type="button" class="mt-2 text-sm text-primary-600" @click="copy(checkout.crypto_amount)">{{ t('payment.cryptoCheckout.copyAmount') }}</button>
-          </div>
-          <img v-if="qr" :src="qr" :alt="t('payment.cryptoCheckout.addressQR')" class="mx-auto h-52 w-52 rounded-lg bg-white p-2" />
-          <div class="rounded-lg bg-gray-50 p-4 dark:bg-dark-800">
-            <p class="mb-2 text-xs text-gray-500">{{ t('payment.cryptoCheckout.address') }}</p>
-            <p class="break-all font-mono text-sm" data-testid="receiving-address">{{ checkout.address }}</p>
-            <button type="button" class="mt-3 text-sm text-primary-600" @click="copy(checkout.address)">{{ t('payment.cryptoCheckout.copyAddress') }}</button>
-          </div>
-          <p class="text-center text-sm text-gray-500">{{ t('payment.cryptoCheckout.remaining', { time: remaining }) }}</p>
-          <p v-if="copied" role="status" class="text-center text-sm text-green-600">{{ t('payment.cryptoCheckout.copied') }}</p>
+  <CheckoutShell>
+    <template #back>
+      <RouterLink to="/purchase" class="btn btn-secondary"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ t('payment.cryptoCheckout.back') }}</RouterLink>
+    </template>
+
+    <section v-if="!checkout && !error" class="card card-body"><PaymentState kind="waiting" as="h1" :title="t('payment.cryptoCheckout.title')" /></section>
+    <section v-else-if="!checkout" class="card card-body"><h1 class="sr-only">{{ t('payment.cryptoCheckout.title') }}</h1><PaymentState kind="failed"><p role="alert">{{ error }}</p></PaymentState><button type="button" class="btn btn-secondary w-full" :disabled="checking" @click="refresh()">{{ t('common.retry') }}</button></section>
+    <template v-else>
+      <p v-if="networkDelayed" role="alert" class="notice" data-testid="payment-network-delay">{{ t('payment.cryptoCheckout.networkDelayHint') }}</p>
+      <TransferSummary
+        :title="t('payment.cryptoCheckout.title')" :status="statusText" :done="completed"
+        :label="t('payment.cryptoCheckout.exactAmount')" :amount="checkout.crypto_amount" :unit="coinName" :note="`${checkout.fiat_amount} ${checkout.currency}`"
+        :countdown="transferable ? remaining : undefined" :countdown-label="t('payment.okxPay.timeLeft')" :urgent="seconds <= 60"
+      >
+        <button v-if="transferable" type="button" class="btn btn-secondary" @click="copy(checkout.crypto_amount)">{{ t('payment.cryptoCheckout.copyAmount') }}</button>
+      </TransferSummary>
+
+      <section class="card card-body grid gap-5">
+        <template v-if="transferable">
+          <p class="notice"><strong>{{ networkName }}</strong><br />{{ t('payment.cryptoCheckout.instruction', { network: networkName }) }}</p>
+          <QrFrame v-if="qr"><img :src="qr" :alt="t('payment.cryptoCheckout.addressQR')" width="224" height="224" /></QrFrame>
+          <CopyRow :label="t('payment.cryptoCheckout.address')" :value="checkout.address" value-testid="receiving-address" :copy-label="t('payment.cryptoCheckout.copyAddress')" @copy="copy" />
+          <p v-if="copied" role="status" class="text-center text-sm">{{ t('payment.cryptoCheckout.copied') }}</p>
         </template>
-        <p v-else class="py-6 text-center text-lg font-medium">{{ statusText }}</p>
-        <div class="flex flex-wrap justify-center gap-3">
-          <button type="button" class="btn btn-primary" :disabled="checking" @click="refresh(true)">{{ t('payment.cryptoCheckout.check') }}</button>
-          <button v-if="payable && !checkout.confirming && !networkDelayed" type="button" class="btn btn-secondary" :disabled="checking" @click="confirmCancel = true">{{ t('common.cancel') }}</button>
-          <RouterLink v-if="completed" :to="{ path: '/payment/result', query: { order_id: checkout.order_id, out_trade_no: checkout.out_trade_no } }" class="btn btn-secondary">{{ t('payment.cryptoCheckout.viewResult') }}</RouterLink>
-        </div>
-        <div v-if="confirmCancel" class="flex flex-wrap items-center justify-center gap-3 border-t pt-4">
-          <span class="text-sm">{{ t('payment.cryptoCheckout.cancelConfirm') }}</span>
-          <button type="button" class="btn btn-secondary" :disabled="checking" @click="cancel">{{ t('common.confirm') }}</button>
-          <button type="button" class="btn btn-secondary" @click="confirmCancel = false">{{ t('payment.cryptoCheckout.keepWaiting') }}</button>
-        </div>
+        <PaymentState v-else :kind="completed ? 'success' : ['CANCELLED', 'FAILED'].includes(checkout.status) ? 'failed' : networkDelayed || checkout.confirming || ['PAID', 'RECHARGING'].includes(checkout.status) ? 'waiting' : 'expired'" :title="statusText" :hint="networkName" />
+        <p v-if="error" role="alert" class="input-error-text">{{ error }}</p>
+        <PaymentAccountUpdate v-if="completed" :key="checkout.order_id" />
+        <RouterLink v-if="completed" :to="{ path: '/payment/result', query: { order_id: checkout.order_id, out_trade_no: checkout.out_trade_no } }" class="btn btn-primary btn-lg w-full">{{ t('payment.cryptoCheckout.viewResult') }}</RouterLink>
+        <button v-else type="button" class="btn btn-primary btn-lg w-full" :disabled="checking" @click="refresh(true)">{{ t('payment.cryptoCheckout.check') }}</button>
+        <template v-if="transferable">
+          <button v-if="!confirmCancel" type="button" class="btn btn-ghost justify-self-center" :disabled="checking" @click="confirmCancel = true">{{ t('common.cancel') }}</button>
+          <div v-else class="notice grid gap-3">
+            <p>{{ t('payment.cryptoCheckout.cancelConfirm') }}</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="btn btn-danger" :disabled="checking" @click="cancel">{{ t('common.confirm') }}</button>
+              <button type="button" class="btn btn-secondary" @click="confirmCancel = false">{{ t('payment.cryptoCheckout.keepWaiting') }}</button>
+            </div>
+          </div>
+        </template>
       </section>
-    </main>
-  </div>
+    </template>
+  </CheckoutShell>
 </template>
 
 <script setup lang="ts">
@@ -51,6 +48,13 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
+import PaymentAccountUpdate from '@/components/payment/PaymentAccountUpdate.vue'
+import CheckoutShell from '@/components/payment/CheckoutShell.vue'
+import PaymentState from '@/components/payment/PaymentState.vue'
+import TransferSummary from '@/components/payment/TransferSummary.vue'
+import CopyRow from '@/components/payment/CopyRow.vue'
+import QrFrame from '@/components/payment/QrFrame.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { paymentAPI, type CryptoCheckout } from '@/api/payment'
 import { useClipboard } from '@/composables/useClipboard'
 import { BEPUSDT_TRADE_TYPES } from '@/components/payment/providerConfig'
@@ -73,6 +77,7 @@ const completed = computed(() => checkout.value?.status === 'COMPLETED')
 const networkDelayed = computed(() => checkout.value?.network_status === 'delayed' && ['PENDING', 'EXPIRED'].includes(checkout.value?.status || ''))
 const seconds = computed(() => Math.max(0, Math.ceil((new Date(checkout.value?.expires_at || 0).getTime() - now.value) / 1000)))
 const payable = computed(() => checkout.value?.status === 'PENDING' && (seconds.value > 0 || checkout.value.confirming))
+const transferable = computed(() => payable.value && !checkout.value?.confirming && !networkDelayed.value)
 const remaining = computed(() => `${Math.floor(seconds.value / 60)}:${String(seconds.value % 60).padStart(2, '0')}`)
 const statusText = computed(() => {
   const status = checkout.value?.status
@@ -97,7 +102,8 @@ async function refresh(verify = false) {
     const changedAddress = checkout.value?.address !== data.address
     checkout.value = data
     error.value = ''
-    if (changedAddress) {
+    if (changedAddress) qr.value = ''
+    if (transferable.value && !qr.value) {
       const nextQR = await QRCode.toDataURL(data.address, { width: 240, margin: 2 })
       if (alive && currentRevision === revision) qr.value = nextQR
     }
@@ -127,6 +133,10 @@ onMounted(() => {
     if (ticks % 15 === 0 && status === 'EXPIRED' && now.value < new Date(checkout.value?.expires_at || 0).getTime() + 3 * 60 * 60 * 1000) void refresh(true)
   }, 1000)
 })
-watch(outTradeNo, () => { revision++; checking.value = false; checkout.value = null; qr.value = ''; error.value = ''; void refresh() })
+watch(outTradeNo, () => { revision++; checking.value = false; checkout.value = null; confirmCancel.value = false; qr.value = ''; error.value = ''; void refresh() })
 onUnmounted(() => { alive = false; if (timer) clearInterval(timer) })
 </script>
+
+<style scoped>
+.notice { padding: 16px 22px; border-radius: 24px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+</style>

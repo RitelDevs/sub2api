@@ -212,7 +212,7 @@ export default { qqbot: {
       "failed": "查询失败"
     }
   },
-  chatExecution: {
+  chatExecution: { title: '重试', decision: '处理过程',
     attempts: '模型尝试 {attempts} 次 · 自动重试 {retries} 次',
     lastError: '最近一次失败代码',
     tokens: 'Tokens',
@@ -258,7 +258,7 @@ export default { qqbot: {
   "connectCategory": "连接与模型",
   "behaviorCategory": "对话与指令",
   "operationsCategory": "通知与额度",
-  "scopedSaveHelp": "每次只保存当前模块。切换模块保留草稿；跨页面离开会提示未保存修改。群名单、聊天授权和群消息治理在「群管理」中配置。",
+  "scopedSaveHelp": "只保存当前模块。切换模块会保留草稿，离开页面前请保存。",
   "allGroups": "全部允许的群",
   "allGroupsHelp": "覆盖现在及将来加入允许名单的群；仅在此处明确选择此模式。指定群至少保留一项。",
   "searchGroup": "搜索群名称、备注或 OpenID",
@@ -300,7 +300,7 @@ export default { qqbot: {
   "all": "全部",
   "memberID": "群成员",
   "jobKind": "任务类型",
-  "jobKinds": { "spam_report": "垃圾信息举报审核", "announcement": "手动公告" },
+  "jobKinds": { "chat": "聊天", "image": "图片生成", "ambient_chat": "自主接话", "notifications": "全部通知", "price_notification": "价格通知", "health_notification": "服务状态通知", "ranking_notification": "排行通知", "spam_report": "垃圾信息举报审核", "announcement": "手动公告" },
   "reportReviewHelp": "此处显示举报审核决定及模型 Token 用量。completed 仅表示审核任务结束，不代表撤回或禁言成功；实际执行结果请查看“群消息治理记录”。",
   "from": "开始时间",
   "to": "结束时间",
@@ -358,7 +358,7 @@ export default { qqbot: {
   test_vision: "\u6d4b\u8bd5\u89c6\u89c9",
   test_tools: "\u6d4b\u8bd5\u5de5\u5177\u8c03\u7528",
   test_image_edit: "\u6d4b\u8bd5\u56fe\u7247\u7f16\u8f91",
-  moderation: {
+  moderation: { mute: '禁言', recall: '撤回',
     "title": "群消息治理",
     "enabled": "开启防刷屏自动撤回与禁言",
     "help": "防刷屏默认关闭。请先在测试群核对权限和判断结果，再按需启用，并设置启用群和豁免白名单。",
@@ -724,7 +724,7 @@ export default { qqbot: {
     "candidate_name": "包含昵称的聊天候选",
     "candidate_question": "疑问或求助候选",
     "candidate_sampled": "闲聊抽样候选",
-    "candidate_topic": "话题候选候选",
+    "candidate_topic": "话题候选",
     "candidate_followup": "短窗口续聊候选"
   }
 },
@@ -1015,8 +1015,8 @@ export default { qqbot: {
   "rewardRecords": "奖励流水",
   "rewardType": "奖励类型",
   "time": "时间",
-  "bindingTitle": "QQ 群账号绑定",
-  "emailBindingHelp": "也可在群内发送“绑定 你的注册邮箱”，收到邮件后打开确认页完成绑定，无需先生成绑定码。",
+  "bindingTitle": "绑定 QQ 群",
+  "emailBindingHelp": "也可以在群里发送“绑定 你的注册邮箱”，再打开收到的邮件确认。",
   "emailBindTitle": "确认 QQ 账号绑定",
   "emailBindHelp": "请核对此 QQ 身份，将其绑定到收到确认邮件的网站账号。无需登录网站。",
   "emailNickname": "QQ 昵称",
@@ -1025,7 +1025,7 @@ export default { qqbot: {
   "emailBindSuccess": "绑定成功！回到 QQ 群即可签到、查询额度和领取符合条件的邀请奖励。",
   "emailBindInvalid": "确认链接无效、已过期或已使用。",
   "emailBindRetry": "请重新打开邮件中的完整链接，或在 QQ 群里重新发送“绑定 你的注册邮箱”。",
-  "bindingHelp": "绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。",
+  "bindingHelp": "绑定后可在群里签到领取额度，群内 AI 免费使用。",
   "bound": "已绑定",
   "bindingsTitle": "账号绑定管理",
   "bindingsHelp": "查看当前机器人的已绑定账号。管理员解绑后，用户可重新发起绑定；原有额度和奖励记录保留。",
@@ -1041,11 +1041,11 @@ export default { qqbot: {
   "bindingPage": "共 {total} 条 · 第 {page} / {pages} 页",
   "previousPage": "上一页",
   "nextPage": "下一页",
-  "createCode": "生成 / 更新绑定码",
-  "refreshBinding": "刷新绑定状态",
+  "createCode": "生成绑定码",
+  "refreshBinding": "已发送，刷新",
   "sendCode": "在允许的群里发送：",
-  "codeExpires": "绑定码 10 分钟有效。发出后点击刷新，再核对身份并确认。",
-  "confirmIdentity": "核对以下 QQ 身份确实属于你，再确认绑定。",
+  "codeExpires": "10 分钟内有效",
+  "confirmIdentity": "确认这是你的 QQ 再绑定。",
   "confirmBinding": "确认绑定此 QQ 身份",
   "group": "群 OpenID"
 } }

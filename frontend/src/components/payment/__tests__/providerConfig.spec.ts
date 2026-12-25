@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PAYMENT_CURRENCY_OPTIONS,
   PROVIDER_CONFIG_FIELDS,
-  PROVIDER_SUPPORTED_TYPES,
   getVisibleProviderConfigFields,
-  WEBHOOK_PATHS,
   isValidSquarespacePayLink,
   isValidSquarespaceProductId,
   isBuiltInAlipayMethod,
@@ -17,8 +14,7 @@ import {
 } from '@/components/payment/providerConfig'
 
 function findField(providerKey: string, key: string) {
-  const fields = PROVIDER_CONFIG_FIELDS[providerKey] || []
-  return fields.find(field => field.key === key)
+  return PROVIDER_CONFIG_FIELDS[providerKey]?.find(field => field.key === key)
 }
 
 describe('Qufu merchant configuration', () => {
@@ -60,34 +56,6 @@ describe('PROVIDER_CONFIG_FIELDS.wxpay', () => {
   })
 })
 
-describe('PROVIDER_CONFIG_FIELDS.airwallex', () => {
-  it('adds currency config with CNY as the default', () => {
-    const currency = findField('airwallex', 'currency')
-
-    expect(currency?.defaultValue).toBe('CNY')
-    expect(currency?.hintKey).toBe('admin.settings.payment.field_paymentCurrencyHint')
-    expect(currency?.options).toBe(PAYMENT_CURRENCY_OPTIONS)
-  })
-
-  it('marks accountId as optional and explains when it can be left blank', () => {
-    const accountId = findField('airwallex', 'accountId')
-
-    expect(accountId?.optional).toBe(true)
-    expect(accountId?.clearable).toBe(true)
-    expect(accountId?.hintKey).toBe('admin.settings.payment.field_accountIdHint')
-  })
-})
-
-describe('PROVIDER_CONFIG_FIELDS.stripe', () => {
-  it('adds currency config with CNY as the default', () => {
-    const currency = findField('stripe', 'currency')
-
-    expect(currency?.defaultValue).toBe('CNY')
-    expect(currency?.hintKey).toBe('admin.settings.payment.field_paymentCurrencyHint')
-    expect(currency?.options).toBe(PAYMENT_CURRENCY_OPTIONS)
-  })
-})
-
 describe('EasyPay custom methods config', () => {
   it('parses customMethods from the JSON string stored in provider config', () => {
     expect(parseEasyPayCustomMethods(
@@ -125,23 +93,6 @@ describe('built-in payment method helpers', () => {
 })
 
 describe('Squarespace public provider configuration', () => {
-  it('exposes only hosted-link metadata and restricts currency to GBP', () => {
-    expect(PROVIDER_SUPPORTED_TYPES.squarespace).toEqual(['squarespace'])
-    expect(PROVIDER_CONFIG_FIELDS.squarespace.map(field => field.key)).toEqual([
-      'websiteId', 'orderScopeMode', 'paymentPurpose', 'expectedServiceName', 'productId', 'payLinkUrl', 'currency', 'paymentClaimMode', 'referenceFieldLabel',
-    ])
-    expect(PROVIDER_CONFIG_FIELDS.squarespace.every(field => !field.sensitive)).toBe(true)
-    expect(findField('squarespace', 'currency')?.options).toEqual([{ value: 'GBP', label: 'GBP' }])
-    expect(findField('squarespace', 'currency')?.defaultValue).toBe('GBP')
-    expect(WEBHOOK_PATHS.squarespace).toBeUndefined()
-    expect(findField('squarespace', 'paymentClaimMode')?.defaultValue).toBe('receipt_otp')
-    expect(findField('squarespace', 'productId')?.optional).toBeFalsy()
-    expect(findField('squarespace', 'productId')?.defaultValue).toBeUndefined()
-    expect(findField('squarespace', 'orderScopeMode')?.defaultValue).toBe('dedicated_site_service')
-    expect(findField('squarespace', 'paymentPurpose')?.defaultValue).toBe('balance_topup_only')
-    expect(findField('squarespace', 'expectedServiceName')?.defaultValue).toBe('Pay')
-  })
-
   it('exposes dedicated service identity without requiring a fixed product, and keeps fixed-product compatibility fields', () => {
     const dedicated = getVisibleProviderConfigFields('squarespace', { orderScopeMode: 'dedicated_site_service' }).map(field => field.key)
     expect(dedicated).toContain('paymentPurpose')

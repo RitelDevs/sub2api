@@ -2,13 +2,13 @@
   <div class="space-y-3">
     <label :id="'field-' + fieldLabelScope + '-1'" class="block text-xs">{{ t('admin.accounts.pelicanTest.question') }}</label>
     <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.accounts.pelicanTest.question')" :model-value="modelValue.question_kind || 'pelican'" :options="questionOptions" @update:model-value="selectQuestion" />
-    <p v-if="isProbe" class="text-xs text-gray-500 dark:text-gray-400" data-testid="state-probe-hint">{{ t('admin.accounts.pelicanTest.stateProbeHint') }}</p>
+    <p v-if="isProbe" class="text-xs text-ink-muted" data-testid="state-probe-hint">{{ t('admin.accounts.pelicanTest.stateProbeHint') }}</p>
     <template v-else>
       <PelicanPromptMode v-if="!modelValue.question_kind || modelValue.question_kind === 'pelican'" :model-value="modelValue.prompt_mode" @update:model-value="update('prompt_mode', $event)" />
       <TextArea v-if="modelValue.prompt_mode !== 'random'" :model-value="modelValue.prompt" :label="t('admin.accounts.pelicanTest.promptLabel')" :rows="3" @update:model-value="update('prompt', $event)" />
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label :id="'field-' + fieldLabelScope + '-2'" class="mb-1 block text-xs text-gray-600 dark:text-gray-400">{{ t('admin.accounts.pelicanTest.reasoning') }}</label>
+          <label :id="'field-' + fieldLabelScope + '-2'" class="mb-1 block text-xs text-ink-muted">{{ t('admin.accounts.pelicanTest.reasoning') }}</label>
           <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('admin.accounts.pelicanTest.reasoning')" :model-value="modelValue.reasoning_effort" :options="reasoningOptions" @update:model-value="update('reasoning_effort', $event)" />
         </div>
         <Input :model-value="String(modelValue.parallel_count)" type="number" :label="t('admin.accounts.pelicanTest.parallel')" :hint="t('admin.accounts.pelicanTest.parallelHint')" @update:model-value="update('parallel_count', Number($event))" />

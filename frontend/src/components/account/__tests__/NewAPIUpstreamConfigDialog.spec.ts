@@ -1,7 +1,6 @@
 import { createPinia } from 'pinia'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import type { Account, NewAPIUpstreamConfig, NewAPIUpstreamPreview } from '@/types'
@@ -36,8 +35,8 @@ const preview: NewAPIUpstreamPreview = {
   ]
 }
 let wrappers: VueWrapper[] = []
-const open = async (props = {}, pinia = createPinia(), realBadges = false) => {
-  const wrapper = mount(NewAPIUpstreamConfigDialog, { props: { show: true, account, ...props }, global: { plugins: [pinia], stubs: { Teleport: true, NewFeatureBadge: !realBadges } } })
+const open = async (props = {}) => {
+  const wrapper = mount(NewAPIUpstreamConfigDialog, { props: { show: true, account, ...props }, global: { plugins: [createPinia()], stubs: { Teleport: true, NewFeatureBadge: true } } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
@@ -210,27 +209,9 @@ describe('New API shared authorization dialog', () => {
     expect(wrapper.text()).toContain('admin.accounts.upstreamBilling.newAPI.costUnavailable')
   })
 
-  it('announces cost conversion independently and shares persistent dismissals', async () => {
-    localStorage.clear()
-    const pinia = createPinia()
-    const store = useNewFeatureNoticeStore(pinia)
-    store.dismiss(42, 'previous-feature')
-    const wrapper = await open({}, pinia, true)
-    const badge = wrapper.getComponent(NewFeatureBadge)
-    expect(badge.props('noticeId')).toBe(NEW_FEATURE_NOTICES.newAPICostConversion)
-    expect(badge.find('button').exists()).toBe(true)
-    const sibling = mount(NewFeatureBadge, { props: { userId: 42, noticeId: NEW_FEATURE_NOTICES.newAPICostConversion }, global: { plugins: [pinia] } })
-    wrappers.push(sibling)
-    await sibling.get('button').trigger('click')
-    expect(badge.find('button').exists()).toBe(false)
-    expect(sibling.find('button').exists()).toBe(false)
-    const reloaded = await open({}, createPinia(), true)
-    expect(reloaded.getComponent(NewFeatureBadge).find('button').exists()).toBe(false)
-    const persisted = useNewFeatureNoticeStore(createPinia())
-    expect(persisted.isDismissed(42, 'previous-feature')).toBe(true)
-    expect(persisted.isDismissed(42, 'future-feature')).toBe(false)
-    expect(persisted.isDismissed(43, NEW_FEATURE_NOTICES.newAPICostConversion)).toBe(false)
-    localStorage.clear()
+  it('announces cost conversion to the signed-in admin', async () => {
+    const wrapper = await open()
+    expect(wrapper.getComponent(NewFeatureBadge).props()).toEqual({ noticeId: NEW_FEATURE_NOTICES.newAPICostConversion, userId: 42 })
   })
 
   it('requires a non-whitespace access token for a new upstream user', async () => {

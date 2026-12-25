@@ -1,8 +1,8 @@
 <template>
   <section class="panel overflow-hidden">
     <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
-      <div class="flex flex-wrap items-center gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-800">
-        <button v-for="tab in tabs" :key="tab" type="button" :aria-pressed="mode === tab" class="rounded-md px-3 py-1.5 text-xs font-medium" :class="mode === tab ? 'accent bg-white shadow-sm dark:bg-dark-700' : 'muted'" @click="mode = tab">{{ t(`usageDiscount.${tab}`) }}</button>
+      <div class="button-group flex-wrap">
+        <button v-for="tab in tabs" :key="tab" type="button" :aria-pressed="mode === tab" class="!px-3 !text-sm" @click="mode = tab">{{ t(`usageDiscount.${tab}`) }}</button>
       </div>
       <input v-if="mode !== 'usage'" v-model.trim="query" class="input !w-56" type="search" :placeholder="searchLabel" :aria-label="searchLabel" />
     </div>
@@ -11,12 +11,18 @@
       <UserTokenRanking :start-date="report.start_at" :end-date="report.end_at" :filters="{}" initial-sort="actual_cost" :row-hint="t('usageDiscount.drill')" @select-user="selectUsage" />
     </template>
     <div v-else-if="mode === 'coverage'" class="overflow-x-auto">
-      <table class="ledger">
+      <table class="ledger detail">
         <thead><tr><th v-for="key in ['group', 'groupRate', 'floor', 'eligible', 'existing', 'published', 'improved', 'observed']" :key="key">{{ t(`usageDiscount.${key}`) }}</th></tr></thead>
         <tbody>
           <tr v-for="item in coverageItems" :key="item.group_id">
-            <td>#{{ item.group_id }} {{ item.group_name }}</td><td>{{ rate(item.group_rate) }}</td><td>{{ rate(item.floor) }}</td>
-            <td>{{ item.total }}</td><td>{{ item.existing }}</td><td>{{ item.published }}</td><td class="accent font-semibold">{{ item.improved }}</td><td>{{ item.observed }}</td>
+            <td :data-label="t('usageDiscount.group')">#{{ item.group_id }} {{ item.group_name }}</td>
+            <td :data-label="t('usageDiscount.groupRate')">{{ rate(item.group_rate) }}</td>
+            <td :data-label="t('usageDiscount.floor')">{{ rate(item.floor) }}</td>
+            <td :data-label="t('usageDiscount.eligible')">{{ item.total }}</td>
+            <td :data-label="t('usageDiscount.existing')">{{ item.existing }}</td>
+            <td :data-label="t('usageDiscount.published')">{{ item.published }}</td>
+            <td :data-label="t('usageDiscount.improved')" class="accent font-semibold">{{ item.improved }}</td>
+            <td :data-label="t('usageDiscount.observed')">{{ item.observed }}</td>
           </tr>
         </tbody>
       </table>
@@ -30,17 +36,17 @@
           <thead><tr><th v-for="key in ['rank', 'user', 'spend', 'discount', 'existing', 'improved', 'detail']" :key="key">{{ t(`usageDiscount.${key}`) }}</th></tr></thead>
           <tbody>
             <template v-for="row in userItems" :key="row.user_id">
-              <tr :class="{ 'bg-teal-50/60 dark:bg-teal-900/15': selected === row.user_id }">
-                <td><span class="inline-block min-w-7 rounded-md px-1.5 py-1 text-center text-xs font-semibold" :class="row.rank <= 3 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200' : 'muted'">{{ row.rank }}</span></td>
+              <tr :class="{ 'bg-surface-2': selected === row.user_id }">
+                <td><span class="inline-block min-w-7 rounded-md px-1.5 py-1 text-center text-xs font-semibold" :class="row.rank <= 3 ? 'card-tone-orange' : 'muted'">{{ row.rank }}</span></td>
                 <td class="font-semibold">#{{ row.user_id }}</td>
-                <td><div class="flex items-center gap-3"><span class="w-24">{{ money(row.spent) }}</span><div class="hidden h-1.5 w-24 rounded-full bg-gray-100 dark:bg-dark-700 lg:block"><div class="h-full rounded-full bg-teal-500" :style="{ width: `${row.spent / report.rows[0].spent * 100}%` }" /></div></div></td>
+                <td><div class="flex items-center gap-3"><span class="w-24">{{ money(row.spent) }}</span><div class="hidden h-1.5 w-24 rounded-full bg-surface-3 lg:block"><div class="h-full rounded-full bg-primary-500" :style="{ width: `${row.spent / report.rows[0].spent * 100}%` }" /></div></div></td>
                 <td>{{ row.margin_reduction_percent }}%</td>
                 <td>{{ row.groups.filter(g => g.manual_rate !== null && g.manual_rate < g.group_rate).length }}</td>
                 <td class="accent font-medium">{{ row.groups.filter(g => g.estimated_rate !== null).length }} / {{ row.groups.length }}</td>
-                <td><button class="accent inline-flex items-center gap-1 font-medium" :aria-expanded="selected === row.user_id" @click="toggle(row.user_id)">{{ t('usageDiscount.groupRates') }}<Icon :name="selected === row.user_id ? 'chevronDown' : 'chevronRight'" size="sm" /></button></td>
+                <td><button class="accent inline-flex min-h-11 items-center gap-1 font-medium" :aria-expanded="selected === row.user_id" @click="toggle(row.user_id)">{{ t('usageDiscount.groupRates') }}<Icon :name="selected === row.user_id ? 'chevronDown' : 'chevronRight'" size="sm" /></button></td>
               </tr>
               <tr v-if="selected === row.user_id">
-                <td colspan="7" class="!whitespace-normal bg-gray-50 dark:bg-dark-900">
+                <td colspan="7" class="!whitespace-normal bg-surface-2">
                   <div class="flex flex-wrap items-center justify-between gap-2 py-2">
                     <strong>{{ t('usageDiscount.userRates', { id: row.user_id }) }}</strong>
                     <div class="flex flex-wrap items-center gap-2">
@@ -50,9 +56,9 @@
                   </div>
                   <div v-if="showViewer" class="py-3"><slot /></div>
                   <div class="mb-3 flex flex-wrap gap-1.5">
-                    <button v-for="filter in filters" :key="filter" type="button" :aria-pressed="groupFilter === filter" class="rounded-md border px-2.5 py-1.5 text-xs" :class="groupFilter === filter ? 'accent border-teal-500 bg-teal-50 dark:bg-teal-900/20' : 'muted'" @click="groupFilter = filter">{{ t(`usageDiscount.${filter}`) }} · {{ counts[filter] }}</button>
+                    <button v-for="filter in filters" :key="filter" type="button" :aria-pressed="groupFilter === filter" class="btn btn-sm" :class="groupFilter === filter ? 'btn-tonal' : 'btn-secondary'" @click="groupFilter = filter">{{ t(`usageDiscount.${filter}`) }} · {{ counts[filter] }}</button>
                   </div>
-                  <div class="overflow-auto rounded-lg border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800">
+                  <div class="overflow-auto rounded-lg bg-surface-2">
                     <table class="ledger detail">
                       <thead><tr><th v-for="key in ['group', 'yesterday', 'groupRate', 'manual', 'liveRate', 'observedRate', 'floor', 'reduction', 'estimate', 'outcome']" :key="key">{{ t(`usageDiscount.${key}`) }}</th></tr></thead>
                       <tbody><tr v-for="g in detailItems" :key="g.group_id">
@@ -62,7 +68,7 @@
                         <td :data-label="t('usageDiscount.observedRate')">{{ rate(g.min_rate) }}<template v-if="g.max_rate !== g.min_rate"> – {{ rate(g.max_rate) }}</template></td>
                         <td :data-label="t('usageDiscount.floor')">{{ rate(g.floor) }}</td><td :data-label="t('usageDiscount.reduction')">{{ g.margin_reduction_percent }}%</td>
                         <td :data-label="t('usageDiscount.estimate')" class="font-semibold" :class="{ accent: g.estimated_rate !== null }">{{ rate(projectedRate(g)) }}</td>
-                        <td :data-label="t('usageDiscount.outcome')"><span class="rounded-md px-2 py-1 text-xs" :class="g.estimated_rate !== null ? 'accent bg-teal-50 dark:bg-teal-900/30' : 'muted bg-gray-100 dark:bg-dark-700'">{{ t(`usageDiscount.${quoteStatus(g)}`) }}</span></td>
+                        <td :data-label="t('usageDiscount.outcome')"><span class="rounded-md px-2 py-1 text-xs" :class="g.estimated_rate !== null ? 'card-tone-primary' : 'muted bg-surface-3'">{{ t(`usageDiscount.${quoteStatus(g)}`) }}</span></td>
                       </tr></tbody>
                     </table>
                     <Pagination v-if="visibleGroups.length > 10" v-model:page="detailPage" v-model:page-size="detailSize" :total="visibleGroups.length" />
@@ -158,21 +164,22 @@ function showPrivate(id: number) {
 </script>
 <style scoped>
 .ledger { width: 100%; text-align: left; font-size: 13px; }
-.ledger th, .ledger td { padding: 12px 18px; border-top: 1px solid var(--line); white-space: nowrap; }
-.ledger th { font-weight: 500; font-size: 12px; color: var(--muted); background: var(--c-table-head, rgb(128 140 135 / 6%)); }
-.detail th, .detail td { padding: 10px 12px; font-size: 12px; }
+.ledger th, .ledger td { padding: 12px 18px;  white-space: nowrap; }
+.ledger th { font-weight: 500; font-size: 13px; color: var(--muted); background: var(--ritel-surface-2); }
+.detail th, .detail td { padding: 10px 12px; font-size: 13px; }
 .detail td:first-child { max-width: 17rem; overflow-wrap: anywhere; white-space: normal; }
 @media (max-width: 1023px) {
   .users, .users > tbody, .users > tbody > tr, .users > tbody > tr > td[colspan], .detail, .detail tbody { display: block; }
   .users > thead, .detail thead { display: none; }
-  .users > tbody > tr:not(:has(td[colspan])) { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; border-top: 1px solid var(--line); }
-  .users > tbody > tr > td { padding: 10px 6px; border: 0; font-size: 12px; }
+  .users > tbody > tr:nth-of-type(odd) { background: var(--ritel-surface-2); }
+  .users > tbody > tr:not(:has(td[colspan])) { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center;  }
+  .users > tbody > tr > td { padding: 10px 6px; border: 0; font-size: 13px; }
   .users > tbody > tr > td:nth-child(n+4):not(:last-child) { display: none; }
   .users > tbody > tr > td[colspan] { padding: 12px; }
-  .detail tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 10px; border-top: 1px solid var(--line); }
+  .detail tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 10px;  }
   .detail td { padding: 6px 3px; border: 0; white-space: normal; overflow-wrap: anywhere; }
   .detail td:first-child { grid-column: 1 / 3; font-weight: 600; max-width: none; }
   .detail td:last-child { grid-column: 1 / -1; }
-  .detail td:not(:first-child,:last-child)::before { display: block; content: attr(data-label); font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  .detail td:not(:first-child)::before { display: block; content: attr(data-label); font-size: 13px; color: var(--muted); margin-bottom: 3px; }
 }
 </style>

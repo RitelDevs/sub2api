@@ -1,19 +1,19 @@
 <template>
-  <div class="border-t border-gray-200 pt-4 dark:border-dark-600" data-testid="account-auto-bps">
+  <div class="border-t pt-4" data-testid="account-auto-bps">
     <div class="flex items-center justify-between gap-4">
       <div>
         <label class="input-label mb-0">{{ t('admin.accounts.openai.autoBPS') }}</label>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.autoBPSDesc') }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ t('admin.accounts.openai.autoBPSDesc') }}</p>
       </div>
       <Toggle :model-value="draft.enabled" :disabled="locked" :aria-label="t('admin.accounts.openai.autoBPS')" data-testid="account-auto-bps-toggle" @click="draft.enabled = !draft.enabled" />
     </div>
-    <p v-if="loading" class="mt-2 text-xs text-gray-500" data-testid="account-auto-bps-loading">{{ t('admin.accounts.openai.autoBPSLoading') }}</p>
-    <p v-else-if="loadError" class="mt-2 text-xs text-red-600 dark:text-red-400" data-testid="account-auto-bps-load-error">{{ t('admin.accounts.openai.autoBPSLoadFailed', { error: loadError }) }}</p>
-    <p v-else-if="conflictingRuleId != null" class="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="account-auto-bps-conflict">
+    <p v-if="loading" class="mt-2 text-xs text-ink-muted" data-testid="account-auto-bps-loading">{{ t('admin.accounts.openai.autoBPSLoading') }}</p>
+    <p v-else-if="loadError" class="mt-2 text-xs text-[var(--ritel-danger)]" data-testid="account-auto-bps-load-error">{{ t('admin.accounts.openai.autoBPSLoadFailed', { error: loadError }) }}</p>
+    <p v-else-if="conflictingRuleId != null" class="mt-2 text-xs text-[var(--ritel-gold-deep)]" data-testid="account-auto-bps-conflict">
       {{ t('admin.accounts.openai.autoBPSRuleConflict', { id: conflictingRuleId }) }}
       <RouterLink to="/admin/account-quality" class="underline">{{ t('admin.accounts.openai.autoBPSManageRules') }}</RouterLink>
     </p>
-    <p v-else-if="hasRule" class="mt-2 text-xs text-gray-500 dark:text-gray-400" data-testid="account-auto-bps-pause-hint">{{ t('admin.accounts.openai.autoBPSPauseHint') }}</p>
+    <p v-else-if="hasRule" class="mt-2 text-xs text-ink-muted" data-testid="account-auto-bps-pause-hint">{{ t('admin.accounts.openai.autoBPSPauseHint') }}</p>
     <div v-if="draft.enabled && !locked" class="mt-3 space-y-4">
       <QualityProbeSchedule v-model="draft.cronExpression" />
       <QualityBPSSettings v-model:bps="draft.bps" v-model:auto-restore="draft.autoRestore" :target-groups="targetGroups" />

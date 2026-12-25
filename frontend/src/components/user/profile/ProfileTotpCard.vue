@@ -1,109 +1,29 @@
 <template>
-  <div class="open-settings-section">
-    <div class="min-w-0">
-      <AppHeading as="h2" variant="section" class="text-gray-900 dark:text-white">
-        {{ t('profile.totp.title') }}
-      </AppHeading>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        {{ t('profile.totp.description') }}
-      </p>
-    </div>
-    <div class="min-w-0">
-      <!-- Loading state -->
-      <div v-if="loading" class="flex items-center justify-center py-8">
-        <div role="status" :aria-label="t('common.loading')" class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500"></div>
-      </div>
-
-      <!-- Feature disabled globally -->
-      <div v-else-if="status && !status.feature_enabled" class="flex items-center gap-4 py-4">
-        <div class="flex-shrink-0 rounded-full bg-gray-100 p-3 dark:bg-dark-700">
-          <svg class="h-6 w-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-          </svg>
-        </div>
-        <div>
-          <p class="font-medium text-gray-700 dark:text-gray-300">
-            {{ t('profile.totp.featureDisabled') }}
-          </p>
-          <p class="text-sm text-gray-500 dark:text-gray-400">
-            {{ t('profile.totp.featureDisabledHint') }}
-          </p>
-        </div>
-      </div>
-
-      <!-- 2FA Enabled -->
-      <div v-else-if="status?.enabled" class="flex items-center justify-between">
-        <div class="flex items-center gap-4">
-          <div class="flex-shrink-0 rounded-full bg-green-100 p-3 dark:bg-green-900/30">
-            <svg class="h-6 w-6 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-            </svg>
-          </div>
-          <div>
-            <p class="font-medium text-gray-900 dark:text-white">
-              {{ t('profile.totp.enabled') }}
-            </p>
-            <p v-if="status.enabled_at" class="text-sm text-gray-500 dark:text-gray-400">
-              {{ t('profile.totp.enabledAt') }}: {{ formatDate(status.enabled_at) }}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="btn btn-outline-danger"
-          @click="showDisableDialog = true"
-        >
-          {{ t('profile.totp.disable') }}
-        </button>
-      </div>
-
-      <!-- 2FA Not Enabled -->
-      <div v-else class="flex items-center justify-between">
-        <div class="flex items-center gap-4">
-          <div class="flex-shrink-0 rounded-full bg-gray-100 p-3 dark:bg-dark-700">
-            <svg class="h-6 w-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-            </svg>
-          </div>
-          <div>
-            <p class="font-medium text-gray-700 dark:text-gray-300">
-              {{ t('profile.totp.notEnabled') }}
-            </p>
-            <p class="text-sm text-gray-500 dark:text-gray-400">
-              {{ t('profile.totp.notEnabledHint') }}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="btn btn-primary"
-          @click="showSetupModal = true"
-        >
-          {{ t('profile.totp.enable') }}
-        </button>
-      </div>
-    </div>
-
-    <!-- Setup Modal -->
-    <TotpSetupModal
-      v-if="showSetupModal"
-      @close="showSetupModal = false"
-      @success="handleSetupSuccess"
-    />
-
-    <!-- Disable Dialog -->
-    <TotpDisableDialog
-      v-if="showDisableDialog"
-      @close="showDisableDialog = false"
-      @success="handleDisableSuccess"
-    />
+  <div v-if="loading || failed || status?.feature_enabled" class="segmented-row">
+    <BrandShape shape="gem" :tone="status?.enabled ? 'leaf' : 'neutral'" :size="44"><Icon name="shield" size="md" aria-hidden="true" /></BrandShape>
+    <span class="min-w-0 flex-1">
+      <strong class="block">{{ t('profile.totp.title') }}</strong>
+      <span class="block text-sm text-ink-muted">
+        <template v-if="loading">{{ t('common.loading') }}</template>
+        <template v-else-if="failed">{{ t('profile.totp.loadFailed') }}</template>
+        <template v-else-if="!status?.enabled">{{ t('profile.totp.notEnabled') }}</template>
+        <template v-else>{{ t('profile.totp.enabled') }}<template v-if="status.enabled_at"> · {{ displayTimestamp(status.enabled_at * 1000) }}</template></template>
+      </span>
+    </span>
+    <span v-if="loading" class="spinner text-primary-600" role="status" :aria-label="t('common.loading')" />
+    <button v-else-if="failed" type="button" class="btn btn-secondary btn-sm" @click="loadStatus">{{ t('common.retry') }}</button>
+    <button v-else-if="status?.enabled" type="button" class="btn btn-ghost btn-sm text-[var(--ritel-danger)]" @click="showDisableDialog = true">{{ t('profile.totp.disable') }}</button>
+    <button v-else type="button" class="btn btn-tonal btn-sm" @click="showSetupModal = true">{{ t('profile.totp.enable') }}</button>
+    <TotpSetupModal v-if="showSetupModal" @close="showSetupModal = false" @success="handleSetupSuccess" />
+    <TotpDisableDialog v-if="showDisableDialog" @close="showDisableDialog = false" @success="handleDisableSuccess" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
 
-import AppHeading from '@/components/common/AppHeading.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { totpAPI } from '@/api'
@@ -114,16 +34,18 @@ import TotpDisableDialog from './TotpDisableDialog.vue'
 const { t } = useI18n()
 
 const loading = ref(true)
+const failed = ref(false)
 const status = ref<TotpStatus | null>(null)
 const showSetupModal = ref(false)
 const showDisableDialog = ref(false)
 
 const loadStatus = async () => {
   loading.value = true
+  failed.value = false
   try {
     status.value = await totpAPI.getStatus()
-  } catch (error) {
-    console.error('Failed to load TOTP status:', error)
+  } catch {
+    failed.value = true
   } finally {
     loading.value = false
   }
@@ -138,8 +60,6 @@ const handleDisableSuccess = () => {
   showDisableDialog.value = false
   loadStatus()
 }
-
-const formatDate = (timestamp: number) => { return displayTimestamp(timestamp * 1000) }
 
 onMounted(() => {
   loadStatus()

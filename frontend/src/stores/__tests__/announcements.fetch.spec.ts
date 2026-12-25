@@ -13,10 +13,7 @@ const notice = (id: number): UserAnnouncement => ({
   created_at: '2026-09-18T00:00:00Z', updated_at: '2026-09-18T00:00:00Z'
 })
 
-const announcement = (id: number): UserAnnouncement => ({
-  id, title: `Notice ${id}`, content: 'Content', notify_mode: 'silent',
-  created_at: '2026-09-15T00:00:00Z', updated_at: '2026-09-15T00:00:00Z'
-})
+const announcement = (id: number): UserAnnouncement => ({ ...notice(id), notify_mode: 'silent' })
 
 function pendingList() {
   let resolve!: (value: UserAnnouncement[]) => void

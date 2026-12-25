@@ -1,10 +1,12 @@
-import { mount, flushPromises } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh'
 import en from '@/i18n/locales/en'
 import QQBotRankingSettings from '../QQBotRankingSettings.vue'
 import type { QQRankingConfig } from '@/api/qqbot'
+
+enableAutoUnmount(afterEach)
 
 const api = vi.hoisted(() => ({ rankingConfig: vi.fn(), saveRankings: vi.fn() }))
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
@@ -42,11 +44,9 @@ describe('QQ daily ranking prizes', () => {
     expect(sent.amount_rewards[0]).toEqual({ rank: 1, reward: { type: 'physical', amount: 0, quantity: 1, prize_name: 'Cup', claim_instructions: 'Contact admin' } })
     expect(w.get('[role="status"]').text()).toBe(t('common.saved'))
     expect(w.text()).toContain('2026-10-22')
-    w.unmount()
     const reloaded = setup(locale).wrapper; await flushPromises()
     expect((reloaded.get('[data-testid="token_rewards-reward-amount-0"]').element as HTMLInputElement).value).toBe('1.00000001')
     expect((reloaded.get('[data-testid="amount_rewards-prize-name-0"]').element as HTMLInputElement).value).toBe('Cup')
-    reloaded.unmount()
   })
   it('rejects duplicate ranks, zero enabled rewards and invalid prize information', async () => {
     const { wrapper: w } = setup(); await flushPromises()
@@ -64,7 +64,6 @@ describe('QQ daily ranking prizes', () => {
     await w.get('[data-testid="token_rewards-prize-name-0"]').setValue('Voucher')
     await w.get('form').trigger('submit'); await flushPromises()
     expect(api.saveRankings).toHaveBeenCalledTimes(1)
-    w.unmount()
   })
   it('limits prizes to ten unique places and preserves an empty board', async () => {
     const { wrapper: w } = setup(); await flushPromises()
@@ -77,7 +76,6 @@ describe('QQ daily ranking prizes', () => {
     for (let i = 0; i < 3; i++) await w.get('[data-testid="amount_rewards-remove-0"]').trigger('click')
     await w.get('form').trigger('submit'); await flushPromises()
     expect(api.saveRankings.mock.calls[0]![0].amount_rewards).toEqual([])
-    w.unmount()
   })
   it('retains unsaved prizes on failure and allows retrying', async () => {
     const { wrapper: w } = setup(); await flushPromises()
@@ -89,13 +87,11 @@ describe('QQ daily ranking prizes', () => {
     await w.get('form').trigger('submit'); await flushPromises()
     expect(api.saveRankings).toHaveBeenCalledTimes(2)
     expect(w.find('[role="alert"]').exists()).toBe(false)
-    w.unmount()
   })
   it('reports loading failure without displaying an editable empty configuration', async () => {
     api.rankingConfig.mockRejectedValueOnce(new Error('Load failed'))
     const { wrapper: w } = setup(); await flushPromises()
     expect(w.get('[role="alert"]').text()).toBe('Load failed')
     expect(w.find('form').exists()).toBe(false)
-    w.unmount()
   })
 })

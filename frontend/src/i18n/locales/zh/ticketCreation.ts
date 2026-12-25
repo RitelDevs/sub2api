@@ -13,7 +13,7 @@ export default {
     counter: '{count}/{max}',
     submit: '提交',
     submitting: '提交中…',
-    openCount: '你有 {count} 张未关闭的工单（最多 {max} 张）。',
+    openCount: '未关闭 {count} / {max}',
     openLimitReached: '未关闭的工单已达上限 {max} 张，请先关闭已解决的工单再提交。',
     created: '工单已提交',
   },

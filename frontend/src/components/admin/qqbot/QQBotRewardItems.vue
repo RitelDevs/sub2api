@@ -1,8 +1,8 @@
 <template>
   <section class="min-w-0 space-y-3" :data-testid="prefix + '-rewards'">
     <h3 class="text-sm font-medium">{{ t('qqbot.rewardEditor.items') }}</h3>
-    <p v-if="!kinds.length" class="rounded-lg border border-dashed border-gray-200 p-4 text-sm text-gray-500 dark:border-dark-600">{{ t(emptyText) }}</p>
-    <div v-for="(kind, index) in kinds" :key="kind" class="space-y-3 rounded-lg bg-gray-50 p-4 dark:bg-dark-800">
+    <p v-if="!kinds.length" class="rounded-[20px] bg-surface-2 p-4 text-sm text-ink-muted">{{ t(emptyText) }}</p>
+    <div v-for="(kind, index) in kinds" :key="kind" class="space-y-3 rounded-[20px] bg-surface-2 p-4">
       <div class="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
         <label class="min-w-0 space-y-1 text-sm">
           <span>{{ t('qqbot.rewardEditor.type') }}</span>
@@ -38,13 +38,13 @@
           </label>
           <span class="hidden lg:block" />
         </template>
-        <button type="button" :data-testid="prefix + '-remove-reward-' + index" class="justify-self-start text-sm text-red-600 sm:mt-7" :aria-label="t('qqbot.rewardEditor.remove', { type: t('qqbot.rewardEditor.types.' + kind) })" @click="remove(index)">{{ t('common.delete') }}</button>
+        <button type="button" :data-testid="prefix + '-remove-reward-' + index" class="justify-self-start text-sm text-[var(--ritel-danger)] sm:mt-7" :aria-label="t('qqbot.rewardEditor.remove', { type: t('qqbot.rewardEditor.types.' + kind) })" @click="remove(index)">{{ t('common.delete') }}</button>
       </div>
-      <p v-if="kind === 'coupon'" class="text-xs text-gray-500">{{ t('coupon.costHint') }}</p>
+      <p v-if="kind === 'coupon'" class="text-xs text-ink-muted">{{ t('coupon.costHint') }}</p>
       <slot v-if="kind === 'balance'" name="balance-extra" />
     </div>
     <button type="button" :data-testid="prefix + '-add-reward'" class="btn btn-secondary" :disabled="kinds.length >= allowedTypes.length" @click="add">{{ t('qqbot.rewardEditor.add') }}</button>
-    <p v-if="kinds.length > 1" class="text-xs text-gray-500">{{ t('qqbot.rewardEditor.bundleHelp') }}</p>
+    <p v-if="kinds.length > 1" class="text-xs text-ink-muted">{{ t('qqbot.rewardEditor.bundleHelp') }}</p>
   </section>
 </template>
 

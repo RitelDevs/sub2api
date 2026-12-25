@@ -156,6 +156,14 @@ describe('PlanEditDialog', () => {
     expect(wrapper.text()).toContain('¥73.22')
   })
 
+  it('does not convert an already CNY-denominated price again', async () => {
+    const wrapper = mountDialog({ paymentConfig: { subscription_usd_to_cny_rate: 7.15 } })
+    await wrapper.find('input[type="number"]').setValue('100')
+    expect(wrapper.text()).toContain('preview')
+    await wrapper.get('input[maxlength="3"]').setValue('cny')
+    expect(wrapper.text()).not.toContain('preview')
+  })
+
   it('hides the preview when the subscription rate is not configured', async () => {
     const wrapper = mountDialog({
       paymentConfig: {

@@ -1,7 +1,7 @@
 <template>
   <div
     class="flex w-full"
-    :class="size === 'lg' ? 'h-5 gap-px sm:h-6 sm:gap-[2px]' : 'h-4 gap-px sm:h-5 sm:gap-[2px]'"
+    :class="size === 'lg' ? 'h-10 gap-[2px] sm:h-12 sm:gap-1' : 'h-7 gap-px sm:gap-[3px]'"
     role="group"
     :aria-label="label"
     data-testid="monitor-v3-bar"
@@ -10,8 +10,8 @@
       <button
         v-if="cell"
         type="button"
-        class="min-w-0 flex-1 cursor-pointer rounded-[2px] transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-400"
-        :class="[MONITOR_V3_COLORS[cell.status], active === index ? 'ring-2 ring-gray-900/30 dark:ring-white/40' : '', collecting(cell, index) ? 'animate-pulse' : '']"
+        class="min-w-0 flex-1 cursor-pointer rounded-full transition-transform hover:scale-y-110"
+        :class="[MONITOR_V3_COLORS[cell.status], active === index ? 'scale-y-110' : '', collecting(cell, index) ? 'animate-pulse' : '']"
         :aria-label="cellLabel(cell)"
         data-testid="monitor-v3-cell"
         :data-status="cell.status"
@@ -23,7 +23,7 @@
       />
       <span
         v-else
-        class="min-w-0 flex-1 rounded-[2px]"
+        class="min-w-0 flex-1 rounded-full"
         :class="[MONITOR_V3_EMPTY_CELL, live && index === cells.length - 1 ? 'animate-pulse' : '']"
         :title="live && index === cells.length - 1 ? t('channelMonitorV3.page.collecting') : undefined"
         aria-hidden="true"

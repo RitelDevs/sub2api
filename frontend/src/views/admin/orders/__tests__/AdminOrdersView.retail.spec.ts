@@ -64,6 +64,20 @@ describe('real admin orders route retail snapshots', () => {
     wrapper.unmount()
   })
 
+  it.each([{ user_email: 'buyer@example.test' }, { user_name: 'Buyer' }])('retains the admin user identity and shows coupon details for %o', async identity => {
+    getOrders.mockResolvedValueOnce({ data: { items: [{ ...order, ...identity }], total: 1 } })
+    getOrder.mockResolvedValueOnce({ data: { order: { ...order, coupon: { id: 7, name: 'Winter', discount_amount: 1, bonus_amount: 0 } }, auditLogs: [] } })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-order="1"] button').trigger('click')
+    await flushPromises()
+    const detail = wrapper.get('[data-testid="order-detail"]')
+    expect(detail.text()).toContain(Object.values(identity)[0])
+    expect(detail.text()).toContain('payment.admin.colCoupon')
+    expect(detail.text()).toContain('Winter')
+    wrapper.unmount()
+  })
+
   it('shows all frozen monetary values and hides the legacy fee in the actual route detail', async () => {
     const wrapper = mountView()
     await flushPromises()

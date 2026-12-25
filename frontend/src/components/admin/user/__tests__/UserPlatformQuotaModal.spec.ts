@@ -71,6 +71,20 @@ async function mountAndOpen(extraProps: Record<string, unknown> = {}) {
   return w
 }
 
+type Modal = Awaited<ReturnType<typeof mountAndOpen>>
+const button = (w: Modal, key: string) => w.findAll('button').find(b => b.text() === `admin.users.platformQuota.${key}`)!
+const resetButtons = (w: Modal) => w.findAll('button').filter(b => b.text() === '↻')
+async function save(w: Modal) {
+  await button(w, 'save').trigger('click')
+  await flushPromises()
+}
+const anthropicQuota = (daily: number | null, weekly: number | null, monthly: number | null) => ({
+  platform_quotas: [{
+    platform: 'anthropic', daily_limit_usd: daily, weekly_limit_usd: weekly, monthly_limit_usd: monthly,
+    daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0,
+  }],
+})
+
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
@@ -80,6 +94,19 @@ beforeEach(() => {
 })
 
 describe('UserPlatformQuotaModal', () => {
+  it('does not let a failed read overwrite existing limits with empty values', async () => {
+    apiMocks.getPlatformQuotas.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountAndOpen()
+    const saveButton = button(wrapper, 'save')
+    expect(saveButton.attributes('disabled')).toBeDefined()
+    await saveButton.trigger('click')
+    expect(apiMocks.updatePlatformQuotas).not.toHaveBeenCalled()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(apiMocks.getPlatformQuotas).toHaveBeenCalledTimes(2)
+    expect(saveButton.attributes('disabled')).toBeUndefined()
+  })
+
   it('does not apply a completed reset to a replacement user', async () => {
     let finish!: (value: { platform_quotas: unknown[] }) => void
     apiMocks.resetPlatformQuotaWindow.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
@@ -120,35 +147,23 @@ describe('UserPlatformQuotaModal', () => {
   it.each([0, 4, 14, 17])('does not turn a negative limit in input %s into unlimited', async (index) => {
     const w = await mountAndOpen()
     await w.findAll('input[type=number]')[index].setValue('-1')
-    await w.findAll('button').find(b => b.text() === 'admin.users.platformQuota.save')!.trigger('click')
-    await flushPromises()
+    await save(w)
     expect(apiMocks.updatePlatformQuotas).not.toHaveBeenCalled()
     expect(apiMocks.showError).toHaveBeenCalledWith('admin.users.platformQuota.invalidNumber')
     expect(w.emitted('success')).toBeUndefined()
-    w.unmount()
   })
 
   it.each([['0', 0], ['', null]])('preserves the meaning of a limit entered as %j', async (input, expected) => {
     const w = await mountAndOpen()
     await w.findAll('input[type=number]')[0].setValue(input)
-    await w.findAll('button').find(b => b.text() === 'admin.users.platformQuota.save')!.trigger('click')
-    await flushPromises()
+    await save(w)
     expect(apiMocks.updatePlatformQuotas).toHaveBeenCalledTimes(1)
     expect(apiMocks.updatePlatformQuotas.mock.calls[0][1][0].daily_limit_usd).toBe(expected)
-    w.unmount()
-  })
-
-  it('挂载并 show=true 时调用 getPlatformQuotas', async () => {
-    await mountAndOpen()
-    expect(apiMocks.getPlatformQuotas).toHaveBeenCalledWith(99)
   })
 
   it('空数据渲染全平台（对齐后端 AllowedQuotaPlatforms）行', async () => {
     const w = await mountAndOpen()
-    const html = w.html()
-    for (const p of QUOTA_PLATFORMS) {
-      expect(html).toContain(p)
-    }
+    expect(apiMocks.getPlatformQuotas).toHaveBeenCalledWith(99)
     const rows = w.findAll('tbody tr')
     expect(rows.map(row => row.find('td').text())).toEqual([...QUOTA_PLATFORMS])
     for (const row of rows) {
@@ -158,11 +173,13 @@ describe('UserPlatformQuotaModal', () => {
     }
   })
 
-  it.each(['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe', 'command_code', 'cline', 'mistral', 'qwen', 'mimo', 'doubao', 'hunyuan'] as const)(
+  const addedPlatforms = ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe', 'command_code', 'cline', 'mistral', 'qwen', 'mimo', 'doubao', 'hunyuan'] as const
+
+  it.each(addedPlatforms)(
     'saves edits to %s without erasing existing platform limits', async (platform) => {
       const existing: PlatformQuotaUpdateItem[] = [
         { platform: 'openai', daily_limit_usd: 10, weekly_limit_usd: 20, monthly_limit_usd: 100 },
-        ...(['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe', 'command_code', 'cline', 'mistral', 'qwen', 'mimo', 'doubao', 'hunyuan'] as const).map(p => ({
+        ...addedPlatforms.map(p => ({
           platform: p, daily_limit_usd: 0, weekly_limit_usd: null, monthly_limit_usd: 50,
         })),
       ]
@@ -172,8 +189,7 @@ describe('UserPlatformQuotaModal', () => {
       const inputs = row.findAll('input[type=number]')
       expect(inputs.map(input => input.element.value)).toEqual(['0', '', '50'])
       await inputs[1].setValue('12.5')
-      await w.findAll('button').find(b => b.text() === 'admin.users.platformQuota.save')!.trigger('click')
-      await flushPromises()
+      await save(w)
       const expected = existing.map(item => item.platform === platform
         ? { ...item, weekly_limit_usd: 12.5 }
         : item)
@@ -181,173 +197,51 @@ describe('UserPlatformQuotaModal', () => {
       expect(apiMocks.updatePlatformQuotas).toHaveBeenCalledWith(99, expect.arrayContaining(expected))
       expect(apiMocks.updatePlatformQuotas.mock.calls[0][1]).toHaveLength(QUOTA_PLATFORMS.length)
       expect(w.emitted('success')).toHaveLength(1)
-      w.unmount()
     },
   )
 
-  it('已有数据正确填充 limit input', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValueOnce({
-      platform_quotas: [
-        { platform: 'anthropic', daily_limit_usd: 10, weekly_limit_usd: null, monthly_limit_usd: null,
-          daily_usage_usd: 3.2, weekly_usage_usd: 0, monthly_usage_usd: 0 },
-      ],
-    })
+  it.each([
+    ['ollama_cloud', { daily_limit_usd: 3, weekly_limit_usd: 30, monthly_limit_usd: 300 },
+      { daily_usage_usd: 0.5, weekly_usage_usd: 2, monthly_usage_usd: 10 }],
+    ['some_future_platform', { daily_limit_usd: 7, weekly_limit_usd: null, monthly_limit_usd: 9 },
+      { daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0 }],
+  ])('预置 %s 配额后不做修改直接保存，payload 仍包含该配额（整体替换不丢行）', async (platform, limits, usage) => {
+    apiMocks.getPlatformQuotas.mockResolvedValueOnce({ platform_quotas: [{ platform, ...limits, ...usage }] })
     const w = await mountAndOpen()
-    const inputs = w.findAll('input[type=number]')
-    // 全平台 × 3 windows = QUOTA_PLATFORMS.length × 3 inputs
-    expect(inputs.length).toBe(QUOTA_PLATFORMS.length * 3)
-    // 第一个 input 是 anthropic.daily = 10
-    expect((inputs[0].element as HTMLInputElement).value).toBe('10')
-  })
-
-  it('保存提交完整全平台 payload', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValueOnce({
-      platform_quotas: [
-        { platform: 'openai', daily_limit_usd: null, weekly_limit_usd: 20, monthly_limit_usd: null,
-          daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0 },
-      ],
-    })
-    const w = await mountAndOpen()
-    // 找到「保存」按钮（包含中文「保存」字样的按钮）
-    const buttons = w.findAll('button')
-    const saveBtn = buttons.find((b) => b.text() === 'admin.users.platformQuota.save')
-    expect(saveBtn).toBeTruthy()
-    await saveBtn!.trigger('click')
-    await flushPromises()
-    expect(apiMocks.updatePlatformQuotas).toHaveBeenCalledTimes(1)
-    const [uid, payload] = apiMocks.updatePlatformQuotas.mock.calls[0]
-    expect(uid).toBe(99)
-    expect(payload).toHaveLength(QUOTA_PLATFORMS.length) // 全平台总是提交（整体替换语义）
-    const openai = payload.find((p: any) => p.platform === 'openai')
-    expect(openai.weekly_limit_usd).toBe(20)
-  })
-
-  it('预置 ollama_cloud 配额后不做修改直接保存，payload 仍包含该配额（整体替换不丢行）', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValueOnce({
-      platform_quotas: [
-        { platform: 'ollama_cloud', daily_limit_usd: 3, weekly_limit_usd: 30, monthly_limit_usd: 300,
-          daily_usage_usd: 0.5, weekly_usage_usd: 2, monthly_usage_usd: 10 },
-      ],
-    })
-    const w = await mountAndOpen()
-    const saveBtn = w.findAll('button').find((b) => b.text() === 'admin.users.platformQuota.save')
-    await saveBtn!.trigger('click')
-    await flushPromises()
+    expect(w.html()).toContain(platform)
+    await save(w)
     expect(apiMocks.updatePlatformQuotas).toHaveBeenCalledTimes(1)
     const [, payload] = apiMocks.updatePlatformQuotas.mock.calls[0]
-    const ollama = payload.find((p: any) => p.platform === 'ollama_cloud')
-    expect(ollama).toEqual({
-      platform: 'ollama_cloud',
-      daily_limit_usd: 3,
-      weekly_limit_usd: 30,
-      monthly_limit_usd: 300,
-    })
-  })
-
-  it('kimi/zhipu/deepseek/minimax/opencode_go 预置配额保存后不丢', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValueOnce({
-      platform_quotas: (['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go'] as const).map((platform, i) => ({
-        platform,
-        daily_limit_usd: i + 1,
-        weekly_limit_usd: null,
-        monthly_limit_usd: null,
-        daily_usage_usd: 0,
-        weekly_usage_usd: 0,
-        monthly_usage_usd: 0,
-      })),
-    })
-    const w = await mountAndOpen()
-    const saveBtn = w.findAll('button').find((b) => b.text() === 'admin.users.platformQuota.save')
-    await saveBtn!.trigger('click')
-    await flushPromises()
-    const [, payload] = apiMocks.updatePlatformQuotas.mock.calls[0]
-    for (const platform of ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']) {
-      const row = payload.find((p: any) => p.platform === platform)
-      expect(row).toBeDefined()
-      expect(row.daily_limit_usd).not.toBeNull()
-    }
-  })
-
-  it('响应中的未知平台 key 被保留并随保存提交', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValueOnce({
-      platform_quotas: [
-        { platform: 'some_future_platform', daily_limit_usd: 7, weekly_limit_usd: null, monthly_limit_usd: 9,
-          daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0 },
-      ],
-    })
-    const w = await mountAndOpen()
-    expect(w.html()).toContain('some_future_platform')
-    const saveBtn = w.findAll('button').find((b) => b.text() === 'admin.users.platformQuota.save')
-    await saveBtn!.trigger('click')
-    await flushPromises()
-    const [, payload] = apiMocks.updatePlatformQuotas.mock.calls[0]
-    const row = payload.find((p: any) => p.platform === 'some_future_platform')
-    expect(row).toEqual({
-      platform: 'some_future_platform',
-      daily_limit_usd: 7,
-      weekly_limit_usd: null,
-      monthly_limit_usd: 9,
-    })
+    expect(payload.find((p: any) => p.platform === platform)).toEqual({ platform, ...limits })
   })
 
   it('全部清空把所有 limit 置 null（确认通过）', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValueOnce({
-      platform_quotas: [
-        { platform: 'anthropic', daily_limit_usd: 10, weekly_limit_usd: 50, monthly_limit_usd: 100,
-          daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0 },
-      ],
-    })
+    apiMocks.getPlatformQuotas.mockResolvedValueOnce(anthropicQuota(10, 50, 100))
     const w = await mountAndOpen()
-    const buttons = w.findAll('button')
-    const clearBtn = buttons.find((b) => b.text() === 'admin.users.platformQuota.clearAll')
-    expect(clearBtn).toBeTruthy()
-    await clearBtn!.trigger('click')
-    expect(w.getComponent(ConfirmationPrompt).find('.btn-danger').exists()).toBe(true)
+    await button(w, 'clearAll').trigger('click')
     await w.getComponent(ConfirmationPrompt).get('.btn-danger').trigger('click')
     await flushPromises()
-    const inputs = w.findAll('input[type=number]')
-    for (const inp of inputs) {
+    for (const inp of w.findAll('input[type=number]')) {
       expect((inp.element as HTMLInputElement).value).toBe('')
     }
   })
 
   it('全部清空 confirm 取消则保持原值', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValueOnce({
-      platform_quotas: [
-        { platform: 'anthropic', daily_limit_usd: 10, weekly_limit_usd: 50, monthly_limit_usd: 100,
-          daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0 },
-      ],
-    })
+    apiMocks.getPlatformQuotas.mockResolvedValueOnce(anthropicQuota(10, 50, 100))
     const w = await mountAndOpen()
-    const clearBtn = w.findAll('button').find((b) => b.text() === 'admin.users.platformQuota.clearAll')
-    await clearBtn!.trigger('click')
-    expect(w.getComponent(ConfirmationPrompt).find('.btn-danger').exists()).toBe(true)
+    await button(w, 'clearAll').trigger('click')
     await w.getComponent(ConfirmationPrompt).get('.btn-secondary').trigger('click')
     await flushPromises()
     // anthropic daily 应保持 10（未被清空）
-    const inputs = w.findAll('input[type=number]')
-    const dailyVal = (inputs[0].element as HTMLInputElement).value
-    expect(dailyVal).toBe('10')
+    expect((w.findAll('input[type=number]')[0].element as HTMLInputElement).value).toBe('10')
   })
 
   // 只有已保存限额的平台在后端有配额记录，重置按钮才可用
-  const anthropicConfigured = {
-    platform_quotas: [
-      {
-        platform: 'anthropic',
-        daily_limit_usd: 10,
-        weekly_limit_usd: null,
-        monthly_limit_usd: null,
-        daily_usage_usd: 0,
-        weekly_usage_usd: 0,
-        monthly_usage_usd: 0,
-      },
-    ],
-  }
+  const anthropicConfigured = anthropicQuota(10, null, null)
 
   it('未配置限额的平台重置按钮禁用并提示不可用', async () => {
     const w = await mountAndOpen()
-    const resetBtns = w.findAll('button').filter((b) => b.text() === '↻')
+    const resetBtns = resetButtons(w)
     expect(resetBtns.length).toBe(QUOTA_PLATFORMS.length * 3) // 全平台 × 3 窗口
     for (const b of resetBtns) {
       expect((b.element as HTMLButtonElement).disabled).toBe(true)
@@ -358,87 +252,32 @@ describe('UserPlatformQuotaModal', () => {
   it('已保存限额的平台重置按钮可用，其余仍禁用', async () => {
     apiMocks.getPlatformQuotas.mockResolvedValue(anthropicConfigured)
     const w = await mountAndOpen()
-    const resetBtns = w.findAll('button').filter((b) => b.text() === '↻')
-    const enabled = resetBtns.filter((b) => !(b.element as HTMLButtonElement).disabled)
+    const enabled = resetButtons(w).filter((b) => !(b.element as HTMLButtonElement).disabled)
     expect(enabled.length).toBe(3) // anthropic 的 daily/weekly/monthly
     expect(enabled[0].attributes('title')).toBe('admin.users.platformQuota.reset.button')
   })
 
-  it('重置按钮 confirm 取消则不调用 API', async () => {
+  it.each([
+    ['取消则不调用', '.btn-secondary', []],
+    ['确认则调用', '.btn-danger', [[99, 'anthropic', 'daily']]],
+  ])('重置按钮 confirm %s API', async (_choice, choice, calls) => {
     apiMocks.getPlatformQuotas.mockResolvedValue(anthropicConfigured)
     const w = await mountAndOpen()
-    const resetBtns = w.findAll('button').filter((b) => b.text() === '↻')
-    expect(resetBtns.length).toBeGreaterThan(0)
-    await resetBtns[0].trigger('click')
-    expect(w.getComponent(ConfirmationPrompt).find('.btn-danger').exists()).toBe(true)
-    await w.getComponent(ConfirmationPrompt).get('.btn-secondary').trigger('click')
+    await resetButtons(w)[0].trigger('click') // 第一个是 anthropic.daily
+    await w.getComponent(ConfirmationPrompt).get(choice).trigger('click')
     await flushPromises()
-    expect(apiMocks.resetPlatformQuotaWindow).not.toHaveBeenCalled()
+    expect(apiMocks.resetPlatformQuotaWindow.mock.calls).toEqual(calls)
   })
 
-  it('重置按钮 confirm 确认则调用 API', async () => {
-    apiMocks.getPlatformQuotas.mockResolvedValue(anthropicConfigured)
-    const w = await mountAndOpen()
-    const resetBtns = w.findAll('button').filter((b) => b.text() === '↻')
-    await resetBtns[0].trigger('click') // 第一个是 anthropic.daily
-    expect(w.getComponent(ConfirmationPrompt).find('.btn-danger').exists()).toBe(true)
-    await w.getComponent(ConfirmationPrompt).get('.btn-danger').trigger('click')
+  it.each([
+    ['an active subscription', [{ status: 'active', expires_at: null }], true],
+    ['only expired subscriptions', [{ status: 'expired', expires_at: '2025-12-31T00:00:00Z' }], false],
+    ['an empty subscription list', [], false],
+  ])('warns about subscriptions according to %s', async (_case, subscriptions, warns) => {
+    const w = mount(UserPlatformQuotaModal, {
+      props: { show: true, user: makeUser({ subscriptions: subscriptions as UserSubscription[] }) },
+    })
     await flushPromises()
-    expect(apiMocks.resetPlatformQuotaWindow).toHaveBeenCalledWith(99, 'anthropic', 'daily')
-  })
-
-  describe('subscription warning banner', () => {
-    it('displays subscription warning when user has active subscription', async () => {
-      const w = mount(UserPlatformQuotaModal, {
-        props: {
-          show: true,
-          user: makeUser({
-            subscriptions: [
-              {
-                id: 1, user_id: 99, group_id: 1, status: 'active',
-                starts_at: '2026-01-01T00:00:00Z', expires_at: null,
-                daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0,
-                daily_window_start: null, weekly_window_start: null, monthly_window_start: null,
-                created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
-              } as UserSubscription,
-            ],
-          }),
-        },
-      })
-      await flushPromises()
-      expect(w.html()).toContain('admin.users.platformQuota.subscriptionWarning')
-    })
-
-    it('hides subscription warning when user has only expired subscriptions', async () => {
-      const w = mount(UserPlatformQuotaModal, {
-        props: {
-          show: true,
-          user: makeUser({
-            subscriptions: [
-              {
-                id: 2, user_id: 99, group_id: 1, status: 'expired',
-                starts_at: '2025-01-01T00:00:00Z', expires_at: '2025-12-31T00:00:00Z',
-                daily_usage_usd: 0, weekly_usage_usd: 0, monthly_usage_usd: 0,
-                daily_window_start: null, weekly_window_start: null, monthly_window_start: null,
-                created_at: '2025-01-01T00:00:00Z', updated_at: '2025-12-31T00:00:00Z',
-              } as UserSubscription,
-            ],
-          }),
-        },
-      })
-      await flushPromises()
-      expect(w.html()).not.toContain('admin.users.platformQuota.subscriptionWarning')
-    })
-
-    it('hides subscription warning when subscriptions is empty array', async () => {
-      const w = mount(UserPlatformQuotaModal, {
-        props: {
-          show: true,
-          user: makeUser({ subscriptions: [] }),
-        },
-      })
-      await flushPromises()
-      expect(w.html()).not.toContain('admin.users.platformQuota.subscriptionWarning')
-    })
+    expect(w.html().includes('admin.users.platformQuota.subscriptionWarning')).toBe(warns)
   })
 })

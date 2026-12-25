@@ -83,10 +83,6 @@ describe('OllamaCloudUsageCell', () => {
 
   it('renders native 5h and 7d windows with the configured-account query action', () => {
     const wrapper = mount(OllamaCloudUsageCell, { props: { account: account() } })
-    const cell = wrapper.get('[data-testid="ollama-cloud-usage-cell"]')
-    expect(cell.classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full']))
-    expect(cell.classes()).not.toContain('min-w-[12rem]')
-
     const bars = wrapper.findAllComponents(UsageProgressBar)
     expect(bars).toHaveLength(2)
     expect(bars[0].props()).toMatchObject({
@@ -102,21 +98,13 @@ describe('OllamaCloudUsageCell', () => {
 
     expect(wrapper.find('[data-testid="ollama-cloud-usage-details"]').exists()).toBe(false)
     const query = wrapper.get('[data-testid="ollama-cloud-usage-query"]')
-    expect(query.classes()).toEqual(expect.arrayContaining(['theme-action-button']))
     expect(query.text()).toContain('admin.accounts.usageWindow.activeQuery')
     expect(wrapper.text()).not.toContain('max')
     expect(wrapper.text()).not.toContain('gpt-oss:120b-cloud')
     // legacy 模式追加 balance 文本（不含信用池分母）。
     const balance = wrapper.get('[data-testid="ollama-cloud-balance"]')
     expect(balance.text()).toBe('admin.accounts.ollamaCloud.balance: $0')
-  })
-
-  it('renders legacy 5h/7d window bars and skips the pool bar', () => {
-    const wrapper = mount(OllamaCloudUsageCell, { props: { account: account() } })
-
     expect(wrapper.find('[data-testid="ollama-cloud-monthly-pool"]').exists()).toBe(false)
-    const bars = wrapper.findAllComponents(UsageProgressBar)
-    expect(bars.map(bar => bar.props('label'))).toEqual(['5h', '7d'])
     expect(wrapper.find('[data-testid="ollama-cloud-snapshot-time"]').exists()).toBe(false)
   })
 
@@ -135,8 +123,7 @@ describe('OllamaCloudUsageCell', () => {
     expect(bars[0].props()).toMatchObject({
       // (60 - 12) / 60 = 80%
       label: 'admin.accounts.ollamaCloud.monthlyPoolShort',
-      utilization: 80,
-      color: 'amber'
+      utilization: 80
     })
     expect(wrapper.get('[data-testid="ollama-cloud-balance"]').text())
       .toBe('admin.accounts.ollamaCloud.balance: $12.00 / $60')
@@ -227,6 +214,6 @@ describe('OllamaCloudUsageCell', () => {
 
     expect(wrapper.find('[data-testid="ollama-cloud-usage-ineligible"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ollama-cloud-usage-cell"]').exists()).toBe(false)
-    expect(wrapper.get('span').classes()).toContain('text-sm')
+    expect(wrapper.text()).toBe('-')
   })
 })

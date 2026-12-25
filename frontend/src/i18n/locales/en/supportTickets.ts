@@ -66,7 +66,6 @@ export default {
     },
     noCategory: 'Uncategorized',
     empty: 'No tickets yet',
-    emptyHint: 'Use "New ticket" when you need help; a red dot appears here when an admin answers.',
     adminEmpty: 'No matching tickets',
     unread: 'New reply',
     newFromUser: 'New message from the user',
@@ -74,7 +73,6 @@ export default {
     detail: {
       back: 'Back to the list',
       number: 'Ticket #{id}',
-      createdAt: 'Opened {time}',
       you: 'You',
       staff: 'Support',
       user: 'User',
@@ -90,8 +88,6 @@ export default {
       reopened: 'Ticket reopened',
       closedByYou: 'You closed this ticket.',
       closedBySupport: 'Support closed this ticket.',
-      closedHintUser: 'Still need help? Reopen it or open a new ticket.',
-      autoRefresh: 'Refreshes every 30 seconds',
     },
     admin: {
       replyStatus: 'Status after replying',
@@ -112,10 +108,7 @@ export default {
       closedByAdmin: 'An admin closed this ticket.',
       lastFromUser: 'User wrote last',
       lastFromAdmin: 'Answered',
-      userInfo: 'Opened by',
       userId: 'User ID',
-      email: 'Email',
-      username: 'Username',
       balance: 'Balance',
       accountStatus: 'Account status',
       accountStatuses: {

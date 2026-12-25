@@ -1,27 +1,26 @@
 <template>
-  <ol class="space-y-5" data-testid="ticket-conversation">
+  <ol class="grid min-w-0 grid-cols-1 gap-6" data-testid="ticket-conversation">
     <li
       v-for="message in messages"
       :key="message.id"
-      class="flex"
+      class="flex gap-3"
       :class="isMine(message) ? 'justify-end' : 'justify-start'"
       data-testid="ticket-message"
       :data-role="message.author_role"
     >
-      <div class="min-w-0 max-w-[88%] sm:max-w-[75%]">
-        <div class="mb-1 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400" :class="isMine(message) ? 'justify-end' : ''">
-          <span class="font-medium text-gray-700 dark:text-gray-200" data-testid="ticket-message-author">{{ authorLabel(message) }}</span>
-          <time :datetime="message.created_at">{{ formatDateTimeToMinute(message.created_at) }}</time>
-        </div>
-        <div
-          class="rounded-2xl px-4 py-3"
-          :class="isMine(message)
-            ? 'rounded-tr-md bg-primary-50 text-gray-900 dark:bg-primary-900/30 dark:text-gray-100'
-            : 'rounded-tl-md bg-gray-50 text-gray-900 ring-1 ring-gray-200 dark:bg-dark-800 dark:text-gray-100 dark:ring-dark-700'"
-        >
+      <BrandShape v-if="!isMine(message)" class="mt-7 max-sm:hidden" :shape="viewer === 'user' ? 'clover' : 'cookie9'" tone="blue" :size="44">
+        <Icon :name="viewer === 'user' ? 'chat' : 'user'" size="md" aria-hidden="true" />
+      </BrandShape>
+      <div class="min-w-0 max-w-[88%] sm:max-w-[72%]">
+        <p class="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-sm" :class="{ 'justify-end': isMine(message) }">
+          <span class="font-semibold" data-testid="ticket-message-author">{{ authorLabel(message) }}</span>
+          <time class="tabular-nums text-ink-muted" :datetime="message.created_at">{{ formatTimestamp(message.created_at) }}</time>
+        </p>
+        <div class="ticket-bubble" :data-mine="isMine(message) || undefined">
           <TicketMessageBody :text="message.body" />
           <TicketAttachmentGallery
             v-if="message.attachments?.length"
+            :key="viewer"
             :attachments="message.attachments"
             :admin="viewer === 'admin'"
           />
@@ -34,9 +33,11 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { SupportTicketMessage, SupportTicketRole } from '@/api/supportTickets'
-import { formatDateTimeToMinute } from '@/utils/format'
-import TicketMessageBody from './TicketMessageBody.vue'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import Icon from '@/components/icons/Icon.vue'
 import TicketAttachmentGallery from './TicketAttachmentGallery.vue'
+import TicketMessageBody from './TicketMessageBody.vue'
 
 // viewer decides which side is "mine" and how authors are named.
 const props = defineProps<{ messages: SupportTicketMessage[]; viewer: SupportTicketRole }>()
@@ -55,3 +56,8 @@ function authorLabel(message: SupportTicketMessage) {
     : t('supportTickets.detail.user')
 }
 </script>
+
+<style scoped>
+.ticket-bubble { width: fit-content; max-width: 100%; padding: 14px 20px; border-radius: 10px 26px 26px 26px; background: var(--ritel-surface-3); }
+.ticket-bubble[data-mine] { margin-left: auto; border-radius: 26px 10px 26px 26px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+</style>

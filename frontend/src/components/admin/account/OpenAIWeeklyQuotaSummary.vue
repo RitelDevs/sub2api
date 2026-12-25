@@ -1,5 +1,5 @@
 <template>
-  <section class="weekly-quota" :aria-label="t('admin.accounts.weeklyQuota.title')" :aria-busy="loading || saving">
+  <section class="weekly-quota card-tone-blue" :aria-label="t('admin.accounts.weeklyQuota.title')" :aria-busy="loading || saving">
     <div class="weekly-quota-heading">
       <button type="button" class="weekly-quota-toggle" :aria-expanded="expanded" @click="expanded = !expanded">
         <Icon :name="expanded ? 'chevronUp' : 'chevronDown'" size="sm" />
@@ -9,18 +9,16 @@
         <span v-else aria-hidden="true">—</span>
       </button>
       <span v-if="data" class="weekly-quota-secondary">{{ t('admin.accounts.weeklyQuota.accounts', { count: data.included_accounts }) }}</span>
-      <button type="button" class="weekly-quota-refresh" :disabled="loading || saving" :aria-label="t('admin.accounts.weeklyQuota.refresh')" :title="t('admin.accounts.weeklyQuota.refresh')" @click="load">
-        <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
-      </button>
+      <RefreshButton class="ml-auto" :spinning="loading" :disabled="loading || saving" :label="t('admin.accounts.weeklyQuota.refresh')" @click="load" />
     </div>
     <p v-if="error" role="alert" class="weekly-quota-error">
       {{ t('admin.accounts.weeklyQuota.error') }}
-      <button type="button" class="underline underline-offset-2" :disabled="loading || saving" @click="load">{{ t('admin.accounts.weeklyQuota.retry') }}</button>
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="loading || saving" @click="load">{{ t('admin.accounts.weeklyQuota.retry') }}</button>
     </p>
     <div v-if="expanded" class="weekly-quota-details">
       <p class="weekly-quota-secondary">{{ t('admin.accounts.weeklyQuota.global') }}</p>
       <p v-if="loading && !data" role="status" class="weekly-quota-secondary">{{ t('admin.accounts.weeklyQuota.loading') }}</p>
-      <p v-if="savedPlan" role="status" class="text-sm text-green-700 dark:text-green-400">
+      <p v-if="savedPlan" role="status" class="text-sm font-medium">
         {{ t('admin.accounts.weeklyQuota.saved', { plan: savedPlan }) }}
       </p>
       <form v-if="canConfigure && draft" class="weekly-quota-editor" @submit.prevent="save" @keydown.esc.prevent="cancel">
@@ -41,10 +39,10 @@
         <p v-if="changed" class="weekly-quota-error w-full" role="alert">{{ t('admin.accounts.weeklyQuota.changed') }}</p>
         <p v-else-if="saveFailed" class="weekly-quota-error w-full" role="alert">{{ t('admin.accounts.weeklyQuota.saveFailed') }}</p>
         <p v-else-if="!validLimit" class="weekly-quota-error w-full" role="alert">{{ t('admin.accounts.weeklyQuota.invalidLimit') }}</p>
-        <p v-else class="w-full text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.weeklyQuota.estimateOnly') }}</p>
+        <p v-else class="w-full text-xs text-ink-muted">{{ t('admin.accounts.weeklyQuota.estimateOnly') }}</p>
       </form>
       <template v-if="data">
-        <div class="weekly-quota-table-wrap">
+        <div class="overflow-x-auto">
           <table class="weekly-quota-table">
             <caption class="sr-only">{{ t('admin.accounts.weeklyQuota.title') }}</caption>
             <thead><tr>
@@ -76,7 +74,7 @@
         <p class="weekly-quota-secondary">{{ t('admin.accounts.weeklyQuota.formula') }}</p>
         <p v-if="excludedReasons" class="weekly-quota-secondary">{{ t('admin.accounts.weeklyQuota.excluded', { reasons: excludedReasons }) }}</p>
         <p class="weekly-quota-secondary">
-          {{ data.oldest_snapshot_at ? t('admin.accounts.weeklyQuota.snapshots', { time: date(data.oldest_snapshot_at) }) : t('admin.accounts.weeklyQuota.generated', { time: date(data.generated_at) }) }}
+          {{ data.oldest_snapshot_at ? t('admin.accounts.weeklyQuota.snapshots', { time: formatTimestamp(data.oldest_snapshot_at) }) : t('admin.accounts.weeklyQuota.generated', { time: formatTimestamp(data.generated_at) }) }}
         </p>
       </template>
     </div>
@@ -87,6 +85,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { getOpenAIWeeklyQuota, type OpenAIWeeklyQuotaSummary, type OpenAIWeeklyQuotaTier } from '@/api/admin/accounts'
 import { updateOpenAIWeeklyQuotaLimit } from '@/api/admin/settings'
 
@@ -120,7 +120,6 @@ const excludedReasons = computed(() => excludedKeys
   .map(key => t(`admin.accounts.weeklyQuota.${key}`, { count: data.value!.excluded[key] }))
   .join(' · '))
 const number = (value: number) => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(value)
-const date = (value: string) => new Intl.DateTimeFormat(locale.value, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 async function edit(tier: OpenAIWeeklyQuotaTier, event: Event) {
   editButton = event.currentTarget as HTMLButtonElement
   draft.value = { plan: tier.plan, label: tier.label, original: tier.weekly_limit, value: String(tier.weekly_limit) }
@@ -191,21 +190,19 @@ onUnmounted(() => { disposed = true; controller?.abort() })
 </script>
 
 <style scoped>
-.weekly-quota { @apply mt-3 border-t border-gray-200 pt-3 text-sm text-gray-700 dark:border-dark-700 dark:text-gray-200; }
-.weekly-quota-heading { @apply flex flex-wrap items-center gap-x-3 gap-y-1; }
-.weekly-quota-toggle { @apply inline-flex min-h-9 items-center gap-2 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500; }
-.weekly-quota-value { @apply ml-1 font-semibold text-gray-900 dark:text-gray-100; font-variant-numeric: tabular-nums; }
-.weekly-quota-secondary { @apply text-sm leading-relaxed text-gray-500 dark:text-gray-400; }
-.weekly-quota-refresh { @apply inline-flex h-9 w-9 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-dark-700; }
-.weekly-quota-error { @apply mt-1 text-sm text-red-700 dark:text-red-300; }
-.weekly-quota-details { @apply mt-2 flex max-w-3xl flex-col gap-2; }
-.weekly-quota-editor { @apply flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-800; }
-.weekly-quota-edit { @apply -my-1 inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded text-primary-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:text-gray-500 disabled:no-underline dark:text-primary-400; }
-.weekly-quota-table-wrap { @apply overflow-x-auto; }
-.weekly-quota-table { @apply w-full text-sm; font-variant-numeric: tabular-nums; }
-.weekly-quota-table th, .weekly-quota-table td { @apply border-b border-gray-100 px-2 py-2 text-right dark:border-dark-700; }
+.weekly-quota { @apply rounded-[22px] pl-3 pr-1 text-sm; }
+.weekly-quota-heading { @apply flex flex-wrap items-center gap-x-3; }
+.weekly-quota-toggle { @apply inline-flex min-h-11 items-center gap-2 rounded-full px-2 text-left font-medium; }
+.weekly-quota-value { @apply ml-1 text-xl font-bold tabular-nums; }
+.weekly-quota-secondary { @apply text-sm leading-relaxed opacity-80; }
+.weekly-quota-error { @apply flex items-center gap-2 px-2 pb-2; }
+.weekly-quota-details { @apply flex max-w-3xl flex-col gap-1 px-2 pb-3; }
+.weekly-quota-table { @apply w-full text-sm tabular-nums; }
+.weekly-quota-table :is(th, td) { @apply py-1.5 pl-3 text-right; }
+.weekly-quota-editor { @apply flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[22px] bg-surface p-3 text-ink; }
+.weekly-quota-edit { @apply -my-1 inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full px-2 hover:underline disabled:no-underline disabled:opacity-60; }
 .weekly-quota-table th:first-child { @apply pl-0 text-left; }
-.weekly-quota-table thead th { @apply font-normal text-gray-500 dark:text-gray-400; }
+.weekly-quota-table thead th { @apply font-normal opacity-80; }
 .weekly-quota-table tbody th { @apply font-medium; }
 @media (max-width: 640px) {
   .weekly-quota-table { @apply text-xs; }

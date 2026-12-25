@@ -5,76 +5,76 @@
   >
     <div class="space-y-4 text-sm">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0 break-all font-medium">{{ user.email }} <span class="text-gray-500 dark:text-gray-400">#{{ user.id }}</span></div>
-        <button v-if="!action" type="button" class="text-primary-700 dark:text-primary-300 hover:underline" :disabled="loading"
+        <div class="min-w-0 break-all font-medium">{{ user.email }} <span class="text-ink-muted">#{{ user.id }}</span></div>
+        <button v-if="!action" type="button" class="text-[var(--ritel-primary)] hover:underline" :disabled="loading"
           data-testid="review-refresh" @click="load()">{{ label('refresh') }}</button>
       </div>
       <p v-if="loading" role="status">{{ t('common.loading') }}</p>
-      <p v-if="notice" role="status" class="rounded-lg bg-emerald-50 p-3 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{{ notice }}</p>
-      <p v-if="error" role="alert" class="text-red-600 dark:text-red-300">{{ error }}</p>
+      <p v-if="notice" role="status" class="rounded-[18px] bg-[var(--ritel-leaf-container)] p-3 text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
+      <p v-if="error" role="alert" class="text-[var(--ritel-danger)]">{{ error }}</p>
       <template v-if="preview && !action">
-        <dl class="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-dark-700 px-3 py-3">
+        <dl class="grid grid-cols-3 gap-2 rounded-xl bg-surface-2 px-3 py-3">
           <div v-for="[key, count] in summary" :key="key">
-            <dt class="text-xs text-gray-500 dark:text-gray-400">{{ label(key) }}</dt>
+            <dt class="text-xs text-ink-muted">{{ label(key) }}</dt>
             <dd class="mt-1 text-lg font-semibold tabular-nums">{{ count }}</dd>
           </div>
         </dl>
-        <p v-if="preview.funds_pending" role="alert" class="text-amber-800 dark:text-amber-300">{{ label('pending') }}</p>
+        <p v-if="preview.funds_pending" role="alert" class="text-[var(--ritel-orange-deep)]">{{ label('pending') }}</p>
         <section v-if="preview.candidates.length" class="space-y-2">
           <h4 class="font-semibold">{{ label('candidates') }}</h4>
-          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ label('hint') }}</p>
-          <div class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600">
-            <label class="flex cursor-pointer items-center gap-2 bg-slate-50 dark:bg-dark-700 px-3 py-2 text-xs">
+          <p class="text-xs leading-5 text-ink-muted">{{ label('hint') }}</p>
+          <div class="overflow-hidden rounded-[18px] bg-surface-2">
+            <label class="flex cursor-pointer items-center gap-2 bg-surface-2 px-3 py-2 text-xs">
               <input type="checkbox" :checked="allSelected" :indeterminate="!!selected.length && !allSelected"
                 :disabled="!canSelect" data-testid="review-all" @change="selectAll" />
               {{ label('all') }}
               <span class="ml-auto font-medium">{{ label('selected', { count: selected.length }) }}</span>
             </label>
-            <ul class="max-h-56 divide-y divide-gray-100 overflow-auto dark:divide-dark-700">
+            <ul class="max-h-56 space-y-1 overflow-auto">
               <li v-for="row in preview.candidates" :key="row.id">
-                <label class="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-dark-700">
+                <label class="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-surface-3">
                   <input v-model="selected" type="checkbox" :value="row.id" :disabled="!canSelect" data-testid="review-item" />
                   <span class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
                     <span class="tabular-nums"><span class="sr-only">{{ label('time') }}</span>{{ formatDateTime(row.created_at) }}</span>
-                    <span class="break-all font-mono text-gray-500 dark:text-gray-400"><span class="sr-only">{{ label('record') }}</span>{{ row.id }}</span>
+                    <span class="break-all font-mono text-ink-muted"><span class="sr-only">{{ label('record') }}</span>{{ row.id }}</span>
                   </span>
                 </label>
               </li>
             </ul>
           </div>
-          <p v-if="preview.has_more" class="text-xs text-gray-500 dark:text-gray-400">{{ label('more') }}</p>
+          <p v-if="preview.has_more" class="text-xs text-ink-muted">{{ label('more') }}</p>
         </section>
-        <p v-else class="text-gray-500 dark:text-gray-400">{{ label('none') }}</p>
-        <p v-if="other > 0 && !preview.has_more" class="text-xs text-gray-500 dark:text-gray-400">{{ label('other', { count: other }) }}</p>
-        <details v-if="preview.traces?.length" class="rounded-lg border border-gray-200 dark:border-dark-600 text-xs">
-          <summary class="cursor-pointer px-3 py-2 font-medium">{{ label('traceSummary', { count: preview.traces.length }) }}</summary>
-          <ul class="max-h-48 divide-y divide-gray-100 overflow-auto dark:divide-dark-700">
+        <p v-else class="text-ink-muted">{{ label('none') }}</p>
+        <p v-if="other > 0 && !preview.has_more" class="text-xs text-ink-muted">{{ label('other', { count: other }) }}</p>
+        <details v-if="preview.traces?.length" class="rounded-[18px] text-xs bg-surface-2">
+          <summary class="px-3 py-2 font-medium">{{ label('traceSummary', { count: preview.traces.length }) }}</summary>
+          <ul class="max-h-48 space-y-1 overflow-auto">
             <li v-for="trace in preview.traces" :key="trace.id" class="space-y-1 break-all px-3 py-2">
               <p>{{ formatDateTime(trace.created_at) }} · {{ label('origin', { key: trace.api_key_id ?? '—', turn: trace.turn ?? '—' }) }}</p>
-              <p class="text-gray-500 dark:text-gray-400">{{ label('record') }} <code>{{ trace.id }}</code></p>
-              <p v-if="trace.client_request_id" class="text-gray-500 dark:text-gray-400">{{ label('client') }} <code>{{ trace.client_request_id }}</code></p>
+              <p class="text-ink-muted">{{ label('record') }} <code>{{ trace.id }}</code></p>
+              <p v-if="trace.client_request_id" class="text-ink-muted">{{ label('client') }} <code>{{ trace.client_request_id }}</code></p>
             </li>
           </ul>
         </details>
-        <section v-if="preview.history.length" class="space-y-2 border-t border-gray-200 dark:border-dark-600 pt-3">
+        <section v-if="preview.history.length" class="space-y-2 pt-3">
           <h4 class="font-medium">{{ label('history') }}</h4>
-          <article v-for="entry in preview.history" :key="entry.batch_id" class="rounded-lg bg-slate-50 dark:bg-dark-700 px-3 py-2 text-xs">
+          <article v-for="entry in preview.history" :key="entry.batch_id" class="rounded-[18px] bg-surface-2 px-3 py-2 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="font-medium">{{ label('reviewed', { actor: entry.reviewed_by, count: entry.count }) }}</span>
-              <button v-if="!entry.revoked_at" type="button" class="text-primary-700 dark:text-primary-300 hover:underline" data-testid="review-undo" @click="start(entry)">
+              <button v-if="!entry.revoked_at" type="button" class="text-[var(--ritel-primary)] hover:underline" data-testid="review-undo" @click="start(entry)">
                 {{ label('undo') }}
               </button>
             </div>
-            <p class="mt-1 break-all text-gray-500 dark:text-gray-400">{{ formatDateTime(entry.reviewed_at) }} · {{ label('batch', { batch: entry.batch_id.slice(0, 8) }) }}</p>
+            <p class="mt-1 break-all text-ink-muted">{{ formatDateTime(entry.reviewed_at) }} · {{ label('batch', { batch: entry.batch_id.slice(0, 8) }) }}</p>
             <p class="mt-1 break-words">{{ entry.reason }}</p>
-            <p v-if="entry.revoked_at" class="mt-1 break-words text-gray-500 dark:text-gray-400">
+            <p v-if="entry.revoked_at" class="mt-1 break-words text-ink-muted">
               {{ label('revoked', { actor: entry.revoked_by ?? '' }) }} · {{ formatDateTime(entry.revoked_at) }} · {{ entry.revoke_reason }}
             </p>
           </article>
         </section>
       </template>
       <form v-if="preview && action" id="team-hold-review" class="space-y-4" @submit.prevent="submit">
-        <div class="space-y-1 rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+        <div class="space-y-1 rounded-[18px] bg-[var(--ritel-orange-container)] p-3 text-[var(--ritel-orange-deep)]">
           <h4 class="font-semibold">{{ label(undo ? 'revokeAction' : 'action', { count: undo?.count ?? selected.length }) }}</h4>
           <p v-if="undo" class="break-words text-xs">{{ label('batch', { batch: undo.batch_id.slice(0, 8) }) }} · {{ undo.reason }}</p>
           <p>{{ label('scope') }}</p>
@@ -84,10 +84,10 @@
           {{ label('reason') }}
           <textarea v-model="reason" rows="2" maxlength="240" required class="input mt-1 w-full" :disabled="saving" :placeholder="label('reasonHint')" />
         </label>
-        <p class="text-xs text-gray-500 dark:text-gray-400">{{ label('password') }}</p>
+        <p class="text-xs text-ink-muted">{{ label('password') }}</p>
         <KeyFactorVerification ref="verification" :disabled="saving" :factors="factors" />
         <label class="flex cursor-pointer items-start gap-2">
-          <input v-model="confirmed" type="checkbox" class="mt-1 shrink-0" required :disabled="saving" data-testid="review-confirm" />
+          <input v-model="confirmed" type="checkbox" class="mt-1" required :disabled="saving" data-testid="review-confirm" />
           {{ label(undo ? 'undoAck' : 'ack') }}
         </label>
       </form>

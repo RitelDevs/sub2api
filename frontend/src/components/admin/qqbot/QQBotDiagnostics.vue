@@ -1,22 +1,24 @@
 <template>
   <section class="card space-y-4 p-5" :aria-label="t('qqbot.simple.diagnostics')">
-    <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-semibold">{{ t('qqbot.simple.diagnostics') }}</h2><button type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('common.refresh') }}</button></div>
-    <p class="text-sm text-gray-500">{{ t('qqbot.simple.checksHelp') }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-    <p v-if="running" role="status" class="text-sm text-primary-600">{{ t('qqbot.simple.probing', { name: probeLabel(running) }) }}</p>
-    <ul v-if="readiness" class="divide-y dark:divide-dark-700">
-      <li v-for="check in readiness.checks" :key="check.code" class="flex flex-wrap items-start gap-3 py-3 text-sm">
-        <span class="rounded px-2 py-1 text-xs" :class="check.status === 'ready' ? 'bg-green-50 text-green-800' : check.status === 'blocked' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-800'">{{ t('qqbot.simple.status.' + check.status) }}</span>
+    <div class="flex flex-wrap items-center justify-between gap-3"><AppHeading as="h2" variant="section">{{ t('qqbot.simple.diagnostics') }}</AppHeading><RefreshButton :label="t('common.refresh')" :disabled="busy" @click="load" /></div>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.simple.checksHelp') }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+    <p v-if="running" role="status" class="text-sm text-[var(--ritel-primary)]">{{ t('qqbot.simple.probing', { name: probeLabel(running) }) }}</p>
+    <ul v-if="readiness" class="segmented">
+      <li v-for="check in readiness.checks" :key="check.code" class="flex flex-wrap items-start gap-3 p-4 text-sm">
+        <span class="rounded-[20px] px-2 py-1 text-xs" :class="check.status === 'ready' ? 'bg-[var(--ritel-leaf-container)] text-[var(--ritel-on-leaf-container)]' : check.status === 'blocked' ? 'card-tone-orange' : 'card-tone-orange'">{{ t('qqbot.simple.status.' + check.status) }}</span>
         <span class="min-w-0 flex-1 break-words">{{ check.message }}</span>
-        <button v-if="check.code.startsWith('probe_')" type="button" class="text-primary-600 underline" :disabled="busy" @click="run([check.code.slice(6)])">{{ t('qqbot.simple.testAgain') }}</button>
-        <RouterLink v-else :to="check.action" class="text-primary-600 underline">{{ t('qqbot.simple.inspect') }}</RouterLink>
+        <button v-if="check.code.startsWith('probe_')" type="button" class="text-[var(--ritel-primary)] underline" :disabled="busy" @click="run([check.code.slice(6)])">{{ t('qqbot.simple.testAgain') }}</button>
+        <RouterLink v-else-if="check.action" :to="check.action" class="text-[var(--ritel-primary)] underline">{{ t('qqbot.simple.inspect') }}</RouterLink>
       </li>
     </ul>
-    <button type="button" class="btn btn-primary" :disabled="busy || !pending.length" @click="run(pending)">{{ t('qqbot.simple.runChecks') }}</button>
-    <p class="text-xs text-gray-500">{{ t('qqbot.simple.testCost') }}</p>
+    <button type="button" class="btn btn-tonal" :disabled="busy || !pending.length" @click="run(pending)">{{ t('qqbot.simple.runChecks') }}</button>
+    <p class="text-xs text-ink-muted">{{ t('qqbot.simple.testCost') }}</p>
   </section>
 </template>
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { qqbotAPI, type QQSetupReadiness } from '@/api/qqbot'

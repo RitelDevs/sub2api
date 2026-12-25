@@ -657,7 +657,7 @@ func TestSetupStatusStaysNeedsSetupWhileRestartPending(t *testing.T) {
 	t.Cleanup(func() { setupRestartPending.Store(false) })
 
 	r := gin.New()
-	RegisterRoutes(r)
+	RegisterRoutes(r, "test-bootstrap-token")
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/setup/status", nil))

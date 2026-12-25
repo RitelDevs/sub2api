@@ -134,7 +134,7 @@ const createGroup = (overrides: Partial<AdminGroup> = {}): AdminGroup => ({
 })
 
 const AppLayoutStub = {
-  template: '<div><slot /></div>',
+  template: '<div><slot name="actions" /><slot /></div>',
 }
 
 const TablePageLayoutStub = {

@@ -1,4 +1,4 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -7,9 +7,10 @@ import en from '@/i18n/locales/en'
 import QQBotImageAISettings from '../QQBotImageAISettings.vue'
 import type { QQBotConfig, QQSetupOptions } from '@/api/qqbot'
 
+enableAutoUnmount(afterEach)
+
 const api = vi.hoisted(() => ({ setupOptions: vi.fn() }))
 vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/api/qqbot')>(), qqbotAPI: api }))
-const wrappers: VueWrapper[] = []
 const options: QQSetupOptions = {
   groups: [{ id: 1, name: 'Chat group', models: ['chat-model'] }],
   image_groups: [
@@ -46,7 +47,6 @@ async function setup(initial = config()) {
       stubs: { teleport: true, RouterLink: { template: '<a><slot /></a>' } },
     },
   })
-  wrappers.push(wrapper)
   await flushPromises()
   return { wrapper, model }
 }
@@ -57,7 +57,6 @@ async function openModels(wrapper: VueWrapper) {
 const modelOptions = (wrapper: VueWrapper) => wrapper.findAll('[role="option"]').map(option => option.text())
 const validate = (wrapper: VueWrapper) => (wrapper.vm as unknown as { validate: () => boolean }).validate()
 beforeEach(() => { vi.resetAllMocks(); api.setupOptions.mockResolvedValue(options) })
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 describe('QQ bot image AI connection', () => {
   it('uses independent image groups and models while preserving custom names and chat settings', async () => {

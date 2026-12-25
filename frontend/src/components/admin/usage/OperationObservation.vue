@@ -1,5 +1,5 @@
 <template>
-  <section class="rounded-lg border border-gray-200 p-4 text-sm dark:border-dark-600" data-testid="operation-observation">
+  <section class="rounded-lg p-4 text-sm bg-surface-2" data-testid="operation-observation">
     <p class="font-medium">{{ t('connections.operation.title') }}</p>
     <p class="mt-1 text-xs text-gray-500">{{ t('connections.operation.scope') }}</p>
     <p v-if="operation?.version !== 2" class="mt-3 text-gray-500">{{ t('connections.operation.unknown') }}</p>

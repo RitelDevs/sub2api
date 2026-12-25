@@ -5,125 +5,42 @@ export default {
   },
   // Home Page
   home: {
+    title: 'Home',
+    copyCode: 'Copy code',
+    examples: 'Connection examples',
     copyEndpoint: 'Copy API endpoint',
-    viewOnGithub: 'View on GitHub',
     viewDocs: 'View Documentation',
     docs: 'Docs',
-    switchToLight: 'Switch to Light Mode',
-    switchToDark: 'Switch to Dark Mode',
     dashboard: 'Dashboard',
     login: 'Login',
     getStarted: 'Get Started',
     goToDashboard: 'Go to Dashboard',
-    // User-focused value proposition
-    heroSubtitle: 'One Key, All AI Models',
-    heroDescription: 'No need to manage multiple subscriptions. Access Claude, GPT, Gemini and more with a single API key',
-    tags: {
-      subscriptionToApi: 'Subscription to API',
-      stickySession: 'Session Persistence',
-      realtimeBilling: 'Pay As You Go'
-    },
-    // Pain points section
-    painPoints: {
-      title: 'Sound Familiar?',
-      items: {
-        expensive: {
-          title: 'High Subscription Costs',
-          desc: 'Paying for multiple AI subscriptions that add up every month'
-        },
-        complex: {
-          title: 'Account Chaos',
-          desc: 'Managing scattered accounts and API keys across different platforms'
-        },
-        unstable: {
-          title: 'Service Interruptions',
-          desc: 'Single accounts hitting rate limits and disrupting your workflow'
-        },
-        noControl: {
-          title: 'No Usage Control',
-          desc: "Can't track where your money goes or limit team member usage"
-        }
-      }
-    },
-    // Solutions section
-    solutions: {
-      title: 'We Solve These Problems',
-      subtitle: 'Three simple steps to stress-free AI access'
-    },
-    features: {
-      unifiedGateway: 'One-Click Access',
-      unifiedGatewayDesc: 'Get a single API key to call all connected AI models. No separate applications needed.',
-      multiAccount: 'Always Reliable',
-      multiAccountDesc: 'Smart routing across multiple upstream accounts with automatic failover. Say goodbye to errors.',
-      balanceQuota: 'Pay What You Use',
-      balanceQuotaDesc: 'Usage-based billing with quota limits. Full visibility into team consumption.'
-    },
-    // Comparison section
-    comparison: {
-      title: 'Why Choose Us?',
-      headers: {
-        feature: 'Comparison',
-        official: 'Official Subscriptions',
-        us: 'Our Platform'
-      },
-      items: {
-        pricing: {
-          feature: 'Pricing',
-          official: 'Fixed monthly fee, pay even if unused',
-          us: 'Pay only for what you use'
-        },
-        models: {
-          feature: 'Model Selection',
-          official: 'Single provider only',
-          us: 'Switch between models freely'
-        },
-        management: {
-          feature: 'Account Management',
-          official: 'Manage each service separately',
-          us: 'Unified key, one dashboard'
-        },
-        stability: {
-          feature: 'Stability',
-          official: 'Single account rate limits',
-          us: 'Multi-account pool, auto-failover'
-        },
-        control: {
-          feature: 'Usage Control',
-          official: 'Not available',
-          us: 'Quotas & detailed analytics'
-        }
-      }
-    },
-    providers: {
-      title: 'Supported AI Models',
-      description: 'One API, Multiple Choices',
-      supported: 'Supported',
-      soon: 'Soon',
-      claude: 'Claude',
-      gemini: 'Gemini',
-      antigravity: 'Antigravity',
-      more: 'More'
-    },
-    // CTA section
-    cta: {
-      title: 'Ready to Get Started?',
-      description: 'Sign up now and get free trial credits to experience seamless AI access',
-      button: 'Sign Up Free'
-    },
-    footer: {
-      allRightsReserved: 'All rights reserved.'
-    }
+    heroTitle: 'One key.\nEvery model.',
+    heroText: 'Point your tools at an endpoint they already know. Switch models whenever you like.',
+    seeModels: 'See models',
+    devTitle: 'Change one URL.\nThat’s it.',
+    devText: 'Manage keys, quotas and usage in one console.',
+    models: 'Models and prices',
+    modelsHint: 'Unit prices and the groups that serve each model.',
+    transit: 'Public transit',
+    transitHint: 'See who rides and how far.',
+    visoraHint: 'A workspace for making images.',
+    guide: 'Setup guide',
+    guideHint: 'Install a client and connect the API.',
+    closing: 'Ready when you are.',
+    copy: 'Copy',
+    copied: 'Copied',
+    footer: { allRightsReserved: 'All rights reserved.' }
   },
 
   // Key Usage Query Page
   keyUsage: {
-    title: 'API Key Usage',
-    subtitle: 'Enter your API Key to view real-time spending and usage status',
-    placeholder: 'sk-ant-mirror-xxxxxxxxxxxx',
+    title: 'API key usage',
+    placeholder: 'Enter an API key',
     query: 'Query',
     querying: 'Querying...',
-    privacyNote: 'Your Key is processed locally in the browser and will not be stored',
-    dateRange: 'Date Range:',
+    privacyNote: 'This page sends the key for this query only and does not save it.',
+    dateRange: 'Model usage period',
     dateRangeToday: 'Today',
     dateRange7d: '7 Days',
     dateRange30d: '30 Days',
@@ -147,7 +64,7 @@ export default {
     totalTokens: 'Total Tokens',
     cost: 'Cost',
     // Status
-    quotaMode: 'Key Quota Mode',
+    quotaMode: 'Key limits',
     walletBalance: 'Wallet Balance',
     // Ring card titles
     totalQuota: 'Cumulative Quota',
@@ -185,29 +102,31 @@ export default {
     totalCost: 'Total Cost',
     avgDuration: 'Avg Duration',
     // Messages
-    enterApiKey: 'Please enter an API Key',
+    enterApiKey: 'Enter an API key',
     querySuccess: 'Query successful',
     queryFailed: 'Query failed',
     queryFailedRetry: 'Query failed, please try again later',
     noDailyUsage: 'No daily usage data',
+    showKey: 'Show API key',
+    hideKey: 'Hide API key',
+    invalidRange: 'Enter both dates. The end date must be on or after the start date.',
+    noModelUsage: 'No model usage returned for this period',
+    dailyUnavailable: 'Daily usage is unavailable.',
   },
 
   // Setup Wizard
   setup: {
     bootstrapToken: 'Setup token',
-    bootstrapTokenHint: 'Enter the token from the server startup log, or the SETUP_TOKEN configured by your administrator.',
-    title: 'Sub2API Setup',
-    description: 'Configure your Sub2API instance',
+    bootstrapTokenHint: 'Find it in the server startup log, or use the SETUP_TOKEN your administrator configured.',
+    title: 'Set up',
     database: {
-      title: 'Database Configuration',
-      description: 'Connect to your PostgreSQL database',
+      title: 'Database',
       host: 'Host',
       port: 'Port',
       username: 'Username',
       password: 'Password',
       databaseName: 'Database Name',
       sslMode: 'SSL Mode',
-      passwordPlaceholder: 'Password',
       ssl: {
         disable: 'Disable',
         require: 'Require',
@@ -216,45 +135,39 @@ export default {
       }
     },
     redis: {
-      title: 'Redis Configuration',
-      description: 'Connect to your Redis server',
+      title: 'Redis',
       host: 'Host',
       port: 'Port',
-      username: 'Username (optional)',
-      password: 'Password (optional)',
-      database: 'Database',
-      usernamePlaceholder: 'Leave empty for default user',
-      passwordPlaceholder: 'Password',
+      username: 'Username',
+      password: 'Password',
+      database: 'Database number',
       enableTls: 'Enable TLS',
-      enableTlsHint: 'Use TLS when connecting to Redis (public CA certs)'
+      enableTlsHint: 'Uses public CA certificates'
     },
     admin: {
-      title: 'Admin Account',
-      description: 'Create your administrator account',
+      title: 'Administrator',
       email: 'Email',
       password: 'Password',
       confirmPassword: 'Confirm Password',
-      passwordPlaceholder: 'Min 8 characters',
-      confirmPasswordPlaceholder: 'Confirm password',
+      passwordHint: 'At least 8 characters',
       passwordMismatch: 'Passwords do not match'
     },
     ready: {
-      title: 'Ready to Install',
-      description: 'Review your configuration and complete setup',
+      title: 'Review and install',
       database: 'Database',
-      redis: 'Redis',
       adminEmail: 'Admin Email'
     },
     status: {
-      testing: 'Testing...',
-      success: 'Connection Successful',
-      testConnection: 'Test Connection',
-      installing: 'Installing...',
-      completeInstallation: 'Complete Installation',
-      completed: 'Installation completed!',
-      redirecting: 'Redirecting to login page...',
-      restarting: 'Service is restarting, please wait...',
-      timeout: 'Service restart is taking longer than expected. Please refresh the page manually.'
+      connectionFailed: 'Connection failed',
+      installFailed: 'Installation failed',
+      testing: 'Testing',
+      testConnection: 'Test and continue',
+      installing: 'Installing',
+      completeInstallation: 'Install',
+      completed: 'Installed',
+      redirecting: 'Opening the login page',
+      restarting: 'The service is restarting',
+      timeout: 'The restart is taking longer than expected. Refresh the page to check again.'
     }
   },
 

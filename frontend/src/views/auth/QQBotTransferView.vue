@@ -1,25 +1,21 @@
 <template>
   <AuthLayout>
-    <div class="space-y-5">
-      <h2 class="text-center text-2xl font-bold text-gray-900 dark:text-white">{{ t('qqbot.transferConfirmTitle') }}</h2>
-      <p v-if="loading" role="status" class="text-center text-sm text-gray-500">{{ t('common.loading') }}</p>
-      <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ error }}</p>
-      <div v-if="success" role="status" class="rounded-lg bg-green-50 p-4 text-green-800 dark:bg-green-950 dark:text-green-200">{{ t('qqbot.transferSuccess') }}</div>
-      <template v-else-if="preview">
-        <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('qqbot.transferConfirmHelp') }}</p>
-        <dl class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.transferFrom') }}</dt><dd class="break-all font-medium">{{ preview.from_email }}</dd></div>
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.transferTo') }}</dt><dd class="break-all font-medium">{{ preview.to_email }}</dd></div>
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.transferAmount') }}</dt><dd class="font-mono">USD {{ preview.amount }}</dd></div>
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.transferFee') }}</dt><dd class="font-mono">USD {{ preview.fee }}</dd></div>
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.transferNetAmount') }}</dt><dd class="font-mono font-semibold">USD {{ preview.net_amount }}</dd></div>
-          <div><dt class="text-sm text-gray-500">{{ t('qqbot.transferExpires') }}</dt><dd>{{ formatDate(preview.expires_at) }}</dd></div>
-        </dl>
-        <p class="text-sm text-amber-700 dark:text-amber-300">{{ t('qqbot.transferConfirmWarning') }}</p>
-        <button class="btn btn-primary w-full" :disabled="busy" @click="confirm">{{ busy ? t('common.loading') : t('qqbot.confirmTransfer') }}</button>
-      </template>
-      <p v-if="!loading && !success && !preview" class="text-sm text-gray-500">{{ t('qqbot.transferRetry') }}</p>
-    </div>
+    <AuthOutcome v-if="success" live="status" :title="t('qqbot.transferSuccess')" />
+    <template v-else-if="preview">
+      <AuthHead :title="t('qqbot.transferConfirmTitle')">{{ t('qqbot.transferConfirmWarning') }}</AuthHead>
+      <dl class="segmented">
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.transferFrom') }}</dt><dd class="min-w-0 break-all text-right font-medium">{{ preview.from_email }}</dd></div>
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.transferTo') }}</dt><dd class="min-w-0 break-all text-right font-medium">{{ preview.to_email }}</dd></div>
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.transferAmount') }}</dt><dd class="min-w-0 break-all text-right font-medium">{{ `USD ${preview.amount}` }}</dd></div>
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.transferFee') }}</dt><dd class="min-w-0 break-all text-right font-medium">{{ `USD ${preview.fee}` }}</dd></div>
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.transferNetAmount') }}</dt><dd class="min-w-0 break-all text-right text-xl font-semibold">{{ `USD ${preview.net_amount}` }}</dd></div>
+        <div class="segmented-row flex items-baseline justify-between gap-4"><dt class="shrink-0 text-ink-muted">{{ t('qqbot.transferExpires') }}</dt><dd class="min-w-0 break-all text-right font-medium">{{ formatDate(preview.expires_at) }}</dd></div>
+      </dl>
+      <p v-if="error" role="alert" class="input-error-text mt-4">{{ error }}</p>
+      <button type="button" class="btn btn-primary btn-lg mt-8 w-full" :disabled="busy" @click="confirm">{{ busy ? t('common.loading') : t('qqbot.confirmTransfer') }}</button>
+    </template>
+    <AuthOutcome v-else-if="loading" busy shape="cookie12" tone="blue" :title="t('common.loading')" />
+    <AuthOutcome v-else live="alert" shape="gem" tone="orange" icon="link" :title="error" :text="t('qqbot.transferRetry')" />
   </AuthLayout>
 </template>
 
@@ -28,6 +24,8 @@ import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
+import AuthHead from '@/components/auth/AuthHead.vue'
+import AuthOutcome from '@/components/auth/AuthOutcome.vue'
 import { qqbotAPI, type QQTransferPreview } from '@/api/qqbot'
 
 const { t } = useI18n()

@@ -1,6 +1,6 @@
 <template>
   <div class="open-section">
-    <AppHeading as="h2" variant="subsection" class="mb-4 text-gray-900 dark:text-white">
+    <AppHeading as="h2" variant="subsection" class="mb-4">
       {{ t('admin.dashboard.tokenUsageTrend') }}
       <NewFeatureBadge
         v-if="showRate && noticeUserId != null"
@@ -8,15 +8,15 @@
         :user-id="noticeUserId"
       />
     </AppHeading>
-    <div v-if="loading" class="flex h-48 items-center justify-center">
+    <div v-if="loading" class="flex h-72 items-center justify-center">
       <LoadingSpinner />
     </div>
-    <div v-else-if="trendData.length > 0 && chartData" class="h-48">
+    <div v-else-if="trendData.length > 0 && chartData" class="h-72">
       <Line :aria-label="t('admin.dashboard.tokenUsageTrend')" :data="chartData" :options="lineOptions" />
     </div>
     <div
       v-else
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+      class="flex h-72 items-center justify-center text-ink-muted"
     >
       {{ t('admin.dashboard.noDataAvailable') }}
     </div>
@@ -97,7 +97,7 @@ const chartData = computed(() => {
     labels: props.trendData.map((d) => d.date),
     datasets: [
       {
-        label: 'Input',
+        label: t('common.chartSeries.input'),
         pointStyle: 'circle' as const,
         data: props.trendData.map((d) => d.input_tokens),
         borderColor: chartColors.value.input,
@@ -107,7 +107,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Output',
+        label: t('common.chartSeries.output'),
         pointStyle: 'rect' as const,
         borderDash: [8, 3],
         data: props.trendData.map((d) => d.output_tokens),
@@ -118,7 +118,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Cache Creation',
+        label: t('common.chartSeries.cacheWrite'),
         pointStyle: 'triangle' as const,
         borderDash: [2, 3],
         data: props.trendData.map((d) => d.cache_creation_tokens),
@@ -129,7 +129,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Cache Read',
+        label: t('common.chartSeries.cacheRead'),
         pointStyle: 'rectRot' as const,
         borderDash: [10, 3, 2, 3],
         data: props.trendData.map((d) => d.cache_read_tokens),
@@ -140,7 +140,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Cache Hit Rate',
+        label: t('common.chartSeries.cacheHitRate'),
         data: props.trendData.map((d) => {
           const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
           return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
@@ -180,7 +180,7 @@ const lineOptions = computed(() => ({
         boxHeight: 7,
         padding: 15,
         font: {
-          size: 12
+          size: 13
         }
       }
     },
@@ -218,7 +218,7 @@ const lineOptions = computed(() => ({
         maxRotation: 0,
         color: chartColors.value.text,
         font: {
-          size: 12
+          size: 13
         }
       }
     },
@@ -230,7 +230,7 @@ const lineOptions = computed(() => ({
       ticks: {
         color: chartColors.value.text,
         font: {
-          size: 12
+          size: 13
         },
         callback: (value: string | number) => formatTokens(Number(value))
       }
@@ -246,7 +246,7 @@ const lineOptions = computed(() => ({
       ticks: {
         color: chartColors.value.cacheHitRate,
         font: {
-          size: 12
+          size: 13
         },
         callback: (value: string | number) => `${value}%`
       }

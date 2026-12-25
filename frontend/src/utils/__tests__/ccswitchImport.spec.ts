@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   CC_SWITCH_USAGE_SCRIPT,
-  GROK_CC_SWITCH_MODEL,
   OPENAI_CC_SWITCH_CODEX_MODEL,
   buildCcSwitchImportDeeplink
 } from '@/utils/ccswitchImport'
@@ -13,15 +12,12 @@ function paramsFromDeeplink(deeplink: string): URLSearchParams {
   return new URLSearchParams(query)
 }
 
+function embeddedConfig(params: URLSearchParams): { config: string } {
+  const bytes = Uint8Array.from(atob(params.get('config')!), (char) => char.charCodeAt(0))
+  return JSON.parse(new TextDecoder().decode(bytes))
+}
+
 describe('ccswitchImport utils', () => {
-  it('defaults OpenAI CC Switch imports to the current Codex model', () => {
-    expect(OPENAI_CC_SWITCH_CODEX_MODEL).toBe('gpt-6.2-sol')
-  })
-
-  it('defaults Grok Build imports to the current Grok model', () => {
-    expect(GROK_CC_SWITCH_MODEL).toBe('grok-4.7')
-  })
-
   const baseInput = {
     baseUrl: 'https://api.example.com',
     providerName: 'Sub2API',
@@ -67,18 +63,23 @@ describe('ccswitchImport utils', () => {
 
   it('encodes embedded Codex configuration as UTF-8 and escapes TOML strings', () => {
     const apiKey = 'sk-"test\\key'
+    const providerName = '中文 "Fast" \\ provider'
     const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({
       ...baseInput,
       apiKey,
+      providerName,
       baseUrl: 'https://example.com/网关',
       platform: 'openai',
       clientType: 'claude'
     }))
-    const bytes = Uint8Array.from(atob(params.get('config') || ''), (char) => char.charCodeAt(0))
-    const payload = JSON.parse(new TextDecoder().decode(bytes)) as { config: string }
-    expect(payload.config).toContain('base_url = "https://example.com/网关/v1"')
-    expect(payload.config).toContain(`experimental_bearer_token = ${JSON.stringify(apiKey)}`)
+    const { config } = embeddedConfig(params)
+    expect(config).toContain('base_url = "https://example.com/网关/v1"')
+    expect(config).toContain(`experimental_bearer_token = ${JSON.stringify(apiKey)}`)
     expect(params.get('apiKey')).toBe(apiKey)
+    expect(params.get('name')).toBe(providerName)
+    expect(config).toContain('name = "OpenAI"')
+    expect(config).toContain('model_provider = "custom"')
+    expect(config.split('\n[')[0]).toContain('service_tier = "default"')
   })
 
   it.each([
@@ -98,7 +99,7 @@ describe('ccswitchImport utils', () => {
 
     expect(params.get('app')).toBe('grokbuild')
     expect(params.get('endpoint')).toBe('https://api.example.com/v1')
-    expect(params.get('model')).toBe(GROK_CC_SWITCH_MODEL)
+    expect(params.get('model')).toBe('grok-4.7')
     expect(params.has('config')).toBe(false)
   })
 
@@ -119,32 +120,6 @@ describe('ccswitchImport utils', () => {
     expect(params.get('model')).toBe(model)
   })
 
-  it('keeps Antigravity imports on the selected client endpoint with its default model', () => {
-    const params = paramsFromDeeplink(
-      buildCcSwitchImportDeeplink({
-        ...baseInput,
-        platform: 'antigravity',
-        clientType: 'gemini'
-      })
-    )
-
-    expect(params.get('app')).toBe('gemini')
-    expect(params.get('endpoint')).toBe(`${baseInput.baseUrl}/antigravity`)
-    expect(params.get('model')).toBe('gemini-4-argon')
-  })
-
-  it('encodes Unicode provider names and TOML string escapes in Codex config', () => {
-    const providerName = '中文 "Fast" \\ provider'
-    const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({
-      ...baseInput, platform: 'openai', clientType: 'claude', providerName
-    }))
-    const bytes = Uint8Array.from(atob(params.get('config')!), (character) => character.charCodeAt(0))
-    const embedded = JSON.parse(new TextDecoder().decode(bytes)) as { config: string }
-    expect(params.get('name')).toBe(providerName)
-    expect(embedded.config).toContain('name = "OpenAI"')
-    expect(embedded.config).toContain('model_provider = "custom"')
-    expect(embedded.config.split('\n[')[0]).toContain('service_tier = "default"')
-  })
 })
 
 describe('CC Switch usage script', () => {

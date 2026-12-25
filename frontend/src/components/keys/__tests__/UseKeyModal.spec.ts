@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
-import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
 import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
 
 const { copyToClipboardMock, saveAsMock } = vi.hoisted(() => ({
@@ -46,7 +44,11 @@ const code = (wrapper: Wrapper) => wrapper.findAll('pre code').map(item => item.
 const toml = (wrapper: Wrapper) => code(wrapper).find(value => value.includes('model_provider = "custom"'))!
 const importButton = (wrapper: Wrapper) => wrapper.get('[data-testid^="connection-ccs-"]')
 const chooseApp = (wrapper: Wrapper, app: string) => wrapper.get(`[data-app-tab="${app}"]`).trigger('click')
-const select = (wrapper: Wrapper) => wrapper.get('[data-testid="application-model-select"]')
+const picker = '[data-testid="application-model-picker"]'
+const effort = '[data-testid="reasoning-effort"]'
+const modelIds = (wrapper: Wrapper) => wrapper.findAll(`${picker} input[type="radio"]`).map(item => item.attributes('value'))
+const selectedModel = (wrapper: Wrapper) => wrapper.findAll<HTMLInputElement>(`${picker} input[type="radio"]`).find(item => item.element.checked)?.element.value
+const chooseModel = (wrapper: Wrapper, id: string) => wrapper.get(`${picker} input[value="${id}"]`).setValue()
 let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
   fetchMock = vi.fn().mockResolvedValue(response(catalog()))
@@ -88,12 +90,12 @@ describe('UseKeyModal authorized model discovery', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('renders both Spectrum controls with the first enabled import after a model retry', async () => {
+  it('renders the model and effort controls with the first enabled import after a model retry', async () => {
     const pending = deferred<ReturnType<typeof response>>()
     fetchMock.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(pending.promise)
     const wrapper = mount(KeyConnectionPanel, {
       props: { show: true, apiKey: record.key, baseUrl: 'https://example.com/v1', platform: 'openai', keyRecord: record },
-      global: { provide: { [consoleAppearanceKey]: ref('prism') }, stubs: { Icon: true } },
+      global: { stubs: { Icon: true } },
     })
     await flushPromises()
     await wrapper.get('[data-testid="models-retry"]').trigger('click')
@@ -101,8 +103,8 @@ describe('UseKeyModal authorized model discovery', () => {
     pending.resolve(response(catalog(['gpt-6.1-sol', 'gpt-6-astra'])))
     await flushPromises()
     expect(importButton(wrapper).attributes('disabled')).toBeUndefined()
-    await wrapper.get('.prism-key-board input[value="gpt-6-astra"]').setValue()
-    await wrapper.get('.prism-effort input').setValue('1')
+    await chooseModel(wrapper, 'gpt-6-astra')
+    await wrapper.get(`${effort} input`).setValue('1')
     await chooseApp(wrapper, 'opencode')
     await chooseApp(wrapper, 'codex')
     expect(toml(wrapper)).toContain('model = "gpt-6-astra"')
@@ -122,10 +124,10 @@ describe('UseKeyModal authorized model discovery', () => {
     fetchMock.mockResolvedValue(response({ models: [...catalog(legacy).models, { ...astra, model_messages: messages }] }))
     const wrapper = mount(KeyConnectionPanel, {
       props: { show: true, apiKey: record.key, baseUrl: 'https://example.com/v1', platform: 'openai', keyRecord: record },
-      global: { provide: { [consoleAppearanceKey]: ref('prism') }, stubs: { Icon: true } },
+      global: { stubs: { Icon: true } },
     })
     await flushPromises()
-    const choices = () => wrapper.findAll('.prism-key-board input').map(item => item.attributes('value'))
+    const choices = () => modelIds(wrapper)
     const toggle = () => wrapper.find('[data-testid="codex-persistent"]')
     expect(choices()).toEqual(legacy)
     expect(toggle().exists()).toBe(false)
@@ -134,7 +136,7 @@ describe('UseKeyModal authorized model discovery', () => {
     await flushPromises()
     expect(choices()).toEqual([astra.slug, ...legacy])
     expect(toggle().attributes('aria-pressed')).toBe('false')
-    const slider = () => wrapper.get('.prism-effort input')
+    const slider = () => wrapper.get(`${effort} input`)
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const importedToml = async () => {
       open.mockClear()
@@ -144,7 +146,7 @@ describe('UseKeyModal authorized model discovery', () => {
     }
     expect(slider().attributes('aria-label')).toBe('Reasoning effort')
     expect(slider().attributes('aria-valuetext')).toBe('Auto')
-    expect(wrapper.get('.prism-effort output').text()).toBe('Auto')
+    expect(wrapper.get(`${effort} output`).text()).toBe('Auto')
     expect(toml(wrapper)).toContain('model = "gpt-6.3-astra"')
     expect(toml(wrapper)).toContain('model_reasoning_effort = "high"')
     expect(slider().attributes('max')).toBe('7')
@@ -155,18 +157,18 @@ describe('UseKeyModal authorized model discovery', () => {
     expect(slider().attributes('aria-valuetext')).toBe('Auto')
     await slider().setValue('7')
     expect(slider().attributes('aria-valuetext')).toBe('persistent')
-    expect(wrapper.get('.prism-effort output').text()).toBe('persistent')
+    expect(wrapper.get(`${effort} output`).text()).toBe('persistent')
     expect(toml(wrapper)).toContain('model_reasoning_effort = "persistent"')
     expect(await importedToml()).toContain('model_reasoning_effort = "persistent"')
     await wrapper.get('[data-testid="connection-magpie"]').trigger('click')
     const magpie = new URLSearchParams(new URL(String(open.mock.calls.at(-1)?.[0])).hash.slice(1))
     expect(magpie.get('models')?.split(',')).toEqual([astra.slug, ...legacy])
     expect(magpie.has('model_reasoning_effort')).toBe(false)
-    await wrapper.get('.prism-key-board input[value="gpt-6.2-astra"]').setValue()
+    await chooseModel(wrapper, 'gpt-6.2-astra')
     expect(toggle().exists()).toBe(false)
     expect(toml(wrapper)).toContain('model = "gpt-6.2-astra"')
     expect(await importedToml()).not.toContain('"persistent"')
-    await wrapper.get('.prism-key-board input[value="gpt-6.3-astra"]').setValue()
+    await chooseModel(wrapper, 'gpt-6.3-astra')
     expect(toggle().attributes('aria-pressed')).toBe('true')
     await chooseApp(wrapper, 'opencode')
     expect(toggle().exists()).toBe(false)
@@ -181,7 +183,7 @@ describe('UseKeyModal authorized model discovery', () => {
     expect(wrapper.get('[data-testid="codex-persistent-notice"]').text()).toContain('group limit')
     expect(slider().attributes('max')).toBe('5')
     expect(slider().attributes('aria-valuetext')).toBe('Auto')
-    expect(wrapper.get('.prism-effort output').text()).toBe('Auto')
+    expect(wrapper.get(`${effort} output`).text()).toBe('Auto')
     expect(toml(wrapper)).not.toContain('"persistent"')
     expect(await importedToml()).toContain('model_reasoning_effort = "high"')
     await wrapper.setProps({ keyRecord: { ...record, reasoning_effort: 'low' } })
@@ -202,14 +204,14 @@ describe('UseKeyModal authorized model discovery', () => {
     await flushPromises()
     expect(importButton(wrapper).attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="model-selection-status"]').text()).toContain('no approved model')
-    expect(wrapper.find('[data-testid="application-model-select"]').exists()).toBe(false)
+    expect(wrapper.find(picker).exists()).toBe(false)
     expect(code(wrapper)).toEqual([])
   })
 
   it('aborts on a key change, rejects stale responses and forgets choices from the old key', async () => {
     const wrapper = render()
     await flushPromises()
-    await select(wrapper).setValue('gpt-6-astra')
+    await chooseModel(wrapper, 'gpt-6-astra')
     const oldRequest = deferred<ReturnType<typeof response>>()
     const newRequest = deferred<ReturnType<typeof response>>()
     fetchMock.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
@@ -220,10 +222,10 @@ describe('UseKeyModal authorized model discovery', () => {
     expect(oldSignal.aborted).toBe(true)
     newRequest.resolve(response(catalog(['gpt-6.1-sol', 'gpt-6-luna'])))
     await flushPromises()
-    expect((select(wrapper).element as HTMLSelectElement).value).toBe('gpt-6.1-sol')
+    expect(selectedModel(wrapper)).toBe('gpt-6.1-sol')
     oldRequest.resolve(response(catalog(['gpt-6-astra'])))
     await flushPromises()
-    expect(select(wrapper).findAll('option').map(option => option.text())).toEqual(['gpt-6.1-sol', 'gpt-6-luna'])
+    expect(modelIds(wrapper)).toEqual(['gpt-6.1-sol', 'gpt-6-luna'])
   })
 
   it('aborts on close and unmount and ignores a late rejection', async () => {
@@ -251,14 +253,14 @@ describe('UseKeyModal authorized model discovery', () => {
     fetchMock.mockResolvedValue(response(catalog(['gpt-6-luna', 'gpt-6-astra', 'gpt-6.1-sol'])))
     const wrapper = render()
     await flushPromises()
-    expect((select(wrapper).element as HTMLSelectElement).value).toBe('gpt-6.1-sol')
-    await select(wrapper).setValue('gpt-6-astra')
+    expect(selectedModel(wrapper)).toBe('gpt-6.1-sol')
+    await chooseModel(wrapper, 'gpt-6-astra')
     expect(toml(wrapper)).toContain('model = "gpt-6-astra"')
     await chooseApp(wrapper, 'opencode')
-    expect((select(wrapper).element as HTMLSelectElement).value).toBe('gpt-6.1-sol')
-    await select(wrapper).setValue('gpt-6-luna')
+    expect(selectedModel(wrapper)).toBe('gpt-6.1-sol')
+    await chooseModel(wrapper, 'gpt-6-luna')
     await chooseApp(wrapper, 'codex')
-    expect((select(wrapper).element as HTMLSelectElement).value).toBe('gpt-6-astra')
+    expect(selectedModel(wrapper)).toBe('gpt-6-astra')
     await chooseApp(wrapper, 'opencode')
     expect(JSON.parse(code(wrapper)[0]).model).toBe('ritel/gpt-6-luna')
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -271,7 +273,7 @@ describe('UseKeyModal model roles and manual output', () => {
     const wrapper = render('anthropic')
     await flushPromises()
     expect(wrapper.get('[data-testid="native-claude-model"]').text()).toContain('Follow Claude Code')
-    expect(wrapper.find('[data-testid="application-model-select"]').exists()).toBe(false)
+    expect(wrapper.find(picker).exists()).toBe(false)
     expect(wrapper.get('[data-testid="model-role-table"]').text()).toContain('Inherit the session')
     for (const shell of ['macOS / Linux', 'Windows CMD', 'PowerShell']) {
       await wrapper.findAll('button').find(button => button.text().trim() === shell)!.trigger('click')
@@ -348,7 +350,7 @@ describe('UseKeyModal model roles and manual output', () => {
     expect(params.get('sonnetModel')).toBe(env.ANTHROPIC_DEFAULT_SONNET_MODEL)
     expect(params.get('haikuModel')).toBe(env.ANTHROPIC_DEFAULT_HAIKU_MODEL)
 
-    await select(wrapper).setValue('gpt-6-luna')
+    await chooseModel(wrapper, 'gpt-6-luna')
     const changed = JSON.parse(code(wrapper).find(value => value.startsWith('{'))!).env
     expect(changed.ANTHROPIC_MODEL).toBe('gpt-6-luna')
     expect(changed).not.toHaveProperty('CLAUDE_CODE_EFFORT_LEVEL')
@@ -376,7 +378,7 @@ describe('UseKeyModal model roles and manual output', () => {
     const wrapper = render()
     await flushPromises()
     await chooseApp(wrapper, 'claude-desktop')
-    expect((select(wrapper).element as HTMLSelectElement).value).toBe('gpt-6.1-sol')
+    expect(selectedModel(wrapper)).toBe('gpt-6.1-sol')
     expect(wrapper.get('[data-testid="model-role-table"]').text()).toContain('gpt-6-astra')
     expect(wrapper.get('[data-testid="desktop-model-limits"]').text()).toContain('CC Switch provider')
     expect(wrapper.get('[data-testid="desktop-model-limits"]').text()).toContain('default model in Claude Desktop')
@@ -472,7 +474,7 @@ describe('UseKeyModal model roles and manual output', () => {
     fetchMock.mockResolvedValue(response(catalog(['grok-4.7', 'grok-4.3', 'grok-build-0.1'])))
     const wrapper = render('grok')
     await flushPromises()
-    await select(wrapper).setValue('grok-4.3')
+    await chooseModel(wrapper, 'grok-4.3')
     const config = code(wrapper).join('\n')
     expect(config).toContain('[model."grok-4.7"]')
     expect(config).toContain('[model."grok-4.3"]')
@@ -491,7 +493,7 @@ describe('UseKeyModal model roles and manual output', () => {
     const wrapper = render('grok')
     await flushPromises()
     expect(code(wrapper).join('\n')).toContain('api_backend = "chat_completions"')
-    await select(wrapper).setValue('gpt-6.1-sol')
+    await chooseModel(wrapper, 'gpt-6.1-sol')
     expect(code(wrapper).join('\n')).toContain('api_backend = "responses"')
     expect(code(wrapper).join('\n')).not.toContain('api_backend = "chat_completions"')
   })
@@ -499,7 +501,7 @@ describe('UseKeyModal model roles and manual output', () => {
   it('supports local catalog downloads without changing the selected model or leaking a key into URLs', async () => {
     const wrapper = render()
     await flushPromises()
-    await select(wrapper).setValue('gpt-6-astra')
+    await chooseModel(wrapper, 'gpt-6-astra')
     await wrapper.get('[data-testid="codex-model-catalog-mode"]').setValue('file')
     expect(toml(wrapper)).toContain('model_catalog_json = "~/.codex/codex-models.json"')
     expect(toml(wrapper)).not.toContain('model_catalog_url')
@@ -595,7 +597,7 @@ describe('UseKeyModal connection interactions', () => {
     expect(copied).toContain('gpt-6.1-sol')
     expect(copied).toContain('gpt-6-astra')
     expect(wrapper.get('[data-testid="full-provider-config"]').text()).toContain('provider’s editor in CC Switch')
-    expect(wrapper.get('[data-testid="application-model-selection"]').text()).toContain('does not mean CC Switch will import a complete')
+    expect(wrapper.get('[data-testid="model-selection-scope"]').text()).toContain('imports only the selected model')
   })
 
   it('retains manual setup when imports are hidden or profiles empty', async () => {
@@ -639,7 +641,7 @@ describe('UseKeyModal Magpie import', () => {
     expect(open).not.toHaveBeenCalled()
     pending.resolve(response(catalog(['gpt-6.1-sol', 'gpt-6-astra'])))
     await flushPromises()
-    await select(wrapper).setValue('gpt-6-astra')
+    await chooseModel(wrapper, 'gpt-6-astra')
     await wrapper.get('[data-testid="connection-magpie"]').trigger('click')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(open).toHaveBeenCalledTimes(1)

@@ -4,17 +4,10 @@ import {
   findCodexCatalogModel,
   formatCodexReasoningEffortTomlLine,
   parseCodexCatalogModels,
-  selectCodexConfigReasoningEffort,
-  selectOpenAICodexModel
+  selectCodexConfigReasoningEffort
 } from '@/utils/codexCatalogConfig'
 
 describe('codexCatalogConfig', () => {
-  it('prefers GPT-6 Astra when the OpenAI catalog includes it', () => {
-    expect(selectOpenAICodexModel(['gpt-5.5', 'gpt-6-astra'])).toBe('gpt-6-astra')
-    expect(selectOpenAICodexModel(['custom-model'])).toBe('custom-model')
-    expect(selectOpenAICodexModel([])).toBe('gpt-6-astra')
-  })
-
   it('parses catalog slugs and finds a model by id', () => {
     const content = JSON.stringify({
       models: [
@@ -27,41 +20,21 @@ describe('codexCatalogConfig', () => {
     expect(findCodexCatalogModel(content, 'missing')).toBeUndefined()
   })
 
-  it('omits effort when the descriptor only advertises none', () => {
+  it.each([
+    ['the descriptor only advertises none', 'none', ['none'], null],
+    ['the default is absent from supported_reasoning_levels', 'xhigh', ['none'], null],
+    ['the default is a supported non-none effort', 'medium', ['low', 'medium', 'high', 'xhigh'], 'medium'],
+    ['the default is missing', undefined, ['none', 'high'], 'high']
+  ])('selects the effort when %s', (_name, defaultLevel, efforts, expected) => {
     expect(selectCodexConfigReasoningEffort({
       slug: 'glm-5.3',
-      default_reasoning_level: 'none',
-      supported_reasoning_levels: [{ effort: 'none' }]
-    })).toBeNull()
+      default_reasoning_level: defaultLevel,
+      supported_reasoning_levels: efforts.map((effort) => ({ effort }))
+    })).toBe(expected)
+  })
+
+  it('writes a TOML line only for a selected effort', () => {
     expect(formatCodexReasoningEffortTomlLine(null)).toBe('')
-  })
-
-  it('does not emit an effort absent from supported_reasoning_levels', () => {
-    expect(selectCodexConfigReasoningEffort({
-      slug: 'glm-5.3',
-      default_reasoning_level: 'xhigh',
-      supported_reasoning_levels: [{ effort: 'none' }]
-    })).toBeNull()
-  })
-
-  it('uses the catalog default when it is a supported non-none effort', () => {
-    expect(selectCodexConfigReasoningEffort({
-      slug: 'gpt-5.5',
-      default_reasoning_level: 'medium',
-      supported_reasoning_levels: [
-        { effort: 'low' },
-        { effort: 'medium' },
-        { effort: 'high' },
-        { effort: 'xhigh' }
-      ]
-    })).toBe('medium')
     expect(formatCodexReasoningEffortTomlLine('medium')).toBe('model_reasoning_effort = "medium"\n')
-  })
-
-  it('falls back to the first usable supported effort when default is missing', () => {
-    expect(selectCodexConfigReasoningEffort({
-      slug: 'custom',
-      supported_reasoning_levels: [{ effort: 'none' }, { effort: 'high' }]
-    })).toBe('high')
   })
 })

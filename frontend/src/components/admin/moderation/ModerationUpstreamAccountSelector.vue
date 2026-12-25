@@ -1,21 +1,21 @@
 <template>
-  <fieldset :disabled="disabled" class="space-y-3 rounded-lg border border-gray-100 p-4 dark:border-dark-700" data-testid="moderation-upstream-selector">
+  <fieldset :disabled="disabled" class="space-y-3 rounded-[18px] p-4 bg-surface-2" data-testid="moderation-upstream-selector">
     <h3 class="flex items-center gap-2 text-base font-semibold">{{ t('admin.riskControl.upstreamAccounts') }}<slot name="badge" /></h3>
-    <p class="text-sm text-gray-500">{{ t('admin.riskControl.upstreamAccountsHint') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('admin.riskControl.upstreamAccountsHint') }}</p>
     <div class="flex flex-wrap gap-4 text-sm">
       <label class="flex items-center gap-2"><input v-model="scope" type="radio" value="all" data-testid="moderation-upstream-all" />{{ t('admin.riskControl.allUpstreamAccounts') }}</label>
       <label class="flex items-center gap-2"><input v-model="scope" type="radio" value="selected" data-testid="moderation-upstream-selected" />{{ t('admin.riskControl.selectedUpstreamAccounts') }}</label>
     </div>
     <template v-if="scope === 'selected'">
-      <details v-if="selected.length" class="rounded border border-gray-200 p-2 dark:border-dark-600" data-testid="moderation-selected-ids">
-        <summary class="cursor-pointer text-sm">{{ t('admin.riskControl.manageSelectedUpstream', { count: selected.length }) }}</summary>
+      <details v-if="selected.length" class="rounded p-2 bg-surface-2" data-testid="moderation-selected-ids">
+        <summary class="text-sm">{{ t('admin.riskControl.manageSelectedUpstream', { count: selected.length }) }}</summary>
         <label class="mt-2 block text-sm">{{ t('admin.riskControl.findSelectedUpstream') }}<input v-model="selectedSearch" type="search" class="input mt-1" data-testid="moderation-selected-search" /></label>
         <div class="mt-2 flex max-h-32 flex-wrap gap-2 overflow-auto">
           <button v-for="id in visibleSelected" :key="id" type="button" class="btn btn-secondary" :data-testid="`moderation-remove-${id}`" @click="remove(id)">#{{ id }} · {{ t('common.remove') }}</button>
         </div>
-        <p class="mt-1 text-xs text-gray-500">{{ t('admin.riskControl.selectedUpstreamRecoveryHint') }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ t('admin.riskControl.selectedUpstreamRecoveryHint') }}</p>
       </details>
-      <p v-if="!selected.length" role="status" class="text-sm text-amber-700 dark:text-amber-300">{{ t('admin.riskControl.emptyUpstreamAccounts') }}</p>
+      <p v-if="!selected.length" role="status" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('admin.riskControl.emptyUpstreamAccounts') }}</p>
       <QualityAccountSelector
         v-model="selected" v-model:search="search" v-model:group="group" v-model:type="type"
         v-model:statuses="statuses" v-model:scope="manualScope"
@@ -26,7 +26,7 @@
         :selection-hint="t('admin.riskControl.upstreamSelectionHint')"
         @search="loadPage" @select-page="selectPage" @select-all="selectAll" @clear="clear"
       >
-        <template #account-details="{ account }"><span class="ml-1 text-xs text-gray-500">{{ account.platform }} · {{ account.type }}</span></template>
+        <template #account-details="{ account }"><span class="ml-1 text-xs text-ink-muted">{{ account.platform }} · {{ account.type }}</span></template>
       </QualityAccountSelector>
     </template>
   </fieldset>

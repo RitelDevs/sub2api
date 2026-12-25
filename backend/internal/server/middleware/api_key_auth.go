@@ -260,7 +260,9 @@ func apiKeyAuthWithVideos(apiKeyService *service.APIKeyService, subscriptionServ
 			AbortWithError(c, http.StatusForbidden, "API_KEY_EXPIRED", "API key 已过期")
 			return
 		}
-		modelListingRequest := app != nil && c.Request.Method == http.MethodGet
+		// A wallet-backed key can read its catalog before funding the account.
+		// Subscription keys still need their active subscription checked below.
+		modelListingRequest := isWalletModelCatalogRequest(c, apiKey) || (app != nil && c.Request.Method == http.MethodGet)
 		metadataReadRequest := isKeyGroupHealthRequest(c) || billingInfoRequest || pelicanReadRequest || modelListingRequest
 		// Discovery does not spend balance or quota, but expired keys must not
 		// regain access through the metadata path.
@@ -609,6 +611,17 @@ func setGroupContext(c *gin.Context, group *service.Group) {
 // 否则已配置该值的存量部署升级后，0 < balance < reserve 的用户会在所有端点被静默 403。
 func apiKeyBalanceBelowAuthThreshold(balance float64, _ *config.Config) bool {
 	return balance <= 0
+}
+
+func isWalletModelCatalogRequest(c *gin.Context, key *service.APIKey) bool {
+	if c.Request.Method != http.MethodGet || key.GroupID == nil || key.Group == nil || key.Group.IsSubscriptionType() {
+		return false
+	}
+	switch c.FullPath() {
+	case "/v1/models", "/models", "/backend-api/codex/models":
+		return true
+	}
+	return false
 }
 
 func abortIfAPIKeyGroupUnavailable(c *gin.Context, apiKey *service.APIKey) bool {

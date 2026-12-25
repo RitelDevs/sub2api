@@ -99,3 +99,65 @@ func TestAPIKeyModelDiscoveryAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestSingleGroupModelCatalogAuth(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		status int
+	}{
+		{"panel manifest", http.MethodGet, "/v1/models?format=codex", http.StatusOK},
+		{"client catalog", http.MethodGet, "/v1/models?client_version=1.0", http.StatusOK},
+		{"root alias", http.MethodGet, "/models", http.StatusOK},
+		{"direct catalog", http.MethodGet, "/backend-api/codex/models", http.StatusOK},
+		{"inference", http.MethodPost, "/v1/responses", http.StatusForbidden},
+		{"expired", http.MethodGet, "/v1/models?format=codex", http.StatusForbidden},
+		{"exhausted", http.MethodGet, "/v1/models?format=codex", http.StatusTooManyRequests},
+		{"exclusive", http.MethodGet, "/v1/models?format=codex", http.StatusForbidden},
+		{"missing subscription", http.MethodGet, "/v1/models?format=codex", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{RunMode: config.RunModeStandard}
+			group := &service.Group{ID: 12, Status: service.StatusActive, Hydrated: true, Platform: service.PlatformOpenAI}
+			user := &service.User{ID: 7, Status: service.StatusActive, Balance: 0}
+			key := &service.APIKey{ID: 8, Key: "catalog-key", Status: service.StatusActive, UserID: user.ID, User: user, GroupID: &group.ID, Group: group}
+			switch tc.name {
+			case "expired":
+				expired := time.Now().Add(-time.Minute)
+				key.ExpiresAt = &expired
+			case "exhausted":
+				key.Quota, key.QuotaUsed = 1, 1
+			case "exclusive":
+				group.IsExclusive = true
+			case "missing subscription":
+				group.SubscriptionType = service.SubscriptionTypeSubscription
+			}
+			writes := 0
+			repo := &stubApiKeyRepo{
+				getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil },
+				updateLastUsed: func(context.Context, int64, time.Time) error {
+					writes++
+					return nil
+				},
+			}
+			subRepo := &stubUserSubscriptionRepo{getActive: func(context.Context, int64, int64) (*service.UserSubscription, error) {
+				return nil, service.ErrSubscriptionNotFound
+			}}
+			keys := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+			subs := service.NewSubscriptionService(nil, subRepo, nil, nil, cfg)
+			t.Cleanup(subs.Stop)
+			router := newAuthTestRouter(keys, subs, cfg)
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Authorization", "Bearer "+key.Key)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, tc.status, w.Code, w.Body.String())
+			require.Zero(t, writes)
+			if tc.name == "inference" {
+				requireAPIKeyAuthError(t, w, "INSUFFICIENT_BALANCE", service.InsufficientUserBalanceMessage)
+			}
+		})
+	}
+}

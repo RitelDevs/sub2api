@@ -152,6 +152,32 @@ class ScheduledQuotaTests(unittest.TestCase):
         self.account['extra']['codex_7d_used_percent'] = 99
         self.assertFalse(self.holds())
 
+    def test_newer_absolute_reset_must_prove_the_same_week(self):
+        extra = self.account['extra']
+        refreshed = self.now + timedelta(minutes=4, microseconds=901000)
+        stamp = str((int(refreshed.timestamp()) * 1000000 + refreshed.microsecond) * 1000)
+        reset = self.now + timedelta(seconds=7199)
+        proof = {'observed_at': refreshed.isoformat(), 'used_percent': 100, 'window_minutes': 10080,
+                 'reset_at': reset.isoformat()}
+        extra.update(codex_usage_updated_at=refreshed.isoformat(), codex_usage_observed_at_ns=stamp,
+                     codex_7d_reset_at=reset.isoformat(), codex_7d_permanent_disable_evidence=proof,
+                     codex_7d_reset_after_seconds=6958)
+        versions = {k: stamp for k in extra}
+        extra['codex_usage_field_versions'] = versions
+        self.assertTrue(self.holds())
+        self.assertFalse(self.holds(30))
+        versions['codex_7d_reset_at'] = '1'
+        self.assertFalse(self.holds())
+        versions['codex_7d_reset_at'] = stamp
+        extra['codex_7d_permanent_disable_invalid_at'] = refreshed.isoformat()
+        self.assertFalse(self.holds())
+        del extra['codex_7d_permanent_disable_invalid_at']
+        proof['used_percent'] = 99
+        self.assertFalse(self.holds())
+        proof['used_percent'] = 100
+        proof['reset_at'] = extra['codex_7d_reset_at'] = (reset + timedelta(minutes=5)).isoformat()
+        self.assertFalse(self.holds())
+
     def test_account_change_or_earlier_reset_cancels_deferral(self):
         self.account['proxy_id'] = 4
         self.assertFalse(self.holds())

@@ -258,6 +258,32 @@ def quota_interval(extra, now, observed, receipt):
     return LIMITED_SLOW_SECONDS if exhausted else LIMITED_FAST_SECONDS
 
 
+def same_exhausted_week(extra, packet, observed, now):
+    """A newer usage poll may report the same weekly reset as an absolute time."""
+    refreshed = candy.timestamp(extra.get('codex_usage_updated_at'))
+    proof = extra.get('codex_7d_permanent_disable_evidence')
+    versions = extra.get('codex_usage_field_versions')
+    stamp = str(extra.get('codex_usage_observed_at_ns', ''))
+    if (not refreshed or not observed < refreshed <= now
+            or not isinstance(proof, dict) or not isinstance(versions, dict)
+            or not re.fullmatch(r'[1-9][0-9]{0,18}', stamp)
+            or int(stamp) // 1000 != int(refreshed.timestamp()) * 1000000 + refreshed.microsecond):
+        return False
+    keys = ('codex_7d_permanent_disable_evidence', 'codex_7d_reset_at',
+            'codex_7d_used_percent', 'codex_7d_window_minutes')
+    if any(str(versions.get(k)) != stamp for k in keys):
+        return False
+    reset = candy.timestamp(extra.get('codex_7d_reset_at'))
+    original = candy.timestamp(packet.get('codex_7d_reset_at'))
+    # Relative headers and absolute epoch seconds can round one second apart.
+    return (packet.get('codex_7d_used_percent') == extra.get('codex_7d_used_percent') == proof.get('used_percent') == 100
+            and extra.get('codex_7d_window_minutes') == proof.get('window_minutes') == 10080
+            and candy.timestamp(proof.get('observed_at')) == refreshed
+            and reset is not None and original is not None and reset > now
+            and candy.timestamp(proof.get('reset_at')) == reset
+            and abs((reset - original).total_seconds()) <= 1)
+
+
 def scheduled_quota_holds(previous, accounts, now):
     """Carry a matched native 429 forward only while the same quota proof is current."""
     receipts = {item['id']: item for item in previous.get('quota_updates', []) if item.get('readback') == 'matched'}
@@ -287,11 +313,16 @@ def scheduled_quota_holds(previous, accounts, now):
         observed = candy.timestamp(packet.get('codex_usage_updated_at'))
         extra = account.get('extra') or {}
         if (not observed or not 0 <= (now - observed).total_seconds() < LIMITED_SLOW_SECONDS
-                or packet.get('codex_usage_updated_at') != extra.get('codex_usage_updated_at')
                 or not quota_identity_matches(account)
-                or quota_interval(extra, now, observed, packet) != LIMITED_SLOW_SECONDS):
+                or quota_interval(packet, now, observed, packet) != LIMITED_SLOW_SECONDS):
             continue
-        holds[account['id']] = packet
+        if 'codex_7d_permanent_disable_invalid_at' in extra:
+            invalid = candy.timestamp(extra['codex_7d_permanent_disable_invalid_at'])
+            if not invalid or invalid >= observed:
+                continue
+        if (all(extra.get(k) == v for k, v in packet.items())
+                or same_exhausted_week(extra, packet, observed, now)):
+            holds[account['id']] = packet
     return holds
 
 

@@ -25,7 +25,7 @@
         <div v-else role="status" class="grid place-items-center py-16"><LoadingSpinner /><span class="sr-only">{{ t('common.loading') }}</span></div>
       </template>
     </div>
-    <template #footer>
+    <template v-if="$slots['footer-actions'] || templateOnly || oneTime" #footer>
       <div class="flex flex-wrap justify-end gap-3">
         <slot v-if="!templateOnly && !oneTime" name="footer-actions" :selection="connectionPanel?.quickConfigSelection" />
         <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.close') }}</button>
@@ -48,7 +48,7 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const kc = useKeyConnectionCopy()
 const { copyToClipboard } = useClipboard()
-const title = computed(() => props.templateOnly ? t('teams.keys.configTemplate') : [t('keys.useKeyModal.title'), props.keyRecord?.name].filter(Boolean).join(' · '))
+const title = computed(() => props.templateOnly ? t('teams.keys.configTemplate') : props.keyRecord?.name || t('keys.useKeyModal.title'))
 const body = ref<HTMLElement>()
 const Panel = shallowRef<typeof import('./KeyConnectionPanel.vue').default>()
 const connectionPanel = shallowRef<InstanceType<NonNullable<typeof Panel.value>>>()

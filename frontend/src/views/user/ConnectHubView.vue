@@ -3,21 +3,25 @@
     <div class="connect-hub" data-testid="connect-hub">
       <section class="card card-body connect-choices" aria-labelledby="connect-client-heading">
         <AppHeading id="connect-client-heading" as="h2" variant="section">
-          {{ kc.chooseClient }}
+          {{ t('connectHub.tools') }}
           <NewFeatureBadge v-if="auth.isAdmin" :notice-id="NEW_FEATURE_NOTICES.connectHub" :user-id="auth.user?.id" />
         </AppHeading>
         <p v-if="modelHint" class="flex min-w-0 flex-wrap items-center gap-x-2" data-testid="connect-model">
           <span class="text-ink-muted">{{ t('connectHub.chosenModel') }}</span>
           <strong class="min-w-0 [overflow-wrap:anywhere]">{{ modelHint }}</strong>
         </p>
-        <ConnectAgentGrid :class="{ picked: client }" :model-value="client" :items="mainClients" @select="chooseClient" />
+        <ConnectAgentGrid :model-value="client" :items="mainClients" @select="chooseClient" />
+        <template v-if="!mobile">
+          <AppHeading as="h2" variant="minor">{{ t('connectHub.apps') }}</AppHeading>
+          <ConnectAgentGrid compact :model-value="client" :items="commonApps" @select="chooseClient" />
+        </template>
         <details ref="more" class="connect-more">
           <summary>
-            {{ t('connectHub.more') }}
-            <span v-if="client && extraClients.includes(client)" class="font-semibold">{{ clientName(client) }}</span>
-            <span v-else class="flex gap-3" aria-hidden="true"><CcsAppIcon v-for="item in extraClients.slice(0, 4)" :key="item" :app="item" /></span>
+            {{ mobile ? t('connectHub.apps') : t('connectHub.more') }}
+            <span v-if="selectedExtra" class="flex min-w-0 items-center gap-2"><CcsAppIcon :app="selectedExtra" />{{ clientName(selectedExtra) }}</span>
+            <span v-else class="flex gap-3" aria-hidden="true"><CcsAppIcon v-for="item in extraApps.slice(0, 4)" :key="item" :app="item" /></span>
           </summary>
-          <ConnectAgentGrid compact :model-value="client" :items="extraClients" @select="chooseClient" />
+          <ConnectAgentGrid compact :model-value="client" :items="extraApps" @select="chooseClient" />
         </details>
       </section>
 
@@ -53,7 +57,7 @@
                 {{ key.name }} · {{ key.group?.name || t('connectHub.noGroup') }}{{ isAvailable(key) ? '' : ` — ${t('connectHub.unavailable')}` }}
               </option>
             </select>
-            <button v-if="selectedKey && (client !== 'ccswitch' || modelHint)" type="button" class="btn btn-primary" data-testid="connect-manual" @click="openManual">
+            <button v-if="selectedKey && (client !== 'ccswitch' || modelHint)" type="button" class="btn btn-primary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">
               {{ t('connectHub.manual') }}
             </button>
           </div>
@@ -75,7 +79,7 @@
             <p>{{ kc.importConsent }}</p>
             <div class="flex flex-wrap gap-2">
               <button type="button" class="btn btn-primary" data-testid="connect-import" @click="importKey">{{ t('connectHub.import') }}</button>
-              <button type="button" class="btn btn-secondary" data-testid="connect-manual" @click="openManual">{{ t('connectHub.manualFallback') }}</button>
+              <button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">{{ t('connectHub.manualFallback') }}</button>
             </div>
             <p v-if="importAttempted" role="status" data-testid="connect-import-help">{{ t('connectHub.importHelp') }}</p>
           </template>
@@ -86,12 +90,13 @@
     <UseKeyModal v-if="showManual && selectedKey && settings" show
       :api-key="selectedKey.key" :key-record="selectedKey" :public-settings="settings" :base-url="settings.api_base_url || origin" :site-name="settings.site_name"
       :platform="selectedKey.group?.platform || null" :allow-messages-dispatch="selectedKey.group?.allow_messages_dispatch"
-      :initial-client="client === 'ccswitch' ? undefined : client" :initial-model="modelHint" :prefer-import="client === 'ccswitch' && !!modelHint" @close="showManual = false" />
+      :initial-client="initialClient" :initial-model="modelHint" :prefer-import="client === 'ccswitch'" @close="showManual = false" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import { RouterLink, useRoute } from 'vue-router'
@@ -109,7 +114,10 @@ import { useAuthStore } from '@/stores/auth'
 import { keysAPI } from '@/api/keys'
 import { authAPI } from '@/api/auth'
 import type { ApiKey, PublicSettings } from '@/types'
-import { CONNECT_CLIENTS, MAIN_CLIENTS, clientName, isConnectKeyUsable, manualClients, readGroupHint, readModelHint, suggestedKey, supportsConnectClient, type ConnectClient } from '@/data/connectHub'
+import {
+  APPLICATION_IDS, CONNECT_CLIENTS, MAIN_CLIENTS, clientName, firstManualClient, isConnectKeyUsable,
+  isSetupTool, readGroupHint, readModelHint, suggestedKey, supportsConnectClient, type Application, type ConnectClient,
+} from '@/data/connectHub'
 import { redactManagedKey } from '@/features/user-keys/keyAccess'
 import { buildCcSwitchImportDeeplink, CC_SWITCH_USAGE_SCRIPT, type CcSwitchClientType } from '@/utils/ccswitchImport'
 import { resolveSiteProviderName } from '@/utils/codexQuickConfig'
@@ -136,7 +144,11 @@ const createLink = computed(() => ({
 }))
 const showSwitch = computed(() => !!settings.value && !settings.value.hide_ccs_import_button && settings.value.ccs_import_config?.profiles?.length !== 0)
 const mainClients = computed(() => MAIN_CLIENTS.filter(id => id !== 'ccswitch' || showSwitch.value))
-const extraClients = CONNECT_CLIENTS.filter(id => !MAIN_CLIENTS.includes(id))
+const mobile = useMediaQuery('(max-width: 767px)')
+const commonApps: Application[] = ['codex', 'claude', 'gemini', 'opencode']
+const otherApps = APPLICATION_IDS.filter(id => !commonApps.includes(id))
+const extraApps = computed(() => mobile.value ? [...commonApps, ...otherApps] : otherApps)
+const selectedExtra = computed(() => extraApps.value.find(id => id === client.value))
 const ccClients: { value: CcSwitchClientType; label: string }[] = [{ value: 'claude', label: 'Claude Code' }, { value: 'gemini', label: 'Gemini CLI' }]
 const selectedKeyId = ref<number | null>(null)
 const pinnedId = ref<number | null>(null)
@@ -149,6 +161,12 @@ const selectedKey = computed(() => authorized.value && !loading.value && !error.
   ? keys.value.find(key => key.id === selectedKeyId.value && isAvailable(key)) : undefined)
 const showManual = ref(false)
 const ccClient = ref<CcSwitchClientType>('claude')
+const initialClient = computed(() => {
+  if (!client.value || !isSetupTool(client.value)) return client.value
+  const group = selectedKey.value?.group
+  if (client.value === 'ccswitch' && group?.platform === 'antigravity' && !group.claude_code_only) return ccClient.value
+  return firstManualClient(group)
+})
 const importAttempted = ref(false)
 const search = ref('')
 const searched = ref('')
@@ -206,8 +224,7 @@ async function loadKeys() {
     settings.value = publicSettings
     if (client.value === 'ccswitch' && !showSwitch.value) client.value = undefined
     if (returnId && !client.value) {
-      const fallback = manualClients(preferred?.group?.platform ?? null, preferred?.group?.allow_messages_dispatch)[0]
-      client.value = CONNECT_CLIENTS.find(id => id === fallback) ?? 'claude'
+      client.value = firstManualClient(preferred?.group) ?? 'claude'
     }
     // Never silently substitute a different key for an explicit selection.
     missingReturnKey.value = !!returnId && (!preferred || !isAvailable(preferred))

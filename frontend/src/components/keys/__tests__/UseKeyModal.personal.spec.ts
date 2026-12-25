@@ -31,6 +31,13 @@ describe('personal entry points', () => {
     expect(wrapper.find('[data-testid=copy-step-0]').exists()).toBe(false)
     expect(wrapper.get('[data-testid=model-hint-unavailable]').text()).toContain('gpt-not-available')
     await wrapper.get('[data-testid=use-default-model]').trigger('click')
+    const urls = locale === 'en'
+      ? ['https://usemagpie.ai/#get', 'https://ccswitch.io/en/download']
+      : ['https://usemagpie.ai/zh/#get', 'https://ccswitch.io/zh/download']
+    expect(wrapper.get('[data-testid=download-magpie]').attributes('href')).toBe(urls[0])
+    await wrapper.get('[data-testid=setup-mode-ccswitch]').trigger('click')
+    expect(wrapper.get('[data-testid=download-ccswitch]').attributes('href')).toBe(urls[1])
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
     expect(wrapper.get('[data-testid=copy-step-0]').text()).toBe(copy)
     expect(wrapper.html()).not.toContain('fixture-secret')
     expect(missing.mock.calls.map(call => call[1])).toEqual([])

@@ -531,9 +531,14 @@ describe('UseKeyModal model roles and manual output', () => {
 })
 
 describe('UseKeyModal connection interactions', () => {
-  it('starts with the app picker for an existing key and exposes only the chosen steps', async () => {
+  it('opens the preferred setup first and lets users change the app or reveal manual steps', async () => {
     const wrapper = render()
     await flushPromises()
+    expect(wrapper.get('[data-testid=setup-mode-magpie]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid=download-magpie]').attributes('href')).toBe('https://usemagpie.ai/#get')
+    const picker = wrapper.get<HTMLDetailsElement>('.app-picker')
+    picker.element.open = true
+    await picker.trigger('toggle')
     expect(wrapper.get('.app-picker').attributes('open')).toBeDefined()
     expect(wrapper.get<HTMLElement>('[data-application]').element.style.display).toBe('none')
     await chooseApp(wrapper, 'codex')
@@ -541,6 +546,7 @@ describe('UseKeyModal connection interactions', () => {
     expect(wrapper.get<HTMLElement>('[data-application]').element.style.display).not.toBe('none')
     expect(wrapper.find('pre').exists()).toBe(false)
     expect(wrapper.html()).not.toContain(record.key)
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
     await wrapper.get('[data-testid="copy-step-0"]').trigger('click')
     expect(copyToClipboardMock).toHaveBeenCalledWith(`export RITEL_API_KEY="${record.key}"`, 'keys.copied')
     const preview = wrapper.get<HTMLDetailsElement>('.instruction')
@@ -678,6 +684,33 @@ describe('UseKeyModal connection interactions', () => {
 
 
 describe('UseKeyModal Magpie import', () => {
+  it('offers one setup method at a time without copying or launching anything on selection', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = render('openai', { initialClient: 'codex' })
+    await flushPromises()
+    const selected = () => wrapper.get('[data-testid^="setup-mode-"][aria-checked="true"]').attributes('data-testid')
+    expect(selected()).toBe('setup-mode-magpie')
+    expect(wrapper.findAll('[data-testid^="setup-mode-"]').map(item => item.attributes('data-testid')))
+      .toEqual(['setup-mode-magpie', 'setup-mode-ccswitch', 'setup-mode-manual'])
+    await wrapper.get('[data-testid=setup-mode-magpie]').trigger('keydown', { key: 'ArrowRight' })
+    expect(selected()).toBe('setup-mode-ccswitch')
+    const link = wrapper.get('[data-testid=download-ccswitch]')
+    expect(link.attributes('href')).toBe('https://ccswitch.io/en/download')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(wrapper.get('[aria-label="Magpie"]').isVisible()).toBe(false)
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    expect(selected()).toBe('setup-mode-manual')
+    await wrapper.setProps({ preferImport: true })
+    expect(selected()).toBe('setup-mode-ccswitch')
+    await wrapper.setProps({ publicSettings: { hide_ccs_import_button: true } as PublicSettings })
+    expect(selected()).toBe('setup-mode-magpie')
+    expect(wrapper.find('[data-testid=download-ccswitch]').exists()).toBe(false)
+    expect(open).not.toHaveBeenCalled()
+    expect(copyToClipboardMock).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid=magpie-copy-key]').trigger('click')
+    expect(copyToClipboardMock).toHaveBeenCalledWith(record.key)
+    expect(wrapper.html()).not.toContain(record.key)
+  })
   it('shares model discovery, waits for readiness, and opens only the fragment bridge on click', async () => {
     const pending = deferred<ReturnType<typeof response>>()
     fetchMock.mockReturnValueOnce(pending.promise)

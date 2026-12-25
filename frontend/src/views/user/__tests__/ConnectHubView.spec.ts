@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { ApiKey, Group } from '@/types'
 import ConnectHubView from '../ConnectHubView.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
+import { APPLICATION_IDS } from '@/data/connectHub'
+import { setupTools } from '@/data/setupTools'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
@@ -13,7 +15,8 @@ const mocks = vi.hoisted(() => ({ list: vi.fn(), getById: vi.fn(), settings: vi.
 vi.mock('@/api/keys', () => ({ keysAPI: { list: mocks.list, getById: mocks.getById } }))
 vi.mock('@/api/auth', () => ({ authAPI: { getPublicSettings: mocks.settings } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
-vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }), I18nT: { template: '<p><slot name="command" /></p>' } }))
+const locale = ref('en')
+vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, locale }), I18nT: { template: '<p><slot name="command" /></p>' } }))
 enableAutoUnmount(afterEach)
 const key = (id: number, platform = 'anthropic', rest = {}): ApiKey => ({
   id, name: `Fictional Key ${id}`, key: `fixture-only-${id}`, user_id: 41,
@@ -38,6 +41,7 @@ const pickClient = async (wrapper: Awaited<ReturnType<typeof render>>['wrapper']
 }
 beforeEach(() => {
   localStorage.clear()
+  locale.value = 'en'
   mocks.auth = reactive({ user: { id: 41 }, isAdmin: false, isAuthenticated: true, isSessionPending: false, sessionIdentity: 1 })
   mocks.list.mockReset().mockResolvedValue(result([key(1), key(2, 'openai'), key(3, 'gemini')]))
   mocks.getById.mockReset()
@@ -45,6 +49,90 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key API)', () => {
+  it('recommends Magpie first, with separate public downloads and no implicit selection', async () => {
+    const { wrapper } = await render()
+    const choices = wrapper.findAll('[data-testid^="connect-agent-card-"]')
+    expect(choices.slice(0, 2).map(choice => choice.attributes('data-testid'))).toEqual([
+      'connect-agent-card-magpie', 'connect-agent-card-ccswitch',
+    ])
+    expect(choices[0].text()).toContain('connectHub.recommended')
+    expect(choices[1].text()).not.toContain('connectHub.recommended')
+    expect(choices.slice(2).map(choice => choice.attributes('data-testid')).sort()).toEqual(
+      APPLICATION_IDS.map(id => `connect-agent-card-${id}`).sort(),
+    )
+    expect(wrapper.findAll('.connect-choices a').map(link => link.attributes('href'))).toEqual([
+      setupTools.magpie.download, setupTools.ccswitch.download,
+    ])
+    locale.value = 'zh-Hant-HK'
+    await flushPromises()
+    expect(wrapper.findAll('.connect-choices a').map(link => link.attributes('href'))).toEqual([
+      setupTools.magpie.zh, setupTools.ccswitch.zh,
+    ])
+    expect(wrapper.find('#connect-key').exists()).toBe(false)
+  })
+  it('opens Magpie steps for the selected key’s native application without importing or exposing the key', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { wrapper, router } = await render()
+    await pickClient(wrapper, 'magpie')
+    expect(wrapper.get('[data-testid=connect-create]').attributes('href')).toBe('/keys?create=1&returnTo=connect&client=magpie')
+    expect(wrapper.find('[data-testid=connect-import]').exists()).toBe(false)
+    for (const [id, initialClient] of [['1', 'claude'], ['2', 'codex'], ['3', 'gemini']]) {
+      await wrapper.get('#connect-key').setValue(id)
+      expect(wrapper.findComponent(UseKeyModal).exists()).toBe(false)
+      expect(wrapper.html()).not.toContain('fixture-only')
+      await wrapper.get('[data-testid=connect-manual]').trigger('click')
+      expect(wrapper.getComponent(UseKeyModal).props()).toMatchObject({ apiKey: `fixture-only-${id}`, initialClient, preferImport: false })
+    }
+    expect(open).not.toHaveBeenCalled()
+    expect(JSON.stringify([localStorage, sessionStorage, router.currentRoute.value.fullPath])).not.toContain('fixture-only')
+  })
+  it('preserves Magpie, the primary group and model when creating a key and returning from the editor', async () => {
+    mocks.list.mockResolvedValue(result([groupedKey(1, 3, [7])]))
+    mocks.settings.mockResolvedValue({ ccs_import_config: { profiles: [] } })
+    const { wrapper, router } = await render('/connect?client=magpie&group_id=7&model=vendor%2FModel%2BX')
+    expect(wrapper.find('[data-testid=connect-agent-card-ccswitch]').exists()).toBe(false)
+    expect(wrapper.find(`a[href="${setupTools.ccswitch.download}"]`).exists()).toBe(false)
+    expect(wrapper.find('[data-testid=connect-manual]').exists()).toBe(false)
+    await wrapper.get('[data-testid=connect-create]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ create: '1', returnTo: 'connect', client: 'magpie', group_id: '7', model: 'vendor/Model+X' })
+    mocks.getById.mockResolvedValue(groupedKey(99, 7))
+    await router.replace('/connect?client=magpie&group_id=7&model=vendor%2FModel%2BX&key=99')
+    await flushPromises()
+    expect(wrapper.get<HTMLSelectElement>('#connect-key').element.value).toBe('99')
+    await wrapper.get('[data-testid=connect-manual]').trigger('click')
+    expect(wrapper.getComponent(UseKeyModal).props()).toMatchObject({ initialClient: 'codex', initialModel: 'vendor/Model+X', apiKey: 'fixture-only-99', preferImport: false })
+  })
+  it('does not offer Magpie setup for restricted or unusable keys', async () => {
+    const restricted = key(1)
+    restricted.group!.claude_code_only = true
+    mocks.list.mockResolvedValue(result([restricted, key(2, 'typesafe'), key(3, 'openai', { status: 'inactive' }), key(4, 'gemini', { pelican_self_test: true })]))
+    const { wrapper } = await render('/connect?client=magpie')
+    expect(wrapper.findAll('#connect-key option:disabled')).toHaveLength(5)
+    expect(wrapper.find('[data-testid=connect-manual]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=connect-import]').exists()).toBe(false)
+    expect(wrapper.findComponent(UseKeyModal).exists()).toBe(false)
+  })
+  it('keeps the chosen CC Switch target in its tutorial without triggering a direct import', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    mocks.list.mockResolvedValue(result([key(1, 'antigravity')]))
+    const { wrapper } = await render('/connect?client=ccswitch')
+    await wrapper.findAll('[role=radio]')[1].trigger('click')
+    await wrapper.get('[data-testid=connect-manual]').trigger('click')
+    expect(wrapper.getComponent(UseKeyModal).props()).toMatchObject({ initialClient: 'gemini', preferImport: true })
+    expect(open).not.toHaveBeenCalled()
+  })
+  it('only offers Claude Code for a Claude-only CC Switch import', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const records = [key(1, 'openai'), key(2, 'antigravity')]
+    for (const record of records) record.group!.claude_code_only = true
+    mocks.list.mockResolvedValue(result(records))
+    const { wrapper } = await render('/connect?client=ccswitch')
+    expect(wrapper.get('#connect-key option[value="1"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role=radio]').exists()).toBe(false)
+    await wrapper.get('[data-testid=connect-import]').trigger('click')
+    expect(new URL(String(open.mock.calls[0][0])).searchParams.get('app')).toBe('claude')
+  })
   it('selects native configuration for the chosen client without exposing secrets in the page', async () => {
     const { wrapper } = await render()
     expect(wrapper.html()).not.toContain('fixture-only')

@@ -1,5 +1,6 @@
 import type { ApiKey, GroupPlatform } from '@/types'
 import { connectionStatus } from '@/features/user-keys/keyAccess'
+import { setupTools, type SetupTool } from './setupTools'
 
 // These public IDs are also accepted by the key editor's return route.
 export const APPLICATIONS = {
@@ -9,11 +10,12 @@ export const APPLICATIONS = {
   kimi: 'Kimi Code', dsh: 'DeepSeek Harness', omp: 'Oh My Pi',
 }
 export type Application = keyof typeof APPLICATIONS
-export type ConnectClient = Application | 'ccswitch'
+export type ConnectClient = Application | SetupTool
 export const APPLICATION_IDS = Object.keys(APPLICATIONS) as Application[]
-export const CONNECT_CLIENTS: ConnectClient[] = [...APPLICATION_IDS, 'ccswitch']
-export const MAIN_CLIENTS: ConnectClient[] = ['codex', 'claude', 'gemini', 'ccswitch']
-export const clientName = (id: ConnectClient) => id === 'ccswitch' ? 'CC Switch' : APPLICATIONS[id]
+export const MAIN_CLIENTS = Object.keys(setupTools) as SetupTool[]
+export const CONNECT_CLIENTS: ConnectClient[] = [...MAIN_CLIENTS, ...APPLICATION_IDS]
+export const isSetupTool = (id: ConnectClient): id is SetupTool => id in setupTools
+export const clientName = (id: ConnectClient) => isSetupTool(id) ? setupTools[id].name : APPLICATIONS[id]
 
 // Only name an application when this group has a direct setup flow for it.
 export function quickClient(platform?: string) {
@@ -54,11 +56,21 @@ export function manualClients(platform: GroupPlatform | null, allowMessagesDispa
   }
 }
 
+export function firstManualClient(group: ApiKey['group']): Application | undefined {
+  return manualClients(group?.platform ?? null, group?.allow_messages_dispatch)
+    .find((id): id is Application => id in APPLICATIONS && (!group?.claude_code_only || id === 'claude'))
+}
+
 export function supportsConnectClient(key: Pick<ApiKey, 'group'>, client: ConnectClient): boolean {
   const platform = key.group?.platform
   if (!platform || platform === 'typesafe') return false
-  if (key.group?.claude_code_only && client !== 'claude' && client !== 'ccswitch') return false
-  if (client === 'ccswitch') return ['anthropic', 'openai', 'gemini', 'antigravity', 'grok'].includes(platform)
+  if (client === 'ccswitch') {
+    // Direct import must not resolve to a non-Claude profile for a Claude-only group.
+    if (key.group?.claude_code_only) return platform === 'anthropic' || platform === 'antigravity'
+    return ['anthropic', 'openai', 'gemini', 'antigravity', 'grok'].includes(platform)
+  }
+  if (key.group?.claude_code_only && client !== 'claude') return false
+  if (client === 'magpie') return !!firstManualClient(key.group)
   if (client === 'agy') return ['gemini', 'antigravity', 'composite'].includes(platform)
   if (client === 'claude' || client === 'gemini') return manualClients(platform, key.group?.allow_messages_dispatch).includes(client)
   return true

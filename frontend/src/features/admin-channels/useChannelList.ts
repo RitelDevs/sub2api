@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { Channel } from '@/api/admin/channels'
@@ -18,6 +18,8 @@ export function useChannelList() {
   let sortBy = 'created_at'
   let sortOrder: 'asc' | 'desc' = 'desc'
   let appliedSearch = ''
+  let disposed = false
+  onScopeDispose(() => { disposed = true })
 
   const list = useInfiniteList<Channel>({
     keyOf: row => row.id, pageSize,
@@ -64,15 +66,17 @@ export function useChannelList() {
     if (changing.value.has(row.id)) return
     changing.value.add(row.id)
     const next = row.status === 'active' ? 'disabled' : 'active'
+    const version = row.updated_at
+    const currentIndex = () => disposed || row.updated_at !== version ? -1 : list.items.value.indexOf(row)
     try {
-      await adminAPI.channels.update(row.id, { status: next })
-      if (status.value && status.value !== next) await reload()
-      else {
-        const current = list.items.value.find(item => item.id === row.id)
-        if (current) current.status = next
-      }
+      const saved = await adminAPI.channels.update(row.id, { status: next })
+      const index = currentIndex()
+      if (index < 0) return
+      // The next editor must receive the prices and version from the same snapshot.
+      if (!saved?.updated_at || saved.id !== row.id || (status.value && status.value !== saved.status)) await reload()
+      else list.items.value[index] = saved
     } catch (error) {
-      app.showError(extractApiErrorMessage(error, t('admin.channels.updateError')))
+      if (currentIndex() >= 0) app.showError(extractApiErrorMessage(error, t('admin.channels.updateError')))
     } finally {
       changing.value.delete(row.id)
     }

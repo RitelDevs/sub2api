@@ -49,6 +49,11 @@ async function submit() {
   await wrapper.get('#channel-form').trigger('submit')
   await flushPromises()
 }
+function pendingStatusChange() {
+  let finish!: (channel: Channel) => void
+  api.channels.update.mockReturnValueOnce(new Promise<Channel>(resolve => { finish = resolve }))
+  return finish
+}
 const tab = (value: string) => wrapper.get(`[data-testid="channel-tab-${value}"]`)
 const group = (id: number) => wrapper.get<HTMLInputElement>(`[data-tab="openai"] [data-field="groups"] input[value="${id}"]`)
 
@@ -199,6 +204,40 @@ describe('channel workflows', () => {
     expect(wrapper.find('#channel-form').exists()).toBe(false)
   })
 
+  it('edits the prices and version returned together by a quick status change', async () => {
+    row.updated_at = '2026-12-23T12:01:02.123456Z'
+    const saved: Channel = {
+      ...row, status: 'disabled', updated_at: '2026-12-23T12:01:02.123457Z',
+      model_pricing: [{ ...row.model_pricing[0], input_price: 7e-6 }],
+    }
+    api.channels.update.mockResolvedValueOnce(saved)
+    await mount()
+    await wrapper.get('[data-row="7"] [role="switch"]').trigger('click')
+    await flushPromises()
+    await clickButton(wrapper, 'common.edit')
+    await submit()
+    expect(api.channels.update.mock.calls[1][1]).toMatchObject({
+      status: 'disabled', expected_updated_at: saved.updated_at, model_pricing: saved.model_pricing,
+    })
+  })
+
+  it('ignores a late status response after a refresh replaced the same channel', async () => {
+    const finish = pendingStatusChange()
+    await mount()
+    await wrapper.get('[data-row="7"] [role="switch"]').trigger('click')
+    const late: Channel = { ...row, status: 'disabled', updated_at: '2026-12-23T12:01:02.123457Z' }
+    row = { ...row, name: 'Refreshed', updated_at: '2026-12-23T12:01:02.123458Z' }
+    await wrapper.get('[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    finish(late)
+    await flushPromises()
+    await clickButton(wrapper, 'common.edit')
+    await submit()
+    expect(api.channels.update.mock.calls[1][1]).toMatchObject({
+      name: 'Refreshed', status: 'active', expected_updated_at: row.updated_at,
+    })
+  })
+
   it('debounces searches, resets selection, and serializes quick status changes under a filter', async () => {
     await mount({ edit_channel: 'bad' })
     expect(api.channels.getById).not.toHaveBeenCalled()
@@ -214,14 +253,13 @@ describe('channel workflows', () => {
     expect(api.channels.list).toHaveBeenLastCalledWith(1, 50, { search: 'Example', status: undefined, sort_by: 'created_at', sort_order: 'desc' }, expect.anything())
     await wrapper.get('select').setValue('active')
     await flushPromises()
-    let finish!: () => void
-    api.channels.update.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    const finish = pendingStatusChange()
     const toggle = wrapper.get('[data-row="7"] [role="switch"]')
     await toggle.trigger('click')
     await toggle.trigger('click')
     expect(api.channels.update).toHaveBeenCalledOnce()
     expect(api.channels.update).toHaveBeenCalledWith(7, { status: 'disabled' })
-    finish()
+    finish({ ...row, status: 'disabled', updated_at: '2026-12-23T12:01:02.123457Z' })
     await flushPromises()
     expect(api.channels.list).toHaveBeenCalledTimes(4)
   })

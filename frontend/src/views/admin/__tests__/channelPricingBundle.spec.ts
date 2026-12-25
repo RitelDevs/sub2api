@@ -68,7 +68,7 @@ describe('channel sale pricing', () => {
   it.each([
     { sale_multiplier: '' }, { sale_multiplier: 0 }, { sale_multiplier: 1 }, { sale_multiplier: 0.12345 },
     { input_price: 0 }, { output_price: null }, { cache_read_price: 0.000001 }, { cache_write_12h_price: 1.0000001 },
-    { image_input_price: 0 }, { cache_write_1h_price: 1 }, { per_request_price: 1 }, { billing_mode: 'image' },
+    { image_input_price: 0 }, { image_minimum_charge: null }, { cache_write_1h_price: 1 }, { per_request_price: 1 }, { billing_mode: 'image' },
     { intervals: pricing().intervals }, { models: ['gpt-*'] },
   ])('rejects invalid sale import before editing (%#)', bad => {
     const text = JSON.parse(serializePricingBundle('Astra', channelPricingToPlatforms([sale()]), t))

@@ -126,7 +126,7 @@
             <p v-if="sale.error" role="alert" class="text-xs text-[var(--ritel-danger)]">{{ t(sale.error) }}</p>
             <button v-if="saleEnabled && hasOtherSalePrices(entry)" type="button" data-testid="clear-non-text-prices"
               class="theme-action-link min-h-11 text-xs md:min-h-8"
-              @click="emit('update', { ...entry, cache_write_1h_price: null, image_input_price: null, image_output_price: null, per_request_price: null, image_minimum_charge: null })">
+              @click="clearNonTextPrices">
               {{ t('admin.channels.form.clearNonTextPrices') }}
             </button>
           </div>
@@ -139,17 +139,17 @@
             <div>
               <label :id="'field-' + fieldLabelScope + '-2'" class="text-xs text-gray-400">{{ t('admin.channels.form.inputPrice') }}</label>
               <input :aria-labelledby="'field-' + fieldLabelScope + '-2'" :value="entry.input_price" @input="emitField('input_price', ($event.target as HTMLInputElement).value)"
-                type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
+                type="number" step="any" min="0" class="input mt-0.5 text-sm" v-bind="textPriceAttrs" />
             </div>
             <div>
               <label :id="'field-' + fieldLabelScope + '-3'" class="text-xs text-gray-400">{{ t('admin.channels.form.outputPrice') }}</label>
               <input :aria-labelledby="'field-' + fieldLabelScope + '-3'" :value="entry.output_price" @input="emitField('output_price', ($event.target as HTMLInputElement).value)"
-                type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
+                type="number" step="any" min="0" class="input mt-0.5 text-sm" v-bind="textPriceAttrs" />
             </div>
             <div>
               <label :id="'field-' + fieldLabelScope + '-4'" class="text-xs text-gray-400">{{ t(props.platform === 'openai' ? 'admin.channels.form.cacheWrite30mPrice' : 'admin.channels.form.cacheWrite5mPrice') }}</label>
               <input :aria-labelledby="'field-' + fieldLabelScope + '-4'" :value="entry.cache_write_price" @input="emitField('cache_write_price', ($event.target as HTMLInputElement).value)"
-                type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
+                type="number" step="any" min="0" class="input mt-0.5 text-sm" v-bind="textPriceAttrs" />
             </div>
             <div v-if="props.platform !== 'openai'">
               <label :id="'field-' + fieldLabelScope + '-5'" class="text-xs text-gray-400">{{ t('admin.channels.form.cacheWrite1hPrice') }}</label>
@@ -157,14 +157,15 @@
                 type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
             </div>
             <div v-if="props.platform === 'openai'">
-              <label class="text-xs text-gray-400" :title="t('admin.channels.form.cacheWrite12hHint')">{{ t('admin.channels.form.cacheWrite12hPrice') }} <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h" :user-id="noticeUserId" /></label>
-              <input data-testid="cache-write-12h-price" :value="entry.cache_write_12h_price" @input="emitField('cache_write_12h_price', ($event.target as HTMLInputElement).value)"
-                type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
+              <label :for="'cache-12h-' + fieldLabelScope" class="text-xs text-gray-400" :title="saleEnabled ? undefined : t('admin.channels.form.cacheWrite12hHint')">{{ t('admin.channels.form.cacheWrite12hPrice') }}</label>
+              <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h" :user-id="noticeUserId" />
+              <input :id="'cache-12h-' + fieldLabelScope" data-testid="cache-write-12h-price" :value="entry.cache_write_12h_price" @input="emitField('cache_write_12h_price', ($event.target as HTMLInputElement).value)"
+                type="number" step="any" min="0" class="input mt-0.5 text-sm" v-bind="textPriceAttrs" />
             </div>
             <div>
               <label :id="'field-' + fieldLabelScope + '-6'" class="text-xs text-gray-400">{{ t('admin.channels.form.cacheReadPrice') }}</label>
               <input :aria-labelledby="'field-' + fieldLabelScope + '-6'" :value="entry.cache_read_price" @input="emitField('cache_read_price', ($event.target as HTMLInputElement).value)"
-                type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
+                type="number" step="any" min="0" class="input mt-0.5 text-sm" v-bind="textPriceAttrs" />
             </div>
             <div v-if="!saleEnabled || entry.image_input_price != null">
               <label :id="'field-' + fieldLabelScope + '-7'" class="text-xs text-gray-400">{{ t('admin.channels.form.imageInputPrice') }}</label>
@@ -413,6 +414,10 @@ const collapsed = ref(props.entry.models.length > 0)
 
 const saleEnabled = computed(() => props.enableSaleDiscount && props.platform === 'openai' && props.entry.sale_multiplier != null)
 const sale = computed(() => saleDiscountPreview(props.entry, props.platform ?? ''))
+const textPriceAttrs = computed(() => ({
+  placeholder: t(saleEnabled.value ? 'common.required' : 'admin.channels.form.pricePlaceholder'),
+  'aria-required': saleEnabled.value || undefined,
+}))
 
 const billingModeOptions = computed(() => [
   { value: 'token', label: t('admin.channels.billingMode.token') },
@@ -442,6 +447,12 @@ function updateReasoningEffortMultiplier(effort: ReasoningEffortLevel, value: st
 
 function emitField(field: keyof PricingFormEntry, value: string) {
   emit('update', { ...props.entry, [field]: value === '' ? null : value })
+}
+
+function clearNonTextPrices() {
+  // The image minimum belongs to group pricing and is never a channel file field.
+  const { image_minimum_charge: _minimum, ...entry } = props.entry
+  emit('update', { ...entry, cache_write_1h_price: null, image_input_price: null, image_output_price: null, per_request_price: null })
 }
 
 function addInterval() {

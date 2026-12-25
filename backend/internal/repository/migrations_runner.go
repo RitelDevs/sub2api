@@ -498,6 +498,18 @@ func prepareNonTransactionalMigration(ctx context.Context, db migrationConnectio
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsPlatformIndex)
 	case usageLogsAPIKeyCostIndexMigration:
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsAPIKeyCostIndex)
+	case "438_user_recharge_indexes_notx.sql":
+		// A cancelled concurrent build leaves an invalid index. IF NOT EXISTS
+		// would skip it on retry and mark the whole migration as applied.
+		for _, name := range []string{
+			"idx_redeem_positive_receipts", "idx_payment_receipt_code",
+			"idx_catfk_receipt_ids", "idx_catfk_receipt_time",
+		} {
+			if err := dropInvalidIndexIfPresent(ctx, db, name); err != nil {
+				return err
+			}
+		}
+		return nil
 	default:
 		return nil
 	}

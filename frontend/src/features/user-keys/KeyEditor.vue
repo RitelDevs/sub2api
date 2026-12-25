@@ -1,16 +1,7 @@
 <template>
-  <BaseDialog :show="true" :title="selectedKey ? t('keys.editKey') : workbenchCopy.create" width="normal" @close="emit('close')">
+  <BaseDialog :show="true" :title="dialogTitle" width="normal" @close="emit('close')">
     <form id="key-form" class="key-form" :inert="submitting" :aria-busy="submitting" @submit.prevent="handleSubmit" @invalid.capture="revealInvalidField">
-      <fieldset v-if="!selectedKey" class="key-providers" data-testid="key-form-provider">
-        <legend class="input-label">{{ t('keys.modelProvider') }}</legend>
-        <p v-if="hints?.model" class="mb-2 text-sm text-ink-muted" data-testid="key-creation-model">
-          <template v-if="hints.client">{{ clientName(hints.client) }} · </template><code>{{ hints.model }}</code>
-        </p>
-        <SegmentedControl :model-value="createProvider" :options="providers" :label="t('keys.modelProvider')"
-          test-id-prefix="key-provider" @update:model-value="selectProvider" />
-        <p v-if="!groups.length && (groupPricing || pricingLoading)" class="input-hint" aria-live="polite">{{ t(pricingLoading ? 'common.loading' : 'common.noGroupsAvailable') }}</p>
-      </fieldset>
-      <div v-else class="key-option-head">
+      <div v-if="selectedKey" class="key-option-head">
         <div class="flex flex-wrap items-center gap-2">
           <code class="text-sm text-ink-muted">{{ maskApiKey(selectedKey.key) }}</code>
           <StatusBadge v-if="!isSwitchable(selectedKey)" :status="selectedKey.status" tone="warning" :label="t(`keys.status.${selectedKey.status}`)" />
@@ -19,25 +10,41 @@
       </div>
 
       <div>
-        <label class="input-label" for="key-form-group">{{ t('keys.groupLabel') }}</label>
-        <Select ref="groupInput" :key="selectedKey ? 'edit' : createProvider" id="key-form-group" match-trigger-width aria-describedby="key-group-hint" :aria-label="t('keys.groupLabel')" :model-value="formData.group_id" :error="missingGroup" @update:model-value="selectGroup"
+        <div class="key-option-head mb-2">
+          <label id="key-group-label" class="font-semibold" for="key-form-group">{{ t('keys.groupLabel') }}</label>
+          <code v-if="hints?.model" class="text-sm text-ink-muted" data-testid="key-creation-model">{{ hints.model }}</code>
+        </div>
+        <div v-if="!selectedKey" class="key-providers mb-2" data-testid="key-form-provider">
+          <SegmentedControl :model-value="createProvider" :options="providers" :label="t('keys.modelProvider')"
+            test-id-prefix="key-provider" @update:model-value="selectProvider" />
+          <p v-if="!formGroupOptions.length && (groupPricing || pricingLoading)" class="input-hint" role="status">{{ t(pricingLoading ? 'common.loading' : 'common.noGroupsAvailable') }}</p>
+        </div>
+        <Select ref="groupInput" :key="selectedKey ? 'edit' : createProvider" id="key-form-group" match-trigger-width
+          aria-labelledby="key-group-label key-group-value" aria-describedby="key-group-hint" :model-value="formData.group_id" :error="missingGroup"
+          :disabled="!formGroupOptions.length" @update:model-value="selectGroup"
           :options="formGroupOptions" :loading="pricingLoading" :placeholder="t('keys.selectGroup')" :empty-text="groupPricing ? t('common.noGroupsAvailable') : pricingError"
-          :searchable="true" :search-placeholder="t('keys.searchGroup')" data-testid="key-form-group">
+          :search-placeholder="t('keys.searchGroup')" data-testid="key-form-group">
           <template #selected="{ option }">
-            <GroupBadge v-if="option" v-bind="(option as GroupOption).badge" :truncate="false" />
-            <span v-else-if="selectedKey?.group && selectedKey.group_id === formData.group_id">{{ selectedKey.group.name }}</span>
-            <span v-else class="text-ink-muted">{{ t(pricingLoading ? 'common.loading' : 'keys.selectGroup') }}</span>
+            <span id="key-group-value" class="flex min-w-0 flex-wrap items-center gap-2 whitespace-normal">
+              <GroupBadge v-if="option" v-bind="(option as GroupOption).badge" :truncate="false" />
+              <span v-else-if="selectedKey?.group && selectedKey.group_id === formData.group_id">{{ selectedKey.group.name }}</span>
+              <span v-else class="text-ink-muted">{{ t('keys.selectGroup') }}</span>
+              <span v-if="recommended && recommended.id === formData.group_id" class="text-sm text-ink-muted">{{ t('consoleUi.dashboard.recommended') }}</span>
+            </span>
           </template>
           <template #option="{ option, selected }">
             <GroupOptionItem v-bind="(option as GroupOption).badge" :description="(option as GroupOption).description" :selected="selected" />
           </template>
         </Select>
-        <div v-if="!groupPricing && !pricingLoading" role="alert" class="input-error-text mt-2">
+        <div v-if="!groupPricing && !pricingLoading" id="key-group-hint" role="alert" class="input-error-text mt-2">
           {{ pricingError }}
           <button type="button" class="btn btn-secondary btn-sm" data-test="retry-group-pricing" @click="emit('retry')">{{ t('common.retry') }}</button>
         </div>
-        <p v-if="missingGroup" id="key-group-hint" class="input-error-text mt-2" role="alert" data-testid="key-group-unavailable">{{ workbenchCopy.groupUnavailable }}</p>
-        <p v-else id="key-group-hint" class="input-hint">{{ t('keys.groupPricingHint') }}</p>
+        <p v-else-if="missingGroup" id="key-group-hint" class="input-error-text mt-2" role="alert" data-testid="key-group-unavailable">{{ workbenchCopy.groupUnavailable }}</p>
+        <p v-else id="key-group-hint" :class="formData.group_id || !formGroupOptions.length ? 'sr-only' : 'input-hint'">
+          {{ t('keys.groupPricingHint') }}
+          <span v-if="!multiGroupEnabled && settingsReady" data-testid="key-single-group-hint">{{ t('keys.singleGroupHint') }}</span>
+        </p>
       </div>
       <label>
         <span class="input-label">{{ t('keys.nameLabel') }}</span>
@@ -48,25 +55,26 @@
         {{ t('keys.magpieImport.settingsUnavailable') }}
         <button type="button" class="btn btn-secondary btn-sm" @click="emit('retrySettings')">{{ t('common.retry') }}</button>
       </div>
-      <p v-if="!multiGroupEnabled && settingsReady" class="input-hint" data-testid="key-single-group-hint">{{ t('keys.singleGroupHint') }}</p>
 
       <div class="key-options segmented" @toggle.capture="revealSection">
-        <KeyAdditionalGroups v-if="multiGroupEnabled && groupPricing && (groups.length > 1 || formData.group_ids.length)" v-model="formData.group_ids" :groups="groups" :primary-group-id="formData.group_id" :user-rates="groupPricing.rates" />
+        <KeyAdditionalGroups v-if="multiGroupEnabled && groupPricing && (groups.length > 1 || formData.group_ids.length)" v-dialog-summary v-model="formData.group_ids" :groups="groups" :primary-group-id="formData.group_id" :user-rates="groupPricing.rates" />
         <details :open="showLimitsInitially" data-testid="key-limits">
-          <summary><strong>{{ t('keys.limitsAndExpiry') }}</strong><span>{{ limitSummary }}</span></summary>
+          <summary tabindex="0"><strong>{{ t('keys.limitsAndExpiry') }}</strong><span>{{ limitSummary }}</span></summary>
           <div class="key-option-body">
-            <label>
-              <span class="input-label">{{ t('keys.quotaAmount') }}</span>
-              <input v-model.number="formData.quota" type="number" step="0.01" min="0" class="input" :placeholder="t('keys.quotaAmountPlaceholder')" />
-              <span class="input-hint block">{{ t('keys.quotaAmountHint') }}</span>
-            </label>
+            <div>
+              <div class="key-option-head mb-2">
+                <label class="font-semibold" for="key-total-quota">{{ t('keys.quotaAmount') }}</label>
+                <span id="key-total-hint" class="text-sm text-ink-muted">0 = {{ t('keys.noSpendingCap') }}</span>
+              </div>
+              <input id="key-total-quota" v-model.number="formData.quota" type="number" inputmode="decimal" step="0.01" min="0" class="input" placeholder="0" aria-describedby="key-total-hint" />
+            </div>
             <div v-if="selectedKey && selectedKey.quota > 0" class="key-usage">
               <KeyQuotaReading :used="selectedKey.quota_used" :limit="selectedKey.quota" :label="t('keys.quotaUsed')" />
               <button type="button" class="btn btn-secondary btn-sm" :title="t('keys.resetQuotaUsed')" @click="emit('reset', 'quota', selectedKey)">{{ t('keys.resetQuotaUsed') }}</button>
             </div>
             <div data-test="daily-quota-field">
               <div class="daily-label"><label for="key-daily-quota">{{ t('keys.rateLimit1d') }}</label><KeyDailyNotice /></div>
-              <input id="key-daily-quota" v-model.number="formData.rate_limit_1d" type="number" step="any" min="0" class="input" placeholder="0" aria-describedby="key-daily-hint" />
+              <input id="key-daily-quota" v-model.number="formData.rate_limit_1d" type="number" inputmode="decimal" step="any" min="0" class="input" placeholder="0" aria-describedby="key-daily-hint" />
               <p class="input-hint" id="key-daily-hint">{{ t('keys.dailyQuotaHint') }}</p>
             </div>
             <div v-if="selectedKey && selectedKey.rate_limit_1d > 0" class="key-usage">
@@ -81,10 +89,10 @@
               </div>
               <input ref="expirationInput" v-model="formData.expiration_date" type="datetime-local" required class="input" :aria-label="t('keys.expirationDate')" @input="expirationPreset = null" />
             </template>
-            <SwitchField v-model="formData.enable_rate_limit" data-test="toggle-rate-limit" :label="t('keys.rateLimitSection')" :hint="t('keys.rateLimitHint')" />
+            <SwitchField v-model="formData.enable_rate_limit" data-test="toggle-rate-limit" :label="workbenchCopy.windowLimits" :hint="formData.enable_rate_limit ? t('keys.rateLimitHint') : undefined" />
             <template v-if="formData.enable_rate_limit">
               <div v-for="limit in rateLimits" :key="limit.field">
-                <label><span class="input-label">{{ t(limit.label) }}</span><input v-model.number="formData[limit.field]" type="number" step="0.01" min="0" class="input" placeholder="0" /></label>
+                <label><span class="input-label">{{ t(limit.label) }}</span><input v-model.number="formData[limit.field]" type="number" inputmode="decimal" step="0.01" min="0" class="input" placeholder="0" /></label>
                 <div v-if="selectedKey && selectedKey[limit.field] > 0" class="key-window">
                   <QuotaBar :value="selectedKey[limit.usage] / selectedKey[limit.field] * 100" :tone="usageTone(selectedKey[limit.usage], selectedKey[limit.field])" :label="t(limit.label)" />
                   <small>${{ selectedKey[limit.usage]?.toFixed(4) || '0.0000' }} / ${{ selectedKey[limit.field].toFixed(2) }}</small>
@@ -95,21 +103,22 @@
           </div>
         </details>
         <details data-testid="key-advanced-settings">
-          <summary><strong>{{ t('keys.advancedOptions') }}</strong><span>{{ advancedSummary }}</span></summary>
+          <summary tabindex="0"><strong>{{ t('keys.advancedOptions') }}</strong><span v-if="advancedSummary">{{ advancedSummary }}</span></summary>
           <div class="key-option-body">
-            <label for="key-concurrency-limit">
-              <span class="input-label">{{ t('keys.concurrencyLimit') }}</span>
-              <input id="key-concurrency-limit" ref="concurrencyInput" v-model.number="formData.concurrency_limit" type="number" min="0" step="1" placeholder="0" class="input" :aria-invalid="!!concurrencyLimitError"
+            <div>
+              <label class="input-label" for="key-concurrency-limit">{{ t('keys.concurrencyLimit') }}</label>
+              <input id="key-concurrency-limit" ref="concurrencyInput" v-model.number="formData.concurrency_limit" type="number" inputmode="numeric" min="0" step="1" placeholder="0" class="input" :aria-invalid="!!concurrencyLimitError"
                 :aria-describedby="concurrencyLimitError ? 'key-concurrency-hint key-queue-policy key-concurrency-error' : 'key-concurrency-hint key-queue-policy'" />
               <span v-if="concurrencyLimitError" id="key-concurrency-error" class="input-error-text block" role="alert">{{ concurrencyLimitError }}</span>
               <span id="key-concurrency-hint" class="input-hint block">{{ t('keys.concurrencyLimitHint') }}</span>
-              <span id="key-queue-policy" class="input-hint block">{{ queuePolicyDescription }}<template v-if="queuePolicy && policyStatus === 'stale' && queueApplicable"> {{ t('keys.concurrencyStale') }}</template></span>
-            </label>
+              <span id="key-queue-policy" :class="queueApplicable ? 'input-hint block' : 'sr-only'">{{ queuePolicyDescription }}<template v-if="queuePolicy && policyStatus === 'stale' && queueApplicable"> {{ t('keys.concurrencyStale') }}</template></span>
+            </div>
             <SwitchField v-if="canForceOpenAIFast" v-model="formData.force_openai_fast" :label="t('keys.forceOpenAIFast')" :hint="t('keys.forceOpenAIFastHint')" data-testid="key-force-openai-fast" />
-            <SwitchField v-if="!selectedKey" v-model="formData.use_custom_key" :label="t('keys.customKeyLabel')" :hint="t('keys.customKeyHint')" />
+            <SwitchField v-if="!selectedKey" v-model="formData.use_custom_key" :label="t('keys.customKeyLabel')" />
             <div v-if="formData.use_custom_key">
-              <input ref="customInput" v-model="formData.custom_key" type="text" required autocomplete="off" spellcheck="false" class="input font-mono" :aria-label="t('keys.customKeyLabel')" :placeholder="t('keys.customKeyPlaceholder')" :aria-invalid="!!customKeyError" />
-              <p v-if="customKeyError" class="input-error-text" role="alert">{{ customKeyError }}</p>
+              <input ref="customInput" v-model="formData.custom_key" type="text" required autocomplete="off" spellcheck="false" class="input font-mono" :aria-label="t('keys.customKeyLabel')" :placeholder="t('keys.customKeyPlaceholder')" :aria-invalid="!!customKeyError" aria-describedby="key-custom-hint" />
+              <p v-if="customKeyError" id="key-custom-hint" class="input-error-text" role="alert">{{ customKeyError }}</p>
+              <p v-else id="key-custom-hint" class="input-hint">{{ t('keys.customKeyHint') }}</p>
             </div>
             <SwitchField v-model="formData.enable_ip_restriction" :label="t('keys.ipRestriction')" />
             <template v-if="formData.enable_ip_restriction">
@@ -136,13 +145,19 @@
       </div>
     </form>
     <template #footer>
-      <button v-if="selectedKey || hints?.returnToConnect" type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
+      <button v-if="selectedKey" type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
+      <button v-else-if="hints?.returnToConnect" type="button" class="btn btn-ghost key-back" :disabled="submitting" @click="emit('back', hints)">
+        <Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ t('common.back') }}
+      </button>
       <button form="key-form" type="submit" :disabled="submitDisabled" class="btn btn-primary key-submit" data-testid="key-form-submit">
-        <span v-if="submitting && submittedAction !== 'copy'" class="spinner" aria-hidden="true" />{{ selectedKey ? t('common.save') : t('keys.createAndConnect') }}
+        <span v-if="submitting && submittedAction !== 'copy'" class="spinner" aria-hidden="true" />
+        <Icon v-else :name="selectedKey ? 'check' : 'link'" size="sm" aria-hidden="true" />
+        {{ selectedKey ? t('common.save') : workbenchCopy.createAndSetup }}
       </button>
       <button v-if="!selectedKey && !hints?.returnToConnect" form="key-form" type="submit" value="copy" :disabled="submitDisabled"
-        class="btn btn-secondary key-submit" data-testid="key-form-copy">
-        <span v-if="submitting && submittedAction === 'copy'" class="spinner" aria-hidden="true" />{{ t('keys.createAndCopy') }}
+        class="btn btn-ghost key-submit" data-testid="key-form-copy">
+        <span v-if="submitting && submittedAction === 'copy'" class="spinner" aria-hidden="true" />
+        <Icon v-else name="copy" size="sm" aria-hidden="true" />{{ t('keys.createAndCopy') }}
       </button>
     </template>
   </BaseDialog>
@@ -201,6 +216,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   close: []
+  back: [hints: KeyCreationHints]
   retry: []
   retrySettings: []
   save: [save: KeySave, action: AfterCreate]
@@ -231,11 +247,15 @@ watch(() => props.selectedKey?.status, (status, previous) => {
 })
 
 const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
+const dialogTitle = computed(() => props.selectedKey ? t('keys.editKey') : props.hints?.client
+  ? workbenchCopy.value.createFor(clientName(props.hints.client)) : workbenchCopy.value.create)
 const pricingError = computed(() => workbenchCopy.value.pricingError)
-const { groups, createProvider, providers, formGroupOptions, missingGroup, selectProvider, selectGroup } = useKeyGroupSelection(props, formData)
+const { groups, createProvider, providers, formGroupOptions, missingGroup, recommended, selectProvider, selectGroup } = useKeyGroupSelection(props, formData)
 watch([() => formData.value.group_id, () => props.existingNames], ([id, names]) => {
   if (props.selectedKey || customName.value) return
-  const base = formGroupOptions.value.find(option => option.value === id)?.label || t('keys.namePlaceholder')
+  const { client, groupId, returnToConnect } = props.hints ?? {}
+  const base = returnToConnect && client && !groupId ? clientName(client)
+    : formGroupOptions.value.find(option => option.value === id)?.label || t('keys.namePlaceholder')
   let name = base
   for (let n = 2; names.has(name); n++) name = `${base} ${n}`
   formData.value.name = name
@@ -248,7 +268,7 @@ const limitSummary = computed(() => {
   const caps = [
     draft.quota && t('keys.totalCap', { amount: formatMoney(draft.quota) }),
     draft.rate_limit_1d && t('keys.dailyCap', { amount: formatMoney(draft.rate_limit_1d) }),
-    draft.enable_rate_limit && t('keys.rateLimitSection'),
+    draft.enable_rate_limit && workbenchCopy.value.windowLimits,
   ].filter(Boolean)
   const expiry = draft.enable_expiration ? formatTimestamp(draft.expiration_date) : t('keys.noExpiration')
   return [...(caps.length ? caps : [t('keys.noSpendingCap')]), expiry].filter(Boolean).join(' · ')
@@ -261,7 +281,7 @@ const advancedSummary = computed(() => {
     draft.use_custom_key && t('keys.customKeyLabel'),
     canForceOpenAIFast.value && draft.force_openai_fast && t('keys.forceOpenAIFast'),
   ].filter(Boolean)
-  return active.length > 1 ? t('keys.configuredOptions', { count: active.length }) : active[0] || t('keys.advancedOptionsHint')
+  return active.length > 1 ? t('keys.configuredOptions', { count: active.length }) : active[0]
 })
 const customKeyError = computed(() => {
   const { use_custom_key, custom_key } = formData.value
@@ -299,6 +319,10 @@ function setExpirationDays(days: number) {
   formData.value.expiration_date = formatLocalMinute(date)
 }
 
+// BaseDialog's focus loop recognizes explicit tabindex and skips display:none ancestors.
+const vDialogSummary = {
+  mounted(section: HTMLDetailsElement) { section.querySelector('summary')?.setAttribute('tabindex', '0') },
+}
 function revealSection(event: Event) {
   const section = event.target
   if (section instanceof HTMLDetailsElement && section.open && section.firstElementChild === document.activeElement) {
@@ -343,15 +367,16 @@ function handleSubmit(event: SubmitEvent) {
 .daily-label { margin-bottom: 8px; font-weight: 600; }
 .key-providers :deep(.button-group) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .key-providers :deep(.button-group > button) { padding-inline: 4px; font-size: .9375rem; white-space: normal; }
-.key-options summary { min-height: 56px; flex-wrap: wrap; gap: 0 12px; padding-block: 10px; padding-inline-start: 20px; }
+.key-options :deep(details:not([open]) > :not(summary)) { display: none; }
+.key-options summary { min-height: 56px; flex-wrap: wrap; gap: 0 12px; padding-block: 10px; padding-inline-start: 20px; border-radius: inherit; }
 .key-options summary strong { margin-right: auto; font-weight: 600; }
 .key-options summary span { color: var(--ritel-muted); font-size: .875rem; }
 .key-option-body { padding: 4px 20px 20px; }
-.key-option-body .input { background-color: var(--ritel-surface-3); }
+.key-option-body :is(input, textarea) { scroll-margin-block: 24px 64px; }
 .key-usage { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 16px; }
 .key-window { display: grid; gap: 4px; margin-top: 10px; color: var(--ritel-muted); font-variant-numeric: tabular-nums; }
-.key-submit { min-width: 0; white-space: normal; }
-.key-submit:has(+ .key-submit), .key-submit + .key-submit { flex: 1 1 0; align-self: stretch; padding-inline: 10px; }
+.key-submit { min-width: 0; white-space: normal; gap: 6px; }
+.key-submit:has(+ .key-submit), .key-submit + .key-submit { flex: 1 1 auto; align-self: stretch; padding-inline: 10px; }
 @media (max-width: 520px) {
   .key-usage { grid-template-columns: minmax(0, 1fr); }
   .key-usage button { justify-self: start; white-space: normal; }
@@ -361,6 +386,6 @@ function handleSubmit(event: SubmitEvent) {
 @media (max-width: 360px) {
   .key-form { gap: 12px; }
   .key-options summary { min-height: 50px; padding-block: 8px; }
-  .key-submit { font-size: .9375rem; }
+  .key-back, .key-submit { padding-inline: 8px; font-size: .9375rem; gap: 4px; }
 }
 </style>

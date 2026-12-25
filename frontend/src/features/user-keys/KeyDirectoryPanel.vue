@@ -147,12 +147,24 @@
             <Icon name="trash" size="sm" />{{ t('common.delete') }}
           </button>
           <RouterLink v-else-if="!isPersonalKey(row)" to="/settings/app-grants" class="btn btn-ghost btn-sm">{{ t('apps.grants') }}</RouterLink>
-          <div v-else class="keys-row-actions workspace-row-actions">
-            <button type="button" class="workspace-icon-action text-primary-600" data-testid="connect-key-row" :disabled="!!connectionStatus(row, now.getTime()) || busyKeyIds.has(row.id)" :title="kw.use" :aria-label="kw.use" @click.stop="openConnection(row)"><Icon name="link" size="md" /></button>
-            <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="editKey(row)"><Icon name="edit" size="md" /><span class="sr-only">{{ t('common.edit') }}</span></button>
-            <button type="button" class="workspace-icon-action" :title="kc.requests" :aria-label="kc.requests" @click.stop="emit('usage', row.id)"><Icon name="document" size="md" /><span class="sr-only">{{ kc.requests }}</span></button>
-            <button v-if="canResetRate(row)" type="button" class="workspace-icon-action" data-testid="reset-key-rate-limit" :data-key-id="row.id" :disabled="busyKeyIds.has(row.id) || confirming || loading" :title="t('keys.resetRateLimitUsage')" :aria-label="t('keys.resetRateLimitUsage')" @click.stop="ask('rate', row)"><Icon name="refresh" size="md" /><span class="sr-only">{{ t('keys.resetRateLimitUsage') }}</span></button>
-            <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" :title="t('common.delete')" :aria-label="t('common.delete')" @click.stop="ask('delete', row)"><Icon name="trash" size="md" /><span class="sr-only">{{ t('common.delete') }}</span></button>
+          <div v-else class="keys-row-actions workspace-row-actions" role="group" :aria-label="row.name">
+            <button type="button" class="workspace-icon-action text-primary-600" data-testid="connect-key-row" aria-haspopup="dialog"
+              :disabled="!!connectionStatus(row, now.getTime()) || busyKeyIds.has(row.id)" :title="t('consoleUi.navigation.connect')" @click.stop="openConnection(row)">
+              <Icon name="link" size="md" aria-hidden="true" /><span class="sr-only">{{ t('consoleUi.navigation.connect') }}</span>
+            </button>
+            <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" aria-haspopup="dialog" :title="t('common.edit')" @click.stop="editKey(row)">
+              <Icon name="edit" size="md" aria-hidden="true" /><span class="sr-only">{{ t('common.edit') }}</span>
+            </button>
+            <button type="button" class="workspace-icon-action" :title="workbenchCopy.usage" @click.stop="emit('usage', row.id)">
+              <Icon name="document" size="md" aria-hidden="true" /><span class="sr-only">{{ workbenchCopy.usage }}</span>
+            </button>
+            <button v-if="canResetRate(row)" type="button" class="workspace-icon-action" data-testid="reset-key-rate-limit" :data-key-id="row.id" aria-haspopup="dialog"
+              :disabled="busyKeyIds.has(row.id) || confirming || loading" :title="t('keys.resetRateLimitUsage')" @click.stop="ask('rate', row)">
+              <Icon name="refresh" size="md" aria-hidden="true" /><span class="sr-only">{{ t('keys.resetRateLimitUsage') }}</span>
+            </button>
+            <button type="button" class="workspace-icon-action btn-danger" :disabled="busyKeyIds.has(row.id)" aria-haspopup="dialog" :title="t('common.delete')" @click.stop="ask('delete', row)">
+              <Icon name="trash" size="md" aria-hidden="true" /><span class="sr-only">{{ t('common.delete') }}</span>
+            </button>
           </div>
         </template>
 
@@ -193,7 +205,7 @@
     :default-groups="settings?.quick_key_default_groups" :existing-names="existingNames"
     :submitting="saving" :group-pricing="session.hints ? editorPricing : pricing" :pricing-loading="pricingLoading" :multi-group-enabled="multiGroup"
     :settings-ready="!!settings" :settings-loading="settingsLoading" :queue-policy="queuePolicy" :policy-status="policyStatus"
-    @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @reset="ask"
+    @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @back="emit('setup', undefined, $event)" @reset="ask"
     @retry="loadPricing" @retry-settings="loadSettings" @policy-updated="policyUpdated" />
   <BulkEditKeysModal :show="bulkOpen" :selected-keys="selectedApiKeys" :groups="groups" @close="bulkOpen = false" @updated="handleBulkUpdated">
     <template #daily-notice><KeyDailyNotice /></template>
@@ -207,6 +219,7 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { firstManualClient } from '@/data/connectHub'
 import type { ApiKey, Group } from '@/types'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -232,7 +245,6 @@ import KeyWorkbench from '@/components/keys/KeyWorkbench.vue'
 import KeyWorkspaceTable from '@/components/keys/KeyWorkspaceTable.vue'
 import { keyWorkbenchText } from '@/components/keys/keyWorkbenchTypes'
 import { useKeyWorkspaceCopy } from '@/components/keys/keyWorkspaceCopy'
-import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useTableColumns } from '@/composables/useTableColumns'
 import type { Column } from '@/components/common/types'
@@ -255,11 +267,10 @@ import { useKeyWorkbench } from './useKeyWorkbench'
 
 export type KeyEntry = { kind: 'inspect' | 'edit'; id: number } | { kind: 'create'; hints?: KeyCreationHints } | { kind: 'connect'; id: number | null }
 const props = defineProps<{ table: boolean; entry?: KeyEntry }>()
-const emit = defineEmits<{ consume: []; showDirectory: []; usage: [id: number]; returnToConnect: [id: number, hints: KeyCreationHints] }>()
+const emit = defineEmits<{ consume: []; showDirectory: []; usage: [id: number]; setup: [id: number | undefined, hints?: KeyCreationHints] }>()
 const { t, locale } = useI18n()
 const authStore = useAuthStore()
 const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
-const kc = useKeyConnectionCopy()
 const kw = useKeyWorkspaceCopy()
 const directory = useKeyDirectory()
 const {
@@ -283,12 +294,15 @@ const { needsPolicy, concurrencyRows, queuePolicy, policyStatus } = useKeyConcur
 const bulkOpen = ref(false)
 const connection = shallowRef<ConnectionRequest>()
 const editor = useKeyEditor(loadApiKeys, (saved, action, hints) => {
-  if (hints?.returnToConnect) return emit('returnToConnect', saved.id, hints)
+  if (hints?.returnToConnect) return emit('setup', saved.id, hints)
   const key = { ...saved, group: saved.group ?? groups.value.find(group => group.id === saved.group_id) }
-  if (props.table && action === 'copy') emit('showDirectory')
-  if (!props.table || action === 'copy') directory.revealKey(key)
-  if (action === 'copy') void copyKey(key, 'keys.createdAndCopied')
-  else openConnection(key)
+  // Opening the setup dialog immediately would fetch the model catalog with the new secret.
+  // The hub rechecks the ID first. Groups without a hub client can still use their detail actions.
+  const setup = action === 'connect' && !connectionStatus(key) && (!key.group || !!firstManualClient(key.group))
+  if (!setup && props.table) emit('showDirectory')
+  if (!setup || !props.table) directory.revealKey(key)
+  if (setup) emit('setup', key.id, hints)
+  else if (action === 'copy') void copyKey(key, 'keys.createdAndCopied')
 })
 const { session, saving } = editor
 watch(() => session.value?.record && directory.findKey(session.value.record.id), key => {
@@ -478,6 +492,9 @@ function formatResetTime(resetAt: string | null): string {
 @container keys (max-width: 759px) {
   .keys-page:has(.kw-inspected) :deep(.table-filter-workspace) { display: none; }
   .keys-date-range { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .keys-row-actions .workspace-icon-action { flex-basis: 44px; height: 44px; }
 }
 @media (max-width: 639px) {
   .keys-filters.is-table :deep(.filter-bar-tools) { flex: 1 1 100%; min-width: 0; }

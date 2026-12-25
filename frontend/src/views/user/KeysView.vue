@@ -3,16 +3,16 @@
     <template #actions>
       <template v-if="authorized">
         <button type="button" class="btn btn-secondary kw-mode" @click="table = !table">
-          <Icon :name="table ? 'key' : 'grid'" size="sm" aria-hidden="true" />
+          <Icon :name="table ? 'menu' : 'grid'" size="sm" aria-hidden="true" />
           <span>{{ table ? copy.back : copy.advanced }}</span>
         </button>
-        <button type="button" class="btn btn-primary" data-testid="keys-create-btn" @click="panel?.create()">
+        <button type="button" class="btn btn-primary" aria-haspopup="dialog" data-testid="keys-create-btn" @click="panel?.create()">
           <Icon name="plus" size="sm" aria-hidden="true" />{{ copy.create }}
         </button>
       </template>
     </template>
     <KeyDirectoryPanel v-if="authorized" ref="panel" :key="`${auth.user?.id}:${auth.sessionIdentity}`" :table="table" :entry="entry"
-      @consume="clearEntry" @show-directory="table = false" @usage="viewRequests" @return-to-connect="returnToConnect" />
+      @consume="clearEntry" @show-directory="table = false" @usage="viewRequests" @setup="goToSetup" />
     <div v-else-if="auth.isSessionPending" role="status" class="skeleton h-20">{{ t('common.loading') }}</div>
   </AppLayout>
 </template>
@@ -82,13 +82,16 @@ function clearEntry() {
 function viewRequests(id: number) {
   void router.push({ path: '/usage', query: { view: 'records', api_key_id: String(id) } })
 }
-function returnToConnect(id: number, { client, model, groupId }: KeyCreationHints) {
+function goToSetup(id: number | undefined, hints?: KeyCreationHints) {
+  const { client, model, groupId } = hints ?? {}
   const query = {
-    key: String(id),
-    ...(client && client !== 'claude' ? { client } : {}),
+    ...(id ? { key: String(id) } : {}),
+    ...(client && (!id || client !== 'claude') ? { client } : {}),
     ...(model ? { model } : {}),
     ...(groupId ? { group_id: String(groupId) } : {}),
   }
-  void router.replace({ path: '/connect', query })
+  const target = { path: '/connect', query }
+  if (hints?.returnToConnect) void router.replace(target)
+  else void router.push(target)
 }
 </script>

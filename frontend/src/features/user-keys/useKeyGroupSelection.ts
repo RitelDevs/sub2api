@@ -1,6 +1,6 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { nativePlatform, supportsConnectClient, type ConnectClient } from '@/data/connectHub'
+import { nativePlatform, supportsConnectClient } from '@/data/connectHub'
 import type { ApiKey, Group } from '@/types'
 import { KEY_GROUP_PROVIDERS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import { platformLabel } from '@/utils/platformColors'
@@ -8,12 +8,6 @@ import { quickKeyPlatformBucket } from '@/utils/quickKeyGroups'
 import type { KeyDraft } from './keyDraft'
 import type { GroupPricing } from './useKeyCatalog'
 import type { KeyCreationHints } from './useKeyEditor'
-
-function preferredGroups(groups: Group[], client: ConnectClient) {
-  const compatible = groups.filter(group => supportsConnectClient({ group }, client))
-  const native = compatible.filter(group => group.platform === nativePlatform[client])
-  return native.length ? native : compatible
-}
 
 type GroupInputs = {
   selectedKey?: ApiKey
@@ -33,19 +27,23 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
     const rows = props.groupPricing?.groups ?? []
     return props.hints ? rows.filter(group => group.status === 'active' && Number.isSafeInteger(group.id) && group.id > 0) : rows
   })
+  // Connect configures the primary group. Extra bindings still use the account's full catalog.
+  const compatible = computed(() => client ? groups.value.filter(group => supportsConnectClient({ group }, client)) : groups.value)
+  const primaryGroups = props.hints?.returnToConnect ? compatible : groups
   const providers = computed(() => KEY_GROUP_PROVIDERS.map(value => {
-    const platforms = new Set(groups.value.map(group => group.platform).filter(platform => getKeyGroupProvider(platform) === value))
+    const platforms = new Set(primaryGroups.value.map(group => group.platform).filter(platform => getKeyGroupProvider(platform) === value))
     const [only] = platforms
     const label = (value === 'domestic' || value === 'other') && platforms.size === 1 && only
       ? platformLabel(only) : t(`keys.providers.${value}`)
     return { value, label, disabled: !platforms.size }
   }))
   const configured = (group: Group) => props.defaultGroups?.[quickKeyPlatformBucket(group.platform)] === group.id
-  const requested = computed(() => groupId ? groups.value.find(group => group.id === groupId) : undefined)
-  const missingGroup = computed(() => !!groupId && !!props.groupPricing && !props.pricingLoading && !requested.value && !draft.value.group_id)
+  const requested = computed(() => groupId ? primaryGroups.value.find(group => group.id === groupId) : undefined)
+  const missingGroup = computed(() => !!groupId && primaryGroups.value.length > 0 && !props.pricingLoading && !requested.value && !draft.value.group_id)
   const recommended = computed(() => {
     if (!client || requested.value) return
-    const matches = preferredGroups(groups.value, client)
+    const native = compatible.value.filter(group => group.platform === nativePlatform[client])
+    const matches = native.length ? native : compatible.value
     return matches.find(configured) ?? matches[0]
   })
   const createProvider = computed<KeyGroupProvider>(() => {
@@ -53,7 +51,7 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
     const group = requested.value ?? recommended.value
     return group ? getKeyGroupProvider(group.platform) : providers.value.find(option => !option.disabled)?.value ?? 'anthropic'
   })
-  const providerGroups = computed(() => groups.value.filter(group => getKeyGroupProvider(group.platform) === createProvider.value))
+  const providerGroups = computed(() => primaryGroups.value.filter(group => getKeyGroupProvider(group.platform) === createProvider.value))
   const formGroupOptions = computed(() => {
     const options = props.groupPricing?.options ?? []
     if (props.selectedKey) return options
@@ -89,5 +87,5 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
     }
   }, { immediate: true })
 
-  return { groups, createProvider, providers, formGroupOptions, missingGroup, selectProvider, selectGroup }
+  return { groups, createProvider, providers, formGroupOptions, missingGroup, recommended, selectProvider, selectGroup }
 }

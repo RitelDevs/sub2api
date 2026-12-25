@@ -72,6 +72,35 @@ beforeEach(() => {
 })
 
 describe('Create a personal key from a model or client link', () => {
+  it('shows the target app without a model and returns the recommended key to Magpie', async () => {
+    api.settings.mockResolvedValue({ quick_key_default_groups: { openai: 8 } })
+    const { view, save, router } = await render(`${link}&client=magpie`)
+    expect(view.get('.modal-title').text()).toContain('Magpie')
+    expect(view.get('#key-form-group').text()).toContain('Project B')
+    expect(view.find('[data-testid="key-form-copy"]').exists()).toBe(false)
+    expect(await save()).toEqual({ client: 'magpie', key: '91' })
+    expect(router.currentRoute.value.path).toBe('/connect')
+    expect(api.create.mock.calls[0].slice(0, 2)).toEqual(['Magpie', 8])
+  })
+
+  it('does not bind a Claude-only group as the primary group for Magpie', async () => {
+    api.settings.mockResolvedValue({ quick_key_default_groups: { openai: 7 } })
+    const { view, choose, save } = await render(`${link}&client=magpie&group_id=6`)
+    expect(view.get('#key-form-group').attributes('aria-invalid')).toBe('true')
+    expect(view.get<HTMLButtonElement>(submit).element.disabled).toBe(true)
+    await choose('Project A')
+    expect(await save()).toEqual({ client: 'magpie', key: '91', group_id: '7' })
+  })
+
+  it('returns to setup without creating a key or carrying unrelated query parameters', async () => {
+    const { view, router } = await render(`${link}&client=magpie&group_id=7&model=gpt-xxx&keep=yes`)
+    await view.get('.key-back').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/connect')
+    expect(router.currentRoute.value.query).toEqual({ client: 'magpie', group_id: '7', model: 'gpt-xxx' })
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
   it('keeps the requested group ahead of site defaults, then returns the saved ID and decoded model only', async () => {
     api.settings.mockResolvedValue({ quick_key_default_groups: { openai: 8 } })
     const { view, router, save } = await render(`${link}&client=codex&group_id=7&model=org%2Fgpt%2Bv1%3A4&keep=yes#original`)

@@ -45,8 +45,10 @@ func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIK
 		}
 	}
 	field, idField := "data", "id"
+	listingFilter := h.gatewayService.ChannelModelFilter
 	if codex {
 		field, idField = "models", "slug"
+		listingFilter = h.gatewayService.CodexChannelModelFilter
 	}
 	byID := make(map[string]json.RawMessage)
 	envelope := map[string]json.RawMessage{}
@@ -77,6 +79,9 @@ func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIK
 			writeOpenAIModelsError(c, http.StatusBadGateway, "upstream_error", "Invalid model catalogue")
 			return
 		}
+		// Filter each group before taking the union. A model can still be
+		// offered by a second group with a different channel price card.
+		filter := listingFilter(c.Request.Context(), &key.Group.ID)
 		for _, raw := range entries {
 			var entry map[string]json.RawMessage
 			var id string
@@ -84,7 +89,7 @@ func (h *GatewayHandler) multiGroupModels(c *gin.Context, groups []*service.APIK
 				writeOpenAIModelsError(c, http.StatusBadGateway, "upstream_error", "Invalid model catalogue")
 				return
 			}
-			if !groupAllowsDiscoveryModel(key, id) {
+			if !groupAllowsDiscoveryModel(key, id) || (filter != nil && !filter(id)) {
 				continue
 			}
 			if app != nil {
@@ -184,7 +189,7 @@ func (h *GatewayHandler) discoveryGroupCatalogue(ctx context.Context, key *servi
 	case ids != nil && len(ids) == 0:
 		entries = []any{}
 	case platform == service.PlatformDeepseek && group.Platform == service.PlatformDeepseek:
-		entries = h.deepSeekModelEntries(ctx, group, ids)
+		entries = h.deepSeekModelEntries(ctx, group, ids, nil)
 	case group.ModelAllowlistEnabled():
 		ids = group.ModelAllowlist.FilterForListing(service.ModelListingSource(platform, ids, service.DefaultModelIDsForPlatform(platform)))
 		entries = modelsListEntries(platform, ids)

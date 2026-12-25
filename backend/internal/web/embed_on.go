@@ -406,8 +406,7 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 
 func serveMissingAsset(c *gin.Context) {
 	c.Header("Cache-Control", missingAssetCacheControl)
-	c.String(http.StatusNotFound, "asset not found")
-	c.Abort()
+	c.AbortWithStatus(http.StatusNotFound)
 }
 
 // tryServeOverrideFile is a standalone version of tryServeOverride for legacy usage.

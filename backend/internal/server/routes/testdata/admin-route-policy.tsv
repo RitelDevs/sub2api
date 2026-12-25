@@ -866,6 +866,7 @@ POST	/api/v1/admin/users/batch-concurrency	write	admin	none	false	true	-
 POST	/api/v1/admin/users/batch-limits	write	admin	none	false	true	-
 GET	/api/v1/admin/users/live-usage	read	admin	none	false	true	-
 GET	/api/v1/app-oauth/apps/:client	user	user	none	false	false	-
+GET	/api/v1/app-oauth/channel	capability	handler	none	false	false	-
 POST	/api/v1/app-oauth/decision	user	user	none	false	false	-
 GET	/api/v1/app-oauth/me	capability	handler	none	false	false	-
 POST	/api/v1/app-oauth/preview	user	user	none	false	false	-

@@ -398,3 +398,47 @@ func TestGatewayModelsCompositeEdgeCases(t *testing.T) {
 		require.Equal(t, []string{"claude-sonnet-4-6"}, modelIDsForTest(mixedResp.Data))
 	})
 }
+
+func TestMultiGroupModelsFiltersEachChannelBeforeUnion(t *testing.T) {
+	const platform = service.PlatformDeepseek
+	groups := []*service.APIKey{
+		{Group: &service.Group{ID: 21, Platform: platform}, User: &service.User{}},
+		{Group: &service.Group{ID: 22, Platform: platform}, User: &service.User{}},
+	}
+	repo := &gatewayModelsAccountRepoStub{byGroup: map[int64][]service.Account{
+		21: {{ID: 1, Platform: platform, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
+			"model_mapping": map[string]any{"visible": "visible", "shared": "shared", "hidden": "hidden"},
+		}}},
+		22: {{ID: 2, Platform: platform, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
+			"model_mapping": map[string]any{"shared": "shared"},
+		}}},
+	}}
+	channels := service.NewChannelService(&poolAttemptFakeChannelRepo{
+		channels: []service.Channel{{
+			ID: 1, Status: service.StatusActive, GroupIDs: []int64{21},
+			RestrictModels: true, BillingModelSource: service.BillingModelSourceRequested,
+			ModelPricing: []service.ChannelModelPricing{{Platform: platform, Models: []string{"visible"}}},
+		}}, platforms: map[int64]string{21: platform, 22: platform},
+	}, nil, nil, nil, nil)
+	h := newGatewayModelsHandlerWithChannel(repo, channels)
+	for _, codex := range []bool{false, true} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+		c.Set(string(middleware.ContextKeyAPIKey), groups[0])
+		middleware.SetAPIKeyModelDiscoveryGroups(c, groups)
+		want := []string{"shared", "visible"}
+		if codex {
+			h.CodexModels(c)
+			var got codexModelsResponseForTest
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			require.Equal(t, want, codexModelSlugsForTest(got.Models))
+		} else {
+			h.Models(c)
+			var got gatewayModelsResponseForTest
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			require.Equal(t, want, modelIDsForTest(got.Data))
+		}
+		require.Equal(t, http.StatusOK, rec.Code)
+	}
+}

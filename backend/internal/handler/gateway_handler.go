@@ -1777,7 +1777,7 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	// Get available models from account configurations for the selected group platform.
 	availableModels := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
 	if platform == service.PlatformDeepseek && apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformDeepseek {
-		h.deepSeekModels(c, apiKey.Group, availableModels)
+		h.deepSeekModels(c, apiKey.Group, availableModels, filter)
 		return
 	}
 	if platform == service.PlatformAnthropic {
@@ -2001,11 +2001,11 @@ func (h *GatewayHandler) compositeAvailableModelsForDiscovery(ctx context.Contex
 
 // deepSeekModels adds the Messages discovery contract used by DeepSeek Harness.
 // Keep the existing list source, order, base fields and final deny/retrieve path.
-func (h *GatewayHandler) deepSeekModels(c *gin.Context, group *service.Group, availableModels []string) {
-	writeModelsListResponse(c, h.deepSeekModelEntries(c.Request.Context(), group, availableModels))
+func (h *GatewayHandler) deepSeekModels(c *gin.Context, group *service.Group, availableModels []string, filter service.ChannelModelFilter) {
+	writeModelsListResponse(c, h.deepSeekModelEntries(c.Request.Context(), group, availableModels, filter))
 }
 
-func (h *GatewayHandler) deepSeekModelEntries(ctx context.Context, group *service.Group, availableModels []string) []any {
+func (h *GatewayHandler) deepSeekModelEntries(ctx context.Context, group *service.Group, availableModels []string, filter service.ChannelModelFilter) []any {
 	models := claude.DefaultModels
 	modelIDs := availableModels
 	if group.ModelAllowlistEnabled() {
@@ -2013,11 +2013,13 @@ func (h *GatewayHandler) deepSeekModelEntries(ctx context.Context, group *servic
 		modelIDs = group.ModelAllowlist.FilterForListing(source)
 	}
 	if len(availableModels) > 0 || group.ModelAllowlistEnabled() {
+		modelIDs = filter.FilterIDs(modelIDs)
 		models = make([]claude.Model, 0, len(modelIDs))
 		for _, modelID := range modelIDs {
 			models = append(models, claude.Model{ID: modelID, Type: "model", DisplayName: modelID, CreatedAt: "2024-01-01T00:00:00Z"})
 		}
 	} else {
+		models = filterDefaultModels(models, filter, func(m claude.Model) string { return m.ID })
 		modelIDs = make([]string, 0, len(models))
 		for _, model := range models {
 			modelIDs = append(modelIDs, model.ID)

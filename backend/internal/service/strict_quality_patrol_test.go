@@ -186,7 +186,11 @@ type patrolSettings struct {
 }
 
 func (s *patrolSettings) GetValue(_ context.Context, key string) (string, error) {
-	return s.values[key], nil
+	value, ok := s.values[key]
+	if !ok {
+		return "", ErrSettingNotFound
+	}
+	return value, nil
 }
 func (s *patrolSettings) Set(_ context.Context, key, value string) error {
 	s.values[key] = value
@@ -399,5 +403,22 @@ func TestUpdateStrictQualityPatrolRoundTrip(t *testing.T) {
 	invalid := enabledPatrolConfig()
 	invalid.GroupIDs = nil
 	_, err = svc.UpdateStrictQualityPatrol(context.Background(), &invalid)
+	require.Error(t, err)
+}
+
+func TestStrictPatrolMissingSettingsUseDisabledDefaults(t *testing.T) {
+	ctx := context.Background()
+	settings := &patrolSettings{values: map[string]string{}}
+	plans := newPatrolPlanRepo()
+	svc := &ScheduledTestService{settings: settings, planRepo: plans}
+	got, err := svc.GetStrictQualityPatrol(ctx)
+	require.NoError(t, err)
+	require.Equal(t, DefaultStrictQualityPatrolConfig(), *got)
+	require.NoError(t, svc.SyncStrictQualityPatrol(ctx))
+	require.Empty(t, plans.plans)
+	require.Empty(t, settings.values)
+
+	settings.values[SettingKeyStrictQualityPatrol] = "{"
+	_, err = svc.GetStrictQualityPatrol(ctx)
 	require.Error(t, err)
 }

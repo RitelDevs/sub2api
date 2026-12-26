@@ -66,14 +66,20 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 			return raw, false, "current_task_unreadable"
 		}
 	}
+	// A Codex turn may already have delivered several tool results after
+	// the user prompt. Only earlier reasoning is historical in that case.
+	completedCall := -1
+	if omitReasoning {
+		completedCall = openAI400LastAnsweredCall(raw, current)
+	}
 	changed := false
 	for i, value := range input {
 		item, _ := value.(map[string]any)
 		kind, _ := item["type"].(string)
 		if kind == "compaction" || kind == "compaction_summary" {
-			// Only an older, self-contained readable summary may replace rejected
-			// provider state. A current/opaque-only checkpoint is not a task.
-			replacement, ok := readableOpenAI400Compaction(item)
+			// A lost checkpoint can also be omitted when a later user task
+			// and its answered tools independently establish the continuation.
+			replacement, ok := readableOpenAI400Compaction(item, completedCall > current)
 			if !omitReasoning || i >= current || !ok {
 				return raw, false, "provider_compaction"
 			}
@@ -85,7 +91,7 @@ func inspectOpenAI400HistoryOmission(raw []byte, omitReasoning bool) ([]byte, bo
 				if _, ok := encrypted.(string); !ok {
 					return raw, false, "ciphertext_not_string"
 				}
-				if i >= current {
+				if i >= current && !(kind == "reasoning" && i < completedCall && (item["status"] == nil || item["status"] == "completed")) {
 					switch kind {
 					case "reasoning":
 						return raw, false, "current_reasoning_ciphertext"
@@ -225,7 +231,37 @@ func readableOpenAI400HistoryText(value any, textType string) ([]any, bool) {
 	return parts, true
 }
 
-func readableOpenAI400Compaction(item map[string]any) (map[string]any, bool) {
+func openAI400LastAnsweredCall(raw []byte, current int) int {
+	items := gjson.GetBytes(raw, "input").Array()
+	if current < 0 || current+2 >= len(items) || items[current].Get("role").Str != "user" {
+		return -1
+	}
+	content := items[current].Get("content")
+	if !openAI409ReadableText(content) || openAIAgentEnvironmentOnly(content) || openAI409IsRecoveredReasoningContext(content) {
+		return -1
+	}
+	if _, reason := inspectOpenAIWSCompletedToolInput(items); reason != "" {
+		return -1
+	}
+	results := make(map[string]bool)
+	for i := len(items) - 1; i > current; i-- {
+		item := items[i]
+		id := item.Get("call_id").Str
+		switch item.Get("type").Str {
+		case "function_call_output", "custom_tool_call_output":
+			if openAI409ReadableText(item.Get("output")) {
+				results[id] = true
+			}
+		case "function_call", "custom_tool_call":
+			if results[id] && id != "" && !isStandaloneResponseInput(item) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func readableOpenAI400Compaction(item map[string]any, hasToolContext bool) (map[string]any, bool) {
 	for field := range item {
 		switch field {
 		case "type", "id", "status", "encrypted_content", "summary", "content":
@@ -259,7 +295,7 @@ func readableOpenAI400Compaction(item map[string]any) (map[string]any, bool) {
 		}
 		parts = append(parts, text...)
 	}
-	if !readable {
+	if !readable && !hasToolContext {
 		return nil, false
 	}
 	parts = append(parts, map[string]any{"type": "output_text", "text": "\n" + openAIHistoricalCiphertextOmitted})

@@ -105,7 +105,7 @@ func TestGatewayRoutesPinnedModelsDispatchesOrdinaryAndCodexRequests(t *testing.
 		require.Equal(t, http.StatusOK, w.Code, "%s: %s", path, w.Body.String())
 		require.Contains(t, w.Body.String(), `"slug":"gpt-5.5"`)
 		require.NotContains(t, w.Body.String(), `"data"`)
-		require.Contains(t, w.Body.String(), `"multi_agent_version":"v2"`)
+		require.Contains(t, w.Body.String(), `"multi_agent_version":"v1"`)
 		nativeETag = w.Header().Get("ETag")
 	}
 	// Discovery can stay pinned to an API-key account while inference routes

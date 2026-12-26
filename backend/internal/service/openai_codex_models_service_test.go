@@ -371,7 +371,7 @@ func TestNewConfiguredCodexModelDescriptorUsesProviderMetadataAndSafeFallback(t 
 	require.Equal(t, []string{"low", "medium", "high", "xhigh", "max", "ultra"}, effortsFromConfiguredCodexLevels(gpt6Astra.SupportedReasoningLevels))
 	require.NotNil(t, gpt6Astra.MultiAgentReasoningEffort)
 	require.Equal(t, "xhigh", *gpt6Astra.MultiAgentReasoningEffort)
-	require.Equal(t, "v2", gpt6Astra.MultiAgentVersion)
+	require.Equal(t, "v1", gpt6Astra.MultiAgentVersion)
 	require.NotContains(t, gpt6Astra.SupportedReasoningLevels, configuredCodexReasoningLevel{Effort: "none"})
 	require.True(t, configuredCodexSupportsPriorityServiceTier("gpt-6-astra"))
 	require.Equal(t, []configuredCodexServiceTier{{
@@ -4176,7 +4176,7 @@ func TestGPT61SolOfflineCodexCatalog(t *testing.T) {
 	require.EqualValues(t, configuredCodexGPT6AstraContext, m["context_window"])
 	require.EqualValues(t, configuredCodexGPT6AstraContext, m["max_context_window"])
 	require.Equal(t, "xhigh", m["multi_agent_reasoning_effort"])
-	require.Equal(t, "v2", m["multi_agent_version"])
+	require.Equal(t, "v1", m["multi_agent_version"])
 	require.Nil(t, m["default_service_tier"])
 	levels, ok := m["supported_reasoning_levels"].([]any)
 	require.True(t, ok)

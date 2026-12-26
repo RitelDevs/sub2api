@@ -593,3 +593,26 @@ func stringSliceContains(values []string, target string) bool {
 	}
 	return false
 }
+
+// Apply the client default to the final model entries, after account
+// snapshots, aliases and route restrictions. Keep the upstream cache and
+// its validators intact. Explicit nulls on incompatible routes stay null.
+func defaultCodexAgentVersion(body []byte) ([]byte, bool, error) {
+	var edits []jsonSpanEdit
+	for _, model := range parseRawJSONView(body).Get("models").Array() {
+		version := model.Get("multi_agent_version")
+		if version.Str != "v2" {
+			continue
+		}
+		edit, ok := newJSONSpanEdit(version, `"v1"`)
+		if !ok {
+			return nil, false, fmt.Errorf("invalid Codex multi-agent version span")
+		}
+		edits = append(edits, edit)
+	}
+	updated, ok := applyJSONSpanEdits(body, edits)
+	if !ok {
+		return nil, false, fmt.Errorf("invalid Codex multi-agent catalog")
+	}
+	return updated, len(edits) > 0, nil
+}

@@ -87,6 +87,6 @@ func TestIssue715NativeAgentCapabilityIsPreserved(t *testing.T) {
 	body, err := buildCodexModelsManifestForAccounts(PlatformOpenAI, []string{"gpt-6-astra"}, []Account{account}, nil, nil, true)
 	require.NoError(t, err)
 	model := decodeCodexManifestModels(t, body)[0]
-	require.Equal(t, "v2", model["multi_agent_version"])
+	require.Equal(t, "v1", model["multi_agent_version"])
 	require.Equal(t, "xhigh", model["multi_agent_reasoning_effort"])
 }

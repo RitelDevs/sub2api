@@ -229,8 +229,11 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 	if err != nil {
 		return fmt.Errorf("filter retired Codex models: %w", err)
 	}
-	body = filtered
-	if changed || retired {
+	body, defaulted, err := defaultCodexAgentVersion(filtered)
+	if err != nil {
+		return err
+	}
+	if changed || retired || defaulted {
 		manifest.Body = body
 		manifest.ETag = codexModelsManifestBodyETag(body)
 	}
@@ -578,7 +581,7 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 				// openai/codex a9896da3: codex-rs/models-manager/models.json.
 				multiAgentEffort := "xhigh"
 				descriptor.MultiAgentReasoningEffort = &multiAgentEffort
-				descriptor.MultiAgentVersion = "v2"
+				descriptor.MultiAgentVersion = "v1"
 				descriptor.ContextWindow = configuredCodexGPT6AstraContext
 				descriptor.MaxContextWindow = configuredCodexGPT6AstraContext
 			}
@@ -631,6 +634,10 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 	}
 	if openai.IsGPT61TerraModelSpelling(modelID) {
 		descriptor.Priority = 4
+	}
+	// Apply the site default after loading bundled model descriptors.
+	if descriptor.MultiAgentVersion == "v2" {
+		descriptor.MultiAgentVersion = "v1"
 	}
 	return descriptor
 }
@@ -1149,9 +1156,14 @@ func buildCodexModelsManifest(
 		}
 		models = append(models, encoded)
 	}
-	return json.Marshal(struct {
+	body, err := json.Marshal(struct {
 		Models []json.RawMessage `json:"models"`
 	}{Models: models})
+	if err != nil {
+		return nil, err
+	}
+	body, _, err = defaultCodexAgentVersion(body)
+	return body, err
 }
 
 func codexAudioInputModalities(modalities []string, supported bool) []string {

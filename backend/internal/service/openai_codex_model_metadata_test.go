@@ -183,7 +183,7 @@ func TestAstraUltraCatalogPreservesWorkflowMetadata(t *testing.T) {
 	require.NoError(t, err)
 	model := decodeCodexManifestModels(t, body)[0]
 	require.Equal(t, "high", model["multi_agent_reasoning_effort"])
-	require.Equal(t, "v2", model["multi_agent_version"])
+	require.Equal(t, "v1", model["multi_agent_version"])
 	require.Equal(t, []string{"high", "ultra"}, effortsFromManifestModel(t, model))
 
 	peer := Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: account.Credentials}

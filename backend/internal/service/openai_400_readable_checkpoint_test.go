@@ -98,3 +98,51 @@ func TestOpenAI400ReadableCheckpointBoundaries(t *testing.T) {
 	require.Equal(t, "provider_compaction", reason)
 	require.Equal(t, body, clean)
 }
+
+func TestOpenAI400CodexToolContinuation(t *testing.T) {
+	const task = `{"role":"user","content":"Explain the saved result. Do not repeat the tool."}`
+	const checkpoint = `{"type":"compaction","encrypted_content":"fixture-rejected-checkpoint"}`
+	const reasoning = `{"type":"reasoning","summary":[{"type":"summary_text","text":"visible finding"}],"encrypted_content":"fixture-rejected-reasoning"}`
+	const call = `{"type":"function_call","name":"fix","call_id":"fc_applied","arguments":"{}"}`
+	const result = `{"type":"function_call_output","call_id":"fc_applied","output":"change already saved"}`
+	for _, input := range []string{
+		"[" + checkpoint + "," + task + "," + reasoning + "," + call + "," + result + "]",
+		"[" + reasoning + "," + checkpoint + "," + task + "," + call + "," + result + "]",
+	} {
+		body := history400Body(input, true)
+		upstream := &httpUpstreamSequenceRecorder{responses: []*http.Response{
+			{StatusCode: 400, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(history400Failure))},
+			newStreamLineageSSEResponse(streamLineageDoneEvent),
+		}}
+		svc := newStreamLineageHTTPService(upstream)
+		enableHistory400(svc, true)
+		c, _ := newStreamLineageTestContext("tool-continuation")
+		c.Set("api_key", &APIKey{ID: 7, AllowLongContext: true})
+		ctx := svc.WithOpenAIAgentMessageRecovery(t.Context(), c, body, "tool-continuation", "gpt-5.1")
+		c.Request = c.Request.WithContext(ctx)
+		_, err := svc.Forward(ctx, c, newStreamLineageHTTPAccount(), body)
+		require.NoError(t, err)
+		require.Equal(t, 2, upstream.callCount)
+		last := upstream.bodies[1]
+		require.NotContains(t, string(last), "fixture-rejected-")
+		require.Contains(t, string(last), "visible finding")
+		require.Contains(t, string(last), "Explain the saved result")
+		require.Contains(t, string(last), openAIHistoricalCiphertextOmitted)
+		require.Equal(t, 1, strings.Count(string(last), "change already saved"))
+		for _, path := range []string{"input.3", "input.4"} {
+			require.JSONEq(t, gjson.GetBytes(upstream.bodies[0], path).Raw, gjson.GetBytes(last, path).Raw)
+		}
+		require.Equal(t, upstream.reqs[0].Header.Get("Authorization"), upstream.reqs[1].Header.Get("Authorization"))
+	}
+	for _, bad := range []string{
+		"[" + checkpoint + "," + task + "," + call + "]",
+		"[" + checkpoint + "," + task + "," + result + "]",
+		"[" + task + "," + checkpoint + "," + call + "," + result + "]",
+		"[" + task + "," + call + "," + result + "," + reasoning + "]",
+	} {
+		body := history400Body(bad, false)
+		clean, changed, _ := inspectOpenAI400HistoryOmission(body, true)
+		require.False(t, changed)
+		require.Equal(t, body, clean)
+	}
+}

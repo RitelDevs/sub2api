@@ -907,6 +907,7 @@ func TestGPT63CodexCatalogPriorityAudioAndCapabilities(t *testing.T) {
 	require.NoError(t, err)
 	syncedModel := decodeCodexManifestModels(t, syncedBody)[0]
 	requireGPT63Instructions(t, syncedModel)
+	require.Equal(t, "v1", syncedModel["multi_agent_version"])
 	require.Equal(t, true, syncedModel["supports_reasoning_effort_updates"])
 	messages := syncedModel["model_messages"].(map[string]any)
 	require.Equal(t, messages["instructions_template"], syncedModel["base_instructions"])
@@ -997,7 +998,7 @@ func TestGPT63CodexCatalogPriorityAudioAndCapabilities(t *testing.T) {
 				require.Nil(t, models[0]["multi_agent_version"])
 			} else {
 				require.Equal(t, "xhigh", models[0]["multi_agent_reasoning_effort"])
-				require.Equal(t, "v2", models[0]["multi_agent_version"])
+				require.Equal(t, "v1", models[0]["multi_agent_version"])
 			}
 			require.Equal(t, tc.wantLite, models[0]["use_responses_lite"])
 			tiers, ok := models[0]["service_tiers"].([]any)

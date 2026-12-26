@@ -39,7 +39,7 @@ func TestExcelBPSManifestCapabilitiesFollowMappedOAuthRoute(t *testing.T) {
 					require.Nil(t, model["multi_agent_version"])
 					require.Nil(t, model["multi_agent_reasoning_effort"])
 				} else {
-					require.Equal(t, "v2", model["multi_agent_version"])
+					require.Equal(t, "v1", model["multi_agent_version"])
 					require.Equal(t, "xhigh", model["multi_agent_reasoning_effort"])
 				}
 				require.Equal(t, "freeform", model["apply_patch_tool_type"])
@@ -64,7 +64,7 @@ func TestExcelBPSManifestMixedRoutesAndExplicitRouting(t *testing.T) {
 		require.NoError(t, err)
 		model := decodeCodexManifestModels(t, body)[0]
 		if routed {
-			require.Equal(t, "v2", model["multi_agent_version"])
+			require.Equal(t, "v1", model["multi_agent_version"])
 		} else {
 			require.Nil(t, model["multi_agent_version"])
 		}
@@ -91,7 +91,7 @@ func TestExcelBPSManifestFetchedAndPinnedCatalogUseFinalETag(t *testing.T) {
 		require.Nil(t, models[0]["multi_agent_reasoning_effort"])
 		require.Equal(t, "freeform", models[0]["apply_patch_tool_type"])
 		require.Equal(t, map[string]any{"kept": true}, models[0]["unknown"])
-		require.Equal(t, "v2", models[1]["multi_agent_version"])
+		require.Equal(t, "v1", models[1]["multi_agent_version"])
 		next := &OpenAIModelsResponse{Body: []byte(source), ETag: oldETag}
 		require.NoError(t, svc.MergeGroupConfiguredCodexModels(context.Background(), group, next, manifest.ETag))
 		require.True(t, next.NotModified)

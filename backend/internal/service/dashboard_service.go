@@ -40,6 +40,8 @@ type dashboardStatsCacheEntry struct {
 
 // DashboardService 提供管理员仪表盘统计服务。
 type DashboardService struct {
+	ops            *OpsService
+	realtime       dashboardRealtimeCache
 	usageRepo      UsageLogRepository
 	aggRepo        DashboardAggregationRepository
 	cache          DashboardStatsCache
@@ -51,6 +53,14 @@ type DashboardService struct {
 	aggInterval    time.Duration
 	aggLookback    time.Duration
 	aggUsageDays   int
+}
+
+// ProvideDashboardService wires the live Ops sources without requiring them for
+// callers that only read historical dashboard statistics.
+func ProvideDashboardService(usageRepo UsageLogRepository, aggRepo DashboardAggregationRepository, cache DashboardStatsCache, cfg *config.Config, ops *OpsService) *DashboardService {
+	s := NewDashboardService(usageRepo, aggRepo, cache, cfg)
+	s.ops = ops
+	return s
 }
 
 func NewDashboardService(usageRepo UsageLogRepository, aggRepo DashboardAggregationRepository, cache DashboardStatsCache, cfg *config.Config) *DashboardService {

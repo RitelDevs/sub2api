@@ -725,20 +725,54 @@ func (s *RedeemService) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
-// GetStats 获取兑换码统计信息
+// RedeemCodeStatsReader keeps admin aggregation separate from redemption and registration.
+type RedeemCodeStatsReader interface {
+	GetRedeemCodeStats(ctx context.Context, now time.Time) (RedeemCodeStats, error)
+}
+
+type RedeemCodeStats struct {
+	TotalCodes            int64
+	ActiveCodes           int64
+	UsedCodes             int64
+	ExpiredCodes          int64
+	DisabledCodes         int64
+	BalanceCodes          int64
+	ConcurrencyCodes      int64
+	SubscriptionCodes     int64
+	InvitationCodes       int64
+	TrialCodes            int64
+	TotalValue            float64 // Positive balance face value across all states.
+	TotalValueDistributed float64 // Positive balance credited by used codes only.
+}
+
+// GetStats preserves the service's unused_codes and total_value alongside the admin API fields.
 func (s *RedeemService) GetStats(ctx context.Context) (map[string]any, error) {
-	// TODO: 实现统计逻辑
-	// 统计未使用、已使用的兑换码数量
-	// 统计总面值等
-
-	stats := map[string]any{
-		"total_codes":  0,
-		"unused_codes": 0,
-		"used_codes":   0,
-		"total_value":  0.0,
+	reader, ok := s.redeemRepo.(RedeemCodeStatsReader)
+	if !ok {
+		return nil, errors.New("redeem code statistics reader unavailable")
 	}
-
-	return stats, nil
+	stats, err := reader.GetRedeemCodeStats(ctx, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("get redeem code statistics: %w", err)
+	}
+	return map[string]any{
+		"has_data":                stats.TotalCodes > 0,
+		"total_codes":             stats.TotalCodes,
+		"active_codes":            stats.ActiveCodes,
+		"unused_codes":            stats.ActiveCodes,
+		"used_codes":              stats.UsedCodes,
+		"expired_codes":           stats.ExpiredCodes,
+		"disabled_codes":          stats.DisabledCodes,
+		"total_value":             stats.TotalValue,
+		"total_value_distributed": stats.TotalValueDistributed,
+		"by_type": map[string]int64{
+			RedeemTypeBalance:      stats.BalanceCodes,
+			RedeemTypeConcurrency:  stats.ConcurrencyCodes,
+			RedeemTypeSubscription: stats.SubscriptionCodes,
+			RedeemTypeInvitation:   stats.InvitationCodes,
+			"trial":                stats.TrialCodes,
+		},
+	}, nil
 }
 
 // GetUserHistory 获取用户的兑换历史

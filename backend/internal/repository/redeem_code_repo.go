@@ -6,6 +6,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/ent/predicate"
 	"github.com/Wei-Shaw/sub2api/ent/redeemcode"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
@@ -116,17 +117,16 @@ func (r *redeemCodeRepository) List(ctx context.Context, params pagination.Pagin
 	return r.ListWithFilters(ctx, params, "", "", "")
 }
 
-func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, codeType, status, search string) ([]service.RedeemCode, *pagination.PaginationResult, error) {
-	q := r.client.RedeemCode.Query()
+func redeemCodeListPredicates(codeType, status, search string, now time.Time) []predicate.RedeemCode {
+	var filters []predicate.RedeemCode
 
 	if codeType != "" {
-		q = q.Where(redeemcode.TypeEQ(codeType))
+		filters = append(filters, redeemcode.TypeEQ(codeType))
 	}
 	if status != "" {
-		now := time.Now()
 		switch status {
 		case service.StatusExpired:
-			q = q.Where(redeemcode.Or(
+			filters = append(filters, redeemcode.Or(
 				redeemcode.StatusEQ(service.StatusExpired),
 				redeemcode.And(
 					redeemcode.StatusEQ(service.StatusUnused),
@@ -135,7 +135,7 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 				),
 			))
 		case service.StatusUnused:
-			q = q.Where(
+			filters = append(filters,
 				redeemcode.StatusEQ(service.StatusUnused),
 				redeemcode.Or(
 					redeemcode.ExpiresAtIsNil(),
@@ -143,17 +143,22 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 				),
 			)
 		default:
-			q = q.Where(redeemcode.StatusEQ(status))
+			filters = append(filters, redeemcode.StatusEQ(status))
 		}
 	}
 	if search != "" {
-		q = q.Where(
+		filters = append(filters,
 			redeemcode.Or(
 				redeemcode.CodeContainsFold(search),
 				redeemcode.HasUserWith(user.EmailContainsFold(search)),
 			),
 		)
 	}
+	return filters
+}
+
+func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, codeType, status, search string) ([]service.RedeemCode, *pagination.PaginationResult, error) {
+	q := r.client.RedeemCode.Query().Where(redeemCodeListPredicates(codeType, status, search, time.Now())...)
 
 	total, err := q.Count(ctx)
 	if err != nil {
@@ -164,10 +169,8 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 		WithUser().
 		WithGroup().
 		Offset(params.Offset()).
-		Limit(params.Limit())
-	for _, order := range redeemCodeListOrder(params) {
-		codesQuery = codesQuery.Order(order)
-	}
+		Limit(params.Limit()).
+		Order(redeemCodeListOrder(params))
 
 	codes, err := codesQuery.All(ctx)
 	if err != nil {
@@ -179,7 +182,7 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 	return outCodes, paginationResultFromTotal(int64(total), params), nil
 }
 
-func redeemCodeListOrder(params pagination.PaginationParams) []func(*entsql.Selector) {
+func redeemCodeListOrder(params pagination.PaginationParams) func(*entsql.Selector) {
 	sortBy := strings.ToLower(strings.TrimSpace(params.SortBy))
 	sortOrder := params.NormalizedSortOrder(pagination.SortOrderDesc)
 
@@ -203,10 +206,58 @@ func redeemCodeListOrder(params pagination.PaginationParams) []func(*entsql.Sele
 		field = redeemcode.FieldID
 	}
 
+	order := dbent.Desc
 	if sortOrder == pagination.SortOrderAsc {
-		return []func(*entsql.Selector){dbent.Asc(field), dbent.Asc(redeemcode.FieldID)}
+		order = dbent.Asc
 	}
-	return []func(*entsql.Selector){dbent.Desc(field), dbent.Desc(redeemcode.FieldID)}
+	if field == redeemcode.FieldID {
+		return order(field)
+	}
+	return order(field, redeemcode.FieldID)
+}
+
+var _ service.RedeemCodeExportReader = (*redeemCodeRepository)(nil)
+
+// WalkRedeemCodes uses one statement snapshot, including the user projection.
+// Repeated count/offset queries can skip or repeat rows under concurrent writes.
+func (r *redeemCodeRepository) WalkRedeemCodes(ctx context.Context, filter service.RedeemCodeFilter, asOf time.Time, visit func(service.RedeemCode, string) error) error {
+	client := clientFromContext(ctx, r.client)
+	b := entsql.Dialect(client.Driver().Dialect())
+	codes := b.Table(redeemcode.Table)
+	// Match WithUser's soft-delete scope without dropping codes whose user is gone.
+	users := b.Select(user.FieldID, user.FieldEmail).From(b.Table(user.Table)).
+		Where(entsql.IsNull(user.FieldDeletedAt)).As("visible_users")
+	q := b.Select(
+		codes.C(redeemcode.FieldID), codes.C(redeemcode.FieldCode), codes.C(redeemcode.FieldType),
+		codes.C(redeemcode.FieldValue), codes.C(redeemcode.FieldStatus), codes.C(redeemcode.FieldUsedBy),
+		users.C(user.FieldEmail), codes.C(redeemcode.FieldUsedAt), codes.C(redeemcode.FieldExpiresAt), codes.C(redeemcode.FieldCreatedAt),
+	).From(codes).LeftJoin(users).On(codes.C(redeemcode.FieldUsedBy), users.C(user.FieldID))
+	for _, apply := range redeemCodeListPredicates(filter.CodeType, filter.Status, filter.Search, asOf) {
+		apply(q)
+	}
+	order := redeemCodeListOrder(pagination.PaginationParams{SortBy: filter.SortBy, SortOrder: filter.SortOrder})
+	order(q)
+	query, args := q.Query()
+	if err := q.Err(); err != nil {
+		return err
+	}
+	rows, err := client.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var code service.RedeemCode
+	var email *string
+	for rows.Next() {
+		if err := rows.Scan(&code.ID, &code.Code, &code.Type, &code.Value, &code.Status, &code.UsedBy,
+			&email, &code.UsedAt, &code.ExpiresAt, &code.CreatedAt); err != nil {
+			return err
+		}
+		if err := visit(code, derefString(email)); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func (r *redeemCodeRepository) Update(ctx context.Context, code *service.RedeemCode) error {

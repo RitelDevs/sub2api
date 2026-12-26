@@ -1,11 +1,9 @@
 package admin
 
 import (
-	"bytes"
 	"context"
-	"encoding/csv"
 	"errors"
-	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -81,22 +79,23 @@ func resolveRedeemCodeExpiresAt(expiresAt *time.Time, expiresInDays *int) (*time
 	return &expires, nil
 }
 
+func redeemCodeFilter(c *gin.Context) service.RedeemCodeFilter {
+	search := strings.TrimSpace(c.Query("search"))
+	if len(search) > 100 {
+		search = strings.ToValidUTF8(search[:100], "")
+	}
+	return service.RedeemCodeFilter{
+		CodeType: c.Query("type"), Status: c.Query("status"), Search: search,
+		SortBy: c.DefaultQuery("sort_by", "id"), SortOrder: c.DefaultQuery("sort_order", "desc"),
+	}
+}
+
 // List handles listing all redeem codes with pagination
 // GET /api/v1/admin/redeem-codes
 func (h *RedeemHandler) List(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
-	codeType := c.Query("type")
-	status := c.Query("status")
-	search := c.Query("search")
-	sortBy := c.DefaultQuery("sort_by", "id")
-	sortOrder := c.DefaultQuery("sort_order", "desc")
-	// 标准化和验证 search 参数
-	search = strings.TrimSpace(search)
-	if len(search) > 100 {
-		search = search[:100]
-	}
-
-	codes, total, err := h.adminService.ListRedeemCodes(c.Request.Context(), page, pageSize, codeType, status, search, sortBy, sortOrder)
+	f := redeemCodeFilter(c)
+	codes, total, err := h.adminService.ListRedeemCodes(c.Request.Context(), page, pageSize, f.CodeType, f.Status, f.Search, f.SortBy, f.SortOrder)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -373,92 +372,36 @@ func (h *RedeemHandler) Expire(c *gin.Context) {
 // GetStats handles getting redeem code statistics
 // GET /api/v1/admin/redeem-codes/stats
 func (h *RedeemHandler) GetStats(c *gin.Context) {
-	// Return mock data for now
-	response.Success(c, gin.H{
-		"total_codes":             0,
-		"active_codes":            0,
-		"used_codes":              0,
-		"expired_codes":           0,
-		"total_value_distributed": 0.0,
-		"by_type": gin.H{
-			"balance":     0,
-			"concurrency": 0,
-			"trial":       0,
-		},
-	})
+	if h.redeemService == nil {
+		response.InternalError(c, "redeem service not configured")
+		return
+	}
+	stats, err := h.redeemService.GetStats(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, stats)
 }
 
 // Export handles exporting redeem codes to CSV
 // GET /api/v1/admin/redeem-codes/export
 func (h *RedeemHandler) Export(c *gin.Context) {
-	codeType := c.Query("type")
-	status := c.Query("status")
-	search := strings.TrimSpace(c.Query("search"))
-	sortBy := c.DefaultQuery("sort_by", "id")
-	sortOrder := c.DefaultQuery("sort_order", "desc")
-	if len(search) > 100 {
-		search = search[:100]
-	}
-
-	// Get all codes without pagination (use large page size)
-	codes, _, err := h.adminService.ListRedeemCodes(c.Request.Context(), 1, 10000, codeType, status, search, sortBy, sortOrder)
-	if err != nil {
-		response.ErrorFrom(c, err)
+	if h.redeemService == nil {
+		response.InternalError(c, "redeem service not configured")
 		return
 	}
-
-	// Create CSV buffer
-	var buf bytes.Buffer
-	writer := csv.NewWriter(&buf)
-
-	// Write header
-	if err := writer.Write([]string{"id", "code", "type", "value", "status", "used_by", "used_by_email", "used_at", "expires_at", "created_at"}); err != nil {
-		response.InternalError(c, "Failed to export redeem codes: "+err.Error())
-		return
-	}
-
-	// Write data rows
-	for _, code := range codes {
-		usedBy := ""
-		if code.UsedBy != nil {
-			usedBy = fmt.Sprintf("%d", *code.UsedBy)
-		}
-		usedByEmail := ""
-		if code.User != nil {
-			usedByEmail = code.User.Email
-		}
-		usedAt := ""
-		if code.UsedAt != nil {
-			usedAt = code.UsedAt.Format("2006-01-02 15:04:05")
-		}
-		expiresAt := ""
-		if code.ExpiresAt != nil {
-			expiresAt = code.ExpiresAt.Format("2006-01-02 15:04:05")
-		}
-		if err := writer.Write([]string{
-			fmt.Sprintf("%d", code.ID),
-			code.Code,
-			code.Type,
-			fmt.Sprintf("%.2f", code.Value),
-			code.Status,
-			usedBy,
-			usedByEmail,
-			usedAt,
-			expiresAt,
-			code.CreatedAt.Format("2006-01-02 15:04:05"),
-		}); err != nil {
-			response.InternalError(c, "Failed to export redeem codes: "+err.Error())
-			return
-		}
-	}
-
-	writer.Flush()
-	if err := writer.Error(); err != nil {
-		response.InternalError(c, "Failed to export redeem codes: "+err.Error())
-		return
-	}
-
 	c.Header("Content-Type", "text/csv")
 	c.Header("Content-Disposition", "attachment; filename=redeem_codes.csv")
-	c.Data(200, "text/csv", buf.Bytes())
+	c.Header("Cache-Control", "private, no-store")
+	if err := h.redeemService.ExportCSV(c.Request.Context(), redeemCodeFilter(c), c.Writer); err != nil {
+		if c.Writer.Written() {
+			// Recovery propagates this sentinel so an incomplete download cannot
+			// finish with a clean EOF or a JSON error appended to the CSV.
+			panic(http.ErrAbortHandler)
+		}
+		c.Header("Content-Disposition", "")
+		c.Header("Content-Type", "")
+		response.InternalError(c, "Failed to export redeem codes")
+	}
 }

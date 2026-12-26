@@ -593,6 +593,37 @@ describe('UseKeyModal connection interactions', () => {
     expect(copyButtons().map(button => button.text())).toEqual(['Copy command', 'Copy config'])
   })
 
+  it.each([
+    ['openai', 'claude', '', '/v1'],
+    ['anthropic', 'codex', '/v1', ''],
+  ] as const)('keeps manual %s → %s endpoints independent of the import button', async (platform, initialClient, suffix, importSuffix) => {
+    const root = 'https://gateway.example/proxy'
+    const wrapper = render(platform, { initialClient, baseUrl: `${root}/v1/` })
+    await flushPromises()
+    const url = () => wrapper.get('[data-testid=connection-url]').text()
+    await wrapper.get('[data-testid=setup-mode-ccswitch]').trigger('click')
+    expect(url()).toBe(root + importSuffix)
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    for (const hidden of [false, true, false]) {
+      await wrapper.setProps({ publicSettings: { hide_ccs_import_button: hidden } as PublicSettings })
+      const endpoint = root + suffix
+      expect(url()).toBe(endpoint)
+      await wrapper.get('[data-testid=copy-connection-url]').trigger('click')
+      expect(copyToClipboardMock).toHaveBeenLastCalledWith(endpoint)
+      await wrapper.get('[data-testid=copy-step-1]').trigger('click')
+      const file = copyToClipboardMock.mock.lastCall?.[0]
+      if (initialClient === 'claude') {
+        expect(JSON.parse(file).env.ANTHROPIC_BASE_URL).toBe(endpoint)
+        expect(code(wrapper)[0]).toContain(`ANTHROPIC_BASE_URL="${endpoint}"`)
+      } else {
+        expect(file).toContain(`base_url = "${endpoint}"`)
+        expect(file).toContain(`model_catalog_url = "${endpoint}/models"`)
+      }
+    }
+    await wrapper.get('[data-testid=setup-mode-ccswitch]').trigger('click')
+    expect(url()).toBe(root + importSuffix)
+  })
+
   it('keeps explicit import, clipboard, keyboard tabs and advanced collapsing', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     const wrapper = render()

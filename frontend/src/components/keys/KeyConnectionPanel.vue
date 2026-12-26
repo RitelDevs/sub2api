@@ -354,8 +354,9 @@ async function chooseApplication(id: string) {
   await nextTick()
   appSummary.value?.focus()
 }
+const apiRoot = computed(() => (props.baseUrl?.trim() || window.location.origin).replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, ''))
 const dshConnectionUrl = computed(() => {
-  const root = (props.baseUrl || window.location.origin).replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
+  const root = apiRoot.value
   if (props.platform === 'antigravity') return root.endsWith('/antigravity') ? root : `${root}/antigravity`
   return props.platform === 'anthropic' ? root : `${root}/v1`
 })
@@ -364,17 +365,12 @@ const dshProtocol = computed(() => {
   return format === 'anthropic' ? 'Anthropic Messages' : format === 'openai_responses' ? 'OpenAI Responses'
     : format === 'gemini_native' ? 'Gemini Native' : 'OpenAI Chat Completions'
 })
-const connectionUrls = computed(() => {
-  const root = (props.baseUrl || window.location.origin).replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
+// A tool may translate one API into another. A manual client talks directly to
+// its own API, so its base URL must never depend on an import template.
+const manualUrls = computed(() => {
+  const root = apiRoot.value
   const antigravityRoot = root.endsWith('/antigravity') ? root : `${root}/antigravity`
   const client = activeClientTab.value
-  const profile = selectedCcsProfiles.value[0]
-  // Resolve the endpoint without including the credential in a link for display.
-  if (profile && canImportApplication(profile)) {
-    try {
-      return [{ url: new URL(connectionDeeplink(profile, '')).searchParams.get('endpoint') || root, label: '' }]
-    } catch { /* Preserve manual setup when an import profile cannot be built. */ }
-  }
   if (client === 'dsh') return [{ url: dshConnectionUrl.value, label: '' }]
   if (client === 'opencode') {
     if (props.platform === 'antigravity') return [
@@ -387,6 +383,16 @@ const connectionUrls = computed(() => {
   if (props.platform === 'antigravity') return [{ url: antigravityRoot, label: '' }]
   if (props.platform === 'typesafe') return [{ url: `${root}/v1/systemone`, label: '' }]
   return [{ url: root, label: '' }]
+})
+const connectionUrls = computed(() => {
+  const profile = selectedCcsProfiles.value[0]
+  if (mode.value !== 'manual' && profile && canImportApplication(profile)) {
+    try {
+      const endpoint = new URL(connectionDeeplink(profile, '')).searchParams.get('endpoint')
+      if (endpoint) return [{ url: endpoint, label: '' }]
+    } catch { /* A missing import profile must not block access to the manual address. */ }
+  }
+  return manualUrls.value
 })
 function importConnection(profile: CcSwitchApplicationProfile) {
   const record = props.keyRecord
@@ -622,8 +628,8 @@ function downloadCodexModelManifest() {
 // Generate file configs based on platform and active tab
 const currentFiles = computed((): FileConfig[] => {
   if (!hasManualConfiguration.value || (props.platform !== 'typesafe' && !modelSetupReady.value)) return []
-  const root = (props.baseUrl || window.location.origin).replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
-  const endpoint = connectionUrls.value[0]?.url || root
+  const root = apiRoot.value
+  const endpoint = manualUrls.value[0]?.url || root
   const apiKey = props.apiKey
   if (props.platform === 'typesafe') return [generateSystemOneCurl(root, apiKey)]
   if (activeApplication.value === 'opencode') return [generateOpenCodeConfig(), ritelEnvironmentFile(apiKey)]
@@ -804,6 +810,7 @@ function generateOpenCodeConfig(): FileConfig {
   // The editor helper owns the same filtered catalog and capabilities as the import.
   const provider = JSON.parse(fullProviderConfig.value!.content)
   provider.name = 'Ritel.SI API'
+  provider.options.baseURL = manualUrls.value[0]!.url
   provider.options.apiKey = '{env:RITEL_API_KEY}'
   return {
     path: activeTab.value === 'windows' ? '%USERPROFILE%\\.config\\opencode\\opencode.json' : '~/.config/opencode/opencode.json',

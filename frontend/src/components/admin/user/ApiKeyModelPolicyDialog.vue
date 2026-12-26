@@ -9,9 +9,9 @@
     @close="close"
   >
     <form v-if="apiKey" id="api-key-model-policy-form" class="space-y-5" @submit.prevent="save">
-      <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-700">
-        <p class="font-medium text-gray-900 dark:text-white">{{ apiKey.name }}</p>
-        <p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.scopeHint') }}</p>
+      <div class="rounded-xl bg-surface-2 p-4">
+        <p class="font-medium text-ink">{{ apiKey.name }}</p>
+        <p class="mt-1 text-sm text-ink-muted">{{ t('apiKeyModelPolicy.scopeHint') }}</p>
       </div>
 
       <ApiKeyAccountPicker
@@ -28,14 +28,14 @@
 
       <fieldset :disabled="saving" class="space-y-3">
         <legend class="input-label">{{ t('apiKeyModelPolicy.modelMapping') }}</legend>
-        <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.mappingHint') }}</p>
-        <p v-if="rows.length === 0" class="text-sm text-gray-500">{{ t('apiKeyModelPolicy.noMappings') }}</p>
+        <p class="text-sm text-ink-muted">{{ t('apiKeyModelPolicy.mappingHint') }}</p>
+        <p v-if="rows.length === 0" class="text-sm text-ink-muted">{{ t('apiKeyModelPolicy.noMappings') }}</p>
         <div v-for="row in rows" :key="row.id" class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_1fr_auto] sm:items-end" data-test="model-mapping-row">
           <label class="block min-w-0">
             <span class="input-label">{{ t('apiKeyModelPolicy.requestedModel') }}</span>
             <input v-model="row.source" class="input font-mono" type="text" required maxlength="200" placeholder="gpt-6.1-sol" data-test="mapping-source" />
           </label>
-          <span aria-hidden="true" class="hidden pb-2.5 text-gray-400 sm:block">→</span>
+          <span aria-hidden="true" class="hidden pb-2.5 text-ink-muted sm:block">→</span>
           <label class="block min-w-0">
             <span class="input-label">{{ t('apiKeyModelPolicy.targetModel') }}</span>
             <input v-model="row.target" class="input font-mono" type="text" required maxlength="200" placeholder="gpt-5.6-sol" data-test="mapping-target" />
@@ -55,9 +55,9 @@
           <option value="">{{ t('apiKeyModelPolicy.followClient') }}</option>
           <option v-for="effort in efforts" :key="effort" :value="effort">{{ effort }}</option>
         </select>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.effortHint') }}</p>
+        <p class="mt-2 text-sm text-ink-muted">{{ t('apiKeyModelPolicy.effortHint') }}</p>
       </div>
-      <div class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+      <div class="rounded-xl p-4 bg-surface-2">
         <div class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-2">
             <label for="api-key-allow-long-context" class="input-label mb-0">{{ t('apiKeyModelPolicy.allowLongContext') }}</label>
@@ -76,8 +76,8 @@
             data-test="allow-long-context"
           />
         </div>
-        <p id="api-key-long-context-hint" class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.longContextHint') }}</p>
-        <p v-if="!allowLongContext || Number(contextTokenLimit) > 0" class="mt-2 text-sm text-amber-700 dark:text-amber-300" data-test="long-context-restrictions">{{ t('apiKeyModelPolicy.longContextRestrictions') }}</p>
+        <p id="api-key-long-context-hint" class="mt-2 text-sm text-ink-muted">{{ t('apiKeyModelPolicy.longContextHint') }}</p>
+        <p v-if="!allowLongContext || Number(contextTokenLimit) > 0" class="mt-2 text-sm text-[var(--ritel-orange-deep)]" data-test="long-context-restrictions">{{ t('apiKeyModelPolicy.longContextRestrictions') }}</p>
       </div>
       <div>
         <div class="flex items-center gap-2">
@@ -101,9 +101,9 @@
           aria-describedby="api-key-context-token-limit-hint"
           data-test="context-token-limit"
         />
-        <p id="api-key-context-token-limit-hint" class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.contextTokenLimitHint') }}</p>
+        <p id="api-key-context-token-limit-hint" class="mt-2 text-sm text-ink-muted">{{ t('apiKeyModelPolicy.contextTokenLimitHint') }}</p>
       </div>
-      <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+      <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     </form>
     <template #footer>
       <div class="flex justify-end gap-3">

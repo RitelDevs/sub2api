@@ -267,12 +267,14 @@ describe('Borrowing account test results', () => {
       'data: {"type":"error","code":"target_quality_failed","error":"internal detail"}\n',
       'data: {"type":"test_complete","success":true}\n'
     ])
+    expect(w.emitted('tested')).toHaveLength(1)
     expect(w.text()).toContain('admin.astraGateway.testReasons.answerFailed')
     expect(w.text()).not.toContain('admin.accounts.testCompleted')
     w.unmount()
   })
   it('accepts only the explicit successful terminal result, including final data without a newline', async () => {
     const w = await run(['data: {"type":"test_start","model":"gpt-6-astra"}\n', 'data: {"type":"test_complete","success":true}'])
+    expect(w.emitted('tested')).toHaveLength(1)
     expect(w.text()).toContain('admin.accounts.testCompleted')
     expect(w.text()).not.toContain('admin.accounts.connectedToApi')
     w.unmount()
@@ -320,4 +322,62 @@ it('keeps native model testing available during automatic BPS authorization', as
   const start=wrapper.findAll('button').find(b=>b.text().includes('admin.accounts.startTest'))!
   expect(start.attributes('disabled')).toBeUndefined()
   wrapper.unmount()
+})
+
+describe('upstream evidence and BPS probes', () => {
+  const bpsAccount = { id: 7, name: 'BPS', platform: 'openai', type: 'oauth', status: 'active', extra: { openai_excel_bps: true } }
+
+  beforeEach(() => {
+    getAvailableModels.mockReset().mockResolvedValue([{ id: 'gpt-5.4', display_name: 'GPT-5.4' }])
+    localStorage.setItem('auth_token', 'test-token')
+  })
+
+  it('shows what the upstream answered even when the test then fails, and clears it on reopen', async () => {
+    global.fetch = vi.fn().mockResolvedValue(createStreamResponse([
+      'data: {"type":"upstream_response","upstream_status":200,"upstream_model":"gpt-5.4","request_id":"req_example"}\n',
+      'data: {"type":"error","error":"stream ended early"}\n'
+    ])) as any
+    const wrapper = mountModal(bpsAccount)
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    await (wrapper.vm as any).startTest()
+    await flushPromises()
+
+    const evidence = wrapper.get('[data-testid="upstream-evidence"]').text()
+    expect(evidence).toContain('200')
+    expect(evidence).toContain('req_example')
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="upstream-evidence"]').exists()).toBe(false)
+  })
+
+  it('offers the tool roundtrip instead of compact to BPS OAuth accounts and posts it', async () => {
+    global.fetch = vi.fn().mockResolvedValue(createStreamResponse(['data: {"type":"test_complete","success":true}\n'])) as any
+    const wrapper = mountModal(bpsAccount)
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.accounts.openai.testModeBPSTools')
+    expect(wrapper.text()).not.toContain('admin.accounts.openai.testModeCompact')
+    ;(wrapper.vm as any).testMode = 'bps_tools'
+    await (wrapper.vm as any).startTest()
+    await flushPromises()
+
+    const [, options] = vi.mocked(global.fetch).mock.calls[0]
+    expect(JSON.parse(String(options?.body))).toMatchObject({ model_id: 'gpt-5.4', mode: 'bps_tools' })
+  })
+
+  it('probes a saved Gemini key without sending credentials or choosing its protocol', async () => {
+    getAvailableModels.mockResolvedValue([{ id: 'public-gemini', display_name: 'Public Gemini' }])
+    global.fetch = vi.fn().mockResolvedValue(createStreamResponse(['data: {"type":"test_complete","success":true}\n'])) as any
+    const wrapper = mountModal({ id: 8, name: 'Gemini', platform: 'gemini', type: 'apikey', status: 'active', credentials: { api_protocol: 'chat_completions' } })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    await (wrapper.vm as any).startTest()
+    await flushPromises()
+
+    const [url, options] = vi.mocked(global.fetch).mock.calls[0]
+    expect(String(url)).toContain('/admin/accounts/8/test')
+    expect(Object.keys(JSON.parse(String(options?.body))).sort()).toEqual(['model_id', 'prompt'])
+  })
 })

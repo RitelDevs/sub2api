@@ -64,4 +64,4 @@
 
 依据 [OKX API v5 官方文档](https://www.okx.com/docs-v5/en/#funding-account-rest-api-get-deposit-history)（2026-12-09 查询）：GET `/api/v5/public/time`、`/api/v5/account/config`、`/api/v5/asset/deposit-history`。签名采用时间戳、GET 和含查询参数路径的 HMAC-SHA256/Base64；数据中的 `depId`、`fromWdId`、UID 保持字符串。
 
-回归位于 `okx_pay_test.go`、`payment_okx_test.go`、`OKXPaymentView.spec.ts`、`okxNotices.spec.ts`，并接入现有应用 CI。测试使用虚构 HTTP/数据库数据，不访问真实 OKX，不发起真实转账。真实地区限制、账户可用性、自然到账和 UI 截图尚待验证；CI 结果以对应 PR 当前 head 为准。
+回归位于 `okx_pay_test.go`、`payment_okx_test.go`、`OKXPaymentView.spec.ts`，并接入现有应用 CI。测试使用虚构 HTTP/数据库数据，不访问真实 OKX，不发起真实转账。真实地区限制、账户可用性、自然到账和 UI 截图尚待验证；CI 结果以对应 PR 当前 head 为准。

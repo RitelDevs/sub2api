@@ -20,12 +20,13 @@ const api = vi.hoisted(() => ({
   getShowcaseSettings: vi.fn(),
   updateShowcaseSettings: vi.fn(),
 }))
+const self = vi.hoisted(() => ({ settings: vi.fn(), save: vi.fn(), list: vi.fn() }))
+vi.mock('@/api/pelicanSelf', () => ({ pelicanSelf: self, SELF_PAGE_SIZE: 5 }))
 const { getGroups, fetchPublicSettings } = vi.hoisted(() => ({ getGroups: vi.fn(), fetchPublicSettings: vi.fn() }))
 vi.mock('@/api/admin/pelicanTests', () => ({ pelicanTestsAPI: api }))
-vi.mock('@/api/pelicanSelf', () => ({ pelicanSelf: { settings: async () => ({ enabled: false, group_ids: [] }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
 vi.mock('@/api', () => ({ adminAPI: { groups: { getAll: getGroups } } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ fetchPublicSettings }) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ fetchPublicSettings, showSuccess: vi.fn() }) }))
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
   useI18n: () => ({ t: (key: string, named?: Record<string, unknown>) => (named ? `${key} ${JSON.stringify(named)}` : key) }),
@@ -64,7 +65,7 @@ const ToggleStub = {
 const mountView = () => mount(PelicanTestsView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { props: ['title'], template: '<div><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></div>' },
       SmartOpsNav: true,
       RouterLink: RouterLinkStub,
       Icon: true,
@@ -87,6 +88,9 @@ const mountView = () => mount(PelicanTestsView, {
 let wrapper: ReturnType<typeof mountView>
 beforeEach(() => {
   localStorage.clear()
+  self.settings.mockReset().mockResolvedValue({ enabled: false, group_ids: [] })
+  self.save.mockReset()
+  self.list.mockReset().mockResolvedValue({ items: [], has_more: false })
   for (const fn of Object.values(api)) fn.mockReset()
   api.listPlans.mockResolvedValue([plan(), plan({ id: 8, group_id: 5, group_name: '迁移来的分组', model_id: '', enabled: false, last_run_at: null, next_run_at: null, last_result: undefined })])
   api.getShowcaseSettings.mockResolvedValue({ ...settings })
@@ -148,10 +152,10 @@ describe('PelicanTestsView', () => {
     api.getQuestionBank.mockResolvedValue({ revision: 2, questions: [{ id: 'one', prompt: 'Old', criteria: [] }] })
     api.updateQuestionBank.mockRejectedValue({ reason: 'PELICAN_BANK_CONFLICT' })
     wrapper = mountView()
-    await wrapper.get('[data-testid=new-feature-badge]').trigger('click')
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-random-question-bank', 'pelican-question-bank-editor'])
     await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
     await flushPromises()
+    await wrapper.get('.dialog [data-testid=new-feature-badge]').trigger('click')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-random-question-bank', 'pelican-question-bank-editor'])
     await wrapper.get('[data-testid=pelican-bank-edit]').trigger('click')
     await wrapper.get('[data-testid=pelican-bank-prompt]').setValue('Unsaved')
     await wrapper.get('#pelican-bank-editor').trigger('submit')
@@ -162,8 +166,17 @@ describe('PelicanTestsView', () => {
     wrapper.unmount()
     setActivePinia(createPinia())
     wrapper = mountView()
-    expect(wrapper.find('[data-testid=pelican-bank-open] + [data-testid=new-feature-badge]').exists()).toBe(false)
+    await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.dialog [data-testid=new-feature-badge]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=self-settings] + [data-testid=new-feature-badge]').exists()).toBe(true)
   })
+
+  async function openSelfAdmin() {
+    await wrapper.get('[data-testid=self-settings]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+  }
 
   it('shares the self-test notice across the entry and dialog without reviving the bank notice', async () => {
     const key = 'sub2api:new-feature-notices:v1:41'
@@ -171,10 +184,11 @@ describe('PelicanTestsView', () => {
     localStorage.setItem(key, JSON.stringify(['pelican-question-bank-editor']))
     wrapper = mountView()
     await flushPromises()
+    expect(wrapper.find('header ' + badge).exists()).toBe(false)
     expect(wrapper.find('[data-testid=pelican-bank-open] + ' + badge).exists()).toBe(false)
     expect(wrapper.find('[data-testid=self-settings] + ' + badge).exists()).toBe(true)
-    await wrapper.get('[data-testid=self-settings]').trigger('click')
-    await flushPromises()
+    expect(self.settings).not.toHaveBeenCalled()
+    await openSelfAdmin()
     expect(wrapper.findAll(badge)).toHaveLength(2)
     await wrapper.get('.dialog ' + badge).trigger('click')
     expect(wrapper.find(badge).exists()).toBe(false)
@@ -182,8 +196,53 @@ describe('PelicanTestsView', () => {
     wrapper.unmount()
     setActivePinia(createPinia())
     wrapper = mountView()
-    await flushPromises()
+    await openSelfAdmin()
     expect(wrapper.find(badge).exists()).toBe(false)
+  })
+
+  it('does not overwrite saved group IDs when the group request fails', async () => {
+    self.settings.mockResolvedValue({ enabled: false, group_ids: [4] })
+    getGroups.mockRejectedValueOnce(new Error('unavailable'))
+    wrapper = mountView()
+    await openSelfAdmin()
+    expect(wrapper.get('button[form=pelican-self-admin]').attributes('disabled')).toBeDefined()
+    await wrapper.get('#pelican-self-admin').trigger('submit')
+    expect(self.save).not.toHaveBeenCalled()
+    await wrapper.get('#pelican-self-admin [role=alert] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('.choice-list input').element.checked).toBe(true)
+    expect(wrapper.get('button[form=pelican-self-admin]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('retains self-test settings across tabs and failed saves, and only submits eligible active groups', async () => {
+    self.settings.mockResolvedValue({ enabled: true, group_ids: [9, 11, 12] })
+    getGroups.mockResolvedValue([
+      { id: 4, name: 'GPT', platform: 'openai', status: 'active' },
+      { id: 9, name: 'Paused', platform: 'openai', status: 'disabled' },
+      { id: 11, name: 'CLI', platform: 'openai', codex_cli_only: true, status: 'active' },
+      { id: 12, name: 'Gemini', platform: 'gemini', status: 'active' },
+    ])
+    self.save.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
+    wrapper = mountView()
+    await openSelfAdmin()
+    expect(wrapper.get('.dialog').text()).toContain('pelicanTests.self.requiresGallery')
+    expect(wrapper.get('button[form=pelican-self-admin]').attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('.choice-list input')).toHaveLength(1)
+    await wrapper.get('.choice-list input').setValue(true)
+    expect(self.list).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid=self-admin-records]').trigger('click')
+    await flushPromises()
+    expect(self.list).toHaveBeenCalledWith('admin', { page: 1, group: '', model: '', question: '' })
+    await wrapper.get('[data-testid=self-admin-settings]').trigger('click')
+    await wrapper.get('#pelican-self-admin').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.dialog [role=alert]').text()).toContain('saveFailed')
+    expect(wrapper.get<HTMLInputElement>('.choice-list input').element.checked).toBe(true)
+    await wrapper.get('#pelican-self-admin').trigger('submit')
+    await flushPromises()
+    expect(self.save).toHaveBeenLastCalledWith({ enabled: true, group_ids: [4] })
+    expect(wrapper.find('#pelican-self-admin').exists()).toBe(false)
+    expect(api.updateShowcaseSettings).not.toHaveBeenCalled()
   })
 
   it('shows USD totals beside group names and preserves unknown, zero and partial costs', async () => {
@@ -194,7 +253,6 @@ describe('PelicanTestsView', () => {
     const summary = wrapper.get('[data-testid="pelican-plan-cost-7"]')
     expect(summary.text()).toContain('$0.123456')
     expect(summary.text()).toContain('$12.345678')
-    expect(summary.element.parentElement?.classList.contains('plan-title')).toBe(true)
     expect(wrapper.get('[data-testid="pelican-plan-cost-8"]').text()).toContain('pelicanTests.cost.partial')
     expect(wrapper.get('[data-testid="pelican-result-cost-90"]').text()).toBe('$0.012345')
     expect(wrapper.get('[data-testid="pelican-result-cost-89"]').text()).toBe('pelicanTests.cost.unknown')

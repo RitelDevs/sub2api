@@ -1,18 +1,18 @@
 <template>
-  <section class="space-y-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700" data-testid="bps-search-options">
+  <section class="space-y-3 rounded-[18px] p-3 bg-surface-2" data-testid="bps-search-options">
     <div class="flex items-center gap-2">
       <label class="flex items-center gap-2 text-sm font-medium">
-        <input v-model="enabled" type="checkbox" data-testid="excel-bps-web-search" class="h-4 w-4 rounded text-primary-600" />
+        <input v-model="enabled" type="checkbox" data-testid="excel-bps-web-search" />
         {{ t('admin.accounts.openai.excelBPSWebSearch') }}
       </label>
       <NewFeatureBadge v-if="auth.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.bpsAccountSearch" :user-id="auth.user?.id" />
     </div>
-    <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.excelBPSWebSearchDesc') }}</p>
+    <p class="text-xs leading-5 text-ink-muted">{{ t('admin.accounts.openai.excelBPSWebSearchDesc') }}</p>
     <label class="flex items-center gap-2 text-sm">
-      <input v-model="automatic" :disabled="!enabled" type="checkbox" data-testid="excel-bps-web-search-auto" class="h-4 w-4 rounded text-primary-600 disabled:opacity-50" />
+      <input v-model="automatic" :disabled="!enabled" type="checkbox" data-testid="excel-bps-web-search-auto" />
       {{ t('admin.accounts.openai.excelBPSWebSearchAuto') }}
     </label>
-    <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.excelBPSWebSearchAutoDesc') }}</p>
+    <p class="text-xs leading-5 text-ink-muted">{{ t('admin.accounts.openai.excelBPSWebSearchAutoDesc') }}</p>
   </section>
 </template>
 

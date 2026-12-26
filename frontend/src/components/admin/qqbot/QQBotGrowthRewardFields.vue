@@ -1,5 +1,5 @@
 <template>
-  <section class="min-w-0 space-y-3 rounded-lg bg-gray-50 p-4 dark:bg-dark-800">
+  <section class="min-w-0 space-y-3 rounded-[20px] bg-surface-2 p-4">
     <h3 class="text-sm font-medium">{{ t('qqbot.rewardEditor.items') }}</h3>
     <div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <label class="block min-w-0 space-y-1 text-sm">{{ t('qqbot.rewardEditor.type') }}
@@ -15,8 +15,8 @@
         <label class="block space-y-1">{{ t('qqbot.redemption.instructions') }}<textarea v-model="reward.claim_instructions" :data-testid="fieldId('instructions')" maxlength="500" rows="2" class="input" /></label>
       </template>
     </div>
-    <p v-if="reward.type === 'coupon'" class="text-xs text-gray-500">{{ t('coupon.costHint') }}</p>
-    <p class="text-xs text-gray-500">{{ t(reward.type === 'coupon' ? 'coupon.qqHelp' : 'qqbot.growth.rewardHelp') }}</p>
+    <p v-if="reward.type === 'coupon'" class="text-xs text-ink-muted">{{ t('coupon.costHint') }}</p>
+    <p class="text-xs text-ink-muted">{{ t(reward.type === 'coupon' ? 'coupon.qqHelp' : 'qqbot.growth.rewardHelp') }}</p>
   </section>
 </template>
 <script setup lang="ts">

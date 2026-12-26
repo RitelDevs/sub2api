@@ -1,6 +1,6 @@
 <template>
   <span ref="anchor" class="inline-flex">
-    <button type="button" class="btn btn-secondary" :aria-label="t('consoleExperience.more')" :aria-expanded="open" aria-haspopup="true" @click.stop="toggle">•••</button>
+    <button type="button" class="btn btn-icon btn-secondary" :aria-label="t('consoleExperience.more')" :aria-expanded="open" aria-haspopup="true" @click.stop="toggle">•••</button>
     <Teleport to="body">
       <div v-if="open" ref="panel" class="more-actions-panel" :style="position" @click="open = false" @keydown.esc.stop="close">
         <slot />
@@ -38,6 +38,6 @@ useEventListener(window, 'resize', updatePosition)
 useEventListener(window, 'scroll', () => { open.value = false })
 </script>
 <style>
-.more-actions-panel { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: .5rem; min-width: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: .75rem; border: 1px solid var(--ritel-border, #d9d5cc); border-radius: .75rem; background: var(--ritel-bg, #fffdf8); box-shadow: 0 8px 24px #0002; }
+.more-actions-panel { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: .5rem; min-width: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 8px; border-radius: var(--ritel-radius-menu); background: var(--ritel-surface-2); box-shadow: var(--ritel-lift); }
 .more-actions-panel button { min-width: 44px; min-height: 44px; width: 100%; white-space: normal; overflow-wrap: anywhere; }
 </style>

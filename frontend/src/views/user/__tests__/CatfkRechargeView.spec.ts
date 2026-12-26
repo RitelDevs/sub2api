@@ -6,8 +6,10 @@ const api = vi.hoisted(() => ({ products: vi.fn(), quote: vi.fn(), create: vi.fn
 const refreshUser = vi.hoisted(() => vi.fn())
 const renderQR = vi.hoisted(() => vi.fn())
 vi.mock('@/api/catfk', () => ({ catfk: api }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 42 }, refreshUser }) }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 42, balance: 65 }, refreshUser }) }))
+vi.mock('@/stores/subscriptions', () => ({ useSubscriptionStore: () => ({}) }))
+vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ refresh: vi.fn() }) }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, args?: { amount?: string }) => args?.amount || key }) }))
 vi.mock('qrcode', () => ({ default: { toDataURL: renderQR } }))
 
@@ -24,7 +26,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
   sessionStorage.clear()
-  refreshUser.mockResolvedValue({})
+  refreshUser.mockResolvedValue({ balance: 65 })
   renderQR.mockResolvedValue('data:image/png;base64,fixture')
   api.products.mockResolvedValue([
     { goods_key: 'key', name: 'Card', price: 9.9, minimum: 2, stock: 3 },
@@ -42,19 +44,60 @@ afterEach(() => {
 })
 
 describe('Catfk top-up', () => {
+  it('retains manual recovery through a catalog error, empty result and sold-out inventory', async () => {
+    api.products.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { goods_key: 'b', name: 'B', price: 1, minimum: 1, stock_status: 'unavailable' },
+    ])
+    await open()
+    expect(view.text()).toContain('billing.catfk.loadError')
+    await view.get('[aria-controls=catfk-lookup]').trigger('click')
+    await view.get('#catfk-trade').setValue('order-77')
+    await view.get('.empty-state button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('billing.catfk.empty')
+    await view.get('.empty-state button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('billing.catfk.soldOut')
+    expect(view.find('[data-testid=catfk-pay]').exists()).toBe(false)
+    await view.get('form').trigger('submit')
+    expect(api.check).toHaveBeenCalledWith('order-77', false)
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
   it('keeps the stock limit private and offers coupons only on eligible cards', async () => {
     api.products.mockResolvedValueOnce([
       { goods_key: 'a', name: 'A', price: 50, minimum: 1, stock_status: 'high', coupon_enabled: true },
       { goods_key: 'b', name: 'B', price: 1, minimum: 1, stock_status: 'unavailable' },
     ])
     await open()
-    const [available, empty] = view.findAll('article')
+    const [available, empty] = view.findAll('label.product')
+    const purchase = view.get('article')
     expect(available.text()).toContain('billing.catfk.stockStatus.high')
-    expect(available.get('input[type=number]').attributes('max')).toBeUndefined()
-    expect(available.find('input[type=text]').exists()).toBe(true)
-    expect(available.get('.btn-primary').attributes('disabled')).toBeUndefined()
-    expect(empty.get('.btn-primary').attributes('disabled')).toBeDefined()
+    expect(purchase.get('input[type=number]').attributes('max')).toBeUndefined()
+    expect(purchase.find('input[type=text]').exists()).toBe(true)
+    expect(purchase.get('[data-testid=catfk-pay]').attributes('disabled')).toBeUndefined()
+    expect(empty.get('input[type=radio]').attributes('disabled')).toBeDefined()
     expect(empty.find('input[type=text]').exists()).toBe(false)
+  })
+
+  it('keeps one payment action bound to the selected card and isolates coupon drafts', async () => {
+    api.products.mockResolvedValueOnce([
+      { goods_key: 'a', name: 'A', price: 50, minimum: 1, stock_status: 'high', coupon_enabled: true },
+      { goods_key: 'b', name: 'B', price: 10, minimum: 2, stock_status: 'low', coupon_enabled: false },
+    ])
+    await open()
+    const [first, second] = view.findAll('input[type=radio]')
+    await view.get('article input[type=text]').setValue('only-for-a')
+    await second.setValue()
+    expect(view.findAll('[data-testid=catfk-pay]')).toHaveLength(1)
+    expect(view.get('article').text()).toContain('20.00')
+    expect(view.find('article input[type=text]').exists()).toBe(false)
+    await first.setValue()
+    expect(view.get('article input[type=text]').element).toHaveProperty('value', 'only-for-a')
+    expect(view.get('[data-testid=catfk-pay]').attributes('disabled')).toBeDefined()
+    await second.setValue()
+    await view.get('[data-testid=catfk-pay]').trigger('click')
+    expect(api.create.mock.calls).toEqual([['b', 2]])
   })
 
   it('requires a current quote and sends the confirmed amount without storing the coupon', async () => {
@@ -62,7 +105,7 @@ describe('Catfk top-up', () => {
     api.create.mockResolvedValueOnce({ trade_no: 'trade', total_amount: 45, qrcode: 'fixture' })
     await open(true)
     const coupon = view.get('article input[type=text]')
-    const pay = view.get('article .btn-primary')
+    const pay = view.get('article [data-testid=catfk-pay]')
     await coupon.setValue('  sample-voucher  ')
     expect(pay.attributes('disabled')).toBeDefined()
     await view.get('article .btn-secondary').trigger('click')
@@ -92,7 +135,7 @@ describe('Catfk top-up', () => {
     api.create.mockRejectedValueOnce({ reason: 'CATFK_PRICE_CHANGED' })
     await open(true)
     const coupon = view.get('article input[type=text]')
-    const pay = view.get('article .btn-primary')
+    const pay = view.get('article [data-testid=catfk-pay]')
     await coupon.setValue('old')
     await coupon.trigger('keydown.enter')
     await coupon.setValue('new')
@@ -124,8 +167,8 @@ describe('Catfk top-up', () => {
     await view.get('article input[type=text]').setValue('full')
     await view.get('article .btn-secondary').trigger('click')
     await flushPromises()
-    expect(view.get('article .btn-primary').text()).toContain('¥0.00')
-    await view.get('article .btn-primary').trigger('click')
+    expect(view.get('article [data-testid=catfk-pay]').text()).toContain('¥0.00')
+    await view.get('article [data-testid=catfk-pay]').trigger('click')
     await flushPromises()
     expect(api.checkout).not.toHaveBeenCalled()
     expect(api.check).toHaveBeenCalledWith('free', false)
@@ -134,7 +177,8 @@ describe('Catfk top-up', () => {
 
   it('enforces stock and minimum, shows checkout, and credits once after payment', async () => {
     await open()
-    const [buy, sold] = view.findAll('article button')
+    const buy = view.get('[data-testid=catfk-pay]')
+    const sold = view.findAll('input[type=radio]')[1]
     expect(sold.attributes('disabled')).toBeDefined()
     expect(buy.text()).toContain('19.80')
     const input = view.get('article input')
@@ -155,6 +199,7 @@ describe('Catfk top-up', () => {
     await vi.advanceTimersByTimeAsync(3000)
     expect(api.check.mock.calls).toEqual([['trade', false], ['trade', false], ['trade', true]])
     expect(view.text()).toContain('$15.0000')
+    expect(view.get('[data-testid=payment-current-balance]').text()).toBe('$65.00')
     expect(view.find('a').exists()).toBe(false)
     expect(sessionStorage.getItem('catfk:trade:42')).toBeNull()
     await vi.advanceTimersByTimeAsync(60000)
@@ -175,7 +220,7 @@ describe('Catfk top-up', () => {
     await vi.advanceTimersByTimeAsync(9000)
     expect(api.checkout.mock.calls).toEqual([['trade']])
     api.checkout.mockResolvedValueOnce({ trade_no: 'trade', total_amount: 19.8, payurl: 'https://pay.example.org', qrcode: 'https://qr.alipay.com/retry' })
-    await view.get('div.space-y-2.text-sm button').trigger('click')
+    await view.findAll('section button').find(button => button.text() === 'billing.catfk.qrRetry')!.trigger('click')
     await flushPromises()
     expect(renderQR).toHaveBeenCalledWith('https://qr.alipay.com/retry', { width: 232 })
     expect(api.create).toHaveBeenCalledTimes(1)
@@ -209,6 +254,8 @@ describe('Catfk top-up', () => {
 
   it('supports manual lookup, pause and resume, and cancels timers on unmount', async () => {
     await open()
+    await view.get('[aria-controls=catfk-lookup]').trigger('click')
+    expect(view.get('form').isVisible()).toBe(true)
     await view.get('form input').setValue('manual-order')
     await view.get('form').trigger('submit')
     await flushPromises()

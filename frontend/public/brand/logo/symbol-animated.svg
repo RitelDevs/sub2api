@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -9.6 14.5 22.6" role="img" aria-label="ritel.si"><style>
+.d{animation:d 1.7s both}
+@keyframes d{0%,16%{transform:translate(-6px,-4.5px);animation-timing-function:cubic-bezier(.3,0,.2,1)}46%{transform:translate(-1.4px,-5.4px);animation-timing-function:linear(0.000,0.061,0.206,0.388,0.573,0.739,0.874,0.974,1.041,1.079,1.094,1.093,1.081,1.065,1.047,1.031,1.017,1.006,0.998,0.994,0.991,0.991,0.992,0.993,0.995,0.996,1)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.d{animation:none}}
+</style><mask id="gap" maskUnits="userSpaceOnUse" x="-1" y="-10" width="16" height="24"><path fill="#fff" d="M-1 -10H15V14H-1Z"/><circle class="d" cx="9" cy="0" r="4.5"/></mask><path fill="#84354B" d="M0 0H6V12H0Z" mask="url(#gap)"/><circle class="d" fill="#FF5A2E" cx="9" cy="0" r="3.5"/></svg>

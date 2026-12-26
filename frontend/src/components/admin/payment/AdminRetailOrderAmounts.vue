@@ -1,19 +1,16 @@
 <template>
-  <div :class="compact ? 'space-y-1 text-xs' : 'grid grid-cols-2 gap-4'" data-testid="admin-retail-order-amounts">
+  <dl class="grid grid-cols-2 gap-4" data-testid="admin-retail-order-amounts">
     <div v-for="item in items" :key="item.key">
-      <p :class="compact ? 'inline text-gray-500 dark:text-gray-400' : 'text-xs text-gray-500 dark:text-gray-400'">{{ t(item.label) }}<span v-if="compact">: </span></p>
-      <p :class="compact ? 'inline font-medium text-gray-900 dark:text-white' : 'text-sm font-medium text-gray-900 dark:text-white'">
-        {{ (item.currency ? currencySymbol(item.currency) : '$') + formatDisplayAmount(item.amount, 2) + (item.currency ? ' ' + item.currency : '') }}
-      </p>
+      <dt class="text-sm text-ink-muted">{{ t(item.label) }}</dt>
+      <dd class="font-semibold">{{ (item.currency ? currencySymbol(item.currency) : '$') + formatDisplayAmount(item.amount, 2) + (item.currency ? ' ' + item.currency : '') }}</dd>
     </div>
     <div v-if="verifiedSettlement" data-testid="verified-payment-platform">
-      <p :class="compact ? 'inline text-gray-500 dark:text-gray-400' : 'text-xs text-gray-500 dark:text-gray-400'">{{ t('payment.admin.detail.paymentPlatform') }}<span v-if="compact">: </span></p>
-      <p :class="compact ? 'inline font-medium text-gray-900 dark:text-white' : 'text-sm font-medium text-gray-900 dark:text-white'">
-        {{ t(verifiedSettlement.channel === 'wechat_virtual' ? 'payment.admin.detail.android' : 'payment.admin.detail.ios') }} · {{ t('payment.admin.detail.platformFee', { rate: verifiedSettlement.fee_rate_bps / 100 }) }}
-      </p>
+      <dt class="text-sm text-ink-muted">{{ t('payment.admin.detail.paymentPlatform') }}</dt>
+      <dd class="font-semibold">{{ t(verifiedSettlement.channel === 'wechat_virtual' ? 'payment.admin.detail.android' : 'payment.admin.detail.ios') }} · {{ t('payment.admin.detail.platformFee', { rate: verifiedSettlement.fee_rate_bps / 100 }) }}</dd>
     </div>
-  </div>
+  </dl>
 </template>
+
 <script setup lang="ts">
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
@@ -24,7 +21,7 @@ import type { PaymentOrder, RetailQuote } from '@/types/payment'
 import { currencySymbol } from '@/components/payment/currency'
 import { hasOrderPayment, hasOrderCredit, getVerifiedSettlement } from './adminOrderDetail'
 
-const props = defineProps<{ quote: RetailQuote; order?: PaymentOrder; compact?: boolean }>()
+const props = defineProps<{ quote: RetailQuote; order?: PaymentOrder }>()
 const { t } = useI18n()
 const paid = computed(() => !!props.order && hasOrderPayment(props.order))
 const verifiedSettlement = computed(() => props.order && getVerifiedSettlement(props.order))

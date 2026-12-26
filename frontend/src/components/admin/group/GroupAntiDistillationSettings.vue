@@ -1,7 +1,7 @@
 <template>
-  <section class="rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-testid="group-anti-distillation-settings">
+  <section class="rounded-[18px] p-4 bg-surface-2" data-testid="group-anti-distillation-settings">
     <div class="mb-2 flex flex-wrap items-center gap-2">
-      <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">
+      <h4 class="text-sm font-medium text-ink">
         {{ t('admin.groups.antiDistillation.title') }}
       </h4>
       <NewFeatureBadge
@@ -10,12 +10,12 @@
         :user-id="userId"
       />
     </div>
-    <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.antiDistillation.rule') }}</p>
-    <p class="mt-2 text-xs text-amber-700 dark:text-amber-300">{{ t('admin.groups.antiDistillation.signalHint') }}</p>
+    <p class="text-xs text-ink-muted">{{ t('admin.groups.antiDistillation.rule') }}</p>
+    <p class="mt-2 text-xs text-[var(--ritel-gold-deep)]">{{ t('admin.groups.antiDistillation.signalHint') }}</p>
 
-    <p v-if="loading" class="mt-3 text-sm text-gray-500" role="status">{{ t('common.loading') }}</p>
+    <p v-if="loading" class="mt-3 text-sm text-ink-muted" role="status">{{ t('common.loading') }}</p>
     <div v-if="loadFailed" class="mt-3">
-      <p class="text-sm text-red-600 dark:text-red-400" role="alert">{{ t('admin.groups.antiDistillation.loadFailed') }}</p>
+      <p class="text-sm text-[var(--ritel-danger)]" role="alert">{{ t('admin.groups.antiDistillation.loadFailed') }}</p>
       <button type="button" class="btn btn-secondary mt-2" data-testid="anti-distillation-retry" @click="load">
         {{ t('admin.groups.antiDistillation.retry') }}
       </button>
@@ -23,7 +23,7 @@
 
     <fieldset :disabled="loading || saving || !loaded" class="mt-4 space-y-3">
       <div class="flex items-start justify-between gap-4">
-        <label :for="`${fieldId}-enabled`" class="text-sm text-gray-700 dark:text-gray-300">
+        <label :for="`${fieldId}-enabled`" class="text-sm text-ink">
           {{ t('admin.groups.antiDistillation.enable') }}
         </label>
         <Toggle
@@ -49,15 +49,15 @@
           @keydown.enter.prevent="save"
         />
         <p :id="`${fieldId}-minutes-hint`" class="input-hint">{{ t('admin.groups.antiDistillation.minutesHint') }}</p>
-        <p v-if="!validMinutes" class="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">
+        <p v-if="!validMinutes" class="mt-1 text-xs text-[var(--ritel-danger)]" role="alert">
           {{ t('admin.groups.antiDistillation.invalidMinutes') }}
         </p>
       </div>
     </fieldset>
 
-    <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.antiDistillation.scopeHint') }}</p>
-    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.antiDistillation.saveHint') }}</p>
-    <p v-if="saveFailed" class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{{ t('admin.groups.antiDistillation.saveFailed') }}</p>
+    <p class="mt-3 text-xs text-ink-muted">{{ t('admin.groups.antiDistillation.scopeHint') }}</p>
+    <p class="mt-2 text-xs text-ink-muted">{{ t('admin.groups.antiDistillation.saveHint') }}</p>
+    <p v-if="saveFailed" class="mt-2 text-sm text-[var(--ritel-danger)]" role="alert">{{ t('admin.groups.antiDistillation.saveFailed') }}</p>
     <button
       type="button"
       class="btn btn-secondary mt-3"

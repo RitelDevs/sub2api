@@ -1,37 +1,21 @@
 <template>
-  <AppLayout :show-page-title="false" :appearance="route?.query?.appearance === 'prism' ? 'prism' : undefined">
-    <ConsoleObjectLinks v-if="!props.observerMode && filters.user_id === objectQueryId(route.query.user_id) && objectQueryId(route.query.user_id)" kind="user" :id="objectQueryId(route.query.user_id)!" context class="mb-4" />
-    <ConsoleObjectLinks v-if="!props.observerMode && filters.account_id === objectQueryId(route.query.account_id) && objectQueryId(route.query.account_id)" kind="account" :id="objectQueryId(route.query.account_id)!" context class="mb-4" />
+  <AppLayout :title="pageCopy[usagePage]">
     <div class="open-page usage-page">
-      <header class="usage-page-header">
-        <AppHeading variant="page" as="h1">{{ props.observerMode ? pageCopy[usagePage] : t('nav.usage') }}</AppHeading>
-      <nav class="usage-page-links" :aria-label="pageCopy.navigation">
-        <a v-for="page in (['analysis', 'records'] as const)" :key="page" :href="pageLink(page)"
-          class="usage-page-link" :class="{ 'is-active': usagePage === page }"
-          :aria-current="usagePage === page ? 'page' : undefined" @click.prevent="switchPage(page)">{{ pageCopy[page] }}</a>
-      </nav>
-      </header>
-      <div v-if="usagePage === 'records' || detailTabs.length > 1" class="usage-view-tabs flex flex-wrap items-center border-b border-gray-200 dark:border-dark-700">
-        <button
-          v-for="tab in detailTabs"
-          :key="tab.key"
-          type="button"
-          data-testid="usage-detail-tab"
-          class="-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors"
-          :class="activeTab === tab.key
-            ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-            : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-dark-500 dark:hover:text-gray-200'"
-          @click="switchTab(tab.key)"
-        >
-          <Icon :name="tab.icon" size="sm" />
-          {{ tab.label }}
-        </button>
-        <NewFeatureBadge v-if="authStore.isAdmin && !props.observerMode && usagePage === 'records'" :notice-id="NEW_FEATURE_NOTICES.errorRequestInsights" :user-id="authStore.user?.id" />
+      <ConsoleObjectLinks v-if="!props.observerMode && filters.user_id === objectQueryId(route.query.user_id) && objectQueryId(route.query.user_id)" kind="user" :id="objectQueryId(route.query.user_id)!" context />
+      <ConsoleObjectLinks v-if="!props.observerMode && filters.account_id === objectQueryId(route.query.account_id) && objectQueryId(route.query.account_id)" kind="account" :id="objectQueryId(route.query.account_id)!" context />
+      <div class="usage-page-bar">
+        <nav class="tabs usage-page-links" :aria-label="pageCopy.navigation">
+          <a v-for="page in (['analysis', 'records'] as const)" :key="page" :href="pageLink(page)" class="tab" :class="{ 'tab-active': usagePage === page }"
+            :aria-current="usagePage === page ? 'page' : undefined" @click.prevent="switchPage(page)">{{ pageCopy[page] }}</a>
+        </nav>
+        <div v-if="usagePage === 'records' || detailTabs.length > 1" class="usage-view-tabs" role="group" :aria-label="pageCopy[usagePage]">
+          <button v-for="tab in detailTabs" :key="tab.key" type="button" data-testid="usage-detail-tab" class="chip" :data-on="activeTab === tab.key" :aria-pressed="activeTab === tab.key" @click="switchTab(tab.key)">{{ tab.label }}</button>
+        </div>
+        <div ref="tableToolbarTarget" class="usage-sort" />
       </div>
-      <UsageFilters v-model="filters" ref="usageFiltersRef" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" :show-record-actions="usagePage === 'records'" flat :mode="activeTab === 'analysis' ? 'usage' : activeTab" class="admin-usage-filters" data-testid="admin-usage-filters" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
+      <UsageFilters v-model="filters" ref="usageFiltersRef" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" :show-record-actions="usagePage === 'records'" :mode="activeTab === 'analysis' ? 'usage' : activeTab" data-testid="admin-usage-filters" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
         <template #before-filters>
           <div class="usage-time-filter">
-            <label class="input-label">{{ t('admin.dashboard.timeRange') }}</label>
             <DateRangePicker data-field-role="filter" :aria-label="t('admin.dashboard.timeRange')" enable-time :rolling24-hours="!props.observerMode" :preset="selectedPreset"
               v-model:start-date="startDate"
               v-model:end-date="endDate"
@@ -39,17 +23,10 @@
             />
           </div>
           <div v-if="usagePage === 'analysis' && activeTab === 'analysis'" class="usage-granularity-filter">
-            <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.dashboard.granularity') }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="granularity" :options="granularityOptions" :aria-label="t('admin.dashboard.granularity')" @change="onGranularityChange" />
+            <Select v-model="granularity" :options="granularityOptions" :aria-label="t('admin.dashboard.granularity')" @change="onGranularityChange" />
           </div>
         </template>
         <template #after-reset>
-          <div ref="tableToolbarTarget" />
-          <NewFeatureBadge
-            v-if="!props.observerMode && authStore.isAdmin && usagePage === 'records' && activeTab === 'usage'"
-            :notice-id="NEW_FEATURE_NOTICES.usageUsernameColumn"
-            :user-id="authStore.user?.id"
-          />
           <ColumnSettings
             v-if="usagePage === 'records' && (activeTab === 'usage' || activeTab === 'errors')"
             :columns="activeTab === 'errors' ? errOrderedColumns : orderedColumns"
@@ -66,63 +43,61 @@
           <span>{{ pageCopy.failed }}</span>
           <button type="button" class="btn btn-secondary" @click="retryAnalytics">{{ t('common.retry') }}</button>
         </div>
-        <p v-if="endpointStatsLoading" role="status" class="text-sm text-gray-500">{{ pageCopy.loading }}</p>
+        <p v-if="endpointStatsLoading" role="status" class="usage-totals-loading skeleton"><span class="sr-only">{{ pageCopy.loading }}</span></p>
         <UsageStatsCards show-rate :rate-window="usageStatsWindow" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" v-else-if="usageStats" :stats="usageStats" />
       </template>
-      <div v-if="usagePage === 'analysis' && activeTab === 'analysis'" class="space-y-4">
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <ModelDistributionChart
-            v-model:source="modelDistributionSource"
-            v-model:metric="modelDistributionMetric"
-            :model-stats="requestedModelStats"
-            :collapsed-rows="6"
-            :upstream-model-stats="modelStats.upstream"
-            :mapping-model-stats="modelStats.mapping"
-            :loading="modelStatsLoading"
-            :show-source-toggle="true"
-            :show-metric-toggle="true"
-            :start-date="startDate"
-            :end-date="endDate"
-            :filters="breakdownFilters"
-            :enable-breakdown="!props.observerMode && !filters.platform"
-          />
-          <GroupDistributionChart
-            v-model:metric="groupDistributionMetric"
-            :group-stats="groupStats"
-            :loading="chartsLoading"
-            :show-metric-toggle="true"
-            :start-date="startDate"
-            :end-date="endDate"
-            :filters="breakdownFilters"
-            :enable-breakdown="!props.observerMode && !filters.platform"
-          />
-        </div>
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <EndpointDistributionChart
-            v-model:source="endpointDistributionSource"
-            v-model:metric="endpointDistributionMetric"
-            :endpoint-stats="inboundEndpointStats"
-            :upstream-endpoint-stats="upstreamEndpointStats"
-            :endpoint-path-stats="endpointPathStats"
-            :loading="endpointStatsLoading"
-            :show-source-toggle="true"
-            :show-metric-toggle="true"
-            :title="t('usage.endpointDistribution')"
-            :start-date="startDate"
-            :end-date="endDate"
-            :filters="breakdownFilters"
-            :enable-breakdown="!props.observerMode && !filters.platform"
-          />
-          <TokenUsageTrend
-            :trend-data="trendData"
-            :loading="chartsLoading"
-            show-rate
-            :rate-context="trendRateContext"
-            :notice-user-id="props.observerMode ? undefined : authStore.user?.id"
-          />
-        </div>
+      <div v-if="usagePage === 'analysis' && activeTab === 'analysis'" class="usage-charts">
+        <TokenUsageTrend
+          class="usage-chart-wide"
+          :trend-data="trendData"
+          :loading="chartsLoading"
+          show-rate
+          :rate-context="trendRateContext"
+          :notice-user-id="props.observerMode ? undefined : authStore.user?.id"
+        />
+        <ModelDistributionChart
+          class="usage-chart-wide"
+          v-model:source="modelDistributionSource"
+          v-model:metric="modelDistributionMetric"
+          :model-stats="requestedModelStats"
+          :collapsed-rows="6"
+          :upstream-model-stats="modelStats.upstream"
+          :mapping-model-stats="modelStats.mapping"
+          :loading="modelStatsLoading"
+          :show-source-toggle="true"
+          :show-metric-toggle="true"
+          :start-date="startDate"
+          :end-date="endDate"
+          :filters="breakdownFilters"
+          :enable-breakdown="!props.observerMode && !filters.platform"
+        />
+        <GroupDistributionChart
+          v-model:metric="groupDistributionMetric"
+          :group-stats="groupStats"
+          :loading="chartsLoading"
+          :show-metric-toggle="true"
+          :start-date="startDate"
+          :end-date="endDate"
+          :filters="breakdownFilters"
+          :enable-breakdown="!props.observerMode && !filters.platform"
+        />
+        <EndpointDistributionChart
+          v-model:source="endpointDistributionSource"
+          v-model:metric="endpointDistributionMetric"
+          :endpoint-stats="inboundEndpointStats"
+          :upstream-endpoint-stats="upstreamEndpointStats"
+          :endpoint-path-stats="endpointPathStats"
+          :loading="endpointStatsLoading"
+          :show-source-toggle="true"
+          :show-metric-toggle="true"
+          :title="t('usage.endpointDistribution')"
+          :start-date="startDate"
+          :end-date="endDate"
+          :filters="breakdownFilters"
+          :enable-breakdown="!props.observerMode && !filters.platform"
+        />
       </div>
-      <div v-if="usagePage === 'records' || activeTab === 'ranking'" class="open-section">
+      <div v-if="usagePage === 'records' || activeTab === 'ranking'" class="min-w-0">
         <div v-if="activeTab === 'usage'" class="min-w-0">
           <UsageTable
             enable-timing-details
@@ -146,9 +121,9 @@
         </div>
         <div v-if="activeTab === 'errors'" class="min-w-0">
           <ErrorRequestInsights v-if="!props.observerMode" :data="errInsights" :loading="errLoading" :failed="Boolean(errorList.error.value)" />
-          <div v-if="errInsights?.balance_mode && !errLoading" class="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 text-xs text-gray-500 dark:border-dark-700 dark:text-gray-400">
+          <div v-if="errInsights?.balance_mode && !errLoading" class="usage-hidden-note">
             <span>{{ t(errInsights.balance_mode === 'hide' ? 'errorInsights.hiddenHint' : 'errorInsights.collapsedHint') }}</span>
-            <button type="button" class="text-primary-600 dark:text-primary-400" @click="showBalanceErrors">{{ t('errorInsights.show403') }}</button>
+            <button type="button" class="btn btn-sm btn-ghost" @click="showBalanceErrors">{{ t('errorInsights.show403') }}</button>
           </div>
           <OpsErrorLogTable
             :toolbar-target="activeTab === 'errors' ? tableToolbarTarget : null"
@@ -223,10 +198,6 @@
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import AppHeading from '@/components/common/AppHeading.vue'
 import { getLast24HourRange, getDatePresetRange, getGranularityForRange, parseDateBoundary } from '@/utils/dateRange'
 import { ref, reactive, computed, onMounted, onUnmounted, watch, provide } from 'vue'
 import { observerUsageAPI } from '@/api/observerUsage'
@@ -242,8 +213,6 @@ import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admi
 import { useTableColumns } from '@/composables/useTableColumns'
 import { useUsageSections } from '@/composables/useUsageSections'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { formatReasoningEffort } from '@/utils/format'
 import { formatUsageCacheRate, showUsageCacheRate } from '@/utils/usageCacheRate'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
@@ -264,7 +233,6 @@ import type { OpsErrorLog, OpsErrorInsights, OpsErrorListQueryParams } from '@/a
 import { readOpsErrorReportLink } from './ops/utils/opsErrorReportLink'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
-import Icon from '@/components/icons/Icon.vue'
 import { browserTimezone } from '@/utils/consoleDisplay'
 import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
 
@@ -719,7 +687,7 @@ const ERR_ALWAYS_VISIBLE = ['user', 'status', 'created_at', 'actions']
 
 const allColumns = computed(() => [
   { key: 'created_at', label: t('usage.time'), sortable: true },
-  { key: 'user', label: t('admin.usage.user'), sortable: false },
+  { key: 'user', label: t('admin.usage.user'), sortable: false, weight: 1.8 },
   { key: 'username', label: t('admin.usage.username'), sortable: false },
   { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
   { key: 'account', label: t('admin.usage.account'), sortable: false },
@@ -790,13 +758,13 @@ const resetCurrentColumns = () =>
 const activeTab = ref<UsageDetailTab>('usage')
 const canViewErrors = computed(() => !props.observerMode || !!appStore.cachedPublicSettings?.allow_user_view_error_requests)
 const detailTabs = computed(() => usagePage.value === 'analysis' ? [
-  { key: 'analysis' as const, label: pageCopy.value.overview, icon: 'chart' as const },
-  ...(!props.observerMode ? [{ key: 'ranking' as const, label: t('usage.tabs.ranking'), icon: 'chart' as const }] : []),
+  { key: 'analysis' as const, label: pageCopy.value.overview },
+  ...(!props.observerMode ? [{ key: 'ranking' as const, label: t('usage.tabs.ranking') }] : []),
 ] : [
-  { key: 'usage' as const, label: t('usage.tabs.usage'), icon: 'document' as const },
-  ...(canViewErrors.value ? [{ key: 'errors' as const, label: t('usage.tabs.errors'), icon: 'exclamationTriangle' as const }] : []),
-  ...(!props.observerMode ? [{ key: 'connections' as const, label: t('connections.title'), icon: 'clock' as const }] : []),
-  ...(!props.observerMode ? [{ key: 'latency' as const, label: t('latencyObservability.title'), icon: 'clock' as const }] : []),
+  { key: 'usage' as const, label: t('usage.tabs.usage') },
+  ...(canViewErrors.value ? [{ key: 'errors' as const, label: t('usage.tabs.errors') }] : []),
+  ...(!props.observerMode ? [{ key: 'connections' as const, label: t('connections.title') }] : []),
+  ...(!props.observerMode ? [{ key: 'latency' as const, label: t('latencyObservability.title') }] : []),
 ])
 const usageFiltersRef = ref<InstanceType<typeof UsageFilters> | null>(null)
 const connectionRefreshKey = ref(0)
@@ -904,16 +872,17 @@ defineExpose({ requestedModelStats, refreshData })
 </script>
 
 <style scoped>
-.usage-page { gap: 24px; }
-.usage-read-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.usage-page-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 24px; }
-.usage-page-header h1 { margin: 0; }
-.usage-view-tabs { margin-block: -8px; }
-.admin-usage-filters { padding-block: 0; }
-.usage-page-links { display: flex; gap: 1.5rem; }
-.usage-page-link { border-bottom: 1px solid transparent; padding-block: .5rem; color: var(--text-secondary); }
-.usage-page-link.is-active { color: var(--text-primary); border-color: currentColor; }
-.usage-time-filter { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-.usage-granularity-filter { flex: 0 0 7rem; min-width: 0; }
-.admin-usage-filters :deep(.usage-filter-controls) { align-items: flex-end; }
+.usage-page-bar, .usage-view-tabs { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+.usage-page-bar { gap: 10px 16px; }
+.usage-sort { margin-left: auto; }
+.usage-sort:empty { display: none; }
+.usage-time-filter { min-width: 0; max-width: 100%; }
+.usage-granularity-filter { flex: 0 0 7rem; }
+.usage-read-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 12px 24px; border-radius: 28px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.usage-totals-loading { height: 138px; border-radius: 28px; }
+.usage-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ritel-gap); }
+.usage-chart-wide { grid-column: 1 / -1; }
+.usage-hidden-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 12px; color: var(--ritel-muted); }
+@media (max-width: 767px) { .usage-view-tabs .chip, .usage-page-links .tab { min-height: 44px; } }
+@media (max-width: 1279px) { .usage-charts { grid-template-columns: minmax(0, 1fr); } }
 </style>

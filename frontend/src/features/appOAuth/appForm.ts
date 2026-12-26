@@ -7,6 +7,7 @@ export function blank() {
   }
 }
 export type OAuthApp = ReturnType<typeof blank>
+export const appLists = ['redirect_uris', 'allowed_parent_origins', 'allowed_models'] as const
 
 export function appAccess(scopes: string[]) {
   const channel = scopes.includes('channel:read')
@@ -27,5 +28,7 @@ export function appPayload(form: OAuthApp, savedQuota: number) {
     data.auto_create_key = false
     data.quota = savedQuota
   }
+  data.required_scopes = data.required_scopes.filter(s => data.allowed_scopes.includes(s))
+  for (const key of appLists) data[key] = data[key].map(value => value.trim()).filter(Boolean)
   return data
 }

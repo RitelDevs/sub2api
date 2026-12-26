@@ -100,16 +100,30 @@ function mountLogin() {
   })
 }
 
+async function submitLogin() {
+  const wrapper = mountLogin()
+  await flushPromises()
+  await wrapper.get('#email').setValue('user@example.com')
+  await wrapper.get('#password').setValue('secret-123')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  return wrapper
+}
+
+async function clickLoginOption(selector: string) {
+  const wrapper = mountLogin()
+  await flushPromises()
+  await wrapper.get(selector).trigger('click')
+  await flushPromises()
+  return wrapper
+}
+
+const passkeyButton = 'button.btn-secondary.w-full'
+const oauthButton = '[data-testid="oauth-start"]'
+
 describe('Tencent captcha action gate', () => {
   beforeEach(() => {
-    loginMock.mockReset()
-    sendPendingOAuthVerifyCodeMock.mockReset()
-    loginWithPasskeyMock.mockReset()
-    getPublicSettingsMock.mockReset()
-    startOAuthLoginMock.mockReset()
-    verifyActionMock.mockReset()
-    captchaResetMock.mockReset()
-    reportFailureMock.mockReset()
+    vi.resetAllMocks()
     getPublicSettingsMock.mockResolvedValue({
       turnstile_enabled: false,
       turnstile_site_key: '',
@@ -148,7 +162,6 @@ describe('Tencent captcha action gate', () => {
     await flushPromises()
 
     expect(reportFailureMock).toHaveBeenCalledOnce()
-
     expect(reportFailureMock).toHaveBeenCalledWith(error)
     expect(captchaResetMock).toHaveBeenCalledOnce()
     wrapper.unmount()
@@ -162,7 +175,6 @@ describe('Tencent captcha action gate', () => {
     await flushPromises()
 
     expect(reportFailureMock).toHaveBeenCalledOnce()
-
     expect(reportFailureMock).toHaveBeenCalledWith(errorMessage)
     await wrapper.setProps({ errorMessage: 'TENCENT_CAPTCHA_VERIFY_FAILED' })
     expect(reportFailureMock).toHaveBeenLastCalledWith('TENCENT_CAPTCHA_VERIFY_FAILED')
@@ -170,13 +182,7 @@ describe('Tencent captcha action gate', () => {
   })
 
   it('clicking login opens Tencent captcha before calling login', async () => {
-    const wrapper = mountLogin()
-    await flushPromises()
-    await wrapper.get('#email').setValue('user@example.com')
-    await wrapper.get('#password').setValue('secret-123')
-
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await submitLogin()
 
     expect(verifyActionMock).toHaveBeenCalledOnce()
     expect(loginMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -191,15 +197,9 @@ describe('Tencent captcha action gate', () => {
   ])('forwards the original login error for shared classification ($reason)', async (data) => {
     const error = { response: { data } }
     loginMock.mockRejectedValueOnce(error)
-    const wrapper = mountLogin()
-    await flushPromises()
-    await wrapper.get('#email').setValue('user@example.com')
-    await wrapper.get('#password').setValue('secret-123')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    const wrapper = await submitLogin()
 
     expect(reportFailureMock).toHaveBeenCalledOnce()
-
     expect(reportFailureMock).toHaveBeenCalledWith(error)
     expect(captchaResetMock).toHaveBeenCalledOnce()
     wrapper.unmount()
@@ -209,30 +209,12 @@ describe('Tencent captcha action gate', () => {
     const error = { response: { data: { reason: 'TENCENT_CAPTCHA_VERIFY_FAILED' } } }
     loginWithPasskeyMock.mockRejectedValueOnce(error)
     startOAuthLoginMock.mockRejectedValueOnce(error)
-    const wrapper = mountLogin()
-    await flushPromises()
-    await wrapper.get(action === 'passkey' ? 'button.btn-secondary.w-full' : '[data-testid="oauth-start"]').trigger('click')
-    await flushPromises()
+    const wrapper = await clickLoginOption(action === 'passkey' ? passkeyButton : oauthButton)
 
     expect(reportFailureMock).toHaveBeenCalledOnce()
-
     expect(reportFailureMock).toHaveBeenCalledWith(error)
     expect(captchaResetMock).toHaveBeenCalledOnce()
     wrapper.unmount()
-  })
-
-  it('does not call login when Tencent captcha is closed', async () => {
-    verifyActionMock.mockResolvedValue(null)
-    const wrapper = mountLogin()
-    await flushPromises()
-    await wrapper.get('#email').setValue('user@example.com')
-    await wrapper.get('#password').setValue('secret-123')
-
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(verifyActionMock).toHaveBeenCalledOnce()
-    expect(loginMock).not.toHaveBeenCalled()
   })
 
   it('does not open Tencent captcha when login form validation fails', async () => {
@@ -246,12 +228,22 @@ describe('Tencent captcha action gate', () => {
     expect(loginMock).not.toHaveBeenCalled()
   })
 
-  it('starts OAuth through the Tencent gate before navigating', async () => {
-    const wrapper = mountLogin()
-    await flushPromises()
+  it.each([
+    { name: 'password login', mock: loginMock, start: submitLogin },
+    { name: 'OAuth', mock: startOAuthLoginMock, start: () => clickLoginOption(oauthButton) },
+    { name: 'Passkey', mock: loginWithPasskeyMock, start: () => clickLoginOption(passkeyButton) }
+  ])('does not start $name when Tencent captcha is closed', async ({ mock, start }) => {
+    verifyActionMock.mockResolvedValue(null)
 
-    await wrapper.get('[data-testid="oauth-start"]').trigger('click')
-    await flushPromises()
+    await start()
+
+    expect(verifyActionMock).toHaveBeenCalledOnce()
+    expect(mock).not.toHaveBeenCalled()
+    expect(locationState.href).toBe('http://localhost/login')
+  })
+
+  it('starts OAuth through the Tencent gate before navigating', async () => {
+    await clickLoginOption(oauthButton)
 
     expect(verifyActionMock).toHaveBeenCalledOnce()
     expect(startOAuthLoginMock).toHaveBeenCalledWith(
@@ -265,24 +257,8 @@ describe('Tencent captcha action gate', () => {
     expect(captchaResetMock).toHaveBeenCalledOnce()
   })
 
-  it('does not start OAuth when Tencent captcha is closed', async () => {
-    verifyActionMock.mockResolvedValue(null)
-    const wrapper = mountLogin()
-    await flushPromises()
-
-    await wrapper.get('[data-testid="oauth-start"]').trigger('click')
-    await flushPromises()
-
-    expect(startOAuthLoginMock).not.toHaveBeenCalled()
-    expect(locationState.href).toBe('http://localhost/login')
-  })
-
   it('passes a fresh Tencent proof to Passkey login', async () => {
-    const wrapper = mountLogin()
-    await flushPromises()
-
-    await wrapper.get('button.btn-secondary.w-full').trigger('click')
-    await flushPromises()
+    await clickLoginOption(passkeyButton)
 
     expect(verifyActionMock).toHaveBeenCalledOnce()
     expect(loginWithPasskeyMock).toHaveBeenCalledWith({
@@ -290,16 +266,5 @@ describe('Tencent captcha action gate', () => {
       tencent_captcha_randstr: '@rand-1'
     })
     expect(captchaResetMock).toHaveBeenCalledOnce()
-  })
-
-  it('does not invoke Passkey when Tencent captcha is closed', async () => {
-    verifyActionMock.mockResolvedValue(null)
-    const wrapper = mountLogin()
-    await flushPromises()
-
-    await wrapper.get('button.btn-secondary.w-full').trigger('click')
-    await flushPromises()
-
-    expect(loginWithPasskeyMock).not.toHaveBeenCalled()
   })
 })

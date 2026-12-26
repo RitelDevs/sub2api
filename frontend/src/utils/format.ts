@@ -94,19 +94,6 @@ export function formatDate(
 }
 
 /**
- * 格式化日期（只显示日期部分）
- * @param date 日期字符串或 Date 对象
- * @returns 格式化后的日期字符串
- */
-export function formatDateOnly(date: string | Date | null | undefined): string {
-  return formatDate(date, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  })
-}
-
-/**
  * 格式化日期时间（完整格式）
  * @param date 日期字符串或 Date 对象
  * @param options Intl.DateTimeFormatOptions
@@ -273,21 +260,6 @@ export function reasoningEffortValuesEqual(
   return a !== '' && a === b
 }
 
-/** Requested vs forwarded effort for usage export; one value when they match. */
-export function formatReasoningEffortMapping(
-  requested: string | null | undefined,
-  forwarded: string | null | undefined,
-): string {
-  const requestedLabel = formatReasoningEffort(requested)
-  const forwardedLabel = formatReasoningEffort(forwarded)
-  if (requestedLabel === '-' && forwardedLabel === '-') return '-'
-  if (requestedLabel === '-' || reasoningEffortValuesEqual(requested, forwarded)) {
-    return forwardedLabel === '-' ? requestedLabel : forwardedLabel
-  }
-  if (forwardedLabel === '-') return requestedLabel
-  return `${requestedLabel} → ${forwardedLabel}`
-}
-
 /**
  * 格式化时间（显示时分秒）
  * @param date 日期字符串或 Date 对象
@@ -303,15 +275,6 @@ export function formatTime(date: string | Date | null | undefined): string {
 }
 
 /**
- * 格式化数字（千分位分隔，不使用紧凑单位）
- * @param num 数字
- * @returns 格式化后的字符串，如 "12,345"
- */
-export function formatNumberLocaleString(num: number): string {
-  return num.toLocaleString()
-}
-
-/**
  * 格式化金额（固定小数位，不带货币符号）
  * @param amount 金额
  * @param fractionDigits 小数位数，默认 4
@@ -319,17 +282,6 @@ export function formatNumberLocaleString(num: number): string {
  */
 export function formatCostFixed(amount: number, fractionDigits: number = 2): string {
   return formatAmount(amount, fractionDigits)
-}
-
-/**
- * 格式化 token 数量（>=1M 显示为 M，>=1K 显示为 K，保留 1 位小数）
- * @param tokens token 数量
- * @returns 格式化后的字符串，如 "950", "1.2K", "3.5M"
- */
-export function formatTokensK(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
-  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}K`
-  return tokens.toString()
 }
 
 /**

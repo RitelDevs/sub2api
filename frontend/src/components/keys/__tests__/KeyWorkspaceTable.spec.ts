@@ -52,8 +52,10 @@ function deferred<T>() {
 beforeEach(() => { matchViewport(true); localStorage.clear() })
 
 describe('KeyWorkspaceTable task interactions', () => {
-  it('excludes app-managed credentials from renaming and select-all', async () => {
-    const managed = { ...key(11, 'App'), key: '' }
+  it.each([
+    { ...key(11, 'App'), key: '' },
+    { ...key(11, 'Pelican'), pelican_self_test: true },
+  ])('excludes $name credentials from renaming and select-all', async managed => {
     const wrapper = mountTable({ data: [managed, key(29, 'Manual')] })
     expect(wrapper.get('[data-test="select-row"][data-key-id="11"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-test="rename-key"][data-key-id="11"]').exists()).toBe(false)

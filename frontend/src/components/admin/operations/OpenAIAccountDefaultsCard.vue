@@ -1,30 +1,30 @@
 <template>
-  <div class="min-w-0 space-y-4 border-t border-gray-100 pt-4 dark:border-dark-700" data-testid="openai-account-defaults">
+  <div class="min-w-0 space-y-4 pt-4" data-testid="openai-account-defaults">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <AppHeading as="h3" variant="subsection">{{ t('autoConfig.accountDefaults.title') }}</AppHeading>
       <label class="flex items-center gap-2 text-sm"><Toggle :model-value="draft.enabled" data-testid="openai-defaults-enabled" :aria-label="t('autoConfig.accountDefaults.title')" @update:model-value="update({ enabled: $event })" />{{ t('autoConfig.enable') }}</label>
     </header>
-    <p class="text-sm leading-6 text-gray-500">{{ t('autoConfig.accountDefaults.hint') }}</p>
+    <p class="text-sm leading-6 text-muted">{{ t('autoConfig.accountDefaults.hint') }}</p>
     <template v-if="draft.enabled">
-      <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.accountDefaults.scopeHint') }}</p>
-      <div v-if="!Object.keys(draft.templates).length" class="rounded-xl border border-dashed border-gray-300 p-4 text-sm text-gray-500 dark:border-dark-600">{{ t('autoConfig.accountDefaults.empty') }}</div>
-      <details v-for="(template, plan) in draft.templates" :key="plan" class="rounded-xl border border-gray-200 dark:border-dark-700" :data-testid="'openai-tier-' + plan">
-        <summary class="cursor-pointer px-4 py-3 text-sm font-medium">
+      <p class="text-xs leading-5 text-muted">{{ t('autoConfig.accountDefaults.scopeHint') }}</p>
+      <div v-if="!Object.keys(draft.templates).length" class="rounded-2xl border-dashed p-4 text-sm text-muted">{{ t('autoConfig.accountDefaults.empty') }}</div>
+      <details v-for="(template, plan) in draft.templates" :key="plan" class="rounded-2xl bg-surface-2" :data-testid="'openai-tier-' + plan">
+        <summary class="px-4 py-3 text-sm font-medium">
           {{ tierLabel(String(plan)) }}
-          <span class="ml-2 text-xs font-normal text-gray-500">{{ t('autoConfig.accountDefaults.summary', { concurrency: template.concurrency, load: template.load_factor ?? t('autoConfig.accountDefaults.preserve'), priority: template.priority }) }}</span>
+          <span class="ml-2 text-xs font-normal text-muted">{{ t('autoConfig.accountDefaults.summary', { concurrency: template.concurrency, load: template.load_factor ?? t('autoConfig.accountDefaults.preserve'), priority: template.priority }) }}</span>
         </summary>
-        <div class="min-w-0 space-y-4 border-t border-gray-100 p-4 dark:border-dark-700">
+        <div class="min-w-0 space-y-4 p-4">
           <div class="grid gap-3 sm:grid-cols-3">
             <label><span class="field-label">{{ t('autoConfig.concurrency') }}</span><input v-model.number="template.concurrency" :data-testid="'openai-tier-concurrency-' + plan" type="number" inputmode="numeric" min="1" max="10000" step="1" required class="input w-full" /></label>
             <label><span class="field-label">{{ t('autoConfig.load_factor') }}</span><input :value="template.load_factor ?? ''" :data-testid="'openai-tier-load-' + plan" type="number" inputmode="numeric" min="1" max="10000" step="1" class="input w-full" :placeholder="t('autoConfig.accountDefaults.preserve')" @input="setLoad(template, $event)" /></label>
             <label><span class="field-label">{{ t('autoConfig.priority') }}</span><input v-model.number="template.priority" :data-testid="'openai-tier-priority-' + plan" type="number" inputmode="numeric" min="0" max="10000" step="1" required class="input w-full" /></label>
           </div>
-          <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.accountDefaults.loadHint') }}</p>
+          <p class="text-xs leading-5 text-muted">{{ t('autoConfig.accountDefaults.loadHint') }}</p>
           <label class="block"><span class="field-label">{{ t('autoConfig.accountDefaults.namePrefix') }}</span><input v-model="template.name_prefix" :data-testid="'openai-tier-name-prefix-' + plan" class="input w-full" type="text" maxlength="100" autocomplete="off" :spellcheck="false" /></label>
-          <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.accountDefaults.namePrefixHint') }}</p>
+          <p class="text-xs leading-5 text-muted">{{ t('autoConfig.accountDefaults.namePrefixHint') }}</p>
           <fieldset class="min-w-0 space-y-3">
             <legend class="field-label">{{ t('autoConfig.accountDefaults.models') }}</legend>
-            <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.accountDefaults.modelsHint') }}</p>
+            <p class="text-xs leading-5 text-muted">{{ t('autoConfig.accountDefaults.modelsHint') }}</p>
             <div v-for="(rule, index) in template.model_mappings" :key="index" class="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
               <label class="min-w-0"><span class="field-label">{{ t('autoConfig.mapping.from') }}</span><input v-model="rule.from" :data-testid="'openai-tier-model-from-' + plan + '-' + index" class="input w-full" type="text" maxlength="256" required autocomplete="off" :spellcheck="false" /></label>
               <label class="min-w-0"><span class="field-label">{{ t('autoConfig.mapping.to') }}</span><input v-model="rule.to" :data-testid="'openai-tier-model-to-' + plan + '-' + index" class="input w-full" type="text" maxlength="256" required autocomplete="off" :spellcheck="false" /></label>
@@ -32,7 +32,7 @@
             </div>
             <button type="button" class="btn btn-secondary" :data-testid="'openai-tier-model-add-' + plan" :disabled="template.model_mappings.length >= 100" @click="template.model_mappings.push({ from: '', to: '' })">{{ t('autoConfig.mapping.add') }}</button>
           </fieldset>
-          <button type="button" class="text-sm text-red-600 hover:underline dark:text-red-400" :data-testid="'openai-tier-remove-' + plan" @click="removeTier(String(plan))">{{ t('autoConfig.accountDefaults.removeTier') }}</button>
+          <button type="button" class="text-sm text-[var(--ritel-danger)] hover:underline" :data-testid="'openai-tier-remove-' + plan" @click="removeTier(String(plan))">{{ t('autoConfig.accountDefaults.removeTier') }}</button>
         </div>
       </details>
       <div v-if="availablePlans.length" class="flex flex-wrap items-end gap-3">
@@ -40,10 +40,10 @@
         <button type="button" class="btn btn-secondary" data-testid="openai-tier-add" @click="addTier">{{ t('autoConfig.accountDefaults.addTier') }}</button>
       </div>
       <label class="block"><span class="field-label">{{ t('autoConfig.accountDefaults.selfPriority') }}</span><input :value="draft.self_priority ?? ''" data-testid="openai-self-priority" class="input w-full" type="number" inputmode="numeric" min="0" max="10000" step="1" @input="setSelfPriority" /></label>
-      <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.accountDefaults.selfPriorityHint') }}</p>
+      <p class="text-xs leading-5 text-muted">{{ t('autoConfig.accountDefaults.selfPriorityHint') }}</p>
       <label class="block"><span class="field-label">{{ t('autoConfig.accountDefaults.countries') }}</span><input v-model="countryText" data-testid="openai-proxy-countries" class="input w-full" type="text" placeholder="US, GB, DE" autocomplete="off" autocapitalize="characters" :spellcheck="false" /></label>
-      <p class="text-xs leading-5 text-gray-500">{{ t('autoConfig.accountDefaults.countriesHint') }}</p>
-      <p v-if="Object.keys(draft.model_exclusions ?? {}).length" class="text-xs leading-5 text-gray-500">{{ t('autoConfig.accountDefaults.exclusionsHint', { count: Object.keys(draft.model_exclusions).length }) }}</p>
+      <p class="text-xs leading-5 text-muted">{{ t('autoConfig.accountDefaults.countriesHint') }}</p>
+      <p v-if="Object.keys(draft.model_exclusions ?? {}).length" class="text-xs leading-5 text-muted">{{ t('autoConfig.accountDefaults.exclusionsHint', { count: Object.keys(draft.model_exclusions).length }) }}</p>
     </template>
   </div>
 </template>
@@ -89,5 +89,5 @@ function addTier() {
 function removeTier(plan: string) { const templates = { ...draft.value.templates }; delete templates[plan]; update({ templates }) }
 </script>
 <style scoped>
-.field-label { @apply mb-2 block text-sm font-medium text-gray-600 dark:text-gray-300; }
+.field-label { @apply mb-2 block text-sm font-medium text-ink; }
 </style>

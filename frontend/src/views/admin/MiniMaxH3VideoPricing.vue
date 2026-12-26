@@ -1,7 +1,7 @@
 <template>
-  <div class="border-t pt-4" data-testid="minimax-h3-video-pricing">
-    <label class="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-300">
-      <input type="checkbox" class="rounded" :checked="enabled" @change="toggle" />
+  <div class="mt-4 min-w-0 rounded-3xl bg-surface-2 p-4" data-testid="minimax-h3-video-pricing">
+    <label class="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+      <input type="checkbox" :checked="enabled" @change="toggle" />
       {{ t('admin.groups.videoPricing.h3Enable') }}
     </label>
     <div v-if="enabled" class="mt-3 space-y-3">
@@ -20,9 +20,9 @@
         <span class="input-label">{{ t(mode === 'per_second' ? 'admin.groups.videoPricing.h3SecondPrice' : 'admin.groups.videoPricing.h3RequestPrice') }}</span>
         <input type="number" class="input" min="0" step="any" required :value="price ?? ''" @input="changePrice" />
       </label>
-      <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.videoPricing.h3Hint') }}</p>
-      <p v-if="mode === 'per_request'" class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.videoPricing.h3DurationHint') }}</p>
-      <p class="rounded-lg bg-gray-50 p-3 text-xs dark:bg-gray-800">
+      <p class="text-sm text-ink-muted">{{ t('admin.groups.videoPricing.h3Hint') }}</p>
+      <p v-if="mode === 'per_request'" class="text-sm text-ink-muted">{{ t('admin.groups.videoPricing.h3DurationHint') }}</p>
+      <p class="card-tone-primary rounded-2xl p-3 text-sm tabular-nums" aria-live="polite">
         {{ t('admin.groups.videoPricing.h3Preview', { multiplier, price: finalPrice }) }}
         {{ t(mode === 'per_second' ? 'admin.groups.videoPricing.h3PerSecond' : 'admin.groups.videoPricing.h3PerRequest') }}
       </p>

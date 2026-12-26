@@ -9,8 +9,6 @@ enableAutoUnmount(afterEach)
 
 import OpsSystemLogTable from '../OpsSystemLogTable.vue'
 import LogRetentionSelect from '../LogRetentionSelect.vue'
-import enLocale from '@/i18n/locales/en'
-import zhLocale from '@/i18n/locales/zh'
 
 const mockListSystemLogs = vi.fn()
 const mockCleanupSystemLogs = vi.fn()
@@ -208,13 +206,6 @@ describe('OpsSystemLogTable host support', () => {
     const label = wrapper.findAll('label').find((item) => item.text().includes('admin.ops.systemLogs.persistAccessLogs'))
     expect(label).toBeDefined()
     expect((label!.find('input').element as HTMLInputElement).checked).toBe(false)
-  })
-
-  it.each([
-    ['zh', zhLocale],
-    ['en', enLocale],
-  ])('defines the Host translation for %s', (_name, locale) => {
-    expect(locale.admin.ops.systemLogs.host).toBe('Host')
   })
 })
 

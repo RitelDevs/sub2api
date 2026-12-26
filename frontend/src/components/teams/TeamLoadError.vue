@@ -1,7 +1,7 @@
 <template>
-  <div role="alert" class="flex flex-wrap items-center gap-3 p-5 text-sm text-red-600 dark:text-red-300">
+  <div role="alert" class="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-surface-2 px-5 py-4">
     <span class="min-w-0 break-words">{{ message }}</span>
-    <button type="button" class="btn btn-secondary" @click="emit('retry')">{{ t('common.retry') }}</button>
+    <button type="button" class="btn btn-secondary btn-sm" @click="emit('retry')">{{ t('common.retry') }}</button>
   </div>
 </template>
 

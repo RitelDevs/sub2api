@@ -5,7 +5,7 @@
       <div v-if="!draftGroups.length" class="rounded-lg border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-dark-600">
         {{ t('accountOps.noAccountGroups') }}
       </div>
-      <div v-for="group in draftGroups" :key="group.id" class="rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+      <div v-for="group in draftGroups" :key="group.id" class="rounded-xl p-4 bg-surface-2">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <label class="min-w-0 flex-1 space-y-1">
             <span class="text-xs font-medium text-gray-500">{{ t('accountOps.groupName') }}</span>

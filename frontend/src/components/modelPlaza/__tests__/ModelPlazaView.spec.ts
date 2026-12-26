@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
-import zh from '@/i18n/locales/zh/dashboard'
+import dashboard from '@/i18n/locales/zh/dashboard'
+import common from '@/i18n/locales/zh/common'
 import ModelPlazaView from '@/views/ModelPlazaView.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 
 enableAutoUnmount(afterEach)
+const zh = { ...common, ...dashboard }
 const { getModelPlaza, fetchPublicSettings } = vi.hoisted(() => ({
   getModelPlaza: vi.fn(),
   fetchPublicSettings: vi.fn()
@@ -30,11 +32,32 @@ describe('ModelPlazaView', () => {
     app.cachedPublicSettings = { model_plaza_mode: 'v1' }
     getModelPlaza.mockResolvedValueOnce({ mode: 'v2', groups: [], description: '' })
     const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
       plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
     } })
     await flushPromises()
     expect(wrapper.find('[data-catalog]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('官方')
+  })
+
+  it('discards a late personal quote when the viewer signs out of the embedded page', async () => {
+    route.query.embedded = '1'
+    auth.isAuthenticated = true
+    let finish!: (result: { description: string; groups: never[] }) => void
+    getModelPlaza.mockReset().mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ groups: [], description: 'Public quote' })
+    const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
+      plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
+    } })
+    auth.isAuthenticated = false
+    await flushPromises()
+    expect(getModelPlaza.mock.calls[0][0].signal.aborted).toBe(true)
+    finish({ description: 'Private quote', groups: [] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Public quote')
+    expect(wrapper.text()).not.toContain('Private quote')
+    expect(wrapper.getComponent(ModelPlazaContent).props('embedded')).toBe(false)
   })
 
   it.each([
@@ -50,6 +73,7 @@ describe('ModelPlazaView', () => {
       description: '**Notice**<script>alert(1)</script>'
     })
     const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: true },
       plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
     } })
     await flushPromises()

@@ -1,14 +1,17 @@
 <template>
-  <section class="space-y-3 rounded-lg border p-3 dark:border-dark-600" data-testid="account-channel-binding">
-    <button type="button" class="btn btn-secondary" :disabled="!valid || busy" data-testid="open-channel-bindings" @click="load(false)">{{ t('upstreamEntities.accountChannel') }} · {{ accountIds.length }} · {{ t('upstreamEntities.load') }}</button>
-    <p class="text-xs text-gray-500">{{ t('upstreamEntities.history') }} {{ t('upstreamEntities.bounded') }}</p>
+  <section class="space-y-4" data-testid="account-channel-binding">
+    <div v-if="!opened" class="flex flex-wrap items-center justify-between gap-3">
+      <span class="input-label mb-0">{{ t('upstreamEntities.accountChannel') }}</span>
+      <button type="button" class="btn btn-tonal btn-sm" :disabled="!valid || busy" data-testid="open-channel-bindings" @click="load(false)">{{ t('upstreamEntities.change') }}</button>
+    </div>
+    <p v-if="!valid" class="input-hint">{{ t('upstreamEntities.bounded') }}</p>
     <template v-if="opened">
       <UpstreamChannelSelector v-model="target" :disabled="busy" allow-keep :selected="bindings.find(b => b.channel_id === target)?.channel" @update:model-value="confirmed = false" />
-      <ul class="max-h-48 overflow-auto text-sm"><li v-for="b in bindings" :key="b.account_id">#{{ b.account_id }} {{ b.account_name }} → {{ b.channel ? `${b.channel.name} · ${b.channel.code}` : t('upstreamEntities.unbound') }}</li></ul>
-      <label class="flex items-start gap-2 text-sm"><input v-model="confirmed" type="checkbox" data-testid="confirm-channel-binding" :disabled="busy" />{{ t('upstreamEntities.confirmBinding') }} {{ bindings.length }} {{ t('upstreamEntities.accountsUnit') }} #{{ target }}</label>
-      <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-primary" data-testid="save-channel-binding" :disabled="busy || !confirmed || target < 0 || needsRead || bindings.length !== accountIds.length" @click="save">{{ t('upstreamEntities.save') }}</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancel">{{ t('upstreamEntities.cancel') }}</button><button type="button" class="btn btn-secondary" :disabled="busy" data-testid="reload-channel-bindings" @click="load(true)">{{ t('upstreamEntities.readLatest') }}</button></div>
+      <ul class="max-h-48 space-y-1 overflow-auto text-sm"><li v-for="b in bindings" :key="b.account_id"><span class="font-semibold">{{ b.account_name }}</span> <span class="text-ink-muted">#{{ b.account_id }}</span> · {{ b.channel ? `${b.channel.name} · ${b.channel.code}` : t('upstreamEntities.unbound') }}</li></ul>
+      <label class="flex items-start gap-2 text-sm"><input v-model="confirmed" type="checkbox" data-testid="confirm-channel-binding" :disabled="busy" /><span>{{ t('upstreamEntities.confirmBinding') }} {{ bindings.length }} {{ t('upstreamEntities.accountsUnit') }} #{{ target }}<br><span class="text-ink-muted">{{ t('upstreamEntities.history') }}</span></span></label>
+      <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-tonal btn-sm" data-testid="save-channel-binding" :disabled="busy || !confirmed || target < 0 || needsRead || bindings.length !== accountIds.length" @click="save">{{ t('upstreamEntities.save') }}</button><button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="cancel">{{ t('upstreamEntities.cancel') }}</button><button type="button" class="btn btn-ghost btn-sm" :disabled="busy" data-testid="reload-channel-bindings" @click="load(true)">{{ t('upstreamEntities.readLatest') }}</button></div>
     </template>
-    <p v-if="error" role="alert" class="text-red-600" data-testid="binding-error">{{ error }}</p><p v-if="saved" role="status">{{ t('upstreamEntities.saved') }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]" data-testid="binding-error">{{ error }}</p><p v-if="saved" role="status" class="text-sm">{{ t('upstreamEntities.saved') }}</p>
   </section>
 </template>
 <script setup lang="ts">

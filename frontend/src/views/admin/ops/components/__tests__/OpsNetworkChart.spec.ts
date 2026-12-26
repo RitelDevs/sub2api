@@ -30,3 +30,15 @@ it('Issue605 renders measured root qdisc deltas including zero instead of invent
   expect(w.get('[data-testid="network-qdisc"] circle').get('title').text()).toContain('0 · measured_root_egress_qdisc')
   w.unmount()
 })
+
+it('offers a retry for an incomplete network response and restores samples', async () => {
+  mocks.read.mockResolvedValueOnce({}).mockResolvedValueOnce({ points: [] })
+  const w = mount(OpsNetworkChart, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { latencyObservability: en, common: { refresh: 'Retry', loading: 'Loading' } } } })] } })
+  await flushPromises()
+  await w.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(w.find('[role="alert"]').exists()).toBe(false)
+  expect(w.text()).toContain(en.empty)
+  expect(w.find('svg').exists()).toBe(false)
+  w.unmount()
+})

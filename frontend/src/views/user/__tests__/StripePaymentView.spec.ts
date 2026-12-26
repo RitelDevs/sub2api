@@ -122,7 +122,7 @@ function mountView() {
     global: {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
-        Icon: true,
+        Icon: true, PaymentState: false, CheckoutShell: { template: '<div><slot /></div>' },
       },
     },
   })
@@ -223,6 +223,24 @@ describe('StripePaymentView', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('stops showing an expired WeChat payment code and offers a way back', async () => {
+    vi.useFakeTimers()
+    routeState.query.method = 'wechat_pay'
+    stripeInstance.confirmWechatPayPayment.mockResolvedValueOnce({ paymentIntent: {
+      status: 'requires_action', next_action: { wechat_pay_display_qr_code: { image_data_url: 'data:image/png;base64,test' } }
+    } })
+    paymentStore.pollOrderStatus.mockResolvedValueOnce(orderFactory({ status: 'EXPIRED' }))
+    const wrapper = mountView()
+    await flushPromises()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(paymentStore.pollOrderStatus).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('payment.status.expired')
+    expect(wrapper.text()).not.toContain('payment.qr.scanWxpay')
+    expect(wrapper.text()).toContain('payment.result.backToRecharge')
+    expect(routerPush).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])('handles a completed poll with page unmounted=%s', async (unmounted) => {
     vi.useFakeTimers()
     routeState.query.method = 'wechat_pay'
@@ -235,6 +253,8 @@ describe('StripePaymentView', () => {
     await flushPromises()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(3000)
+    expect(paymentStore.pollOrderStatus).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(6000)
     expect(paymentStore.pollOrderStatus).toHaveBeenCalledTimes(1)
     if (unmounted) wrapper.unmount()
     resolvePoll(orderFactory({ status: 'PAID' }))

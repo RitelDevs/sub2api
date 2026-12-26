@@ -2,7 +2,7 @@
   <div class="space-y-4">
     <CredentialEncryptionSetup @ready="encryptionReady = $event" />
     <p class="input-hint">{{ t('openaiRelogin.twoFA.hint') }}</p>
-    <a href="/admin/token-guard-v2#relogin-service" target="_blank" rel="noopener noreferrer" class="text-primary-600">
+    <a href="/admin/token-guard-v2#relogin-service" target="_blank" rel="noopener noreferrer" class="text-[var(--ritel-primary)]">
       {{ t('openaiRelogin.twoFA.settings') }}
     </a>
     <template v-if="!rows.length">
@@ -11,7 +11,7 @@
         autocomplete="off" autocapitalize="off" :spellcheck="false" :disabled="busy"
         :placeholder="t('openaiRelogin.twoFA.placeholder')" />
     </template>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     <p v-if="!busy && hasOwnedJobs" role="status" class="input-hint" data-testid="two-fa-owned-jobs">
       {{ t('openaiRelogin.twoFA.ownedJobs') }}
     </p>

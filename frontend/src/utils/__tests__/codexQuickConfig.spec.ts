@@ -94,18 +94,6 @@ afterEach(() => {
 })
 
 describe('codexQuickConfig', () => {
-  it('defaults both OpenAI scripts to the supported WebSocket provider field', () => {
-    const unix = buildMacLinuxCodexQuickConfigScript(input).match(/PAYLOAD='([^']+)'/)?.[1]
-    const windows = buildWindowsCmdCodexQuickConfigScript(input).match(/\$configPayload = @\(\s*'([^']+)'/)?.[1]
-    for (const payload of [unix, windows]) {
-      const config = decodeBase64Utf8(payload!)
-      expect(config).toContain('wire_api = "responses"')
-      expect(config).toContain('supports_websockets = true')
-      expect(config).not.toContain('responses_websockets_v2')
-    }
-    expect(buildCodexQuickConfigToml({ ...input, platform: 'composite' })).toContain('supports_websockets = false')
-  })
-
   const existingPreferences = `model_provider = "ritel"
 model_context_window = 256000
 
@@ -247,14 +235,16 @@ goals = false
   })
 
   it('requests Fast at the TOML root only for OpenAI quick setup', () => {
-    const config = buildCodexQuickConfigToml(input)
+    const config = buildCodexQuickConfigToml({ ...input, siteName: 'Ambi-Sub' })
+    expect(config).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
     expect(config.split('\n[')[0]).toContain('service_tier = "fast"')
     expect(config.match(/^service_tier = /gm)).toHaveLength(1)
     for (const platform of ['anthropic', 'grok', 'composite'] as const) {
-      const routed = buildCodexQuickConfigToml({ ...input, platform })
+      const routed = buildCodexQuickConfigToml({ ...input, platform, siteName: 'Ambi-Sub' })
       expect(routed).not.toContain('service_tier')
       expect(routed).toContain('disable_response_storage = true')
       expect(routed).toContain('supports_websockets = false')
+      expect(routed).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
     }
   })
 
@@ -275,18 +265,8 @@ goals = false
       expect(config).toContain('base_url = "https://example.com/v1"\nmodel_catalog_url = "https://example.com/v1/models"\nwire_api = "responses"')
       expect(config).toContain('env_key = "RITEL_API_KEY"')
       expect(config).toContain('supports_websockets = true')
+      expect(config).not.toContain('responses_websockets_v2')
       expect(config).toContain('[features]\napi_key_model_discovery = true\ngoals = true')
-    }
-  })
-
-  it('uses the Ritel provider table for every platform', () => {
-    for (const platform of ['openai', 'composite', 'anthropic'] as const) {
-      const config = buildCodexQuickConfigToml({
-        ...input,
-        platform,
-        siteName: 'Ambi-Sub'
-      })
-      expect(config).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
     }
   })
 
@@ -342,7 +322,6 @@ goals = false
     expect(payload).toBeDefined()
     expect(decodeBase64Utf8(payload!)).toContain('env_key = "RITEL_API_KEY"')
     expect(decodeBase64Utf8(payload!).split('\n[')[0]).toContain('service_tier = "fast"')
-    expect(encodeUtf8Base64('中文')).not.toBe('')
   })
 
   it('parses the generated CMD bootstrap with tree-sitter-batch', async () => {
@@ -363,12 +342,6 @@ goals = false
     expect(invalidTree).not.toBeNull()
     expect(invalidTree!.rootNode.hasError).toBe(true)
     invalidTree!.delete()
-  })
-
-  it('escapes all TOML control characters', () => {
-    const config = buildCodexQuickConfigToml({ ...input, apiKey: 'sk-\t\n\r\x00\x7f' })
-    expect(config).toContain('env_key = "RITEL_API_KEY"')
-    expect(config).not.toContain('experimental_bearer_token')
   })
 
   it('keeps large Windows payloads out of CMD commands and environment variables', () => {

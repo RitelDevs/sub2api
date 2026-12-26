@@ -1,6 +1,6 @@
 <template>
   <section class="space-y-4" data-testid="ciallo-panel">
-    <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('qualityOps.ciallo.hint') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('qualityOps.ciallo.hint') }}</p>
     <TestModelSelect id="ciallo-model" :model-value="modelId" :options="modelOptions"
       :label="t('admin.accounts.pelicanTest.model')" hint="" :disabled="running"
       @update:model-value="emit('update:modelId', $event)" />
@@ -17,18 +17,19 @@
     <p v-if="failure" role="alert" class="text-sm">{{ t('qualityOps.ciallo.unassessable') }} · {{ t('qualityOps.ciallo.' + failure) }}</p>
     <p v-if="saveFailed" role="alert">{{ t('qualityOps.ciallo.storage') }}</p>
     <ol class="space-y-2" aria-live="polite">
-      <li v-for="item in history" :key="item.started_at" class="space-y-1 rounded-lg border p-3 text-sm dark:border-dark-600">
+      <li v-for="item in history" :key="item.started_at" class="space-y-1 rounded-[18px] p-3 text-sm bg-surface-2">
         <strong>{{ t('qualityOps.ciallo.' + item.outcome) }}</strong>
         <p v-if="item.greeting"><code>{{ item.greeting }}</code></p>
         <p v-if="item.reason">{{ t('qualityOps.ciallo.' + item.reason) }}</p>
         <p>{{ item.model }} → {{ item.mapped_model }} · {{ item.reasoning_effort || t('modelTrace.providerDefault') }} · {{ item.protocol }}</p>
-        <p class="text-xs">{{ item.template_version }} / {{ item.judge_version }} · {{ new Date(item.started_at).toLocaleString() }} · {{ item.duration_ms }} ms</p>
+        <p class="text-xs">{{ item.template_version }} / {{ item.judge_version }} · {{ formatTimestamp(item.started_at) }} · {{ item.duration_ms }} ms</p>
       </li>
     </ol>
   </section>
 </template>
 
 <script setup lang="ts">
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'

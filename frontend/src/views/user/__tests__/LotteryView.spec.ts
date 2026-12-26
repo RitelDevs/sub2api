@@ -141,7 +141,8 @@ describe('LotteryView', () => {
     expect(localStorage.getItem('sub2api.lottery.7.1')).toBeNull()
     wrapper.unmount()
   })
-  it('refreshes subscriptions after a subscription award', async () => {
+  it.each([true, false])('refreshes a subscription award independently of profile failure=%s', async failed => {
+    if (failed) refreshUser.mockRejectedValueOnce(new Error('offline'))
     draw.mockResolvedValueOnce({
       id: 20,
       pool_id: 1,
@@ -156,7 +157,8 @@ describe('LotteryView', () => {
     await flushPromises()
     await drawButton(wrapper).trigger('click')
     await flushPromises()
-    expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true)
+    expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true, { afterWrite: true })
+    if (failed) expect(wrapper.text()).toContain('lottery.refreshWarning')
     expect(refreshLottery).toHaveBeenCalledWith(true)
     wrapper.unmount()
   })

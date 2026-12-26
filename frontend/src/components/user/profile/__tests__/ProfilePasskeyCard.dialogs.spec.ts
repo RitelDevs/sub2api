@@ -22,15 +22,29 @@ beforeEach(() => {
 async function openCard() {
   const wrapper = mount(ProfilePasskeyCard, { props: { enabled: true }, attachTo: document.body, global: { stubs: { teleport: true } } })
   await flushPromises()
+  const details = wrapper.get<HTMLDetailsElement>('#passkey')
+  if (!details.element.open) await details.get('summary').trigger('click')
   return wrapper
 }
 
 describe('Passkey shared dialogs', () => {
+  it('distinguishes a failed load from no credentials and retries in place', async () => {
+    mocks.list.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await openCard()
+    expect(wrapper.get('[role="alert"]').text()).toBe('profile.passkey.loadFailed')
+    expect(wrapper.text()).not.toContain('profile.passkey.description')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Laptop')
+    expect(wrapper.get<HTMLDetailsElement>('#passkey').element.open).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('renames through the shared form with whitespace validation and disabled duplicate submission', async () => {
     const wrapper = await openCard()
     let finish!: () => void
     mocks.rename.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
-    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await wrapper.get('button[aria-label="Rename passkey Laptop"]').trigger('click')
     const dialog = wrapper.findAllComponents(BaseDialog).find(item => item.props('show'))!
     const input = dialog.get('input')
     expect((input.element as HTMLInputElement).value).toBe('Laptop')
@@ -57,7 +71,7 @@ describe('Passkey shared dialogs', () => {
 
   it('keeps failed rename editable and cancels without requests', async () => {
     const wrapper = await openCard()
-    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await wrapper.get('button[aria-label="Rename passkey Laptop"]').trigger('click')
     const dialog = wrapper.findAllComponents(BaseDialog).find(item => item.props('show'))!
     mocks.rename.mockRejectedValueOnce(new Error('failed'))
     await dialog.get('input').setValue('Another name')
@@ -72,7 +86,7 @@ describe('Passkey shared dialogs', () => {
 
   it('requires the password for deletion and preserves failed confirmation for retry', async () => {
     const wrapper = await openCard()
-    await wrapper.findAll('button').find(button => button.text() === 'common.delete')!.trigger('click')
+    await wrapper.get('button[aria-label="profile.passkey.deleteTitle Laptop"]').trigger('click')
     const dialog = wrapper.findAllComponents(BaseDialog).find(item => item.props('show'))!
     expect(dialog.get('[type="submit"]').attributes('form')).toBe(dialog.get('form').attributes('id'))
     await dialog.get('form').trigger('submit')

@@ -1,99 +1,94 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="w-full min-w-0 pb-8" data-testid="safety-prompt-audit">
-      <SecurityAuditNav active="/admin/safety-prompt-audit" />
-      <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-[0.16em] text-primary-600 dark:text-primary-400">{{ t('nav.securityAudit') }}</p>
-          <AppHeading variant="page" class="mt-1 text-gray-950 dark:text-white">{{ t('admin.safetyPromptAudit.title') }}</AppHeading>
-          <p class="mt-2 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('admin.safetyPromptAudit.description') }}</p>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="load">{{ t('admin.safetyPromptAudit.refresh') }}</button>
-      </header>
-
-      <p v-if="loading" role="status" class="card px-5 py-8 text-sm text-gray-500">{{ t('admin.safetyPromptAudit.loading') }}</p>
+  <AppLayout :title="t('admin.safetyPromptAudit.title')">
+    <template #actions>
+      <RefreshButton :label="t('admin.safetyPromptAudit.refresh')" :disabled="loading || saving" @click="load" />
+      <button v-if="!error && view === 'policy'" type="submit" form="safety-policy" class="btn btn-primary" :disabled="loading || saving || !validRetention">{{ saving ? t('admin.safetyPromptAudit.saving') : t('admin.safetyPromptAudit.save') }}</button>
+    </template>
+    <div class="open-page" data-testid="safety-prompt-audit">
+      <div v-if="loading" role="status" class="skeleton h-56"><span class="sr-only">{{ t('admin.safetyPromptAudit.loading') }}</span></div>
       <div v-else-if="error" role="alert" class="card px-5 py-8">
-        <p class="text-sm text-red-600 dark:text-red-300">{{ t('admin.safetyPromptAudit.loadFailed') }}</p>
-        <button type="button" class="btn btn-secondary btn-sm mt-3" @click="load">{{ t('admin.safetyPromptAudit.refresh') }}</button>
+        <p class="text-sm text-[var(--ritel-rose-deep)]">{{ t('admin.safetyPromptAudit.loadFailed') }}</p>
+        <button type="button" class="btn btn-secondary btn-md mt-3" @click="load">{{ t('admin.safetyPromptAudit.refresh') }}</button>
       </div>
       <template v-else>
-        <section class="card px-5 py-4">
-          <AppHeading variant="section" class="text-gray-900 dark:text-white">{{ t('admin.safetyPromptAudit.module') }}</AppHeading>
-          <div class="mt-4 grid gap-4 lg:grid-cols-2">
-            <label class="flex items-start gap-3 text-sm">
-              <input v-model="form.enabled" type="checkbox" class="mt-1" data-testid="safety-prompt-enabled" />
-              <span><strong class="block">{{ t('admin.safetyPromptAudit.enabled') }}</strong><span class="text-xs text-gray-500">{{ t('admin.safetyPromptAudit.enabledHint') }}</span></span>
-            </label>
-            <label class="flex items-start gap-3 text-sm">
-              <input v-model="form.signal_enabled" type="checkbox" class="mt-1" data-testid="safety-prompt-signal" />
-              <span><strong class="block">{{ t('admin.safetyPromptAudit.signalEnabled') }}</strong><span class="text-xs text-gray-500">{{ t('admin.safetyPromptAudit.signalHint') }}</span></span>
-            </label>
-            <label class="text-sm">{{ t('admin.safetyPromptAudit.retentionDays') }}
-              <input v-model.number="form.retention_days" type="number" min="1" max="90" class="input mt-1 w-full" data-testid="safety-prompt-retention" />
-              <span class="mt-1 block text-xs text-gray-500">{{ t('admin.safetyPromptAudit.retentionHint') }}</span>
-            </label>
-            <div class="flex items-end">
-              <button type="button" class="btn btn-primary btn-sm" :disabled="saving" @click="save">{{ saving ? t('admin.safetyPromptAudit.saving') : t('admin.safetyPromptAudit.save') }}</button>
+        <SegmentedControl v-model="view" :options="views" :label="t('admin.safetyPromptAudit.title')" test-id-prefix="safety-view" />
+        <form v-show="view === 'policy'" id="safety-policy" class="open-section" @submit.prevent="save">
+          <AppHeading as="h2" variant="section">{{ t('admin.safetyPromptAudit.module') }}</AppHeading>
+          <div class="mt-4 grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div class="segmented">
+              <label v-for="item in switches" :key="item.key" class="segmented-row cursor-pointer justify-between">
+                <span><strong class="block">{{ item.title }}</strong><span class="text-sm text-ink-muted">{{ item.hint }}</span></span>
+                <Toggle v-model="form[item.key]" :disabled="saving" :data-testid="item.test" :aria-label="item.title" />
+              </label>
             </div>
+            <label class="min-w-0">
+              <span class="input-label">{{ t('admin.safetyPromptAudit.retentionDays') }}</span>
+              <input v-model.number="form.retention_days" required type="number" min="1" max="90" step="1" class="input" :disabled="saving" :aria-invalid="!validRetention" data-testid="safety-prompt-retention" />
+              <span class="input-hint" :class="{ 'text-[var(--ritel-orange-deep)]': !validRetention }">{{ t('admin.safetyPromptAudit.retentionHint') }}</span>
+            </label>
           </div>
-          <p v-if="notice" role="status" class="mt-3 text-sm text-emerald-600 dark:text-emerald-300">{{ notice }}</p>
-          <p v-if="saveError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ saveError }}</p>
-          <p class="mt-4 text-xs text-gray-500">{{ t('admin.safetyPromptAudit.scopeNote') }}</p>
-          <p v-if="stats" class="mt-2 text-xs" :class="stats.persistent && !stats.warning ? 'text-gray-500' : 'text-amber-700 dark:text-amber-300'" data-testid="safety-prompt-storage">
+          <p v-if="notice" role="status" class="mt-3 text-sm text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
+          <p v-if="saveError" role="alert" class="mt-3 text-sm text-[var(--ritel-rose-deep)]">{{ saveError }}</p>
+          <p class="mt-4 text-xs text-ink-muted">{{ t('admin.safetyPromptAudit.scopeNote') }}</p>
+          <p v-if="stats" class="mt-2 text-xs" :class="stats.persistent && !stats.warning ? 'text-ink-muted' : 'text-[var(--ritel-orange-deep)]'" data-testid="safety-prompt-storage">
             {{ stats.persistent && !stats.warning ? t('admin.safetyPromptAudit.storageReady', { count: stats.count, limit: stats.limit }) : t('admin.safetyPromptAudit.storageWarning', { warning: stats.warning || '—' }) }}
           </p>
-          <p v-if="!form.enabled" class="mt-2 text-xs text-amber-700 dark:text-amber-300">{{ t('admin.safetyPromptAudit.disabledNotice') }}</p>
-        </section>
+          <p v-if="!form.enabled" class="mt-2 text-xs text-[var(--ritel-orange-deep)]">{{ t('admin.safetyPromptAudit.disabledNotice') }}</p>
+        </form>
 
-        <section class="card mt-4 px-4 py-4 sm:px-6">
-          <div class="grid gap-3 sm:grid-cols-3">
-            <label class="text-xs text-gray-500">{{ t('admin.safetyPromptAudit.filters.from') }}<input v-model="from" type="date" class="input mt-1 w-full" /></label>
-            <label class="text-xs text-gray-500">{{ t('admin.safetyPromptAudit.filters.to') }}<input v-model="to" type="date" class="input mt-1 w-full" /></label>
-            <label class="text-xs text-gray-500">{{ t('admin.safetyPromptAudit.filters.search') }}<input v-model="search" type="search" class="input mt-1 w-full" /></label>
-          </div>
-          <div class="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" class="btn btn-secondary btn-sm" @click="setToday">{{ t('admin.safetyPromptAudit.filters.today') }}</button>
-            <button type="button" class="btn btn-secondary btn-sm" @click="clearFilters">{{ t('admin.safetyPromptAudit.filters.all') }}</button>
-            <span class="text-xs text-gray-500" data-testid="safety-prompt-count">{{ countText }}</span>
-          </div>
-          <div v-if="badRange" role="alert" class="mt-3 text-sm text-amber-700 dark:text-amber-300">{{ t('admin.safetyPromptAudit.badRange') }}</div>
-          <div v-else-if="filtered.length" class="mt-4 overflow-x-auto" data-testid="safety-prompt-table">
-            <table class="w-full whitespace-nowrap text-left text-sm">
-              <thead><tr>
-                <th class="px-3 py-2 text-xs font-medium text-gray-500">{{ t('admin.safetyPromptAudit.table.time') }}</th>
-                <th class="px-3 py-2 text-xs font-medium text-gray-500">{{ t('admin.safetyPromptAudit.table.model') }}</th>
-                <th class="px-3 py-2 text-xs font-medium text-gray-500">{{ t('admin.safetyPromptAudit.table.user') }}</th>
-                <th class="px-3 py-2 text-xs font-medium text-gray-500">{{ t('admin.safetyPromptAudit.table.summary') }}</th>
-              </tr></thead>
-              <tbody>
-                <tr v-for="event in filtered" :key="event.id" class="border-t border-gray-100 align-top dark:border-dark-700">
-                  <td class="px-3 py-3"><span class="block">{{ formatTime(event.time) }}</span><span class="block text-xs text-gray-400">{{ event.id }}</span><span v-if="event.request_id" class="block text-xs text-gray-400">{{ t('admin.safetyPromptAudit.requestId') }}: {{ event.request_id }}</span></td>
-                  <td class="px-3 py-3"><span class="block">{{ event.model || '—' }}</span><span class="block text-xs text-gray-400">{{ t('admin.safetyPromptAudit.upstreamAccount') }}: {{ event.upstream_account_id ?? '—' }}</span></td>
-                  <td class="px-3 py-3 text-xs text-gray-500">{{ userLabel(event) }}</td>
-                  <td class="max-w-xl whitespace-pre-wrap break-words px-3 py-3 text-xs">{{ event.summary?.trim() || t('admin.safetyPromptAudit.noSummary') }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p v-else class="mt-4 text-sm text-gray-500" data-testid="safety-prompt-empty">{{ t('admin.safetyPromptAudit.empty') }}</p>
-          <div class="mt-4 flex flex-wrap gap-2">
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="!filtered.length" @click="exportJson">{{ t('admin.safetyPromptAudit.exportJson') }}</button>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="!filtered.length" @click="exportCsv">{{ t('admin.safetyPromptAudit.exportCsv') }}</button>
-          </div>
-        </section>
+        <TablePageLayout v-show="view === 'records'">
+          <template #filters>
+            <FilterBar :active="Number(Boolean(from)) + Number(Boolean(to))" :submittable="false" @reset="clearFilters">
+              <input v-model="search" type="search" class="input filter-bar-search" :placeholder="t('admin.safetyPromptAudit.filters.search')" :aria-label="t('admin.safetyPromptAudit.filters.search')" />
+              <button type="button" class="chip" :data-on="isToday" :aria-pressed="isToday" @click="isToday ? clearFilters() : setToday()">{{ t('admin.safetyPromptAudit.filters.today') }}</button>
+              <template #more>
+                <label>{{ t('admin.safetyPromptAudit.filters.from') }}<input v-model="from" type="date" class="input" /></label>
+                <label>{{ t('admin.safetyPromptAudit.filters.to') }}<input v-model="to" type="date" class="input" /></label>
+              </template>
+              <template #tools>
+                <button type="button" class="btn btn-secondary" :disabled="!filtered.length" @click="exportJson">{{ t('admin.safetyPromptAudit.exportJson') }}</button>
+                <button type="button" class="btn btn-secondary" :disabled="!filtered.length" @click="exportCsv">{{ t('admin.safetyPromptAudit.exportCsv') }}</button>
+              </template>
+            </FilterBar>
+            <p v-if="badRange" role="alert" class="mt-3 text-sm text-[var(--ritel-orange-deep)]">{{ t('admin.safetyPromptAudit.badRange') }}</p>
+            <p v-else class="mt-3 text-sm text-ink-muted" data-testid="safety-prompt-count">{{ countText }}</p>
+          </template>
+          <template #table>
+            <div v-if="filtered.length" data-testid="safety-prompt-table">
+              <DataTable :columns="columns" :data="filtered" row-key="id" column-order-key="admin-safety-prompt-events">
+                <template #cell-time="{ row }"><span class="whitespace-nowrap">{{ formatTime(row.time) }}</span></template>
+                <template #cell-model="{ row }">
+                  <span class="break-all">{{ row.model || '—' }}</span>
+                  <span class="cell-note">{{ t('admin.safetyPromptAudit.upstreamAccount') }} {{ row.upstream_account_id ?? '—' }}</span>
+                </template>
+                <template #cell-user="{ row }"><span class="break-all">{{ userLabel(row) }}</span></template>
+                <template #cell-summary="{ row }"><span class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ row.summary?.trim() || t('admin.safetyPromptAudit.noSummary') }}</span></template>
+                <template #cell-id="{ row }"><span class="break-all">{{ row.id }}</span></template>
+                <template #cell-request_id="{ row }"><span class="break-all">{{ row.request_id || '—' }}</span></template>
+              </DataTable>
+            </div>
+            <EmptyState v-else-if="!badRange" data-testid="safety-prompt-empty" icon="shield" :title="t('admin.safetyPromptAudit.empty')" />
+          </template>
+        </TablePageLayout>
       </template>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
 
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppHeading from '@/components/common/AppHeading.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SecurityAuditNav from '@/components/admin/security/SecurityAuditNav.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import DataTable from '@/components/common/DataTable.vue'
 import { getSafetyPromptConfig, listSafetyPromptEvents, updateSafetyPromptConfig, type SafetyPromptConfig, type SafetyPromptEvent, type SafetyPromptStats } from '@/api/admin/safetyPrompt'
 
 const { t } = useI18n()
@@ -109,6 +104,25 @@ const from = ref('')
 const to = ref('')
 const search = ref('')
 
+const switches = computed(() => [
+  { key: 'enabled' as const, title: t('admin.safetyPromptAudit.enabled'), hint: t('admin.safetyPromptAudit.enabledHint'), test: 'safety-prompt-enabled' },
+  { key: 'signal_enabled' as const, title: t('admin.safetyPromptAudit.signalEnabled'), hint: t('admin.safetyPromptAudit.signalHint'), test: 'safety-prompt-signal' },
+])
+const view = ref<'records' | 'policy'>('records')
+const views = computed(() => [
+  { value: 'records' as const, label: t('admin.safetyPromptAudit.records') },
+  { value: 'policy' as const, label: t('admin.safetyPromptAudit.module') },
+])
+const columns = computed(() => [
+  { key: 'time', label: t('admin.safetyPromptAudit.table.time'), width: 190 },
+  { key: 'model', label: t('admin.safetyPromptAudit.table.model'), width: 220 },
+  { key: 'user', label: t('admin.safetyPromptAudit.table.user'), width: 170 },
+  { key: 'summary', label: t('admin.safetyPromptAudit.table.summary') },
+  { key: 'id', label: t('admin.safetyPromptAudit.table.id'), primary: false },
+  { key: 'request_id', label: t('admin.safetyPromptAudit.requestId'), primary: false },
+])
+const isToday = computed(() => { const today = dayOf(new Date().toISOString()); return from.value === today && to.value === today })
+const validRetention = computed(() => Number.isInteger(form.retention_days) && form.retention_days >= 1 && form.retention_days <= 90)
 const badRange = computed(() => Boolean(from.value && to.value && from.value > to.value))
 const filtered = computed(() => {
   if (badRange.value) return []
@@ -118,16 +132,17 @@ const filtered = computed(() => {
     if (from.value && date < from.value) return false
     if (to.value && date > to.value) return false
     if (!query) return true
-    return [event.id, event.request_id, event.model, event.upstream_account_id, event.summary]
+    return [event.id, event.request_id, event.model, event.upstream_account_id, userLabel(event), event.summary]
       .filter(value => value != null)
       .join(' ')
       .toLowerCase()
       .includes(query)
   })
 })
-const countText = computed(() => badRange.value ? t('admin.safetyPromptAudit.badRange') : t('admin.safetyPromptAudit.count', { shown: filtered.value.length, total: events.value.length }))
+const countText = computed(() => t('admin.safetyPromptAudit.count', { shown: filtered.value.length, total: events.value.length }))
 
 async function load(): Promise<void> {
+  if (!saving.value) { notice.value = ''; saveError.value = '' }
   loading.value = true
   error.value = ''
   try {
@@ -144,6 +159,7 @@ async function load(): Promise<void> {
 }
 
 async function save(): Promise<void> {
+  if (loading.value || saving.value || !validRetention.value) return
   saving.value = true
   notice.value = ''
   saveError.value = ''

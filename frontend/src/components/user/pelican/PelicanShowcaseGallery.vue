@@ -1,39 +1,21 @@
 <template>
-  <section class="flex justify-between gap-3" :class="[$slots.tools ? 'flex-col md:flex-row md:items-center' : 'items-center', !groups.length && 'pt-3 md:pt-4']">
-    <div
-      v-if="groups.length > 1"
-      role="tablist"
-      :aria-label="t('pelicanShowcase.title')"
-      class="flex min-w-0 flex-wrap gap-1 self-start rounded-xl border border-gray-200/60 bg-gray-100 p-0.5 text-xs dark:border-dark-700/60 dark:bg-dark-800"
-    >
+  <section v-if="groups.length > 1 || $slots.tools" class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+    <div v-if="groups.length > 1" role="group" :aria-label="t('pelicanShowcase.title')" class="flex min-w-0 flex-wrap gap-2">
       <button
         v-for="tab in tabs"
         :key="tab.key"
         type="button"
-        role="tab"
-        :aria-selected="activeGroup === tab.key"
-        class="max-w-full truncate rounded-lg px-3 py-1 transition-colors"
-        :class="activeGroup === tab.key
-          ? 'bg-white font-semibold text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
-          : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
+        class="chip max-w-full"
+        :aria-pressed="activeGroup === tab.key"
+        :data-on="activeGroup === tab.key"
         :data-testid="`showcase-tab-${tab.key}`"
         @click="activeGroup = tab.key"
       >
-        {{ tab.label }}<span v-if="tab.count !== undefined" class="ml-1 tabular-nums opacity-60">{{ tab.count }}</span>
+        <span class="min-w-0 truncate">{{ tab.label }}</span><span v-if="tab.count !== undefined" class="tabular-nums opacity-70">{{ tab.count }}</span>
       </button>
     </div>
-    <div class="ml-auto flex flex-wrap items-center gap-2 md:justify-end">
+    <div v-if="$slots.tools" class="ml-auto flex flex-wrap items-center gap-2 text-xs text-ink-muted">
       <slot name="tools" />
-      <button
-        type="button"
-        class="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-200"
-        :disabled="loading"
-        :title="t('common.refresh')"
-        :aria-label="t('common.refresh')"
-        @click="emit('refresh')"
-      >
-        <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-      </button>
     </div>
   </section>
 
@@ -47,15 +29,12 @@
     :data-testid="`showcase-group-${group.id}`"
   >
     <header class="flex min-w-0 items-center gap-3">
-      <span
-        class="grid h-9 w-9 flex-shrink-0 place-items-center rounded-xl ring-1 ring-black/5 dark:ring-white/10"
-        :class="platformBadgeLightClass(group.platform)"
-      >
-        <PlatformIcon :platform="group.platform as GroupPlatform" size="sm" />
-      </span>
+      <BrandShape v-bind="markFor(group.platform)" :size="44">
+        <PlatformIcon :platform="group.platform as GroupPlatform" size="md" />
+      </BrandShape>
       <div class="min-w-0">
-        <h2 class="truncate text-base font-semibold text-gray-900 dark:text-white">{{ group.name }}</h2>
-        <p class="text-xs text-gray-500 dark:text-gray-400">
+        <AppHeading variant="section" as="h2" class="truncate text-ink" :title="group.name">{{ group.name }}</AppHeading>
+        <p class="text-xs text-ink-muted">
           {{ platformLabel(group.platform) }}
           · {{ t('pelicanShowcase.itemCount', { count: group.count ?? group.items.length }) }}
           <template v-if="group.items.length">
@@ -64,7 +43,7 @@
         </p>
       </div>
       <button v-if="group.count && group.items.length < group.count" type="button"
-        class="ml-auto shrink-0 text-sm font-medium text-primary-700 hover:underline disabled:opacity-50 dark:text-primary-300"
+        class="btn btn-ghost btn-sm ml-auto shrink-0"
         :disabled="loading || group.loading" :data-testid="'self-more-' + group.id" @click="emit('more', group)">
         {{ t(group.loading ? 'common.loading' : 'pelicanTests.self.moreWorks') }}
       </button>
@@ -72,7 +51,7 @@
 
     <div
       v-if="!group.items.length"
-      class="rounded-2xl border border-dashed border-gray-300 px-4 py-10 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-gray-400"
+      class="open-section py-10 text-center text-sm text-ink-muted"
     >
       {{ t('pelicanShowcase.groupEmpty') }}
     </div>
@@ -89,13 +68,15 @@ import { useI18n } from 'vue-i18n'
 import type { PelicanShowcaseGroup } from '@/api/pelicanShowcase'
 import type { GroupPlatform } from '@/types'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import { markFor } from '@/brand/shapes'
 import { formatRelativeTime } from '@/utils/format'
-import { platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
+import { platformLabel } from '@/utils/platformColors'
 import PelicanShowcaseRow from './PelicanShowcaseRow.vue'
 
 const props = defineProps<{ groups: T[]; loading: boolean }>()
-const emit = defineEmits<{ refresh: []; more: [group: T] }>()
+const emit = defineEmits<{ more: [group: T] }>()
 const { t } = useI18n()
 const activeGroup = ref<number | 'all'>('all')
 const tabs = computed(() => [

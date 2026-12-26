@@ -49,7 +49,7 @@ vi.mock('@/api/admin', () => ({
       batchDelete
     },
     proxies: {
-      getAll: getAllProxies
+      getAllWithCount: getAllProxies
     },
     groups: {
       getAll: getAllGroups
@@ -101,7 +101,7 @@ function mountView() {
       plugins: [createPinia()],
       stubs: {
         OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
         TablePageLayout: {
           template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
@@ -203,14 +203,13 @@ function selectedIds() {
 }
 
 describe('account immediate scheduling switch and timer control', () => {
-  it('keeps the timer control above an independent scheduling switch', async () => {
+  it('gives the timer control the account state and keeps its own scheduling switch', async () => {
     wrapper = mountView()
     await flushPromises()
     const control = wrapper.findComponent({ name: 'SchedulableTimerControl' })
     expect(control.props()).toMatchObject({ accountId: 7, schedulable: true, canManageTimers: true, switching: false })
     const toggle = schedulingButton(7)
     expect(toggle.attributes('aria-checked')).toBe('true')
-    expect(toggle.element.previousElementSibling).toBe(control.element)
   })
   it.each([true, false])('directly switches schedulable=%s through the original API and refreshes plans', async (schedulable) => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -385,6 +384,25 @@ describe('account immediate scheduling switch and timer control', () => {
     expect(showError).toHaveBeenCalledWith('common.error')
     expect(errorLog).toHaveBeenCalledWith('Failed to bulk toggle schedulable:', error)
     expect(wrapper.findComponent({ name: 'SchedulableTimerControl' }).props('refreshKey')).toBe(0)
+  })
+
+  it('does not double-submit a batch switch or overwrite a new selection after a partial result', async () => {
+    let finish!: (result: object) => void
+    bulkUpdate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await mountWithSelection()
+    const bar = wrapper.getComponent({ name: 'AccountBulkActionsBar' })
+    bar.vm.$emit('toggle-schedulable', false)
+    bar.vm.$emit('toggle-schedulable', false)
+    await flushPromises()
+    expect(bulkUpdate).toHaveBeenCalledTimes(1)
+    expect(schedulingButton(7).attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="scheduling-9"] input').setValue(true)
+    finish({ success: 1, failed: 1, success_ids: [7], failed_ids: [11] })
+    await flushPromises()
+    expect(selectedIds()).toEqual([7, 11, 9])
+    expect(schedulingButton(7).attributes('aria-checked')).toBe('false')
+    expect(schedulingButton(9).attributes('aria-checked')).toBe('true')
+    expect(schedulingButton(7).attributes('disabled')).toBeUndefined()
   })
 
   it('marks batch deletion dangerous and invalidates a changed selection', async () => {

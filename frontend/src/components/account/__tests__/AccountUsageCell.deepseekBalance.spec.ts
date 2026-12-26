@@ -30,13 +30,17 @@ describe('DeepSeek balance in the real usage cell', () => {
   it('ISSUE1093 restores official balance alongside generic local usage', async () => {
     const wrapper = mount(AccountUsageCell, { props: {
       account: account({ base_url: 'https://api.deepseek.com' }, { deepseek_balance: 12.34, deepseek_balance_currency: 'CNY' }),
-      todayStats: stats
+      todayStats: { ...stats, cost: 42, standard_cost: 55, api_equivalent_cost: 67.83 }
     } })
     await flushPromises()
     expect(wrapper.find(value).exists(), 'ISSUE1093_OFFICIAL_BALANCE_MISSING').toBe(true)
     expect(wrapper.get(value).text()).toBe('CNY 12.34')
     expect(wrapper.findAllComponents(CNProviderBalanceCell)).toHaveLength(1)
     for (const text of ['1.2K req', '75.1M', 'A $67.83', 'U $15.63']) expect(wrapper.text()).toContain(text)
+    // A missing API price must not fall back to the account or standard cost.
+    await wrapper.setProps({ todayStats: stats })
+    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A —')
+    expect(wrapper.get(value).text()).toBe('CNY 12.34')
     expect(wrapper.findAll(probe)).toHaveLength(1)
     expect(queryBalance).not.toHaveBeenCalled()
     expect(getUsage).not.toHaveBeenCalled()

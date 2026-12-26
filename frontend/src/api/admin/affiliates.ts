@@ -51,9 +51,6 @@ export interface AffiliateInviteRecord {
  * order, so order fields are null; invitee_id is null when the invitee account
  * was deleted.
  */
-/** accrue = rebate credited; reverse = taken back after a refund (negative amount). */
-export type AffiliateRebateAction = 'accrue' | 'reverse'
-
 export interface AffiliateRebateRecord {
   order_id: number | null
   out_trade_no: string
@@ -65,7 +62,6 @@ export interface AffiliateRebateRecord {
   invitee_username: string
   order_amount: number | null
   pay_amount: number | null
-  action: AffiliateRebateAction
   rebate_amount: number
   payment_type: string
   order_status: string

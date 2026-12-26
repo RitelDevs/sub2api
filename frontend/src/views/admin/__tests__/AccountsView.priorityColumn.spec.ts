@@ -61,14 +61,14 @@ function mountView() {
     global: {
       stubs: {
         OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
         TablePageLayout: {
           template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
         DataTable: DataTableStub,
         ColumnSettings: true,
         AccountTableActions: { template: '<div><slot name="after" /></div>' },
-        AccountTableFilters: true,
+        AccountTableFilters: { template: '<div><slot /></div>' },
         AccountBulkActionsBar: true,
         Pagination: true,
         ConfirmDialog: true,
@@ -156,6 +156,7 @@ describe('admin AccountsView priority column preferences', () => {
       'priority', 'proxy', 'scheduler_score', 'rate_multiplier',
       'upstream_billing_rate', 'last_used_at', 'expires_at', 'notes', 'created_at', 'actions'
     ])
+    expect(wrapper.get('[data-column="created_at"]').text()).toBe('sortable')
   })
 
   it('reorders required columns including ID without changing data sort', async () => {

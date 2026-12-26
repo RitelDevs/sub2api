@@ -73,12 +73,6 @@ describe('key-scoped model choices agreed with the owner', () => {
     expect(Object.keys(env).some(key => /MODEL/.test(key))).toBe(false)
     expect(env.API_TIMEOUT_MS).toBe('600000')
   })
-  it('uses Chat and /v1 for Gemini in OpenCode', () => {
-    const p = link('gemini', 'opencode', gemini)
-    expect(p.get('apiFormat')).toBe('openai_chat')
-    expect(p.get('endpoint')).toBe('https://api.example.com/v1')
-    expect(p.get('model')).toBe('gemini-4-argon')
-  })
   it('selects app-specific domestic defaults only if this key supplies them', () => {
     const unlimited = context(['deepseek-v4.1-flash', 'minimax-m3', 'kimi-k3.1-pro'])
     const standard = context([...unlimited.models.map(m => m.id), 'minimax-m3.1-flash'])

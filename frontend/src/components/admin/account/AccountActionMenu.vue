@@ -2,10 +2,10 @@
   <Teleport to="body" :disabled="inline">
     <div v-if="inline || (show && anchorRect)">
       <!-- Backdrop: click anywhere outside to close -->
-      <div v-if="!inline" class="fixed inset-0 z-[9998]" @click="emit('close')"></div>
+      <div v-if="!inline" class="fixed inset-0 z-40" @click="emit('close')"></div>
       <div
         ref="menuRef"
-        :class="inline ? 'account-inline-actions' : 'action-menu-content fixed z-[9999] w-52 overflow-y-auto overscroll-contain rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800'"
+        :class="inline ? 'account-inline-actions' : 'action-menu-content fixed z-50 w-52 overflow-y-auto overscroll-contain rounded-[26px] bg-surface-2'"
         :style="inline ? undefined : menuStyle"
         @click.stop
       >
@@ -62,7 +62,7 @@
               <Icon name="shield" size="sm" />
               {{ t('admin.accounts.setPrivacy') }}
             </button>
-            <div v-if="!inline && hasRecoverableState" class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
+            <div v-if="!inline && hasRecoverableState" class="my-1 border-t"></div>
             <button v-if="hasRecoverableState" @click="$emit('recover-state', account); $emit('close')" :class="itemClass">
               <Icon name="sync" size="sm" />
               {{ t('admin.accounts.recoverState') }}
@@ -192,8 +192,8 @@ onUnmounted(() => {
 .account-action-group { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .75rem; align-items: start; }
 .account-action-group h4 { margin: 0; padding-top: .45rem; color: var(--ritel-muted); }
 .account-action-items { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
-.account-inline-action { display: inline-flex; align-items: center; gap: .4rem; min-height: 32px; padding: .3rem 0; font-size: 12px; white-space: nowrap; }
-.account-delete-action { color: var(--color-red-600, #dc2626); }
-:global(.dark) .account-delete-action { color: #f87171; }
-@media (max-width: 639px) { .account-action-group { grid-template-columns: 1fr; gap: .25rem; } }
+.account-inline-action { display: inline-flex; align-items: center; gap: .4rem; min-height: 32px; padding: .3rem 0; font-size: 13px; white-space: nowrap; }
+.account-delete-action { color: var(--ritel-danger); }
+.action-menu-content { box-shadow: var(--ritel-lift); }
+@media (max-width: 639px) { .account-inline-action, .action-menu-content button { min-height: 44px; } .account-action-group { grid-template-columns: 1fr; gap: .25rem; } }
 </style>

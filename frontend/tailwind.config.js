@@ -1,29 +1,41 @@
-// Neutral utility families share the brand palette; status and provider colors stay distinct.
-const warmNeutral = {
-  50: 'rgb(var(--ritel-neutral-50, 247 245 239) / <alpha-value>)',
-  100: 'rgb(var(--ritel-neutral-100, 237 233 223) / <alpha-value>)',
-  200: 'rgb(var(--ritel-neutral-200, 214 209 197) / <alpha-value>)',
-  300: 'rgb(var(--ritel-neutral-300, 184 179 167) / <alpha-value>)',
-  400: 'rgb(var(--ritel-neutral-400) / <alpha-value>)',
-  500: 'rgb(var(--ritel-neutral-500) / <alpha-value>)',
-  600: 'rgb(var(--ritel-neutral-600, 89 86 77) / <alpha-value>)',
-  700: 'rgb(var(--ritel-neutral-700, 69 66 56) / <alpha-value>)',
-  800: 'rgb(var(--ritel-neutral-800, 51 48 39) / <alpha-value>)',
-  900: 'rgb(var(--ritel-neutral-900, 39 37 31) / <alpha-value>)',
-  950: 'rgb(var(--ritel-neutral-950, 27 26 22) / <alpha-value>)'
-}
-const darkNeutral = {
-  50: 'rgb(var(--ritel-dark-50, 247 245 239) / <alpha-value>)',
-  100: 'rgb(var(--ritel-dark-100, 238 236 229) / <alpha-value>)',
-  200: 'rgb(var(--ritel-dark-200, 220 217 208) / <alpha-value>)',
-  300: 'rgb(var(--ritel-dark-300, 199 196 185) / <alpha-value>)',
-  400: 'rgb(var(--ritel-dark-400, 180 177 167) / <alpha-value>)',
-  500: 'rgb(var(--ritel-dark-500, 149 146 135) / <alpha-value>)',
-  600: 'rgb(var(--ritel-dark-600, 98 96 86) / <alpha-value>)',
-  700: 'rgb(var(--ritel-dark-700, 65 65 59) / <alpha-value>)',
-  800: 'rgb(var(--ritel-dark-800, 43 43 39) / <alpha-value>)',
-  900: 'rgb(var(--ritel-dark-900, 35 35 32) / <alpha-value>)',
-  950: 'rgb(var(--ritel-dark-950, 27 27 25) / <alpha-value>)'
+// 所有工具类色阶都落在品牌包的颜色上：中性色带玫瑰调，状态色取自产品色。
+const steps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+const channels = name => Object.fromEntries(steps.map(step => [step, `rgb(var(--ritel-${name}-${step}) / <alpha-value>)`]))
+const ramp = (...values) => Object.fromEntries(steps.map((step, index) => [step, values[index]]))
+
+const neutral = channels('neutral')
+const primary = channels('primary')
+const red = channels('red')
+const dark = ramp('#fff1f2', '#f9e3e5', '#e2cdd0', '#c5b1b4', '#b09ca0', '#8f7b7f', '#3e3838', '#332d2d', '#282223', '#211c1d', '#191415')
+const leaf = ramp('#edf8ea', '#d5efd0', '#c7e1c2', '#a5d6a3', '#84cc86', '#4a8f50', '#2f7237', '#20662c', '#1d4f26', '#293e29', '#17261a')
+const sky = ramp('#eef6ff', '#d7eaff', '#c2dcf8', '#afd0ee', '#84c8ff', '#0082c3', '#006fa8', '#005f8f', '#16496b', '#1a3c55', '#0f2536')
+const blue = ramp('#ecf6ff', '#d3ebff', '#bcdff8', '#a4d2f2', '#8cc6ee', '#3f7797', '#305e7a', '#244e68', '#1b435c', '#023d58', '#082a3c')
+const violet = ramp('#f7f2ff', '#ede4ff', '#dfd3fa', '#d2c5f2', '#c9b6ff', '#8065cf', '#7156c0', '#6246af', '#4d3d7e', '#3d3458', '#271f3c')
+const gold = ramp('#fff5e6', '#ffe4be', '#f8d59f', '#efc682', '#ffb615', '#a87600', '#8a6100', '#775300', '#5f4200', '#4e3400', '#2e1f00')
+const orange = ramp('#fff3ee', '#ffe2da', '#ffd0c2', '#ffbca9', '#ff8a66', '#ff5a2e', '#bf3d0f', '#a62e00', '#7d2c10', '#5c2b1c', '#371509')
+const teal = ramp('#e9f8f7', '#d0eeed', '#c0e0df', '#b4d2d1', '#64d2d0', '#0c8a8a', '#007777', '#006464', '#144f4e', '#223e3d', '#122524')
+const indigo = ramp('#f1f3ff', '#e3e7ff', '#d2d9fa', '#c1cbf0', '#acbfff', '#4c74d8', '#2f5cc9', '#2252be', '#2c4488', '#2e3856', '#1b2238')
+const rose = ramp('#fff2f5', '#ffe1e7', '#ffcdd9', '#ffb9cb', '#ff8eb0', '#d6527f', '#c7376f', '#a91e59', '#7e2646', '#5a2a39', '#381420')
+const lime = ramp('#f5f8dc', '#e8edb0', '#dae0a2', '#ccd096', '#c3cf52', '#8a9416', '#666e00', '#575e00', '#454a0c', '#383c10', '#212408')
+
+// Vue compiles each scoped style in isolation. Register the color pairs here so
+// templates and scoped @apply resolve the same rules regardless of build order.
+function brandTones({ addUtilities }) {
+  const container = tone => ({
+    backgroundColor: `var(--ritel-${tone}-container)`,
+    color: `var(--ritel-on-${tone}-container)`,
+  })
+  addUtilities({
+    '.badge-primary': container('primary'),
+    '.badge-success': container('leaf'),
+    '.badge-warning': container('gold'),
+    '.badge-danger': container('danger'),
+    '.badge-info': container('blue'),
+    '.badge-gray': { backgroundColor: 'var(--ritel-surface-3)', color: 'var(--ritel-fg)' },
+    '.badge-orange': container('orange'),
+    '.badge-purple': container('violet'),
+    ...Object.fromEntries(['primary', 'blue', 'orange', 'violet'].map(tone => [`.card-tone-${tone}`, container(tone)])),
+  })
 }
 
 /** @type {import('tailwindcss').Config} */
@@ -33,18 +45,34 @@ export default {
   theme: {
     extend: {
       colors: {
-        // 主色调 - 暖中性色
-        primary: warmNeutral,
-        brand: { paper: '#f5f3ee', selected: '#e8e4da' },
-        // Common neutral classes and dark surfaces use the same warm palette.
-        gray: warmNeutral,
-        slate: warmNeutral,
-        zinc: warmNeutral,
-        neutral: warmNeutral,
-        stone: warmNeutral,
-        accent: darkNeutral,
-        dark: darkNeutral
+        primary,
+        gray: neutral, slate: neutral, zinc: neutral, neutral, stone: neutral,
+        accent: dark, dark,
+        red,
+        green: leaf, emerald: leaf, lime,
+        blue, sky, cyan: teal, teal, indigo,
+        amber: gold, yellow: gold, orange,
+        purple: violet, violet, fuchsia: rose, pink: rose, rose,
+        brand: {
+          paper: 'var(--ritel-background)',
+          selected: 'var(--ritel-primary-container)',
+          dot: 'var(--ritel-dot)',
+        },
+        surface: {
+          DEFAULT: 'var(--ritel-surface-1)',
+          2: 'var(--ritel-surface-2)',
+          3: 'var(--ritel-surface-3)',
+          4: 'var(--ritel-surface-4)',
+        },
+        ink: { DEFAULT: 'var(--ritel-text)', muted: 'var(--ritel-text-muted)' },
+        // 团队页沿用的语义名
+        default: 'var(--ritel-surface-1)',
+        elevated: 'var(--ritel-surface-2)',
+        muted: 'var(--ritel-text-muted)',
+        highlighted: 'var(--ritel-text)',
       },
+      // 卡片里写的 bg-white 是“一层底”，不是纯白。
+      backgroundColor: { white: 'rgb(var(--ritel-paper-rgb) / <alpha-value>)' },
       fontFamily: {
         sans: ['var(--ritel-ui)'],
         serif: ['var(--ritel-display)'],
@@ -68,23 +96,14 @@ export default {
         '8xl': ['var(--ritel-text-8xl)', { lineHeight: 'var(--ritel-leading-body)' }],
         '9xl': ['var(--ritel-text-9xl)', { lineHeight: 'var(--ritel-leading-body)' }],
       },
+      // 品牌靠底色分层，只有浮层才有影子。
       boxShadow: {
-        glass: '0 8px 32px rgba(0, 0, 0, 0.08)',
-        'glass-sm': '0 4px 16px rgba(0, 0, 0, 0.06)',
-        glow: '0 0 20px rgba(30, 30, 28, 0.08)',
-        'glow-lg': '0 0 40px rgba(30, 30, 28, 0.12)',
-        card: '0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06)',
-        'card-hover': '0 10px 40px rgba(0, 0, 0, 0.08)',
-        'inner-glow': 'inset 0 1px 0 rgba(255, 255, 255, 0.1)'
+        sm: 'none', DEFAULT: 'none', md: 'none', inner: 'none',
+        glass: 'none', 'glass-sm': 'none', glow: 'none', 'glow-lg': 'none', card: 'none', 'card-hover': 'none', 'inner-glow': 'none',
+        lg: 'var(--ritel-lift)', xl: 'var(--ritel-lift)', '2xl': 'var(--ritel-lift)'
       },
-      backgroundImage: {
-        'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'gradient-primary': 'linear-gradient(135deg, #1E1E1C 0%, #3F3A32 100%)',
-        'gradient-dark': 'linear-gradient(135deg, #2E2D29 0%, #1E1E1C 100%)',
-        'gradient-glass':
-          'linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.05) 100%)',
-        'mesh-gradient':
-          'radial-gradient(at 40% 20%, rgba(166, 158, 148, 0.04) 0px, transparent 50%), radial-gradient(at 80% 0%, rgba(166, 158, 148, 0.025) 0px, transparent 50%), radial-gradient(at 0% 50%, rgba(166, 158, 148, 0.025) 0px, transparent 50%)'
+      transitionTimingFunction: {
+        'spring-fast': 'var(--ritel-spring-fast)', spring: 'var(--ritel-spring-def)', 'spring-slow': 'var(--ritel-spring-slow)'
       },
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',
@@ -93,8 +112,7 @@ export default {
         'slide-in-right': 'slideInRight 0.3s ease-out',
         'scale-in': 'scaleIn 0.2s ease-out',
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        shimmer: 'shimmer 2s linear infinite',
-        glow: 'glow 2s ease-in-out infinite alternate'
+        shimmer: 'shimmer 2s linear infinite'
       },
       keyframes: {
         fadeIn: {
@@ -120,22 +138,13 @@ export default {
         shimmer: {
           '0%': { backgroundPosition: '-200% 0' },
           '100%': { backgroundPosition: '200% 0' }
-        },
-        glow: {
-          '0%': { boxShadow: '0 0 20px rgba(30, 30, 28, 0.08)' },
-          '100%': { boxShadow: '0 0 30px rgba(30, 30, 28, 0.12)' }
         }
       },
       backdropBlur: {
         xs: '2px'
       },
-      // Aligned with the Ritel radius tokens: cards 14px, dialogs 18px.
-      borderRadius: {
-        '2xl': '14px',
-        '3xl': '18px',
-        '4xl': '2rem'
-      }
+      borderRadius: { sm: '6px', DEFAULT: '8px', md: '10px', lg: '14px', xl: '18px', '2xl': '26px', '3xl': '36px', '4xl': '52px' }
     }
   },
-  plugins: []
+  plugins: [brandTones]
 }

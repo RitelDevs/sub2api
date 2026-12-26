@@ -1,11 +1,11 @@
 <template>
   <BaseDialog :show="show" :title="t('accountOps.addChannel')" width="normal" @close="emit('close')">
     <div class="grid gap-3 sm:grid-cols-2">
-      <button type="button" :disabled="emailCount >= MAX_ACCOUNT_OPS_RECIPIENTS" class="rounded-lg border border-gray-200 p-4 text-left hover:border-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600" data-testid="add-channel-email" @click="emit('select', 'email')">
+      <button type="button" :disabled="emailCount >= MAX_ACCOUNT_OPS_RECIPIENTS" class="rounded-lg p-4 text-left hover:border-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-50 bg-surface-2" data-testid="add-channel-email" @click="emit('select', 'email')">
         <span class="text-sm font-medium">{{ t('accountOps.providers.email') }}</span>
         <span class="mt-1 block text-xs text-gray-500">{{ t(emailCount >= MAX_ACCOUNT_OPS_RECIPIENTS ? 'accountOps.emailLimitReached' : 'accountOps.emailChannelHint') }}</span>
       </button>
-      <button type="button" :disabled="!encryptionConfigured || webhookCount >= 5" class="rounded-lg border border-gray-200 p-4 text-left hover:border-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600" data-testid="add-channel-webhook" @click="emit('select', 'webhook')">
+      <button type="button" :disabled="!encryptionConfigured || webhookCount >= 5" class="rounded-lg p-4 text-left hover:border-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-50 bg-surface-2" data-testid="add-channel-webhook" @click="emit('select', 'webhook')">
         <span class="text-sm font-medium">Webhook</span>
         <span class="mt-1 block text-xs text-gray-500">{{ t('accountOps.robotChannelHint') }}</span>
       </button>

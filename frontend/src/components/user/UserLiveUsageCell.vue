@@ -1,24 +1,25 @@
 <template>
   <div class="space-y-1 whitespace-nowrap text-xs tabular-nums" :title="t('admin.users.liveUsageHint')">
     <div class="flex items-center gap-2">
-      <span class="text-gray-500 dark:text-gray-400">{{ t('admin.users.liveConcurrency') }}</span>
+      <span class="text-ink-muted">{{ t('admin.users.liveConcurrency') }}</span>
       <UserConcurrencyCell v-if="concurrency != null" :current="concurrency" :max="user.concurrency" :show-unlimited="true" />
       <span v-else :title="t('admin.users.liveUsageUnavailable')">—</span>
     </div>
     <div class="flex items-center gap-2">
-      <span class="text-gray-500 dark:text-gray-400">RPM</span>
+      <span class="text-ink-muted">RPM</span>
       <span v-if="rpm == null" :title="t('admin.users.liveUsageUnavailable')">— / {{ user.rpm_limit || '∞' }}</span>
-      <span v-else :class="user.rpm_limit && rpm >= user.rpm_limit ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200'">
+      <span v-else :class="user.rpm_limit && rpm >= user.rpm_limit ? 'text-red-600' : 'text-ink'">
         {{ rpm }} / {{ user.rpm_limit || '∞' }}
       </span>
     </div>
-    <span v-if="user.live_usage" class="block text-[10px] text-gray-500 dark:text-gray-400" :title="sampleTimes">
+    <span v-if="user.live_usage" class="block text-xs text-ink-muted" :title="sampleTimes">
       {{ sampleState }}
     </span>
   </div>
 </template>
 
 <script setup lang="ts">
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AdminUser, UserDisplayMetric } from '@/types'
@@ -45,7 +46,7 @@ const sampleState = computed(() => {
 const sampleTimes = computed(() => {
   const sample = props.user.live_usage
   if (!sample) return ''
-  const at = (metric: UserDisplayMetric) => metric.sampled_at ? new Date(metric.sampled_at).toLocaleString() : '—'
+  const at = (metric: UserDisplayMetric) => metric.sampled_at ? formatTimestamp(metric.sampled_at) : '—'
   return `${t('admin.users.liveConcurrency')}: ${at(sample.concurrency)}; RPM: ${at(sample.rpm)}`
 })
 </script>

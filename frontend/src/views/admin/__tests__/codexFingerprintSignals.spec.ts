@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   parseFingerprintSignalsToRows,
   serializeFingerprintRowsToJSON,
-} from "../codexFingerprintSignals";
+} from "@/features/admin-settings/gateway/codexFingerprintSignals";
 
 describe("codex fingerprint signals 行编解码", () => {
   it("解析: 变体数组 → / 合并字符串", () => {

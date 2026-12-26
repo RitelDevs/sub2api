@@ -1,13 +1,13 @@
 <template>
-  <section class="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-600 dark:bg-dark-800" aria-labelledby="country-filter-title">
+  <section class="space-y-3 rounded-xl p-4 bg-surface-2" aria-labelledby="country-filter-title">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <AppHeading variant="minor" as="h4" id="country-filter-title">{{ t('consoleInline.countryRegionFilter_43432c') }}</AppHeading>
-      <span class="text-xs text-gray-500">{{ t('consoleInline.eligible_6b481d') }} {{ eligible }} / {{ nodes.length }}</span>
+      <span class="text-xs text-ink-muted">{{ t('consoleInline.eligible_6b481d') }} {{ eligible }} / {{ nodes.length }}</span>
     </div>
-    <p :id="'field-' + fieldLabelScope + '-1'" class="text-xs text-gray-500">{{ t('consoleInline.subscriptionNodesUseTheLastExitIP_64244e') }}</p>
+    <p :id="'field-' + fieldLabelScope + '-1'" class="text-xs text-ink-muted">{{ t('consoleInline.subscriptionNodesUseTheLastExitIP_64244e') }}</p>
     <div class="flex flex-wrap items-center gap-2">
       <label class="sr-only" for="country-filter-mode">{{ t('consoleInline.filterMode_b7e673') }}</label>
-      <select :aria-labelledby="'field-' + fieldLabelScope + '-1'" id="country-filter-mode" v-model="draft.mode" class="input w-auto" :disabled="busy" @change="dirty = true">
+      <select :aria-describedby="'field-' + fieldLabelScope + '-1'" id="country-filter-mode" v-model="draft.mode" class="input w-auto" :disabled="busy" @change="dirty = true">
         <option value="off">{{ t('consoleInline.noRegionFilter_729515') }}</option>
         <option value="exclude">{{ t('consoleInline.excludeSelectedRegions_5de4e3') }}</option>
         <option value="include">{{ t('consoleInline.allowSelectedRegionsOnly_ed55fa') }}</option>
@@ -19,9 +19,9 @@
         <button v-for="code in draft.codes" :key="code" type="button" class="rounded-full bg-primary-100 px-2.5 py-1 text-xs text-primary-800 dark:bg-primary-900 dark:text-primary-200" :disabled="busy" :aria-label="t('consoleInline.remove_6ee924') + label(code)" @click="toggle(code)">{{ label(code) }} ×</button>
         <span v-if="!draft.codes.length" class="text-xs text-amber-700">{{ t('consoleInline.selectAtLeastOneCountryOrRegion_8d9aa6') }}</span>
       </div>
-      <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="search" type="search" class="input w-full" :placeholder="t('consoleInline.searchARegionOrCodeEG_8df8c0')" :aria-label="t('consoleInline.searchCountriesAndRegions_784b89')" />
+      <input :aria-describedby="'field-' + fieldLabelScope + '-1'" v-model="search" type="search" class="input w-full" :placeholder="t('consoleInline.searchARegionOrCodeEG_8df8c0')" :aria-label="t('consoleInline.searchCountriesAndRegions_784b89')" />
       <div class="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto" :aria-label="t('consoleInline.regionOptions_9c2775')">
-        <button v-for="code in options" :key="code" type="button" class="rounded-md border px-2 py-1 text-xs" :class="draft.codes.includes(code) ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900 dark:text-primary-200' : 'border-gray-200 dark:border-dark-600'" :disabled="busy" :aria-pressed="draft.codes.includes(code)" :data-country="code" @click="toggle(code)">{{ label(code) }}</button>
+        <button v-for="code in options" :key="code" type="button" class="chip" :disabled="busy" :aria-pressed="draft.codes.includes(code)" :data-country="code" @click="toggle(code)">{{ label(code) }}</button>
       </div>
       <label class="flex items-start gap-2 text-xs"><input v-model="draft.allow_unknown" type="checkbox" class="mt-0.5" :disabled="busy" @change="dirty = true" />{{ t('consoleInline.allowUnknownRegionsUncheckedOrFailedChecks_8c9d91') }}</label>
       <label class="flex items-start gap-2 text-xs"><input v-model="draft.dynamic_provider_managed" type="checkbox" data-testid="dynamic-provider-managed" :disabled="busy" @change="dirty = true" />{{ t('consoleInline.providerControlsDynamicProxyRegionsAllowDynamic_44bb44') }}</label>
@@ -33,7 +33,7 @@
       <button type="button" class="btn btn-primary btn-sm" :disabled="busy || (draft.mode !== 'off' && !draft.codes.length)" @click="save">{{ t('consoleInline.saveRegionRules_391d7a') }}</button>
       <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !nodes.length" @click="$emit('scan')">{{ t('consoleInline.checkExitRegions_692ee9') }}</button>
     </div>
-    <p class="text-xs text-gray-500">{{ t('consoleInline.checksExitRegionsViaCountryIsThrough_1179b7') }}</p>
+    <p class="text-xs text-ink-muted">{{ t('consoleInline.checksExitRegionsViaCountryIsThrough_1179b7') }}</p>
   </section>
 </template>
 <script setup lang="ts">

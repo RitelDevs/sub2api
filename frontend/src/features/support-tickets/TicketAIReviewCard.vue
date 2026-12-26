@@ -1,118 +1,85 @@
 <template>
-  <div class="card p-5" data-testid="ticket-ai-review">
-    <div class="flex items-center justify-between gap-3">
-      <h3 class="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
+  <section class="card card-body grid grid-cols-1 gap-4 [overflow-wrap:anywhere]" data-testid="ticket-ai-review">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <AppHeading variant="subsection" as="h2" class="flex items-center gap-2">
         {{ t('supportTickets.aiReview.title') }}
         <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.supportTicketAIReview" :user-id="authStore.user?.id" />
-      </h3>
+      </AppHeading>
       <button
-        type="button"
-        class="btn btn-secondary btn-sm"
-        :disabled="busy || review?.status === 'pending'"
-        data-testid="ticket-ai-rereview"
-        @click="$emit('reReview')"
+        type="button" class="btn btn-secondary btn-md" :disabled="busy || review?.status === 'pending'"
+        data-testid="ticket-ai-rereview" @click="$emit('reReview')"
       >
         {{ review ? t('supportTickets.aiReview.reReview') : t('supportTickets.aiReview.reviewNow') }}
       </button>
     </div>
-
-    <p v-if="!review" class="mt-3 text-sm text-gray-500 dark:text-gray-400">
-      {{ t('supportTickets.aiReview.empty') }}
+    <p v-if="!review" class="text-ink-muted">{{ t('supportTickets.aiReview.empty') }}</p>
+    <p v-else-if="review.status === 'pending'" class="flex items-center gap-2 text-ink-muted" role="status">
+      <LoadingSpinner size="sm" />{{ t('supportTickets.aiReview.pending') }}
     </p>
-    <p v-else-if="review.status === 'pending'" class="mt-3 flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-      <Icon name="refresh" size="sm" class="animate-spin" />
-      {{ t('supportTickets.aiReview.pending') }}
-    </p>
-    <div v-else-if="review.status === 'failed'" class="mt-3">
-      <p class="text-sm text-red-600 dark:text-red-400">{{ t('supportTickets.aiReview.failed') }}</p>
-      <p v-if="review.error" class="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">{{ review.error }}</p>
+    <div v-else-if="review.status === 'failed'" role="alert">
+      <p class="text-[var(--ritel-danger)]">{{ t('supportTickets.aiReview.failed') }}</p>
+      <p v-if="review.error" class="mt-1 text-sm text-ink-muted">{{ review.error }}</p>
     </div>
-    <div v-else class="mt-3 space-y-3">
-      <p class="text-sm leading-relaxed text-gray-800 dark:text-gray-100" data-testid="ticket-ai-summary">{{ review.summary }}</p>
-
-      <div class="space-y-2">
-        <div v-for="score in scores" :key="score.key" class="flex items-center gap-2 text-xs">
-          <span class="w-14 shrink-0 text-gray-500 dark:text-gray-400">{{ t(`supportTickets.aiReview.scores.${score.key}`) }}</span>
-          <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
-            <div class="h-full rounded-full" :class="score.barClass" :style="{ width: `${score.value}%` }"></div>
+    <template v-else>
+      <p v-if="review.summary" class="whitespace-pre-wrap leading-relaxed" data-testid="ticket-ai-summary">{{ review.summary }}</p>
+      <div v-if="scores.length" class="grid gap-3">
+        <div v-for="score in scores" :key="score.key" class="grid gap-1 text-sm">
+          <div class="flex justify-between gap-2">
+            <span class="text-ink-muted">{{ score.label }}</span>
+            <strong class="tabular-nums">{{ score.value }}</strong>
           </div>
-          <span class="w-8 shrink-0 text-right font-medium text-gray-700 dark:text-gray-200">{{ score.value }}</span>
+          <QuotaBar :value="score.value" :label="score.label" :tone="score.tone" />
         </div>
       </div>
-
-      <div class="flex flex-wrap items-center gap-1.5 text-xs">
-        <span
-          v-if="review.injection_risk"
-          class="rounded-md px-1.5 py-0.5 ring-1 ring-inset"
-          :class="riskClasses[review.injection_risk]"
-          data-testid="ticket-ai-risk"
-        >
-          {{ t('supportTickets.aiReview.risk') }}：{{ t(`supportTickets.aiReview.risks.${review.injection_risk}`) }}
-        </span>
-        <span v-if="review.suggested_category" class="rounded-md bg-gray-100 px-1.5 py-0.5 text-gray-600 dark:bg-dark-700 dark:text-gray-300">
-          {{ t('supportTickets.aiReview.suggestedCategory') }}：{{ review.suggested_category }}
-        </span>
-        <span v-if="review.suggested_priority" class="rounded-md bg-gray-100 px-1.5 py-0.5 text-gray-600 dark:bg-dark-700 dark:text-gray-300">
-          {{ t('supportTickets.aiReview.suggestedPriority') }}：{{ t(`supportTickets.aiReview.priorities.${review.suggested_priority}`) }}
-        </span>
-      </div>
-
-      <p class="text-xs text-gray-400">
-        {{ t('supportTickets.aiReview.meta', { model: review.model || '—', time: formatDateTimeToMinute(review.updated_at) }) }}
+      <dl class="grid gap-2 text-sm">
+        <div v-if="review.injection_risk" class="flex flex-wrap items-center justify-between gap-2" data-testid="ticket-ai-risk">
+          <dt class="text-ink-muted">{{ t('supportTickets.aiReview.risk') }}</dt>
+          <dd><StatusBadge :status="review.injection_risk" :tone="riskTones[review.injection_risk]" :label="t(`supportTickets.aiReview.risks.${review.injection_risk}`)" /></dd>
+        </div>
+        <div v-if="review.suggested_category" class="flex flex-wrap justify-between gap-2">
+          <dt class="text-ink-muted">{{ t('supportTickets.aiReview.suggestedCategory') }}</dt>
+          <dd>{{ review.suggested_category }}</dd>
+        </div>
+        <div v-if="review.suggested_priority" class="flex flex-wrap justify-between gap-2">
+          <dt class="text-ink-muted">{{ t('supportTickets.aiReview.suggestedPriority') }}</dt>
+          <dd>{{ t(`supportTickets.aiReview.priorities.${review.suggested_priority}`) }}</dd>
+        </div>
+      </dl>
+      <p class="text-sm tabular-nums text-ink-muted">
+        {{ t('supportTickets.aiReview.meta', { model: review.model || '—', time: formatTimestamp(review.updated_at) }) }}
       </p>
-    </div>
-    <p v-if="review" class="mt-3 border-t border-gray-100 pt-2 text-[11px] leading-relaxed text-gray-400 dark:border-dark-700">
-      {{ t('supportTickets.aiReview.adminOnlyHint') }}
-    </p>
-  </div>
+    </template>
+    <p v-if="review" class="text-sm leading-relaxed text-ink-muted">{{ t('supportTickets.aiReview.adminOnlyHint') }}</p>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
+import type { SupportTicketAIReview, SupportTicketAIReviewRisk } from '@/api/supportTickets'
+import QuotaBar from '@/components/brand/QuotaBar.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import StatusBadge, { type BadgeTone } from '@/components/common/StatusBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
-import { formatDateTimeToMinute } from '@/utils/format'
-import type { SupportTicketAIReview, SupportTicketAIReviewRisk } from '@/api/supportTickets'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import { ticketScoreTone } from './supportTickets'
 
-const props = defineProps<{
-  review?: SupportTicketAIReview
-  busy?: boolean
-}>()
-
+const props = defineProps<{ review?: SupportTicketAIReview; busy?: boolean }>()
 defineEmits<{ reReview: [] }>()
-
 const { t } = useI18n()
 const authStore = useAuthStore()
-
-const riskClasses: Record<SupportTicketAIReviewRisk, string> = {
-  none: 'bg-gray-50 text-gray-600 ring-gray-500/20 dark:bg-dark-700 dark:text-gray-300 dark:ring-white/10',
-  low: 'bg-sky-50 text-sky-700 ring-sky-600/20 dark:bg-sky-900/30 dark:text-sky-300 dark:ring-sky-400/20',
-  medium: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-900/30 dark:text-amber-300 dark:ring-amber-400/20',
-  high: 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-900/30 dark:text-red-300 dark:ring-red-400/20',
+const riskTones: Record<SupportTicketAIReviewRisk, BadgeTone> = {
+  none: 'neutral', low: 'info', medium: 'warning', high: 'danger',
 }
-
-function urgencyBar(value: number): string {
-  if (value >= 70) return 'bg-red-500'
-  if (value >= 40) return 'bg-amber-500'
-  return 'bg-emerald-500'
-}
-
-function qualityBar(value: number): string {
-  if (value >= 70) return 'bg-emerald-500'
-  if (value >= 40) return 'bg-amber-500'
-  return 'bg-red-500'
-}
-
 const scores = computed(() => {
   const review = props.review
-  if (!review || review.status !== 'success') return []
-  const rows: { key: string; value: number; barClass: string }[] = []
-  if (review.urgency_score != null) rows.push({ key: 'urgency', value: review.urgency_score, barClass: urgencyBar(review.urgency_score) })
-  if (review.authenticity_score != null) rows.push({ key: 'authenticity', value: review.authenticity_score, barClass: qualityBar(review.authenticity_score) })
-  if (review.relevance_score != null) rows.push({ key: 'relevance', value: review.relevance_score, barClass: qualityBar(review.relevance_score) })
-  return rows
+  if (review?.status !== 'success') return []
+  return (['urgency', 'authenticity', 'relevance'] as const).flatMap(key => {
+    const value = review[`${key}_score`]
+    return value == null ? [] : [{ key, value, label: t(`supportTickets.aiReview.scores.${key}`), tone: ticketScoreTone(value, key === 'urgency') }]
+  })
 })
 </script>

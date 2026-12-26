@@ -1,206 +1,115 @@
 <template>
-  <AppLayout>
-    <div class="open-page support-conversation">
-      <router-link
-        to="/support-tickets"
-        class="inline-flex min-h-[36px] items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
-      >
-        <Icon name="arrowLeft" size="sm" />
-        {{ t('supportTickets.detail.back') }}
+  <AppLayout :title="!detail || longSubject ? t('supportTickets.detail.number', { id: ticketId }) : detail.ticket.title">
+    <template #actions>
+      <router-link to="/support-tickets" class="btn btn-ghost btn-icon" :title="t('supportTickets.detail.back')" :aria-label="t('supportTickets.detail.back')">
+        <Icon name="arrowLeft" size="md" aria-hidden="true" />
       </router-link>
+      <span v-if="ticketInfo" class="min-w-0 tabular-nums text-ink-muted [overflow-wrap:anywhere]">{{ ticketInfo }}</span>
+      <button v-if="detail && !closed && !blocked && (longSubject || detail.messages.length > 3)" type="button" class="btn btn-secondary btn-md" @click="focusReply">
+        {{ t('supportTickets.detail.goToReply') }}<Icon name="arrowDown" size="sm" aria-hidden="true" />
+      </button>
+    </template>
 
-      <LoadingRegion v-if="loading && !detail" class="open-section h-64 animate-pulse"></LoadingRegion>
-      <p v-else-if="loadError" class="open-section p-6 text-sm text-red-600 dark:text-red-400" data-testid="ticket-load-error">{{ loadError }}</p>
+    <div class="open-page max-w-5xl">
+      <LoadingRegion v-if="loading && !detail"><div class="skeleton h-96 !rounded-[36px]"></div></LoadingRegion>
+      <div v-else-if="loadError" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
+        {{ loadError }}<button type="button" class="btn btn-secondary btn-sm" @click="load()">{{ t('common.retry') }}</button>
+      </div>
       <template v-else-if="detail">
-        <div class="open-section p-5">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="min-w-0">
-              <AppHeading variant="section" as="h2" class="break-words text-gray-900 dark:text-white" data-testid="ticket-title">{{ detail.ticket.title }}</AppHeading>
-              <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                <span>{{ t('supportTickets.detail.number', { id: detail.ticket.id }) }}</span>
-                <span v-if="detail.ticket.category" class="rounded-md bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ detail.ticket.category }}</span>
-                <span>{{ t('supportTickets.detail.createdAt', { time: formatDateTimeToMinute(detail.ticket.created_at) }) }}</span>
-              </p>
-            </div>
-            <div class="flex items-center gap-2">
-              <TicketStatusBadge :status="detail.ticket.status" />
-              <button
-                v-if="!closed"
-                type="button"
-                class="btn btn-secondary btn-sm"
-                :disabled="busy"
-                data-testid="ticket-close"
-                @click="confirmClose = true"
-              >
-                {{ t('supportTickets.detail.close') }}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="open-section p-5">
-          <TicketConversation :messages="detail.messages" viewer="user" />
-        </div>
-
-        <div v-if="closed" class="open-section flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-gray-600 dark:text-gray-300" data-testid="ticket-closed">
-          <span>
+        <details v-if="longSubject" class="group" data-testid="ticket-full-subject">
+          <summary class="rounded-[22px] bg-surface-2 py-3 pl-5 font-semibold"><span class="line-clamp-2 group-open:line-clamp-none">{{ detail.ticket.title }}</span></summary>
+        </details>
+        <TicketRestrictionNotice :banned="ticketStore.banned" :until="tempBanUntil" />
+        <MyTicketMessages :key="threadKey" :messages="detail.messages" />
+        <div v-if="closed" class="card flex flex-wrap items-center justify-between gap-3 py-3 pl-5 pr-3" data-testid="ticket-closed">
+          <span class="flex items-center gap-2">
+            <Icon name="checkCircle" size="md" aria-hidden="true" />
             {{ detail.ticket.closed_by_role === 'admin' ? t('supportTickets.detail.closedBySupport') : t('supportTickets.detail.closedByYou') }}
-            {{ t('supportTickets.detail.closedHintUser') }}
           </span>
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" data-testid="ticket-reopen" @click="reopen">
+          <button type="button" class="btn btn-primary" :disabled="busy || blocked" data-testid="ticket-reopen" @click="reopen">
             {{ t('supportTickets.detail.reopen') }}
           </button>
         </div>
-        <div v-else class="open-section p-5">
+        <div v-else class="flex flex-wrap items-center justify-between gap-2 pl-2">
+          <TicketStatusBadge user :blocked="blocked" :status="detail.ticket.status" />
+          <button type="button" class="btn btn-secondary btn-md" :disabled="busy" data-testid="ticket-close" @click="confirmClose = true">
+            <Icon name="check" size="sm" aria-hidden="true" />{{ t('supportTickets.detail.resolve') }}
+          </button>
+        </div>
+        <!-- A remote close can interrupt a draft. Keep its uploads only for this ticket. -->
+        <KeepAlive :key="threadKey">
           <TicketReplyBox
-            v-model="reply"
-            :placeholder="t('supportTickets.detail.replyPlaceholder')"
-            :sending="busy"
+            v-if="!closed && !blocked" ref="composer" v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')"
+            :sending="busy" :max-chars="ticketStore.maxMessageChars"
             :attachment-max-bytes="ticketStore.attachmentMaxBytes"
             :attachment-max-per-message="ticketStore.attachmentMaxPerMessage"
             @submit="send"
           />
-        </div>
+        </KeepAlive>
       </template>
     </div>
 
-    <ConfirmDialog :busy="closeAction.busy.value || busy"
-      :show="confirmClose"
-      :title="t('supportTickets.detail.close')"
-      :message="t('supportTickets.detail.closeConfirm')"
-      :confirm-text="t('supportTickets.detail.close')"
-      danger
-      @confirm="close"
-      @cancel="confirmClose = false"
+    <ConfirmDialog
+      :busy="closeAction.busy.value || busy" :show="confirmClose"
+      :title="t('supportTickets.detail.close')" :message="t('supportTickets.detail.closeConfirm')"
+      :confirm-text="t('supportTickets.detail.close')" @confirm="close" @cancel="confirmClose = false"
     />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import LoadingRegion from '@/components/common/LoadingRegion.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { useConfirmedAction } from '@/composables/useConfirmation'
+import LoadingRegion from '@/components/common/LoadingRegion.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
-import TicketConversation from '@/features/support-tickets/TicketConversation.vue'
+import { useConfirmedAction } from '@/composables/useConfirmation'
+import MyTicketMessages from '@/features/support-tickets/MyTicketMessages.vue'
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
-import { supportTicketErrorMessage } from '@/features/support-tickets/supportTickets'
-import { closeMyTicket, getMyTicket, reopenMyTicket, replyMyTicket, type SupportTicketDetail } from '@/api/supportTickets'
-import { useAppStore } from '@/stores/app'
+import TicketRestrictionNotice from '@/features/support-tickets/TicketRestrictionNotice.vue'
+import { useTicketRestriction } from '@/features/support-tickets/useTicketRestriction'
+import { useTicketDetail } from '@/features/support-tickets/useTicketDetail'
+import { useAuthStore } from '@/stores/auth'
+import { closeMyTicket, getMyTicket, reopenMyTicket, replyMyTicket, supportTicketLength } from '@/api/supportTickets'
 import { useSupportTicketStore } from '@/stores/supportTickets'
-import { formatDateTimeToMinute } from '@/utils/format'
-
-const POLL_MS = 30_000
 
 const { t } = useI18n()
 const route = useRoute()
-const appStore = useAppStore()
+const auth = useAuthStore()
 const ticketStore = useSupportTicketStore()
-
-const detail = ref<SupportTicketDetail | null>(null)
-const loading = ref(false)
-const loadError = ref('')
-const busy = ref(false)
-const reply = ref('')
-const confirmClose = ref(false)
-let timer: ReturnType<typeof setInterval> | undefined
-
 const ticketId = computed(() => Number(route.params.id))
-const closed = computed(() => detail.value?.ticket.status === 'closed')
+const threadKey = computed(() => `${auth.user?.id}:${ticketId.value}`)
+const { detail, closed, reply, loading, loadError, busy, load, update } = useTicketDetail(ticketId, getMyTicket, () => auth.user?.id)
+// Titles can be as long as a message. Keep a long subject readable without filling the page heading.
+const longSubject = computed(() => supportTicketLength(detail.value?.ticket.title ?? '') > 60)
+const ticketInfo = computed(() => {
+  const ticket = detail.value?.ticket
+  if (!ticket) return ''
+  return [!longSubject.value && `#${ticket.id}`, ticket.category].filter(Boolean).join(' · ')
+})
+const { blocked, tempBanUntil } = useTicketRestriction(() => ticketStore.banned, () => ticketStore.tempBannedUntil)
+const composer = ref<InstanceType<typeof TicketReplyBox>>()
+const confirmClose = ref(false)
+const closeAction = useConfirmedAction(() => ({ active: confirmClose.value, identity: threadKey.value }))
+watch([threadKey, closed], () => { confirmClose.value = false }, { flush: 'sync' })
 
-/** quiet reloads (polling) keep the page as it is when they fail. */
-async function load(quiet = false) {
-  if (!quiet) {
-    loading.value = true
-    loadError.value = ''
-  }
-  const id = ticketId.value
-  try {
-    const response = await getMyTicket(id)
-    if (ticketId.value !== id) return
-    detail.value = response
-    if (!quiet) ticketStore.refresh(true)
-  } catch (err) {
-    if (ticketId.value !== id) return
-    if (!quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
-  } finally {
-    loading.value = false
-  }
+function focusReply() {
+  composer.value?.focus()
 }
 
-async function run(action: () => Promise<SupportTicketDetail>, successKey: string) {
-  busy.value = true
-  const id = ticketId.value
-  try {
-    const response = await action()
-    if (ticketId.value !== id) return false
-    detail.value = response
-    appStore.showSuccess(t(successKey))
-    ticketStore.refresh(true)
-    return true
-  } catch (err) {
-    appStore.showError(supportTicketErrorMessage(err, t))
-    return false
-  } finally {
-    busy.value = false
-  }
-}
-
-async function send(body: string, attachmentIds: number[]) {
-  if (await run(() => replyMyTicket(ticketId.value, body, attachmentIds), 'supportTickets.detail.sent')) reply.value = ''
+function send(body: string, attachmentIds: number[]) {
+  if (blocked.value || closed.value) return
+  return update(id => replyMyTicket(id, body, attachmentIds), 'supportTickets.detail.sent', () => { reply.value = '' })
 }
 
 function close() {
-  if (busy.value) return
-  return closeAction.run(async (isCurrent) => {
-      const id = ticketId.value
-      busy.value = true
-      try {
-        const response = await closeMyTicket(id)
-        if (!isCurrent()) return
-        detail.value = response
-        appStore.showSuccess(t('supportTickets.detail.closed'))
-        ticketStore.refresh(true)
-        confirmClose.value = false
-      } catch (err) {
-        if (isCurrent()) appStore.showError(supportTicketErrorMessage(err, t))
-      } finally { busy.value = false }
-  })
+  return closeAction.run(isCurrent => update(closeMyTicket, 'supportTickets.detail.closed', undefined, isCurrent))
 }
 
 function reopen() {
-  return run(() => reopenMyTicket(ticketId.value), 'supportTickets.detail.reopened')
+  if (!blocked.value && closed.value) return update(reopenMyTicket, 'supportTickets.detail.reopened', () => { void nextTick(focusReply) })
 }
-
-function poll() {
-  if (document.visibilityState === 'visible' && !busy.value && detail.value) load(true)
-}
-
-watch(ticketId, () => {
-  detail.value = null
-  reply.value = ''
-  confirmClose.value = false
-  load()
-})
-
-onMounted(() => {
-  load()
-  timer = setInterval(poll, POLL_MS)
-})
-
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer)
-})
-const closeAction = useConfirmedAction(() => ({ active: confirmClose.value, identity: ticketId.value }))
-watch(ticketId, () => { confirmClose.value = false }, { flush: 'sync' })
 </script>
-
-<style scoped>
-.support-conversation{max-width:76rem;margin-inline:auto}.support-conversation>:not(:first-child){padding-inline:0}
-.support-conversation :deep(.ticket-conversation){max-width:65rem}
-</style>

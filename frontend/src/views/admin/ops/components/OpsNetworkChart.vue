@@ -1,21 +1,25 @@
 <template>
-  <section class="card space-y-3 p-4" data-testid="ops-network-chart">
-    <AppHeading as="h3" variant="subsection" class="">{{ t('latencyObservability.networkTitle') }}</AppHeading>
-    <p class="text-xs text-gray-500">{{ t('latencyObservability.networkScope') }}</p>
-    <p v-if="error" role="alert">{{ t('latencyObservability.error') }}</p>
+  <section class="open-section space-y-3" data-testid="ops-network-chart">
+    <AppHeading as="h3" variant="subsection">{{ t('latencyObservability.networkTitle') }}</AppHeading>
+    <p class="text-sm text-ink-muted">{{ t('latencyObservability.networkScope') }}</p>
+    <div v-if="error" role="alert" class="flex flex-wrap items-center gap-3">
+      {{ t('latencyObservability.error') }}
+      <button type="button" class="btn btn-secondary" @click="load">{{ t('common.retry') }}</button>
+    </div>
+    <div v-else-if="!data" class="skeleton h-28" role="status" :aria-label="t('common.loading')" />
     <p v-else-if="!data?.points.length">{{ t('latencyObservability.empty') }}</p>
-    <label v-if="instances.length" class="text-sm">{{ t('latencyObservability.instance') }}
-      <select v-model="selected" class="input ml-2"><option v-for="(id, i) in instances" :key="id" :value="id">{{ i + 1 }} · {{ id.slice(0, 8) }}</option></select>
+    <label v-if="instances.length" class="block max-w-sm text-sm">{{ t('latencyObservability.instance') }}
+      <select v-model="selected" class="input mt-1"><option v-for="(id, i) in instances" :key="id" :value="id">{{ i + 1 }} · {{ id }}</option></select>
     </label>
-    <div class="grid gap-4 md:grid-cols-2">
-      <div v-for="series in curves" :key="series.key" :data-testid="`network-${series.key}`">
-        <AppHeading as="h4" variant="minor" class="">{{ t(`latencyObservability.${series.key}`) }}</AppHeading>
+    <div v-if="data?.points.length" class="grid gap-5 lg:grid-cols-3">
+      <div v-for="series in curves" :key="series.key" class="min-w-0 [overflow-wrap:anywhere]" :data-testid="`network-${series.key}`">
+        <AppHeading as="h4" variant="minor">{{ t(`latencyObservability.${series.key}`) }}</AppHeading>
         <svg viewBox="0 0 600 100" class="h-28 w-full" role="img" :aria-label="t(`latencyObservability.${series.key}`)">
-          <path :d="path(series.values)" fill="none" stroke="currentColor" stroke-width="2" class="text-sky-600" />
-          <circle v-for="(v, i) in series.values" :key="i" :cx="x(i, series.values)" :cy="y(v.value, series.values)" :r="v.value == null ? 0 : 3" class="fill-sky-600"><title>{{ formatTimestamp(v.at) }} · {{ v.value ?? t('latencyObservability.notCollected') }} · {{ v.status }}</title></circle>
+          <path :d="path(series.values)" fill="none" stroke="currentColor" stroke-width="2" class="text-[var(--ritel-blue)]" />
+          <circle v-for="(v, i) in series.values" :key="i" :cx="x(i, series.values)" :cy="y(v.value, series.values)" :r="v.value == null ? 0 : 3" class="fill-[var(--ritel-blue)]"><title>{{ formatTimestamp(v.at) }} · {{ v.value ?? t('latencyObservability.notCollected') }} · {{ v.status }}</title></circle>
         </svg>
-        <p class="text-xs text-gray-500">{{ series.values.at(-1)?.value ?? t('latencyObservability.notCollected') }} · {{ series.values.at(-1)?.status ?? t('latencyObservability.notCollected') }}</p>
-        <p v-if="series.values.length" class="flex justify-between text-xs text-gray-400"><span>{{ formatTimestamp(series.values[0]?.at) }}</span><span>{{ formatTimestamp(series.values.at(-1)?.at) }}</span></p>
+        <p class="text-sm text-ink-muted">{{ series.values.at(-1)?.value ?? t('latencyObservability.notCollected') }} · {{ series.values.at(-1)?.status ?? t('latencyObservability.notCollected') }}</p>
+        <p v-if="series.values.length" class="flex flex-wrap justify-between gap-1 text-sm text-ink-muted"><span>{{ formatTimestamp(series.values[0]?.at) }}</span><span>{{ formatTimestamp(series.values.at(-1)?.at) }}</span></p>
       </div>
     </div>
   </section>
@@ -53,15 +57,17 @@ const path = (values: Value[]) => {
   return result
 }
 let controller: AbortController | undefined
-watch(() => props.refreshToken, async () => {
+async function load() {
   controller?.abort(); const current = new AbortController(); controller = current; error.value = false
   try {
     const result = await getNetworkSeries(current.signal)
     if (current === controller && !current.signal.aborted) {
+      if (!Array.isArray(result?.points)) throw new Error('Missing network samples')
       data.value = result
       if (!instances.value.includes(selected.value)) selected.value = instances.value[0] ?? ''
     }
   } catch { if (current === controller && !current.signal.aborted) error.value = true }
-}, { immediate: true })
+}
+watch(() => props.refreshToken, load, { immediate: true })
 onUnmounted(() => { controller?.abort(); controller = undefined })
 </script>

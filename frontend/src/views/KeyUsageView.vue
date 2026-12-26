@@ -1,355 +1,150 @@
 <template>
-  <div class="relative flex min-h-screen flex-col bg-gray-50 dark:bg-dark-950">
-    <!-- Header (same pattern as HomeView) -->
-    <header class="relative z-20 px-6 py-4">
-      <nav class="mx-auto flex max-w-6xl items-center justify-between">
-        <router-link to="/home" class="flex items-center gap-3">
-          <div class="h-10 w-10">
-            <img :src="siteLogo" alt="" class="ritel-logo h-full w-full object-contain" />
-          </div>
-          <span class="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">{{ siteName }}</span>
-        </router-link>
-        <div class="flex items-center gap-3">
-          <ThemeSwitcher />
-          <LocaleSwitcher />
-          <a
-            v-if="docUrl"
-            :href="docUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
-            :title="t('home.viewDocs')"
-          >
-            <Icon name="book" size="md" />
-          </a>
+  <div class="key-page">
+    <PublicHeader>
+      <template v-if="docUrl" #action>
+        <a class="btn btn-icon btn-ghost" :href="docUrl" target="_blank" rel="noopener noreferrer" :aria-label="t('home.viewDocs')" :title="t('home.viewDocs')"><Icon name="book" size="md" /></a>
+      </template>
+    </PublicHeader>
+    <main ref="workspace" class="key-usage-workspace open-page" :class="{ 'is-empty': !resultData }">
+      <header v-if="resultData" class="key-section-title">
+        <AppHeading variant="page">{{ words.title }}</AppHeading>
+        <button type="button" class="btn btn-secondary" @click="resetPage">{{ words.change }}</button>
+      </header>
+      <section v-else class="card card-tone-primary key-query">
+        <div class="key-title">
+          <BrandShape shape="cookie9" :size="48" aria-hidden="true"><Icon name="key" size="lg" /></BrandShape>
+          <AppHeading variant="page">{{ words.title }}</AppHeading>
         </div>
-      </nav>
-    </header>
-
-    <!-- Main Content -->
-    <main class="key-usage-workspace flex-1 w-full max-w-[1520px] mx-auto px-5 py-12 sm:px-8">
-      <!-- Hero -->
-      <div class="text-center mb-12">
-        <AppHeading variant="page" as="h1" class="mb-3 text-gray-900 dark:text-white">
-          {{ t('keyUsage.title') }}
-        </AppHeading>
-        <p class="text-gray-500 dark:text-dark-400 text-base max-w-md mx-auto">
-          {{ t('keyUsage.subtitle') }}
-        </p>
-      </div>
-
-      <!-- Input Section -->
-      <div class="max-w-xl mx-auto mb-14">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div class="relative min-w-0 sm:flex-1">
-            <div class="pointer-events-none absolute bottom-0 left-4 flex h-12 items-center text-gray-500 dark:text-dark-400">
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-              </svg>
-            </div>
-            <label class="block min-w-0 w-full">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('keyUsage.placeholder') }}</span>
-              <input
-              v-model="apiKey"
-              :type="keyVisible ? 'text' : 'password'"
-              :placeholder="t('keyUsage.placeholder')"
-              class="input-ring w-full h-12 pl-12 pr-12 rounded-xl border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 transition-all dark:border-dark-700 dark:bg-dark-900 dark:text-white dark:placeholder:text-dark-500"
-              @keydown.enter="queryKey"
-            />
-            </label>
-            <button :aria-label="keyVisible ? t('consoleFields.hidePassword') : t('consoleFields.showPassword')"
-              @click="keyVisible = !keyVisible"
-              :aria-pressed="keyVisible"
-              type="button"
-              class="absolute bottom-0.5 right-0.5 grid h-11 w-11 place-items-center rounded-lg text-gray-500 transition-colors hover:text-gray-900 dark:text-dark-400 dark:hover:text-white"
-            >
-              <svg v-if="!keyVisible" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
-                <line x1="1" y1="1" x2="23" y2="23"/>
-              </svg>
-              <svg v-else class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
-              </svg>
-            </button>
+        <form class="key-form" autocomplete="off" @submit.prevent="queryKey">
+          <div class="key-field">
+            <input ref="keyField" type="password" class="input" :aria-label="t('keyUsage.enterApiKey')"
+              :placeholder="t('keyUsage.placeholder')" autocomplete="off" autocapitalize="none" spellcheck="false"
+              @keydown.enter.prevent="queryKey" @input="onInput" />
+            <button v-if="hasInput" type="button" class="btn btn-icon btn-ghost" :aria-label="t('common.clear')" @click="clearKey"><Icon name="x" size="sm" /></button>
           </div>
-          <button
-            @click="queryKey"
-            :disabled="isQuerying"
-            class="btn btn-primary h-12"
-          >
-            <svg v-if="isQuerying" class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity="0.25"/>
-              <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-            </svg>
-            <svg v-else class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-            </svg>
-            {{ isQuerying ? t('keyUsage.querying') : t('keyUsage.query') }}
+          <button type="submit" :disabled="isQuerying" class="btn btn-primary">
+            <Icon name="search" size="md" />{{ t(isQuerying ? 'keyUsage.querying' : 'keyUsage.query') }}
           </button>
+        </form>
+        <div class="key-options">
+          <p class="key-privacy"><Icon name="lock" size="sm" />{{ t('keyUsage.privacyNote') }}</p>
+          <label>{{ words.day }}<input class="input" type="date" v-model="day" :max="today" :disabled="isQuerying" /></label>
         </div>
-
-        <!-- Date Range Picker -->
-        <div v-if="showDatePicker" class="mt-4">
-          <div class="flex flex-wrap items-center gap-2 justify-center">
-            <span :id="'field-' + fieldLabelScope + '-1'" class="text-xs text-gray-500 dark:text-dark-400">{{ t('keyUsage.dateRange') }}</span>
-            <button
-              v-for="range in dateRanges"
-              :key="range.key"
-              @click="setDateRange(range.key)"
-              class="text-xs px-3 py-1.5 rounded-lg border transition-all"
-              :class="currentRange === range.key
-                ? 'bg-primary-500 text-white border-primary-500'
-                : 'border-gray-200 bg-white text-gray-700 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-200 hover:border-primary-300 dark:hover:border-dark-600'"
-            >{{ range.label }}</button>
-            <div v-if="currentRange === 'custom'" class="flex items-center gap-2 ml-1">
-              <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-                v-model="customStartDate"
-                type="date"
-                class="input-ring text-xs px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-900 dark:border-dark-700 dark:bg-dark-900 dark:text-white"
-              />
-              <span class="text-xs text-gray-400">-</span>
-              <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-                v-model="customEndDate"
-                type="date"
-                class="input-ring text-xs px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-900 dark:border-dark-700 dark:bg-dark-900 dark:text-white"
-              />
-              <button
-                @click="queryKey"
-                class="text-xs px-3 py-1.5 rounded-lg bg-primary-500 text-white hover:bg-primary-600"
-              >{{ t('keyUsage.apply') }}</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Results Container -->
-      <div v-if="showResults">
-        <!-- Loading Skeleton -->
-        <LoadingRegion v-if="showLoading" class="open-page">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div class="open-section py-8">
-              <div class="skeleton h-5 w-24 mb-6"></div>
-              <div class="flex justify-center"><div class="skeleton w-44 h-44 rounded-full"></div></div>
-            </div>
-            <div class="open-section py-8">
-              <div class="skeleton h-5 w-24 mb-6"></div>
-              <div class="flex justify-center"><div class="skeleton w-44 h-44 rounded-full"></div></div>
-            </div>
-          </div>
-          <div class="open-section py-8">
-            <div class="skeleton h-5 w-32 mb-6"></div>
-            <div class="space-y-4">
-              <div class="skeleton h-4 w-full"></div>
-              <div class="skeleton h-4 w-3/4"></div>
-              <div class="skeleton h-4 w-5/6"></div>
-              <div class="skeleton h-4 w-2/3"></div>
-            </div>
-          </div>
-        </LoadingRegion>
-
-        <!-- Result Content -->
-        <div v-else-if="resultData" class="open-page">
-          <!-- Status Badge -->
-          <div v-if="statusInfo" class="flex items-center justify-center mb-2">
-            <div class="inline-flex flex-wrap items-center gap-3 py-3">
-              <span
-                class="w-2.5 h-2.5 rounded-full"
-                :class="statusInfo.isActive ? 'bg-emerald-500' : 'bg-rose-500'"
-              ></span>
-              <span class="text-sm font-medium text-gray-900 dark:text-white">{{ statusInfo.label }}</span>
-              <span class="text-xs text-gray-400 dark:text-dark-500">|</span>
-              <span class="text-xs text-gray-500 dark:text-dark-400">{{ statusInfo.statusText }}</span>
-            </div>
-          </div>
-
-          <section v-if="ringItems.length" class="open-metric-strip key-usage-quotas">
-            <div v-for="(ring, i) in ringItems" :key="ring.title" class="key-usage-quota">
-              <AppHeading variant="subtle" as="h2" class="text-gray-500 dark:text-dark-400">{{ ring.title }}</AppHeading>
-              <p class="ritel-number-display mt-3 text-3xl">{{ ring.amount }}</p>
-              <template v-if="!ring.isBalance">
-                <div class="key-usage-meter" role="meter" :aria-label="ring.title" :aria-valuenow="ring.pct" aria-valuemin="0" aria-valuemax="100">
-                  <span :style="{ width: `${displayPcts[i] ?? ring.pct}%` }"></span>
-                </div>
-                <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">{{ displayPcts[i] ?? ring.pct }}% {{ t('keyUsage.used') }}</p>
-                <p v-if="ring.resetAt && formatResetTime(ring.resetAt)" class="mt-2 text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ formatResetTime(ring.resetAt) }}</p>
-              </template>
-            </div>
-          </section>
-
-          <div class="key-usage-context">
-            <!-- Account details -->
-            <div
-              v-if="detailRows.length > 0"
-              class="open-section"
-            >
-              <div class="pb-5">
-                <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('keyUsage.detailInfo') }}</AppHeading>
+        <p v-if="prompt" role="status">{{ prompt }}</p>
+        <p v-if="failure" class="key-error" role="alert">{{ failure }}<button type="button" class="btn btn-secondary" @click="queryKey">{{ t('common.retry') }}</button></p>
+      </section>
+      <span class="sr-only" role="status">{{ resultData ? t('keyUsage.querySuccess') : '' }}</span>
+      <template v-if="resultData">
+        <section class="key-summary card card-tone-primary">
+          <div class="key-overview">
+            <div class="balance">
+              <div class="flex flex-wrap items-center gap-3">{{ balance.label }}
+                <StatusBadge v-if="statusInfo" :status="statusInfo.state" :label="statusInfo.statusText" :tone="statusInfo.isActive ? 'success' : 'warning'" />
               </div>
-              <div class="divide-y divide-gray-100 dark:divide-dark-800">
-                <div
-                  v-for="(row, i) in detailRows"
-                  :key="i"
-                  class="py-4 flex flex-wrap items-center justify-between gap-4"
-                >
-                  <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 rounded-lg flex items-center justify-center" :class="row.iconBg">
-                      <svg
-                        class="w-4 h-4"
-                        :class="row.iconColor"
-                        viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                        v-html="row.iconSvg"
-                      ></svg>
-                    </div>
-                    <span class="text-sm text-gray-700 dark:text-dark-200">{{ row.label }}</span>
-                  </div>
-                  <span class="text-sm font-semibold tabular-nums" :class="row.valueClass || 'text-gray-900 dark:text-white'">
-                    {{ row.value }}
-                  </span>
-                </div>
-              </div>
+              <strong class="ritel-number-display">{{ balance.value }}</strong>
             </div>
-
-            <!-- Token statistics -->
-            <div
-              v-if="usageStatCells.length > 0"
-              class="open-section"
-            >
-              <div class="pb-5">
-                <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('keyUsage.tokenStats') }}</AppHeading>
-              </div>
-              <div class="key-usage-statistics">
-                <div
-                  v-for="(cell, i) in usageStatCells"
-                  :key="i"
-                  class="py-3"
-                >
-                  <div class="text-xs text-gray-500 dark:text-dark-400 mb-1">{{ cell.label }}</div>
-                  <div class="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{{ cell.value }}</div>
-                </div>
-              </div>
-            </div>
-
+            <dl v-if="resultData.usage" class="key-costs">
+              <div v-for="cell in costs" :key="cell.label"><dt>{{ cell.label }}</dt><dd>{{ cell.value }}</dd></div>
+            </dl>
+            <p v-else>{{ t('usage.statsUnavailable') }}</p>
           </div>
-
-          <!-- Daily Usage Table -->
-          <div
-            v-if="showDailyUsage"
-            class="open-section"
-          >
-            <div class="flex flex-col gap-3 pb-5 sm:flex-row sm:items-center sm:justify-between">
-              <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('keyUsage.dailyDetail') }}</AppHeading>
-              <div class="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 dark:border-dark-700 dark:bg-dark-950">
-                <button
-                  v-for="option in dailyUsageOptions"
-                  :key="option.value"
-                  @click="setDailyUsageDays(option.value)"
-                  class="min-w-12 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
-                  :class="dailyUsageDays === option.value
-                    ? 'bg-primary-500 text-white'
-                    : 'text-gray-600 hover:bg-gray-100 dark:text-dark-300 dark:hover:bg-dark-800'"
-                >
-                  {{ option.label }}
-                </button>
-              </div>
-            </div>
-            <DataTable v-if="dailyUsageRows.length" :data="dailyUsageRows" :columns="dailyColumns" :primary-columns="['date', 'requests', 'input_tokens', 'output_tokens', 'cost']" row-key="date" column-order-key="public-key-usage-daily:v1">
-              <template #cell-requests="{ value }">{{ fmtNum(value) }}</template>
-              <template #cell-input_tokens="{ value }">{{ fmtNum(value) }}</template>
-              <template #cell-output_tokens="{ value }">{{ fmtNum(value) }}</template>
-              <template #cell-cache_read_tokens="{ value }">{{ fmtNum(value) }}</template>
-              <template #cell-cache_write_tokens="{ value }">{{ fmtNum(value) }}</template>
-              <template #cell-cost="{ row }">{{ usd(row.actual_cost != null ? row.actual_cost : row.cost) }}</template>
-            </DataTable>
-            <div v-else class="px-8 py-8 text-center text-sm text-gray-500 dark:text-dark-400">
-              {{ t('keyUsage.noDailyUsage') }}
+          <dl v-if="detailRows.length" class="key-facts" :class="{ 'sr-only': resultData.balance != null && !resultData.subscription }">
+            <div v-for="row in detailRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+          </dl>
+          <div v-if="ringItems.length" class="key-limits">
+            <div v-for="(ring, index) in ringItems" :key="ring.title" class="key-quota">
+              <div><span>{{ ring.title }}</span><strong>{{ ring.amount }}</strong></div>
+              <QuotaBar role="meter" :label="ring.title" :value="ring.pct" :tone="ring.pct >= 100 ? 'danger' : ring.pct >= 90 ? 'orange' : 'primary'" />
+              <p>{{ displayPcts[index] ?? ring.pct }}% {{ t('keyUsage.used') }}<span v-if="ring.resetAt">{{ formatResetTime(ring.resetAt) }}</span></p>
             </div>
           </div>
-
-          <!-- Model Stats Table -->
-          <div
-            v-if="modelStats.length > 0"
-            class="open-section"
-          >
-            <div class="pb-5">
-              <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('keyUsage.modelStats') }}</AppHeading>
-            </div>
-            <DataTable :data="modelStats" :columns="modelColumns" :primary-columns="['model', 'requests', 'total_tokens', 'cost']" row-key="model" column-order-key="public-key-usage-models:v1">
-              <template #cell-model="{ value }">{{ value || '-' }}</template>
+        </section>
+        <KeyCharges :day="day" :charges="charges" :error="chargesError" @retry="requestRange(t('usage.costDetails'))" />
+        <details v-if="usageStatCells.length" class="key-advanced">
+          <summary>{{ t('keyUsage.tokenStats') }}</summary>
+          <dl class="key-usage-statistics">
+            <div v-for="cell in usageStatCells" :key="cell.label"><dt>{{ cell.label }}</dt><dd>{{ cell.value }}</dd></div>
+          </dl>
+        </details>
+        <details class="key-advanced" :open="reopen === 'models'">
+          <summary>{{ t('keyUsage.modelStats') }}</summary>
+          <section class="key-history">
+            <header class="key-section-title">
+              <SegmentedControl :model-value="currentRange" :options="dateRanges" :label="t('keyUsage.dateRange')" :disabled="isQuerying" @update:model-value="setDateRange" />
+            </header>
+            <form v-if="currentRange === 'custom'" class="key-custom" novalidate @submit.prevent="applyCustomRange">
+              <label><span class="input-label">{{ t('dates.startDate') }}</span><input v-model="customStartDate" class="input" type="date" required :max="customEndDate || undefined" /></label>
+              <label><span class="input-label">{{ t('dates.endDate') }}</span><input v-model="customEndDate" class="input" type="date" required :min="customStartDate || undefined" /></label>
+              <button type="submit" class="btn btn-secondary" :disabled="isQuerying">{{ t('keyUsage.apply') }}</button>
+              <p v-if="invalidRange" class="input-error-text" role="alert">{{ t('keyUsage.invalidRange') }}</p>
+            </form>
+            <DataTable v-if="modelStats.length" :data="modelStats" :columns="modelColumns" :primary-columns="['model', 'requests', 'total_tokens', 'cost']" row-key="model" column-order-key="public-key-usage-models:v1">
+              <template #cell-model="{ value }"><span v-if="value" class="key-model"><BrandShape v-bind="markFor(value)" :size="36" aria-hidden="true"><ModelIcon :model="value" /></BrandShape>{{ value }}</span><span v-else>—</span></template>
               <template #cell-requests="{ value }">{{ fmtNum(value) }}</template>
               <template #cell-input_tokens="{ value }">{{ fmtNum(value) }}</template>
               <template #cell-output_tokens="{ value }">{{ fmtNum(value) }}</template>
               <template #cell-cache_creation_tokens="{ value }">{{ fmtNum(value) }}</template>
               <template #cell-cache_read_tokens="{ value }">{{ fmtNum(value) }}</template>
               <template #cell-total_tokens="{ value }">{{ fmtNum(value) }}</template>
-              <template #cell-cost="{ row }">{{ usd(row.actual_cost != null ? row.actual_cost : row.cost) }}</template>
+              <template #cell-cost="{ row }">{{ usd(row.actual_cost ?? row.cost) }}</template>
             </DataTable>
-          </div>
-        </div>
-      </div>
+            <EmptyState v-else :title="t('keyUsage.noModelUsage')" description="" icon="chart" />
+          </section>
+        </details>
+        <details class="key-advanced" :open="reopen === 'daily'">
+          <summary>{{ t('keyUsage.dailyDetail') }}</summary>
+          <section class="key-history">
+            <header class="key-section-title">
+              <SegmentedControl :model-value="dailyUsageDays" :options="dailyUsageOptions" :label="t('keyUsage.dailyDetail')" :disabled="isQuerying" @update:model-value="setDailyUsageDays" />
+            </header>
+            <DataTable v-if="dailyUsageRows.length" :data="dailyUsageRows" :columns="dailyColumns" :primary-columns="['date', 'requests', 'input_tokens', 'output_tokens', 'cost']" row-key="date" column-order-key="public-key-usage-daily:v1">
+              <template #cell-requests="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-input_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-output_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cache_read_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cache_write_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cost="{ row }">{{ usd(row.actual_cost ?? row.cost) }}</template>
+            </DataTable>
+            <EmptyState v-else-if="resultData.daily_usage" :title="t('keyUsage.noDailyUsage')" description="" icon="chart" />
+            <p v-else class="key-error" role="alert">{{ t('keyUsage.dailyUnavailable') }}<button type="button" class="btn btn-secondary" :disabled="isQuerying" @click="requestRange(t('keyUsage.dailyDetail'), 'daily')">{{ t('common.retry') }}</button></p>
+          </section>
+        </details>
+      </template>
     </main>
-
-    <!-- Footer (same pattern as HomeView) -->
-    <footer class="relative z-10 border-t border-gray-200/50 px-6 py-8 dark:border-dark-800/50">
-      <div class="mx-auto flex max-w-6xl flex-col items-center justify-center gap-4 text-center sm:flex-row sm:text-left">
-        <p class="text-sm text-gray-500 dark:text-dark-400">
-          &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
-        </p>
-        <div class="flex items-center gap-4">
-          <a
-            v-if="docUrl"
-            :href="docUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-sm text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-white"
-          >{{ t('home.docs') }}</a>
-          <a
-            :href="githubUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-sm text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-white"
-          >GitHub</a>
-        </div>
-      </div>
-    </footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
-import { consoleUiMessages } from '@/i18n/consoleCopy'
-
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import LoadingRegion from '@/components/common/LoadingRegion.vue'
+import { browserTimezone, formatTimestamp as formatDate } from '@/utils/consoleDisplay'
+import PublicHeader from '@/components/layout/PublicHeader.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import QuotaBar from '@/components/brand/QuotaBar.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import ModelIcon from '@/components/common/ModelIcon.vue'
+import { markFor } from '@/brand/shapes'
+import { usageCharge } from '@/components/user/dashboard/overviewRequests'
+import { formatLocalDate, getDatePresetRange } from '@/utils/dateRange'
+import type { ModelStat } from '@/types'
 import AppHeading from '@/components/common/AppHeading.vue'
-import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, shallowRef, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
-import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
-import ThemeSwitcher from '@/components/common/ThemeSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { buildGatewayUrl } from '@/api/client'
-import { formatDateLocalInput } from '@/utils/format'
 import { sanitizeUrl } from '@/utils/url'
-import { BRAND_NAME, BRAND_LOGO } from '@/utils/branding'
-
-const DataTable = shallowRef<typeof import('@/components/common/DataTable.vue')['default']>()
+import DataTable from '@/components/common/DataTable.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import KeyCharges from '@/components/key-usage/KeyCharges.vue'
+import { keyUsageWords } from '@/components/key-usage/words'
+import { readUsage, readCharges, QueryFailure, type Charges } from '@/components/key-usage/requests'
 
 const { t, locale } = useI18n()
 const appStore = useAppStore()
 const subscriptionFeatureEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 
-// ==================== Site Settings (same as HomeView) ====================
-
-const siteName = BRAND_NAME
-const siteLogo = BRAND_LOGO
+const words = computed(() => keyUsageWords(locale.value))
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
-const githubUrl = 'https://github.com/Wei-Shaw/sub2api'
-
-const currentYear = computed(() => new Date().getFullYear())
 
 const dailyColumns = computed(() => [
   { key: 'date', label: t('keyUsage.date') },
@@ -373,30 +168,50 @@ const modelColumns = computed(() => [
 
 // ==================== Key Query State ====================
 
-const apiKey = ref('')
-const keyVisible = ref(false)
+const workspace = ref<HTMLElement>()
+const hasInput = ref(false)
+const keyField = ref<HTMLInputElement>()
 const isQuerying = ref(false)
-const showResults = ref(false)
-const showLoading = ref(false)
-const showDatePicker = ref(false)
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const resultData = ref<any>(null)
+const charges = shallowRef<Charges>()
+const chargesError = ref('')
+const failure = ref('')
+const prompt = ref('')
+const reopen = ref<'models' | 'daily'>()
+let request: AbortController | undefined
+interface KeyTotals {
+  requests: number; input_tokens: number; output_tokens: number; total_tokens: number
+  cache_creation_tokens: number; cache_read_tokens: number; actual_cost: number
+}
+interface KeyUsage {
+  mode: string; isValid?: boolean; status?: string; planName?: string; balance?: number; remaining?: number
+  quota?: { limit: number; used: number; remaining: number }
+  rate_limits?: { window: string; limit: number; used: number; reset_at?: string }[]
+  expires_at?: string; days_until_expiry?: number
+  subscription?: { daily_usage_usd: number; daily_limit_usd?: number; weekly_usage_usd: number; weekly_limit_usd?: number; monthly_usage_usd: number; monthly_limit_usd?: number; expires_at?: string }
+  usage?: { today: Partial<KeyTotals>; total: Partial<KeyTotals>; rpm: number; tpm: number; average_duration_ms?: number }
+  daily_usage?: DailyUsageRow[]; model_stats?: ModelStat[]
+}
+const resultData = shallowRef<KeyUsage>()
 const now = ref(new Date())
+const today = computed(() => formatLocalDate(now.value))
+const day = ref(today.value)
 let resetTimer: ReturnType<typeof setInterval> | null = null
 
 // ==================== Date Range State ====================
 
 type DateRangeKey = 'today' | '7d' | '30d' | 'custom'
 const currentRange = ref<DateRangeKey>('today')
+const appliedRange = ref<DateRangeKey>('today')
+const appliedDates = ref({ start: '', end: '' })
 const customStartDate = ref('')
 const customEndDate = ref('')
+const invalidRange = ref(false)
 const dailyUsageDays = ref<7 | 30 | 90>(30)
-
 const dateRanges = computed(() => [
-  { key: 'today' as const, label: t('keyUsage.dateRangeToday') },
-  { key: '7d' as const, label: t('keyUsage.dateRange7d') },
-  { key: '30d' as const, label: t('keyUsage.dateRange30d') },
-  { key: 'custom' as const, label: t('keyUsage.dateRangeCustom') },
+  { value: 'today' as const, label: t('keyUsage.dateRangeToday') },
+  { value: '7d' as const, label: t('keyUsage.dateRange7d') },
+  { value: '30d' as const, label: t('keyUsage.dateRange30d') },
+  { value: 'custom' as const, label: t('keyUsage.dateRangeCustom') },
 ])
 
 const dailyUsageOptions = computed(() => [
@@ -407,43 +222,38 @@ const dailyUsageOptions = computed(() => [
 
 function setDateRange(key: DateRangeKey) {
   currentRange.value = key
-  if (key !== 'custom') {
-    queryKey()
+  invalidRange.value = false
+  if (key === 'custom') {
+    const range = modelDates()
+    customStartDate.value = range.start
+    customEndDate.value = range.end
+    return
   }
+  appliedRange.value = key
+  requestRange(`${t('keyUsage.modelStats')} · ${modelDates().start} – ${modelDates().end}`, 'models')
 }
 
-function getDateParams(): string {
-  const now = new Date()
-  const params = new URLSearchParams()
-
-  if (currentRange.value === 'custom') {
-    if (customStartDate.value && customEndDate.value) {
-      params.set('start_date', customStartDate.value)
-      params.set('end_date', customEndDate.value)
-    }
-  } else {
-    const end = formatDateLocalInput(now)
-    let start: string
-    switch (currentRange.value) {
-      case 'today': start = end; break
-      case '7d': start = formatDateLocalInput(new Date(now.getTime() - 7 * 86400000)); break
-      case '30d': start = formatDateLocalInput(new Date(now.getTime() - 30 * 86400000)); break
-      default: start = formatDateLocalInput(new Date(now.getTime() - 30 * 86400000))
-    }
-    params.set('start_date', start)
-    params.set('end_date', end)
-  }
-  params.set('days', String(dailyUsageDays.value))
-  params.set('timezone', getBrowserTimezone())
-  return params.toString()
+function applyCustomRange() {
+  const start = customStartDate.value, end = customEndDate.value
+  invalidRange.value = !start || !end || start > end
+  if (invalidRange.value) return
+  appliedRange.value = 'custom'
+  appliedDates.value = { start, end }
+  requestRange(`${t('keyUsage.modelStats')} · ${modelDates().start} – ${modelDates().end}`, 'models')
 }
 
+// The gateway includes both calendar dates. Only model statistics use these bounds.
+function modelDates() {
+  if (appliedRange.value === 'custom') return appliedDates.value
+  return getDatePresetRange(({ today: 'today', '7d': '7days', '30d': '30days' })[appliedRange.value])!
+}
+function getDateParams() {
+  const { start, end } = modelDates()
+  return new URLSearchParams({ start_date: start, end_date: end, days: String(dailyUsageDays.value), timezone: browserTimezone() })
+}
 function setDailyUsageDays(days: 7 | 30 | 90) {
-  if (dailyUsageDays.value === days) return
   dailyUsageDays.value = days
-  if (resultData.value && apiKey.value.trim()) {
-    queryKey()
-  }
+  requestRange(`${t('keyUsage.dailyDetail')} · ${t(`keyUsage.dateRange${days}d`)}`, 'daily')
 }
 
 // ==================== Ring Animation ====================
@@ -467,8 +277,6 @@ interface RingItem {
   title: string
   pct: number
   amount: string
-  isBalance?: boolean
-  iconType: 'clock' | 'calendar' | 'dollar'
   resetAt?: string | null
 }
 
@@ -476,6 +284,10 @@ function triggerRingAnimation(items: RingItem[]) {
   if (viewDisposed) return
   cancelRingAnimation()
   const generation = ringGeneration
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !items.length) {
+    displayPcts.value = items.map(item => item.pct)
+    return
+  }
   displayPcts.value = items.map(() => 0)
 
   nextTick(() => {
@@ -490,7 +302,7 @@ function triggerRingAnimation(items: RingItem[]) {
         // Animate percentage numbers
         const duration = 1000
         const startTime = performance.now()
-        const targets = items.map(item => item.isBalance ? 0 : item.pct)
+        const targets = items.map(item => item.pct)
 
         function tick() {
           ringFrame = undefined
@@ -513,24 +325,15 @@ const statusInfo = computed(() => {
   const data = resultData.value
   if (!data) return null
 
-  if (data.mode === 'quota_limited') {
-    const isValid = data.isValid !== false
-    const statusMap: Record<string, string> = {
-      active: 'Active',
-      quota_exhausted: 'Quota Exhausted',
-      expired: 'Expired',
-    }
-    return {
-      label: t('keyUsage.quotaMode'),
-      statusText: statusMap[data.status] || data.status || 'Unknown',
-      isActive: isValid && data.status === 'active',
-    }
+  const state = data.status === 'expired' || data.status === 'quota_exhausted' ? data.status
+    : data.isValid === false ? 'inactive' : data.status ?? (data.mode === 'quota_limited' ? 'unknown' : 'active')
+  const statuses: Record<string, string> = {
+    active: t('keys.status.active'), inactive: t('keys.status.inactive'), expired: t('keys.status.expired'),
+    quota_exhausted: t('keys.status.quota_exhausted'),
   }
-
   return {
-    label: data.planName || t('keyUsage.walletBalance'),
-    statusText: 'Active',
-    isActive: true,
+    state,
+    statusText: statuses[state] ?? t('common.unknown'), isActive: state === 'active',
   }
 })
 
@@ -543,18 +346,16 @@ const ringItems = computed<RingItem[]>(() => {
   if (data.mode === 'quota_limited') {
     if (data.quota) {
       const pct = data.quota.limit > 0 ? Math.min(Math.round((data.quota.used / data.quota.limit) * 100), 100) : 0
-      items.push({ title: t('keyUsage.totalQuota'), pct, amount: `${usd(data.quota.used)} / ${usd(data.quota.limit)}`, iconType: 'dollar' })
+      items.push({ title: t('keyUsage.totalQuota'), pct, amount: `${usd(data.quota.used)} / ${usd(data.quota.limit)}` })
     }
     if (data.rate_limits) {
       const windowLabels: Record<string, string> = { '5h': t('keyUsage.limit5h'), '1d': t('keyUsage.keyDailyQuota'), '7d': t('keyUsage.limit7d') }
-      const windowIcons: Record<string, 'clock' | 'calendar'> = { '5h': 'clock', '1d': 'calendar', '7d': 'calendar' }
       for (const rl of data.rate_limits) {
         const pct = rl.limit > 0 ? Math.min(Math.round((rl.used / rl.limit) * 100), 100) : 0
         items.push({
           title: windowLabels[rl.window] || rl.window,
           pct,
           amount: `${usd(rl.used)} / ${usd(rl.limit)}`,
-          iconType: windowIcons[rl.window] || 'clock',
           resetAt: rl.reset_at,
         })
       }
@@ -570,129 +371,44 @@ const ringItems = computed<RingItem[]>(() => {
       for (const l of limits) {
         if (l.limit != null && l.limit > 0) {
           const pct = Math.min(Math.round((l.usage / l.limit) * 100), 100)
-          items.push({ title: l.label, pct, amount: `${usd(l.usage)} / ${usd(l.limit)}`, iconType: 'calendar' })
+          items.push({ title: l.label, pct, amount: `${usd(l.usage)} / ${usd(l.limit)}` })
         }
       }
-    }
-    if (!data.subscription && data.balance != null) {
-      items.push({ title: t('keyUsage.walletBalance'), pct: 0, amount: usd(data.balance), isBalance: true, iconType: 'dollar' })
     }
   }
 
   return items
 })
 
-interface DetailRow {
-  iconBg: string
-  iconColor: string
-  iconSvg: string
-  label: string
-  value: string
-  valueClass: string
-}
-
-function getUsageColor(pct: number): string {
-  if (pct > 90) return 'text-rose-500'
-  if (pct > 70) return 'text-amber-500'
-  return 'text-emerald-500'
-}
-
-const detailRows = computed<DetailRow[]>(() => {
+const balance = computed(() => {
   const data = resultData.value
-  if (!data) return []
+  if (data?.balance != null && !data.subscription) return { label: t('keyUsage.walletBalance'), value: usd(data.balance) }
+  const remaining = data?.quota?.remaining ?? data?.remaining
+  if (remaining == null && data?.rate_limits?.length) {
+    const tightest = data.rate_limits.reduce((a, b) => a.limit - a.used < b.limit - b.used ? a : b)
+    return { label: `${t('keyUsage.remainingQuota')} · ${tightest.window}`, value: usd(Math.max(0, tightest.limit - tightest.used)) }
+  }
+  return { label: t('keyUsage.remainingQuota'), value: data?.subscription && remaining === -1 ? t('subscriptionProgress.unlimited') : usd(remaining) }
+})
 
-  const rows: DetailRow[] = []
-  const ICON_SHIELD = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'
-  const ICON_CALENDAR = '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>'
-  const ICON_DOLLAR = '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'
-  const ICON_CHECK = '<polyline points="20 6 9 17 4 12"/>'
-
+const detailRows = computed(() => {
+  const data = resultData.value
+  const rows: { label: string; value: string }[] = []
+  if (!data) return rows
   if (data.mode === 'quota_limited') {
-    if (data.quota) {
-      const remainColor = data.quota.remaining <= 0 ? 'text-rose-500'
-        : data.quota.remaining < data.quota.limit * 0.1 ? 'text-amber-500'
-        : 'text-emerald-500'
-      rows.push({
-        iconBg: 'bg-emerald-500/10', iconColor: 'text-emerald-500', iconSvg: ICON_SHIELD,
-        label: t('keyUsage.remainingQuota'), value: usd(data.quota.remaining), valueClass: remainColor,
-      })
-    }
     if (data.expires_at) {
-      const daysLeft = data.days_until_expiry
-      let expiryStr = formatDate(data.expires_at)
-      if (daysLeft != null) {
-        expiryStr += daysLeft > 0 ? ` ${t('keyUsage.daysLeft', { days: daysLeft })}` : daysLeft === 0 ? ` ${t('keyUsage.todayExpires')}` : ''
-      }
-      rows.push({
-        iconBg: 'bg-amber-500/10', iconColor: 'text-amber-500', iconSvg: ICON_CALENDAR,
-        label: t('keyUsage.expiresAt'), value: expiryStr, valueClass: '',
-      })
-    }
-    if (data.rate_limits) {
-      const windowMap: Record<string, string> = { '5h': '5H', '1d': consoleUiMessages(locale.value).dayShort, '7d': '7D' }
-      for (const rl of data.rate_limits) {
-        const pct = rl.limit > 0 ? (rl.used / rl.limit) * 100 : 0
-        let valueStr = `${usd(rl.used)} / ${usd(rl.limit)}`
-        const resetStr = formatResetTime(rl.reset_at)
-        if (resetStr) {
-          valueStr += ` (⟳ ${resetStr})`
-        }
-        rows.push({
-          iconBg: 'bg-primary-500/10', iconColor: 'text-primary-500', iconSvg: ICON_DOLLAR,
-          label: `${t('keyUsage.usedQuota')} (${windowMap[rl.window] || rl.window})`,
-          value: valueStr,
-          valueClass: getUsageColor(pct),
-        })
-      }
+      const days = data.days_until_expiry
+      const left = days === 0 ? t('keyUsage.todayExpires') : days != null && days > 0 ? t('keyUsage.daysLeft', { days }) : ''
+      rows.push({ label: t('keyUsage.expiresAt'), value: [formatDate(data.expires_at), left].filter(Boolean).join(' ') })
     }
   } else {
+    const wallet = data.balance != null && !data.subscription
     rows.push({
-      iconBg: 'bg-emerald-500/10', iconColor: 'text-emerald-500', iconSvg: ICON_CHECK,
-      // 订阅功能关闭后这一行只会是「钱包余额」，标签改用不带「订阅」字样的「计费方式」。
-      label: subscriptionFeatureEnabled.value ? t('keyUsage.subscriptionType') : t('keyUsage.billingType'),
-      value: data.planName || t('keyUsage.walletBalance'), valueClass: '',
+      label: t(subscriptionFeatureEnabled.value ? 'keyUsage.subscriptionType' : 'keyUsage.billingType'),
+      value: wallet ? t('keyUsage.walletBalance') : data.planName || '—',
     })
-
-    if (data.subscription) {
-      const sub = data.subscription
-      if (sub.daily_limit_usd > 0) {
-        const pct = (sub.daily_usage_usd / sub.daily_limit_usd) * 100
-        rows.push({
-          iconBg: 'bg-primary-500/10', iconColor: 'text-primary-500', iconSvg: ICON_DOLLAR,
-          label: `${t('keyUsage.usedQuota')} (${consoleUiMessages(locale.value).dayShort})`, value: `${usd(sub.daily_usage_usd)} / ${usd(sub.daily_limit_usd)}`, valueClass: getUsageColor(pct),
-        })
-      }
-      if (sub.weekly_limit_usd > 0) {
-        const pct = (sub.weekly_usage_usd / sub.weekly_limit_usd) * 100
-        rows.push({
-          iconBg: 'bg-indigo-500/10', iconColor: 'text-indigo-500', iconSvg: ICON_DOLLAR,
-          label: `${t('keyUsage.usedQuota')} (${consoleUiMessages(locale.value).weekShort})`, value: `${usd(sub.weekly_usage_usd)} / ${usd(sub.weekly_limit_usd)}`, valueClass: getUsageColor(pct),
-        })
-      }
-      if (sub.monthly_limit_usd > 0) {
-        const pct = (sub.monthly_usage_usd / sub.monthly_limit_usd) * 100
-        rows.push({
-          iconBg: 'bg-emerald-500/10', iconColor: 'text-emerald-500', iconSvg: ICON_DOLLAR,
-          label: `${t('keyUsage.usedQuota')} (${consoleUiMessages(locale.value).monthShort})`, value: `${usd(sub.monthly_usage_usd)} / ${usd(sub.monthly_limit_usd)}`, valueClass: getUsageColor(pct),
-        })
-      }
-      if (sub.expires_at) {
-        rows.push({
-          iconBg: 'bg-amber-500/10', iconColor: 'text-amber-500', iconSvg: ICON_CALENDAR,
-          label: t('keyUsage.subscriptionExpires'), value: formatDate(sub.expires_at), valueClass: '',
-        })
-      }
-    }
-
-    const remainColor = data.remaining != null
-      ? (data.remaining <= 0 ? 'text-rose-500' : data.remaining < 10 ? 'text-amber-500' : 'text-emerald-500')
-      : ''
-    rows.push({
-      iconBg: 'bg-emerald-500/10', iconColor: 'text-emerald-500', iconSvg: ICON_SHIELD,
-      label: t('keyUsage.remainingQuota'), value: data.remaining != null ? usd(data.remaining) : '-', valueClass: remainColor,
-    })
+    if (data.subscription?.expires_at) rows.push({ label: t('keyUsage.subscriptionExpires'), value: formatDate(data.subscription.expires_at) })
   }
-
   return rows
 })
 
@@ -701,12 +417,17 @@ interface StatCell {
   value: string
 }
 
+const costs = computed(() => [
+  { label: t('keyUsage.todayCost'), value: usd(resultData.value?.usage?.today?.actual_cost) },
+  { label: t('keyUsage.totalCost'), value: usd(resultData.value?.usage?.total?.actual_cost) },
+])
+
 const usageStatCells = computed<StatCell[]>(() => {
   const usage = resultData.value?.usage
   if (!usage) return []
 
-  const today = usage.today || {}
-  const total = usage.total || {}
+  const today: Partial<KeyTotals> = usage.today ?? {}
+  const total: Partial<KeyTotals> = usage.total ?? {}
 
   return [
     { label: t('keyUsage.todayRequests'), value: fmtNum(today.requests) },
@@ -715,21 +436,18 @@ const usageStatCells = computed<StatCell[]>(() => {
     { label: t('keyUsage.todayTokens'), value: fmtNum(today.total_tokens) },
     { label: t('keyUsage.todayCacheCreation'), value: fmtNum(today.cache_creation_tokens) },
     { label: t('keyUsage.todayCacheRead'), value: fmtNum(today.cache_read_tokens) },
-    { label: t('keyUsage.todayCost'), value: usd(today.actual_cost) },
-    { label: t('keyUsage.rpmTpm'), value: `${usage.rpm || 0} / ${usage.tpm || 0}` },
+    { label: t('keyUsage.rpmTpm'), value: `${fmtNum(usage.rpm)} / ${fmtNum(usage.tpm)}` },
     { label: t('keyUsage.totalRequests'), value: fmtNum(total.requests) },
     { label: t('keyUsage.totalInputTokens'), value: fmtNum(total.input_tokens) },
     { label: t('keyUsage.totalOutputTokens'), value: fmtNum(total.output_tokens) },
     { label: t('keyUsage.totalTokensLabel'), value: fmtNum(total.total_tokens) },
     { label: t('keyUsage.totalCacheCreation'), value: fmtNum(total.cache_creation_tokens) },
     { label: t('keyUsage.totalCacheRead'), value: fmtNum(total.cache_read_tokens) },
-    { label: t('keyUsage.totalCost'), value: usd(total.actual_cost) },
-    { label: t('keyUsage.avgDuration'), value: usage.average_duration_ms ? `${Math.round(usage.average_duration_ms)} ms` : '-' },
+    { label: t('keyUsage.avgDuration'), value: usage.average_duration_ms != null ? `${Math.round(usage.average_duration_ms)} ms` : '-' },
   ]
 })
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const modelStats = computed<any[]>(() => resultData.value?.model_stats || [])
+const modelStats = computed(() => resultData.value?.model_stats ?? [])
 
 interface DailyUsageRow {
   date: string
@@ -747,80 +465,107 @@ const dailyUsageRows = computed<DailyUsageRow[]>(() => {
   return Array.isArray(rows) ? rows : []
 })
 
-const showDailyUsage = computed(() => Boolean(resultData.value && Array.isArray(resultData.value.daily_usage)))
-
-// ==================== Utility Functions ====================
-
 function usd(value: number | null | undefined): string {
-  if (value == null || value < 0) return '-'
-  return '$' + Number(value).toFixed(2)
+  return usageCharge(value)
 }
 
 function fmtNum(val: number | null | undefined): string {
   if (val == null) return '-'
-  return val.toLocaleString()
+  return val.toLocaleString(locale.value, { maximumFractionDigits: 0 })
 }
 
-function formatDate(iso: string | null | undefined): string { return displayTimestamp(iso) }
-
-function getBrowserTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  } catch {
-    return 'UTC'
-  }
+function clearKey() {
+  if (keyField.value) keyField.value.value = ''
+  hasInput.value = false
 }
 
-// ==================== API Query ====================
+function cancelQuery() {
+  request?.abort()
+  request = undefined
+  isQuerying.value = false
+  cancelRingAnimation()
+  resultData.value = undefined
+  charges.value = undefined
+  chargesError.value = failure.value = ''
+}
 
-async function fetchUsage(key: string) {
-  const dateParams = getDateParams()
-  const url = buildGatewayUrl('/v1/usage') + (dateParams ? '?' + dateParams : '')
-  const res = await fetch(url, {
-    headers: { 'Authorization': 'Bearer ' + key },
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    const msg = body?.error?.message || body?.message || `${t('keyUsage.queryFailed')} (${res.status})`
-    throw new Error(msg)
+function onInput() {
+  if (isQuerying.value) cancelQuery()
+  hasInput.value = !!keyField.value?.value
+  failure.value = ''
+}
+
+function resetPage() {
+  clearKey()
+  cancelQuery()
+  prompt.value = ''
+  day.value = formatLocalDate(new Date())
+  reopen.value = undefined
+  currentRange.value = appliedRange.value = 'today'
+  dailyUsageDays.value = 30
+  invalidRange.value = false
+  nextTick(() => keyField.value?.focus())
+}
+
+function requestRange(label: string, target?: 'models' | 'daily') {
+  reopen.value = target
+  cancelQuery()
+  prompt.value = `${label} · ${words.value.again}`
+  nextTick(() => keyField.value?.focus())
+}
+
+function errorText(error: unknown, fallback: string) {
+  if (error instanceof QueryFailure) {
+    if (error.status === 401 || error.status === 403) return words.value.invalid
+    if (error.status === 429) return words.value.limited
+    return `${fallback} (${error.status})`
   }
-  return await res.json()
+  return fallback
 }
 
 async function queryKey() {
   if (isQuerying.value) return
-  const key = apiKey.value.trim()
+  const key = keyField.value?.value.trim()
+  clearKey()
   if (!key) {
     appStore.showInfo(t('keyUsage.enterApiKey'))
+    keyField.value?.focus()
     return
   }
-
+  now.value = new Date()
+  if (!day.value) day.value = today.value
+  if (day.value > today.value) {
+    failure.value = `${words.value.day} ≤ ${today.value}`
+    return
+  }
+  cancelQuery()
+  const controller = new AbortController()
+  request = controller
   isQuerying.value = true
-  showResults.value = true
-  showLoading.value = true
-  resultData.value = null
-
+  const { signal } = controller
+  const summary = readUsage<KeyUsage>(key, getDateParams(), signal)
+  void readCharges(key, day.value, signal).then(data => {
+    if (!signal.aborted) charges.value = data
+  }).catch(error => {
+    if (!signal.aborted) chargesError.value = errorText(error, t('usage.failedToLoad'))
+  })
   try {
-    const data = await fetchUsage(key)
+    const data = await summary
+    if (signal.aborted) return
+    if (!data?.mode) throw new Error()
     resultData.value = data
-    if (!DataTable.value && (dailyUsageRows.value.length || modelStats.value.length)) {
-      DataTable.value = (await import('@/components/common/DataTable.vue')).default
-    }
-    showLoading.value = false
-    showDatePicker.value = true
-
-    // Trigger ring animations after DOM update
-    nextTick(() => {
-      if (!viewDisposed) triggerRingAnimation(ringItems.value)
+    prompt.value = ''
+    triggerRingAnimation(ringItems.value)
+    if (reopen.value) nextTick(() => {
+      if (!signal.aborted) workspace.value?.querySelector('details[open]')?.scrollIntoView?.({ block: 'start' })
     })
-
-    appStore.showSuccess(t('keyUsage.querySuccess'))
-  } catch (err) {
-    showResults.value = false
-    showLoading.value = false
-    appStore.showError((err as Error).message || t('keyUsage.queryFailedRetry'))
+  } catch (error) {
+    if (signal.aborted) return
+    cancelQuery()
+    failure.value = errorText(error, t('keyUsage.queryFailedRetry'))
+    keyField.value?.focus()
   } finally {
-    isQuerying.value = false
+    if (request === controller) isQuerying.value = false
   }
 }
 
@@ -829,23 +574,27 @@ async function queryKey() {
 function formatResetTime(resetAt: string | null | undefined): string {
   if (!resetAt) return ''
   const diff = new Date(resetAt).getTime() - now.value.getTime()
-  if (diff <= 0) return t('keyUsage.resetNow')
+  if (!Number.isFinite(diff)) return ''
+  if (diff < 60000) return t('keyUsage.resetNow')
   const days = Math.floor(diff / 86400000)
   const hours = Math.floor((diff % 86400000) / 3600000)
   const mins = Math.floor((diff % 3600000) / 60000)
-  if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${mins}m`
-  return `${mins}m`
+  const time = days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`
+  return t('userSubscriptions.resetIn', { time })
 }
 
 onMounted(() => {
   if (!appStore.publicSettingsLoaded) {
     appStore.fetchPublicSettings()
   }
+  window.addEventListener('pagehide', resetPage)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)
 })
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', resetPage)
+  clearKey()
+  request?.abort()
   viewDisposed = true
   cancelRingAnimation()
   if (resetTimer) clearInterval(resetTimer)
@@ -853,41 +602,50 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.key-usage-context{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:clamp(2rem,6vw,6rem)}
-.key-usage-quotas{padding-block:2rem}.key-usage-quota{min-width:12rem;max-width:30rem;padding-block:1rem}
-.key-usage-meter{height:3px;background:var(--theme-border);margin-top:1.5rem}.key-usage-meter>span{height:100%;display:block;background:var(--theme-primary)}
-.key-usage-statistics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:2rem;row-gap:1rem}
-@media(max-width:800px){.key-usage-context{grid-template-columns:1fr}.key-usage-statistics{grid-template-columns:repeat(2,minmax(0,1fr))}}
-
-/* Input focus ring */
-.input-ring {
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
-}
-.input-ring:focus {
-  box-shadow: 0 0 0 3px var(--theme-focus);
-  border-color: var(--theme-primary);
-  outline: none;
-}
-
-/* Skeleton loading */
-@keyframes shimmer-kv {
-  0%   { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-.skeleton {
-  background: linear-gradient(90deg, var(--theme-border) 25%, var(--theme-surface-raised) 50%, var(--theme-border) 75%);
-  background-size: 200% 100%;
-  animation: shimmer-kv 1.8s ease-in-out infinite;
-  border-radius: 8px;
-}
-:global(.dark) .skeleton {
-  background: linear-gradient(90deg, var(--theme-border) 25%, var(--theme-surface-raised) 50%, var(--theme-border) 75%);
-  background-size: 200% 100%;
-}
-
-/* Tabular nums */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+.key-page { display: flex; min-height: 100dvh; flex-direction: column; }
+.key-usage-workspace { width: min(100% - 48px, 1060px); margin: 24px auto 60px; }
+.is-empty { max-width: 700px; margin-block: auto; padding-block: 28px 96px; }
+.key-query, .key-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: clamp(24px, 4vw, 36px); }
+.key-title, .key-section-title, .key-options, .key-options label, .key-privacy, .key-error, .key-model, .key-form, .key-custom, .key-overview, .key-facts, .key-facts > div { display: flex; align-items: center; gap: 12px; }
+.key-title h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.2; }
+.key-section-title h1 { font-size: clamp(1.6rem, 3vw, 2rem); }
+.key-field { display: flex; min-width: 0; flex: 1; align-items: center; border-radius: var(--ritel-radius-field); background: var(--ritel-bg); }
+.key-field .input { min-width: 0; flex: 1; background: transparent; color: var(--ritel-fg); }
+.key-field .btn { flex: none; }
+.key-options, .key-privacy { gap: 8px; font-size: .875rem; }
+.key-options input { width: auto; min-height: 44px; background: var(--ritel-bg); }
+.key-options, .key-section-title, .key-error, .key-overview { flex-wrap: wrap; justify-content: space-between; }
+.key-error { padding: 12px 16px; border-radius: var(--ritel-radius-tile); background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); overflow-wrap: anywhere; }
+.key-summary { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; gap: 12px; padding-block: 24px; }
+.balance strong { display: block; font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.2; }
+.key-costs, .key-limits, .key-usage-statistics { display: grid; gap: 16px 28px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.key-costs { width: min(100%, 440px); }
+.key-costs dd { font-size: 1.5rem; font-weight: 650; }
+.key-facts, .key-facts > div { flex-wrap: wrap; gap: 4px 12px; font-size: .875rem; }
+.key-facts dd { font-weight: 600; }
+.key-limits { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin-top: 8px; }
+.key-quota { display: grid; gap: 6px; align-content: end; font-size: .875rem; }
+.key-quota > div, .key-quota p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.key-records { margin-block: 10px; }
+.key-advanced { padding: 6px 18px; border-radius: var(--ritel-radius-menu); background: var(--ritel-surface); }
+.key-advanced summary { font-weight: 650; }
+.key-usage-statistics { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-block: 16px; overflow-wrap: anywhere; }
+.key-usage-statistics dt { color: var(--ritel-muted); font-size: .875rem; }
+.key-history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 12px; }
+.key-custom { align-items: flex-end; flex-wrap: wrap; }
+.key-model { display: inline-flex; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .key-usage-workspace { width: calc(100% - 28px); }
+  .key-query, .key-summary { padding: 22px 20px; }
+  .key-options label { order: -1; width: 100%; justify-content: space-between; }
+  .key-form { flex-direction: column; align-items: stretch; }
+  .key-field { flex: auto; }
+  .key-costs dd { font-size: 1.125rem; }
+  .key-limits { gap: 10px; }
+  .key-usage-statistics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .key-custom label { flex: 1 1 146px; min-width: 0; }
+  .key-custom .input { min-width: 0; padding-inline: 10px; }
+  .key-custom .btn, .key-history :deep(.button-group) { width: 100%; }
+  .key-history :deep(.button-group > button) { flex: 1 0 auto; padding-inline: 9px; }
 }
 </style>

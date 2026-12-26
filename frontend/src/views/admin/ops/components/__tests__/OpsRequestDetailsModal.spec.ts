@@ -62,6 +62,20 @@ describe('Ops request latency details', () => {
     })
   })
 
+  it('uses the selected custom window for request details and refreshes it after edits', async () => {
+    const wrapper = await openDetails('duration_desc')
+    const start = '2026-09-09T01:00:00Z'
+    const end = '2026-09-09T06:00:00Z'
+    await wrapper.setProps({ timeRange: 'custom', customStartTime: start, customEndTime: end })
+    await flushPromises()
+    expect(listRequestDetails).toHaveBeenLastCalledWith(expect.objectContaining({ start_time: start, end_time: end }))
+    const later = '2026-09-09T07:00:00Z'
+    await wrapper.setProps({ customEndTime: later })
+    await flushPromises()
+    expect(listRequestDetails).toHaveBeenLastCalledWith(expect.objectContaining({ start_time: start, end_time: later }))
+    wrapper.unmount()
+  })
+
   it('opens the TTFT card with first-token sorting and successful requests', async () => {
     const wrapper = shallowMount(OpsDashboardHeader, {
       props: { overview: {} as OpsDashboardOverview, platform: '', groupId: null, timeRange: '1h', queryMode: 'auto', loading: false, lastUpdated: null },

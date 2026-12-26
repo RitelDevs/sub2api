@@ -1,7 +1,7 @@
 import { formatTimestamp } from '@/utils/consoleDisplay'
 /**
  * Shared utility functions for payment order display.
- * Used by AdminOrderDetail, AdminOrderTable, AdminRefundDialog, AdminOrdersView, etc.
+ * Used by the order tables, the refund dialog and the admin order views.
  */
 
 const STATUS_BADGE_MAP: Record<string, string> = {

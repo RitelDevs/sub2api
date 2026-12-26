@@ -1,22 +1,25 @@
 <template>
-  <section class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+  <section class="space-y-3 rounded-[18px] p-4 bg-surface-2">
     <div class="flex flex-wrap items-center gap-2"><h3 class="font-medium">{{ t('matureProviders.importTitle') }}</h3><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.matureProviderImport" :user-id="auth.user?.id" /></div>
-    <p class="text-xs text-gray-500">{{ t('matureProviders.importNote') }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p class="text-xs text-ink-muted">{{ t('matureProviders.importNote') }}</p>
+    <p v-if="error && !creating" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     <label class="block text-sm">{{ t('matureProviders.title') }}<div class="mt-1 flex gap-2"><select data-testid="provider-choice" v-model.number="providerID" class="input min-w-0 flex-1" :disabled="busy" @change="selectProvider"><option :value="0">{{ t('matureProviders.chooseProvider') }}</option><option v-for="p in providers" :key="p.id" :value="p.id" :disabled="!p.has_credential">{{ p.name }} · {{ p.site_type }}</option></select><button type="button" class="btn btn-secondary" :disabled="busy" @click="loadProviders">{{ t('matureProviders.refreshList') }}</button></div></label>
     <label v-if="providerID" class="block text-sm">{{ t('matureProviders.chooseKey') }}<div class="mt-1 flex gap-2"><select data-testid="provider-key-choice" v-model="keyID" class="input min-w-0 flex-1" :disabled="busy" @change="selected"><option value="">{{ t('matureProviders.chooseKey') }}</option><option v-for="key in keys" :key="key.id" :value="key.id" :disabled="!key.available">{{ key.name }} · {{ key.group_name }} {{ key.group_platform || '' }} · {{ key.group_multiplier ?? t('matureProviders.unknown') }}</option></select><button type="button" class="btn btn-secondary" :disabled="busy" @click="loadKeys">{{ t('matureProviders.refreshKeys') }}</button></div></label>
     <div v-if="providerID" class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" :disabled="busy" @click="refreshSite">{{ t('matureProviders.refresh') }}</button><button type="button" class="btn btn-secondary" :disabled="busy" data-testid="provider-key-new" @click="openCreate">{{ t('matureProviders.createKey') }}</button></div>
-    <div v-if="creating" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
-      <section role="dialog" aria-modal="true" :aria-label="t('matureProviders.createKey')" class="w-full max-w-lg space-y-4 rounded-xl bg-white p-5 dark:bg-dark-900">
-        <h3 class="font-semibold">{{ t('matureProviders.createKey') }}</h3>
-        <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <BaseDialog :show="creating" :title="t('matureProviders.createKey')" :z-index="60" :show-close-button="!busy"
+      :close-on-escape="!busy" @close="creating = false">
+      <div class="space-y-4">
+        <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
         <label class="block text-sm">{{ t('matureProviders.chooseGroup') }}<select data-testid="provider-group-choice" v-model="groupID" class="input mt-1 w-full" :disabled="busy" @change="resetOperation"><option value="">{{ t('matureProviders.chooseGroup') }}</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }} · {{ group.platform || '' }} · {{ group.multiplier ?? t('matureProviders.unknown') }}</option></select></label>
         <button type="button" class="btn btn-secondary" :disabled="busy" @click="loadGroups">{{ t('matureProviders.refreshGroups') }}</button>
         <p class="text-sm">{{ t('matureProviders.keyName') }}: {{ selectedGroup?.key_name || t('matureProviders.chooseGroupFirst') }}</p>
         <label class="flex items-start gap-2 text-sm"><input v-model="confirmed" type="checkbox" class="mt-1" :disabled="busy || uncertain" />{{ t('matureProviders.confirmKey') }}</label>
-        <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy" @click="creating = false">{{ t('matureProviders.cancel') }}</button><button type="button" class="btn btn-primary" :disabled="busy || !groupID || !confirmed || uncertain" @click="createKey">{{ t('matureProviders.create') }}</button></div>
-      </section>
-    </div>
+      </div>
+      <template #footer>
+        <button type="button" class="btn btn-secondary" :disabled="busy" @click="creating = false">{{ t('matureProviders.cancel') }}</button>
+        <button type="button" class="btn btn-primary" :disabled="busy || !groupID || !confirmed || uncertain" @click="createKey">{{ t('matureProviders.create') }}</button>
+      </template>
+    </BaseDialog>
   </section>
 </template>
 <script setup lang="ts">
@@ -25,6 +28,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/api/client'
 import { listProviders, refreshProvider, type MatureProvider } from '@/api/admin/matureProviders'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 export interface ProviderSelection { provider_id: number; provider_key_id: string }

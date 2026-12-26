@@ -24,8 +24,8 @@
     <AppHeading as="h3" variant="subsection" v-else-if="!hideTitle" class="">{{ t('latencyObservability.title') }}</AppHeading>
 
     <div v-if="contentVisible" :id="contentId" class="space-y-3" data-testid="latency-panel-content">
-      <details class="rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-500 dark:border-dark-700 dark:text-gray-400">
-        <summary class="cursor-pointer font-medium">{{ t('latencyObservability.definitions') }}</summary>
+      <details class="rounded-lg px-3 py-2 text-xs text-gray-500 dark:text-gray-400 bg-surface-2">
+        <summary class="font-medium">{{ t('latencyObservability.definitions') }}</summary>
         <div class="mt-2 space-y-2">
           <p>{{ t('latencyObservability.scope') }}</p>
           <p>{{ t('latencyObservability.typedScope') }}</p>
@@ -64,7 +64,7 @@
           </button>
         </div>
         <p v-if="!filteredGroups.length" data-testid="latency-no-matches">{{ t('latencyObservability.noMatches') }}</p>
-        <div v-else class="max-h-[32rem] overflow-auto rounded-lg border border-gray-200 dark:border-dark-700">
+        <div v-else class="max-h-[32rem] overflow-auto rounded-lg bg-surface-2">
           <table class="w-full text-left text-xs tabular-nums">
             <thead class="sticky top-0 bg-gray-50 dark:bg-dark-800">
               <tr>

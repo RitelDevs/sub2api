@@ -1,50 +1,31 @@
 <template>
-  <div class="text-sm">
-    <div class="flex items-center gap-1.5">
-      <span class="text-gray-500 dark:text-gray-400">{{ t('admin.users.today') }}:</span>
-      <span class="font-medium text-gray-900 dark:text-white">${{ today.toFixed(4) }}</span>
-      <HelpTooltip v-if="hasBreakdown" width-class="w-80">
-        <template #trigger>
-          <button type="button" :aria-label="t('admin.users.platformBreakdown')" class="inline-flex items-center text-gray-400 dark:text-gray-500">
-            <Icon name="infoCircle" size="xs" />
-          </button>
-        </template>
-      <div class="mb-1.5 flex items-center justify-between gap-3 border-b border-white/10 pb-1 text-2xs opacity-80">
-        <span>{{ t('admin.users.platformBreakdown') }}</span>
-        <span class="shrink-0 text-right font-mono">{{ t('admin.users.today') }} / {{ t('admin.users.total') }}</span>
-      </div>
-      <div
-        v-for="item in sortedBreakdown"
-        :key="item.platform"
-        class="flex items-center justify-between gap-3 py-0.5"
-        :class="{ 'opacity-70 italic': item.isOther }"
-      >
-        <span class="min-w-0 [overflow-wrap:anywhere] capitalize">
-          {{ item.isOther ? t('admin.users.platformOther') : platformLabel(item.platform) }}
-        </span>
-        <span class="shrink-0 text-right font-mono">
-          ${{ formatDisplayAmount(item.today_actual_cost, 2) }}
-          <span class="opacity-50">/</span>
-          ${{ formatDisplayAmount(item.total_actual_cost, 2) }}
-        </span>
-      </div>
-      </HelpTooltip>
+  <div class="platform-usage text-sm tabular-nums">
+    <div class="platform-line">
+      <span class="text-ink-muted">{{ t('admin.users.today') }}</span>
+      <strong>${{ today.toFixed(4) }}</strong>
+      <button v-if="hasBreakdown" type="button" class="platform-toggle" :aria-label="t('admin.users.platformBreakdown')"
+        :aria-controls="panelId" :aria-expanded="expanded" @click.stop="toggle"
+        @keydown.esc.stop="expanded = false" @blur="expanded = false">
+        <Icon name="infoCircle" size="sm" />
+      </button>
     </div>
-    <div class="mt-0.5 flex items-center gap-1.5">
-      <span class="text-gray-500 dark:text-gray-400">{{ t('admin.users.total') }}:</span>
-      <span class="font-medium text-gray-900 dark:text-white">${{ total.toFixed(4) }}</span>
-
-    </div>
+    <div class="platform-line"><span class="text-ink-muted">{{ t('admin.users.total') }}</span><strong>${{ total.toFixed(4) }}</strong></div>
+    <dl v-if="hasBreakdown" v-show="expanded" :id="panelId" class="platform-details" :aria-label="t('admin.users.platformBreakdown')" @click.stop>
+      <div v-for="item in sortedBreakdown" :key="item.platform">
+        <dt>{{ item.isOther ? t('admin.users.platformOther') : platformLabel(item.platform) }}</dt>
+        <dd>{{ t('admin.users.today') }} ${{ formatDisplayAmount(item.today_actual_cost, 4) }}</dd>
+        <dd>{{ t('admin.users.total') }} ${{ formatDisplayAmount(item.total_actual_cost, 4) }}</dd>
+      </div>
+    </dl>
   </div>
 </template>
 
 <script setup lang="ts">
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
-import { computed } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import type { PlatformUsage } from '@/api/admin/dashboard'
 
 const props = defineProps<{
@@ -54,9 +35,15 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const panelId = useId()
+const expanded = ref(false)
+function toggle(event: MouseEvent) {
+  // Some mobile browsers do not focus buttons on tap. Make outside blur reliable.
+  (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true })
+  expanded.value = !expanded.value
+}
 
-// 与 UserDashboardStats 保持一致：把"总值 - 各平台之和"的差作为"其他"行展示，
-// 避免 tooltip 内各平台费用加总与列首总值对不上。
+// 将未归入已知平台的费用列为「其他」。
 const OTHER_THRESHOLD = 0.0001
 
 interface BreakdownRow {
@@ -105,3 +92,13 @@ function platformLabel(platform: string): string {
   return PLATFORM_LABELS[platform] ?? platform
 }
 </script>
+
+<style scoped>
+.platform-line { display: flex; align-items: center; gap: 6px; }
+.platform-toggle { display: grid; min-width: 28px; min-height: 28px; place-items: center; border-radius: 50%; color: var(--ritel-primary); }
+.platform-toggle:is(:hover, [aria-expanded='true']) { background: var(--ritel-primary-container); }
+.platform-details { display: grid; gap: 10px; margin-top: 10px; white-space: normal; overflow-wrap: anywhere; }
+.platform-details dt { font-weight: 600; }
+.platform-details dd { color: var(--ritel-muted); font-size: .8125rem; }
+@media (pointer: coarse) { .platform-toggle { min-width: 44px; min-height: 44px; } }
+</style>

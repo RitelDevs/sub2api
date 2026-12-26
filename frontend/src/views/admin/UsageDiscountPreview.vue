@@ -1,23 +1,19 @@
 <template>
   <AppLayout>
-    <SmartOpsPageHeader class="signal-stats discount-board mb-5" :title="t('usageDiscount.title')" :description="t('usageDiscount.scope')">
-      <template v-if="!authStore.isSimpleMode" #badges>
-        <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="live ? 'accent bg-teal-50 dark:bg-teal-950' : 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'">{{ t(`usageDiscount.${phase}`) }}</span>
-      </template>
-      <template v-if="!authStore.isSimpleMode" #actions>
+    <template v-if="!authStore.isSimpleMode" #actions>
         <button v-if="status?.enabled" type="button" class="btn btn-secondary text-red-600" :disabled="publishing || statusBusy" @click="confirmAction = 'stop'">{{ t('usageDiscount.stop') }}</button>
         <button type="button" class="btn btn-secondary" :disabled="!draft || saving || publishing || draftBusy || !minSpend || saveState === 'conflict'" @click="saveDraft">{{ t('usageDiscount.saveDraft') }}</button>
         <button form="usage-rules" class="btn btn-primary gap-2" :disabled="busy || draftBusy || saving || publishing"><Icon :name="busy ? 'refresh' : 'play'" size="sm" :class="{ 'animate-spin': busy }" />{{ t(busy ? 'usageDiscount.loading' : 'usageDiscount.preview') }}</button>
-        <button v-if="!status?.enabled || draft?.revision !== status.draft_revision" type="button" class="btn btn-secondary accent" :disabled="!canPublish" @click="confirmAction = status?.enabled ? 'publish' : 'enable'">{{ t(status?.enabled ? 'usageDiscount.publish' : 'usageDiscount.enable') }}</button>
+        <button v-if="!status?.enabled || draft?.revision !== status.draft_revision" type="button" class="btn btn-tonal" :disabled="!canPublish" @click="confirmAction = status?.enabled ? 'publish' : 'enable'">{{ t(status?.enabled ? 'usageDiscount.publish' : 'usageDiscount.enable') }}</button>
       </template>
-    </SmartOpsPageHeader>
     <p v-if="authStore.isSimpleMode" class="card p-5" role="status">{{ t('usageDiscount.simpleMode') }}</p>
-    <div v-else class="signal-stats discount-board space-y-5 text-sm tabular-nums">
+    <div v-else class="discount-board space-y-5 text-sm tabular-nums">
       <div class="muted flex flex-wrap items-center gap-2 text-xs" role="status">
+        <span class="rounded-full px-3 py-1 font-medium" :class="live ? 'card-tone-primary' : 'card-tone-orange'">{{ t(`usageDiscount.${phase}`) }}</span>
         <span v-if="status?.enabled">{{ t('usageDiscount.running', { revision: status.draft_revision, count: live ? status.count : 0 }) }}</span>
         <span v-if="!status?.enabled || draft?.revision !== status.draft_revision || dirty">{{ t('usageDiscount.publishHint') }}</span>
         <span v-if="publishError || statusError" class="text-red-600">{{ t('usageDiscount.publishError') }}</span>
-        <button type="button" class="underline" :disabled="publishing || statusBusy" @click="refreshStatus">{{ t('usageDiscount.refresh') }}</button>
+        <RefreshButton :label="t('usageDiscount.refresh')" :disabled="publishing || statusBusy" @click="refreshStatus" />
       </div>
       <ConfirmDialog :show="confirmAction !== null" :title="confirmTitle" :confirm-text="confirmTitle" :danger="confirmAction === 'stop'"
         :message="confirmAction === 'stop' ? t('usageDiscount.stopHint') : t('usageDiscount.confirmHint', { minimum: minSpend, n: topN, cap, count: Object.keys(overrides).length, curve: t(`usageDiscount.${algorithm}`) })" @cancel="confirmAction = null" @confirm="publish" />
@@ -26,14 +22,14 @@
         <span v-if="error || draftError" role="alert" class="text-red-600">{{ t(error ? 'usageDiscount.error' : 'usageDiscount.draftError') }}</span>
         <button v-if="draftError || saveState === 'conflict'" class="btn btn-secondary btn-sm" @click="reloadDraft">{{ t('usageDiscount.reloadDraft') }}</button>
       </div>
-      <section v-if="report" class="panel grid grid-cols-2 lg:grid-cols-4" aria-live="polite">
+      <section v-if="report" class="card card-tone-primary grid grid-cols-2 lg:grid-cols-4" aria-live="polite">
         <div v-for="m in metrics" :key="m.label" class="metric">
           <p class="muted flex items-center gap-2 text-xs font-medium"><Icon :name="m.icon" size="sm" />{{ m.label }}</p>
-          <p class="my-1.5 break-words text-2xl font-semibold tracking-tight sm:text-[28px]" :class="{ accent: m.highlight }">{{ m.value }}</p>
+          <p class="ritel-number-display my-1.5 break-words text-2xl font-semibold tracking-tight sm:text-[28px]" :class="{ accent: m.highlight }">{{ m.value }}</p>
           <p class="muted text-xs">{{ m.detail }}</p>
         </div>
       </section>
-      <section class="panel space-y-4 p-4 sm:p-5">
+      <section class="card space-y-4 p-4 sm:p-5">
         <div class="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
           <div class="min-w-0 space-y-4">
             <div class="flex items-center justify-between gap-2">
@@ -49,12 +45,11 @@
               </fieldset>
             </form>
           </div>
-          <figure class="min-w-0 rounded-lg bg-teal-50/60 px-4 py-3 dark:bg-teal-900/15">
+          <figure class="min-w-0 rounded-3xl bg-surface-2 px-4 py-3">
             <figcaption class="mb-2 flex flex-wrap justify-between gap-2 font-medium"><span>{{ t('usageDiscount.curve') }}</span><span class="accent">{{ cap || 0 }}%</span></figcaption>
             <svg viewBox="0 0 420 94" class="accent h-24 w-full" preserveAspectRatio="none" aria-hidden="true">
-              <defs><linearGradient id="discount-fill" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".24" /><stop offset="1" stop-color="currentColor" stop-opacity=".02" /></linearGradient></defs>
               <path d="M4 6 H416 M4 47 H416 M4 88 H416" stroke="currentColor" stroke-opacity=".17" stroke-dasharray="3 4" />
-              <polygon :points="`4,88 ${line} ${points[points.length-1].x},88`" fill="url(#discount-fill)" />
+              <polygon :points="`4,88 ${line} ${points[points.length-1].x},88`" fill="currentColor" fill-opacity=".1" />
               <polyline :points="line" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
               <circle v-for="p in markers" :key="p.rank" :cx="p.x" :cy="p.y" r="3.5" fill="currentColor" />
             </svg>
@@ -62,9 +57,9 @@
           </figure>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" class="accent inline-flex items-center gap-1.5 font-medium" :aria-expanded="editGroups" @click="editGroups = !editGroups">
+          <button type="button" class="accent inline-flex min-h-11 flex-wrap items-center gap-1.5 font-medium" :aria-expanded="editGroups" @click="editGroups = !editGroups">
             <Icon :name="editGroups ? 'chevronDown' : 'chevronRight'" size="sm" />{{ t('usageDiscount.editGroups') }}
-            <span class="rounded-md bg-teal-50 px-2 py-1 text-xs dark:bg-teal-900/30">{{ t('usageDiscount.overrideCount', { count: Object.keys(overrides).length }) }}</span>
+            <span class="rounded-full bg-surface-2 px-3 py-1 text-xs">{{ t('usageDiscount.overrideCount', { count: Object.keys(overrides).length }) }}</span>
           </button>
           <span class="muted text-xs">{{ t('usageDiscount.marginHint') }}</span>
         </div>
@@ -75,7 +70,7 @@
         <PrivateUsageRankStrip v-if="privateRank" :snapshot="privateRank" />
         <p v-else role="status">{{ t(privateBusy ? 'usageDiscount.loading' : 'usageDiscount.error') }}</p>
       </DiscountRankings>
-      <div v-else class="panel flex flex-col items-center gap-2 p-8 text-center" role="status">
+      <div v-else class="card flex flex-col items-center gap-2 p-8 text-center" role="status">
         <Icon name="chartBar" class="accent" size="xl" /><strong>{{ t(busy ? 'usageDiscount.loading' : 'usageDiscount.board') }}</strong>
         <p class="muted">{{ t('usageDiscount.start') }}</p>
       </div>
@@ -84,17 +79,16 @@
   </AppLayout>
 </template>
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import { apiClient } from '@/api/client'
 import type { PrivateUsageRank } from '@/api/usage'
 import PrivateUsageRankStrip from '@/components/user/dashboard/PrivateUsageRankStrip.vue'
-import '@/components/user/dashboard/signal-dashboard.css'
 import { useDashboardRequest } from '@/composables/useDashboardRequest'
 import GroupOverrides from '@/components/admin/usage/discount/GroupOverrides.vue'
 import DiscountRankings from '@/components/admin/usage/discount/DiscountRankings.vue'
@@ -229,20 +223,14 @@ const metrics = computed(() => {
 </script>
 <style>
 .discount-board {
-  --line: var(--signal-line, var(--dashboard-line));
-  --muted: var(--signal-muted, var(--dashboard-muted));
-  --accent: var(--signal-accent, var(--dashboard-accent));
+  --line: var(--ritel-surface-3);
+  --muted: var(--ritel-text-muted);
+  --accent: var(--ritel-primary);
 }
-.discount-board .panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--signal-surface, var(--dashboard-surface)); box-shadow: 0 1px 2px rgb(0 0 0 / 3%); }
+.discount-board .panel { min-width: 0; border-radius: var(--ritel-radius-card); background: var(--ritel-surface-1); }
 .discount-board .accent { color: var(--accent); }
 .discount-board .muted { color: var(--muted); }
-.discount-board .metric { min-width: 0; padding: 1.25rem; }
-.discount-board .metric + .metric { border-left: 1px solid var(--line); }
-.discount-board #usage-rules label { color: var(--muted); font-size: 12px; }
-.discount-board .input { font-variant-numeric: tabular-nums; }
-@media (max-width: 1023px) {
-  .discount-board .metric { padding: 1rem; }
-  .discount-board .metric:nth-child(3) { border-left: none; }
-  .discount-board .metric:nth-child(n+3) { border-top: 1px solid var(--line); }
-}
+.discount-board .metric { min-width: 0; padding: 1rem; }
+.discount-board #usage-rules label { min-width: 0; color: var(--muted); font-size: var(--ritel-text-sm); }
+.discount-board .input { min-width: 0; font-variant-numeric: tabular-nums; }
 </style>

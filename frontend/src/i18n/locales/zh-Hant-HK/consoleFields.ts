@@ -27,7 +27,6 @@ export default {
   "bonusPercent": "贈送百分比",
   "verificationCode": "驗證碼",
   "verificationDigit": "第 {digit} 位",
-  "balanceThreshold": "餘額提醒閾值",
   "password": "帳戶密碼",
   "group": "服務分組",
   "apiKeys": "API 密鑰",

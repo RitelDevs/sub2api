@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import PaymentView from '../PaymentView.vue'
+import { checkoutStubs } from './checkoutStubs'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
@@ -32,7 +33,7 @@ function order(value = quote()) {
 }
 async function mountPage() {
   const wrapper = shallowMount(PaymentView, { global: { stubs: {
-    AppLayout: { template: '<div><slot /></div>' }, AmountInput: false, PaymentMethodSelector: false,
+    ...checkoutStubs, AmountInput: false, PaymentMethodSelector: false,
     RetailQuoteSummary: false, Teleport: true, Transition: false,
   } } })
   await flushPromises()

@@ -9,89 +9,48 @@
     :z-index="80"
     @close="noop"
   >
-    <div class="space-y-5">
-      <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
-        <div class="flex gap-3">
-          <Icon name="exclamationTriangle" size="md" class="mt-0.5 flex-shrink-0" />
-          <div class="space-y-2">
-            <p class="font-semibold">{{ t('adminCompliance.blockingNotice') }}</p>
-            <p class="leading-6">{{ t('adminCompliance.riskNotice') }}</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
-        <section class="min-h-[320px] max-h-[46vh] overflow-y-auto rounded-lg border border-gray-200 bg-white p-5 dark:border-dark-700 dark:bg-dark-900">
-          <DialogMarkdown class="legal-document-content" :content="currentDocument" />
-        </section>
-
-        <aside class="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm dark:border-dark-700 dark:bg-dark-900/60">
-          <div>
-            <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-dark-400">
-              {{ t('adminCompliance.version') }}
-            </p>
-            <p class="mt-1 break-all font-mono text-gray-900 dark:text-white">
-              {{ complianceStore.status?.version || 'v2026.06.10' }}
-            </p>
-          </div>
-          <a
-            :href="documentUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center gap-2 text-primary-600 underline underline-offset-4 hover:text-primary-700 dark:text-primary-300 dark:hover:text-primary-200"
-          >
-            <Icon name="externalLink" size="sm" />
-            {{ t('adminCompliance.openDocument') }}
-          </a>
-          <p class="leading-6 text-gray-600 dark:text-dark-300">
-            {{ t('adminCompliance.documentSource') }}
-          </p>
-        </aside>
-      </div>
-
-      <div class="space-y-3">
-        <label for="admin-compliance-phrase" class="block text-sm font-semibold text-gray-900 dark:text-white">
-          {{ t('adminCompliance.inputLabel') }}
-        </label>
-        <div class="rounded-lg bg-gray-100 px-3 py-2 font-mono text-sm text-gray-900 dark:bg-dark-800 dark:text-dark-100">
-          {{ expectedPhrase }}
-        </div>
-        <Input
+    <div class="grid gap-5">
+      <p class="card-tone-orange rounded-[22px] px-5 py-4 font-semibold">{{ t('adminCompliance.blockingNotice') }}</p>
+      <section class="max-h-[42vh] overflow-y-auto rounded-[26px] bg-surface-2 p-6" tabindex="0" :aria-label="t('adminCompliance.title')">
+        <DialogMarkdown class="markdown-body" :content="currentDocument" />
+      </section>
+      <p class="flex flex-wrap justify-between gap-x-6 gap-y-1 text-sm text-ink-muted">
+        <span>{{ t('adminCompliance.version') }} <span class="font-mono">{{ complianceStore.status?.version || 'v2026.06.10' }}</span></span>
+        <a :href="documentUrl" target="_blank" rel="noopener noreferrer" class="theme-action-link">{{ t('adminCompliance.openDocument') }}</a>
+      </p>
+      <div class="grid gap-2">
+        <p id="admin-compliance-expected" class="select-all rounded-[18px] bg-surface-3 px-5 py-3 font-semibold [overflow-wrap:anywhere]">{{ expectedPhrase }}</p>
+        <AuthField
           id="admin-compliance-phrase"
           v-model="typedPhrase"
-          :placeholder="t('adminCompliance.inputPlaceholder')"
+          :label="t('adminCompliance.inputLabel')"
           autocomplete="off"
           :disabled="complianceStore.submitting"
           :error="inputError"
-          @enter="submit"
+          @keyup.enter="submit"
         />
       </div>
-
-      <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">
-        {{ t('adminCompliance.legalNote') }}
-      </p>
+      <p class="text-sm text-ink-muted">{{ t('adminCompliance.legalNote') }}</p>
     </div>
 
     <template #footer>
-      <div class="flex flex-col gap-3 sm:flex-row sm:justify-end">
-        <button
-          type="button"
-          class="btn btn-secondary"
-          :disabled="complianceStore.submitting"
-          @click="logout"
-        >
-          {{ t('adminCompliance.logout') }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary"
-          :disabled="!canSubmit || complianceStore.submitting"
-          @click="submit"
-        >
-          <span v-if="complianceStore.submitting">{{ t('common.submitting') }}</span>
-          <span v-else>{{ t('adminCompliance.accept') }}</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        class="btn btn-secondary"
+        :disabled="complianceStore.submitting"
+        @click="logout"
+      >
+        {{ t('adminCompliance.logout') }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        :disabled="!canSubmit || complianceStore.submitting"
+        @click="submit"
+      >
+        <span v-if="complianceStore.submitting">{{ t('common.submitting') }}</span>
+        <span v-else>{{ t('adminCompliance.accept') }}</span>
+      </button>
     </template>
   </BaseDialog>
 </template>
@@ -99,14 +58,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AuthField from '@/components/auth/AuthField.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DialogMarkdown from '@/components/common/DialogMarkdown.vue'
-import Input from '@/components/common/Input.vue'
-import Icon from '@/components/icons/Icon.vue'
 import { useAdminComplianceStore, useAppStore, useAuthStore } from '@/stores'
 import { getLocale } from '@/i18n'
 import zhDocument from '../../../../docs/legal/admin-compliance.zh.md?raw'
 import enDocument from '../../../../docs/legal/admin-compliance.en.md?raw'
+import '@/styles/announcement-markdown.css'
 
 const { t } = useI18n()
 const complianceStore = useAdminComplianceStore()
@@ -172,44 +131,3 @@ async function logout(): Promise<void> {
   window.location.href = '/login'
 }
 </script>
-
-<style scoped>
-.legal-document-content {
-  line-height: 1.75;
-  overflow-wrap: anywhere;
-  color: inherit;
-}
-
-.legal-document-content :deep(h1) {
-  @apply mb-4 text-2xl font-bold text-gray-950 dark:text-white;
-}
-
-.legal-document-content :deep(h2) {
-  @apply mb-3 mt-6 text-xl font-semibold text-gray-900 dark:text-white;
-}
-
-.legal-document-content :deep(p) {
-  @apply mb-4 text-sm text-gray-700 dark:text-dark-200;
-}
-
-.legal-document-content :deep(ul),
-.legal-document-content :deep(ol) {
-  @apply mb-4 pl-6 text-sm text-gray-700 dark:text-dark-200;
-}
-
-.legal-document-content :deep(ul) {
-  @apply list-disc;
-}
-
-.legal-document-content :deep(ol) {
-  @apply list-decimal;
-}
-
-.legal-document-content :deep(li) {
-  @apply mb-1;
-}
-
-.legal-document-content :deep(strong) {
-  @apply font-semibold text-gray-950 dark:text-white;
-}
-</style>

@@ -31,25 +31,8 @@ describe('NavigationProgress', () => {
     expect(progressBar.attributes('aria-valuemax')).toBe('100')
   })
 
-  it('应该正确响应 isLoading 状态变化', async () => {
-    // 测试初始状态为 false
-    mockIsLoading.value = false
-    const wrapper = mount(NavigationProgress)
-    await wrapper.vm.$nextTick()
-
-    // 初始状态隐藏
-    expect(wrapper.find('.navigation-progress').isVisible()).toBe(false)
-
-    // 卸载后重新挂载以测试 true 状态
-    wrapper.unmount()
-
-    // 改变为 true 后重新挂载
-    mockIsLoading.value = true
-    const wrapper2 = mount(NavigationProgress)
-    await wrapper2.vm.$nextTick()
-    expect(wrapper2.find('.navigation-progress').isVisible()).toBe(true)
-
-    // 清理
-    wrapper2.unmount()
+  it.each([false, true])('应该按 isLoading=%s 决定是否显示', (loading) => {
+    mockIsLoading.value = loading
+    expect(mount(NavigationProgress).find('.navigation-progress').isVisible()).toBe(loading)
   })
 })

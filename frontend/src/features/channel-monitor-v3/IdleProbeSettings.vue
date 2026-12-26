@@ -1,30 +1,30 @@
 <template>
-  <div class="card !rounded-2xl" data-testid="monitor-v3-idle-probe">
-    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-700">
+  <div class="card" data-testid="monitor-v3-idle-probe">
+    <div class="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
       <div class="min-w-0 max-w-3xl">
-        <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-white">{{ t('channelMonitorV3.admin.idleProbe.title') }}</AppHeading>
-        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.admin.idleProbe.hint') }}</p>
+        <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('channelMonitorV3.admin.idleProbe.title') }}</AppHeading>
+        <p class="mt-1 text-xs leading-relaxed text-ink-muted">{{ t('channelMonitorV3.admin.idleProbe.hint') }}</p>
       </div>
-      <label class="flex shrink-0 items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+      <label class="flex shrink-0 items-center gap-2 text-sm font-medium text-ink">
         {{ t('channelMonitorV3.admin.idleProbe.enabled') }}
         <Toggle v-model="enabled" :aria-label="t('channelMonitorV3.admin.idleProbe.enabled')" data-testid="monitor-v3-idle-probe-enabled" />
       </label>
     </div>
 
     <div class="space-y-4 p-5">
-      <p class="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+      <p class="rounded-xl card-tone-orange px-3 py-2 text-xs leading-relaxed text-[var(--ritel-gold-deep)]">
         {{ t('channelMonitorV3.admin.idleProbe.costHint') }} {{ t('channelMonitorV3.admin.idleProbe.modeHint') }}
       </p>
 
-      <p v-if="!rows.length" class="rounded-xl border border-dashed border-gray-200 px-3 py-6 text-center text-xs text-gray-400 dark:border-dark-600" data-testid="monitor-v3-idle-probe-empty">
+      <p v-if="!rows.length" class="rounded-xl px-3 py-6 text-center text-xs text-ink-muted" data-testid="monitor-v3-idle-probe-empty">
         {{ t('channelMonitorV3.admin.idleProbe.noGroups') }}
       </p>
       <ul v-else class="grid gap-3 lg:grid-cols-2">
         <li
           v-for="row in rows"
           :key="row.groupId"
-          class="rounded-xl border px-4 py-3 transition"
-          :class="drafts[row.groupId]?.checked ? 'border-primary-200 bg-primary-50/40 dark:border-primary-800/60 dark:bg-primary-900/10' : 'border-gray-100 dark:border-dark-700'"
+          class="rounded-[22px] px-4 py-3 transition-colors"
+          :class="drafts[row.groupId]?.checked ? 'card-tone-primary' : 'bg-surface-2'"
           data-testid="monitor-v3-idle-probe-group"
           :data-group="row.groupId"
         >
@@ -32,16 +32,16 @@
             <input
               v-model="drafts[row.groupId].checked"
               type="checkbox"
-              class="mt-0.5 rounded text-primary-600"
+              class="mt-0.5"
               :disabled="row.unavailable && !drafts[row.groupId].checked"
               data-testid="monitor-v3-idle-probe-check"
             />
             <span class="min-w-0 flex-1">
-              <span class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-gray-900 dark:text-white">
-                <span class="rounded px-1 py-px text-2xs" :class="platformBadgeLightClass(row.platform)">{{ platformLabel(row.platform) }}</span>
+              <span class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-ink">
+                <span class="rounded px-1 py-px text-xs" :class="platformBadgeLightClass(row.platform)">{{ platformLabel(row.platform) }}</span>
                 <span class="truncate">{{ row.name }}</span>
-                <span class="text-xs font-normal text-gray-400">{{ t('channelMonitorV3.admin.idleProbe.componentCount', { count: row.components }) }}</span>
-                <span v-if="row.unavailable" class="rounded-md bg-red-50 px-1.5 text-2xs text-red-600 dark:bg-red-900/30 dark:text-red-300">{{ t('channelMonitorV3.admin.idleProbe.groupUnavailable') }}</span>
+                <span class="text-xs font-normal text-ink-muted">{{ t('channelMonitorV3.admin.idleProbe.componentCount', { count: row.components }) }}</span>
+                <span v-if="row.unavailable" class="rounded-[14px] card-tone-orange px-1.5 text-xs text-[var(--ritel-danger)]">{{ t('channelMonitorV3.admin.idleProbe.groupUnavailable') }}</span>
               </span>
             </span>
           </label>
@@ -56,14 +56,14 @@
                   class="input"
                   maxlength="100"
                   :placeholder="t('channelMonitorV3.admin.idleProbe.modelPlaceholder')"
-                  :class="missingModel(row) ? '!border-red-300 dark:!border-red-700' : ''"
+                  :class="missingModel(row) ? 'input-error' : ''"
                   data-testid="monitor-v3-idle-probe-model"
                 />
-                <p class="mt-1 text-2xs" :class="missingModel(row) ? 'text-red-500' : 'text-gray-400'">
+                <p class="mt-1 text-xs" :class="missingModel(row) ? 'text-[var(--ritel-danger)]' : 'text-ink-muted'">
                   {{ missingModel(row) ? t('channelMonitorV3.admin.idleProbe.modelRequired') : t('channelMonitorV3.admin.idleProbe.modelHint') }}
                 </p>
               </template>
-              <p v-else class="text-xs text-gray-500 dark:text-gray-400 sm:pt-1">
+              <p v-else class="text-xs text-ink-muted sm:pt-1">
                 {{ t('channelMonitorV3.admin.idleProbe.componentModels', { models: row.models.join('、') }) }}
               </p>
             </div>
@@ -75,11 +75,11 @@
             </div>
           </div>
 
-          <div class="mt-2 space-y-0.5 text-2xs text-gray-500 dark:text-gray-400" data-testid="monitor-v3-idle-probe-stats">
+          <div class="mt-2 space-y-0.5 text-xs text-ink-muted" data-testid="monitor-v3-idle-probe-stats">
             <template v-if="statOf(row.groupId)?.last_at">
               <p>{{ t('channelMonitorV3.admin.idleProbe.lastProbe', { time: formatMonitorV3Short(statOf(row.groupId)!.last_at!), result: lastResult(statOf(row.groupId)!) }) }}</p>
               <p>{{ t('channelMonitorV3.admin.idleProbe.last24h', { probes: statOf(row.groupId)!.probes, failures: statOf(row.groupId)!.failures, cost: formatCost(statOf(row.groupId)!.cost_usd) }) }}</p>
-              <p v-if="configIssue(statOf(row.groupId)!)" class="text-amber-600 dark:text-amber-400" data-testid="monitor-v3-idle-probe-issue">
+              <p v-if="configIssue(statOf(row.groupId)!)" class="text-[var(--ritel-gold-deep)]" data-testid="monitor-v3-idle-probe-issue">
                 {{ t('channelMonitorV3.admin.idleProbe.configIssue', { error: statOf(row.groupId)!.last_error }) }}
               </p>
             </template>
@@ -88,9 +88,9 @@
         </li>
       </ul>
 
-      <div class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-dark-700">
-        <span class="text-xs text-gray-400">{{ dirty ? t('channelMonitorV3.admin.unsaved') : t('channelMonitorV3.admin.saved') }}</span>
-        <button type="button" class="btn btn-primary btn-sm" :disabled="!dirty || saving || invalid" data-testid="monitor-v3-idle-probe-save" @click="save">
+      <div class="flex items-center justify-between pt-4">
+        <span class="text-xs text-ink-muted">{{ dirty ? t('channelMonitorV3.admin.unsaved') : t('channelMonitorV3.admin.saved') }}</span>
+        <button type="button" class="btn btn-tonal btn-sm" :disabled="!dirty || saving || invalid" data-testid="monitor-v3-idle-probe-save" @click="save">
           {{ t('common.save') }}
         </button>
       </div>

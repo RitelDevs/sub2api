@@ -45,6 +45,9 @@ if (typeof window !== 'undefined') {
     })
   }
 
+  // jsdom exposes scrollTo but has no layout engine. Virtual tables call it on mount.
+  window.scrollTo = vi.fn()
+
   // Mock requestIdleCallback (Safari < 15 不支持)
   if (typeof globalThis.requestIdleCallback === 'undefined') {
     globalThis.requestIdleCallback = ((callback: IdleRequestCallback) => {

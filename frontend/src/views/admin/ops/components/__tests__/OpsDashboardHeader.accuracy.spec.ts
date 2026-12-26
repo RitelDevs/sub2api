@@ -12,6 +12,8 @@ vi.mock('@/api/admin/ops', () => ({ opsAPI: { getRealtimeTrafficSummary: vi.fn()
 vi.mock('@/stores', () => ({ useAdminSettingsStore: () => ({ opsRealtimeMonitoringEnabled: true, setOpsRealtimeMonitoringEnabledLocal: vi.fn() }) }))
 enableAutoUnmount(afterEach)
 
+const METHOD_NOTES = en.ops.metricAccuracy as unknown as Record<OpsPercentileMethod, string>
+
 function mountHeader(overrides: Partial<OpsDashboardOverview> = {}, lang = 'en') {
   const overview = {
     qps: { current: 0, avg: 0, peak: 0 }, tps: { current: 0, avg: 0, peak: 0 },
@@ -96,8 +98,10 @@ describe('Ops dashboard metric accuracy', () => {
       await flushPromises()
       expect(wrapper.get('[data-testid="duration-accuracy"]').text()).toContain('Samples: --')
       expect(wrapper.get('[data-testid="ttft-accuracy"]').text()).toContain('Samples: 0')
-      expect(wrapper.get('[data-testid="duration-accuracy"]').text()).toContain(method)
-      expect(wrapper.get('[data-testid="ttft-accuracy"]').text()).toContain(method)
+      expect(wrapper.get('[data-testid="duration-accuracy"]').attributes('title')).toBe(METHOD_NOTES[method])
+      expect(wrapper.get('[data-testid="ttft-accuracy"]').attributes('title')).toBe(METHOD_NOTES[method])
+      // 精确值不需要额外说明；近似或缺失时，说明必须直接可见。
+      if (method !== 'raw_exact') expect(wrapper.get('[data-testid="duration-accuracy"]').text()).toContain(METHOD_NOTES[method])
       if (method === 'legacy_subwindow_approx') {
         expect(wrapper.text()).toContain('Max subwindow P99')
         expect(wrapper.text()).toContain('Weighted approx. P50')
@@ -109,10 +113,10 @@ describe('Ops dashboard metric accuracy', () => {
         expect(wrapper.text()).not.toContain('999')
         expect(wrapper.text()).not.toContain('222')
       }
-      expect(wrapper.get('[data-testid="usage-count-semantics"]').text()).toContain('not strict terminal successes')
-      expect(wrapper.get('[data-testid="usage-count-semantics"]').text()).toContain('must not be added together')
+      expect(wrapper.get('[data-testid="usage-count-semantics"]').text()).toContain('include requests that recovered after a retry')
+      expect(wrapper.get('[data-testid="usage-count-semantics"]').text()).toContain('cannot be added to error counts')
       await wrapper.setProps({ fullscreen: true })
-      expect(wrapper.get('[data-testid="duration-accuracy"]').text()).toContain(method)
+      expect(wrapper.get('[data-testid="duration-accuracy"]').attributes('title')).toBe(METHOD_NOTES[method])
     }
   )
   it.each(['en', 'zh', 'zh-Hant-HK'])('translates every backend reason and component in %s', async lang => {

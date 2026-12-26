@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { AxiosHeaders, type AxiosAdapter } from 'axios'
 import AccountsView from '../AccountsView.vue'
 import BulkEditAccountModal from '@/components/account/BulkEditAccountModal.vue'
-import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
+import AccountBulkActionsBar from '@/features/admin-accounts/AccountBulkActionsBar.vue'
 import { apiClient } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -62,7 +62,7 @@ async function mountPage() {
     global: {
       plugins: [pinia, i18n],
       stubs: {
-        AppLayout: { template: '<main><slot /></main>' },
+        AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
         DataTable: {
           props: ['data', 'selectedKeys'],
           emits: ['update:selectedKeys'],
@@ -86,6 +86,8 @@ async function mountPage() {
   for (const id of [41, 42, 43]) await view.get(`[data-account-id="${id}"] input`).setValue(true)
   const toolbar = view.getComponent(AccountBulkActionsBar)
   await toolbar.findAll('button').find(button => button.text() === i18n.global.t('admin.accounts.bulkActions.edit'))!.trigger('click')
+  await vi.dynamicImportSettled()
+  await flushPromises()
   await pageDOM().get('[data-testid="batch-upstream-start"]').trigger('click')
   await flushPromises()
   expect(calls).toEqual([41, 42])
@@ -122,6 +124,26 @@ afterEach(() => {
 })
 
 describe('AccountsView closed batch status', () => {
+  it('keeps the original queue when reopening bulk edit for a different selection', async () => {
+    await mountPage()
+    const toolbar = view!.getComponent(AccountBulkActionsBar)
+    await toolbar.findAll('button').find(button => button.text() === i18n.global.t('admin.accounts.bulkActions.edit'))!.trigger('click')
+    await flushPromises()
+    expect(view!.getComponent(BulkEditAccountModal).props()).toMatchObject({ show: true, accountIds: [82] })
+    expect(pageDOM().find('[data-testid="batch-upstream-status"]').exists()).toBe(false)
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(status().get('[role="status"]').text()).toContain('Waiting: 1')
+    releases.get(41)!(saved(41))
+    await flushPromises()
+    expect(calls).toEqual([41, 42, 43])
+    releases.get(42)!(saved(42))
+    releases.get(43)!(saved(43))
+    await flushPromises()
+    expect(status().get('[data-sync-account="43"]').text()).toContain('Saved')
+    expect(status().find('[data-sync-account="82"]').exists()).toBe(false)
+  })
+
   it('continues the frozen batch and exposes failures and failed-only retry after changing selection', async () => {
     await mountPage()
     expect(status().get('[role="status"]').text()).toContain('Waiting: 1')

@@ -30,5 +30,4 @@ const messages = {
   ...plugins,
 }
 
-import siteTheme from '@/components/admin/theme/siteTheme.en'
-export default {...messages,settings:{...messages.settings,siteTheme}}
+export default messages

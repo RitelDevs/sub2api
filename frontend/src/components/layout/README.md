@@ -1,36 +1,19 @@
-# Console layout
+# 控制台布局
 
-`AppLayout` owns the authenticated console shell. Pages supply content through its default slot.
+`AppLayout` 在同一个导航上下文中渲染标题、分区标签、页面内容与当前设备的导航。标题默认来自当前导航项或路由。需要动态标题时传入 `title`。
 
 ```vue
-<template>
-  <AppLayout>
-    <h1>Page title</h1>
-    <PageContent />
-  </AppLayout>
-</template>
-
-<script setup lang="ts">
-import AppLayout from '@/components/layout/AppLayout.vue'
-</script>
+<AppLayout :title="team.name">
+  <template #actions>
+    <button class="btn btn-primary" @click="invite">{{ t('teams.invitations.createAction') }}</button>
+  </template>
+  <TeamOverviewPanel />
+</AppLayout>
 ```
 
-| Component | Responsibility |
-| --- | --- |
-| `AppLayout` | Shared navigation provider, skip link, content and tour lifecycle |
-| `ConsoleTopBar` | Brand, workspace switch, navigation that fits available width, search and account utilities |
-| `ConsoleSectionTabs` | Pages within the current section; reveals the active tab |
-| `AppSidebar` | Navigation drawer, locale/documentation access, focus and scroll isolation |
-| `ConsoleBottomNav` | First four visible sections and the drawer entry on phones |
-| `ConsolePageTitle` | Route-title fallback when a page does not render its own `h1` |
-| `TablePageLayout` | Actions, filters, locally scrolling table and pagination; natural height on phones |
-| `FeatureSearch` | Permission-filtered search and keyboard navigation |
-| `AuthLayout` | Public sign-in and account recovery layout |
+- `ConsoleRail` 在桌面显示工作区、导航与账户入口。`ConsoleMobileNav` 在手机底栏放主分区，其他分区和账户放在「更多」抽屉。
+- `ConsoleHeader` 放标题、当前操作、搜索与公告。`ConsoleSectionTabs` 显示当前分区可访问的页面。
+- `TablePageLayout` 负责筛选、表格和分页。`open` 可使内容随文档滚动。
+- `PublicHeader` 提供产品标志、语言、主题和公开导航。`AuthLayout` 用于认证、注册和账户恢复。
 
-Permissions and destinations live in `navigation/useConsoleNavSource.ts`; grouping, location matching and search hierarchy live in `navigation/consoleNavigation.ts`. Every navigation surface consumes that shared source. There is no separate desktop sidebar or collapsed-sidebar state.
-
-The top bar switches to the drawer when space is limited. Opening the drawer makes background content inert; the backdrop stays below the drawer. Account menus preserve available/frozen balance semantics. Static branding comes from `utils/branding.ts`.
-
-Shared console dimensions, badge/workspace styles and page padding are defined in `style.css`. Component styles describe their own surface. Corner, colour and type roles use the brand tokens.
-
-See [integration notes](INTEGRATION.md) for route, permission, title and tour changes.
+详见[接入说明](INTEGRATION.md)和[设计规范](../../../DESIGN.md)。

@@ -62,7 +62,7 @@ export default {
     cancelHint: '已付款请勿取消；取消订单不会自动退款。',
     cancelLocalOrder: '取消订单',
     openOrder: '查看付款',
-    viewResult: '查看付款结果',
+    viewResult: '查看结果',
     start: '已付款，完成充值',
     title: '完成充值',
     hint: '填写收据订单号与结账邮箱，再验证邮箱验证码。',

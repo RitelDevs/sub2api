@@ -336,7 +336,7 @@ func TestSupportTicketHandlerAdminFlow(t *testing.T) {
 
 	status, env = supportTicketCall(t, router, http.MethodGet, "/api/v1/admin/support-tickets/summary", "", "admin")
 	require.Equal(t, http.StatusOK, status)
-	require.JSONEq(t, `{"pending_count":3,"categories":["账户与充值","其他"],"attachment_max_bytes":5242880,"attachment_max_per_message":4}`, string(env.Data))
+	require.JSONEq(t, `{"pending_count":3,"categories":["账户与充值","其他"],"max_message_chars":10000,"attachment_max_bytes":5242880,"attachment_max_per_message":4}`, string(env.Data))
 
 	status, _ = supportTicketCall(t, router, http.MethodDelete, "/api/v1/admin/support-tickets/1", "", "admin")
 	require.Equal(t, http.StatusOK, status)

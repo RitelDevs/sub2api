@@ -144,7 +144,7 @@ describe('weekly quota estimates', () => {
     await flushPromises()
     expect(w.get('[type="submit"]').attributes('disabled')).toBeDefined()
     expect(w.find('[role="status"]').exists()).toBe(false)
-    await w.get('.weekly-quota-refresh').trigger('click')
+    await w.get(`[aria-label="${en.accounts.weeklyQuota.refresh}"]`).trigger('click')
     await flushPromises()
     expect(w.get('[type="submit"]').attributes('disabled')).toBeUndefined()
   })

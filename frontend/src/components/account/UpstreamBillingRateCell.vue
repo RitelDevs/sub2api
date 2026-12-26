@@ -6,8 +6,8 @@
           <button
             v-if="canConfigure && (newAPIGateway || (account.type === 'apikey' && (snapshot?.status === 'unsupported' || account.extra?.upstream_billing_provider === 'new_api')))"
             type="button"
-            class="cursor-help border-b border-dotted border-gray-300 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-dark-600"
-            :class="hasEffectiveRate ? 'font-mono text-gray-800 dark:text-gray-200' : statusClass || 'text-gray-400 dark:text-gray-500'"
+            class="cursor-help border-b border-dotted text-sm font-medium"
+            :class="hasEffectiveRate ? 'font-mono text-ink' : statusClass || 'text-ink-muted'"
             data-testid="upstream-billing-configure"
             :aria-label="`${primaryValue}, ${t('admin.accounts.upstreamBilling.newAPI.editConfig')}`"
             @click="$emit('configure')"
@@ -16,8 +16,8 @@
           </button>
           <span
             v-else
-            class="cursor-help border-b border-dotted border-gray-300 text-sm font-medium dark:border-dark-600"
-            :class="hasEffectiveRate ? 'font-mono text-gray-800 dark:text-gray-200' : statusClass || 'text-gray-400 dark:text-gray-500'"
+            class="cursor-help border-b border-dotted text-sm font-medium"
+            :class="hasEffectiveRate ? 'font-mono text-ink' : statusClass || 'text-ink-muted'"
             data-testid="upstream-billing-rate"
           >
             {{ primaryValue }}
@@ -69,7 +69,7 @@
           >
             {{ t('admin.accounts.upstreamBilling.nextProbeAt', { value: formatDate(nextProbeAt) }) }}
           </p>
-          <p class="mt-2 border-t border-white/15 pt-2" data-testid="upstream-billing-probe-state">
+          <p class="mt-2 pt-2" data-testid="upstream-billing-probe-state">
             {{ t('admin.accounts.upstreamBilling.accountProbeState') }}
             <span :class="probeEnabled ? 'text-emerald-400' : 'text-red-400'">
               {{ probeEnabled ? t('admin.accounts.upstreamBilling.enabled') : t('admin.accounts.upstreamBilling.disabled') }}
@@ -85,7 +85,7 @@
           </p>
         </div>
       </HelpTooltip>
-      <span v-if="hasEffectiveRate && statusLabel" :class="statusClass" class="whitespace-nowrap text-2xs font-medium">
+      <span v-if="hasEffectiveRate && statusLabel" :class="statusClass" class="whitespace-nowrap text-xs font-medium">
         {{ statusLabel }}
       </span>
       <button
@@ -101,23 +101,23 @@
       </button>
     </div>
     <details v-if="isMultiGroup" class="my-1 max-w-sm text-xs" data-testid="upstream-billing-groups">
-      <summary class="cursor-pointer text-blue-600 dark:text-blue-400">{{ t('admin.accounts.upstreamBilling.multiGroupCount', { count: declaredGroups.length }) }}</summary>
-      <p class="mt-1 text-gray-500">{{ t('admin.accounts.upstreamBilling.multiGroupSyncPaused') }}</p>
-      <p v-if="stale" class="text-amber-600">{{ t('admin.accounts.upstreamBilling.lastDetectedAt', { value: formatDate(snapshot?.received_at) }) }}</p>
-      <div v-for="group in declaredGroups" :key="group.group_id" class="mt-2 rounded bg-gray-50 p-2 dark:bg-dark-800">
-        <p class="font-medium text-gray-800 dark:text-gray-200">{{ group.group_name || `#${group.group_id}` }}</p>
+      <summary class="text-[var(--ritel-blue)]">{{ t('admin.accounts.upstreamBilling.multiGroupCount', { count: declaredGroups.length }) }}</summary>
+      <p class="mt-1 text-ink-muted">{{ t('admin.accounts.upstreamBilling.multiGroupSyncPaused') }}</p>
+      <p v-if="stale" class="text-[var(--ritel-gold-deep)]">{{ t('admin.accounts.upstreamBilling.lastDetectedAt', { value: formatDate(snapshot?.received_at) }) }}</p>
+      <div v-for="group in declaredGroups" :key="group.group_id" class="mt-2 rounded-[18px] bg-surface-2 p-2">
+        <p class="font-medium text-ink">{{ group.group_name || `#${group.group_id}` }}</p>
         <p>{{ t('admin.accounts.upstreamBilling.groupRate', { value: group.group_rate_multiplier }) }}</p>
         <p v-if="group.user_rate_multiplier != null">{{ t('admin.accounts.upstreamBilling.userRate', { value: group.user_rate_multiplier }) }}</p>
         <p>{{ t('admin.accounts.upstreamBilling.effectiveRate', { value: formatGroupRate(group) }) }}</p>
         <p v-if="group.peak_rate_enabled">{{ t('admin.accounts.upstreamBilling.peakRate', { start: group.peak_start, end: group.peak_end, value: group.peak_rate_multiplier, timezone: group.timezone }) }}</p>
-        <p v-if="group.status !== 'active'" class="text-amber-600">{{ t('admin.accounts.upstreamBilling.groupInactive') }}</p>
+        <p v-if="group.status !== 'active'" class="text-[var(--ritel-gold-deep)]">{{ t('admin.accounts.upstreamBilling.groupInactive') }}</p>
       </div>
     </details>
     <div v-if="showBalance" class="flex h-5 items-center gap-1 text-xs" data-testid="upstream-balance">
       <HelpTooltip class="-ml-1" width-class="w-max max-w-[calc(100vw-2rem)]" data-testid="upstream-balance-details">
         <template #trigger>
-          <span class="cursor-help whitespace-nowrap border-b border-dotted border-gray-300 dark:border-dark-600">
-            <span class="text-gray-400 dark:text-gray-500">{{ t('admin.accounts.upstreamBilling.balance.label') }}</span>
+          <span class="cursor-help whitespace-nowrap border-b border-dotted">
+            <span class="text-ink-muted">{{ t('admin.accounts.upstreamBilling.balance.label') }}</span>
             <span class="ml-1 font-medium" :class="balanceValueClass" data-testid="upstream-balance-value">
               {{ balancePrimary }}
             </span>
@@ -149,7 +149,7 @@
             <p v-if="balanceData.expires_at">
               {{ t('admin.accounts.upstreamBilling.balance.expiresAt', { value: formatDate(balanceData.expires_at) }) }}
             </p>
-            <p v-if="balanceKeyStatus" class="text-amber-300">
+            <p v-if="balanceKeyStatus" class="text-amber-400">
               {{ t('admin.accounts.upstreamBilling.balance.keyStatus', { value: balanceKeyStatus }) }}
             </p>
             <p v-if="balanceData.is_valid === false" class="text-red-400">
@@ -174,13 +174,13 @@
       </HelpTooltip>
       <span
         v-if="balanceFresh && balance?.status === 'failed'"
-        class="whitespace-nowrap text-2xs font-medium text-red-600 dark:text-red-400"
+        class="whitespace-nowrap text-xs font-medium text-[var(--ritel-danger)]"
       >
         {{ t('admin.accounts.upstreamBilling.failed') }}
       </span>
     </div>
   </div>
-  <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
+  <span v-else class="text-sm text-ink-muted">-</span>
 </template>
 
 <script setup lang="ts">
@@ -332,10 +332,10 @@ const statusLabel = computed(() => {
   return ''
 })
 const statusClass = computed(() => {
-  if (!snapshot.value) return 'text-gray-400 dark:text-gray-500'
-  if (snapshot.value.status === 'unsupported') return 'text-gray-500 dark:text-gray-400'
-  if (stale.value) return 'text-amber-600 dark:text-amber-400'
-  if (snapshot.value.status === 'failed') return 'text-red-600 dark:text-red-400'
+  if (!snapshot.value) return 'text-ink-muted'
+  if (snapshot.value.status === 'unsupported') return 'text-ink-muted'
+  if (stale.value) return 'text-[var(--ritel-gold-deep)]'
+  if (snapshot.value.status === 'failed') return 'text-[var(--ritel-danger)]'
   return ''
 })
 const hasEffectiveRate = computed(() => effectiveRate.value !== '-')
@@ -403,16 +403,16 @@ const balancePrimary = computed(() => {
 })
 const balanceValueClass = computed(() => {
   if (balanceAmount.value == null) {
-    if (balanceFresh.value) return 'text-gray-400 dark:text-gray-500'
-    if (balance.value?.status === 'unsupported') return 'text-gray-500 dark:text-gray-400'
-    if (balanceStale.value) return 'text-amber-600 dark:text-amber-400'
-    if (balance.value?.status === 'failed') return 'text-red-600 dark:text-red-400'
-    return 'text-gray-400 dark:text-gray-500'
+    if (balanceFresh.value) return 'text-ink-muted'
+    if (balance.value?.status === 'unsupported') return 'text-ink-muted'
+    if (balanceStale.value) return 'text-[var(--ritel-gold-deep)]'
+    if (balance.value?.status === 'failed') return 'text-[var(--ritel-danger)]'
+    return 'text-ink-muted'
   }
   const value = balanceData.value
-  if (value?.unlimited === true) return 'text-gray-700 dark:text-gray-300'
+  if (value?.unlimited === true) return 'text-ink'
   const depleted = value?.is_valid === false || (typeof value?.remaining === 'number' && value.remaining <= 0)
-  return depleted ? 'font-mono text-red-600 dark:text-red-400' : 'font-mono text-gray-700 dark:text-gray-300'
+  return depleted ? 'font-mono text-[var(--ritel-danger)]' : 'font-mono text-ink'
 })
 const balanceKind = computed(() => {
   const value = balanceData.value

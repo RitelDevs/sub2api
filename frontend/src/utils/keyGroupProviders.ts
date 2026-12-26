@@ -27,11 +27,3 @@ const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
 export function getKeyGroupProvider(platform: GroupPlatform): KeyGroupProvider {
   return PROVIDER_BY_PLATFORM[platform] ?? 'other'
 }
-
-// Collections use representative provider marks rather than an invented brand logo.
-export const KEY_GROUP_PROVIDER_ICONS: Record<KeyGroupProvider, GroupPlatform[]> = {
-  anthropic: ['anthropic'],
-  openai: ['openai'],
-  domestic: ['deepseek', 'kimi'],
-  other: ['gemini', 'grok']
-}

@@ -1,0 +1,43 @@
+:root {
+  /* SVG 跟随宿主的 color-scheme，在深浅主题中使用对应的系统文字色。 */
+  --ritel-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' style='color-scheme:light dark'%3E%3Cpath d='M19.5 8.25l-7.5 7.5-7.5-7.5' fill='none' stroke='CanvasText' stroke-width='1.9' stroke-opacity='.72' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* 只调整折叠的原生下拉框。多选、列表框和强制颜色模式沿用系统绘制。 */
+select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media not (forced-colors: active) {
+  select:not([multiple]):not([size]),
+  select:not([multiple])[size='0'],
+  select:not([multiple])[size='1'] {
+    appearance: none;
+    padding-inline-end: 40px;
+    text-overflow: ellipsis;
+    background-image: var(--ritel-chevron-down);
+    background-position: right 14px center;
+    background-size: 20px 20px;
+    background-repeat: no-repeat;
+  }
+  select:not([multiple]):dir(rtl) { background-position: left 14px center; }
+}
+
+select:enabled:not([multiple]):not([size]),
+select:enabled:not([multiple])[size='0'],
+select:enabled:not([multiple])[size='1'] { cursor: pointer; }
+
+/* 排序和价格档位共用的小胶囊，底色由业务场景决定。 */
+select.native-select-pill {
+  width: auto;
+  min-height: var(--ritel-field-height-compact);
+  padding-block: 6px;
+  padding-inline-start: 14px;
+  border-radius: var(--ritel-radius-pill);
+  font-size: .9375rem;
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  select.native-select-pill { min-height: 44px; font-size: 1rem; }
+}

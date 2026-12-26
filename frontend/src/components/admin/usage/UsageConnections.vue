@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-4 p-4 sm:p-6" data-testid="usage-connections">
     <p class="rounded-lg bg-sky-50 p-3 text-sm text-sky-800 dark:bg-sky-950/30 dark:text-sky-200">{{ t('connections.scope') }}</p>
-    <section class="rounded-lg border border-gray-200 p-3 text-sm dark:border-dark-600" data-testid="operation-summary">
+    <section class="rounded-lg p-3 text-sm bg-surface-2" data-testid="operation-summary">
       <p class="font-medium">{{ t('connections.operation.summaryTitle') }}</p>
       <p class="mt-1 text-xs text-gray-500">{{ t('connections.operation.coverage') }}</p>
       <template v-if="observedSummary?.status === 'observed'">
@@ -45,7 +45,7 @@
         <button v-if="selected.error_log_id" class="btn btn-secondary" @click="openError(selected)">{{ t('connections.errorDetail') }}</button>
         <p v-if="selected.detail.truncated" class="text-sm text-amber-600">{{ t('requestTiming.truncated') }}</p>
         <section><AppHeading as="h4" variant="minor" class="mb-3">{{ t('requestTiming.timeline') }}</AppHeading><p v-if="!events.length" class="text-sm text-gray-500">{{ t('connections.noTimeline') }}</p><ol v-else class="space-y-2 border-l border-primary-200 pl-4 dark:border-primary-800"><li v-for="[name, value] in events" :key="name" class="flex justify-between gap-4 text-sm"><span>{{ field(name) }}</span><span class="tabular-nums">{{ ms(value) }}</span></li></ol></section>
-        <section v-if="selected.detail.attempts?.length"><AppHeading as="h4" variant="minor" class="mb-3">{{ t('requestTiming.attempt') }}</AppHeading><div v-for="a in selected.detail.attempts" :key="a.number" class="mb-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-dark-600"><p>#{{ a.number }} · {{ a.kind }} · {{ t('requestTiming.account') }} #{{ a.account_id }} · HTTP {{ a.status || '—' }}</p><p class="mt-1 text-xs text-gray-500">{{ a.cleanup_canceled ? t('requestTiming.health.normalClose') : a.error ? field(a.error) : t('requestTiming.health.noTransportError') }} · {{ a.terminal || '—' }}</p></div></section>
+        <section v-if="selected.detail.attempts?.length"><AppHeading as="h4" variant="minor" class="mb-3">{{ t('requestTiming.attempt') }}</AppHeading><div v-for="a in selected.detail.attempts" :key="a.number" class="mb-3 rounded-lg p-3 text-sm bg-surface-2"><p>#{{ a.number }} · {{ a.kind }} · {{ t('requestTiming.account') }} #{{ a.account_id }} · HTTP {{ a.status || '—' }}</p><p class="mt-1 text-xs text-gray-500">{{ a.cleanup_canceled ? t('requestTiming.health.normalClose') : a.error ? field(a.error) : t('requestTiming.health.noTransportError') }} · {{ a.terminal || '—' }}</p></div></section>
       </div>
     </BaseDialog>
   </div>

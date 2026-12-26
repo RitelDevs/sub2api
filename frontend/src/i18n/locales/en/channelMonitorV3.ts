@@ -1,6 +1,10 @@
 /** Channel Monitor V3 (component status page over passive traffic + admin editor) */
 export default {
   channelMonitorV3: {
+    user: {
+      incidents: 'Incidents', combined: 'Combined status', noRecent: 'No recent data',
+      historyFailed: 'Could not load history',
+    },
     status: {
       operational: 'Operational',
       degraded: 'Degraded',

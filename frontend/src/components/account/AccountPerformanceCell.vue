@@ -1,30 +1,30 @@
 <template>
-  <div class="min-w-[150px] text-xs" :title="t('accountPerformance.semantics', { minutes: windowMinutes })">
-    <div v-for="line in lines" :key="line.key" :data-metric="line.key" class="flex justify-between gap-3 py-0.5">
-      <span class="inline-flex items-center text-gray-500 dark:text-gray-400">
+  <div class="performance-cell" :title="t('accountPerformance.semantics', { minutes: windowMinutes })">
+    <div v-for="line in lines" :key="line.key" :data-metric="line.key" class="flex justify-between gap-3 whitespace-nowrap">
+      <span class="inline-flex items-center text-ink-muted">
         {{ line.label }}
         <template v-if="line.key === 'cache'">
-          <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountAverageCache" :user-id="noticeUserId" compact />
+          <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountAverageCache" :user-id="noticeUserId" />
           <HelpTooltip :content="cacheTooltip" trigger="click" width-class="w-80">
-            <template #trigger><button type="button" data-testid="cache-help" class="rounded px-1 text-gray-400" :aria-label="t('accountPerformance.avgCache')">ⓘ</button></template>
+            <template #trigger><button type="button" data-testid="cache-help" class="rounded px-1 text-ink-muted" :aria-label="t('accountPerformance.avgCache')">ⓘ</button></template>
           </HelpTooltip>
         </template>
         <template v-if="line.key === 'upstream'">
-          <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorRate" :user-id="noticeUserId" compact />
+          <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorRate" :user-id="noticeUserId" />
           <HelpTooltip :content="upstreamTooltip" trigger="click" width-class="w-80">
-            <template #trigger><button type="button" data-testid="upstream-error-help" class="rounded px-1 text-gray-400" :aria-label="t('accountPerformance.upstreamErrorRate')">ⓘ</button></template>
+            <template #trigger><button type="button" data-testid="upstream-error-help" class="rounded px-1 text-ink-muted" :aria-label="t('accountPerformance.upstreamErrorRate')">ⓘ</button></template>
           </HelpTooltip>
         </template>
       </span>
-      <span class="font-mono tabular-nums" :class="unavailable ? uncollectedClass : line.color">{{ metricValue(line.key, line.value) }}</span>
+      <span class="tabular-nums" :class="unavailable ? uncollectedClass : line.color">{{ metricValue(line.key, line.value) }}</span>
     </div>
-    <span v-if="!unavailable && metrics?.statistics_updated_at" data-testid="performance-snapshot" class="block text-gray-500" :title="metrics.statistics_updated_at">
+    <span v-if="!unavailable && metrics?.statistics_updated_at" data-testid="performance-snapshot" class="block text-ink-muted" :title="metrics.statistics_updated_at">
       {{ t(metrics.statistics_status === 'stale' ? 'accountPerformance.snapshotRefreshing' : 'accountPerformance.snapshotTime', { time: snapshotTime }) }}
     </span>
-    <button v-if="canConfigure" type="button" data-testid="performance-configure" class="mt-1 text-primary-600 hover:underline dark:text-primary-400" @click="emit('configure')">
+    <button v-if="canConfigure" type="button" data-testid="performance-configure" class="mt-1 text-[var(--ritel-primary)] hover:underline" @click="emit('configure')">
       {{ metrics?.paused ? t('accountPerformance.paused') : t('accountPerformance.configure') }}
     </button>
-    <span v-else-if="metrics?.paused" class="text-amber-600">{{ t('accountPerformance.paused') }}</span>
+    <span v-else-if="metrics?.paused" class="text-[var(--ritel-gold-deep)]">{{ t('accountPerformance.paused') }}</span>
   </div>
 </template>
 <script setup lang="ts">
@@ -52,7 +52,7 @@ const metricValue = (key: string, value: string) => {
  }
  return value
 }
-const uncollectedClass = 'text-gray-500 dark:text-gray-400'
+const uncollectedClass = 'text-ink-muted'
 const metricColor = (value: number | null | undefined, classify: (value: number) => LatencySeverity) =>
  value == null || !Number.isFinite(value) || value < 0 ? uncollectedClass : LATENCY_TEXT_CLASSES[classify(value)]
 // A collected probe result is either healthy (0%) or contains degradation (>0%),
@@ -91,3 +91,7 @@ const lines=computed(()=>[
  {key:'upstream',label:t('accountPerformance.upstreamErrorRate'),value:upstreamValue.value,color:upstreamColor.value}
 ])
 </script>
+
+<style scoped>
+.performance-cell { min-width: 150px; max-width: 220px; font-size: .875rem; line-height: 1.6; }
+</style>

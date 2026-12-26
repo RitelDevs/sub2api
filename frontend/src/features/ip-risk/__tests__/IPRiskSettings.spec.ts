@@ -315,18 +315,6 @@ describe('IP risk settings', () => {
     wrapper.unmount()
   })
 
-  it('refreshes records without overwriting unsaved rules', async () => {
-    const wrapper = await opened()
-    await addWhitelist(wrapper, '198.51.100.10')
-    await wrapper.setProps({ view: 'records' })
-    await wrapper.get('[data-testid="risk-category"]').setValue('login')
-    await button(wrapper, zh.refreshRecords).trigger('click'); await flushPromises()
-    expect(await whitelistNetworks(wrapper)).toContain('198.51.100.10')
-    expect(ipRiskAPI.get).toHaveBeenCalledOnce()
-    expect(ipRiskAPI.events).toHaveBeenLastCalledWith('', '', 'login', 1, 20)
-    wrapper.unmount()
-  })
-
   it('paginates matching records and resets the page when filters or page size change', async () => {
     vi.mocked(ipRiskAPI.events).mockImplementation(async (_ip, _reason, _category, page = 1, pageSize = 20) => ({
       items: [], total: 65, page, page_size: pageSize, pages: Math.ceil(65 / pageSize)
@@ -476,13 +464,14 @@ describe('IP risk settings', () => {
     const wrapper = await opened()
     expect(wrapper.get('[data-testid="risk-config-panel"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="risk-records-panel"]').isVisible()).toBe(false)
-    expect(wrapper.get('[data-testid="risk-settings-grid"]').classes()).toContain('lg:grid-cols-2')
     await addWhitelist(wrapper, '192.0.2.20')
     await wrapper.setProps({ view: 'records' })
     expect(wrapper.get('[data-testid="risk-config-panel"]').isVisible()).toBe(false)
     expect(wrapper.get('[data-testid="risk-records-panel"]').isVisible()).toBe(true)
+    await wrapper.get('[data-testid="risk-category"]').setValue('login')
     await button(wrapper, zh.refreshRecords).trigger('click'); await flushPromises()
     expect(ipRiskAPI.get).toHaveBeenCalledOnce()
+    expect(ipRiskAPI.events).toHaveBeenLastCalledWith('', '', 'login', 1, 20)
     await wrapper.setProps({ view: 'config' })
     expect(await whitelistNetworks(wrapper)).toContain('192.0.2.20')
     expect(ipRiskAPI.save).not.toHaveBeenCalled()

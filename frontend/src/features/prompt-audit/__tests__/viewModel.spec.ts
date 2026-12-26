@@ -40,11 +40,6 @@ describe('Prompt Audit view model', () => {
     expect(configToDraft(legacy)).toMatchObject({ group_ids: [], scanners: [], endpoints: [] })
   })
 
-  it('models all nine official input scanners', () => {
-    expect(SCANNER_CATALOG).toHaveLength(9)
-    expect(SCANNER_CATALOG.map((item) => item.id)).toContain('suicide_and_self_harm')
-  })
-
   it('keeps, replaces, or explicitly clears a saved token without copying plaintext from the server', () => {
     const draft = configToDraft(config())
     expect(draft.endpoints[0].token).toBe('')

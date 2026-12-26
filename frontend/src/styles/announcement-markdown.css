@@ -1,119 +1,31 @@
-/* Shared rich-text styles for announcement popup and bell detail content. */
-.markdown-body {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  @apply text-[15px] leading-[1.75];
-  @apply text-gray-700 dark:text-gray-300;
-}
-
-.markdown-body h1 {
-  @apply mb-6 mt-8 border-b border-gray-200 pb-3 text-3xl font-bold text-gray-900 dark:border-dark-600 dark:text-white;
-}
-
-.markdown-body h2 {
-  @apply mb-4 mt-7 border-b border-gray-100 pb-2 text-2xl font-bold text-gray-900 dark:border-dark-700 dark:text-white;
-}
-
-.markdown-body h3 {
-  @apply mb-3 mt-6 text-xl font-semibold text-gray-900 dark:text-white;
-}
-
-.markdown-body h4 {
-  @apply mb-2 mt-5 text-lg font-semibold text-gray-900 dark:text-white;
-}
-
-.markdown-body p {
-  @apply mb-4 leading-relaxed;
-}
-
-.markdown-body a {
-  @apply font-medium text-primary-600 underline decoration-primary-600/30 decoration-2 underline-offset-2 transition-colors hover:text-primary-700 hover:decoration-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 dark:text-primary-400 dark:hover:text-primary-300 dark:decoration-primary-400/30 dark:hover:decoration-primary-300;
-}
-
-.markdown-body ul,
-.markdown-body ol {
-  @apply mb-4 ml-6 space-y-2;
-}
-
-.markdown-body ul {
-  @apply list-disc;
-}
-
-.markdown-body ol {
-  @apply list-decimal;
-}
-
-.markdown-body li {
-  @apply pl-2 leading-relaxed;
-}
-
-.markdown-body li::marker {
-  @apply text-primary-600 dark:text-primary-400;
-}
-
-.markdown-body blockquote {
-  @apply relative my-5 border-l-4 border-primary-500 bg-primary-50/50 py-3 pl-5 pr-4 italic text-gray-700 dark:border-primary-400 dark:bg-primary-900/10 dark:text-gray-300;
-}
-
-.markdown-body blockquote::before {
-  content: '"';
-  @apply absolute -left-1 top-0 font-serif text-5xl text-primary-500/20 dark:text-primary-400/20;
-}
-
-.markdown-body code {
-  @apply rounded-lg bg-gray-100 px-2 py-1 font-mono text-[13px] text-pink-600 dark:bg-dark-700 dark:text-pink-400;
-}
-
-.markdown-body pre {
-  max-width: 100%;
-  @apply my-5 overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-5 dark:border-dark-600 dark:bg-dark-900/50;
-}
-
-.markdown-body pre code {
-  @apply bg-transparent p-0 text-[13px] text-gray-800 dark:text-gray-200;
-}
-
-.markdown-body hr {
-  @apply my-8 border-0 border-t-2 border-gray-200 dark:border-dark-700;
-}
-
-.markdown-body table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-  @apply mb-5 w-full rounded-lg border border-gray-200 dark:border-dark-600;
-}
-
-.markdown-body th,
-.markdown-body td {
-  @apply border-b border-r border-gray-200 px-4 py-3 text-left dark:border-dark-600;
-}
-
-.markdown-body th:last-child,
-.markdown-body td:last-child {
-  @apply border-r-0;
-}
-
-.markdown-body tr:last-child td {
-  @apply border-b-0;
-}
-
-.markdown-body th {
-  @apply bg-primary-50 font-semibold text-gray-900 dark:bg-dark-700 dark:text-white;
-}
-
-.markdown-body tbody tr {
-  @apply transition-colors hover:bg-gray-50 dark:hover:bg-dark-700/30;
-}
-
-.markdown-body img {
-  @apply my-5 max-w-full rounded-xl border border-gray-200 shadow-md dark:border-dark-600;
-}
-
-.markdown-body strong {
-  @apply font-semibold text-gray-900 dark:text-white;
-}
-
-.markdown-body em {
-  @apply italic text-gray-600 dark:text-gray-400;
-}
+/* 公告、条款和帮助文字共用的正文样式。 */
+.markdown-body { min-width: 0; color: var(--ritel-fg); font-size: 1rem; line-height: 1.75; overflow-wrap: anywhere; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :last-child { margin-bottom: 0; }
+.markdown-body :is(h1, h2, h3, h4) { margin: 1.6em 0 .5em; font-family: var(--ritel-heading); font-weight: 800; line-height: 1.35; }
+.markdown-body h1 { font-size: 1.75rem; }
+.markdown-body h2 { font-size: 1.375rem; }
+.markdown-body h3 { font-size: 1.125rem; }
+.markdown-body h4 { font-size: 1rem; }
+.markdown-body :is(p, ul, ol, table, pre, blockquote, img) { margin: 0 0 1em; }
+.markdown-body a { color: var(--ritel-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.markdown-body a:focus-visible { outline: 3px solid var(--ritel-focus); outline-offset: 2px; border-radius: 4px; }
+.markdown-body :is(ul, ol) { padding-left: 1.4em; }
+.markdown-body ul { list-style: disc; }
+.markdown-body ol { list-style: decimal; }
+.markdown-body li { margin: .3em 0; padding-left: .25em; }
+.markdown-body ul > li::marker { color: var(--ritel-dot); }
+.markdown-body ol > li::marker { color: var(--ritel-muted); }
+.markdown-body blockquote { padding: 14px 20px; border-radius: 22px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.markdown-body blockquote > :last-child { margin-bottom: 0; }
+.markdown-body code { padding: .15em .45em; border-radius: 8px; background: var(--ritel-surface-3); font-size: .875em; }
+.markdown-body pre { max-width: 100%; overflow-x: auto; padding: 18px 20px; border-radius: var(--ritel-radius-code); background: var(--ritel-surface-2); line-height: 1.65; }
+.markdown-body pre code { padding: 0; background: none; }
+.markdown-body hr { height: 4px; margin: 2em 0; border: 0; border-radius: 2px; background: var(--ritel-surface-3); }
+.markdown-body table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; border-collapse: separate; border-spacing: 0 3px; }
+.markdown-body :is(th, td) { padding: 10px 18px; background: var(--ritel-surface-2); text-align: left; }
+.markdown-body th { background: none; color: var(--ritel-muted); font-weight: 600; }
+.markdown-body td:first-child { border-radius: 14px 0 0 14px; }
+.markdown-body td:last-child { border-radius: 0 14px 14px 0; }
+.markdown-body img { max-width: 100%; height: auto; border-radius: 26px; }
+.markdown-body strong { font-weight: 700; }

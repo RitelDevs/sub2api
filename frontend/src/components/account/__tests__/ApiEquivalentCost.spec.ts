@@ -17,34 +17,32 @@ function compiledMessages(messages: typeof en) {
   }
 }
 
-function i18n(locale = 'zh') {
-  return createI18n({ legacy: false, locale, messages: { en: compiledMessages(en), zh: compiledMessages(zh) } })
+function i18n() {
+  return createI18n({ legacy: false, locale: 'zh', messages: { en: compiledMessages(en), zh: compiledMessages(zh) } })
 }
 
 describe('API list-price equivalent display', () => {
-  it.each(['zh'])('shows official equivalent and its meaning in %s', (locale) => {
+  it('shows official equivalent and its meaning', () => {
     const wrapper = mount(ApiEquivalentCost, {
       props: { cost: 1421.375, unpricedRequests: 0 },
-      global: { plugins: [i18n(locale)] }
+      global: { plugins: [i18n()] }
     })
     expect(wrapper.text()).toBe('A $1421.38')
     const title = wrapper.get('span').attributes('title')
-    expect(title).toContain(locale === 'zh' ? 'API 原价等值' : 'API list-price equivalent')
-    expect(title).toContain(locale === 'zh' ? '长上下文' : 'long-context')
-    expect(title).toContain(locale === 'zh' ? '不代表 Pro 订阅实际扣费' : 'does not represent actual Pro subscription charges')
+    expect(title).toContain('API 原价等值')
+    expect(title).toContain('长上下文')
+    expect(title).toContain('不代表 Pro 订阅实际扣费')
   })
 
-  it.each(['zh'])('reports internal review pricing honestly in %s', (locale) => {
+  it('reports internal review pricing honestly', () => {
     const wrapper = mount(ApiEquivalentCost, {
       props: { cost: 1421.37971388, unpricedRequests: 0, internalPricedRequests: 2 },
-      global: { plugins: [i18n(locale)] }
+      global: { plugins: [i18n()] }
     })
     expect(wrapper.text()).toBe('A $1421.38')
     const title = wrapper.attributes('title')
-    expect(title).toContain(locale === 'zh'
-      ? '其中 2 条 codex-auto-review'
-      : 'Includes 2 codex-auto-review')
-    expect(title).not.toContain(locale === 'zh' ? '未计价请求' : 'Unpriced requests')
+    expect(title).toContain('其中 2 条 codex-auto-review')
+    expect(title).not.toContain('未计价请求')
   })
 
   it('does not describe ordinary official-price rows as internally priced', () => {

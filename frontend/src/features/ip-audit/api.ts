@@ -13,4 +13,3 @@ export async function releaseIPAudit(entry: AuditEntry, reason: string) {
   return (await apiClient.post<ReleaseResult>('/admin/settings/ip-audit/release', { source: entry.source, id: entry.id, network: entry.network, check_ip: entry.check_ip, version: entry.version, user_id: entry.user_id, confirm: true, reason })).data
 }
 export type AuditTab = 'events' | 'config' | 'ip'
-export const auditTab = (value: unknown): AuditTab => value === 'ip' || value === 'config' ? value : 'events'

@@ -12,7 +12,6 @@ import audit from './audit'
 import promptAudit from './promptAudit'
 import safetyPromptAudit from './safetyPromptAudit'
 import plugins from './plugins'
-import siteTheme from '../siteTheme'
 
 const messages = {
   ...groupCacheTest,
@@ -31,4 +30,4 @@ const messages = {
   ...moderationUsers,
 }
 
-export default { ...messages, settings: { ...messages.settings, siteTheme } }
+export default messages

@@ -1,5 +1,5 @@
 <template>
-  <section class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="siwc-settings">
+  <section class="space-y-3 rounded-[18px] p-3 bg-surface-2" data-testid="siwc-settings">
     <label class="input-label" :for="`siwc-protocol-${accountId}`">{{ t('siwc.protocol') }}</label>
     <select :id="`siwc-protocol-${accountId}`" class="input" :value="enabled ? 'siwc' : 'codex'"
       :disabled="busy" data-testid="siwc-protocol"
@@ -17,7 +17,7 @@
     </div>
     <p class="input-hint">{{ t('siwc.loginHint') }}</p>
     <p v-if="activeTask" class="text-sm" data-testid="siwc-task">{{ t('siwc.running') }}</p>
-    <p v-if="status?.task?.error && !authorization" class="text-sm text-amber-700 dark:text-amber-300">{{ status.task.error }}</p>
+    <p v-if="status?.task?.error && !authorization" class="text-sm text-[var(--ritel-gold-deep)]">{{ status.task.error }}</p>
     <div v-if="authorization" class="space-y-2" data-testid="siwc-browser-flow">
       <div class="flex flex-wrap gap-2">
         <a class="btn btn-primary btn-sm" :href="authorization.auth_url" target="_blank" rel="noopener noreferrer" data-testid="siwc-open">{{ t('siwc.continue') }}</a>
@@ -32,7 +32,7 @@
       <input :id="`siwc-callback-${accountId}`" v-model="callback" class="input" autocomplete="off" spellcheck="false" data-testid="siwc-callback" />
       <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !callback.trim()" data-testid="siwc-complete" @click="complete">{{ t('siwc.complete') }}</button>
     </div>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
   </section>
 </template>
 

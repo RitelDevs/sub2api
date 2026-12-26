@@ -9,7 +9,7 @@
       </label>
       <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pelicanRandomQuestionBank" :user-id="auth.user?.id" />
     </div>
-    <p v-if="modelValue === 'random'" class="text-xs text-gray-500">{{ t('pelicanTests.questionBank.hint') }}</p>
+    <p v-if="modelValue === 'random'" class="text-xs text-ink-muted">{{ t('pelicanTests.questionBank.hint') }}</p>
   </div>
 </template>
 <script setup lang="ts">

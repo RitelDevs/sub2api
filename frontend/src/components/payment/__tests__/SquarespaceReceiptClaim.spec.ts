@@ -56,12 +56,15 @@ describe('Squarespace receipt claim', () => {
     wrapper.unmount()
   })
 
-  it('invalidates a challenge when the payment email changes and ignores a delayed prior-email challenge', async () => {
+  it.each([
+    ['receipt-payer-email', 'other-owned@example.com'],
+    ['receipt-order-number', '#9999'],
+  ])('invalidates a challenge when %s changes and ignores a delayed prior challenge', async (field, value) => {
     let resolve!: (value: ReturnType<typeof challenge>) => void
     requestCode.mockImplementationOnce(() => new Promise(done => { resolve = done }))
     const wrapper = await form()
     await wrapper.get('[data-test="request-claim-code"]').trigger('click')
-    await wrapper.get('[data-test="receipt-payer-email"]').setValue('other-owned@example.com')
+    await wrapper.get(`[data-test="${field}"]`).setValue(value)
     resolve(challenge())
     await flushPromises()
     expect(wrapper.find('[data-test="receipt-claim-code"]').exists()).toBe(false)
@@ -69,26 +72,14 @@ describe('Squarespace receipt claim', () => {
     wrapper.unmount()
   })
 
-  it.each(['email mismatch', 'amount mismatch', 'paid outside quote', 'receipt already claimed', 'different product'])('shows the same safe failure for %s without upstream details', async cause => {
-    requestCode.mockRejectedValueOnce({ reason: 'SQUARESPACE_CLAIM_UNAVAILABLE', message: `${cause}: someone-else@example.com paid GBP 999` })
+  it('shows the same safe failure for an unavailable claim without upstream details', async () => {
+    requestCode.mockRejectedValueOnce({ reason: 'SQUARESPACE_CLAIM_UNAVAILABLE', message: 'email mismatch: someone-else@example.com paid GBP 999' })
     const wrapper = await form()
     await send(wrapper)
     expect(wrapper.text()).toContain('paymentRetail.claim.unavailable')
     expect(wrapper.text()).not.toContain('someone-else@example.com')
     expect(wrapper.text()).not.toContain('999')
     expect(wrapper.emitted('updated')).toBeUndefined()
-    wrapper.unmount()
-  })
-  it('invalidates a challenge when the receipt number changes and ignores a delayed old response', async () => {
-    let resolve!: (value: ReturnType<typeof challenge>) => void
-    requestCode.mockImplementationOnce(() => new Promise(done => { resolve = done }))
-    const wrapper = await form()
-    await wrapper.get('[data-test="request-claim-code"]').trigger('click')
-    await wrapper.get('[data-test="receipt-order-number"]').setValue('#9999')
-    resolve(challenge())
-    await flushPromises()
-    expect(wrapper.find('[data-test="receipt-claim-code"]').exists()).toBe(false)
-    expect(claim).not.toHaveBeenCalled()
     wrapper.unmount()
   })
   it('blocks expired codes while allowing another challenge after the resend cooldown', async () => {

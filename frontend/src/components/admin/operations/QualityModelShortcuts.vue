@@ -10,7 +10,7 @@
       </span>
     </div>
     <details>
-      <summary class="cursor-pointer text-sm text-primary-600">{{ t('qualityOps.addModelShortcuts') }}</summary>
+      <summary class="text-sm text-primary-600">{{ t('qualityOps.addModelShortcuts') }}</summary>
       <div class="mt-2 space-y-2">
         <label class="block space-y-1 text-sm"><span>{{ t('qualityOps.modelShortcutsInput') }}</span>
           <textarea v-model="draft" rows="2" class="input text-sm" data-testid="quality-model-shortcuts-input" :placeholder="t('qualityOps.modelShortcutsPlaceholder')" />

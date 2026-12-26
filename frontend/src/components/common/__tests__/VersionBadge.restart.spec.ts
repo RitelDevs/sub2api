@@ -47,7 +47,7 @@ describe('VersionBadge restart', () => {
     restartService.mockResolvedValue({ boot_id: bootId })
     const { default: VersionBadge } = await import('../VersionBadge.vue')
     const { createPinia } = await import('pinia')
-    const wrapper = mount(VersionBadge, { global: { plugins: [createPinia()] } })
+    const wrapper = mount(VersionBadge, { global: { plugins: [createPinia()], stubs: { teleport: true } } })
     await vi.advanceTimersByTimeAsync(0)
     await wrapper.get('button').trigger('click')
     const click = async (label: string) => {

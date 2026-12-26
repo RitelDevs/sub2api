@@ -2,8 +2,8 @@
   <div
     aria-hidden="true"
     :class="[
-      'animate-pulse bg-gray-200 dark:bg-dark-700',
-      variant === 'circle' ? 'rounded-full' : 'rounded-lg',
+      'skeleton',
+      variant === 'circle' ? 'rounded-full' : '',
       customClass
     ]"
     :style="style"

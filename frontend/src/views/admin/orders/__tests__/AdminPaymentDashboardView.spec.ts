@@ -4,13 +4,11 @@ import AdminPaymentDashboardView from '../AdminPaymentDashboardView.vue'
 
 const getDashboard = vi.hoisted(() => vi.fn())
 vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getDashboard }, default: { getDashboard } }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
 vi.mock('vue-i18n', async original => ({
   ...await original<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key }),
 }))
-vi.mock('vue-chartjs', () => ({ Line: { template: '<canvas />' } }))
-vi.mock('@/utils/chartTheme', () => ({ useChartTheme: () => ({ value: { text: '#111', grid: '#ccc' } }) }))
 
 enableAutoUnmount(afterEach)
 beforeEach(() => { getDashboard.mockReset() })
@@ -28,7 +26,7 @@ function response(amount: number) {
 
 function renderDashboard() {
   return mount(AdminPaymentDashboardView, {
-    global: { stubs: { Icon: true, LoadingSpinner: true } },
+    global: { stubs: { Icon: true, LoadingSpinner: true, RouterLink: true } },
   })
 }
 
@@ -40,14 +38,14 @@ describe('payment dashboard periods', () => {
     })).mockResolvedValueOnce(response(9000))
     const wrapper = renderDashboard()
     await flushPromises()
-    const periods = wrapper.findAll('.payment-period')
+    const periods = wrapper.findAll('main > .button-group [role="radio"]')
     await periods[0].trigger('click')
     await periods[2].trigger('click')
     await flushPromises()
     finishPrevious()
     await flushPromises()
     expect(getDashboard.mock.calls.map(([days]) => days)).toEqual([30, 7, 90])
-    expect(periods[2].attributes('aria-pressed')).toBe('true')
+    expect(periods[2].attributes('aria-checked')).toBe('true')
     expect(wrapper.get('.order-metrics').text()).toContain('$9,000.00')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
@@ -56,7 +54,7 @@ describe('payment dashboard periods', () => {
     getDashboard.mockResolvedValueOnce(response(3000)).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(response(700))
     const wrapper = renderDashboard()
     await flushPromises()
-    await wrapper.get('.payment-period').trigger('click')
+    await wrapper.get('main > .button-group [role="radio"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('.order-metrics').exists()).toBe(false)
     await wrapper.get('[role="alert"] button').trigger('click')

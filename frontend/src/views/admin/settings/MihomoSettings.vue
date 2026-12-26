@@ -1,9 +1,9 @@
 <template>
-  <div class="space-y-5" :aria-busy="busy">
+  <div class="mihomo-settings space-y-5" :aria-busy="busy">
     <div class="open-section flex flex-wrap items-center justify-between gap-3">
       <div class="space-y-1">
         <p class="text-sm font-medium" role="status">Mihomo <span class="badge ml-2" :class="status?.running ? 'badge-success' : 'badge-gray'">{{ status?.phase || '—' }}</span></p>
-        <p class="text-xs text-gray-500">{{ t('consoleInline.localEndpoint_23c834') }} <code>{{ status?.endpoint || '—' }}</code> · {{ status?.nodes || 0 }} {{ t('consoleInline.nodes_331f00') }}</p>
+        <p class="text-xs text-ink-muted">{{ t('consoleInline.localEndpoint_23c834') }} <code>{{ status?.endpoint || '—' }}</code> · {{ status?.nodes || 0 }} {{ t('consoleInline.nodes_331f00') }}</p>
       </div>
       <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="refresh">{{ t('consoleInline.checkStatus_cf8489') }}</button>
     </div>
@@ -12,18 +12,18 @@
         <p class="font-medium">{{ pool.source }} · Warm IP pool</p>
         <p class="mt-2">{{ t('consoleInline.ready_8c5afc') }} {{ pool.ready }} / {{ t('consoleInline.target_246453') }} {{ pool.target }} · {{ t('consoleInline.checking_460181') }} {{ pool.checking }} · {{ t('consoleInline.cooling_34082c') }} {{ pool.cooling }}</p>
         <p v-if="pool.source === 'Mihomo' && pool.ready_subscription !== undefined" class="mt-1">{{ t('consoleInline.readySubscriptionExits_d048db') }} {{ pool.ready_subscription }} · {{ t('consoleInline.readyDynamicExits_be1395') }} {{ pool.ready_dynamic || 0 }}</p>
-        <p class="mt-1 text-gray-500">{{ t('consoleInline.targetsFollowEnabledAccountConcurrencyReadyExits_606b56') }}</p>
+        <p class="mt-1 text-ink-muted">{{ t('consoleInline.targetsFollowEnabledAccountConcurrencyReadyExits_606b56') }}</p>
         <p v-for="(count, reason) in pool.failure_reasons" :key="reason">{{ reason }}: {{ count }}</p>
         <p v-if="pool.target > 0 && pool.ready === 0" class="mt-1 text-amber-700">{{ t('consoleInline.backgroundWarmingContinuesDirectFallbackIsDisabled_c82045') }}</p>
       </div>
     </div>
-    <p v-if="error || status?.error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20">{{ error || status?.error }}</p>
+    <p v-if="error || status?.error" role="alert" class="rounded-2xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20">{{ error || status?.error }}</p>
     <p v-if="success" role="status" class="text-sm text-green-700 dark:text-green-400">{{ success }}</p>
     <p :id="'field-' + fieldLabelScope + '-1'" v-if="busy" role="status" class="text-sm text-primary-600">{{ t('consoleInline.applyingChangesPleaseWait_b8bc1c') }}</p>
 
     <template v-if="section === 'subscriptions'">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div><AppHeading variant="section" as="h2">{{ t('consoleInline.mihomoSubscriptions_0e9ffb') }}</AppHeading><p class="mt-1 text-xs text-gray-500">{{ t('consoleInline.manageEachSourceIndependentlyURLsAndTokens_ee0f1d') }}</p></div>
+        <div><AppHeading variant="section" as="h2">{{ t('consoleInline.mihomoSubscriptions_0e9ffb') }}</AppHeading><p class="mt-1 text-xs text-ink-muted">{{ t('consoleInline.manageEachSourceIndependentlyURLsAndTokens_ee0f1d') }}</p></div>
         <button type="button" class="btn btn-primary" :disabled="busy || !status?.installed" @click="openSubscription()">{{ t('consoleInline.addSubscription_43aed6') }}</button>
       </div>
       <div class="open-section">
@@ -36,11 +36,11 @@
           </select>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !downloadModeDirty" @click="saveDownloadMode">{{ t('consoleInline.saveDownloadMode_ec07d0') }}</button>
         </div>
-        <p class="mt-2 text-xs text-gray-500">{{ t('consoleInline.onlyAffectsSubscriptionDownloadsNotTicketOr_3c8804') }}</p>
+        <p class="mt-2 text-xs text-ink-muted">{{ t('consoleInline.onlyAffectsSubscriptionDownloadsNotTicketOr_3c8804') }}</p>
       </div>
       <div class="open-filter-toolbar workspace-filter-controls flex flex-wrap items-center gap-3">
         <div ref="tableTools0" class="min-w-0" />
-        <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="search" type="search" class="input sm:max-w-xs" :placeholder="t('consoleInline.searchSubscriptionNames_dfbad7')" :aria-label="t('consoleInline.searchSubscriptions_f52920')" />
+        <input v-model="search" type="search" class="input sm:max-w-xs" :placeholder="t('consoleInline.searchSubscriptionNames_dfbad7')" :aria-label="t('consoleInline.searchSubscriptions_f52920')" />
         <div v-if="selected.length" class="flex flex-wrap items-center gap-2 text-sm">
           <span>{{ t('consoleInline.selected_4b9216') }} {{ selected.length }}</span>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="batchSubscriptions('subscription_refresh')">{{ t('consoleInline.refreshSelected_f1bdd4') }}</button>
@@ -50,7 +50,7 @@
         </div>
       </div>
       <DataTable :toolbar-target="tableTools0" column-order-key="table-columns:mihomo-subscriptions:v1" v-model:selected-keys="selected" :columns="subscriptionColumns" :data="filteredSubscriptions" row-key="id" selectable :loading="loading">
-        <template #cell-label="{ row }"><span class="font-medium">{{ row.label }}</span><code class="ml-2 text-xs text-gray-400">{{ row.id.slice(0, 8) }}</code></template>
+        <template #cell-label="{ row }"><span class="font-medium">{{ row.label }}</span><code class="ml-2 text-xs text-ink-muted">{{ row.id.slice(0, 8) }}</code></template>
         <template #cell-enabled="{ row }"><span class="badge" :class="row.enabled ? 'badge-success' : 'badge-gray'">{{ row.enabled ? t('consoleInline.enabled_87a030') : t('consoleInline.disabled_c38905') }}</span></template>
         <template #cell-nodes="{ row }">{{ row.cached ? row.nodes : t('consoleInline.notRefreshed_0e9bfa') }}</template>
         <template #cell-updated_at="{ row }">{{ row.updated_at ? formatDisplayTimestamp(row.updated_at) : '—' }}</template>
@@ -62,14 +62,14 @@
             <button :title="t('consoleInline.remove_ca30f1')" :aria-label="t('consoleInline.remove_ca30f1')" type="button" class="workspace-icon-action text-red-600 dark:text-red-400" :disabled="busy" @click="confirmRemoval(['subscription_remove/' + row.id])"><Icon name="trash" size="sm" /><span class="sr-only">{{ t('consoleInline.remove_ca30f1') }}</span></button>
           </div>
         </template>
-        <template #empty><p class="p-8 text-center text-sm text-gray-500">{{ t('consoleInline.noMatchingSubscriptionsAddAClashMihomo_f4de84') }}</p></template>
+        <template #empty><p class="p-8 text-center text-sm text-ink-muted">{{ t('consoleInline.noMatchingSubscriptionsAddAClashMihomo_f4de84') }}</p></template>
       </DataTable>
       <p v-if="status?.subscriptions && !status.subscription_items" class="text-sm text-amber-700">{{ t('consoleInline.thisBackendDoesNotSupportSubscriptionLists_22fa30') }}</p>
     </template>
 
     <template v-if="section === 'dynamic' || section === 'nodes'">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div><AppHeading variant="section" as="h2">{{ section === 'dynamic' ? t('consoleInline.dynamicProxies_29dc5d') : t('consoleInline.nodeManagement_cf5881') }}</AppHeading><p class="mt-1 text-xs text-gray-500">{{ t('consoleInline.testConnectionAndQualityCheckRouteThrough_b28b88') }}</p></div>
+        <div><AppHeading variant="section" as="h2">{{ section === 'dynamic' ? t('consoleInline.dynamicProxies_29dc5d') : t('consoleInline.nodeManagement_cf5881') }}</AppHeading><p class="mt-1 text-xs text-ink-muted">{{ t('consoleInline.testConnectionAndQualityCheckRouteThrough_b28b88') }}</p></div>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn btn-secondary" :disabled="!status?.installed || batchTesting || !nodeBatchTargets.length" @click="batchTestNodes">{{ t('admin.proxies.testConnection') }}</button>
           <button type="button" class="btn btn-secondary" :disabled="!status?.installed || batchQualityChecking || !nodeBatchTargets.length" @click="batchCheckNodeQuality">{{ t('admin.proxies.batchQualityCheck') }}</button>
@@ -80,15 +80,15 @@
       </div>
       <div class="open-filter-toolbar workspace-filter-controls flex flex-wrap items-center gap-3">
         <div ref="tableTools1" class="min-w-0" />
-        <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="search" type="search" class="input sm:max-w-xs" :placeholder="t('consoleInline.searchNodeNamesOrRegions_942fed')" :aria-label="t('consoleInline.searchNodes_bddd47')" />
-        <select :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="nodeState" class="input w-auto" :aria-label="t('consoleInline.nodeStatus_b17731')">
+        <input v-model="search" type="search" class="input sm:max-w-xs" :placeholder="t('consoleInline.searchNodeNamesOrRegions_942fed')" :aria-label="t('consoleInline.searchNodes_bddd47')" />
+        <select v-model="nodeState" class="input w-auto" :aria-label="t('consoleInline.nodeStatus_b17731')">
           <option value="">{{ t('consoleInline.allStatuses_f426a4') }}</option><option v-for="state in nodeStates" :key="state" :value="state">{{ stateLabel(state) }}</option>
         </select>
-        <select :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-if="section === 'nodes'" v-model="nodeSource" class="input w-auto" :aria-label="t('consoleInline.nodeSource_93671f')">
+        <select v-if="section === 'nodes'" v-model="nodeSource" class="input w-auto" :aria-label="t('consoleInline.nodeSource_93671f')">
           <option value="">{{ t('consoleInline.allSources_b3a114') }}</option><option value="dynamic">{{ t('consoleInline.dynamicProxies_29dc5d') }}</option>
           <option v-for="source in status?.subscription_items || []" :key="source.id" :value="source.id">{{ source.label }}</option>
         </select>
-        <span class="text-xs text-gray-500" data-testid="node-batch-scope">{{ selectedNodes.length ? t('consoleFields.selectedNodeBatch', { count: nodeBatchTargets.length }) : t('consoleFields.filteredNodeBatch', { count: nodeBatchTargets.length }) }}</span>
+        <span class="text-xs text-ink-muted" data-testid="node-batch-scope">{{ selectedNodes.length ? t('consoleFields.selectedNodeBatch', { count: nodeBatchTargets.length }) : t('consoleFields.filteredNodeBatch', { count: nodeBatchTargets.length }) }}</span>
       </div>
       <DataTable :toolbar-target="tableTools1" column-order-key="table-columns:mihomo-nodes:v1" v-model:selected-keys="selectedNodes" :columns="nodeColumns" :data="visibleNodes" row-key="name" selectable :loading="loading">
         <template #cell-display_name="{ row }"><span>{{ row.display_name || row.name }}</span><span v-if="row.static_proxy" class="badge badge-primary ml-2">{{ t('consoleInline.staticProxyAdded_63d0ca') }}</span></template>
@@ -99,12 +99,12 @@
           <div class="flex flex-col gap-1" data-testid="node-check">
             <span v-if="row.check?.latency_status === 'failed'" class="badge badge-danger" :title="row.check.latency_message || undefined">{{ t('admin.proxies.latencyFailed') }}</span>
             <span v-else-if="typeof row.check?.latency_ms === 'number'" :class="['badge', row.check.latency_ms < 200 ? 'badge-success' : 'badge-warning']">{{ row.check.latency_ms }}ms</span>
-            <span v-else class="text-sm text-gray-400">-</span>
-            <div v-if="typeof row.check?.quality_checked === 'number'" class="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400" :title="row.check.quality_summary || undefined">
+            <span v-else class="text-sm text-ink-muted">-</span>
+            <div v-if="typeof row.check?.quality_checked === 'number'" class="flex items-center gap-1 text-xs text-ink-muted" :title="row.check.quality_summary || undefined">
               <span>{{ t('admin.proxies.qualityInline', { grade: row.check.quality_grade || '-', score: row.check.quality_score ?? '-' }) }}</span>
               <span class="badge" :class="proxyQualityOverallClass(row.check.quality_status)">{{ t(proxyQualityOverallLabelKey(row.check.quality_status)) }}</span>
             </div>
-            <span v-if="row.check && checkExit(row.check)" class="text-xs text-gray-500 dark:text-gray-400" :title="checkTitle(row)">{{ checkExit(row.check) }}</span>
+            <span v-if="row.check && checkExit(row.check)" class="text-xs text-ink-muted" :title="checkTitle(row)">{{ checkExit(row.check) }}</span>
           </div>
         </template>
         <template #cell-actions="{ row }">
@@ -131,16 +131,16 @@
       </div>
       <label v-if="status?.installed" class="flex items-center gap-2 text-sm"><input type="checkbox" :checked="status.use_once" :disabled="busy" @change="operate(status.use_once ? 'once_off' : 'once_on')" />{{ t('consoleInline.retireHarvestNodesAfterUseManualRecovery_15251a') }}</label>
       <MihomoCountryFilter v-if="status?.installed" :filter="status.country_filter" :codes="status.country_codes || []" :nodes="status.node_states || []" :busy="busy" @save="operate('country_filter', { country_filter: $event })" @scan="operate('country_scan')" />
-      <p class="text-xs text-gray-500">{{ t('consoleInline.configurationIsSavedHereIndependentlySelectThe_5d60b0') }}</p>
+      <p class="text-xs text-ink-muted">{{ t('consoleInline.configurationIsSavedHereIndependentlySelectThe_5d60b0') }}</p>
     </template>
     <p v-if="status && !status.installed && section !== 'kernel'" class="text-sm text-amber-700">{{ t('consoleInline.installTheKernelInKernelAndRules_6831bb') }}</p>
 
     <BaseDialog :show="staticProxyDialog" :title="t('consoleInline.addAsStaticProxies_2bbcb7')" @close="!pending && (staticProxyDialog = false)">
       <div class="space-y-3 text-sm">
         <p>{{ t('consoleFields.staticProxyConfirm', { count: staticProxyTargets.length }) }}</p>
-        <p class="text-gray-500">{{ t('consoleInline.eachProxyUsesOnlyItsSelectedNode_ad5a4a') }}</p>
+        <p class="text-ink-muted">{{ t('consoleInline.eachProxyUsesOnlyItsSelectedNode_ad5a4a') }}</p>
         <p v-if="staticProxyTargets.some(node => node.dynamic)" class="text-amber-700">{{ t('consoleInline.includesDynamicProxiesTheProxyConfigurationIs_973263') }}</p>
-        <ul class="max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 dark:bg-dark-700"><li v-for="node in staticProxyTargets" :key="node.name">{{ node.display_name || node.name }}</li></ul>
+        <ul class="max-h-48 overflow-auto rounded-2xl bg-surface-2 p-3"><li v-for="node in staticProxyTargets" :key="node.name">{{ node.display_name || node.name }}</li></ul>
         <p v-if="staticProxyTargets.some(node => node.state !== 'enabled')" role="alert" class="text-amber-700">{{ t('consoleInline.restoreSelectedNodesAndAllowTheirRegions_c3c694') }}</p>
         <p v-if="staticProxyError" role="alert" class="text-red-600">{{ staticProxyError }}</p>
       </div>
@@ -150,7 +150,7 @@
       <div class="space-y-3 text-sm">
         <p>{{ t('consoleFields.selectedNodeEdit', { count: selectedNodeTargets.length }) }}</p>
         <label class="block">{{ t('consoleInline.action_aca1a5') }}<select v-model="nodeEditAction" class="input mt-2" data-testid="node-batch-action"><option value="recover">{{ t('consoleInline.recoverNodes_56bf4b') }}</option><option value="disable">{{ t('consoleInline.disableNodes_fa9ec2') }}</option><option value="static">{{ t('consoleInline.addAsStaticProxies_2bbcb7') }}</option></select></label>
-        <p class="text-gray-500">{{ t('consoleInline.recoveryStillFollowsRegionRulesDisablingA_a7cd0e') }}</p>
+        <p class="text-ink-muted">{{ t('consoleInline.recoveryStillFollowsRegionRulesDisablingA_a7cd0e') }}</p>
         <p v-if="error" role="alert" class="text-red-600">{{ error }}</p>
       </div>
       <template #footer><button type="button" class="btn btn-primary" :disabled="busy || !selectedNodeTargets.length" @click="applyNodeEdit">{{ t('consoleInline.applyToSelected_0619ee') }}</button></template>
@@ -160,7 +160,7 @@
         <label class="block text-sm">{{ t('consoleInline.subscriptionNameSingleSourceOptional_12ef7e') }}<input v-model="subscriptionName" maxlength="80" class="input mt-2" data-testid="subscription-name" /></label>
         <label :id="'field-' + fieldLabelScope + '-2'" class="block text-sm" for="mihomo-subscriptions">{{ editing ? t('consoleInline.newURLLeaveBlankToRenameOnly_a5309e') : t('consoleInline.subscriptionURLsOnePerLine_caad76') }}</label>
         <textarea id="mihomo-subscriptions" v-model="subscriptions" class="input w-full font-mono text-xs" rows="5" autocomplete="off" spellcheck="false" />
-        <p class="text-xs text-gray-500">{{ t('consoleInline.requiresClashMihomoYAMLKeepSecretsOut_32b3fa') }}</p>
+        <p class="text-xs text-ink-muted">{{ t('consoleInline.requiresClashMihomoYAMLKeepSecretsOut_32b3fa') }}</p>
         <input :aria-labelledby="'field-' + fieldLabelScope + '-2'" v-if="!editing" type="file" accept=".txt,text/plain" :aria-label="t('consoleInline.importSubscriptionTXT_cf0243')" @change="importFile" />
         <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       </div>
@@ -172,13 +172,13 @@
         <select id="mihomo-dynamic-protocol" v-model="dynamicProtocol" class="input"><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks5h">SOCKS5H</option></select>
         <label class="block text-sm" for="mihomo-dynamic-proxies">{{ t('consoleInline.dynamicProxiesOnePerLine_239c7e') }}</label>
         <textarea id="mihomo-dynamic-proxies" v-model="dynamicProxies" class="input w-full font-mono text-xs" rows="6" autocomplete="off" spellcheck="false" />
-        <details class="text-xs text-gray-500"><summary>{{ t('consoleInline.supportedFormats_59eeae') }}</summary><pre class="mt-2 whitespace-pre-wrap">hostname:port:username:password
+        <details class="text-xs text-ink-muted"><summary>{{ t('consoleInline.supportedFormats_59eeae') }}</summary><pre class="mt-2 whitespace-pre-wrap">hostname:port:username:password
 username:password:hostname:port
 username:password@hostname:port
 hostname:port@username:password
 http://username:password@hostname:port</pre></details>
         <label class="flex items-center gap-2 text-sm"><input v-model="replaceDynamic" type="checkbox" />{{ t('consoleInline.replaceSavedDynamicProxiesOtherwiseAppend_fbe6bb') }}</label>
-        <p class="text-xs text-gray-500">{{ t('consoleInline.subscriptionsArePreservedExitRegionsRemainControlled_a29d04') }}</p>
+        <p class="text-xs text-ink-muted">{{ t('consoleInline.subscriptionsArePreservedExitRegionsRemainControlled_a29d04') }}</p>
         <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       </div>
       <template #footer><button type="button" class="btn btn-primary" :disabled="busy || !dynamicProxies.trim()" @click="saveDynamic">{{ t('consoleInline.applyDynamicProxies_2b94b8') }}</button></template>
@@ -576,3 +576,12 @@ const confirmActionsAction = useConfirmedAction(() => ({ active: !!confirmation.
 watch(() => props.section, () => { confirmation.value = undefined }, { flush: 'sync' })
 watch(dynamicDialog, (show, previous) => { if (previous && !show && confirmation.value?.actions.includes('dynamic_replace')) confirmation.value = undefined }, { flush: 'sync' })
 </script>
+
+<style scoped>
+.mihomo-settings { overflow-wrap: anywhere; }
+.mihomo-settings .input { max-width: 100%; }
+@media (max-width: 767px) {
+  .mihomo-settings :is(.btn, .workspace-icon-action) { min-height: 44px; min-width: 44px; white-space: normal; }
+  .mihomo-settings .input { font-size: 16px; }
+}
+</style>

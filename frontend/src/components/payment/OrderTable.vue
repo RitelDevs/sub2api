@@ -1,28 +1,25 @@
 <template>
   <DataTable :primary-columns="['id', ...(showUser ? ['user_email'] : []), 'pay_amount', 'status', 'created_at', 'actions']" :column-order-key="showUser ? 'table-columns:orders-admin:v1' : 'table-columns:orders-user:v1'" :columns="columns" :data="orders" :loading="loading">
     <template #cell-id="{ value }">
-      <span class="font-mono text-sm">#{{ value }}</span>
+      <span class="font-semibold tabular-nums">#{{ value }}</span>
     </template>
     <template #cell-out_trade_no="{ value }">
-      <span class="text-sm text-gray-900 dark:text-white">{{ displayOrderNumber(value) }}</span><button type="button" class="btn btn-secondary" :aria-label="t('common.copy')" @click="copyToClipboard(value)">{{ t('common.copy') }}</button>
+      <span class="inline-flex items-center gap-1">{{ displayOrderNumber(value) }}<button type="button" class="workspace-icon-action" :aria-label="t('common.copy')" :title="t('common.copy')" @click="copyToClipboard(value)"><Icon name="copy" size="sm" /></button></span>
     </template>
     <template v-if="showUser" #cell-user_email="{ value, row }">
-      <div class="text-sm">
-        <span class="text-gray-900 dark:text-white">{{ value || row.user_name || '#' + row.user_id }}</span>
-        <span v-if="row.user_notes" class="ml-1 text-xs text-gray-400">({{ row.user_notes }})</span>
-      </div>
+      {{ value || row.user_name || '#' + row.user_id }}<span v-if="row.user_notes" class="ml-1 text-sm text-ink-muted">({{ row.user_notes }})</span>
     </template>
     <template #cell-pay_amount="{ row }">
       <OrderAmounts :order="row" />
     </template>
     <template #cell-payment_type="{ value }">
-      <span class="text-sm text-gray-700 dark:text-gray-300">{{ t(value === 'gelv_alipay' ? 'gelv.alipayName' : value === 'gelv' ? 'gelv.name' : 'payment.methods.' + value, value) }}</span>
+      {{ t(value === 'gelv_alipay' ? 'gelv.alipayName' : value === 'gelv' ? 'gelv.name' : 'payment.methods.' + value, value) }}
     </template>
     <template #cell-status="{ value }">
       <OrderStatusBadge :status="value" />
     </template>
     <template #cell-created_at="{ value }">
-      <span class="text-xs text-gray-500 dark:text-gray-400">{{ formatDate(value) }}</span>
+      <span class="text-ink-muted tabular-nums">{{ formatDate(value) }}</span>
     </template>
     <template #cell-actions="{ row }">
       <slot name="actions" :row="row" />
@@ -38,6 +35,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PaymentOrder } from '@/types/payment'
 import type { Column } from '@/components/common/types'
+import Icon from '@/components/icons/Icon.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 
@@ -63,7 +61,7 @@ const columns = computed((): Column[] => {
   cols.push(
     { key: 'pay_amount', label: t('payment.orders.amount') },
     { key: 'payment_type', label: t('payment.orders.paymentMethod') },
-    { key: 'status', label: t('payment.orders.status') },
+    { key: 'status', label: t('payment.orders.status'), width: 156 },
     { key: 'created_at', label: t('payment.orders.createdAt') },
     { key: 'actions', label: t('common.actions'), width: 340 },
   )

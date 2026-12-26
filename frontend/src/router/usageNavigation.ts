@@ -7,9 +7,9 @@ const recordParams = [
 ]
 
 // Older bookmarks predate the view parameter and link directly to filtered records.
-export function usageViewForQuery(q: LocationQuery, spectrum: boolean) {
+export function usageViewForQuery(q: Record<string, unknown>, defaultToAnalysis: boolean) {
   if (q.view === 'analysis') return 'analysis'
-  if (!spectrum || q.view || recordParams.some(key => q[key] != null)) return 'records'
+  if (!defaultToAnalysis || q.view || recordParams.some(key => q[key] != null)) return 'records'
   return 'analysis'
 }
 

@@ -19,6 +19,7 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { paymentAPI } from '@/api/payment'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
+import { BRAND_NAME } from '@/utils/branding'
 import { resolveRouteDocumentTitle } from './title'
 import { clearRouteLoadFailure, isChunkLoadFailure, reportRouteLoadFailure } from '@/utils/routeLoadRecovery'
 import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
@@ -35,7 +36,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/setup/SetupWizardView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Setup'
+      title: 'Setup', titleKey: 'setup.title'
     }
   },
 
@@ -46,7 +47,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/HomeView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Home'
+      title: 'Home', titleKey: 'home.title'
     }
   },
   {
@@ -75,7 +76,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/EmailVerifyView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Verify Email'
+      title: 'Verify Email', titleKey: 'auth.verifyYourEmail'
     }
   },
   {
@@ -145,7 +146,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/DingTalkEmailCompletionView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'DingTalk Email Completion'
+      title: 'DingTalk Email Completion', titleKey: 'auth.dingtalk.completeRegistration'
     }
   },
   {
@@ -174,7 +175,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/ResetPasswordView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Reset Password'
+      title: 'Reset Password', titleKey: 'auth.resetPasswordTitle'
     }
   },
   {
@@ -183,7 +184,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/KeyUsageView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Key Usage',
+      title: 'Key Usage', titleKey: 'keyUsage.title',
     }
   },
   {
@@ -192,7 +193,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/public/LegalDocumentView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Legal Document'
+      title: 'Legal Document', titleKey: 'legal.title'
     }
   },
   {
@@ -229,31 +230,13 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'dashboard.welcomeMessage'
     }
   },
-  { path: '/supplier/:section?', name: 'SupplierPortal', component: () => import('@/views/supplier/SupplierView.vue'), meta: { requiresAuth: true, title: 'Supplier portal', titleKey: 'supplierPortal.title' } },
   {
     path: '/connect',
     name: 'ConnectHub',
     component: () => import('@/views/user/ConnectHubView.vue'),
     meta: { requiresAuth: true, requiresAdmin: false, title: 'Connection Hub', titleKey: 'connectHub.title' }
   },
-  {
-    path: '/my-sites',
-    name: 'SubsiteConsole',
-    component: () => import('@/views/user/SubsiteConsoleView.vue'),
-    meta: { requiresAuth: true, title: 'Subsites', titleKey: 'companySites.settings' }
-  },
-  {
-    path: '/my-sites/pricing',
-    name: 'SubsitePricing',
-    component: () => import('@/views/user/SubsitePricingView.vue'),
-    meta: { requiresAuth: true, title: 'Channel pricing', titleKey: 'companySites.groups' }
-  },
-  {
-    path: '/my-sites/customers',
-    name: 'SubsiteCustomers',
-    component: () => import('@/views/user/SubsiteCustomersView.vue'),
-    meta: { requiresAuth: true, title: 'Customers and settlements', titleKey: 'companySites.customerLedger' }
-  },
+  {path:'/my-sites',name:'SubsiteConsole',component:()=>import('@/views/user/SubsiteConsoleView.vue'),meta:{requiresAuth:true,title:'Subsites',titleKey:'companySites.title'}},
   {path:'/teams',name:'Teams',component:()=>import('@/views/user/TeamsView.vue'),meta:{requiresAuth:true,title:'Teams',titleKey:'teams.title'}},
   {path:'/teams/invite/:token',name:'TeamInviteAccept',component:()=>import('@/views/user/TeamInviteAcceptView.vue'),meta:{requiresAuth:false,title:'Team invitation',titleKey:'teams.invitePage.title'}},
   {path:'/teams/:id',name:'TeamWorkspace',component:()=>import('@/views/user/TeamWorkspaceView.vue'),meta:{requiresAuth:true,title:'Team',titleKey:'teams.workspace.title'}},
@@ -374,8 +357,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: false,
       title: 'Available Channels',
-      titleKey: 'availableChannels.title',
-      descriptionKey: 'availableChannels.description'
+      titleKey: 'availableChannels.title'
     }
   },
   {
@@ -549,6 +531,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: false,
       requiresAdmin: false,
       title: 'Payment',
+      titleKey: 'payment.stripePay',
       requiresPayment: false
     }
   },
@@ -744,7 +727,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/admin/channel-config', name: 'AdminChannelConfig', component: () => import('@/views/admin/ChannelConfigView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'channelConfig.title' } },
   { path: '/admin/channel-operations', redirect: to => ({ path: '/admin/channel-config', query: { ...to.query, panel: 'channels' }, hash: to.hash }), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/admin/upstream-channels', redirect: to => ({ path: '/admin/channel-config', query: { ...to.query, panel: 'channels' }, hash: to.hash }), meta: { requiresAuth: true, requiresAdmin: true } },
-  { path: '/admin/profit-operations', name: 'AdminProfitOperations', component: () => import('@/views/admin/ProfitOperationsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'profitOps.title', descriptionKey: 'profitOps.description' } },
+  { path: '/admin/profit-operations', redirect: to => ({ path: '/admin/channel-config', query: { ...to.query, panel: 'profit' }, hash: to.hash }), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/admin/smart-ops', redirect: '/admin/account-quality', meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/admin/ai-ops', name: 'AdminAIOps', component: () => import('@/views/admin/AIOpsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'AI operations', titleKey: 'aiOps.title', descriptionKey: 'aiOps.description' } },
   { path: '/admin/usage-discount', name: 'AdminUsageDiscountPreview', component: () => import('@/views/admin/UsageDiscountPreview.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'usageDiscount.title' } },
@@ -771,7 +754,6 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.accounts.description'
     }
   },
-  { path: '/admin/suppliers', name: 'AdminSuppliers', component: () => import('@/views/admin/SuppliersView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Suppliers', titleKey: 'supplierPortal.adminTitle' } },
   {
     path: '/admin/plugins',
     name: 'AdminPlugins',
@@ -1024,7 +1006,8 @@ const routes: RouteRecordRaw[] = [
     name: 'NotFound',
     component: () => import('@/views/NotFoundView.vue'),
     meta: {
-      title: '404 Not Found'
+      requiresAuth: false,
+      title: '404 Not Found', titleKey: 'errors.pageNotFound'
     }
   }
 ]
@@ -1208,7 +1191,6 @@ router.beforeEach(async (to, _from, next) => {
   if (!requiresAuth) {
     // If already authenticated and trying to access login/register, redirect to appropriate dashboard
     if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
-      if (authStore.user?.supplier_id) { next('/supplier'); return }
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
       if (appStore.backendModeEnabled && !authStore.isAdmin) {
@@ -1294,15 +1276,6 @@ router.beforeEach(async (to, _from, next) => {
       path: '/login',
       query: { redirect: to.fullPath } // Save intended destination
     })
-    return
-  }
-
-  if (authStore.user?.supplier_id && !to.path.startsWith('/supplier')) {
-    next('/supplier')
-    return
-  }
-  if (!authStore.user?.supplier_id && to.path.startsWith('/supplier')) {
-    next('/dashboard')
     return
   }
 
@@ -1458,7 +1431,7 @@ router.afterEach((to, _from, failure) => {
     ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
     ...(useAuthStore().isAdmin ? useAdminSettingsStore().customMenuItems : []),
   ]
-  document.title = resolveRouteDocumentTitle(to, appStore.siteName, customMenuItems)
+  document.title = resolveRouteDocumentTitle(to, BRAND_NAME, customMenuItems, { observer: useAuthStore().isObserver })
 
   // 懒初始化预加载（首次导航时创建，传入 router 实例）
   if (!routePrefetch) {

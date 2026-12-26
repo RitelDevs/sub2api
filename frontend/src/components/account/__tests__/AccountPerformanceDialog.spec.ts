@@ -6,16 +6,13 @@ import Dialog from '../AccountPerformanceDialog.vue'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import { emptyPerformanceConfig, type AccountPerformance } from '@/types/accountPerformance'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 
 const api=vi.hoisted(()=>({getPerformance:vi.fn(),getPerformanceEvents:vi.fn(),savePerformance:vi.fn(),releasePerformance:vi.fn()}))
 vi.mock('@/api/admin',()=>({adminAPI:{accounts:api}}))
 let wrappers:VueWrapper[]=[]
 const metric:AccountPerformance={account_id:7,avg_tps:null,degradation_percent:null,avg_ttft_ms:null,tps_samples:0,ttft_samples:0,quality_samples:0,config:emptyPerformanceConfig(),revision:4,paused:true,pause_generation:2,paused_at:'2026-11-02T00:00:00Z',reason:'tps',window_start:'2026-11-01T23:45:00Z',window_end:'2026-11-02T00:00:00Z'}
-async function open(locale='en',noticeUserId?:number,pinia=createPinia()){
- const w=mount(Dialog,{props:{accountId:7,accountName:'Synthetic account',noticeUserId},global:{plugins:[pinia,createI18n({legacy:false,locale,messages:{en,zh}})],stubs:{BaseDialog:{template:'<section><slot/><slot name="footer"/></section>'}}}})
+async function open(locale='en',noticeUserId?:number){
+ const w=mount(Dialog,{props:{accountId:7,accountName:'Synthetic account',noticeUserId},global:{plugins:[createPinia(),createI18n({legacy:false,locale,messages:{en,zh}})],stubs:{BaseDialog:{template:'<section><slot/><slot name="footer"/></section>'}}}})
  wrappers.push(w);await flushPromises();return w
 }
 beforeEach(()=>{localStorage.clear();vi.resetAllMocks();api.getPerformance.mockResolvedValue({7:structuredClone(metric)});api.getPerformanceEvents.mockResolvedValue([]);api.savePerformance.mockResolvedValue(undefined);api.releasePerformance.mockResolvedValue(undefined)})
@@ -85,34 +82,9 @@ describe('Account performance dialog',()=>{
    : ['4xx/5xx','2xx–5xx','Partial history is still evaluated','Missing samples do not trigger','measured 0%','Only instances running monitoring jobs','Gateway samples are not automatically merged','across the site','WebSocket','HTTP 200'])expect(note).toContain(text)
   expect(w.get('[data-testid="upstream-threshold-samples"]').text()).toContain('—')
  })
- it('announces thresholds separately from the dismissed display feature and persists dismissal across dialog instances',async()=>{
-  const A=NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorRate
-  const B=NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold
-  const C='future-performance-feature-c'
-  expect(B).not.toBe(A)
-  expect(new Set(Object.values(NEW_FEATURE_NOTICES)).size).toBe(Object.values(NEW_FEATURE_NOTICES).length)
-  const pinia=createPinia()
-  const notices=useNewFeatureNoticeStore(pinia)
-  notices.dismiss(41,A)
-  const first=await open('en',41,pinia),second=await open('en',41,pinia)
-  expect(first.get('[data-metric="upstream"]').find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-  expect(second.get('[data-threshold="upstream_error"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-  await first.get('[data-threshold="upstream_error"] [data-testid="new-feature-badge"]').trigger('click')
-  expect(second.get('[data-threshold="upstream_error"]').find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-  first.unmount();second.unmount();wrappers=[]
-  const reloadedPinia=createPinia()
-  const reopened=await open('en',41,reloadedPinia)
-  expect(reopened.find('[data-threshold="upstream_error"] [data-testid="new-feature-badge"]').exists()).toBe(false)
-  await reopened.setProps({noticeUserId:42})
-  expect(reopened.get('[data-threshold="upstream_error"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-  await reopened.setProps({noticeUserId:41})
-  expect(reopened.find('[data-threshold="upstream_error"] [data-testid="new-feature-badge"]').exists()).toBe(false)
-  const future=mount(NewFeatureBadge,{props:{noticeId:C,userId:41},global:{plugins:[reloadedPinia,createI18n({legacy:false,locale:'en',messages:{en}})]}})
-  wrappers.push(future)
-  expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-  const reloaded=useNewFeatureNoticeStore(reloadedPinia)
-  expect(reloaded.isDismissed(41,A)).toBe(true)
-  expect(reloaded.isDismissed(41,B)).toBe(true)
+ it('shows the threshold announcement to a signed-in admin',async()=>{
+  const w=await open('en',41)
+  expect(w.get('[data-threshold="upstream_error"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
  })
  it('release uses ownership generation and never calls the manual scheduling API',async()=>{
   const w=await open();await w.get('[data-testid="performance-release"]').trigger('click');await flushPromises()

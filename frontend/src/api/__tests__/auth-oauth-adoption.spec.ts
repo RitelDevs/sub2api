@@ -13,165 +13,29 @@ describe('oauth adoption auth api', () => {
     post.mockReset()
     post.mockResolvedValue({ data: {} })
     localStorage.clear()
-    document.cookie = 'oauth_bind_access_token=; Max-Age=0; path=/'
   })
 
-  it('posts adoption decisions when exchanging pending oauth completion', async () => {
-    const { exchangePendingOAuthCompletion } = await import('@/api/auth')
+  const decisions = (adoptDisplayName: boolean, adoptAvatar: boolean) => ({ adoptDisplayName, adoptAvatar })
+  const adopted = (adopt_display_name: boolean, adopt_avatar: boolean) => ({ adopt_display_name, adopt_avatar })
+  const invited = { invitation_code: 'invite-code' }
 
-    await exchangePendingOAuthCompletion({
-      adoptDisplayName: false,
-      adoptAvatar: true
-    })
+  it.each<[string, unknown[], string, Record<string, unknown>]>([
+    ['exchangePendingOAuthCompletion', [decisions(false, true)], 'pending/exchange', adopted(false, true)],
+    ['completePendingOAuthBindLogin', [decisions(true, false)], 'pending/exchange', adopted(true, false)],
+    ['completeLinuxDoOAuthRegistration', ['invite-code', decisions(true, false)], 'linuxdo/complete-registration', { ...invited, ...adopted(true, false) }],
+    ['createPendingLinuxDoOAuthAccount', ['invite-code', decisions(false, true)], 'linuxdo/complete-registration', { ...invited, ...adopted(false, true) }],
+    ['completeLinuxDoOAuthRegistration', ['invite-code', decisions(true, false), ' AFF123 '], 'linuxdo/complete-registration', { ...invited, aff_code: 'AFF123', ...adopted(true, false) }],
+    ['completeOIDCOAuthRegistration', ['invite-code', decisions(false, true)], 'oidc/complete-registration', { ...invited, ...adopted(false, true) }],
+    ['createPendingOIDCOAuthAccount', ['invite-code', decisions(true, false)], 'oidc/complete-registration', { ...invited, ...adopted(true, false) }],
+    ['completeWeChatOAuthRegistration', ['invite-code', decisions(true, true)], 'wechat/complete-registration', { ...invited, ...adopted(true, true) }],
+    ['createPendingWeChatOAuthAccount', ['invite-code', decisions(false, false)], 'wechat/complete-registration', { ...invited, ...adopted(false, false) }],
+    ['createPendingWeChatOAuthAccount', ['invite-code', decisions(false, true), 'WXAFF'], 'wechat/complete-registration', { ...invited, aff_code: 'WXAFF', ...adopted(false, true) }]
+  ])('%s(%j) posts to %s', async (name, args, path, body) => {
+    const api = (await import('@/api/auth')) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
 
-    expect(post).toHaveBeenCalledWith('/auth/oauth/pending/exchange', {
-      adopt_display_name: false,
-      adopt_avatar: true
-    })
-  })
+    await api[name](...args)
 
-  it('posts bind-login decisions when finalizing pending oauth bind flow', async () => {
-    const { completePendingOAuthBindLogin } = await import('@/api/auth')
-
-    await completePendingOAuthBindLogin({
-      adoptDisplayName: true,
-      adoptAvatar: false
-    })
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/pending/exchange', {
-      adopt_display_name: true,
-      adopt_avatar: false
-    })
-  })
-
-  it('posts linuxdo invitation completion with adoption decisions', async () => {
-    const { completeLinuxDoOAuthRegistration } = await import('@/api/auth')
-
-    await completeLinuxDoOAuthRegistration('invite-code', {
-      adoptDisplayName: true,
-      adoptAvatar: false
-    })
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/linuxdo/complete-registration', {
-      invitation_code: 'invite-code',
-      adopt_display_name: true,
-      adopt_avatar: false
-    })
-  })
-
-  it('posts linuxdo create-account completion with adoption decisions', async () => {
-    const { createPendingLinuxDoOAuthAccount } = await import('@/api/auth')
-
-    await createPendingLinuxDoOAuthAccount('invite-code', {
-      adoptDisplayName: false,
-      adoptAvatar: true
-    })
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/linuxdo/complete-registration', {
-      invitation_code: 'invite-code',
-      adopt_display_name: false,
-      adopt_avatar: true
-    })
-  })
-
-  it('posts affiliate code when completing linuxdo oauth registration', async () => {
-    const { completeLinuxDoOAuthRegistration } = await import('@/api/auth')
-
-    await completeLinuxDoOAuthRegistration(
-      'invite-code',
-      {
-        adoptDisplayName: true,
-        adoptAvatar: false
-      },
-      ' AFF123 '
-    )
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/linuxdo/complete-registration', {
-      invitation_code: 'invite-code',
-      aff_code: 'AFF123',
-      adopt_display_name: true,
-      adopt_avatar: false
-    })
-  })
-
-  it('posts oidc invitation completion with adoption decisions', async () => {
-    const { completeOIDCOAuthRegistration } = await import('@/api/auth')
-
-    await completeOIDCOAuthRegistration('invite-code', {
-      adoptDisplayName: false,
-      adoptAvatar: true
-    })
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/oidc/complete-registration', {
-      invitation_code: 'invite-code',
-      adopt_display_name: false,
-      adopt_avatar: true
-    })
-  })
-
-  it('posts oidc create-account completion with adoption decisions', async () => {
-    const { createPendingOIDCOAuthAccount } = await import('@/api/auth')
-
-    await createPendingOIDCOAuthAccount('invite-code', {
-      adoptDisplayName: true,
-      adoptAvatar: false
-    })
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/oidc/complete-registration', {
-      invitation_code: 'invite-code',
-      adopt_display_name: true,
-      adopt_avatar: false
-    })
-  })
-
-  it('posts wechat invitation completion with adoption decisions', async () => {
-    const { completeWeChatOAuthRegistration } = await import('@/api/auth')
-
-    await completeWeChatOAuthRegistration('invite-code', {
-      adoptDisplayName: true,
-      adoptAvatar: true
-    })
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/wechat/complete-registration', {
-      invitation_code: 'invite-code',
-      adopt_display_name: true,
-      adopt_avatar: true
-    })
-  })
-
-  it('posts wechat create-account completion with adoption decisions', async () => {
-    const { createPendingWeChatOAuthAccount } = await import('@/api/auth')
-
-    await createPendingWeChatOAuthAccount('invite-code', {
-      adoptDisplayName: false,
-      adoptAvatar: false
-    })
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/wechat/complete-registration', {
-      invitation_code: 'invite-code',
-      adopt_display_name: false,
-      adopt_avatar: false
-    })
-  })
-
-  it('posts affiliate code when creating pending wechat oauth account', async () => {
-    const { createPendingWeChatOAuthAccount } = await import('@/api/auth')
-
-    await createPendingWeChatOAuthAccount(
-      'invite-code',
-      {
-        adoptDisplayName: false,
-        adoptAvatar: true
-      },
-      'WXAFF'
-    )
-
-    expect(post).toHaveBeenCalledWith('/auth/oauth/wechat/complete-registration', {
-      invitation_code: 'invite-code',
-      aff_code: 'WXAFF',
-      adopt_display_name: false,
-      adopt_avatar: true
-    })
+    expect(post).toHaveBeenCalledWith(`/auth/oauth/${path}`, body)
   })
 
   it('classifies oauth completion results as login or bind', async () => {

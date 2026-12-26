@@ -1,3 +1,4 @@
+import { realDataTable } from '@/__tests__/realDataTable'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
 
@@ -100,7 +101,7 @@ describe('one alert history records', () => {
     const record = { ...rows(44, 1)[0], rule_id: 7, dimensions: { platform: 'openai' }, metric_value: 0, threshold_value: 2 }
     getAlertEvent.mockResolvedValue(record)
     listAlertEvents.mockResolvedValueOnce(rows(1, 1)).mockResolvedValueOnce([record])
-    const view = shallowMount(OpsAlertEventsCard, { global: { stubs: { DataTable: false, BaseDialog: false, Teleport: true } } })
+    const view = shallowMount(OpsAlertEventsCard, { global: { stubs: { ...realDataTable, BaseDialog: false, Teleport: true } } })
     await flushPromises()
     await (view.vm as unknown as { openDetail: (row: typeof record) => Promise<void> }).openDetail(record)
     await flushPromises()

@@ -8,7 +8,7 @@ export interface PrioritySchedulingConfig {
   oauth_quota_threshold?: number
   balance_protocols?: boolean
   enabled: boolean
-  mode: 'quality' | 'cost' | 'experience' | 'balanced' | 'profit' | 'custom'
+  mode: 'experience' | 'balanced' | 'profit' | 'custom'
   group_ids: number[]
   models: string[]
   window_minutes: number
@@ -64,11 +64,6 @@ export interface PriorityCandidate {
   account_id: number
   account_name: string
   score: number
-  quality_score?: number
-  latency_score?: number
-  throughput_score?: number
-  cost_score?: number
-  priority_tie_breaker?: boolean
   tier: string
   reasons: string[]
   rate: number | null
@@ -207,16 +202,13 @@ export async function getPriorityConfig(): Promise<PrioritySchedulingConfig> {
 export async function savePriorityConfig(config: PrioritySchedulingConfig): Promise<PrioritySchedulingConfig> {
   return (await apiClient.put('/admin/priority-scheduling/config', config)).data
 }
-export async function getPrioritySnapshot(signal?: AbortSignal): Promise<PrioritySnapshot | null> {
-  return (await apiClient.get('/admin/priority-scheduling/snapshot', { signal })).data.snapshot
+export async function getPrioritySnapshot(): Promise<PrioritySnapshot | null> {
+  return (await apiClient.get('/admin/priority-scheduling/snapshot')).data.snapshot
 }
 export interface PriorityAnalysisScope { model: string; group_id?: number; minutes: number }
 export interface PriorityAnalysis { snapshot: PrioritySnapshot; latency: PriorityLatencySeries }
 export async function getPriorityAnalysis(scope: PriorityAnalysisScope, signal?: AbortSignal): Promise<PriorityAnalysis> {
   return (await apiClient.get('/admin/priority-scheduling/analysis', { params: scope, signal })).data
-}
-export async function getPriorityLatency(minutes = 60, bucketMinutes = 5): Promise<PriorityLatencySeries> {
-  return (await apiClient.get('/admin/priority-scheduling/latency', { params: { minutes, bucket_minutes: bucketMinutes } })).data
 }
 export async function recomputePriorityScheduling(): Promise<PrioritySchedulingRecomputeResult> {
   return (await apiClient.post('/admin/priority-scheduling/recompute')).data

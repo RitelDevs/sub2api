@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { apiClient } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { allowsParent, appRequest, embeddedRequest, fromEmbeddedApp, type AppLaunch } from '@/utils/embedded-url'
+import AppHeading from '@/components/common/AppHeading.vue'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
+import { appAccess } from './appForm'
 import AppIcon from './AppIcon.vue'
 
 interface Preview {
@@ -20,6 +24,7 @@ interface Preview {
   needs_confirmation: boolean
 }
 const props = defineProps<{ client?: string }>()
+const embedded = computed(() => props.client !== undefined)
 const auth = useAuthStore()
 const user = auth.user?.id
 const route = useRoute()
@@ -27,11 +32,20 @@ const { t } = useI18n()
 const app = ref<AppLaunch>()
 const frame = ref<HTMLIFrameElement>()
 const preview = ref<Preview>()
+const scopes = computed(() => preview.value?.scope.trim().split(/\s+/).filter(Boolean) ?? [])
+const billable = computed(() => appAccess(scopes.value).invoke)
 const busy = ref(false)
 const phase = ref<'loading' | 'window' | 'connecting' | 'authorizing' | 'confirm' | 'entering' | 'running' | 'failed'>('loading')
 const errorKey = ref('apps.requestError')
 let timer: number | undefined
+let closed = false
+let callback = ''
+let state = ''
+let waitForReady = false
+let pendingNavigation = ''
+
 function waitForFrame(step: 'connecting' | 'entering') {
+  window.clearTimeout(timer)
   phase.value = step
   timer = window.setTimeout(() => fail({ reason: 'launchTimeout' }), 15000)
 }
@@ -48,11 +62,6 @@ function fail(error: unknown = { reason: 'error' }) {
   }
   phase.value = 'failed'
 }
-let closed = false
-let callback = ''
-let state = ''
-let waitForReady = false
-let pendingNavigation = ''
 
 function finishLaunch() {
   if (current() && phase.value === 'entering' && pendingNavigation && frame.value?.src === pendingNavigation) {
@@ -76,7 +85,7 @@ async function decide(approved: boolean) {
     const target = new URL(data.callback_url)
     if (target.searchParams.get('state') !== state || data.callback_url.split('?')[0] !== callback) throw Error()
     preview.value = undefined
-    if (!props.client) window.location.replace(target.href)
+    if (!embedded.value) window.location.replace(target.href)
     else if (frame.value && app.value?.redirect_uris.includes(callback)) {
       waitForReady = waitForReady && approved
       waitForFrame('entering')
@@ -176,48 +185,63 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="flex flex-col text-gray-900 dark:text-white" :class="client ? 'h-full' : 'min-h-screen bg-gray-50 dark:bg-dark-950'">
-    <div v-if="app && phase !== 'window' && phase !== 'failed'" class="m-2 flex flex-wrap justify-end gap-2">
-      <button v-if="phase === 'running'" class="btn btn-secondary" @click="reload">{{ t('apps.reloadPage') }}</button>
-      <a class="btn btn-secondary gap-2" :href="app.launch_url" target="_blank" rel="noopener noreferrer">
-        <AppIcon :value="app.icon" size="sm" />{{ t('apps.open') }} {{ app.name }}
+  <component :is="embedded ? 'div' : AuthLayout" :class="{ 'embedded-app': embedded }">
+    <div v-if="app && phase !== 'window' && phase !== 'failed'" class="mb-4 flex flex-wrap justify-end gap-2">
+      <button v-if="phase === 'running'" type="button" class="btn btn-secondary" @click="reload">{{ t('apps.reloadPage') }}</button>
+      <a class="btn btn-secondary min-w-0" :href="app.launch_url" target="_blank" rel="noopener noreferrer">
+        <AppIcon :value="app.icon" size="sm" /><span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ t('apps.open') }} {{ app.name }}</span>
       </a>
     </div>
-    <section v-if="phase === 'window' || phase === 'failed'" class="card m-auto flex max-w-md flex-col items-center gap-4 p-6 text-center">
-      <template v-if="app">
-        <AppIcon :value="app.icon" size="lg" />
-        <h1 class="max-w-full break-words text-xl font-semibold">{{ app.name }}</h1>
-      </template>
-      <p v-if="phase === 'failed'" role="alert" class="text-red-600">{{ t(errorKey) }}</p>
-      <p v-else>{{ t('apps.windowHint') }}</p>
+    <section v-if="phase === 'window' || phase === 'failed'" class="consent justify-items-center text-center" :class="{ 'card card-body': embedded }">
+      <AppIcon v-if="app" :value="app.icon" size="lg" />
+      <AppHeading :as="embedded ? 'h2' : 'h1'" variant="auth" class="min-w-0">{{ app?.name || t('mcp.consentFailedTitle') }}</AppHeading>
+      <p v-if="phase === 'failed'" role="alert" class="input-error-text">{{ t(errorKey) }}</p>
+      <p v-else class="text-ink-muted">{{ t('apps.windowHint') }}</p>
       <div class="flex flex-wrap justify-center gap-2">
-        <button v-if="phase === 'failed' && client" class="btn btn-secondary" @click="reload">{{ t('apps.reloadPage') }}</button>
-        <a v-if="app" class="btn btn-primary" :href="app.launch_url" target="_blank" rel="noopener noreferrer">↗ {{ t('apps.open') }}</a>
+        <button v-if="phase === 'failed' && client" type="button" class="btn btn-secondary" @click="reload">{{ t('apps.reloadPage') }}</button>
+        <a v-if="app" class="btn btn-primary" :href="app.launch_url" target="_blank" rel="noopener noreferrer">
+          <Icon name="externalLink" size="sm" aria-hidden="true" />{{ t('apps.open') }}
+        </a>
+        <a v-if="!embedded" class="btn btn-secondary" href="/settings/app-grants">{{ t('apps.grants') }}</a>
       </div>
     </section>
-    <section v-else-if="phase === 'confirm' && preview" class="m-auto w-full max-w-lg space-y-4 p-6 text-sm">
+    <section v-else-if="phase === 'confirm' && preview" class="consent" :aria-busy="busy">
       <div class="flex items-center gap-3">
-        <AppIcon :value="preview.icon" size="md" />
-        <h1 class="min-w-0 break-words text-xl font-semibold">{{ t('apps.authorize') }} {{ preview.name }}</h1>
+        <AppIcon :value="preview.icon" />
+        <AppHeading :as="embedded ? 'h2' : 'h1'" variant="auth">{{ preview.name }} {{ t('mcp.consentTitle') }}</AppHeading>
       </div>
-      <p class="break-all">{{ auth.user?.email }} · {{ callback }}</p>
-      <p class="break-words">{{ preview.description }}</p>
-      <ul class="divide-y dark:divide-dark-700">
-        <li v-for="scope in preview.scope.split(/\s+/)" :key="scope" class="py-2">{{ t(`apps.scopes.${scope}`) }}</li>
+      <p v-if="preview.description">{{ preview.description }}</p>
+      <div class="return-address">
+        <p class="text-sm text-ink-muted">{{ t('mcp.returnAddress') }}</p>
+        <strong>{{ callback }}</strong>
+      </div>
+      <ul class="segmented" :aria-label="t('apps.permission')">
+        <li v-for="scope in scopes" :key="scope" class="flex items-center gap-3 px-5 py-3"><Icon name="check" size="sm" class="shrink-0" aria-hidden="true" />{{ t(`apps.scopes.${scope}`) }}</li>
       </ul>
-      <div v-if="preview.scope.split(/\s+/).some(s => s === 'inference:invoke' || s === 'channel:read')" class="border-l-2 border-amber-500 pl-3">
+      <div v-if="billable" class="card-tone-orange billing">
         <p>{{ t('apps.cost') }}</p>
-        <p>{{ t(`apps.${preview.billing_mode}`) }} · #{{ preview.group_id }}<span v-if="preview.default_model"> · {{ preview.default_model }}</span></p>
-        <p>{{ t('apps.quota') }}: {{ preview.quota || t('apps.unlimited') }}</p>
+        <strong>{{ t(`apps.${preview.billing_mode}`) }} · {{ t('apps.group_id') }} #{{ preview.group_id }}<template v-if="preview.default_model"> · {{ preview.default_model }}</template></strong>
+        <p>{{ t('apps.quota') }} {{ preview.quota || t('apps.unlimited') }}</p>
       </div>
-      <div class="flex justify-end gap-3">
-        <button class="btn btn-secondary" :disabled="busy" @click="decide(false)">{{ t('mcp.deny') }}</button>
-        <button class="btn btn-primary" :disabled="busy" @click="decide(true)">{{ t('apps.authorize') }}</button>
+      <p v-if="auth.user?.email" class="text-center text-ink-muted">{{ t('mcp.signedInAs', { email: auth.user.email }) }}</p>
+      <div class="flex flex-wrap gap-3">
+        <button type="button" class="btn btn-secondary flex-1" :disabled="busy" @click="decide(false)">{{ t('mcp.deny') }}</button>
+        <button type="button" class="btn btn-primary flex-1" :disabled="busy" @click="decide(true)">{{ t('apps.authorize') }}</button>
       </div>
     </section>
-    <p v-else-if="phase !== 'running'" role="status" class="m-auto p-6">{{ t(`apps.${phase}`, { name: app?.name }) }}</p>
+    <p v-else-if="phase !== 'running'" role="status" class="m-auto flex items-center justify-center gap-3 text-ink-muted [overflow-wrap:anywhere]">
+      <span class="spinner shrink-0" aria-hidden="true" />{{ t(`apps.${phase}`, { name: app?.name }) }}
+    </p>
     <iframe v-if="app?.display_mode === 'iframe' && phase !== 'failed'"
       v-show="phase === 'running'" ref="frame" class="min-h-0 w-full flex-1 border-0" :title="app.name" @load="!waitForReady && finishLaunch()"
       referrerpolicy="no-referrer" :src="app.launch_url" sandbox="allow-forms allow-scripts allow-same-origin allow-downloads allow-popups" />
-  </main>
+  </component>
 </template>
+
+<style scoped>
+.embedded-app { display: flex; flex-direction: column; min-height: 65dvh; height: 100%; }
+.consent { display: grid; gap: 18px; overflow-wrap: anywhere; }
+.embedded-app .consent { width: min(100%, 520px); margin: auto; }
+.billing { display: grid; gap: 6px; padding: 18px 20px; border-radius: 26px; }
+.return-address strong { font-family: var(--ritel-mono); font-size: .9375rem; }
+</style>

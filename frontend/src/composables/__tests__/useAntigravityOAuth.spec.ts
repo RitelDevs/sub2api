@@ -26,33 +26,20 @@ vi.mock('@/api/admin', () => ({
 import { useAntigravityOAuth } from '@/composables/useAntigravityOAuth'
 
 describe('useAntigravityOAuth.buildCredentials', () => {
-  it('falls back to the submitted refresh token when the response omits it', () => {
-    const oauth = useAntigravityOAuth()
-
-    const credentials = oauth.buildCredentials(
+  it.each([
+    ['falls back to the submitted refresh token when the response omits it', undefined, 'submitted-refresh-token'],
+    ['prefers a new refresh token returned by the response', 'rotated-refresh-token', 'rotated-refresh-token']
+  ])('%s', (_name, returned, expected) => {
+    const credentials = useAntigravityOAuth().buildCredentials(
       {
         access_token: 'access-token',
+        refresh_token: returned,
         expires_at: 1_900_000_000
       },
       'submitted-refresh-token'
     )
 
-    expect(credentials.refresh_token).toBe('submitted-refresh-token')
-  })
-
-  it('prefers a new refresh token returned by the response', () => {
-    const oauth = useAntigravityOAuth()
-
-    const credentials = oauth.buildCredentials(
-      {
-        access_token: 'access-token',
-        refresh_token: 'rotated-refresh-token',
-        expires_at: 1_900_000_000
-      },
-      'submitted-refresh-token'
-    )
-
-    expect(credentials.refresh_token).toBe('rotated-refresh-token')
+    expect(credentials.refresh_token).toBe(expected)
   })
 })
 

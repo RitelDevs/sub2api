@@ -1,10 +1,11 @@
+import pelicanKey from './pelicanKey'
+
 export default {
   self: {
     station: 'Scheduled tests',
     user: 'Community',
     mine: 'My tests',
-    managedKey: 'Pelican tests only',
-    deleteKey: 'Delete “{name}”? This frees a key slot and keeps past usage and artwork. A new key will be created when you next confirm a test in this group.',
+    ...pelicanKey,
     start: 'Start a test',
     repeat: 'Try this question',
     compare: 'Compare results',
@@ -84,7 +85,7 @@ export default {
     },
   },
   bank: {
-    title: 'Random question bank',
+    title: 'Question bank',
     hint: 'Account and group tests share this bank. Edits apply to new rounds. Already due tests and saved results keep their original questions.',
     count: '{count} questions · 1–100 allowed',
     add: 'Add prompt',
@@ -114,7 +115,7 @@ export default {
   },
   title: 'Pelican Showcase',
   description: 'Ask each group the Pelican question on a schedule. The sub2api scheduler picks the answering account just as for a user request, and successful drawings appear on the user Pelican Showcase page.',
-  viewShowcase: 'Open showcase',
+  viewShowcase: 'Showcase',
   refresh: 'Refresh',
   create: 'New group test',
   loadError: 'Failed to load the Pelican Showcase',

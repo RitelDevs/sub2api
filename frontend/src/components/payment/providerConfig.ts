@@ -1,6 +1,7 @@
 /**
  * Shared constants and types for payment provider management.
  */
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 // --- Types ---
 
@@ -34,6 +35,21 @@ export interface EasyPayCustomMethod {
 export interface CallbackPaths {
   notifyUrl?: string
   returnUrl?: string
+}
+
+/** Instance labels and notices shared by the provider list and editor. */
+export const PROVIDER_INFO: Record<string, { label: string; notice?: string; hint?: string }> = {
+  binance_pay: { label: 'admin.settings.payment.providerBinancePay', hint: 'admin.settings.payment.binancePayHint', notice: NEW_FEATURE_NOTICES.binanceUIDPayment },
+  okx_pay: { label: 'admin.settings.payment.providerOKXPay', hint: 'admin.settings.payment.okxPayHint', notice: NEW_FEATURE_NOTICES.okxUIDPayment },
+  qufu: { label: 'admin.settings.payment.providerQufu', hint: 'admin.settings.payment.qufuHint', notice: NEW_FEATURE_NOTICES.wanfubaoPayment },
+  bepusdt: { label: 'admin.settings.payment.providerBEpusdt', notice: NEW_FEATURE_NOTICES.bepusdtPayment },
+  easypay: { label: 'admin.settings.payment.providerEasypay' },
+  alipay: { label: 'admin.settings.payment.providerAlipay' },
+  wxpay: { label: 'admin.settings.payment.providerWxpay' },
+  stripe: { label: 'admin.settings.payment.providerStripe' },
+  airwallex: { label: 'admin.settings.payment.providerAirwallex' },
+  squarespace: { label: 'squarespaceProvider.name' },
+  gelv: { label: 'gelv.name' },
 }
 
 // --- Constants ---
@@ -80,9 +96,6 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
   gelv: ['gelv', 'gelv_alipay'],
 }
 
-/** Available payment modes for EasyPay providers. */
-export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
-
 /** Fixed display order for user-facing payment methods */
 export const METHOD_ORDER = ['alipay', 'alipay_direct', 'gelv_alipay', 'wxpay', 'wxpay_direct', 'gelv', 'squarespace', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 
@@ -95,9 +108,9 @@ export function getDefaultSupportedTypes(providerKey: string): string[] {
   return providerKey === 'bepusdt' ? ['usdt.bep20'] : [...(PROVIDER_SUPPORTED_TYPES[providerKey] || [])]
 }
 
-/** Providers whose documented API supports initiating refunds. */
+/** Only expose online refunds for gateways that support them in this integration. */
 export function providerSupportsRefunds(providerKey: string): boolean {
-  return !['bepusdt', 'binance_pay', 'okx_pay', 'qufu'].includes(providerKey)
+  return !['squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay', 'qufu'].includes(providerKey)
 }
 
 export function isBuiltInAlipayMethod(type: string): boolean {

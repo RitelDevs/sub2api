@@ -74,12 +74,5 @@ export const STATUS_DEGRADED: MonitorStatus = 'degraded'
 export const STATUS_FAILED: MonitorStatus = 'failed'
 export const STATUS_ERROR: MonitorStatus = 'error'
 
-export const MONITOR_STATUSES: readonly MonitorStatus[] = [
-  STATUS_OPERATIONAL,
-  STATUS_DEGRADED,
-  STATUS_FAILED,
-  STATUS_ERROR,
-]
-
 /** Default polling interval (seconds) for new monitors. */
 export const DEFAULT_INTERVAL_SECONDS = 60

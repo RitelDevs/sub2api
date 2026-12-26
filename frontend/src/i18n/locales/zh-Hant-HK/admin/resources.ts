@@ -142,6 +142,8 @@ export default {
         hostPlaceholder: '請輸入主機地址',
         portPlaceholder: '請輸入端口'
       },
+      noMatch: '沒有符合條件的代理',
+      emptyPool: 'OAuth 代理池為空',
       noProxiesYet: '暫無代理',
       createFirstProxy: '添加您的第一個代理以開始使用。',
       testConnection: '測試連接',
@@ -250,8 +252,8 @@ export default {
 
     // Redeem Codes Management
     redeem: {
-      title: '兌換碼管理',
       description: '生成和管理兌換碼',
+      title: '兌換碼管理',
       generateCodes: '生成兌換碼',
       columns: {
         code: '兌換碼',
@@ -278,7 +280,6 @@ export default {
       concurrency: '併發數',
       subscription: '訂閱',
       invitation: '邀請碼',
-      invitationHint: '邀請碼用於限制用戶註冊，使用後自動標記為已使用。',
       allTypes: '全部類型',
       allStatus: '全部狀態',
       unused: '未使用',
@@ -306,7 +307,6 @@ export default {
       deleteAllUnusedConfirm: '確定要刪除全部未使用的兌換碼嗎？此操作無法撤銷。',
       deleteAll: '全部刪除',
       generateCodesTitle: '生成兌換碼',
-      generatedSuccessfully: '生成成功',
       codesCreated: '已建立 {count} 個兌換碼',
       codeType: '類型',
       amount: '金額 ($)',
@@ -342,27 +342,6 @@ export default {
         expired: '已過期',
         disabled: '已禁用'
       },
-      form: {
-        typeLabel: '類型',
-        selectType: '選擇類型',
-        valueLabel: '面值',
-        valuePlaceholder: '請輸入面值',
-        balanceHint: '餘額金額（美元）',
-        concurrencyHint: '併發數增量',
-        countLabel: '數量',
-        countPlaceholder: '請輸入數量',
-        countHint: '要生成的兌換碼數量',
-        prefixLabel: '前綴（可選）',
-        prefixPlaceholder: '例如：GIFT',
-        expiresLabel: '過期時間（可選）'
-      },
-      filters: {
-        type: '類型',
-        allTypes: '全部類型',
-        status: '狀態',
-        allStatuses: '全部狀態',
-        search: '搜索兌換碼'
-      },
       generating: '生成中...',
       copyCode: '複製',
       copied: '已複製！',
@@ -384,9 +363,8 @@ export default {
 
     // Announcements
     announcements: {
-      title: '公告管理',
       description: '建立公告並按條件投放',
-      createFirstAnnouncement: '還沒有公告，建立您的第一條公告。',
+      title: '公告管理',
       createAnnouncement: '建立公告',
       editAnnouncement: '編輯公告',
       deleteAnnouncement: '刪除公告',
@@ -415,22 +393,23 @@ export default {
         popup: '彈窗'
       },
       form: {
+        removeOrGroup: '移除條件組',
+        or: '或',
         title: '標題',
         content: '內容（支持 Markdown）',
         status: '狀態',
         notifyMode: '通知方式',
         showInHeader: '頂部滾動展示',
-        showInHeaderHint: '在頁面頂部展示標題和首行摘要，僅對符合展示條件的用戶可見。',
-        notifyModeHint: '彈窗模式會自動彈出通知給用戶',
+        showInHeaderHint: '僅符合展示條件的用戶可見',
         startsAt: '開始時間',
         endsAt: '結束時間',
         startsAtHint: '留空表示立即生效',
-        endsAtHint: '留空表示永久生效',
+        endsAtHint: '留空表示長期有效',
         targetingMode: '展示條件',
         targetingAll: '所有用戶',
         targetingCustom: '按條件',
-        addOrGroup: '添加 OR 條件組',
-        addAndCondition: '添加 AND 條件',
+        addOrGroup: '新增條件組',
+        addAndCondition: '新增條件',
         conditionType: '條件類型',
         conditionSubscription: '訂閱套餐',
         conditionBalance: '餘額',
@@ -439,7 +418,6 @@ export default {
         balanceValue: '餘額閾值',
         selectPackages: '選擇套餐',
         targetingUsers: '指定用戶',
-        targetingUsersHint: '只有選中的用戶能看到這條公告，適合單獨提醒或警告某個用戶。通知方式選「彈窗」時，對方登入或刷新頁面後會彈出提醒，直到點「標記已讀」為止。',
         selectUsers: '選擇用戶',
         selectUsersRequired: '請至少選擇一個用戶',
         searchUsersPlaceholder: '輸入電郵或用戶名搜索',
@@ -475,8 +453,8 @@ export default {
 
     // Promo Codes
     promo: {
-      title: '優惠碼管理',
       description: '建立和管理註冊優惠碼',
+      title: '優惠碼管理',
       createCode: '建立優惠碼',
       editCode: '編輯優惠碼',
       deleteCode: '刪除優惠碼',
@@ -485,8 +463,6 @@ export default {
       columns: {
         code: '優惠碼',
         bonusAmount: '贈送金額',
-        maxUses: '最大使用次數',
-        usedCount: '已使用',
         usage: '使用量',
         status: '狀態',
         expiresAt: '過期時間',
@@ -496,13 +472,11 @@ export default {
       // 表單標籤（扁平結構便於模板使用）
       code: '優惠碼',
       autoGenerate: '留空自動生成',
-      codePlaceholder: '輸入優惠碼或留空',
       bonusAmount: '贈送金額 ($)',
       maxUses: '最大使用次數',
-      zeroUnlimited: '0 = 無限制',
+      zeroUnlimited: '0 表示不限',
       expiresAt: '過期時間',
       notes: '備註',
-      notesPlaceholder: '可選備註資訊',
       status: '狀態',
       neverExpires: '永不過期',
       // 狀態標籤
@@ -517,8 +491,6 @@ export default {
       userPrefix: '用戶 #{id}',
       copied: '已複製！',
       // 訊息
-      noCodesYet: '暫無優惠碼',
-      createFirstCode: '建立您的第一個優惠碼，為新用戶提供註冊獎勵。',
       codeCreated: '優惠碼建立成功',
       codeUpdated: '優惠碼更新成功',
       codeDeleted: '優惠碼刪除成功',

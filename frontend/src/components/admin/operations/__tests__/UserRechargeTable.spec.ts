@@ -3,6 +3,13 @@ import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Table from '../UserRechargeTable.vue'
 import { listUserRecharges, type UserRechargePage } from '@/api/admin/userRecharges'
+import hkCommon from '@/i18n/locales/zh-Hant-HK/common'
+import hkProfitOps from '@/i18n/locales/zh-Hant-HK/profitOps'
+import hkMessages from '@/i18n/locales/zh-Hant-HK/userRecharges'
+import enCommon from '@/i18n/locales/en/common'
+import zhCommon from '@/i18n/locales/zh/common'
+import profitOps from '@/i18n/locales/en/profitOps'
+import zhProfitOps from '@/i18n/locales/zh/profitOps'
 import messages from '@/i18n/locales/en/userRecharges'
 import zhMessages from '@/i18n/locales/zh/userRecharges'
 
@@ -25,8 +32,15 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   list.mockResolvedValue(response)
 })
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
-const open = (active = true, locale = 'en') => mount(Table, { props: { active }, global: { plugins: [createI18n({ legacy: false, locale, messages: { en: { userRecharges: messages }, zh: { userRecharges: zhMessages } } })] } })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+function open(active = true, locale = 'en') {
+  const i18n = createI18n({ legacy: false, locale, messages: {
+    en: { ...enCommon, profitOps, userRecharges: messages },
+    zh: { ...zhCommon, profitOps: zhProfitOps, userRecharges: zhMessages },
+    'zh-Hant-HK': { ...hkCommon, profitOps: hkProfitOps, userRecharges: hkMessages },
+  } })
+  return mount(Table, { props: { active }, global: { plugins: [i18n] } })
+}
 it.each(['en', 'zh'])('displays CNY order and refund amounts in %s', async locale => {
   list.mockResolvedValue({ ...response, items: [{ ...response.items[0], status: 'PARTIALLY_REFUNDED', refund_amount: '6.00', refund_currency: 'CNY' }] })
   const w = open(true, locale); await flushPromises()
@@ -83,5 +97,46 @@ it('passes account, source and method filters without fetching secrets', async (
   await w.get('[data-testid="user-recharge-search"]').setValue('demo@example.invalid')
   await w.get('[data-testid="user-recharge-method"]').setValue('okx_pay'); await flushPromises()
   expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'demo@example.invalid', method: 'okx_pay', page: 1 }), expect.anything())
+  w.unmount()
+})
+it('paginates the last successful snapshot with submitted filters and pauses polling on history', async () => {
+  list.mockImplementation(async query => ({ ...response, page: query.page, total: 21 }))
+  const w = open()
+  await flushPromises()
+  await w.get('[data-testid="user-recharge-search"]').setValue('  demo  ')
+  await w.get('[data-testid="user-recharge-period"]').setValue('7')
+  await flushPromises()
+  const initial = list.mock.calls.at(-1)![0]
+  expect(initial).toMatchObject({ search: 'demo', from: '2026-12-14T00:00:00.000Z' })
+  await w.get('[data-testid="user-recharge-search"]').setValue('unsent draft')
+  list.mockRejectedValueOnce(new Error('poll failed'))
+  await vi.advanceTimersByTimeAsync(5000)
+  await w.findAll('button').find(button => button.text() === profitOps.next)!.trigger('click')
+  await flushPromises()
+  expect(list).toHaveBeenLastCalledWith({ ...initial, page: 2 }, expect.anything())
+  expect(w.text()).toContain(messages.historyPage)
+  const calls = list.mock.calls.length
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(list).toHaveBeenCalledTimes(calls)
+  await w.findAll('button').find(button => button.text() === profitOps.previous)!.trigger('click')
+  await flushPromises()
+  expect(list.mock.calls.at(-1)![0].until).not.toBe(initial.until)
+  await w.get('[data-testid="user-recharge-auto"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(list).toHaveBeenCalledTimes(calls + 1)
+  w.unmount()
+})
+
+it('keeps the amount, status and refund together on a narrow Traditional Chinese record', async () => {
+  vi.stubGlobal('innerWidth', 390)
+  list.mockResolvedValueOnce({ ...response, items: [{
+    ...response.items[0], status: 'PARTIALLY_REFUNDED', refund_amount: '6.00', refund_currency: 'CNY',
+  }] })
+  const w = open(true, 'zh-Hant-HK')
+  await flushPromises()
+  const card = w.get('.table-record')
+  expect(card.get('[data-field="amount"]').text()).toContain('66.00')
+  expect(card.get('[data-status="PARTIALLY_REFUNDED"]').text()).toBe(hkMessages.states.PARTIALLY_REFUNDED)
+  expect(card.get('[data-field="status"]').text()).toContain('已退款 6.00 人民幣（CNY）')
   w.unmount()
 })

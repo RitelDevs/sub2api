@@ -38,30 +38,27 @@ async function selectFilter(wrapper: ReturnType<typeof renderPanel>, key: string
 }
 
 describe('Issue603 latency observations', () => {
-  for (const [locale, messages] of Object.entries({ en, zh })) {
-    it(`omits client timing while retaining server observations in ${locale}`, async () => {
-      mocks.read.mockResolvedValue(result)
-      const w = mount(LatencyObservabilityPanel, { props: { model: 'fixture', accountId: 4 }, global: { plugins: [createI18n({ legacy: false, locale, messages: { [locale]: { latencyObservability: messages } } })] } })
-      await flushPromises()
-      expect(w.text()).toContain('0.0 ms (n=1)')
-      expect(w.text()).toContain(`${messages.notCollected} (n=0)`)
-      expect(w.text()).not.toMatch(/Client end-to-end time|Client upload before application entry|客户端端到端耗时|进入应用前的客户端上传/)
-      expect(w.find('[data-testid="reasoning-capability"]').exists()).toBe(false)
-      expect(w.text()).toContain('1 / 1 (n=1)')
-      expect(w.text()).toContain(messages.reasoning_first_ms)
-      expect(w.text()).toContain('120.0 ms (n=1)')
-      expect(w.text()).toContain(messages.visible_text_first_ms)
-      expect(w.text()).toContain('450.0 ms (n=1)')
-      expect(w.text()).toContain(messages.response_byte_first_ms)
-      expect(w.text()).toContain('30.0 ms (n=1)')
-      expect(mocks.read).toHaveBeenLastCalledWith(false, expect.objectContaining({ account_id: 4, model: 'fixture' }), expect.any(AbortSignal))
-      w.unmount()
-    })
-  }
+  it.each(['en', 'zh'] as const)('omits client timing while retaining server observations in %s', async (locale) => {
+    const messages = locales[locale]
+    const w = renderPanel({ model: 'fixture', accountId: 4 }, locale)
+    await flushPromises()
+    expect(w.text()).toContain('0.0 ms (n=1)')
+    expect(w.text()).toContain(`${messages.notCollected} (n=0)`)
+    expect(w.text()).not.toMatch(/Client end-to-end time|Client upload before application entry|客户端端到端耗时|进入应用前的客户端上传/)
+    expect(w.text()).toContain('1 / 1 (n=1)')
+    expect(w.text()).toContain(messages.reasoning_first_ms)
+    expect(w.text()).toContain('120.0 ms (n=1)')
+    expect(w.text()).toContain(messages.visible_text_first_ms)
+    expect(w.text()).toContain('450.0 ms (n=1)')
+    expect(w.text()).toContain(messages.response_byte_first_ms)
+    expect(w.text()).toContain('30.0 ms (n=1)')
+    expect(mocks.read).toHaveBeenLastCalledWith(false, expect.objectContaining({ account_id: 4, model: 'fixture' }), expect.any(AbortSignal))
+    w.unmount()
+  })
   it('rejects stale report responses when filters change', async () => {
     let resolve!: (v: unknown) => void
     mocks.read.mockImplementationOnce(() => new Promise(r => { resolve = r })).mockResolvedValueOnce({ ...result, groups: [] })
-    const w = mount(LatencyObservabilityPanel, { props: { model: 'old' }, global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { latencyObservability: en } } })] } })
+    const w = renderPanel({ model: 'old' })
     await w.setProps({ model: 'new', ops: true }); await flushPromises()
     resolve(result); await flushPromises()
     expect(w.find('[data-testid="latency-group"]').exists()).toBe(false)
@@ -70,35 +67,28 @@ describe('Issue603 latency observations', () => {
   })
 })
 
-it('omits unavailable reasoning capability and retains per-hop socket evidence scope', async () => {
-  mocks.read.mockResolvedValue(result)
-  const w = mount(LatencyObservabilityPanel, { props: { ops: true }, global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { latencyObservability: en } } })] } })
+it('retains per-hop socket evidence scope', async () => {
+  const w = renderPanel({ ops: true })
   await flushPromises()
-  expect(w.find('[data-testid="reasoning-capability"]').exists()).toBe(false)
   expect(w.get('[data-testid="socket-evidence"]').text()).toContain('source none')
   expect(w.get('[data-testid="socket-evidence"]').text()).toContain('reverse proxy')
   expect(w.text()).toContain(en.typedScope)
   w.unmount()
 })
 
-it('supports flat embedding without a duplicate title inside the latency tab', async () => {
-  mocks.read.mockResolvedValue({ ...result, groups: [] })
-  const w = mount(LatencyObservabilityPanel, {
-    props: { flat: true, hideTitle: true },
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { latencyObservability: en } } })] },
-  })
+it('omits its own title when the latency tab already provides one', async () => {
+  const w = renderPanel({ flat: true, hideTitle: true })
   await flushPromises()
-  expect(w.get('[data-testid="latency-observability"]').classes()).not.toContain('card')
   expect(w.find('h3').exists()).toBe(false)
   w.unmount()
 })
 
 describe('Issue624 latency panel visibility and group browsing', () => {
-  it.each(['en', 'zh'] as const)('keeps Ops collapsed and idle until expanded in %s', async (locale) => {
-    const wrapper = renderPanel({ ops: true, collapsible: true }, locale)
+  it('keeps Ops collapsed and idle until expanded', async () => {
+    const wrapper = renderPanel({ ops: true, collapsible: true })
     await flushPromises()
     expect(wrapper.get('[data-testid="latency-panel-toggle"]').attributes('aria-expanded')).toBe('false')
-    expect(wrapper.text()).toContain(locales[locale].collapsedHint)
+    expect(wrapper.text()).toContain(en.collapsedHint)
     expect(wrapper.find('[data-testid="latency-panel-content"]').exists()).toBe(false)
     expect(mocks.read).not.toHaveBeenCalled()
 

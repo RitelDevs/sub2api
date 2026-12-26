@@ -1,39 +1,43 @@
 <template>
-  <div class="flex items-center gap-1.5">
-    <span
-      :class="[
-        'inline-block h-2 w-2 rounded-full',
-        variantClass
-      ]"
-    ></span>
-    <span class="text-sm text-gray-700 dark:text-gray-300">
-      {{ label }}
-    </span>
-  </div>
+  <span class="badge align-middle" :class="toneClasses[tone ?? statusTone(status)]" :data-status="status">
+    {{ label }}
+  </span>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+const toneClasses = {
+  neutral: 'badge-gray',
+  primary: 'badge-primary',
+  info: 'badge-info',
+  success: 'badge-success',
+  warning: 'badge-warning',
+  danger: 'badge-danger',
+  orange: 'badge-orange',
+  violet: 'badge-purple',
+} as const
 
-const props = defineProps<{
+export type BadgeTone = keyof typeof toneClasses
+
+defineProps<{
   status: string
   label: string
+  tone?: BadgeTone
 }>()
 
-const variantClass = computed(() => {
-  switch (props.status) {
+function statusTone(status: string): BadgeTone {
+  switch (status) {
     case 'active':
     case 'success':
-      return 'bg-green-500'
+      return 'success'
     case 'disabled':
     case 'inactive':
     case 'warning':
-      return 'bg-yellow-500'
+      return 'warning'
     case 'error':
     case 'danger':
-      return 'bg-red-500'
+      return 'danger'
     default:
-      return 'bg-gray-400'
+      return 'neutral'
   }
-})
+}
 </script>

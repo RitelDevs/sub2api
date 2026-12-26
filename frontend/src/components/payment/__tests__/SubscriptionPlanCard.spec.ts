@@ -12,6 +12,7 @@ const i18n = createI18n({
   missingWarn: false,
   messages: {
     en: {
+      billing: { choosePlan: "Select plan", chooseRenewal: "Select renewal" },
       payment: {
         days: "days",
         weeks: "weeks",
@@ -23,7 +24,6 @@ const i18n = createI18n({
           rate: "Rate",
           unlimited: "Unlimited",
         },
-        subscribeNow: "Subscribe now",
       },
     },
   },
@@ -86,18 +86,6 @@ describe("SubscriptionPlanCard", () => {
     expect(mountPlanCard("openai", { currency: "" }).text()).toContain("$10");
   });
 
-  it.each([
-    ["long Chinese", "企业全球加速专业订阅套餐（含高级模型与优先支持）"],
-    ["long English", "Enterprise Global Acceleration Subscription with Priority Support"],
-    ["unbroken token", "EnterpriseGlobalAccelerationSubscriptionWithPrioritySupport1234567890"],
-  ])("keeps the full %s plan title accessible", (_label, name) => {
-    const wrapper = mountPlanCard("openai", { name });
-    const title = wrapper.get("h3");
-
-    expect(title.text()).toBe(name);
-    expect(title.attributes("title")).toBe(name);
-  });
-
   it("keeps identity, terms and the actionable purchase offer available", () => {
     const wrapper = mountPlanCard("openai", {
       name: "Enterprise Global Acceleration Subscription with Priority Support",
@@ -110,21 +98,13 @@ describe("SubscriptionPlanCard", () => {
     const price = wrapper.findAll("span").find((node) => node.text() === "123.45");
 
     expect(title.text()).toBe("Enterprise Global Acceleration Subscription with Priority Support");
+    expect(title.attributes("title")).toBe(title.text());
     expect(badge?.text()).toBe("OpenAI");
     expect(price?.text()).toBe("123.45");
     expect(badge?.element.parentElement?.textContent).toContain("/ 30days");
     expect(wrapper.get("p").text()).toBe("Includes advanced models and priority support.");
-    expect(wrapper.get("button").text()).toBe("Subscribe now");
-  });
-
-  it("keeps short plan identities and validity readable", () => {
-    const wrapper = mountPlanCard("openai", { name: "Pro", description: "" });
-    const title = wrapper.get("h3");
-    const badge = wrapper.findAll("span").find((node) => node.text() === "OpenAI");
-
-    expect(title.text()).toBe("Pro");
-    expect(title.attributes("title")).toBe("Pro");
-    expect(badge?.element.parentElement?.textContent).toContain("/ 30days");
+    expect(wrapper.get("button").text()).toBe("Select plan");
+    expect(wrapper.get("button").attributes("aria-label")).toContain(title.text());
   });
 });
 

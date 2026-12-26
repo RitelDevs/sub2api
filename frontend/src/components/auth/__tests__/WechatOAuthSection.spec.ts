@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import WechatOAuthSection from '@/components/auth/WechatOAuthSection.vue'
 import { useAppStore } from '@/stores'
 import type { PublicSettings } from '@/types'
@@ -37,9 +37,6 @@ vi.mock('vue-i18n', async () => {
         if (key === 'auth.oauthFlow.wechatNotConfigured') {
           return 'MOCK-NOT-CONFIGURED'
         }
-        if (key === 'auth.oauthOrContinue') {
-          return 'or continue'
-        }
         return key
       },
     }),
@@ -51,75 +48,28 @@ type WeChatPublicSettings = PublicSettings & {
   wechat_oauth_mp_enabled?: boolean
 }
 
-function buildPublicSettings(overrides: Partial<WeChatPublicSettings> = {}): WeChatPublicSettings {
-  return {
-    registration_enabled: true,
-    email_verify_enabled: false,
-    force_email_on_third_party_signup: false,
-    registration_email_suffix_whitelist: [],
-    promo_code_enabled: true,
-    password_reset_enabled: false,
-    invitation_code_enabled: false,
-    turnstile_enabled: false,
-    turnstile_site_key: '',
-    site_name: 'Sub2API',
-    site_logo: '',
-    site_subtitle: '',
-    api_base_url: '/api/v1',
-    contact_info: '',
-    doc_url: '',
-    home_content: '',
-    compact_home_enabled: false,
-    hide_ccs_import_button: false,
-    payment_enabled: false,
-    table_default_page_size: 20,
-    table_page_size_options: [10, 20, 50, 100],
-    custom_menu_items: [],
-    custom_endpoints: [],
-    linuxdo_oauth_enabled: false,
-    wechat_oauth_enabled: true,
-    oidc_oauth_enabled: false,
-    oidc_oauth_provider_name: 'OIDC',
-    backend_mode_enabled: false,
-    version: 'test',
-    balance_low_notify_enabled: false,
-    account_quota_notify_enabled: false,
-    balance_low_notify_threshold: 0,
-    ...overrides,
-  }
+function mountSection(userAgent: string, settings: Partial<WeChatPublicSettings>) {
+  Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: userAgent })
+  useAppStore().cachedPublicSettings = { wechat_oauth_enabled: true, ...settings } as WeChatPublicSettings
+  return mount(WechatOAuthSection, { global: { plugins: [pinia] } })
 }
 
-function seedPublicSettings(overrides: Partial<WeChatPublicSettings> = {}): void {
-  const appStore = useAppStore()
-  const settings = buildPublicSettings(overrides)
-  appStore.cachedPublicSettings = settings
-}
+const BROWSER = 'Mozilla/5.0'
+const WECHAT = 'Mozilla/5.0 MicroMessenger'
 
 describe('WechatOAuthSection', () => {
   beforeEach(() => {
     pinia = createPinia()
     setActivePinia(pinia)
     routeState.query = { redirect: '/billing?plan=pro' }
-    Object.defineProperty(window.navigator, 'userAgent', {
-      configurable: true,
-      value: 'Mozilla/5.0',
-    })
   })
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('starts the open WeChat OAuth flow with the current redirect target when open mode is configured', async () => {
-    seedPublicSettings({
-      wechat_oauth_open_enabled: true,
-      wechat_oauth_mp_enabled: false,
-    })
-    const wrapper = mount(WechatOAuthSection, {
-      global: {
-        plugins: [pinia],
-      },
-    })
+  it.each([
+    ['open', 'open mode is configured', BROWSER, { wechat_oauth_open_enabled: true, wechat_oauth_mp_enabled: false }],
+    ['mp', 'mp mode is configured inside WeChat', WECHAT, { wechat_oauth_open_enabled: false, wechat_oauth_mp_enabled: true }],
+    ['open', 'only the legacy overall flag is present', BROWSER, {}],
+  ])('starts the %s flow with the current redirect when %s', async (mode, _case, userAgent, settings) => {
+    const wrapper = mountSection(userAgent, settings)
 
     expect(wrapper.text()).toContain('Mock WeChat')
 
@@ -127,106 +77,22 @@ describe('WechatOAuthSection', () => {
 
     expect(wrapper.emitted('start')?.[0]?.[0]).toEqual({
       provider: 'wechat',
-      params: { mode: 'open', redirect: '/billing?plan=pro' }
+      params: { mode, redirect: '/billing?plan=pro' }
     })
   })
 
-  it('uses mp mode inside the WeChat browser when mp mode is configured', async () => {
-    Object.defineProperty(window.navigator, 'userAgent', {
-      configurable: true,
-      value: 'Mozilla/5.0 MicroMessenger',
-    })
-    seedPublicSettings({
-      wechat_oauth_open_enabled: false,
-      wechat_oauth_mp_enabled: true,
-    })
-    const wrapper = mount(WechatOAuthSection, {
-      global: {
-        plugins: [pinia],
-      },
-    })
-
-    await wrapper.get('button').trigger('click')
-
-    expect(wrapper.emitted('start')?.[0]?.[0]).toEqual({
-      provider: 'wechat',
-      params: { mode: 'mp', redirect: '/billing?plan=pro' }
-    })
-  })
-
-  it('disables the button outside the WeChat browser when only mp mode is configured', async () => {
-    seedPublicSettings({
-      wechat_oauth_open_enabled: false,
-      wechat_oauth_mp_enabled: true,
-    })
-    const wrapper = mount(WechatOAuthSection, {
-      global: {
-        plugins: [pinia],
-      },
-    })
+  it.each([
+    ['MOCK-WECHAT-BROWSER-ONLY', BROWSER, { wechat_oauth_open_enabled: false, wechat_oauth_mp_enabled: true }],
+    ['MOCK-SYSTEM-BROWSER-ONLY', WECHAT, { wechat_oauth_open_enabled: true, wechat_oauth_mp_enabled: false }],
+    ['MOCK-NOT-CONFIGURED', BROWSER, { wechat_oauth_enabled: false, wechat_oauth_open_enabled: false, wechat_oauth_mp_enabled: false }],
+  ])('disables the button and explains %s', async (hint, userAgent, settings) => {
+    const wrapper = mountSection(userAgent, settings)
 
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('MOCK-WECHAT-BROWSER-ONLY')
+    expect(wrapper.text()).toContain(hint)
 
     await wrapper.get('button').trigger('click')
 
     expect(wrapper.emitted('start')).toBeUndefined()
-  })
-
-  it('disables the button inside the WeChat browser when only open mode is configured', async () => {
-    Object.defineProperty(window.navigator, 'userAgent', {
-      configurable: true,
-      value: 'Mozilla/5.0 MicroMessenger',
-    })
-    seedPublicSettings({
-      wechat_oauth_open_enabled: true,
-      wechat_oauth_mp_enabled: false,
-    })
-    const wrapper = mount(WechatOAuthSection, {
-      global: {
-        plugins: [pinia],
-      },
-    })
-
-    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('MOCK-SYSTEM-BROWSER-ONLY')
-
-    await wrapper.get('button').trigger('click')
-
-    expect(wrapper.emitted('start')).toBeUndefined()
-  })
-
-  it('uses the legacy overall enabled flag when per-mode settings are not present', async () => {
-    seedPublicSettings({
-      wechat_oauth_enabled: true,
-    })
-    const wrapper = mount(WechatOAuthSection, {
-      global: {
-        plugins: [pinia],
-      },
-    })
-
-    await wrapper.get('button').trigger('click')
-
-    expect(wrapper.emitted('start')?.[0]?.[0]).toEqual({
-      provider: 'wechat',
-      params: { mode: 'open', redirect: '/billing?plan=pro' }
-    })
-  })
-
-  it('shows the localized not-configured hint when WeChat OAuth is unavailable', async () => {
-    seedPublicSettings({
-      wechat_oauth_enabled: false,
-      wechat_oauth_open_enabled: false,
-      wechat_oauth_mp_enabled: false,
-    })
-
-    const wrapper = mount(WechatOAuthSection, {
-      global: {
-        plugins: [pinia],
-      },
-    })
-
-    expect(wrapper.text()).toContain('MOCK-NOT-CONFIGURED')
   })
 })

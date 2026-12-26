@@ -9,8 +9,7 @@
 
 ## 2. 真实调用链与采集边界
 
-两处真实入口 `components/account/AccountTestModal.vue` 和
-`components/admin/account/AccountTestModal.vue` 均 POST `/api/v1/admin/accounts/:id/test`，
+界面入口 `components/admin/account/AccountTestModal.vue` POST `/api/v1/admin/accounts/:id/test`，
 经过 `admin.AccountHandler.Test` → `AccountTestService.TestAccountConnection` → 实际平台分支。
 handler 在解析参数前保存开始时间，service 建立独立 requesttiming collector；后台直接调用从 service 入口开始。
 service 退出时先完成平台函数的 body close 和共用 keepalive 清理，再生成最终计时；不含 handler 后续限流恢复。

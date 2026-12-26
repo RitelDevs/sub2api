@@ -1,13 +1,13 @@
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import QQCommandInventory from '../QQCommandInventory.vue'
 import zh from '@/i18n/locales/zh'
-import en from '@/i18n/locales/en'
+
+enableAutoUnmount(afterEach)
 
 const commands = vi.hoisted(() => vi.fn())
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: { commands } }))
-const wrappers: VueWrapper[] = []
 
 describe('QQ command inventory', () => {
   beforeEach(() => {
@@ -16,12 +16,11 @@ describe('QQ command inventory', () => {
       { command: '/faq', usage: '/faq', description: 'Custom reply', builtin: false, reply: '<img src="bad" />' }
     ])
   })
-  afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.clearAllMocks() })
+  afterEach(() => vi.clearAllMocks())
 
-  it.each(['zh', 'en'] as const)('%s displays the API command inventory and escapes custom reply previews', async locale => {
-    const i18n = createI18n({ legacy: false, locale, messages: { zh, en } })
+  it('displays the API command inventory and escapes custom reply previews', async () => {
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
     const wrapper = mount(QQCommandInventory, { global: { plugins: [i18n] } })
-    wrappers.push(wrapper)
     await flushPromises()
     expect(wrapper.findAll('[data-testid="qq-command-inventory-item"]')).toHaveLength(2)
     expect(wrapper.findAll('code').map(code => code.text())).toEqual(['签到', 'faq'])

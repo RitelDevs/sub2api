@@ -1,7 +1,7 @@
 <template>
   <span class="ccs-app-glyph" aria-hidden="true">
     <img v-if="brand === 'hermes'" :src="hermes" alt="" class="ccs-app-mark" />
-    <span v-else class="ccs-app-mark" :class="{ 'ccs-app-mark-monochrome': brand === 'opencode' }" :style="{ color: colors[brand] }" v-html="svgIcons[brand]"></span>
+    <span v-else class="ccs-app-mark" :class="{ 'ccs-app-mark-monochrome': brand === 'opencode' }" :style="{ color: colors[brand] }" v-html="icon"></span>
     <span v-if="app === 'claude' || app === 'claude-desktop'" class="ccs-app-badge">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
         <template v-if="app === 'claude'">
@@ -17,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import openai from '@/assets/ccs-apps/openai.svg?raw'
 import claude from '@/assets/ccs-apps/claude.svg?raw'
 import gemini from '@/assets/ccs-apps/gemini.svg?raw'
@@ -37,6 +37,10 @@ const brands: Record<string, string> = { codex: 'openai', 'codex-ws': 'openai', 
 const brand = computed(() => brands[props.app] || props.app)
 // Static, reviewed SVGs copied from CCS. No remote or user-supplied markup.
 const svgIcons: Record<string, string> = { openai, claude, gemini, opencode, openclaw, grok, pi, deepseek, minimax, kimi, antigravity, omp }
+// A hidden app chooser can contain another copy of the SVG. Keep paint servers
+// local to each icon so its gradients and masks never reference the hidden copy.
+const prefix = useId()
+const icon = computed(() => svgIcons[brand.value]?.replace(/(id="|url\(#)/g, `$1${prefix}-`))
 const colors: Record<string, string> = { claude: '#D4915D', gemini: '#4285F4', openclaw: '#ff4f40', deepseek: '#1E88E5', minimax: '#FF6B6B', kimi: '#1783FF', antigravity: '#3186FF', omp: '#9b4dff' }
 </script>
 

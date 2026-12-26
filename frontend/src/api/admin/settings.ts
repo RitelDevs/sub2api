@@ -261,19 +261,6 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     qufu: "qufu_wxpay",
   },
 };
-const WECHAT_CONNECT_MODE_OPTIONS: WeChatConnectModeOption[] = [
-  { value: "open", labelZh: "PC 应用", labelEn: "PC App" },
-  {
-    value: "mp",
-    labelZh: "公众号",
-    labelEn: "Official Account",
-  },
-  {
-    value: "mobile",
-    labelZh: "移动应用",
-    labelEn: "Mobile App",
-  },
-];
 const WECHAT_CONNECT_MODE_ALIASES: Record<string, WeChatConnectMode> = {
   open: "open",
   open_platform: "open",
@@ -381,11 +368,8 @@ export function normalizePaymentVisibleMethodSource(
   const normalized = source.trim().toLowerCase();
   if (!normalized) return "";
 
-  return PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES[method][normalized] ?? "";
-}
-
-export function getWeChatConnectModeOptions(): WeChatConnectModeOption[] {
-  return WECHAT_CONNECT_MODE_OPTIONS;
+  const aliases = PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES[method];
+  return Object.prototype.hasOwnProperty.call(aliases, normalized) ? aliases[normalized] : "";
 }
 
 export function normalizeWeChatConnectMode(source: unknown): WeChatConnectMode {
@@ -866,7 +850,6 @@ export interface SystemSettings {
   subscription_enabled: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
-  api_key_group_failover_enabled?: boolean;
   public_transit_enabled: boolean;
   public_transit_page_enabled: boolean;
 
@@ -898,7 +881,6 @@ export interface SystemSettings {
   usage_show_cache_rate: boolean;
   usage_show_cache_rate_to_users: boolean;
   usage_show_upstream_response_model_to_users: boolean;
-  sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items: string[];
   request_capture_enabled: boolean;
   request_capture_quota_mib: number;
@@ -1270,7 +1252,6 @@ export interface UpdateSettingsRequest {
   subscription_enabled?: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
-  api_key_group_failover_enabled?: boolean;
   public_transit_enabled?: boolean;
   public_transit_page_enabled?: boolean;
 
@@ -1301,7 +1282,6 @@ export interface UpdateSettingsRequest {
   usage_show_cache_rate?: boolean;
   usage_show_cache_rate_to_users?: boolean;
   usage_show_upstream_response_model_to_users?: boolean;
-  sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items?: string[];
   request_capture_enabled?: boolean;
   request_capture_quota_mib?: number;

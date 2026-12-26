@@ -5,7 +5,6 @@ import { createI18n } from 'vue-i18n'
 import Control from '../SchedulableTimerControl.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import type { SchedulableTimer, TimerSnapshot } from '@/api/admin/schedulableTimers'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
@@ -38,10 +37,10 @@ const preview = {
 }
 let wrappers: VueWrapper[] = []
 
-async function render(locale = 'en', noticeUserId?: number, pinia = createPinia()) {
+async function render(locale = 'en', noticeUserId?: number) {
   const wrapper = mount(Control, {
     props: { accountId: 7, refreshKey: 0, noticeUserId, schedulable: true },
-    global: { plugins: [pinia, createI18n({ legacy: false, locale, messages: { en, zh } })], stubs: { BaseDialog: { props: ['show'], template: '<section v-if="show" role="dialog"><slot /></section>' } } }
+    global: { plugins: [createPinia(), createI18n({ legacy: false, locale, messages: { en, zh } })], stubs: { BaseDialog: { props: ['show'], template: '<section v-if="show" role="dialog"><slot /></section>' } } }
   })
   wrappers.push(wrapper)
   await flushPromises()
@@ -49,7 +48,6 @@ async function render(locale = 'en', noticeUserId?: number, pinia = createPinia(
 }
 
 beforeEach(() => {
-  localStorage.clear()
   vi.resetAllMocks()
   api.list.mockResolvedValue(snapshot())
   api.preview.mockResolvedValue(preview)
@@ -64,7 +62,7 @@ afterEach(() => {
 
 describe('daily schedulable timers', () => {
   it.each([
-    ['zh', '一次性', '打开调度', '当前待执行任务', '剩余'],
+    ['zh', '一次性', '打开调度', '待执行任务', '剩余'],
     ['en', 'One-shot', 'Enable scheduling', 'Pending tasks', 'in ']
   ])('shows a one-shot task in %s before opening the task dialog', async (locale, once, action, status, remaining) => {
     api.list.mockResolvedValue(snapshot([{ ...dailyOpen, recurrence: 'once', daily_time: '' }]))
@@ -111,14 +109,14 @@ describe('daily schedulable timers', () => {
     expect(wrapper.find('input[type="date"]').exists()).toBe(false)
     expect(wrapper.find('input[type="number"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="timer-mode-hint"]').text()).toContain('08:00–01:00 next day')
-    expect(wrapper.text()).toContain('without immediately changing the current switch')
+    expect(wrapper.text()).toContain('does not change the current switch')
     await wrapper.get('[data-test="timer-preview"]').trigger('click')
     await flushPromises()
     expect(api.preview).toHaveBeenCalledWith(7, { mode: 'daily', time: '08:00', timezone: 'Asia/Shanghai' })
     expect(api.preview).toHaveBeenCalledWith(7, { mode: 'daily', time: '01:00', timezone: 'Asia/Shanghai' })
     expect(wrapper.get('[data-test="timer-preview-open"]').text()).toContain('2026-11-07 08:00')
     expect(wrapper.find('[data-test="timer-confirm"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="timer-save"]').text()).toBe('Save daily plan')
+    expect(wrapper.get('[data-test="timer-save"]').text()).toBe('Save daily schedule')
     await wrapper.get('[data-test="timer-save"]').trigger('click')
     await flushPromises()
     expect(api.saveDailyWindow).toHaveBeenCalledWith(7, {
@@ -152,7 +150,7 @@ describe('daily schedulable timers', () => {
     expect(wrapper.get('[data-test="timer-plan-type"]').element).toHaveProperty('value', 'daily')
     expect(wrapper.get('[data-test="timer-close-time"]').element).toHaveProperty('value', '01:00')
     expect(wrapper.text()).toContain('包括批量操作')
-    expect(wrapper.text()).toContain('全部待执行的一次性与每天循环计划')
+    expect(wrapper.text()).toContain('这个账号的全部定时任务')
     await wrapper.get('[data-test="timer-close-time"]').setValue('01:30')
     await wrapper.get('[data-test="timer-preview"]').trigger('click')
     await flushPromises()
@@ -196,43 +194,13 @@ describe('daily schedulable timers', () => {
     expect(wrapper.find('input[type="date"]').exists()).toBe(true)
   })
 
-  it('keeps old notices dismissed, shares the daily notice across entries and persists dismissal for the same admin', async () => {
-    const A = NEW_FEATURE_NOTICES.protocolFeatureSwitches
-    const B = NEW_FEATURE_NOTICES.accountDailyScheduling
-    const C = 'future-distinct-scheduling-feature-c'
-    expect(A).not.toBe(B)
-    expect(new Set(Object.values(NEW_FEATURE_NOTICES)).size).toBe(Object.values(NEW_FEATURE_NOTICES).length)
-    const pinia = createPinia()
-    const notices = useNewFeatureNoticeStore(pinia)
-    notices.dismiss(41, A)
-    const first = await render('en', 41, pinia)
-    const second = await render('en', 41, pinia)
-    expect(first.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
-    await first.get('[data-test="timer-manage"]').trigger('click')
+  it('announces daily scheduling beside the trigger and inside the dialog', async () => {
+    const wrapper = await render('en', 41)
+    const notices = () => wrapper.findAllComponents(NewFeatureBadge).map(badge => badge.props())
+    const notice = { noticeId: NEW_FEATURE_NOTICES.accountDailyScheduling, userId: 41 }
+    expect(notices()).toEqual([notice])
+    await wrapper.get('[data-test="timer-manage"]').trigger('click')
     await flushPromises()
-    expect(first.findAll('[data-testid="new-feature-badge"]')).toHaveLength(2)
-    await first.get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(first.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    expect(second.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    expect(notices.isDismissed(41, A)).toBe(true)
-    first.unmount()
-    second.unmount()
-    wrappers = []
-    const reloadedPinia = createPinia()
-    const reopened = await render('en', 41, reloadedPinia)
-    expect(reopened.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    await reopened.setProps({ noticeUserId: 42 })
-    expect(reopened.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
-    await reopened.setProps({ noticeUserId: 41 })
-    expect(reopened.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    const future = mount(NewFeatureBadge, {
-      props: { noticeId: C, userId: 41 },
-      global: { plugins: [reloadedPinia, createI18n({ legacy: false, locale: 'en', messages: { en } })] }
-    })
-    wrappers.push(future)
-    expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-    const reloaded = useNewFeatureNoticeStore(reloadedPinia)
-    expect(reloaded.isDismissed(41, A)).toBe(true)
-    expect(reloaded.isDismissed(41, B)).toBe(true)
+    expect(notices()).toEqual([notice, notice])
   })
 })

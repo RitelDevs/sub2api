@@ -26,7 +26,6 @@ describe('AppHeading semantic contract', () => {
     const wrapper = mount(AppHeading, { attrs: { id: 'dialog-label', class: 'mb-4', 'aria-label': 'Details' }, slots: { default: '<span>Details <em>updated</em></span>' } })
     expect(wrapper.attributes('id')).toBe('dialog-label')
     expect(wrapper.attributes('aria-label')).toBe('Details')
-    expect(wrapper.classes()).toContain('ritel-type')
     expect(wrapper.classes()).toContain('mb-4')
     expect(wrapper.get('em').text()).toBe('updated')
     await wrapper.trigger('click')

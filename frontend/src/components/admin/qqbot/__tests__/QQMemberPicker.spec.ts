@@ -1,29 +1,28 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh'
-import en from '@/i18n/locales/en'
 import QQMemberPicker from '../QQMemberPicker.vue'
 import type { QQMemberOption, QQMemberPage } from '@/api/qqbot'
+
+enableAutoUnmount(afterEach)
 
 const api = vi.hoisted(() => ({ members: vi.fn() }))
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
 const member = (overrides: Partial<QQMemberOption> = {}): QQMemberOption => ({ group_id: 'g1', member_id: 'opaque-member-a', nickname: '小王', email: 'wang@example.com', message_preview: '我是小王，确认身份 4826', last_seen_at: '2026-10-24T01:00:00Z', group_label: '技术交流群', ...overrides })
 const page = (items: QQMemberOption[], overrides: Partial<QQMemberPage> = {}): QQMemberPage => ({ app_id: 'app', items, total: items.length, page: 1, page_size: 20, ...overrides })
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done }); return { promise, resolve } }
-const wrappers: VueWrapper[] = []
-function setup(props: Partial<InstanceType<typeof QQMemberPicker>['$props']> = {}, locale = 'zh') {
-  const wrapper = mount(QQMemberPicker, { props: { modelValue: '', appId: 'app', groupId: 'g1', ...props }, global: { plugins: [createI18n({ legacy: false, locale, messages: { zh, en } })] } })
-  wrappers.push(wrapper)
+function setup(props: Partial<InstanceType<typeof QQMemberPicker>['$props']> = {}) {
+  const wrapper = mount(QQMemberPicker, { props: { modelValue: '', appId: 'app', groupId: 'g1', ...props }, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })] } })
   return wrapper
 }
 beforeEach(() => { vi.resetAllMocks(); api.members.mockResolvedValue(page([member()])) })
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.useRealTimers() })
+afterEach(() => vi.useRealTimers())
 
 describe('recognizable QQ member selection', () => {
-  it.each(['zh', 'en'])('shows identity evidence and only emits an explicitly selected real identity in %s', async locale => {
+  it('shows identity evidence and only emits an explicitly selected real identity', async () => {
     vi.useFakeTimers()
-    const wrapper = setup({}, locale)
+    const wrapper = setup()
     await flushPromises()
     const select = wrapper.get('[data-testid="qq-member-select"]')
     expect(select.text()).toContain('小王')

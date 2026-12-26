@@ -137,11 +137,6 @@ const DataTableStub = {
   `
 }
 
-const PaginationStub = {
-  emits: ['update:page'],
-  template: '<button data-test="next-page" @click="$emit(\'update:page\', 2)">next</button>'
-}
-
 const BulkEditUserModalStub = {
   props: ['show', 'selectedIds'],
   emits: ['close', 'success'],
@@ -153,15 +148,15 @@ const BulkEditUserModalStub = {
   `
 }
 
-const mountBulkDeleteView = (realLiveTable = false, realBalanceModal = false) => mount(UsersView, {
+const mountUsersView = (realLiveTable = false, realBalanceModal = false, stubs: Record<string, unknown> = {}) => mount(UsersView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
       TablePageLayout: {
         template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
       },
       DataTable: realLiveTable ? false : DataTableStub,
-      Pagination: PaginationStub,
+      Pagination: true,
       ConfirmDialog: {
         props: ['show', 'message'],
         emits: ['confirm', 'cancel'],
@@ -191,12 +186,13 @@ const mountBulkDeleteView = (realLiveTable = false, realBalanceModal = false) =>
       TeamDepositReviewModal: { props: ['user'], template: '<div data-test="review-dialog">{{ user.id }}</div>' },
       GroupReplaceModal: true,
       Icon: true,
-      Teleport: true
+      Teleport: true,
+      ...stubs
     }
   }
 })
 
-const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, id: number) => {
+const getToggleStatusButton = (wrapper: ReturnType<typeof mountUsersView>, id: number) => {
   const button = wrapper
     .get(`[data-test="actions-${id}"]`)
     .findAll('button')
@@ -247,7 +243,7 @@ describe('admin UsersView', () => {
   it.each([[true, true], [true, false], [false, true]])('limits wallet review to an admin with teams enabled (admin=%s, teams=%s)', async (admin, enabled) => {
     reviewSettings.isAdmin = admin
     reviewSettings.teams_enabled = enabled
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     const trigger = wrapper.find('[data-test="actions-42"] .action-menu-trigger')
     if (admin) expect(trigger.exists()).toBe(true)
@@ -264,8 +260,9 @@ describe('admin UsersView', () => {
   it('dismisses the deposit review notice for the signed-in admin without opening the wallet', async () => {
     const notices = useNewFeatureNoticeStore()
     notices.dismiss(1, NEW_FEATURE_NOTICES.userLiveLoad)
+    notices.dismiss(1, NEW_FEATURE_NOTICES.vipAutoCredit)
     const openMenu = async () => {
-      const wrapper = mountBulkDeleteView(true)
+      const wrapper = mountUsersView(true)
       await flushPromises()
       await wrapper.get('.action-menu-trigger').trigger('click')
       return wrapper
@@ -290,11 +287,11 @@ describe('admin UsersView', () => {
     listUsers.mockResolvedValue({ items: [createAdminUser(), createAdminUser({ id: 43 })], total: 2, pages: 1 })
     const notices = useNewFeatureNoticeStore()
     notices.dismiss(1, NEW_FEATURE_NOTICES.vipAutoCredit)
-    const wrapper = mountBulkDeleteView(true)
+    const wrapper = mountUsersView(true)
     await flushPromises()
     const badges = wrapper.findAllComponents({ name: 'NewFeatureBadge' })
       .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.userLiveLoad)
-    expect(badges.length).toBe(desktop ? 3 : 2) // desktop also mounts CSS-hidden cell badges
+    expect(badges.length).toBe(desktop ? 2 : 1) // desktop also mounts the CSS-hidden badge of the first mobile card
     expect(wrapper.find('thead').exists()).toBe(desktop)
     expect(badges[0].find('button').exists()).toBe(true)
     await badges[0].get('button').trigger('click')
@@ -302,7 +299,7 @@ describe('admin UsersView', () => {
     wrapper.unmount()
     setActivePinia(createPinia())
     expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.userLiveLoad)).toBe(true)
-    const reloaded = mountBulkDeleteView(true)
+    const reloaded = mountUsersView(true)
     await flushPromises()
     expect(reloaded.findAllComponents({ name: 'NewFeatureBadge' })
       .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.userLiveLoad)
@@ -319,7 +316,7 @@ describe('admin UsersView', () => {
       const sampledAt = payload.data.items[0]?.live_usage?.concurrency?.sampled_at
       if (sampledAt) { vi.useFakeTimers(); vi.setSystemTime(new Date(sampledAt)) }
       listUsers.mockResolvedValue(payload.data)
-      const wrapper = mountBulkDeleteView(true)
+      const wrapper = mountUsersView(true)
       await flushPromises()
       const cell = wrapper.getComponent({ name: 'UserLiveUsageCell' })
       const available = name === 'real-zero.json' || name === 'active.json'
@@ -331,7 +328,7 @@ describe('admin UsersView', () => {
 
   it('shows the limiter column by default and distinguishes missing RPM from zero', async () => {
     listUsers.mockResolvedValueOnce({ items: [createAdminUser({ current_rpm: 0, rpm_limit: 60 })], total: 1, pages: 1 })
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(wrapper.get('[data-test="columns"]').text()).toContain('live_usage')
     expect(wrapper.get('[data-test="live-42"]').text()).toContain('0 / 60')
@@ -343,7 +340,7 @@ describe('admin UsersView', () => {
     { current_concurrency: undefined, concurrency_available: undefined, current_rpm: undefined }
   ])('shows unavailable metrics without keeping the table loading: %j', async (metrics) => {
     listUsers.mockResolvedValueOnce({ items: [createAdminUser(metrics)], total: 1, pages: 1 })
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(wrapper.get('[data-test="row-order"]').text()).toBe('scoped@example.com')
     expect(wrapper.get('[data-test="loading"]').text()).toBe('false')
@@ -357,7 +354,7 @@ describe('admin UsersView', () => {
     listUsers.mockResolvedValueOnce({
       items: [createAdminUser({ concurrency_available: false, current_rpm: null })], total: 1, pages: 1
     })
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(wrapper.get('[data-test="concurrency-42"]').text()).toBe('—')
     for (const availability of [true, undefined]) {
@@ -376,7 +373,7 @@ describe('admin UsersView', () => {
     let rejectList!: (reason: Error) => void
     listUsers.mockImplementationOnce(() => new Promise((_, reject) => { rejectList = reject }))
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(wrapper.get('[data-test="loading"]').text()).toBe('true')
     rejectList(new Error('list unavailable'))
@@ -394,7 +391,7 @@ describe('admin UsersView', () => {
     listEnabledDefinitions.mockReturnValue(new Promise(() => {}))
     getLiveUsage.mockReturnValue(new Promise(() => {}))
     localStorage.setItem('user-filter-values', JSON.stringify({ role: 'user', attributes: { 7: 'finance' } }))
-    const wrapper = mountBulkDeleteView(true, true)
+    const wrapper = mountUsersView(true, true)
     await flushPromises()
     expect(listUsers).toHaveBeenCalledWith(1, expect.any(Number), expect.objectContaining({
       role: 'user', attributes: { 7: 'finance' }
@@ -410,7 +407,7 @@ describe('admin UsersView', () => {
       .mockResolvedValueOnce({ items: [createAdminUser({ id: 42 })], total: 2, page: 1, page_size: 50, pages: 2 })
       .mockRejectedValueOnce(new Error('append unavailable'))
       .mockResolvedValueOnce({ items: [createAdminUser({ id: 99, email: 'next@example.com' })], total: 2, page: 2, page_size: 50, pages: 2 })
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
     await flushPromises()
@@ -428,7 +425,7 @@ describe('admin UsersView', () => {
     let finish!: (definitions: UserAttributeDefinition[]) => void
     listEnabledDefinitions.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 42 })], total: 2, page: 1, page_size: 50, pages: 2 })
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 99 })], total: 2, page: 2, page_size: 50, pages: 2 })
     wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
@@ -444,7 +441,7 @@ describe('admin UsersView', () => {
   it('does not restart work when attribute definitions finish after unmount', async () => {
     let finish!: (definitions: UserAttributeDefinition[]) => void
     listEnabledDefinitions.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     wrapper.unmount()
     finish([{ id: 7, name: 'Department', type: 'text', enabled: true } as UserAttributeDefinition])
@@ -456,7 +453,7 @@ describe('admin UsersView', () => {
   it('shows a persistent retry state instead of claiming there are no users', async () => {
     listUsers.mockRejectedValueOnce(new Error('list unavailable'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const wrapper = mountBulkDeleteView(true)
+    const wrapper = mountUsersView(true)
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('list unavailable')
     expect(wrapper.find('[data-test="empty-state"]').exists()).toBe(false)
@@ -468,7 +465,7 @@ describe('admin UsersView', () => {
   })
 
   it('keeps real rows and deposit actions available during a slow or failed refresh', async () => {
-    const wrapper = mountBulkDeleteView(true, true)
+    const wrapper = mountUsersView(true, true)
     await flushPromises()
     let reject!: (error: Error) => void
     listUsers.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
@@ -487,7 +484,7 @@ describe('admin UsersView', () => {
 
   it('applies the committed balance while metrics hang and discards a pre-deposit list response', async () => {
     getLiveUsage.mockReturnValue(new Promise(() => {}))
-    const wrapper = mountBulkDeleteView(true, true)
+    const wrapper = mountUsersView(true, true)
     await flushPromises()
     let finishOld!: (response: unknown) => void
     listUsers.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve }))
@@ -521,7 +518,7 @@ describe('admin UsersView', () => {
       'balance_platform_quota'
     ]))
     getBatchUsersUsage.mockImplementationOnce(() => new Promise(() => {}))
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(wrapper.get('[data-test="columns"]').text().split(',')).toContain('usage')
     await vi.advanceTimersByTimeAsync(50)
@@ -539,7 +536,7 @@ describe('admin UsersView', () => {
       finishOld = resolve
       failOld = reject
     }))
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     const oldSignal = listUsers.mock.calls[0][3].signal as AbortSignal
     listUsers.mockImplementationOnce(() => new Promise(resolve => { finishNew = resolve }))
@@ -563,7 +560,7 @@ describe('admin UsersView', () => {
   it('refreshes only metrics and pauses for hidden pages or columns', async () => {
     vi.useFakeTimers()
     const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(getLiveUsage).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(5_000)
@@ -575,7 +572,7 @@ describe('admin UsersView', () => {
     wrapper.unmount()
     hiddenSpy.mockReturnValue(false)
     localStorage.setItem('table-columns:users:v1', JSON.stringify({ version: 2, primary: { live_usage: false, concurrency: false } }))
-    const hidden = mountBulkDeleteView()
+    const hidden = mountUsersView()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(getLiveUsage).toHaveBeenCalledTimes(2)
@@ -585,8 +582,8 @@ describe('admin UsersView', () => {
   it.each(['live_usage', 'concurrency'])('keeps polling when only %s is hidden', async (column) => {
     vi.useFakeTimers()
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    localStorage.setItem('table-columns:users:v1', JSON.stringify({ version: 2, primary: { [column]: false } }))
-    const wrapper = mountBulkDeleteView()
+    localStorage.setItem('table-columns:users:v1', JSON.stringify({ version: 2, primary: { live_usage: true, concurrency: true, [column]: false } }))
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(getLiveUsage).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(5_000)
@@ -598,7 +595,7 @@ describe('admin UsersView', () => {
   it('keeps the real table visible while metrics hang and avoids overlapping polls', async () => {
     vi.useFakeTimers()
     getLiveUsage.mockReturnValue(new Promise(() => {}))
-    const wrapper = mountBulkDeleteView(true)
+    const wrapper = mountUsersView(true)
     await flushPromises()
     expect(wrapper.text()).toContain('scoped@example.com')
     expect(wrapper.find('.animate-pulse').exists()).toBe(false)
@@ -613,7 +610,7 @@ describe('admin UsersView', () => {
   it('ignores an old metrics response after the list reloads', async () => {
     let finish!: (value: unknown) => void
     getLiveUsage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 99, email: 'new@example.test' })], total: 1, pages: 1 })
     await wrapper.get('[data-test="sort-last-used"]').trigger('click')
@@ -626,7 +623,7 @@ describe('admin UsersView', () => {
 
   it('keeps user management available when metrics fail', async () => {
     getLiveUsage.mockRejectedValue(new Error('timeout'))
-    const wrapper = mountBulkDeleteView(true)
+    const wrapper = mountUsersView(true)
     await flushPromises()
     expect(wrapper.text()).toContain('scoped@example.com')
     expect(wrapper.find('.animate-pulse').exists()).toBe(false)
@@ -636,7 +633,7 @@ describe('admin UsersView', () => {
   it('starts with every available column visible despite legacy hidden preferences', async () => {
     localStorage.setItem('user-hidden-columns', JSON.stringify(['usage', 'groups', 'balance_platform_quota']))
     listEnabledDefinitions.mockResolvedValue([{ id: 7, enabled: true, name: 'Team', type: 'text' }])
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
 
     const keys = wrapper.get('[data-test="columns"]').text().split(',')
@@ -647,7 +644,7 @@ describe('admin UsersView', () => {
   })
 
   it('persists column movement and visibility independently and resets both', async () => {
-    let wrapper = mountBulkDeleteView()
+    let wrapper = mountUsersView()
     await flushPromises()
     const original = wrapper.get('[data-test="columns"]').text().split(',')
     const reordered = ['actions', 'balance', ...original.filter(key => key !== 'actions' && key !== 'balance')]
@@ -660,7 +657,7 @@ describe('admin UsersView', () => {
     expect(wrapper.get('[data-test="columns"]').text().split(',')).toContain('notes')
     expect(wrapper.findComponent(DataTableStub).props('columns').find((column: { key: string }) => column.key === 'notes').primary).toBe(true)
     wrapper.unmount()
-    wrapper = mountBulkDeleteView()
+    wrapper = mountUsersView()
     await flushPromises()
     expect(wrapper.get('[data-test="columns"]').text().split(',')).toEqual([...reordered.filter(key => key !== 'actions'), 'actions'])
     expect(wrapper.findComponent(DataTableStub).props('columns').find((column: { key: string }) => column.key === 'notes').primary).toBe(true)
@@ -672,7 +669,7 @@ describe('admin UsersView', () => {
   })
 
   it('cancels bulk deletion without deleting or clearing selected users', async () => {
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
 
     expect(wrapper.find('[data-test="bulk-delete-users"]').exists()).toBe(false)
@@ -700,7 +697,7 @@ describe('admin UsersView', () => {
     deleteUser.mockImplementation(async (id: number) => {
       if (failedIds.includes(id)) throw new Error('Cannot delete user')
     })
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     await wrapper.get('[data-test="select-42"]').trigger('click')
     wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
@@ -733,7 +730,7 @@ describe('admin UsersView', () => {
     })
     let finishDelete!: () => void
     deleteUser.mockImplementation(() => new Promise<void>(resolve => { finishDelete = resolve }))
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     await wrapper.get('[data-test="select-42"]').trigger('click')
     await wrapper.get('[data-test="bulk-delete-users"]').trigger('click')
@@ -756,7 +753,7 @@ describe('admin UsersView', () => {
     toggleStatus.mockResolvedValue(
       createAdminUser({ id: 42, status: 'disabled', current_concurrency: undefined })
     )
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
     expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:active:3,43:active:0')
 
@@ -774,7 +771,7 @@ describe('admin UsersView', () => {
   it('keeps the row untouched when toggling status fails', async () => {
     toggleStatus.mockRejectedValue(new Error('boom'))
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
 
     await getToggleStatusButton(wrapper, 42).trigger('click')
@@ -791,7 +788,7 @@ describe('admin UsersView', () => {
   it('reloads the list when a list request is in flight as the toggle resolves', async () => {
     let finishToggle!: (user: AdminUser) => void
     toggleStatus.mockImplementation(() => new Promise<AdminUser>(resolve => { finishToggle = resolve }))
-    const wrapper = mountBulkDeleteView()
+    const wrapper = mountUsersView()
     await flushPromises()
 
     await getToggleStatusButton(wrapper, 42).trigger('click')
@@ -813,35 +810,7 @@ describe('admin UsersView', () => {
   })
 
   it('prioritizes identity and usage while retaining activity and metadata columns and last-used sorting', async () => {
-    const wrapper = mount(UsersView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: {
-            template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
-          },
-          DataTable: DataTableStub,
-          Pagination: true,
-          ConfirmDialog: true,
-          EmptyState: true,
-          GroupBadge: true,
-          Select: true,
-          UserAttributesConfigModal: true,
-          UserConcurrencyCell: true,
-          UserCreateModal: true,
-          UserEditModal: true,
-          BulkEditUserModal: BulkEditUserModalStub,
-          UserPlatformQuotaModal: true,
-          UserApiKeysModal: true,
-          UserAllowedGroupsModal: true,
-          UserBalanceModal: true,
-          UserBalanceHistoryModal: true,
-          GroupReplaceModal: true,
-          Icon: true,
-          Teleport: true
-        }
-      }
-    })
+    const wrapper = mountUsersView(false, false, { BulkEditUserModal: BulkEditUserModalStub })
 
     await flushPromises()
 
@@ -869,8 +838,6 @@ describe('admin UsersView', () => {
 
   it('requests global usage sorting and clears it when switching to last_used_at', async () => {
     vi.useFakeTimers()
-
-
     listUsers.mockResolvedValue({
       items: [
         createAdminUser({ id: 1, email: 'last-used-first@example.com' }),
@@ -888,35 +855,7 @@ describe('admin UsersView', () => {
       }
     })
 
-    const wrapper = mount(UsersView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: {
-            template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
-          },
-          DataTable: DataTableStub,
-          Pagination: true,
-          ConfirmDialog: true,
-          EmptyState: true,
-          GroupBadge: true,
-          Select: true,
-          UserAttributesConfigModal: true,
-          UserConcurrencyCell: true,
-          UserCreateModal: true,
-          UserEditModal: true,
-          BulkEditUserModal: BulkEditUserModalStub,
-          UserPlatformQuotaModal: true,
-          UserApiKeysModal: true,
-          UserAllowedGroupsModal: true,
-          UserBalanceModal: true,
-          UserBalanceHistoryModal: true,
-          GroupReplaceModal: true,
-          Icon: true,
-          Teleport: true
-        }
-      }
-    })
+    const wrapper = mountUsersView(false, false, { BulkEditUserModal: BulkEditUserModalStub })
 
     await flushPromises()
     await vi.advanceTimersByTimeAsync(50)
@@ -970,35 +909,7 @@ describe('admin UsersView', () => {
       }
     })
 
-    const wrapper = mount(UsersView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: {
-            template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
-          },
-          DataTable: DataTableStub,
-          Pagination: PaginationStub,
-          ConfirmDialog: true,
-          EmptyState: true,
-          GroupBadge: true,
-          Select: true,
-          UserAttributesConfigModal: true,
-          UserConcurrencyCell: true,
-          UserCreateModal: true,
-          UserEditModal: true,
-          BulkEditUserModal: BulkEditUserModalStub,
-          UserPlatformQuotaModal: true,
-          UserApiKeysModal: true,
-          UserAllowedGroupsModal: true,
-          UserBalanceModal: true,
-          UserBalanceHistoryModal: true,
-          GroupReplaceModal: true,
-          Icon: true,
-          Teleport: true
-        }
-      }
-    })
+    const wrapper = mountUsersView(false, false, { BulkEditUserModal: BulkEditUserModalStub })
 
     await flushPromises()
 
@@ -1027,17 +938,17 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-test="bulk-edit-limits"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
   })
-  it('opens the same credit dialog from actions and visible outstanding debt with a shared notice', async () => {
+  it('opens the same credit dialog from actions and visible outstanding debt, with one notice in the menu', async () => {
     listUsers.mockResolvedValue({ items: [createAdminUser({ auto_credit_outstanding: '5.00000001' })], total: 1, page: 1, page_size: 20, pages: 1 })
-    const wrapper = mountBulkDeleteView(); await flushPromises()
-    const action = wrapper.get('[data-test="actions-42"]').findAll('button').find(b => b.text() === 'autoCredit.title')
+    const wrapper = mountUsersView(); await flushPromises()
+    await wrapper.get('[data-test="actions-42"] .action-menu-trigger').trigger('click')
+    expect(wrapper.findAll('[data-notice="vip-auto-credit-initial-announcement"]')).toHaveLength(1)
+    const action = wrapper.get('.action-menu-content').findAll('button').find(b => b.text() === 'autoCredit.title')
     expect(action).toBeTruthy(); await action!.trigger('click')
     expect(wrapper.get('[data-test="credit-dialog"]').text()).toBe('42')
     const debt = wrapper.get('[data-test="balance-42"]').findAll('button').find(b => b.text() === 'autoCredit.debt')
     expect(debt).toBeTruthy(); await debt!.trigger('click')
     expect(wrapper.get('[data-test="credit-dialog"]').text()).toBe('42')
-    expect(wrapper.findAll('[data-notice="vip-auto-credit-initial-announcement"]')).toHaveLength(2)
     wrapper.unmount()
   })
-
 })

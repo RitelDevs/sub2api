@@ -1,3 +1,4 @@
+import type { BrandTone } from '@/brand/shapes'
 import type { LotteryPrize } from '@/api/lottery'
 
 export type ReelPrize = Pick<LotteryPrize, 'id' | 'name' | 'kind' | 'amount' | 'plan_name' | 'validity_days'>
@@ -55,10 +56,11 @@ export function createReel(prizes: LotteryPrize[], winner?: ReelPrize, random: (
   return cards
 }
 
-export function prizeColor(prize: ReelPrize, prizes: LotteryPrize[]) {
-  if (prize.kind === 'subscription') return '#7c3aed'
-  if (prize.kind === 'text') return '#db2777'
+/** 余额按金额分三档颜色，最大的一档是橙色；订阅和礼品各用一种。 */
+export function prizeTone(prize: ReelPrize, prizes: LotteryPrize[]): BrandTone {
+  if (prize.kind === 'subscription') return 'violet'
+  if (prize.kind === 'text') return 'rose'
   const amounts = [...new Set(prizes.filter(p => p.kind === 'balance').map(p => p.amount))].sort((a, b) => a - b)
-  if (amounts.length > 1 && prize.amount >= amounts[amounts.length - 1]) return '#b77908'
-  return ['#0d9488', '#2563eb', '#7c3aed'][Math.max(0, amounts.indexOf(prize.amount)) % 3]
+  if (amounts.length > 1 && prize.amount >= amounts[amounts.length - 1]) return 'orange'
+  return (['leaf', 'blue', 'teal'] as const)[Math.max(0, amounts.indexOf(prize.amount)) % 3]
 }

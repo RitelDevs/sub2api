@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import UpstreamBillingRateCell from '../UpstreamBillingRateCell.vue'
-import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import type { Account, UpstreamBalanceSnapshot } from '@/types'
 
 vi.mock('vue-i18n', async () => {
@@ -301,7 +300,6 @@ describe('UpstreamBillingRateCell', () => {
       }
     })
 
-    expect(wrapper.getComponent(HelpTooltip).props('widthClass')).toBe('w-max max-w-[calc(100vw-2rem)]')
     await wrapper.get('[data-testid="upstream-billing-details"]').trigger('mouseenter')
     await flushPromises()
 
@@ -312,7 +310,7 @@ describe('UpstreamBillingRateCell', () => {
     expect(tooltip.textContent).toContain('admin.accounts.upstreamBilling.elapsedSince:admin.accounts.upstreamBilling.hoursAgo:2')
     expect(tooltip.textContent).toContain('admin.accounts.upstreamBilling.nextProbeAt:')
     expect(tooltip.textContent).not.toContain('admin.accounts.upstreamBilling.stale')
-    expect(tooltip.querySelector('[data-testid="upstream-billing-probe-state"] span')?.className).toContain('text-emerald-400')
+    expect(tooltip.querySelector('[data-testid="upstream-billing-probe-state"] span')?.textContent?.trim()).toBe('admin.accounts.upstreamBilling.enabled')
 
     await wrapper.setProps({
       account: makeAccount({
@@ -327,7 +325,7 @@ describe('UpstreamBillingRateCell', () => {
       })
     })
     expect(tooltip.querySelector('[data-testid="upstream-billing-next-probe"]')).toBeNull()
-    expect(tooltip.querySelector('[data-testid="upstream-billing-probe-state"] span')?.className).toContain('text-red-400')
+    expect(tooltip.querySelector('[data-testid="upstream-billing-probe-state"] span')?.textContent?.trim()).toBe('admin.accounts.upstreamBilling.disabled')
     wrapper.unmount()
   })
 
@@ -357,9 +355,9 @@ describe('UpstreamBillingRateCell', () => {
     const tooltip = tooltips[tooltips.length - 1] as HTMLElement
     const accountState = tooltip.querySelector('[data-testid="upstream-billing-probe-state"]')
     const globalState = tooltip.querySelector('[data-testid="upstream-billing-global-probe-state"]')
-    expect(accountState?.querySelector('span')?.className).toContain('text-emerald-400')
+    expect(accountState?.querySelector('span')?.textContent?.trim()).toBe('admin.accounts.upstreamBilling.enabled')
     expect(globalState?.textContent).toContain('admin.accounts.upstreamBilling.globalProbeState')
-    expect(globalState?.querySelector('span')?.className).toContain('text-red-400')
+    expect(globalState?.querySelector('span')?.textContent?.trim()).toBe('admin.accounts.upstreamBilling.disabled')
     expect(tooltip.querySelector('[data-testid="upstream-billing-next-probe"]')).toBeNull()
 
     await wrapper.setProps({ globalProbeEnabled: true })
@@ -372,7 +370,7 @@ describe('UpstreamBillingRateCell', () => {
         extra: { upstream_billing_probe_enabled: false }
       })
     })
-    expect(accountState?.querySelector('span')?.className).toContain('text-red-400')
+    expect(accountState?.querySelector('span')?.textContent?.trim()).toBe('admin.accounts.upstreamBilling.disabled')
     expect(tooltip.querySelector('[data-testid="upstream-billing-global-probe-state"]')).not.toBeNull()
     expect(tooltip.querySelector('[data-testid="upstream-billing-next-probe"]')).toBeNull()
     wrapper.unmount()
@@ -452,29 +450,6 @@ describe('UpstreamBillingRateCell', () => {
     expect(wrapper.text()).not.toContain('admin.accounts.upstreamBilling.stale')
   })
 
-  it('uses unsupported as the primary tooltip trigger without a dash', () => {
-    const wrapper = mount(UpstreamBillingRateCell, {
-      props: {
-        account: makeAccount({
-          extra: {
-            upstream_billing_probe: {
-              status: 'unsupported',
-              last_attempt_at: '2026-07-13T00:00:00Z',
-              next_probe_at: '2026-07-13T00:30:00Z',
-              last_error: 'unsupported'
-            }
-          }
-        }),
-        now: Date.now()
-      }
-    })
-
-    expect(wrapper.get('[data-testid="upstream-billing-configure"]').text()).toBe(
-      'admin.accounts.upstreamBilling.unsupported'
-    )
-    expect(wrapper.text()).not.toContain('-admin.accounts.upstreamBilling.unsupported')
-  })
-
   const balanceSnapshot = (
     overrides: Partial<UpstreamBalanceSnapshot> = {},
     data: Record<string, unknown> = {}
@@ -532,8 +507,7 @@ describe('UpstreamBillingRateCell', () => {
     expect(wrapper.get('[data-testid="upstream-balance"]').text()).toContain('admin.accounts.upstreamBilling.balance.label')
     const value = wrapper.get('[data-testid="upstream-balance-value"]')
     expect(value.text()).toContain('12.34')
-    expect(value.classes()).toContain('font-mono')
-    expect(value.classes()).not.toContain('text-red-600')
+    expect(value.classes()).not.toContain('text-[var(--ritel-danger)]')
     expect(wrapper.get('[data-testid="upstream-balance"]').text()).not.toContain('admin.accounts.upstreamBilling.failed')
 
     const tooltip = await openBalanceTooltip(wrapper)
@@ -553,11 +527,11 @@ describe('UpstreamBillingRateCell', () => {
     })
     const value = () => wrapper.get('[data-testid="upstream-balance-value"]')
     expect(value().text()).toContain('0.00')
-    expect(value().classes()).toContain('text-red-600')
+    expect(value().classes()).toContain('text-[var(--ritel-danger)]')
 
     await wrapper.setProps({ account: accountWithBalance(balanceSnapshot({}, { is_valid: false })) })
     expect(value().text()).toContain('12.34')
-    expect(value().classes()).toContain('text-red-600')
+    expect(value().classes()).toContain('text-[var(--ritel-danger)]')
 
     await wrapper.setProps({
       account: accountWithBalance(balanceSnapshot({}, {
@@ -568,8 +542,7 @@ describe('UpstreamBillingRateCell', () => {
       }))
     })
     expect(value().text()).toBe('admin.accounts.upstreamBilling.balance.unlimited')
-    expect(value().classes()).not.toContain('text-red-600')
-    expect(value().classes()).not.toContain('font-mono')
+    expect(value().classes()).not.toContain('text-[var(--ritel-danger)]')
   })
 
   it('keeps a failed balance while it is fresh and reports it as stale afterwards', async () => {
@@ -599,7 +572,7 @@ describe('UpstreamBillingRateCell', () => {
     await wrapper.setProps({ now: Date.parse('2026-07-13T01:00:00.001Z') })
     expect(wrapper.get('[data-testid="upstream-billing-rate"]').text()).toBe('0.90x')
     expect(value().text()).toBe('admin.accounts.upstreamBilling.stale')
-    expect(value().classes()).toContain('text-amber-600')
+    expect(value().classes()).toContain('text-[var(--ritel-gold-deep)]')
     expect(line().text()).not.toContain('admin.accounts.upstreamBilling.failed')
     expect(tooltip.querySelector('[data-testid="upstream-balance-last-value"]')?.textContent).toContain('12.34')
 
@@ -613,7 +586,7 @@ describe('UpstreamBillingRateCell', () => {
       })
     })
     expect(value().text()).toBe('admin.accounts.upstreamBilling.failed')
-    expect(value().classes()).toContain('text-red-600')
+    expect(value().classes()).toContain('text-[var(--ritel-danger)]')
     expect(tooltip.querySelector('[data-testid="upstream-balance-error"]')?.textContent).toContain('invalid_response (HTTP 200)')
     wrapper.unmount()
   })

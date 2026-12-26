@@ -1,13 +1,13 @@
 <template>
-  <section class="surface-card min-w-0 overflow-hidden" data-testid="requests-panel">
-    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-5 dark:border-gray-700">
-      <div>
-        <h2 class="font-semibold">{{ t('teams.access.tab') }}</h2>
-        <div v-if="data" class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500 dark:text-gray-400">
-          <span v-if="team.my_role !== 'member'">{{ t('teams.access.reviewCount', { count: data.pending_review }) }}</span>
-          <span v-if="team.my_role !== 'owner'">{{ t('teams.access.pendingCount', { count: data.my_pending }) }}</span>
-          <span v-if="data.ready_to_claim">{{ t('teams.access.claimCount', { count: data.ready_to_claim }) }}</span>
-        </div>
+  <section class="card card-body" data-testid="requests-panel">
+    <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <AppHeading variant="subsection" as="h2">{{ t(team.my_role === 'member' ? 'teams.overview.myTab' : 'teams.access.tab') }}</AppHeading>
+        <template v-if="data">
+          <Badge v-if="data.pending_review" color="warning">{{ t('teams.access.reviewCount', { count: data.pending_review }) }}</Badge>
+          <Badge v-if="data.my_pending" color="warning">{{ t('teams.access.pendingCount', { count: data.my_pending }) }}</Badge>
+          <Badge v-if="data.ready_to_claim" color="success">{{ t('teams.access.claimCount', { count: data.ready_to_claim }) }}</Badge>
+        </template>
       </div>
       <div class="flex flex-wrap gap-2">
         <button v-if="canAskQuota" type="button" class="btn btn-secondary" data-testid="ask-quota" @click="request('quota')">{{ t('teams.access.quota') }}</button>
@@ -15,90 +15,81 @@
       </div>
     </header>
 
-    <p v-if="failed" class="p-6 text-center text-sm text-red-600" role="alert">
-      {{ t('teams.access.loadFailed') }}
-      <button type="button" class="ml-2 underline" @click="refresh">{{ t('common.tryAgain') }}</button>
-    </p>
-    <p v-else-if="loading && !data" class="p-8 text-center text-sm" role="status">{{ t('common.loading') }}</p>
-    <ul v-else-if="data?.items.length" :aria-busy="loading" class="divide-y divide-gray-100 dark:divide-gray-800">
-      <li v-for="row in data.items" :key="row.id" class="flex min-w-0 flex-wrap items-center justify-between gap-4 p-5" :data-testid="`request-${row.id}`">
-        <div class="min-w-0 flex-1 basis-64 space-y-1.5 break-words">
-          <div class="flex flex-wrap items-center gap-2">
-            <strong class="text-sm">{{ row.username || '#' + row.user_id }}</strong>
+    <TeamLoadError v-if="failed" :message="t('teams.access.loadFailed')" @retry="refresh" />
+    <div v-else-if="loading && !data" class="grid gap-1" role="status" :aria-label="t('common.loading')"><div v-for="n in 3" :key="n" class="skeleton h-24"></div></div>
+    <ul v-else-if="data?.items.length" :aria-busy="loading" class="segmented">
+      <li v-for="row in data.items" :key="row.id" class="flex flex-wrap items-center gap-4 px-5 py-4" :data-testid="`request-${row.id}`">
+        <Avatar :alt="row.username || String(row.user_id)" />
+        <div class="min-w-0 flex-1 basis-56 break-words">
+          <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <strong>{{ row.username || '#' + row.user_id }}</strong>
             <Badge :color="statusColor(row)">{{ t(`teams.access.${row.can_claim ? 'ready' : row.status}`) }}</Badge>
-            <time class="text-xs text-gray-500 dark:text-gray-400">{{ formatTeamDateTime(row.created_at) }}</time>
-          </div>
-          <p class="text-sm font-medium">{{ describe(row) }}</p>
-          <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.reason }}</p>
-          <p v-if="row.review_note" class="border-l-2 border-gray-300 pl-2 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('teams.access.note') }} · {{ row.review_note }}
+            <time class="text-sm text-muted" :datetime="row.created_at">{{ formatTeamDateTime(row.created_at) }}</time>
           </p>
-          <p v-if="row.status === 'pending' || row.can_claim" class="text-xs text-gray-500 dark:text-gray-400">
-            {{ t('teams.access.expires', { time: formatTeamDateTime(row.expires_at) }) }}
-          </p>
+          <p class="mt-1">{{ describe(row) }}</p>
+          <p class="text-sm text-muted">{{ row.reason }}</p>
+          <p v-if="row.review_note" class="text-sm">{{ t('teams.access.note') }} · {{ row.review_note }}</p>
+          <p v-if="row.status === 'pending' || row.can_claim" class="text-sm text-muted">{{ t('teams.access.expires', { time: formatTeamDateTime(row.expires_at) }) }}</p>
         </div>
         <div v-if="row.can_review || row.can_claim || row.can_cancel" class="flex flex-wrap gap-2">
-          <button v-if="row.can_cancel" type="button" class="btn btn-secondary" @click="review(row, 'cancel')">{{ t('teams.access.cancel') }}</button>
-          <button v-if="row.can_review" type="button" class="btn btn-secondary" @click="review(row, 'reject')">{{ t('teams.access.reject') }}</button>
-          <button v-if="row.can_review" type="button" class="btn btn-primary" data-testid="approve-request" @click="review(row, 'approve')">{{ t('teams.access.approve') }}</button>
-          <button v-if="row.can_claim" type="button" class="btn btn-primary" data-testid="claim-request" @click="review(row, 'claim')">{{ t('teams.access.claim') }}</button>
+          <button v-if="row.can_cancel" type="button" class="btn btn-ghost btn-sm" @click="review(row, 'cancel')">{{ t('teams.access.cancel') }}</button>
+          <button v-if="row.can_review" type="button" class="btn btn-secondary btn-sm" @click="review(row, 'reject')">{{ t('teams.access.reject') }}</button>
+          <button v-if="row.can_review" type="button" class="btn btn-tonal btn-sm" data-testid="approve-request" @click="review(row, 'approve')">{{ t('teams.access.approve') }}</button>
+          <button v-if="row.can_claim" type="button" class="btn btn-tonal btn-sm" data-testid="claim-request" @click="review(row, 'claim')">{{ t('teams.access.claim') }}</button>
         </div>
       </li>
     </ul>
-    <p v-else class="p-10 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('teams.access.empty') }}</p>
+    <EmptyState v-else :title="t('teams.access.empty')" icon="inbox" />
     <Pagination v-if="data && data.total > 10" :page="page" :page-size="size" :total="data.total"
       @update:page="p => { page = p; refresh() }" @update:page-size="s => { size = s; page = 1; refresh() }" />
 
-    <BaseDialog :show="!!mode" :title="dialogTitle" width="narrow" @close="close">
-      <form v-if="mode" id="team-access-request" class="space-y-4" @submit.prevent="submit">
-        <p class="break-words text-sm font-medium text-highlighted">{{ t('teams.workspace.targetTeam', { name: team.name, id: team.id }) }}</p>
-        <div v-if="current" class="rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800">
-          <div class="font-medium">{{ current.username || '#' + current.user_id }} · {{ describe(current) }}</div>
+    <BaseDialog :show="!!mode" :title="dialogTitle" :description="t('teams.workspace.targetTeam', { name: team.name, id: team.id })" width="narrow" @close="close">
+      <form v-if="mode" id="team-access-request" class="space-y-5" @submit.prevent="submit">
+        <div v-if="current" class="rounded-[22px] bg-surface-2 px-5 py-4">
+          <div class="font-semibold">{{ current.username || '#' + current.user_id }} · {{ describe(current) }}</div>
           <p class="mt-1 break-words">{{ current.reason }}</p>
         </div>
         <template v-if="mode === 'quota' || mode === 'key'">
-          <label v-if="mode === 'quota'" class="block text-sm">
-            {{ t('teams.access.amount') }} · {{ t(`teams.members.${team.my_quota_period || 'lifetime'}`) }}
-            <input v-model.number="limit" type="number" step="any" min="0" required class="input mt-1 w-full" data-testid="quota-request-amount" />
-            <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ t('teams.access.aboveLimit', { limit: formatTeamUsd(team.my_quota_limit) }) }}</span>
+          <label v-if="mode === 'quota'" class="block">
+            <span class="input-label">{{ t('teams.access.amount') }} · {{ t(`teams.members.${team.my_quota_period || 'lifetime'}`) }}</span>
+            <input v-model.number="limit" type="number" step="any" min="0" required class="input w-full" data-testid="quota-request-amount" />
+            <span class="input-hint block">{{ t('teams.access.aboveLimit', { limit: formatTeamUsd(team.my_quota_limit) }) }}</span>
           </label>
           <template v-else>
-            <label class="block text-sm">{{ t('teams.access.name') }}
-              <input v-model.trim="name" type="text" class="input mt-1 w-full" maxlength="100" required data-testid="request-name" />
+            <label class="block"><span class="input-label">{{ t('teams.access.name') }}</span>
+              <input v-model.trim="name" type="text" class="input w-full" maxlength="100" required data-testid="request-name" />
             </label>
-            <label class="block text-sm">{{ t('teams.access.group') }}
-              <select v-model="group" class="input mt-1 w-full" required data-testid="request-group">
+            <label class="block"><span class="input-label">{{ t('teams.access.group') }}</span>
+              <select v-model="group" class="input w-full" required data-testid="request-group">
                 <option :value="null" disabled>{{ t('teams.access.choose') }}</option>
                 <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
               </select>
             </label>
-            <p v-if="!groups.length" class="text-sm text-amber-700 dark:text-amber-300">{{ t('teams.access.noGroups') }}</p>
+            <p v-if="!groups.length" class="input-error-text">{{ t('teams.access.noGroups') }}</p>
           </template>
-          <label class="block text-sm">{{ t('teams.access.reason') }}
-            <textarea v-model.trim="reason" class="input mt-1 w-full" maxlength="500" rows="3" required data-testid="request-reason"></textarea>
+          <label class="block"><span class="input-label">{{ t('teams.access.reason') }}</span>
+            <textarea v-model.trim="reason" class="input w-full" maxlength="500" rows="3" required data-testid="request-reason"></textarea>
           </label>
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('teams.access.validity') }}</p>
+          <p class="text-sm text-muted">{{ t('teams.access.validity') }}</p>
         </template>
         <template v-else-if="mode === 'claim'">
-          <p class="text-sm">{{ t('teams.access.singleUse') }}</p>
+          <p>{{ t('teams.access.singleUse') }}</p>
           <KeyFactorVerification ref="verification" :factors="factors" :disabled="saving" />
         </template>
-        <p v-else-if="mode === 'cancel'" class="text-sm">{{ t('teams.access.cancelHint') }}</p>
+        <p v-else-if="mode === 'cancel'">{{ t('teams.access.cancelHint') }}</p>
         <template v-else>
-          <p v-if="mode === 'approve'" class="text-sm">{{ t(current?.kind === 'quota' ? 'teams.access.approveQuota' : 'teams.access.approveKey') }}</p>
-          <label class="block text-sm">{{ t(mode === 'reject' ? 'teams.access.rejectNote' : 'teams.access.note') }}
-            <textarea v-model.trim="note" class="input mt-1 w-full" maxlength="500" rows="3" :required="mode === 'reject'"></textarea>
+          <p v-if="mode === 'approve'">{{ t(current?.kind === 'quota' ? 'teams.access.approveQuota' : 'teams.access.approveKey') }}</p>
+          <label class="block"><span class="input-label">{{ t(mode === 'reject' ? 'teams.access.rejectNote' : 'teams.access.note') }}</span>
+            <textarea v-model.trim="note" class="input w-full" maxlength="500" rows="3" :required="mode === 'reject'"></textarea>
           </label>
         </template>
-        <p v-if="error" class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
+        <p v-if="error" class="input-error-text" role="alert">{{ error }}</p>
       </form>
       <template #footer>
-        <div class="flex justify-end gap-2">
-          <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('common.cancel') }}</button>
-          <button type="submit" form="team-access-request" class="btn btn-primary" :disabled="saving || (mode === 'key' && !group)" data-testid="confirm-request">
-            {{ saving ? t('common.loading') : current ? dialogTitle : t('teams.access.submit') }}
-          </button>
-        </div>
+        <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('common.cancel') }}</button>
+        <button type="submit" form="team-access-request" class="btn btn-primary" :disabled="saving || (mode === 'key' && !group)" data-testid="confirm-request">
+          {{ saving ? t('common.loading') : current ? dialogTitle : t('teams.access.submit') }}
+        </button>
       </template>
     </BaseDialog>
   </section>
@@ -112,7 +103,11 @@ import { teamsAPI } from '@/api/teams'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import Avatar from './Avatar.vue'
 import Badge from './Badge.vue'
+import TeamLoadError from './TeamLoadError.vue'
 import KeyFactorVerification from './KeyFactorVerification.vue'
 import type { ApiKeyVerificationFactors, ApiKeyVerificationPayload } from '@/api/teamKeyVerification'
 import type { TeamAccessPage, TeamAccessRequest, TeamDetail, TeamRequestAction, TeamRequestKind, TeamRequestMetrics } from '@/types/teams'

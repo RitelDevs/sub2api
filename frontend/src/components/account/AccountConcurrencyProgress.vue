@@ -1,5 +1,5 @@
 <template>
-  <div v-if="progress" class="mt-1 max-w-64 text-xs text-gray-500" :title="t('autoConfig.history')">
+  <div v-if="progress" class="mt-1 max-w-64 text-xs text-ink-muted" :title="t('autoConfig.history')">
     <div>{{ t('autoConfig.tier', { current: account.concurrency, max: progress.maximum }) }}</div>
     <progress
       class="concurrency-progress"

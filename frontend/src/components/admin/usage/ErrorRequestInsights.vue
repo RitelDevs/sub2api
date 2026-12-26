@@ -89,7 +89,7 @@ const windowLabel = computed(() => {
               </li>
             </ul>
             <details v-if="chart.buckets.length > 3" class="mt-3 border-t border-gray-100 pt-2 dark:border-dark-700">
-              <summary class="cursor-pointer text-xs text-gray-500 dark:text-gray-400">{{ t('errorInsights.moreBuckets', { count: chart.buckets.length - 3 }) }}</summary>
+              <summary class="text-xs text-gray-500 dark:text-gray-400">{{ t('errorInsights.moreBuckets', { count: chart.buckets.length - 3 }) }}</summary>
               <ul class="mt-3 space-y-2">
                 <li v-for="bucket in chart.buckets.slice(3)" :key="bucket.key" class="flex items-start gap-2 text-xs">
                   <span class="min-w-0 flex-1 break-words text-gray-600 dark:text-gray-300">{{ bucket.label }}</span>

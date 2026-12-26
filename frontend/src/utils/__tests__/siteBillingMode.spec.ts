@@ -22,15 +22,10 @@ describe('resolveSiteBillingMode', () => {
     expect(resolveSiteBillingMode({ subscription_enabled: false, payment_balance_disabled: true })).toBe('recharge_only')
   })
 
-  it('round-trips every mode through billingModeToSettings', () => {
-    for (const mode of SITE_BILLING_MODES) {
-      expect(resolveSiteBillingMode(billingModeToSettings(mode))).toBe(mode)
-    }
-  })
-
-  it('never produces the both-disabled combination', () => {
+  it('round-trips every mode without producing the both-disabled combination', () => {
     for (const mode of SITE_BILLING_MODES) {
       const settings = billingModeToSettings(mode)
+      expect(resolveSiteBillingMode(settings)).toBe(mode)
       expect(settings.subscription_enabled || !settings.payment_balance_disabled).toBe(true)
     }
   })

@@ -10,6 +10,7 @@ vi.mock('@/api/client', () => ({ apiClient: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('@/components/layout/AuthLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('../AppManagement.vue', () => ({ default: { template: '<div />' } }))
 
 const app = {
@@ -41,13 +42,17 @@ describe('embedded OAuth', () => {
     const wrapper = mount(AppAuthorization, { props: { client: 'editor' } })
     expect(wrapper.get('[role=status]').text()).toBe('apps.loading')
     await flushPromises()
-    expect(wrapper.get('h1').text()).toBe(app.name)
+    expect(wrapper.get('h2').text()).toBe(app.name)
+    expect(wrapper.find('h1').exists()).toBe(false)
+    expect(wrapper.text()).toContain('apps.windowHint')
     expect(wrapper.get('a').attributes()).toMatchObject({ href: app.launch_url, target: '_blank', rel: 'noopener noreferrer' })
     expect(wrapper.find('iframe').exists()).toBe(false)
     wrapper.unmount()
   })
   it.each([
     [{ ...app, allowed_parent_origins: [] }, 'embedError'],
+    [{ ...app, redirect_uris: [] }, 'embedError'],
+    [{ ...app, launch_url: 'http://app.example/start' }, 'error'],
     [{ ...app, client_id: 'other' }, 'app_not_found'],
     [null, 'app_disabled'], [null, 'app_not_found'], [null, 'requestError']
   ] as const)('reports configuration or request failures (%s, %s)', async (data, reason) => {
@@ -144,6 +149,20 @@ describe('embedded OAuth', () => {
     expect(wrapper.text()).not.toContain('New preview')
     wrapper.unmount()
   })
+  it('shows billing without a default model for channel access', async () => {
+    api.post.mockResolvedValueOnce({ data: {
+      request_id: 'r', name: 'Editor', needs_confirmation: true, scope: 'profile channel:read',
+      group_id: 7, billing_mode: 'wallet', quota: 15, default_model: ''
+    } })
+    const wrapper = mount(AppAuthorization)
+    await flushPromises()
+    expect(wrapper.text()).toContain('apps.scopes.channel:read')
+    expect(wrapper.text()).toContain('apps.cost')
+    expect(wrapper.get('.billing strong').text()).toBe('apps.wallet · apps.group_id #7')
+    expect(wrapper.text()).toContain('apps.quota 15')
+    expect(wrapper.text()).toContain(request.redirect_uri)
+    wrapper.unmount()
+  })
   it('shows a group-specific failure when the subscription is unavailable', async () => {
     api.post.mockRejectedValueOnce({ reason: 'group_unavailable' })
     const wrapper = mount(AppAuthorization)
@@ -189,9 +208,11 @@ describe('embedded OAuth', () => {
     expect(frame.src).toBe(target)
     await wrapper.get('iframe').trigger('load')
     expect(wrapper.get('iframe').isVisible()).toBe(true)
+    expect(wrapper.get('button').text()).toBe('apps.reloadPage')
     window.dispatchEvent(new StorageEvent('storage', { key: 'auth_user', newValue: '{"id":2}' }))
     await flushPromises()
     expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.get('[role=alert]').text()).toBe('apps.accountChanged')
     wrapper.unmount()
   })
 })

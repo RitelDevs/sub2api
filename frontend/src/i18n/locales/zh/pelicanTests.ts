@@ -1,10 +1,11 @@
+import pelicanKey from './pelicanKey'
+
 export default {
   self: {
     station: '站方测智',
     user: '用户自测',
     mine: '我的记录',
-    managedKey: '测智专用',
-    deleteKey: '确定删除「{name}」吗？删除后将释放密钥名额，保留历史用量和作品。下次确认在该分组自测时会自动创建新密钥。',
+    ...pelicanKey,
     start: '发起自测',
     repeat: '同题测试',
     compare: '同题对比',
@@ -210,7 +211,7 @@ export default {
   },
   history: {
     title: '测试记录',
-    hint: '保留最近 7 天, 每个测试最多 100 条. 支持翻页、跳页和调整每页条数.',
+    hint: '保留最近 7 天，每个测试最多 100 条。',
     empty: '还没有测试记录。',
     time: '时间',
     group: '分组',

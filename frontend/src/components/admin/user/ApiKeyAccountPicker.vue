@@ -4,21 +4,21 @@
       {{ t('apiKeyModelPolicy.allowedAccounts') }}
       <slot />
     </legend>
-    <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.accountsHint') }}</p>
+    <p class="text-sm text-ink-muted">{{ t('apiKeyModelPolicy.accountsHint') }}</p>
     <div class="flex flex-wrap items-center gap-3 text-sm">
       <button type="button" class="btn btn-secondary" data-test="choose-accounts" :aria-expanded="expanded" @click="expanded = !expanded">
         {{ t('apiKeyModelPolicy.chooseAccounts') }}
         <Icon :name="expanded ? 'chevronUp' : 'chevronDown'" size="sm" />
       </button>
       <span aria-live="polite">{{ t('apiKeyModelPolicy.accountsSelected', { count: selected.length, max: maxAccounts }) }}</span>
-      <button v-if="selected.length" type="button" class="text-primary-600" data-test="clear-accounts" @click="selected = []">
+      <button v-if="selected.length" type="button" class="text-[var(--ritel-primary)]" data-test="clear-accounts" @click="selected = []">
         {{ t('qualityOps.clearAccountSelection') }}
       </button>
     </div>
     <div v-if="selected.length" class="flex max-h-28 flex-wrap gap-2 overflow-auto">
       <button
         v-for="id in selected" :key="id" type="button"
-        class="inline-flex max-w-full items-center gap-1 rounded bg-primary-50 px-2 py-1 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+        class="inline-flex max-w-full items-center gap-1 rounded bg-[var(--ritel-primary-container)] px-2 py-1 text-xs text-[var(--ritel-primary)]"
         :aria-label="t('apiKeyModelPolicy.removeAccount', { id })" :data-selected-id="id"
         @click="selected = selected.filter(value => value !== id)"
       >
@@ -31,17 +31,17 @@
       <input v-model="search" type="search" class="input" :placeholder="t('apiKeyModelPolicy.accountSearch')"
         :aria-label="t('apiKeyModelPolicy.accountSearch')" @keydown.enter.prevent />
       <p v-if="loading" role="status">{{ t('qualityOps.loading') }}</p>
-      <p v-else-if="failed" role="alert" class="text-red-600">
+      <p v-else-if="failed" role="alert" class="text-[var(--ritel-danger)]">
         {{ t('apiKeyModelPolicy.accountsLoadFailed') }}
         <button type="button" class="underline" @click="loadPage(page)">{{ t('common.retry') }}</button>
       </p>
-      <p v-else-if="!accounts.length" class="text-gray-500">{{ t('qualityOps.noMatchingAccounts') }}</p>
+      <p v-else-if="!accounts.length" class="text-ink-muted">{{ t('qualityOps.noMatchingAccounts') }}</p>
       <div v-else class="grid max-h-52 gap-2 overflow-auto sm:grid-cols-2">
         <label v-for="account in accounts" :key="account.id" class="flex min-w-0 items-center gap-2">
           <input v-model="selected" type="checkbox" :value="account.id" :data-account-id="account.id"
             :disabled="selected.length >= maxAccounts && !selected.includes(account.id)" />
           <span class="min-w-0 truncate" :title="account.name">{{ account.name }}</span>
-          <span class="shrink-0 text-xs text-gray-500">#{{ account.id }} · {{ account.platform }}</span>
+          <span class="shrink-0 text-xs text-ink-muted">#{{ account.id }} · {{ account.platform }}</span>
         </label>
       </div>
       <div v-if="pages > 1" class="flex items-center justify-end gap-3">

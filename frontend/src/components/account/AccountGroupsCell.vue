@@ -18,7 +18,7 @@
         v-if="hiddenCount > 0"
         ref="moreButtonRef"
         @click.stop="showPopover = !showPopover"
-        class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500 transition-colors cursor-pointer whitespace-nowrap"
+        class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium bg-surface-3 text-ink-muted hover:bg-surface-4 transition-colors cursor-pointer whitespace-nowrap"
       >
         <span>+{{ hiddenCount }}</span>
       </button>
@@ -37,16 +37,16 @@
         <div
           v-if="showPopover"
           ref="popoverRef"
-          class="fixed z-50 flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white p-3 shadow-lg dark:border-dark-600 dark:bg-dark-800"
+          class="fixed z-50 flex flex-col overflow-hidden rounded-[18px] p-3 bg-surface-2 [box-shadow:var(--ritel-lift)]"
           :style="popoverStyle"
         >
           <div class="mb-2 flex shrink-0 items-center justify-between gap-2">
-            <span class="min-w-0 break-words text-xs font-medium text-gray-500 dark:text-gray-400">
+            <span class="min-w-0 break-words text-xs font-medium text-ink-muted">
               {{ t('admin.accounts.groupCountTotal', { count: groups.length }) }}
             </span>
             <button :aria-label="t('consoleFields.group')"
               @click="showPopover = false"
-              class="min-h-11 min-w-11 shrink-0 rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
+              class="min-h-11 min-w-11 shrink-0 rounded p-0.5 text-ink-muted hover:bg-surface-3 hover:text-ink-muted"
             >
               <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -77,7 +77,7 @@
       @click="showPopover = false"
     />
   </div>
-  <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
+  <span v-else class="text-sm text-ink-muted">-</span>
 </template>
 
 <script setup lang="ts">

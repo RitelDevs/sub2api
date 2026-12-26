@@ -22,7 +22,7 @@
       :aria-valuenow="Math.round(progress * 100)"
       :aria-controls="scrollerId"
       :aria-label="label"
-      class="group/rail mt-3 flex h-4 cursor-pointer touch-none select-none items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+      class="group/rail flex h-11 cursor-pointer touch-none select-none items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
       data-testid="pelican-showcase-slider"
       @pointerdown="startDrag"
       @pointermove="moveDrag"
@@ -33,13 +33,13 @@
     >
       <div
         ref="trackRef"
-        class="relative w-full rounded-full bg-gray-200 transition-[height] group-hover/rail:h-2 dark:bg-dark-700"
+        class="relative w-full rounded-full bg-surface-3 transition-[height] group-hover/rail:h-2"
         :class="dragging ? 'h-2' : 'h-1.5'"
       >
         <div
           ref="thumbRef"
           class="absolute inset-y-0 min-w-10 rounded-full transition-colors"
-          :class="dragging ? 'bg-primary-500' : 'bg-gray-400 group-hover/rail:bg-gray-500 dark:bg-dark-500 dark:group-hover/rail:bg-dark-400'"
+          :class="dragging ? 'bg-primary-500' : 'bg-[var(--ritel-muted)] group-hover/rail:bg-[var(--ritel-primary)]'"
           :style="thumbStyle"
           data-testid="pelican-showcase-slider-thumb"
         />

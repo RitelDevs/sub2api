@@ -5,6 +5,7 @@ import {
   CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
   createDefaultCcSwitchImportConfig,
+  getCcSwitchImportParameterDefaults,
   getCcSwitchImportProfiles,
   getCcSwitchApplicationProfiles
 } from '../ccswitchImport'
@@ -98,16 +99,6 @@ describe('administrator CC Switch provider profiles', () => {
     expect(() => buildCcSwitchImportDeeplink({ ...base, profile: { ...codex, platform: 'anthropic' } })).toThrow()
   })
 
-  it.each(['claude', 'codex', 'gemini', 'grokbuild', 'opencode', 'openclaw', 'hermes', 'pi'] as const)(
-    'can generate the CCS %s application parameter without changing the selected user key', app => {
-      const params = new URL(buildCcSwitchImportDeeplink({
-        ...base, profile: profile({ model: 'gpt-6-astra' }, app)
-      })).searchParams
-      expect(params.get('app')).toBe(app)
-      expect(params.get('apiKey')).toBe('sk-user-key')
-    }
-  )
-
   it('carries every supported provider field, booleans and zero interval without lossy encoding', () => {
     const config = 'model_provider = "custom"\nmodel_reasoning_effort = "high"\n# 中文配置 + 🔧\n[model_providers.custom]\nwire_api = "responses"'
     const script = '({ request: { url: "{{baseUrl}}/v1/usage", headers: { Authorization: "Bearer {{apiKey}}" } }, extractor: () => ({planName: "套餐🚀"}) })'
@@ -158,6 +149,58 @@ describe('administrator CC Switch provider profiles', () => {
       expect(new URL(buildCcSwitchImportDeeplink({ ...base, baseUrl })).searchParams.get('endpoint')).toBe('https://api.example.com/v1')
     }
     expect(new URL(buildCcSwitchImportDeeplink({ ...base, profile: profile({ endpoint: 'https://proxy.example.com/custom' }) })).searchParams.get('endpoint')).toBe('https://proxy.example.com/custom')
+  })
+
+  it.each(['https://one.example.com', 'https://one.example.com/proxy/v1/'])('uses only the primary Codex endpoint %s for its catalog', primary => {
+    const item = profile({ endpoint: `, ${primary}, , https://two.example.com/v1,`, model: '{{keyName}}' })
+    const params = new URL(buildCcSwitchImportDeeplink({ ...base, profile: item, keyName: 'custom+model' })).searchParams
+    const root = primary.replace(/\/+$/, '')
+    expect(params.get('endpoint')).toBe(`${primary},https://two.example.com/v1`)
+    expect(getCcSwitchImportParameterDefaults(item, base.baseUrl).usageBaseUrl).toBe(root)
+    const { config } = JSON.parse(decode(params.get('config')!))
+    expect(config).toContain(`base_url = "${root}"`)
+    expect(config).toContain(`model_catalog_url = "${root}/models"`)
+    expect(config).toContain('model = "custom+model"')
+    expect(config).not.toContain('two.example.com')
+  })
+
+  it('normalizes every OpenCode Gemini address after expanding the template', () => {
+    const item = profile({ model: 'gemini-4-argon', endpoint: '{{baseUrl}}, https://two.example.com/v1beta/' }, 'opencode')
+    const params = new URL(buildCcSwitchImportDeeplink({ ...base, profile: item, baseUrl: 'https://one.example.com/v1beta/' })).searchParams
+    expect(params.get('apiFormat')).toBe('openai_chat')
+    expect(params.get('endpoint')).toBe('https://one.example.com/v1,https://two.example.com/v1')
+  })
+
+  it.each([
+    ['endpoint', ' , , '], ['endpoint', 'https://one.example.com,broken'],
+    ['homepage', 'not-an-address'], ['usageBaseUrl', 'file:///invalid'], ['endpoint', 'ftp://example.com']
+  ])('rejects invalid %s URL %s before opening CC Switch', (field, value) => {
+    expect(() => buildCcSwitchImportDeeplink({ ...base, profile: profile({ [field]: value }, 'claude') })).toThrow('URL')
+  })
+
+  it.each([
+    ['pi', { model: '{{keyName}}' }, ''], ['pi', { name: '{{keyName}}' }, '$TOKEN'],
+    ['opencode', { name: '{{keyName}}' }, '{env:EXAMPLE}'], ['openclaw', { model: '{{keyName}}' }, '${MODEL}']
+  ] as const)('checks the resolved values of %s links before dispatch', (app, parameters, keyName) => {
+    expect(() => buildCcSwitchImportDeeplink({ ...base, profile: profile(parameters, app), keyName })).toThrow()
+  })
+
+  it('rejects a stale profile when the current key has a different or empty catalog', () => {
+    const models = ['gpt-6.2-sol', 'gpt-6-luna'].map(id => ({ id, reasoningEfforts: [], inputModalities: ['text'] }))
+    const item = getCcSwitchApplicationProfiles('openai', undefined, { models })[0]!
+    for (const current of [[], models.slice(1)]) {
+      expect(() => buildCcSwitchImportDeeplink({ ...base, profile: item, context: { models: current } })).toThrow('No compatible model')
+    }
+    expect(() => buildCcSwitchImportDeeplink({ ...base, profile: profile(), context: { models: models.slice(1) } })).toThrow('No compatible model')
+  })
+
+  it('omits cleared inline config and preserves literal special characters in a Pi key', () => {
+    const apiKey = 'sk-test+$9%&=#'
+    const item = profile({ config: '  \n ' }, 'pi')
+    const params = new URL(buildCcSwitchImportDeeplink({ ...base, apiKey, profile: item })).searchParams
+    expect(params.has('config')).toBe(false)
+    expect(params.get('apiKey')).toBe(apiKey)
+    expect(() => buildCcSwitchImportDeeplink({ ...base, apiKey: ' !example', profile: item })).toThrow('literal apiKey')
   })
 
   it('sets the native platform format for additive clients while preserving explicit overrides', () => {

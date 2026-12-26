@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="theme-color" content="#f5f3ee" />
+    <meta name="theme-color" content="#fff8f7" />
     <script nonce="__CSP_NONCE_VALUE__">
       (() => {
         let theme = 'system'
@@ -10,7 +10,7 @@
         const dark = theme === 'dark' || (theme !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
         document.documentElement.classList.toggle('dark', !!dark)
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#1b1b19' : '#f5f3ee'
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#191415' : '#fff8f7'
       })()
     </script>
     <script nonce="__CSP_NONCE_VALUE__">
@@ -43,20 +43,23 @@
       }, { once: true })
     </script>
     <meta name="ritel-brand" content="fixed" />
-    <link rel="icon" type="image/svg+xml" href="/brand/assets/ritel-favicon.svg" />
+    <link rel="icon" href="/brand/icons/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/brand/icons/favicon.svg" />
+    <link rel="apple-touch-icon" href="/brand/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preload" href="/brand/fonts/cinzel/woff2/Cinzel-variable-latin.woff2?v=a67a1e722909ed37" as="font" type="font/woff2" crossorigin />
-    <link rel="apple-touch-icon" href="/brand/assets/apple-touch-icon.png" />
+    <meta name="description" content="一个密钥，接入各家模型。" />
+    <meta property="og:title" content="API.ritel.si" />
+    <meta property="og:image" content="/brand/icons/share-api.png" />
     <link rel="stylesheet" href="/ritel-brand.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ritel.SI</title>
+    <title>API.ritel.si</title>
   </head>
   <body>
     <div id="app">
       <main id="entry-recovery" hidden style="padding:16vh 24px;text-align:center;font:16px/1.6 system-ui,sans-serif">
-        <strong style="font:500 30px Cinzel,Georgia,serif">Ritel.SI</strong>
+        <img src="/brand/logo/api-color.svg" alt="API.ritel.si" width="240" height="56" style="margin:0 auto" />
         <p role="alert" style="margin:16px auto"></p>
-        <button type="button" style="background:transparent;color:inherit;border:1px solid currentColor;border-radius:10px;padding:10px 20px;min-height:44px;font:inherit;cursor:pointer"></button>
+        <button type="button" style="background:#84354b;color:#fffbff;border:0;border-radius:24px;padding:10px 24px;min-height:48px;font:inherit;cursor:pointer"></button>
       </main>
     </div>
     <script type="module" src="/src/main.ts"></script>

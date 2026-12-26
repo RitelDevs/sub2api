@@ -1,315 +1,106 @@
 <template>
   <AppLayout :appearance="route?.query?.appearance === 'prism' ? 'prism' : undefined">
+    <template #actions>
+      <RefreshButton :disabled="chartsLoading" @click="loadDashboardStats" />
+    </template>
     <div class="open-page admin-overview">
       <div v-if="snapshotError && !loading" role="alert" class="open-section flex flex-wrap items-center justify-between gap-4" data-testid="dashboard-load-error">
         <p>{{ t('admin.dashboard.failedToLoad') }}</p>
-        <button type="button" class="btn btn-secondary" :disabled="chartsLoading" data-testid="dashboard-retry" @click="loadDashboardStats">{{ t('common.refresh') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="chartsLoading" data-testid="dashboard-retry" @click="loadDashboardStats">{{ t('common.retry') }}</button>
       </div>
-      <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
-        <LoadingSpinner />
-      </div>
-
+      <div v-if="loading" class="flex justify-center py-12"><LoadingSpinner /></div>
       <template v-else-if="stats">
-        <!-- Row 1: Core Stats -->
-        <div class="open-metric-strip admin-overview-metrics">
-          <!-- Total API Keys -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.apiKeys') }}
-                </p>
-                <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ formatNumber(stats.total_api_keys) }}
-                </p>
-                <p class="text-xs text-green-800 dark:text-green-400">
-                  {{ formatNumber(stats.active_api_keys) }} {{ t('common.active') }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Service Accounts -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.accounts') }}
-                </p>
-                <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ formatNumber(stats.total_accounts) }}
-                </p>
-                <p class="text-xs">
-                  <span class="text-green-800 dark:text-green-400"
-                    >{{ formatNumber(stats.normal_accounts) }} {{ t('common.active') }}</span
-                  >
-                  <span v-if="stats.error_accounts > 0" class="ml-1 text-red-700 dark:text-red-300"
-                    >{{ formatNumber(stats.error_accounts) }} {{ t('common.error') }}</span
-                  >
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Today Requests -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.todayRequests') }}
-                </p>
-                <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ formatNumber(stats.today_requests) }}
-                </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('common.total') }}: {{ formatNumber(stats.total_requests) }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- New Users Today -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.users') }}
-                </p>
-                <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  +{{ formatNumber(stats.today_new_users) }}
-                </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('common.total') }}: {{ formatNumber(stats.total_users) }}
-                </p>
-              </div>
-            </div>
-          </div>
+        <div class="overview-tiles">
+          <MetricTile icon="sparkles" shape="clover" tone="primary" :label="t('admin.dashboard.todayRequests')"
+            :value="formatNumber(stats.today_requests)" :hint="`${t('common.total')} ${formatNumber(stats.total_requests)}`" />
+          <MetricTile icon="users" shape="gem" tone="blue" pill :label="t('admin.dashboard.newUsersToday')"
+            :value="`+${formatNumber(stats.today_new_users)}`" :hint="`${t('common.total')} ${formatNumber(stats.total_users)}`" />
+          <MetricTile icon="key" :label="t('admin.dashboard.apiKeys')" :value="formatNumber(stats.total_api_keys)"
+            :hint="`${t('admin.dashboard.active')} ${formatNumber(stats.active_api_keys)}`" />
+          <MetricTile icon="server" shape="burst" :tone="stats.error_accounts ? 'orange' : 'neutral'"
+            :label="t('admin.dashboard.accounts')" :value="formatNumber(stats.total_accounts)"
+            :hint="`${t('admin.dashboard.ok')} ${formatNumber(stats.normal_accounts)}${stats.error_accounts ? ` · ${t('common.error')} ${formatNumber(stats.error_accounts)}` : ''}`" />
         </div>
-
-        <div class="admin-overview-workspace">
-          <div class="min-w-0">
-        <!-- Charts Section -->
-        <div class="space-y-6">
-          <!-- Date Range Filter -->
-          <div class="open-section">
-            <div class="flex flex-wrap items-center gap-4">
-              <div class="flex items-center gap-2">
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                  >{{ t('admin.dashboard.timeRange') }}:</span
-                >
-                <DateRangePicker data-field-role="filter" :aria-label="t('admin.dashboard.timeRange')" enable-time :rolling24-hours="true" :preset="selectedPreset"
-                  v-model:start-date="startDate"
-                  v-model:end-date="endDate"
-                  @change="onDateRangeChange"
-                />
-              </div>
-              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary">
-                {{ t('common.refresh') }}
-              </button>
-              <div class="ml-auto flex items-center gap-2">
-                <span :id="'field-' + fieldLabelScope + '-1'" class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                  >{{ t('admin.dashboard.granularity') }}:</span
-                >
-                <div class="w-28">
-                  <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.dashboard.granularity')"
-                    v-model="granularity"
-                    :options="granularityOptions"
-                    @change="loadChartData"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Charts Grid -->
-          <div class="admin-overview-charts">
-            <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
-            <ModelDistributionChart
-              :model-stats="modelStats"
-              :collapsed-rows="6"
-              :enable-ranking-view="true"
-              :ranking-items="rankingItems"
-              :ranking-total-actual-cost="rankingTotalActualCost"
-              :ranking-total-requests="rankingTotalRequests"
-              :ranking-total-tokens="rankingTotalTokens"
-              :loading="chartsLoading"
-              :ranking-loading="rankingLoading"
-              :ranking-error="rankingError"
-              :start-date="startDate"
-              :end-date="endDate"
-              @ranking-click="goToUserUsage"
-            />
-          </div>
-
-          <!-- User Usage Trend (Full Width) -->
-          <div class="open-section">
-            <div class="mb-4 flex items-center justify-between gap-3">
-              <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('admin.dashboard.recentUsage') }} (Top 12)</AppHeading>
-              <div class="flex gap-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
-                <button v-for="metric in (['tokens', 'actual_cost'] as const)" :key="metric" type="button"
-                  class="rounded px-2 py-1 text-xs" :class="userTrendMetric === metric ? 'bg-blue-600 text-white' : 'text-gray-600 dark:text-gray-300'"
-                  :aria-pressed="userTrendMetric === metric" @click="setUserTrendMetric(metric)">
-                  {{ t(metric === 'tokens' ? 'admin.dashboard.tokens' : 'admin.dashboard.actualSpending') }}
-                </button>
-              </div>
-            </div>
-            <div class="h-64">
-              <div v-if="userTrendLoading" class="flex h-full items-center justify-center">
-                <LoadingSpinner size="md" />
-              </div>
-              <Line v-else-if="userTrendChartData" :aria-label="t('admin.dashboard.recentUsage')" :data="userTrendChartData" :options="lineOptions" />
-              <div
-                v-else
-                class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-              >
-                {{ t('admin.dashboard.noDataAvailable') }}
-              </div>
-            </div>
-          </div>
-        </div>
-          </div>
-          <aside class="admin-overview-aside">
-        <!-- Row 2: Token Stats -->
         <div class="admin-overview-secondary">
-          <!-- Today Tokens -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.todayTokens') }}
-                </p>
-                <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ formatTokens(stats.today_tokens) }}
-                </p>
-                <p class="text-xs">
-                  <span
-                    class="text-green-800 dark:text-green-400"
-                    :title="t('admin.dashboard.actual')"
-                    >${{ formatCost(stats.today_actual_cost) }}</span
-                  >
-                  <span class="text-gray-400 dark:text-gray-500"> / </span>
-                  <span
-                    class="text-orange-800 dark:text-orange-400"
-                    :title="t('admin.dashboard.accountCost')"
-                    >${{ formatCost(stats.today_account_cost) }}</span
-                  >
-                  <span class="text-gray-400 dark:text-gray-500"> / </span>
-                  <span
-                    class="text-gray-400 dark:text-gray-500"
-                    :title="t('admin.dashboard.standard')"
-                    >${{ formatCost(stats.today_cost) }}</span
-                  >
-                </p>
+          <section v-for="period in periods" :key="period.label" class="open-metric">
+            <AppHeading as="h2" variant="subsection">{{ period.label }}</AppHeading>
+            <strong class="ritel-number-display" :title="formatNumber(period.tokens)">{{ formatTokens(period.tokens) }}</strong>
+            <dl>
+              <div v-for="field in (['actual', 'accountCost', 'standard'] as const)" :key="field">
+                <dt>{{ t(`admin.dashboard.${field}`) }}</dt>
+                <dd :title="t(`admin.dashboard.${field}`)">{{ period[field] == null ? '—' : `$${formatCost(period[field])}` }}</dd>
               </div>
-            </div>
-          </div>
-
-          <!-- Total Tokens -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.totalTokens') }}
-                </p>
-                <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ formatTokens(stats.total_tokens) }}
-                </p>
-                <p class="text-xs">
-                  <span
-                    class="text-green-800 dark:text-green-400"
-                    :title="t('admin.dashboard.actual')"
-                    >${{ formatCost(stats.total_actual_cost) }}</span
-                  >
-                  <span class="text-gray-400 dark:text-gray-500"> / </span>
-                  <span
-                    class="text-orange-800 dark:text-orange-400"
-                    :title="t('admin.dashboard.accountCost')"
-                    >${{ formatCost(stats.total_account_cost) }}</span
-                  >
-                  <span class="text-gray-400 dark:text-gray-500"> / </span>
-                  <span
-                    class="text-gray-400 dark:text-gray-500"
-                    :title="t('admin.dashboard.standard')"
-                    >${{ formatCost(stats.total_cost) }}</span
-                  >
-                </p>
+            </dl>
+          </section>
+          <section class="open-metric">
+            <AppHeading as="h2" variant="subsection">{{ t('admin.dashboard.performance') }}</AppHeading>
+            <strong class="ritel-number-display">{{ formatTokens(stats.rpm) }} <small>RPM</small></strong>
+            <dl>
+              <div><dt>TPM</dt><dd>{{ formatTokens(stats.tpm) }}</dd></div>
+              <div data-testid="account-concurrency" :title="t('admin.dashboard.accountConcurrencyHint')">
+                <dt>{{ t('admin.dashboard.accountConcurrency') }}</dt>
+                <dd><span>{{ accountConcurrency === null ? '—' : formatNumber(accountConcurrency) }}</span>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.dashboardAccountConcurrency" :user-id="authStore.user?.id" />
+                </dd>
               </div>
-            </div>
-          </div>
-
-          <!-- Performance (RPM/TPM) -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div class="flex-1">
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.performance') }}
-                </p>
-                <div class="flex items-baseline gap-2">
-                  <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                    {{ formatTokens(stats.rpm) }}
-                  </p>
-                  <span class="text-xs text-gray-500 dark:text-gray-400">RPM</span>
-                </div>
-              </div>
-            </div>
-            <div
-              class="mt-1 flex items-baseline gap-1.5 overflow-x-auto whitespace-nowrap"
-              data-testid="account-concurrency"
-              :title="t('admin.dashboard.accountConcurrencyHint')"
-            >
-              <span class="shrink-0 text-sm font-semibold text-violet-600 dark:text-violet-400">
-                {{ accountConcurrency === null ? '—' : formatNumber(accountConcurrency) }}
-              </span>
-              <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.dashboard.accountConcurrency') }}
-              </span>
-              <NewFeatureBadge
-                :notice-id="NEW_FEATURE_NOTICES.dashboardAccountConcurrency"
-                :user-id="authStore.user?.id"
-                compact
-              />
-              <span class="shrink-0 text-xs text-gray-400 dark:text-gray-500">/</span>
-              <span class="shrink-0 text-sm font-semibold text-violet-600 dark:text-violet-400">
-                {{ formatTokens(stats.tpm) }}
-              </span>
-              <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">TPM</span>
-            </div>
-          </div>
-
-          <!-- Avg Response Time -->
-          <div class="open-metric">
-            <div class="flex items-center gap-3">
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.avgResponse') }}
-                </p>
-                <p class="ritel-number-display text-xl font-bold text-gray-900 dark:text-white">
-                  {{ formatDuration(stats.average_duration_ms) }}
-                </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ stats.active_users }} {{ t('admin.dashboard.activeUsers') }}
-                </p>
-              </div>
-            </div>
-          </div>
+              <div><dt>{{ t('admin.dashboard.avgResponse') }}</dt><dd>{{ formatDuration(stats.average_duration_ms) }}</dd></div>
+              <div><dt>{{ t('admin.dashboard.activeUsers') }}</dt><dd>{{ formatNumber(stats.active_users) }}</dd></div>
+            </dl>
+          </section>
         </div>
-
-
-          </aside>
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <DateRangePicker v-model:start-date="startDate" v-model:end-date="endDate" data-field-role="filter"
+            :aria-label="t('admin.dashboard.timeRange')" enable-time rolling24-hours :preset="selectedPreset" @change="onDateRangeChange" />
+          <SegmentedControl :model-value="granularity" :options="granularityOptions" :label="t('admin.dashboard.granularity')"
+            @update:model-value="granularity = $event; loadChartData()" />
         </div>
+        <div class="overview-trends">
+          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+          <section class="open-section">
+            <header class="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <AppHeading variant="subsection" as="h2">{{ t('admin.dashboard.userUsageTrend') }}</AppHeading>
+              <SegmentedControl :model-value="userTrendMetric" :options="trendOptions" :label="t('admin.dashboard.userUsageTrend')" @update:model-value="setUserTrendMetric" />
+            </header>
+            <div class="relative h-72">
+              <div v-if="userTrendLoading" class="grid h-full place-items-center"><LoadingSpinner /></div>
+              <div v-else-if="userTrendError" class="flex h-full flex-wrap items-center justify-center gap-2" role="alert">
+                {{ t('admin.dashboard.failedToLoad') }}
+                <button type="button" class="btn btn-secondary" @click="loadUsersTrend">{{ t('common.retry') }}</button>
+              </div>
+              <Line v-else-if="userTrendChartData" :aria-label="t('admin.dashboard.userUsageTrend')" :data="userTrendChartData" :options="lineOptions" />
+              <EmptyState v-else :title="t('admin.dashboard.noDataAvailable')" />
+            </div>
+          </section>
+        </div>
+        <ModelDistributionChart
+          :model-stats="modelStats"
+          :collapsed-rows="6"
+          :enable-ranking-view="true"
+          :ranking-items="rankingItems"
+          :ranking-total-actual-cost="rankingTotalActualCost"
+          :ranking-total-requests="rankingTotalRequests"
+          :ranking-total-tokens="rankingTotalTokens"
+          :loading="chartsLoading"
+          :ranking-loading="rankingLoading"
+          :ranking-error="rankingError"
+          :start-date="startDate"
+          :end-date="endDate"
+          @ranking-click="goToUserUsage"
+        />
       </template>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 
 import { formatAmount as displayAmount } from '@/utils/consoleDisplay'
 
 import { useMediaQuery } from '@vueuse/core'
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
+import MetricTile from '@/components/brand/MetricTile.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 
 import AppHeading from '@/components/common/AppHeading.vue'
 import { getDatePresetRange, getGranularityForRange, getRolling24HourRange as getLast24HoursRangeDates } from '@/utils/dateRange'
@@ -335,7 +126,6 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
-import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import { useThemeChartColors } from '@/composables/useThemeChartColors'
@@ -374,6 +164,7 @@ const loading = ref(false)
 const snapshotError = ref(false)
 const chartsLoading = ref(false)
 const userTrendLoading = ref(false)
+const userTrendError = ref(false)
 const rankingLoading = ref(false)
 const rankingError = ref(false)
 
@@ -399,10 +190,15 @@ const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
 
-// Granularity options for Select component
+
 const granularityOptions = computed(() => [
-  { value: 'day', label: t('admin.dashboard.day') },
-  { value: 'hour', label: t('admin.dashboard.hour') }
+  { value: 'day' as const, label: t('admin.dashboard.day') },
+  { value: 'hour' as const, label: t('admin.dashboard.hour') }
+])
+
+const trendOptions = computed(() => [
+  { value: 'tokens' as const, label: t('admin.dashboard.tokens') },
+  { value: 'actual_cost' as const, label: t('admin.dashboard.actualSpending') }
 ])
 
 const chartColors = useThemeChartColors()
@@ -411,6 +207,7 @@ const chartColors = useThemeChartColors()
 const compactCharts = useMediaQuery('(max-width: 640px)')
 const lineOptions = computed(() => ({
   responsive: true,
+  animation: false as const,
   maintainAspectRatio: false,
   elements: {
     line: { borderWidth: 2 },
@@ -431,7 +228,7 @@ const lineOptions = computed(() => ({
         boxHeight: 7,
         padding: 15,
         font: {
-          size: 12
+          size: 13
         }
       }
     },
@@ -460,7 +257,7 @@ const lineOptions = computed(() => ({
         maxRotation: 0,
         color: chartColors.value.text,
         font: {
-          size: 12
+          size: 13
         }
       }
     },
@@ -472,7 +269,7 @@ const lineOptions = computed(() => ({
       ticks: {
         color: chartColors.value.text,
         font: {
-          size: 12
+          size: 13
         },
         callback: (value: string | number) => formatUserTrendValue(Number(value))
       }
@@ -564,6 +361,15 @@ const formatDuration = (ms: number): string => {
   return `${Math.round(ms)}ms`
 }
 
+const periods = computed(() => {
+  const data = stats.value
+  if (!data) return []
+  return [
+    { label: t('admin.dashboard.todayTokens'), tokens: data.today_tokens, actual: data.today_actual_cost, accountCost: data.today_account_cost, standard: data.today_cost },
+    { label: t('admin.dashboard.totalTokens'), tokens: data.total_tokens, actual: data.total_actual_cost, accountCost: data.total_account_cost, standard: data.total_cost }
+  ]
+})
+
 const goToUserUsage = (item: UserSpendingRankingItem) => {
   void router.push({
     path: '/admin/usage',
@@ -637,6 +443,7 @@ const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
 const loadUsersTrend = async () => {
   const currentSeq = ++usersTrendLoadSeq
   userTrendLoading.value = true
+  userTrendError.value = false
   try {
     const response = await adminAPI.dashboard.getUserUsageTrend({
       start_date: startDate.value,
@@ -649,6 +456,7 @@ const loadUsersTrend = async () => {
     userTrend.value = response.trend || []
   } catch (error) {
     if (currentSeq !== usersTrendLoadSeq) return
+    userTrendError.value = true
     console.error('Error loading users trend:', error)
     userTrend.value = []
   } finally {
@@ -726,31 +534,16 @@ onMounted(() => {
 </script>
 
 <style scoped>
-</style>
-
-<style scoped>
-.admin-overview-workspace { display: grid; gap: clamp(2rem, 4vw, 5rem); align-items: start; }
-.admin-overview-aside { min-width: 0; }
-.admin-overview-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; padding-block: 1.75rem; border-top: 1px solid var(--ritel-border); }
-.admin-overview-metrics :deep(.ritel-number-display) {
-  font-size: clamp(2rem, 3vw, 3rem);
-  font-weight: 400;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-.admin-overview-metrics .open-metric { min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 767px) {
-  .admin-overview { gap: 12px; }
-  .admin-overview-metrics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px 12px;
-    padding-block: 18px;
-  }
-  .admin-overview-metrics .open-metric { padding: 0; }
-  .admin-overview-metrics :deep(.ritel-number-display) { font-size: clamp(22px, 6.8vw, 32px); }
-}
-.admin-overview-charts { display: grid; gap: 2rem; }
-@media (min-width: 1280px) { .admin-overview-workspace { grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr); } .admin-overview-secondary { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 1600px) { .admin-overview-charts { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } }
-@media (max-width: 480px) { .admin-overview-secondary { grid-template-columns: minmax(0, 1fr); } }
+.overview-tiles, .admin-overview-secondary, .overview-trends { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ritel-gap); }
+.open-metric { border-radius: var(--ritel-radius-card); }
+.open-metric strong { display: block; margin: 6px 0 12px; font-size: 2rem; overflow-wrap: anywhere; }
+.open-metric small { font: 500 .875rem var(--ritel-font-body); }
+dl { display: grid; gap: 4px; font-size: .9375rem; }
+dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+dt { color: var(--ritel-muted); }
+dd { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (min-width: 600px) { .overview-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 768px) { .admin-overview-secondary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1120px) { .overview-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .overview-trends { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

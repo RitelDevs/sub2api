@@ -1,12 +1,12 @@
 <template>
-  <button type="button" class="link-btn" data-testid="totp-manage" :disabled="!configured" @click="open">{{ t('tokenGuardV2.totpManage.title') }}</button>
+  <button type="button" class="btn btn-ghost btn-sm" data-testid="totp-manage" :disabled="!configured" @click="open">{{ t('tokenGuardV2.totpManage.title') }}</button>
   <BaseDialog :show="opened" :title="t('tokenGuardV2.totpManage.title') + ' · ' + accountName" width="normal" @close="close">
     <div class="space-y-4">
-      <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('tokenGuardV2.totpManage.hint') }}</p>
-      <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+      <p class="text-sm text-ink-muted">{{ t('tokenGuardV2.totpManage.hint') }}</p>
+      <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
       <p v-if="task" data-testid="totp-status" class="text-sm font-medium">{{ t('tokenGuardV2.totpManage.status') }}: {{ t('tokenGuardV2.totpManage.states.' + task.state) }}</p>
-      <p v-if="task?.state === 'uncertain'" class="text-sm text-amber-700 dark:text-amber-300">{{ t('tokenGuardV2.totpManage.uncertainHint') }}</p>
-      <p v-if="task?.state === 'succeeded'" class="text-sm text-green-700 dark:text-green-300">{{ t(task.action === 'verify_old' ? 'tokenGuardV2.totpManage.keptOld' : 'tokenGuardV2.totpManage.completed') }}</p>
+      <p v-if="task?.state === 'uncertain'" class="text-sm text-[var(--ritel-gold-deep)]">{{ t('tokenGuardV2.totpManage.uncertainHint') }}</p>
+      <p v-if="task?.state === 'succeeded'" class="text-sm text-[var(--ritel-leaf-deep)]">{{ t(task.action === 'verify_old' ? 'tokenGuardV2.totpManage.keptOld' : 'tokenGuardV2.totpManage.completed') }}</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary" data-testid="totp-rotate" :disabled="busy || !loaded || active" @click="start">{{ t('tokenGuardV2.totpManage.rotate') }}</button>
         <template v-if="task?.state === 'uncertain'">
@@ -14,7 +14,7 @@
           <button type="button" class="btn btn-secondary" :disabled="busy" @click="verify('verify_old')">{{ t('tokenGuardV2.totpManage.verifyOld') }}</button>
         </template>
       </div>
-      <hr class="dark:border-gray-700" />
+      <hr class="" />
       <label class="block text-sm">{{ t('tokenGuardV2.totpManage.exportSource') }}
         <select v-model="source" class="input mt-1 w-full" :disabled="busy" @change="clearExport">
           <option value="current" :disabled="active">{{ t('tokenGuardV2.totpManage.current') }}</option>
@@ -26,8 +26,8 @@
       <button type="button" class="btn btn-secondary" data-testid="totp-export" :disabled="busy || !loaded || (active && task?.state !== 'uncertain')" @click="reveal">{{ t('tokenGuardV2.totpManage.export') }}</button>
       <button type="button" class="btn btn-secondary" data-testid="session-export" :disabled="busy || !configured" @click="sessionExportOpen = true">{{ t('tokenGuardV2.totpManage.sessionExport.button') }}</button>
       <div v-if="exported" class="space-y-3" data-testid="totp-export-result">
-        <p v-if="exported.state === 'uncertain'" class="text-sm text-amber-700">{{ t('tokenGuardV2.totpManage.recoveryLabel') }}</p>
-        <img v-if="qr" :src="qr" :alt="t('tokenGuardV2.totpManage.qr')" class="h-48 w-48 rounded bg-white" />
+        <p v-if="exported.state === 'uncertain'" class="text-sm text-[var(--ritel-gold-deep)]">{{ t('tokenGuardV2.totpManage.recoveryLabel') }}</p>
+        <img v-if="qr" :src="qr" :alt="t('tokenGuardV2.totpManage.qr')" class="h-48 w-48 rounded bg-surface-2" />
         <label class="block text-sm">{{ t('tokenGuardV2.totpManage.secret') }}<input :value="exported.secret" readonly class="input mt-1 w-full font-mono" autocomplete="off" /></label>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn btn-secondary" @click="download('json')">{{ t('tokenGuardV2.totpManage.downloadJSON') }}</button>

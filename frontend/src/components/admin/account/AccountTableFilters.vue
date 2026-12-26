@@ -1,5 +1,5 @@
 <template>
-  <div class="account-filter-fields" :class="{ 'directory-filters': compact }">
+  <div class="account-filter-fields" :class="{ 'is-compact': compact }">
     <SearchInput :label="t('admin.accounts.searchAccounts')"
       :model-value="searchQuery"
       :placeholder="t('admin.accounts.searchAccounts')"
@@ -7,8 +7,8 @@
       @update:model-value="$emit('update:searchQuery', $event)"
       @search="!compact && $emit('change')"
     />
-    <button v-if="compact" type="button" class="directory-filter-toggle" :aria-expanded="expanded" :aria-controls="extraFilterIds.join(' ')" @click="expanded = !expanded">
-      <Icon name="filter" size="sm" aria-hidden="true" />{{ t('admin.accounts.directory.filters') }}<span v-if="applied">({{ applied }})</span>
+    <button v-if="compact" type="button" class="btn btn-secondary filter-toggle" :aria-expanded="expanded" :aria-controls="extraFilterIds.join(' ')" @click="expanded = !expanded">
+      <Icon name="filter" size="sm" aria-hidden="true" />{{ t('admin.accounts.moreFilters') }}<span v-if="applied">({{ applied }})</span>
     </button>
     <label v-show="!compact || expanded" :id="extraFilterIds[0]" data-field-role="filter" class="block min-w-0">
       <span class="sr-only">{{ t('admin.accounts.allPlatforms') }}</span>
@@ -30,7 +30,6 @@
       <span class="sr-only">{{ t('admin.accounts.allGroups') }}</span>
       <Select :model-value="filters.group" :aria-label="t('admin.accounts.allGroups')" class="account-filter" :options="gOpts" @update:model-value="updateGroup" @change="$emit('change')" />
     </label>
-    <slot><TableToolbarTarget v-if="!compact" /></slot>
   </div>
 </template>
 
@@ -40,7 +39,6 @@ import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import Icon from '@/components/icons/Icon.vue'
-import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
 import type { AdminGroup } from '@/types'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 const props = defineProps<{ searchQuery: string; filters: Record<string, any>; groups?: AdminGroup[]; compact?: boolean }>()
@@ -82,17 +80,12 @@ const gOpts = computed(() => [
 </script>
 
 <style scoped>
-.account-filter-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; min-width: 0; width: 100%; }
-.account-search { flex: 1 1 13rem; min-width: 11rem; max-width: 15rem; }
-.account-filter { flex: 1 1 7.5rem; min-width: 7rem; max-width: 12rem; }
-.directory-filter-toggle { display: inline-flex; align-items: center; gap: 7px; align-self: center; min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--console-muted); font: inherit; font-size: .875rem; cursor: pointer; }
-.directory-filter-toggle:hover, .directory-filter-toggle[aria-expanded='true'] { color: var(--console-text); }
-.directory-filters { align-items: center; }
-.directory-filters .account-status-filter { order: -1; }
-.directory-filters .account-search { order: -2; max-width: 21rem; }
-@media (max-width: 767px) {
-  .account-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .account-search { grid-column: 1 / -1; }
-  .account-search, .account-filter { min-width: 0; max-width: none; width: 100%; }
-}
+.account-filter-fields { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; width: 100%; }
+.account-search { flex: 1 1 12rem; min-width: 11rem; }
+.account-filter { width: 8.75rem; }
+.is-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.is-compact .account-search { grid-column: 1 / -1; }
+.is-compact :is(.account-search, .account-status-filter) { order: -1; }
+.is-compact .filter-toggle { order: -1; }
+.is-compact .account-filter { width: 100%; }
 </style>

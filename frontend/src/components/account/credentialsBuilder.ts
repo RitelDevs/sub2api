@@ -437,22 +437,6 @@ export function resolveProviderAccountMode(platform: string, value: unknown): st
   return profile.default_mode
 }
 
-function builtinModeBaseUrl(platform: string, mode: string, protocol: CnNativeApiProtocol): string {
-  const profile = BUILTIN_PLATFORM_CATALOG.platforms.find(spec => spec.id === platform)?.multi_protocol
-  return profile?.modes.find(item => item.mode === mode)?.base_urls[protocol] ?? ''
-}
-
-export const OPENCODE_GO_BASE_URL = builtinModeBaseUrl('opencode_go', 'go', 'chat_completions')
-export const OPENCODE_GO_ANTHROPIC_BASE_URL = builtinModeBaseUrl('opencode_go', 'go', 'anthropic')
-export const OPENCODE_ZEN_BASE_URL = builtinModeBaseUrl('opencode_go', 'zen', 'chat_completions')
-export const OPENCODE_ZEN_ANTHROPIC_BASE_URL = builtinModeBaseUrl('opencode_go', 'zen', 'anthropic')
-
-// Ollama Cloud 默认端点（与后端 service/domain_constants.go 的 DefaultOllamaCloudBaseURL /
-// DefaultOllamaCloudAnthropicBaseURL 一字不差）。anthropic 档不带 /v1：后端按协议拼接
-// /v1/messages，预设若带 /v1 会拼出 /v1/v1/messages 静默 404。
-export const OLLAMA_BASE_URL = 'https://ollama.com/v1'
-export const OLLAMA_ANTHROPIC_BASE_URL = 'https://ollama.com'
-
 export function isOpenCodeGoPlatform(platform: string): boolean {
   return platform === 'opencode_go'
 }
@@ -503,7 +487,6 @@ function builtinProtocolRules(platform: string, mode: string): OpenCodeGoProtoco
 }
 
 export const DEFAULT_OPENCODE_GO_PROTOCOL_RULES: OpenCodeGoProtocolRule[] = builtinProtocolRules('opencode_go', 'go')
-export const DEFAULT_OPENCODE_ZEN_PROTOCOL_RULES: OpenCodeGoProtocolRule[] = builtinProtocolRules('opencode_go', 'zen')
 
 /** 供应商该接入模式的内置分流规则（首条命中生效；未知模式按默认模式）。 */
 export function defaultProviderProtocolRules(platform: string, mode?: string): OpenCodeGoProtocolRule[] {

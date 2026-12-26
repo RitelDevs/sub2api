@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OpsErrorDetail } from '@/api/admin/ops'
-import { resolvePrimaryResponseBody, resolveUpstreamPayload } from '../errorDetailResponse'
+import { resolveUpstreamPayload } from '../errorDetailResponse'
 
 function makeDetail(overrides: Partial<OpsErrorDetail>): OpsErrorDetail {
   return {
@@ -29,54 +29,6 @@ function makeDetail(overrides: Partial<OpsErrorDetail>): OpsErrorDetail {
 }
 
 describe('errorDetailResponse', () => {
-  it('prefers upstream payload for request modal when error_body is generic gateway wrapper', () => {
-    const detail = makeDetail({
-      error_body: JSON.stringify({
-        type: 'error',
-        error: {
-          type: 'upstream_error',
-          message: 'Upstream request failed'
-        }
-      }),
-      upstream_error_detail: '{"provider_message":"real upstream detail"}'
-    })
-
-    expect(resolvePrimaryResponseBody(detail, 'request')).toBe('{"provider_message":"real upstream detail"}')
-  })
-
-  it('keeps error_body for request modal when body is not generic wrapper', () => {
-    const detail = makeDetail({
-      error_body: JSON.stringify({
-        type: 'error',
-        error: {
-          type: 'upstream_error',
-          message: 'Upstream authentication failed, please contact administrator'
-        }
-      }),
-      upstream_error_detail: '{"provider_message":"real upstream detail"}'
-    })
-
-    expect(resolvePrimaryResponseBody(detail, 'request')).toBe(detail.error_body)
-  })
-
-  it('uses upstream payload first in upstream modal', () => {
-    const detail = makeDetail({
-      phase: 'upstream',
-      upstream_error_message: 'provider 503 overloaded',
-      error_body: '{"type":"error","error":{"type":"upstream_error","message":"Upstream request failed"}}'
-    })
-
-    expect(resolvePrimaryResponseBody(detail, 'upstream')).toBe('provider 503 overloaded')
-  })
-
-  it('falls back to upstream payload when request error_body is empty', () => {
-    const detail = makeDetail({
-      error_body: '',
-      upstream_error_message: 'dial tcp timeout'
-    })
-
-    expect(resolvePrimaryResponseBody(detail, 'request')).toBe('dial tcp timeout')
-  })
 
   it('resolves upstream payload by detail -> events -> message priority', () => {
     expect(resolveUpstreamPayload(makeDetail({

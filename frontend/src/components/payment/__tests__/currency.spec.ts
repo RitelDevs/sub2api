@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { currencySymbol, formatPaymentAmount, hasPaymentAmountPrecision } from '../currency'
 
 describe('formatPaymentAmount', () => {
+  it('formats USDT outside the three-letter Intl currency list', () => {
+    expect(formatPaymentAmount(1234.5, 'usdt')).toBe('1,234.50 USDT')
+  })
   it('uses the currency default fraction digits', () => {
     expect(formatPaymentAmount(100, 'JPY', 'en-US')).not.toContain('.00')
     expect(formatPaymentAmount(100, 'KRW', 'en-US')).not.toContain('.00')

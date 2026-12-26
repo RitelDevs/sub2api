@@ -45,6 +45,8 @@ vi.mock('vue-i18n', () => ({
   }),
 }))
 
+vi.mock('@/components/layout', () => ({ AuthLayout: { template: '<main><slot /></main>' } }))
+
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
     setToken: (...args: any[]) => setTokenMock(...args),
@@ -88,17 +90,19 @@ describe('OAuthCallbackView', () => {
       configurable: true,
       value: locationState.current,
     })
-    routerReplaceMock.mockReset()
-    showErrorMock.mockReset()
-    showSuccessMock.mockReset()
-    setTokenMock.mockReset()
-    copyToClipboardMock.mockReset()
-    exchangePendingOAuthCompletionMock.mockReset()
-    apiPostMock.mockReset()
+    vi.resetAllMocks()
     window.sessionStorage.clear()
   })
 
-  it('renders localized callback copy actions', () => {
+  it('offers a way back when a manual callback has no code or state', async () => {
+    const wrapper = mount(OAuthCallbackView)
+    expect(wrapper.text()).toContain('auth.oauth.invalidCallbackTitle')
+    expect(wrapper.find('input[readonly]').exists()).toBe(false)
+    await wrapper.get('button').trigger('click')
+    expect(routerReplaceMock).toHaveBeenCalledWith('/login')
+  })
+
+  it('offers the code and state for manual copying', () => {
     routeState.query = {
       code: 'oauth-code',
       state: 'oauth-state',
@@ -106,8 +110,6 @@ describe('OAuthCallbackView', () => {
 
     const wrapper = mount(OAuthCallbackView)
 
-    expect(wrapper.text()).toContain('auth.oauth.callbackTitle')
-    expect(wrapper.text()).toContain('auth.oauth.callbackHint')
     expect(wrapper.text()).toContain('common.copy')
     expect(wrapper.find('input[value="oauth-code"]').exists()).toBe(true)
     expect(wrapper.find('input[value="oauth-state"]').exists()).toBe(true)
@@ -122,7 +124,6 @@ describe('OAuthCallbackView', () => {
 
     expect(showErrorMock).toHaveBeenCalledWith('oauth failed')
     expect(wrapper.text()).not.toContain('oauth failed')
-    expect(wrapper.find('.bg-red-50').exists()).toBe(false)
   })
 
   it('does not render manual copy fields for direct email oauth callback visits', async () => {
@@ -178,7 +179,7 @@ describe('OAuthCallbackView', () => {
     await passwordInputs[1].setValue('secret-123')
     const invitationInput = wrapper.find('input[type="text"]')
     await invitationInput.setValue('INVITE456')
-    await wrapper.findAll('button').at(0)?.trigger('click')
+    await wrapper.findAll('button').find((button) => button.text() === 'auth.oidc.completeRegistration')!.trigger('click')
 
     expect(apiPostMock).toHaveBeenCalledWith('/auth/oauth/google/complete-registration', {
       password: 'secret-123',
@@ -215,7 +216,7 @@ describe('OAuthCallbackView', () => {
     const passwordInputs = wrapper.findAll('input[type="password"]')
     await passwordInputs[0].setValue('secret-456')
     await passwordInputs[1].setValue('secret-456')
-    await wrapper.findAll('button').at(0)?.trigger('click')
+    await wrapper.findAll('button').find((button) => button.text() === 'auth.oidc.completeRegistration')!.trigger('click')
 
     expect(apiPostMock).toHaveBeenCalledWith('/auth/oauth/github/complete-registration', {
       password: 'secret-456',

@@ -2,24 +2,24 @@
   <section class="w-full min-w-0 space-y-5" data-testid="monitor-v3-settings">
     <div
       v-if="siteMode !== 'v3'"
-      class="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900 dark:border-amber-800/50 dark:bg-amber-900/20 dark:text-amber-100"
+      class="rounded-2xl card-tone-orange px-4 py-3 text-sm text-[var(--ritel-gold-deep)]"
       role="status"
       data-testid="monitor-v3-mode-banner"
     >
       {{ t(siteMode === 'v2' ? 'channelMonitorV3.admin.modeBannerV2' : 'channelMonitorV3.admin.modeBanner', { mode: t(`channelMonitorV3.modes.${siteMode}`) }) }}
     </div>
 
-    <LoadingRegion v-if="loading && !settings" class="h-64 animate-pulse rounded-2xl bg-gray-100 dark:bg-dark-800" />
-    <p v-else-if="loadError" class="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-200">{{ loadError }}</p>
+    <LoadingRegion v-if="loading && !settings" class="h-64 animate-pulse rounded-2xl bg-surface-3" />
+    <p v-else-if="loadError" class="rounded-2xl card-tone-orange px-4 py-3 text-sm text-[var(--ritel-danger)]" role="alert">{{ loadError }} <button type="button" class="btn btn-secondary" :disabled="loading" @click="load">{{ t('common.retry') }}</button></p>
 
     <template v-else-if="settings && draft">
       <div class="grid gap-5 xl:grid-cols-[minmax(340px,0.38fr)_minmax(0,0.62fr)]">
         <!-- Page-wide settings -->
-        <div class="card min-w-0 !rounded-2xl" data-testid="monitor-v3-config">
-          <div class="border-b border-gray-100 px-5 py-4 dark:border-dark-700">
-            <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-white">{{ t('channelMonitorV3.admin.pageSettings') }}</AppHeading>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.admin.pageSettingsHint') }}</p>
-            <p class="mt-2 text-xs" :class="stale ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'" data-testid="monitor-v3-freshness">
+        <div class="card min-w-0" data-testid="monitor-v3-config">
+          <div class="px-5 py-4">
+            <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('channelMonitorV3.admin.pageSettings') }}</AppHeading>
+            <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.admin.pageSettingsHint') }}</p>
+            <p class="mt-2 text-xs" :class="stale ? 'text-[var(--ritel-gold-deep)]' : 'text-ink-muted'" data-testid="monitor-v3-freshness">
               {{ freshness }}
             </p>
           </div>
@@ -34,14 +34,14 @@
                 <input id="monitor-v3-cells" v-model.number="draft.cells" type="number" min="30" max="120" class="input" />
               </div>
             </div>
-            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.admin.windowHint', { hours: windowHours, cells: draft.cells }) }}</p>
+            <p class="text-xs text-ink-muted">{{ t('channelMonitorV3.admin.windowHint', { hours: windowHours, cells: draft.cells }) }}</p>
             <div>
               <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('channelMonitorV3.admin.range') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" v-model="draft.availability_range" :options="rangeOptions" :aria-label="t('channelMonitorV3.admin.range')" data-testid="monitor-v3-range" />
             </div>
 
-            <div class="rounded-xl border border-gray-100 p-3 dark:border-dark-700">
-              <p class="text-xs font-medium text-gray-700 dark:text-gray-200">{{ t('channelMonitorV3.admin.rulesTitle') }}</p>
+            <div class="rounded-xl p-3 bg-surface-2">
+              <p class="text-xs font-medium text-ink">{{ t('channelMonitorV3.admin.rulesTitle') }}</p>
               <div class="mt-2 grid grid-cols-2 gap-3">
                 <div>
                   <label class="input-label" for="monitor-v3-down-rate">{{ t('channelMonitorV3.admin.downRate') }}</label>
@@ -60,7 +60,7 @@
                   <input id="monitor-v3-min" v-model.number="draft.min_requests" type="number" min="1" max="1000" class="input" />
                 </div>
               </div>
-              <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.admin.rulesHint') }}</p>
+              <p class="mt-2 text-xs text-ink-muted">{{ t('channelMonitorV3.admin.rulesHint') }}</p>
             </div>
 
             <div>
@@ -70,8 +70,8 @@
                   v-for="category in settings.error_categories"
                   :key="category"
                   type="button"
-                  class="rounded-full border px-2 py-0.5 text-2xs transition"
-                  :class="draft.ignored_error_categories.includes(category) ? 'border-gray-300 bg-gray-100 text-gray-500 line-through dark:border-dark-500 dark:bg-dark-700 dark:text-gray-400' : 'border-primary-200 bg-primary-50 text-primary-700 dark:border-primary-800 dark:bg-primary-900/20 dark:text-primary-300'"
+                  class="rounded-full px-2 py-0.5 text-xs transition"
+                  :class="draft.ignored_error_categories.includes(category) ? 'bg-surface-3 text-ink-muted line-through' : 'card-tone-primary text-[var(--ritel-primary)]'"
                   :aria-pressed="draft.ignored_error_categories.includes(category)"
                   :data-category="category"
                   @click="toggleIgnored(category)"
@@ -79,20 +79,20 @@
                   {{ t(`channelMonitorV2.errorCategories.${category}`) }}
                 </button>
               </div>
-              <p class="mt-1 text-xs text-gray-400">{{ t('channelMonitorV3.admin.ignoredHint') }}</p>
+              <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.admin.ignoredHint') }}</p>
             </div>
 
             <div>
               <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('channelMonitorV3.admin.featured') }}</label>
               <Select :aria-labelledby="'field-' + fieldLabelScope + '-4'" v-model="draft.featured_component_id" :options="featuredOptions" :aria-label="t('channelMonitorV3.admin.featured')" data-testid="monitor-v3-featured-select" />
-              <p class="mt-1 text-xs text-gray-400">{{ t('channelMonitorV3.admin.featuredHint') }}</p>
+              <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.admin.featuredHint') }}</p>
             </div>
             <div>
               <label class="input-label" for="monitor-v3-footer">{{ t('channelMonitorV3.admin.footer') }}</label>
               <textarea id="monitor-v3-footer" v-model="draft.footer_note" rows="2" maxlength="500" class="input" :placeholder="t('channelMonitorV3.page.defaultFooter')" />
             </div>
-            <div class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-dark-700">
-              <span class="text-xs text-gray-400">{{ dirty ? t('channelMonitorV3.admin.unsaved') : t('channelMonitorV3.admin.saved') }}</span>
+            <div class="flex items-center justify-between pt-4">
+              <span class="text-xs text-ink-muted">{{ dirty ? t('channelMonitorV3.admin.unsaved') : t('channelMonitorV3.admin.saved') }}</span>
               <button type="button" class="btn btn-primary btn-sm" :disabled="!dirty || savingConfig" data-testid="monitor-v3-save-config" @click="saveConfig">
                 {{ t('common.save') }}
               </button>
@@ -101,67 +101,67 @@
         </div>
 
         <!-- Categories and components -->
-        <div class="card min-w-0 !rounded-2xl" data-testid="monitor-v3-layout">
-          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-700">
+        <div class="card min-w-0" data-testid="monitor-v3-layout">
+          <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div>
-              <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-white">{{ t('channelMonitorV3.admin.components') }}</AppHeading>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.admin.componentsHint') }}</p>
+              <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('channelMonitorV3.admin.components') }}</AppHeading>
+              <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.admin.componentsHint') }}</p>
             </div>
             <div class="flex gap-2">
               <button type="button" class="btn btn-secondary btn-sm" data-testid="monitor-v3-add-category" @click="openCategory(null)">
                 <Icon name="plus" size="xs" />{{ t('channelMonitorV3.admin.addCategory') }}
               </button>
-              <button type="button" class="btn btn-primary btn-sm" data-testid="monitor-v3-add-component" @click="openComponent(null, null)">
+              <button type="button" class="btn btn-tonal btn-sm" data-testid="monitor-v3-add-component" @click="openComponent(null, null)">
                 <Icon name="plus" size="xs" />{{ t('channelMonitorV3.admin.addComponent') }}
               </button>
             </div>
           </div>
 
-          <div v-if="!settings.categories.length && !settings.components.length" class="px-5 py-12 text-center text-sm text-gray-500 dark:text-gray-400">
+          <div v-if="!settings.categories.length && !settings.components.length" class="px-5 py-12 text-center text-sm text-ink-muted">
             {{ t('channelMonitorV3.admin.emptyLayout') }}
           </div>
-          <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
+          <div v-else >
             <div v-for="(section, sectionIndex) in sections" :key="section.key" class="px-5 py-4" data-testid="monitor-v3-section">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="min-w-0">
-                  <p class="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
+                  <p class="flex items-center gap-2 text-sm font-semibold text-ink">
                     {{ section.category ? section.category.name : t('channelMonitorV3.admin.uncategorized') }}
-                    <span class="rounded-md bg-gray-100 px-1.5 py-0.5 text-2xs font-normal text-gray-500 dark:bg-dark-700 dark:text-gray-400">{{ section.components.length }}</span>
+                    <span class="rounded-[14px] bg-surface-3 px-1.5 py-0.5 text-xs font-normal text-ink-muted">{{ section.components.length }}</span>
                   </p>
-                  <p v-if="section.category?.description" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ section.category.description }}</p>
-                  <p v-else-if="!section.category" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.admin.uncategorizedHint') }}</p>
+                  <p v-if="section.category?.description" class="mt-0.5 text-xs text-ink-muted">{{ section.category.description }}</p>
+                  <p v-else-if="!section.category" class="mt-0.5 text-xs text-ink-muted">{{ t('channelMonitorV3.admin.uncategorizedHint') }}</p>
                 </div>
                 <div v-if="section.category" class="flex items-center gap-1">
                   <button type="button" class="icon-btn" :disabled="sectionIndex === 0" :title="t('channelMonitorV3.admin.moveUp')" @click="moveCategory(section.category.id, -1)"><Icon name="arrowUp" size="xs" /></button>
                   <button type="button" class="icon-btn" :disabled="sectionIndex >= settings.categories.length - 1" :title="t('channelMonitorV3.admin.moveDown')" @click="moveCategory(section.category.id, 1)"><Icon name="arrowDown" size="xs" /></button>
                   <button type="button" class="icon-btn" :title="t('channelMonitorV3.admin.addHere')" @click="openComponent(null, section.category.id)"><Icon name="plus" size="xs" /></button>
                   <button type="button" class="icon-btn" :title="t('common.edit')" @click="openCategory(section.category)"><Icon name="edit" size="xs" /></button>
-                  <button type="button" class="icon-btn hover:text-red-500" :title="t('common.delete')" @click="deleting = { kind: 'category', id: section.category.id, name: section.category.name }"><Icon name="trash" size="xs" /></button>
+                  <button type="button" class="icon-btn hover:text-[var(--ritel-danger)]" :title="t('common.delete')" @click="deleting = { kind: 'category', id: section.category.id, name: section.category.name }"><Icon name="trash" size="xs" /></button>
                 </div>
               </div>
-              <p v-if="!section.components.length" class="mt-3 rounded-xl border border-dashed border-gray-200 px-3 py-3 text-center text-xs text-gray-400 dark:border-dark-600">
+              <p v-if="!section.components.length" class="mt-3 rounded-xl px-3 py-3 text-center text-xs text-ink-muted">
                 {{ t('channelMonitorV3.admin.emptyCategory') }}
               </p>
               <ul v-else class="mt-3 space-y-2">
                 <li
                   v-for="(component, componentIndex) in section.components"
                   :key="component.id"
-                  class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-100 px-3 py-2.5 dark:border-dark-700"
+                  class="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5 bg-surface-2"
                   :class="component.enabled ? '' : 'opacity-60'"
                   data-testid="monitor-v3-admin-component"
                 >
                   <div class="min-w-0 flex-1">
-                    <p class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-gray-900 dark:text-white">
+                    <p class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-ink">
                       <span class="truncate">{{ component.name }}</span>
-                      <span v-if="component.show_multiplier" class="rounded-md bg-gray-100 px-1.5 font-mono text-2xs text-gray-500 dark:bg-dark-700 dark:text-gray-400">{{ formatMonitorV3Multiplier(component.group_rate_multiplier) }}</span>
-                      <span v-if="settings.config.featured_component_id === component.id" class="rounded-md bg-primary-50 px-1.5 text-2xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ t('channelMonitorV3.admin.featuredBadge') }}</span>
-                      <span v-if="component.group_deleted || (component.group_status && component.group_status !== 'active')" class="rounded-md bg-red-50 px-1.5 text-2xs text-red-600 dark:bg-red-900/30 dark:text-red-300">{{ t('channelMonitorV3.admin.groupUnavailable') }}</span>
+                      <span v-if="component.show_multiplier" class="rounded-[14px] bg-surface-3 px-1.5 font-mono text-xs text-ink-muted">{{ formatMonitorV3Multiplier(component.group_rate_multiplier) }}</span>
+                      <span v-if="settings.config.featured_component_id === component.id" class="rounded-[14px] card-tone-primary px-1.5 text-xs text-[var(--ritel-primary)]">{{ t('channelMonitorV3.admin.featuredBadge') }}</span>
+                      <span v-if="component.group_deleted || (component.group_status && component.group_status !== 'active')" class="rounded-[14px] card-tone-orange px-1.5 text-xs text-[var(--ritel-danger)]">{{ t('channelMonitorV3.admin.groupUnavailable') }}</span>
                     </p>
-                    <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      <span class="rounded px-1 py-px text-2xs" :class="platformBadgeLightClass(component.group_platform)">{{ platformLabel(component.group_platform) }}</span>
+                    <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-muted">
+                      <span class="rounded px-1 py-px text-xs" :class="platformBadgeLightClass(component.group_platform)">{{ platformLabel(component.group_platform) }}</span>
                       <span class="truncate">{{ component.group_name || '#' + component.group_id }}</span>
                       <span>·</span>
-                      <code v-if="componentModels(component).length" class="break-all rounded bg-gray-100 px-1 font-mono text-2xs text-gray-700 dark:bg-dark-700 dark:text-gray-300">{{ componentModels(component).join(', ') }}</code>
+                      <code v-if="componentModels(component).length" class="break-all rounded bg-surface-3 px-1 font-mono text-xs text-ink">{{ componentModels(component).join(', ') }}</code>
                       <span v-else>{{ t('channelMonitorV3.admin.allModels') }}</span>
                       <span>·</span>
                       <span>{{ t(`channelMonitorV3.visibility.${component.visibility}`) }}</span>
@@ -172,7 +172,7 @@
                     <button type="button" class="icon-btn" :disabled="componentIndex === 0" :title="t('channelMonitorV3.admin.moveUp')" @click="moveComponent(section, component.id, -1)"><Icon name="arrowUp" size="xs" /></button>
                     <button type="button" class="icon-btn" :disabled="componentIndex >= section.components.length - 1" :title="t('channelMonitorV3.admin.moveDown')" @click="moveComponent(section, component.id, 1)"><Icon name="arrowDown" size="xs" /></button>
                     <button type="button" class="icon-btn" :title="t('common.edit')" data-testid="monitor-v3-edit-component" @click="openComponent(component, component.category_id)"><Icon name="edit" size="xs" /></button>
-                    <button type="button" class="icon-btn hover:text-red-500" :title="t('common.delete')" @click="deleting = { kind: 'component', id: component.id, name: component.name }"><Icon name="trash" size="xs" /></button>
+                    <button type="button" class="icon-btn hover:text-[var(--ritel-danger)]" :title="t('common.delete')" @click="deleting = { kind: 'component', id: component.id, name: component.name }"><Icon name="trash" size="xs" /></button>
                   </div>
                 </li>
               </ul>
@@ -189,17 +189,17 @@
       />
 
       <!-- Live preview through the admin endpoint, available in any mode -->
-      <div class="card !rounded-2xl" data-testid="monitor-v3-preview">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-700">
+      <div class="card" data-testid="monitor-v3-preview">
+        <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div>
-            <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-white">{{ t('channelMonitorV3.admin.preview') }}</AppHeading>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV3.admin.previewHint') }}</p>
+            <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('channelMonitorV3.admin.preview') }}</AppHeading>
+            <p class="mt-1 text-xs text-ink-muted">{{ t('channelMonitorV3.admin.previewHint') }}</p>
           </div>
           <router-link v-if="siteMode === 'v3'" to="/monitor" target="_blank" class="btn btn-secondary btn-sm">
             <Icon name="externalLink" size="xs" />{{ t('channelMonitorV3.admin.openUserPage') }}
           </router-link>
         </div>
-        <div class="bg-gray-50/80 p-4 dark:bg-dark-900/40 sm:p-5">
+        <div class="bg-surface-3 p-4 sm:p-5">
           <StatusPage :status="preview" :loading="previewLoading" @refresh="loadPreview(previewEnd)" @navigate="loadPreview" @open-incidents="showIncidents = true" />
         </div>
       </div>
@@ -534,6 +534,6 @@ watch(() => ({ active: deleting.value !== null, identity: JSON.stringify(deletin
 
 <style scoped>
 .icon-btn {
-  @apply grid h-7 w-7 place-items-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-100;
+  @apply grid h-11 w-11 place-items-center rounded-full text-ink-muted transition hover:bg-surface-3 hover:text-ink disabled:cursor-not-allowed disabled:opacity-30;
 }
 </style>

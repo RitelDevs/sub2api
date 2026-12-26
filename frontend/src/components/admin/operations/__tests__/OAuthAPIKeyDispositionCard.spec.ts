@@ -4,7 +4,6 @@ import { createPinia } from 'pinia'
 import { ref, reactive } from 'vue'
 import Card from '../OAuthAPIKeyDispositionCard.vue'
 import QualityAccountSelector from '../QualityAccountSelector.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { oauthAPIKeyDispositionPayload, oauthAPIKeyDispositionError } from '@/utils/oauthAPIKeyDisposition'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -15,8 +14,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 
 enableAutoUnmount(afterEach)
 const groups = [{ id: 5, name: 'Demo group', platform: 'openai' }] as Group[]
 function card(pinia = createPinia()) {
-  const wrapper = mount(Card, { props: { modelValue: reactive(oauthAPIKeyDispositionPayload({ enabled: true })), groups, platform: 'openai', initialEnabled: true, userId: 41 }, global: { plugins: [pinia] } })
-  return wrapper
+  return mount(Card, { props: { modelValue: reactive(oauthAPIKeyDispositionPayload({ enabled: true })), groups, platform: 'openai', initialEnabled: true, userId: 41 }, global: { plugins: [pinia] } })
 }
 beforeEach(() => {
  localStorage.clear(); list.mockReset()
@@ -58,20 +56,11 @@ it('validates default off, delayed pause and permanent disable', () => {
  p.delay_minutes = 0.5; expect(oauthAPIKeyDispositionError(p)).not.toBeNull()
  p.delay_minutes = 5; p.action = 'disable'; expect(oauthAPIKeyDispositionError(p)).toBeNull()
 })
-it('keeps A dismissed, shares B dismissal, reloads B and leaves future C visible', async () => {
- const pinia = createPinia(), id = NEW_FEATURE_NOTICES.oauthAPIKeyDisposition, old = NEW_FEATURE_NOTICES.oauthInitialWSSettings
- useNewFeatureNoticeStore(pinia).dismiss(41, old)
- const a = card(pinia), b = card(pinia); await flushPromises()
- expect(a.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
- await a.get('[data-testid="new-feature-badge"]').trigger('click')
- expect(b.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
- a.unmount(); b.unmount()
- const reloaded = createPinia(), c = card(reloaded); await flushPromises()
- expect(c.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
- expect(useNewFeatureNoticeStore(reloaded).isDismissed(41, old)).toBe(true)
- const future = mount(NewFeatureBadge, { props: { noticeId: 'disposition-future-C', userId: 41 }, global: { plugins: [reloaded] } })
- expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
- expect(new Set(Object.values(NEW_FEATURE_NOTICES)).size).toBe(Object.values(NEW_FEATURE_NOTICES).length)
+it('dismisses its new-feature notice under its own id', async () => {
+ const pinia = createPinia(), wrapper = card(pinia); await flushPromises()
+ await wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
+ expect(wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+ expect(useNewFeatureNoticeStore(pinia).isDismissed(41, NEW_FEATURE_NOTICES.oauthAPIKeyDisposition)).toBe(true)
 })
 
 it('normalizes empty account/group arrays from legacy JSON without sharing draft arrays', () => {

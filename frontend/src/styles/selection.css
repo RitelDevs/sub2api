@@ -1,0 +1,120 @@
+/* M3 selection controls. Native inputs keep v-model, form submission, keyboard
+   activation and indeterminate state. The label, not the glyph, is the hit area. */
+:root {
+  --ritel-check-size: 18px;
+  --ritel-check-outline: 2px;
+  --ritel-check-radius: 2px;
+  --ritel-check-state: 40px;
+  --ritel-check-target: 48px;
+}
+label:has(> input[type='checkbox']:not(.sr-only)) {
+  min-block-size: var(--ritel-check-target);
+  min-inline-size: 0;
+  cursor: pointer;
+}
+label:has(> input[type='checkbox']:disabled) { cursor: not-allowed; }
+input[type='checkbox']:not(.sr-only) {
+  appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-content: center;
+  box-sizing: border-box;
+  flex: none;
+  vertical-align: middle;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  color: var(--ritel-muted);
+  background: transparent;
+}
+input[type='checkbox']:not(.sr-only):disabled { cursor: not-allowed; opacity: .38; }
+input[type='checkbox']:not(.sr-only, [role='switch']) {
+  width: var(--ritel-check-size);
+  height: var(--ritel-check-size);
+  border: var(--ritel-check-outline) solid currentColor;
+  border-radius: var(--ritel-check-radius);
+  transition: background-color var(--ritel-duration-fx), color var(--ritel-duration-fx);
+}
+input[type='checkbox']:not(.sr-only, [role='switch']):is(:checked, :indeterminate) {
+  color: var(--ritel-primary);
+  background: currentColor;
+}
+/* State feedback must never cover the neighbouring row's pointer target. */
+input[type='checkbox']:not(.sr-only, [role='switch'])::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: var(--ritel-check-state);
+  height: var(--ritel-check-state);
+  transform: translate(-50%, -50%);
+  background: currentColor;
+  opacity: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: opacity var(--ritel-duration-fx);
+}
+@media (hover: hover) {
+  label:hover > input[type='checkbox']:not(.sr-only, [role='switch']):enabled::before,
+  input[type='checkbox']:not(.sr-only, [role='switch']):enabled:hover::before { opacity: .08; }
+}
+input[type='checkbox']:not(.sr-only, [role='switch']):enabled:is(:active, :focus-visible)::before { opacity: .12; }
+input[type='checkbox']:not(.sr-only, [role='switch'])::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: var(--ritel-on-primary);
+  clip-path: polygon(2% 51%, 12% 41%, 36% 65%, 88% 13%, 98% 23%, 36% 85%);
+  transform: scale(0);
+  transition: transform var(--ritel-move-fast);
+}
+input[type='checkbox']:not(.sr-only, [role='switch']):checked::after { transform: scale(1); }
+input[type='checkbox']:not(.sr-only, [role='switch']):indeterminate::after { clip-path: inset(43% 7%); transform: scale(1); }
+
+/* Both the Toggle button and a native switch use the same track and thumb. */
+:is(.switch, input[type='checkbox'][role='switch']):not(.sr-only) {
+  position: relative;
+  width: 60px;
+  height: 36px;
+  flex: none;
+  cursor: pointer;
+  border-radius: 18px;
+  background: var(--ritel-surface-4);
+  transition: background-color var(--ritel-duration-fx);
+}
+:is(.switch, input[type='checkbox'][role='switch']):not(.sr-only)::after {
+  content: '';
+  position: absolute;
+  top: 25%; left: 15%;
+  width: 30%; height: 50%;
+  background: var(--ritel-muted);
+  clip-path: var(--ritel-shape-circle);
+  transition: transform var(--ritel-move-fast), clip-path var(--ritel-move-def), background-color var(--ritel-duration-fx);
+}
+:is(.switch[aria-checked='true'], input[type='checkbox'][role='switch']:checked):not(.sr-only) { background: var(--ritel-primary); }
+:is(.switch[aria-checked='true'], input[type='checkbox'][role='switch']:checked):not(.sr-only)::after {
+  background: var(--ritel-dot);
+  clip-path: var(--ritel-shape-cookie9);
+  transform: translateX(133.333%) scale(1.5) rotate(40deg);
+}
+.switch:disabled { cursor: not-allowed; opacity: .45; }
+:is(.switch.switch-small, input[type='checkbox'][role='switch']):not(.sr-only) { width: 46px; height: 28px; }
+@media (forced-colors: active) {
+  input[type='checkbox']:not(.sr-only):is(:checked, :indeterminate, :not(:checked)) {
+    appearance: auto; background: revert; border: revert; opacity: 1;
+  }
+  input[type='checkbox']:not(.sr-only)::before, input[type='checkbox']:not(.sr-only)::after { display: none; }
+  .switch:not(.sr-only) { outline: 2px solid ButtonText; }
+  .switch:not(.sr-only)::after { forced-color-adjust: none; background: ButtonText; }
+}
+
+/* A named option plus an optional secondary identifier. Keep the entire row clickable. */
+.choice-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-height: 16rem; overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: 24px; background: var(--ritel-surface-2); }
+.choice-list > label { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-radius: 18px; font-size: .9375rem; line-height: 1.4; transition: background-color var(--ritel-duration-fx); }
+.choice-list > label:has(:checked) { background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.choice-list > label:has(:focus-visible) { outline: 2px solid var(--ritel-focus); outline-offset: -2px; }
+.choice-list > label > span { min-width: 0; overflow-wrap: anywhere; }
+.choice-list > label > .choice-label { display: grid; }
+.choice-list > label .choice-label code { font-size: .8125rem; color: inherit; }
+@media (hover: hover) {
+  .choice-list > label:hover:has(:enabled:not(:checked)) { background: var(--ritel-surface-3); }
+}

@@ -1,30 +1,29 @@
 <template>
   <button
-    ref="trigger" type="button" class="btn btn-secondary px-2 md:px-3"
+    ref="trigger" type="button" class="btn btn-secondary btn-icon"
     :title="t('common.columnSettings')" :aria-label="t('common.columnSettings')"
     :aria-expanded="open" :aria-controls="panelId" aria-haspopup="dialog" @click="open = !open"
   >
-    <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m6-16v16" />
     </svg>
-    <span class="hidden md:inline">{{ t('common.columnSettings') }}</span>
   </button>
   <Teleport to="body">
-    <div v-if="open" :id="panelId" ref="panel" role="dialog" tabindex="-1" v-bind="appearanceAttrs"
+    <div v-if="open" :id="panelId" ref="panel" role="dialog" tabindex="-1"
       :aria-label="t('common.columnSettings')"
-      class="column-settings-panel fixed z-[9999] flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-600 dark:bg-dark-800"
+      class="column-settings-panel fixed z-[9999] flex flex-col overflow-hidden rounded-[26px] bg-surface-2 [box-shadow:var(--ritel-lift)]"
       :style="position"
     >
-      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-3 py-2 dark:border-dark-600">
-        <span class="min-w-0 [overflow-wrap:anywhere] text-sm font-medium">{{ primaryHeading }}</span>
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 pb-1 pt-4">
+        <span class="min-w-0 [overflow-wrap:anywhere] font-semibold">{{ primaryHeading }}</span>
         <button type="button" class="btn btn-secondary btn-sm" @click="emit('reset')">{{ t('common.resetColumns') }}</button>
       </div>
       <span :id="hintId" class="sr-only">{{ t('common.columnKeyboard') }}</span>
-      <ColumnDrag v-model="draggableColumns" class="min-h-0 overflow-y-auto overscroll-contain p-1">
+      <ColumnDrag v-model="draggableColumns" class="min-h-0 overflow-y-auto overscroll-contain p-2">
         <div v-for="(column, index) in draggableColumns" :key="column.key"
-          class="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-gray-100 dark:hover:bg-dark-700"
+          class="flex items-center gap-2 rounded-[18px] px-2 py-1 hover:bg-surface-4"
         >
-          <button type="button" class="column-drag-handle flex h-8 w-8 shrink-0 touch-none cursor-grab items-center justify-center text-gray-500 active:cursor-grabbing"
+          <button type="button" class="column-drag-handle flex h-11 w-11 shrink-0 touch-none cursor-grab items-center justify-center text-gray-500 active:cursor-grabbing"
             :data-column-key="column.key" :aria-label="t('common.moveColumn', { column: column.label })" :aria-describedby="hintId"
             @keydown.up.prevent="move(index, -1)" @keydown.down.prevent="move(index, 1)"
             @keydown.home.prevent="move(index, -index)" @keydown.end.prevent="move(index, draggableColumns.length - 1 - index)"
@@ -34,7 +33,7 @@
             </svg>
           </button>
           <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1 text-sm">
-            <input type="checkbox" class="h-4 w-4 shrink-0 rounded border-gray-300 text-primary-600 dark:border-dark-500 dark:bg-dark-900"
+            <input type="checkbox"
               :checked="!hiddenColumns.has(column.key) || requiredColumns.includes(column.key)"
               :disabled="requiredColumns.includes(column.key)" @change="emit('toggle', column.key)"
             />
@@ -50,7 +49,6 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { onClickOutside, useEventListener } from '@vueuse/core'
 import ColumnDrag from './ColumnDrag.vue'
-import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
 import { useI18n } from 'vue-i18n'
 import type { Column } from './types'
 import { useOwnedPopover } from '@/composables/overlayLifecycle'
@@ -63,7 +61,6 @@ const props = withDefaults(defineProps<{
 }>(), { requiredColumns: () => [] })
 const emit = defineEmits<{ toggle: [key: string]; reorder: [keys: string[]]; reset: [] }>()
 const { t } = useI18n()
-const appearanceAttrs = useConsoleOverlayAppearance()
 const primaryHeading = computed(() => t('consoleFields.mainRowColumns'))
 const panelId = useId()
 const hintId = useId()

@@ -58,16 +58,21 @@ const directionLabel = computed(() => props.sortOrder === 'asc'
   gap: 4px;
   min-width: 0;
   width: 100%;
+  container-type: inline-size;
 }
 .workspace-sort-label { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
 .workspace-sort-caption { flex-shrink: 0; color: var(--ritel-muted); font-size: var(--ritel-text-sm); }
 .workspace-sort-field { flex: 1; min-width: 0; }
+@container (max-width: 14rem) {
+  /* Keep the selected field legible. Select retains its accessible name. */
+  .workspace-sort-caption { display: none; }
+}
 .workspace-sort-direction {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 36px;
-  width: 36px;
+  flex: 0 0 44px;
+  width: 44px;
   height: 44px;
   color: var(--ritel-muted);
   background: transparent;

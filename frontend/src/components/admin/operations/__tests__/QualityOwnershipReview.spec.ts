@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import QualityOwnershipReview from '../QualityOwnershipReview.vue'
 import { previewQualityOwnership, reconcileQualityOwnership, restoreQualityOwnership, removeQualityOwnedModel, type QualityOwnershipPreview } from '@/api/admin/accountQuality'
@@ -75,6 +75,12 @@ const orphanPreview = (): QualityOwnershipPreview => ({ ...preview(), models: ['
   { model: 'astra', isolation_model: 'astra', ready: false, effect: 'remove_target_only', blocked_reason: 'changed_same_owner' },
   { model: 'missing', isolation_model: 'missing', ready: true, effect: 'remove_missing_target' }
 ], entries: [{ ...preview().entries[0], status: 'changed_same_owner' }, { ...preview().entries[1], model: 'sol', status: 'unrecognized', current_present: true, current_owner: 'this_rule', can_relinquish: false }] })
+async function armRemoval(wrapper: VueWrapper) {
+  await wrapper.get('[data-testid="quality-removal-model"]').setValue('sol')
+  await wrapper.get('[data-testid="quality-removal-reason"]').setValue('retire_model')
+  await wrapper.get('[data-testid="quality-removal-confirm"]').setValue(true)
+}
+
 describe('targeted orphan model removal', () => {
   it('releases an orphan and contracts scope only after explicit consent and readback', async () => {
     const p = orphanPreview()
@@ -99,9 +105,7 @@ describe('targeted orphan model removal', () => {
   it('retains changed or external entries and resets consent when target or reason changes', async () => {
     vi.mocked(previewQualityOwnership).mockResolvedValue(orphanPreview())
     const wrapper = mount(QualityOwnershipReview, { props: { planId: 7 } }); await flushPromises()
-    await wrapper.get('[data-testid="quality-removal-model"]').setValue('sol')
-    await wrapper.get('[data-testid="quality-removal-reason"]').setValue('retire_model')
-    await wrapper.get('[data-testid="quality-removal-confirm"]').setValue(true)
+    await armRemoval(wrapper)
     await wrapper.get('[data-testid="quality-removal-reason"]').setValue('orphan_marker_recovery')
     expect(wrapper.get('[data-testid="quality-remove-model"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="quality-removal-model"]').setValue('astra')
@@ -113,9 +117,7 @@ describe('targeted orphan model removal', () => {
     vi.mocked(previewQualityOwnership).mockResolvedValue(orphanPreview())
     vi.mocked(removeQualityOwnedModel).mockRejectedValueOnce({ status: 409 })
     const wrapper = mount(QualityOwnershipReview, { props: { planId: 7 } }); await flushPromises()
-    await wrapper.get('[data-testid="quality-removal-model"]').setValue('sol')
-    await wrapper.get('[data-testid="quality-removal-reason"]').setValue('retire_model')
-    await wrapper.get('[data-testid="quality-removal-confirm"]').setValue(true)
+    await armRemoval(wrapper)
     await wrapper.get('[data-testid="quality-remove-model"]').trigger('click'); await flushPromises()
     expect(wrapper.text()).toContain('qualityOps.ownershipPreviewChanged')
     expect(wrapper.find('[data-testid="quality-model-removal"]').exists()).toBe(false)
@@ -126,9 +128,7 @@ describe('targeted orphan model removal', () => {
     let resolve!: (value: QualityOwnershipPreview) => void
     vi.mocked(removeQualityOwnedModel).mockReturnValueOnce(new Promise(done => { resolve = done }))
     const wrapper = mount(QualityOwnershipReview, { props: { planId: 7 } }); await flushPromises()
-    await wrapper.get('[data-testid="quality-removal-model"]').setValue('sol')
-    await wrapper.get('[data-testid="quality-removal-reason"]').setValue('retire_model')
-    await wrapper.get('[data-testid="quality-removal-confirm"]').setValue(true)
+    await armRemoval(wrapper)
     await wrapper.get('[data-testid="quality-remove-model"]').trigger('click'); await flushPromises()
     expect(wrapper.emitted('working')?.at(-1)).toEqual([true])
     wrapper.unmount()
@@ -140,9 +140,7 @@ describe('targeted orphan model removal', () => {
     vi.mocked(previewQualityOwnership).mockResolvedValueOnce(orphanPreview()).mockRejectedValueOnce(new Error('readback unavailable'))
     vi.mocked(removeQualityOwnedModel).mockResolvedValueOnce({ ...orphanPreview(), fence: '' })
     const wrapper = mount(QualityOwnershipReview, { props: { planId: 7 } }); await flushPromises()
-    await wrapper.get('[data-testid="quality-removal-model"]').setValue('sol')
-    await wrapper.get('[data-testid="quality-removal-reason"]').setValue('retire_model')
-    await wrapper.get('[data-testid="quality-removal-confirm"]').setValue(true)
+    await armRemoval(wrapper)
     await wrapper.get('[data-testid="quality-remove-model"]').trigger('click'); await flushPromises()
     expect(wrapper.emitted('modelRemoved')).toBeUndefined()
     expect(wrapper.text()).toContain('qualityOps.modelRemovalReadbackFailed'); expect(wrapper.text()).not.toContain('qualityOps.ownershipLoadFailed'); wrapper.unmount()

@@ -50,21 +50,19 @@ const Cell = ({ column }: { column: Column }) => props.renderCell(column)
 </script>
 
 <style scoped>
-.account-row-details { display: grid; gap: 1rem; padding: 0; white-space: normal; }
-h3 { margin: 0 0 .75rem; color: var(--ritel-text); }
+.account-row-details { display: grid; gap: 1.25rem; white-space: normal; }
+h3 { margin: 0 0 .75rem; }
 h4, dt { color: var(--ritel-muted); }
-dt { font-size: 12px; font-weight: 400; }
+dt { font-size: 13px; font-weight: 400; }
 h4 { margin: 0; padding-top: .45rem; }
-dd { margin: .25rem 0 0; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+dd { margin: .25rem 0 0; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .account-detail-overview { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr); gap: 2rem; }
 .account-detail-stats dl { display: grid; gap: .75rem; }
 .account-detail-properties dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem 1.25rem; }
 .account-detail-properties .is-wide { grid-column: 1 / -1; }
-.account-detail-actions { border-top: 1px solid var(--ritel-line); padding-top: 1rem; }
 .account-detail-extra, .account-detail-links { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .75rem; align-items: start; }
 .account-detail-extra { margin-top: .9rem; }
 .account-detail-links :deep(nav) { gap: .25rem 1rem; }
-.account-detail-links :deep(a) { min-height: 32px; padding: .3rem 0; border: 0; border-radius: 0; background: transparent; font-size: 12px; box-shadow: none; }
 @media (max-width: 1023px) { .account-detail-overview { grid-template-columns: 1fr; gap: 1.25rem; } .account-detail-properties dl { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 639px) { .account-detail-properties dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .account-detail-extra, .account-detail-links { grid-template-columns: 1fr; gap: .25rem; } }
 </style>

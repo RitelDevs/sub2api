@@ -4,7 +4,7 @@ import RechargeCouponPicker from '../RechargeCouponPicker.vue'
 const api = vi.hoisted(() => ({ mine: vi.fn(), quote: vi.fn() }))
 vi.mock('@/api/coupons', () => ({ couponAPI: api }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-const coupon = { id: 7, snapshot: { name: '满100减10', currency: 'CNY', min_amount: 100, stackable: false }, expires_at: '2099-12-31T00:00:00Z' }
+const coupon = { id: 7, status: 'available', snapshot: { name: '满100减10', currency: 'CNY', min_amount: 100, stackable: false }, expires_at: '2099-12-31T00:00:00Z' }
 function setup() { return mount(RechargeCouponPicker, { props: { amount: 100, method: 'alipay', currency: 'CNY' }, global: { stubs: { RouterLink: true } } }) }
 beforeEach(() => { vi.useFakeTimers(); api.mine.mockReset().mockResolvedValue({ data: { items: [coupon], total: 1 } }); api.quote.mockReset() })
 afterEach(() => vi.useRealTimers())
@@ -34,11 +34,24 @@ describe('recharge coupon picker', () => {
   api.mine.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const w = mount(RechargeCouponPicker, { props: { amount: 100, method: 'alipay', currency: 'CNY', initialId: 7 }, global: { stubs: { RouterLink: true } } })
   expect(w.emitted('change')?.at(-1)).toEqual([7, null, true])
+  await vi.advanceTimersByTimeAsync(500)
+  expect(api.quote).not.toHaveBeenCalled()
   finish({ data: { items: [], total: 0 } }); await flushPromises()
   expect(w.emitted('change')?.at(-1)).toEqual([7, null, false])
   expect(w.get('[role=alert]').text()).toContain('coupon.unavailableSelected')
   await w.get('select').setValue('0')
   expect(w.emitted('change')?.at(-1)).toEqual([0, null, false]);w.unmount()
+ })
+ it('waits for a qualifying amount before quoting a linked coupon and invalidates it on change', async () => {
+  const w = mount(RechargeCouponPicker, { props: { amount: 0, method: 'alipay', currency: 'CNY', initialId: 7 }, global: { stubs: { RouterLink: true } } })
+  await flushPromises(); await vi.advanceTimersByTimeAsync(500)
+  expect(api.quote).not.toHaveBeenCalled()
+  api.quote.mockResolvedValue({ data: { coupon_id: 7, pay_amount: 90 } })
+  await w.setProps({ amount: 100 }); await vi.advanceTimersByTimeAsync(250)
+  expect(api.quote).toHaveBeenCalledWith(7, 100, 'alipay')
+  await w.setProps({ currency: 'USD' }); await vi.advanceTimersByTimeAsync(250)
+  expect(api.quote).toHaveBeenCalledOnce()
+  expect(w.emitted('change')?.at(-1)).toEqual([7, null, false]); w.unmount()
  })
  it('disables coupons with a different currency or unmet minimum', async () => {
   const w = setup(); await flushPromises(); await w.setProps({ amount: 50 })

@@ -1,7 +1,7 @@
 export function validRechargeURL(value: string): boolean {
   const raw = value.trim()
   if (!raw) return true
-  if (raw.length > 2048 || /[\s\\?#]/.test(raw)) return false
+  if (raw.length > 2048 || !/^https?:\/\/[^/]/i.test(raw) || /[\s\\?#]/.test(raw)) return false
   try {
     const url = new URL(raw)
     return ['http:', 'https:'].includes(url.protocol) && !!url.hostname && !url.username && !url.password

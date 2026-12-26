@@ -3,46 +3,47 @@
     <label :for="`${id}-search`" class="block text-sm">{{ t('qqbot.memberPicker.search') }}</label>
     <div class="flex gap-2">
       <input :id="`${id}-search`" v-model="query" type="search" class="input min-w-0 flex-1" maxlength="100" :disabled="disabled || missingApp" :placeholder="t('qqbot.memberPicker.searchPlaceholder')" :aria-describedby="`${id}-help`" data-testid="qq-member-search" @keydown.enter.prevent="refresh" />
-      <button type="button" class="btn btn-secondary shrink-0" :disabled="disabled || missingApp || loading" @click="refresh">{{ t('common.refresh') }}</button>
+      <RefreshButton class="shrink-0" :label="t('common.refresh')" :disabled="disabled || missingApp || loading" @click="refresh" />
     </div>
     <label :for="`${id}-select`" class="block text-sm">{{ t('qqbot.memberPicker.member') }}</label>
     <select :id="`${id}-select`" :value="selectedKey" :required="required" :disabled="disabled || missingApp || (!required && (loading || !!error))" :aria-busy="loading" class="input w-full" data-testid="qq-member-select" :aria-describedby="`${id}-help`" @change="choose">
       <option value="">{{ t(required ? 'qqbot.memberPicker.choose' : 'qqbot.memberPicker.optional') }}</option>
       <option v-for="option in options" :key="key(option)" :value="key(option)" :disabled="key(option) !== selectedKey && (loading || !!error || !identifiable(option))">{{ optionLabel(option) }}</option>
     </select>
-    <p v-if="loading" role="status" class="text-xs text-gray-500">{{ t('qqbot.memberPicker.loading') }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-    <p v-if="missingApp" class="text-xs text-amber-700">{{ t('qqbot.groupAdmins.appRequired') }}</p>
-    <div v-if="modelValue" class="space-y-1 rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800" data-testid="qq-member-selected">
+    <p v-if="loading" role="status" class="text-xs text-ink-muted">{{ t('qqbot.memberPicker.loading') }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+    <p v-if="missingApp" class="text-xs text-[var(--ritel-orange-deep)]">{{ t('qqbot.groupAdmins.appRequired') }}</p>
+    <div v-if="modelValue" class="space-y-1 rounded-[20px] bg-surface-2 p-3 text-sm" data-testid="qq-member-selected">
       <p class="break-words font-medium">{{ selected?.nickname || selected?.email || selectedLabel || t('qqbot.memberPicker.saved') }}</p>
       <p v-if="selected?.email" class="break-all">{{ t('qqbot.memberPicker.email') }}: {{ selected.email }}</p>
       <p v-if="selected?.group_label" class="break-words">{{ t('qqbot.memberPicker.group') }}: {{ selected.group_label }}</p>
       <p v-if="selected?.message_preview" class="break-words">{{ selected.message_preview }}</p>
-      <p v-if="selected?.last_seen_at" class="text-xs text-gray-500">{{ t('qqbot.groupAdmins.lastSpoke', { time: formatTime(selected.last_seen_at) }) }}</p>
-      <p v-if="!selected || !identifiable(selected)" class="text-xs text-amber-700">{{ t('qqbot.memberPicker.unresolved') }}</p>
-      <details class="text-xs text-gray-500">
-        <summary class="cursor-pointer">{{ t('qqbot.memberPicker.identityDetails') }}</summary>
+      <p v-if="selected?.last_seen_at" class="text-xs text-ink-muted">{{ t('qqbot.groupAdmins.lastSpoke', { time: formatTime(selected.last_seen_at) }) }}</p>
+      <p v-if="!selected || !identifiable(selected)" class="text-xs text-[var(--ritel-orange-deep)]">{{ t('qqbot.memberPicker.unresolved') }}</p>
+      <details class="text-xs text-ink-muted">
+        <summary class="min-h-11 py-2.5">{{ t('qqbot.memberPicker.identityDetails') }}</summary>
         <p class="mt-1 break-all">{{ t('qqbot.memberPicker.internalMember') }}: {{ modelValue }}</p>
         <p class="break-all">{{ t('qqbot.groupAdmins.group') }}: {{ selected?.group_id || groupId || '—' }}</p>
       </details>
       <button v-if="!required" type="button" class="text-xs underline" :disabled="disabled" @click="clear">{{ t('qqbot.memberPicker.clear') }}</button>
     </div>
-    <p v-if="!loading && !error && !items.length" class="text-xs text-gray-500">{{ t('qqbot.memberPicker.empty') }}</p>
-    <div v-if="total > pageSize" class="flex items-center justify-between gap-2 text-xs">
+    <p v-if="!compact && !loading && !error && !items.length" class="text-xs text-ink-muted">{{ t('qqbot.memberPicker.empty') }}</p>
+    <div v-if="total > pageSize" class="flex flex-wrap items-center justify-between gap-2 text-xs">
       <button type="button" class="btn btn-secondary" :disabled="disabled || loading || page <= 1" @click="loadPage(page - 1)">{{ t('pagination.previous') }}</button>
       <span>{{ page }} / {{ Math.max(1, Math.ceil(total / pageSize)) }}</span>
       <button type="button" class="btn btn-secondary" :disabled="disabled || loading || page * pageSize >= total" @click="loadPage(page + 1)">{{ t('pagination.next') }}</button>
     </div>
-    <p :id="`${id}-help`" class="text-xs text-gray-500">{{ t('qqbot.memberPicker.help') }}</p>
+    <p :id="`${id}-help`" :class="compact ? 'sr-only' : 'text-xs text-ink-muted'">{{ t('qqbot.memberPicker.help') }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { qqbotAPI, type QQMemberOption, type QQMemberPage } from '@/api/qqbot'
 
-const props = defineProps<{ modelValue: string; groupId?: string; appId?: string; selectedLabel?: string; disabled?: boolean; required?: boolean }>()
+const props = defineProps<{ modelValue: string; groupId?: string; appId?: string; selectedLabel?: string; disabled?: boolean; required?: boolean; compact?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; select: [member: QQMemberOption] }>()
 const { t, locale } = useI18n()
 const id = useId()

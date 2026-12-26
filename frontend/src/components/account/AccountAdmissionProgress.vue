@@ -1,5 +1,5 @@
 <template>
-  <div v-if="state" class="mt-1 max-w-64 text-xs" :class="state.phase === 'isolated' || state.phase === 'isolation_pending' ? 'text-amber-600' : 'text-gray-500'" data-testid="admission-progress">
+  <div v-if="state" class="mt-1 max-w-64 text-xs" :class="state.phase === 'isolated' || state.phase === 'isolation_pending' ? 'text-[var(--ritel-gold-deep)]' : 'text-ink-muted'" data-testid="admission-progress">
     <div v-if="state.phase === 'pending'">{{ t('autoConfig.admission.pending', { count: state.pass_streak, required: state.policy.pass_count }) }}</div>
     <div v-else-if="state.phase === 'passed'">{{ t('autoConfig.admission.passed') }}</div>
     <div v-else-if="state.phase === 'isolation_pending'">{{ t('autoConfig.admission.isolationPending') }}</div>

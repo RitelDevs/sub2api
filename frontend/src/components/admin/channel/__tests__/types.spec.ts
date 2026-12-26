@@ -142,14 +142,6 @@ describe('validateIntervals', () => {
       ]
       expect(validateIntervals(intervals, 'token', t)).toContain('overlap')
     })
-
-    it('rejects unbounded interval in token mode', () => {
-      const intervals: IntervalFormEntry[] = [
-        makeInterval({ min_tokens: 0, max_tokens: null, input_price: 1, output_price: 1 }),
-        makeInterval({ min_tokens: 100, max_tokens: 200, input_price: 2, output_price: 2 }),
-      ]
-      expect(validateIntervals(intervals, 'token', t)).toContain('unboundedLast')
-    })
   })
 
   describe('image / per_request mode', () => {

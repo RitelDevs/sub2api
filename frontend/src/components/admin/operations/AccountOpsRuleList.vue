@@ -3,94 +3,75 @@
     class="open-section"
     data-testid="account-ops-rules"
   >
-    <div class="flex flex-wrap items-center justify-between gap-3 pb-5">
-      <div v-if="!channelView">
-        <AppHeading as="h3" variant="subsection" >{{ t('accountOps.accountRules') }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.accountOpsProviderBalance" :user-id="userId" /></AppHeading>
-        <p class="mt-1 text-xs text-gray-500">{{ t('accountOps.rulesOnceSummary') }}</p>
-      </div>
-      <div v-else class="flex flex-wrap items-center gap-1">
-        <button v-for="view in channelViews" :key="view" type="button" class="btn btn-secondary btn-sm" :aria-pressed="activeView === view" :data-testid="`channel-view-${view}`" @click="activeView = view">
-          {{ t(`channelConfig.${view}`) }}
-        </button>
-      </div>
-      <div class="flex flex-wrap gap-2">
+    <div v-if="channelView" class="mb-3 flex flex-wrap items-center gap-2">
+      <button v-for="view in channelViews" :key="view" type="button" class="chip" :data-on="activeView === view" :aria-pressed="activeView === view" :data-testid="`channel-view-${view}`" @click="activeView = view">
+        {{ t(`channelConfig.${view}`) }}
+      </button>
+    </div>
+    <AppHeading v-else as="h3" variant="subsection" class="mb-3">{{ t('accountOps.accountRules') }} <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.accountOpsProviderBalance" :user-id="userId" /></AppHeading>
+    <FilterBar class="mb-3">
+      <SearchInput v-model="search" class="filter-bar-search" :label="t('accountOps.search')" :placeholder="t('accountOps.search')" />
+      <select v-model="type" class="input" :aria-label="t('accountOps.accountType')">
+            <option value="all">{{ t('accountOps.allAccounts') }}</option>
+            <option value="apikey">API Key</option>
+            <option value="oauth">OAuth</option>
+            <option value="temporary">{{ t('accountOps.oauthTemporary') }}</option>
+            <option value="long_term">{{ t('accountOps.oauthLongTerm') }}</option>
+            <option value="mixed">API Key + OAuth</option>
+          </select>
+      <select v-model="state" class="input" :aria-label="t('accountOps.ruleState')">
+            <option value="all">{{ t('accountOps.allStates') }}</option>
+            <option v-for="value in states" :key="value" :value="value">{{ t(`accountOps.ruleStates.${value}`) }}</option>
+          </select>
+      <template #tools>
         <slot name="actions" />
-        <label data-field-role="filter" class="block min-w-0 w-48">
-          <span class="sr-only">{{ t('accountOps.search') }}</span>
-          <input v-model="search" class="input w-48 text-sm" :placeholder="t('accountOps.search')" :aria-label="t('accountOps.search')" />
-        </label>
-        <label data-field-role="filter" class="block min-w-0 w-auto">
-          <span class="sr-only">{{ t('accountOps.accountType') }}</span>
-          <select v-model="type" class="input w-auto text-sm" :aria-label="t('accountOps.accountType')">
-          <option value="all">{{ t('accountOps.allAccounts') }}</option>
-          <option value="apikey">API Key</option>
-          <option value="oauth">OAuth</option>
-          <option value="temporary">{{ t('accountOps.oauthTemporary') }}</option>
-          <option value="long_term">{{ t('accountOps.oauthLongTerm') }}</option>
-          <option value="mixed">API Key + OAuth</option>
-        </select>
-        </label>
-        <label data-field-role="filter" class="block min-w-0 w-auto">
-          <span class="sr-only">{{ t('accountOps.ruleState') }}</span>
-          <select v-model="state" class="input w-auto text-sm" :aria-label="t('accountOps.ruleState')">
-          <option value="all">{{ t('accountOps.allStates') }}</option>
-          <option v-for="value in states" :key="value" :value="value">{{ t(`accountOps.ruleStates.${value}`) }}</option>
-        </select>
-        </label>
-      </div>
+        <div ref="tools" class="inline-table-tools" />
+      </template>
+    </FilterBar>
+    <div v-show="selectedGroups.length" class="mb-3 flex flex-wrap items-center gap-3 rounded-[24px] bg-surface-2 py-2 pl-5 pr-2">
+      <p class="min-w-0 flex-1" aria-live="polite" :title="t('accountOps.batchSelectionHint')">
+        {{ t('accountOps.selectedGroups', { count: selectedGroups.length }) }}
+        <span v-if="selectedTypes.length" class="ml-2 text-sm text-ink-muted">{{ selectedTypes.join(' / ') }}</span>
+      </p>
+      <button type="button" class="btn btn-ghost" :disabled="busy" @click="clearSelection">{{ t('accountOps.clearSelection') }}</button>
+      <button type="button" class="btn btn-tonal" data-testid="batch-edit-rules" :disabled="selectionUnavailable || !selectedGroups.length || !selectedAccounts.length" @click="editBatch">{{ t('accountOps.batchEditRules') }}</button>
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-3 dark:border-dark-700">
-      <div class="min-w-0 space-y-1">
-        <p class="text-sm font-medium" aria-live="polite">
-          {{ selectedGroups.length ? t('accountOps.selectedGroups', { count: selectedGroups.length }) : t('accountOps.directEditHint') }}
-          <span v-if="selectedTypes.length" class="ml-2 text-xs text-gray-500">{{ selectedTypes.join(' / ') }}</span>
-        </p>
-        <p v-if="selectedGroups.length" class="text-xs leading-5 text-gray-500">{{ t('accountOps.batchSelectionHint') }}</p>
-      </div>
-      <div class="flex shrink-0 items-center gap-3">
-        <button v-if="selectedGroups.length" type="button" class="text-sm text-gray-500 hover:underline" :disabled="busy" @click="clearSelection">{{ t('accountOps.clearSelection') }}</button>
-        <button type="button" class="btn btn-secondary text-sm" data-testid="batch-edit-rules" :disabled="selectionUnavailable || !selectedGroups.length || !selectedAccounts.length" @click="editBatch">{{ t('accountOps.batchEditRules') }}</button>
-      </div>
-    </div>
-    <slot name="global-settings" />
-    <DataTable :selection-disabled="selectionUnavailable" :loading="loading" :columns="columns" :data="visibleRows" :row-key="groupKey" :row-attrs="groupRowAttrs" column-order-key="admin-account-notification-rules" selectable :selected-keys="[...selectedIds]" :selection-label="selectionLabel" @update:selected-keys="updateSelection">
-        <template #cell-group="{ row }"><p class="font-medium text-gray-900 dark:text-gray-100">{{ row.group.name }}</p>
-              <p class="mt-1 text-xs text-gray-500">{{ row.group.site || row.group.provider || '—' }} · {{ t('accountOps.groupMemberCount', { count: row.accounts.length }) }}</p>
-              <p class="mt-1 max-w-72 truncate text-xs text-gray-500" :title="row.memberNames">{{ row.memberNames || t('accountOps.noAccountGroups') }}</p>
-              <RouterLink v-if="row.group.provider_id" to="/admin/channel-operations" class="mt-1 inline-block text-xs text-primary-600">{{ t('accountOps.providerBalanceSource') }} #{{ row.group.provider_id }}</RouterLink>
-              <p v-if="row.balanceAccounts.length > 1" class="mt-1 text-xs text-gray-500">{{ t('accountOps.sharedBalanceHint') }}</p>
+    <DataTable :toolbar-target="tools" :selection-disabled="selectionUnavailable" :loading="loading" :columns="columns" :data="visibleRows" :row-key="groupKey" :row-attrs="groupRowAttrs" column-order-key="admin-account-notification-rules" selectable :selected-keys="[...selectedIds]" :selection-label="selectionLabel" @update:selected-keys="updateSelection">
+        <template #cell-group="{ row }"><p class="font-medium text-ink">{{ row.group.name }}</p>
+              <p class="mt-1 text-sm text-ink-muted">{{ row.group.site || row.group.provider || '—' }} · {{ t('accountOps.groupMemberCount', { count: row.accounts.length }) }}</p>
+              <p class="mt-1 max-w-72 truncate text-sm text-ink-muted" :title="row.memberNames">{{ row.memberNames || t('accountOps.noAccountGroups') }}</p>
+              <RouterLink v-if="row.group.provider_id" to="/admin/channel-operations" class="mt-1 inline-block text-sm text-[var(--ritel-primary)]">{{ t('accountOps.providerBalanceSource') }} #{{ row.group.provider_id }}</RouterLink>
+              <p v-if="row.balanceAccounts.length > 1" class="mt-1 text-sm text-ink-muted">{{ t('accountOps.sharedBalanceHint') }}</p>
               <AccountOpsLifecycleSelector v-for="account in row.quotaAccounts" :key="account.account_id" :account="account" :user-id="userId" :disabled="selectionUnavailable" @updated="emit('refresh')" /></template>
         <template #cell-metric="{ row }"><span v-if="row.balanceAccounts.length" class="block">{{ t('accountOps.balanceMetric') }}</span>
               <span v-if="row.quotaAccounts.length" class="mt-1 block">{{ t('accountOps.quotaMetric') }}</span>
               <span v-if="!row.balanceAccounts.length && !row.quotaAccounts.length">—</span>
               <span v-if="row.quotaWindow" class="mt-1 block">{{ row.quotaWindow }}</span></template>
         <template #cell-value="{ row }"><AccountOpsBalanceStatus v-if="row.balanceAccounts.length" :accounts="row.balanceAccounts.slice(0, 1)" :disabled="selectionUnavailable" @updated="emit('refresh')" />
-              <details v-if="row.balanceAccounts.length" class="mt-1 text-xs">
-                <summary class="cursor-pointer">{{ t('channelConfig.memberDetails', { count: row.balanceAccounts.length }) }}</summary>
+              <details v-if="row.balanceAccounts.length" class="mt-1 text-sm">
+                <summary>{{ t('channelConfig.memberDetails', { count: row.balanceAccounts.length }) }}</summary>
                 <AccountOpsBalanceNotification v-for="account in row.balanceAccounts" :key="account.account_id" :account="account" :config="config" :user-id="userId" :disabled="selectionUnavailable" @saved="emit('saved', $event)" />
               </details>
-              <p v-if="row.quotaValue" class="mt-1 font-mono text-xs">{{ row.quotaValue }}</p>
-              <span v-if="row.state !== 'unknown' || row.quotaAccounts.length || row.balanceAccounts.some((account: AccountOpsThresholdAccount) => account.balance_status === 'ok')" class="mt-1 inline-block text-xs" :class="row.state === 'warning' ? 'text-amber-700 dark:text-amber-400' : row.state === 'normal' ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500'">{{ t(`accountOps.ruleStates.${row.state}`) }}</span></template>
+              <p v-if="row.quotaValue" class="mt-1 font-mono text-sm">{{ row.quotaValue }}</p>
+              <StatusBadge v-if="row.state !== 'unknown' || row.quotaAccounts.length || row.balanceAccounts.some((account: AccountOpsThresholdAccount) => account.balance_status === 'ok')" class="mt-1" :status="row.state" :tone="row.state === 'normal' ? 'success' : row.state === 'warning' ? 'warning' : 'neutral'" :label="t(`accountOps.ruleStates.${row.state}`)" /></template>
         <template #cell-rule="{ row }"><template v-if="row.balanceRule || row.quotaRule">
-                <p v-if="row.balanceRule" class="text-xs">≤ {{ formatDisplayAmount(row.balanceRule.threshold, 2) }} {{ row.balanceRule.unit }}</p>
-                <p v-if="row.quotaRule" class="mt-1 text-xs">≥ {{ row.quotaRule.threshold_percent }}%</p>
-                <p class="mt-1 text-xs text-gray-500">{{ policy(row) }}</p>
+                <p v-if="row.balanceRule" class="text-sm">≤ {{ formatDisplayAmount(row.balanceRule.threshold, 2) }} {{ row.balanceRule.unit }}</p>
+                <p v-if="row.quotaRule" class="mt-1 text-sm">≥ {{ row.quotaRule.threshold_percent }}%</p>
+                <p class="mt-1 text-sm text-ink-muted">{{ policy(row) }}</p>
               </template>
-              <span v-else class="text-xs text-gray-400">{{ t('accountOps.ruleStates.unconfigured') }}</span></template>
-        <template #cell-actions="{ row }"><div class="flex items-center justify-end gap-4">
-                <label v-if="row.balanceRule || row.quotaRule" class="flex items-center gap-1.5 text-xs text-gray-500">
-                  <input type="checkbox" :data-testid="`toggle-rule-${row.group.id}`" :checked="row.balanceRule?.enabled ?? row.quotaRule?.enabled" :disabled="busy" :aria-label="`${row.group.name} ${t('accountOps.ruleEnabled')}`" @change="emit('toggle', row.group, row.accounts, ($event.target as HTMLInputElement).checked)" />
-                  {{ t('accountOps.channelEnabled') }}
-                </label>
-                <button type="button" class="text-sm text-primary-600 hover:underline" :data-testid="`edit-rule-${row.group.id}`" :disabled="selectionUnavailable" @click="editRow(row)">{{ t(row.group.mode === 'account' ? 'accountOps.manageGroups' : 'accountOps.editRule') }}</button>
+              <span v-else class="text-sm text-ink-muted">{{ t('accountOps.ruleStates.unconfigured') }}</span></template>
+        <template #cell-actions="{ row }">
+              <div class="flex flex-wrap items-center gap-2">
+                <Toggle v-if="row.balanceRule || row.quotaRule" size="small" :data-testid="`toggle-rule-${row.group.id}`" :model-value="!!(row.balanceRule?.enabled ?? row.quotaRule?.enabled)" :disabled="busy" :aria-label="`${row.group.name} ${t('accountOps.ruleEnabled')}`" @update:model-value="(value: boolean) => emit('toggle', row.group, row.accounts, value)" />
+                <button type="button" class="btn btn-ghost btn-sm" :data-testid="`edit-rule-${row.group.id}`" :disabled="selectionUnavailable" @click="editRow(row)">{{ t(row.group.mode === 'account' ? 'accountOps.manageGroups' : 'accountOps.editRule') }}</button>
               </div>
               <slot v-if="channelView && activeView === 'wallets'" name="row-actions" :group="row.group" />
         </template>
-      <template #empty><p v-if="!error" class="p-8 text-center text-sm text-gray-500">{{ t(channelView && activeView === 'wallets' ? 'channelConfig.emptyWallets' : 'accountOps.noThresholdAccounts') }}</p></template>
+      <template #empty><p v-if="!error" class="p-8 text-center text-sm text-ink-muted">{{ t(channelView && activeView === 'wallets' ? 'channelConfig.emptyWallets' : 'accountOps.noThresholdAccounts') }}</p></template>
     </DataTable>
     <Pagination v-if="channelView && filtered.length > pageSize" :page="page" :page-size="pageSize" :total="filtered.length" :show-page-size-selector="false" :show-jump="false" @update:page="page = $event" />
-    <details class="border-t border-gray-100 dark:border-dark-700" data-testid="failure-settings"><summary class="cursor-pointer px-5 py-3 text-sm text-gray-500">{{ t('accountOps.failureSettingsSummary') }}</summary><slot name="global-settings" /></details>
-    <p v-if="error" role="status" class="px-5 py-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+    <details class="mt-4 rounded-[24px] bg-surface-2" data-testid="failure-settings"><summary class="px-5 py-3 font-medium">{{ t('accountOps.failureSettingsSummary') }}</summary><slot name="global-settings" /></details>
+    <p v-if="error" role="status" class="px-5 py-3 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
   </section>
 </template>
 
@@ -98,6 +79,10 @@
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
 import AppHeading from '@/components/common/AppHeading.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import { computed, ref, watch } from 'vue'
 import AccountOpsBalanceStatus from './AccountOpsBalanceStatus.vue'
@@ -126,17 +111,18 @@ interface GroupRow {
 const props = withDefaults(defineProps<{ channelView?: boolean; scoped?: boolean; userId?: number | null; accounts: AccountOpsThresholdAccount[]; groups?: AccountOpsGroup[]; config: AccountOpsConfig; loading: boolean; ready: boolean; error: string; busy?: boolean }>(), { groups: () => [] })
 const emit = defineEmits<{ (event: 'refresh'): void; (event: 'saved', config: AccountOpsConfig): void; (event: 'batch-edit', accounts: AccountOpsThresholdAccount[]): void; (event: 'edit-group', group: AccountOpsGroup): void; (event: 'toggle', group: AccountOpsGroup, accounts: AccountOpsThresholdAccount[], enabled: boolean): void }>()
 const { t } = useI18n()
+const tools = ref<HTMLElement | null>(null)
 const search = ref(''), type = ref('all'), state = ref('all'), selectedIds = ref(new Set<string>())
 const channelViews: ChannelRuleView[] = ['wallets', 'official', 'other']
 const activeView = ref<ChannelRuleView>('wallets')
 const page = ref(1)
 const pageSize = 10
 const columns = computed(() => [
-  { key: 'group', label: t('accountOps.accountGroup'), primary: true },
+  { key: 'group', label: t('accountOps.accountGroup'), primary: true, weight: 1.8 },
   { key: 'metric', label: t('accountOps.metric'), primary: true },
   { key: 'value', label: t('accountOps.currentValue'), primary: true },
   { key: 'rule', label: t('accountOps.ruleSummary'), primary: true },
-  { key: 'actions', label: t('common.actions'), primary: true }
+  { key: 'actions', label: t('common.actions'), primary: true, width: 220 }
 ])
 const groupKey = (row: GroupRow) => row.group.id
 const groupRowAttrs = (row: GroupRow) => ({ 'data-testid': `rule-row-${row.group.id}` })

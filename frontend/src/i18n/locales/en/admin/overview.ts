@@ -346,7 +346,7 @@ export default {
 
     affiliates: {
       invitesDescription: 'View site-wide inviter and invitee relationships',
-      rebatesDescription: 'View every affiliate rebate accrual from recharge orders, redeem codes, and admin recharges, plus refund reversals',
+      rebatesDescription: 'View every affiliate rebate accrual from recharge orders, redeem codes, and admin recharges',
       transfersDescription: 'View affiliate quota transfers into balance and offline withdrawals',
       errors: {
         loadFailed: 'Failed to load affiliate records',
@@ -367,7 +367,6 @@ export default {
         orderAmount: 'Top-up Amount',
         payAmount: 'Paid Amount',
         rebateAmount: 'Rebate Amount',
-        refundReversal: 'Refund reversal',
         paymentType: 'Payment Method',
         orderStatus: 'Order Status',
         transferAmount: 'Transfer Amount',
@@ -386,24 +385,6 @@ export default {
       },
       withdraw: {
         button: 'Record Offline Withdrawal',
-        title: 'Record Offline Withdrawal',
-        user: 'User',
-        userPlaceholder: 'Search by email or username',
-        noUserFound: 'No matching users',
-        changeUser: 'Change user',
-        availableQuota: 'Available quota',
-        frozenHint: 'Rebates still in the freeze period are not included in the available quota',
-        amount: 'Withdrawal amount (USD)',
-        amountHint: 'Enter the amount already paid to this user outside the site',
-        fillAll: 'All',
-        warning: 'Recording deducts this amount from the user\'s available affiliate quota and cannot be undone. Make sure the off-site payment is complete.',
-        submit: 'Confirm',
-        submitting: 'Recording...',
-        success: 'Recorded offline withdrawal of {amount}; {remaining} still available',
-        replayed: 'This offline withdrawal of {amount} was already recorded and was not deducted again; {remaining} was left available after it',
-        uncertainHint: 'The last submission returned no result and may already be recorded. The user and amount are locked; submitting again retries the same registration and never deducts twice.',
-        amountRequired: 'Enter an amount greater than 0',
-        amountExceeds: 'Amount cannot exceed the available quota'
       },
       overview: {
         title: 'Affiliate User Overview',
@@ -515,10 +496,10 @@ export default {
       liveUsageCached: 'Cached',
       liveUsageStale: 'Previous sample · awaiting update',
       liveUsageHint: 'Cached observations refresh on demand, stay fresh for 15 seconds and expire after 60 seconds. Hover the status for sample times. Concurrency shows used / limit. RPM is the user limiter count / limit, resets each calendar minute and may include rejected attempts, excluding earlier group-check rejections. Zero limits mean unlimited (∞).',
-      liveConcurrency: 'Concurrency',
+      liveConcurrency: 'Active',
       liveUsageUnavailable: 'Unavailable',
       columns: {
-        liveUsage: 'Concurrency / RPM',
+        liveUsage: 'Active / RPM',
         user: 'User',
         id: 'ID',
         email: 'Email',
@@ -635,8 +616,6 @@ export default {
       depositAmount: 'Deposit Amount',
       withdrawAmount: 'Withdraw Amount',
       withdrawAll: 'All',
-      reverseAffiliateRebate: "Also take back the inviter's rebate",
-      reverseAffiliateRebateHint: 'Takes back the rebate for the refunded amount, starting from the latest recharge. No effect without an inviter or past rebates. Uncheck when correcting a mistaken deposit.',
       currentBalance: 'Current Balance',
       depositNotesPlaceholder:
         'e.g., New user registration bonus, promotional credit, compensation, etc.',
@@ -975,6 +954,7 @@ export default {
         example: 'Use case:',
         exampleContent: 'Public group rate is 0.8. Create an exclusive group with 0.7 rate, manually assign VIP users to give them better pricing.'
       },
+      noMatch: 'No groups match',
       noGroupsYet: 'No groups yet',
       createFirstGroup: 'Create your first group to organize API keys.',
       creating: 'Creating...',

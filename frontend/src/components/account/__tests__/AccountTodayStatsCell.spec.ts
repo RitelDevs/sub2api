@@ -29,13 +29,13 @@ describe('AccountTodayStatsCell upstream errors', () => {
     const row = mountCell({ ...baseStats, upstream_errors: 12 }).get('[data-testid="today-upstream-errors"]')
     expect(row.text()).toContain('admin.accounts.stats.upstreamErrors')
     expect(row.text()).toContain('12')
-    expect(row.find('.text-red-600').exists()).toBe(true)
+    expect(row.html().includes('--ritel-danger')).toBe(true)
   })
 
   it('shows zero without highlighting', () => {
     const row = mountCell({ ...baseStats, upstream_errors: 0 }).get('[data-testid="today-upstream-errors"]')
     expect(row.text()).toContain('0')
-    expect(row.find('.text-red-600').exists()).toBe(false)
+    expect(row.html().includes('--ritel-danger')).toBe(false)
   })
 
   it('hides the row when the backend omits the count', () => {

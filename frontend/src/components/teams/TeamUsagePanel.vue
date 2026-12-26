@@ -1,86 +1,61 @@
 <template>
-  <section class="space-y-4">
-    <form class="card grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4" @submit.prevent="applyFilters">
-      <label class="text-sm">{{ t('teams.usage.startDate') }} · UTC
-        <input v-model="form.start_date" type="date" class="input mt-1 w-full" />
-      </label>
-      <label class="text-sm">{{ t('teams.usage.endDate') }} · UTC
-        <input v-model="form.end_date" type="date" class="input mt-1 w-full" />
-      </label>
-      <label v-if="canViewTeam" class="text-sm">{{ t('teams.usage.memberFilter') }}
-        <select v-model="form.user_id" class="input mt-1 w-full" data-testid="team-usage-member">
-          <option :value="null">{{ t('teams.usage.allMembers') }}</option>
-          <option v-if="form.user_id && !members.some(m => m.user_id === form.user_id)" :value="form.user_id">#{{ form.user_id }}</option>
-          <option v-for="m in members" :key="m.user_id" :value="m.user_id">{{ m.username || m.email || '#' + m.user_id }}</option>
-        </select>
-      </label>
-      <label class="text-sm">{{ t('teams.usage.modelFilter') }}
-        <input v-model.trim="form.model" class="input mt-1 w-full" maxlength="128" :placeholder="t('teams.usage.modelPlaceholder')" />
-      </label>
-      <label class="text-sm">{{ t('teams.usage.keyId') }}
-        <input v-model.number="form.api_key_id" type="number" min="1" step="1" class="input mt-1 w-full" placeholder="#" />
-      </label>
-      <label class="text-sm">{{ t('teams.usage.groupId') }}
-        <input v-model.number="form.group_id" type="number" min="1" step="1" class="input mt-1 w-full" placeholder="#" data-testid="team-usage-group" />
-      </label>
-      <div class="flex flex-wrap items-end gap-2 sm:col-span-2">
-        <button class="btn btn-primary" :disabled="loading" data-testid="apply-usage">{{ t('common.search') }}</button>
-        <button type="button" class="btn btn-secondary" @click="clear">{{ t('teams.usage.clear') }}</button>
-        <button type="button" class="btn btn-secondary sm:ml-auto" :disabled="loading || exporting || !result?.total" data-testid="team-usage-export" @click="download">
-          {{ exporting ? t('teams.usage.exporting') : t('teams.usage.exportAll') }}
-        </button>
-      </div>
-      <p class="text-xs text-gray-500 dark:text-gray-400 sm:col-span-full">{{ t('teams.usage.sourceHint') }}</p>
-      <p v-if="exportError" class="text-sm text-red-600 sm:col-span-full" role="alert">{{ exportError }}</p>
+  <section class="open-page">
+    <form class="filter-controls" @submit.prevent="applyFilters">
+      <input v-model="form.start_date" type="date" class="input usage-field" :aria-label="t('teams.usage.startDate') + ' UTC'" :title="t('teams.usage.startDate') + ' UTC'" />
+      <input v-model="form.end_date" type="date" class="input usage-field" :aria-label="t('teams.usage.endDate') + ' UTC'" :title="t('teams.usage.endDate') + ' UTC'" />
+      <select v-if="canViewTeam" v-model="form.user_id" class="input usage-field" data-testid="team-usage-member" :aria-label="t('teams.usage.memberFilter')">
+        <option :value="null">{{ t('teams.usage.allMembers') }}</option>
+        <option v-if="form.user_id && !members.some(m => m.user_id === form.user_id)" :value="form.user_id">#{{ form.user_id }}</option>
+        <option v-for="m in members" :key="m.user_id" :value="m.user_id">{{ m.username || m.email || '#' + m.user_id }}</option>
+      </select>
+      <input v-model.trim="form.model" class="input usage-field" maxlength="128" :aria-label="t('teams.usage.modelFilter')" :placeholder="t('teams.usage.modelFilter')" />
+      <button type="button" class="btn btn-secondary" :aria-expanded="showMore" @click="showMore = !showMore">{{ t('teams.usage.more') }}</button>
+      <input v-show="showMore" v-model.number="form.api_key_id" type="number" min="1" step="1" class="input usage-field" :aria-label="t('teams.usage.keyId')" :placeholder="t('teams.usage.keyId')" />
+      <input v-show="showMore" v-model.number="form.group_id" type="number" min="1" step="1" class="input usage-field" :aria-label="t('teams.usage.groupId')" :placeholder="t('teams.usage.groupId')" data-testid="team-usage-group" />
+      <button class="btn btn-tonal" :disabled="loading" data-testid="apply-usage">{{ t('common.search') }}</button>
+      <button type="button" class="btn btn-secondary sm:ml-auto" :disabled="loading || exporting || !result?.total" data-testid="team-usage-export" @click="download">
+        {{ exporting ? t('teams.usage.exporting') : t('teams.usage.exportAll') }}
+      </button>
     </form>
-    <div v-if="error" class="card flex flex-wrap items-center gap-3 p-4" role="alert">
-      <p class="text-sm text-red-600">{{ error }}</p>
-      <button class="btn btn-secondary" type="button" @click="refresh">{{ t('common.retry') }}</button>
+    <div v-if="chips.length" class="flex flex-wrap gap-2">
+      <button v-for="chip in chips" :key="chip.key" type="button" class="chip" :aria-label="`${t('teams.usage.clear')} ${chip.text}`" @click="drop(chip)">{{ chip.text }} ×</button>
     </div>
-    <div v-else-if="loading" class="card p-8 text-center text-gray-500" role="status">{{ t('common.loading') }}</div>
+    <p v-if="exportError" class="input-error-text !mt-0" role="alert">{{ exportError }}</p>
+    <TeamLoadError v-if="error" :message="error" @retry="refresh" />
+    <div v-else-if="loading" class="open-page" role="status" :aria-label="t('common.loading')"><div class="skeleton h-28 !rounded-[28px]"></div><div class="skeleton h-72 !rounded-[36px]"></div></div>
     <template v-else-if="result">
-      <p class="text-xs text-gray-500">{{ result.summary.start_date }} – {{ result.summary.end_date }} UTC
-        <span v-if="applied.user_id"> · {{ t('teams.usage.memberFilter') }} #{{ applied.user_id }}</span>
-        <span v-if="applied.api_key_id"> · Key #{{ applied.api_key_id }}</span>
-        <span v-if="applied.group_id"> · {{ t('teams.usage.groupId') }} #{{ applied.group_id }}</span>
-        <span v-if="applied.model"> · {{ applied.model }}</span>
-      </p>
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div v-for="metric in metrics" :key="metric.name" class="card min-w-0 p-4">
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ metric.name }}</p>
-          <p class="mt-1 break-all text-xl font-semibold tabular-nums">{{ metric.value }}</p>
+      <dl class="open-metric-strip">
+        <div v-for="metric in metrics" :key="metric.name" class="open-metric">
+          <dt class="text-sm text-muted">{{ metric.name }}</dt>
+          <dd class="ritel-number-display break-all text-2xl">{{ metric.value }}</dd>
         </div>
-      </div>
-      <div v-if="canViewTeam && result.summary.members.length" class="card overflow-hidden">
-        <h2 class="p-4 font-semibold">{{ t('teams.usage.breakdownTitle') }}</h2>
+      </dl>
+      <div v-if="canViewTeam && result.summary.members.length" class="card card-body">
+        <AppHeading variant="subsection" as="h2" class="mb-4">{{ t('teams.usage.breakdownTitle') }}</AppHeading>
         <DataTable :columns="memberColumns" :data="result.summary.members" row-key="user_id" :sticky-actions-column="false">
           <template #cell-member="{ row }">
-            <button type="button" class="text-primary-700 hover:underline dark:text-primary-300" @click="filterMember(row.user_id)">
-              {{ row.username || '#' + row.user_id }}
-            </button>
+            <button type="button" class="theme-action-link" @click="filterMember(row.user_id)">{{ row.username || '#' + row.user_id }}</button>
           </template>
           <template #cell-tokens="{ row }">{{ tokenCount(row) }}</template>
-          <template #cell-actual_cost="{ row }">{{ formatTeamUsd(row.actual_cost, 6) }}</template>
+          <template #cell-actual_cost="{ row }">{{ formatTeamUsd(row.actual_cost, 4) }}</template>
         </DataTable>
       </div>
-      <div class="card overflow-hidden">
-        <h2 class="p-4 font-semibold">{{ t('teams.usage.logsTitle') }}</h2>
+      <div class="card card-body">
+        <AppHeading variant="subsection" as="h2" class="mb-4">{{ t('teams.usage.logsTitle') }}</AppHeading>
         <DataTable :columns="columns" :data="result.items" row-key="id" :sticky-actions-column="false">
-          <template #cell-created_at="{ row }">{{ new Date(row.created_at).toISOString().slice(0, 19).replace('T', ' ') }}</template>
+          <template #cell-created_at="{ row }"><span class="tabular-nums">{{ new Date(row.created_at).toISOString().slice(0, 19).replace('T', ' ') }}</span></template>
           <template #cell-user="{ row }">{{ row.username || '#' + row.user_id }}</template>
           <template #cell-key="{ row }">
-            <button type="button" class="break-all text-primary-700 hover:underline dark:text-primary-300" @click="filterKey(row.api_key_id)">
-              {{ row.key_name }} #{{ row.api_key_id }}
-            </button>
+            <button type="button" class="theme-action-link break-all text-left" @click="filterKey(row.api_key_id)">{{ row.key_name }} #{{ row.api_key_id }}</button>
           </template>
           <template #cell-group="{ row }">
-            <button v-if="row.group_id" type="button" class="text-primary-700 hover:underline dark:text-primary-300" @click="filterGroup(row.group_id)">#{{ row.group_id }}</button>
+            <button v-if="row.group_id" type="button" class="theme-action-link" @click="filterGroup(row.group_id)">#{{ row.group_id }}</button>
             <span v-else>—</span>
           </template>
-          <template #cell-model="{ row }"><span class="break-all font-mono text-xs">{{ row.model }}</span></template>
+          <template #cell-model="{ row }"><span class="break-all">{{ row.model }}</span></template>
           <template #cell-tokens="{ row }">{{ tokenCount(row) }}</template>
           <template #cell-actual_cost="{ row }">{{ formatTeamUsd(row.actual_cost, 6) }}</template>
-          <template #empty><p class="p-6 text-center text-gray-500">{{ t('teams.usage.noLogs') }}</p></template>
+          <template #empty><EmptyState :title="t('teams.usage.noLogs')" icon="chart" /></template>
         </DataTable>
         <Pagination v-if="result.total > 0" :page="page" :total="result.total" :page-size="size"
           @update:page="p => { page = p; refresh() }"
@@ -96,8 +71,11 @@ import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import { teamsAPI } from '@/api/teams'
 import type { TeamMember, TeamUsageQueryParams } from '@/types/teams'
+import AppHeading from '@/components/common/AppHeading.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import TeamLoadError from './TeamLoadError.vue'
 import { extractTeamErrorMessage, formatTeamUsd } from '@/utils/teamFormat'
 
 const props = defineProps<{
@@ -124,6 +102,7 @@ const error = ref('')
 const loading = ref(false)
 const exporting = ref(false)
 const exportError = ref('')
+const showMore = ref(false)
 let sequence = 0
 const tokenCount = (r: { input_tokens: number; output_tokens: number; cache_tokens: number }) =>
   (r.input_tokens + r.output_tokens + r.cache_tokens).toLocaleString()
@@ -179,7 +158,19 @@ function applyFilters() {
 function filterMember(id: number) { form.user_id = id; applyFilters() }
 function filterGroup(id: number) { form.group_id = id; applyFilters() }
 function filterKey(id: number) { form.api_key_id = id; applyFilters() }
-function clear() { Object.assign(form, defaults()); applyFilters() }
+const chips = computed(() => {
+  const a = applied.value
+  return [
+    { key: 'user_id' as const, text: a.user_id && (props.members.find(m => m.user_id === a.user_id)?.username || '#' + a.user_id), empty: null },
+    { key: 'api_key_id' as const, text: a.api_key_id && `${t('teams.usage.keyId')} #${a.api_key_id}`, empty: null },
+    { key: 'group_id' as const, text: a.group_id && `${t('teams.usage.groupId')} #${a.group_id}`, empty: null },
+    { key: 'model' as const, text: a.model, empty: '' },
+  ].filter(chip => chip.text)
+})
+function drop(chip: { key: 'user_id' | 'api_key_id' | 'group_id' | 'model'; empty: null | string }) {
+  Object.assign(form, { [chip.key]: chip.empty })
+  applyFilters()
+}
 async function download() {
   if (!result.value?.total || exporting.value) return
   const current = sequence
@@ -204,3 +195,8 @@ watch(() => [props.teamId, props.canViewTeam], () => {
 onUnmounted(() => { sequence++ })
 defineExpose({ refresh })
 </script>
+
+<style scoped>
+.usage-field { flex: 1 1 150px; max-width: 200px; }
+@media (max-width: 639px) { .usage-field { flex-basis: calc(50% - 4px); max-width: none; } }
+</style>

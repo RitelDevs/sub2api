@@ -2,6 +2,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PricingEntryCard from '../PricingEntryCard.vue'
 import type { PricingFormEntry } from '../types'
+import { parseChannelPricing, serializeChannelPricing } from '@/views/admin/channelPricingTransfer'
 import channelsAPI from '@/api/admin/channels'
 import { createPinia, setActivePinia } from 'pinia'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -62,6 +63,7 @@ describe('PricingEntryCard default price auto-fill', () => {
     const entry = { ...createEntry(['gpt-6.3-astra']), input_price: 8, output_price: 40, cache_read_price: 0.4,
       cache_write_price: 10, cache_write_12h_price: 20, cache_write_1h_price: 2, image_input_price: 0, sale_multiplier: 0.6 }
     const wrapper = shallowMount(PricingEntryCard, { props: { entry, platform: 'openai', enableSaleDiscount: true } })
+    await wrapper.get('[aria-expanded="false"]').trigger('click')
     expect(wrapper.find('[data-testid="sale-preview"]').exists()).toBe(false)
     expect(wrapper.get('[role="alert"]').text()).toContain('saleScopeError')
     await wrapper.get('[data-testid="clear-non-text-prices"]').trigger('click')
@@ -69,6 +71,9 @@ describe('PricingEntryCard default price auto-fill', () => {
     expect(next).toMatchObject({ input_price: 8, image_input_price: null, cache_write_1h_price: null })
     await wrapper.setProps({ entry: next })
     expect(wrapper.get('[data-sale-price="output_price"]').text()).toBe('24')
+    expect(wrapper.findAll('.pricing-default-grid input[aria-required="true"][placeholder="common.required"]')).toHaveLength(5)
+    const text = serializeChannelPricing('openai', [next], key => key)
+    expect(parseChannelPricing(text, 'openai', key => key)[0]).toMatchObject({ sale_multiplier: 0.6, output_price: 40 })
     expect(entry.cache_write_1h_price).toBe(2)
     wrapper.unmount()
   })

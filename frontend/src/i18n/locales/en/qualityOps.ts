@@ -25,7 +25,7 @@ export default {
   },
   "strictPatrol": {
     "title": "Strict Quality Patrol",
-    "hint": "Patrols only groups carrying a strict no-degradation promise: every account in a selected group is tested alike with candy questions plus a reasoning-token check. Accounts failing several consecutive rounds are removed from that group only (scheduling is never disabled and other groups are unaffected), and are added back automatically once a later round passes.",
+    "hint": "Check candy quiz scores and reasoning tokens. Repeated failures remove an account only from the selected group. Scheduling stays on. Passing restores membership.",
     "enabled": "Enable the strict quality patrol",
     "groups": "Patrolled groups (multi-select)",
     "groupsHint": "Only selected groups are patrolled; every member account gets its own patrol rule.",

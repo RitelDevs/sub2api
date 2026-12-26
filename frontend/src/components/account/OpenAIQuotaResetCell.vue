@@ -17,7 +17,7 @@
 
         <button
           type="button"
-          class="theme-action-button inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-2xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          class="theme-action-button inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
           :class="{ 'min-h-6': mode === 'primary' }"
           :disabled="loading || resetting"
           :title="countButtonTitle"
@@ -42,7 +42,7 @@
 
         <button
           type="button"
-          class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-2xs font-medium text-orange-600 transition-colors hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-orange-400 dark:hover:bg-orange-900/30"
+          class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium text-[var(--ritel-orange-deep)] transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
           :class="{ 'min-h-6': mode === 'primary' }"
           :disabled="resetting || loading || !canReset"
           :title="resetButtonTitle"
@@ -70,7 +70,7 @@
         v-if="mode !== 'primary'"
         type="button"
         data-testid="codex-credits"
-        class="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-900/30"
+        class="inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium text-[var(--ritel-leaf-deep)] transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="loading || resetting"
         :title="creditsButtonTitle"
         @click="handleQuery()"
@@ -81,17 +81,17 @@
       <OpenAIReferralCell v-if="mode !== 'primary'" :account="account" />
     </div>
 
-    <div v-if="creditsCacheWarning" class="text-2xs text-amber-600 dark:text-amber-400">
+    <div v-if="creditsCacheWarning" class="text-xs text-[var(--ritel-gold-deep)]">
       {{ t('admin.accounts.openaiQuotaReset.pointsCachePersistFailed') }}
     </div>
 
     <div
       v-if="mode !== 'primary' && autoResetState"
-      class="flex flex-wrap items-center gap-1 text-2xs"
+      class="flex flex-wrap items-center gap-1 text-xs"
       data-testid="auto-reset-credit-state"
     >
       <span
-        class="inline-flex items-center rounded px-1.5 py-0.5 font-medium"
+        class="inline-flex items-center rounded-full px-1.5 py-0.5 font-medium"
         :class="autoResetStateClass"
       >
         {{ autoResetStateLabel }}
@@ -99,12 +99,12 @@
           {{ autoResetState.trigger_window }}
         </span>
       </span>
-      <span v-if="autoResetState.checked_at" class="text-gray-500 dark:text-gray-400">
+      <span v-if="autoResetState.checked_at" class="text-ink-muted">
         {{ formatResetCreditExpiry(autoResetState.checked_at, 'short') }}
       </span>
       <span
         v-if="autoResetState.error_code"
-        class="max-w-full truncate text-red-600 dark:text-red-400"
+        class="max-w-full truncate text-[var(--ritel-danger)]"
         :title="autoResetState.error_code"
       >
         {{ autoResetState.error_code }}
@@ -114,7 +114,7 @@
     <div v-if="mode !== 'primary' && primaryResetCreditExpiry" class="space-y-1">
       <div class="flex flex-wrap items-center gap-1">
         <span
-          class="inline-flex max-w-full items-center rounded bg-gray-100 px-1.5 py-0.5 text-2xs leading-4 text-gray-600 tabular-nums dark:bg-dark-800 dark:text-gray-300"
+          class="inline-flex max-w-full items-center rounded-full bg-surface-3 px-1.5 py-0.5 text-xs leading-4 text-ink-muted tabular-nums"
           :title="t('admin.accounts.openaiQuotaReset.expiresAtFull', { time: formatResetCreditExpiry(primaryResetCreditExpiry, 'full') })"
         >
           {{ t('admin.accounts.openaiQuotaReset.expiresAt', { time: formatResetCreditExpiry(primaryResetCreditExpiry, 'short') }) }}
@@ -123,7 +123,7 @@
           v-if="hiddenResetCreditCount > 0"
           type="button"
           data-testid="reset-credit-expiry-toggle"
-          class="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-2xs font-medium leading-4 text-gray-600 transition-colors hover:bg-gray-200 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
+          class="inline-flex items-center rounded-full bg-surface-3 px-1.5 py-0.5 text-xs font-medium leading-4 text-ink-muted transition-colors hover:bg-surface-4"
           :aria-expanded="showResetCreditDetails"
           :aria-label="resetCreditDetailsToggleLabel"
           :title="resetCreditDetailsTitle"
@@ -136,7 +136,7 @@
       <div
         v-if="showResetCreditDetails && resetCreditExpirations.length > 1"
         data-testid="reset-credit-expiry-details"
-        class="inline-grid max-w-full gap-0.5 rounded border border-gray-200 bg-white px-1.5 py-1 text-2xs leading-4 text-gray-600 shadow-sm dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300"
+        class="inline-grid max-w-full gap-0.5 rounded-full px-1.5 py-1 text-xs leading-4 text-ink-muted bg-surface-2"
       >
         <span class="sr-only">{{ t('admin.accounts.openaiQuotaReset.expirationDetails') }}</span>
         <span
@@ -145,7 +145,7 @@
           class="flex min-w-0 items-center gap-1 tabular-nums"
           :title="t('admin.accounts.openaiQuotaReset.expiresAtFull', { time: formatResetCreditExpiry(expiresAt, 'full') })"
         >
-          <span class="h-1 w-1 shrink-0 rounded-full bg-gray-400 dark:bg-dark-500" />
+          <span class="h-1 w-1 shrink-0 rounded-full bg-surface-4" />
           <span class="truncate">{{ formatResetCreditExpiry(expiresAt, 'short') }}</span>
         </span>
       </div>
@@ -154,20 +154,20 @@
     <!-- Error / success feedback -->
     <div
       v-if="error"
-      class="text-2xs text-red-600 dark:text-red-400"
+      class="text-xs text-[var(--ritel-danger)]"
       :title="error"
     >
       {{ truncatedError }}
     </div>
     <div
       v-else-if="resetWarning"
-      class="text-2xs text-amber-600 dark:text-amber-400"
+      class="text-xs text-[var(--ritel-gold-deep)]"
     >
       {{ resetWarning }}
     </div>
     <div
       v-else-if="resetMessage"
-      class="text-2xs text-emerald-600 dark:text-emerald-400"
+      class="text-xs text-[var(--ritel-leaf-deep)]"
     >
       {{ resetMessage }}
     </div>
@@ -209,9 +209,11 @@ const props = withDefaults(defineProps<{
   mode?: 'all' | 'primary' | 'supplementary'
 }>(), { mode: 'all' })
 
+export type AccountQuotaError = { id: number; message: string }
+
 const emit = defineEmits<{
   'account-updated': [account: Account]
-  'account-error': [failure: { id: number; message: string }]
+  'account-error': [failure: AccountQuotaError]
 }>()
 
 const { t } = useI18n()
@@ -286,16 +288,16 @@ const autoResetStateLabel = computed(() => {
 const autoResetStateClass = computed(() => {
   switch (autoResetState.value?.status) {
     case 'available':
-      return 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+      return 'badge-info'
     case 'success':
-      return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+      return 'badge-success'
     case 'no_credit':
     case 'failed':
-      return 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+      return 'badge-danger'
     case 'resetting':
-      return 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300'
+      return 'badge-warning'
     default:
-      return 'bg-gray-100 text-gray-600 dark:bg-dark-800 dark:text-gray-300'
+      return 'bg-surface-3 text-ink-muted'
   }
 })
 

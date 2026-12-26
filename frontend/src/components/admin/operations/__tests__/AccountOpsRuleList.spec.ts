@@ -23,8 +23,10 @@ const groups: AccountOpsGroup[] = [
   { id: 'manual-secondary', name: 'Secondary site', default_name: 'Secondary site', provider: 'sub2api', site: 'https://other.example.com', mode: 'manual', account_ids: [3] }
 ]
 
-function create() {
-  return mount(RuleList, { props: { accounts, groups, config, loading: false, ready: true, error: '', busy: false } })
+const empty: AccountOpsGroup = { id: 'manual-empty', name: 'Empty', default_name: 'Empty', provider: 'sub2api', site: 'https://empty.example.com', mode: 'manual', account_ids: [] }
+
+function create(shownGroups = groups) {
+  return mount(RuleList, { global: { stubs: { RouterLink: true } }, props: { accounts, groups: shownGroups, config, loading: false, ready: true, error: '', busy: false } })
 }
 
 describe('group account rule selection', () => {
@@ -52,8 +54,7 @@ describe('group account rule selection', () => {
   })
 
   it('allows an empty manual group and blocks edits while saving', async () => {
-    const empty: AccountOpsGroup = { id: 'manual-empty', name: 'Empty', default_name: 'Empty', provider: 'sub2api', site: 'https://empty.example.com', mode: 'manual', account_ids: [] }
-    const wrapper = mount(RuleList, { props: { accounts, groups: [...groups, empty], config, loading: false, ready: true, error: '', busy: false } })
+    const wrapper = create([...groups, empty])
     expect(wrapper.get('[data-testid="rule-row-manual-empty"]').exists()).toBe(true)
     await wrapper.get('[data-testid="rule-row-manual-secondary"] [data-test="select-row"]').setValue(true)
     await wrapper.setProps({ busy: true })
@@ -63,8 +64,7 @@ describe('group account rule selection', () => {
   })
 
   it('opens group editing when an empty group row is edited', async () => {
-    const empty: AccountOpsGroup = { id: 'manual-empty', name: 'Empty', default_name: 'Empty', provider: 'sub2api', site: 'https://empty.example.com', mode: 'manual', account_ids: [] }
-    const wrapper = mount(RuleList, { props: { accounts, groups: [...groups, empty], config, loading: false, ready: true, error: '', busy: false } })
+    const wrapper = create([...groups, empty])
     await wrapper.get('[data-testid="edit-rule-manual-empty"]').trigger('click')
     expect(wrapper.emitted('edit-group')).toEqual([[empty]])
     wrapper.unmount()
@@ -75,7 +75,7 @@ describe('saved threshold currency', () => {
   it('shows the saved rule unit separately from a changed sample unit', () => {
     const account = { ...accounts[0], balance: 36, unit: 'CNY' }
     const group = { ...groups[0], account_ids: [1] }
-    const wrapper = mount(RuleList, { props: { accounts: [account], groups: [group], config, loading: false, ready: true, error: '' } })
+    const wrapper = mount(RuleList, { global: { stubs: { RouterLink: true } }, props: { accounts: [account], groups: [group], config, loading: false, ready: true, error: '' } })
     expect(wrapper.text()).toContain('36.00 CNY')
     expect(wrapper.text()).toContain('≤ 5.00 USD')
     expect(wrapper.text()).toContain('accountOps.ruleStates.unknown')
@@ -125,7 +125,7 @@ describe('channel view', () => {
   it('defaults to wallet rows, searches all pages and scopes batch edits to the visible page', async () => {
     const wallets = Array.from({ length: 12 }, (_, i) => ({ ...accounts[0], account_id: i + 10, account_name: 'key-' + i, provider_id: i + 1 }))
     const walletGroups = wallets.map((a, i) => ({ ...groups[0], id: 'wallet-' + i, name: 'Wallet ' + i, provider_id: i + 1, account_ids: [a.account_id] }))
-    const w = mount(RuleList, {props:{ accounts:[...wallets, accounts[1], accounts[2]], groups:walletGroups, config, channelView:true, loading:false, ready:true, error:'' }})
+    const w = mount(RuleList, { global: { stubs: { RouterLink: true } },props:{ accounts:[...wallets, accounts[1], accounts[2]], groups:walletGroups, config, channelView:true, loading:false, ready:true, error:'' }})
     expect(w.findAll('[data-testid^="rule-row-"]')).toHaveLength(10)
     expect(w.get('[data-testid="balance-notification-10"]').element.closest('details')?.open).toBe(false)
     await w.get('[data-test="select-all"]').setValue(true)
@@ -146,7 +146,7 @@ describe('channel view', () => {
 
 it('only appends recharge actions to the existing wallet row action cell', async () => {
  const walletGroup = { ...groups[0]!, provider_id: 39 }
- const w = mount(RuleList, {
+ const w = mount(RuleList, { global: { stubs: { RouterLink: true } },
   props: { channelView: true, accounts, groups: [walletGroup], config, loading: false, ready: true, error: '' },
   slots: { 'row-actions': ({ group }: { group: AccountOpsGroup }) => h('button', { 'data-testid': 'recharge-slot' }, group.name) },
  })

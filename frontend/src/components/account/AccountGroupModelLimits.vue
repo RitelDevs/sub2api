@@ -7,11 +7,11 @@
     <div
       v-for="group in groups"
       :key="group.id"
-      class="rounded-lg border border-gray-200 p-3 dark:border-dark-600"
+      class="rounded-[18px] p-3 bg-surface-2"
       :data-testid="`group-model-limit-${group.id}`"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-sm font-medium text-gray-900 dark:text-white">{{ group.name }}</span>
+        <span class="text-sm font-medium text-ink">{{ group.name }}</span>
         <div class="flex gap-2">
           <button
             type="button"
@@ -40,7 +40,7 @@
         />
         <p
           v-if="(modelValue[group.id] ?? []).length === 0"
-          class="text-xs text-amber-600 dark:text-amber-400"
+          class="text-xs text-[var(--ritel-gold-deep)]"
           data-testid="group-model-limit-empty"
         >
           {{ t('admin.accounts.groupModelLimits.emptyHint') }}
@@ -87,9 +87,9 @@ const setModels = (groupId: number, models: string[]) => {
 }
 
 const modeButtonClass = (active: boolean) => [
-  'rounded-lg px-3 py-1.5 text-xs font-medium transition-all',
+  'rounded-[14px] px-3 py-1.5 text-xs font-medium transition-colors',
   active
-    ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400'
-    : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500'
+    ? 'badge-primary'
+    : 'bg-surface-3 text-ink-muted hover:bg-surface-4'
 ]
 </script>

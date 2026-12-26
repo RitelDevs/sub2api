@@ -1,74 +1,65 @@
 <template>
-  <main class="min-h-screen bg-gray-50 px-4 py-10 text-gray-900 dark:bg-dark-950 dark:text-gray-100">
-    <section class="mx-auto max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-dark-700 dark:bg-dark-900">
-      <div class="mb-6 flex items-center gap-3">
-        <span class="rounded-xl bg-amber-400 px-3 py-2 font-bold text-gray-950">U</span>
-        <h1 class="text-xl font-semibold">{{ t('payment.binancePay.title') }}</h1>
-      </div>
-      <p v-if="loading" role="status">{{ t('common.loading') }}</p>
-      <template v-else-if="order?.binance_pay">
-        <p v-if="complete" class="rounded-lg bg-green-50 p-4 font-medium text-green-800 dark:bg-green-950 dark:text-green-200" role="status">{{ t('payment.binancePay.success') }}</p>
-        <p v-else-if="expired" class="rounded-lg bg-amber-50 p-4 text-amber-900 dark:bg-amber-950 dark:text-amber-200" role="status">{{ t('payment.binancePay.expired') }}</p>
-        <p v-else-if="order.status !== 'PENDING'" role="status">{{ t(`payment.status.${order.status.toLowerCase()}`) }}</p>
-        <p v-else role="status" class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.binancePay.waiting') }}</p>
+  <CheckoutShell>
+    <template #back>
+      <RouterLink :to="{ name: 'PurchaseSubscription' }" data-testid="binance-back-to-recharge" class="btn btn-secondary"><Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ t('payment.binancePay.back') }}</RouterLink>
+    </template>
+
+    <section v-if="loading" class="card card-body"><PaymentState kind="waiting" as="h1" :title="t('payment.binancePay.title')" /></section>
+    <section v-else-if="!order?.binance_pay" class="card card-body" role="alert"><PaymentState kind="failed" as="h1" :title="t('payment.binancePay.invalid')" :hint="error" /></section>
+    <template v-else>
+      <TransferSummary
+        :title="t('payment.binancePay.title')" :status="statusLabel" :done="complete"
+        :label="t(canPay ? 'payment.binancePay.amount' : 'payment.okxPay.orderAmount')" :amount="order.binance_pay.exact_amount" unit="USDT"
+        :amount-testid="canPay ? 'binance-exact-amount' : undefined"
+        :countdown="canPay ? countdown : undefined" :countdown-label="t('payment.okxPay.timeLeft')" :urgent="remainingSeconds <= 60"
+      >
+        <button v-if="canPay" type="button" class="btn btn-secondary" @click="copy(order.binance_pay.exact_amount)">{{ t('payment.okxPay.copyAmount') }}</button>
+      </TransferSummary>
+
+      <section class="card card-body grid gap-5">
         <template v-if="canPay">
-          <div v-if="qrImage" class="my-5 flex flex-col items-center gap-3" data-testid="binance-receive-qr">
-            <p class="text-sm">{{ t('payment.binancePay.scan') }}</p>
-            <img :src="qrImage" :alt="t('payment.binancePay.scan')" width="240" height="240" class="rounded-xl bg-white p-2" />
+          <div v-if="qrImage" class="grid justify-items-center gap-4" data-testid="binance-receive-qr">
+            <h2 class="font-bold">{{ t('payment.binancePay.scan') }}</h2>
+            <QrFrame><img :src="qrImage" :alt="t('payment.binancePay.scan')" width="240" height="240" /></QrFrame>
             <a :href="order.binance_pay.receive_link" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">{{ t('payment.binancePay.openApp') }}</a>
           </div>
-          <p class="my-5 text-sm leading-6">{{ t('payment.binancePay.instructions') }}</p>
-          <div class="space-y-5 rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
-            <div>
-              <p class="mb-1 text-sm text-gray-500 dark:text-gray-400">{{ t('payment.binancePay.amount') }}</p>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <p data-testid="binance-exact-amount" class="break-all font-mono text-2xl font-bold">{{ order.binance_pay.exact_amount }} <span class="text-base">USDT</span></p>
-                <button class="btn btn-secondary btn-sm" @click="copy(order.binance_pay.exact_amount)">{{ t('payment.binancePay.copy') }}</button>
-              </div>
-            </div>
-            <div>
-              <p class="mb-1 text-sm text-gray-500 dark:text-gray-400">{{ t('payment.binancePay.receiver') }}</p>
-              <div class="flex items-center justify-between gap-2">
-                <p class="break-all font-mono text-xl font-semibold">{{ order.binance_pay.receiver_id }}</p>
-                <button class="btn btn-secondary btn-sm" @click="copy(order.binance_pay.receiver_id)">{{ t('payment.binancePay.copy') }}</button>
-              </div>
-            </div>
+          <div class="grid gap-2">
+            <p>{{ t('payment.binancePay.instructions') }}</p>
+            <CopyRow :label="t('payment.binancePay.receiver')" :value="order.binance_pay.receiver_id" :copy-label="t('payment.binancePay.copy')" @copy="copy" />
+            <CopyRow :label="t('payment.binancePay.reference')" :value="order.binance_pay.reference" :copy-label="t('payment.binancePay.copy')" @copy="copy" />
+            <p class="text-sm text-ink-muted">{{ t('payment.binancePay.amountNote') }}</p>
           </div>
-          <div class="mt-4 text-sm">
-            <p>{{ t('payment.binancePay.reference') }}</p>
-            <div class="mt-1 flex items-center justify-between gap-2">
-              <span class="break-all font-mono">{{ order.binance_pay.reference }}</span>
-              <button class="btn btn-secondary btn-sm" @click="copy(order.binance_pay.reference)">{{ t('payment.binancePay.copy') }}</button>
-            </div>
-          </div>
-          <p class="mt-4 text-sm leading-6 text-amber-800 dark:text-amber-200">{{ t('payment.binancePay.amountNote') }}</p>
         </template>
-        <dl class="my-5 space-y-2 text-sm">
-          <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.credited') }}</dt><dd>USD {{ order.amount.toFixed(2) }}</dd></div>
-          <div class="flex justify-between gap-3"><dt>{{ t('payment.binancePay.expires') }}</dt><dd>{{ new Date(order.expires_at).toLocaleString() }}</dd></div>
-        </dl>
-        <details v-if="!complete" class="my-4 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
-          <summary class="cursor-pointer text-sm">{{ t('payment.binancePay.paidHelp') }}</summary>
-          <p class="my-3 text-sm text-gray-500">{{ t('payment.binancePay.claimHint') }}</p>
-          <input v-model="receiptId" class="input" inputmode="numeric" maxlength="32" :aria-label="t('payment.binancePay.receiptId')" :placeholder="t('payment.binancePay.receiptId')" />
-          <button class="btn btn-secondary mt-3 w-full" :disabled="checking || !/^[0-9]{6,32}$/.test(receiptId)" @click="claimReceipt">{{ t('payment.binancePay.claim') }}</button>
+        <PaymentState v-else :kind="complete ? 'success' : expired ? 'expired' : processing ? 'waiting' : 'failed'" :title="statusLabel" :hint="expired ? t('payment.binancePay.expired') : ''" />
+        <PaymentAccountUpdate v-if="complete" :user-id="order.user_id" :subscription="order.order_type === 'subscription'" />
+        <RouterLink v-if="complete" :to="{ name: 'Dashboard' }" data-testid="binance-back-to-dashboard" class="btn btn-primary btn-lg w-full">{{ t('payment.binancePay.backToDashboard') }}</RouterLink>
+        <dl class="flex justify-between gap-4"><dt class="text-ink-muted">{{ t('payment.binancePay.credited') }}</dt><dd class="font-semibold tabular-nums">${{ order.amount.toFixed(2) }}</dd></dl>
+        <p v-if="error" class="input-error-text" role="alert">{{ error }}</p>
+        <p v-if="copyNotice" class="text-center text-sm" role="status">{{ copyNotice }}</p>
+        <button v-if="!complete" type="button" class="btn btn-primary btn-lg w-full" :disabled="checking" :aria-busy="checking" @click="checkPayment">{{ t('payment.binancePay.check') }}</button>
+        <details v-if="!complete">
+          <summary class="py-2.5 font-semibold">{{ t('payment.binancePay.paidHelp') }}</summary>
+          <div class="grid gap-3 pt-2">
+            <p class="text-sm text-ink-muted">{{ t('payment.binancePay.claimHint') }}</p>
+            <input v-model="receiptId" class="input" inputmode="numeric" maxlength="32" :aria-label="t('payment.binancePay.receiptId')" :placeholder="t('payment.binancePay.receiptId')" />
+            <button type="button" class="btn btn-secondary" :disabled="checking || !/^[0-9]{6,32}$/.test(receiptId)" @click="claimReceipt">{{ t('payment.binancePay.claim') }}</button>
+          </div>
         </details>
-        <button v-if="!complete" class="btn btn-primary w-full" :disabled="checking" @click="checkPayment">{{ t('payment.binancePay.check') }}</button>
-      </template>
-      <p v-else-if="!loading" role="alert" class="text-red-600 dark:text-red-400">{{ t('payment.binancePay.invalid') }}</p>
-      <p v-if="error" class="mt-4 text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
-      <p v-if="copyNotice" class="mt-3 text-sm" role="status">{{ copyNotice }}</p>
-      <div class="mt-6 flex flex-wrap gap-4">
-        <RouterLink :to="{ name: 'PurchaseSubscription' }" data-testid="binance-back-to-recharge" class="text-sm text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.back') }}</RouterLink>
-        <RouterLink v-if="complete" :to="{ name: 'Dashboard' }" data-testid="binance-back-to-dashboard" class="text-sm text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.backToDashboard') }}</RouterLink>
-      </div>
-    </section>
-  </main>
+      </section>
+    </template>
+  </CheckoutShell>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import QRCode from 'qrcode'
+import PaymentAccountUpdate from '@/components/payment/PaymentAccountUpdate.vue'
+import CheckoutShell from '@/components/payment/CheckoutShell.vue'
+import PaymentState from '@/components/payment/PaymentState.vue'
+import TransferSummary from '@/components/payment/TransferSummary.vue'
+import CopyRow from '@/components/payment/CopyRow.vue'
+import QrFrame from '@/components/payment/QrFrame.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { paymentAPI } from '@/api/payment'
@@ -86,6 +77,10 @@ let clock: ReturnType<typeof setInterval> | undefined
 const complete = computed(() => order.value?.status === 'COMPLETED')
 const expired = computed(() => order.value?.status === 'EXPIRED' || order.value?.status === 'PENDING' && Date.parse(order.value.expires_at) <= now.value)
 const canPay = computed(() => order.value?.status === 'PENDING' && !expired.value)
+const processing = computed(() => ['PAID', 'RECHARGING'].includes(order.value?.status || ''))
+const remainingSeconds = computed(() => Math.max(0, Math.ceil((Date.parse(order.value?.expires_at || '') - now.value) / 1000)))
+const countdown = computed(() => `${String(Math.floor(remainingSeconds.value / 60)).padStart(2, '0')}:${String(remainingSeconds.value % 60).padStart(2, '0')}`)
+const statusLabel = computed(() => complete.value ? t('payment.binancePay.success') : expired.value ? t('payment.status.expired') : canPay.value ? t('payment.binancePay.waiting') : t(`payment.status.${order.value?.status.toLowerCase()}`))
 
 watch(() => order.value?.binance_pay?.receive_link, async (link) => {
   qrImage.value = ''
@@ -97,7 +92,7 @@ watch(() => order.value?.binance_pay?.receive_link, async (link) => {
 })
 
 function acceptOrder(value: PaymentOrder) {
-  if (value.payment_type !== 'binance_pay' || !value.binance_pay || !/^\d+\.\d{2}$/.test(value.binance_pay.exact_amount) || !/^\d+$/.test(value.binance_pay.receiver_id)) {
+  if (value.id !== Number(route.query.order_id) || value.payment_type !== 'binance_pay' || !value.binance_pay || !/^\d+\.\d{2}$/.test(value.binance_pay.exact_amount) || !/^\d+$/.test(value.binance_pay.receiver_id)) {
     throw new Error('invalid order')
   }
   order.value = value

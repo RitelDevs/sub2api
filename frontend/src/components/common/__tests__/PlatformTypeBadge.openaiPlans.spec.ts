@@ -48,8 +48,6 @@ describe('PlatformTypeBadge ChatGPT plan tiers', () => {
     const wrapper = mountPlan('openai', 'future_sku')
 
     expect(wrapper.text()).toContain('future_sku')
-    expect(wrapper.html()).not.toContain('bg-violet-100')
-    expect(wrapper.html()).not.toContain('bg-indigo-100')
   })
 
   it('does not apply the ChatGPT tier naming to other platforms', () => {
@@ -64,5 +62,41 @@ describe('PlatformTypeBadge ChatGPT plan tiers', () => {
     const antigravityTeam = mountPlan('antigravity', 'team')
     expect(antigravityTeam.text()).toContain('Team')
     expect(antigravityTeam.text()).not.toContain('Business')
+  })
+})
+
+describe('PlatformTypeBadge OpenAI authentication modes', () => {
+  it('distinguishes Agent Identity, PAT, and OAuth accounts', async () => {
+    const wrapper = mount(PlatformTypeBadge, {
+      props: {
+        platform: 'openai',
+        type: 'oauth',
+        authMode: 'agentIdentity',
+      },
+    })
+
+    expect(wrapper.text()).toContain('Agent Identity')
+
+    await wrapper.setProps({ authMode: 'personalAccessToken' })
+    expect(wrapper.text()).toContain('PAT')
+    expect(wrapper.text()).not.toContain('Agent Identity')
+
+    await wrapper.setProps({ authMode: undefined })
+    expect(wrapper.text()).toContain('OAuth')
+  })
+})
+
+describe('PlatformTypeBadge MiniMax', () => {
+  it('labels MiniMax API keys as MiniMax, not Gemini', () => {
+    const wrapper = mount(PlatformTypeBadge, {
+      props: {
+        platform: 'minimax',
+        type: 'apikey',
+      },
+    })
+
+    expect(wrapper.text()).toContain('MiniMax')
+    expect(wrapper.text()).toContain('Key')
+    expect(wrapper.text()).not.toContain('Gemini')
   })
 })

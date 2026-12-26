@@ -2,13 +2,13 @@
   <div class="space-y-3">
     <label :id="'field-' + fieldLabelScope + '-1'" class="block text-xs">{{ t('admin.accounts.pelicanTest.question') }}</label>
     <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'" :aria-label="t('admin.accounts.pelicanTest.question')" :model-value="modelValue.question_kind || 'pelican'" :options="questionOptions" @update:model-value="selectQuestion" />
-    <p v-if="isProbe" class="text-xs text-gray-500 dark:text-gray-400" data-testid="state-probe-hint">{{ t('admin.accounts.pelicanTest.stateProbeHint') }}</p>
+    <p v-if="isProbe" class="text-xs text-ink-muted" data-testid="state-probe-hint">{{ t('admin.accounts.pelicanTest.stateProbeHint') }}</p>
     <template v-else>
       <PelicanPromptMode v-if="!modelValue.question_kind || modelValue.question_kind === 'pelican'" :model-value="modelValue.prompt_mode" @update:model-value="update('prompt_mode', $event)" />
       <TextArea v-if="modelValue.prompt_mode !== 'random'" :model-value="modelValue.prompt" :label="t('admin.accounts.pelicanTest.promptLabel')" :rows="3" @update:model-value="update('prompt', $event)" />
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label :id="'field-' + fieldLabelScope + '-2'" class="mb-1 block text-xs text-gray-600 dark:text-gray-400">{{ t('admin.accounts.pelicanTest.reasoning') }}</label>
+          <label :id="'field-' + fieldLabelScope + '-2'" class="mb-1 block text-xs text-ink-muted">{{ t('admin.accounts.pelicanTest.reasoning') }}</label>
           <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('admin.accounts.pelicanTest.reasoning')" :model-value="modelValue.reasoning_effort" :options="reasoningOptions" @update:model-value="update('reasoning_effort', $event)" />
         </div>
         <Input :model-value="String(modelValue.parallel_count)" type="number" :label="t('admin.accounts.pelicanTest.parallel')" :hint="t('admin.accounts.pelicanTest.parallelHint')" @update:model-value="update('parallel_count', Number($event))" />
@@ -32,19 +32,7 @@ const props = defineProps<{ modelValue: PelicanTestConfig }>()
 const emit = defineEmits<{ 'update:modelValue': [value: PelicanTestConfig] }>()
 const { t } = useI18n()
 const isProbe = computed(() => props.modelValue.question_kind === STATE_PROBE_QUESTION)
-// Full standard ladder, always selectable (not limited to low/medium/high).
-const reasoningOptions = computed(() => {
-  const labels: Record<string, string> = {
-    minimal: t('admin.accounts.pelicanTest.reasoningMinimal'),
-    low: t('admin.accounts.pelicanTest.reasoningLow'),
-    medium: t('admin.accounts.pelicanTest.reasoningMedium'),
-    high: t('admin.accounts.pelicanTest.reasoningHigh'),
-    xhigh: t('admin.accounts.pelicanTest.reasoningXHigh'),
-    max: t('admin.accounts.pelicanTest.reasoningMax'),
-    ultra: t('admin.accounts.pelicanTest.reasoningUltra')
-  }
-  return ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map(value => ({ value, label: labels[value] }))
-})
+const reasoningOptions = computed(() => ['low', 'medium', 'high'].map(value => ({ value, label: t(`admin.accounts.pelicanTest.reasoning${value[0].toUpperCase()}${value.slice(1)}`) })))
 const questionOptions = computed(() => [
   ...['candy', 'pelican'].map(value => ({ value, label: t(`admin.accounts.pelicanTest.${value}Question`) })),
   { value: STATE_PROBE_QUESTION, label: t('admin.accounts.pelicanTest.stateProbeQuestion') }

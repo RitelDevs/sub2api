@@ -73,6 +73,16 @@ const sampleResponse = {
   top_n: null,
 }
 
+async function mountCard(props: Record<string, unknown> = {}, options: { attachTo?: HTMLElement } = {}) {
+  const wrapper = mount(OpsOpenAITokenStatsCard, {
+    ...options,
+    props: { refreshToken: 0, ...props },
+    global: { stubs: { Select: SelectStub, EmptyState: EmptyStateStub } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
 describe('OpsOpenAITokenStatsCard', () => {
   beforeEach(() => {
     localStorage.removeItem('admin-ops-openai-token-stats')
@@ -82,10 +92,7 @@ describe('OpsOpenAITokenStatsCard', () => {
 
   it('keeps Top N bounded and appends all-model batches without losing precision or publishing stale filters', async () => {
     mockGetOpenAITokenStats.mockResolvedValue({ ...sampleResponse, total: 3 })
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: { refreshToken: 0 }, global: { stubs: { Select: SelectStub, EmptyState: EmptyStateStub } },
-    })
-    await flushPromises()
+    const wrapper = await mountCard()
     expect(wrapper.getComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
     await wrapper.findAllComponents(SelectStub)[1].vm.$emit('update:modelValue', 'pagination')
     await flushPromises()
@@ -123,16 +130,7 @@ describe('OpsOpenAITokenStatsCard', () => {
       total: models.length,
     })
 
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountCard()
 
     expect(mockGetOpenAITokenStats).toHaveBeenCalledTimes(1)
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith({
@@ -160,16 +158,7 @@ describe('OpsOpenAITokenStatsCard', () => {
       }],
     }))
 
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: { platformFilter: 'openai', groupIdFilter: 7, refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountCard({ platformFilter: 'openai', groupIdFilter: 7 })
     await wrapper.findAllComponents(SelectStub)[1].vm.$emit('update:modelValue', 'pagination')
     await flushPromises()
     wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
@@ -195,21 +184,8 @@ describe('OpsOpenAITokenStatsCard', () => {
   it('默认加载并透传 platform/group 过滤，支持时间窗口切换', async () => {
     mockGetOpenAITokenStats.mockResolvedValue(sampleResponse)
 
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: {
-        platformFilter: 'openai',
-        groupIdFilter: 7,
-        refreshToken: 0,
-      },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
-    })
+    const wrapper = await mountCard({ platformFilter: 'openai', groupIdFilter: 7 })
 
-    await flushPromises()
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith(
       expect.objectContaining({
         time_range: '30d',
@@ -242,18 +218,7 @@ describe('OpsOpenAITokenStatsCard', () => {
       total: 40,
     }))
 
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: {
-        refreshToken: 0,
-      },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountCard()
 
     let selects = wrapper.findAllComponents(SelectStub)
     await selects[1].vm.$emit('update:modelValue', 'pagination')
@@ -297,16 +262,7 @@ describe('OpsOpenAITokenStatsCard', () => {
       total: 0,
     })
 
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountCard()
 
     expect(wrapper.find('.empty-state').exists()).toBe(true)
   })
@@ -314,18 +270,8 @@ describe('OpsOpenAITokenStatsCard', () => {
   it('数据表默认保全字段，用户移入展开明细的额外统计保持可达', async () => {
     mockGetOpenAITokenStats.mockResolvedValue(sampleResponse)
 
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountCard()
 
-    expect(wrapper.find('.max-h-\\[420px\\]').exists()).toBe(false)
     const table = wrapper.getComponent(DataTable)
     expect(table.props('columns')).toHaveLength(7)
     expect(table.props('columns').every(column => column.primary)).toBe(true)
@@ -340,16 +286,7 @@ describe('OpsOpenAITokenStatsCard', () => {
   it('接口异常时显示错误提示', async () => {
     mockGetOpenAITokenStats.mockRejectedValue(new Error('加载失败'))
 
-    const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountCard()
 
     expect(wrapper.text()).toContain('加载失败')
   })
@@ -357,9 +294,8 @@ describe('OpsOpenAITokenStatsCard', () => {
     vi.stubGlobal('innerWidth', 390)
     const rows = Array.from({ length: 120 }, (_, index) => ({ ...sampleResponse.items[0], model: `model-${index}` }))
     mockGetOpenAITokenStats.mockImplementation(async (query: Record<string, number>) => ({ ...sampleResponse, items: query.top_n ? rows.slice(0, query.top_n) : rows.slice(((query.page ?? 1) - 1) * 20, (query.page ?? 1) * 20), total: 120 }))
-    const wrapper = mount(OpsOpenAITokenStatsCard, { attachTo: document.body, props: { refreshToken: 0 }, global: { stubs: { Select: SelectStub, EmptyState: EmptyStateStub } } })
+    const wrapper = await mountCard({}, { attachTo: document.body })
     try {
-      await flushPromises()
       wrapper.findAllComponents(SelectStub)[1].vm.$emit('update:modelValue', 'pagination'); await flushPromises()
       for (let page = 2; page <= 6; page++) { wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more'); await flushPromises() }
       const table = wrapper.getComponent(DataTable)
@@ -378,8 +314,7 @@ describe('OpsOpenAITokenStatsCard', () => {
   it('keeps initial loading separate from the empty result and shared table', async () => {
     let complete!: (value: unknown) => void
     mockGetOpenAITokenStats.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
-    const wrapper = mount(OpsOpenAITokenStatsCard, { props: { refreshToken: 0 }, global: { stubs: { Select: SelectStub, EmptyState: EmptyStateStub } } })
-    await flushPromises()
+    const wrapper = await mountCard()
     expect(wrapper.get('[role="status"]').text()).toBe('admin.ops.loadingText')
     expect(wrapper.findComponent(DataTable).exists()).toBe(false)
     expect(wrapper.find('.empty-state').exists()).toBe(false)

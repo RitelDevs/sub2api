@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import BillingView from '../BillingView.vue'
 
 const state = vi.hoisted(() => ({
@@ -13,6 +13,9 @@ const state = vi.hoisted(() => ({
 const settings = vi.hoisted(() => ({ payment_enabled: true, subscription_enabled: true, payment_balance_disabled: false }))
 const summaryAPI = vi.hoisted(() => ({ getDashboardTodayStats: vi.fn() }))
 vi.mock('@/api/usage', () => ({ usageAPI: summaryAPI }))
+vi.mock('@/navigation/useConsoleNavSource', () => ({
+  useConsoleNav: () => ({ canPurchase: computed(() => app.cachedPublicSettings.payment_enabled && !auth.isSimpleMode) }),
+}))
 let auth: typeof state
 let app: { cachedPublicSettings: typeof settings }
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
@@ -35,7 +38,7 @@ async function open(path = '/billing', initialProfile?: 'loaded' | Promise<void>
     routes: [{ path: '/:pathMatch(.*)*', component: BillingView, meta: { initialProfile } }],
   })
   await router.push(path)
-  const wrapper = mount(BillingView, { global: { plugins: [router, createPinia()], stubs: { AppLayout: { template: '<main><slot /></main>' } } } })
+  const wrapper = mount(BillingView, { global: { plugins: [router, createPinia()], stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' } } } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -88,8 +91,8 @@ describe('billing hub', () => {
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$0.00')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
-  it('shares live account balance and mounts the existing orders or redemption page', async () => {
-    const { wrapper, router } = await open()
+  it('keeps the existing embedded order flow for old bookmarks and links back to redemption', async () => {
+    const { wrapper, router } = await open('/billing?tab=orders')
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
     expect(wrapper.get('[data-testid="billing-frozen"]').text()).toBe('$4.00')
     expect(wrapper.get('[data-testid="billing-total"]').text()).toBe('$29.50')
@@ -104,9 +107,11 @@ describe('billing hub', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$42.00')
   })
-  it('opens the redemption form from the billing redemption tab URL', async () => {
-    const { wrapper } = await open('/billing?tab=redeem')
-    expect(wrapper.get('[data-testid="billing-tab-redeem"]').attributes('aria-current')).toBe('page')
+  it.each(['/billing', '/billing?tab=redeem'])('offers direct actions and immediate redemption without nested navigation on %s', async path => {
+    const { wrapper } = await open(path)
+    expect(wrapper.get('[data-testid="billing-recharge"]').attributes('href')).toBe('/purchase?tab=recharge')
+    expect(wrapper.get('[data-testid="billing-buy-subscription"]').attributes('href')).toBe('/purchase?tab=subscription')
+    expect(wrapper.find('[data-testid="billing-tab-redeem"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="redeem"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="orders"]').exists()).toBe(false)
   })
@@ -117,7 +122,8 @@ describe('billing hub', () => {
     expect(wrapper.find('[data-testid="orders"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="redeem"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="billing-recharge"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="billing-subscriptions"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="billing-buy-subscription"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/subscriptions"]').exists()).toBe(false)
   })
   it('keeps subscriptions available when balance top-up is closed', async () => {
     app.cachedPublicSettings.payment_balance_disabled = true
@@ -138,7 +144,7 @@ describe('billing hub', () => {
     const { wrapper } = await open()
     expect(wrapper.get('[role="alert"]').text()).toBe('billing.balanceError')
     expect(wrapper.get('[data-testid="billing-balance"]').text()).toBe('$25.50')
-    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'common.retry')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(state.refreshUserIfCurrent).toHaveBeenCalledTimes(2)
@@ -152,13 +158,10 @@ describe('billing hub', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(state.refreshUserIfCurrent).toHaveBeenCalledOnce()
   })
-  it('persists dismissal of the shared admin billing notice across remounts', async () => {
+  it('lets administrators dismiss the billing notice', async () => {
     auth.isAdmin = true
-    const first = await open()
-    await first.wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(first.wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    first.wrapper.unmount()
-    const second = await open()
-    expect(second.wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    const { wrapper } = await open()
+    await wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
   })
 })

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SmartOpsNav from '../SmartOpsNav.vue'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
+import { SMART_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { User } from '@/types'
 
@@ -35,12 +36,6 @@ describe('SmartOpsNav', () => {
     localStorage.clear()
     setActivePinia(createPinia())
     authFixture.store = reactive({ user: { id: 41, role: 'admin' } as User, isAdmin: true, isSimpleMode: false })
-  })
-
-  it('keeps lottery administration reachable and marks the selected pool management page', async () => {
-    const wrapper = await mountAt('/admin/lottery')
-    expect(hrefs(wrapper)).toContain('/admin/lottery')
-    expect(wrapper.find('[aria-current="page"]').text()).toBe('lottery.adminTitle')
   })
 
   it('keeps the current tab visible when the list changes on a narrow screen', async () => {
@@ -75,6 +70,22 @@ describe('SmartOpsNav', () => {
     expect(wrapper.find('[aria-current="page"]').text()).toBe('admin.requestCapture.title')
   })
 
+  it('shares sidebar translation keys while retaining the local panel links and tab-only notices', async () => {
+    const settings = useAdminSettingsStore()
+    settings.smartOpsHiddenMenuItems = SMART_OPS_MENU_ITEMS.map(item => item.path)
+    settings.setRequestCaptureEnabledLocal(true)
+    const wrapper = await mountAt('/admin/account-quality')
+    for (const { path, label } of SMART_OPS_MENU_ITEMS) {
+      if (path === '/admin/channel-config') continue
+      expect(wrapper.get(`a[href="${path}"]`).text()).toBe(label)
+    }
+    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, '/admin/request-captures', ...adminTabs])
+    for (const path of ['/admin/load-balancer', '/admin/collaboration']) {
+      expect(wrapper.find(`a[href="${path}"] + [data-testid="new-feature-badge"]`).exists()).toBe(true)
+    }
+    wrapper.unmount()
+  })
+
   it('follows the feature switch without remounting', async () => {
     const wrapper = await mountAt('/admin/pelican-tests')
     expect(hrefs(wrapper)).not.toContain('/admin/request-captures')
@@ -84,6 +95,7 @@ describe('SmartOpsNav', () => {
   })
 
   it.each([
+    ['/admin/lottery', 'lottery.adminTitle'],
     ['/admin/load-balancer', 'loadBalancer.title'],
     ['/admin/collaboration', 'companySites.adminTitle'],
     ['/admin/usage-discount', 'usageDiscount.title'],
@@ -102,78 +114,35 @@ describe('SmartOpsNav', () => {
     expect(hrefs(wrapper)).not.toContain('/admin/qqbot/overview')
   })
 
-  it('hides only the discount preview tab in simple mode', async () => {
+  it('hides discount preview and collaboration in simple mode', async () => {
     authFixture.store.isSimpleMode = true
     const wrapper = await mountAt('/admin/load-balancer')
     expect(hrefs(wrapper)).not.toContain('/admin/usage-discount')
+    expect(hrefs(wrapper)).not.toContain('/admin/collaboration')
     expect(hrefs(wrapper)).toContain('/admin/ai-ops')
     expect(hrefs(wrapper)).toContain('/admin/load-balancer')
     wrapper.unmount()
   })
 
-  it('keeps the AI notice in the normal nav flow so dismissing it reserves no space', async () => {
-    const wrapper = await mountAt('/admin/ai-ops')
-    const entry = wrapper.get('a[href="/admin/ai-ops"]')
-    const badge = wrapper.get('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]')
-    expect(entry.classes()).not.toContain('pr-16')
-    expect(badge.classes()).not.toContain('absolute')
-    await badge.trigger('click')
-    await nextTick()
-    expect(wrapper.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(false)
-    expect(entry.classes()).not.toContain('pr-16')
-  })
-
-  it('keeps the discount preview announcement independent and persistent', async () => {
-    const store = useNewFeatureNoticeStore()
-    store.dismiss(41, NEW_FEATURE_NOTICES.aiOpsCodex)
-    const first = await mountAt('/admin/usage-discount')
-    const second = await mountAt('/admin/load-balancer')
-    const selector = 'a[href="/admin/usage-discount"] + [data-testid="new-feature-badge"]'
+  it.each([
+    ['/admin/ai-ops', NEW_FEATURE_NOTICES.aiOpsCodex],
+    ['/admin/usage-discount', NEW_FEATURE_NOTICES.usageDiscountPreview],
+    ['/admin/profit-operations', NEW_FEATURE_NOTICES.providerProfit],
+    ['/admin/account-quality', NEW_FEATURE_NOTICES.qualityRetestRest],
+    ['/admin/pelican-tests', NEW_FEATURE_NOTICES.pelicanSelfTests],
+  ])('dismisses only the notice of %s across mounted navs and after reload', async (path, id) => {
+    const first = await mountAt(path)
+    const second = await mountAt('/admin/auto-config')
+    const selector = `a[href="${path}"] + [data-testid="new-feature-badge"]`
+    expect(second.find(selector).exists()).toBe(true)
     await first.get(selector).trigger('click')
     expect(second.find(selector).exists()).toBe(false)
+    expect(second.find('a[href="/admin/load-balancer"] + [data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(useNewFeatureNoticeStore().isDismissed(41, id)).toBe(true)
     first.unmount(); second.unmount()
     setActivePinia(createPinia())
-    authFixture.store.user = { id: 41, role: 'admin' } as User
-    const reloaded = await mountAt('/admin/usage-discount')
+    const reloaded = await mountAt(path)
     expect(reloaded.find(selector).exists()).toBe(false)
-    expect(reloaded.find('a[href="/admin/load-balancer"] + [data-testid="new-feature-badge"]').exists()).toBe(true)
     reloaded.unmount()
-  })
-
-  it('shares the AI notice dismissal across entries and retains it after reloading preferences', async () => {
-    useNewFeatureNoticeStore().dismiss(41, NEW_FEATURE_NOTICES.protocolFeatureSwitches)
-    const first = await mountAt('/admin/ai-ops')
-    const second = await mountAt('/admin/auto-config')
-    expect(first.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(true)
-    expect(second.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(true)
-    await first.get('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').trigger('click')
-    await nextTick()
-    expect(second.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(false)
-    first.unmount(); second.unmount()
-    setActivePinia(createPinia())
-    authFixture.store.user = { id: 41, role: 'admin' } as User
-    const reloaded = await mountAt('/admin/ai-ops')
-    expect(reloaded.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(false)
-    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.protocolFeatureSwitches)).toBe(true)
-    reloaded.unmount()
-  })
-
-  it('uses the provider reconciliation notice on the existing profit entry', async () => {
-    const wrapper = await mountAt('/admin/profit-operations')
-    await wrapper.get('a[href="/admin/profit-operations"] + [data-testid="new-feature-badge"]').trigger('click')
-    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.providerProfit)).toBe(true)
-    wrapper.unmount()
-  })
-
-  it('shares quality rest dismissal across navigation entries without dismissing other features', async () => {
-    const first = await mountAt('/admin/account-quality')
-    const second = await mountAt('/admin/auto-config')
-    const selector = 'a[href="/admin/account-quality"] + [data-testid="new-feature-badge"]'
-    expect(second.find(selector).exists()).toBe(true)
-    await first.get(selector).trigger('click'); await nextTick()
-    expect(second.find(selector).exists()).toBe(false)
-    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.qualityRetestRest)).toBe(true)
-    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.aiOpsCodex)).toBe(false)
-    first.unmount(); second.unmount()
   })
 })

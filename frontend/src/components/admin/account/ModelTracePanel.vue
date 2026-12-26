@@ -1,11 +1,11 @@
 <template>
   <div class="space-y-4" data-testid="modeltrace-panel">
-    <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('modelTrace.intro') }}</p>
-    <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+    <p class="text-sm text-ink-muted">{{ t('modelTrace.intro') }}</p>
+    <div class="badge-warning rounded-[18px] p-3 text-xs">
       {{ t('modelTrace.limitation') }}
       <p v-if="account.platform === 'anthropic' && account.type !== 'apikey'" class="mt-2" data-testid="modeltrace-system-warning">{{ t('modelTrace.claudeSystemWarning') }}</p>
     </div>
-    <p v-if="!supported" class="text-sm text-amber-700 dark:text-amber-300">{{ t('modelTrace.unsupported') }}</p>
+    <p v-if="!supported" class="text-sm text-[var(--ritel-gold-deep)]">{{ t('modelTrace.unsupported') }}</p>
     <div class="grid gap-4 sm:grid-cols-2">
       <TestModelSelect id="modeltrace-model" :model-value="modelId" :options="modelOptions" :disabled="running"
         :label="t('modelTrace.model')" :hint="t('modelTrace.modelHint')" @update:model-value="emit('update:modelId', $event)" />
@@ -18,31 +18,31 @@
     <div class="flex flex-wrap items-center gap-3">
       <button v-if="!running" type="button" class="btn btn-primary" data-testid="modeltrace-start" :disabled="!supported || !modelId.trim()" @click="start">{{ t('modelTrace.start') }}</button>
       <button v-else type="button" class="btn btn-secondary" data-testid="modeltrace-cancel" @click="cancel">{{ t('modelTrace.cancel') }}</button>
-      <span v-if="running" class="text-sm text-primary-600 dark:text-primary-300" role="status">{{ t('modelTrace.progress', { count: samples.length }) }}</span>
+      <span v-if="running" class="text-sm text-[var(--ritel-primary)]" role="status">{{ t('modelTrace.progress', { count: samples.length }) }}</span>
     </div>
-    <p v-if="error" class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
-    <p v-if="saveFailed" class="text-xs text-amber-700 dark:text-amber-300">{{ t('modelTrace.saveFailed') }}</p>
+    <p v-if="error" class="text-sm text-[var(--ritel-danger)]" role="alert">{{ error }}</p>
+    <p v-if="saveFailed" class="text-xs text-[var(--ritel-gold-deep)]">{{ t('modelTrace.saveFailed') }}</p>
 
     <section v-if="result" class="open-section space-y-3" data-testid="modeltrace-result">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <AppHeading as="h3" variant="subsection" class="text-gray-900 dark:text-gray-100">{{ t(`modelTrace.status.${result.status}`) }}</AppHeading>
-        <span class="text-xs text-gray-500">{{ result.analysis?.used_outputs || 0 }} / 3 · {{ result.requested_model }} · {{ result.reasoning_effort || t('modelTrace.providerDefault') }}</span>
+        <AppHeading as="h3" variant="subsection" class="text-ink">{{ t(`modelTrace.status.${result.status}`) }}</AppHeading>
+        <span class="text-xs text-ink-muted">{{ result.analysis?.used_outputs || 0 }} / 3 · {{ result.requested_model }} · {{ result.reasoning_effort || t('modelTrace.providerDefault') }}</span>
       </div>
-      <p v-if="result.analysis?.prediction" class="text-sm text-gray-800 dark:text-gray-200">
+      <p v-if="result.analysis?.prediction" class="text-sm text-ink">
         {{ t('modelTrace.prediction') }} <strong>{{ result.analysis.prediction }}</strong> · {{ percent(result.analysis.probability) }}
       </p>
-      <p v-if="result.status === 'not_model'" class="text-xs text-amber-700 dark:text-amber-300">{{ t('modelTrace.notModelHint') }}</p>
-      <p v-if="result.disagreement" class="text-sm text-amber-700 dark:text-amber-300">{{ t('modelTrace.disagreement') }}</p>
-      <p v-if="result.status === 'partial'" class="text-xs text-amber-700 dark:text-amber-300">{{ t('modelTrace.partialHint') }}</p>
+      <p v-if="result.status === 'not_model'" class="text-xs text-[var(--ritel-gold-deep)]">{{ t('modelTrace.notModelHint') }}</p>
+      <p v-if="result.disagreement" class="text-sm text-[var(--ritel-gold-deep)]">{{ t('modelTrace.disagreement') }}</p>
+      <p v-if="result.status === 'partial'" class="text-xs text-[var(--ritel-gold-deep)]">{{ t('modelTrace.partialHint') }}</p>
       <div v-if="result.analysis" class="space-y-2">
         <div v-for="candidate in result.analysis.candidates.slice(0, 5)" :key="candidate.model" class="text-xs">
-          <div class="mb-1 flex justify-between gap-3 text-gray-700 dark:text-gray-300"><span>{{ candidate.model }}</span><span>{{ percent(candidate.probability) }}</span></div>
-          <div v-if="candidate.probability != null" class="h-1.5 overflow-hidden rounded bg-gray-100 dark:bg-dark-700"><div class="h-full bg-primary-500" :style="{ width: `${candidate.probability * 100}%` }" /></div>
+          <div class="mb-1 flex justify-between gap-3 text-ink"><span>{{ candidate.model }}</span><span>{{ percent(candidate.probability) }}</span></div>
+          <div v-if="candidate.probability != null" class="h-1.5 overflow-hidden rounded bg-surface-3"><div class="h-full bg-[var(--ritel-primary)]" :style="{ width: `${candidate.probability * 100}%` }" /></div>
         </div>
-        <p v-if="result.analysis.families.length" class="text-xs text-gray-500">{{ t('modelTrace.families') }} {{ result.analysis.families.map(item => `${item.family} ${percent(item.probability)}`).join(' · ') }}</p>
+        <p v-if="result.analysis.families.length" class="text-xs text-ink-muted">{{ t('modelTrace.families') }} {{ result.analysis.families.map(item => `${item.family} ${percent(item.probability)}`).join(' · ') }}</p>
       </div>
-      <details class="text-xs text-gray-500 dark:text-gray-400">
-        <summary class="cursor-pointer">{{ t('modelTrace.bank') }}</summary>
+      <details class="text-xs text-ink-muted">
+        <summary>{{ t('modelTrace.bank') }}</summary>
         <p class="mt-2 break-all">{{ result.bank.algorithm }} · {{ result.bank.source_commit }} · SHA256 {{ result.bank.sha256 }}</p>
         <p v-if="result.bank.detector_sha256" class="mt-1 break-all">{{ result.bank.built_at }} · {{ result.bank.source_repository }} · {{ result.bank.detector_sha256 }}</p>
         <p class="mt-1">{{ result.bank.models.join(', ') }}</p>
@@ -51,18 +51,18 @@
 
     <div v-if="samples.length || (running && challenges.length)" class="space-y-3">
       <article v-for="(challenge, index) in challenges" :key="challenge.id" class="open-section">
-        <header class="flex flex-wrap justify-between gap-2 text-sm text-gray-800 dark:text-gray-200">
+        <header class="flex flex-wrap justify-between gap-2 text-sm text-ink">
           <span>{{ t('modelTrace.sample', { index: index + 1 }) }} · {{ challenge.expected_count }}</span>
           <span v-if="samples[index]">{{ samples[index]!.accepted ? t('modelTrace.accepted') : t(`modelTrace.errors.${samples[index]!.error || 'generation_failed'}`) }}</span>
-          <span v-else class="text-gray-500">{{ t('modelTrace.pending') }}</span>
+          <span v-else class="text-ink-muted">{{ t('modelTrace.pending') }}</span>
         </header>
         <template v-if="samples[index]">
-          <p class="mt-2 text-xs text-gray-500">{{ samples[index]!.mapped_model || '—' }} · {{ samples[index]!.environment.protocol || '—' }} · {{ t('modelTrace.numbers', { count: samples[index]!.parsed_numbers, minimum: samples[index]!.minimum_numbers }) }} · {{ (samples[index]!.latency_ms / 1000).toFixed(1) }} s</p>
-          <p v-if="samples[index]!.analysis?.prediction" class="mt-1 text-sm text-gray-800 dark:text-gray-200">{{ samples[index]!.analysis!.prediction }} · {{ percent(samples[index]!.analysis!.probability) }}</p>
-          <p class="mt-1 text-xs text-gray-500">{{ t('modelTrace.system') }} {{ t(`modelTrace.systems.${samples[index]!.environment.system_prompt || 'none'}`) }}</p>
+          <p class="mt-2 text-xs text-ink-muted">{{ samples[index]!.mapped_model || '—' }} · {{ samples[index]!.environment.protocol || '—' }} · {{ t('modelTrace.numbers', { count: samples[index]!.parsed_numbers, minimum: samples[index]!.minimum_numbers }) }} · {{ (samples[index]!.latency_ms / 1000).toFixed(1) }} s</p>
+          <p v-if="samples[index]!.analysis?.prediction" class="mt-1 text-sm text-ink">{{ samples[index]!.analysis!.prediction }} · {{ percent(samples[index]!.analysis!.probability) }}</p>
+          <p class="mt-1 text-xs text-ink-muted">{{ t('modelTrace.system') }} {{ t(`modelTrace.systems.${samples[index]!.environment.system_prompt || 'none'}`) }}</p>
         </template>
-        <details class="mt-2 text-xs text-gray-600 dark:text-gray-400">
-          <summary class="cursor-pointer">{{ t('modelTrace.raw') }}</summary>
+        <details class="mt-2 text-xs text-ink-muted">
+          <summary>{{ t('modelTrace.raw') }}</summary>
           <pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words">{{ challenge.prompt }}</pre>
           <pre v-if="samples[index]?.text" class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{{ samples[index]!.text }}</pre>
         </details>
@@ -71,11 +71,11 @@
 
     <section v-if="history.length" class="space-y-2">
       <div class="flex items-center justify-between gap-3">
-        <AppHeading as="h3" variant="subsection" class="text-gray-800 dark:text-gray-200">{{ t('modelTrace.history') }}</AppHeading>
-        <button type="button" class="text-xs text-gray-500" :disabled="running" @click="clearHistory">{{ t('modelTrace.clear') }}</button>
+        <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('modelTrace.history') }}</AppHeading>
+        <button type="button" class="text-xs text-ink-muted" :disabled="running" @click="clearHistory">{{ t('modelTrace.clear') }}</button>
       </div>
-      <p class="text-xs text-gray-500">{{ t('modelTrace.historyHint') }}</p>
-      <button v-for="record in history" :key="record.created_at" type="button" :disabled="running" class="flex w-full flex-wrap justify-between gap-2 rounded-lg border border-gray-200 p-3 text-left text-xs text-gray-700 disabled:opacity-50 dark:border-dark-600 dark:text-gray-300" @click="showRecord(record)">
+      <p class="text-xs text-ink-muted">{{ t('modelTrace.historyHint') }}</p>
+      <button v-for="record in history" :key="record.created_at" type="button" :disabled="running" class="flex w-full flex-wrap justify-between gap-2 rounded-[18px] p-3 text-left text-xs text-ink disabled:opacity-50 bg-surface-2" @click="showRecord(record)">
         <span>{{ formatDisplayTimestamp(record.created_at) }} · {{ record.requested_model }}</span>
         <span>{{ record.analysis?.prediction || t(`modelTrace.status.${record.status}`) }} · {{ record.analysis?.used_outputs || 0 }}/3</span>
       </button>

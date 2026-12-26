@@ -85,7 +85,7 @@ watch(open, (shown, _, onCleanup) => {
       <div class="space-y-4 text-sm text-gray-900 dark:text-gray-100">
         <div class="grid grid-cols-3 rounded-lg bg-gray-100 p-1 dark:bg-dark-900">
           <button v-for="key in modes" :key="key" type="button" :aria-pressed="mode === key" :data-source="key"
-            class="rounded-md py-2 font-medium" :class="mode === key ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-500'"
+            class="rounded-md py-2 font-medium" :class="mode === key ? 'bg-white text-primary-600 dark:bg-dark-700 dark:text-primary-300' : 'text-gray-500'"
             @click="mode = key">{{ t(`apps.icon_modes.${key}`) }}</button>
         </div>
         <div class="flex items-center gap-4">

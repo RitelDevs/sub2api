@@ -1,19 +1,19 @@
 <template>
   <section
-    class="space-y-2 rounded-xl border border-default bg-muted/25 p-3 text-sm"
+    class="space-y-3 rounded-[22px] bg-surface-2 p-5"
     aria-live="polite"
     data-testid="deposit-check"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-baseline gap-2">
         <span class="font-medium">{{ t('teams.billing.depositFunds.available') }}</span>
-        <strong class="text-lg tabular-nums text-highlighted" data-testid="deposit-available">
+        <strong class="ritel-number-display text-2xl" data-testid="deposit-available">
           {{ preview && !blocked ? usd(preview.available) : '—' }}
         </strong>
       </div>
       <button
         type="button"
-        class="text-primary hover:underline disabled:opacity-50"
+        class="btn btn-ghost btn-sm"
         :disabled="loading || busy"
         data-testid="deposit-refresh"
         @click="refresh()"
@@ -21,25 +21,25 @@
         {{ loading && !preview ? t('common.loading') : t('teams.billing.recheck') }}
       </button>
     </div>
-    <p v-if="failed" class="text-error" role="alert">{{ t('teams.billing.previewError') }}</p>
+    <p v-if="failed" class="input-error-text" role="alert">{{ t('teams.billing.previewError') }}</p>
     <template v-if="preview">
-      <dl class="space-y-1 text-xs tabular-nums">
+      <dl class="space-y-1.5 tabular-nums">
         <div v-for="[label, value] in rows" :key="label" class="flex justify-between gap-3">
           <dt class="text-muted">{{ label }}</dt>
           <dd class="shrink-0 font-medium">{{ value }}</dd>
         </div>
       </dl>
-      <div v-if="blocked" class="space-y-1 text-sm text-amber-800 dark:text-amber-300" role="alert">
+      <div v-if="blocked" class="space-y-1 font-semibold" role="alert">
         <p v-if="preview.frozen_mismatch">{{ t('teams.billing.depositFunds.mismatch') }}</p>
         <p v-if="preview.billing_mismatch">{{ t('teams.billing.depositFunds.billingMismatch') }}</p>
       </div>
-      <div v-if="waiting || preview.review_requests" class="space-y-1 text-xs text-muted">
+      <div v-if="waiting || preview.review_requests" class="space-y-1 text-sm text-muted">
         <p v-if="waiting">{{ t('teams.billing.depositFunds.waiting', { count: preview.waiting_requests }) }}</p>
         <p v-if="legacy" data-testid="deposit-legacy">{{ t('teams.billing.depositFunds.legacy', { count: legacy }) }}</p>
         <p v-if="preview.review_requests > legacy">{{ t('teams.billing.depositFunds.review', { count: preview.review_requests - legacy }) }}</p>
         <p v-if="preview.estimated_amount">{{ t('teams.billing.depositFunds.estimateHint') }}</p>
       </div>
-      <p v-if="!blocked && amount > limit" class="text-sm text-error" role="alert">
+      <p v-if="!blocked && amount > limit" class="input-error-text" role="alert">
         {{ t('teams.billing.depositFunds.exceeds', { amount: usd(limit) }) }}
       </p>
     </template>

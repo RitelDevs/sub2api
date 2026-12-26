@@ -1,11 +1,11 @@
 <template>
   <details class="open-section" @toggle="onToggle">
-    <summary class="cursor-pointer px-6 py-4 font-semibold">{{ t('consoleInline.serverlessManagement_0f494d') }}
-      <span class="ml-2 text-xs font-normal text-gray-500">{{ text('地区 → Pod（可选）', 'Region → Pod (optional)') }}</span>
+    <summary class="py-2 font-semibold">{{ t('consoleInline.serverlessManagement_0f494d') }}
+      <span class="ml-2 text-xs font-normal text-ink-muted">{{ text('地区 → Pod（可选）', 'Region → Pod (optional)') }}</span>
       <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.serverlessIPRouting" :user-id="userId" class="ml-2" />
     </summary>
-    <div class="space-y-5 border-t border-gray-100 p-6 dark:border-dark-700">
-      <p class="text-sm text-gray-500">{{ text('管理已有请求 Pod，不创建或扩缩容。默认关闭；未知地区走主站。IP 国家识别结果在 Redis 缓存 24 小时，命中时不再请求地区服务；识别失败缓存 1 分钟。', 'Manage existing request Pods without creating or scaling them. Disabled by default; unknown regions use the primary. IP country results are cached in Redis for 24 hours without another provider lookup on a cache hit; failed lookups are cached for one minute.') }}</p>
+    <div class="space-y-5 pt-4">
+      <p class="text-sm text-ink-muted">{{ text('管理已有请求 Pod，不创建或扩缩容。默认关闭；未知地区走主站。IP 国家识别结果在 Redis 缓存 24 小时，命中时不再请求地区服务；识别失败缓存 1 分钟。', 'Manage existing request Pods without creating or scaling them. Disabled by default; unknown regions use the primary. IP country results are cached in Redis for 24 hours without another provider lookup on a cache hit; failed lookups are cached for one minute.') }}</p>
       <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       <p v-if="notice" role="status" class="text-sm text-green-600">{{ notice }}</p>
       <div class="flex flex-wrap items-center gap-4">
@@ -13,7 +13,7 @@
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="refresh(false)">{{ t('consoleInline.refreshStatus_a26544') }}</button>
         <button v-if="!managed && dirty" type="button" class="btn btn-primary btn-sm" :disabled="busy || !loaded" @click="save">{{ t('consoleInline.saveServerlessConfiguration_9c8473') }}</button>
       </div>
-      <div class="space-y-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-dark-700">
+      <div class="space-y-3 rounded-2xl p-3 text-sm bg-surface-2">
         <label class="flex flex-wrap items-center gap-3">{{ text('绑定范围', 'Binding scope') }}
           <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.serverlessIPRouting" :user-id="userId" />
           <select v-model="draft.affinity_scope" class="input w-auto" :disabled="busy || !loaded" data-testid="serverless-affinity-scope">
@@ -21,22 +21,22 @@
             <option value="api_key_ip">{{ text('API Key ＋ 客户端 IP', 'API Key + client IP') }}</option>
           </select>
         </label>
-        <p class="text-xs text-gray-500">{{ text('同一 Key 需要按使用者地区分流时，选择 Key ＋ IP。每个绑定最后使用后保留 24 小时。切换范围会使用独立绑定；IP 改变可能更换 Pod，不能用于依赖节点内状态的会话。', 'Choose Key + IP when one key is used from multiple regions. Each binding lasts 24 hours after last use. Changing scope uses separate bindings; changing IP may select another Pod, so do not use this for sessions with node-local state.') }}</p>
+        <p class="text-xs text-ink-muted">{{ text('同一 Key 需要按使用者地区分流时，选择 Key ＋ IP。每个绑定最后使用后保留 24 小时。切换范围会使用独立绑定；IP 改变可能更换 Pod，不能用于依赖节点内状态的会话。', 'Choose Key + IP when one key is used from multiple regions. Each binding lasts 24 hours after last use. Changing scope uses separate bindings; changing IP may select another Pod, so do not use this for sessions with node-local state.') }}</p>
         <label class="flex items-center gap-2"><input v-model="draft.fallback_to_primary" type="checkbox" :disabled="busy || !loaded" data-testid="serverless-primary-fallback" />{{ text('已绑定 Pod 不可用时回主站', 'Use primary when a bound Pod is unavailable') }}</label>
-        <p class="text-xs text-gray-500">{{ text('默认关闭，失联时保留绑定并返回错误。开启后仅在转发前探测失败或实例失联时将绑定改为主站；不会重试已发送请求或已开始的流。回主站后保持绑定，不自动切回。', 'Off by default: preserve the binding and return an error. When enabled, move the binding to the primary only if the instance is missing or its probe fails before forwarding. Sent requests and started streams are never retried. A fallback binding stays on the primary without automatic failback.') }}</p>
+        <p class="text-xs text-ink-muted">{{ text('默认关闭，失联时保留绑定并返回错误。开启后仅在转发前探测失败或实例失联时将绑定改为主站；不会重试已发送请求或已开始的流。回主站后保持绑定，不自动切回。', 'Off by default: preserve the binding and return an error. When enabled, move the binding to the primary only if the instance is missing or its probe fails before forwarding. Sent requests and started streams are never retried. A fallback binding stays on the primary without automatic failback.') }}</p>
       </div>
-      <p class="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">{{ text('停用分流或 Pod 只阻止新绑定；已有绑定继续使用原 Pod。首次启用或更改绑定范围前，先结束存量 BPS/WS 会话。', 'Disabling routing or a Pod stops new bindings; existing bindings remain. Finish existing BPS/WS conversations before first enabling routing or changing binding scope.') }}</p>
+      <p class="rounded-2xl bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">{{ text('停用分流或 Pod 只阻止新绑定；已有绑定继续使用原 Pod。首次启用或更改绑定范围前，先结束存量 BPS/WS 会话。', 'Disabling routing or a Pod stops new bindings; existing bindings remain. Finish existing BPS/WS conversations before first enabling routing or changing binding scope.') }}</p>
 
       <section class="space-y-3">
         <AppHeading as="h3" variant="subsection" >{{ t('consoleInline.automaticallyRegisteredPods_54aae8') }}</AppHeading>
-        <p class="text-xs text-gray-500">{{ t('consoleInline.aReadyHeartbeatDoesNotProveIngress_13866b') }}</p>
-        <p v-if="!pods.length" class="text-sm text-gray-500">{{ t('consoleInline.noPodsYetConfigureAnExistingGateway_ea822e') }}</p>
-        <div v-for="pod in pods" :key="pod.id" class="border-t border-gray-200 py-4 text-sm dark:border-dark-700">
+        <p class="text-xs text-ink-muted">{{ t('consoleInline.aReadyHeartbeatDoesNotProveIngress_13866b') }}</p>
+        <p v-if="!pods.length" class="text-sm text-ink-muted">{{ t('consoleInline.noPodsYetConfigureAnExistingGateway_ea822e') }}</p>
+        <div v-for="pod in pods" :key="pod.id" class="py-4 text-sm">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="font-medium">{{ pod.id }} <span class="text-xs text-gray-500">{{ pod.region || '—' }} · {{ pod.version || '—' }}</span></span>
+            <span class="font-medium">{{ pod.id }} <span class="text-xs text-ink-muted">{{ pod.region || '—' }} · {{ pod.version || '—' }}</span></span>
             <span :class="pod.ready ? 'text-green-600' : 'text-amber-600'">{{ pod.ready ? t('consoleInline.heartbeatReady_e1e064') : t('consoleInline.notReadyOffline_118587') }}</span>
           </div>
-          <p class="mt-1 break-all text-xs text-gray-500">{{ pod.endpoint }} · {{ formatDisplayTimestamp(pod.at * 1000) }}</p>
+          <p class="mt-1 break-all text-xs text-ink-muted">{{ pod.endpoint }} · {{ formatDisplayTimestamp(pod.at * 1000) }}</p>
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || approved(pod)" @click="approve(pod)">{{ approved(pod) ? t('consoleInline.endpointApproved_87f6b7') : t('consoleInline.approveEndpoint_c98329') }}</button>
             <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !approved(pod)" @click="probe(pod.id)">{{ t('consoleInline.checkConnection_9b579b') }}</button>
@@ -45,7 +45,7 @@
         </div>
         <div v-for="policy in draft.pods" :key="policy.id" class="flex flex-wrap items-center gap-3 text-sm">
           <label class="flex items-center gap-2"><input v-model="policy.enabled" type="checkbox" :disabled="busy" />{{ policy.id }} · {{ t('consoleInline.acceptNewBindings_5ed77b') }}</label>
-          <code class="break-all text-xs text-gray-500">{{ policy.endpoint }}</code>
+          <code class="break-all text-xs text-ink-muted">{{ policy.endpoint }}</code>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="removePod(policy.id)">{{ t('consoleInline.removePolicy_3c5607') }}</button>
         </div>
       </section>
@@ -54,7 +54,7 @@
         <div class="flex items-center justify-between"><AppHeading as="h3" variant="subsection" >{{ t('consoleInline.regionPodPool_b1e326') }}</AppHeading>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !loaded" @click="addRegion">{{ t('consoleInline.addRegion_f621ad') }}</button>
         </div>
-        <div v-for="(region, index) in draft.regions" :key="index" class="space-y-3 border-t border-gray-200 py-4 dark:border-dark-700">
+        <div v-for="(region, index) in draft.regions" :key="index" class="space-y-3 py-4">
           <div class="flex flex-wrap items-center gap-3">
             <label class="text-sm">{{ t('consoleInline.countryCode_e645d9') }}<input v-model="region.country" maxlength="2" class="input ml-2 w-24" placeholder="US" :disabled="busy" /></label>
             <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="draft.regions.splice(index, 1)">{{ t('consoleInline.removeRegion_89678b') }}</button>
@@ -71,16 +71,16 @@
           <thead><tr><th>Pod</th><th>{{ t('consoleInline.region_9833d9') }}</th><th>{{ t('consoleInline.reason_2e3c65') }}</th><th>{{ t('consoleInline.requests_d02991') }}</th><th>{{ t('consoleInline.hTTPErrors_ccb3e3') }}</th></tr></thead>
           <tbody><tr v-for="row in statRows" :key="row.key"><td>{{ row.pod }}</td><td>{{ row.country }}</td><td>{{ reasonLabel(row.reason) }}</td><td>{{ row.requests }}</td><td>{{ row.errors }}</td></tr></tbody>
         </table></div>
-        <p class="mt-2 text-xs text-gray-500">{{ t('consoleInline.countsCoverCompletedIngressHTTPWSRequests_1ee534') }}</p>
+        <p class="mt-2 text-xs text-ink-muted">{{ t('consoleInline.countsCoverCompletedIngressHTTPWSRequests_1ee534') }}</p>
       </section>
       <details class="text-sm">
-        <summary class="cursor-pointer">{{ t('consoleInline.podConnectionInstructions_89e705') }}</summary>
+        <summary>{{ t('consoleInline.podConnectionInstructions_89e705') }}</summary>
         <p class="mt-2">{{ t('consoleInline.thePrimaryAndPodsSharePostgreSQLRedis_fea5e4') }}</p>
-        <pre class="mt-2 overflow-x-auto rounded bg-gray-50 p-3 text-xs dark:bg-dark-800">RUNTIME_ROLE=gateway
+        <pre class="mt-2 overflow-x-auto rounded bg-surface-2 p-3 text-xs">RUNTIME_ROLE=gateway
 RUNTIME_SERVERLESS_ID=nerd-us-1
 RUNTIME_SERVERLESS_REGION=US
 RUNTIME_SERVERLESS_ENDPOINT=https://pod.example.com</pre>
-        <p class="mt-2 text-xs text-gray-500">{{ t('consoleInline.iDsMustBeGloballyUniqueTheEndpoint_e46638') }}</p>
+        <p class="mt-2 text-xs text-ink-muted">{{ t('consoleInline.iDsMustBeGloballyUniqueTheEndpoint_e46638') }}</p>
       </details>
     </div>
   </details>

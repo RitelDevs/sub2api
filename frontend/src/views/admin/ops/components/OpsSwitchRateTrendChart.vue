@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
+import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import {
@@ -33,11 +34,12 @@ interface Props {
 const props = defineProps<Props>()
 const { t } = useI18n()
 const chartTheme = useChartTheme()
+const palette = useThemeChartColors()
 
 const colors = computed(() => ({
   ...chartTheme.value,
-  teal: '#14b8a6',
-  tealAlpha: '#14b8a620'
+  teal: palette.value.series[5]!,
+  tealAlpha: palette.value.series[5]! + '20'
 }))
 
 const totalRequests = computed(() => sumNumbers(props.points.map((p) => p.request_count)))
@@ -76,13 +78,14 @@ const options = computed(() => {
   const c = colors.value
   return {
     responsive: true,
+    animation: false as const,
     maintainAspectRatio: false,
     interaction: { intersect: false, mode: 'index' as const },
     plugins: {
       legend: {
         position: 'top' as const,
         align: 'end' as const,
-        labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 12 } }
+        labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 13 } }
       },
       tooltip: {
         ...chartTheme.value.tooltip,
@@ -103,7 +106,7 @@ const options = computed(() => {
         grid: { display: false },
         ticks: {
           color: c.text,
-          font: { size: 12 },
+          font: { size: 13 },
           maxTicksLimit: 8,
           autoSkip: true,
           autoSkipPadding: 10
@@ -117,7 +120,7 @@ const options = computed(() => {
         grid: { color: c.grid, borderDash: [4, 4] },
         ticks: {
           color: c.text,
-          font: { size: 12 },
+          font: { size: 13 },
           callback: (value: any) => Number(value).toFixed(3)
         }
       }
@@ -128,7 +131,7 @@ const options = computed(() => {
 
 <template>
   <div class="open-section flex h-full flex-col">
-    <div class="mb-4 flex shrink-0 items-center justify-between">
+    <div class="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <AppHeading variant="subsection" as="h3" class="flex items-center gap-2 text-gray-900 dark:text-white">
         <svg class="h-4 w-4 text-teal-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h10M7 12h6m-6 5h3" />

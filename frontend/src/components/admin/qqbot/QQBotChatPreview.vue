@@ -1,8 +1,8 @@
 <template>
   <section class="card mt-6 space-y-4 p-6" :aria-label="t('qqbot.chatPreview.title')">
-    <h2 class="text-lg font-semibold">{{ t('qqbot.chatPreview.title') }}</h2>
-    <p class="text-sm text-gray-500">{{ t('qqbot.chatPreview.help') }}</p>
-    <p class="rounded bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">{{ t('qqbot.chatPreview.savedOnly') }}</p>
+    <AppHeading as="h2" variant="section">{{ t('qqbot.chatPreview.title') }}</AppHeading>
+    <p class="text-sm text-ink-muted">{{ t('qqbot.chatPreview.help') }}</p>
+    <p class="rounded-[20px] card-tone-orange p-3 text-xs">{{ t('qqbot.chatPreview.savedOnly') }}</p>
     <div class="grid gap-4 md:grid-cols-2">
       <label class="space-y-1 text-sm">{{ t('qqbot.group') }}
         <select v-model="group" class="input" data-testid="qq-preview-group">
@@ -12,36 +12,37 @@
       </label>
       <div>
         <QQMemberPicker v-if="group" v-model="member" :app-id="config.app_id" :group-id="group" :disabled="busy" @select="selectMember" />
-        <p class="mt-1 text-xs text-gray-500">{{ t('qqbot.chatPreview.identityHelp') }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ t('qqbot.chatPreview.identityHelp') }}</p>
       </div>
     </div>
     <label class="block space-y-1 text-sm">{{ t('qqbot.chatPreview.question') }}
       <textarea v-model="question" rows="3" class="input" maxlength="6000" data-testid="qq-preview-question" :placeholder="t('qqbot.chatPreview.placeholder')" @keydown.ctrl.enter.prevent="preview" @keydown.meta.enter.prevent="preview" />
     </label>
     <button type="button" class="btn btn-secondary" data-testid="qq-preview-run" :disabled="busy || !group || !question.trim()" @click="preview">{{ t(busy ? 'qqbot.chatPreview.running' : 'qqbot.chatPreview.run') }}</button>
-    <p v-if="busy" role="status" class="text-sm text-gray-500">{{ t('qqbot.chatPreview.wait') }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-    <article v-if="result" class="space-y-3 rounded-lg border p-4 dark:border-dark-700" data-testid="qq-preview-result">
-      <p class="text-xs text-gray-500">{{ t('qqbot.chatPreview.action') }}: {{ actionLabel(result.action) }} · {{ t(result.chat_execution?.usage_complete === false ? 'qqbot.chatExecution.knownTokens' : 'qqbot.chatExecution.tokens') }}: {{ result.input_tokens }} / {{ result.output_tokens }} · {{ t('qqbot.chatPreview.duration', { ms: result.duration_ms }) }}</p>
+    <p v-if="busy" role="status" class="text-sm text-ink-muted">{{ t('qqbot.chatPreview.wait') }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+    <article v-if="result" class="space-y-3 rounded-[20px] p-4 bg-surface-2" data-testid="qq-preview-result">
+      <p class="text-xs text-ink-muted">{{ t('qqbot.chatPreview.action') }}: {{ actionLabel(result.action) }} · {{ t(result.chat_execution?.usage_complete === false ? 'qqbot.chatExecution.knownTokens' : 'qqbot.chatExecution.tokens') }}: {{ result.input_tokens }} / {{ result.output_tokens }} · {{ t('qqbot.chatPreview.duration', { ms: result.duration_ms }) }}</p>
       <div v-if="result.chat_execution?.attempts" class="space-y-1 text-xs" data-testid="qq-preview-chat-execution">
         <p>{{ t('qqbot.chatExecution.attempts', { attempts: result.chat_execution.attempts, retries: result.chat_execution.retries }) }}</p>
         <p v-if="result.chat_execution.last_error_code">{{ t('qqbot.chatExecution.lastError') }}: {{ result.chat_execution.last_error_code }}</p>
       </div>
-      <p v-if="result.chat_execution?.usage_complete === false" class="text-xs text-amber-700 dark:text-amber-300" data-testid="qq-preview-usage-incomplete">{{ t('qqbot.chatExecution.incompleteUsage') }}</p>
+      <p v-if="result.chat_execution?.usage_complete === false" class="text-xs text-[var(--ritel-orange-deep)]" data-testid="qq-preview-usage-incomplete">{{ t('qqbot.chatExecution.incompleteUsage') }}</p>
       <p v-if="result.query" class="text-xs">{{ t(`qqbot.siteQuery.kinds.${result.query.kind}`) }} · {{ t(`qqbot.siteQuery.statuses.${result.query.status}`) }}<span v-if="result.query.error_code"> · {{ result.query.error_code }}</span></p>
       <p class="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{{ result.text }}</p>
-      <div v-if="result.knowledge_sources?.length" class="space-y-1 border-t pt-3 text-xs dark:border-dark-700">
+      <div v-if="result.knowledge_sources?.length" class="space-y-1 pt-3 text-xs">
         <p class="font-medium">{{ t('qqbot.chatPreview.sources') }}</p>
         <p v-for="source in result.knowledge_sources" :key="source.id" class="break-words">
           <a v-if="safeURL(source.url)" :href="safeURL(source.url)" target="_blank" rel="noopener noreferrer" class="underline">{{ source.title || source.id }}</a>
           <span v-else>{{ source.title || source.id }}</span>
-          <span v-if="source.updated_at" class="text-gray-500"> · {{ t('qqbot.chatPreview.updated', { time: source.updated_at }) }}</span>
+          <span v-if="source.updated_at" class="text-ink-muted"> · {{ t('qqbot.chatPreview.updated', { time: source.updated_at }) }}</span>
         </p>
       </div>
     </article>
   </section>
 </template>
 <script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { qqbotAPI, type QQBotConfig, type QQChatPreviewResult, type QQMemberOption } from '@/api/qqbot'

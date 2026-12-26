@@ -1,11 +1,11 @@
 <template>
   <!-- A definite width also bounds this cell's min-content contribution. -->
-  <div class="w-40 min-w-0 max-w-full">
+  <div class="min-w-0 max-w-40">
     <button
       v-if="name"
       ref="trigger"
       type="button"
-      class="block w-full truncate text-left text-sm text-gray-900 focus-visible:outline focus-visible:outline-primary-500 dark:text-white"
+      class="block max-w-full truncate rounded-none text-left"
       :aria-expanded="show"
       @mouseenter="!isMobile && open()"
       @mouseleave="!isMobile && scheduleClose()"
@@ -13,10 +13,10 @@
       @blur="!isMobile && scheduleClose()"
       @click="open()"
     >{{ name }}</button>
-    <span v-else class="text-sm text-gray-900 dark:text-white">-</span>
+    <span v-else>-</span>
     <UsageDetailPopover :show="show" :anchor="anchor" :title="t('usage.apiKeyFilter')"
       @close="close" @mouseenter="cancelClose" @mouseleave="scheduleClose">
-      <div ref="content" class="w-80 max-w-full whitespace-normal break-all rounded-lg bg-gray-900 p-3 text-sm text-white">{{ name }}</div>
+      <div ref="content" class="w-80 max-w-full whitespace-normal break-all md:px-5 md:py-4">{{ name }}</div>
     </UsageDetailPopover>
   </div>
 </template>

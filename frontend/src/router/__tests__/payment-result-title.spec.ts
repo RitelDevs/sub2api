@@ -20,18 +20,13 @@ vi.mock('@/router/title', () => ({ resolveRouteDocumentTitle: () => 'Payment res
 const statusKeys = ['success', 'subscriptionSuccess', 'processing', 'failed'] as const
 
 describe('/payment/result 浏览器标签标题', () => {
-  it('路由标题使用中性 key，而不是成功状态文案', async () => {
+  it('路由标题使用中性 key，各语言的标题都不同于状态文案', async () => {
     const { default: router } = await import('@/router')
     const record = router.getRoutes().find(route => route.name === 'PaymentResult')
 
     expect(record?.path).toBe('/payment/result')
     expect(record?.meta.titleKey).toBe('payment.result.title')
-    for (const key of statusKeys) {
-      expect(record?.meta.titleKey).not.toBe(`payment.result.${key}`)
-    }
-  })
 
-  it('各语言都提供与状态文案不同的中性标题', () => {
     for (const [locale, messages] of Object.entries({ en, zh })) {
       const title = messages.payment.result.title
       expect(typeof title, `${locale} payment.result.title`).toBe('string')

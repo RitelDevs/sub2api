@@ -1,10 +1,10 @@
 <template>
   <article
     ref="cardRef"
-    class="group relative min-w-0 border-t border-gray-200 py-4 dark:border-dark-700"
+    class="relative isolate flex min-w-0 flex-col rounded-[28px] bg-surface p-2.5"
     data-testid="pelican-showcase-card"
   >
-    <div class="relative aspect-[4/3] overflow-hidden border-b border-gray-100 bg-gray-50 dark:border-dark-700/70 dark:bg-dark-900/40">
+    <div class="relative aspect-[4/3] overflow-hidden rounded-[20px] bg-surface-2">
       <slot v-if="$slots.placeholder" name="placeholder" />
       <PelicanArtworkPreview
         v-else-if="body?.status === 'ready'"
@@ -12,28 +12,28 @@
         :interactive="false"
         :title="label"
       />
-      <div v-else class="absolute inset-0 flex items-center justify-center p-4 text-center text-xs text-gray-400 dark:text-gray-500">
+      <div v-else class="absolute inset-0 flex items-center justify-center p-4 text-center text-xs text-ink-muted">
         <span v-if="!body || body.status === 'loading'" class="animate-pulse" role="status" aria-busy="true">{{ t('pelicanShowcase.itemLoading') }}</span>
         <span v-else-if="body.status === 'invalid'">{{ t('pelicanShowcase.invalidHtml') }}</span>
-        <span v-else class="text-red-500 dark:text-red-400">{{ t('pelicanShowcase.itemLoadError') }}</span>
+        <span v-else class="text-[var(--ritel-danger)]">{{ t('pelicanShowcase.itemLoadError') }}</span>
       </div>
     </div>
 
-    <div class="flex items-start justify-between gap-3 py-3">
+    <div class="flex items-start justify-between gap-3 px-2 py-3">
       <div class="min-w-0">
-        <p class="truncate font-mono text-sm font-medium text-gray-900 dark:text-gray-100" :title="item.model_id">
+        <p class="truncate font-mono text-sm font-medium text-ink" :title="item.model_id">
           {{ item.model_id || '—' }}
         </p>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ formatDateTimeToMinute(item.generated_at) }}</p>
+        <p class="mt-1 text-xs text-ink-muted">{{ formatDateTimeToMinute(item.generated_at) }}</p>
       </div>
       <div class="flex shrink-0 flex-col items-end gap-1 text-xs">
         <span
           v-if="effortLabel || (($slots.default || repeatable) && item.reasoning_effort)"
-          class="rounded-md bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600 dark:bg-dark-700 dark:text-gray-300"
+          class="rounded-[14px] bg-surface-3 px-1.5 py-0.5 font-medium text-ink-muted"
         >
           {{ effortLabel || item.reasoning_effort }}
         </span>
-        <span class="tabular-nums text-gray-500 dark:text-gray-400">{{ durationLabel }}</span>
+        <span class="tabular-nums text-ink-muted">{{ durationLabel }}</span>
       </div>
     </div>
 
@@ -41,15 +41,17 @@
     <button
       v-if="!$slots.placeholder"
       type="button"
-      class="absolute inset-0 z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+      class="absolute inset-0 z-10 rounded-[28px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
       :aria-label="`${label} · ${t('pelicanShowcase.preview')}`"
       @click="emit('open')"
     />
-    <div v-if="$slots.default || repeatable" class="relative z-20 border-t border-gray-100 px-4 py-2.5 dark:border-dark-700">
+    <div v-if="$slots.default || repeatable || $slots.actions" class="relative z-10 mt-auto space-y-2 px-2 pb-1">
       <slot />
-      <div v-if="repeatable" class="flex gap-2 text-sm font-medium text-primary-700 dark:text-primary-300" :class="{ 'mt-2': $slots.default }">
+      <div v-if="repeatable || $slots.actions" class="flex flex-wrap gap-2">
         <slot name="actions" />
-        <button type="button" class="flex-1 rounded-lg py-1 hover:bg-primary-50 dark:hover:bg-primary-900/40" @click="emit('repeat')">{{ t('pelicanTests.self.repeat') }}</button>
+        <button v-if="repeatable" type="button" class="btn btn-ghost btn-sm flex-1" data-testid="self-repeat" @click="emit('repeat')">
+          {{ t('pelicanTests.self.repeat') }}
+        </button>
       </div>
     </div>
   </article>

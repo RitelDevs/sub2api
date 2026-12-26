@@ -85,12 +85,11 @@ export default {
 
   // Custom Page (iframe embed)
   customPage: {
+    loadFailed: 'Could not open this page',
     title: 'Custom Page',
     openInNewTab: 'Open in new tab',
     notFoundTitle: 'Page not found',
-    notFoundDesc: 'This custom page does not exist or has been removed.',
-    notConfiguredTitle: 'Page URL not configured',
-    notConfiguredDesc: 'Recharge and subscriptions are temporarily unavailable. Please try again later.',
+    notConfiguredTitle: 'No link set',
     tableOfContents: 'Contents',
     copyCode: 'Copy',
     copiedCode: 'Copied',

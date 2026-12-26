@@ -1,7 +1,5 @@
-import { createPinia } from 'pinia'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { describe, it, expect } from 'vitest'
@@ -27,9 +25,10 @@ describe('Pool error-rate account controls', () => {
     }
   })
   it('uses the existing toggle and emits independent account settings', async () => {
-    const w = mount(Fields, { props: { modelValue: readPoolErrorGuard() }, global: {
+    const w = mount(Fields, { props: { modelValue: readPoolErrorGuard(), userId: 71 }, global: {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { NewFeatureBadge: true }
     } })
+    expect(w.getComponent(NewFeatureBadge).props()).toEqual({ noticeId: NEW_FEATURE_NOTICES.poolErrorGuard, userId: 71 })
     await w.get('[data-testid="pool-guard-enabled"]').trigger('click')
     expect(w.emitted('update:modelValue')?.[0]?.[0]).toEqual({ ...readPoolErrorGuard(), enabled: true })
     await w.setProps({ modelValue: { ...readPoolErrorGuard(), enabled: true } })
@@ -37,26 +36,4 @@ describe('Pool error-rate account controls', () => {
     expect(w.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ ...readPoolErrorGuard(), enabled: true, threshold_percent: 95 })
     w.unmount()
   })
-})
-
-it('keeps new pool notices independent and shares dismissal across entry points and reloads', async () => {
-  localStorage.clear()
-  const pinia = createPinia()
-  const store = useNewFeatureNoticeStore(pinia)
-  store.dismiss(71, NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold)
-  const make = (p = pinia) => mount(Fields, { props: { modelValue: readPoolErrorGuard(), userId: 71 }, global: {
-    plugins: [p, createI18n({ legacy: false, locale: 'en', messages: { en } })]
-  } })
-  const a = make(), b = make()
-  expect(a.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-  await a.get('[data-testid="new-feature-badge"]').trigger('click')
-  expect(b.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-  a.unmount(); b.unmount()
-  const c = make(createPinia())
-  expect(c.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-  const future = mount(NewFeatureBadge, { props: { noticeId: 'pool-followup-fixture', userId: 71 }, global: {
-    plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en } })]
-  } })
-  expect(future.find('button').exists()).toBe(true)
-  c.unmount(); future.unmount()
 })

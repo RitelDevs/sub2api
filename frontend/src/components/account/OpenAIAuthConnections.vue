@@ -1,29 +1,37 @@
 <template>
-  <section v-if="eligible" class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="auth-connections">
-    <AppHeading as="h3" variant="subsection" class="">{{ t('openaiAuth.title') }}</AppHeading>
-    <p class="input-hint">{{ t('openaiAuth.hint') }}</p>
-    <p class="input-hint">{{ t('openaiAuth.sharedLimits') }}</p>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="refresh">{{ t('openaiAuth.refresh') }}</button>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" data-testid="use-legacy" @click="legacy">{{ t('openaiAuth.useLegacy') }}</button>
+  <section v-if="eligible" class="space-y-4" data-testid="auth-connections">
+    <div class="flex flex-wrap items-center gap-2">
+      <AppHeading as="h4" variant="minor" class="mr-auto">{{ t('openaiAuth.title') }}</AppHeading>
+      <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" data-testid="use-legacy" @click="legacy">{{ t('openaiAuth.useLegacy') }}</button>
+      <button type="button" class="workspace-icon-action" :disabled="busy" :aria-label="t('openaiAuth.refresh')" :title="t('openaiAuth.refresh')" @click="refresh"><Icon name="refresh" size="sm" :class="busy && 'animate-spin'" /></button>
     </div>
-    <ul class="space-y-3">
-      <li v-for="connection in connections" :key="connection.id" class="rounded border border-gray-200 p-3 dark:border-dark-600" :data-connection-id="connection.id">
-        <div class="flex flex-wrap items-center gap-2">
+    <p class="input-hint">{{ t('openaiAuth.hint') }}</p>
+    <ul v-if="connections.length" class="connection-list">
+      <li v-for="connection in connections" :key="connection.id" :data-connection-id="connection.id">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <strong>{{ connection.legacy ? t('openaiAuth.legacy') : connection.label }}</strong>
-          <span>{{ connection.kind === 'bps' ? 'BPS' : connection.kind === 'siwc' ? 'SIWC' : connection.kind === 'codex' ? 'Codex' : t('openaiAuth.apiKey') }}</span>
-          <span>{{ t(`openaiAuth.status.${connection.status}`) }}</span>
-          <span v-if="connection.preferred" class="text-primary-600">{{ t('openaiAuth.selected') }}</span>
-          <span v-if="connection.legacy">{{ t('openaiAuth.legacy') }}</span>
+          <span class="text-sm text-ink-muted">{{ connection.kind === 'bps' ? 'BPS' : connection.kind === 'siwc' ? 'SIWC' : connection.kind === 'codex' ? 'Codex' : t('openaiAuth.apiKey') }}</span>
+          <span class="badge" :class="connection.status === 'active' ? 'badge-success' : 'badge-gray'">{{ t(`openaiAuth.status.${connection.status}`) }}</span>
+          <span v-if="connection.preferred" class="badge badge-primary">{{ t('openaiAuth.selected') }}</span>
         </div>
-        <p class="text-sm">{{ t('openaiAuth.capabilities') }}: {{ connection.capabilities.join(', ') || t('openaiAuth.identityOnly') }}</p>
-        <p v-if="connection.refresh_state && connection.refresh_state !== 'idle'" role="status" class="input-hint">{{ t('openaiAuth.refreshUncertain') }}</p>
-        <p v-if="connection.kind === 'bps'" class="input-hint">{{ t('openaiAuth.bpsResponsesOnly') }}</p>
-        <p v-if="connection.kind === 'codex' && !connection.legacy" class="input-hint">{{ t('openaiAuth.codexTicketBoundary') }}</p>
-        <p v-if="connection.cooldown_until" class="text-sm">{{ t('openaiAuth.cooldown') }}: {{ formatTimestamp(connection.cooldown_until) }}</p>
-        <details class="text-sm">
-          <summary>{{ t('openaiAuth.registration') }}</summary>
-          <dl class="break-all">
+        <p class="mt-1 text-sm text-ink-muted">{{ connection.capabilities.join(' · ') || t('openaiAuth.identityOnly') }}</p>
+        <p v-if="connection.refresh_state && connection.refresh_state !== 'idle'" role="status" class="mt-2 text-sm text-[var(--ritel-danger)]">{{ t('openaiAuth.refreshUncertain') }}</p>
+        <p v-if="connection.cooldown_until" class="mt-1 text-sm">{{ t('openaiAuth.cooldown') }} {{ formatTimestamp(connection.cooldown_until) }}</p>
+        <p v-if="connection.legacy" class="input-hint">{{ t('openaiAuth.legacyHint') }}</p>
+        <div v-else class="mt-3 flex flex-wrap gap-1">
+          <button v-if="!connection.preferred" type="button" class="btn btn-tonal btn-sm" :disabled="busy || connection.status !== 'active' || !connection.capabilities.length || (!!connection.refresh_state && connection.refresh_state !== 'idle')" data-testid="select-connection" @click="mutate(connection, 'select')">{{ t('openaiAuth.select') }}</button>
+          <button v-if="connection.status === 'active' && connection.refresh_state && connection.refresh_state !== 'idle'" type="button" class="btn btn-tonal btn-sm" :disabled="busy" @click="mutate(connection, 'recover')">{{ t('openaiAuth.recoverRefresh') }}</button>
+          <button v-if="connection.kind !== 'api_key'" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="authorize(connection)">{{ t('openaiAuth.authorize') }}</button>
+          <button v-else type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="rotation = connection">{{ t('openaiAuth.rotate') }}</button>
+          <button v-if="connection.status === 'active'" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="mutate(connection, 'disable')">{{ t('openaiAuth.disable') }}</button>
+          <button v-if="connection.status === 'disabled'" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="mutate(connection, 'enable')">{{ t('openaiAuth.enable') }}</button>
+          <button type="button" class="btn btn-ghost btn-sm" :disabled="busy || connection.status === 'unlinked'" @click="revocation = connection">{{ t('openaiAuth.unlink') }}</button>
+        </div>
+        <details class="mt-2 text-sm">
+          <summary class="py-1 text-ink-muted">{{ t('openaiAuth.registration') }}</summary>
+          <p v-if="connection.kind === 'bps'" class="mt-1">{{ t('openaiAuth.bpsResponsesOnly') }}</p>
+          <p v-if="connection.kind === 'codex' && !connection.legacy" class="mt-1">{{ t('openaiAuth.codexTicketBoundary') }}</p>
+          <dl class="connection-facts">
             <dt>{{ t('openaiAuth.client') }}</dt><dd>{{ connection.client_id || '—' }}</dd>
             <dt>{{ t('openaiAuth.identity') }}</dt><dd>{{ connection.identity_verified ? t('openaiAuth.verified') : t('openaiAuth.unverified') }}</dd>
             <dt>{{ t('openaiAuth.workspace') }}</dt><dd>{{ connection.workspace || t('openaiAuth.unknown') }}</dd>
@@ -31,57 +39,52 @@
             <dt>{{ t('openaiAuth.resource') }}</dt><dd>{{ connection.resource || '—' }}</dd>
           </dl>
         </details>
-        <p v-if="connection.legacy" class="input-hint">{{ t('openaiAuth.legacyHint') }}</p>
-        <div v-else class="mt-2 flex flex-wrap gap-2">
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || connection.status !== 'active' || !connection.capabilities.length || (!!connection.refresh_state && connection.refresh_state !== 'idle')" data-testid="select-connection" @click="mutate(connection, 'select')">{{ t('openaiAuth.select') }}</button>
-          <button v-if="connection.status === 'active' && connection.refresh_state && connection.refresh_state !== 'idle'" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="mutate(connection, 'recover')">{{ t('openaiAuth.recoverRefresh') }}</button>
-          <button v-if="connection.kind !== 'api_key'" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="authorize(connection)">{{ t('openaiAuth.authorize') }}</button>
-          <button v-else type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="rotation = connection">{{ t('openaiAuth.rotate') }}</button>
-          <button v-if="connection.status === 'active'" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="mutate(connection, 'disable')">{{ t('openaiAuth.disable') }}</button>
-          <button v-if="connection.status === 'disabled'" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="mutate(connection, 'enable')">{{ t('openaiAuth.enable') }}</button>
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || connection.status === 'unlinked'" @click="revocation = connection">{{ t('openaiAuth.unlink') }}</button>
-        </div>
       </li>
     </ul>
-    <div class="space-y-2" data-testid="add-connection-fields">
-      <label :for="`connection-kind-${accountId}`" class="input-label">{{ t('openaiAuth.kind') }}</label>
-      <select :id="`connection-kind-${accountId}`" v-model="kind" class="input" :disabled="busy">
-        <option value="codex">Codex</option><option value="bps">BPS</option><option value="siwc">SIWC</option>
-      </select>
-      <label :for="`connection-label-${accountId}`" class="input-label">{{ t('openaiAuth.label') }}</label>
-      <input :id="`connection-label-${accountId}`" v-model="label" class="input" maxlength="120" autocomplete="off" :disabled="busy" data-testid="connection-label" />
+    <div data-testid="add-connection-fields">
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="min-w-32"><label :for="`connection-kind-${accountId}`" class="input-label">{{ t('openaiAuth.kind') }}</label>
+          <select :id="`connection-kind-${accountId}`" v-model="kind" class="input" :disabled="busy">
+            <option value="codex">Codex</option><option value="bps">BPS</option><option value="siwc">SIWC</option>
+          </select></div>
+        <div class="min-w-40 flex-1"><label :for="`connection-label-${accountId}`" class="input-label">{{ t('openaiAuth.label') }}</label>
+          <input :id="`connection-label-${accountId}`" v-model="label" class="input" maxlength="120" autocomplete="off" :disabled="busy" data-testid="connection-label" /></div>
+        <button type="button" class="btn btn-tonal" @click="add" :disabled="busy || !label.trim()" data-testid="add-connection">{{ t('openaiAuth.add') }}</button>
+      </div>
       <p v-if="kind === 'siwc'" class="input-hint">{{ t('openaiAuth.siwcApproval') }}</p>
-      <button type="button" class="btn btn-secondary btn-sm" @click="add" :disabled="busy || !label.trim()" data-testid="add-connection">{{ t('openaiAuth.add') }}</button>
     </div>
-    <div v-if="authorization" class="space-y-2" data-testid="connection-authorization">
-      <p>{{ t('openaiAuth.authorizing', { label: authorization.label }) }}</p>
+    <div v-if="authorization" class="connection-step" data-testid="connection-authorization">
+      <p class="font-semibold">{{ t('openaiAuth.authorizing', { label: authorization.label }) }}</p>
       <template v-if="!authorization.submitted">
-        <a :href="authorization.auth_url" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">{{ t('openaiAuth.open') }}</a>
-        <label :for="`connection-callback-${accountId}`" class="input-label">{{ t('openaiAuth.callback') }}</label>
-        <input :id="`connection-callback-${accountId}`" v-model="callback" class="input" autocomplete="off" spellcheck="false" :disabled="busy" />
-        <button type="button" class="btn btn-secondary btn-sm" @click="complete" :disabled="busy || !callback.trim()">{{ t('openaiAuth.complete') }}</button>
+        <a :href="authorization.auth_url" target="_blank" rel="noopener noreferrer" class="btn btn-tonal btn-sm">{{ t('openaiAuth.open') }}</a>
+        <div><label :for="`connection-callback-${accountId}`" class="input-label">{{ t('openaiAuth.callback') }}</label>
+          <input :id="`connection-callback-${accountId}`" v-model="callback" class="input" autocomplete="off" spellcheck="false" :disabled="busy" /></div>
       </template>
-      <p v-else role="status" data-testid="authorization-result">{{ t(busy ? 'openaiAuth.authorizationChecking' : 'openaiAuth.authorizationUnconfirmed') }}</p>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="checkAuthorization" data-testid="check-authorization">{{ t('openaiAuth.checkAuthorization') }}</button>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="clearSecrets">{{ t('openaiAuth.cancel') }}</button>
+      <p v-else role="status" class="text-sm" data-testid="authorization-result">{{ t(busy ? 'openaiAuth.authorizationChecking' : 'openaiAuth.authorizationUnconfirmed') }}</p>
+      <div class="flex flex-wrap gap-1">
+        <button v-if="!authorization.submitted" type="button" class="btn btn-tonal btn-sm" @click="complete" :disabled="busy || !callback.trim()">{{ t('openaiAuth.complete') }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="checkAuthorization" data-testid="check-authorization">{{ t('openaiAuth.checkAuthorization') }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="clearSecrets">{{ t('openaiAuth.cancel') }}</button>
+      </div>
     </div>
-    <div v-if="rotation" class="space-y-2">
-      <label :for="`connection-rotate-${accountId}`" class="input-label">{{ t('openaiAuth.rotateLabel', { label: rotation.label }) }}</label>
-      <input :id="`connection-rotate-${accountId}`" v-model="rotationKey" type="password" class="input" autocomplete="new-password" />
-      <button type="button" class="btn btn-secondary btn-sm" @click="rotate" :disabled="busy || !rotationKey.trim()">{{ t('openaiAuth.rotate') }}</button>
+    <div v-if="rotation" class="connection-step">
+      <div><label :for="`connection-rotate-${accountId}`" class="input-label">{{ t('openaiAuth.rotateLabel', { label: rotation.label }) }}</label>
+        <input :id="`connection-rotate-${accountId}`" v-model="rotationKey" type="password" class="input" autocomplete="new-password" /></div>
+      <button type="button" class="btn btn-tonal btn-sm" @click="rotate" :disabled="busy || !rotationKey.trim()">{{ t('openaiAuth.rotate') }}</button>
     </div>
-    <div v-if="revocation" class="space-y-2" role="alert">
+    <div v-if="revocation" class="connection-step" role="alert">
       <p>{{ t('openaiAuth.unlinkConfirm', { label: revocation.label }) }}</p>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="unlink">{{ t('openaiAuth.confirm') }}</button>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="revocation = null">{{ t('openaiAuth.cancel') }}</button>
+      <div class="flex flex-wrap gap-1"><button type="button" class="btn btn-danger btn-sm" :disabled="busy" @click="unlink">{{ t('openaiAuth.confirm') }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="revocation = null">{{ t('openaiAuth.cancel') }}</button></div>
     </div>
     <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatTimestamp } from '@/utils/consoleDisplay'
+import Icon from '@/components/icons/Icon.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -189,3 +192,12 @@ watch(() => [props.accountId, props.active, props.accountType] as const, () => {
 }, { immediate: true })
 onBeforeUnmount(() => { generation++; clearSecrets() })
 </script>
+
+<style scoped>
+.connection-list { display: grid; gap: 4px; overflow: clip; border-radius: 18px; }
+.connection-list > li { padding: 14px 16px; border-radius: 8px; background: var(--ritel-surface-3); }
+.connection-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin-top: 8px; overflow-wrap: anywhere; }
+.connection-facts dt { color: var(--ritel-muted); }
+.connection-step { display: grid; justify-items: start; gap: 12px; padding: 16px; border-radius: 18px; background: var(--ritel-surface-3); }
+.connection-step > div { width: 100%; }
+</style>

@@ -901,7 +901,6 @@ export default {
       daysRemaining: '{days} days remaining',
       hoursMinutesRemaining: '{hours}h {minutes}m remaining',
       minutesRemaining: '{minutes}m remaining',
-      remainingDays: 'Remaining days',
       noExpiration: 'No expiration',
       status: {
         active: 'Active',
@@ -925,9 +924,6 @@ export default {
       },
       selectUser: 'Select a user',
       selectGroup: 'Select a subscription group',
-      groupHint: 'Only groups with subscription billing type are shown',
-      validityHint: 'Number of days the subscription will be valid',
-      adjustingFor: 'Adjusting subscription for',
       currentExpiration: 'Current expiration',
       adjustDaysPlaceholder: 'Positive to extend, negative to shorten',
       adjustHint: 'Enter positive number to extend, negative to shorten (remaining days must be > 0)',
@@ -943,7 +939,6 @@ export default {
       quotaResetSuccess: 'Quota reset successfully',
       failedToResetQuota: 'Failed to reset quota',
       noSubscriptionsYet: 'No subscriptions yet',
-      assignFirstSubscription: 'Assign a subscription to get started.',
       subscriptionAssigned: 'Subscription assigned successfully',
       subscriptionAdjusted: 'Subscription adjusted successfully',
       subscriptionRevoked: 'Subscription revoked successfully',
@@ -962,36 +957,6 @@ export default {
         "Are you sure you want to revoke the subscription for '{user}'? You can restore it later from the revoked list.",
       restoreConfirm:
         "Restore the subscription for '{user}'? If the original subscription has expired, it will be restored as expired.",
-      guide: {
-        title: 'Subscription Management Guide',
-        subtitle: 'Subscription mode lets you assign time-based usage quotas to users, with daily/weekly/monthly limits. Follow these steps to get started.',
-        showGuide: 'Usage Guide',
-        step1: {
-          title: 'Create a Subscription Group',
-          line1: 'Go to "Group Management" page, click "Create Group"',
-          line2: 'Set billing type to "Subscription", configure daily/weekly/monthly quota limits',
-          line3: 'Save the group and ensure its status is "Active"',
-          link: 'Go to Group Management'
-        },
-        step2: {
-          title: 'Assign Subscription to User',
-          line1: 'Click the "Assign Subscription" button in the top right',
-          line2: 'Search for a user by email and select them',
-          line3: 'Choose a subscription group, set validity days, then click "Assign"'
-        },
-        step3: {
-          title: 'Manage Existing Subscriptions'
-        },
-        actions: {
-          adjust: 'Adjust',
-          adjustDesc: 'Extend or shorten the subscription validity period',
-          resetQuota: 'Reset Quota',
-          resetQuotaDesc: 'Reset daily/weekly/monthly usage to zero',
-          revoke: 'Revoke',
-          revokeDesc: 'Immediately terminate the subscription (restorable from the revoked list)'
-        },
-        tip: 'Tip: Only groups with billing type "Subscription" and status "Active" appear in the group dropdown. If no options are available, create one in Group Management first.'
-      }
     },
 
     // Accounts

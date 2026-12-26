@@ -1,345 +1,112 @@
 <template>
-  <div class="min-h-screen bg-gray-50 text-gray-900 dark:bg-dark-950 dark:text-white">
-    <header class="border-b border-gray-200 bg-white/95 dark:border-dark-800 dark:bg-dark-900/95">
-      <div class="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-        <div>
-          <router-link :to="adminPreview ? '/admin/settings?tab=features#settings-section-features-public-transit' : '/home'" class="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-primary-600 dark:text-dark-300 dark:hover:text-primary-400">
-            <Icon name="arrowLeft" size="sm" />
-            {{ adminPreview ? t('publicTransit.backToSettings') : t('publicTransit.backHome') }}
-          </router-link>
-          <h1 class="mt-3 text-2xl font-semibold tracking-normal text-gray-950 dark:text-white">
-            {{ snapshot?.station.name || t('publicTransit.title') }}
-          </h1>
-          <p class="mt-1 text-sm text-gray-500 dark:text-dark-300">
-            {{ t('publicTransit.subtitle') }}
-          </p>
-          <div class="mt-3 inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600 dark:bg-dark-800 dark:text-dark-300">
-            <span class="h-1.5 w-1.5 rounded-full" :class="monitoringMode === 'v2' ? 'bg-sky-500' : 'bg-emerald-500'" aria-hidden="true"></span>
-            {{ snapshot?.monitoring_mode === 'v3' ? t('publicTransit.monitoringModeV3') : monitoringMode === 'v2' ? t('publicTransit.monitoringModeV2') : t('publicTransit.monitoringModeV1') }}
-          </div>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button class="btn btn-secondary" type="button" @click="copy(snapshotUrl)">
-            <Icon name="copy" size="sm" />
-            {{ t('publicTransit.copyEndpoint') }}
-          </button>
-          <a class="btn btn-primary" :href="snapshotUrl" target="_blank" rel="noopener noreferrer">
-            <Icon name="externalLink" size="sm" />
-            JSON
-          </a>
-        </div>
+  <PublicHeader v-if="!adminPreview" />
+  <component :is="adminPreview ? 'div' : 'main'" class="open-page" :class="{ 'mx-auto w-full max-w-7xl px-3.5 pb-12 sm:px-6': !adminPreview }">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
+        <AppHeading v-if="!adminPreview" variant="page">{{ t('publicTransit.title') }}</AppHeading>
+        <span v-if="snapshot?.station.name" class="break-all text-ink-muted">{{ snapshot.station.name }}</span>
+        <span v-if="snapshot" class="badge badge-gray">{{ t(`publicTransit.monitoringMode${(snapshot.monitoring_mode || 'v1').toUpperCase()}`) }}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <RouterLink v-if="adminPreview" class="btn btn-ghost" to="/admin/settings?tab=features#settings-section-features-public-transit">
+          <Icon name="arrowLeft" size="sm" />{{ t('publicTransit.backToSettings') }}
+        </RouterLink>
+        <button class="btn btn-secondary" type="button" @click="copyToClipboard(snapshotUrl)"><Icon name="copy" size="sm" />{{ t('publicTransit.copyEndpoint') }}</button>
+        <a class="btn btn-primary" :href="snapshotUrl" target="_blank" rel="noopener noreferrer">JSON <Icon name="externalLink" size="sm" /></a>
       </div>
     </header>
-
-    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div v-if="loading" class="grid gap-4 md:grid-cols-3">
-        <Skeleton v-for="i in 6" :key="i" class="h-28" />
-      </div>
-
-      <div v-else-if="error" class="rounded-lg border border-red-200 bg-red-50 p-6 text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
-        <div class="flex items-start gap-3">
-          <Icon name="exclamationCircle" size="lg" class="mt-0.5" />
-          <div>
-            <h2 class="text-base font-semibold">{{ t('publicTransit.disabledTitle') }}</h2>
-            <p class="mt-1 text-sm">{{ t('publicTransit.disabledDesc') }}</p>
+    <div v-if="loading" role="status" :aria-label="t('common.loading')" class="grid gap-4 md:grid-cols-3">
+      <Skeleton v-for="i in 6" :key="i" class="h-28" />
+    </div>
+    <EmptyState v-else-if="error" icon="exclamationCircle" tone="orange" :title="t('publicTransit.loadFailed')">
+      <template #action><button type="button" class="btn btn-secondary" @click="load()">{{ t('common.retry') }}</button></template>
+    </EmptyState>
+    <template v-else-if="snapshot">
+      <dl class="card card-tone-primary grid grid-cols-2 items-center gap-5 p-6 md:grid-cols-4 sm:p-8">
+        <div v-for="(value, key) in { rechargeRatio: snapshot.billing.recharge_ratio, groups: snapshot.groups.length, models: modelCount }" :key="key">
+          <dt class="text-sm">{{ t(`publicTransit.${key}`) }}</dt>
+          <dd class="ritel-number-display break-words text-3xl">{{ value }}</dd>
+        </div>
+        <div><dt class="text-sm">{{ t('publicTransit.generatedAt') }}</dt><dd class="font-semibold tabular-nums">{{ formatDate(snapshot.generated_at) }}</dd></div>
+      </dl>
+      <section class="open-section space-y-4">
+        <header class="flex flex-wrap items-center justify-between gap-3">
+          <AppHeading>{{ t('publicTransit.modelPricing') }}</AppHeading>
+          <div class="flex min-w-0 flex-auto flex-wrap gap-2 sm:max-w-lg">
+            <SearchInput v-model="search" class="min-w-0 flex-1 basis-52" :label="t('publicTransit.searchPlaceholder')" :placeholder="t('publicTransit.searchPlaceholder')" />
+            <select v-model="platformFilter" class="input min-w-0 flex-1 basis-36" :aria-label="t('publicTransit.platform')">
+              <option value="">{{ t('publicTransit.allPlatforms') }}</option>
+              <option v-for="platform in platforms" :key="platform" :value="platform">{{ platformLabel(platform) }}</option>
+            </select>
+          </div>
+        </header>
+        <div v-if="filteredGroups.length" class="segmented">
+          <div v-for="row in filteredGroups" :key="row.key" class="is-interactive">
+            <button type="button" class="transit-group" :aria-expanded="expandedGroups.has(row.key)" @click="toggleGroup(row.key)">
+              <span class="flex min-w-0 items-center gap-3">
+                <BrandShape v-bind="markFor(row.group.platform)" :size="44"><PlatformIcon :platform="row.group.platform" size="md" /></BrandShape>
+                <span class="min-w-0"><strong class="block [overflow-wrap:anywhere]">{{ row.group.name }}</strong><span class="text-sm text-ink-muted">{{ platformLabel(row.group.platform) }}</span></span>
+              </span>
+              <span class="flex flex-wrap items-center gap-2 text-sm"><span class="badge badge-gray"><span class="sr-only">{{ t('publicTransit.multiplier') }}</span>{{ formatMultiplier(row.group.rate_multiplier) }}</span>{{ t('publicTransit.models') }} {{ row.models.length }}</span>
+              <span v-if="row.monitorSummary" class="min-w-0"><span class="badge" :class="monitorFormat.statusBadgeClass(row.monitorSummary.status)">{{ monitorFormat.statusLabel(row.monitorSummary.status) }}</span><span class="block break-all text-sm text-ink-muted">{{ row.monitorSummary.model }}</span></span>
+              <span class="transit-cache text-sm">
+                {{ t('publicTransit.totalCacheHitRate') }} <strong class="tabular-nums">{{ row.cache.rate }}</strong>
+                <span v-if="row.group.cache_usage?.total" class="block text-ink-muted">{{ t('publicTransit.cacheHit') }} {{ row.cache.read }} · {{ t('publicTransit.cacheCreate') }} {{ row.cache.create }}</span>
+              </span>
+              <Icon class="transit-chevron" :name="expandedGroups.has(row.key) ? 'chevronDown' : 'chevronRight'" size="sm" />
+            </button>
+            <div v-if="expandedGroups.has(row.key)" class="grid gap-1 px-3 pb-3">
+              <article v-for="model in row.models" :key="model.standard_model" class="rounded-[18px] bg-surface p-4">
+                <header class="flex flex-wrap items-center gap-2">
+                  <strong class="min-w-0 break-all font-mono">{{ model.standard_model }}</strong>
+                  <span class="badge badge-gray">{{ formatBillingMode(model.billing_mode) }}</span>
+                  <span class="text-sm text-ink-muted">{{ t('publicTransit.priceSource') }} · {{ formatPriceSource(model.price_source) }}</span>
+                </header>
+                <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <template v-if="model.billing_mode !== 'per_request'">
+                    <div v-for="(value, key) in tokenPrices(model)" :key="key"><dt class="text-ink-muted">{{ t(`publicTransit.${key}`) }}</dt><dd class="font-semibold tabular-nums">{{ formatTokenPrice(value) }}</dd></div>
+                  </template>
+                  <div v-for="part in requestPriceParts(model)" :key="part.label"><dt class="text-ink-muted">{{ part.label }}</dt><dd class="font-semibold tabular-nums">{{ part.value }}</dd></div>
+                  <div v-if="model.billing_mode === 'per_request' && !requestPriceParts(model).length">{{ t('publicTransit.perRequestPrice') }} —</div>
+                </dl>
+              </article>
+              <p v-if="!row.models.length" class="p-4 text-ink-muted">{{ t('publicTransit.emptyGroupModels') }}</p>
+            </div>
           </div>
         </div>
-      </div>
-
-      <template v-else-if="snapshot">
-        <section class="grid gap-4 lg:grid-cols-4">
-          <div class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-800 dark:bg-dark-900">
-            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('publicTransit.rechargeRatio') }}</p>
-            <p class="mt-2 text-lg font-semibold">{{ snapshot.billing.recharge_ratio }}</p>
-          </div>
-          <div class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-800 dark:bg-dark-900">
-            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('publicTransit.groups') }}</p>
-            <p class="mt-2 text-lg font-semibold">{{ snapshot.groups.length }}</p>
-          </div>
-          <div class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-800 dark:bg-dark-900">
-            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('publicTransit.models') }}</p>
-            <p class="mt-2 text-lg font-semibold">{{ modelCount }}</p>
-          </div>
-          <div class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-800 dark:bg-dark-900">
-            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('publicTransit.generatedAt') }}</p>
-            <p class="mt-2 text-sm font-medium">{{ formatDate(snapshot.generated_at) }}</p>
-          </div>
-        </section>
-
-        <section class="mt-5 rounded-lg border border-gray-200 bg-white dark:border-dark-800 dark:bg-dark-900">
-          <div class="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-dark-800 md:flex-row md:items-center md:justify-between">
-            <div>
-              <h2 class="text-base font-semibold">{{ t('publicTransit.modelPricing') }}</h2>
-              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('publicTransit.modelPricingHint') }}</p>
-            </div>
-            <div class="grid w-full gap-2 sm:w-auto sm:grid-cols-[minmax(220px,320px)_160px]">
-              <input
-                v-model.trim="search"
-                type="search"
-                class="input h-9 w-full min-w-0"
-                :placeholder="t('publicTransit.searchPlaceholder')"
-              />
-              <select v-model="platformFilter" class="input h-9 w-full min-w-0 pr-8">
-                <option value="">{{ t('publicTransit.allPlatforms') }}</option>
-                <option v-for="platform in platforms" :key="platform" :value="platform">{{ platform }}</option>
-              </select>
-            </div>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-800">
-              <thead class="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-dark-950 dark:text-dark-400">
-                <tr>
-                  <th class="px-4 py-3 text-left font-medium">{{ t('publicTransit.group') }}</th>
-                  <th class="px-4 py-3 text-left font-medium">{{ t('publicTransit.multiplier') }}</th>
-                  <th class="px-4 py-3 text-left font-medium">{{ t('publicTransit.models') }}</th>
-                  <th class="px-4 py-3 text-left font-medium">{{ t('publicTransit.availability') }}</th>
-                  <th class="px-4 py-3 text-left font-medium">{{ t('publicTransit.totalCacheHitRate') }}</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-dark-800">
-                <template v-for="row in filteredGroups" :key="row.key">
-                  <tr
-                    class="cursor-pointer select-none transition-colors hover:bg-gray-50 focus-within:bg-gray-50 dark:hover:bg-dark-800/60 dark:focus-within:bg-dark-800/60"
-                    tabindex="0"
-                    @click="toggleGroup(row.key)"
-                    @keydown.enter.prevent="toggleGroup(row.key)"
-                    @keydown.space.prevent="toggleGroup(row.key)"
-                  >
-                    <td class="px-4 py-3">
-                      <div class="flex min-w-56 items-center gap-3 text-left">
-                        <Icon
-                          :name="expandedGroups.has(row.key) ? 'chevronDown' : 'chevronRight'"
-                          size="sm"
-                          class="flex-shrink-0 text-gray-400 transition-transform"
-                        />
-                        <span
-                          class="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg"
-                          :class="platformIconShellClass(row.group.platform)"
-                        >
-                          <PlatformIcon :platform="row.group.platform" size="md" />
-                        </span>
-                        <span class="min-w-0">
-                          <span class="block truncate font-medium">{{ row.group.name }}</span>
-                          <span class="block truncate text-xs" :class="platformTextClass(row.group.platform)">
-                            {{ platformLabel(row.group.platform) }}
-                          </span>
-                        </span>
-                      </div>
-                    </td>
-                    <td class="px-4 py-3">
-                      <span
-                        class="inline-flex min-w-[58px] items-center justify-center rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1"
-                        :class="multiplierBadgeClass(row.group.rate_multiplier)"
-                      >
-                        {{ formatMultiplier(row.group.rate_multiplier) }}
-                      </span>
-                    </td>
-                    <td class="px-4 py-3">
-                      <span class="font-medium">{{ row.models.length }}</span>
-                    </td>
-                    <td class="px-4 py-3 text-xs">
-                      <div v-if="row.monitorSummary" class="space-y-1">
-                        <span
-                          class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px]"
-                          :class="monitorFormat.statusBadgeClass(row.monitorSummary.status)"
-                        >
-                          {{ monitorFormat.statusLabel(row.monitorSummary.status) }}
-                        </span>
-                        <div class="text-gray-500 dark:text-dark-400">
-                          {{ row.monitorSummary.model }}
-                        </div>
-                      </div>
-                      <span v-else class="text-gray-400">-</span>
-                    </td>
-                    <td class="px-4 py-3 text-xs">
-                      <div
-                        class="inline-flex min-w-[190px] items-center justify-between gap-3 rounded-lg px-3 py-2 ring-1"
-                        :class="cacheUsageBadgeClass(row.group)"
-                      >
-                        <div class="min-w-0">
-                          <div class="font-medium">{{ t('publicTransit.total') }}</div>
-                          <div class="mt-0.5 whitespace-nowrap text-[11px] opacity-80">
-                            {{ t('publicTransit.cacheHit') }} {{ totalCacheUsageRow(row.group).read }} /
-                            {{ t('publicTransit.cacheCreate') }} {{ totalCacheUsageRow(row.group).create }}
-                          </div>
-                        </div>
-                        <span class="shrink-0 text-sm font-semibold tabular-nums">
-                          {{ totalCacheUsageRow(row.group).rate }}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                  <tr v-if="expandedGroups.has(row.key)" class="bg-gray-50/70 dark:bg-dark-950/40">
-                    <td colspan="5" class="px-4 py-4">
-                      <div v-if="row.models.length > 0" class="overflow-x-auto rounded-lg border border-gray-200 bg-white dark:border-dark-800 dark:bg-dark-900">
-                        <table class="min-w-[1120px] text-xs">
-                          <thead class="bg-gray-50 text-gray-500 dark:bg-dark-950 dark:text-dark-400">
-                            <tr>
-                              <th class="min-w-[220px] whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.model') }}</th>
-                              <th class="whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.billingMode') }}</th>
-                              <th class="whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.priceSource') }}</th>
-                              <th class="whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.inputPrice') }}</th>
-                              <th class="whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.outputPrice') }}</th>
-                              <th class="whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.cacheInputPrice') }}</th>
-                              <th class="whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.cacheCreatePrice') }}</th>
-                              <th class="min-w-[180px] whitespace-nowrap px-3 py-2 text-left font-medium">{{ t('publicTransit.perRequestPrice') }}</th>
-                            </tr>
-                          </thead>
-                          <tbody class="divide-y divide-gray-100 dark:divide-dark-800">
-                            <tr v-for="model in row.models" :key="`${row.key}:${model.standard_model}`">
-                              <td class="px-3 py-2 font-mono">
-                                <span class="block truncate" :title="model.standard_model">{{ model.standard_model }}</span>
-                              </td>
-                              <td class="px-3 py-2 whitespace-nowrap">{{ formatBillingMode(model.billing_mode) }}</td>
-                              <td class="whitespace-nowrap px-3 py-2">{{ formatPriceSource(model.price_source) }}</td>
-                              <td class="whitespace-nowrap px-3 py-2 font-mono tabular-nums">{{ formatModelTokenPrice(model, model.price?.input_usd_per_token) }}</td>
-                              <td class="whitespace-nowrap px-3 py-2 font-mono tabular-nums">{{ formatModelTokenPrice(model, model.price?.output_usd_per_token) }}</td>
-                              <td class="whitespace-nowrap px-3 py-2 font-mono tabular-nums">{{ formatModelTokenPrice(model, model.price?.cache_read_usd_per_token) }}</td>
-                              <td class="whitespace-nowrap px-3 py-2 font-mono tabular-nums">{{ formatModelTokenPrice(model, model.price?.cache_write_usd_per_token) }}</td>
-                              <td class="px-3 py-2">
-                                <div v-if="requestPriceParts(model).length > 0" class="flex flex-wrap gap-1 font-mono tabular-nums">
-                                  <div
-                                    v-for="part in requestPriceParts(model)"
-                                    :key="part.label"
-                                    class="inline-flex min-w-0 items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 dark:bg-dark-800"
-                                  >
-                                    <span class="shrink-0 text-gray-500 dark:text-dark-400">{{ part.label }}</span>
-                                    <span class="min-w-0 truncate" :title="part.value">{{ part.value }}</span>
-                                  </div>
-                                </div>
-                                <span v-else class="font-mono text-gray-500 dark:text-dark-400">-</span>
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                      <div v-else class="rounded-lg border border-dashed border-gray-200 bg-white p-4 text-sm text-gray-500 dark:border-dark-800 dark:bg-dark-900 dark:text-dark-400">
-                        {{ t('publicTransit.emptyGroupModels') }}
-                      </div>
-                    </td>
-                  </tr>
-                </template>
-                <tr v-if="filteredGroups.length === 0">
-                  <td colspan="5" class="px-4 py-10 text-center text-sm text-gray-500 dark:text-dark-400">
-                    {{ t('publicTransit.emptyModels') }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section v-if="monitoringMode === 'v1'" class="mt-5 rounded-lg border border-gray-200 bg-white dark:border-dark-800 dark:bg-dark-900">
-          <div class="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-dark-800 md:flex-row md:items-center md:justify-between">
-            <div>
-              <h2 class="text-base font-semibold">{{ t('publicTransit.monitoring') }}</h2>
-              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('publicTransit.monitoringHint') }}</p>
-            </div>
-            <div class="inline-flex w-fit rounded-lg border border-gray-200 bg-gray-50 p-1 dark:border-dark-700 dark:bg-dark-950">
-              <button
-                v-for="win in monitorWindows"
-                :key="win"
-                type="button"
-                :class="[
-                  'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                  monitorWindow === win
-                    ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-800 dark:text-white'
-                    : 'text-gray-500 hover:text-gray-800 dark:text-dark-300 dark:hover:text-white',
-                ]"
-                @click="monitorWindow = win"
-              >
-                {{ t(`channelStatus.windowTab.${win}`) }}
-              </button>
-            </div>
-          </div>
-          <div class="p-4">
-            <div class="public-monitor-grid">
-              <MonitorCardGrid
-                :items="publicMonitorViews"
-                :window="monitorWindow"
-                :countdown-seconds="null"
-                :loading="false"
-                :detail-cache="publicMonitorDetailCache"
-                @card-click="openMonitorDetail"
-              />
-            </div>
-          </div>
-        </section>
-
-        <PublicPassiveMonitorPanel
-          v-else-if="monitoringMode === 'v2'"
-          :monitoring="passiveMonitoring"
-          :groups="snapshot.groups"
-          :range="passiveRange"
-          :loading="loading || passiveLoading"
-          :error="passiveError"
-          @update:range="setPassiveRange"
-        />
-
-        <p class="mt-4 text-xs leading-relaxed text-gray-500 dark:text-dark-400">
-          {{ t('publicTransit.publicNote') }}
-        </p>
-      </template>
-    </main>
-
-    <BaseDialog
-      :show="showMonitorDetail"
-      :title="selectedMonitorDetail?.name || t('channelStatus.detailTitle')"
-      width="wide"
-      @close="showMonitorDetail = false"
-    >
-      <div v-if="selectedMonitorDetail" class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead class="border-b border-gray-200 dark:border-dark-700">
-            <tr class="text-xs uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              <th class="py-2 pr-3">{{ t('channelStatus.detailColumns.model') }}</th>
-              <th class="py-2 pr-3">{{ t('channelStatus.detailColumns.latestStatus') }}</th>
-              <th class="py-2 pr-3">{{ t('channelStatus.detailColumns.latestLatency') }}</th>
-              <th class="py-2 pr-3">{{ t('channelStatus.detailColumns.availability7d') }}</th>
-              <th class="py-2 pr-3">{{ t('channelStatus.detailColumns.availability15d') }}</th>
-              <th class="py-2 pr-3">{{ t('channelStatus.detailColumns.availability30d') }}</th>
-              <th class="py-2 pr-3">{{ t('channelStatus.detailColumns.avgLatency7d') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="m in selectedMonitorDetail.models"
-              :key="m.model"
-              class="border-b border-gray-100 dark:border-dark-800"
-            >
-              <td class="py-2 pr-3 font-medium text-gray-900 dark:text-gray-100">{{ m.model }}</td>
-              <td class="py-2 pr-3">
-                <span
-                  class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px]"
-                  :class="monitorFormat.statusBadgeClass(m.latest_status)"
-                >
-                  {{ monitorFormat.statusLabel(m.latest_status) }}
-                </span>
-              </td>
-              <td class="py-2 pr-3 text-gray-700 dark:text-gray-300">{{ monitorFormat.formatLatency(m.latest_latency_ms) }}</td>
-              <td class="py-2 pr-3 text-gray-700 dark:text-gray-300">{{ monitorFormat.formatPercent(m.availability_7d) }}</td>
-              <td class="py-2 pr-3 text-gray-700 dark:text-gray-300">{{ monitorFormat.formatPercent(m.availability_15d) }}</td>
-              <td class="py-2 pr-3 text-gray-700 dark:text-gray-300">{{ monitorFormat.formatPercent(m.availability_30d) }}</td>
-              <td class="py-2 pr-3 text-gray-700 dark:text-gray-300">{{ monitorFormat.formatLatency(m.avg_latency_7d_ms) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <template #footer>
-        <div class="flex justify-end">
-          <button type="button" class="btn btn-secondary" @click="showMonitorDetail = false">
-            {{ t('channelStatus.closeDetail') }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
-  </div>
+        <EmptyState v-else icon="search" :title="t('publicTransit.emptyModels')">
+          <template v-if="search || platformFilter" #action><button type="button" class="btn btn-secondary" @click="search = ''; platformFilter = ''">{{ t('publicTransit.resetFilters') }}</button></template>
+        </EmptyState>
+      </section>
+      <section v-if="monitoringMode === 'v1'" class="open-section space-y-4">
+        <header class="flex flex-wrap items-center justify-between gap-3">
+          <AppHeading>{{ t('publicTransit.monitoring') }}</AppHeading>
+          <SegmentedControl v-model="monitorWindow" :label="t('monitorCommon.availabilityPrefix')" :options="monitorWindows.map(value => ({ value, label: t(`channelStatus.windowTab.${value}`) }))" />
+        </header>
+        <MonitorCardGrid :items="publicMonitorViews" :window="monitorWindow" :loading="false" :detail-cache="publicMonitorDetailCache" @card-click="openMonitorDetail" />
+      </section>
+      <PublicPassiveMonitorPanel v-else :monitoring="passiveMonitoring" :groups="snapshot.groups" :range="passiveRange" :loading="passiveLoading" :error="passiveError" @update:range="setPassiveRange" @retry="load(true)" />
+      <p class="text-sm text-ink-muted">{{ t('publicTransit.publicNote') }}</p>
+    </template>
+  </component>
+  <BaseDialog :show="showMonitorDetail" :title="selectedMonitorDetail?.name || t('channelStatus.detailTitle')" width="wide" @close="showMonitorDetail = false">
+    <MonitorModelDetails v-if="selectedMonitorDetail" :models="selectedMonitorDetail.models" />
+    <template #footer><button type="button" class="btn btn-secondary" @click="showMonitorDetail = false">{{ t('channelStatus.closeDetail') }}</button></template>
+  </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { markFor } from '@/brand/shapes'
+import { PROVIDERS } from '@/constants/channelMonitor'
+import PublicHeader from '@/components/layout/PublicHeader.vue'
+import MonitorModelDetails from '@/components/user/monitor/MonitorModelDetails.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -369,7 +136,7 @@ const monitorFormat = useChannelMonitorFormat()
 const snapshot = ref<PublicTransitSnapshot | null>(null)
 const passiveSnapshot = ref<PublicTransitSnapshotV2 | null>(null)
 const loading = ref(true)
-const error = ref('')
+const error = ref(false)
 const passiveError = ref('')
 const passiveLoading = ref(false)
 const search = ref('')
@@ -403,7 +170,7 @@ const monitorByGroup = computed(() => {
   return out
 })
 const filteredGroups = computed(() => {
-  const q = search.value.toLowerCase()
+  const q = search.value.trim().toLowerCase()
   return (snapshot.value?.groups || []).flatMap((group) => {
     const models = group.models || []
     const matchedModels = !q
@@ -422,6 +189,7 @@ const filteredGroups = computed(() => {
         models: q && !group.name.toLowerCase().includes(q) && !group.platform.toLowerCase().includes(q)
           ? matchedModels
           : models,
+        cache: cacheUsageRow(group.cache_usage?.total),
         monitorSummary: monitorSummaryForGroup(group),
       }]
     }
@@ -450,23 +218,36 @@ const selectedMonitorDetail = computed(() => {
 function setPassiveRange(range: PassiveRange) {
   if (passiveRange.value === range) return
   passiveRange.value = range
-  void reloadPassive()
+  void load(true)
 }
 
-async function reloadPassive() {
-  passiveLoading.value = true
+let controller: AbortController | undefined
+async function load(passive = false) {
+  controller?.abort()
+  const current = new AbortController()
+  controller = current
+  loading.value = !passive
+  passiveLoading.value = passive
+  error.value = false
+  passiveError.value = ''
   try {
     const result = await getPublicTransitSnapshotAuto({
+      signal: current.signal,
       range: passiveRange.value,
       cacheBust: adminPreview.value ? Date.now() : undefined,
     })
+    if (current.signal.aborted) return
     snapshot.value = result
     passiveSnapshot.value = 'passive_monitoring' in result ? result : null
-    passiveError.value = ''
-  } catch (reason) {
-    passiveError.value = reason instanceof Error ? reason.message : String(reason)
+  } catch {
+    if (current.signal.aborted) return
+    if (passive) passiveError.value = t('channelMonitorV2.loadFailed')
+    else error.value = true
   } finally {
-    passiveLoading.value = false
+    if (controller === current) {
+      loading.value = false
+      passiveLoading.value = false
+    }
   }
 }
 
@@ -484,9 +265,13 @@ function formatTokenPrice(value?: number) {
   return formatCompactUsd(value * 1_000_000)
 }
 
-function formatModelTokenPrice(model: PublicTransitModel, value?: number) {
-  if (model.billing_mode === 'per_request') return '-'
-  return formatTokenPrice(value)
+function tokenPrices(model: PublicTransitModel) {
+  return {
+    inputPrice: model.price?.input_usd_per_token,
+    outputPrice: model.price?.output_usd_per_token,
+    cacheInputPrice: model.price?.cache_read_usd_per_token,
+    cacheCreatePrice: model.price?.cache_write_usd_per_token,
+  }
 }
 
 function formatCompactUsd(value: number) {
@@ -541,40 +326,6 @@ function platformLabel(platform: string) {
   }
 }
 
-function platformIconShellClass(platform: string) {
-  switch (platform) {
-    case 'anthropic':
-      return 'bg-orange-50 text-orange-600 ring-1 ring-orange-100 dark:bg-orange-950/30 dark:text-orange-300 dark:ring-orange-900/50'
-    case 'openai':
-      return 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:ring-emerald-900/50'
-    case 'gemini':
-      return 'bg-sky-50 text-sky-600 ring-1 ring-sky-100 dark:bg-sky-950/30 dark:text-sky-300 dark:ring-sky-900/50'
-    case 'antigravity':
-      return 'bg-purple-50 text-purple-600 ring-1 ring-purple-100 dark:bg-purple-950/30 dark:text-purple-300 dark:ring-purple-900/50'
-    case 'grok':
-      return 'bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700'
-    default:
-      return 'bg-gray-100 text-gray-600 ring-1 ring-gray-200 dark:bg-dark-800 dark:text-dark-300 dark:ring-dark-700'
-  }
-}
-
-function platformTextClass(platform: string) {
-  switch (platform) {
-    case 'anthropic':
-      return 'text-orange-600 dark:text-orange-300'
-    case 'openai':
-      return 'text-emerald-600 dark:text-emerald-300'
-    case 'gemini':
-      return 'text-sky-600 dark:text-sky-300'
-    case 'antigravity':
-      return 'text-purple-600 dark:text-purple-300'
-    case 'grok':
-      return 'text-slate-600 dark:text-slate-300'
-    default:
-      return 'text-gray-500 dark:text-dark-400'
-  }
-}
-
 function formatPercent(value: number) {
   return `${value.toFixed(1)}%`
 }
@@ -585,25 +336,6 @@ function formatMultiplier(value: number) {
   return `${normalized}x`
 }
 
-function multiplierBadgeClass(value: number) {
-  if (!Number.isFinite(value)) {
-    return 'bg-gray-100 text-gray-500 ring-gray-200 dark:bg-dark-800 dark:text-dark-300 dark:ring-dark-700'
-  }
-  if (value <= 0.25) {
-    return 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900/60'
-  }
-  if (value < 1) {
-    return 'bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:ring-teal-900/60'
-  }
-  if (value === 1) {
-    return 'bg-slate-50 text-slate-700 ring-slate-200 dark:bg-dark-800 dark:text-dark-200 dark:ring-dark-700'
-  }
-  if (value <= 2) {
-    return 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900/60'
-  }
-  return 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/60'
-}
-
 function formatTokenCompact(value?: number) {
   const safe = value != null && Number.isFinite(value) ? value : 0
   if (safe >= 1_000_000_000) return `${(safe / 1_000_000_000).toFixed(1)}B`
@@ -612,32 +344,9 @@ function formatTokenCompact(value?: number) {
   return String(safe)
 }
 
-function totalCacheUsageRow(group: PublicTransitGroup) {
-  return cacheUsageRow(group.cache_usage?.total)
-}
-
-function cacheUsageBadgeClass(group: PublicTransitGroup) {
-  const usage = group.cache_usage?.total
-  const rate = usage?.cache_hit_rate ?? 0
-  const hasCacheTokens = (usage?.cache_read_tokens ?? 0) > 0 || (usage?.cache_creation_tokens ?? 0) > 0
-  if (!hasCacheTokens && rate <= 0) {
-    return 'bg-gray-50 text-gray-500 ring-gray-100 dark:bg-dark-900 dark:text-dark-300 dark:ring-dark-800'
-  }
-  if (rate >= 80) {
-    return 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/35 dark:text-emerald-300 dark:ring-emerald-900/60'
-  }
-  if (rate >= 50) {
-    return 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/35 dark:text-sky-300 dark:ring-sky-900/60'
-  }
-  if (rate > 0) {
-    return 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/35 dark:text-amber-300 dark:ring-amber-900/60'
-  }
-  return 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/35 dark:text-rose-300 dark:ring-rose-900/60'
-}
-
 function cacheUsageRow(usage?: PublicTransitCacheUsageWindow) {
   return {
-    rate: formatPercent(usage?.cache_hit_rate ?? 0),
+    rate: usage?.cache_hit_rate == null ? '—' : formatPercent(usage.cache_hit_rate),
     read: formatTokenCompact(usage?.cache_read_tokens),
     create: formatTokenCompact(usage?.cache_creation_tokens),
   }
@@ -662,8 +371,7 @@ function normalizeStatus(status: string): MonitorStatus {
 }
 
 function normalizeProvider(provider: string): Provider {
-  if (provider === 'anthropic' || provider === 'gemini') return provider
-  return 'openai'
+  return PROVIDERS.find(value => value === provider) ?? 'openai'
 }
 
 function groupKey(group: Pick<PublicTransitGroup, 'name' | 'platform'>) {
@@ -748,39 +456,18 @@ function openMonitorDetail(item: UserMonitorView) {
   showMonitorDetail.value = true
 }
 
-async function copy(value: string) {
-  await copyToClipboard(value)
-}
-
-onMounted(async () => {
-  loading.value = true
-  error.value = ''
-  passiveError.value = ''
-  const previewCacheBust = adminPreview.value ? Date.now() : undefined
-  try {
-    const result = await getPublicTransitSnapshotAuto({
-      range: passiveRange.value,
-      cacheBust: previewCacheBust,
-    })
-    snapshot.value = result
-    if ('passive_monitoring' in result) {
-      passiveSnapshot.value = result
-    }
-  } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason)
-  }
-  loading.value = false
-})
+onMounted(() => load())
+onBeforeUnmount(() => controller?.abort())
 </script>
 
 <style scoped>
-.public-monitor-grid :deep(> div > .grid) {
-  grid-template-columns: repeat(auto-fit, minmax(320px, 380px));
-}
-
-@media (max-width: 640px) {
-  .public-monitor-grid :deep(> div > .grid) {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.transit-group { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 18px; text-align: left; border-radius: inherit; }
+.transit-group > :not(.transit-chevron) { grid-column: 1; }
+.transit-chevron { grid-area: 1 / 2; }
+@media (min-width: 900px) {
+  .transit-group { grid-template-columns: minmax(0, 1.5fr) 1fr 1fr minmax(0, 1.5fr) auto; gap: 16px; padding: 18px 24px; }
+  .transit-group > :not(.transit-chevron) { grid-column: auto; }
+  .transit-group > .transit-cache:not(.transit-chevron) { grid-column: 4; }
+  .transit-chevron { grid-area: 1 / 5; }
 }
 </style>

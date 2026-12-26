@@ -1,0 +1,12 @@
+/* Keep comparison columns on wide screens and label each value on narrow screens. */
+.monitor-table { table-layout: auto; font-variant-numeric: tabular-nums; }
+.monitor-table td { overflow-wrap: anywhere; }
+@media (max-width: 1023px) {
+  .monitor-table, .monitor-table tbody { display: grid; min-width: 0; gap: 4px; }
+  .monitor-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .monitor-table tr { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px; border-radius: 18px; background: var(--ritel-surface-2); }
+  .monitor-table tr td { min-width: 0; padding: 0; border: none; background: transparent; }
+  .monitor-table tr td:first-child, .monitor-table td:has(.pulse-track) { grid-column: 1 / -1; }
+  .monitor-table td[data-label]::before { display: block; color: var(--ritel-muted); font-size: .8125rem; content: attr(data-label); }
+  .monitor-table button { min-height: 44px; overflow-wrap: anywhere; }
+}

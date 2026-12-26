@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
     "composite": true,
-    "outDir": "./node_modules/.tmp/vite",
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",

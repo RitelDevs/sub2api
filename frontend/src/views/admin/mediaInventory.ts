@@ -1,5 +1,9 @@
+import { imageTiers, videoTiers } from '@/features/admin-groups/mediaTiers'
 import type { AccountListItem, AdminGroup, PaginatedResponse, UpdateGroupRequest } from '@/types'
 import type { Channel, ChannelModelPricing } from '@/api/admin/channels'
+
+const flatTiers = { image: imageTiers, video: videoTiers }
+type FlatPriceField = (typeof imageTiers | typeof videoTiers)[number]['key']
 
 export type MediaKind = 'image' | 'video'
 export type MediaFilter = 'all' | MediaKind
@@ -40,8 +44,8 @@ export function pricingMediaKind(pricing: ChannelModelPricing): MediaKind[] {
 export function groupMediaKinds(group: AdminGroup, accounts: AccountListItem[] = [], channels: Channel[] = []): MediaKind[] {
   const kinds = new Set<MediaKind>()
   for (const pricing of group.model_pricing ?? []) pricingMediaKind(pricing).forEach(k => kinds.add(k))
-  if (Object.keys(group.video_model_prices ?? {}).length || [group.video_price_480p, group.video_price_720p, group.video_price_1080p].some(p => p != null)) kinds.add('video')
-  if ([group.image_price_1k, group.image_price_2k, group.image_price_4k].some(p => p != null)) kinds.add('image')
+  if (Object.keys(group.video_model_prices ?? {}).length || videoTiers.some(({ key }) => group[key] != null)) kinds.add('video')
+  if (imageTiers.some(({ key }) => group[key] != null)) kinds.add('image')
   for (const account of accounts) {
     if (account.group_ids?.includes(group.id)) accountMediaKinds(account).forEach(k => kinds.add(k))
   }
@@ -65,7 +69,7 @@ export interface MediaPriceRow {
   price: number | null
   ruleIndex?: number
   intervalIndex?: number
-  flatField?: 'image_price_1k' | 'image_price_2k' | 'image_price_4k' | 'video_price_480p' | 'video_price_720p' | 'video_price_1080p'
+  flatField?: FlatPriceField
   videoMap?: boolean
 }
 
@@ -94,22 +98,22 @@ export function mediaPriceRows(groups: AdminGroup[], channels: Channel[]): Media
         mode: tier.startsWith('request_') ? 'per_request' : 'video', videoMap: true
       })
     }
-    for (const [kind, tiers] of [
-      ['image', { '1K': group.image_price_1k, '2K': group.image_price_2k, '4K': group.image_price_4k }],
-      ['video', { '480p': group.video_price_480p, '720p': group.video_price_720p, '1080p': group.video_price_1080p }]
-    ] as const) {
-      for (const [tier, price] of Object.entries(tiers)) if (price != null) rows.push({
-        key: `flat-${kind}-${group.id}-${tier}`, source: 'group', sourceId: group.id,
-        sourceName: group.name, model: '*', tier, price, kind, mode: kind === 'image' ? 'image' : 'video',
-        flatField: `${kind}_price_${tier.toLowerCase()}` as MediaPriceRow['flatField']
-      })
+    for (const kind of ['image', 'video'] as const) {
+      for (const { key, label } of flatTiers[kind]) {
+        const price = group[key]
+        if (price == null) continue
+        rows.push({
+          key: `flat-${kind}-${group.id}-${label}`, source: 'group', sourceId: group.id,
+          sourceName: group.name, model: '*', tier: label, price, kind, mode: kind, flatField: key
+        })
+      }
     }
   })
   channels.forEach(channel => append('channel', channel.id, channel.name, channel.model_pricing))
   return rows
 }
 
-export function mediaPricePatch(source: AdminGroup | Channel, row: MediaPriceRow, price: number): Pick<UpdateGroupRequest, 'model_pricing' | 'video_model_prices' | 'image_price_1k' | 'image_price_2k' | 'image_price_4k' | 'video_price_480p' | 'video_price_720p' | 'video_price_1080p'> {
+export function mediaPricePatch(source: AdminGroup | Channel, row: MediaPriceRow, price: number): Pick<UpdateGroupRequest, 'model_pricing' | 'video_model_prices' | FlatPriceField> {
   if (!Number.isFinite(price) || price < 0) throw new Error('Invalid price')
   if (!['image', 'video', 'per_request'].includes(row.mode)) throw new Error('Use the token pricing editor')
   if (row.flatField) return { [row.flatField]: price }

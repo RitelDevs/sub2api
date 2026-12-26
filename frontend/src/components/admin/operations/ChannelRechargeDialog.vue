@@ -2,9 +2,9 @@
   <BaseDialog :show="show" :title="t('profitOps.costRecords.addTitle')" :close-on-escape="!saving" :close-on-click-outside="!saving" :show-close-button="!saving" @close="close">
     <form id="channel-recharge-form" class="space-y-4" @submit.prevent="save">
       <label class="block text-sm">{{ t('profitOps.costRecords.channel') }}
-        <input :value="channel?.name || ''" readonly class="input mt-1 w-full bg-gray-50 dark:bg-dark-800" data-testid="recharge-channel-name" />
+        <input :value="pending?.channelName ?? channel?.name ?? ''" readonly class="input mt-1 w-full bg-surface-2" data-testid="recharge-channel-name" />
       </label>
-      <fieldset class="space-y-4" :disabled="saving || !!pending">
+      <fieldset class="min-w-0 space-y-4" :disabled="saving || !!pending">
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">{{ t('profitOps.costRecords.amount') }}
             <input v-model="amount" class="input mt-1 w-full" type="text" inputmode="decimal" maxlength="15" placeholder="0.00" required data-testid="recharge-amount" />
@@ -22,11 +22,11 @@
           </select>
         </label>
         <label class="block text-sm">{{ t('profitOps.costRecords.time') }}
-          <input v-model="rechargedAt" class="input mt-1 w-full" type="datetime-local" step="1" required data-testid="recharge-time" />
+          <input v-model="rechargedAt" class="input mt-1 w-full min-w-0" type="datetime-local" step="1" required data-testid="recharge-time" />
         </label>
-        <p class="text-xs text-gray-500">{{ t('profitOps.costRecords.timezone', { timezone }) }}</p>
+        <p class="text-sm text-ink-muted">{{ t('profitOps.costRecords.timezone', { timezone }) }}</p>
       </fieldset>
-      <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+      <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     </form>
     <template #footer>
       <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('profitOps.costRecords.close') }}</button>
@@ -38,6 +38,8 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { browserTimezone } from '@/utils/consoleDisplay'
+import { localRechargeTime } from './rechargeDisplay'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { CHANNEL_PAYMENT_METHODS, createChannelCostRecord, type ChannelPaymentMethod, type ChannelCostDraft, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
 
@@ -46,17 +48,16 @@ const emit = defineEmits<{ close: []; saved: [record: ChannelCostRecord]; locked
 const { t } = useI18n()
 const amount = ref(''), currency = ref<'CNY' | 'USD'>('CNY'), method = ref<ChannelPaymentMethod>('wechat')
 const rechargedAt = ref(''), error = ref(''), saving = ref(false)
-const pending = shallowRef<{ channelId: string; draft: ChannelCostDraft } | null>(null)
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-watch(() => props.show, show => {
+const pending = shallowRef<{ channelId: string; channelName: string; draft: ChannelCostDraft } | null>(null)
+const timezone = browserTimezone()
+watch([() => props.show, () => props.channel?.id], ([show]) => {
   if (!show || pending.value) return
-  const now = new Date()
-  rechargedAt.value = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
+  rechargedAt.value = localRechargeTime(new Date())
   amount.value = ''; currency.value = 'CNY'; method.value = 'wechat'; error.value = ''
 }, { immediate: true })
 function close() { if (!saving.value) emit('close') }
 async function save() {
-  if (saving.value || !props.channel) return
+  if (saving.value || !props.show || !props.channel) return
   error.value = ''
   if (!pending.value) {
     const at = new Date(rechargedAt.value)
@@ -64,7 +65,17 @@ async function save() {
       !Number.isFinite(at.getTime()) || at.getFullYear() < 2000 || at.getTime() > Date.now() + 300_000) {
       error.value = t('profitOps.costRecords.invalid'); return
     }
-    pending.value = { channelId: props.channel.id, draft: { request_id: crypto.randomUUID(), amount: amount.value, currency: currency.value, payment_method: method.value, recharged_at: at.toISOString() } }
+    pending.value = {
+      channelId: props.channel.id,
+      channelName: props.channel.name,
+      draft: {
+        request_id: crypto.randomUUID(),
+        amount: amount.value,
+        currency: currency.value,
+        payment_method: method.value,
+        recharged_at: at.toISOString(),
+      },
+    }
   }
   saving.value = true; emit('locked', true)
   try {

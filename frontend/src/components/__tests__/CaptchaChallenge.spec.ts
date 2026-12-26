@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
 import CaptchaChallenge from '../CaptchaChallenge.vue'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 const props = { turnstileEnabled: false, turnstileSiteKey: '', tencentEnabled: false, tencentAppId: '', aliyunEnabled: false, aliyunSceneId: '', aliyunPrefix: '' }
 const stubs = { TurnstileWidget: true, TencentCaptchaGate: true, AliyunCaptchaWidget: defineComponent({ props: ['sceneId', 'prefix', 'region'], template: '<div />' }), Icon: true }
+enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
+
+const render = (provider: Partial<typeof props> = {}, extraStubs: object = {}) =>
+  mount(CaptchaChallenge, { props: { ...props, ...provider }, global: { stubs: { ...stubs, ...extraStubs } } })
+const turnstile = { turnstileEnabled: true, turnstileSiteKey: 'site' }
 
 describe('CAPTCHA browser notice on every shared verification surface', () => {
   it.each([
@@ -15,29 +20,25 @@ describe('CAPTCHA browser notice on every shared verification surface', () => {
     ['Aliyun', { aliyunEnabled: true, aliyunSceneId: 'scene', aliyunPrefix: 'prefix' }]
   ])('shows the advisory above %s in QQ', (_name, provider) => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome/135.0 Safari/537.36 QQ/9.1.65')
-    const wrapper = mount(CaptchaChallenge, { props: { ...props, ...provider }, global: { stubs } })
+    const wrapper = render(provider)
     expect(wrapper.get('[role="alert"]').text()).toContain('auth.captchaBrowserNoticeTitle')
     expect(wrapper.find('button[disabled]').exists()).toBe(false)
-    wrapper.unmount()
   })
   it('does not warn when verification is disabled or lacks configuration', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('QQ/9.1.65')
     for (const change of [{}, { turnstileEnabled: true }]) {
-      const wrapper = mount(CaptchaChallenge, { props: { ...props, ...change }, global: { stubs } })
+      const wrapper = render(change)
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-      wrapper.unmount()
     }
   })
   it('keeps the notice hidden in regular Chrome while forwarding the verification token', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome/135.0 Safari/537.36')
-    const wrapper = mount(CaptchaChallenge, { props: { ...props, turnstileEnabled: true, turnstileSiteKey: 'site' }, global: { stubs } })
+    const wrapper = render(turnstile)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     wrapper.getComponent({ name: 'TurnstileWidget' }).vm.$emit('verify', 'fresh-proof')
     expect(wrapper.emitted('verify')).toEqual([['fresh-proof', '']])
-    wrapper.unmount()
   })
 })
-
 
 describe('verification failure advice in recommended browsers', () => {
   it.each([
@@ -48,8 +49,8 @@ describe('verification failure advice in recommended browsers', () => {
   ])('shows network and browser advice after a challenge error in %s', async (_name, ua) => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua)
     const reset = vi.fn()
-    const turnstile = defineComponent({ name: 'TurnstileWidget', template: '<div />', methods: { reset } })
-    const wrapper = mount(CaptchaChallenge, { props: { ...props, turnstileEnabled: true, turnstileSiteKey: 'site' }, global: { stubs: { ...stubs, TurnstileWidget: turnstile } } })
+    const widgetStub = defineComponent({ name: 'TurnstileWidget', template: '<div />', methods: { reset } })
+    const wrapper = render(turnstile, { TurnstileWidget: widgetStub })
     const widget = wrapper.getComponent({ name: 'TurnstileWidget' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     widget.vm.$emit('error')
@@ -65,12 +66,11 @@ describe('verification failure advice in recommended browsers', () => {
     await nextTick()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.emitted('verify')).toEqual([['fresh-proof', '']])
-    wrapper.unmount()
   })
 
   it('shows advice for a backend CAPTCHA rejection but not password or email-code errors', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome/144.0 Safari/537.36')
-    const wrapper = mount(CaptchaChallenge, { props: { ...props, turnstileEnabled: true, turnstileSiteKey: 'site' }, global: { stubs } })
+    const wrapper = render(turnstile)
     for (const reason of ['INVALID_CREDENTIALS', 'INVALID_VERIFY_CODE', 'ERR_NETWORK']) {
       wrapper.vm.reportFailure({ reason })
       await nextTick()
@@ -79,12 +79,11 @@ describe('verification failure advice in recommended browsers', () => {
     wrapper.vm.reportFailure({ reason: 'TURNSTILE_VERIFICATION_FAILED' })
     await nextTick()
     expect(wrapper.get('[role="alert"]').text()).toContain('auth.captchaBrowserNoticeNetworkHint')
-    wrapper.unmount()
   })
 
   it('keeps the QQ desktop browser advice after verification succeeds', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('QQEX/9.9.35 Chrome/144.0 Safari/537.36 QQWebContentView/1.0')
-    const wrapper = mount(CaptchaChallenge, { props: { ...props, turnstileEnabled: true, turnstileSiteKey: 'site' }, global: { stubs } })
+    const wrapper = render(turnstile)
     const widget = wrapper.getComponent({ name: 'TurnstileWidget' })
     widget.vm.$emit('error')
     await nextTick()
@@ -93,7 +92,6 @@ describe('verification failure advice in recommended browsers', () => {
     await nextTick()
     expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('auth.captchaBrowserNoticeNetworkHint')
-    wrapper.unmount()
   })
 
   it.each(['Tencent', 'Aliyun'])('shows advice if %s action verification rejects', async provider => {
@@ -101,21 +99,18 @@ describe('verification failure advice in recommended browsers', () => {
     const verify = vi.fn().mockRejectedValue(new Error('challenge failed'))
     const gate = defineComponent({ props: ['sceneId', 'prefix', 'region'], template: '<div />', methods: { verify } })
     const providerProps = provider === 'Tencent' ? { tencentEnabled: true, tencentAppId: 'app' } : { aliyunEnabled: true, aliyunSceneId: 'scene', aliyunPrefix: 'prefix' }
-    const wrapper = mount(CaptchaChallenge, { props: { ...props, ...providerProps }, global: { stubs: { ...stubs, TencentCaptchaGate: gate, AliyunCaptchaWidget: gate } } })
+    const wrapper = render(providerProps, { TencentCaptchaGate: gate, AliyunCaptchaWidget: gate })
     expect(await wrapper.vm.verifyAction()).toBeNull()
     expect(wrapper.get('[role="alert"]').text()).toContain('auth.captchaBrowserNoticeNetworkHint')
     expect(wrapper.emitted('error')).toHaveLength(1)
-    wrapper.unmount()
   })
 })
 
-
 it('shows retry advice when a proof expires in Chrome', async () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome/144.0 Safari/537.36')
-  const wrapper = mount(CaptchaChallenge, { props: { ...props, turnstileEnabled: true, turnstileSiteKey: 'site' }, global: { stubs } })
+  const wrapper = render(turnstile)
   wrapper.getComponent({ name: 'TurnstileWidget' }).vm.$emit('expire')
   await nextTick()
   expect(wrapper.get('[role="alert"]').text()).toContain('auth.captchaBrowserNoticeNetworkHint')
   expect(wrapper.emitted('expire')).toHaveLength(1)
-  wrapper.unmount()
 })

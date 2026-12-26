@@ -29,32 +29,7 @@ const disabledLine = '· admin.accounts.openai.excelBPS403BadgeDisabled(time=202
 const badge = '[data-test="excel-bps-403-badge"]'
 
 function makeAccount(overrides: Partial<Account>): Account {
-  return {
-    id: 1,
-    name: 'account',
-    platform: 'openai',
-    type: 'oauth',
-    proxy_id: null,
-    concurrency: 1,
-    priority: 1,
-    status: 'active',
-    error_message: null,
-    last_used_at: null,
-    expires_at: null,
-    auto_pause_on_expired: true,
-    created_at: '2026-09-01T00:00:00Z',
-    updated_at: '2026-09-01T00:00:00Z',
-    schedulable: true,
-    rate_limited_at: null,
-    rate_limit_reset_at: null,
-    overload_until: null,
-    temp_unschedulable_until: null,
-    temp_unschedulable_reason: null,
-    session_window_start: null,
-    session_window_end: null,
-    session_window_status: null,
-    ...overrides
-  }
+  return { id: 1, name: 'account', platform: 'openai', type: 'oauth', ...overrides } as Account
 }
 
 function movedAccount(groupID: number, groupIDs: number[] | undefined, extra: Record<string, unknown> = {}): Account {
@@ -83,27 +58,17 @@ describe('ExcelBPS403Badge', () => {
     expect(wrapper.find(badge).exists()).toBe(false)
   })
 
-  it('BPS 403 自动关闭协议后显示标签和触发时间', () => {
+  it.each([
+    ['协议开关已关闭', { openai_excel_bps: false }],
+    ['协议开关键已删除', {}]
+  ])('BPS 403 自动关闭协议后（%s）显示标签和触发时间', (_, extra) => {
     const wrapper = mount(ExcelBPS403Badge, {
-      props: {
-        account: makeAccount({
-          extra: { openai_excel_bps: false, openai_excel_bps_403_disabled_at: disabledAt }
-        })
-      }
+      props: { account: makeAccount({ extra: { ...extra, openai_excel_bps_403_disabled_at: disabledAt } }) }
     })
 
     const tag = wrapper.get(badge)
     expect(tag.text()).toBe('admin.accounts.openai.excelBPS403Badge')
     expect(tag.attributes('title')).toBe(`${note}\n${disabledLine}`)
-    expect(tag.classes()).toContain('bg-amber-400')
-  })
-
-  it('协议开关键被删除后仍显示标签', () => {
-    const wrapper = mount(ExcelBPS403Badge, {
-      props: { account: makeAccount({ extra: { openai_excel_bps_403_disabled_at: disabledAt } }) }
-    })
-
-    expect(wrapper.find(badge).exists()).toBe(true)
   })
 
   it('BPS 403 自动移入分组后显示标签和目标分组', () => {

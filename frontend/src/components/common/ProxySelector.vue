@@ -2,6 +2,8 @@
   <div class="relative" ref="containerRef">
     <button
       type="button"
+      :aria-expanded="isOpen"
+      aria-haspopup="dialog"
       @click="toggle"
       :disabled="disabled"
       :aria-labelledby="ariaLabelledby"
@@ -11,7 +13,7 @@
         disabled && 'select-trigger-disabled'
       ]"
     >
-      <span class="select-value" :title="selectedProxy?.protocol === 'ipv6' ? selectedLabel : undefined">
+      <span class="select-value">
         {{ selectedLabel }}
       </span>
       <span class="select-icon">
@@ -25,7 +27,7 @@
 
     <Teleport to="body">
     <Transition name="select-dropdown">
-      <div v-if="isOpen" ref="dropdownRef" class="select-dropdown" :style="dropdownStyle" @click.stop>
+      <div v-if="isOpen" ref="dropdownRef" role="dialog" :aria-label="t('admin.proxies.searchProxies')" class="select-dropdown" :style="dropdownStyle" @click.stop>
         <!-- Search and Batch Test Header -->
         <div class="select-header">
           <div class="select-search">
@@ -43,7 +45,7 @@
             </label>
           </div>
           <button
-            v-if="options.length > 0"
+            v-if="proxies.length > 0"
             type="button"
             @click.stop="handleBatchTest"
             :disabled="batchTesting"
@@ -69,43 +71,27 @@
           </button>
         </div>
 
-        <div v-if="nativeIpv6?.status?.configured" class="flex flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2 dark:border-dark-700">
-          <button type="button" class="btn btn-secondary btn-sm" data-testid="allocate-ipv6"
-            :disabled="nativeIpv6.allocating || !nativeIpv6.status.available" @click.stop="allocateIpv6">
-            {{ t('admin.proxies.nativeIpv6.allocate') }}
-          </button>
-          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.nativeIpv6" :user-id="nativeIpv6.userId" />
-          <p v-if="allocationError || !nativeIpv6.status.available" role="alert" class="w-full break-words text-xs text-red-600 dark:text-red-400">
-            {{ allocationError || nativeIpv6.status.error || t('admin.proxies.nativeIpv6.unavailable') }}
-          </p>
-        </div>
-
         <!-- Options list -->
         <div class="select-options">
           <!-- No Proxy option -->
-          <div
+          <button
+            type="button" :aria-pressed="modelValue === null"
             @click="selectOption(null)"
             :class="['select-option', modelValue === null && 'select-option-selected']"
           >
-            <span class="select-option-label">{{ defaultLabel }}</span>
+            <span class="select-option-label">{{ t('admin.accounts.noProxy') }}</span>
             <Icon v-if="modelValue === null" name="check" size="sm" class="text-primary-500" />
-          </div>
-          <div v-if="autoAssignIpv6" data-testid="proxy-direct" @click="selectOption(0)"
-            :class="['select-option', modelValue === 0 && 'select-option-selected']">
-            <span class="select-option-label">{{ t('admin.accounts.directConnection') }}</span>
-            <Icon v-if="modelValue === 0" name="check" size="sm" class="text-primary-500" />
-          </div>
+          </button>
 
           <!-- Proxy options -->
           <div
             v-for="proxy in filteredProxies"
             :key="proxy.id"
-            :aria-disabled="isAssigned(proxy)"
-            @click="!isAssigned(proxy) && selectOption(proxy.id)"
-            :class="['select-option', modelValue === proxy.id && 'select-option-selected', isAssigned(proxy) && 'select-option-disabled']"
+            @click="selectOption(proxy.id)"
+            :class="['select-option', modelValue === proxy.id && 'select-option-selected']"
           >
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
+            <button type="button" class="min-h-11 min-w-0 flex-1 text-left" :aria-pressed="modelValue === proxy.id">
+              <span class="flex flex-wrap items-center gap-2">
                 <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere] font-medium">{{ proxy.name }}</span>
                 <!-- Test result badges -->
                 <template v-if="testResults[proxy.id]">
@@ -127,16 +113,15 @@
                     {{ t('admin.proxies.testFailed') }}
                   </span>
                 </template>
-              </div>
-              <div class="whitespace-normal [overflow-wrap:anywhere] text-xs text-gray-500 dark:text-gray-400">
+              </span>
+              <span class="block whitespace-normal [overflow-wrap:anywhere] text-xs text-ink-muted">
                 {{ proxy.protocol }}://{{ proxy.host }}:{{ proxy.port }}
-              </div>
-            </div>
+              </span>
+            </button>
 
             <!-- Account count: accounts currently bound to this proxy -->
-            <span v-if="isAssigned(proxy)" class="account-count-badge">{{ t('admin.accounts.ipv6Assigned') }}</span>
             <span
-              v-else-if="proxy.account_count !== undefined"
+              v-if="proxy.account_count !== undefined"
               class="account-count-badge"
               :title="t('admin.proxies.selectorAccountCountTitle')"
               data-test="proxy-account-count"
@@ -199,6 +184,7 @@ import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Icon from '@/components/icons/Icon.vue'
+import { useOwnedPopover } from '@/composables/overlayLifecycle'
 import { popoverLayout } from '@/utils/floatingPanel'
 import type { Proxy } from '@/types'
 
@@ -255,30 +241,25 @@ const testResults = reactive<Record<number, ProxyTestResult>>({})
 const testingProxyIds = reactive(new Set<number>())
 const batchTesting = ref(false)
 
-const allocationError = ref('')
-const options = computed(() => props.nativeIpv6 ? props.proxies : props.proxies.filter(p => p.protocol !== 'ipv6'))
-const isAssigned = (proxy: Proxy) => proxy.protocol === 'ipv6' &&
-  (proxy.account_count ?? 0) > 0 && proxy.id !== props.nativeIpv6?.currentProxyId
-const defaultLabel = computed(() => t(props.autoAssignIpv6 ? 'admin.accounts.autoAssignIpv6' : 'admin.accounts.noProxy'))
-
 const selectedProxy = computed(() => {
   if (props.modelValue === null) return null
-  return options.value.find((p) => p.id === props.modelValue) || null
+  return props.proxies.find((p) => p.id === props.modelValue) || null
 })
 
 const selectedLabel = computed(() => {
-  if (props.autoAssignIpv6 && props.modelValue === 0) return t('admin.accounts.directConnection')
-  if (!selectedProxy.value) return defaultLabel.value
+  if (!selectedProxy.value) {
+    return t('admin.accounts.noProxy')
+  }
   const proxy = selectedProxy.value
-  return `${proxy.name} (${formatProxyUrl(proxy)})`
+  return `${proxy.name} (${proxy.protocol}://${proxy.host}:${proxy.port})`
 })
 
 const filteredProxies = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   if (!query) {
-    return options.value
+    return props.proxies
   }
-  return options.value.filter((proxy) => {
+  return props.proxies.filter((proxy) => {
     const name = proxy.name.toLowerCase()
     const host = proxy.host.toLowerCase()
     return name.includes(query) || host.includes(query)
@@ -303,22 +284,10 @@ watch(() => props.disabled, (disabled) => {
 })
 
 const selectOption = (value: number | null) => {
-  if (props.nativeIpv6?.allocating) return
-  allocationError.value = ''
   emit('update:modelValue', value)
+  containerRef.value?.querySelector('button')?.focus()
   isOpen.value = false
   searchQuery.value = ''
-}
-
-async function allocateIpv6() {
-  if (!props.nativeIpv6?.status?.available || props.nativeIpv6.allocating) return
-  allocationError.value = ''
-  try {
-    const id = await props.nativeIpv6.allocate()
-    if (id !== null) selectOption(id)
-  } catch (error) {
-    allocationError.value = extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.allocateFailed'))
-  }
 }
 
 const handleTestProxy = async (proxy: Proxy) => {
@@ -339,12 +308,12 @@ const handleTestProxy = async (proxy: Proxy) => {
 }
 
 const handleBatchTest = async () => {
-  if (batchTesting.value || options.value.length === 0) return
+  if (batchTesting.value || props.proxies.length === 0) return
 
   batchTesting.value = true
 
   // Test all proxies in parallel
-  const testPromises = options.value.map(handleTestProxy)
+  const testPromises = props.proxies.map(handleTestProxy)
 
   await Promise.all(testPromises)
   batchTesting.value = false
@@ -357,21 +326,18 @@ const handleClickOutside = (event: MouseEvent) => {
   }
 }
 
-const handleEscape = (event: KeyboardEvent) => {
-  if (event.key === 'Escape' && isOpen.value) {
-    isOpen.value = false
-    searchQuery.value = ''
-  }
-}
+useOwnedPopover(isOpen, {
+  root: () => dropdownRef.value,
+  trigger: () => containerRef.value?.querySelector('button'),
+  close() { isOpen.value = false; searchQuery.value = '' },
+})
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
-  document.addEventListener('keydown', handleEscape)
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', handleClickOutside)
-  document.removeEventListener('keydown', handleEscape)
   window.removeEventListener('resize', updatePosition)
   window.removeEventListener('scroll', updatePosition, { capture: true })
 })
@@ -393,16 +359,16 @@ onUnmounted(() => {
 
 .select-dropdown {
   @apply flex min-w-0 flex-col;
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-xl;
-  @apply border border-gray-200 dark:border-dark-700;
-  @apply shadow-lg shadow-black/10 dark:shadow-black/30;
+  background: var(--ritel-surface-2);
+  border-radius: var(--ritel-radius-menu);
+  box-shadow: var(--ritel-lift);
+  overscroll-behavior: contain;
   @apply overflow-hidden;
 }
 
 .select-header {
   @apply flex shrink-0 items-center gap-2 px-3 py-2;
-  @apply border-b border-gray-100 dark:border-dark-700;
+  min-height: 48px; background: var(--ritel-surface-3);
 }
 
 .select-search {
@@ -417,32 +383,27 @@ onUnmounted(() => {
 }
 
 .batch-test-btn {
-  @apply flex-shrink-0 rounded-lg p-1.5;
+  @apply h-11 w-11 flex-shrink-0 rounded-full p-3;
   @apply text-gray-500 hover:text-emerald-600 dark:hover:text-emerald-400;
   @apply hover:bg-emerald-50 dark:hover:bg-emerald-900/20;
   @apply transition-colors disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 .select-options {
-  @apply min-h-0 max-h-60 overflow-y-auto py-1;
+  @apply min-h-0 max-h-60 overflow-y-auto p-2;
   overscroll-behavior: contain;
 }
 
 .select-option {
-  @apply flex items-center justify-between gap-2;
-  @apply px-4 py-2.5 text-sm;
+  @apply flex w-full items-center justify-between gap-2;
+  @apply min-h-11 rounded-2xl px-4 py-2 text-sm;
   @apply text-gray-700 dark:text-gray-300;
   @apply cursor-pointer transition-colors duration-150;
-  @apply hover:bg-gray-50 dark:hover:bg-dark-700;
+  @apply hover:bg-surface-4;
 }
 
 .select-option-selected {
-  @apply bg-primary-50 dark:bg-primary-900/20;
-  @apply text-primary-700 dark:text-primary-300;
-}
-
-.select-option-disabled {
-  @apply cursor-not-allowed opacity-60;
+  border-radius: 24px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container);
 }
 
 .select-option-label {
@@ -461,7 +422,7 @@ onUnmounted(() => {
 }
 
 .test-btn {
-  @apply flex-shrink-0 rounded p-1;
+  @apply h-11 w-11 flex-shrink-0 rounded-full p-3;
   @apply text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400;
   @apply hover:bg-emerald-50 dark:hover:bg-emerald-900/20;
   @apply transition-colors disabled:cursor-not-allowed disabled:opacity-50;
@@ -470,7 +431,7 @@ onUnmounted(() => {
 /* Dropdown animation */
 .select-dropdown-enter-active,
 .select-dropdown-leave-active {
-  transition: all 0.2s ease;
+  transition: opacity var(--ritel-duration-fx), transform var(--ritel-move-fast);
 }
 
 .select-dropdown-enter-from,

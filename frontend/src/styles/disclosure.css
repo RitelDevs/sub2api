@@ -1,0 +1,34 @@
+/* Native details owns focus, keyboard, open, toggle, and find-in-page. Only the marker is ours.
+   Keep this outside @layer so Tailwind's preflight cannot restore display:list-item. */
+details > summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  list-style: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+/* Reserve a column even if the caller supplies both horizontal paddings. */
+details > summary:not(.grid) { padding-inline-end: var(--ritel-disclosure-space, 44px); }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::marker { content: ''; }
+details > summary::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 12px;
+  inset-block-start: 50%;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  background-color: currentColor;
+  mask: var(--ritel-chevron-down) center / contain no-repeat;
+  transform: translateY(-50%);
+  transition: transform var(--ritel-move-fast);
+}
+details[open] > summary::after { transform: translateY(-50%) rotate(180deg); }
+@media (forced-colors: active) {
+  details > summary::after { forced-color-adjust: none; background-color: ButtonText; }
+}

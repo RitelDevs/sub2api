@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-testid="qwen-cache-settings">
+  <div class="space-y-3 rounded-[18px] p-4 bg-surface-2" data-testid="qwen-cache-settings">
     <div class="flex items-center gap-2 font-medium">
       {{ t('common.qwenCache.title') }}
       <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.qwenCache" :user-id="userId" />

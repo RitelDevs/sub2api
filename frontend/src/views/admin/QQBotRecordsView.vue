@@ -1,106 +1,79 @@
 <template>
-  <AppLayout>
+  <AppLayout :title="t('qqbot.workspace.records')">
+    <template #actions>
+      <RefreshButton v-if="recordMode !== 'activities' && recordMode !== 'diagnostics'" :spinning="appLoading" :disabled="appLoading" data-testid="qq-records-refresh-app" @click="loadApp" />
+      <RouterLink v-else-if="recordMode === 'activities'" class="btn btn-secondary" :to="{ path: '/admin/qqbot/activities', query: { tab: activeTab } }">{{ t('qqbot.activitiesTitle') }}</RouterLink>
+    </template>
     <QQCommunityNav />
-    <div class="mx-auto max-w-7xl space-y-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 class="text-xl font-semibold">{{ t('qqbot.workspace.records') }}</h2><p class="mt-2 text-sm text-gray-500">{{ t('qqbot.recordsHelp') }}</p></div>
-        <div class="flex gap-2"><button v-if="recordMode !== 'activities'" class="btn btn-secondary" :disabled="appLoading" data-testid="qq-records-refresh-app" @click="loadApp">{{ t('common.refresh') }}</button><RouterLink class="btn btn-secondary" :to="{ path: '/admin/qqbot/activities', query: { tab: activeTab } }">{{ t('qqbot.activitiesTitle') }}</RouterLink></div>
-      </div>
-      <div class="flex flex-wrap gap-2"><RouterLink v-for="mode in recordModes" :key="mode" :to="{ query: { tab: mode } }" class="btn" :class="recordMode === mode ? 'btn-primary' : 'btn-secondary'">{{ t(`qqbot.workspace.${mode}`) }}</RouterLink></div>
-      <p v-if="appError && recordMode !== 'activities'" role="alert" class="text-red-600">{{ appError }}</p>
-      <QQBotDiagnostics v-if="recordMode === 'diagnostics'" />
-      <QQBotConfigHistory v-else-if="recordMode === 'history'" />
+    <div class="open-page">
+      <nav class="button-group is-scrollable" :aria-label="t('qqbot.workspace.records')">
+        <RouterLink v-for="mode in recordModes" :key="mode" :to="{ query: { tab: mode } }" custom v-slot="{ href, navigate }">
+          <a :href="href" :aria-current="recordMode === mode ? 'page' : undefined" @click="navigate">{{ t(`qqbot.workspace.${mode}`) }}</a>
+        </RouterLink>
+      </nav>
+      <p v-if="appError && recordMode !== 'activities'" role="alert" class="text-[var(--ritel-danger)]">{{ appError }}</p>
+      <QQBotDiagnostics :key="revision" v-if="recordMode === 'diagnostics'" />
+      <QQBotConfigHistory :key="revision" v-else-if="recordMode === 'history'" />
       <QQJobRecords v-else-if="recordMode === 'tasks' || recordMode === 'notifications'" :notifications="recordMode === 'notifications'" :app-id="appId" />
       <QQModerationRecords v-else-if="recordMode === 'moderation'" :app-id="appId" />
       <template v-else>
-      <nav role="tablist" :aria-label="t('qqbot.recordsTitle')" class="flex gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-dark-700 dark:bg-dark-800">
-        <button v-for="tab in tabs" :id="`records-tab-${tab.key}`" :key="tab.key" type="button" role="tab"
-          :aria-selected="activeTab === tab.key" :aria-controls="`records-panel-${tab.key}`" :tabindex="activeTab === tab.key ? 0 : -1"
-          class="min-h-[44px] min-w-0 flex-1 rounded-lg px-2 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-          :class="activeTab === tab.key ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-600 hover:bg-white/60 dark:text-gray-300 dark:hover:bg-dark-700/60'"
+      <div role="tablist" :aria-label="t('qqbot.recordsTitle')" class="flex flex-wrap gap-2">
+        <button v-for="tab in tabs" :id="`records-tab-${tab.key}`" :key="tab.key" type="button" role="tab" class="chip"
+          :data-on="activeTab === tab.key" :aria-selected="activeTab === tab.key" aria-controls="records-panel" :tabindex="activeTab === tab.key ? 0 : -1"
           @click="selectTab(tab.key)" @keydown="handleKeydown($event, tab.key)">{{ t(tab.label) }}</button>
-      </nav>
-      <section :id="`records-panel-${activeTab}`" role="tabpanel" :aria-labelledby="`records-tab-${activeTab}`" :aria-busy="state.loading" class="card space-y-4 p-4 sm:p-6">
-        <p v-if="activeTab === 'invite'" class="text-sm text-gray-500">{{ t('qqbot.inviteRecordsHelp') }}</p>
-        <form class="flex flex-wrap gap-3" @submit.prevent="searchRecords">
-          <input v-model="state.search" class="input min-w-0 flex-1" :aria-label="t('qqbot.recordSearch')" :placeholder="t('qqbot.recordSearch')" maxlength="254" />
-          <button type="submit" class="btn btn-primary" :disabled="state.loading">{{ t('common.search') }}</button>
-          <button type="button" class="btn btn-secondary" :disabled="state.loading" @click="load(activeTab, state.data.page)">{{ t('common.refresh') }}</button>
-        </form>
-        <p v-if="state.error" role="alert" class="text-sm text-red-600">{{ state.error }}</p>
-        <p v-if="state.loading" role="status" class="py-6 text-sm text-gray-500">{{ t('common.loading') }}</p>
-        <template v-else-if="!state.error">
-          <div class="space-y-3 lg:hidden">
-            <article v-for="record in state.data.items" :key="record.id" class="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div v-if="record.inviter"><p class="mb-2 text-xs text-gray-500">{{ t('qqbot.recordInviter') }}</p><QQBotRecordParticipant :person="record.inviter" /></div>
-                <div><p class="mb-2 text-xs text-gray-500">{{ t(activeTab === 'invite' ? 'qqbot.recordInvitee' : 'qqbot.recordParticipant') }}</p><QQBotRecordParticipant :person="record.participant" /></div>
-              </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm dark:border-dark-700">
-                <span class="rounded-md bg-gray-100 px-2 py-1 dark:bg-dark-700">{{ t(`qqbot.recordStatus.${record.status}`) }}</span>
-                <span v-if="activeTab !== 'invite' || record.rewarded_at" class="font-semibold tabular-nums">${{ record.amount.toFixed(2) }}</span>
-              </div>
-              <p v-if="record.coupon_quantity" class="text-sm font-medium text-primary-600">{{ t('coupon.awardedQuantity', { count: record.coupon_quantity }) }}</p>
-              <p v-if="activeTab === 'lottery'" class="text-sm">{{ record.prize_name }} · {{ t('qqbot.remainingAtDraw') }} {{ record.remaining }}</p>
-              <p v-if="activeTab === 'lottery' && record.chances" class="text-sm font-medium text-primary-600">{{ t('qqbot.chanceReward', { count: record.chances }) }}</p>
-              <p v-if="activeTab === 'lottery' && record.is_guaranteed" class="text-sm font-medium text-primary-600 dark:text-primary-400">{{ t('qqbot.guaranteedDraw') }}</p>
-              <p v-if="record.rewarded_at" class="break-all text-xs text-gray-500">{{ t('qqbot.recordRewardAccount') }}：{{ record.reward_email || record.reward_user_id }} · ID: {{ record.reward_user_id }}</p>
-              <dl class="space-y-1 text-xs text-gray-500">
-                <div class="break-all">{{ t('qqbot.group') }}：{{ record.group_id }}</div>
-                <template v-if="activeTab === 'invite'">
-                  <div>{{ t('qqbot.recordMembership') }}：{{ membership(record) }}</div>
-                  <div>{{ t('qqbot.recordInvitedAt') }}：{{ formatDate(record.invited_at) }}</div>
-                  <div>{{ t('qqbot.recordJoinedAt') }}：{{ formatDate(record.joined_at) }}</div>
-                  <div v-if="record.left_at">{{ t('qqbot.recordLeftAt') }}：{{ formatDate(record.left_at) }}</div>
-                  <div v-if="record.rewarded_at">{{ t('qqbot.recordRewardedAt') }}：{{ formatDate(record.rewarded_at) }}</div>
-                </template>
-                <div v-else>{{ t('qqbot.time') }}：{{ formatDate(record.created_at) }}</div>
-              </dl>
-            </article>
-          </div>
-          <div class="hidden overflow-x-auto lg:block">
-            <table class="w-full text-left text-sm" :class="activeTab === 'invite' ? 'min-w-[1080px]' : 'min-w-[800px]'">
-              <thead class="text-xs text-gray-500"><tr>
-                <th v-if="activeTab === 'invite'" class="w-1/5 pb-3 pr-5">{{ t('qqbot.recordInviter') }}</th>
-                <th class="w-1/5 pb-3 pr-5">{{ t(activeTab === 'invite' ? 'qqbot.recordInvitee' : 'qqbot.recordParticipant') }}</th>
-                <th class="pb-3 pr-5">{{ t('qqbot.group') }}</th>
-                <th class="pb-3 pr-5">{{ t('common.status') }}</th>
-                <th v-if="activeTab === 'lottery'" class="pb-3 pr-5">{{ t('qqbot.prizeName') }}</th>
-                <th class="pb-3 pr-5">{{ t('qqbot.recordAmount') }}</th>
-                <th class="pb-3">{{ t('qqbot.time') }}</th>
-              </tr></thead>
-              <tbody><tr v-for="record in state.data.items" :key="record.id" class="border-t align-top dark:border-dark-700">
-                <td v-if="record.inviter" class="py-4 pr-5"><QQBotRecordParticipant :person="record.inviter" /></td>
-                <td class="py-4 pr-5"><QQBotRecordParticipant :person="record.participant" /></td>
-                <td class="py-4 pr-5"><code class="block max-w-36 break-all text-xs text-gray-500">{{ record.group_id }}</code></td>
-                <td class="py-4 pr-5"><span class="inline-block whitespace-nowrap rounded-md bg-gray-100 px-2 py-1 text-xs dark:bg-dark-700">{{ t(`qqbot.recordStatus.${record.status}`) }}</span><p v-if="activeTab === 'invite'" class="mt-2 text-xs text-gray-500">{{ membership(record) }}</p></td>
-                <td v-if="activeTab === 'lottery'" class="py-4 pr-5"><p class="max-w-40 break-words">{{ record.prize_name }}</p><p v-if="record.chances" class="mt-1 text-xs font-medium text-primary-600">{{ t('qqbot.chanceReward', { count: record.chances }) }}</p><p v-if="record.is_guaranteed" class="mt-1 text-xs font-medium text-primary-600 dark:text-primary-400">{{ t('qqbot.guaranteedDraw') }}</p><p class="mt-1 text-xs text-gray-500">{{ t('qqbot.remainingAtDraw') }}：{{ record.remaining }}</p></td>
-                <td class="py-4 pr-5"><p v-if="record.coupon_quantity" class="mb-1 font-medium text-primary-600">{{ t('coupon.awardedQuantity', { count: record.coupon_quantity }) }}</p><p class="font-medium tabular-nums">{{ activeTab === 'invite' && !record.rewarded_at ? '—' : `$${record.amount.toFixed(2)}` }}</p><p v-if="record.rewarded_at" class="mt-1 max-w-48 break-all text-xs text-gray-500">{{ t('qqbot.recordRewardAccount') }}：{{ record.reward_email || record.reward_user_id }} · ID: {{ record.reward_user_id }}</p></td>
-                <td class="space-y-1 whitespace-nowrap py-4 text-xs text-gray-500">
-                  <template v-if="activeTab === 'invite'">
-                    <p>{{ t('qqbot.recordInvitedAt') }}：{{ formatDate(record.invited_at) }}</p>
-                    <p>{{ t('qqbot.recordJoinedAt') }}：{{ formatDate(record.joined_at) }}</p>
-                    <p v-if="record.left_at">{{ t('qqbot.recordLeftAt') }}：{{ formatDate(record.left_at) }}</p>
-                    <p v-if="record.rewarded_at">{{ t('qqbot.recordRewardedAt') }}：{{ formatDate(record.rewarded_at) }}</p>
-                  </template>
-                  <template v-else>{{ formatDate(record.created_at) }}</template>
-                </td>
-              </tr></tbody>
-            </table>
-          </div>
-          <p v-if="!state.data.items.length" class="py-8 text-center text-sm text-gray-500">{{ t('common.noData') }}</p>
+      </div>
+      <TablePageLayout id="records-panel" role="tabpanel" :aria-labelledby="`records-tab-${activeTab}`" :aria-busy="state.loading">
+        <template #filters>
+          <FilterBar @submit="searchRecords">
+            <SearchInput v-model="state.search" class="filter-bar-search" :label="t('qqbot.recordSearch')" :placeholder="t('qqbot.recordSearch')" maxlength="254" />
+            <button type="submit" class="btn btn-secondary" :disabled="state.loading">{{ t('common.search') }}</button>
+            <template #tools><RefreshButton :spinning="state.loading" :disabled="state.loading" @click="load(activeTab, state.data.page)" /></template>
+          </FilterBar>
+          <p v-if="state.error" role="alert" class="mt-3 text-[var(--ritel-danger)]">{{ state.error }}</p>
         </template>
-        <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm dark:border-dark-700">
-          <span class="text-gray-500">{{ t('qqbot.recordsPage', { total: state.data.total, page: state.data.page, pages }) }}</span>
-          <div class="flex gap-2"><button type="button" class="btn btn-secondary" :disabled="state.loading || !!state.error || state.data.page <= 1" @click="load(activeTab, state.data.page - 1)">{{ t('qqbot.previousPage') }}</button><button type="button" class="btn btn-secondary" :disabled="state.loading || !!state.error || state.data.page >= pages" @click="load(activeTab, state.data.page + 1)">{{ t('qqbot.nextPage') }}</button></div>
-        </div>
-      </section>
+        <template #table>
+          <DataTable :key="activeTab" :columns="recordColumns" :data="state.error ? [] : state.data.items" :loading="state.loading" row-key="id" :column-order-key="`admin-qq-${activeTab}`">
+            <template #cell-inviter="{ row }"><QQBotRecordParticipant v-if="row.inviter" :person="row.inviter" /></template>
+            <template #cell-participant="{ row }"><QQBotRecordParticipant :person="row.participant" /></template>
+            <template #cell-status="{ row }">
+              <StatusBadge :status="row.status" :tone="['credited', 'rewarded'].includes(row.status) ? 'success' : 'neutral'" :label="t(`qqbot.recordStatus.${row.status}`)" />
+              <span v-if="activeTab === 'invite'" class="cell-note">{{ membership(row) }}</span>
+            </template>
+            <template #cell-prize="{ row }">
+              <span>{{ row.prize_name || '—' }}</span>
+              <span v-if="row.is_guaranteed" class="cell-note">{{ t('qqbot.guaranteedDraw') }}</span>
+              <span v-else-if="row.chances" class="cell-note">{{ t('qqbot.chanceReward', { count: row.chances }) }}</span>
+            </template>
+            <template #cell-remaining="{ row }">{{ row.remaining }}</template>
+            <template #cell-amount="{ row }">
+              <strong class="tabular-nums">{{ activeTab === 'invite' && !row.rewarded_at ? '—' : `$${row.amount.toFixed(2)}` }}</strong>
+              <span v-if="row.coupon_quantity" class="cell-note">{{ t('coupon.awardedQuantity', { count: row.coupon_quantity }) }}</span>
+            </template>
+            <template #cell-created_at="{ row }"><time class="whitespace-nowrap tabular-nums">{{ formatDate(activeTab === 'invite' ? row.invited_at : row.created_at) }}</time></template>
+            <template #cell-joined_at="{ row }">{{ formatDate(row.joined_at) }}</template>
+            <template #cell-left_at="{ row }">{{ formatDate(row.left_at) }}</template>
+            <template #cell-rewarded_at="{ row }">{{ formatDate(row.rewarded_at) }}<span v-if="row.rewarded_at" class="cell-note">{{ row.reward_email || row.reward_user_id }} · ID: {{ row.reward_user_id }}</span></template>
+          </DataTable>
+        </template>
+        <template #pagination>
+          <Pagination v-if="state.data.total" :page="state.data.page" :total="state.data.total" :page-size="state.data.page_size" :show-page-size-selector="false" @update:page="page => load(activeTab, page)" />
+          <p v-if="activeTab === 'invite'" class="mt-3 text-sm text-ink-muted">{{ t('qqbot.inviteRecordsHelp') }}</p>
+        </template>
+      </TablePageLayout>
       </template>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import DataTable from '@/components/common/DataTable.vue'
+import FilterBar from '@/components/common/FilterBar.vue'
+import Pagination from '@/components/common/Pagination.vue'
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import QQCommunityNav from '@/components/admin/qqbot/QQCommunityNav.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -119,9 +92,16 @@ const router = useRouter()
 const recordModes = ['diagnostics', 'history', 'tasks', 'notifications', 'moderation', 'activities'] as const
 const recordMode = computed(() => ['diagnostics', 'history', 'tasks', 'notifications', 'moderation'].includes(String(route.query.tab || 'tasks')) ? String(route.query.tab || 'tasks') : 'activities')
 const appId = ref(''), appLoading = ref(false), appError = ref('')
+const revision = ref(0)
 let appRequest = 0
 async function loadApp() {
   const seq = ++appRequest
+  if (recordMode.value === 'diagnostics' || recordMode.value === 'history') {
+    revision.value++
+    appError.value = ''
+    appLoading.value = false
+    return
+  }
   // Reload both the identity scope and its records, even when AppID is unchanged.
   appId.value = ''
   appLoading.value = true; appError.value = ''
@@ -140,8 +120,21 @@ const activeTab = computed<QQActivityKind>(() => tabs.find(tab => tab.key === ro
 function emptyState() { return { search: '', appliedSearch: '', loading: false, loaded: false, error: '', data: { items: [], total: 0, page: 1, page_size: 20 } as QQActivityRecordsPage } }
 const states = reactive({ checkin: emptyState(), lottery: emptyState(), invite: emptyState() })
 const state = computed(() => states[activeTab.value])
-const pages = computed(() => Math.max(1, Math.ceil(state.value.data.total / state.value.data.page_size)))
-function formatDate(value?: string) { return value ? new Date(value).toLocaleString() : '—' }
+const recordColumns = computed(() => {
+  const invite = activeTab.value === 'invite', lottery = activeTab.value === 'lottery'
+  return [
+    ...(invite ? [{ key: 'inviter', label: t('qqbot.recordInviter'), primary: true, weight: 1.5 }] : []),
+    { key: 'participant', label: t(invite ? 'qqbot.recordInvitee' : 'qqbot.recordParticipant'), primary: true, weight: 1.5 },
+    { key: 'status', label: t('common.status'), primary: true, width: 160 },
+    ...(lottery ? [{ key: 'prize', label: t('qqbot.prizeName'), primary: true }] : []),
+    { key: 'amount', label: t('qqbot.recordAmount'), primary: true },
+    { key: 'created_at', label: t(invite ? 'qqbot.recordInvitedAt' : 'qqbot.time'), primary: true, width: 176 },
+    ...(lottery ? [{ key: 'remaining', label: t('qqbot.remainingAtDraw'), primary: false }] : []),
+    ...(invite ? [{ key: 'joined_at', label: t('qqbot.recordJoinedAt'), primary: false }, { key: 'left_at', label: t('qqbot.recordLeftAt'), primary: false }, { key: 'rewarded_at', label: t('qqbot.recordRewardedAt'), primary: false }] : []),
+    { key: 'group_id', label: t('qqbot.group'), primary: false },
+  ]
+})
+function formatDate(value?: string) { return value ? formatTimestamp(value) : '—' }
 function membership(record: QQActivityRecord) { return t(`qqbot.recordStatus.${record.left_at ? 'left_group' : record.joined_at ? 'joined' : 'pending_join'}`) }
 async function load(kind: QQActivityKind, page: number) {
   const target = states[kind]

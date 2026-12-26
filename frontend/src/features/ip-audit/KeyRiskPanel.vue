@@ -1,14 +1,16 @@
 <template>
   <section class="card space-y-4 p-5" data-testid="key-risk-panel">
-    <p class="text-sm text-gray-500">{{ t('ipAudit.keyRisk.hint') }}</p>
-    <p v-if="error && confirmId === null" role="alert" class="text-red-600">{{ error }}</p>
+    <p class="text-sm text-ink-muted">{{ t('ipAudit.keyRisk.hint') }}</p>
+    <p v-if="error && confirmId === null" role="alert" class="text-[var(--ritel-rose-deep)]">{{ error }}</p>
     <p v-if="message" role="status">{{ message }}</p>
+    <div v-if="busy && !config" class="skeleton h-32" />
+    <button v-if="error && !config" type="button" class="btn btn-secondary" :disabled="busy" @click="refresh">{{ t('common.retry') }}</button>
     <form v-if="config" @submit.prevent="save">
       <fieldset :disabled="busy" class="space-y-4">
         <div class="flex flex-wrap gap-4">
-          <label><input v-model="config.enabled" type="checkbox" /> {{ t('ipAudit.keyRisk.enabled') }}</label>
-          <label><input v-model="config.age_email" type="checkbox" /> {{ t('ipAudit.keyRisk.ageEmail') }}</label>
-          <label><input v-model="config.auto_email" type="checkbox" /> {{ t('ipAudit.keyRisk.autoEmail') }}</label>
+          <label class="flex min-h-11 items-center gap-2"><input v-model="config.enabled" type="checkbox" /> {{ t('ipAudit.keyRisk.enabled') }}</label>
+          <label class="flex min-h-11 items-center gap-2"><input v-model="config.age_email" type="checkbox" /> {{ t('ipAudit.keyRisk.ageEmail') }}</label>
+          <label class="flex min-h-11 items-center gap-2"><input v-model="config.auto_email" type="checkbox" /> {{ t('ipAudit.keyRisk.autoEmail') }}</label>
         </div>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label v-for="field in fields" :key="field.key" class="text-sm">{{ t(`ipAudit.keyRisk.${field.key}`) }}
@@ -16,23 +18,23 @@
           </label>
         </div>
         <label class="block text-sm">{{ t('ipAudit.keyRisk.trusted') }}<textarea v-model="trusted" class="input mt-1 w-full" rows="3" /></label>
-        <button type="submit" class="btn btn-primary">{{ t('common.save') }}</button>
-        <button type="button" class="btn btn-secondary ml-2" @click="refresh">{{ t('common.refresh') }}</button>
-        <button type="button" class="btn btn-secondary ml-2" @click="$emit('configure')">{{ t('ipAudit.settings') }}</button>
+        <div class="flex flex-wrap gap-2"><button type="submit" class="btn btn-primary">{{ t('common.save') }}</button>
+        <button type="button" class="btn btn-secondary" @click="refresh">{{ t('common.refresh') }}</button>
+        <button type="button" class="btn btn-secondary" @click="$emit('configure')">{{ t('ipAudit.settings') }}</button></div>
       </fieldset>
     </form>
     <template v-if="snapshot">
       <p class="text-sm">{{ t('ipAudit.keyRisk.lastScan') }}: {{ formatDate(snapshot.last_scan_at) }} · {{ t('ipAudit.keyRisk.delivery') }}: {{ snapshot.pending }} / {{ snapshot.sent }} / {{ snapshot.uncertain }}</p>
-      <p v-if="snapshot.coverage_issue" role="alert" class="text-amber-700">{{ t(snapshot.coverage_issue.startsWith('coverage_incomplete') ? 'ipAudit.keyRisk.incomplete' : 'ipAudit.keyRisk.scanFailed') }}</p>
-      <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+      <p v-if="snapshot.coverage_issue" role="alert" class="text-[var(--ritel-orange-deep)]">{{ t(snapshot.coverage_issue.startsWith('coverage_incomplete') ? 'ipAudit.keyRisk.incomplete' : 'ipAudit.keyRisk.scanFailed') }}</p>
+      <div class="min-w-0"><table class="risk-table w-full text-left text-sm">
         <thead><tr><th class="p-2">{{ t('ipAudit.reason') }}</th><th class="p-2">{{ t('ipAudit.keyRisk.evidence') }}</th><th class="p-2">{{ t('ipAudit.state') }}</th><th class="p-2">{{ t('common.actions') }}</th></tr></thead>
-        <tbody><tr v-for="row in snapshot.items" :key="row.id" class="border-t align-top">
+        <tbody><tr v-for="row in snapshot.items" :key="row.id" class="align-top">
           <td class="p-2">{{ t(`ipAudit.keyRisk.${row.rule}`) }}<p v-if="row.rule === 'cross_user_ip'"><code>{{ row.subject }}</code></p><p v-else><RiskIdentity :id="Number(row.subject)" :name="row.keys?.find(key => key.id === Number(row.subject))?.name" /></p><p>{{ formatDate(row.first_seen) }} → {{ formatDate(row.last_seen) }}</p></td>
-          <td class="p-2"><p v-if="row.rule !== 'key_ip_spread'" class="text-gray-500">{{ t('ipAudit.keyRisk.retired') }}</p><div class="mt-2 space-y-1"><p class="text-xs text-gray-500">{{ t('ipAudit.keyRisk.users') }}</p><div v-for="id in row.evidence.user_ids" :key="id"><RiskIdentity :id="id" :name="row.users?.find(user => user.id === id)?.name" /></div></div><div class="mt-2 space-y-1"><p class="text-xs text-gray-500">{{ t('ipAudit.keyRisk.keys') }}</p><div v-for="id in row.evidence.key_ids" :key="id"><RiskIdentity :id="id" :name="row.keys?.find(key => key.id === id)?.name" /></div></div><p>{{ row.evidence.ips?.join(', ') }}<br />{{ row.evidence.requests }} / {{ row.evidence.window_minutes }} {{ t('ipAudit.keyRisk.minutes') }}</p></td>
+          <td class="p-2"><p v-if="row.rule !== 'key_ip_spread'" class="text-ink-muted">{{ t('ipAudit.keyRisk.retired') }}</p><div class="mt-2 space-y-1"><p class="text-xs text-ink-muted">{{ t('ipAudit.keyRisk.users') }}</p><div v-for="id in row.evidence.user_ids" :key="id"><RiskIdentity :id="id" :name="row.users?.find(user => user.id === id)?.name" /></div></div><div class="mt-2 space-y-1"><p class="text-xs text-ink-muted">{{ t('ipAudit.keyRisk.keys') }}</p><div v-for="id in row.evidence.key_ids" :key="id"><RiskIdentity :id="id" :name="row.keys?.find(key => key.id === id)?.name" /></div></div><p>{{ row.evidence.ips?.join(', ') }}<br />{{ row.evidence.requests }} / {{ row.evidence.window_minutes }} {{ t('ipAudit.keyRisk.minutes') }}</p></td>
           <td class="p-2">{{ t(`ipAudit.keyRisk.${row.state}`) }}
             <details v-if="row.recipients?.length" class="mt-2">
-              <summary class="cursor-pointer">{{ t('ipAudit.keyRisk.noticeRecords') }}</summary>
-              <p class="max-w-xs text-xs text-gray-500">{{ t('ipAudit.keyRisk.receiptHint') }}</p>
+              <summary>{{ t('ipAudit.keyRisk.noticeRecords') }}</summary>
+              <p class="max-w-xs text-xs text-ink-muted">{{ t('ipAudit.keyRisk.receiptHint') }}</p>
               <div v-for="recipient in row.recipients" :key="`${recipient.user_id}-${recipient.generation}`" class="mt-2 text-xs">
                 <p><RiskIdentity :id="recipient.user_id" :name="recipient.user_name" /> · {{ t('ipAudit.keyRisk.episode', { n: recipient.generation }) }}</p>
                 <p>{{ t('ipAudit.keyRisk.receiptCounts', { attempts: recipient.attempts, sent: recipient.sent, uncertain: recipient.uncertain }) }}</p>
@@ -42,19 +44,19 @@
               </div>
             </details>
           </td>
-          <td class="space-y-2 p-2">
-            <button v-if="row.state === 'pending' && row.rule === 'key_ip_spread'" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="openConfirmation(row, 'notify')">{{ t('ipAudit.keyRisk.notify') }}</button>
+          <td class="p-2"><div class="flex flex-wrap items-center gap-2">
+            <button v-if="row.state === 'pending' && row.rule === 'key_ip_spread'" type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="openConfirmation(row, 'notify')">{{ t('ipAudit.keyRisk.notify') }}</button>
             <div v-if="row.rule === 'key_ip_spread' && row.state === 'pending'" class="flex items-center gap-1">
-              <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="openConfirmation(row, 'restrict')">{{ t('ipAudit.keyRisk.restrict') }}</button>
+              <button type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="openConfirmation(row, 'restrict')">{{ t('ipAudit.keyRisk.restrict') }}</button>
               <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.keyRiskSources" :user-id="adminId" />
             </div>
-            <button v-if="row.state === 'pending' && row.rule === 'key_ip_spread'" class="btn btn-secondary btn-sm ml-2" :disabled="busy" @click="act(row.id, 'ignored')">{{ t('ipAudit.keyRisk.ignore') }}</button>
-            <button v-if="row.rule === 'key_ip_spread'" class="btn btn-secondary btn-sm ml-2" :disabled="busy" @click="act(row.id, row.state === 'pending' ? 'resolved' : 'pending')">{{ t(row.state === 'pending' ? 'ipAudit.keyRisk.resolve' : 'ipAudit.keyRisk.reopen') }}</button>
-          </td>
+            <button v-if="row.state === 'pending' && row.rule === 'key_ip_spread'" class="btn btn-ghost btn-md" :disabled="busy" @click="act(row.id, 'ignored')">{{ t('ipAudit.keyRisk.ignore') }}</button>
+            <button v-if="row.rule === 'key_ip_spread'" class="btn btn-ghost btn-md" :disabled="busy" @click="act(row.id, row.state === 'pending' ? 'resolved' : 'pending')">{{ t(row.state === 'pending' ? 'ipAudit.keyRisk.resolve' : 'ipAudit.keyRisk.reopen') }}</button>
+          </div></td>
         </tr></tbody>
       </table></div>
       <p v-if="!snapshot.items.length">{{ t('ipAudit.empty') }}</p>
-      <div class="flex gap-2"><button class="btn btn-secondary" :disabled="busy || !before" @click="refresh">{{ t('ipAudit.keyRisk.firstPage') }}</button><button class="btn btn-secondary" :disabled="busy || snapshot.items.length < 50" @click="next">{{ t('ipAudit.next') }}</button></div>
+      <div v-if="before || snapshot.items.length >= 50" class="flex flex-wrap gap-2"><button class="btn btn-secondary" :disabled="busy || !before" @click="refresh">{{ t('ipAudit.keyRisk.firstPage') }}</button><button class="btn btn-secondary" :disabled="busy || snapshot.items.length < 50" @click="next">{{ t('ipAudit.next') }}</button></div>
     </template>
     <BaseDialog
       :show="confirmId !== null"
@@ -70,16 +72,17 @@
         <label v-if="confirmAction === 'restrict'" class="block text-sm">{{ t('ipAudit.keyRisk.allowedNetworks') }}
           <textarea v-model="allowedNetworks" data-testid="allowed-networks" class="input mt-1 w-full font-mono" rows="3" />
         </label>
-        <p v-if="error" role="alert" class="text-red-600">{{ error }}</p>
+        <p v-if="error" role="alert" class="text-[var(--ritel-rose-deep)]">{{ error }}</p>
       </div>
       <template #footer>
         <button type="button" data-testid="key-risk-confirm" class="btn btn-primary" :disabled="busy || (confirmAction === 'restrict' && !parseNetworks(allowedNetworks).length)" @click="act(confirmId!, confirmAction)">{{ t('ipAudit.keyRisk.confirmAction') }}</button>
-        <button type="button" data-testid="key-risk-cancel" class="btn btn-secondary ml-2" :disabled="busy" @click="closeConfirmation">{{ t('common.cancel') }}</button>
+        <button type="button" data-testid="key-risk-cancel" class="btn btn-secondary" :disabled="busy" @click="closeConfirmation">{{ t('common.cancel') }}</button>
       </template>
     </BaseDialog>
   </section>
 </template>
 <script setup lang="ts">
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { onMounted, ref } from 'vue'
 import RiskIdentity from './RiskIdentity.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -93,7 +96,7 @@ const { t } = useI18n()
 const config = ref<KeyRiskConfig>(), snapshot = ref<KeyRiskSnapshot>(), trusted = ref(''), busy = ref(false), error = ref(''), message = ref(''), before = ref(0), confirmId = ref<number | null>(null), confirmAction = ref<'notify' | 'restrict'>('notify')
 const allowedNetworks = ref(''), restrictionGeneration = ref(0), confirmationTarget = ref<KeyRiskEvent>()
 const fields = [ { key: 'max_reminders', min: 1, max: 10 }, { key: 'age_days', min: 1, max: 3650 }, { key: 'window_minutes', min: 1, max: 60 }, { key: 'ips_per_key', min: 2, max: 100 } ] as const
-const formatDate = (value: string) => value.startsWith('0001') ? '—' : new Date(value).toLocaleString()
+const formatDate = (value: string) => value.startsWith('0001') ? '—' : formatTimestamp(value)
 async function load() { const result = await keyRiskApi.get(before.value); snapshot.value = result; config.value = structuredClone(result.config); trusted.value = result.config.trusted_networks.join('\n') }
 async function run(fn: () => Promise<void>) { if (busy.value) return; busy.value = true; error.value = ''; message.value = ''; try { await fn() } catch { error.value = t('ipAudit.keyRisk.error') } finally { busy.value = false } }
 function refresh() { before.value = 0; void run(load) }
@@ -126,3 +129,15 @@ function act(id: number, action: string) {
 }
 onMounted(refresh)
 </script>
+
+<style scoped>
+.risk-table { table-layout: fixed; overflow-wrap: anywhere; }
+.risk-table th { color: var(--ritel-text-muted); text-align: start; }
+@media (max-width: 1099px) {
+  .risk-table, .risk-table tbody, .risk-table td { display: block; }
+  .risk-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .risk-table tr { display: grid; gap: 10px; border-radius: 24px; padding: 18px; margin-top: 8px; background: var(--ritel-surface-2); }
+  .risk-table td { min-width: 0; padding: 0; }
+  .risk-table td:first-child { font-weight: 600; }
+}
+</style>

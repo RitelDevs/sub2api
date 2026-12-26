@@ -1,36 +1,7 @@
 <template>
-  <div class="mt-4 pt-3 border-t border-gray-100 dark:border-dark-700/60">
-    <div
-      class="flex justify-between text-xs font-semibold  text-gray-400 mb-2"
-    >
-      <span>{{ t('monitorCommon.history60pts', { n: length }) }}</span>
-      <span v-if="countdownSeconds != null" class="tabular-nums">{{ t('monitorCommon.nextUpdateIn', { n: countdownSeconds }) }}</span>
-    </div>
-
-    <div
-      v-if="maintenance"
-      class="flex h-5 w-full items-center justify-center rounded border border-dashed border-gray-300 dark:border-dark-600 text-xs  text-gray-400"
-    >
-      {{ t('monitorCommon.maintenancePaused') }}
-    </div>
-    <div v-else class="flex items-end gap-[2px] h-5 w-full">
-      <div
-        v-for="(bar, idx) in displayBars"
-        :key="idx"
-        class="flex-1 min-w-0 rounded-sm"
-        :class="bar.colorClass"
-        :style="{ height: bar.heightPct + '%' }"
-        :title="bar.title"
-      ></div>
-    </div>
-
-    <div
-      class="mt-1 flex justify-between text-xs  text-gray-400"
-    >
-      <span>{{ t('monitorCommon.past') }}</span>
-      <span>{{ t('monitorCommon.now') }}</span>
-    </div>
-  </div>
+  <span class="timeline" role="img" :aria-label="t('monitorCommon.history60pts', { n: length })">
+    <i v-for="(bar, index) in bars" :key="index" :data-status="bar.status" :title="bar.title" />
+  </span>
 </template>
 
 <script setup lang="ts">
@@ -39,78 +10,25 @@ import { useI18n } from 'vue-i18n'
 import type { MonitorTimelinePoint } from '@/api/channelMonitor'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 
-const props = withDefaults(defineProps<{
-  buckets?: MonitorTimelinePoint[]
-  countdownSeconds?: number | null
-  length?: number
-  maintenance?: boolean
-}>(), {
-  buckets: () => [],
-  countdownSeconds: null,
-  length: 60,
-  maintenance: false,
-})
-
+const props = withDefaults(defineProps<{ buckets?: MonitorTimelinePoint[]; length?: number }>(), { buckets: () => [], length: 60 })
 const { t } = useI18n()
 const { statusLabel, formatLatency, formatRelativeTime } = useChannelMonitorFormat()
 
-interface Bar {
-  colorClass: string
-  heightPct: number
-  title: string
-}
-
-// 4 级高度 + 颜色双重编码：高=好+绿，短=坏+红，灰=未测试。
-// 长绿(正常) > 中黄(降级) > 短红(失败/系统错误) > 很短灰(未测试)。
-const STATUS_HEIGHT: Record<string, number> = {
-  operational: 100,
-  degraded: 65,
-  failed: 35,
-  error: 35,
-  empty: 15,
-}
-
-const STATUS_COLOR: Record<string, string> = {
-  operational: 'bg-emerald-500',
-  degraded: 'bg-amber-500',
-  failed: 'bg-red-500',
-  error: 'bg-red-500',
-  empty: 'bg-gray-300 dark:bg-dark-600',
-}
-
-const displayBars = computed<Bar[]>(() => {
-  // Real points come newest-first; convert to oldest-first so the rightmost
-  // bar represents "now". Pad the left with empty placeholders to keep the
-  // bar count stable at `length`.
-  const real = [...(props.buckets ?? [])]
-    .slice(0, props.length)
-    .reverse()
-
-  const padCount = Math.max(0, props.length - real.length)
-  const bars: Bar[] = []
-
-  for (let i = 0; i < padCount; i += 1) {
-    bars.push({
-      colorClass: STATUS_COLOR.empty,
-      heightPct: STATUS_HEIGHT.empty,
-      title: '',
-    })
-  }
-
-  for (const point of real) {
-    const status = point.status as keyof typeof STATUS_HEIGHT
-    const colorClass = STATUS_COLOR[status] ?? STATUS_COLOR.empty
-    const heightPct = STATUS_HEIGHT[status] ?? STATUS_HEIGHT.empty
-    const latency = formatLatency(point.latency_ms)
-    const relative = formatRelativeTime(point.checked_at)
-    const label = statusLabel(point.status)
-    bars.push({
-      colorClass,
-      heightPct,
-      title: `${relative} · ${label} · ${latency}ms`,
-    })
-  }
-
-  return bars
+// 接口按新到旧给，这里倒过来，最右边是现在；不够的在左边补空位。
+const bars = computed(() => {
+  const real = (props.buckets ?? []).slice(0, props.length).reverse()
+  return [
+    ...Array.from({ length: Math.max(0, props.length - real.length) }, () => ({ status: 'empty', title: '' })),
+    ...real.map(point => ({ status: point.status as string, title: `${formatRelativeTime(point.checked_at)} · ${statusLabel(point.status)} · ${formatLatency(point.latency_ms)} ms` })),
+  ]
 })
 </script>
+
+<style scoped>
+.timeline { display: flex; height: 28px; align-items: end; gap: 3px; }
+i { flex: 1; min-width: 0; height: 15%; border-radius: 999px; background: var(--ritel-surface-4); }
+i[data-status='operational'] { height: 100%; background: var(--ritel-leaf); }
+i[data-status='degraded'] { height: 68%; background: theme('colors.amber.400'); }
+i:is([data-status='failed'], [data-status='error']) { height: 40%; background: theme('colors.red.500'); }
+@media (max-width: 767px) { .timeline { gap: 1px; } }
+</style>

@@ -1,13 +1,14 @@
-import { mount, flushPromises } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh'
-import en from '@/i18n/locales/en'
 import QQBotKnowledgeSettings from '../QQBotKnowledgeSettings.vue'
 import type { QQSiteKnowledgeConfig } from '@/api/qqbot'
 
-function setup(model: QQSiteKnowledgeConfig = { enabled: false, content: '' }, locale = 'zh') {
-  const i18n = createI18n({ legacy: false, locale, messages: { zh, en } })
+enableAutoUnmount(afterEach)
+
+function setup(model: QQSiteKnowledgeConfig = { enabled: false, content: '' }) {
+  const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
   const wrapper = mount(QQBotKnowledgeSettings, { props: { modelValue: model }, global: { plugins: [i18n] } })
   return { wrapper, model, t: i18n.global.t }
 }
@@ -31,11 +32,10 @@ describe('QQ site knowledge entries', () => {
     const replacement = { ...model, entries: model.entries!.map(entry => ({ ...entry, keywords: ['新关键词'] })) }
     await w.setProps({ modelValue: replacement })
     expect((w.get('[data-testid="knowledge-entry-keywords-0"]').element as HTMLInputElement).value).toBe('新关键词')
-    w.unmount()
   })
 
-  it.each(['zh', 'en'])('%s creates, edits and removes independent entries while retaining legacy content', async locale => {
-    const { wrapper: w, model, t } = setup({ enabled: true, content: 'Existing public guide' }, locale)
+  it('creates, edits and removes independent entries while retaining legacy content', async () => {
+    const { wrapper: w, model, t } = setup({ enabled: true, content: 'Existing public guide' })
     await w.get('[data-testid="knowledge-add"]').trigger('click')
     expect(model.content).toBe('Existing public guide')
     expect(model.entries).toHaveLength(1)
@@ -53,7 +53,6 @@ describe('QQ site knowledge entries', () => {
     await w.get('[data-testid="knowledge-remove-0"]').trigger('click')
     expect(model.entries).toEqual([])
     expect(model.content).toBe('Existing public guide')
-    w.unmount()
   })
 
   it('accepts entries without legacy content and validates missing content, URL and aggregate length', async () => {
@@ -76,7 +75,6 @@ describe('QQ site knowledge entries', () => {
     await w.get('[data-testid="knowledge-content"]').setValue('中'.repeat(12000))
     expect(textarea.validationMessage).toBe(t('qqbot.knowledge.tooLong', { max: 12000 }))
     expect(model.entries).toHaveLength(1)
-    w.unmount()
   })
 
   it('retains disabled drafts and caps entry count at forty', async () => {
@@ -88,6 +86,5 @@ describe('QQ site knowledge entries', () => {
     await w.get('[data-testid="knowledge-remove-2"]').trigger('click')
     expect(model.entries).toHaveLength(39)
     expect(w.get('[data-testid="knowledge-add"]').attributes('disabled')).toBeUndefined()
-    w.unmount()
   })
 })

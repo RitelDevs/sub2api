@@ -1,6 +1,6 @@
 # 渠道配置截图
 
-2026-11-19，通过 Windows Chrome CDP 渲染实际 Vue 组件。数据来自 `.github/scripts/upstream-channel-entities-screenshot.mjs` 的合成 Axios adapter，未访问生产或真实供应商。AppLayout 使用简单预览容器，因此截图不证明生产侧栏、管理员认证或后端接口已验收。
+2026-11-19，通过 Windows Chrome CDP 渲染实际 Vue 组件。数据来自已删除的截图脚本中的合成 Axios adapter，未访问生产或真实供应商。AppLayout 使用简单预览容器，因此截图不证明生产侧栏、管理员认证或后端接口已验收。
 
 - `before-profit.png`：生产基线 `5a51997112d0f93c8ec06747748680a9d7e8e4a7` 的原利润页，旧智能运维导航中三个入口独立。
 - `management.png`：新统一入口默认展开渠道管理，利润和账号运维尚未挂载。

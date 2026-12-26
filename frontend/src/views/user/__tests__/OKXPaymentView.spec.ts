@@ -4,6 +4,10 @@ import OKXPaymentView from '../OKXPaymentView.vue'
 
 
 const mocks = vi.hoisted(() => ({ getOrder: vi.fn(), verifyOrder: vi.fn() }))
+const refreshUser = vi.hoisted(() => vi.fn(async () => ({ balance: 225 })))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7, balance: 225 }, refreshUser }) }))
+vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ refresh: vi.fn() }) }))
+vi.mock('@/stores/subscriptions', () => ({ useSubscriptionStore: () => ({}) }))
 vi.mock('@/api/payment', () => ({ paymentAPI: mocks }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: { order_id: '42' } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -15,7 +19,7 @@ const makeOrder = (status = 'PENDING') => ({
 })
 let wrapper: ReturnType<typeof mount> | undefined
 const open = () => { wrapper = mount(OKXPaymentView, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-route="to.name"><slot /></a>' } } } }); return wrapper }
-beforeEach(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } }); vi.useFakeTimers(); vi.resetAllMocks(); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
+beforeEach(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } }); vi.useFakeTimers(); vi.resetAllMocks(); refreshUser.mockResolvedValue({ balance: 225 }); mocks.getOrder.mockResolvedValue({ data: makeOrder() }) })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('OKX payment', () => {
@@ -26,6 +30,7 @@ describe('OKX payment', () => {
     expect(view.get('[data-route="PurchaseSubscription"]').exists()).toBe(true)
     expect(view.text()).not.toContain('exchangeRate')
     expect(view.text()).not.toContain('1 USDT =')
+    expect(refreshUser).not.toHaveBeenCalled()
     mocks.verifyOrder.mockResolvedValue({ data: makeOrder('COMPLETED') })
     await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
     expect(mocks.verifyOrder).toHaveBeenCalledWith('sub2_okx_42')
@@ -34,6 +39,8 @@ describe('OKX payment', () => {
     expect(view.find('[data-testid="okx-exact-amount"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(mocks.verifyOrder).toHaveBeenCalledTimes(1)
+    expect(refreshUser).toHaveBeenCalledOnce()
+    expect(view.get('[data-testid=payment-current-balance]').text()).toBe('$225.00')
   })
   it('hides payment instructions at expiry but still checks delayed receipts', async () => {
     const order = makeOrder(); order.expires_at = new Date(Date.now() + 5000).toISOString()

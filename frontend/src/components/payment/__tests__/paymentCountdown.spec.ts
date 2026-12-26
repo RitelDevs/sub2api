@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import PaymentQRDialog from '../PaymentQRDialog.vue'
 import PaymentStatusPanel from '../PaymentStatusPanel.vue'
 import PaymentQRCodeView from '@/views/user/PaymentQRCodeView.vue'
 
@@ -17,8 +16,9 @@ vi.mock('@/stores/payment', () => ({
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
 vi.mock('@/api/payment', () => ({ paymentAPI: {} }))
 vi.mock('qrcode', () => ({ default: { toCanvas: vi.fn() } }))
+const query = vi.hoisted(() => ({ order_id: '42', expires_at: '' }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: { order_id: '42', expires_at: new Date(Date.now() + 120_000).toISOString() } }),
+  useRoute: () => ({ query }),
   useRouter: () => ({ push: vi.fn() }),
 }))
 
@@ -26,24 +26,38 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-09-30T12:00:00Z'))
+  query.order_id = '42'
+  query.expires_at = new Date(Date.now() + 120_000).toISOString()
 })
 afterEach(() => vi.useRealTimers())
 
-async function open(kind: 'dialog' | 'panel' | 'page') {
+async function open(kind: 'panel' | 'page') {
   const props = { orderId: 42, qrCode: '', expiresAt: new Date(Date.now() + 120_000).toISOString(), paymentType: 'custom' }
   const global = { stubs: {
     Icon: true,
     AppLayout: { template: '<div><slot /></div>' },
-    BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
   } }
   if (kind === 'page') return mount(PaymentQRCodeView, { global })
-  if (kind === 'panel') return mount(PaymentStatusPanel, { props, global })
-  const wrapper = mount(PaymentQRDialog, { props: { ...props, show: false }, global })
-  await wrapper.setProps({ show: true })
-  return wrapper
+  return mount(PaymentStatusPanel, { props, global })
 }
 
-describe.each(['dialog', 'panel', 'page'] as const)('payment countdown: %s', (kind) => {
+it.each(['', '-1', '1.5', 'invalid'])('rejects invalid QR order %s without a countdown', async id => {
+  query.order_id = id
+  const wrapper = await open('page')
+  expect(wrapper.text()).toContain('billing.invalidPaymentLink')
+  expect(wrapper.text()).not.toContain('payment.qr.cancelOrder')
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('does not show an invalid or expired QR countdown', async () => {
+  query.expires_at = 'invalid'
+  expect((await open('page')).text()).toContain('billing.invalidPaymentLink')
+  query.expires_at = new Date(Date.now() - 1000).toISOString()
+  expect((await open('page')).text()).toContain('payment.qr.expired')
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+describe.each(['panel', 'page'] as const)('payment countdown: %s', (kind) => {
   it('catches up after timers were suspended', async () => {
     const wrapper = await open(kind)
     expect(wrapper.text()).toContain('02:00')

@@ -1,19 +1,19 @@
 <template>
   <div class="open-section" data-testid="recharge-bonus-tier-editor">
     <!-- Header：与服务商管理卡片同款 -->
-    <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
+    <div class="px-4 py-3">
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
-          <AppHeading as="h2" variant="section" class="text-gray-900 dark:text-white">
+          <AppHeading as="h2" variant="section" class="text-ink">
             {{ t('admin.settings.payment.rechargeBonus.label') }}
           </AppHeading>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+          <p class="mt-0.5 text-xs text-ink-muted">
             {{ t('admin.settings.payment.rechargeBonus.hint') }}
           </p>
         </div>
         <button
           type="button"
-          class="btn btn-primary btn-sm shrink-0"
+          class="btn btn-tonal btn-sm shrink-0"
           :disabled="tiers.length >= MAX_RECHARGE_BONUS_TIERS"
           data-testid="recharge-bonus-tier-add"
           @click="addTier"
@@ -27,31 +27,12 @@
     <div class="space-y-4 p-4">
       <!-- 模式：整条阶梯共用 -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <span class="text-sm font-medium text-ink">
           {{ t('admin.settings.payment.rechargeBonus.modeLabel') }}
         </span>
-        <div
-          class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-dark-600 dark:bg-dark-800"
-          role="group"
-        >
-          <button
-            v-for="option in modeOptions"
-            :key="option.value"
-            type="button"
-            :class="[
-              'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-              currentMode === option.value
-                ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
-            ]"
-            :aria-pressed="currentMode === option.value"
-            :data-testid="`recharge-bonus-mode-${option.value}`"
-            @click="setMode(option.value)"
-          >
-            {{ option.label }}
-          </button>
-        </div>
-        <span class="text-xs text-gray-400 dark:text-gray-500">
+        <SegmentedControl :model-value="currentMode" :options="modeOptions" test-id-prefix="recharge-bonus-mode"
+          :label="t('admin.settings.payment.rechargeBonus.modeLabel')" @update:model-value="setMode" />
+        <span class="text-xs text-ink-muted">
           {{ currentMode === 'discount'
             ? t('admin.settings.payment.rechargeBonus.modeDiscountHint')
             : t('admin.settings.payment.rechargeBonus.modeBonusHint') }}
@@ -61,13 +42,13 @@
       <!-- 档位列表：紧凑表格 -->
       <div
         v-if="tiers.length === 0"
-        class="rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 dark:border-dark-600 dark:text-gray-400"
+        class="rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-ink-muted"
       >
         {{ t('admin.settings.payment.rechargeBonus.empty') }}
       </div>
-      <div v-else class="overflow-hidden rounded-xl border border-gray-200 dark:border-dark-600">
+      <div v-else class="overflow-hidden rounded-xl bg-surface-2">
         <div
-          class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-3 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 dark:bg-dark-800 dark:text-gray-400"
+          class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-center gap-2 bg-surface-2 px-2 py-2 text-xs font-medium text-ink-muted"
         >
           <span>{{ t('admin.settings.payment.rechargeBonus.minAmountLabel') }}</span>
           <span>
@@ -81,10 +62,10 @@
           <div
             v-for="(tier, index) in tiers"
             :key="index"
-            class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-3 px-3 py-2"
+            class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-center gap-2 px-2 py-2"
             data-testid="recharge-bonus-tier-row"
           >
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.minimumAmount') }}</span><input
+            <label class="block min-w-0"><span class="mb-1 block text-2xs text-ink-muted">{{ t('consoleFields.minimumAmount') }}</span><input
               :value="tier.min_amount ?? ''"
               type="number"
               step="0.01"
@@ -95,7 +76,7 @@
               @input="onMinAmountInput(index, $event)"
             /></label>
             <div class="relative">
-              <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.bonusPercent') }}</span><input
+              <label class="block min-w-0"><span class="mb-1 block text-2xs text-ink-muted">{{ t('consoleFields.bonusPercent') }}</span><input
                 :value="tier.bonus_percent ?? ''"
                 type="number"
                 step="0.01"
@@ -113,7 +94,7 @@
             </div>
             <button
               type="button"
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-dark-700 dark:hover:text-red-400"
+              class="flex h-8 w-8 items-center justify-center rounded-2xl text-ink-muted hover:bg-red-50 hover:text-red-600 dark:hover:bg-dark-700 dark:hover:text-red-400"
               :title="t('admin.settings.payment.rechargeBonus.removeTier')"
               data-testid="recharge-bonus-tier-remove"
               @click="removeTier(index)"
@@ -129,7 +110,7 @@
             </p>
             <p
               v-else-if="rowIncomplete(index)"
-              class="col-span-3 -mt-1 text-xs text-gray-400 dark:text-gray-500"
+              class="col-span-3 -mt-1 text-xs text-ink-muted"
               data-testid="recharge-bonus-tier-incomplete"
             >
               {{ t('admin.settings.payment.rechargeBonus.incompleteRow') }}
@@ -141,21 +122,21 @@
       <!-- 区间预览：单行内联 -->
       <p
         v-if="intervals.length > 0"
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400"
+        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted"
         data-testid="recharge-bonus-tier-preview"
       >
-        <span class="font-medium text-gray-700 dark:text-gray-300">
+        <span class="font-medium text-ink">
           {{ t('admin.settings.payment.rechargeBonus.previewTitle') }}
         </span>
         <span
           v-for="(interval, index) in intervals"
           :key="index"
-          class="rounded-md bg-gray-100 px-2 py-0.5 dark:bg-dark-700"
+          class="rounded-md bg-surface-2 px-2 py-0.5"
         >{{ intervalLabel(interval) }}</span>
       </p>
 
       <!-- 活动文案 -->
-      <div class="border-t border-gray-100 pt-4 dark:border-dark-700">
+      <div class="pt-4">
         <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">
           {{ t('admin.settings.payment.rechargeBonus.noticeLabel') }}
         </label>
@@ -167,7 +148,7 @@
           data-testid="recharge-bonus-notice-input"
           @input="emit('update:notice', ($event.target as HTMLTextAreaElement).value)"
         ></textarea>
-        <p class="mt-1 text-xs text-gray-400">
+        <p class="mt-1 text-xs text-ink-muted">
           {{ t('admin.settings.payment.rechargeBonus.noticeHint') }}
         </p>
       </div>
@@ -179,6 +160,7 @@
 import { useId as useFieldLabelId } from 'vue'
 const fieldLabelScope = useFieldLabelId()
 
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'

@@ -1,23 +1,21 @@
 <template>
-  <AppLayout :show-page-title="false">
-    <div class="open-page space-y-6">
-      <SmartOpsPageHeader :title="t('admin.groupCacheTest.title')" :description="t('admin.groupCacheTest.description')">
-        <template #actions>
-          <button class="btn btn-secondary" :disabled="busy || loading" @click="loadGroups">{{ t('admin.groupCacheTest.reload') }}</button>
-        </template>
-      </SmartOpsPageHeader>
-      <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{{ error }}</p>
-      <p v-if="storageError" role="status" class="text-sm text-amber-600">{{ t('admin.groupCacheTest.storageError') }}</p>
+  <AppLayout :title="t('admin.groupCacheTest.title')">
+    <template #actions>
+      <RefreshButton :label="t('admin.groupCacheTest.reload')" :spinning="loading" :disabled="busy || loading" @click="loadGroups" />
+    </template>
+    <div class="open-page">
+      <p v-if="error" role="alert" class="rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+      <p v-if="storageError" role="status" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('admin.groupCacheTest.storageError') }}</p>
       <div class="grid items-start gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
-        <section class="cache-panel" aria-labelledby="cache-config-title">
+        <section class="card cache-panel" aria-labelledby="cache-config-title">
           <AppHeading variant="section" as="h2" id="cache-config-title" class="cache-heading">{{ t('admin.groupCacheTest.configuration') }}</AppHeading>
           <form class="mt-4 space-y-4" @submit.prevent="start">
             <fieldset :disabled="busy || loading" class="space-y-4">
               <label class="cache-field"><span>{{ t('admin.groupCacheTest.group') }}</span><select v-model="groupId" class="input" data-testid="cache-group"><option :value="null">{{ t('admin.groupCacheTest.selectGroup') }}</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }} · {{ group.platform }}</option></select></label>
               <label class="cache-field"><span>{{ t('admin.groupCacheTest.key') }}</span><select v-model="keyId" class="input" :disabled="keysLoading || !groupId" data-testid="cache-key"><option :value="null">{{ keysLoading ? t('admin.groupCacheTest.loading') : t('admin.groupCacheTest.selectKey') }}</option><option v-for="key in keys" :key="key.id" :value="key.id">{{ key.name }} · #{{ key.id }}</option></select></label>
               <p class="cache-hint">{{ t('admin.groupCacheTest.ownedKeyHint') }}</p>
-              <p v-if="keyError" role="alert" class="text-sm text-red-600">{{ t('admin.groupCacheTest.keysError') }} <button type="button" class="underline" @click="loadKeys">{{ t('admin.groupCacheTest.reload') }}</button></p>
-              <p v-else-if="groupId && !keysLoading && !keys.length" class="cache-hint">{{ t('admin.groupCacheTest.noKeys') }} <RouterLink to="/keys" class="text-primary-600 underline">{{ t('admin.groupCacheTest.manageKeys') }}</RouterLink></p>
+              <p v-if="keyError" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ t('admin.groupCacheTest.keysError') }} <button type="button" class="underline" @click="loadKeys">{{ t('admin.groupCacheTest.reload') }}</button></p>
+              <p v-else-if="groupId && !keysLoading && !keys.length" class="cache-hint">{{ t('admin.groupCacheTest.noKeys') }} <RouterLink to="/keys" class="text-[var(--ritel-primary)] underline">{{ t('admin.groupCacheTest.manageKeys') }}</RouterLink></p>
               <label class="cache-field"><span>{{ t('admin.groupCacheTest.protocol') }}</span><select v-model="settings.protocol" class="input" data-testid="cache-protocol"><option value="responses">Responses</option><option value="chat">Chat Completions</option><option value="messages">Messages</option></select></label>
               <label class="cache-field"><span>{{ t('admin.groupCacheTest.model') }}</span><input v-model.trim="settings.model" list="cache-models" class="input" maxlength="200" required autocomplete="off" :placeholder="t('admin.groupCacheTest.modelPlaceholder')" data-testid="cache-model" /><datalist id="cache-models"><option v-for="model in models" :key="model" :value="model" /></datalist></label>
               <div class="grid grid-cols-2 gap-3">
@@ -25,8 +23,8 @@
                 <label class="cache-field"><span>{{ t('admin.groupCacheTest.prefix') }}</span><select v-model.number="settings.prefixBlocks" class="input"><option v-for="count in [16, 48, 96, 128]" :key="count" :value="count">{{ t('admin.groupCacheTest.blocks', { count }) }}</option></select></label>
               </div>
               <p class="cache-hint">{{ t('admin.groupCacheTest.prefixHint', { count: prefixLength.toLocaleString() }) }}</p>
-              <details class="open-section">
-                <summary class="cursor-pointer text-sm font-medium">{{ t('admin.groupCacheTest.advanced') }}</summary>
+              <details class="rounded-2xl bg-surface-2 p-4">
+                <summary class="text-sm font-medium">{{ t('admin.groupCacheTest.advanced') }}</summary>
                 <div class="mt-3 space-y-3">
                   <label class="cache-field"><span>{{ t('admin.groupCacheTest.interval') }}</span><input v-model.number="settings.intervalMs" class="input" type="number" min="0" max="10000" step="100" required /></label>
                   <label class="cache-field"><span>{{ t('admin.groupCacheTest.timeout') }}</span><select v-model.number="settings.timeoutMs" class="input"><option :value="60000">60 s</option><option :value="120000">120 s</option><option :value="300000">300 s</option></select></label>
@@ -39,17 +37,17 @@
                 </div>
               </details>
             </fieldset>
-            <div class="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">{{ t('admin.groupCacheTest.chargeWarning', { count: settings.rounds }) }}</div>
+            <div class="rounded-2xl bg-[var(--ritel-orange-container)] p-3 text-sm leading-6 text-[var(--ritel-orange-deep)]">{{ t('admin.groupCacheTest.chargeWarning', { count: settings.rounds }) }}</div>
             <div class="flex gap-2"><button type="submit" class="btn btn-primary flex-1" :disabled="!canStart" data-testid="cache-start">{{ t('admin.groupCacheTest.start') }}</button><button v-if="busy" type="button" class="btn btn-secondary" :disabled="stopping" data-testid="cache-stop" @click="stop">{{ stopping ? t('admin.groupCacheTest.stopping') : t('admin.groupCacheTest.stop') }}</button></div>
           </form>
         </section>
         <div class="min-w-0 space-y-5">
-          <section class="cache-panel" aria-labelledby="cache-results-title">
+          <section class="card cache-panel" aria-labelledby="cache-results-title">
             <div class="flex flex-wrap items-center justify-between gap-3"><AppHeading variant="section" as="h2" id="cache-results-title" class="cache-heading">{{ t('admin.groupCacheTest.results') }}</AppHeading><div v-if="selected" class="flex flex-wrap gap-2"><button class="btn btn-secondary btn-sm" :disabled="busy || !hasPendingBills" data-testid="cache-reconcile" @click="refreshBills">{{ t('admin.groupCacheTest.reconcile') }}</button><button class="btn btn-secondary btn-sm" :disabled="busy" @click="download">{{ t('admin.groupCacheTest.export') }}</button></div></div>
-            <div v-if="!selected" class="py-16 text-center"><p class="font-medium text-gray-700 dark:text-gray-200">{{ t('admin.groupCacheTest.emptyTitle') }}</p><p class="mx-auto mt-2 max-w-md text-sm leading-6 text-gray-500">{{ t('admin.groupCacheTest.emptyHint') }}</p></div>
+            <div v-if="!selected" class="py-16 text-center"><p class="font-medium text-ink">{{ t('admin.groupCacheTest.emptyTitle') }}</p><p class="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">{{ t('admin.groupCacheTest.emptyHint') }}</p></div>
             <template v-else>
               <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><strong>{{ selected.groupName }}</strong><span>{{ selected.settings.model }}</span><code class="text-xs">{{ CACHE_ENDPOINTS[selected.settings.protocol] }}</code><span role="status" aria-live="polite" class="ml-auto">{{ busy ? t(reconciling ? 'admin.groupCacheTest.reconciling' : 'admin.groupCacheTest.testing') : t('admin.groupCacheTest.status.' + selected.status) }}</span></div>
-              <p class="mt-2 text-xs text-gray-500">{{ runConfiguration(selected) }}</p>
+              <p class="mt-2 text-xs text-muted">{{ runConfiguration(selected) }}</p>
               <div class="my-5 grid grid-cols-2 gap-3 2xl:grid-cols-4">
                 <div class="cache-stat"><span>{{ t('admin.groupCacheTest.baselineHit') }}</span><strong>{{ percent(cacheHitRate(selected.rounds[0]?.tokens ?? null)) }}</strong></div>
                 <div class="cache-stat"><span>{{ t('admin.groupCacheTest.repeatHit') }}</span><strong>{{ percent(cacheHitRate(repeatTokens)) }}</strong><small>{{ t('admin.groupCacheTest.reportedRounds', { count: comparableRounds }) }}</small></div>
@@ -62,7 +60,7 @@
  :columns="openRecordColumns"
  :primary-columns="['round','input','cache_read','hit_rate','billed']"
  :data="selected.rounds" row-key="index" >
-<template #cell-round="{ row: round }"><div><button class="text-left text-primary-600 underline underline-offset-4" :aria-expanded="detailIndex === round.index" @click="detailIndex = detailIndex === round.index ? null : round.index">{{ round.index === 1 ? t('admin.groupCacheTest.baseline') : t('admin.groupCacheTest.repeat', { index: round.index - 1 }) }}</button><small :class="round.status === 'failed' ? 'text-red-600' : ''">{{ t('admin.groupCacheTest.status.' + round.status) }}</small></div></template>
+<template #cell-round="{ row: round }"><div><button class="text-left text-[var(--ritel-primary)] underline underline-offset-4" :aria-expanded="detailIndex === round.index" @click="detailIndex = detailIndex === round.index ? null : round.index">{{ round.index === 1 ? t('admin.groupCacheTest.baseline') : t('admin.groupCacheTest.repeat', { index: round.index - 1 }) }}</button><small :class="round.status === 'failed' ? 'text-[var(--ritel-danger)]' : ''">{{ t('admin.groupCacheTest.status.' + round.status) }}</small></div></template>
 <template #cell-input="{ row: round }"><div>{{ number(round.tokens?.input) }}</div></template>
 <template #cell-cache_read="{ row: round }"><div>{{ number(round.tokens?.read) }}</div></template>
 <template #cell-cache_write="{ row: round }"><div>{{ number(round.tokens?.write) }}</div></template>
@@ -72,21 +70,21 @@
 <template #cell-billed="{ row: round }"><div>{{ money(round.bill?.actualCost) }}<small>{{ t('admin.groupCacheTest.billing.' + round.billingState) }}</small></div></template>
 </DataTable>
               </div>
-              <div v-if="detail" class="open-section mt-4" data-testid="cache-detail">
+              <div v-if="detail" class="mt-4 rounded-2xl bg-surface-2 p-4" data-testid="cache-detail">
                 <AppHeading variant="subsection" as="h3">{{ t('admin.groupCacheTest.roundDetails', { index: detail.index }) }}</AppHeading>
-                <p v-if="detail.error" role="alert" class="mt-2 text-sm text-red-600">{{ t('admin.groupCacheTest.errors.' + detail.error) }}<span v-if="detail.httpStatus"> · HTTP {{ detail.httpStatus }}</span></p>
+                <p v-if="detail.error" role="alert" class="mt-2 text-sm text-[var(--ritel-danger)]">{{ t('admin.groupCacheTest.errors.' + detail.error) }}<span v-if="detail.httpStatus"> · HTTP {{ detail.httpStatus }}</span></p>
                 <dl class="cache-details mt-3"><dt>{{ t('admin.groupCacheTest.requestId') }}</dt><dd class="break-all font-mono text-xs">{{ detail.requestId || t('admin.groupCacheTest.notReported') }}</dd><dt>{{ t('admin.groupCacheTest.modelReturned') }}</dt><dd>{{ detail.responseModel || '—' }}</dd><dt>{{ t('admin.groupCacheTest.tierReturned') }}</dt><dd>{{ detail.serviceTier || t('admin.groupCacheTest.notReported') }}</dd><dt>{{ t('admin.groupCacheTest.duration') }}</dt><dd>{{ ms(detail.durationMs) }}</dd></dl>
                 <template v-if="detail.bill"><AppHeading variant="minor" as="h4" class="mt-4">{{ t('admin.groupCacheTest.billDetails') }}</AppHeading><dl class="cache-details mt-3"><dt>{{ t('admin.groupCacheTest.route') }}</dt><dd>{{ t('admin.groupCacheTest.routeValue', { group: detail.bill.groupId ?? '—', account: detail.bill.accountId ?? '—' }) }} · {{ detail.bill.upstreamModel || detail.bill.model }}</dd><dt>{{ t('admin.groupCacheTest.tier') }} / {{ t('admin.groupCacheTest.reasoning') }}</dt><dd>{{ detail.bill.serviceTier || '—' }} / {{ detail.bill.reasoningEffort || '—' }}</dd><dt>{{ t('admin.groupCacheTest.billedTokens') }}</dt><dd>{{ number(detail.bill.tokens.input) }} / {{ number(detail.bill.tokens.read) }} / {{ number(detail.bill.tokens.write) }} / {{ number(detail.bill.tokens.output) }}</dd><dt>{{ t('admin.groupCacheTest.componentCosts') }}</dt><dd>{{ money(detail.bill.inputCost) }} / {{ money(detail.bill.readCost) }} / {{ money(detail.bill.writeCost) }} / {{ money(detail.bill.outputCost) }}</dd><dt>{{ t('admin.groupCacheTest.standardCost') }}</dt><dd>{{ money(detail.bill.totalCost) }} · {{ t('admin.groupCacheTest.multiplier') }} {{ number(detail.bill.multiplier) }}</dd><dt>{{ t('admin.groupCacheTest.billed') }}</dt><dd>{{ money(detail.bill.actualCost) }}</dd><dt>{{ t('admin.groupCacheTest.serverFirstToken') }}</dt><dd>{{ ms(detail.bill.firstTokenMs) }}</dd></dl></template>
                 <p class="mt-3 cache-hint">{{ t('admin.groupCacheTest.billingHint') }}</p>
               </div>
-              <p v-if="hasPendingBills" class="mt-4 text-sm text-amber-700 dark:text-amber-300">{{ t('admin.groupCacheTest.pendingHint') }}</p>
+              <p v-if="hasPendingBills" class="mt-4 text-sm text-[var(--ritel-orange-deep)]">{{ t('admin.groupCacheTest.pendingHint') }}</p>
             </template>
           </section>
-          <section class="cache-panel" aria-labelledby="cache-history-title">
-            <div class="flex items-center justify-between gap-3"><AppHeading variant="section" as="h2" id="cache-history-title" class="cache-heading">{{ t('admin.groupCacheTest.history') }}</AppHeading><button class="text-sm text-gray-500 underline" :disabled="busy || !history.length" @click="clearHistory">{{ t('admin.groupCacheTest.clearHistory') }}</button></div>
+          <section class="card cache-panel" aria-labelledby="cache-history-title">
+            <div class="flex items-center justify-between gap-3"><AppHeading variant="section" as="h2" id="cache-history-title" class="cache-heading">{{ t('admin.groupCacheTest.history') }}</AppHeading><button class="text-sm text-muted underline" :disabled="busy || !history.length" @click="clearHistory">{{ t('admin.groupCacheTest.clearHistory') }}</button></div>
             <p class="mt-2 cache-hint">{{ t('admin.groupCacheTest.historyHint') }}</p>
-            <p v-if="!history.length" class="py-6 text-sm text-gray-500">{{ t('admin.groupCacheTest.noHistory') }}</p>
-            <ul v-else class="mt-3 divide-y divide-gray-100 dark:divide-dark-700"><li v-for="run in history" :key="run.id"><button class="flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded p-3 text-left text-sm hover:bg-gray-50 disabled:opacity-50 dark:hover:bg-dark-700" :class="selected?.id === run.id ? 'bg-gray-50 dark:bg-dark-700' : ''" :disabled="busy" :aria-pressed="selected?.id === run.id" @click="selected = run; detailIndex = null"><span class="min-w-32 font-medium">{{ run.groupName }}</span><span>{{ run.settings.model }}</span><span class="text-xs text-gray-500">{{ date(run.startedAt) }}</span><span class="ml-auto">{{ t('admin.groupCacheTest.status.' + run.status) }} · {{ run.rounds.length }} / {{ run.settings.rounds }}</span></button></li></ul>
+            <p v-if="!history.length" class="py-6 text-sm text-muted">{{ t('admin.groupCacheTest.noHistory') }}</p>
+            <ul v-else class="mt-3"><li v-for="run in history" :key="run.id"><button class="flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded p-3 text-left text-sm hover:bg-surface-2 disabled:opacity-50" :class="selected?.id === run.id ? 'bg-brand-selected' : ''" :disabled="busy" :aria-pressed="selected?.id === run.id" @click="selected = run; detailIndex = null"><span class="min-w-32 font-medium">{{ run.groupName }}</span><span>{{ run.settings.model }}</span><span class="text-xs text-muted">{{ date(run.startedAt) }}</span><span class="ml-auto">{{ t('admin.groupCacheTest.status.' + run.status) }} · {{ run.rounds.length }} / {{ run.settings.rounds }}</span></button></li></ul>
           </section>
         </div>
       </div>
@@ -95,6 +93,7 @@
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
 
 import AppHeading from '@/components/common/AppHeading.vue'
@@ -104,7 +103,6 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import * as groupsAPI from '@/api/admin/groups'
 import * as keysAPI from '@/api/keys'
@@ -235,18 +233,14 @@ const openRecordColumns = computed(() => [{ key: 'round', label: t('admin.groupC
 </script>
 
 <style scoped>
-.cache-panel { @apply min-w-0  p-5   border-t border-gray-200 dark:border-dark-700; }
-.cache-heading { @apply text-gray-900 dark:text-gray-100; }
-.cache-field { @apply flex flex-col gap-1.5 text-sm font-medium text-gray-700 dark:text-gray-300; }
-.cache-hint { @apply text-xs leading-5 text-gray-500 dark:text-gray-400; }
-.cache-stat { @apply flex flex-col gap-1 rounded-lg bg-gray-50 p-3 dark:bg-dark-900; }
-.cache-stat > span, .cache-stat > small { @apply text-xs text-gray-500 dark:text-gray-400; }
-.cache-stat > strong { @apply text-xl font-semibold tabular-nums text-gray-900 dark:text-gray-100; }
-.cache-table { @apply w-full whitespace-nowrap text-left text-sm tabular-nums; }
-.cache-table th { @apply border-b border-gray-200 px-3 py-3 text-xs font-medium text-gray-500 dark:border-dark-600; }
-.cache-table td { @apply border-b border-gray-100 px-3 py-4 dark:border-dark-700; }
-.cache-table small { @apply mt-1 block text-xs text-gray-500; }
+.cache-panel { @apply min-w-0 p-5; }
+.cache-heading { @apply text-ink; }
+.cache-field { @apply flex flex-col gap-1.5 text-sm font-medium text-ink; }
+.cache-hint { @apply text-xs leading-5 text-muted; }
+.cache-stat { @apply flex flex-col gap-1 rounded-2xl bg-surface-2 p-3; }
+.cache-stat > span, .cache-stat > small { @apply text-xs text-muted; }
+.cache-stat > strong { @apply text-xl font-semibold tabular-nums text-ink; }
 .cache-details { @apply grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]; }
-.cache-details dt { @apply text-gray-500; }
-.cache-details dd { @apply break-words text-gray-800 dark:text-gray-200; }
+.cache-details dt { @apply text-muted; }
+.cache-details dd { @apply break-words text-ink; }
 </style>

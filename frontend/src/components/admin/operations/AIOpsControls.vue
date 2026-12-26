@@ -2,32 +2,32 @@
   <section v-if="auth.isAdmin" class="space-y-5" data-testid="ai-control">
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <div class="flex flex-wrap items-center gap-2"><h2 class="text-xl font-semibold">{{ t('aiOpsControl.title') }}</h2><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsCodex" :user-id="auth.user?.id" /></div>
-        <p class="mt-2 max-w-4xl text-sm leading-6 text-gray-500">{{ t(compact ? 'aiOpsControl.compactDescription' : 'aiOpsControl.description') }}</p>
+        <div class="flex flex-wrap items-center gap-2"><AppHeading as="h2" variant="section" class="text-xl font-semibold">{{ t('aiOpsControl.title') }}</AppHeading><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsCodex" :user-id="auth.user?.id" /></div>
+        <p class="mt-2 max-w-4xl text-sm leading-6 text-muted">{{ t(compact ? 'aiOpsControl.compactDescription' : 'aiOpsControl.description') }}</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-secondary" :disabled="busy || halting || loading" data-testid="ai-control-refresh" @click="load">{{ t('aiOpsControl.refresh') }}</button>
+        <RefreshButton :label="t('aiOpsControl.refresh')" :disabled="busy || halting || loading" data-testid="ai-control-refresh" @click="load" />
         <button v-if="!compactReadOnly" type="button" class="btn btn-danger" :disabled="halting" data-testid="ai-control-halt" @click="halt">{{ t(halting ? 'aiOpsControl.haltPending' : 'aiOpsControl.halt') }}</button>
       </div>
     </header>
-    <p v-if="!compactReadOnly" class="text-xs leading-5 text-gray-500">{{ t('aiOpsControl.haltHint') }}</p>
-    <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
-    <p v-if="notice" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">{{ notice }}</p>
-    <p v-if="loading && !draft" class="text-sm text-gray-500">{{ t('aiOpsControl.loading') }}</p>
-    <p v-if="policy && !policy.control_enabled" class="rounded-lg bg-gray-50 p-3 text-sm text-gray-600 dark:bg-dark-800 dark:text-gray-300" data-testid="ai-control-disabled">{{ t(compact ? 'aiOpsControl.readOnly' : 'aiOpsControl.deploymentDisabled') }}</p>
-    <p v-if="!compactReadOnly && (policy?.halted || haltRequested)" role="status" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="ai-control-halted">{{ t('aiOpsControl.halted') }}</p>
+    <p v-if="!compactReadOnly" class="text-xs leading-5 text-muted">{{ t('aiOpsControl.haltHint') }}</p>
+    <p v-if="error" role="alert" class="rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+    <p v-if="notice" role="status" class="text-sm text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
+    <p v-if="loading && !draft" class="text-sm text-muted">{{ t('aiOpsControl.loading') }}</p>
+    <p v-if="policy && !policy.control_enabled" class="rounded-2xl bg-surface-2 p-3 text-sm text-ink" data-testid="ai-control-disabled">{{ t(compact ? 'aiOpsControl.readOnly' : 'aiOpsControl.deploymentDisabled') }}</p>
+    <p v-if="!compactReadOnly && (policy?.halted || haltRequested)" role="status" class="rounded-2xl bg-[var(--ritel-orange-container)] p-3 text-sm text-[var(--ritel-orange-deep)]" data-testid="ai-control-halted">{{ t('aiOpsControl.halted') }}</p>
 
     <component :is="compact ? 'details' : 'div'" class="space-y-5" :class="{ 'card p-5': compact }" data-testid="ai-control-advanced">
-      <summary v-if="compact" class="cursor-pointer font-semibold">{{ t('aiOpsControl.advancedDetails') }}</summary>
+      <summary v-if="compact" class="font-semibold">{{ t('aiOpsControl.advancedDetails') }}</summary>
     <details v-if="draft" class="card" :open="policy?.mode === 'disabled'">
-      <summary class="cursor-pointer p-5 font-semibold">{{ t('aiOpsControl.policy') }} · {{ t('aiOpsControl.revision', { revision: policy?.revision }) }}</summary>
-      <form class="space-y-5 border-t border-gray-100 p-5 dark:border-dark-700" @submit.prevent="savePolicy">
+      <summary class="p-5 font-semibold">{{ t('aiOpsControl.policy') }} · {{ t('aiOpsControl.revision', { revision: policy?.revision }) }}</summary>
+      <form class="space-y-5 p-5" @submit.prevent="savePolicy">
         <fieldset :disabled="busy || halting || loading || needsRefresh || !policy?.control_enabled" class="min-w-0 space-y-5">
           <div class="grid gap-4 sm:grid-cols-2">
             <label><span class="control-label">{{ t('aiOpsControl.mode') }}</span><select v-model="draft.mode" class="input w-full" data-testid="ai-policy-mode"><option v-for="mode in modes" :key="mode" :value="mode">{{ t(`aiOpsControl.modes.${mode}`) }}</option></select></label>
             <label><span class="control-label">{{ t('aiOpsControl.group') }}</span><input v-model.number="draft.group_id" type="number" min="1" step="1" class="input w-full" data-testid="ai-policy-group" /></label>
           </div>
-          <p class="text-xs leading-5 text-gray-500">{{ t('aiOpsControl.scopeHint') }}</p>
+          <p class="text-xs leading-5 text-muted">{{ t('aiOpsControl.scopeHint') }}</p>
           <fieldset class="space-y-3">
             <legend class="mb-2 font-medium">{{ t('aiOpsControl.whitelist') }}</legend>
             <div v-for="(account, index) in draft.accounts" :key="index" class="grid items-end gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_auto]">
@@ -35,8 +35,8 @@
               <label><span class="control-label">{{ t('aiOpsControl.domain') }}</span><input v-model.trim="account.capacity_domain" type="text" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_.:\-]{0,63}" class="input w-full" :data-testid="`ai-policy-domain-${index}`" /></label>
               <button type="button" class="btn btn-secondary" @click="draft.accounts.splice(index, 1)">{{ t('aiOpsControl.remove') }}</button>
             </div>
-            <p v-if="!draft.accounts.length" class="text-sm text-gray-500">{{ t('aiOpsControl.allowlistEmpty') }}</p>
-            <p class="text-xs leading-5 text-gray-500">{{ t('aiOpsControl.domainHint') }}</p>
+            <p v-if="!draft.accounts.length" class="text-sm text-muted">{{ t('aiOpsControl.allowlistEmpty') }}</p>
+            <p class="text-xs leading-5 text-muted">{{ t('aiOpsControl.domainHint') }}</p>
             <button type="button" class="btn btn-secondary" :disabled="draft.accounts.length >= 200" data-testid="ai-policy-add-account" @click="draft.accounts.push({ account_id: 0, capacity_domain: '' })">{{ t('aiOpsControl.addAccount') }}</button>
           </fieldset>
           <fieldset>
@@ -44,35 +44,35 @@
             <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <label v-for="field in numberFields" :key="field.key"><span class="control-label">{{ t(`aiOpsControl.fields.${field.key}`) }}</span><input v-model.number="draft[field.key]" class="input w-full" type="number" :min="field.min" :max="field.max" :step="field.step" :data-testid="`ai-policy-${field.key}`" /></label>
             </div>
-            <p class="mt-3 text-xs leading-5 text-gray-500">{{ t('aiOpsControl.thresholdHint') }}</p>
+            <p class="mt-3 text-xs leading-5 text-muted">{{ t('aiOpsControl.thresholdHint') }}</p>
           </fieldset>
           <fieldset class="space-y-2">
             <legend class="mb-2 font-medium">{{ t('aiOpsControl.autoActions') }}</legend>
             <div class="flex flex-wrap gap-4"><label v-for="action in autoActions" :key="action" class="flex items-center gap-2 text-sm"><input v-model="draft.auto_actions" :value="action" type="checkbox" :data-testid="`ai-policy-auto-${action}`" />{{ t(`aiOps.action.${action}`) }}</label></div>
-            <p class="text-xs leading-5 text-gray-500">{{ t('aiOpsControl.autoHint') }}</p>
+            <p class="text-xs leading-5 text-muted">{{ t('aiOpsControl.autoHint') }}</p>
           </fieldset>
-          <div class="space-y-2 rounded-lg bg-gray-50 p-4 dark:bg-dark-800">
+          <div class="space-y-2 rounded-2xl bg-surface-2 p-4">
             <label class="flex items-start gap-2 text-sm"><input v-model="draft.halted" type="checkbox" class="mt-0.5" data-testid="ai-policy-halted" /><span>{{ t('aiOpsControl.releaseHalt') }}</span></label>
-            <p class="text-xs leading-5 text-gray-500">{{ t('aiOpsControl.releaseHint') }}</p>
+            <p class="text-xs leading-5 text-muted">{{ t('aiOpsControl.releaseHint') }}</p>
           </div>
-          <p v-if="dirty" class="text-sm text-amber-700 dark:text-amber-300" data-testid="ai-policy-dirty">{{ t('aiOpsControl.dirty') }}</p>
-          <p v-if="!validPolicy" class="text-sm text-red-600">{{ t('aiOpsControl.invalid') }}</p>
+          <p v-if="dirty" class="text-sm text-[var(--ritel-orange-deep)]" data-testid="ai-policy-dirty">{{ t('aiOpsControl.dirty') }}</p>
+          <p v-if="!validPolicy" class="text-sm text-[var(--ritel-danger)]">{{ t('aiOpsControl.invalid') }}</p>
           <label v-if="draft.mode !== 'disabled' || (policy?.halted && !draft.halted)" class="flex items-start gap-2 text-sm"><input v-model="policyConsent" type="checkbox" class="mt-0.5" data-testid="ai-policy-consent" /><span>{{ t('aiOpsControl.policyConsent') }}</span></label>
           <label v-if="draft.mode === 'bounded_auto'" class="flex items-start gap-2 text-sm"><input v-model="autoConsent" type="checkbox" class="mt-0.5" data-testid="ai-policy-auto-consent" /><span>{{ t('aiOpsControl.autoConsent') }}</span></label>
-          <button type="submit" class="btn btn-primary" :disabled="!canSave" data-testid="ai-policy-save">{{ t('aiOpsControl.save') }}</button>
+          <button type="submit" class="btn btn-tonal" :disabled="!canSave" data-testid="ai-policy-save">{{ t('aiOpsControl.save') }}</button>
         </fieldset>
       </form>
     </details>
 
     <section v-if="policy" class="card space-y-4 p-5">
       <h3 class="font-semibold">{{ t('aiOpsControl.preview') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsProposalCancel" :user-id="auth.user?.id" /></h3>
-      <p class="text-sm leading-6 text-gray-500">{{ t('aiOpsControl.chooseHint') }}</p>
-      <p v-if="!recommendations.length" class="text-sm text-gray-500">{{ t('aiOpsControl.noRecommendations') }}</p>
-      <div v-for="item in recommendations" :key="item.index" class="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
+      <p class="text-sm leading-6 text-muted">{{ t('aiOpsControl.chooseHint') }}</p>
+      <p v-if="!recommendations.length" class="text-sm text-muted">{{ t('aiOpsControl.noRecommendations') }}</p>
+      <div v-for="item in recommendations" :key="item.index" class="flex flex-wrap items-start justify-between gap-3 rounded-2xl p-4 bg-surface-2">
         <div class="min-w-0 flex-1"><strong class="text-sm">{{ t(`aiOps.action.${item.proposal.action}`) }} · {{ t('aiOpsControl.account', { id: item.proposal.account_id }) }}</strong><p class="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{{ item.proposal.reason }}</p></div>
         <button type="button" class="btn btn-secondary" :disabled="!canPreview" :data-testid="`ai-control-preview-${item.index}`" @click="preparePreview(item.index)">{{ t('aiOpsControl.previewButton') }}</button>
       </div>
-      <article v-if="frozen" class="space-y-4 rounded-xl border border-primary-200 p-4 dark:border-primary-900" data-testid="ai-control-frozen">
+      <article v-if="frozen" class="space-y-4 rounded-2xl p-4" data-testid="ai-control-frozen">
         <h4 class="font-semibold">{{ t('aiOpsControl.previewTitle') }} · {{ t(`aiOps.action.${frozen.action}`) }} · {{ t('aiOpsControl.account', { id: frozen.account_id }) }}</h4>
         <div class="grid gap-3 text-sm sm:grid-cols-2">
           <p><strong>{{ t('aiOpsControl.before') }}：</strong>{{ changeValue(frozen.action, frozen.before_value) }}</p><p><strong>{{ t('aiOpsControl.after') }}：</strong>{{ frozenAfterValue }}</p>
@@ -86,16 +86,16 @@
           <p v-if="frozen.action === 'resume_account'">{{ t('aiOpsControl.probes.title') }}：{{ t(frozen.evidence.probe_passed ? 'aiOpsControl.probes.status.passed' : 'aiOpsControl.probes.status.unknown') }}</p>
         </div>
         <p class="whitespace-pre-wrap break-words text-sm"><strong>{{ t('aiOpsControl.reason') }}：</strong>{{ frozenReason }}</p>
-        <p class="break-words text-xs text-gray-500">{{ t('aiOpsControl.evidenceRefs') }}：{{ frozenEvidenceIds.join(', ') || '—' }}</p>
-        <details><summary class="cursor-pointer text-xs text-gray-500">{{ t('aiOpsControl.digest') }}</summary><code class="mt-2 block break-all text-xs">{{ frozen.digest }}</code></details>
-        <div v-if="frozen.status !== 'ready' || frozen.blocked_reasons.length" role="alert" class="space-y-1 text-sm text-amber-700 dark:text-amber-300" data-testid="ai-control-blocked"><strong>{{ t('aiOpsControl.blocked') }}</strong><p v-for="reason in frozen.blocked_reasons" :key="reason">{{ reasonLabel(reason) }}</p><p v-if="!frozen.blocked_reasons.length">{{ frozen.status === 'cancelled' ? t('aiOpsControl.proposalCancelled') : frozen.status }}</p></div>
-        <p v-if="previewExpired" role="alert" class="text-sm text-amber-700 dark:text-amber-300">{{ t('aiOpsControl.expired') }}</p>
+        <p class="break-words text-xs text-muted">{{ t('aiOpsControl.evidenceRefs') }}：{{ frozenEvidenceIds.join(', ') || '—' }}</p>
+        <details><summary class="text-xs text-muted">{{ t('aiOpsControl.digest') }}</summary><code class="mt-2 block break-all text-xs">{{ frozen.digest }}</code></details>
+        <div v-if="frozen.status !== 'ready' || frozen.blocked_reasons.length" role="alert" class="space-y-1 text-sm text-[var(--ritel-orange-deep)]" data-testid="ai-control-blocked"><strong>{{ t('aiOpsControl.blocked') }}</strong><p v-for="reason in frozen.blocked_reasons" :key="reason">{{ reasonLabel(reason) }}</p><p v-if="!frozen.blocked_reasons.length">{{ frozen.status === 'cancelled' ? t('aiOpsControl.proposalCancelled') : frozen.status }}</p></div>
+        <p v-if="previewExpired" role="alert" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('aiOpsControl.expired') }}</p>
         <label class="flex items-start gap-2 text-sm"><input v-model="applyConsent" type="checkbox" class="mt-0.5" :disabled="!previewReady || busy || halting" data-testid="ai-control-apply-consent" /><span>{{ t('aiOpsControl.applyConsent') }}</span></label>
         <div class="flex flex-wrap gap-2">
-          <button type="button" class="btn btn-primary" :disabled="!canApply" data-testid="ai-control-apply" @click="apply">{{ t('aiOpsControl.apply') }}</button>
+          <button type="button" class="btn btn-tonal" :disabled="!canApply" data-testid="ai-control-apply" @click="apply">{{ t('aiOpsControl.apply') }}</button>
           <button v-if="frozen.status === 'ready' || frozen.status === 'blocked'" type="button" class="btn btn-secondary" :disabled="!canCancel" data-testid="ai-control-cancel" @click="cancelProposal">{{ t('aiOpsControl.cancelProposal') }}</button>
         </div>
-        <p class="text-xs text-gray-500">{{ t('aiOpsControl.cancelHint') }}</p>
+        <p class="text-xs text-muted">{{ t('aiOpsControl.cancelHint') }}</p>
       </article>
     </section>
 
@@ -103,13 +103,13 @@
 
     <section class="card space-y-4 p-5">
       <h3 class="font-semibold">{{ t('aiOpsControl.history') }}</h3>
-      <p class="text-xs text-gray-500">{{ t('aiOpsControl.count', { shown: actions.length, total }) }}</p>
-      <p v-if="!actions.length" class="text-sm text-gray-500">{{ t('aiOpsControl.empty') }}</p>
-      <article v-for="action in actions" :key="action.id" class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700" data-testid="ai-control-action">
-        <div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-sm">{{ t(`aiOps.action.${action.action}`) }} · {{ t('aiOpsControl.account', { id: action.account_id }) }}</strong><span class="rounded bg-gray-100 px-2 py-1 text-xs dark:bg-dark-800">{{ t(`aiOpsControl.status.${action.status}`) }}</span></div>
+      <p class="text-xs text-muted">{{ t('aiOpsControl.count', { shown: actions.length, total }) }}</p>
+      <p v-if="!actions.length" class="text-sm text-muted">{{ t('aiOpsControl.empty') }}</p>
+      <article v-for="action in actions" :key="action.id" class="space-y-3 rounded-2xl p-4 bg-surface-2" data-testid="ai-control-action">
+        <div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-sm">{{ t(`aiOps.action.${action.action}`) }} · {{ t('aiOpsControl.account', { id: action.account_id }) }}</strong><span class="rounded bg-surface-2 px-2 py-1 text-xs">{{ t(`aiOpsControl.status.${action.status}`) }}</span></div>
         <p class="text-sm">{{ t(action.auto ? 'aiOpsControl.automatic' : 'aiOpsControl.manual') }} · {{ changeValue(action.action, action.before_value) }} → {{ changeValue(action.action, action.after_value) }}</p>
-        <dl class="grid gap-2 text-xs text-gray-500 sm:grid-cols-2"><div><dt>{{ t('aiOpsControl.created') }}</dt><dd>{{ time(action.created_at) }}</dd></div><div><dt>{{ t('aiOpsControl.updated') }}</dt><dd>{{ time(action.updated_at) }}</dd></div><div v-if="action.observe_until"><dt>{{ t('aiOpsControl.observeUntil') }}</dt><dd>{{ time(action.observe_until) }}</dd></div><div v-if="action.reason_code"><dt>{{ t('aiOpsControl.reasonCode') }}</dt><dd class="break-words">{{ reasonLabel(action.reason_code) }}</dd></div></dl>
-        <p class="break-all font-mono text-xs text-gray-400">{{ action.id }}</p>
+        <dl class="grid gap-2 text-xs text-muted sm:grid-cols-2"><div><dt>{{ t('aiOpsControl.created') }}</dt><dd>{{ time(action.created_at) }}</dd></div><div><dt>{{ t('aiOpsControl.updated') }}</dt><dd>{{ time(action.updated_at) }}</dd></div><div v-if="action.observe_until"><dt>{{ t('aiOpsControl.observeUntil') }}</dt><dd>{{ time(action.observe_until) }}</dd></div><div v-if="action.reason_code"><dt>{{ t('aiOpsControl.reasonCode') }}</dt><dd class="break-words">{{ reasonLabel(action.reason_code) }}</dd></div></dl>
+        <p class="break-all font-mono text-xs text-muted">{{ action.id }}</p>
         <button v-if="rollbackCandidate(action)" type="button" class="btn btn-secondary btn-sm" :disabled="busy || halting || loading || needsRefresh || !policy?.control_enabled" :data-testid="`ai-control-rollback-${action.id}`" @click="rollbackTarget = action; rollbackConsent = false">{{ t('aiOpsControl.rollback') }}</button>
       </article>
     </section>
@@ -119,7 +119,7 @@
       <div v-if="rollbackTarget" class="space-y-4">
         <p class="text-sm leading-6">{{ t('aiOpsControl.rollbackHint') }}</p>
         <p class="text-sm">{{ t('aiOpsControl.account', { id: rollbackTarget.account_id }) }} · {{ t(`aiOps.action.${rollbackTarget.action}`) }} · {{ changeValue(rollbackTarget.action, rollbackTarget.after_value) }} → {{ changeValue(rollbackTarget.action, rollbackTarget.before_value) }}</p>
-        <p class="break-all font-mono text-xs text-gray-500">{{ rollbackTarget.id }}</p>
+        <p class="break-all font-mono text-xs text-muted">{{ rollbackTarget.id }}</p>
         <label class="flex items-start gap-2 text-sm"><input v-model="rollbackConsent" type="checkbox" class="mt-0.5" :disabled="busy || halting" data-testid="ai-control-rollback-consent" /><span>{{ t('aiOpsControl.rollbackConsent') }}</span></label>
       </div>
       <template #footer><div class="flex justify-end gap-3"><button type="button" class="btn btn-secondary" :disabled="busy" @click="closeRollback">{{ t('aiOpsControl.cancel') }}</button><button type="button" class="btn btn-danger" :disabled="!rollbackConsent || busy || halting || needsRefresh" data-testid="ai-control-rollback-confirm" @click="rollback">{{ t('aiOpsControl.rollbackSubmit') }}</button></div></template>
@@ -128,6 +128,9 @@
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -139,7 +142,7 @@ import AIOpsRecoveryProbes from './AIOpsRecoveryProbes.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 const props = withDefaults(defineProps<{ run: AIOpsRun | null; compact?: boolean }>(), { compact: false })
-const { t, te, locale } = useI18n()
+const { t, te } = useI18n()
 const auth = useAuthStore()
 const policy = ref<AIOpsPolicy | null>(null)
 const compactReadOnly = computed(() => props.compact && policy.value?.control_enabled === false)
@@ -203,7 +206,7 @@ watch(draft, () => { policyConsent.value = false; autoConsent.value = false; inv
 function time(value: string): string {
   if (!value) return '—'
   const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? date.toLocaleString(locale.value, { timeZoneName: 'short' }) : '—'
+  return Number.isFinite(date.getTime()) ? formatTimestamp(date) : '—'
 }
 function percent(value: number): string { return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '—' }
 function changeValue(action: string, value: number | null): string {
@@ -371,5 +374,5 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.control-label { @apply mb-1 block text-xs font-medium leading-5 text-gray-600 dark:text-gray-400; }
+.control-label { @apply mb-1 block text-xs font-medium leading-5 text-ink; }
 </style>

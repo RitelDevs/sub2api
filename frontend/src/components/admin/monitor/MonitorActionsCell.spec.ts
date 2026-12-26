@@ -40,12 +40,23 @@ function makeMonitor(overrides: Partial<ChannelMonitor> = {}): ChannelMonitor {
   }
 }
 
-describe('MonitorActionsCell duplicate action', () => {
+const mountCell = (row = makeMonitor(), props: { runDisabled?: boolean; duplicating?: boolean } = {}) =>
+  mount(MonitorActionsCell, { props: { row, running: false, duplicating: false, ...props } })
+
+describe('MonitorActionsCell actions', () => {
+  it('disables manual probes in history mode and keeps edit available', async () => {
+    const row = makeMonitor()
+    const wrapper = mountCell(row, { runDisabled: true })
+    const run = wrapper.get('button[aria-label="admin.channelMonitor.runNow"]')
+    expect(run.attributes('disabled')).toBeDefined()
+    await run.trigger('click')
+    expect(wrapper.emitted('run')).toBeUndefined()
+    await wrapper.get('button[aria-label="common.edit"]').trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([[row]])
+  })
   it('emits the selected monitor when duplicate is clicked', async () => {
     const row = makeMonitor()
-    const wrapper = mount(MonitorActionsCell, {
-      props: { row, running: false, duplicating: false },
-    })
+    const wrapper = mountCell(row)
 
     await wrapper.get('[data-testid="monitor-duplicate"]').trigger('click')
 
@@ -53,9 +64,7 @@ describe('MonitorActionsCell duplicate action', () => {
   })
 
   it('disables the action while the same monitor is being duplicated', () => {
-    const wrapper = mount(MonitorActionsCell, {
-      props: { row: makeMonitor(), running: false, duplicating: true },
-    })
+    const wrapper = mountCell(makeMonitor(), { duplicating: true })
     const button = wrapper.get('[data-testid="monitor-duplicate"]')
 
     expect(button.attributes('disabled')).toBeDefined()
@@ -64,13 +73,7 @@ describe('MonitorActionsCell duplicate action', () => {
   })
 
   it('disables the action when the stored API key cannot be decrypted', () => {
-    const wrapper = mount(MonitorActionsCell, {
-      props: {
-        row: makeMonitor({ api_key_decrypt_failed: true }),
-        running: false,
-        duplicating: false,
-      },
-    })
+    const wrapper = mountCell(makeMonitor({ api_key_decrypt_failed: true }))
     const button = wrapper.get('[data-testid="monitor-duplicate"]')
 
     expect(button.attributes('disabled')).toBeDefined()

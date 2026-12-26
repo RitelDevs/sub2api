@@ -55,7 +55,6 @@
           v-if="isOpen"
           ref="dropdownRef"
           class="select-dropdown-portal"
-          v-bind="appearanceAttrs"
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
@@ -144,12 +143,10 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { popoverLayout } from '@/utils/floatingPanel'
 import { useOwnedPopover } from '@/composables/overlayLifecycle'
-import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
 
 defineOptions({ inheritAttrs: false })
 
 const { t } = useI18n()
-const appearanceAttrs = useConsoleOverlayAppearance()
 
 // Instance ID for unique click-outside detection
 const instanceId = `select-${Math.random().toString(36).substring(2, 9)}`
@@ -244,7 +241,7 @@ const placeholderText = computed(() => props.placeholder ?? t('common.selectOpti
 const searchPlaceholderText = computed(() => props.searchPlaceholder ?? t('common.searchPlaceholder'))
 const emptyTextDisplay = computed(() => props.emptyText ?? t('common.noOptionsFound'))
 
-// 远程搜索的防抖间隔（对齐 OpenAIFastPolicyUserSelector 的 300ms 惯例）。
+// 远程搜索的防抖间隔（对齐 SettingsUserSelector 的 300ms 惯例）。
 const REMOTE_SEARCH_DEBOUNCE_MS = 300
 let remoteSearchTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -603,98 +600,32 @@ onUnmounted(() => {
 }
 
 .select-icon {
-  @apply flex-shrink-0 text-gray-400 dark:text-dark-400;
+  @apply flex-shrink-0 opacity-70;
 }
 
 .select-trigger-clearable .select-value { margin-right: 32px; }
 
 .select-clear {
   @apply absolute right-8 top-1/2 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center;
-  @apply rounded text-gray-400 transition-colors;
-  @apply hover:text-gray-600 dark:hover:text-gray-200;
+  @apply rounded-full opacity-70 hover:opacity-100;
 }
 </style>
 
 <style>
-.select-dropdown-portal {
-  @apply flex min-w-0 flex-col;
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-xl;
-  @apply border border-gray-200 dark:border-dark-700;
-  @apply shadow-lg shadow-black/10 dark:shadow-black/30;
-  @apply overflow-hidden;
-  pointer-events: auto !important;
-}
-
-.select-dropdown-portal .select-search {
-  @apply flex shrink-0 items-center gap-2 px-3 py-2;
-  @apply border-b border-gray-100 dark:border-dark-700;
-}
-
-.select-dropdown-portal .select-search-input {
-  @apply min-w-0 w-full flex-1 bg-transparent text-sm;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply placeholder:text-gray-400 dark:placeholder:text-dark-400;
-  @apply focus:outline-none;
-}
-
-.select-dropdown-portal .select-options {
-  @apply relative min-h-0 max-h-80 overflow-y-auto py-1 outline-none;
-  overscroll-behavior: contain;
-}
-
-.select-dropdown-portal .select-option {
-  @apply flex items-center justify-between gap-2;
-  @apply px-4 py-2.5 text-sm;
-  @apply text-gray-700 dark:text-gray-300;
-  @apply cursor-pointer transition-colors duration-150;
-  pointer-events: auto !important;
-}
-
-.select-dropdown-portal .select-option-selected {
-  @apply bg-primary-50 dark:bg-primary-900/20;
-  @apply text-primary-700 dark:text-primary-300;
-}
-
-.select-dropdown-portal .select-option-focused {
-  @apply bg-gray-100 dark:bg-dark-700;
-  outline: 2px solid var(--theme-focus, currentColor);
-  outline-offset: -2px;
-}
-
-.select-dropdown-portal .select-option-disabled {
-  @apply cursor-not-allowed opacity-40;
-}
-
-.select-dropdown-portal .select-option-group {
-  @apply cursor-default select-none;
-  @apply bg-gray-50 dark:bg-dark-900;
-  @apply text-2xs font-bold uppercase tracking-wider;
-  @apply text-gray-500 dark:text-gray-400;
-}
-
-.select-dropdown-portal .select-option-group:hover {
-  @apply bg-gray-50 dark:bg-dark-900;
-}
-
-.select-dropdown-portal .select-option-label {
-  @apply flex-1 min-w-0 whitespace-normal text-left;
-  overflow-wrap: anywhere;
-}
-
-.select-dropdown-portal .select-empty {
-  @apply px-4 py-8 text-center text-sm;
-  @apply text-gray-500 dark:text-dark-400;
-}
-
-.select-dropdown-enter-active,
-.select-dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.select-dropdown-enter-from,
-.select-dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
+.select-dropdown-portal { display: flex; min-width: 0; flex-direction: column; overflow: hidden; border-radius: var(--ritel-radius-menu); background: var(--ritel-surface-2); color: var(--ritel-fg); box-shadow: var(--ritel-lift); pointer-events: auto !important; }
+.select-dropdown-portal .select-search { display: flex; flex-shrink: 0; align-items: center; gap: 10px; margin: 8px 8px 0; padding: 0 16px; border-radius: 18px; background: var(--ritel-surface-4); }
+.select-dropdown-portal .select-search-input { width: 100%; min-width: 0; min-height: 44px; flex: 1; background: transparent; font-size: 1rem; outline: none; }
+.select-dropdown-portal .select-options { position: relative; display: grid; min-height: 0; max-height: 20rem; align-content: start; gap: 2px; overflow-y: auto; overscroll-behavior: contain; padding: 8px; outline: none; }
+.select-dropdown-portal .select-option { display: flex; min-height: 44px; cursor: pointer; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px; border-radius: 18px; font-size: .9375rem; font-weight: 500; transition: background-color var(--ritel-duration-fx); pointer-events: auto !important; }
+.select-dropdown-portal .select-option-focused { background: var(--ritel-surface-4); }
+.select-dropdown-portal .select-option-selected { border-radius: 22px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.select-dropdown-portal .select-option-selected.select-option-focused { background: var(--ritel-selected-hover); }
+.select-dropdown-portal .select-option-disabled { cursor: not-allowed; opacity: .45; }
+.select-dropdown-portal .select-option-group { min-height: 34px; cursor: default; background: transparent; color: var(--ritel-muted); font-size: .8125rem; font-weight: 600; user-select: none; }
+.select-dropdown-portal .select-option-label { min-width: 0; flex: 1; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.select-dropdown-portal .select-empty { padding: 28px 16px; color: var(--ritel-muted); text-align: center; }
+.select-dropdown-enter-active { transition: opacity var(--ritel-duration-fx), transform var(--ritel-move-fast); }
+.select-dropdown-leave-active { transition: opacity .12s; }
+.select-dropdown-enter-from, .select-dropdown-leave-to { opacity: 0; }
+.select-dropdown-enter-from { transform: translateY(-10px) scale(.97); }
 </style>

@@ -32,27 +32,13 @@ describe('registrationEmailPolicy utils', () => {
     ).toEqual(['example.com', 'foo.bar', '*.edu.cn'])
   })
 
-  it('parseRegistrationEmailSuffixWhitelistInput supports separators and deduplicates', () => {
-    const input = '\n  @example.com,example.com，@foo.bar\t@FOO.bar *.EDU.CN  '
-    expect(parseRegistrationEmailSuffixWhitelistInput(input)).toEqual([
-      'example.com',
-      'foo.bar',
-      '*.edu.cn'
-    ])
-  })
-
-  it('parseRegistrationEmailSuffixWhitelistInput drops tokens containing invalid chars', () => {
-    const input = '@exa!mple.com, @foo.bar, @bad#token.com, @ok-domain.com'
-    expect(parseRegistrationEmailSuffixWhitelistInput(input)).toEqual(['foo.bar', 'ok-domain.com'])
-  })
-
-  it('parseRegistrationEmailSuffixWhitelistInput drops structurally invalid domains', () => {
-    const input = '@-bad.com, @foo..bar.com, @foo.bar, @xn--ok.com, *., *, *.@, *.foo'
-    expect(parseRegistrationEmailSuffixWhitelistInput(input)).toEqual(['foo.bar', 'xn--ok.com'])
-  })
-
-  it('parseRegistrationEmailSuffixWhitelistInput returns empty list for blank input', () => {
-    expect(parseRegistrationEmailSuffixWhitelistInput('   \n \n')).toEqual([])
+  it.each([
+    ['supports separators and deduplicates', '\n  @example.com,example.com，@foo.bar\t@FOO.bar *.EDU.CN  ', ['example.com', 'foo.bar', '*.edu.cn']],
+    ['drops tokens containing invalid chars', '@exa!mple.com, @foo.bar, @bad#token.com, @ok-domain.com', ['foo.bar', 'ok-domain.com']],
+    ['drops structurally invalid domains', '@-bad.com, @foo..bar.com, @foo.bar, @xn--ok.com, *., *, *.@, *.foo', ['foo.bar', 'xn--ok.com']],
+    ['returns an empty list for blank input', '   \n \n', []]
+  ])('parseRegistrationEmailSuffixWhitelistInput %s', (_name, input, expected) => {
+    expect(parseRegistrationEmailSuffixWhitelistInput(input)).toEqual(expected)
   })
 
   it('normalizeRegistrationEmailSuffixWhitelist returns canonical @domain list', () => {
@@ -69,40 +55,30 @@ describe('registrationEmailPolicy utils', () => {
   })
 
   it('isRegistrationEmailSuffixDomainValid matches backend-compatible domain rules', () => {
-    expect(isRegistrationEmailSuffixDomainValid('example.com')).toBe(true)
-    expect(isRegistrationEmailSuffixDomainValid('foo-bar.example.com')).toBe(true)
-    expect(isRegistrationEmailSuffixDomainValid('*.edu.cn')).toBe(true)
-    expect(isRegistrationEmailSuffixDomainValid('-bad.com')).toBe(false)
-    expect(isRegistrationEmailSuffixDomainValid('foo..bar.com')).toBe(false)
-    expect(isRegistrationEmailSuffixDomainValid('localhost')).toBe(false)
-    expect(isRegistrationEmailSuffixDomainValid('*.foo')).toBe(false)
-    expect(isRegistrationEmailSuffixDomainValid('*')).toBe(false)
-    expect(isRegistrationEmailSuffixDomainValid('*.@')).toBe(false)
+    const valid = ['example.com', 'foo-bar.example.com', '*.edu.cn']
+    const invalid = ['-bad.com', 'foo..bar.com', 'localhost', '*.foo', '*', '*.@']
+    expect(valid.filter((domain) => !isRegistrationEmailSuffixDomainValid(domain))).toEqual([])
+    expect(invalid.filter((domain) => isRegistrationEmailSuffixDomainValid(domain))).toEqual([])
   })
 
-  it('isRegistrationEmailSuffixAllowed allows any email when whitelist is empty', () => {
-    expect(isRegistrationEmailSuffixAllowed('user@example.com', [])).toBe(true)
-  })
-
-  it('isRegistrationEmailSuffixAllowed applies exact suffix matching', () => {
-    expect(isRegistrationEmailSuffixAllowed('user@example.com', ['@example.com'])).toBe(true)
-    expect(isRegistrationEmailSuffixAllowed('user@sub.example.com', ['@example.com'])).toBe(false)
-    expect(isRegistrationEmailSuffixAllowed('user@qq.com', ['@qq.com'])).toBe(true)
-    expect(isRegistrationEmailSuffixAllowed('user@sub.qq.com', ['@qq.com'])).toBe(false)
-  })
-
-  it('isRegistrationEmailSuffixAllowed applies wildcard suffix matching', () => {
-    expect(isRegistrationEmailSuffixAllowed('student@cs.edu.cn', ['*.edu.cn'])).toBe(true)
-    expect(isRegistrationEmailSuffixAllowed('student@edu.cn', ['*.edu.cn'])).toBe(true)
-    expect(isRegistrationEmailSuffixAllowed('student@foo.cn', ['*.edu.cn'])).toBe(false)
-  })
-
-  it('isRegistrationEmailSuffixAllowed supports mixed exact and wildcard entries', () => {
-    const whitelist = ['@a.com', '*.b.cn']
-    expect(isRegistrationEmailSuffixAllowed('user@a.com', whitelist)).toBe(true)
-    expect(isRegistrationEmailSuffixAllowed('user@school.b.cn', whitelist)).toBe(true)
-    expect(isRegistrationEmailSuffixAllowed('user@b.cn', whitelist)).toBe(true)
-    expect(isRegistrationEmailSuffixAllowed('user@c.cn', whitelist)).toBe(false)
+  it('isRegistrationEmailSuffixAllowed applies exact and wildcard suffixes, allowing all when empty', () => {
+    const cases: [string, string[], boolean][] = [
+      ['user@example.com', [], true],
+      ['user@example.com', ['@example.com'], true],
+      ['user@sub.example.com', ['@example.com'], false],
+      ['user@qq.com', ['@qq.com'], true],
+      ['user@sub.qq.com', ['@qq.com'], false],
+      ['student@cs.edu.cn', ['*.edu.cn'], true],
+      ['student@edu.cn', ['*.edu.cn'], true],
+      ['student@foo.cn', ['*.edu.cn'], false],
+      ['user@a.com', ['@a.com', '*.b.cn'], true],
+      ['user@school.b.cn', ['@a.com', '*.b.cn'], true],
+      ['user@b.cn', ['@a.com', '*.b.cn'], true],
+      ['user@c.cn', ['@a.com', '*.b.cn'], false]
+    ]
+    for (const [email, whitelist, expected] of cases) {
+      expect(isRegistrationEmailSuffixAllowed(email, whitelist), `${email} ${whitelist}`).toBe(expected)
+    }
   })
 
   it('formatRegistrationEmailSuffixWhitelistForMessage lists up to five entries', () => {

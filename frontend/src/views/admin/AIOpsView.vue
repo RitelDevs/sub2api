@@ -1,39 +1,35 @@
 <template>
-  <AppLayout>
-    <SmartOpsPageHeader v-if="authStore.isAdmin" class="mb-5" :title="t('aiOps.title')" :description="t('aiOps.description')">
-      <template #badges>
-        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.aiOpsCodex" :user-id="authStore.user?.id" />
-        <span class="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800 dark:bg-sky-900/20 dark:text-sky-200">{{ t('aiOpsFoundation.consoleLabel') }}</span>
-      </template>
-      <template #actions>
-        <button type="button" class="btn btn-secondary" :disabled="loading || submitting" data-testid="ai-ops-refresh" @click="refresh">{{ t('aiOps.refresh') }}</button>
-      </template>
-    </SmartOpsPageHeader>
-    <div v-if="authStore.isAdmin" class="mx-auto max-w-5xl space-y-5">
-      <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
+  <AppLayout :title="t('aiOps.title')">
+    <template v-if="authStore.isAdmin" #actions>
+      <RefreshButton :label="t('aiOps.refresh')" :disabled="loading || submitting" data-testid="ai-ops-refresh" @click="refresh" />
+    </template>
+    <div v-if="authStore.isAdmin" class="open-page">
+      <p v-if="error" role="alert" class="rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-danger)]">{{ error }}</p>
 
-      <AIOpsFoundation @diagnosis="selectRun" />
+      <SegmentedControl v-model="view" :options="views" :label="t('aiOps.title')" test-id-prefix="ai-ops-view" />
 
-      <section class="card space-y-4 p-5" aria-labelledby="ai-ops-start-title">
-        <h2 id="ai-ops-start-title" class="font-semibold">{{ t('aiOps.runDiagnostic') }}</h2>
-        <p v-if="!status && loading" class="text-sm text-gray-500">{{ t('aiOps.loading') }}</p>
-        <p v-else-if="status && !status.enabled" class="text-sm text-gray-600 dark:text-gray-300" data-testid="ai-ops-disabled">{{ t('aiOps.disabled') }}</p>
-        <p v-else-if="status && !status.configured" class="text-sm text-gray-600 dark:text-gray-300">{{ t('aiOps.notConfigured') }}</p>
+      <AIOpsFoundation v-show="view === 'capacity'" @diagnosis="openDiagnosis" />
+
+      <section v-show="view === 'diagnosis'" class="card card-tone-blue space-y-4 p-5" aria-labelledby="ai-ops-start-title">
+        <AppHeading as="h2" variant="section" id="ai-ops-start-title" class="font-semibold">{{ t('aiOps.runDiagnostic') }}</AppHeading>
+        <p v-if="!status && loading" class="text-sm text-muted">{{ t('aiOps.loading') }}</p>
+        <p v-else-if="status && !status.enabled" class="text-sm text-ink" data-testid="ai-ops-disabled">{{ t('aiOps.disabled') }}</p>
+        <p v-else-if="status && !status.configured" class="text-sm text-ink">{{ t('aiOps.notConfigured') }}</p>
         <template v-if="status?.enabled && status.configured">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ status.group_id == null ? t('aiOps.noGroup') : t('aiOps.group', { id: status.group_id }) }} · {{ t('aiOps.windowMinutes', { count: status.window_minutes }) }}</p>
-            <span class="rounded-full px-3 py-1 text-xs" :class="needsRefreshAfterSubmission || diagnosisRunning || cooldownSeconds > 0 ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200' : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200'" data-testid="ai-ops-state">{{ t(needsRefreshAfterSubmission ? 'aiOps.awaitingConfirmation' : diagnosisRunning ? 'aiOps.inProgress' : cooldownSeconds > 0 ? 'aiOps.coolingDown' : 'aiOps.ready') }}</span>
+            <p class="text-sm text-ink">{{ status.group_id == null ? t('aiOps.noGroup') : t('aiOps.group', { id: status.group_id }) }} · {{ t('aiOps.windowMinutes', { count: status.window_minutes }) }}</p>
+            <span class="rounded-full px-3 py-1 text-xs" :class="needsRefreshAfterSubmission || diagnosisRunning || cooldownSeconds > 0 ? 'bg-[var(--ritel-orange-container)] text-[var(--ritel-on-orange-container)]' : 'bg-[var(--ritel-leaf-container)] text-[var(--ritel-on-leaf-container)]'" data-testid="ai-ops-state">{{ t(needsRefreshAfterSubmission ? 'aiOps.awaitingConfirmation' : diagnosisRunning ? 'aiOps.inProgress' : cooldownSeconds > 0 ? 'aiOps.coolingDown' : 'aiOps.ready') }}</span>
           </div>
-          <p class="text-sm leading-6 text-gray-500" data-testid="ai-ops-readonly">{{ t('aiOps.noChanges') }}</p>
-          <p v-if="diagnosisRunning" role="status" class="text-sm text-amber-700 dark:text-amber-300">{{ t('aiOps.running') }}</p>
-          <p v-if="cooldownSeconds > 0" role="status" class="text-sm text-amber-700 dark:text-amber-300" data-testid="ai-ops-cooldown">{{ t('aiOps.cooldown', { duration: cooldownDuration, time: formatTime(new Date(cooldownUntil).toISOString()) }) }}</p>
-          <p v-if="needsRefreshAfterSubmission" role="status" class="text-sm text-amber-700 dark:text-amber-300">{{ t('aiOps.refreshBeforeRetry') }}</p>
-          <div class="flex flex-wrap items-center justify-between gap-4 border-t border-gray-100 pt-4 dark:border-dark-700">
+          <p class="text-sm leading-6 text-muted" data-testid="ai-ops-readonly">{{ t('aiOps.noChanges') }}</p>
+          <p v-if="diagnosisRunning" role="status" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('aiOps.running') }}</p>
+          <p v-if="cooldownSeconds > 0" role="status" class="text-sm text-[var(--ritel-orange-deep)]" data-testid="ai-ops-cooldown">{{ t('aiOps.cooldown', { duration: cooldownDuration, time: formatTime(new Date(cooldownUntil).toISOString()) }) }}</p>
+          <p v-if="needsRefreshAfterSubmission" role="status" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('aiOps.refreshBeforeRetry') }}</p>
+          <div class="flex flex-wrap items-center justify-between gap-4 pt-4">
             <label class="flex min-w-0 items-start gap-2 text-sm"><input v-model="costConsent" type="checkbox" class="mt-0.5" :disabled="submitting || diagnosisRunning" data-testid="ai-ops-cost-consent" /><span>{{ t('aiOps.costConsent') }}</span></label>
             <button type="button" class="btn btn-primary w-full sm:w-auto" :disabled="!canStart" data-testid="ai-ops-start" @click="createRun">{{ submitting ? t('aiOps.starting') : t('aiOps.start') }}</button>
           </div>
-          <details class="text-xs text-gray-500" data-testid="ai-ops-run-settings">
-            <summary class="cursor-pointer">{{ t('aiOps.runSettings') }}</summary>
+          <details class="text-xs text-muted" data-testid="ai-ops-run-settings">
+            <summary>{{ t('aiOps.runSettings') }}</summary>
             <div class="mt-3 space-y-2 leading-5">
               <p>{{ t('aiOps.interval', { count: status.min_interval_seconds }) }} · {{ t('aiOps.dailyLimit', { count: status.daily_run_limit }) }}</p>
               <p>{{ t('aiOps.budgetHint') }}</p>
@@ -44,58 +40,66 @@
         </template>
       </section>
 
-      <section class="min-w-0 space-y-4" aria-live="polite" aria-labelledby="ai-ops-report-title">
-        <p v-if="detailError" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ detailError }}</p>
-        <p v-if="loadingDetail && !selected" class="card p-5 text-sm text-gray-500">{{ t('aiOps.loading') }}</p>
+      <section v-show="view === 'diagnosis'" class="min-w-0 space-y-4" aria-live="polite" aria-labelledby="ai-ops-report-title">
+        <p v-if="detailError" role="alert" class="rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-danger)]">{{ detailError }}</p>
+        <p v-if="loadingDetail && !selected" class="card p-5 text-sm text-muted">{{ t('aiOps.loading') }}</p>
         <div v-else-if="!selected" class="card space-y-2 p-5">
-          <h2 id="ai-ops-report-title" class="font-semibold">{{ t('aiOps.report') }}</h2>
-          <p class="text-sm leading-6 text-gray-500">{{ runs.length ? t('aiOps.selectRun') : t('aiOps.empty') }}</p>
+          <AppHeading as="h2" variant="section" id="ai-ops-report-title" class="font-semibold">{{ t('aiOps.report') }}</AppHeading>
+          <p class="text-sm leading-6 text-muted">{{ runs.length ? t('aiOps.selectRun') : t('aiOps.empty') }}</p>
         </div>
         <template v-if="selected">
           <div class="flex flex-wrap items-center justify-between gap-3" data-testid="ai-ops-run">
-            <div class="flex flex-wrap items-center gap-3"><h2 id="ai-ops-report-title" class="font-semibold">{{ t('aiOps.report') }}</h2><span class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-700 dark:bg-dark-800 dark:text-gray-200">{{ t(`aiOps.status.${selected.status}`) }}</span></div>
+            <div class="flex flex-wrap items-center gap-3"><AppHeading as="h2" variant="section" id="ai-ops-report-title" class="font-semibold">{{ t('aiOps.report') }}</AppHeading><span class="rounded-full bg-surface-2 px-3 py-1 text-xs text-ink">{{ t(`aiOps.status.${selected.status}`) }}</span></div>
             <button v-if="isPending(selected) && polling" type="button" class="btn btn-secondary btn-sm" data-testid="ai-ops-stop-polling" @click="stopPolling(true)">{{ t('aiOps.stopPolling') }}</button>
             <button v-else-if="isPending(selected)" type="button" class="btn btn-secondary btn-sm" data-testid="ai-ops-resume-polling" @click="startPolling">{{ t('aiOps.resumePolling') }}</button>
           </div>
-          <p v-if="isPending(selected)" class="rounded-lg bg-sky-50 p-4 text-sm text-sky-800 dark:bg-sky-900/15 dark:text-sky-200">{{ t('aiOps.pending') }}</p>
-          <p v-if="pollMessage" class="text-sm text-amber-700 dark:text-amber-300" data-testid="ai-ops-poll-message">{{ pollMessage }}</p>
-          <p v-if="selected.status === 'failed' || selected.status === 'interrupted'" role="status" class="rounded-lg bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-900/15 dark:text-amber-200">{{ t('aiOps.runFailed') }}</p>
+          <p v-if="isPending(selected)" class="rounded-2xl bg-[var(--ritel-blue-container)] p-4 text-sm text-[var(--ritel-on-blue-container)]">{{ t('aiOps.pending') }}</p>
+          <p v-if="pollMessage" class="text-sm text-[var(--ritel-orange-deep)]" data-testid="ai-ops-poll-message">{{ pollMessage }}</p>
+          <p v-if="selected.status === 'failed' || selected.status === 'interrupted'" role="status" class="rounded-2xl bg-[var(--ritel-orange-container)] p-4 text-sm text-[var(--ritel-orange-deep)]">{{ t('aiOps.runFailed') }}</p>
           <AIOpsReport :run="selected" />
         </template>
       </section>
 
-      <details class="card p-5" data-testid="ai-ops-history">
-        <summary class="cursor-pointer text-sm font-semibold">{{ t('aiOps.history') }} <span class="ml-2 font-normal text-gray-500">{{ t('aiOps.historyCount', { shown: runs.length, total }) }}</span></summary>
+      <details v-show="view === 'diagnosis'" class="card p-5" data-testid="ai-ops-history">
+        <summary class="text-sm font-semibold">{{ t('aiOps.history') }} <span class="ml-2 font-normal text-muted">{{ t('aiOps.historyCount', { shown: runs.length, total }) }}</span></summary>
         <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <p v-if="!runs.length" class="text-sm leading-6 text-gray-500">{{ loading ? t('aiOps.loading') : t('aiOps.emptyHistory') }}</p>
-          <button v-for="run in runs" :key="run.id" type="button" class="min-w-0 rounded-lg border p-3 text-left text-sm" :class="selectedId === run.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/10' : 'border-gray-200 dark:border-dark-700'" :title="run.id" :aria-pressed="selectedId === run.id" data-testid="ai-ops-history-run" @click="selectRun(run.id)">
+          <p v-if="!runs.length" class="text-sm leading-6 text-muted">{{ loading ? t('aiOps.loading') : t('aiOps.emptyHistory') }}</p>
+          <button v-for="run in runs" :key="run.id" type="button" class="min-w-0 rounded-2xl p-3 text-left text-sm" :class="selectedId === run.id ? 'bg-brand-selected' : 'bg-surface-2'" :title="run.id" :aria-pressed="selectedId === run.id" data-testid="ai-ops-history-run" @click="selectRun(run.id)">
             <span class="block font-medium">{{ t(`aiOps.status.${run.status}`) }}</span>
-            <time class="mt-1 block text-xs leading-5 text-gray-500" :datetime="run.created_at">{{ formatTime(run.created_at) }}</time>
+            <time class="mt-1 block text-xs leading-5 text-muted" :datetime="run.created_at">{{ formatTime(run.created_at) }}</time>
           </button>
         </div>
       </details>
 
-      <AIOpsControls :run="selected" compact />
+      <AIOpsControls v-show="view === 'control'" :run="selected" compact />
     </div>
     <p v-else role="alert">{{ t('aiOps.unavailable') }}</p>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { aiOpsAPI, type AIOpsRun, type AIOpsStatus } from '@/api/admin/aiOps'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import AIOpsFoundation from '@/components/admin/operations/AIOpsFoundation.vue'
 import AIOpsControls from '@/components/admin/operations/AIOpsControls.vue'
 import AIOpsReport from '@/components/admin/operations/AIOpsReport.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const authStore = useAuthStore()
+const view = ref<'diagnosis' | 'capacity' | 'control'>('diagnosis')
+const views = computed(() => [
+  { value: 'diagnosis' as const, label: t('aiOps.runDiagnostic') },
+  { value: 'capacity' as const, label: t('aiOpsFoundation.title') },
+  { value: 'control' as const, label: t('aiOpsControl.title') },
+])
+function openDiagnosis(id: string) { view.value = 'diagnosis'; void selectRun(id) }
 const status = ref<AIOpsStatus | null>(null)
 const runs = ref<AIOpsRun[]>([])
 const total = ref(0)
@@ -151,7 +155,7 @@ function isPending(run: AIOpsRun): boolean {
 function formatTime(value: string): string {
   if (!value) return '—'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString(locale.value, { timeZoneName: 'short' })
+  return Number.isNaN(date.getTime()) ? '—' : formatTimestamp(date)
 }
 
 async function loadOverview(): Promise<boolean> {

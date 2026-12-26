@@ -1,7 +1,7 @@
 <template>
-  <section class="mt-4 border-t border-gray-200 pt-4 dark:border-dark-400">
+  <section class="mt-4 pt-4">
     <div class="flex items-center gap-2">
-      <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.groups.deepseekToolPricing.title') }}</h4>
+      <h4 class="text-sm font-medium text-ink">{{ t('admin.groups.deepseekToolPricing.title') }}</h4>
       <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.deepSeekToolPricing" :user-id="noticeUserId" />
     </div>
     <p class="input-hint">{{ t('admin.groups.deepseekToolPricing.hint') }}</p>

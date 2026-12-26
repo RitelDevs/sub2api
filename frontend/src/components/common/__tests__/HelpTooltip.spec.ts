@@ -186,15 +186,6 @@ describe('HelpTooltip', () => {
       expect(tooltip.style.top).toBe('92px')
     },
   )
-})
-
-
-describe('HelpTooltip viewport positioning', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-    document.body.innerHTML = ''
-  })
 
   it.each([320, 375, 390, 768, 1440])('keeps details inside a %ipx viewport at either edge', async (width) => {
     vi.stubGlobal('innerWidth', width)

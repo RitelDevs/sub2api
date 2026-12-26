@@ -7,128 +7,49 @@
     :show-close-button="!submitting"
     @close="close"
   >
-    <form id="bulk-edit-keys-form" class="space-y-5" @submit.prevent="submit">
-      <div class="space-y-1 text-sm">
-        <p class="font-medium text-gray-900 dark:text-white">
-          {{ t('keys.bulkEdit.selectedCount', { count: pendingKeys.length }) }}
-        </p>
-        <p class="text-gray-500 dark:text-gray-400">{{ t('keys.bulkEdit.hint') }}</p>
-      </div>
-
-      <fieldset :disabled="submitting" class="space-y-5">
-        <div class="space-y-2">
-          <label :id="'field-' + fieldLabelScope + '-1'" class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.group_id" type="checkbox" class="checkbox" data-test="enable-group" />
-            {{ t('keys.groupLabel') }}
-          </label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-1'"
-            v-if="enabled.group_id"
-            v-model="groupId"
-            :options="groupOptions"
-            :placeholder="t('keys.selectGroup')"
-            :disabled="submitting"
-            :aria-label="t('keys.groupLabel')"
-            searchable
-            data-test="group-input"
-          />
+    <form id="bulk-edit-keys-form" class="grid gap-4" @submit.prevent="submit">
+      <p>{{ t('keys.bulkEdit.hint') }}</p>
+      <fieldset :disabled="submitting" class="segmented">
+        <div class="bulk-field">
+          <label :id="`${uid}-group`"><input v-model="enabled.group_id" type="checkbox" data-test="enable-group" />{{ t('keys.groupLabel') }}</label>
+          <Select v-if="enabled.group_id" v-model="groupId" :aria-labelledby="`${uid}-group`" :aria-label="t('keys.groupLabel')" :options="groupOptions" :placeholder="t('keys.selectGroup')" :disabled="submitting" searchable data-test="group-input" />
         </div>
-
-        <div class="space-y-2">
-          <label :id="'field-' + fieldLabelScope + '-2'" class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.status" type="checkbox" class="checkbox" data-test="enable-status" />
-            {{ t('keys.statusLabel') }}
-          </label>
-          <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'"
-            v-if="enabled.status"
-            v-model="status"
-            :options="statusOptions"
-            :disabled="submitting"
-            :aria-label="t('keys.statusLabel')"
-            data-test="status-input"
-          />
+        <div class="bulk-field">
+          <label :id="`${uid}-status`"><input v-model="enabled.status" type="checkbox" data-test="enable-status" />{{ t('keys.statusLabel') }}</label>
+          <Select v-if="enabled.status" v-model="status" :aria-labelledby="`${uid}-status`" :aria-label="t('keys.statusLabel')" :options="statusOptions" :disabled="submitting" data-test="status-input" />
         </div>
-
-        <div v-for="(field, fieldIndex0) in limitFields" :key="field.key" class="space-y-2">
-          <label :id="'field-' + fieldLabelScope + '-3' + '-' + fieldIndex0" class="flex items-center gap-2 text-sm font-medium">
-            <input
-              v-model="enabled[field.key]"
-              type="checkbox"
-              class="checkbox"
-              :data-test="`enable-${field.key}`"
-            />
-            {{ t(field.label) }}
-          </label>
-          <slot v-if="field.key === 'rate_limit_1d'" name="daily-notice" />
+        <div v-for="field in limitFields" :key="field.key" class="bulk-field">
+          <div class="flex items-center gap-2">
+            <label><input v-model="enabled[field.key]" type="checkbox" :data-test="`enable-${field.key}`" />{{ t(field.label) }}</label>
+            <slot v-if="field.key === 'rate_limit_1d'" name="daily-notice" />
+          </div>
           <div v-if="enabled[field.key]">
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-3' + '-' + fieldIndex0"
-              v-model="limits[field.key]"
-              type="number"
-              min="0"
-              :step="field.key === 'concurrency_limit' ? 1 : 'any'"
-              :max="field.key === 'concurrency_limit' ? Number.MAX_SAFE_INTEGER : undefined"
-              required
-              class="input"
-              :aria-label="t(field.label)"
-              :data-test="`${field.key}-input`"
-            />
-            <p class="input-hint">{{ t(field.key === 'concurrency_limit' ? 'keys.concurrencyLimitHint' : field.key === 'rate_limit_1d' ? 'keys.dailyQuotaHint' : 'keys.bulkEdit.limitHint') }}</p>
+            <input v-model="limits[field.key]" type="number" min="0" :step="field.key === 'concurrency_limit' ? 1 : 'any'" :max="field.key === 'concurrency_limit' ? Number.MAX_SAFE_INTEGER : undefined" required
+              class="input" :aria-label="t(field.label)" :data-test="`${field.key}-input`" />
+            <p class="input-hint">{{ t(field.hint ?? 'keys.bulkEdit.limitHint') }}</p>
           </div>
         </div>
-
-        <div class="space-y-2">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.expires_at" type="checkbox" class="checkbox" data-test="enable-expiration" />
-            {{ t('keys.expiration') }}
-          </label>
-          <div v-if="enabled.expires_at" class="space-y-2">
-            <label :id="'field-' + fieldLabelScope + '-4'" class="flex items-center gap-2 text-sm">
-              <input v-model="neverExpires" type="checkbox" class="checkbox" data-test="never-expires" />
-              {{ t('keys.noExpiration') }}
-            </label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-4'"
-              v-if="!neverExpires"
-              v-model="expirationDate"
-              type="datetime-local"
-              required
-              class="input"
-              :aria-label="t('keys.expirationDate')"
-              data-test="expiration-input"
-            />
-          </div>
+        <div class="bulk-field">
+          <label><input v-model="enabled.expires_at" type="checkbox" data-test="enable-expiration" />{{ t('keys.expiration') }}</label>
+          <template v-if="enabled.expires_at">
+            <label class="is-nested"><input v-model="neverExpires" type="checkbox" data-test="never-expires" />{{ t('keys.noExpiration') }}</label>
+            <input v-if="!neverExpires" v-model="expirationDate" type="datetime-local" required class="input" :aria-label="t('keys.expirationDate')" data-test="expiration-input" />
+          </template>
         </div>
-
-        <div v-for="(field, fieldIndex1) in ipFields" :key="field.key" class="space-y-2">
-          <label :id="'field-' + fieldLabelScope + '-5' + '-' + fieldIndex1" class="flex items-center gap-2 text-sm font-medium">
-            <input
-              v-model="enabled[field.key]"
-              type="checkbox"
-              class="checkbox"
-              :data-test="`enable-${field.key}`"
-            />
-            {{ t(field.label) }}
-          </label>
+        <div v-for="field in ipFields" :key="field.key" class="bulk-field">
+          <label><input v-model="enabled[field.key]" type="checkbox" :data-test="`enable-${field.key}`" />{{ t(field.label) }}</label>
           <div v-if="enabled[field.key]">
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-5' + '-' + fieldIndex1"
-              v-model="ipLists[field.key]"
-              rows="3"
-              class="input font-mono text-sm"
-              :aria-label="t(field.label)"
-              :data-test="`${field.key}-input`"
-            />
+            <textarea v-model="ipLists[field.key]" rows="3" class="input font-mono" :aria-label="t(field.label)" :data-test="`${field.key}-input`" />
             <p class="input-hint">{{ t('keys.bulkEdit.ipHint') }}</p>
           </div>
         </div>
       </fieldset>
 
-      <p v-if="validationError" role="alert" class="text-sm text-red-600 dark:text-red-400">
-        {{ validationError }}
-      </p>
-      <div v-if="failures.length" role="alert" class="space-y-2 text-sm text-red-600 dark:text-red-400">
+      <p v-if="validationError" role="alert" class="input-error-text">{{ validationError }}</p>
+      <div v-if="failures.length" role="alert" class="input-error-text">
         <p>{{ t('keys.bulkEdit.failureHint') }}</p>
-        <ul class="max-h-40 space-y-1 overflow-y-auto">
-          <li v-for="failure in failures" :key="failure.id" class="break-words">
-            #{{ failure.id }} {{ failure.name }}: {{ failure.message }}
-          </li>
+        <ul class="max-h-40 overflow-y-auto">
+          <li v-for="failure in failures" :key="failure.id" class="break-words">#{{ failure.id }} {{ failure.name }}: {{ failure.message }}</li>
         </ul>
       </div>
     </form>
@@ -151,10 +72,7 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
@@ -177,6 +95,7 @@ const emit = defineEmits<{
   updated: [succeededIds: number[]]
 }>()
 
+const uid = useId()
 const { t } = useI18n()
 const appStore = useAppStore()
 const submitting = ref(false)
@@ -202,10 +121,10 @@ const limits = reactive<Record<LimitField, string | number>>({
 const ipLists = reactive<Record<IPField, string>>({ ip_whitelist: '', ip_blacklist: '' })
 const neverExpires = ref(false)
 const expirationDate = ref('')
-const limitFields: Array<{ key: LimitField; label: string }> = [
-  { key: 'concurrency_limit', label: 'keys.concurrencyLimit' },
+const limitFields: Array<{ key: LimitField; label: string; hint?: string }> = [
+  { key: 'concurrency_limit', label: 'keys.concurrencyLimit', hint: 'keys.concurrencyLimitHint' },
   { key: 'quota', label: 'keys.quotaAmount' },
-  { key: 'rate_limit_1d', label: 'keys.rateLimit1d' },
+  { key: 'rate_limit_1d', label: 'keys.rateLimit1d', hint: 'keys.dailyQuotaHint' },
   { key: 'rate_limit_5h', label: 'keys.rateLimit5h' },
   { key: 'rate_limit_7d', label: 'keys.rateLimit7d' }
 ]
@@ -306,3 +225,10 @@ const submit = async () => {
   }
 }
 </script>
+
+<style scoped>
+.bulk-field { display: grid; gap: 6px; padding: 6px 20px; }
+.bulk-field:has(> :nth-child(2)) { padding-bottom: 18px; }
+label { display: flex; min-height: 44px; cursor: pointer; align-items: center; gap: 14px; font-weight: 600; }
+label.is-nested { font-weight: 400; }
+</style>

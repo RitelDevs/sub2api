@@ -6,7 +6,6 @@
 import { apiClient } from '../client'
 import type {
   Proxy,
-  NativeIpv6Status,
   ProxyAccountSummary,
   ProxyQualityCheckResult,
   CreateProxyRequest,
@@ -20,29 +19,6 @@ function assertProxyArray(value: unknown): asserts value is Proxy[] {
   if (!Array.isArray(value)) {
     throw new Error('Invalid proxy list response')
   }
-}
-
-const nativeIpv6Path = '/admin/proxies/native-ipv6'
-
-export async function getNativeIpv6Status(): Promise<NativeIpv6Status> {
-  const { data } = await apiClient.get<NativeIpv6Status>(nativeIpv6Path)
-  return data
-}
-
-export async function updateNativeIpv6(autoAssign: boolean): Promise<NativeIpv6Status> {
-  const { data } = await apiClient.put<NativeIpv6Status>(nativeIpv6Path, { auto_assign: autoAssign })
-  return data
-}
-
-export async function allocateNativeIpv6(): Promise<Proxy> {
-  const requestID = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  const { data } = await apiClient.post<Proxy>(`${nativeIpv6Path}/allocate`, {}, {
-    headers: { 'Idempotency-Key': `native-ipv6-${requestID}` }
-  })
-  if (data?.protocol !== 'ipv6' || !Number.isSafeInteger(data.id) || data.id <= 0 || !data.host) {
-    throw new Error('Invalid IPv6 allocation response')
-  }
-  return data
 }
 
 /**
@@ -189,25 +165,33 @@ export async function checkProxyQuality(id: number): Promise<ProxyQualityCheckRe
   return data
 }
 
-/**
- * Get proxy usage statistics
- * @param id - Proxy ID
- * @returns Proxy usage statistics
- */
-export async function getStats(id: number): Promise<{
+interface ProxyRequestStats {
+  /** Account counts remain valid even when diagnostics are unavailable. */
+  request_stats_status: 'observed' | 'partial' | 'no_data' | 'unavailable'
+  request_window_start: string
+  request_window_end: string
+  request_scope: 'observed_application_operations_by_final_egress'
+  successful_requests: number
+  success_rate_samples: number
+  success_rate_basis: 'completed_over_known_final_outcomes'
+  average_latency_samples: number
+  average_latency_basis: 'operation_server_elapsed_ms'
+}
+
+/** Legacy responses omit the status and contain placeholder values. */
+export type ProxyStats = {
   total_accounts: number
   active_accounts: number
+  /** Observed operations in the last hour, counted once across retries. */
   total_requests: number
+  /** Completion percentage (0–100), meaningful only with positive success_rate_samples. */
   success_rate: number
+  /** Operation duration in ms including retries, meaningful only with positive average_latency_samples. */
   average_latency: number
-}> {
-  const { data } = await apiClient.get<{
-    total_accounts: number
-    active_accounts: number
-    total_requests: number
-    success_rate: number
-    average_latency: number
-  }>(`/admin/proxies/${id}/stats`)
+} & (ProxyRequestStats | { request_stats_status?: never })
+
+export async function getStats(id: number): Promise<ProxyStats> {
+  const { data } = await apiClient.get<ProxyStats>(`/admin/proxies/${id}/stats`)
   return data
 }
 
@@ -289,9 +273,6 @@ export async function importData(payload: {
 }
 
 export const proxiesAPI = {
-  getNativeIpv6Status,
-  updateNativeIpv6,
-  allocateNativeIpv6,
   list,
   getAll,
   getAllWithCount,

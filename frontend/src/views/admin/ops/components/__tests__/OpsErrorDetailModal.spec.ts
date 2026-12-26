@@ -35,13 +35,21 @@ vi.mock('vue-i18n', async (importOriginal) => {
   }
 })
 
-describe('OpsErrorDetailModal', () => {
-  beforeEach(() => {
-    mocks.getRequestErrorDetail.mockReset()
-    mocks.listRequestErrorUpstreamErrors.mockReset()
-    mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
+async function mountModal(errorId: number) {
+  const wrapper = shallowMount(OpsErrorDetailModal, {
+    props: { show: true, errorId, errorType: 'request' },
+    global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
   })
+  await flushPromises()
+  return wrapper
+}
 
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
+})
+
+describe('OpsErrorDetailModal', () => {
   it('prioritizes upstream root cause and deduplicates diagnostic payloads', async () => {
     mocks.getRequestErrorDetail.mockResolvedValue({
       id: 1,
@@ -67,16 +75,7 @@ describe('OpsErrorDetailModal', () => {
       is_business_limited: false
     })
 
-    const wrapper = shallowMount(OpsErrorDetailModal, {
-      props: { show: true, errorId: 1, errorType: 'request' },
-      global: {
-        stubs: {
-          BaseDialog: { template: '<div><slot /></div>' },
-          Icon: true
-        }
-      }
-    })
-    await flushPromises()
+    const wrapper = await mountModal(1)
 
     expect(wrapper.text()).toContain('provider rate limit exhausted')
     expect(wrapper.text()).toContain('admin.ops.errorDetail.upstreamStatus')
@@ -105,11 +104,7 @@ describe('OpsErrorDetailModal', () => {
       ])
     })
 
-    const wrapper = shallowMount(OpsErrorDetailModal, {
-      props: { show: true, errorId: 2, errorType: 'request' },
-      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
-    })
-    await flushPromises()
+    const wrapper = await mountModal(2)
 
     const section = wrapper.get('[data-testid="error-detail-reported-headers"]')
     expect(section.text()).toContain('relay-a')
@@ -136,16 +131,7 @@ describe('OpsErrorDetailModal', () => {
       user_email: 'requester@example.test'
     })
 
-    const wrapper = shallowMount(OpsErrorDetailModal, {
-      props: { show: true, errorId: 2, errorType: 'request' },
-      global: {
-        stubs: {
-          BaseDialog: { template: '<div><slot /></div>' },
-          Icon: true
-        }
-      }
-    })
-    await flushPromises()
+    const wrapper = await mountModal(2)
 
     expect(wrapper.text()).toContain('test-provider-account')
     expect(wrapper.text()).toContain('requester@example.test')
@@ -153,7 +139,6 @@ describe('OpsErrorDetailModal', () => {
 })
 
 it('loads only the owned observer error and never requests correlated admin details', async () => {
-  vi.clearAllMocks()
   mocks.own.mockResolvedValue({ id: 42, status_code: 502, message: 'own error' })
   const wrapper = shallowMount(OpsErrorDetailModal, {
     props: { show: true, errorId: 42, errorType: 'request' },
@@ -167,8 +152,6 @@ it('loads only the owned observer error and never requests correlated admin deta
 })
 
 it.each(['user', 'upstream'])('explains %s balance failures and preserves diagnostics', async source => {
-  vi.clearAllMocks()
-  mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
   mocks.getRequestErrorDetail.mockResolvedValue({
     id: 1, status_code: 403, phase: 'request',
     error_owner: source === 'user' ? 'client' : 'provider',
@@ -176,28 +159,18 @@ it.each(['user', 'upstream'])('explains %s balance failures and preserves diagno
     user_id: 7, account_id: source === 'upstream' ? 9 : null,
     message: 'insufficient balance', error_body: '{"error":{"message":"insufficient balance"}}',
   })
-  const wrapper = shallowMount(OpsErrorDetailModal, {
-    props: { show: true, errorId: 1, errorType: 'request' },
-    global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } },
-  })
-  await flushPromises()
+  const wrapper = await mountModal(1)
   expect(wrapper.get('[data-testid="balance-source"]').text()).toContain(`admin.ops.balanceError.${source}Hint`)
   expect(wrapper.find('pre').text()).toContain('insufficient balance')
   wrapper.unmount()
 })
 
 it('labels HTTP 200 as wire status when the stream failed', async () => {
-  vi.clearAllMocks()
-  mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
   mocks.getRequestErrorDetail.mockResolvedValue({
     id: 1, status_code: 200, phase: 'network', type: 'transport_error',
     message: 'Upstream connection reset', upstream_status_code: null,
   })
-  const wrapper = shallowMount(OpsErrorDetailModal, {
-    props: { show: true, errorId: 1, errorType: 'request' },
-    global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } },
-  })
-  await flushPromises()
+  const wrapper = await mountModal(1)
   expect(wrapper.text()).toContain('usage.errors.detail.clientHttpStatus')
   expect(wrapper.text()).toContain('usage.errors.detail.streamFailedAfterHeaders')
   expect(wrapper.text()).toContain('200')
@@ -205,18 +178,12 @@ it('labels HTTP 200 as wire status when the stream failed', async () => {
 })
 
 it('shows value-free encrypted-history control diagnostics from the error body', async () => {
-  vi.clearAllMocks()
-  mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
   mocks.getRequestErrorDetail.mockResolvedValue({
     id: 1, status_code: 409, phase: 'request', type: 'invalid_request_error',
     message: 'Encrypted history recovery refused',
     error_body: JSON.stringify({ error: { code: 'encrypted_agent_recovery_wire_changed', controls: { snapshot: 'oauth_replay', tools: 'changed', tool_choice: 'match', previous_response_id_present: false } } }),
   })
-  const wrapper = shallowMount(OpsErrorDetailModal, {
-    props: { show: true, errorId: 1, errorType: 'request' },
-    global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } },
-  })
-  await flushPromises()
+  const wrapper = await mountModal(1)
   expect(wrapper.text()).toContain('"snapshot": "oauth_replay"')
   expect(wrapper.text()).toContain('"tools": "changed"')
   expect(wrapper.text()).toContain('"previous_response_id_present": false')

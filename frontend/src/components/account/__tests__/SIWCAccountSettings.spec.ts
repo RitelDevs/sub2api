@@ -77,7 +77,6 @@ describe('SIWC account protocol and authorization with the HTTP response envelop
     const link = wrapper.get('[data-testid="siwc-open"]')
     expect(link.attributes('href')).toBe(authURL)
     expect(link.attributes('target')).toBe('_blank')
-    expect(link.classes()).toContain('btn-primary')
     expect((wrapper.get('[data-testid="siwc-auth-url"]').element as HTMLTextAreaElement).value).toBe(authURL)
     await wrapper.get('[data-testid="siwc-copy"]').trigger('click'); await flushPromises()
     expect(copyToClipboard).toHaveBeenCalledWith(authURL)

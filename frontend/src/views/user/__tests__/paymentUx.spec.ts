@@ -19,39 +19,19 @@ describe('normalizePaymentMethodForDisplay', () => {
 })
 
 describe('describePaymentScenarioError', () => {
-  it('maps WeChat H5 authorization errors to explicit in-app guidance', () => {
+  it.each(['wxpay', 'wxpay_direct'])('maps WeChat H5 authorization errors to in-app guidance for %s', (paymentMethod) => {
     expect(describePaymentScenarioError(
       { reason: 'WECHAT_H5_NOT_AUTHORIZED' },
-      { paymentMethod: 'wxpay', isMobile: true, isWechatBrowser: false },
+      { paymentMethod, isMobile: true, isWechatBrowser: false },
     )).toEqual({
       messageKey: 'payment.errors.wechatH5NotAuthorized',
       hintKey: 'payment.errors.wechatOpenInWeChatHint',
     })
   })
 
-  it('maps WeChat H5 authorization errors when provider aliases use wxpay_direct', () => {
+  it.each(['WeixinJSBridge is unavailable', 'WECHAT_JSAPI_UNAVAILABLE'])('maps "%s" to the JSAPI prompt', (message) => {
     expect(describePaymentScenarioError(
-      { reason: 'WECHAT_H5_NOT_AUTHORIZED' },
-      { paymentMethod: 'wxpay_direct', isMobile: true, isWechatBrowser: false },
-    )).toEqual({
-      messageKey: 'payment.errors.wechatH5NotAuthorized',
-      hintKey: 'payment.errors.wechatOpenInWeChatHint',
-    })
-  })
-
-  it('maps missing WeixinJSBridge to a JSAPI-specific prompt', () => {
-    expect(describePaymentScenarioError(
-      new Error('WeixinJSBridge is unavailable'),
-      { paymentMethod: 'wxpay', isMobile: true, isWechatBrowser: true },
-    )).toEqual({
-      messageKey: 'payment.errors.wechatJsapiUnavailable',
-      hintKey: 'payment.errors.wechatOpenInWeChatHint',
-    })
-  })
-
-  it('maps the internal JSAPI unavailable marker to the same prompt', () => {
-    expect(describePaymentScenarioError(
-      new Error('WECHAT_JSAPI_UNAVAILABLE'),
+      new Error(message),
       { paymentMethod: 'wxpay', isMobile: true, isWechatBrowser: true },
     )).toEqual({
       messageKey: 'payment.errors.wechatJsapiUnavailable',
@@ -81,7 +61,6 @@ describe('buildPaymentErrorToastMessage', () => {
     )
   })
 })
-
 
 describe('subscription recharge return', () => {
   it('keeps a user-owned plan identity and renewal mode without storing prices', () => {

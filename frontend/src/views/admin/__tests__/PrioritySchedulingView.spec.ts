@@ -6,37 +6,24 @@ import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 describe('priority scheduling shares account performance', () => {
-  it('uses the matching live snapshot, sorts by score and explains ties, priors and load', async () => {
-    const latest = analysis({ model: 'another-model', group_id: 17, minutes: 60 }).snapshot
-    latest.selection_policy = 'capacity_first'
-    Object.assign(latest.candidates[1]!, { score: 95, load_percent: 37, reasons: ['prior_pool_median'], tier: 'insufficient', priority_tie_breaker: true, economics_source: 'rate' })
-    latest.candidates[2]!.latency_recovery = true
-    overrideGet(url => {
-      if (url.endsWith('/config')) return { data: { ...config, models: [] } }
-      if (url.endsWith('/snapshot')) return { data: { snapshot: latest } }
-    })
-    render(); await flushPromises()
-    const matrix = wrapper!.get('[data-testid="group-matrix"]')
-    expect(matrix.get('[data-reading-account]').text()).toContain('Fixture 2')
-    expect(matrix.text()).toContain('37%')
-    expect(matrix.text()).toContain('priorityScheduling.economics.rate')
-    expect(matrix.text()).toContain('priorityScheduling.reasons.prior_pool_median')
-    expect(matrix.text()).toContain('priorityScheduling.dashboard.tie')
-    expect(matrix.get('[data-tier]').attributes('data-tier')).toBe('cold')
-    expect(matrix.find('[data-tier="recovery"]').exists()).toBe(true)
-  })
-
-  it('saves group selections without replacing custom weights and loads latency on demand', async () => {
-    render(); await flushPromises()
-    await wrapper!.get('[data-testid="groups"] input[value="11"]').setValue(true)
-    await wrapper!.get('[data-testid="mode-cost"]').trigger('click')
-    expect(apiClient.put).not.toHaveBeenCalled()
-    await wrapper!.get('form').trigger('submit'); await flushPromises()
-    expect(apiClient.put).toHaveBeenCalledWith('/admin/priority-scheduling/config', expect.objectContaining({ group_ids: [17,11], mode: 'cost', quality_weight: 30 }))
-    expect(wrapper!.findAll('[data-testid="group-matrix"]')).toHaveLength(2)
-    await wrapper!.get('[data-testid="refresh-latency"]').trigger('click'); await flushPromises()
-    expect(wrapper!.get('[data-testid="latency-panel"]').text()).toContain('priorityScheduling.latencyPanel.empty')
-    expect(wrapper!.findAllComponents(NewFeatureBadge).some(badge => badge.props('noticeId') === 'priority-scheduling-dashboard-20261225')).toBe(true)
+  it('keeps upstream pools collapsed until requested and opens the exact pool from a deep link', async () => {
+    const endpoint = '/admin/accounts/upstream-pools'
+    overrideGet(url => url === endpoint ? { data: { items: [{ id: 1, name: 'Other pool', lines: [] }, { id: 42, name: 'Scoped pool', lines: [] }] } } : undefined)
+    const w = render()
+    await flushPromises()
+    expect(w.get('[data-testid="upstream-pools"]').attributes('open')).toBeUndefined()
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url === endpoint)).toBe(false)
+    w.unmount()
+    fixture.route.query = { pool_id: '42' }
+    const scoped = render()
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const pools = scoped.get('[data-testid="upstream-pools"]')
+    expect(pools.attributes('open')).toBeDefined()
+    expect(pools.text()).toContain('Scoped pool')
+    expect(pools.text()).not.toContain('Other pool')
+    expect(scoped.get('[data-testid="candidate-table"]').text()).toContain('Fixture 1')
+    expect(apiClient.post).not.toHaveBeenCalled()
   })
 
   it('renders the existing component and the exact evidence used by the server score', async () => {
@@ -52,8 +39,6 @@ describe('priority scheduling shares account performance', () => {
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('0.5%')
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('accountPerformance.localSample')
     expect(wrapper!.get('[data-testid="candidate-table"]').text()).toContain('75.0')
-    expect(wrapper!.find('[data-testid="latency-panel"]').exists()).toBe(true)
-    expect(wrapper!.get('[data-testid="score-bar"]').findAll('span')).toHaveLength(4)
     expect(apiClient.put).not.toHaveBeenCalled(); expect(apiClient.post).not.toHaveBeenCalled()
   })
 
@@ -135,8 +120,8 @@ describe('priority cache weight', () => {
     render(); await flushPromises()
     const weight = wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]')
     expect(weight.element.value).toBe('0')
-    for (const mode of ['balanced', 'quality', 'cost', 'custom']) {
-      await wrapper!.get(`[data-testid="mode-${mode}"]`).trigger('click')
+    for (const mode of ['balanced', 'experience', 'profit', 'custom']) {
+      await wrapper!.get('[data-testid="mode"]').setValue(mode)
       await weight.setValue('25.5')
       await wrapper!.get('form').trigger('submit')
       await flushPromises()
@@ -147,12 +132,12 @@ describe('priority cache weight', () => {
     expect(apiClient.put).toHaveBeenLastCalledWith('/admin/priority-scheduling/config', expect.objectContaining({cache_weight:0}))
   })
 
-  it('loads a saved weight and keeps header and field notices on the same ID', async () => {
+  it('loads a saved weight without saving it and marks the new field once', async () => {
     overrideGet(url => url === '/admin/priority-scheduling/config' ? { data: {...config,cache_weight:40} } : undefined)
     render(); await flushPromises()
     expect(wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]').element.value).toBe('40')
     const badges = wrapper!.findAllComponents(NewFeatureBadge).filter(b => b.props('noticeId') === NEW_FEATURE_NOTICES.priorityCacheWeight)
-    expect(badges).toHaveLength(2)
+    expect(badges).toHaveLength(1)
     expect(apiClient.put).not.toHaveBeenCalled()
   })
 })
@@ -161,6 +146,14 @@ vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { templat
 
 
 describe('Ritel priority integration', () => {
+  it('saves the TPS and average TTFT targets', async () => {
+    render(); await flushPromises()
+    await wrapper!.get('[data-testid="target_tps"]').setValue(60)
+    await wrapper!.get('[data-testid="target_ttft_ms"]').setValue(5000)
+    await wrapper!.get('form').trigger('submit'); await flushPromises()
+    expect(apiClient.put).toHaveBeenCalledWith('/admin/priority-scheduling/config',expect.objectContaining({target_tps:60,target_ttft_ms:5000}))
+  })
+
   it('scopes the candidate table to the linked account and retains the global configuration', async () => {
     fixture.route.query = { account_id: '2' }
     render(); await flushPromises()
@@ -181,6 +174,7 @@ describe('Ritel priority integration', () => {
     render(); await flushPromises()
     const table = wrapper!.get('[data-testid="candidate-table"]')
     expect(table.text()).toContain('$1,234.57')
+    await table.get('[data-test="toggle-details"]').trigger('click')
     expect(table.text()).toContain('$2,345.68')
     expect(table.text()).toContain('$1,111.11')
   })

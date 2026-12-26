@@ -38,6 +38,18 @@ vi.mock('@/stores', () => ({
   })
 }))
 
+const turnstileStub = {
+  template: '<button data-testid="turnstile-verify" @click="$emit(\'verify\', \'turnstile-token\')">verify</button>',
+  methods: { reset: turnstileReset, reportFailure }
+}
+
+function mountForm(props: Record<string, unknown> = {}, stubs: Record<string, any> = {}) {
+  return mount(PendingOAuthCreateAccountForm, {
+    props: { testIdPrefix: 'linuxdo', initialEmail: '', isSubmitting: false, ...props },
+    global: { stubs }
+  })
+}
+
 describe('PendingOAuthCreateAccountForm', () => {
   beforeEach(() => {
     sendVerifyCode.mockReset()
@@ -53,14 +65,25 @@ describe('PendingOAuthCreateAccountForm', () => {
     })
   })
 
+  it('honours retry_after while keeping the verification input usable', async () => {
+    sendPendingOAuthVerifyCode.mockRejectedValueOnce({ status: 429, metadata: { retry_after: '117' } })
+    const wrapper = mountForm({ initialEmail: 'user@example.org' })
+    await flushPromises()
+    const button = wrapper.get('[data-testid="linuxdo-create-account-send-code"]')
+    await button.trigger('click')
+    await flushPromises()
+    expect(button.text()).toBe('117s')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('input[autocomplete="one-time-code"]').attributes('disabled')).toBeUndefined()
+    expect(showError).toHaveBeenCalledWith('auth.sendCodeFailed')
+    wrapper.unmount()
+  })
+
   it('does not restart the code cooldown after switching away during a send', async () => {
     vi.useFakeTimers()
     let finish!: (value: { countdown: number }) => void
     sendPendingOAuthVerifyCode.mockImplementation(() => new Promise(resolve => { finish = resolve }))
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: { testIdPrefix: 'oidc', initialEmail: 'user@example.com', isSubmitting: false },
-      global: { stubs: { TurnstileWidget: true } },
-    })
+    const wrapper = mountForm({ testIdPrefix: 'oidc', initialEmail: 'user@example.com' }, { TurnstileWidget: true })
     try {
       await flushPromises()
       await wrapper.get('[data-testid="oidc-create-account-send-code"]').trigger('click')
@@ -96,16 +119,7 @@ describe('PendingOAuthCreateAccountForm', () => {
       }
     })
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        testIdPrefix: 'oidc',
-        initialEmail: 'user@example.com',
-        isSubmitting: false
-      },
-      global: {
-        stubs: { TurnstileWidget: CaptchaChallengeStub }
-      }
-    })
+    const wrapper = mountForm({ testIdPrefix: 'oidc', initialEmail: 'user@example.com' }, { TurnstileWidget: CaptchaChallengeStub })
 
     await flushPromises()
     await wrapper.get('[data-testid="oidc-create-account-password"]').setValue('secret-123')
@@ -133,14 +147,7 @@ describe('PendingOAuthCreateAccountForm', () => {
   })
 
   it('emits trimmed email, password, and verify code on submit', async () => {
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        providerName: 'LinuxDo',
-        testIdPrefix: 'linuxdo',
-        initialEmail: 'prefill@example.com',
-        isSubmitting: false
-      }
-    })
+    const wrapper = mountForm({ initialEmail: 'prefill@example.com' })
 
     await wrapper.get('[data-testid="linuxdo-create-account-email"]').setValue('  user@example.com  ')
     await wrapper.get('[data-testid="linuxdo-create-account-password"]').setValue('secret-123')
@@ -158,19 +165,6 @@ describe('PendingOAuthCreateAccountForm', () => {
     ])
   })
 
-  it('renders action labels through i18n keys', () => {
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        testIdPrefix: 'linuxdo',
-        initialEmail: '',
-        isSubmitting: false
-      }
-    })
-
-    expect(wrapper.text()).toContain('auth.createAccount')
-    expect(wrapper.text()).toContain('auth.alreadyHaveAccount')
-  })
-
   // 后端 createPendingOAuthAccount → RegisterOAuthEmailAccount 无条件校验本地邮箱验证码，
   // 与全局 email_verify_enabled 无关（#9103）。关闭全局邮箱验证时，表单仍须提供发码入口并提交验证码，
   // 否则用户只能拿到 EMAIL_VERIFY_REQUIRED 且无从补救。
@@ -182,14 +176,7 @@ describe('PendingOAuthCreateAccountForm', () => {
     })
     sendPendingOAuthVerifyCode.mockResolvedValue({ countdown: 60 })
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        providerName: 'WeChat',
-        testIdPrefix: 'wechat',
-        initialEmail: 'prefill@example.com',
-        isSubmitting: false
-      }
-    })
+    const wrapper = mountForm({ testIdPrefix: 'wechat', initialEmail: 'prefill@example.com' })
 
     await flushPromises()
     expect(wrapper.find('[data-testid="wechat-create-account-verify-code"]').exists()).toBe(true)
@@ -225,14 +212,7 @@ describe('PendingOAuthCreateAccountForm', () => {
       turnstile_site_key: ''
     })
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        providerName: 'LinuxDo',
-        testIdPrefix: 'linuxdo',
-        initialEmail: 'prefill@example.com',
-        isSubmitting: false
-      }
-    })
+    const wrapper = mountForm({ initialEmail: 'prefill@example.com' })
 
     await flushPromises()
     await wrapper.get('[data-testid="linuxdo-create-account-password"]').setValue('secret-123')
@@ -258,14 +238,7 @@ describe('PendingOAuthCreateAccountForm', () => {
       countdown: 60
     })
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        providerName: 'LinuxDo',
-        testIdPrefix: 'linuxdo',
-        initialEmail: '',
-        isSubmitting: false
-      }
-    })
+    const wrapper = mountForm()
 
     await wrapper.get('[data-testid="linuxdo-create-account-email"]').setValue('  user@example.com  ')
     await wrapper.get('[data-testid="linuxdo-create-account-send-code"]').trigger('click')
@@ -279,13 +252,7 @@ describe('PendingOAuthCreateAccountForm', () => {
   it('shows send-code failures via toast without rendering inline error text', async () => {
     sendPendingOAuthVerifyCode.mockRejectedValue(new Error('send failed'))
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        testIdPrefix: 'linuxdo',
-        initialEmail: '',
-        isSubmitting: false
-      }
-    })
+    const wrapper = mountForm()
 
     await wrapper.get('[data-testid="linuxdo-create-account-email"]').setValue('user@example.com')
     await wrapper.get('[data-testid="linuxdo-create-account-send-code"]').trigger('click')
@@ -302,21 +269,7 @@ describe('PendingOAuthCreateAccountForm', () => {
     })
     sendPendingOAuthVerifyCode.mockRejectedValue(new Error('send failed'))
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        testIdPrefix: 'oidc',
-        initialEmail: 'user@example.com',
-        isSubmitting: false
-      },
-      global: {
-        stubs: {
-          TurnstileWidget: {
-            template: '<button data-testid="turnstile-verify" @click="$emit(\'verify\', \'proof-token\')">verify</button>',
-            methods: { reset: turnstileReset, reportFailure }
-          }
-        }
-      }
-    })
+    const wrapper = mountForm({ testIdPrefix: 'oidc', initialEmail: 'user@example.com' }, { TurnstileWidget: turnstileStub })
 
     await flushPromises()
     await wrapper.get('[data-testid="turnstile-verify"]').trigger('click')
@@ -338,22 +291,7 @@ describe('PendingOAuthCreateAccountForm', () => {
       countdown: 60
     })
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        providerName: 'LinuxDo',
-        testIdPrefix: 'linuxdo',
-        initialEmail: '',
-        isSubmitting: false
-      },
-      global: {
-        stubs: {
-          TurnstileWidget: {
-            template: '<button data-testid="turnstile-verify" @click="$emit(\'verify\', \'turnstile-token\')">verify</button>',
-            methods: { reset: vi.fn() }
-          }
-        }
-      }
-    })
+    const wrapper = mountForm({}, { TurnstileWidget: turnstileStub })
 
     await flushPromises()
     await wrapper.get('[data-testid="linuxdo-create-account-email"]').setValue('  user@example.com  ')
@@ -376,21 +314,7 @@ describe('PendingOAuthCreateAccountForm', () => {
       turnstile_site_key: 'site-key'
     })
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        testIdPrefix: 'linuxdo',
-        initialEmail: 'user@example.com',
-        isSubmitting: false
-      },
-      global: {
-        stubs: {
-          TurnstileWidget: {
-            template: '<button data-testid="turnstile-verify" @click="$emit(\'verify\', \'turnstile-token\')">verify</button>',
-            methods: { reset: turnstileReset, reportFailure }
-          }
-        }
-      }
-    })
+    const wrapper = mountForm({ initialEmail: 'user@example.com' }, { TurnstileWidget: turnstileStub })
 
     await flushPromises()
     await wrapper.get('[data-testid="linuxdo-create-account-password"]').setValue('secret-123')
@@ -427,21 +351,7 @@ describe('PendingOAuthCreateAccountForm', () => {
     })
     sendPendingOAuthVerifyCode.mockResolvedValue({ message: 'sent', countdown: 60 })
 
-    const wrapper = mount(PendingOAuthCreateAccountForm, {
-      props: {
-        testIdPrefix: 'linuxdo',
-        initialEmail: 'user@example.com',
-        isSubmitting: false
-      },
-      global: {
-        stubs: {
-          TurnstileWidget: {
-            template: '<button data-testid="turnstile-verify" @click="$emit(\'verify\', \'turnstile-token\')">verify</button>',
-            methods: { reset: turnstileReset, reportFailure }
-          }
-        }
-      }
-    })
+    const wrapper = mountForm({ initialEmail: 'user@example.com' }, { TurnstileWidget: turnstileStub })
 
     await flushPromises()
     await wrapper.get('[data-testid="linuxdo-create-account-password"]').setValue('secret-123')

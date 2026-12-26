@@ -9,7 +9,6 @@
       :label="t('admin.accounts.opencodeGo.rollingShort')"
       :utilization="snapshot.data.rolling.percent"
       :resets-at="snapshot.data.rolling.resets_at"
-      color="indigo"
       data-testid="opencode-go-rolling"
     />
     <UsageProgressBar
@@ -17,7 +16,6 @@
       :label="t('admin.accounts.opencodeGo.weeklyShort')"
       :utilization="snapshot.data.weekly.percent"
       :resets-at="snapshot.data.weekly.resets_at"
-      color="emerald"
       data-testid="opencode-go-weekly"
     />
     <UsageProgressBar
@@ -25,15 +23,14 @@
       :label="t('admin.accounts.opencodeGo.monthlyShort')"
       :utilization="snapshot.data.monthly.percent"
       :resets-at="snapshot.data.monthly.resets_at"
-      color="amber"
       data-testid="opencode-go-monthly"
     />
     <span
       v-if="snapshot && snapshot.status !== 'ok'"
-      class="inline-block rounded px-1.5 py-0.5 text-2xs font-medium"
+      class="inline-block rounded-full px-1.5 py-0.5 text-xs font-medium"
       :class="snapshot.status === 'unauthorized'
-        ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
-        : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'"
+        ? 'badge-warning'
+        : 'badge-danger'"
       data-testid="opencode-go-status-badge"
     >
       {{ statusLabel }}
@@ -41,7 +38,7 @@
     <div class="flex items-center pt-0.5">
       <button
         type="button"
-        class="theme-action-button inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-2xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        class="theme-action-button inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="refreshing"
         data-testid="opencode-go-usage-query"
         @click="refreshUsage"
@@ -64,7 +61,7 @@
       </button>
     </div>
   </div>
-  <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
+  <span v-else class="text-sm text-ink-muted">-</span>
 </template>
 
 <script setup lang="ts">

@@ -13,11 +13,10 @@
             v-for="(prize, position) in row.cards" :key="position"
             class="reel-card" :class="{ 'is-winner': row.done && position === WINNER_INDEX }"
             :data-prize-id="prize.id" :data-position="position"
-            :style="{ '--prize-color': prizeColor(prize, prizes) }"
+            :data-tone="prizeTone(prize, prizes)"
             @mouseenter="!spinning && (tooltip = { row: index, prize })"
           >
-            <Icon v-if="row.done && position === WINNER_INDEX" name="checkCircle" class="reel-check" />
-            <PrizeIcon :kind="prize.kind" :color="prizeColor(prize, prizes)" />
+            <PrizeIcon :kind="prize.kind" :tone="prizeTone(prize, prizes)" :size="iconSize" />
             <div class="reel-copy">
               <strong class="reel-value" :class="{ 'is-long': detail(prize).length > 10 }">{{ detail(prize) }}</strong>
               <span class="reel-name">{{ prize.name }}</span>
@@ -36,18 +35,18 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import PrizeIcon from './PrizeIcon.vue'
 import type { LotteryPrize } from '@/api/lottery'
-import { createReel, landingFraction, prizeColor, reelOffset, reelKeyframes, REEL_DURATION, REEL_STAGGER, WINNER_INDEX, type ReelPrize } from './reel'
+import { createReel, landingFraction, prizeTone, reelOffset, reelKeyframes, REEL_DURATION, REEL_STAGGER, WINNER_INDEX, type ReelPrize } from './reel'
 
 const props = withDefaults(defineProps<{ prizes: LotteryPrize[]; count?: number }>(), { count: 1 })
 const { t, locale } = useI18n()
 type Row = { cards: ReelPrize[]; offset: number; done: boolean; winner?: ReelPrize }
 const rows = ref<Row[]>([])
+const iconSize = computed(() => props.count === 1 ? 48 : props.count === 5 ? 30 : 38)
 const spinning = ref(false)
 const announcement = ref('')
 const tooltip = ref<{ row: number; prize: ReelPrize } | null>(null)
@@ -143,53 +142,35 @@ defineExpose({ spinTo })
 </script>
 
 <style scoped>
-/* Widths stay fixed per mode so resizing never changes a saved landing offset. */
-.lottery-reels { --reel-bg: #f0f2f4; --card-width: 148px; --card-height: 136px; display: grid; gap: 8px; letter-spacing: 0; }
-.reel-row { position: relative; min-width: 0; padding-top: 6px; }
-.reel-window { position: relative; display: flex; align-items: center; height: calc(var(--card-height) + 24px); overflow: hidden; border: 1px solid #e2e5e9; border-radius: 8px; background: var(--reel-bg); box-shadow: inset 0 1px 4px #11182706; }
-.reel-window:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
-.reel-window::before, .reel-window::after { content: ''; position: absolute; z-index: 2; top: 0; bottom: 0; width: 40px; pointer-events: none; }
-.reel-window::before { left: 0; background: linear-gradient(to right, var(--reel-bg), transparent); }
-.reel-window::after { right: 0; background: linear-gradient(to left, var(--reel-bg), transparent); }
-.reel-track { position: relative; left: 50%; display: flex; gap: 8px; flex-shrink: 0; will-change: transform; }
-.reel-card { position: relative; width: var(--card-width); height: var(--card-height); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 10px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--prize-color) 24%, #e5e7eb); border-bottom: 3px solid var(--prize-color); border-radius: 6px; background: #fff; box-shadow: 0 1px 2px #11182704; }
-.reel-card :deep(.prize-icon) { width: 42px; height: 42px; border-radius: 7px; }
-.reel-card :deep(.prize-icon svg) { width: 26px; height: 26px; }
-.reel-card :deep(.prize-icon-dot) { display: none; }
-.reel-copy { width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 3px; text-align: center; }
-.reel-value { display: block; max-width: 100%; font-size: 23px; line-height: 28px; color: var(--prize-color); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reel-name { display: block; max-width: 100%; font-size: 12px; line-height: 18px; color: #606a78; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.reel-pointer { position: absolute; z-index: 4; left: 50%; top: 0; transform: translateX(-50%); border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 14px solid #dca326; filter: drop-shadow(0 1px 1px #00000025); }
-.reel-number { position: absolute; left: 7px; top: 10px; z-index: 3; color: #6b7280; font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.reel-check { position: absolute; top: 5px; right: 5px; width: 14px; height: 14px; color: #b77908; }
-.reel-card.is-winner { border-color: #d59a17; background: #fffcf4; box-shadow: inset 0 0 0 1px #d59a17, 0 1px 8px #d59a1714; }
-.reel-empty { width: 100%; padding: 8px; text-align: center; color: #6b7280; font-size: 12px; }
-.is-multiple { --card-width: 184px; --card-height: 64px; gap: 6px; }
-.is-multiple .reel-window { height: calc(var(--card-height) + 16px); }
-.is-multiple .reel-card { flex-direction: row; justify-content: flex-start; gap: 10px; padding: 8px 16px 8px 10px; border-bottom-width: 2px; }
-.is-multiple .reel-copy { flex: 1; text-align: left; gap: 1px; }
-.is-multiple .reel-card :deep(.prize-icon) { width: 34px; height: 34px; border-radius: 6px; }
-.is-multiple .reel-card :deep(.prize-icon svg) { width: 22px; height: 22px; }
-.is-multiple .reel-value { font-size: 19px; line-height: 24px; }
-.is-multiple .reel-pointer { border-left-width: 5px; border-right-width: 5px; border-top-width: 12px; }
-.is-multiple .reel-check { width: 12px; height: 12px; top: 4px; right: 3px; }
-.is-five { --card-width: 176px; --card-height: 52px; gap: 5px; }
-.is-five .reel-window { height: calc(var(--card-height) + 14px); }
-.is-five .reel-card { gap: 8px; padding-top: 5px; padding-bottom: 5px; }
-.is-five .reel-card :deep(.prize-icon) { width: 30px; height: 30px; }
-.is-five .reel-card :deep(.prize-icon svg) { width: 20px; height: 20px; }
-.is-five .reel-value { font-size: 17px; line-height: 21px; }
-.reel-value.is-long { font-size: 12px; }
-.reel-tooltip { position: absolute; z-index: 10; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(320px, 100%); display: grid; gap: 3px; padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; color: #374151; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; box-shadow: 0 4px 16px #00000014; pointer-events: none; }
-.dark .lottery-reels { --reel-bg: #171717; }
-.dark .reel-window { border-color: #303030; }
-.dark .reel-card { background: #242424; border-color: color-mix(in srgb, var(--prize-color) 65%, #343434); }
-.dark .reel-value { color: color-mix(in srgb, var(--prize-color) 55%, white); }
-.dark .reel-name { color: #b5bbc4; }
-.dark .reel-number { color: #9ca3af; }
-.dark .reel-card.is-winner { border-color: #ddb246; background: #2d291f; box-shadow: inset 0 0 0 1px #ddb246; }
-.dark .reel-tooltip { border-color: #404040; background: #262626; color: #e5e7eb; }
-@media (max-width: 639px) {
-  .reel-window::before, .reel-window::after { width: 20px; }
-}
+/* 每种数量的卡片宽度固定，窗口缩放不会移动已经停下的位置。 */
+.lottery-reels { --card-width: 148px; --card-height: 148px; display: grid; gap: 8px; }
+.reel-row { position: relative; min-width: 0; }
+.reel-window { display: flex; height: calc(var(--card-height) + 24px); align-items: center; overflow: hidden; border-radius: 28px; background: var(--ritel-surface-1); color: var(--ritel-fg); }
+.reel-track { position: relative; left: 50%; display: flex; flex-shrink: 0; gap: 8px; will-change: transform; }
+.reel-card { --card-bg: var(--ritel-primary-container); --card-fg: var(--ritel-on-primary-container); display: flex; width: var(--card-width); height: var(--card-height); flex-shrink: 0; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 10px; overflow: hidden; border-radius: 22px; background: var(--card-bg); color: var(--card-fg); }
+.reel-card[data-tone='orange'] { --card-bg: var(--ritel-orange-container); --card-fg: var(--ritel-on-orange-container); }
+.reel-card[data-tone='blue'] { --card-bg: var(--ritel-blue-container); --card-fg: var(--ritel-on-blue-container); }
+.reel-card[data-tone='violet'] { --card-bg: var(--ritel-violet-container); --card-fg: var(--ritel-on-violet-container); }
+.reel-card[data-tone='leaf'] { --card-bg: var(--ritel-leaf-container); --card-fg: var(--ritel-on-leaf-container); }
+.reel-card[data-tone='teal'] { --card-bg: var(--ritel-teal-container); --card-fg: var(--ritel-on-teal-container); }
+.reel-card.is-winner { background: var(--ritel-primary); color: var(--ritel-on-primary); }
+.reel-copy { display: grid; width: 100%; min-width: 0; text-align: center; }
+.reel-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reel-value { font-family: var(--ritel-heading); font-size: 1.5rem; font-weight: 560; font-variation-settings: 'SOFT' 100; line-height: 1.25; }
+.reel-value.is-long { font-family: var(--ritel-ui); font-size: .8125rem; font-weight: 600; }
+.reel-name { font-size: .8125rem; }
+.reel-pointer { position: absolute; z-index: 2; top: -13px; left: 50%; width: 30px; height: 30px; transform: translateX(-50%); background: var(--ritel-dot); clip-path: var(--ritel-shape-cookie4); }
+.reel-number { position: absolute; z-index: 1; top: 50%; left: 10px; display: grid; width: 26px; height: 26px; place-items: center; transform: translateY(-50%); border-radius: 50%; background: var(--ritel-surface-4); color: var(--ritel-fg); font-size: .8125rem; font-weight: 700; }
+.reel-empty { width: 100%; padding: 8px; text-align: center; color: var(--ritel-muted); }
+.is-multiple { --card-width: 184px; --card-height: 64px; }
+.is-multiple .reel-window { height: calc(var(--card-height) + 16px); border-radius: 22px; }
+.is-multiple .reel-card { flex-direction: row; justify-content: flex-start; padding: 8px 14px; border-radius: 16px; }
+.is-multiple .reel-copy { flex: 1; text-align: left; }
+.is-multiple .reel-value { font-size: 1.1875rem; }
+.is-multiple .reel-pointer { top: -8px; width: 20px; height: 20px; }
+.is-five { --card-width: 176px; --card-height: 52px; gap: 6px; }
+.is-five .reel-window { height: calc(var(--card-height) + 12px); }
+.is-five .reel-value { font-size: 1.0625rem; }
+.is-multiple .reel-value.is-long { font-size: .8125rem; }
+.reel-tooltip { position: absolute; z-index: 10; bottom: calc(100% + 8px); left: 50%; display: grid; width: max-content; max-width: min(320px, 100%); padding: 10px 18px; transform: translateX(-50%); border-radius: 18px; background: var(--ritel-surface-2); color: var(--ritel-fg); box-shadow: var(--ritel-lift); font-size: .875rem; overflow-wrap: anywhere; pointer-events: none; }
 </style>

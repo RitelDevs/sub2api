@@ -38,8 +38,8 @@ describe('Proxy ImportDataModal', () => {
     errors: [{ kind: 'proxy', name: 'invalid proxy', message: 'invalid port' }]
   }
 
-  const mountWithFile = async () => {
-    const wrapper = mount(ImportDataModal, {
+  const mountModal = () =>
+    mount(ImportDataModal, {
       props: { show: true },
       global: {
         stubs: {
@@ -47,13 +47,22 @@ describe('Proxy ImportDataModal', () => {
         }
       }
     })
+
+  const mountWithFile = async (content = '{}') => {
+    const wrapper = mountModal()
     const input = wrapper.find('input[type="file"]')
-    const file = new File(['{}'], 'data.json', { type: 'application/json' })
-    Object.defineProperty(file, 'text', { value: () => Promise.resolve('{}') })
+    const file = new File([content], 'data.json', { type: 'application/json' })
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(content) })
     Object.defineProperty(input.element, 'files', { value: [file] })
     await input.trigger('change')
     return wrapper
   }
+
+  beforeEach(() => {
+    showError.mockReset()
+    showSuccess.mockReset()
+    vi.mocked(adminAPI.proxies.importData).mockReset()
+  })
 
   it.each([
     { name: 'created', proxy_created: 1, proxy_reused: 0 },
@@ -124,46 +133,16 @@ describe('Proxy ImportDataModal', () => {
     expect(wrapper.emitted('imported')).toHaveLength(1)
   })
 
-  beforeEach(() => {
-    showError.mockReset()
-    showSuccess.mockReset()
-    vi.mocked(adminAPI.proxies.importData).mockReset()
-  })
-
   it('未选择文件时提示错误', async () => {
-    const wrapper = mount(ImportDataModal, {
-      props: { show: true },
-      global: {
-        stubs: {
-          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }
-        }
-      }
-    })
+    const wrapper = mountModal()
 
     await wrapper.find('form').trigger('submit')
     expect(showError).toHaveBeenCalledWith('admin.proxies.dataImportSelectFile')
   })
 
   it('无效 JSON 时提示解析失败', async () => {
-    const wrapper = mount(ImportDataModal, {
-      props: { show: true },
-      global: {
-        stubs: {
-          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }
-        }
-      }
-    })
+    const wrapper = await mountWithFile('invalid json')
 
-    const input = wrapper.find('input[type="file"]')
-    const file = new File(['invalid json'], 'data.json', { type: 'application/json' })
-    Object.defineProperty(file, 'text', {
-      value: () => Promise.resolve('invalid json')
-    })
-    Object.defineProperty(input.element, 'files', {
-      value: [file]
-    })
-
-    await input.trigger('change')
     await wrapper.find('form').trigger('submit')
     await Promise.resolve()
 

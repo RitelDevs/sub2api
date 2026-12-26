@@ -31,10 +31,6 @@ describe('refund balance warning', () => {
     expect(wrapper.text()).not.toContain(warning)
     await wrapper.get('input[type="number"]').setValue('75')
     expect(wrapper.text()).toContain(warning)
-  })
-
-  it('does not warn when the balance exactly covers the refund', async () => {
-    const wrapper = await openRefund()
     await wrapper.get('input[type="number"]').setValue('50')
     expect(wrapper.text()).not.toContain(warning)
   })

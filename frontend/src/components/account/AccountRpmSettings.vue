@@ -23,7 +23,7 @@ const strategies = [
     <div class="flex items-center justify-between gap-4">
       <div>
         <div v-if="showTitle" class="input-label mb-0">{{ t('admin.accounts.quotaControl.rpmLimit.label') }}</div>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        <p class="mt-1 text-xs text-ink-muted">
           {{ t(strict ? 'admin.accounts.quotaControl.rpmLimit.openaiHint' : 'admin.accounts.quotaControl.rpmLimit.hint') }}
         </p>
       </div>
@@ -57,15 +57,15 @@ const strategies = [
               type="button"
               :aria-pressed="strategy === option.value"
               :class="[
-                'flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all',
+                'flex-1 rounded-[18px] px-3 py-2 text-sm font-medium transition-colors',
                 strategy === option.value
-                  ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500'
+                  ? 'badge-primary'
+                  : 'bg-surface-3 text-ink-muted hover:bg-surface-4'
               ]"
               @click="strategy = option.value"
             >
               <div>{{ t(`admin.accounts.quotaControl.rpmLimit.${option.label}`) }}</div>
-              <div class="mt-0.5 text-2xs opacity-70">{{ t(`admin.accounts.quotaControl.rpmLimit.${option.hint}`) }}</div>
+              <div class="mt-0.5 text-xs opacity-70">{{ t(`admin.accounts.quotaControl.rpmLimit.${option.hint}`) }}</div>
             </button>
           </div>
         </div>

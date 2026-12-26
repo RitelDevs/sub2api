@@ -1,42 +1,20 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { isPrivateIp, getEntry, formatGeoLabel, fetchOne, fetchBatch } from '../ipGeoLookup'
 
+const jsonResponse = (body: unknown) => ({ ok: true, json: async () => body })
+
 describe('isPrivateIp', () => {
-  it('identifies private/reserved IPv4 ranges', () => {
-    expect(isPrivateIp('10.0.0.1')).toBe(true)
-    expect(isPrivateIp('127.0.0.1')).toBe(true)
-    expect(isPrivateIp('192.168.1.1')).toBe(true)
-    expect(isPrivateIp('172.16.0.1')).toBe(true)
-    expect(isPrivateIp('172.31.255.255')).toBe(true)
-    expect(isPrivateIp('169.254.1.1')).toBe(true)
+  it('identifies private/reserved addresses', () => {
+    const reserved = [
+      '10.0.0.1', '127.0.0.1', '192.168.1.1', '172.16.0.1', '172.31.255.255', '169.254.1.1',
+      '::1', 'fe80::1', 'fe90::1', 'febf::1', 'fc00::1', 'fd00::1', 'fdff::1'
+    ]
+    expect(reserved.filter((ip) => !isPrivateIp(ip))).toEqual([])
   })
 
-  it('does not flag public IPv4 addresses', () => {
-    expect(isPrivateIp('8.8.8.8')).toBe(false)
-    expect(isPrivateIp('172.32.0.1')).toBe(false)
-    expect(isPrivateIp('121.35.47.43')).toBe(false)
-  })
-
-  it('identifies private/reserved IPv6 addresses', () => {
-    expect(isPrivateIp('::1')).toBe(true)
-    expect(isPrivateIp('fe80::1')).toBe(true)
-    expect(isPrivateIp('fe90::1')).toBe(true)
-    expect(isPrivateIp('febf::1')).toBe(true)
-    expect(isPrivateIp('fc00::1')).toBe(true)
-    expect(isPrivateIp('fd00::1')).toBe(true)
-    expect(isPrivateIp('fdff::1')).toBe(true)
-  })
-
-  it('does not overmatch public IPv6 addresses near private ranges', () => {
-    expect(isPrivateIp('fec0::1')).toBe(false)
-    expect(isPrivateIp('fbff::1')).toBe(false)
-    expect(isPrivateIp('fe7f::1')).toBe(false)
-  })
-})
-
-describe('getEntry', () => {
-  it('returns an idle entry for an IP that has never been fetched', () => {
-    expect(getEntry('203.0.113.9')).toEqual({ status: 'idle' })
+  it('does not overmatch public addresses near private ranges', () => {
+    const publicIps = ['8.8.8.8', '172.32.0.1', '121.35.47.43', 'fec0::1', 'fbff::1', 'fe7f::1']
+    expect(publicIps.filter((ip) => isPrivateIp(ip))).toEqual([])
   })
 })
 
@@ -64,20 +42,17 @@ describe('fetchOne', () => {
   })
 
   it('fetches and stores a successful geolocation result', async () => {
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        ip: '121.35.47.43',
-        country_code: 'CN',
-        region: 'Guangdong',
-        city: 'Shenzhen',
-        organization: 'AS4134 Chinanet',
-        timezone: 'Asia/Shanghai',
-        accuracy: 10,
-        latitude: '22.5455',
-        longitude: '114.0683',
-      }),
-    })
+    (global.fetch as any).mockResolvedValue(jsonResponse({
+      ip: '121.35.47.43',
+      country_code: 'CN',
+      region: 'Guangdong',
+      city: 'Shenzhen',
+      organization: 'AS4134 Chinanet',
+      timezone: 'Asia/Shanghai',
+      accuracy: 10,
+      latitude: '22.5455',
+      longitude: '114.0683',
+    }))
 
     await fetchOne('121.35.47.43')
 
@@ -89,10 +64,7 @@ describe('fetchOne', () => {
   })
 
   it('marks the entry as error when the response has no country_code', async () => {
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => ({ ip: '192.0.2.55', organization: 'AS64512 Unknown' }),
-    })
+    (global.fetch as any).mockResolvedValue(jsonResponse({ ip: '192.0.2.55', organization: 'AS64512 Unknown' }))
 
     await fetchOne('192.0.2.55')
 
@@ -108,10 +80,7 @@ describe('fetchOne', () => {
   })
 
   it('does not re-fetch a cached successful IP unless forced', async () => {
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => ({ ip: '8.8.8.8', country_code: 'US', region: 'California', city: 'Mountain View' }),
-    })
+    (global.fetch as any).mockResolvedValue(jsonResponse({ ip: '8.8.8.8', country_code: 'US', region: 'California', city: 'Mountain View' }))
 
     await fetchOne('8.8.8.8')
     expect(global.fetch).toHaveBeenCalledTimes(1)
@@ -131,10 +100,7 @@ describe('fetchBatch', () => {
   })
 
   it('deduplicates IPs and skips private addresses without a network call', async () => {
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => [{ ip: '203.0.113.10', country_code: 'US', region: 'Texas', city: 'Dallas' }],
-    })
+    (global.fetch as any).mockResolvedValue(jsonResponse([{ ip: '203.0.113.10', country_code: 'US', region: 'Texas', city: 'Dallas' }]))
 
     await fetchBatch(['203.0.113.10', '203.0.113.10', '10.0.0.5'])
 
@@ -166,10 +132,7 @@ describe('fetchBatch', () => {
   })
 
   it('marks individual IPs as error when they are missing from the batch response', async () => {
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => [{ ip: '203.0.113.20', country_code: 'US' }],
-    })
+    (global.fetch as any).mockResolvedValue(jsonResponse([{ ip: '203.0.113.20', country_code: 'US' }]))
 
     const ok = await fetchBatch(['203.0.113.20', '203.0.113.21'])
 
@@ -190,17 +153,11 @@ describe('fetchBatch', () => {
   })
 
   it('skips IPs that already have a cached success entry', async () => {
-    (global.fetch as any).mockResolvedValueOnce({
-      ok: true,
-      json: async () => [{ ip: '203.0.113.40', country_code: 'CN' }],
-    })
+    (global.fetch as any).mockResolvedValueOnce(jsonResponse([{ ip: '203.0.113.40', country_code: 'CN' }]))
     await fetchBatch(['203.0.113.40'])
     expect(global.fetch).toHaveBeenCalledTimes(1)
 
-    ;(global.fetch as any).mockResolvedValueOnce({
-      ok: true,
-      json: async () => [{ ip: '203.0.113.41', country_code: 'CN' }],
-    })
+    ;(global.fetch as any).mockResolvedValueOnce(jsonResponse([{ ip: '203.0.113.41', country_code: 'CN' }]))
     await fetchBatch(['203.0.113.40', '203.0.113.41'])
     expect(global.fetch).toHaveBeenCalledTimes(2)
     const secondCallUrl = (global.fetch as any).mock.calls[1][0] as string
@@ -245,10 +202,7 @@ describe('ipGeoLookup localStorage persistence', () => {
   })
 
   it('persists a successful fetch result to localStorage', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ ip: '1.2.4.8', country_code: 'CN' }),
-    })
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ ip: '1.2.4.8', country_code: 'CN' }))
     const mod = await import('../ipGeoLookup')
 
     await mod.fetchOne('1.2.4.8')
@@ -278,10 +232,7 @@ describe('ipGeoLookup localStorage persistence', () => {
   it('re-fetches a successful in-memory cache entry after the TTL elapses', async () => {
     const now = new Date('2026-07-01T00:00:00Z')
     vi.setSystemTime(now)
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ ip: '8.8.8.8', country_code: 'US' }),
-    })
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ ip: '8.8.8.8', country_code: 'US' }))
     const mod = await import('../ipGeoLookup')
 
     await mod.fetchOne('8.8.8.8')

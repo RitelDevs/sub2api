@@ -1,33 +1,76 @@
 <template>
-  <Teleport :to="resolvedToolbarTarget || 'body'" :disabled="!resolvedToolbarTarget">
-  <div class="table-tools" :class="{ 'is-inline': resolvedToolbarTarget }">
-    <TableSortControl
-      v-if="sortableColumns.length > 0"
-      :columns="sortableColumns"
-      :sort-key="sortKey"
-      :sort-order="sortOrder"
-      :disabled="loading"
-      @select="handleMobileSortKey"
-      @toggle="handleMobileSortOrder"
-    />
-    <Teleport :to="resolvedActionsTarget || 'body'" :disabled="!resolvedActionsTarget">
-    <div v-if="!controlledColumnOrder || columnOrderKey">
-      <ColumnSettings
-        :columns="localOrderedColumns"
-        :hidden-columns="localHiddenColumns"
-        :required-columns="requiredColumnKeys"
-        @toggle="toggleLocalColumn"
-        @reorder="setLocalColumnOrder"
-        @reset="resetLocalColumns"
+  <DefineEmpty>
+    <slot name="empty">
+      <div class="flex flex-col items-center">
+        <Icon name="inbox" size="xl" class="mb-4 h-12 w-12 text-gray-400 dark:text-dark-500" />
+        <p class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ t('empty.noData') }}</p>
+      </div>
+    </slot>
+  </DefineEmpty>
+  <DefineSelection v-slot="{ row, recordKey }">
+    <button
+      v-if="identitySelection"
+      type="button"
+      class="table-id-button"
+      role="checkbox"
+      :aria-checked="selected.has(recordKey)"
+      :aria-label="rowSelectionLabel(row, recordKey)"
+      data-test="select-row"
+      :disabled="selectionDisabled"
+      @click.stop="toggleRowSelection(recordKey, !selected.has(recordKey))"
+    >
+      <slot v-if="isDesktopViewport" name="cell-id" :row="row" :value="row.id">{{ row.id }}</slot>
+      <template v-else>{{ row.id }}</template>
+    </button>
+    <label v-else class="inline-flex items-center gap-2">
+      <input
+        type="checkbox"
+        :checked="selected.has(recordKey)"
+        :aria-label="rowSelectionLabel(row, recordKey)"
+        data-test="select-row"
+        :disabled="selectionDisabled"
+        @click.stop
+        @change="toggleRowSelection(recordKey, ($event.target as HTMLInputElement).checked)"
       />
+          </label>
+  </DefineSelection>
+  <DefineDetails v-slot="{ row }">
+    <slot name="row-details" :row="row" :columns="detailColumns" :render-cell="(column: Column) => renderDetailCell(row, column)">
+      <dl class="table-details-grid">
+        <div v-for="column in detailColumns" :key="column.key" :data-field="column.key">
+          <dt>{{ column.label }}</dt>
+          <dd>
+            <slot :name="`cell-${column.key}`" :row="row" :value="row[column.key]" :expanded="actionsExpanded">
+              {{ cellValue(row, column) }}
+            </slot>
+          </dd>
+        </div>
+      </dl>
+    </slot>
+  </DefineDetails>
+
+  <Teleport :to="resolvedToolbarTarget || 'body'" :disabled="!resolvedToolbarTarget">
+    <div class="table-tools" :class="{ 'is-inline': resolvedToolbarTarget, 'is-corner': toolsInCorner }">
+      <TableSortControl
+        v-if="showSortControl"
+        :columns="sortableColumns"
+        :sort-key="sortKey"
+        :sort-order="sortOrder"
+        :disabled="loading"
+        @select="selectSortKey"
+        @toggle="toggleSortOrder"
+      />
+      <Teleport :to="resolvedActionsTarget || 'body'" :disabled="!resolvedActionsTarget">
+        <div v-if="settings">
+          <ColumnSettings v-bind="settings" />
+        </div>
+      </Teleport>
     </div>
-    </Teleport>
-  </div>
   </Teleport>
   <span v-if="loading" role="status" class="sr-only">{{ t('common.loading') }}</span>
   <div v-if="!isDesktopViewport" ref="documentBodyRef" class="table-mobile-records" :aria-busy="loading">
     <template v-if="loading && !data.length">
-      <div v-for="i in 5" :key="i" class="table-record p-4">
+      <div v-for="i in 5" :key="i" class="table-record">
         <div class="space-y-3">
           <div v-for="column in dataColumns" :key="column.key" class="flex justify-between">
             <div class="h-4 w-20 animate-pulse rounded bg-gray-200 dark:bg-dark-700">
@@ -35,160 +78,85 @@
             <div class="h-4 w-32 animate-pulse rounded bg-gray-200 dark:bg-dark-700">
             </div>
           </div>
-          <div
-            v-if="hasActionsColumn && !columnReordering"
-            class="border-t border-gray-200 pt-3 dark:border-dark-700"
-          >
-            <div class="h-8 w-full animate-pulse rounded bg-gray-200 dark:bg-dark-700">
-            </div>
-          </div>
         </div>
       </div>
     </template>
     <template v-else-if="!data || data.length === 0">
-      <div class="table-record p-12 text-center">
-        <slot name="empty">
-          <div class="flex flex-col items-center">
-            <Icon name="inbox" size="xl" class="mb-4 h-12 w-12 text-gray-400 dark:text-dark-500" />
-            <p class="text-lg font-medium text-gray-900 dark:text-gray-100">
-              {{ t('empty.noData') }}
-            </p>
-          </div>
-        </slot>
+      <div class="table-record text-center">
+        <TableEmpty />
       </div>
     </template>
     <template v-else>
-      <div v-if="selectable" class="flex items-center justify-end gap-2 px-1">
-        <label class="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300">
-          <button
-            v-if="identitySelection"
-            type="button"
-            class="table-id-button"
-            role="checkbox"
-            :aria-checked="allVisibleSelected ? true : someVisibleSelected ? 'mixed' : false"
-            :aria-label="t('common.selectAll')"
-            data-test="select-all-mobile" :disabled="selectionDisabled"
-            @click.stop="toggleAllVisible(!allVisibleSelected)"
-          >
-            ID
-          </button>
-          <input
-            v-else
-            type="checkbox"
-            class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
-            :checked="allVisibleSelected"
-            :indeterminate="someVisibleSelected"
-            data-test="select-all-mobile" :disabled="selectionDisabled"
-            @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
-          />
-          <span>
-            {{ t('common.selectAll') }}
-          </span>
-        </label>
-      </div>
-      <div v-if="documentPaddingTop" aria-hidden="true" :style="{ height: `${documentPaddingTop}px` }" />
-      <template v-for="{ row, index, gapBefore } in documentRenderRows" :key="resolveRowKey(row, index)">
-      <div v-if="gapBefore" aria-hidden="true" :style="{ height: `${gapBefore}px` }" />
-      <div
-        v-bind="rowAttrs?.(row)"
-        :ref="measureDocumentRow"
-        :data-index="index"
-        class="table-card table-record"
-        :class="{
-          'cursor-pointer': clickableRows || hasRowDetails,
-          'is-selected border-primary-300 dark:border-primary-700': selectable && isRowSelected(row, index)
-        }"
-        @click="onRowClick($event, row, index)"
-      >
-        <div class="space-y-3">
-          <div v-if="selectable && !identitySelection" class="flex justify-end">
-            <label class="inline-flex items-center gap-2"><input
-              type="checkbox"
-              class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
-              :checked="isRowSelected(row, index)"
-              :aria-label="getRowSelectionLabel(row, index)"
-              data-test="select-row" :disabled="selectionDisabled"
-              @click.stop
-              @change="toggleRowSelection(row, index, ($event.target as HTMLInputElement).checked)"
-            /><span class="text-2xs">{{ getRowSelectionLabel(row, index) }}</span></label>
-          </div>
-          <div
-            v-for="column in dataColumns"
-            :key="column.key"
-            :data-field="column.key"
-            class="flex min-w-0 items-start justify-between gap-4"
-          >
-            <span class="max-w-[40%] shrink-0 text-xs font-medium text-gray-500 dark:text-dark-400">
-              {{ column.label }}
-            </span>
-            <div class="min-w-0 max-w-full text-right text-sm text-gray-900 dark:text-gray-100">
-              <button
-                v-if="identitySelection && column.key === 'id'"
-                type="button"
-                class="table-id-button"
-                role="checkbox"
-                :aria-checked="isRowSelected(row, index)"
-                :aria-label="getRowSelectionLabel(row, index)"
-                data-test="select-row" :disabled="selectionDisabled"
-                @click.stop="toggleRowSelection(row, index, !isRowSelected(row, index))"
-              >
-                {{ row.id }}
-              </button>
-              <slot
-                v-else
-                :name="`cell-${column.key}`"
-                :row="row"
-                :value="row[column.key]"
-                :expanded="actionsExpanded"
-              >
-                {{ column.formatter ? column.formatter(row[column.key], row) : row[column.key] }}
-              </slot>
+      <label v-if="selectable" class="table-record-select-all">
+        <input
+          type="checkbox"
+          :checked="selectAllState === true"
+          :indeterminate="selectAllState === 'mixed'"
+          :aria-checked="selectAllState"
+          data-test="select-all-mobile"
+          :disabled="selectionDisabled"
+          @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
+        />
+        {{ t('common.selectAll') }}
+      </label>
+      <div v-if="paddingTop" aria-hidden="true" :style="{ height: `${paddingTop}px` }" />
+      <template v-for="{ row, index, gapBefore, key } in renderRows" :key="key">
+        <div v-if="gapBefore" aria-hidden="true" :style="{ height: `${gapBefore}px` }" />
+        <div
+          v-bind="rowAttrs?.(row)"
+          :ref="measureRow"
+          :data-index="index"
+          class="table-card table-record"
+          :class="{
+            'cursor-pointer': clickableRows || hasRowDetails,
+            'is-selected border-primary-300 dark:border-primary-700': selectable && selected.has(key)
+          }"
+          @click="onRowClick($event, row, key)"
+        >
+          <div class="space-y-3">
+            <div v-if="checkboxSelection" class="flex justify-end">
+              <RowSelection :row="row" :record-key="key" />
+            </div>
+            <div
+              v-for="column in dataColumns"
+              :key="column.key"
+              :data-field="column.key"
+              class="table-record-field min-w-0"
+              :class="{ 'is-title': column.key === recordTitleKey, 'is-actions': column.key === 'actions' }"
+            >
+              <span class="table-record-label">{{ column.label }}</span>
+              <div class="table-record-value min-w-0 max-w-full">
+                <RowSelection v-if="identitySelection && column.key === 'id'" :row="row" :record-key="key" />
+                <slot
+                  v-else
+                  :name="`cell-${column.key}`"
+                  :row="row"
+                  :value="row[column.key]"
+                  :expanded="actionsExpanded"
+                >
+                  {{ cellValue(row, column) }}
+                </slot>
+              </div>
+            </div>
+            <button
+              v-if="hasRowDetails"
+              type="button"
+              class="table-details-toggle"
+              :aria-expanded="expanded.has(key)"
+              :aria-controls="`${componentId}-mobile-${index}`"
+              data-test="toggle-details"
+              @click.stop="toggleDetails(key)"
+            >
+              {{ t(expanded.has(key) ? 'common.collapse' : 'common.expand') }}
+              <Icon :name="expanded.has(key) ? 'chevronUp' : 'chevronDown'" size="sm" />
+            </button>
+            <div v-if="hasRowDetails && expanded.has(key)" :id="`${componentId}-mobile-${index}`">
+              <RowDetails :row="row" />
             </div>
           </div>
-          <button
-            v-if="hasRowDetails"
-            type="button"
-            class="table-details-toggle"
-            :aria-expanded="isExpanded(row,index)"
-            :aria-controls="`${componentId}-mobile-${index}`"
-            data-test="toggle-details"
-            @click.stop="toggleDetails(row,index)"
-          >
-            {{ t(isExpanded(row,index) ? 'common.collapse' : 'common.expand') }}
-            <Icon :name="isExpanded(row,index) ? 'chevronUp' : 'chevronDown'" size="sm" />
-          </button>
-          <div v-if="hasRowDetails && isExpanded(row,index)" :id="`${componentId}-mobile-${index}`">
-            <slot name="row-details" :row="row" :columns="detailColumns" :render-cell="(column: Column) => renderDetailCell(row, column)">
-              <dl class="table-details-grid">
-                <div v-for="column in detailColumns" :key="column.key" :data-field="column.key">
-                  <dt>
-                    {{ column.label }}
-                  </dt>
-                  <dd>
-                    <slot
-                      :name="`cell-${column.key}`"
-                      :row="row"
-                      :value="row[column.key]"
-                      :expanded="actionsExpanded"
-                    >
-                      {{ column.formatter ? column.formatter(row[column.key],row) : row[column.key] }}
-                    </slot>
-                  </dd>
-                </div>
-              </dl>
-            </slot>
-          </div>
-          <div
-            v-if="hasActionsColumn && !columnReordering"
-            class="border-t border-gray-200 pt-3 dark:border-dark-700"
-          >
-            <slot name="cell-actions" :row="row" :value="row['actions']" :expanded="actionsExpanded">
-            </slot>
-          </div>
         </div>
-      </div>
       </template>
-      <div v-if="documentPaddingBottom" aria-hidden="true" :style="{ height: `${documentPaddingBottom}px` }" />
+      <div v-if="paddingBottom" aria-hidden="true" :style="{ height: `${paddingBottom}px` }" />
     </template>
   </div>
   <div
@@ -198,71 +166,70 @@
     :class="{
       'is-open': open,
       'actions-expanded': actionsExpanded,
-      'is-scrollable': isScrollable
+      'is-scrollable': isScrollable,
+      'has-corner-tools': toolsInCorner
     }"
   >
-    <table :aria-busy="loading"
-      class="w-full divide-y divide-gray-200 dark:divide-dark-700"
+    <table
+      :aria-busy="loading"
+      class="w-full"
       :aria-rowcount="sortedData.length + 1"
       :class="{ 'open-data-table': open }"
-      :style="open ? { minWidth: `${minimumTableWidth}px` } : undefined"
+      :style="open ? { minWidth: `${layout.minWidth}px` } : undefined"
     >
       <colgroup v-if="open">
-        <col v-if="selectionColumnWidth" :style="{ width: `${selectionColumnWidth}px` }">
-        <col v-for="column in mainColumns" :key="column.key" :style="{ width: columnWidth(column.key) }">
-        <col v-if="hasRowDetails" style="width:44px">
+        <col v-if="layout.selectionWidth" :style="{ width: `${layout.selectionWidth}px` }">
+        <col v-for="(column, index) in mainColumns" :key="column.key" :style="{ width: `${layout.widths[index]}px` }">
+        <col v-if="hasRowDetails" :style="{ width: `${layout.detailWidth}px` }">
       </colgroup>
       <thead class="table-header">
         <ColumnDrag
           v-model="draggableHeaderColumns"
-          :disabled="!columnReordering"
           :can-move="canMoveHeaderColumn"
         >
           <th
-            v-if="selectable && !identitySelection"
+            v-if="checkboxSelection"
             scope="col"
-            :style="{ width: `${selectionColumnWidth}px`, minWidth: `${selectionColumnWidth}px` }"
+            :style="{ width: `${layout.selectionWidth}px`, minWidth: `${layout.selectionWidth}px` }"
             class="sticky-header-cell whitespace-nowrap px-3 py-3 text-center"
           >
-            <label class="inline-flex items-center gap-2"><input
-              type="checkbox"
-              class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
-              :checked="allVisibleSelected"
-              :indeterminate="someVisibleSelected"
-              :aria-label="t('common.selectAll')"
-              data-test="select-all" :disabled="selectionDisabled"
-              @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
-            /><span class="whitespace-nowrap text-2xs">{{ t('common.selectAll') }}</span></label>
+            <label class="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                :checked="selectAllState === true"
+                :indeterminate="selectAllState === 'mixed'"
+                :aria-label="t('common.selectAll')"
+                data-test="select-all"
+                :disabled="selectionDisabled"
+                @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
+              />
+              <span class="whitespace-nowrap text-2xs">{{ t('common.selectAll') }}</span>
+            </label>
           </th>
           <th
             v-for="(column, index) in mainColumns"
             :key="column.key"
             :data-column-key="column.key"
             scope="col"
-            :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
+            :aria-sort="column.sortable ? ariaSort(column.key) : undefined"
             :class="[
               'sticky-header-cell py-3 text-left text-xs font-medium text-gray-500 dark:text-dark-400',
-              getAdaptivePaddingClass(),
+              layout.padding,
               { 'is-sortable cursor-pointer': column.sortable },
-              getStickyColumnClass(column, index),
+              stickyClasses[index],
               column.class
             ]"
-            @click="column.sortable && handleSort(column.key)"
+            @click="column.sortable && sortBy(column.key)"
           >
-            <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
+            <div :class="['table-column-heading', headerAlignment(column)]">
               <button
-                v-if="columnReordering && column.key !== 'select'"
+                v-if="column.key !== 'select'"
                 type="button"
-                class="table-column-drag-handle inline-flex h-6 w-5 shrink-0 touch-none cursor-grab items-center justify-center text-gray-400 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 active:cursor-grabbing dark:hover:text-gray-100"
+                class="table-column-drag-handle"
                 :aria-label="t('common.moveColumn', { column: column.label })"
                 :title="t('common.moveColumn', { column: column.label })"
                 @click.stop
-                @keydown.left.prevent.stop="moveHeaderColumn(column.key, -1)"
-                @keydown.up.prevent.stop="moveHeaderColumn(column.key, -1)"
-                @keydown.right.prevent.stop="moveHeaderColumn(column.key, 1)"
-                @keydown.down.prevent.stop="moveHeaderColumn(column.key, 1)"
-                @keydown.home.prevent.stop="moveHeaderColumn(column.key, -columns.length)"
-                @keydown.end.prevent.stop="moveHeaderColumn(column.key, columns.length)"
+                @keydown="onHeaderKeydown($event, column.key)"
               >
                 <span aria-hidden="true">
                   ⋮⋮
@@ -273,34 +240,15 @@
                   {{ column.label }}
                 </span>
               </slot>
-              <span
-                v-if="column.sortable"
-                class="inline-flex h-5 w-4 flex-col items-center justify-center"
-                aria-hidden="true"
+              <button
+                v-if="column.sortable" type="button" class="inline-flex min-h-7 w-4 shrink-0 items-center justify-center"
+                :aria-label="`${column.label} · ${t(sortKey === column.key && sortOrder === 'asc' ? 'common.sortDescending' : 'common.sortAscending')}`"
+                @click.stop="sortBy(column.key)"
               >
-                <svg
-                  class="h-2.5 w-2.5"
-                  :class="getSortIndicatorClass(column.key, 'asc')"
-                  fill="currentColor"
-                  viewBox="0 0 10 10"
-                >
-                  <path d="M5 2L1.5 6.5h7L5 2z" />
-                </svg>
-                <svg
-                  class="-mt-0.5 h-2.5 w-2.5"
-                  :class="getSortIndicatorClass(column.key, 'desc')"
-                  fill="currentColor"
-                  viewBox="0 0 10 10"
-                >
-                  <path d="M5 8L1.5 3.5h7L5 8z" />
-                </svg>
-              </span>
-              <button v-if="identitySelection && column.key === 'id'" type="button" class="table-select-all" role="checkbox"
-                :aria-checked="allVisibleSelected ? true : someVisibleSelected ? 'mixed' : false"
-                :aria-label="t('common.selectAll')" :title="t('common.selectAll')" data-test="select-all" :disabled="selectionDisabled"
-                @click.stop="toggleAllVisible(!allVisibleSelected)">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path v-if="allVisibleSelected" d="m4 8 3 3 5-6"/><path v-else-if="someVisibleSelected" d="M4 8h8"/></svg>
+                <SortIndicator :order="sortKey === column.key ? sortOrder : undefined" />
               </button>
+              <SelectAll v-if="identitySelection && column.key === 'id'" :state="selectAllState"
+                :disabled="selectionDisabled" @toggle="toggleAllVisible" />
             </div>
           </th>
           <th v-if="hasRowDetails" scope="col" class="table-expand-heading">
@@ -310,17 +258,17 @@
           </th>
         </ColumnDrag>
       </thead>
-      <tbody ref="documentBodyRef" class="table-body divide-y divide-gray-200 dark:divide-dark-700">
+      <tbody ref="documentBodyRef" class="table-body">
         <!-- Loading skeleton -->
         <tr v-if="loading && !data.length" v-for="i in 5" :key="i">
-          <td v-if="selectable && !identitySelection" class="w-11 min-w-11 px-3 py-4">
+          <td v-if="checkboxSelection" class="w-11 min-w-11 px-3 py-4">
             <div class="mx-auto h-4 w-4 animate-pulse rounded bg-gray-200 dark:bg-dark-700">
             </div>
           </td>
           <td
             v-for="column in mainColumns"
             :key="column.key"
-            :class="['whitespace-nowrap py-4', getAdaptivePaddingClass()]"
+            :class="['whitespace-nowrap py-4', layout.padding]"
           >
             <div class="animate-pulse">
               <div class="h-4 w-3/4 rounded bg-gray-200 dark:bg-dark-700">
@@ -333,141 +281,87 @@
         <!-- Empty state -->
         <tr v-else-if="!data || data.length === 0">
           <td
-            :colspan="tableColumnCount"
-            :class="['py-12 text-center text-gray-500 dark:text-dark-400', getAdaptivePaddingClass()]"
+            :colspan="layout.count"
+            :class="['py-12 text-center text-gray-500 dark:text-dark-400', layout.padding]"
           >
-            <slot name="empty">
-              <div class="flex flex-col items-center">
-                <Icon name="inbox" size="xl" class="mb-4 h-12 w-12 text-gray-400 dark:text-dark-500" />
-                <p class="text-lg font-medium text-gray-900 dark:text-gray-100">
-                  {{ t('empty.noData') }}
-                </p>
-              </div>
-            </slot>
+            <TableEmpty />
           </td>
         </tr>
         <!-- Data rows: windowed when large, fully rendered when small (shared row/cell template) -->
         <template v-else>
-          <tr v-if="virtualPaddingTop > 0" aria-hidden="true">
-            <td
-              :colspan="tableColumnCount"
-              :style="{ height: virtualPaddingTop + 'px', padding: 0, border: 'none' }"
-            >
-            </td>
+          <tr v-if="paddingTop > 0" aria-hidden="true">
+            <td :colspan="layout.count" :style="spacerStyle(paddingTop)" />
           </tr>
-          <template v-for="item in renderRows" :key="resolveRowKey(item.row, item.index)">
-            <tr v-if="item.gapBefore" aria-hidden="true"><td :colspan="tableColumnCount" :style="{ height: `${item.gapBefore}px`, padding: 0, border: 'none' }" /></tr>
+          <template v-for="{ row, index, gapBefore, key } in renderRows" :key="key">
+            <tr v-if="gapBefore" aria-hidden="true">
+              <td :colspan="layout.count" :style="spacerStyle(gapBefore)" />
+            </tr>
             <tr
-              v-bind="rowAttrs?.(item.row)"
-              :data-row-id="resolveRowKey(item.row, item.index)"
-              :data-index="item.index"
-              :aria-rowindex="item.index + 2"
-              :ref="open ? measureDocumentRow : item.measure ? measureElement : undefined"
+              v-bind="rowAttrs?.(row)"
+              :data-row-id="key"
+              :data-index="index"
+              :aria-rowindex="index + 2"
+              :ref="measureRow"
               class="table-row"
               :class="{
-              'cursor-pointer': clickableRows || hasRowDetails,
-              'is-selected': selectable && isRowSelected(item.row, item.index)
-            }"
-              @click="onRowClick($event, item.row, item.index)"
+                'cursor-pointer': clickableRows || hasRowDetails,
+                'is-selected': selectable && selected.has(key)
+              }"
+              @click="onRowClick($event, row, key)"
             >
-              <td v-if="selectable && !identitySelection" class="w-11 min-w-11 px-3 py-4 text-center">
-                <label class="inline-flex items-center gap-2"><input
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
-                  :checked="isRowSelected(item.row, item.index)"
-                  :aria-label="getRowSelectionLabel(item.row, item.index)"
-                  data-test="select-row" :disabled="selectionDisabled"
-                  @click.stop
-                  @change="toggleRowSelection(item.row, item.index, ($event.target as HTMLInputElement).checked)"
-                /><span class="text-2xs">{{ getRowSelectionLabel(item.row, item.index) }}</span></label>
+              <td v-if="checkboxSelection" class="w-11 min-w-11 px-3 py-4 text-center">
+                <RowSelection :row="row" :record-key="key" />
               </td>
               <td
                 v-for="(column, colIndex) in mainColumns"
                 :key="column.key"
                 :data-column-key="column.key"
                 :class="[
-                'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
-                getAdaptivePaddingClass(),
-                getStickyColumnClass(column, colIndex),
-                column.class
-              ]"
+                  'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
+                  layout.padding,
+                  stickyClasses[colIndex],
+                  column.class
+                ]"
               >
-                <button
-                  v-if="identitySelection && column.key === 'id'"
-                  type="button"
-                  class="table-id-button"
-                  role="checkbox"
-                  :aria-checked="isRowSelected(item.row, item.index)"
-                  :aria-label="getRowSelectionLabel(item.row, item.index)"
-                  data-test="select-row" :disabled="selectionDisabled"
-                  @click.stop="toggleRowSelection(item.row,item.index,!isRowSelected(item.row,item.index))"
-                >
-                  <slot name="cell-id" :row="item.row" :value="item.row.id">
-                    {{ item.row.id }}
-                  </slot>
-                </button>
+                <RowSelection v-if="identitySelection && column.key === 'id'" :row="row" :record-key="key" />
                 <slot
                   v-else
                   :name="`cell-${column.key}`"
-                  :row="item.row"
-                  :value="item.row[column.key]"
+                  :row="row"
+                  :value="row[column.key]"
                   :expanded="actionsExpanded"
                 >
-                  {{ column.formatter
-                  ? column.formatter(item.row[column.key], item.row)
-                  : item.row[column.key] }}
+                  <span :class="{ 'table-token': isToken(cellValue(row, column)) }" :title="isToken(cellValue(row, column)) ? cellValue(row, column) : undefined">{{ cellValue(row, column) }}</span>
                 </slot>
               </td>
               <td v-if="hasRowDetails" class="table-expand-cell">
                 <button
                   type="button"
                   class="table-details-toggle"
-                  :aria-label="t(isExpanded(item.row,item.index) ? 'common.collapse' : 'common.expand')"
-                  :aria-expanded="isExpanded(item.row,item.index)"
-                  :aria-controls="`${componentId}-details-${item.index}`"
+                  :aria-label="t(expanded.has(key) ? 'common.collapse' : 'common.expand')"
+                  :aria-expanded="expanded.has(key)"
+                  :aria-controls="`${componentId}-details-${index}`"
                   data-test="toggle-details"
-                  @click.stop="toggleDetails(item.row,item.index)"
+                  @click.stop="toggleDetails(key)"
                 >
-                  <Icon :name="isExpanded(item.row,item.index) ? 'chevronUp' : 'chevronDown'" size="sm" />
+                  <Icon :name="expanded.has(key) ? 'chevronUp' : 'chevronDown'" size="sm" />
                 </button>
               </td>
             </tr>
             <tr
-              v-if="hasRowDetails && isExpanded(item.row,item.index)"
-              :ref="open ? measureDocumentRow : undefined"
+              v-if="hasRowDetails && expanded.has(key)"
+              :ref="measureDetail"
               data-document-detail
               class="table-detail-row"
-              :id="`${componentId}-details-${item.index}`"
+              :id="`${componentId}-details-${index}`"
             >
-              <td :colspan="tableColumnCount">
-                <slot name="row-details" :row="item.row" :columns="detailColumns" :render-cell="(column: Column) => renderDetailCell(item.row, column)">
-                  <dl class="table-details-grid">
-                    <div v-for="column in detailColumns" :key="column.key" :data-field="column.key">
-                      <dt>
-                        {{ column.label }}
-                      </dt>
-                      <dd>
-                        <slot
-                          :name="`cell-${column.key}`"
-                          :row="item.row"
-                          :value="item.row[column.key]"
-                          :expanded="actionsExpanded"
-                        >
-                          {{ column.formatter ? column.formatter(item.row[column.key],item.row) : item.row[column.key] }}
-                      </slot>
-                    </dd>
-                  </div>
-                </dl>
-                </slot>
+              <td :colspan="layout.count">
+                <RowDetails :row="row" />
               </td>
             </tr>
           </template>
-          <tr v-if="virtualPaddingBottom > 0" aria-hidden="true">
-            <td
-              :colspan="tableColumnCount"
-              :style="{ height: virtualPaddingBottom + 'px', padding: 0, border: 'none' }"
-            >
-            </td>
+          <tr v-if="paddingBottom > 0" aria-hidden="true">
+            <td :colspan="layout.count" :style="spacerStyle(paddingBottom)" />
           </tr>
         </template>
       </tbody>
@@ -476,189 +370,25 @@
 </template>
 
 <script setup lang="ts">
-import { inject, type Ref, computed, ref, onMounted, watch, nextTick, getCurrentInstance, useId, useSlots } from 'vue'
-import { useWindowSize } from '@vueuse/core'
-import { useVirtualizer, observeElementRect as observeElementRectDefault } from '@tanstack/vue-virtual'
+import { computed, getCurrentInstance, inject, nextTick, onMounted, ref, useId, useSlots, type Ref } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { defaultPrimaryColumnKeys, type Column } from './types'
 import Icon from '@/components/icons/Icon.vue'
-import TableSortControl from './TableSortControl.vue'
-import ColumnSettings from './ColumnSettings.vue'
-import { useTableColumns } from '@/composables/useTableColumns'
-import { useDocumentRows } from '@/composables/useDocumentRows'
 import ColumnDrag from './ColumnDrag.vue'
+import ColumnSettings from './ColumnSettings.vue'
+import SortIndicator from '@/components/common/table/SortIndicator.vue'
+import SelectAll from '@/components/common/table/SelectAll.vue'
+import TableSortControl from './TableSortControl.vue'
+import type { Column } from './types'
+import type { DataTableProps, RowKey, SortOrder } from './table/types'
+import { canMoveHeaderColumn, useColumnPreferences } from './table/useColumnPreferences'
+import { useRowDetails, useRowIdentity, useRowSelection } from './table/useRowActions'
+import { columnLayout, headerAlignment, stickyColumnClass, useTableMeasurements } from './table/useTableLayout'
+import { useTableRows } from './table/useTableRows'
+import { useTableSort } from './table/useTableSort'
+import { provideNoticeScope } from './table/noticeScope'
 
-const { t } = useI18n()
-const inheritedToolbarTarget = inject<Ref<HTMLElement | null> | null>('tableToolbarTarget', null)
-const inheritedActionsTarget = inject<Ref<HTMLElement | null> | null>('tableActionsTarget', null)
-const toolbarReady = ref(false)
-onMounted(async () => { await nextTick(); toolbarReady.value = true })
-const resolvedToolbarTarget = computed(() => {
-  if (!toolbarReady.value) return undefined
-  const target = props.toolbarTarget || inheritedToolbarTarget?.value
-  return typeof target === 'string' ? document.querySelector(target) || undefined : target || undefined
-})
-const resolvedActionsTarget = computed(() => toolbarReady.value ? inheritedActionsTarget?.value : undefined)
-
-// WebKit's media query can flip when switching layouts adds or removes a scrollbar.
-const { width: viewportWidth } = useWindowSize()
-const isDesktopViewport = computed(() => viewportWidth.value >= 768)
-
-const emit = defineEmits<{
-  sort: [key: string, order: 'asc' | 'desc']
-  rowClick: [row: any]
-  'update:selectedKeys': [keys: Array<string | number>]
-  selectionChange: [keys: Array<string | number>]
-  columnReorder: [keys: string[]]
-}>()
-
-// 表格容器引用
-const tableWrapperRef = ref<HTMLElement | null>(null)
-const isScrollable = ref(false)
-const actionsColumnNeedsExpanding = ref(false)
-
-// --- 虚拟滚动「整表空白」根治 ---
-// 根因:本组件根 .table-wrapper 为 flex:1 / min-h-0,高度由父级 flex 链决定。@tanstack 虚拟化器
-// 仅在 observeElementRect 回调里写 scrollRect;一旦该回调读到 0 高度(加载瞬间 flex 未结算,或
-// 滚动中动态行高校正触发的 reflow),scrollRect 被钉死为 0 → calculateRange 返回 null → 整表空白。
-// 对策(见下方 virtualizer 选项):
-//   1) 覆写 observeElementRect,直接丢弃 height<=0 的读数,scrollRect 永不被钉成 0;
-//   2) initialRect 给一屏兜底高度,首个有效读数到来前也有行可渲染,绝不空白。
-// 兜底高度:表格区域大致 = 视口高度 - 顶栏/外边距/筛选/分页 ≈ 320px
-const estimatedViewportHeight = () => {
-  if (typeof window === 'undefined') return 600
-  return Math.max(window.innerHeight - 320, 400)
-}
-
-// 覆写默认 observeElementRect:过滤掉 0 高度读数(根治整表空白的关键)
-const observeElementRectNonZero = (
-  instance: any,
-  cb: (rect: { width: number; height: number }) => void
-) => observeElementRectDefault(instance, (rect) => {
-  if (rect.height > 0) cb(rect)
-})
-
-// 检查是否可滚动
-const checkScrollable = () => {
-  if (tableWrapperRef.value) {
-    wrapperWidth.value = Math.floor(Math.min(
-      tableWrapperRef.value.clientWidth,
-      tableWrapperRef.value.getBoundingClientRect().width
-    )) || 1080
-    isScrollable.value = tableWrapperRef.value.scrollWidth > tableWrapperRef.value.clientWidth
-  }
-}
-
-// 检查操作列是否需要展开
-const checkActionsColumnWidth = () => {
-  if (!props.expandableActions) {
-    actionsColumnNeedsExpanding.value = false
-    actionsExpanded.value = false
-    return
-  }
-  if (!tableWrapperRef.value) return
-
-  // 查找第一行的操作列单元格
-  const firstActionCell = tableWrapperRef.value.querySelector('tbody tr:first-child td[data-column-key="actions"]')
-  if (!firstActionCell) return
-
-  // 查找操作列内容的容器div
-  const actionsContainer = firstActionCell.querySelector('div')
-  if (!actionsContainer) return
-
-  // 临时展开以测量完整宽度
-  const wasExpanded = actionsExpanded.value
-  actionsExpanded.value = true
-
-  // 等待DOM更新
-  nextTick(() => {
-    // 测量所有按钮的总宽度
-    const actionItems = actionsContainer.querySelectorAll('button, a, [role="button"]')
-    if (actionItems.length <= 2) {
-      actionsColumnNeedsExpanding.value = false
-      actionsExpanded.value = wasExpanded
-      return
-    }
-
-    // 计算所有按钮的总宽度（包括gap）
-    let totalWidth = 0
-    actionItems.forEach((item, index) => {
-      totalWidth += (item as HTMLElement).offsetWidth
-      if (index < actionItems.length - 1) {
-        totalWidth += 4 // gap-1 = 4px
-      }
-    })
-
-    // 获取单元格可用宽度（减去padding）
-    const cellWidth = (firstActionCell as HTMLElement).clientWidth - 32 // 减去左右padding
-
-    // 如果总宽度超过可用宽度，需要展开功能
-    actionsColumnNeedsExpanding.value = totalWidth > cellWidth
-
-    // 恢复原来的展开状态
-    actionsExpanded.value = wasExpanded
-  })
-}
-
-interface Props {
-  columns: Column[]
-  /** Open document flow; false is reserved for explicitly bounded workspaces. */
-  open?: boolean
-  /** Business fields to keep in the main row; other visible fields expand below it. */
-  primaryColumns?: string[]
-  /** Existing filter bar target. Keeps sort and column controls in the same toolbar. */
-  toolbarTarget?: string | HTMLElement | null
-  /** Stable table identity for locally managed column preferences. */
-  columnOrderKey?: string
-  data: any[]
-  /** Additional DOM hooks without changing row identity or behavior. */
-  rowAttrs?: (row: any) => Record<string, unknown>
-  loading?: boolean
-  stickyFirstColumn?: boolean
-  stickyActionsColumn?: boolean
-  expandableActions?: boolean
-  actionsCount?: number // 操作按钮总数，用于判断是否需要展开功能
-  rowKey?: string | ((row: any) => string | number)
-  /**
-   * Default sort configuration (only applied when there is no persisted sort state)
-   */
-  defaultSortKey?: string
-  defaultSortOrder?: 'asc' | 'desc'
-  /**
-   * Persist sort state (key + order) to localStorage using this key.
-   * If provided, DataTable will load the stored sort state on mount.
-   */
-  sortStorageKey?: string
-  /**
-   * Enable server-side sorting mode. When true, clicking sort headers
-   * will emit 'sort' events instead of performing client-side sorting.
-   */
-  serverSideSort?: boolean
-  /** Emit 'rowClick' on row/card click and show pointer cursor (interactive cells should @click.stop) */
-  clickableRows?: boolean
-  /** Estimated row height in px for the virtualizer (default 56) */
-  estimateRowHeight?: number
-  /** Number of rows to render beyond the visible area (default 5) */
-  overscan?: number
-  /**
-   * Only virtualize when the row count exceeds this threshold (default 100).
-   * Smaller lists render in full, avoiding the scroll-compensation jank caused by
-   * estimated-vs-actual row heights when rows have variable height.
-   */
-  virtualizeThreshold?: number
-  /** Enable controlled row selection. Stable row keys are strongly recommended. */
-  selectable?: boolean
-  /** Disable selection while leaving column preferences and record details usable. */
-  selectionDisabled?: boolean
-  /** Open a linked record in the existing inline details. */
-  expandRowKey?: string | number | null
-  /** Selected row keys. Keys outside the current data page are preserved. */
-  selectedKeys?: Array<string | number>
-  /** Accessible label for a row selection checkbox. */
-  selectionLabel?: string | ((row: any) => string)
-}
-
-const props = withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<DataTableProps>(), {
   loading: false,
   open: true,
   stickyFirstColumn: true,
@@ -670,971 +400,192 @@ const props = withDefaults(defineProps<Props>(), {
   selectionDisabled: false,
   selectedKeys: () => []
 })
+const emit = defineEmits<{
+  sort: [key: string, order: SortOrder]
+  rowClick: [row: any]
+  'update:selectedKeys': [keys: RowKey[]]
+  selectionChange: [keys: RowKey[]]
+  columnReorder: [keys: string[]]
+}>()
 
-const requiredColumnKeys = computed(() => {
-  const required = props.columns.some(column => typeof column.primary === 'boolean')
-    ? props.selectable ? ['id'] : []
-    : [props.columns.find(column => column.key !== 'select')?.key, 'id'].filter((key): key is string => !!key)
-  return props.columns.some(column => column.key === 'actions') ? [...required, 'actions'] : required
-})
-const {
-  columns: localColumns, orderedColumns: localOrderedColumns, hiddenColumns: localHiddenColumns,
-  toggleColumn: toggleLocalColumn, setColumnOrder: setLocalColumnOrder, resetColumns: resetLocalColumns
-} = useTableColumns(props.columnOrderKey ?? '', () => props.columns, { fixed: ['select'], required: requiredColumnKeys, primary: () => props.primaryColumns })
-const controlledColumnOrder = !!getCurrentInstance()?.vnode.props?.onColumnReorder
-const columns = computed(() => {
-  const source = controlledColumnOrder && !props.columnOrderKey ? props.columns : localColumns.value
-  return [...source.filter(column => column.key !== 'actions'), ...source.filter(column => column.key === 'actions')]
-})
-const columnReordering = computed(() => true)
-function applyColumnOrder(keys: string[]) {
-  if (!controlledColumnOrder || props.columnOrderKey) setLocalColumnOrder(keys)
-  emit('columnReorder', keys)
-}
-function applyMainColumnOrder(moved: Column[]) {
-  const keys = moved.map(column => column.key).filter(key => key !== 'select' && columns.value.some(column => column.key === key))
-  let index = 0
-  applyColumnOrder(columns.value.map(column => keys.includes(column.key) ? keys[index++]! : column.key))
-}
-const draggableHeaderColumns = computed({ get: () => mainColumns.value, set: applyMainColumnOrder })
-function canMoveHeaderColumn(event: { related: HTMLElement; dragged: HTMLElement }) {
-  return !['select', 'actions'].includes(event.related.dataset.columnKey ?? '') && !['select', 'actions'].includes(event.dragged.dataset.columnKey ?? '')
-}
-async function moveHeaderColumn(key: string, delta: number) {
-  if (key === 'select' || key === 'actions') return
-  const movable = mainColumns.value.filter(column => column.key !== 'select')
-  const from = movable.findIndex(column => column.key === key)
-  const to = Math.max(0, Math.min(movable.length - 1, from + delta))
-  if (from < 0 || from === to) return
-  movable.splice(to, 0, movable.splice(from, 1)[0]!)
-  applyMainColumnOrder(movable)
-  await nextTick()
-  Array.from(tableWrapperRef.value?.querySelectorAll<HTMLElement>('th[data-column-key]') ?? [])
-    .find(cell => cell.dataset.columnKey === key)?.querySelector('button')?.focus()
-}
-
-const sortKey = ref<string>('')
-const sortOrder = ref<'asc' | 'desc'>('asc')
-const actionsExpanded = ref(false)
-
-type PersistedSortState = {
-  key: string
-  order: 'asc' | 'desc'
-}
-
-const collator = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: 'base'
-})
-
-const getSortableKeys = () => {
-  const keys = new Set<string>()
-  for (const col of props.columns) {
-    if (col.sortable) keys.add(col.key)
-  }
-  return keys
-}
-
-const normalizeSortKey = (candidate: string) => {
-  if (!candidate) return ''
-  const sortableKeys = getSortableKeys()
-  return sortableKeys.has(candidate) ? candidate : ''
-}
-
-const normalizeSortOrder = (candidate: any): 'asc' | 'desc' => {
-  return candidate === 'desc' ? 'desc' : 'asc'
-}
-
-const readPersistedSortState = (): PersistedSortState | null => {
-  if (!props.sortStorageKey) return null
-  try {
-    const raw = localStorage.getItem(props.sortStorageKey)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<PersistedSortState>
-    const key = normalizeSortKey(typeof parsed.key === 'string' ? parsed.key : '')
-    if (!key) return null
-    return { key, order: normalizeSortOrder(parsed.order) }
-  } catch (e) {
-    console.error('[DataTable] Failed to read persisted sort state:', e)
-    return null
-  }
-}
-
-const writePersistedSortState = (state: PersistedSortState) => {
-  if (!props.sortStorageKey) return
-  try {
-    localStorage.setItem(props.sortStorageKey, JSON.stringify(state))
-  } catch (e) {
-    console.error('[DataTable] Failed to persist sort state:', e)
-  }
-}
-
-const resolveInitialSortState = (): PersistedSortState | null => {
-  const persisted = readPersistedSortState()
-  if (persisted) return persisted
-
-  const key = normalizeSortKey(props.defaultSortKey || '')
-  if (!key) return null
-  return { key, order: normalizeSortOrder(props.defaultSortOrder) }
-}
-
-const applySortState = (state: PersistedSortState | null) => {
-  if (!state) return
-  sortKey.value = state.key
-  sortOrder.value = state.order
-}
-
-const getSortIndicatorClass = (key: string, order: 'asc' | 'desc') => {
-  return sortKey.value === key && sortOrder.value === order
-    ? 'text-primary-600 dark:text-primary-400'
-    : 'text-gray-300 transition-colors dark:text-dark-500'
-}
-
-const getColumnAriaSort = (key: string) => {
-  if (sortKey.value !== key) return 'none'
-  return sortOrder.value === 'asc' ? 'ascending' : 'descending'
-}
-
-const getHeaderContentAlignmentClass = (column: Column) => {
-  const className = column.class || ''
-  if (className.includes('text-center')) return 'justify-center'
-  if (className.includes('text-right')) return 'justify-end'
-  return 'justify-start'
-}
-
-const isNullishOrEmpty = (value: any) => value === null || value === undefined || value === ''
-
-const toFiniteNumberOrNull = (value: any): number | null => {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value === 'boolean') return value ? 1 : 0
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!trimmed) return null
-    const n = Number(trimmed)
-    return Number.isFinite(n) ? n : null
-  }
-  return null
-}
-
-const toSortableString = (value: any): string => {
-  if (value === null || value === undefined) return ''
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  if (value instanceof Date) return value.toISOString()
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
-}
-
-const compareSortValues = (a: any, b: any): number => {
-  const aEmpty = isNullishOrEmpty(a)
-  const bEmpty = isNullishOrEmpty(b)
-  if (aEmpty && bEmpty) return 0
-  if (aEmpty) return 1
-  if (bEmpty) return -1
-
-  const aNum = toFiniteNumberOrNull(a)
-  const bNum = toFiniteNumberOrNull(b)
-  if (aNum !== null && bNum !== null) {
-    if (aNum === bNum) return 0
-    return aNum < bNum ? -1 : 1
-  }
-
-  const aStr = toSortableString(a)
-  const bStr = toSortableString(b)
-  const res = collator.compare(aStr, bStr)
-  if (res === 0) return 0
-  return res < 0 ? -1 : 1
-}
-const resolveStableRowKey = (row: any): string | number | undefined => {
-  if (typeof props.rowKey === 'function') {
-    const key = props.rowKey(row)
-    return key ?? undefined
-  }
-  if (typeof props.rowKey === 'string' && props.rowKey) {
-    const key = row?.[props.rowKey]
-    return key ?? undefined
-  }
-  const key = row?.id
-  return key ?? undefined
-}
-
-const resolveRowKey = (row: any, index: number) => resolveStableRowKey(row) ?? index
-
-const identitySelection = computed(() => props.selectable && props.data.length > 0 && props.data.every(row => ['string', 'number'].includes(typeof row?.id) && resolveStableRowKey(row) !== undefined))
-const mainColumns = computed(() => {
-  const available = columns.value
-  let primary = available.filter(column => column.primary !== false || column.key === 'actions')
-  if (!available.some(column => typeof column.primary === 'boolean')) {
-    const defaults = props.primaryColumns ? new Set(props.primaryColumns) : defaultPrimaryColumnKeys(available)
-    primary = available.filter(column => defaults.has(column.key) || requiredColumnKeys.value.includes(column.key))
-  }
-  if (identitySelection.value) {
-    const id = available.find(column => column.key === 'id') || { key: 'id', label: 'ID' }
-    primary = primary.filter(column => column.key !== 'select')
-    if (!primary.some(column => column.key === 'id')) primary.unshift(id)
-  }
-  return primary
-})
-const detailColumns = computed(() => columns.value.filter(column => !mainColumns.value.some(main => main.key === column.key) && !(identitySelection.value && column.key === 'select')))
+const { t } = useI18n()
 const slots = useSlots()
-const hasRowDetails = computed(() => detailColumns.value.length > 0 || Boolean(slots['row-details']))
-function renderDetailCell(row: any, column: Column) {
-  const value = row[column.key]
-  return slots[`cell-${column.key}`]?.({ row, value, expanded: actionsExpanded.value })
-    ?? (column.formatter ? column.formatter(value, row) : value)
-}
-const dataColumns = computed(() => mainColumns.value.filter(column => column.key !== 'select'))
-const expandedRows = ref(new Set<string | number>())
 const componentId = useId()
-const isExpanded = (row: any, index: number) => expandedRows.value.has(resolveRowKey(row, index))
-function toggleDetails(row: any, index: number) {
-  const key = resolveRowKey(row, index)
-  const next = new Set(expandedRows.value)
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  expandedRows.value = next
-}
-function onRowClick(event: MouseEvent, row: any, index: number) {
-  if (event.target instanceof Element && event.target.closest('button,a,input,select,textarea,label,[role="button"],[role="switch"],[role="checkbox"],[contenteditable="true"]')) return
-  if (window.getSelection()?.type === 'Range') return
-  if (props.clickableRows) emit('rowClick', row)
-  else if (hasRowDetails.value) toggleDetails(row, index)
-}
-watch(() => props.data, data => {
-  if (data.some(row => resolveStableRowKey(row) === undefined)) { expandedRows.value = new Set(); return }
-  const visible = new Set(data.map((row, index) => resolveRowKey(row, index)))
-  expandedRows.value = new Set([...expandedRows.value].filter(key => visible.has(key)))
-})
-// Appending more data must not reopen a linked row the user closed manually.
-watch(() => {
-  const key = props.expandRowKey
-  return key != null && props.data.some((row, index) => resolveRowKey(row, index) === key) ? key : null
-}, (key, previous) => {
-  if (previous != null) expandedRows.value.delete(previous)
-  if (key != null) expandedRows.value.add(key)
-}, { immediate: true })
-const wrapperWidth = ref(1080)
-const fixedColumnWidth = (key: string) => columns.value.find(column => column.key === key)?.width ?? (key === 'select' ? 48 : key === 'id' ? 112 : ['status', 'enabled'].includes(key) ? 120 : key === 'actions' ? Math.max(168, (props.actionsCount || 0) * 36 + 24) : 0)
-const columnWeight = (key: string) => columns.value.find(column => column.key === key)?.weight ?? (['name', 'email', 'model'].includes(key) ? 1.8 : ['group', 'groups', 'usage', 'key'].includes(key) ? 1.4 : 1)
-const selectionColumnWidth = computed(() => props.selectable && !identitySelection.value ? 84 : 0)
-const minimumTableWidth = computed(() => mainColumns.value.reduce((sum, column) => sum + (column.minWidth ?? (fixedColumnWidth(column.key) || 140)), hasRowDetails.value ? 44 : 0) + selectionColumnWidth.value)
-function columnWidth(key: string) {
-  const fixed = fixedColumnWidth(key)
-  if (fixed) return `${fixed}px`
-  const fixedTotal = mainColumns.value.reduce((sum, column) => sum + fixedColumnWidth(column.key), hasRowDetails.value ? 44 : 0) + selectionColumnWidth.value
-  const totalWeight = mainColumns.value.reduce((sum, column) => sum + (fixedColumnWidth(column.key) ? 0 : columnWeight(column.key)), 0)
-  return `${Math.max(0, Math.max(wrapperWidth.value, minimumTableWidth.value) - fixedTotal) * columnWeight(key) / Math.max(1, totalWeight)}px`
-}
-const sortColumnLabels = new Map<string, string>()
-watch(() => props.columns, incoming => {
-  incoming.forEach(column => { if (column.sortable) sortColumnLabels.set(column.key, column.label) })
-}, { immediate: true })
-const sortableColumns = computed(() => {
-  const visible = columns.value.filter(column => column.sortable)
-  if (sortKey.value && !visible.some(column => column.key === sortKey.value)) {
-    const label = sortColumnLabels.get(sortKey.value)
-    if (label) return [{ key: sortKey.value, label, sortable: true }, ...visible]
-  }
-  return visible
-})
-const columnsSignature = computed(() =>
-  columns.value.map((column) => `${column.key}:${column.sortable ? '1' : '0'}:${column.primary === false ? 'detail' : 'main'}`).join('|')
-)
-
-function measureTable() {
-  checkScrollable()
-  checkActionsColumnWidth()
-}
-
-// A route can replace the table in the same tick that mounted it.
-watch(tableWrapperRef, (wrapper, _, cleanup) => {
-  if (!wrapper) return
-  measureTable()
-  if (typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(measureTable)
-    observer.observe(wrapper)
-    cleanup(() => observer.disconnect())
-  } else {
-    window.addEventListener('resize', measureTable)
-    cleanup(() => window.removeEventListener('resize', measureTable))
-  }
-}, { flush: 'post' })
-
-// 数据/列变化时重新检查滚动状态
-// 注意：不能监听 actionsExpanded，因为 checkActionsColumnWidth 会临时修改它，会导致无限循环
-watch([() => props.data.length, columnsSignature], measureTable, { flush: 'post' })
-
-// 单独监听展开状态变化，只更新滚动状态
-watch(actionsExpanded, async () => {
+const tableWrapperRef = ref<HTMLElement | null>(null)
+const inheritedToolbarTarget = inject<Ref<HTMLElement | null> | null>('tableToolbarTarget', null)
+const inheritedActionsTarget = inject<Ref<HTMLElement | null> | null>('tableActionsTarget', null)
+const toolbarReady = ref(false)
+onMounted(async () => {
   await nextTick()
-  checkScrollable()
+  toolbarReady.value = true
 })
-
-const handleSort = (key: string) => {
-  let newOrder: 'asc' | 'desc' = 'asc'
-  if (sortKey.value === key) {
-    newOrder = sortOrder.value === 'asc' ? 'desc' : 'asc'
-  }
-
-  if (props.serverSideSort) {
-    // Server-side sort mode: emit event and update internal state for UI feedback
-    sortKey.value = key
-    sortOrder.value = newOrder
-    emit('sort', key, newOrder)
-  } else {
-    // Client-side sort mode: just update internal state
-    sortKey.value = key
-    sortOrder.value = newOrder
-  }
-}
-
-const handleMobileSortKey = (key: string) => {
-  if (key && key !== sortKey.value) {
-    handleSort(key)
-  }
-}
-
-const handleMobileSortOrder = () => {
-  if (sortKey.value) handleSort(sortKey.value)
-}
-
-const sortedData = computed(() => {
-  // Server-side sort mode: return data as-is (server handles sorting)
-  if (props.serverSideSort || !sortKey.value || !props.data) return props.data
-
-  const key = sortKey.value
-  const order = sortOrder.value
-
-  // Stable sort (tie-break with original index) to avoid jitter when values are equal.
-  return props.data
-    .map((row, index) => ({ row, index }))
-    .sort((a, b) => {
-      const cmp = compareSortValues(a.row?.[key], b.row?.[key])
-      if (cmp !== 0) return order === 'asc' ? cmp : -cmp
-      return a.index - b.index
-    })
-    .map(item => item.row)
+const resolvedToolbarTarget = computed(() => {
+  if (!toolbarReady.value) return undefined
+  const target = props.toolbarTarget || inheritedToolbarTarget?.value
+  return typeof target === 'string' ? document.querySelector(target) || undefined : target || undefined
 })
+const resolvedActionsTarget = computed(() => toolbarReady.value ? inheritedActionsTarget?.value : undefined)
 
-const tableColumnCount = computed(() => mainColumns.value.length + (props.selectable && !identitySelection.value ? 1 : 0) + (hasRowDetails.value ? 1 : 0))
-const selectedKeySet = computed(() => new Set(props.selectedKeys))
-const visibleRowKeys = computed(() =>
-  (sortedData.value ?? []).map((row, index) => resolveRowKey(row, index))
-)
-const allVisibleSelected = computed(() =>
-  visibleRowKeys.value.length > 0
-  && visibleRowKeys.value.every((key) => selectedKeySet.value.has(key))
-)
-const someVisibleSelected = computed(() => {
-  if (allVisibleSelected.value) return false
-  return visibleRowKeys.value.some((key) => selectedKeySet.value.has(key))
-})
-
-const emitSelection = (next: Set<string | number>) => {
-  if (props.selectionDisabled) return
-  const keys = Array.from(next)
-  emit('update:selectedKeys', keys)
-  emit('selectionChange', keys)
-}
-
-const isRowSelected = (row: any, index: number) =>
-  selectedKeySet.value.has(resolveRowKey(row, index))
-
-const getRowSelectionLabel = (row: any, index: number) => {
-  if (typeof props.selectionLabel === 'function') return props.selectionLabel(row)
-  if (props.selectionLabel) return props.selectionLabel
-  return `${t('common.selectOption')} ${resolveRowKey(row, index)}`
-}
-
-const toggleRowSelection = (row: any, index: number, checked: boolean) => {
-  const next = new Set(props.selectedKeys)
-  const key = resolveRowKey(row, index)
-  if (checked) next.add(key)
-  else next.delete(key)
-  emitSelection(next)
-}
-
-const toggleAllVisible = (checked: boolean) => {
-  const next = new Set(props.selectedKeys)
-  for (const key of visibleRowKeys.value) {
-    if (checked) next.add(key)
-    else next.delete(key)
-  }
-  emitSelection(next)
-}
-
-// --- Virtual scrolling ---
-// 是否启用虚拟化:仅桌面端且行数超过阈值时开启。小列表全量渲染,彻底绕开虚拟器的
-// 估算/测量/滚动补偿链路,消除可变行高导致的滚动抖动。
-const shouldVirtualize = computed(() =>
-  !props.open && isDesktopViewport.value && (sortedData.value?.length ?? 0) > (props.virtualizeThreshold ?? 100)
-)
-
-const rowVirtualizer = useVirtualizer(computed(() => ({
-  count: shouldVirtualize.value ? (sortedData.value?.length ?? 0) : 0,
-  getScrollElement: () => tableWrapperRef.value,
-  // 用行主键(与模板 :key 一致)而非默认的 index 作为 itemSizeCache 键,
-  // 这样排序/筛选/跨阈值来回都能复用正确的已测行高,而不是残留的按 index 缓存 → 消除高度校正抖动。
-  getItemKey: (index: number) => {
-    const row = sortedData.value?.[index]
-    return row != null ? resolveRowKey(row, index) : index
-  },
-  estimateSize: () => props.estimateRowHeight ?? 56,
-  overscan: props.overscan ?? 5,
-  // 兜底高度:首个有效高度读数到来前,先按一屏渲染,避免空白帧
-  initialRect: { width: 0, height: estimatedViewportHeight() },
-  // 关键:过滤 0 高度读数,杜绝 scrollRect 被钉成 0 → calculateRange 返回 null → 整表空白
-  observeElementRect: observeElementRectNonZero,
-  // 把测量类 ResizeObserver 回调批到 rAF,避免滚动中同步 reflow 风暴导致的校正抖动/空白
-  useAnimationFrameWithResizeObserver: true,
-})))
-
-const documentBodyRef = ref<HTMLElement | null>(null)
+const identity = useRowIdentity(props)
+const { resolveRowKey, identitySelection, checkboxSelection } = identity
+const controlled = !!getCurrentInstance()?.vnode.props?.onColumnReorder
 const {
-  rendered: documentRenderRows,
-  paddingTop: documentPaddingTop,
-  paddingBottom: documentPaddingBottom,
-  measure: measureDocumentRow,
-  virtualizer: documentVirtualizer,
-  scrollElement: documentScrollElement
-} = useDocumentRows(
-  sortedData, documentBodyRef, resolveRowKey,
-  computed(() => props.open),
-  () => isDesktopViewport.value ? props.estimateRowHeight ?? 80 : 320
-)
-const virtualItems = computed(() => rowVirtualizer.value.getVirtualItems())
+  columns, signature, mainColumns, detailColumns, dataColumns, settings, draggableHeaderColumns, onHeaderKeydown
+} = useColumnPreferences(props, identitySelection, controlled, keys => emit('columnReorder', keys))
+const hasRowDetails = computed(() => detailColumns.value.length > 0 || Boolean(slots['row-details']))
+const { wrapperWidth, isScrollable, actionsExpanded } = useTableMeasurements(props, tableWrapperRef, signature)
+const layout = computed(() => columnLayout(mainColumns.value, {
+  width: wrapperWidth.value, actionsCount: props.actionsCount,
+  checkbox: checkboxSelection.value, details: hasRowDetails.value
+}))
+const stickyClasses = computed(() => mainColumns.value.map((column, index) =>
+  stickyColumnClass(props, columns.value, column, index)
+))
 
-const virtualPaddingTop = computed(() => {
-  if (props.open) return documentPaddingTop.value
-  const items = virtualItems.value
-  return items.length > 0 ? items[0].start : 0
-})
-
-const virtualPaddingBottom = computed(() => {
-  if (props.open) return documentPaddingBottom.value
-  const items = virtualItems.value
-  if (items.length === 0) return 0
-  return rowVirtualizer.value.getTotalSize() - items[items.length - 1].end
-})
-
-const measureElement = (el: any) => {
-  if (el) {
-    rowVirtualizer.value.measureElement(el as Element)
+const {
+  sortedData, sortableColumns, sortKey, sortOrder, sortBy, selectSortKey, toggleSortOrder, ariaSort
+} = useTableSort(props, columns, signature, (key, order) => emit('sort', key, order))
+const {
+  isDesktopViewport, documentBodyRef, renderRows, paddingTop, paddingBottom, measureRow, measureDetail,
+  virtualizer, shouldVirtualize, selectionScrollElement, selectionContentOffset
+} = useTableRows(props, sortedData, identity, tableWrapperRef)
+const { expanded, toggleDetails, onRowClick } = useRowDetails(props, identity, hasRowDetails, row => emit('rowClick', row))
+const { selected, selectAllState, toggleRowSelection, toggleAllVisible } = useRowSelection(
+  props, sortedData, resolveRowKey, keys => {
+    emit('update:selectedKeys', keys)
+    emit('selectionChange', keys)
   }
+)
+
+// 手机上每条记录一张卡：第一个业务字段当标题，操作收在最下面，两者都不再重复字段名。
+const recordTitleKey = computed(() => dataColumns.value.find(column => !['id', 'select', 'actions'].includes(column.key))?.key)
+// 桌面表头自己就能排序。只有某个可排序的字段收进了明细，才需要另外的排序框。
+const showSortControl = computed(() => sortableColumns.value.length > 0 && (
+  !isDesktopViewport.value
+  || sortableColumns.value.some(column => !mainColumns.value.some(item => item.key === column.key))
+))
+// 没有筛选栏可放时，列设置收进表头右端，不单独占一行。
+const toolsInCorner = computed(() => Boolean(settings.value) && isDesktopViewport.value
+  && !resolvedToolbarTarget.value && !resolvedActionsTarget.value && !showSortControl.value)
+
+// Shared fragments keep the parent's slot scope and add no wrapping elements.
+const [DefineEmpty, TableEmpty] = createReusableTemplate()
+const [DefineSelection, RowSelection] = createReusableTemplate<{ row: any; recordKey: RowKey }>({ inheritAttrs: false })
+const [DefineDetails, RowDetails] = createReusableTemplate<{ row: any }>({ inheritAttrs: false })
+
+function spacerStyle(height: number) {
+  return { height: `${height}px`, padding: 0, border: 'none' }
 }
 
-type RowIdentityToken = string | number | object | symbol
-
-const rowIdentityKeys = computed<RowIdentityToken[]>(() =>
-  (sortedData.value ?? []).map((row) => {
-    const stableKey = resolveStableRowKey(row)
-    if (stableKey !== undefined) return stableKey
-
-    // Object references survive pure reordering but change across page/filter results.
-    // Primitive rows have no stable identity, so force conservative invalidation.
-    return row !== null && typeof row === 'object' ? row : Symbol('unstable-row')
-  })
-)
-
-const hasSameRowIdentitySet = (
-  current: RowIdentityToken[],
-  previous: RowIdentityToken[]
-) => {
-  if (current.length !== previous.length) return false
-  const currentKeys = new Set(current)
-  const previousKeys = new Set(previous)
-  // Duplicate keys make row-to-cache ownership ambiguous, even when the unique
-  // key set looks unchanged (for example [1, 1, 2] -> [1, 2, 2]).
-  if (currentKeys.size !== current.length || previousKeys.size !== previous.length) return false
-  return [...currentKeys].every(key => previousKeys.has(key))
+function rowSelectionLabel(row: any, key: RowKey) {
+  if (typeof props.selectionLabel === 'function') return props.selectionLabel(row)
+  return props.selectionLabel || `${t('common.selectOption')} ${key}`
 }
 
-watch(
-  rowIdentityKeys,
-  (current, previous) => {
-    if (hasSameRowIdentitySet(current, previous)) return
-
-    // The virtualizer owns caches across option updates. A new page/filter result
-    // must release detached rows and sizes, while pure reordering keeps them.
-    rowVirtualizer.value.measureElement(null)
-    rowVirtualizer.value.measure()
-  },
-  { flush: 'post' }
-)
-
-// 统一的渲染行列表:虚拟化开启时只取窗口内的行(需 measure 交给虚拟器测量),
-// 关闭时取全部行(无需测量)。模板据此渲染,两种模式共用同一套单元格结构。
-const renderRows = computed<Array<{ index: number; row: any; measure: boolean; gapBefore?: number }>>(() => {
-  if (props.open) return documentRenderRows.value.map(item => ({ ...item, measure: true }))
-  const data = sortedData.value ?? []
-  if (shouldVirtualize.value) {
-    return virtualItems.value.map(vr => ({ index: vr.index, row: data[vr.index], measure: true }))
-  }
-  return data.map((row, index) => ({ index, row, measure: false }))
-})
-
-const hasActionsColumn = computed(() => {
-  return mainColumns.value.some(column => column.key === 'actions')
-})
-
-const hasSelectColumn = computed(() => {
-  return columns.value.length > 0 && columns.value[0].key === 'select'
-})
-
-// 生成固定列的 CSS 类
-const getStickyColumnClass = (column: Column, index: number) => {
-  if (props.open) return ''
-  const classes: string[] = []
-
-  if (props.stickyFirstColumn) {
-    // 如果第一列是勾选列，固定前两列（勾选+名称）
-    if (hasSelectColumn.value) {
-      if (index === 0) {
-        classes.push('sticky-col sticky-col-left-first')
-      } else if (index === 1) {
-        classes.push('sticky-col sticky-col-left-second')
-      }
-    } else {
-      // 否则只固定第一列
-      if (index === 0) {
-        classes.push('sticky-col sticky-col-left')
-      }
-    }
-  }
-
-  // 操作列固定（最后一列）
-  if (props.stickyActionsColumn && column.key === 'actions' && index === columns.value.length - 1) {
-    classes.push('sticky-col sticky-col-right')
-  }
-
-  return classes.join(' ')
+function cellValue(row: any, column: Column) {
+  const value = row[column.key]
+  return column.formatter ? column.formatter(value, row) : value
+}
+// 邮箱、ID、路径这类不能断行的值，单行省略，完整内容在 title 里。
+const isToken = (value: unknown): value is string => typeof value === 'string' && /^[\x21-\x7e]{12,}$/.test(value)
+function renderDetailCell(row: any, column: Column) {
+  return slots[`cell-${column.key}`]?.({ row, value: row[column.key], expanded: actionsExpanded.value })
+    ?? cellValue(row, column)
 }
 
-// 根据列数自适应调整内边距
-const getAdaptivePaddingClass = () => {
-  const columnCount = mainColumns.value.length
-
-  // 列数越多，内边距越小
-  if (columnCount >= 10) {
-    return 'px-2' // 8px
-  } else if (columnCount >= 7) {
-    return 'px-3' // 12px
-  } else if (columnCount >= 5) {
-    return 'px-4' // 16px
-  } else {
-    return 'px-6' // 24px (原始值)
-  }
-}
-
-// Init + keep persisted sort state consistent with current columns
-const didInitSort = ref(false)
-
-onMounted(() => {
-  const initial = resolveInitialSortState()
-  applySortState(initial)
-  didInitSort.value = true
-})
-
-watch(
-  columnsSignature,
-  () => {
-    // Hiding a column does not change the server's current row ordering.
-    if (props.serverSideSort && sortKey.value) return
-    const normalized = normalizeSortKey(sortKey.value)
-    if (!sortKey.value) {
-      const initial = resolveInitialSortState()
-      applySortState(initial)
-      return
-    }
-
-    if (!normalized) {
-      const fallback = resolveInitialSortState()
-      if (fallback) {
-        applySortState(fallback)
-      } else {
-        sortKey.value = ''
-        sortOrder.value = 'asc'
-      }
-    }
-  },
-  { flush: 'post' }
-)
-
-watch(
-  [sortKey, sortOrder],
-  ([nextKey, nextOrder]) => {
-    if (!didInitSort.value) return
-    if (!props.sortStorageKey) return
-    const key = normalizeSortKey(nextKey)
-    if (!key) return
-    writePersistedSortState({ key, order: normalizeSortOrder(nextOrder) })
-  },
-  { flush: 'post' }
-)
-
+provideNoticeScope()
 defineExpose({
-  virtualizer: computed(() => props.open ? documentVirtualizer.value : rowVirtualizer.value),
-  selectionScrollElement: computed(() => props.open ? documentScrollElement.value : tableWrapperRef.value),
-  selectionContentOffset: computed(() => props.open ? 0 : tableWrapperRef.value?.querySelector('thead')?.getBoundingClientRect().height ?? 0),
-  shouldVirtualize,
-  sortedData,
-  resolveRowKey,
-  tableWrapperEl: tableWrapperRef,
+  virtualizer, selectionScrollElement, selectionContentOffset, shouldVirtualize,
+  sortedData, resolveRowKey, tableWrapperEl: tableWrapperRef
 })
 </script>
 
 <style scoped>
-/* 表格横向滚动 */
+/* 每一行是一块，行间留 4px 的缝，首尾行收大圆角。固定列用同一个不透明底色，
+   横向滚动时不会透出下面的字。 */
 .table-wrapper {
-  --select-col-width: 52px; /* 勾选列宽度：px-6 (24px*2) + checkbox (16px) */
-  position: relative;
-  overflow-x: auto;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-  isolation: isolate;
+  --select-col-width: 52px;
+  --row-gap: var(--table-gap, var(--ritel-bg));
+  position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; isolation: isolate;
+  scrollbar-width: thin; scrollbar-color: var(--ritel-scrollbar) transparent;
 }
+table { border-collapse: separate; border-spacing: 0; }
+.table-wrapper .table-header { position: sticky; top: 0; z-index: 200; background: var(--row-gap); }
+.sticky-header-cell { position: sticky; top: 0; z-index: 210; background: var(--row-gap); }
+th { color: var(--ritel-muted); font-size: .875rem; font-weight: 500; }
+.sticky-header-cell.is-sortable:hover { color: var(--ritel-fg); }
+.table-body { position: relative; z-index: 0; }
+.table-row { --table-row-background: var(--ritel-surface-2); }
+.table-row > td, .table-detail-row > td { background: var(--table-row-background, var(--ritel-surface-2)); border-bottom: 4px solid var(--row-gap); transition: background-color var(--ritel-duration-fx); }
+@media (hover: hover) { .table-row:hover { --table-row-background: var(--ritel-surface-3); } }
+/* 行悬停使用三层底，保持中性标签与行底色可区分。 */
+.table-row :deep(.badge.badge-gray) { background-color: var(--ritel-surface-4); }
+.table-row.is-selected { --table-row-background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.table-row.is-selected:hover { --table-row-background: var(--ritel-selected-hover); }
+.table-row > td:first-child { border-top-left-radius: 10px; border-bottom-left-radius: 14px; }
+.table-row > td:last-child { border-top-right-radius: 10px; border-bottom-right-radius: 14px; }
+.table-body > .table-row:first-child > td:first-child { border-top-left-radius: 26px; }
+.table-body > .table-row:first-child > td:last-child { border-top-right-radius: 26px; }
+.table-body > :is(.table-row, .table-detail-row):last-child > td:first-child { border-bottom-left-radius: 30px; }
+.table-body > :is(.table-row, .table-detail-row):last-child > td:last-child { border-bottom-right-radius: 30px; }
 
-/* 表头容器，确保在滚动时覆盖表体内容 */
-.table-wrapper .table-header {
-  position: sticky;
-  top: 0;
-  z-index: 200;
-  background-color: var(--theme-surface-raised);
+.sticky-col { position: sticky; z-index: 20; }
+.sticky-col-left, .sticky-col-left-first { left: 0; }
+.sticky-col-left-second { left: var(--select-col-width); }
+.sticky-col-right { right: 0; }
+.sticky-header-cell.sticky-col { z-index: 220; }
+.is-scrollable :is(.sticky-col-left, .sticky-col-left-second)::after, .is-scrollable .sticky-col-right::before {
+  content: ''; position: absolute; top: 0; bottom: 0; width: 12px; pointer-events: none;
 }
+.is-scrollable :is(.sticky-col-left, .sticky-col-left-second)::after { right: 0; transform: translateX(100%); background: linear-gradient(to right, rgb(46 32 34 / .1), transparent); }
+.is-scrollable .sticky-col-right::before { left: 0; transform: translateX(-100%); background: linear-gradient(to left, rgb(46 32 34 / .1), transparent); }
 
-/* 表体保持在表头下方 */
-.table-body {
-  position: relative;
-  z-index: 0;
-  background-color: var(--theme-surface);
-}
-
-/* Row states share one opaque background so pinned cells remain in sync. */
-.table-row {
-  --table-row-background: var(--theme-surface);
-  background-color: var(--table-row-background);
-}
-
-.table-row:hover {
-  --table-row-background: var(--theme-hover);
-}
-
-.table-row.is-selected {
-  --table-row-background: var(--theme-selected);
-}
-
-.table-row.is-selected:hover {
-  --table-row-background: var(--theme-selected-hover);
-}
-
-.table-card.is-selected {
-  background-color: var(--theme-selected);
-}
-
-/* 所有表头单元格固定在顶部 */
-.sticky-header-cell {
-  position: sticky;
-  top: 0;
-  z-index: 210; /* 必须高于所有表体内容 */
-  background-color: var(--theme-surface-raised);
-}
-
-.sticky-header-cell.is-sortable:hover {
-  background-color: var(--theme-hover);
-}
-
-/* Sticky 列基础样式 */
-.sticky-col {
-  position: sticky;
-  z-index: 20; /* 表体固定列 */
-}
-
-/* 单列固定（无勾选列时） */
-.sticky-col-left {
-  left: 0;
-}
-
-/* 双列固定（有勾选列时）：第一列（勾选） */
-.sticky-col-left-first {
-  left: 0;
-}
-
-/* 双列固定（有勾选列时）：第二列（名称） */
-.sticky-col-left-second {
-  left: var(--select-col-width);
-}
-
-/* 操作列固定 */
-.sticky-col-right {
-  right: 0;
-}
-
-/* 表头 sticky 列 - 需要比普通表头单元格更高的 z-index */
-.sticky-header-cell.sticky-col {
-  z-index: 220; /* 高于普通表头单元格和表体固定列 */
-}
-
-/* Opaque pinned backgrounds prevent scrolling content from showing through. */
-tbody .sticky-col {
-  background-color: var(--table-row-background, var(--theme-surface));
-}
-
-/* 阴影只在可滚动时显示 */
-/* 单列固定右侧阴影 */
-.is-scrollable .sticky-col-left::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 10px;
-  transform: translateX(100%);
-  background: linear-gradient(to right, rgba(0, 0, 0, 0.08), transparent);
-  pointer-events: none;
-}
-
-/* 双列固定：只在第二列显示阴影 */
-.is-scrollable .sticky-col-left-second::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 10px;
-  transform: translateX(100%);
-  background: linear-gradient(to right, rgba(0, 0, 0, 0.08), transparent);
-  pointer-events: none;
-}
-
-/* 操作列左侧阴影 */
-.is-scrollable .sticky-col-right::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  width: 10px;
-  transform: translateX(-100%);
-  background: linear-gradient(to left, rgba(0, 0, 0, 0.08), transparent);
-  pointer-events: none;
-}
-
-/* 暗色模式阴影 */
-.dark .is-scrollable .sticky-col-left::after,
-.dark .is-scrollable .sticky-col-left-second::after {
-  background: linear-gradient(to right, rgba(0, 0, 0, 0.2), transparent);
-}
-
-.dark .is-scrollable .sticky-col-right::before {
-  background: linear-gradient(to left, rgba(0, 0, 0, 0.2), transparent);
-}
-
-/* Keep both scrollbars visible without leaking overrides outside this table. */
-div.table-wrapper {
-  scrollbar-width: auto;
-  scrollbar-color: var(--theme-scrollbar) var(--theme-scrollbar-track);
-}
-
-div.table-wrapper:hover,
-div.table-wrapper:focus-within {
-  scrollbar-color: var(--theme-scrollbar-hover) var(--theme-scrollbar-track);
-}
-
-.table-wrapper::-webkit-scrollbar {
-  height: 12px;
-  width: 12px;
-}
-
-.table-wrapper::-webkit-scrollbar-track {
-  background-color: var(--theme-scrollbar-track);
-  border-radius: 6px;
-  margin: 0 4px;
-}
-
-.table-wrapper::-webkit-scrollbar-thumb {
-  background-color: var(--theme-scrollbar);
-  border-radius: 6px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-
-.table-wrapper::-webkit-scrollbar-thumb:hover {
-  background-color: var(--theme-scrollbar-hover);
-}
-
-.table-wrapper::-webkit-scrollbar-corner {
-  background-color: var(--theme-scrollbar-track);
-}
-
-@supports (-moz-appearance: none) {
-  div.table-wrapper {
-    scrollbar-width: thin;
-  }
-}
-
-.table-tools {
-  display:flex;
-  align-items:center;
-  justify-content:flex-end;
-  flex-wrap:wrap;
-  gap:16px;
-  margin-bottom:12px;
-}
-
+.table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+.table-tools.is-inline { margin: 0; padding: 0; }
+.table-tools.is-corner { position: relative; z-index: 1; height: 0; margin: 0; }
+.table-tools.is-corner > div { align-self: flex-start; }
+.has-corner-tools .table-header th:last-child { padding-right: 48px; }
 .table-tools > .workspace-sort-control { width: 12rem; flex: 1 1 10rem; max-width: 16rem; }
 
-.table-wrapper.is-open {
-  flex:none;
-  overflow-x:auto;
-  overflow-y:hidden;
-  min-width:0;
+.table-wrapper.is-open { flex: none; overflow: auto hidden; }
+.open-data-table { table-layout: fixed; }
+.is-open :is(.table-header, .sticky-header-cell) { position: static; background: transparent; }
+.is-open td { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+/* 普通字段允许折行，标签和筛选控件保留自身的排版。 */
+.is-open td :deep(.whitespace-nowrap:not(.badge, .chip)) { white-space: normal; }
+.is-open td :deep(.flex) { min-width: 0; }
+
+.table-mobile-records { display: grid; gap: 4px; }
+.table-record { min-width: 0; padding: 18px 20px; border-radius: 10px; background: var(--ritel-surface-2); }
+.table-record:first-of-type { border-top-left-radius: 26px; border-top-right-radius: 26px; }
+.table-record:last-child { border-bottom-left-radius: 26px; border-bottom-right-radius: 26px; }
+.table-record-select-all { display: flex; min-height: 44px; align-items: center; gap: 10px; padding-inline: 20px; font-size: .9375rem; }
+.table-token { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-record-field { display: grid; min-width: 0; grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); align-items: center; gap: 12px; }
+.table-record-label { color: var(--ritel-muted); font-size: .875rem; }
+.table-record-value { min-width: 0; font-size: .9375rem; text-align: right; overflow-wrap: anywhere; }
+.table-record-value > :deep(*) { justify-content: flex-end; margin-left: auto; }
+.table-record-field:is(.is-title, .is-actions) { grid-template-columns: minmax(0, 1fr); }
+.table-record-field:is(.is-title, .is-actions) > .table-record-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.table-record-field.is-title > .table-record-value { font-size: 1.0625rem; font-weight: 600; text-align: left; }
+.table-record-field.is-title > .table-record-value > :deep(*) { justify-content: flex-start; margin-left: 0; }
+.table-record.is-selected { border-radius: 26px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+
+.table-id-button { min-width: 40px; min-height: 32px; margin-left: -6px; padding: 4px 10px; border-radius: 16px; color: var(--ritel-muted); font-variant-numeric: tabular-nums; text-align: left; }
+.table-id-button:hover { background: var(--ritel-surface-4); color: var(--ritel-fg); }
+.table-id-button:is([aria-checked='true'], [aria-checked='mixed']) { background: var(--ritel-primary); color: var(--ritel-on-primary); }
+.table-details-toggle { display: inline-flex; min-width: 36px; min-height: 36px; align-items: center; justify-content: center; gap: 6px; border-radius: 18px; color: var(--ritel-muted); }
+.table-details-toggle:hover { background: var(--ritel-surface-4); color: var(--ritel-fg); }
+.table-expand-heading { position: relative; }
+.table-expand-cell { padding: 6px !important; }
+.table-detail-row > td { padding: 20px 24px 26px; }
+.table-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 20px 28px; }
+.table-details-grid > div { min-width: 0; }
+.table-details-grid dt { margin-bottom: 4px; color: var(--ritel-muted); font-size: .875rem; }
+.table-details-grid dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .table-details-grid { grid-template-columns: 1fr; gap: 16px; }
+  .table-card [data-field] { overflow-wrap: anywhere; }
+  .table-card [data-field]:has(> div > .badge:only-child) { align-items: center; }
 }
-
-.open-data-table {
-  table-layout:fixed;
-}
-
-.is-open .table-body, .is-open .table-row, .is-open .table-header, .is-open .sticky-header-cell {
-  background:transparent;
-}
-
-.is-open .table-header, .is-open .sticky-header-cell {
-  position:static;
-}
-
-.is-open .table-row:hover {
-  background:var(--theme-hover);
-}
-
-.is-open .table-row.is-selected, .table-record.is-selected {
-  background:var(--theme-selected);
-}
-
-.is-open th {
-  text-transform:none;
-  letter-spacing:normal;
-  border-bottom:1px solid var(--theme-border);
-  color:var(--theme-muted);
-}
-
-.is-open td {
-  white-space:normal;
-  overflow-wrap:anywhere;
-  border-bottom:1px solid var(--theme-border);
-  vertical-align:middle;
-}
-
-.is-open td :deep(.whitespace-nowrap) {
-  white-space:normal;
-}
-
-.is-open td :deep(.flex) {
-  min-width:0;
-}
-
-.table-record {
-  border-top:1px solid var(--theme-border);
-  padding:20px 0;
-  background:transparent;
-  border-radius:0;
-  min-width:0;
-}
-
-.table-record:last-child {
-  border-bottom:1px solid var(--theme-border);
-}
-
-.table-select-all { display:inline-flex;flex:none;width:24px;height:28px;align-items:center;justify-content:center; }
-
-.table-id-button {
-  min-width:40px;
-  min-height:32px;
-  border-radius:3px;
-  font-variant-numeric:tabular-nums;
-  text-align:left;
-  padding:4px 6px;
-  margin-left:-6px;
-  color:var(--theme-muted);
-}
-
-.table-id-button:hover {
-  background:var(--theme-hover);
-  color:var(--theme-foreground);
-}
-
-.table-id-button[aria-checked="true"], .table-id-button[aria-checked="mixed"] {
-  background:var(--theme-selected);
-  color:var(--theme-foreground);
-  outline:1px solid var(--ritel-control-border);
-}
-
-.table-details-toggle {
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  gap:6px;
-  min-width:32px;
-  min-height:32px;
-  color:var(--theme-muted);
-}
-
-.table-details-toggle:hover {
-  color:var(--theme-foreground);
-}
-
-.table-expand-heading {
-  position:relative;
-}
-
-.table-expand-cell {
-  padding:6px!important;
-}
-
-.table-detail-row > td {
-  padding:24px 16px 28px;
-}
-
-.table-details-grid {
-  display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
-  gap:24px 32px;
-}
-
-.table-details-grid > div {
-  min-width:0;
-}
-
-.table-details-grid dt {
-  margin-bottom:8px;
-  font-size:12px;
-  color:var(--theme-muted);
-}
-
-.table-details-grid dd {
-  min-width:0;
-  margin:0;
-  font-size:14px;
-  overflow-wrap:anywhere;
-}
-
-@media(max-width:767px) {
-  .table-tools {
-    gap:8px;
-  }
-
-  .table-details-grid {
-    grid-template-columns:1fr;
-    gap:18px;
-  }
-
-  .table-card [data-field] {
-    overflow-wrap:anywhere;
-  }
-
-}
-.table-tools.is-inline { margin: 0; padding: 0; }
 </style>

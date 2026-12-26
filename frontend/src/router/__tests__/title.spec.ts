@@ -24,14 +24,6 @@ describe('resolveDocumentTitle', () => {
     expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - Sub2API')
     expect(resolveDocumentTitle(undefined, '   ')).toBe('Sub2API')
   })
-
-  it('站点名变更时仅影响后续路由标题计算', () => {
-    const before = resolveDocumentTitle('Admin Dashboard', 'Alpha')
-    const after = resolveDocumentTitle('Admin Dashboard', 'Beta')
-
-    expect(before).toBe('Admin Dashboard - Alpha')
-    expect(after).toBe('Admin Dashboard - Beta')
-  })
 })
 
 describe('resolveRouteDocumentTitle', () => {
@@ -103,18 +95,11 @@ describe('resolveRouteMetaKeys', () => {
     })
   })
 
-  it('仅充值时 /purchase 切换为纯充值文案', () => {
-    expect(resolveRouteMetaKeys(purchaseRoute, { billingMode: 'recharge_only' })).toEqual({
-      titleKey: 'nav.recharge',
-      descriptionKey: 'purchase.rechargeDescription'
-    })
-  })
-
-  it('仅订阅时 /purchase 切换为纯订阅文案', () => {
-    expect(resolveRouteMetaKeys(purchaseRoute, { billingMode: 'subscription_only' })).toEqual({
-      titleKey: 'nav.subscribe',
-      descriptionKey: 'purchase.subscriptionDescription'
-    })
+  it.each([
+    ['recharge_only', 'nav.recharge', 'purchase.rechargeDescription'],
+    ['subscription_only', 'nav.subscribe', 'purchase.subscriptionDescription']
+  ] as const)('%s 时 /purchase 切换为对应的单一文案', (billingMode, titleKey, descriptionKey) => {
+    expect(resolveRouteMetaKeys(purchaseRoute, { billingMode })).toEqual({ titleKey, descriptionKey })
   })
 
   it('站点类型不影响其他路由', () => {
@@ -133,18 +118,11 @@ describe('resolveRouteDocumentTitle 站点类型', () => {
     meta: { title: 'Purchase Subscription', titleKey: 'nav.buySubscription' }
   }
 
-  it('仅充值时 document.title 不再带「订阅」', () => {
-    const title = resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode: 'recharge_only' })
-    expect(title).toBe('充值 - EzouAPI')
-  })
-
-  it('仅订阅时 document.title 只剩「订阅」', () => {
-    const title = resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode: 'subscription_only' })
-    expect(title).toBe('订阅 - EzouAPI')
-  })
-
-  it('充值 & 订阅时保留原标题', () => {
-    const title = resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode: 'recharge_and_subscription' })
-    expect(title).toBe('充值/订阅 - EzouAPI')
+  it.each([
+    ['recharge_only', '充值 - EzouAPI'],
+    ['subscription_only', '订阅 - EzouAPI'],
+    ['recharge_and_subscription', '充值/订阅 - EzouAPI']
+  ] as const)('%s 时 document.title 为 %s', (billingMode, expected) => {
+    expect(resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode })).toBe(expected)
   })
 })

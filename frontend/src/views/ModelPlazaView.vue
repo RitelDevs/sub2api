@@ -1,24 +1,24 @@
 <template>
-  <!-- 后台内嵌形态:?embedded=1 且已登录,套完整后台布局 -->
-  <AppLayout :show-page-title="false" v-if="isEmbedded">
-    <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded />
+  <!-- ?embedded=1 且已登录时放进控制台外壳，否则用公开页头 -->
+  <AppLayout v-if="isEmbedded">
+    <ModelPlazaContent :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded @retry="load" />
   </AppLayout>
-
-  <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
-  <div v-else class="min-h-screen bg-gray-50 dark:bg-dark-950">
+  <template v-else>
     <PlazaNavBar />
-    <main class="open-page mx-auto max-w-[1600px] px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
-      <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" />
+    <main class="mx-auto w-full max-w-[1600px] px-3.5 pb-12 sm:px-6">
+      <ModelPlazaContent :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" @retry="load" />
     </main>
-  </div>
+  </template>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, shallowRef, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'
+import userGroupsAPI from '@/api/groups'
+import { plazaGroupAccess } from '@/components/modelPlaza/plazaAccess'
 import { getModelPlaza, type ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -30,20 +30,52 @@ const authStore = useAuthStore()
 // embedded=1 但未登录(如转发的链接)自动降级为独立形态。
 const isEmbedded = computed(() => route.query.embedded === '1' && authStore.isAuthenticated)
 
-const data = ref<ModelPlazaResponse | null>(null)
+const target = computed(() => {
+  const { model, platform } = route.query
+  return typeof model === 'string' && model && typeof platform === 'string' && platform ? { name: model, platform } : undefined
+})
+
+const available = shallowRef<ReadonlySet<number> | null>(null)
+provide(plazaGroupAccess, available)
+const accessFailed = ref(false)
+const data = shallowRef<ModelPlazaResponse | null>(null)
 const mode = computed(() => (data.value?.mode ?? appStore.cachedPublicSettings?.model_plaza_mode) === 'v2' ? 'v2' : 'v1')
 const loading = ref(true)
 const loadFailed = ref(false)
 
-onMounted(async () => {
-  // 独立形态导航条需要站点名/Logo;有 __APP_CONFIG__ 注入时同步命中缓存。
-  void appStore.fetchPublicSettings()
-  try {
-    data.value = await getModelPlaza()
-  } catch {
-    loadFailed.value = true
-  } finally {
-    loading.value = false
+let request: AbortController | undefined
+async function load() {
+  request?.abort()
+  const current = request = new AbortController()
+  data.value = null
+  available.value = null
+  accessFailed.value = false
+  if (authStore.isAuthenticated && authStore.user?.id) {
+    // Keep the catalogue readable even if binding eligibility cannot be confirmed.
+    void userGroupsAPI.getAvailable(current.signal).then(groups => {
+      if (current.signal.aborted) return
+      if (!Array.isArray(groups)) throw new Error('Invalid group list')
+      available.value = new Set(groups.map(group => group.id))
+    }).catch(() => {
+      if (current.signal.aborted) return
+      accessFailed.value = true
+      available.value = new Set<number>()
+    })
   }
-})
+  loading.value = true
+  loadFailed.value = false
+  try {
+    const response = await getModelPlaza({ signal: current.signal })
+    if (!current.signal.aborted) data.value = response
+  } catch {
+    if (!current.signal.aborted) loadFailed.value = true
+  } finally {
+    if (!current.signal.aborted) loading.value = false
+  }
+}
+
+onMounted(() => { void appStore.fetchPublicSettings() })
+// Anonymous prices and personal offers must never outlive the session that requested them.
+watch([() => authStore.sessionIdentity, () => authStore.user?.id, () => authStore.isAuthenticated], load, { immediate: true })
+onBeforeUnmount(() => request?.abort())
 </script>

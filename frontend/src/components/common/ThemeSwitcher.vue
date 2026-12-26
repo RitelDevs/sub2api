@@ -1,14 +1,14 @@
 <template>
-  <div ref="root" class="theme-switcher">
+  <div class="theme-switcher">
     <button ref="trigger" type="button" class="theme-switcher-trigger"
       :title="`${t('common.theme.label')}: ${t(`common.theme.${preference}`)}`"
       :aria-label="t('common.theme.label')" aria-haspopup="menu" :aria-expanded="open" :aria-controls="menuId"
-      @click="toggleMenu" @keydown="triggerKeydown">
+      @click="toggle" @keydown="onKeydown">
       <Icon :name="currentIcon" size="md" aria-hidden="true" />
     </button>
     <Teleport to="body">
       <div v-if="open" :id="menuId" ref="panel" role="menu" :aria-label="t('common.theme.label')"
-        class="theme-switcher-menu" :style="position" @keydown="menuKeydown">
+        class="theme-switcher-menu" :style="position" @keydown="onKeydown">
         <button v-for="(choice, index) in choices" :key="choice.value" type="button" role="menuitemradio"
           :aria-checked="preference === choice.value" :tabindex="index === activeIndex ? 0 : -1"
           class="theme-switcher-choice" :class="{ 'is-selected': preference === choice.value }"
@@ -23,13 +23,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
-import { onClickOutside, useEventListener } from '@vueuse/core'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { useOwnedPopover } from '@/composables/overlayLifecycle'
+import { useFloatingMenu } from '@/composables/useFloatingMenu'
 import { useTheme, type ThemePreference } from '@/composables/useTheme'
-import { popoverLayout } from '@/utils/floatingPanel'
 
 const { t } = useI18n()
 const { preference, setTheme } = useTheme()
@@ -39,66 +37,28 @@ const choices = [
   { value: 'dark', icon: 'moon' }
 ] as const
 const currentIcon = computed(() => choices.find(choice => choice.value === preference.value)?.icon ?? 'monitor')
-const root = ref<HTMLElement | null>(null)
-const trigger = ref<HTMLButtonElement | null>(null)
-const panel = ref<HTMLElement | null>(null)
-const open = ref(false)
-const activeIndex = ref(0)
 const menuId = `theme-menu-${useId()}`
-const position = ref<Record<string, string>>({})
-const close = () => { open.value = false }
-const ownedPopover = useOwnedPopover(open, { root: () => panel.value, trigger: () => trigger.value, close })
-onClickOutside(root, event => { if (!panel.value?.contains(event.target as Node)) close() })
+const { trigger, panel, open, position, activeIndex, toggle, onKeydown, closeAndFocus } = useFloatingMenu({
+  width: 176,
+  height: panel => panel?.scrollHeight || 136,
+  teleported: true,
+  selectedIndex: () => Math.max(0, choices.findIndex(choice => choice.value === preference.value))
+})
 
-function positionMenu() {
-  const rect = trigger.value?.getBoundingClientRect()
-  if (!rect) return
-  position.value = popoverLayout(rect, { width: window.innerWidth, height: window.innerHeight }, 176, panel.value?.scrollHeight || 136)
-}
-useEventListener(window, 'resize', () => { if (open.value) positionMenu() })
-useEventListener(window, 'scroll', () => { if (open.value) positionMenu() }, true)
-function focusChoice(index: number) {
-  activeIndex.value = (index + choices.length) % choices.length
-  void nextTick(() => { panel.value?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[activeIndex.value]?.focus() })
-}
-async function openMenu(index = choices.findIndex(choice => choice.value === preference.value)) {
-  activeIndex.value = Math.max(0, index)
-  positionMenu()
-  open.value = true
-  await nextTick()
-  focusChoice(activeIndex.value)
-}
-function toggleMenu() { if (open.value) close(); else void openMenu() }
-function triggerKeydown(event: KeyboardEvent) {
-  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-    event.preventDefault()
-    void openMenu(event.key === 'Home' ? 0 : event.key === 'End' || event.key === 'ArrowUp' ? choices.length - 1 : undefined)
-  }
-}
-function menuKeydown(event: KeyboardEvent) {
-  if (event.key === 'Tab') { ownedPopover.tab(event); close(); return }
-  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); trigger.value?.focus(); return }
-  const movement = event.key === 'ArrowDown' ? activeIndex.value + 1 : event.key === 'ArrowUp' ? activeIndex.value - 1
-    : event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : null
-  if (movement !== null) { event.preventDefault(); focusChoice(movement) }
-}
 function selectTheme(value: ThemePreference) {
   if (preference.value !== value) setTheme(value)
-  close()
-  trigger.value?.focus()
+  closeAndFocus()
 }
 </script>
 
 <style scoped>
-.theme-switcher{display:inline-flex;flex:0 0 36px;width:36px;height:36px}
-.theme-switcher-trigger{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:var(--ritel-radius-control);background:transparent;color:var(--ritel-muted);cursor:pointer}
-.theme-switcher-trigger:hover{color:var(--ritel-fg);background:var(--theme-hover)}
-.theme-switcher-trigger:focus-visible{outline:2px solid var(--ritel-focus);outline-offset:2px}
-.theme-switcher-menu{position:fixed;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;z-index:100000100;padding:4px;border:1px solid var(--ritel-border);border-radius:var(--ritel-radius-menu);background:var(--ritel-surface-raised);color:var(--ritel-fg);box-shadow:0 10px 30px rgba(var(--theme-shadow-rgb),.18)}
-.theme-switcher-choice{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:8px 10px;border:0;border-radius:var(--ritel-radius-control);background:transparent;font:inherit;font-size:14px;text-align:left;color:var(--ritel-muted);cursor:pointer}
-.theme-switcher-choice:hover,.theme-switcher-choice:focus-visible{background:var(--theme-hover);color:var(--ritel-fg)}
-.theme-switcher-choice.is-selected{color:var(--ritel-fg);background:var(--theme-selected)}
-.theme-switcher-choice span{min-width:0;white-space:normal;overflow-wrap:anywhere}
-.theme-switcher-choice svg{flex-shrink:0}
-.theme-switcher-check{margin-left:auto}
+.theme-switcher { display: inline-flex; flex: none; }
+.theme-switcher-trigger { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 24px; background: var(--ritel-surface-3); transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
+.theme-switcher-trigger:hover { background: var(--ritel-surface-4); }
+.theme-switcher-trigger:active { border-radius: 12px; }
+.theme-switcher-menu { position: fixed; z-index: 100000100; display: grid; gap: 2px; overflow-y: auto; padding: 8px; border-radius: var(--ritel-radius-menu); background: var(--ritel-surface-2); box-shadow: var(--ritel-lift); }
+.theme-switcher-choice { display: flex; width: 100%; min-height: 46px; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 18px; font-weight: 500; text-align: left; }
+.theme-switcher-choice:is(:hover, :focus-visible) { background: var(--ritel-surface-3); }
+.theme-switcher-choice.is-selected { background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.theme-switcher-check { margin-left: auto; }
 </style>

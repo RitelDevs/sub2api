@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
-import ReceiptPaper from '@/design/console/prism/workspace/ReceiptPaper.vue'
-import { useReceiptMotion } from '@/design/console/prism/workspace/useReceiptMotion'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import UsageRequestHeader from '@/features/user-usage/UsageRequestHeader.vue'
+import UsageRequestId from '@/features/user-usage/UsageRequestId.vue'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { useAppStore } from '@/stores/app'
 import type { UsageLog } from '@/types'
-import { browserTimezone } from '@/utils/consoleDisplay'
 import { customerCostSnapshot, customerCostsUnknown, modelSaleLines, type CostComponent } from '@/utils/customerCostDetails'
-import { formatDateTime } from '@/utils/format'
 import { imageFailureLabel, textInputTokens, textOutputTokens } from '@/utils/imageUsage'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { userVisibleUpstreamResponseModel } from '@/utils/upstreamResponseModel'
@@ -20,41 +19,22 @@ defineProps<{ detailsLink: (record: UsageLog) => RouteLocationRaw }>()
 const appStore = useAppStore()
 const { t, locale } = useI18n()
 const copy = computed(() => consoleUiMessages(locale?.value ?? 'en'))
-const panel = ref<HTMLDialogElement>()
 const record = shallowRef<UsageLog>()
-const { openPanel, closePanel } = useReceiptMotion(panel, '[data-usage-receipt]')
 
-async function show(row: UsageLog) {
-  record.value = row
-  await nextTick()
-  if (record.value === row) openPanel()
-}
+function show(row: UsageLog) { record.value = row }
 defineExpose({ show })
-
-function outside(event: MouseEvent) {
-  const rect = panel.value?.getBoundingClientRect()
-  if (rect && (event.clientX < rect.left || event.clientX > rect.right ||
-    event.clientY < rect.top || event.clientY > rect.bottom)) closePanel()
-}
 
 const receipt = computed(() => {
   const row = record.value
   if (!row) return
   const response = userVisibleUpstreamResponseModel(appStore.cachedPublicSettings, row)
-  const fields = [
-    { label: copy.value.dashboard.model, value: row.model || '—' },
-    { label: copy.value.dashboard.availableKey, value: receiptKey(row) },
-    { label: copy.value.requestStatus.duration, value: overviewDuration(row.duration_ms) },
-  ]
-  if (response) fields.splice(1, 0, { label: t('usage.upstreamResponseModel'), value: response })
+  const fields = [{ label: copy.value.dashboard.availableKey, value: receiptKey(row) }]
+  if (response) fields.unshift({ label: t('usage.upstreamResponseModel'), value: response })
   else if (row.response_model && row.response_model !== row.model) {
-    fields.splice(1, 0, { label: t('usage.responseModel'), value: row.response_model })
+    fields.unshift({ label: t('usage.responseModel'), value: row.response_model })
   }
   if (row.image_count > 0 && row.billing_mode !== 'video') {
     fields.push({ label: t('usage.imageCount'), value: String(row.image_count) })
-  }
-  if (row.image_failure_reason) {
-    fields.push({ label: copy.value.requestStatus.status, value: imageFailureLabel(row, t) })
   }
 
   // A discounted service tier can store provider prices in the raw component
@@ -62,21 +42,18 @@ const receipt = computed(() => {
   const snapshot = customerCostSnapshot(row)
   const unavailable = !snapshot && (!!row.customer_cost_details || customerCostsUnknown(row))
   const source = snapshot ?? row
-  const charges: { label: string; value: string; note?: string }[] = []
+  const usage: { component: CostComponent; label: string; tokens?: number; value: string }[] = []
   function addUsage(component: CostComponent, label: string, tokens: number | undefined) {
-    if (!tokens && !source[component]) return
-    charges.push({
-      label: t(label),
-      note: tokens != null && Number.isFinite(tokens) ? tokens.toLocaleString(locale?.value) : undefined,
-      value: unavailable ? '—' : usageCharge(source[component]),
-    })
+    if (!tokens && (unavailable || !source[component])) return
+    usage.push({ component, label: t(label), tokens, value: unavailable ? '—' : usageCharge(source[component]) })
   }
-  addUsage('input_cost', 'admin.usage.inputTokens', row.input_tokens == null ? undefined : textInputTokens(row))
-  addUsage('image_input_cost', 'usage.imageInputTokens', row.image_input_tokens)
-  addUsage('cache_creation_cost', 'admin.usage.cacheCreationTokens', row.cache_creation_tokens)
-  addUsage('cache_read_cost', 'admin.usage.cacheReadTokens', row.cache_read_tokens)
-  addUsage('output_cost', 'admin.usage.outputTokens', row.output_tokens == null ? undefined : textOutputTokens(row))
-  addUsage('image_output_cost', 'usage.imageOutputTokens', row.image_output_tokens)
+  addUsage('input_cost', 'usage.in', row.input_tokens == null ? undefined : textInputTokens(row))
+  addUsage('image_input_cost', 'usage.personal.imageInput', row.image_input_tokens)
+  addUsage('cache_creation_cost', 'usage.cacheCreationTokensLabel', row.cache_creation_tokens)
+  addUsage('cache_read_cost', 'usage.cacheReadTokensLabel', row.cache_read_tokens)
+  addUsage('output_cost', 'usage.out', row.output_tokens == null ? undefined : textOutputTokens(row))
+  addUsage('image_output_cost', 'usage.personal.imageOutput', row.image_output_tokens)
+  const charges: { label: string; value: string }[] = []
   const adjustment = snapshot?.image_minimum_charge_adjustment
   const penalty = snapshot?.probe_penalty?.adjustment
   if (snapshot?.model_sale) {
@@ -84,113 +61,104 @@ const receipt = computed(() => {
     charges.push({ label: t('usage.serviceTier'), value: tier }, ...modelSaleLines(snapshot, t, usageCharge))
   } else {
     const rate = snapshot?.multiplier ?? row.rate_multiplier
-    if (unavailable || Number.isFinite(source.total_cost)) {
-      charges.push({ label: copy.value.dashboard.standard, value: unavailable ? '—' : usageCharge(source.total_cost) })
+    if (!unavailable && Number.isFinite(source.total_cost) && (source.total_cost !== row.actual_cost || rate !== 1)) {
+      charges.push({ label: copy.value.dashboard.standard, value: usageCharge(source.total_cost) })
     }
     if (!unavailable && Number.isFinite(rate) && rate !== 1) charges.push({ label: t('usage.rate'), value: `× ${rate}` })
   }
   if (adjustment) charges.push({ label: copy.value.requestDetails.imageMinimumAdjustment, value: usageCharge(adjustment) })
   if (penalty) charges.push({ label: t('consoleFields.probePenaltyAdjustment'), value: usageCharge(penalty) })
 
-  const time = formatDateTime(row.created_at)
-  return {
-    fields,
-    charges,
-    time: time ? `${time} · ${browserTimezone()}` : '—',
-    reference: row.request_id ? `${copy.value.requestDetails.request} · ${row.request_id}` : `#${row.id}`,
-    total: { label: copy.value.dashboard.actual, value: usageCharge(row.actual_cost) },
-  }
+  // The bar represents token counts only. Never infer a share of the charge from them.
+  const totalTokens = row.input_tokens + row.output_tokens + row.cache_creation_tokens + row.cache_read_tokens
+  const counted = usage.reduce((sum, item) => sum + (item.tokens ?? 0), 0)
+  const showMix = Number.isSafeInteger(totalTokens) && totalTokens > 0 && counted === totalTokens &&
+    usage.every(({ tokens }) => tokens != null && Number.isSafeInteger(tokens) && tokens >= 0)
+  return { fields, usage, charges, unavailable, total: usageCharge(row.actual_cost), totalTokens: showMix ? totalTokens : null }
 })
 </script>
 
 <template>
-  <dialog
-    ref="panel"
-    class="usage-receipt"
-    data-modal="receipt"
-    :aria-label="copy.requestDetails.receipt"
-    @click.self="outside"
-    @close="!panel?.open && (record = undefined)"
-  >
-    <template v-if="record && receipt">
-      <button type="button" class="dialog-close" :aria-label="t('common.close')" @click="closePanel">
-        <Icon name="x" size="sm" />
-      </button>
-      <ReceiptPaper
-        v-bind="receipt"
-        :title="copy.requestDetails.receipt"
-        :date-time="record.created_at"
-        :breakdown="`${t('usage.costDetails')} · USD`"
-      />
-      <RouterLink class="receipt-link" :to="detailsLink(record)" @click="panel?.close()">
-        {{ copy.requestDetails.details }}<Icon name="arrowRight" size="xs" />
+  <BaseDialog :show="Boolean(record)" :title="copy.requestDetails.receipt" width="narrow" close-on-click-outside @close="record = undefined">
+    <article v-if="record && receipt" class="receipt">
+      <UsageRequestHeader :id="record.id" :model="record.model" :created-at="record.created_at" :group="record.group?.name" />
+      <footer class="card-tone-primary">
+        <div>{{ copy.dashboard.actual }}<strong class="ritel-number-display">{{ receipt.total }}</strong></div>
+        <span><Icon name="clock" size="sm" aria-hidden="true" /><span class="sr-only">{{ copy.requestStatus.duration }}</span>{{ overviewDuration(record.duration_ms) }}</span>
+        <p v-if="record.image_failure_reason" class="receipt-warning"><Icon name="exclamationTriangle" size="sm" aria-hidden="true" />{{ imageFailureLabel(record, t) }}</p>
+        <p v-if="receipt.unavailable" class="receipt-warning"><Icon name="infoCircle" size="sm" aria-hidden="true" />{{ t('usage.personal.priceUnavailable') }}</p>
+      </footer>
+      <div v-if="receipt.usage.length || receipt.charges.length" class="receipt-charges">
+        <section v-if="receipt.usage.length" :aria-label="t('usage.tokenDetails')">
+          <div class="receipt-labels">
+            <span>{{ t(receipt.totalTokens ? 'usage.totalTokens' : 'usage.tokenDetails') }} {{ receipt.totalTokens?.toLocaleString(locale) }}</span>
+            <span>{{ t('usage.cost') }}</span>
+          </div>
+          <div v-if="receipt.totalTokens" class="token-mix" aria-hidden="true">
+            <i v-for="item in receipt.usage" :key="item.component" :data-part="item.component" :style="{ flexGrow: item.tokens }" />
+          </div>
+          <dl class="receipt-items">
+            <div v-for="item in receipt.usage" :key="item.component">
+              <dt>
+                <span class="token-label"><i v-if="receipt.totalTokens" :data-part="item.component" aria-hidden="true" />{{ item.label }}</span>
+                <span class="token-count">{{ item.tokens?.toLocaleString(locale) ?? '—' }}</span>
+              </dt>
+              <dd>{{ item.value }}</dd>
+            </div>
+          </dl>
+        </section>
+        <dl v-if="receipt.charges.length" class="receipt-pricing" :aria-label="t('usage.costDetails')">
+          <div v-for="item in receipt.charges" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
+        </dl>
+      </div>
+      <dl class="receipt-fields">
+        <div v-for="field in receipt.fields" :key="field.label"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+      </dl>
+      <UsageRequestId :request-id="record.request_id" :record-id="record.id" class="receipt-reference" />
+    </article>
+    <template #footer>
+      <RouterLink v-if="record" class="btn btn-primary" :to="detailsLink(record)" @click="record = undefined">
+        {{ copy.requestDetails.details }}<Icon name="arrowRight" size="sm" aria-hidden="true" />
       </RouterLink>
     </template>
-  </dialog>
+  </BaseDialog>
 </template>
 
 <style scoped>
-.usage-receipt {
-  --sans: var(--console-font, system-ui, sans-serif);
-  --serif: var(--ag-v2-font-serif, Georgia, serif);
-  --mono: var(--ag-v2-font-mono, ui-monospace, monospace);
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: min(94vw, 380px);
-  max-width: 100%;
-  max-height: 94vh;
-  max-height: 94dvh;
-  padding: 0 8px 8px;
-  background: transparent;
-  border: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  color: #f7f7fc;
-}
-.usage-receipt::backdrop {
-  background: #05070db3;
-  backdrop-filter: blur(7px);
-}
-.usage-receipt .dialog-close,
-.usage-receipt .receipt-link {
-  display: flex;
-  width: fit-content;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  color: inherit;
-  background: #1b1d23;
-  border: 1px solid #ffffff24;
-  border-radius: 30px;
-  min-height: 40px;
-  font: 500 13px/1.4 var(--console-font);
-  cursor: pointer;
-  text-decoration: none;
-}
-.usage-receipt .dialog-close {
-  position: sticky;
-  top: 2px;
-  z-index: 2;
-  min-width: 40px;
-  margin: 4px 0 12px auto;
-}
-.usage-receipt .receipt-link {
-  margin: 12px auto 0;
-  padding: 8px 16px;
-}
-.usage-receipt :is(button, a):focus-visible {
-  outline: 2px solid #9ad3ff;
-  outline-offset: 2px;
-}
-.usage-receipt :is(button, a):hover {
-  background: #343740;
-}
-@media (pointer: coarse) {
-  .usage-receipt :is(.dialog-close, .receipt-link) {
-    min-width: 44px;
-    min-height: 44px;
-  }
+.receipt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .9375rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.receipt header { margin-bottom: 10px; }
+.receipt dl, .receipt section { display: grid; gap: 6px; }
+.receipt footer, .receipt section, .receipt-pricing, .receipt-fields { padding: 12px 16px; }
+.receipt footer { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: space-between; border-radius: 24px 24px 10px 10px; font-weight: 600; }
+.receipt footer strong { display: block; font-size: clamp(1.625rem, 7.5vw, 2.125rem); line-height: 1.2; }
+.receipt footer > span, .receipt-warning { display: flex; align-items: center; gap: 6px; }
+.receipt-warning { flex-basis: 100%; color: var(--ritel-orange-deep); }
+.receipt-warning svg { flex: none; }
+.receipt-charges { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.receipt section, .receipt-pricing, .receipt-fields { background: var(--ritel-surface-2); border-radius: 10px; }
+.receipt-fields dt { flex-shrink: 0; max-width: 45%; }
+.receipt-fields { border-radius: 10px 10px 24px 24px; }
+.receipt dl > div, .receipt-labels { display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
+.receipt dt, .receipt-labels { color: var(--ritel-muted); }
+.receipt dd { min-width: 0; margin: 0; text-align: right; font-weight: 600; }
+.receipt-pricing dd, .receipt-items dd { flex: none; max-width: 60%; }
+.receipt-labels { font-size: .8125rem; }
+.token-mix { display: flex; height: 10px; margin-block: 2px 4px; }
+.token-mix i { flex-basis: 0; border-radius: 4px; }
+.token-label { display: flex; align-items: center; gap: 6px; }
+.token-label i { flex: none; width: 10px; height: 10px; border-radius: 4px; }
+[data-part='input_cost'] { background: var(--ritel-primary-soft); }
+[data-part='output_cost'] { background: var(--ritel-primary); }
+[data-part='cache_read_cost'] { background: var(--ritel-primary-mid); }
+[data-part='cache_creation_cost'] { background: var(--ritel-violet); }
+[data-part='image_input_cost'] { background: var(--ritel-blue-mid); }
+[data-part='image_output_cost'] { background: var(--ritel-blue); }
+.receipt-items dt { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 6px; width: 58%; }
+.token-count { margin-left: auto; max-width: 100%; color: var(--ritel-fg); font-weight: 600; }
+.receipt-reference { margin: 6px 0 0 12px; }
+@media (max-width: 360px) {
+  .receipt { font-size: .875rem; }
+  .receipt footer, .receipt section, .receipt-pricing, .receipt-fields { padding: 10px 12px; }
+  .receipt dl > div { gap: 8px; }
 }
 </style>

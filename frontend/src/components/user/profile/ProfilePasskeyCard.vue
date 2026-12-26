@@ -1,137 +1,78 @@
 <template>
-  <div class="open-settings-section">
-    <div class="flex items-start justify-between min-w-0">
-      <div>
-        <AppHeading as="h2" variant="section" class="text-gray-900 dark:text-white">
-          {{ t('profile.passkey.title') }}
-        </AppHeading>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          {{ t('profile.passkey.description') }}
-        </p>
-      </div>
-      <button
-        v-if="enabled && supported && !showAddForm"
-        type="button"
-        class="btn btn-primary"
-        :disabled="busy"
-        @click="showAddForm = true"
-      >
-        {{ t('profile.passkey.add') }}
+  <div v-if="enabled && !supported && !loading && !loadFailed && !credentials.length" id="passkey" tabindex="-1" class="segmented-row">
+    <BrandShape shape="cookie6" tone="neutral" :size="44"><Icon name="key" size="md" aria-hidden="true" /></BrandShape>
+    <div class="min-w-0">
+      <strong>{{ t('profile.passkey.title') }}</strong>
+      <p class="text-sm text-ink-muted">{{ t('profile.passkey.unsupported') }}</p>
+    </div>
+  </div>
+  <details v-else-if="enabled" id="passkey" ref="panel">
+    <summary class="segmented-row">
+      <BrandShape shape="cookie6" :tone="credentials.length ? 'leaf' : 'neutral'" :size="44"><Icon name="key" size="md" aria-hidden="true" /></BrandShape>
+      <span class="min-w-0 flex-1">
+        <span class="flex flex-wrap items-center gap-2">
+          <strong>{{ t('profile.passkey.title') }}</strong>
+          <StatusBadge v-if="!loading && !loadFailed && credentials.length" status="active" :label="String(credentials.length)" />
+        </span>
+        <span v-if="loadFailed" role="alert" class="block text-sm text-ink-muted">{{ t('profile.passkey.loadFailed') }}</span>
+        <span v-else-if="!supported" class="block text-sm text-ink-muted">{{ t('profile.passkey.unsupported') }}</span>
+        <span v-else-if="!loading && !credentials.length" class="block text-sm text-ink-muted">{{ t('profile.passkey.description') }}</span>
+      </span>
+      <span v-if="loading" class="spinner" role="status" :aria-label="t('common.loading')" />
+    </summary>
+    <div v-if="!loading && (loadFailed || supported)" class="px-4 pb-3">
+      <button v-if="loadFailed" type="button" class="btn btn-secondary btn-sm" @click="loadCredentials">{{ t('common.retry') }}</button>
+      <button v-else type="button" class="btn btn-tonal btn-sm" :disabled="busy" @click="showAddForm = true">
+        <Icon name="plus" size="sm" aria-hidden="true" />{{ t('profile.passkey.add') }}
       </button>
     </div>
+    <ul v-if="credentials.length" class="passkey-list">
+      <li v-for="credential in credentials" :key="credential.id">
+        <span class="flex flex-wrap items-center gap-x-2 gap-y-1 self-end">
+          <strong class="[overflow-wrap:anywhere]">{{ credential.name }}</strong>
+          <StatusBadge v-if="credential.backup" status="active" :label="t('profile.passkey.synced')" />
+        </span>
+        <span class="passkey-date self-start text-sm text-ink-muted">
+          {{ credential.last_used_at ? t('profile.passkey.lastUsed', { date: formatDate(credential.last_used_at) }) : t('profile.passkey.createdAt', { date: formatDate(credential.created_at) }) }}
+        </span>
+        <span class="passkey-actions">
+          <button type="button" class="btn btn-ghost btn-icon btn-sm !px-0" :disabled="busy" aria-haspopup="dialog"
+            :title="copy.renamePasskey" :aria-label="`${copy.renamePasskey} ${credential.name}`" @click="renamePasskey(credential)">
+            <Icon name="edit" size="md" aria-hidden="true" />
+          </button>
+          <button type="button" class="btn btn-danger btn-icon btn-sm" :disabled="busy" aria-haspopup="dialog"
+            :title="t('profile.passkey.deleteTitle')" :aria-label="`${t('profile.passkey.deleteTitle')} ${credential.name}`" @click="deletePasskey(credential)">
+            <Icon name="trash" size="md" aria-hidden="true" />
+          </button>
+        </span>
+      </li>
+    </ul>
 
-    <div class="min-w-0">
-      <div v-if="!enabled" class="mb-5 text-sm text-gray-500 dark:text-gray-400">
-        {{ t('profile.passkey.featureDisabled') }}
-      </div>
-      <div v-if="enabled && !supported" class="mb-5 text-sm text-amber-600 dark:text-amber-400">
-        {{ t('profile.passkey.unsupported') }}
-      </div>
-      <div>
-        <form
-          v-if="enabled && supported && showAddForm"
-          class="mb-5 flex flex-col gap-3 border-t border-gray-200 py-4 dark:border-dark-700"
-          @submit.prevent="addPasskey"
-        >
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label for="passkey-name" class="input-label">{{ t('profile.passkey.name') }}</label>
-              <input
-                id="passkey-name"
-                v-model="newName"
-                class="input"
-                maxlength="100"
-                :placeholder="t('profile.passkey.namePlaceholder')"
-                autofocus
-              />
-            </div>
-            <div>
-              <label for="passkey-add-password" class="input-label">{{
-                t('profile.currentPassword')
-              }}</label>
-              <input
-                id="passkey-add-password"
-                v-model="newPassword"
-                type="password"
-                autocomplete="current-password"
-                class="input"
-                :placeholder="t('profile.passkey.passwordPlaceholder')"
-              />
-            </div>
-          </div>
-          <div class="flex justify-end gap-2">
-            <button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelAdd">
-              {{ t('common.cancel') }}
-            </button>
-            <button type="submit" class="btn btn-primary" :disabled="busy || newPassword.length === 0">
-              {{ busy ? t('common.processing') : t('profile.passkey.continue') }}
-            </button>
-          </div>
-        </form>
-
-        <div v-if="loading" class="flex justify-center py-6">
-          <div role="status" :aria-label="t('common.loading')" class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-500"></div>
+    <BaseDialog
+      :show="showAddForm"
+      :title="t('profile.passkey.add')"
+      width="narrow"
+      :show-close-button="!busy"
+      :close-on-escape="!busy"
+      :close-on-click-outside="!busy"
+      @close="cancelAdd"
+    >
+      <form :id="addFormId" class="grid gap-5" @submit.prevent="addPasskey">
+        <div>
+          <label for="passkey-name" class="input-label">{{ t('profile.passkey.name') }}</label>
+          <input id="passkey-name" v-model="newName" class="input" maxlength="100" :placeholder="t('profile.passkey.namePlaceholder')" :disabled="busy" autofocus />
         </div>
-
-        <div
-          v-else-if="credentials.length === 0"
-          class="py-8 text-sm text-gray-500 dark:text-gray-400"
-        >
-          {{ t('profile.passkey.empty') }}
-        </div>
-
-        <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
-          <div
-            v-for="credential in credentials"
-            :key="credential.id"
-            class="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0"
-          >
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <Icon name="key" size="md" class="shrink-0 text-primary-500" />
-                <p class="truncate font-medium text-gray-900 dark:text-white">
-                  {{ credential.name }}
-                </p>
-                <span
-                  v-if="credential.backup"
-                  class="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700 dark:bg-green-900/30 dark:text-green-300"
-                >
-                  {{ t('profile.passkey.synced') }}
-                </span>
-              </div>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('profile.passkey.createdAt', { date: formatDate(credential.created_at) }) }}
-                <template v-if="credential.last_used_at">
-                  · {{ t('profile.passkey.lastUsed', { date: formatDate(credential.last_used_at) }) }}
-                </template>
-              </p>
-            </div>
-            <div class="flex shrink-0 gap-2">
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                :disabled="busy"
-                @click="renamePasskey(credential)"
-              >
-                {{ t('common.edit') }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
-                :disabled="busy"
-                @click="deletePasskey(credential)"
-              >
-                {{ t('common.delete') }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+        <AuthField id="passkey-add-password" v-model="newPassword" type="password" autocomplete="current-password" :label="t('profile.currentPassword')" :disabled="busy" />
+      </form>
+      <template #footer>
+        <button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelAdd">{{ t('common.cancel') }}</button>
+        <button type="submit" :form="addFormId" class="btn btn-primary" :disabled="busy || newPassword.length === 0">{{ busy ? t('common.processing') : t('profile.passkey.continue') }}</button>
+      </template>
+    </BaseDialog>
 
     <BaseDialog
       :show="!!renameTarget"
-      :title="t('profile.passkey.renamePrompt')"
+      :title="copy.renamePasskey"
       width="narrow"
       :show-close-button="!busy"
       :close-on-escape="!busy"
@@ -146,7 +87,6 @@
           class="input"
           maxlength="100"
           :disabled="busy"
-          :placeholder="t('profile.passkey.namePlaceholder')"
           autofocus
         />
       </form>
@@ -163,13 +103,11 @@
     <!-- Revocation retains the current-password confirmation and original request flow. -->
     <BaseDialog :show="!!deleteTarget" :title="t('profile.passkey.deleteTitle')" width="narrow"
       :show-close-button="!busy" :close-on-escape="!busy" :close-on-click-outside="!busy" @close="requestDeleteClose">
-      <p v-if="deleteTarget" class="text-sm text-gray-500 dark:text-gray-400">
+      <p v-if="deleteTarget">
         {{ t('profile.passkey.deleteConfirm', { name: deleteTarget.name }) }}
       </p>
-      <form :id="deleteFormId" class="mt-4 space-y-4" @submit.prevent="confirmDelete">
-        <label for="passkey-delete-password" class="input-label">{{ t('profile.currentPassword') }}</label>
-        <input id="passkey-delete-password" v-model="deletePassword" type="password" autocomplete="current-password"
-          class="input" :disabled="busy" :placeholder="t('profile.passkey.passwordPlaceholder')" autofocus />
+      <form :id="deleteFormId" class="mt-5" @submit.prevent="confirmDelete">
+        <AuthField id="passkey-delete-password" v-model="deletePassword" type="password" autocomplete="current-password" :label="t('profile.currentPassword')" :disabled="busy" autofocus />
       </form>
       <template #footer>
         <button type="button" class="btn btn-secondary" :disabled="busy" @click="requestDeleteClose">{{ t('common.cancel') }}</button>
@@ -178,13 +116,16 @@
         </button>
       </template>
     </BaseDialog>
-  </div>
+  </details>
 </template>
 
 <script setup lang="ts">
 import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
 
-import AppHeading from '@/components/common/AppHeading.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { profileCopy } from '@/i18n/profileTasks'
+import AuthField from '@/components/auth/AuthField.vue'
+import BrandShape from '@/components/brand/BrandShape.vue'
 import { computed, ref, watch, useId } from 'vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useConfirmedAction, useConfirmationContext } from '@/composables/useConfirmation'
@@ -195,8 +136,10 @@ import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{ enabled: boolean }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const copy = computed(() => profileCopy(locale?.value))
 const appStore = useAppStore()
+const addFormId = useId()
 const deleteFormId = useId()
 const renameFormId = useId()
 const renameInputId = useId()
@@ -205,6 +148,9 @@ const renameName = ref('')
 const canRename = computed(() => !!renameName.value.trim() && renameName.value.trim() !== renameTarget.value?.name)
 const supported = passkeyAPI.isSupported()
 const loading = ref(false)
+const loadFailed = ref(false)
+const panel = ref<HTMLDetailsElement>()
+let loadId = 0
 const busy = ref(false)
 const showAddForm = ref(false)
 const newName = ref('')
@@ -224,22 +170,27 @@ function extractErrorMessage(error: unknown, fallback: string): string {
 }
 
 async function loadCredentials(): Promise<void> {
+  const id = ++loadId
+  loadFailed.value = false
   if (!props.enabled) {
+    loading.value = false
     credentials.value = []
     return
   }
   loading.value = true
   try {
-    credentials.value = await passkeyAPI.list()
+    const result = await passkeyAPI.list()
+    if (id === loadId) credentials.value = result
   } catch (error) {
     // 字符串错误码在 reason 字段（code 是数字状态码）；
     // 设置变更竞态下后端仍可能返回 PASSKEY_DISABLED，静默处理
     const reason = (error as { reason?: string }).reason
-    if (reason !== 'PASSKEY_DISABLED') {
-      appStore.showError(t('profile.passkey.loadFailed'))
+    if (id === loadId && reason !== 'PASSKEY_DISABLED') {
+      loadFailed.value = true
+      if (panel.value) panel.value.open = true
     }
   } finally {
-    loading.value = false
+    if (id === loadId) loading.value = false
   }
 }
 
@@ -342,3 +293,13 @@ watch(
   { immediate: true }
 )
 </script>
+
+<style scoped>
+.passkey-list { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 16px 16px 20px; gap: 14px; }
+.passkey-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 60px; }
+.passkey-actions { display: flex; grid-area: 1 / 2 / 3; }
+@media (max-width: 389px) {
+  .passkey-actions { grid-row: 1; }
+  .passkey-date { grid-column: 1 / -1; }
+}
+</style>

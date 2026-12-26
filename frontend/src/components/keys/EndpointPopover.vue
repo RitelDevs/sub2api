@@ -81,11 +81,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .endpoint-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; min-width: 0; }
-.endpoint-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; font-size: 13px; }
+.endpoint-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; font-size: .9375rem; }
 .endpoint-label { color: var(--ritel-muted); }
-.endpoint-copy { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; color: var(--ritel-fg); text-align: left; }
-.endpoint-copy code { font-size: 13px; overflow-wrap: anywhere; }
+.endpoint-copy { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; color: var(--ritel-fg); text-align: left; }
+.endpoint-copy code { font-family: var(--ritel-mono); overflow-wrap: anywhere; }
 .endpoint-copy svg { flex: none; color: var(--ritel-muted); }
 .endpoint-copy:hover code { text-decoration: underline; text-underline-offset: 4px; }
-.endpoint-copy:focus-visible { outline: 2px solid var(--ritel-focus); outline-offset: 3px; }
 </style>

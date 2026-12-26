@@ -44,23 +44,6 @@ export default {
 
     // Proxies
     proxies: {
-      nativeIpv6: {
-        title: 'IPv6 egress',
-        notConfigured: 'No IPv6 prefix configured',
-        ready: '{count} ready',
-        pending: '{count} pending recovery',
-        unavailable: 'IPv6 is not ready',
-        autoAssign: 'Automatic IPv6 assignment',
-        allocate: 'Allocate IPv6',
-        allocated: 'Allocated {address}',
-        saved: 'IPv6 settings saved',
-        loadFailed: 'Could not load IPv6 status. Try again.',
-        saveFailed: 'Could not save IPv6 settings',
-        allocateFailed: 'Could not allocate an IPv6 address. Try again.',
-        hint: 'When enabled, new accounts get a dedicated IPv6 address if no proxy is selected.',
-        staticPool: '{platform} OAuth accounts use the static proxy pool first if no proxy is selected.',
-        locked: 'The server assigns this local address. You can only change its name and status. Allocate a new address to switch.'
-      },
       managementSections: 'Proxy management sections',
       proxyList: 'Static proxies / IP pool',
       subscriptions: 'Subscriptions',
@@ -181,6 +164,8 @@ export default {
         hostPlaceholder: 'proxy.example.com',
         portPlaceholder: '8080'
       },
+      noMatch: 'No proxies match',
+      emptyPool: 'The OAuth proxy pool is empty',
       noProxiesYet: 'No proxies yet',
       createFirstProxy: 'Create your first proxy to route traffic through it.',
       // Batch import
@@ -269,8 +254,8 @@ export default {
 
     // Redeem Codes
     redeem: {
-      title: 'Redeem Code Management',
       description: 'Generate and manage redeem codes',
+      title: 'Redeem Code Management',
       generateCodes: 'Generate Codes',
       searchCodes: 'Search codes or email...',
       allTypes: 'All Types',
@@ -279,7 +264,6 @@ export default {
       concurrency: 'Concurrency',
       subscription: 'Subscription',
       invitation: 'Invitation',
-      invitationHint: 'Invitation codes are used to restrict user registration. They are automatically marked as used after use.',
       unused: 'Unused',
       used: 'Used',
       columns: {
@@ -319,7 +303,6 @@ export default {
         'Are you sure you want to delete all unused (active) redeem codes? This action cannot be undone.',
       deleteAll: 'Delete All',
       generateCodesTitle: 'Generate Redeem Codes',
-      generatedSuccessfully: 'Generated Successfully',
       codesCreated: '{count} redeem code(s) created',
       codeType: 'Code Type',
       amount: 'Amount ($)',
@@ -368,27 +351,6 @@ export default {
         expired: 'Expired',
         disabled: 'Disabled'
       },
-      form: {
-        typeLabel: 'Type',
-        selectType: 'Select type',
-        valueLabel: 'Value',
-        valuePlaceholder: 'Enter value',
-        balanceHint: 'Balance amount (USD)',
-        concurrencyHint: 'Concurrency increment',
-        countLabel: 'Count',
-        countPlaceholder: 'Enter count',
-        countHint: 'Number of redeem codes to generate',
-        prefixLabel: 'Prefix (Optional)',
-        prefixPlaceholder: 'e.g., GIFT',
-        expiresLabel: 'Expires At (Optional)'
-      },
-      filters: {
-        type: 'Type',
-        allTypes: 'All Types',
-        status: 'Status',
-        allStatuses: 'All Status',
-        search: 'Search codes'
-      },
       copyCode: 'Copy',
       disableCode: 'Disable',
       enableCode: 'Enable',
@@ -404,9 +366,8 @@ export default {
 
     // Announcements
     announcements: {
-      title: 'Announcements',
       description: 'Create announcements and target by conditions',
-      createFirstAnnouncement: 'No announcements yet. Create your first one.',
+      title: 'Announcements',
       createAnnouncement: 'Create Announcement',
       editAnnouncement: 'Edit Announcement',
       deleteAnnouncement: 'Delete Announcement',
@@ -429,32 +390,29 @@ export default {
         active: 'Active',
         archived: 'Archived'
       },
-      mainOnly: 'Main site only',
-      allSites: 'Main site and all subsites',
       headerBadge: 'In header',
       notifyModeLabels: {
         silent: 'Silent',
         popup: 'Popup'
       },
       form: {
+        removeOrGroup: 'Remove group',
+        or: 'or',
         title: 'Title',
         content: 'Content (Markdown supported)',
         status: 'Status',
         notifyMode: 'Notify Mode',
-        includeSubsites: 'Include all subsites',
-        includeSubsitesHint: 'By default, only main-site users can see this announcement. Enable to include subsite users who match the audience below.',
         showInHeader: 'Show in header',
-        showInHeaderHint: 'Show the title and a short preview of the first line in the header for eligible users.',
-        notifyModeHint: 'Popup mode will show a popup notification to users',
+        showInHeaderHint: 'Only shown to matching users',
         startsAt: 'Starts At',
         endsAt: 'Ends At',
         startsAtHint: 'Leave empty to start immediately',
-        endsAtHint: 'Leave empty to never expire',
+        endsAtHint: 'Leave empty to keep it up',
         targetingMode: 'Targeting',
         targetingAll: 'All users',
         targetingCustom: 'Custom rules',
-        addOrGroup: 'Add OR group',
-        addAndCondition: 'Add AND condition',
+        addOrGroup: 'Add condition group',
+        addAndCondition: 'Add condition',
         conditionType: 'Condition type',
         conditionSubscription: 'Subscription',
         conditionBalance: 'Balance',
@@ -463,7 +421,6 @@ export default {
         balanceValue: 'Balance threshold',
         selectPackages: 'Select packages',
         targetingUsers: 'Specific users',
-        targetingUsersHint: 'Only the selected users can see this announcement, e.g. to remind or warn one user. With the Popup notify mode it pops up after they sign in or reload the page, until they mark it as read.',
         selectUsers: 'Select users',
         selectUsersRequired: 'Select at least one user',
         searchUsersPlaceholder: 'Search by email or username',
@@ -499,8 +456,8 @@ export default {
 
     // Promo Codes
     promo: {
-      title: 'Promo Code Management',
       description: 'Create and manage registration promo codes',
+      title: 'Promo Code Management',
       createCode: 'Create Promo Code',
       editCode: 'Edit Promo Code',
       deleteCode: 'Delete Promo Code',
@@ -509,8 +466,6 @@ export default {
       columns: {
         code: 'Code',
         bonusAmount: 'Bonus Amount',
-        maxUses: 'Max Uses',
-        usedCount: 'Used',
         usage: 'Usage',
         status: 'Status',
         expiresAt: 'Expires At',
@@ -520,13 +475,11 @@ export default {
       // Form labels (flat structure for template usage)
       code: 'Promo Code',
       autoGenerate: 'auto-generate if empty',
-      codePlaceholder: 'Enter promo code or leave empty',
       bonusAmount: 'Bonus Amount ($)',
       maxUses: 'Max Uses',
-      zeroUnlimited: '0 = unlimited',
+      zeroUnlimited: '0 means no limit',
       expiresAt: 'Expires At',
       notes: 'Notes',
-      notesPlaceholder: 'Optional notes for this code',
       status: 'Status',
       neverExpires: 'Never expires',
       // Status labels
@@ -541,8 +494,6 @@ export default {
       userPrefix: 'User #{id}',
       copied: 'Copied!',
       // Messages
-      noCodesYet: 'No promo codes yet',
-      createFirstCode: 'Create your first promo code to offer registration bonuses.',
       codeCreated: 'Promo code created successfully',
       codeUpdated: 'Promo code updated successfully',
       codeDeleted: 'Promo code deleted successfully',

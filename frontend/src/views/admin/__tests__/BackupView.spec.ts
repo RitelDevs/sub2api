@@ -2,11 +2,14 @@ import { adminAPI } from '@/api'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-
-import BackupView from '../BackupView.vue'
+import { h, ref } from 'vue'
+import BackupSettings from '@/features/admin-settings/backup/BackupSettings.vue'
 
 const {
+  cancelled,
+  stepUpRun,
   showError,
+  showSuccess,
   getS3Config,
   getImageStorageConfig,
   getSchedule,
@@ -15,7 +18,10 @@ const {
   listBackups,
   getDownloadURL,
 } = vi.hoisted(() => ({
+  cancelled: new Error('cancelled'),
+  stepUpRun: vi.fn((fn: () => unknown) => fn()),
   showError: vi.fn(),
+  showSuccess: vi.fn(),
   getS3Config: vi.fn(),
   getImageStorageConfig: vi.fn(),
   getSchedule: vi.fn(),
@@ -49,15 +55,15 @@ vi.mock('@/api', () => ({
 vi.mock('@/stores', () => ({
   useAppStore: () => ({
     showError,
-    showSuccess: vi.fn(),
+    showSuccess,
     showWarning: vi.fn(),
   }),
 }))
 
 vi.mock('@/composables/useStepUp', () => ({
-  useStepUp: () => ({ run: (fn: () => unknown) => fn() }),
+  useStepUp: () => ({ run: stepUpRun }),
   isStepUpBlocked: () => false,
-  isStepUpCancelled: () => false,
+  isStepUpCancelled: (error: unknown) => error === cancelled,
   stepUpBlockReason: () => '',
 }))
 
@@ -83,7 +89,7 @@ const baseRecord = (id: string, parts?: unknown[]) => ({
 const wrappers: ReturnType<typeof mount>[] = []
 
 function mountBackupView() {
-  const wrapper = mount(BackupView, {
+  const wrapper = mount(BackupSettings, {
     global: {
       stubs: {
         TotpStepUpDialog: true,
@@ -96,7 +102,9 @@ function mountBackupView() {
 
 describe('admin BackupView', () => {
   beforeEach(() => {
-    showError.mockClear()
+    vi.clearAllMocks()
+    vi.mocked(adminAPI.backup.updateS3Config).mockImplementation(async config => config)
+    vi.mocked(adminAPI.backup.updateImageStorageConfig).mockImplementation(async config => config)
     getS3Config.mockResolvedValue({})
     getImageStorageConfig.mockResolvedValue({ config: {}, secret_configured: false })
     getSchedule.mockResolvedValue({ enabled: false, cron_expr: '', retain_days: 14, retain_count: 10 })
@@ -111,6 +119,188 @@ describe('admin BackupView', () => {
     wrappers.splice(0).forEach(wrapper => wrapper.unmount())
     vi.restoreAllMocks()
     document.body.innerHTML = ''
+  })
+
+  it('独立测试两份存储草稿，失败后可以重试，测试不会保存密钥', async () => {
+    getS3Config.mockResolvedValue({ access_key_id: 'backup-key', secret_access_key: 'masked' })
+    getImageStorageConfig.mockResolvedValue({ config: { reuse_backup_s3: false, max_download_bytes: 123 }, secret_configured: true })
+    const wrapper = mountBackupView()
+    await flushPromises()
+    const s3 = wrapper.get('[data-storage="s3"]')
+    const image = wrapper.get('[data-storage="imageStorage"]')
+    for (const section of [s3, image]) {
+      const secret = section.get<HTMLInputElement>('input[type="password"]')
+      expect(secret.element.value).toBe('')
+      expect(secret.attributes('placeholder')).toBe('admin.backup.s3.secretConfigured')
+    }
+    await s3.get('input[type="password"]').setValue('new-backup')
+    await image.get('input[type="password"]').setValue('new-image')
+    await image.get('input[type="number"]').setValue(12)
+    let finish!: (result: { ok: boolean; message: string }) => void
+    const api = adminAPI.backup
+    vi.mocked(api.testS3Connection).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    vi.mocked(api.testImageStorageConnection).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ok: true, message: '' })
+    await s3.get('[data-test="test-connection"]').trigger('click')
+    expect(s3.get('[data-test="test-connection"]').attributes('disabled')).toBeDefined()
+    await image.get('[data-test="test-connection"]').trigger('click')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('offline')
+    await image.get('[data-test="test-connection"]').trigger('click')
+    finish({ ok: false, message: '' })
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('admin.backup.s3.testFailed')
+    expect(showSuccess).toHaveBeenCalledWith('admin.backup.s3.testSuccess')
+    expect(api.testS3Connection).toHaveBeenCalledWith(expect.objectContaining({ prefix: 'backups/', region: 'auto', secret_access_key: 'new-backup' }))
+    expect(api.testImageStorageConnection).toHaveBeenCalledWith(expect.objectContaining({
+      prefix: 'images/', region: 'auto', secret_access_key: 'new-image', max_download_bytes: 123, presign_expiry_hours: 12,
+    }))
+    expect(api.updateS3Config).not.toHaveBeenCalled()
+    expect(api.updateImageStorageConfig).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="settings-save-bar"] .btn-secondary').trigger('click')
+    expect(s3.get<HTMLInputElement>('input[type="password"]').element.value).toBe('')
+    expect(image.get<HTMLInputElement>('input[type="password"]').element.value).toBe('')
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+  })
+
+  it('复用备份时保留图片桶和前缀，隐藏的独立凭据只留在草稿中', async () => {
+    getImageStorageConfig.mockResolvedValue({ config: { reuse_backup_s3: true, bucket: 'pictures' }, secret_configured: true })
+    const wrapper = mountBackupView()
+    await flushPromises()
+    const image = wrapper.get('[data-storage="imageStorage"]')
+    const reuse = image.get('[aria-label="admin.backup.imageStorage.reuseBackupS3"]')
+    expect(image.get('input[placeholder="admin.backup.imageStorage.bucketInherited"]').element).toHaveProperty('value', 'pictures')
+    await reuse.trigger('click')
+    const secret = image.get('input[type="password"]')
+    expect(secret.attributes('placeholder')).toBe('')
+    await secret.setValue('private-image-key')
+    await image.get('input[placeholder="images/"]').setValue('art/')
+    await reuse.trigger('click')
+    expect(image.find('input[type="password"]').exists()).toBe(false)
+    vi.mocked(adminAPI.backup.testImageStorageConnection).mockResolvedValueOnce({ ok: true, message: 'tested' })
+    await image.get('[data-test="test-connection"]').trigger('click')
+    await flushPromises()
+    const payload = expect.objectContaining({ reuse_backup_s3: true, bucket: 'pictures', prefix: 'art/', secret_access_key: '', access_key_id: '' })
+    expect(adminAPI.backup.testImageStorageConnection).toHaveBeenCalledWith(payload)
+    await reuse.trigger('click')
+    expect(image.get<HTMLInputElement>('input[type="password"]').element.value).toBe('private-image-key')
+    await reuse.trigger('click')
+    await wrapper.get('[data-testid="settings-save-bar"] .btn-primary').trigger('click')
+    await flushPromises()
+    expect(adminAPI.backup.updateImageStorageConfig).toHaveBeenCalledWith(payload)
+    expect(adminAPI.backup.updateS3Config).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+  })
+
+  it('只重试加载失败的存储，不覆盖另一份草稿', async () => {
+    getImageStorageConfig.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mountBackupView()
+    await flushPromises()
+    const image = wrapper.get('[data-storage="imageStorage"]')
+    expect(image.attributes('disabled')).toBeDefined()
+    const prefix = wrapper.get<HTMLInputElement>('[data-storage="s3"] input[placeholder="backups/"]')
+    await prefix.setValue('custom/')
+    const retry = wrapper.get('[role="alert"] button')
+    await Promise.all([retry.trigger('click'), retry.trigger('click')])
+    await flushPromises()
+    expect(image.attributes('disabled')).toBeUndefined()
+    expect(getS3Config).toHaveBeenCalledTimes(1)
+    expect(getImageStorageConfig).toHaveBeenCalledTimes(2)
+    expect(prefix.element.value).toBe('custom/')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('managed 由上层校验、保存和撤销，分段失败时只重试未成功的写入', async () => {
+    const editor = ref<InstanceType<typeof BackupSettings>>()
+    const wrapper = mount({ render: () => h(BackupSettings, { ref: editor, managed: true }) }, {
+      global: { stubs: { TotpStepUpDialog: true } },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    const api = adminAPI.backup
+    const prefix = wrapper.get<HTMLInputElement>('input[placeholder="images/"]')
+    await prefix.setValue('custom/')
+    expect(editor.value?.dirty).toBe(true)
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+    editor.value!.discard()
+    await flushPromises()
+    expect(editor.value?.dirty).toBe(false)
+    expect(prefix.element.value).toBe('images/')
+    await wrapper.get('[data-storage="s3"] input[type="password"]').setValue('updated')
+    await prefix.setValue('new/')
+    const days = wrapper.get('[data-testid="backup-retain-days"]')
+    await days.setValue(-1)
+    expect(editor.value?.valid).toBe(false)
+    await editor.value!.save()
+    expect(api.updateS3Config).not.toHaveBeenCalled()
+    await days.setValue(5)
+    expect(editor.value?.valid).toBe(true)
+    vi.mocked(api.updateImageStorageConfig).mockRejectedValueOnce(new Error('image failed'))
+    await Promise.all([editor.value!.save(), editor.value!.save()])
+    expect(showError).toHaveBeenCalledWith('image failed')
+    expect(editor.value?.dirty).toBe(true)
+    expect(api.updateS3Config).toHaveBeenCalledWith(expect.objectContaining({ secret_access_key: 'updated' }))
+    expect(wrapper.get<HTMLInputElement>('[data-storage="s3"] input[type="password"]').element.value).toBe('')
+    expect(prefix.element.value).toBe('new/')
+    expect(updateSchedule).not.toHaveBeenCalled()
+    await editor.value!.save()
+    expect(api.updateS3Config).toHaveBeenCalledTimes(1)
+    expect(api.updateImageStorageConfig).toHaveBeenCalledTimes(2)
+    expect(updateSchedule).toHaveBeenCalledWith(expect.objectContaining({ retain_days: 5 }))
+    expect(editor.value?.dirty).toBe(false)
+  })
+
+  it('取消二次验证时不提交后续配置，重新保存后即使回读失败也清空密钥', async () => {
+    const wrapper = mountBackupView()
+    await flushPromises()
+    const s3 = wrapper.get('[data-storage="s3"]')
+    const secret = s3.get<HTMLInputElement>('input[type="password"]')
+    await secret.setValue('replace-this-key')
+    await wrapper.get('[data-testid="backup-retain-days"]').setValue(7)
+    const save = () => wrapper.get('[data-testid="settings-save-bar"] .btn-primary').trigger('click')
+    stepUpRun.mockRejectedValueOnce(cancelled)
+    await save()
+    await flushPromises()
+    expect(showError).not.toHaveBeenCalled()
+    expect(adminAPI.backup.updateS3Config).not.toHaveBeenCalled()
+    expect(updateSchedule).not.toHaveBeenCalled()
+    expect(secret.element.value).toBe('replace-this-key')
+    getS3Config.mockRejectedValueOnce(new Error('readback failed'))
+    await save()
+    await flushPromises()
+    expect(adminAPI.backup.updateS3Config).toHaveBeenCalledTimes(1)
+    expect(secret.element.value).toBe('')
+    expect(s3.attributes('disabled')).toBeDefined()
+    expect(showError).toHaveBeenCalledWith('readback failed')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(s3.attributes('disabled')).toBeUndefined()
+    expect(secret.element.value).toBe('')
+    expect(adminAPI.backup.updateS3Config).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['backup', 'restore'])('ignores an in-flight %s poll after navigation', async operation => {
+    vi.useFakeTimers()
+    try {
+      const record = { ...baseRecord('in-flight'), status: 'completed' as const, restore_status: 'completed' }
+      listBackups.mockResolvedValue({ items: [{ ...record, [operation === 'backup' ? 'status' : 'restore_status']: 'running' }] })
+      let finish!: () => void
+      vi.mocked(adminAPI.backup.getBackup).mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ ...record, parts: [] })
+      }))
+      const wrapper = mountBackupView()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(adminAPI.backup.getBackup).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+      finish()
+      await flushPromises()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(showSuccess).not.toHaveBeenCalled()
+      expect(listBackups).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
   })
 
   it('keeps a newer refresh locked when an older invalidated refresh finishes first', async () => {

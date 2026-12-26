@@ -110,43 +110,64 @@ vi.mock('@/api/client', () => ({
   },
 }))
 
+function mockPublicSettings(settings: Record<string, unknown> = {}) {
+  getPublicSettingsMock.mockResolvedValue({
+    turnstile_enabled: false,
+    turnstile_site_key: '',
+    site_name: 'Sub2API',
+    registration_email_suffix_whitelist: [],
+    ...settings,
+  })
+}
+
+function saveRegisterData(data: Record<string, unknown> = {}) {
+  sessionStorage.setItem('register_data', JSON.stringify({ email: 'fresh@example.com', password: 'secret-123', ...data }))
+}
+
+async function mountView(TurnstileWidget: object | true = true, options: { attachTo?: HTMLElement } = {}) {
+  const wrapper = mount(EmailVerifyView, {
+    ...options,
+    global: {
+      stubs: {
+        AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
+        Icon: true,
+        TurnstileWidget,
+        transition: false,
+      },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+async function submitCode(wrapper: Awaited<ReturnType<typeof mountView>>, code = '123456') {
+  await wrapper.get('#code').setValue(code)
+  await wrapper.get('form').trigger('submit.prevent')
+  await flushPromises()
+}
+
+function turnstileButton(token: string) {
+  return {
+    template: `<button type="button" data-testid="create-turnstile" @click="$emit('verify', '${token}')">verify</button>`,
+    methods: { reset: createTurnstileResetMock, reportFailure: reportFailureMock },
+  }
+}
+
 describe('EmailVerifyView', () => {
   beforeEach(() => {
-    pushMock.mockReset()
-    showSuccessMock.mockReset()
-    showErrorMock.mockReset()
-    registerMock.mockReset()
-    setTokenMock.mockReset()
-    setPendingAuthSessionMock.mockReset()
-    clearPendingAuthSessionMock.mockReset()
-    getPublicSettingsMock.mockReset()
-    sendVerifyCodeMock.mockReset()
-    sendPendingOAuthVerifyCodeMock.mockReset()
-    persistOAuthTokenContextMock.mockReset()
-    apiClientPostMock.mockReset()
-    createTurnstileResetMock.mockReset()
-    verifyActionMock.mockReset()
-    reportFailureMock.mockReset()
+    vi.resetAllMocks()
     authStoreState.pendingAuthSession = null
     sessionStorage.clear()
     localStorage.clear()
 
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: [],
-    })
+    mockPublicSettings()
     sendVerifyCodeMock.mockResolvedValue({ countdown: 60 })
     sendPendingOAuthVerifyCodeMock.mockResolvedValue({ countdown: 60 })
     setTokenMock.mockResolvedValue({})
   })
 
   it('does not describe sending a code when the registration session expired', async () => {
-    const wrapper = mount(EmailVerifyView, {
-      global: { stubs: { AuthLayout: { template: '<div><slot /></div>' }, Icon: true, TurnstileWidget: true } },
-    })
-    await flushPromises()
+    const wrapper = await mountView()
     expect(wrapper.text()).toContain('auth.sessionExpired')
     expect(wrapper.text()).not.toContain('auth.sendCodeDesc')
     expect(wrapper.find('#code').exists()).toBe(false)
@@ -154,14 +175,28 @@ describe('EmailVerifyView', () => {
     wrapper.unmount()
   })
 
-  it('keeps incomplete code feedback associated until editing without resending', async () => {
-    sessionStorage.setItem('register_data', JSON.stringify({ email: 'demo@example.invalid', password: 'example' }))
-    const wrapper = mount(EmailVerifyView, {
-      attachTo: document.body,
-      global: { stubs: { AuthLayout: { template: '<div><slot /></div>' }, Icon: true, TurnstileWidget: true } },
-    })
+  it('restores resend only after the server cooldown expires', async () => {
+    vi.useFakeTimers()
     try {
-      await flushPromises()
+      saveRegisterData()
+      sendVerifyCodeMock.mockRejectedValueOnce({ status: 429, metadata: { retry_after: '97' } })
+      const wrapper = await mountView()
+      await vi.advanceTimersByTimeAsync(96000)
+      expect(wrapper.text()).toContain('auth.resendCountdown')
+      expect(wrapper.find('.verify-resend').exists()).toBe(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.get('.verify-resend').text()).toBe('auth.clickToResend')
+      expect(sendVerifyCodeMock).toHaveBeenCalledOnce()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps incomplete code feedback associated until editing without resending', async () => {
+    saveRegisterData({ email: 'demo@example.invalid', password: 'example' })
+    const wrapper = await mountView(true, { attachTo: document.body })
+    try {
       const code = wrapper.get('#code')
       await code.setValue('12345')
       await wrapper.get('form').trigger('submit')
@@ -180,27 +215,12 @@ describe('EmailVerifyView', () => {
   })
 
   it('acquires a fresh Tencent proof for each resend action', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      tencent_captcha_enabled: true,
-      tencent_captcha_app_id: 'tencent-app-id',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: [],
-    })
+    mockPublicSettings({ tencent_captcha_enabled: true, tencent_captcha_app_id: 'tencent-app-id' })
     sendVerifyCodeMock.mockResolvedValue({ countdown: 0 })
     verifyActionMock
       .mockResolvedValueOnce({ token: 'ticket-1', randstr: '@rand-1' })
       .mockResolvedValueOnce({ token: 'ticket-2', randstr: '@rand-2' })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-        tencent_captcha_ticket: 'initial-ticket',
-        tencent_captcha_randstr: '@initial-rand',
-      })
-    )
+    saveRegisterData({ tencent_captcha_ticket: 'initial-ticket', tencent_captcha_randstr: '@initial-rand' })
 
     const CaptchaChallengeStub = defineComponent({
       setup(_, { expose }) {
@@ -208,18 +228,7 @@ describe('EmailVerifyView', () => {
         return () => h('div')
       },
     })
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: CaptchaChallengeStub,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView(CaptchaChallengeStub)
     const resendButton = () => wrapper.findAll('button').find((button) =>
       button.text().includes('auth.clickToResend')
     )!
@@ -240,47 +249,32 @@ describe('EmailVerifyView', () => {
     }))
   })
 
-  it('uses the pending oauth verify-code endpoint when register data carries a pending auth session', async () => {
+  it('sends a pending oauth code through the pending endpoint, skipping the email suffix whitelist', async () => {
     authStoreState.pendingAuthSession = {
       token: 'pending-token-1',
       token_field: 'pending_auth_token',
       provider: 'wechat',
       redirect: '/profile',
     }
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-      })
-    )
+    mockPublicSettings({ registration_email_suffix_whitelist: ['allowed.com'] })
+    saveRegisterData()
 
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(sendPendingOAuthVerifyCodeMock).toHaveBeenCalledWith({
       email: 'fresh@example.com',
       pending_auth_token: 'pending-token-1',
     })
     expect(sendVerifyCodeMock).not.toHaveBeenCalled()
+    expect(showErrorMock).not.toHaveBeenCalled()
   })
 
   it.each([false, true])('reports first-send captcha failure only to the mounted resend challenge (pending=%s)', async (pending) => {
-    getPublicSettingsMock.mockResolvedValue({ turnstile_enabled: true, turnstile_site_key: 'site-key' })
+    mockPublicSettings({ turnstile_enabled: true, turnstile_site_key: 'site-key' })
     if (pending) {
       authStoreState.pendingAuthSession = { token: 'pending', token_field: 'pending_auth_token', provider: 'oidc' }
     }
-    sessionStorage.setItem('register_data', JSON.stringify({ email: 'user@example.com', password: 'secret-123', turnstile_token: 'initial' }))
+    saveRegisterData({ email: 'user@example.com', turnstile_token: 'initial' })
     const error = { response: { data: { reason: 'TURNSTILE_VERIFY_FAILED' } } }
     sendVerifyCodeMock.mockRejectedValueOnce(error)
     sendPendingOAuthVerifyCodeMock.mockRejectedValueOnce(error)
@@ -293,11 +287,7 @@ describe('EmailVerifyView', () => {
         return () => h('div')
       }
     })
-    const wrapper = mount(EmailVerifyView, { global: { stubs: {
-      AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-      Icon: true, TurnstileWidget: CaptchaStub
-    } } })
-    await flushPromises()
+    const wrapper = await mountView(CaptchaStub)
 
     expect(reports).toHaveLength(2)
     expect(reports[0]).not.toHaveBeenCalled()
@@ -307,11 +297,11 @@ describe('EmailVerifyView', () => {
   })
 
   it.each([false, true])('reports final registration failures only to the create-account challenge (pending=%s)', async (pending) => {
-    getPublicSettingsMock.mockResolvedValue({ turnstile_enabled: true, turnstile_site_key: 'site-key' })
+    mockPublicSettings({ turnstile_enabled: true, turnstile_site_key: 'site-key' })
     if (pending) {
       authStoreState.pendingAuthSession = { token: 'pending', token_field: 'pending_auth_token', provider: 'oidc' }
     }
-    sessionStorage.setItem('register_data', JSON.stringify({ email: 'user@example.com', password: 'secret-123', turnstile_token: 'initial' }))
+    saveRegisterData({ email: 'user@example.com', turnstile_token: 'initial' })
     const error = { response: { data: { reason: 'TURNSTILE_VERIFY_FAILED' } } }
     sendVerifyCodeMock.mockRejectedValueOnce(error)
     sendPendingOAuthVerifyCodeMock.mockRejectedValueOnce(error)
@@ -327,55 +317,25 @@ describe('EmailVerifyView', () => {
         return () => h('div')
       }
     })
-    const wrapper = mount(EmailVerifyView, { global: { stubs: {
-      AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-      Icon: true, TurnstileWidget: CaptchaStub
-    } } })
-    await flushPromises()
+    const wrapper = await mountView(CaptchaStub)
     reports.forEach(report => report.mockClear())
     wrapper.findAllComponents(CaptchaStub)[1].vm.$emit('verify', 'fresh-create-proof')
-    await wrapper.get('#code').setValue('123456')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    await submitCode(wrapper)
 
     expect(reports[0]).toHaveBeenCalledOnce()
-
     expect(reports[0]).toHaveBeenCalledWith(error)
     expect(reports[1]).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
   it('requires a fresh captcha proof after the initial send-code request fails', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: true,
-      turnstile_site_key: 'site-key',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: [],
-    })
+    mockPublicSettings({ turnstile_enabled: true, turnstile_site_key: 'site-key' })
     sendVerifyCodeMock.mockRejectedValue(new Error('send failed'))
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-        turnstile_token: 'initial-proof',
-      })
-    )
+    saveRegisterData({ turnstile_token: 'initial-proof' })
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: {
-            template: '<button data-testid="resend-captcha" @click="$emit(\'verify\', \'fresh-proof\')">verify</button>',
-          },
-          transition: false,
-        },
-      },
+    const wrapper = await mountView({
+      template: '<button data-testid="resend-captcha" @click="$emit(\'verify\', \'fresh-proof\')">verify</button>',
     })
-
-    await flushPromises()
 
     expect(sendVerifyCodeMock).toHaveBeenCalledWith(expect.objectContaining({
       turnstile_token: 'initial-proof',
@@ -383,75 +343,11 @@ describe('EmailVerifyView', () => {
     expect(wrapper.find('[data-testid="resend-captcha"]').exists()).toBe(true)
   })
 
-  it('skips the registration email suffix whitelist for pending oauth verification', async () => {
-    authStoreState.pendingAuthSession = {
-      token: 'pending-token-2',
-      token_field: 'pending_auth_token',
-      provider: 'oidc',
-      redirect: '/profile',
-    }
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-      })
-    )
-
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-
-    expect(sendPendingOAuthVerifyCodeMock).toHaveBeenCalledWith({
-      email: 'fresh@example.com',
-      pending_auth_token: 'pending-token-2',
-    })
-    expect(showErrorMock).not.toHaveBeenCalled()
-  })
-
   it('sends a verification code for a non-whitelist email domain', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-      registration_email_domain_quota_enabled: true,
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'first@custom.example',
-        password: 'secret-123',
-      })
-    )
+    mockPublicSettings({ registration_email_suffix_whitelist: ['allowed.com'], registration_email_domain_quota_enabled: true })
+    saveRegisterData({ email: 'first@custom.example' })
 
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(sendVerifyCodeMock).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'first@custom.example' })
@@ -459,116 +355,39 @@ describe('EmailVerifyView', () => {
     expect(showErrorMock).not.toHaveBeenCalled()
   })
 
-  it('shows the localized domain quota message when sending a verification code is rejected', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-      registration_email_domain_quota_enabled: true,
-    })
-    sendVerifyCodeMock.mockRejectedValueOnce({
+  it.each([
+    {
       reason: 'EMAIL_DOMAIN_REGISTRATION_LIMIT',
-      message: 'raw backend message',
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'second@custom.example',
-        password: 'secret-123',
-      })
-    )
-
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-
-    expect(showErrorMock).toHaveBeenLastCalledWith(
-      '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'
-    )
-  })
-
-  it('shows the localized email alias rejection message when sending a verification code is rejected', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: [],
-    })
-    sendVerifyCodeMock.mockRejectedValueOnce({
+      email: 'second@custom.example',
+      settings: { registration_email_suffix_whitelist: ['allowed.com'], registration_email_domain_quota_enabled: true },
+      message: '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。',
+    },
+    {
       reason: 'EMAIL_ALIAS_NOT_ALLOWED',
-      message: 'raw backend message',
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'sa.m.ple@gmail.com',
-        password: 'secret-123',
-      })
-    )
+      email: 'sa.m.ple@gmail.com',
+      settings: {},
+      message: '不支持使用邮箱别名注册，请去掉 Gmail 用户名中的点号、+标签或域名末尾的点号后重试。',
+    },
+  ])('shows the localized $reason message when sending a verification code is rejected', async ({ reason, email, settings, message }) => {
+    mockPublicSettings(settings)
+    sendVerifyCodeMock.mockRejectedValueOnce({ reason, message: 'raw backend message' })
+    saveRegisterData({ email })
 
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
+    await mountView()
 
-    await flushPromises()
-
-    expect(showErrorMock).toHaveBeenLastCalledWith(
-      '不支持使用邮箱别名注册，请去掉 Gmail 用户名中的点号、+标签或域名末尾的点号后重试。'
-    )
+    expect(showErrorMock).toHaveBeenLastCalledWith(message)
   })
 
   it('shows the localized domain quota message when verified registration is rejected', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-      registration_email_domain_quota_enabled: true,
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'second@custom.example',
-        password: 'secret-123',
-      })
-    )
+    mockPublicSettings({ registration_email_suffix_whitelist: ['allowed.com'], registration_email_domain_quota_enabled: true })
+    saveRegisterData({ email: 'second@custom.example' })
     registerMock.mockRejectedValueOnce({
       reason: 'EMAIL_DOMAIN_REGISTRATION_LIMIT',
       message: 'raw backend message',
     })
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-    await wrapper.get('#code').setValue('123456')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    const wrapper = await mountView()
+    await submitCode(wrapper)
 
     expect(registerMock).toHaveBeenCalled()
     expect(showErrorMock).toHaveBeenLastCalledWith(
@@ -578,32 +397,10 @@ describe('EmailVerifyView', () => {
 
   // 域名限量注册开关默认关闭：恢复 PR5423 之前的客户端白名单预检，非白名单域名不发送验证码。
   it('blocks sending a verification code for a non-whitelist email domain when the quota switch is disabled', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'first@custom.example',
-        password: 'secret-123',
-      })
-    )
+    mockPublicSettings({ registration_email_suffix_whitelist: ['allowed.com'] })
+    saveRegisterData({ email: 'first@custom.example' })
 
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(sendVerifyCodeMock).not.toHaveBeenCalled()
     expect(showErrorMock).toHaveBeenCalledWith('auth.emailSuffixNotAllowedWithAllowed')
@@ -616,32 +413,10 @@ describe('EmailVerifyView', () => {
       provider: 'oidc',
       redirect: '/profile',
     }
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-      })
-    )
+    mockPublicSettings({ registration_email_suffix_whitelist: ['allowed.com'] })
+    saveRegisterData()
 
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(sendPendingOAuthVerifyCodeMock).toHaveBeenCalledWith({
       email: 'fresh@example.com',
@@ -658,37 +433,15 @@ describe('EmailVerifyView', () => {
       provider: 'oidc',
       redirect: '/profile/security',
     }
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-    })
+    mockPublicSettings({ registration_email_suffix_whitelist: ['allowed.com'] })
     sendPendingOAuthVerifyCodeMock.mockResolvedValue({
       auth_result: 'pending_session',
       provider: 'oidc',
       redirect: '/profile/security',
     })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-      })
-    )
+    saveRegisterData()
 
-    mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    await mountView()
 
     expect(setPendingAuthSessionMock).toHaveBeenCalledWith({
       token: '',
@@ -707,14 +460,7 @@ describe('EmailVerifyView', () => {
       provider: 'wechat',
       redirect: '/profile',
     }
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-        aff_code: 'AFF123',
-      })
-    )
+    saveRegisterData({ aff_code: 'AFF123' })
     apiClientPostMock.mockResolvedValue({
       data: {
         access_token: 'oauth-access-token',
@@ -724,21 +470,8 @@ describe('EmailVerifyView', () => {
       },
     })
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-    await wrapper.get('#code').setValue('123456')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    const wrapper = await mountView()
+    await submitCode(wrapper)
 
     expect(apiClientPostMock).toHaveBeenCalledWith('/auth/oauth/pending/create-account', {
       email: 'fresh@example.com',
@@ -759,33 +492,11 @@ describe('EmailVerifyView', () => {
   })
 
   it('requires a fresh turnstile token for ordinary email registration instead of reusing the send-code token', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: true,
-      turnstile_site_key: 'site-key',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: [],
-    })
-    sessionStorage.setItem('register_data', JSON.stringify({
-      email: 'fresh@example.com',
-      password: 'secret-123',
-      turnstile_token: 'send-code-token',
-    }))
+    mockPublicSettings({ turnstile_enabled: true, turnstile_site_key: 'site-key' })
+    saveRegisterData({ turnstile_token: 'send-code-token' })
     registerMock.mockResolvedValue({})
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: {
-            template: '<button type="button" data-testid="create-turnstile" @click="$emit(\'verify\', \'fresh-create-token\')">verify</button>',
-            methods: { reset: createTurnstileResetMock },
-          },
-          transition: false,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountView(turnstileButton('fresh-create-token'))
 
     expect(sendVerifyCodeMock).toHaveBeenCalledWith(expect.objectContaining({
       turnstile_token: 'send-code-token',
@@ -810,17 +521,8 @@ describe('EmailVerifyView', () => {
   })
 
   it('invalidates expired create-account tokens and requires a new token after a failed email registration', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: true,
-      turnstile_site_key: 'site-key',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: [],
-    })
-    sessionStorage.setItem('register_data', JSON.stringify({
-      email: 'fresh@example.com',
-      password: 'secret-123',
-      turnstile_token: 'send-code-token',
-    }))
+    mockPublicSettings({ turnstile_enabled: true, turnstile_site_key: 'site-key' })
+    saveRegisterData({ turnstile_token: 'send-code-token' })
     registerMock.mockRejectedValueOnce(new Error('invalid email verification code'))
     registerMock.mockResolvedValueOnce({})
     const CaptchaStub = defineComponent({
@@ -830,17 +532,7 @@ describe('EmailVerifyView', () => {
         return () => h('div', { 'data-testid': 'create-turnstile' })
       },
     })
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: CaptchaStub,
-          transition: false,
-        },
-      },
-    })
-    await flushPromises()
+    const wrapper = await mountView(CaptchaStub)
     const captcha = wrapper.getComponent(CaptchaStub)
     await wrapper.get('#code').setValue('123456')
     captcha.vm.$emit('verify', 'expired-token')
@@ -875,20 +567,8 @@ describe('EmailVerifyView', () => {
       provider: 'oidc',
       redirect: '/profile',
     }
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: true,
-      turnstile_site_key: 'site-key',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-        turnstile_token: 'send-code-token',
-      })
-    )
+    mockPublicSettings({ turnstile_enabled: true, turnstile_site_key: 'site-key', registration_email_suffix_whitelist: ['allowed.com'] })
+    saveRegisterData({ turnstile_token: 'send-code-token' })
     apiClientPostMock.mockResolvedValue({
       data: {
         access_token: 'oauth-access-token',
@@ -898,24 +578,7 @@ describe('EmailVerifyView', () => {
       },
     })
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: {
-            template: '<button data-testid="create-turnstile" @click="$emit(\'verify\', \'create-token\')">verify</button>',
-            methods: {
-              reset: createTurnstileResetMock,
-              reportFailure: reportFailureMock,
-            },
-          },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView(turnstileButton('create-token'))
 
     expect(sendPendingOAuthVerifyCodeMock).toHaveBeenCalledWith({
       email: 'fresh@example.com',
@@ -948,40 +611,11 @@ describe('EmailVerifyView', () => {
       provider: 'oidc',
       redirect: '/profile',
     }
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: true,
-      turnstile_site_key: 'site-key',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-        turnstile_token: 'send-code-token',
-      })
-    )
+    mockPublicSettings({ turnstile_enabled: true, turnstile_site_key: 'site-key', registration_email_suffix_whitelist: ['allowed.com'] })
+    saveRegisterData({ turnstile_token: 'send-code-token' })
     apiClientPostMock.mockRejectedValue(new Error('invalid verify code'))
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: {
-            template: '<button data-testid="create-turnstile" @click="$emit(\'verify\', \'create-token\')">verify</button>',
-            methods: {
-              reset: createTurnstileResetMock,
-              reportFailure: reportFailureMock,
-            },
-          },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+    const wrapper = await mountView(turnstileButton('create-token'))
     await wrapper.get('#code').setValue('123456')
     await wrapper.get('[data-testid="create-turnstile"]').trigger('click')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
@@ -1006,19 +640,8 @@ describe('EmailVerifyView', () => {
       provider: 'oidc',
       redirect: '/profile/security',
     }
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: ['allowed.com'],
-    })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'fresh@example.com',
-        password: 'secret-123',
-      })
-    )
+    mockPublicSettings({ registration_email_suffix_whitelist: ['allowed.com'] })
+    saveRegisterData()
     apiClientPostMock.mockResolvedValue({
       data: {
         auth_result: 'pending_session',
@@ -1029,21 +652,8 @@ describe('EmailVerifyView', () => {
       },
     })
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-    await wrapper.get('#code').setValue('123456')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    const wrapper = await mountView()
+    await submitCode(wrapper)
 
     expect(apiClientPostMock).toHaveBeenCalledWith('/auth/oauth/pending/create-account', {
       email: 'fresh@example.com',
@@ -1064,32 +674,16 @@ describe('EmailVerifyView', () => {
   })
 
   it('keeps the normal email registration flow unchanged', async () => {
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'normal@example.com',
-        password: 'secret-456',
-        promo_code: 'PROMO',
-        invitation_code: 'INVITE',
-      })
-    )
+    saveRegisterData({
+      email: 'normal@example.com',
+      password: 'secret-456',
+      promo_code: 'PROMO',
+      invitation_code: 'INVITE',
+    })
     registerMock.mockResolvedValue({})
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: true,
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-    await wrapper.get('#code').setValue('654321')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    const wrapper = await mountView()
+    await submitCode(wrapper, '654321')
 
     expect(registerMock).toHaveBeenCalledWith({
       email: 'normal@example.com',
@@ -1106,43 +700,22 @@ describe('EmailVerifyView', () => {
   })
 
   it('does not require another Tencent proof for final email registration', async () => {
-    getPublicSettingsMock.mockResolvedValue({
-      turnstile_enabled: false,
-      turnstile_site_key: '',
-      tencent_captcha_enabled: true,
-      tencent_captcha_app_id: 'tencent-app-id',
-      site_name: 'Sub2API',
-      registration_email_suffix_whitelist: [],
+    mockPublicSettings({ tencent_captcha_enabled: true, tencent_captcha_app_id: 'tencent-app-id' })
+    saveRegisterData({
+      email: 'normal@example.com',
+      password: 'secret-456',
+      tencent_captcha_ticket: 'send-code-ticket',
+      tencent_captcha_randstr: '@send-code-rand',
     })
-    sessionStorage.setItem(
-      'register_data',
-      JSON.stringify({
-        email: 'normal@example.com',
-        password: 'secret-456',
-        tencent_captcha_ticket: 'send-code-ticket',
-        tencent_captcha_randstr: '@send-code-rand',
-      })
-    )
     registerMock.mockResolvedValue({})
 
-    const wrapper = mount(EmailVerifyView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
-          Icon: true,
-          TurnstileWidget: {
+    const wrapper = await mountView({
             template: '<span />',
             methods: {
               reset: createTurnstileResetMock,
               reportFailure: reportFailureMock,
             },
-          },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
+          })
     expect(sendVerifyCodeMock).toHaveBeenCalledWith(expect.objectContaining({
       tencent_captcha_ticket: 'send-code-ticket',
       tencent_captcha_randstr: '@send-code-rand',
@@ -1152,9 +725,7 @@ describe('EmailVerifyView', () => {
       password: 'secret-456',
     })
 
-    await wrapper.get('#code').setValue('654321')
-    await wrapper.get('form').trigger('submit.prevent')
-    await flushPromises()
+    await submitCode(wrapper, '654321')
 
     expect(registerMock).toHaveBeenCalledWith(expect.objectContaining({
       email: 'normal@example.com',

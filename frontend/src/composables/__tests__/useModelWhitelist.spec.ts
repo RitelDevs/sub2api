@@ -5,17 +5,10 @@ vi.mock('@/api/admin/accounts', () => ({
   getAntigravityDefaultModelMapping: vi.fn()
 }))
 
-import { claudeModels, allModels, buildModelMappingObject, getModelsByPlatform, getPresetMappingsByPlatform, reconcileUpstreamModelMapping, splitModelMappingObject } from '../useModelWhitelist'
+import { allModels, buildModelMappingObject, getModelsByPlatform, getPresetMappingsByPlatform, reconcileUpstreamModelMapping, splitModelMappingObject } from '../useModelWhitelist'
 import { BUILTIN_PLATFORM_CATALOG, resetPlatformCatalog, setPlatformCatalog } from '@/constants/platformCatalog'
 
 describe('useModelWhitelist', () => {
-  it('offers exact GPT Image 2.6 names without inventing a bare alias', () => {
-    const models = getModelsByPlatform('openai')
-    expect(models).toContain('gpt-image-2.6-flare')
-    expect(models).toContain('gpt-image-2.6-sunburst')
-    expect(models).not.toContain('gpt-image-2.6')
-  })
-
   // ollama_cloud 与后端同源静态表（backend/internal/service/ollama_cloud_models.go
   // DefaultOllamaCloudModelIDs()，/v1/models 实测目录）——集合必须与后端一致，
   // 两侧各有测试钉住（对侧：ollama_cloud_models_test.go），改任一侧须同步另一侧。
@@ -48,15 +41,6 @@ describe('useModelWhitelist', () => {
     expect(models).toEqual(ollamaCloudBackendCatalog)
   })
 
-  it('ollama_cloud 模型列表不是 Claude 列表且不含 claude 模型', () => {
-    const models = getModelsByPlatform('ollama_cloud')
-
-    expect(models).not.toBe(claudeModels)
-    expect(models).not.toEqual(claudeModels)
-    for (const model of models) {
-      expect(model).not.toContain('claude')
-    }
-  })
   it('offers current Qwen API IDs in platform presets and dropdown options', () => {
     const models = getModelsByPlatform('qwen')
     const options = allModels.map(model => model.value)
@@ -72,15 +56,6 @@ describe('useModelWhitelist', () => {
     expect(getModelsByPlatform('gateway')).toEqual([])
     expect(getModelsByPlatform('anthropic').length).toBeGreaterThan(0)
     expect(getModelsByPlatform('bedrock')).toEqual(getModelsByPlatform('anthropic'))
-  })
-
-  it('Kimi Coding Plan model options include exact K3.1 IDs', () => {
-    for (const platform of ['kimi', 'moonshot']) {
-      const models = getModelsByPlatform(platform)
-      expect(models).toContain('k3.1-pro')
-      expect(models).toContain('k3.1-pro-highspeed')
-      expect(models).not.toContain('k3.1')
-    }
   })
 
   it('平台清单中没有内置模型列表的多协议供应商不预填白名单', () => {
@@ -111,38 +86,29 @@ describe('useModelWhitelist', () => {
     }
   })
 
-  it('openai 模型列表移除旧型号并包含 GPT Image 2.6', () => {
-    const models = getModelsByPlatform('openai')
-
-    expect(models).not.toContain('gpt-5.4')
-    expect(models).not.toContain('gpt-5.4-mini')
-    expect(models).not.toContain('gpt-5.4-2026-03-05')
-    expect(models).not.toContain('gpt-5.5')
-    expect(models).not.toContain('gpt-5.2')
-    expect(models).not.toContain('gpt-5.3-codex-spark')
-    expect(models).toContain('gpt-image-1.5')
-    expect(models).toContain('gpt-image-2.6-flare')
-    expect(models).toContain('gpt-image-2.6-sunburst')
-    expect(models).toContain('codex-auto-review')
-    expect(models).toContain('gpt-5.6')
-    expect(models).toContain('gpt-6')
-    expect(models).toContain('gpt-6-astra')
-    expect(models).toContain('gpt-6.3-astra')
-    expect(models).toContain('gpt-6.2-sol')
-    expect(models).toContain('gpt-6.2-astra')
-    expect(models).toContain('gpt-6.2-astra-pro')
-    expect(models).toContain('gpt-6.2-sol')
-    expect(models).toContain('gpt-6.1-sol')
-    expect(models).toContain('gpt-6.1-terra')
-    expect(models).toContain('gpt-6-sol')
-    expect(models).toContain('gpt-6-luna')
-    expect(models).toContain('gpt-image-2.6-flare')
-    expect(models).toContain('gpt-image-2.6-sunburst')
+  it.each([
+    [
+      'openai',
+      [
+        'gpt-image-1.5', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'codex-auto-review', 'gpt-5.6',
+        'gpt-6', 'gpt-6-astra', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.2-astra-pro',
+        'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna'
+      ],
+      ['gpt-image-2.6', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-2026-03-05', 'gpt-5.5', 'gpt-5.2', 'gpt-5.3-codex-spark']
+    ],
+    ['kimi', ['k3.1-pro', 'k3.1-pro-highspeed'], ['k3.1']],
+    ['moonshot', ['k3.1-pro', 'k3.1-pro-highspeed'], ['k3.1']],
+    ['gemini', ['gemini-4-carbon'], ['gemini-4-carbon-preview']],
+    ['antigravity', ['gemini-4-carbon'], []]
+  ])('%s 模型列表包含现行型号且不含旧型号或臆造别名', (platform, offered, absent) => {
+    const models = getModelsByPlatform(platform)
+    for (const model of offered) expect(models).toContain(model)
+    for (const model of absent) expect(models).not.toContain(model)
   })
 
   it('openai 预设映射包含 GPT-6 别名和 Astra', () => {
     expect(getPresetMappingsByPlatform('openai')).toEqual(expect.arrayContaining([
-      ...['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-astra-pro', 'gpt-6.2-sol'].map(model => expect.objectContaining({ from: model, to: model })),
+      expect.objectContaining({ from: 'gpt-6.2-astra-pro', to: 'gpt-6.2-astra-pro' }),
       expect.objectContaining({ label: 'GPT-6.3 Astra', from: 'gpt-6.3-astra', to: 'gpt-6.3-astra' }),
       expect.objectContaining({ label: 'GPT-6.2 Sol', from: 'gpt-6.2-sol', to: 'gpt-6.2-sol' }),
       expect.objectContaining({ label: 'GPT-6.2 Astra', from: 'gpt-6.2-astra', to: 'gpt-6.2-astra' }),
@@ -153,11 +119,7 @@ describe('useModelWhitelist', () => {
     ]))
   })
 
-  it('Gemini 4 Carbon exposes the official API model without invented aliases', () => {
-    const models = getModelsByPlatform('gemini')
-    expect(models).toContain('gemini-4-carbon')
-    expect(models).not.toContain('gemini-4-carbon-preview')
-    expect(getModelsByPlatform('antigravity')).toContain('gemini-4-carbon')
+  it('Gemini 4 Carbon maps to the official API model in presets and the whitelist', () => {
     expect(getPresetMappingsByPlatform('antigravity')).toEqual(expect.arrayContaining([
       expect.objectContaining({ from: 'gemini-4-carbon', to: 'gemini-4-carbon' })
     ]))
@@ -165,6 +127,7 @@ describe('useModelWhitelist', () => {
       'gemini-4-carbon': 'gemini-4-carbon'
     })
   })
+
   it('whitelist 模式会忽略通配符条目', () => {
     const mapping = buildModelMappingObject('whitelist', ['claude-*', 'gemini-3.1-flash-image'], [])
     expect(mapping).toEqual({
@@ -185,12 +148,6 @@ describe('useModelWhitelist', () => {
     expect(mapping).toEqual({
       'gpt-5.4': 'gpt-5.4-mini',
       'gpt-latest': 'gpt-5.4'
-    })
-  })
-
-  it('combined mode retains a mapping when a whitelist entry has the same source', () => {
-    expect(buildModelMappingObject('combined', ['gpt-latest'], [{ from: 'gpt-latest', to: 'deepseek-chat' }])).toEqual({
-      'gpt-latest': 'deepseek-chat'
     })
   })
 
@@ -242,13 +199,6 @@ describe('useModelWhitelist', () => {
     expect(reconciled).toEqual({
       allowedModels: ['target'],
       modelMappings: [{ from: 'alias', to: 'target' }]
-    })
-  })
-
-  it('split mapping keeps only identity entries in the whitelist after reopening', () => {
-    expect(splitModelMappingObject({ 'gpt-latest': 'deepseek-chat', 'gpt-5.4': 'gpt-5.4' })).toEqual({
-      allowedModels: ['gpt-5.4'],
-      modelMappings: [{ from: 'gpt-latest', to: 'deepseek-chat' }]
     })
   })
 

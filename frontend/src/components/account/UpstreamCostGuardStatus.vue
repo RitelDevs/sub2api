@@ -1,5 +1,5 @@
 <template>
-  <span v-if="enabled" class="mt-1 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300" data-testid="cost-guard-status">
+  <span v-if="enabled" class="mt-1 flex items-center gap-1 text-xs text-[var(--ritel-gold-deep)]" data-testid="cost-guard-status">
     {{ t('admin.accounts.costGuard.title') }}: {{ t(held ? 'admin.accounts.costGuard.held' : 'admin.accounts.costGuard.notHeld') }}
     <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.upstreamCostGuard" :user-id="userId" />
   </span>

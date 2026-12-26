@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "budgets": {
+    "route": 900,
+    "editor": 700,
+    "shared": 900,
+    "composable": 900
+  },
+  "entries": {
+    "src/components/account/BulkEditAccountModal.vue": {
+      "maxLines": 1365,
+      "target": "将各字段的保留、清空、覆盖语义从批量提交流程分离，保留筛选快照和后台队列。"
+    },
+    "src/components/account/CreateAccountModal.vue": {
+      "maxLines": 3944,
+      "target": "将供应商授权步骤和导入任务分离，统一账号草稿的提交前校验与转换。"
+    },
+    "src/components/account/EditAccountModal.vue": {
+      "maxLines": 3515,
+      "target": "按供应商拆分账号回填和差异提交，让新建、编辑共享可写字段与序列化规则。"
+    }
+  }
+}

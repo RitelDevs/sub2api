@@ -33,7 +33,7 @@
             {{ t(section.metric === 'quota' ? 'accountOps.batchQuotaRules' : 'accountOps.batchBalanceRules') }}
           </legend>
           <details v-if="accounts.length > 1" class="rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
-            <summary class="cursor-pointer text-xs text-gray-600 dark:text-gray-300">
+            <summary class="text-xs text-gray-600 dark:text-gray-300">
               {{ t('accountOps.selectedAccounts', { count: section.accounts.length }) }}
             </summary>
             <ul class="mt-3 max-h-32 space-y-2 overflow-y-auto">

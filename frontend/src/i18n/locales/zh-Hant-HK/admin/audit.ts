@@ -7,6 +7,8 @@ export default {
     loadFailed: '載入操作日誌失敗',
     filters: {
       all: '全部',
+      allTime: '全部時間',
+      allResults: '全部結果',
       q: '關鍵字',
       qPlaceholder: '路徑 / 動作 / 操作者電郵',
       actorEmail: '操作者電郵',

@@ -59,9 +59,10 @@ describe('BulkEditKeysModal', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
-  it('preserves other fields when changing one window limit, including zero', async () => {
+  it('explains the Beijing day and preserves other fields when clearing the daily limit', async () => {
     const wrapper = mountModal()
     await wrapper.get('[data-test="enable-rate_limit_1d"]').setValue(true)
+    expect(wrapper.text()).toContain('keys.dailyQuotaHint')
     await wrapper.get('[data-test="rate_limit_1d-input"]').setValue('0')
     await wrapper.get('form').trigger('submit')
     await flushPromises()

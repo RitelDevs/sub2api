@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import {
-  OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY,
-  isCustomOpenAIBaseUrl
-} from '../openaiServiceTierBilling'
+import { isCustomOpenAIBaseUrl } from '../openaiServiceTierBilling'
 
 describe('openaiServiceTierBilling', () => {
-  it('exports the canonical snake_case extra key', () => {
-    expect(OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY).toBe(
-      'openai_ignore_default_service_tier_downgrade'
-    )
-  })
-
   it.each([
     ['', false],
     ['   ', false],

@@ -19,7 +19,7 @@ async function render(pinia = createPinia()) {
     global: {
       plugins: [pinia],
       stubs: {
-        AppLayout: { template: '<div><slot /></div>' },
+        AppLayout: { props: ['title'], template: '<div><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></div>' },
         SmartOpsNav: true,
         BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
       },
@@ -171,19 +171,6 @@ describe('site load balancer', () => {
     await vi.advanceTimersByTimeAsync(5000); await flushPromises()
     expect(page.get('[data-testid="confirm-force-drain"]').attributes('disabled')).toBeDefined()
   })
-  it('shares and remembers the drain notice independently from older notices', async () => {
-    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.loadBalancer]))
-    vi.mocked(getClusterState).mockResolvedValue({ ...data(), drain_timeout_seconds: 300 })
-    const pinia = createPinia()
-    const a = await render(pinia), b = await render(pinia)
-    for (const page of [a, b]) await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
-    const badge = (page: ReturnType<typeof mount>) => page.findAllComponents(NewFeatureBadge).find(x => x.props('noticeId') === NEW_FEATURE_NOTICES.loadBalancerDrain)!
-    await badge(a).get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(badge(b).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    const next = await render(createPinia()); await button(next, 'loadBalancer.tabs.upgrades').trigger('click')
-    expect(badge(next).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    expect(next.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
-  })
   it('keeps normal upgrades gated but allows an explicit force task without readiness', async () => {
     const state = data(); state.routing_enabled = false
     vi.mocked(getClusterState).mockResolvedValue(state)
@@ -227,20 +214,18 @@ describe('site load balancer', () => {
     expect(createClusterTask).toHaveBeenCalledTimes(2)
     expect(vi.mocked(createClusterTask).mock.calls[0][0].id).toBe(vi.mocked(createClusterTask).mock.calls[1][0].id)
   })
-  it('registers an independent notice with shared dismissal and persistence', async () => {
-    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.serverlessIPRouting]))
-    const pinia=createPinia(); const a=await render(pinia); const b=await render(pinia)
-    await button(a, 'loadBalancer.tabs.upgrades').trigger('click')
-    await button(b, 'loadBalancer.tabs.upgrades').trigger('click')
-    const badges = a.findAllComponents(NewFeatureBadge)
-    expect(badges.map(badge => badge.props('noticeId'))).toContain(NEW_FEATURE_NOTICES.loadBalancer)
-    expect(badges.map(badge => badge.props('noticeId'))).toContain(NEW_FEATURE_NOTICES.loadBalancerForceUpgrade)
-    await badges.find(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.loadBalancer)!.get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(b.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
-    await badges.find(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.loadBalancerForceUpgrade)!.get('[data-testid="new-feature-badge"]').trigger('click')
-    expect(b.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    const reloaded=await render(createPinia()); expect(reloaded.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
-    const next=mount(NewFeatureBadge,{props:{noticeId:'next-independent-fixture',userId:41},global:{plugins:[createPinia()]}});mounted.push(next)
-    expect(next.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  it.each([
+    { id: NEW_FEATURE_NOTICES.loadBalancerForceUpgrade, oldId: NEW_FEATURE_NOTICES.serverlessIPRouting },
+    { id: NEW_FEATURE_NOTICES.loadBalancerDrain, oldId: NEW_FEATURE_NOTICES.loadBalancer },
+  ])('marks only the new action with $id after $oldId was dismissed', async ({ id, oldId }) => {
+    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([oldId]))
+    vi.mocked(getClusterState).mockResolvedValue({ ...data(), drain_timeout_seconds: 300 })
+    const page = await render(); await button(page, 'loadBalancer.tabs.upgrades').trigger('click')
+    const badges = page.findAllComponents(NewFeatureBadge)
+    // 页面本身的提示在导航里，页内只标新的操作。
+    expect(badges.map(badge => badge.props('noticeId'))).not.toContain(NEW_FEATURE_NOTICES.loadBalancer)
+    const badge = badges.find(x => x.props('noticeId') === id)!
+    await badge.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(badge.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
   })
 })

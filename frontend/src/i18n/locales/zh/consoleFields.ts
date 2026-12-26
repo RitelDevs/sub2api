@@ -27,7 +27,6 @@ export default {
   "bonusPercent": "赠送百分比",
   "verificationCode": "验证码",
   "verificationDigit": "第 {digit} 位",
-  "balanceThreshold": "余额提醒阈值",
   "password": "账号密码",
   "group": "服务分组",
   "apiKeys": "API 密钥",

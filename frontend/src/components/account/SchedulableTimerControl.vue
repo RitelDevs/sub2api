@@ -1,75 +1,72 @@
 <template>
-  <div class="mb-1 min-w-0 text-left text-xs" @click.stop>
-    <div class="flex flex-wrap items-center gap-2">
-      <button type="button" data-test="timer-manage" class="text-primary-600 hover:underline disabled:opacity-50 dark:text-primary-400" :disabled="busy || switching" :aria-disabled="busy || loading || switching" :aria-expanded="expanded" @click="begin(undefined, $event)">{{ t('admin.accounts.timer.manage') }}</button>
-      <NewFeatureBadge v-if="canManageTimers && noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountDailyScheduling" :user-id="noticeUserId" compact />
-    </div>
-    <p v-if="dailyWindow" data-test="timer-daily-window" class="mt-1 max-w-72 whitespace-normal break-words text-gray-600 dark:text-dark-300">{{ dailyWindow }}</p>
-    <div v-if="pending.length" data-test="timer-pending-summary" class="mt-1 max-w-80 whitespace-normal break-words text-gray-600 dark:text-dark-300">
-      <p class="font-medium">{{ t('admin.accounts.timer.pending') }}</p>
-      <p v-for="task in pending" :key="task.action" :data-test="`timer-summary-${task.action}`" class="mt-1">
+  <div class="timer-control" @click.stop>
+    <button type="button" data-test="timer-manage" class="workspace-icon-action" :class="{ 'has-plan': pending.length }" :disabled="busy || switching" :aria-disabled="busy || loading || switching" :aria-expanded="expanded" :aria-label="t('admin.accounts.timer.manage')" :title="t('admin.accounts.timer.manage')" @click="begin(undefined, $event)"><Icon name="clock" size="sm" /></button>
+    <NewFeatureBadge v-if="canManageTimers && noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountDailyScheduling" :user-id="noticeUserId" />
+    <p v-if="dailyWindow" data-test="timer-daily-window" class="timer-line">{{ dailyWindow }}</p>
+    <div v-if="pending.length" data-test="timer-pending-summary" class="timer-line">
+      <p class="font-semibold">{{ t('admin.accounts.timer.pending') }}</p>
+      <p v-for="task in pending" :key="task.action" :data-test="`timer-summary-${task.action}`">
         {{ t(`admin.accounts.timer.${task.action}Action`) }} · {{ task.recurrence === 'daily' ? t('admin.accounts.timer.dailyAt', { time: task.daily_time || task.local_time }) : t('admin.accounts.timer.once') }}<br />
         {{ taskLocalTime(task) }} · {{ countdown(task) }}
       </p>
     </div>
-    <p v-if="error && !expanded" class="mt-1 max-w-80 whitespace-normal text-red-600" role="alert">{{ error }}</p>
-    <button v-if="loadFailed" type="button" class="text-primary-600 underline" @click="load">{{ t('admin.accounts.timer.reload') }}</button>
+    <p v-if="error && !expanded" class="timer-line text-[var(--ritel-danger)]" role="alert">{{ error }}</p>
+    <button v-if="loadFailed" type="button" class="timer-line theme-action-link text-left" @click="load">{{ t('admin.accounts.timer.reload') }}</button>
     <BaseDialog v-if="expanded" :show="expanded" :title="accountName ? `${t('admin.accounts.timer.manage')} · ${accountName}` : t('admin.accounts.timer.manage')" width="normal" :close-on-escape="!busy && !switching" :show-close-button="!busy && !switching" @close="expanded = false">
-      <div data-test="timer-form" class="max-w-full space-y-3 whitespace-normal text-sm">
-      <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
-      <button v-if="loadFailed" type="button" data-test="timer-reload" class="text-primary-600 underline" @click="begin(action)">{{ t('admin.accounts.timer.reload') }}</button>
-      <fieldset v-if="canManageTimers" :disabled="busy || switching || loadFailed" class="min-w-0 space-y-2">
-        <legend class="mb-2 font-medium">{{ t('admin.accounts.timer.manage') }}</legend>
+      <div data-test="timer-form" class="max-w-full space-y-5 whitespace-normal">
+      <p v-if="error" class="text-[var(--ritel-danger)]" role="alert">{{ error }}</p>
+      <button v-if="loadFailed" type="button" data-test="timer-reload" class="text-[var(--ritel-primary)] underline" @click="begin(action)">{{ t('admin.accounts.timer.reload') }}</button>
+      <fieldset v-if="canManageTimers" :disabled="busy || switching || loadFailed" class="min-w-0 space-y-4">
+        <legend class="sr-only">{{ t('admin.accounts.timer.manage') }}</legend>
         <label class="block">{{ t('admin.accounts.timer.planType') }}
-          <select v-model="planType" data-test="timer-plan-type" class="input mt-1 w-full text-xs">
+          <select v-model="planType" data-test="timer-plan-type" class="input mt-2">
             <option value="daily">{{ t('admin.accounts.timer.daily') }}</option>
             <option value="once">{{ t('admin.accounts.timer.once') }}</option>
           </select>
         </label>
         <div v-if="form.mode === 'daily'" class="space-y-2">
-          <div class="flex items-center gap-1"><span>{{ t('admin.accounts.timer.daily') }}</span><NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountDailyScheduling" :user-id="noticeUserId" compact /></div>
-          <div class="grid grid-cols-2 gap-2">
-            <label>{{ t('admin.accounts.timer.openTime') }}<input v-model="form.openTime" data-test="timer-open-time" type="time" step="60" class="input mt-1 w-full text-xs" /></label>
-            <label>{{ t('admin.accounts.timer.closeTime') }}<input v-model="form.closeTime" data-test="timer-close-time" type="time" step="60" class="input mt-1 w-full text-xs" /></label>
+          <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountDailyScheduling" :user-id="noticeUserId" />
+          <div class="grid grid-cols-2 gap-3">
+            <label>{{ t('admin.accounts.timer.openTime') }}<input v-model="form.openTime" data-test="timer-open-time" type="time" step="60" class="input mt-2" /></label>
+            <label>{{ t('admin.accounts.timer.closeTime') }}<input v-model="form.closeTime" data-test="timer-close-time" type="time" step="60" class="input mt-2" /></label>
           </div>
-          <p data-test="timer-draft-window" class="text-primary-700 dark:text-primary-300">{{ windowText(form.openTime, form.closeTime, form.timezone) }}</p>
-          <p data-test="timer-mode-hint" class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.timer.dailyHint') }}</p>
+          <p data-test="timer-draft-window" class="font-semibold">{{ windowText(form.openTime, form.closeTime, form.timezone) }}</p>
+          <p data-test="timer-mode-hint" class="text-sm text-ink-muted">{{ t('admin.accounts.timer.dailyHint') }}</p>
         </div>
         <template v-else>
           <label class="block">{{ t('admin.accounts.timer.action') }}
-            <select v-model="action" data-test="timer-action" class="input mt-1 w-full text-xs" @change="editOneShot(action)">
+            <select v-model="action" data-test="timer-action" class="input mt-2" @change="editOneShot(action)">
               <option value="open">{{ t('admin.accounts.timer.openAction') }}</option>
               <option value="close">{{ t('admin.accounts.timer.closeAction') }}</option>
             </select>
           </label>
           <label class="block">{{ t('admin.accounts.timer.mode') }}
-            <select v-model="form.mode" data-test="timer-mode" class="input mt-1 w-full text-xs">
+            <select v-model="form.mode" data-test="timer-mode" class="input mt-2">
               <option value="relative">{{ t('admin.accounts.timer.relative') }}</option>
               <option value="absolute">{{ t('admin.accounts.timer.absolute') }}</option>
             </select>
           </label>
           <div v-if="form.mode === 'relative'" class="space-y-1">
-            <div class="grid grid-cols-2 gap-2">
-              <label>{{ t('admin.accounts.timer.hours') }}<input v-model.number="form.hours" type="number" min="0" step="1" :max="Math.floor(maxMinutes / 60)" class="input mt-1 w-full text-xs" /></label>
-              <label>{{ t('admin.accounts.timer.minutes') }}<input v-model.number="form.minutes" type="number" min="0" step="1" :max="maxMinutes" class="input mt-1 w-full text-xs" /></label>
+            <div class="grid grid-cols-2 gap-3">
+              <label>{{ t('admin.accounts.timer.hours') }}<input v-model.number="form.hours" type="number" min="0" step="1" :max="Math.floor(maxMinutes / 60)" class="input mt-2" /></label>
+              <label>{{ t('admin.accounts.timer.minutes') }}<input v-model.number="form.minutes" type="number" min="0" step="1" :max="maxMinutes" class="input mt-2" /></label>
             </div>
-            <button type="button" class="text-primary-600 underline" @click="form.hours = 8; form.minutes = 0">{{ t('admin.accounts.timer.preset') }}</button>
-            <p class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.timer.relativeHint') }}</p>
+            <button type="button" class="chip" @click="form.hours = 8; form.minutes = 0">{{ t('admin.accounts.timer.preset') }}</button>
+            <p class="text-ink-muted">{{ t('admin.accounts.timer.relativeHint') }}</p>
           </div>
           <div v-else class="space-y-1">
-            <label class="block">{{ t('admin.accounts.timer.date') }}<input v-model="form.date" type="date" class="input mt-1 w-full text-xs" /></label>
-            <label class="block">{{ t('admin.accounts.timer.time') }}<input v-model="form.time" data-test="timer-time" type="time" step="60" class="input mt-1 w-full text-xs" /></label>
-            <p class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.timer.absoluteHint') }}</p>
+            <label class="block">{{ t('admin.accounts.timer.date') }}<input v-model="form.date" type="date" class="input mt-2" /></label>
+            <label class="block">{{ t('admin.accounts.timer.time') }}<input v-model="form.time" data-test="timer-time" type="time" step="60" class="input mt-2" /></label>
+            <p class="text-ink-muted">{{ t('admin.accounts.timer.absoluteHint') }}</p>
           </div>
         </template>
-        <label class="block">{{ t('admin.accounts.timer.timezone') }}<input v-model.trim="form.timezone" data-test="timer-zone" :aria-label="t('admin.accounts.timer.timezone')" class="input mt-1 w-full text-xs" placeholder="Asia/Shanghai" /></label>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" class="text-primary-600 underline" @click="form.timezone = 'Asia/Shanghai'">{{ t('admin.accounts.timer.beijing') }}</button>
-          <button type="button" class="text-primary-600 underline" @click="form.timezone = 'UTC'">UTC</button>
+        <label class="block">{{ t('admin.accounts.timer.timezone') }}<input v-model.trim="form.timezone" data-test="timer-zone" :aria-label="t('admin.accounts.timer.timezone')" class="input mt-2" placeholder="Asia/Shanghai" /></label>
+        <div class="!mt-2 flex flex-wrap gap-2">
+          <button type="button" class="chip" :data-on="form.timezone === 'Asia/Shanghai'" @click="form.timezone = 'Asia/Shanghai'">{{ t('admin.accounts.timer.beijing') }}</button>
+          <button type="button" class="chip" :data-on="form.timezone === 'UTC'" @click="form.timezone = 'UTC'">UTC</button>
         </div>
-        <p class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.timer.zoneHint') }}</p>
-        <button type="button" data-test="timer-preview" class="btn btn-secondary w-full text-xs" @click="previewTime">{{ t('admin.accounts.timer.preview') }}</button>
-        <div v-if="preview || dailyPreview" class="space-y-2 rounded bg-primary-50 p-2 dark:bg-dark-700" aria-live="polite">
+                <button type="button" data-test="timer-preview" class="btn btn-secondary w-full" @click="previewTime">{{ t('admin.accounts.timer.preview') }}</button>
+        <div v-if="preview || dailyPreview" class="card-tone-primary space-y-3 rounded-[26px] p-5" aria-live="polite">
           <template v-if="dailyPreview">
             <p>{{ t('admin.accounts.timer.next') }}</p>
             <p data-test="timer-preview-open">{{ t('admin.accounts.timer.openAction') }} · {{ previewText(dailyPreview.open) }}</p>
@@ -77,32 +74,31 @@
           </template>
           <p v-else-if="preview" data-test="timer-preview-value">{{ previewText(preview) }}</p>
           <label v-if="form.mode === 'absolute'" class="flex items-start gap-2"><input v-model="confirmed" data-test="timer-confirm" type="checkbox" class="mt-0.5" />{{ t('admin.accounts.timer.confirm') }}</label>
-          <button type="button" data-test="timer-save" class="btn btn-primary w-full text-xs" :disabled="form.mode === 'absolute' && !confirmed" @click="save">{{ t(`admin.accounts.timer.${form.mode === 'daily' ? 'saveDaily' : 'save'}`) }}</button>
+          <button type="button" data-test="timer-save" class="btn btn-primary w-full" :disabled="form.mode === 'absolute' && !confirmed" @click="save">{{ t(`admin.accounts.timer.${form.mode === 'daily' ? 'saveDaily' : 'save'}`) }}</button>
         </div>
       </fieldset>
-      <p v-if="canManageTimers" class="text-gray-500 dark:text-dark-400">{{ t(`admin.accounts.timer.${form.mode === 'daily' ? 'dailyPolicy' : 'policy'}`, { seconds: snapshot?.poll_seconds ?? 30, grace: (snapshot?.open_grace_seconds ?? 900) / 60, days: maxMinutes / 1440 }) }}</p>
-      <section v-if="pending.length" class="space-y-2 border-t border-gray-200 pt-2 dark:border-dark-600">
-        <h4 class="font-medium">{{ t('admin.accounts.timer.pending') }}</h4>
-        <div v-for="task in pending" :key="task.action" class="break-words" aria-live="polite">
+      <p v-if="canManageTimers" class="text-sm text-ink-muted">{{ t(`admin.accounts.timer.${form.mode === 'daily' ? 'dailyPolicy' : 'policy'}`, { seconds: snapshot?.poll_seconds ?? 30, grace: (snapshot?.open_grace_seconds ?? 900) / 60, days: maxMinutes / 1440 }) }}</p>
+      <section v-if="pending.length" class="space-y-3">
+        <AppHeading as="h4" variant="subsection">{{ t('admin.accounts.timer.pending') }}</AppHeading>
+        <div v-for="task in pending" :key="task.action" class="break-words rounded-[18px] bg-surface-2 px-4 py-3" aria-live="polite">
           <p v-if="task.recurrence === 'daily'" :data-test="`timer-daily-${task.action}`">{{ t(`admin.accounts.timer.${task.action}Action`) }} · {{ t('admin.accounts.timer.dailyAt', { time: task.daily_time || task.local_time }) }} · {{ task.timezone }}<br />{{ t('admin.accounts.timer.next') }} {{ taskLocalTime(task) }} · {{ countdown(task) }}</p>
           <p v-else>{{ t(`admin.accounts.timer.${task.action}Action`) }} · {{ taskLocalTime(task) }} · {{ countdown(task) }}</p>
           <div class="flex gap-2">
-            <button type="button" :data-test="`timer-edit-${task.action}`" class="text-primary-600 hover:underline" :disabled="busy || switching" @click="begin(task.action)">{{ t('admin.accounts.timer.edit') }}</button>
-            <button type="button" :data-test="`timer-cancel-${task.action}`" class="text-red-600 hover:underline" :disabled="busy || switching" @click="cancel(task)">{{ t('admin.accounts.timer.cancel') }}</button>
+            <button type="button" :data-test="`timer-edit-${task.action}`" class="btn btn-ghost btn-sm !px-0" :disabled="busy || switching" @click="begin(task.action)">{{ t('admin.accounts.timer.edit') }}</button>
+            <button type="button" :data-test="`timer-cancel-${task.action}`" class="btn btn-ghost btn-sm text-[var(--ritel-danger)]" :disabled="busy || switching" @click="cancel(task)">{{ t('admin.accounts.timer.cancel') }}</button>
           </div>
-          <p v-if="task.reason" class="text-amber-600">{{ reasonText(task.reason) }}</p>
+          <p v-if="task.reason" class="text-[var(--ritel-gold-deep)]">{{ reasonText(task.reason) }}</p>
         </div>
-        <p class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.timer.cancelHint') }}</p>
+        <p class="text-ink-muted">{{ t('admin.accounts.timer.cancelHint') }}</p>
       </section>
-      <section v-if="schedulable !== undefined" class="space-y-2 border-t border-gray-200 pt-2 dark:border-dark-600">
-        <p class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.timer.manualOverrideHint') }}</p>
-        <button type="button" data-test="timer-immediate" class="btn btn-secondary w-full text-xs" :disabled="busy || loading || switching" @click="emit('toggle')">{{ t(`admin.accounts.timer.${schedulable ? 'immediateOff' : 'immediateOn'}`) }}</button>
+      <section v-if="schedulable !== undefined" class="space-y-3">
+        <p class="text-ink-muted">{{ t('admin.accounts.timer.manualOverrideHint') }}</p>
+        <button type="button" data-test="timer-immediate" class="btn btn-secondary w-full" :disabled="busy || loading || switching" @click="emit('toggle')">{{ t(`admin.accounts.timer.${schedulable ? 'immediateOff' : 'immediateOn'}`) }}</button>
       </section>
-      <details v-if="snapshot?.history.length" class="text-gray-500 dark:text-dark-400">
-        <summary class="cursor-pointer">{{ t('admin.accounts.timer.history') }} · {{ t(`admin.accounts.timer.results.${snapshot.history[0]?.result}`) }}</summary>
+      <details v-if="snapshot?.history.length" class="text-ink-muted">
+        <summary>{{ t('admin.accounts.timer.history') }} · {{ t(`admin.accounts.timer.results.${snapshot.history[0]?.result}`) }}</summary>
         <p v-for="(item, index) in snapshot.history" :key="index" class="mt-1 break-words">{{ t(`admin.accounts.timer.${item.action}Action`) }} · {{ localTime(item.execute_at, item.timezone) }}<br />{{ t('admin.accounts.timer.actual') }} {{ localTime(item.actual_at, item.timezone) }} · {{ t(`admin.accounts.timer.results.${item.result}`) }}<span v-if="item.reason"> · {{ reasonText(item.reason) }}</span></p>
       </details>
-      <button type="button" class="text-gray-500 underline" :disabled="busy || switching" @click="expanded = false">{{ t('admin.accounts.timer.collapse') }}</button>
       </div>
     </BaseDialog>
   </div>
@@ -115,6 +111,8 @@ import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import AppHeading from '@/components/common/AppHeading.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { schedulableTimersAPI, type SchedulableTimer, type TimerAction, type TimerInput, type TimerPreview, type TimerSnapshot } from '@/api/admin/schedulableTimers'
 
 const props = withDefaults(defineProps<{ accountId: number; accountName?: string; refreshKey?: number; noticeUserId?: number; schedulable?: boolean; switching?: boolean; canManageTimers?: boolean }>(), { canManageTimers: true })
@@ -291,3 +289,10 @@ onMounted(() => {
 })
 onUnmounted(() => { disposed = true; loadSequence++; clearInterval(interval); clearInterval(refreshInterval) })
 </script>
+
+<style scoped>
+/* 按钮和同一格里的开关并排，有计划时文字另起一行。 */
+.timer-control { display: contents; }
+.has-plan { color: var(--ritel-primary); background: var(--ritel-primary-container); }
+.timer-line { flex: 1 0 100%; min-width: 0; color: var(--ritel-muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+</style>

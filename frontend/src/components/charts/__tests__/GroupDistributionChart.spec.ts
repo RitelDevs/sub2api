@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import postcss from 'postcss'
-import tailwindcss from 'tailwindcss'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import ModelDistributionChart from '../ModelDistributionChart.vue'
@@ -37,12 +35,6 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
-vi.mock('vue-chartjs', () => ({
-  Doughnut: {
-    props: ['data'],
-    template: '<div class="chart-data">{{ JSON.stringify(data) }}</div>',
-  },
-}))
 
 describe('GroupDistributionChart', () => {
   const groupStats = [
@@ -64,84 +56,29 @@ describe('GroupDistributionChart', () => {
     },
   ]
 
-  it('uses total_tokens and token ordering by default', () => {
-    const wrapper = mount(GroupDistributionChart, {
-      props: {
-        groupStats,
-      },
-      global: {
-        stubs: {
-          LoadingSpinner: true,
-        },
-      },
-    })
+  const mountChart = (props: Record<string, unknown>) =>
+    mount(GroupDistributionChart, { props: { groupStats, ...props }, global: { stubs: { LoadingSpinner: true } } })
 
-    const chartData = JSON.parse(wrapper.find('.chart-data').text())
-    expect(chartData.labels).toEqual(['group-a', 'group-b'])
-    expect(chartData.datasets[0].data).toEqual([1200, 600])
+  it.each([
+    ['total_tokens by default', {}, ['group-a', 'group-b'], ['1.20K', '66.7%']],
+    ['actual_cost in actual cost mode', { metric: 'actual_cost' }, ['group-b', 'group-a'], ['$0.90', '90.0%']],
+  ])('orders rows by %s', (_mode, props, [first, second], [value, share]) => {
+    const rows = mountChart(props).findAll('tbody tr')
+    expect(rows[0].text()).toContain(first)
+    expect(rows[1].text()).toContain(second)
 
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows[0].text()).toContain('group-a')
-    expect(rows[1].text()).toContain('group-b')
-
-    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
-    const label = options.plugins.tooltip.callbacks.label({
-      label: 'group-a',
-      raw: 1200,
-      dataset: { data: [1200, 600] },
-    })
-    expect(label).toBe('group-a: 1.20K (66.7%)')
-  })
-
-  it('uses actual_cost and reorders rows in actual cost mode', () => {
-    const wrapper = mount(GroupDistributionChart, {
-      props: {
-        groupStats,
-        metric: 'actual_cost',
-      },
-      global: {
-        stubs: {
-          LoadingSpinner: true,
-        },
-      },
-    })
-
-    const chartData = JSON.parse(wrapper.find('.chart-data').text())
-    expect(chartData.labels).toEqual(['group-b', 'group-a'])
-    expect(chartData.datasets[0].data).toEqual([0.9, 0.1])
-
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows[0].text()).toContain('group-b')
-    expect(rows[1].text()).toContain('group-a')
-
-    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
-    const label = options.plugins.tooltip.callbacks.label({
-      label: 'group-b',
-      raw: 0.9,
-      dataset: { data: [0.9, 0.1] },
-    })
-    expect(label).toMatch(/^group-b: \$0\.90+ \(90\.0%\)$/)
+    expect(rows[0].text()).toContain(value)
+    expect(rows[0].text()).toContain(share)
   })
 
   it('can hide account cost for user usage stats without account_cost', () => {
-    const wrapper = mount(GroupDistributionChart, {
-      props: {
-        groupStats,
-        showAccountCost: false,
-      },
-      global: {
-        stubs: {
-          LoadingSpinner: true,
-        },
-      },
-    })
+    const wrapper = mountChart({ showAccountCost: false })
 
     expect(wrapper.text()).not.toContain('Account Cost')
     expect(wrapper.findAll('thead th')).toHaveLength(5)
     expect(wrapper.findAll('tbody tr')[0].findAll('td')).toHaveLength(5)
   })
 })
-
 
 // Mount the actual DocumentRows and name buttons; only the nested user renderer is isolated.
 describe.each([
@@ -240,14 +177,7 @@ describe.each([
     current.resolve({ users: [user(9)] }); await flushPromises()
     expect(page.get('[data-test="breakdown"]').text()).toContain('user-9@')
   })
-  it('keeps generated horizontal overflow CSS off the vertical viewport and binds the outer scroller', async () => {
-    const generated = await postcss([tailwindcss({
-      content: [{ raw: '<div class="overflow-x-auto overflow-y-hidden">', extension: 'html' }],
-      corePlugins: ['overflow'],
-    })]).process('@tailwind utilities;', { from: undefined })
-    const style = document.createElement('style')
-    style.textContent = generated.css
-    document.head.appendChild(style)
+  it('keeps the horizontal wrapper off the vertical axis and binds the outer scroller', async () => {
     const viewport = document.createElement('section')
     viewport.style.height = '600px'
     viewport.style.overflowY = 'auto'
@@ -256,25 +186,20 @@ describe.each([
     try {
       const page = open(350, viewport)
       await flushPromises()
-      const horizontal = page.get('.overflow-x-auto')
-      expect(horizontal.classes()).toContain('overflow-y-hidden')
-      expect(getComputedStyle(horizontal.element).overflowX).toBe('auto')
-      expect(getComputedStyle(horizontal.element).overflowY).toBe('hidden')
-      expect(getComputedStyle(viewport).overflowY).toBe('auto')
+      expect(page.get('.overflow-x-auto').classes()).toContain('overflow-y-hidden')
       expect(listeners.mock.calls.some((call, index) => call[0] === 'scroll' && listeners.mock.contexts[index] === viewport)).toBe(true)
       expect(page.findAll('[data-document-row]').length).toBeLessThan(100)
     } finally {
       wrapper?.unmount(); wrapper = undefined
-      listeners.mockRestore(); viewport.remove(); style.remove()
+      listeners.mockRestore(); viewport.remove()
     }
   })
-  it('windows large record DOM while retaining all chart data and stable dimension keys', async () => {
+  it('windows large record DOM while computing shares from every record and stable dimension keys', async () => {
     const page = open(350)
     await flushPromises()
-    const chart = JSON.parse(page.get('.chart-data').text())
-    expect(chart.labels).toHaveLength(350)
-    expect(chart.datasets[0].data).toHaveLength(350)
-    expect(chart.labels[0]).toBe('dimension-1')
+    const tokens = Array.from({ length: 350 }, (_, index) => 999 - index)
+    const share = tokens[0]! / tokens.reduce((sum, value) => sum + value, 0) * 100
+    expect(page.get('[data-document-row]').text()).toContain(`${share.toFixed(1)}%`)
     const records = page.findAll('[data-document-row]')
     expect(records.length).toBeGreaterThan(0)
     expect(records.length).toBeLessThan(100)

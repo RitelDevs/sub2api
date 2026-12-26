@@ -1,23 +1,10 @@
 import type { PublicSettings } from '@/types'
-import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 
 export type BillingDestination = 'purchase' | 'subscriptions' | 'orders' | 'redeem' | 'affiliate'
 export interface BillingNavigationContext {
   settings?: Partial<PublicSettings> | null
   simpleMode?: boolean
   merchantTestAccess?: boolean
-}
-
-export function billingDestinations(context: BillingNavigationContext): BillingDestination[] {
-  if (context.simpleMode) return []
-  const settings = context.settings
-  const destinations: BillingDestination[] = []
-  if (resolveFeatureFlag(settings, FeatureFlags.payment) || context.merchantTestAccess) destinations.push('purchase')
-  if (resolveFeatureFlag(settings, FeatureFlags.subscription)) destinations.push('subscriptions')
-  if (resolveFeatureFlag(settings, FeatureFlags.payment) || context.merchantTestAccess) destinations.push('orders')
-  destinations.push('redeem')
-  if (resolveFeatureFlag(settings, FeatureFlags.affiliate)) destinations.push('affiliate')
-  return destinations
 }
 
 export const billingMessages = {

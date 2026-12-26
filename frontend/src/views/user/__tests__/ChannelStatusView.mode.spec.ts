@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 
@@ -26,24 +26,13 @@ const rendered = (wrapper: ReturnType<typeof mount>) =>
   ['v1', 'v2', 'v3'].filter((mode) => wrapper.find(`[data-testid="${mode}"]`).exists())
 
 describe('ChannelStatusView mode switch', () => {
-  beforeEach(() => {
-    isV1.mockReset()
-    isV3.mockReset()
-    isV1.mockReturnValue(false)
-    isV3.mockReturnValue(false)
-  })
-
-  it('renders V2 when not in v1 or v3 mode', () => {
-    expect(rendered(mount(ChannelStatusView))).toEqual(['v2'])
-  })
-
-  it('renders V1 when in v1 mode', () => {
-    isV1.mockReturnValue(true)
-    expect(rendered(mount(ChannelStatusView))).toEqual(['v1'])
-  })
-
-  it('renders V3 when in v3 mode', () => {
-    isV3.mockReturnValue(true)
-    expect(rendered(mount(ChannelStatusView))).toEqual(['v3'])
+  it.each([
+    { v1: false, v3: false, view: 'v2' },
+    { v1: true, v3: false, view: 'v1' },
+    { v1: false, v3: true, view: 'v3' },
+  ])('renders only the $view monitor (v1 mode=$v1, v3 mode=$v3)', ({ v1, v3, view }) => {
+    isV1.mockReturnValue(v1)
+    isV3.mockReturnValue(v3)
+    expect(rendered(mount(ChannelStatusView))).toEqual([view])
   })
 })

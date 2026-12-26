@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCustomModelAllowlistItem,
-  type ModelAllowlistAddError,
-} from "../groupModelAllowlist";
-
-import {
   buildModelAllowlistConfig,
   clearModelAllowlistSelection,
   matchesModelAllowlistSearch,
@@ -17,6 +13,7 @@ import {
   selectAllModelAllowlistItems,
   setModelAllowlistCandidates,
   toggleModelAllowlistItem,
+  type ModelAllowlistAddError,
 } from "../groupModelAllowlist";
 
 describe("groupModelAllowlist", () => {
@@ -55,9 +52,11 @@ describe("groupModelAllowlist", () => {
     });
 
     setModelAllowlistCandidates(state, ["gpt-5.5", "gpt-5.4"]);
+    toggleModelAllowlistItem(state, "gpt-5.5");
+    setModelAllowlistCandidates(state, ["gpt-5.4", "GPT-5.5"]);
 
     expect(state.items).toEqual([
-      { id: "gpt-5.5", selected: true },
+      { id: "gpt-5.5", selected: false },
       { id: "gpt-5.4", selected: false },
     ]);
   });
@@ -164,7 +163,6 @@ describe("addCustomModelAllowlistItem", () => {
     expect(addCustomModelAllowlistItem(s, "GPT-5.4")).toBe<ModelAllowlistAddError>("duplicate");
   });
 });
-
 
 describe("publication selection", () => {
   it("keeps existing rules editable while candidate loading is pending or unavailable", () => {

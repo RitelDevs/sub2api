@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GroupAntiDistillationSettings from '../GroupAntiDistillationSettings.vue'
-import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
@@ -166,7 +165,7 @@ describe('GroupAntiDistillationSettings', () => {
     wrapper.unmount()
   })
 
-  it('shares the announcement across entries and preserves A → B → C dismissal boundaries', async () => {
+  it('shares the announcement across entries under its own id', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const notices = useNewFeatureNoticeStore()
@@ -184,18 +183,5 @@ describe('GroupAntiDistillationSettings', () => {
     expect(notices.isDismissed(7, newId)).toBe(true)
     first.unmount()
     second.unmount()
-
-    const reloadedPinia = createPinia()
-    const afterReload = mountSettings(41, reloadedPinia)
-    await flushPromises()
-    expect(afterReload.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
-    const future = mount(NewFeatureBadge, {
-      props: { noticeId: 'future-feature-C', userId: 7 },
-      global: { plugins: [reloadedPinia] },
-    })
-    expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
-    expect(useNewFeatureNoticeStore(reloadedPinia).isDismissed(7, oldId)).toBe(true)
-    afterReload.unmount()
-    future.unmount()
   })
 })

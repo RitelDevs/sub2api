@@ -14,7 +14,7 @@ const image = computed(() => props.value.startsWith(uploadPrefix) || isIconURL(p
 </script>
 
 <template>
-  <span aria-hidden="true" class="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100 text-gray-500 dark:bg-dark-700"
+  <span aria-hidden="true" class="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[35%] bg-surface-3 text-ink-muted"
     :class="{ 'h-8 w-8': size === 'sm', 'h-10 w-10': size === 'md', 'h-16 w-16': size === 'lg' }"
     :style="{ backgroundColor: symbol?.color }">
     <img v-if="image && !broken" :key="value" :src="value" alt="" referrerpolicy="no-referrer"

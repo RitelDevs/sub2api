@@ -1,5 +1,5 @@
 <template>
-  <div ref="layoutRef" class="table-page-layout" :class="{ 'mobile-mode': isMobile, 'is-open': open, 'material-data-surface': appearance }" :style="layoutStyle">
+  <div ref="layoutRef" class="table-page-layout" :class="{ 'mobile-mode': isMobile, 'is-open': open }" :style="layoutStyle">
     <!-- 固定区域：操作按钮 -->
     <div v-if="$slots.actions" class="layout-section-fixed">
       <slot name="actions" />
@@ -26,11 +26,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, provide, ref, onMounted, onUnmounted } from 'vue'
-import { consoleAppearanceKey } from '@/design/console/overlayAppearance'
+import { computed, provide, ref, onMounted, onUnmounted } from 'vue'
 
 const props = withDefaults(defineProps<{ open?: boolean }>(), { open: true })
-const appearance = inject(consoleAppearanceKey, undefined)
 const fallbackToolbarTarget = ref<HTMLElement | null>(null)
 const inlineToolbarTarget = ref<HTMLElement | null>(null)
 const actionsTarget = ref<HTMLElement | null>(null)
@@ -76,84 +74,20 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.material-data-surface {
-  min-width: 0;
-  padding: clamp(12px, 2.5vw, 32px);
-  gap: var(--console-gap);
-  border: 1px solid var(--console-line);
-  border-radius: var(--console-radius);
-  /* Existing data cells follow the user's light/dark preference while chrome can be dark in either. */
-  background: var(--ritel-surface);
-  color: var(--ritel-fg);
-  box-shadow: var(--console-depth);
-}
-/* 桌面端：Flexbox 布局 */
-.table-page-layout {
-  @apply flex flex-col gap-6;
-  height: calc(100dvh - var(--console-header-height, 88px) - 6rem);
-  min-height: 420px; /* 减去 header + lg:p-8 的上下padding */
-}
-
-.layout-section-fixed {
-  @apply flex-shrink-0;
-}
-
-.layout-section-scrollable {
-  @apply flex-1 min-h-0 flex flex-col;
-}
-
-/* 表格滚动容器 - 增强版表体滚动方案 */
-.table-scroll-container {
-  @apply flex flex-col overflow-hidden h-full bg-white dark:bg-dark-800 rounded-2xl border border-gray-200 dark:border-dark-700 shadow-sm;
-}
-
-.table-scroll-container :deep(.table-wrapper) {
-  @apply flex-1 overflow-x-auto overflow-y-auto;
-  /* 确保横向滚动条显示在最底部 */
-  scrollbar-gutter: stable;
-}
-
-.table-scroll-container :deep(table) {
-  @apply w-full;
-  min-width: max-content; /* 关键：确保表格宽度根据内容撑开，从而触发横向滚动 */
-  display: table; /* 使用标准 table 布局以支持 sticky 列 */
-}
-
-.table-scroll-container :deep(thead) {
-  @apply bg-gray-50/80 dark:bg-dark-800/80 backdrop-blur-sm;
-}
-
-.table-scroll-container :deep(th) {
-  @apply px-5 py-4 text-left text-sm font-medium text-gray-600 dark:text-dark-300 border-b border-gray-200 dark:border-dark-700;
-}
-
-.table-scroll-container :deep(td) {
-  @apply px-5 py-4 text-sm text-gray-700 dark:text-gray-300 border-b border-gray-100 dark:border-dark-800;
-}
-
-/* 移动端：恢复正常滚动 */
-.table-page-layout.mobile-mode {
-  /* 卡片随文档滚动时，父布局也必须随内容增高，避免提前结束顶栏的 sticky 范围。 */
-  height: auto;
-}
-
-.table-page-layout.mobile-mode .table-scroll-container {
-  @apply h-auto overflow-visible border-none shadow-none bg-transparent;
-}
-
-.table-page-layout.mobile-mode .layout-section-fixed > :deep(.flex) {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-
-.table-page-layout.mobile-mode .layout-section-scrollable {
-  @apply flex-none min-h-fit;
-}
-
-.table-page-layout.mobile-mode .table-scroll-container :deep(table) {
-  @apply flex-none;
-  display: table;
-  min-width: 100%;
-}
-.table-page-layout.is-open{height:auto;min-height:0}.is-open .layout-section-scrollable{flex:none;min-height:0;display:block}.open-table-container{min-width:0}
+.table-page-layout { display: flex; height: calc(100dvh - var(--console-header-height, 100px) - 3rem); min-height: 420px; flex-direction: column; gap: var(--ritel-gap); }
+.table-page-layout:is(.is-open, .mobile-mode) { height: auto; min-height: 0; }
+.layout-section-fixed { flex-shrink: 0; }
+.layout-section-scrollable { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.is-open .layout-section-scrollable { display: block; flex: none; }
+.open-table-container { min-width: 0; }
+/* 表格自己就是分段列表，外面不再套一层卡片。 */
+.table-scroll-container { display: flex; height: 100%; flex-direction: column; overflow: hidden; border-radius: 26px; background: transparent; }
+.table-scroll-container :deep(.table-wrapper) { flex: 1; overflow: auto; scrollbar-gutter: stable; }
+.table-scroll-container :deep(table) { display: table; width: 100%; min-width: max-content; }
+.table-scroll-container :deep(th) { padding: 12px 18px; text-align: left; }
+.table-scroll-container :deep(td) { padding: 14px 18px; font-size: .9375rem; }
+.mobile-mode .table-scroll-container { height: auto; overflow: visible; }
+.mobile-mode .layout-section-fixed > :deep(.flex) { flex-wrap: wrap; justify-content: flex-start; }
+.mobile-mode .layout-section-scrollable { min-height: fit-content; flex: none; }
+.mobile-mode .table-scroll-container :deep(table) { min-width: 100%; }
 </style>

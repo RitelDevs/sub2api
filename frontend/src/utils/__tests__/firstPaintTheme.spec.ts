@@ -26,7 +26,7 @@ describe('first paint theme', () => {
     })
     expect(applied).toBe(expectedDark)
     expect(root.style.colorScheme).toBe(expectedDark ? 'dark' : 'light')
-    expect(meta.content).toBe(expectedDark ? '#1b1b19' : '#f5f3ee')
+    expect(meta.content).toBe(expectedDark ? '#191415' : '#fff8f7')
     expect(html.indexOf(bootstrap!)).toBeLessThan(html.indexOf('rel="stylesheet"'))
   })
 

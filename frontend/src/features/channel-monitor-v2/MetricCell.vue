@@ -1,35 +1,10 @@
 <template>
-  <div
-    class="flex min-h-[6.5rem] items-start gap-3 py-4"
-    :title="title || undefined"
-  >
-    <div
-      v-if="resolvedState"
-      class="mt-1 h-2 w-2 shrink-0 rounded-full"
-      :class="dotClass"
-      aria-hidden="true"
-    ></div>
-    <div class="min-w-0 flex-1">
-      <span class="stat-label text-xs font-medium text-gray-500 dark:text-gray-400">{{ label }}</span>
-      <strong
-        class="stat-value mt-1 block overflow-visible text-xl tabular-nums leading-tight !text-clip !whitespace-normal"
-        :class="stateClass"
-      >{{ value }}</strong>
-      <div
-        v-if="detailParts.length > 1"
-        class="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-xs leading-snug text-gray-400 dark:text-dark-400"
-      >
-        <span
-          v-for="(part, index) in detailParts"
-          :key="`${index}:${part}`"
-          class="whitespace-nowrap tabular-nums"
-        >{{ part }}</span>
-      </div>
-      <small
-        v-else-if="detail"
-        class="mt-1.5 block text-xs leading-snug text-gray-400 dark:text-dark-400"
-      >{{ detail }}</small>
-    </div>
+  <div class="open-metric" :title="title || undefined">
+    <span class="stat-label text-ink-muted">{{ label }}</span>
+    <strong class="stat-value ritel-number-display mt-1 block text-[1.75rem] leading-tight !text-clip !whitespace-normal" :class="stateClass">{{ value }}</strong>
+    <p v-if="detailParts.length" class="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-muted">
+      <span v-for="(part, index) in detailParts" :key="`${index}:${part}`" class="whitespace-nowrap tabular-nums">{{ part }}</span>
+    </p>
   </div>
 </template>
 
@@ -64,17 +39,10 @@ const missingValue = computed(() => {
 const resolvedState = computed(() => (missingValue.value ? undefined : props.state))
 
 const stateClass = computed(() => {
-  if (!resolvedState.value) return missingValue.value ? 'text-gray-500 dark:text-dark-400' : 'text-gray-900 dark:text-white'
-  if (resolvedState.value === 'healthy') return 'text-emerald-600 dark:text-emerald-400'
-  if (resolvedState.value === 'warning') return 'text-amber-600 dark:text-amber-400'
-  if (resolvedState.value === 'critical') return 'text-red-600 dark:text-red-400'
-  return 'text-gray-500 dark:text-dark-400'
-})
-
-const dotClass = computed(() => {
-  if (resolvedState.value === 'healthy') return 'bg-emerald-500'
-  if (resolvedState.value === 'warning') return 'bg-amber-500'
-  if (resolvedState.value === 'critical') return 'bg-red-500'
-  return 'bg-gray-300 dark:bg-dark-600'
+  if (!resolvedState.value) return missingValue.value ? 'text-ink-muted' : 'text-ink'
+  if (resolvedState.value === 'healthy') return 'text-[var(--ritel-leaf-deep)]'
+  if (resolvedState.value === 'warning') return 'text-[var(--ritel-gold-deep)]'
+  if (resolvedState.value === 'critical') return 'text-[var(--ritel-danger)]'
+  return 'text-ink-muted'
 })
 </script>

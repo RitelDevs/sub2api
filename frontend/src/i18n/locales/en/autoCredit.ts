@@ -16,7 +16,7 @@ export default {
   cap: 'Uncollected limit (USD)',
   explanation: 'An advance to collect from the customer. No payment is charged. Saving does not add balance: an actual debit or a request rejected for insufficient balance evaluates one fixed credit. Repeated requests without a new debit cannot repeatedly top up.',
   precision: 'All amounts must be greater than 0, at most 1,000,000, with up to 8 decimal places. Empty values clear settings while disabled.',
-  debt: 'Uncollected: ${amount}',
+  debt: 'Due ${amount}',
   blocked: 'Uncollected limit blocks the full credit amount. No partial credit is issued.',
   noDebt: 'No uncollected credit',
   note: '自动充值需索取费用 — collect this advance from the customer.',

@@ -18,17 +18,7 @@ export const defaultAllowImageGenerationForPlatform = (platform: string): boolea
 export const supportsVideoPricingPlatform = (platform: string): boolean =>
   platform === "grok";
 
-export const imagePricingI18nKey = (_platform: string, key: string): string =>
-  `admin.groups.imagePricing.${key}`;
-
-export const videoPricingI18nKey = (key: string): string =>
-  `admin.groups.videoPricing.${key}`;
-
-type ImagePricingTierKey =
-  | "image_price_1k"
-  | "image_price_2k"
-  | "image_price_4k"
-  | "image_price_8k";
+type ImagePricingTierKey = "image_price_1k" | "image_price_2k" | "image_price_4k" | "image_price_8k";
 type VideoPricingTierKey =
   | "video_price_480p"
   | "video_price_720p"
@@ -79,28 +69,4 @@ export const getVideoPricePlaceholder = (
 ): string => {
   const card = defaultVideoPricePlaceholders[platform];
   return card?.[tier] ?? "";
-};
-
-export const getDefaultImagePreviewPrice = (
-  platform: string,
-  tier: ImagePricingTierKey,
-): number | null => {
-  const placeholder = getImagePricePlaceholder(platform, tier);
-  if (placeholder === "") {
-    return null;
-  }
-  const value = Number(placeholder);
-  return Number.isFinite(value) ? value : null;
-};
-
-export const getDefaultVideoPreviewPrice = (
-  platform: string,
-  tier: VideoPricingTierKey,
-): number | null => {
-  const placeholder = getVideoPricePlaceholder(platform, tier);
-  if (placeholder === "") {
-    return null;
-  }
-  const value = Number(placeholder);
-  return Number.isFinite(value) ? value : null;
 };

@@ -1,0 +1,14 @@
+/* 表头的公共部分。DataTable 和密钥表共用，页面不要再为拖拽柄写样式。 */
+.table-column-heading { position: relative; display: flex; min-width: 0; align-items: center; gap: 4px; }
+/* 拖拽柄挂在单元格的左内边距里，不占位，所以表头和下面的内容左对齐。 */
+.table-column-drag-handle {
+  position: absolute; right: 100%; display: inline-flex; width: 16px; min-height: 32px;
+  align-items: center; justify-content: center; color: var(--ritel-muted); opacity: 0;
+  cursor: grab; touch-action: none; transition: opacity var(--ritel-duration-fx);
+}
+:is(.justify-end, .justify-center) > .table-column-drag-handle { right: auto; left: -16px; }
+th:hover .table-column-drag-handle, .table-column-drag-handle:focus-visible { opacity: 1; }
+.table-column-drag-handle:active { cursor: grabbing; }
+/* 单元格第二行的灰色补充。一格最多两行，再多就放进展开的明细。 */
+/* 单元格的第二行：永远另起一行，超长时省略。 */
+.cell-note { display: block; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; color: var(--ritel-muted); font-size: .875rem; }

@@ -212,7 +212,7 @@ export default { qqbot: {
       "failed": "查詢失敗"
     }
   },
-  chatExecution: {
+  chatExecution: { title: '重試', decision: '處理過程',
     attempts: '模型嘗試 {attempts} 次 · 自動重試 {retries} 次',
     lastError: '最近一次失敗代碼',
     tokens: 'Tokens',
@@ -258,7 +258,7 @@ export default { qqbot: {
   "connectCategory": "連接與模型",
   "behaviorCategory": "對話與指令",
   "operationsCategory": "通知與額度",
-  "scopedSaveHelp": "每次只保存當前模塊。切換模塊保留草稿；跨頁面離開會提示未保存修改。羣名單、聊天授權和羣訊息治理在「羣管理」中配置。",
+  "scopedSaveHelp": "只儲存目前模組。切換模組會保留草稿，離開頁面前請儲存。",
   "allGroups": "全部允許的羣",
   "allGroupsHelp": "覆蓋現在及將來加入允許名單的羣；僅在此處明確選擇此模式。指定羣至少保留一項。",
   "searchGroup": "搜索羣名稱、備註或 OpenID",
@@ -300,7 +300,7 @@ export default { qqbot: {
   "all": "全部",
   "memberID": "羣成員",
   "jobKind": "任務類型",
-  "jobKinds": { "spam_report": "垃圾信息舉報審核", "announcement": "手動公告" },
+  "jobKinds": { "chat": "聊天", "image": "圖片生成", "ambient_chat": "自主接話", "notifications": "全部通知", "price_notification": "價格通知", "health_notification": "服務狀態通知", "ranking_notification": "排行通知", "spam_report": "垃圾信息舉報審核", "announcement": "手動公告" },
   "reportReviewHelp": "此處顯示舉報審核決定及模型 Token 用量。completed 僅表示審核任務結束，不代表撤回或禁言成功；實際執行結果請查看“羣訊息治理記錄”。",
   "from": "開始時間",
   "to": "結束時間",
@@ -358,7 +358,7 @@ export default { qqbot: {
   test_vision: "\u6d4b\u8bd5\u89c6\u89c9",
   test_tools: "\u6d4b\u8bd5\u5de5\u5177\u8c03\u7528",
   test_image_edit: "\u6d4b\u8bd5\u56fe\u7247\u7f16\u8f91",
-  moderation: {
+  moderation: { mute: '禁言', recall: '撤回',
     "title": "羣訊息治理",
     "enabled": "開啟防刷屏自動撤回與禁言",
     "help": "防刷屏默認關閉。請先在測試羣核對權限和判斷結果，再按需啟用，並設定啟用羣和豁免白名單。",
@@ -724,7 +724,7 @@ export default { qqbot: {
     "candidate_name": "包含暱稱的聊天候選",
     "candidate_question": "疑問或求助候選",
     "candidate_sampled": "閒聊抽樣候選",
-    "candidate_topic": "話題候選候選",
+    "candidate_topic": "話題候選",
     "candidate_followup": "短窗口續聊候選"
   }
 },
@@ -1015,8 +1015,8 @@ export default { qqbot: {
   "rewardRecords": "獎勵流水",
   "rewardType": "獎勵類型",
   "time": "時間",
-  "bindingTitle": "QQ 羣帳戶綁定",
-  "emailBindingHelp": "也可在羣內發送“綁定 你的註冊電郵地址”，收到電郵後打開確認頁完成綁定，無需先生成綁定碼。",
+  "bindingTitle": "綁定 QQ 羣",
+  "emailBindingHelp": "也可以在羣裏發送“綁定 你的註冊電郵地址”，再打開收到的電郵確認。",
   "emailBindTitle": "確認 QQ 帳戶綁定",
   "emailBindHelp": "請核對此 QQ 身份，將其綁定到收到確認電郵的網站帳戶。無需登入網站。",
   "emailNickname": "QQ 暱稱",
@@ -1025,7 +1025,7 @@ export default { qqbot: {
   "emailBindSuccess": "綁定成功！回到 QQ 羣即可簽到、查詢額度和領取符合條件的邀請獎勵。",
   "emailBindInvalid": "確認鏈接無效、已過期或已使用。",
   "emailBindRetry": "請重新打開電郵中的完整鏈接，或在 QQ 羣裏重新發送“綁定 你的註冊電郵地址”。",
-  "bindingHelp": "綁定後可在羣裏簽到領取網站額度；羣內 AI 由站長免費提供，不扣你的帳戶餘額。",
+  "bindingHelp": "綁定後可在羣裏簽到領取額度，羣內 AI 免費使用。",
   "bound": "已綁定",
   "bindingsTitle": "帳戶綁定管理",
   "bindingsHelp": "查看當前機器人的已綁定帳戶。管理員解綁後，用戶可重新發起綁定；原有額度和獎勵記錄保留。",
@@ -1041,11 +1041,11 @@ export default { qqbot: {
   "bindingPage": "共 {total} 條 · 第 {page} / {pages} 頁",
   "previousPage": "上一頁",
   "nextPage": "下一頁",
-  "createCode": "生成 / 更新綁定碼",
-  "refreshBinding": "重新整理綁定狀態",
+  "createCode": "生成綁定碼",
+  "refreshBinding": "已發送，重新整理",
   "sendCode": "在允許的羣裏發送：",
-  "codeExpires": "綁定碼 10 分鐘有效。發出後點擊重新整理，再核對身份並確認。",
-  "confirmIdentity": "核對以下 QQ 身份確實屬於你，再確認綁定。",
+  "codeExpires": "10 分鐘內有效",
+  "confirmIdentity": "確認這是你的 QQ 再綁定。",
   "confirmBinding": "確認綁定此 QQ 身份",
   "group": "羣 OpenID"
 } }

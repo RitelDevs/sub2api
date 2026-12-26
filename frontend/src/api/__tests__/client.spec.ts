@@ -32,6 +32,18 @@ describe('API Client', () => {
     vi.unstubAllEnvs()
   })
 
+  function useAdapter(body: unknown = { code: 0, data: {} }) {
+    const adapter = vi.fn().mockResolvedValue({
+      status: 200,
+      data: body,
+      headers: {},
+      config: {},
+      statusText: 'OK',
+    })
+    apiClient.defaults.adapter = adapter
+    return adapter
+  }
+
   it('shows actionable IP-pool exhaustion once and rejects before retrying OAuth', async () => {
     const message = '无法自动分配 IP，请补充 IP 代理池后再添加 OAuth 账号'
     const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => { throw { config, response: {
@@ -66,14 +78,7 @@ describe('API Client', () => {
       localStorage.setItem('auth_token', 'my-jwt-token')
 
       // 拦截实际请求
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      const adapter = useAdapter()
 
       await apiClient.get('/test')
 
@@ -82,35 +87,12 @@ describe('API Client', () => {
     })
 
     it('无 token 时不附加 Authorization 头', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      const adapter = useAdapter()
 
       await apiClient.get('/test')
 
       const config = adapter.mock.calls[0][0]
       expect(config.headers.get('Authorization')).toBeFalsy()
-    })
-
-    it('GET 请求自动附加 timezone 参数', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
-
-      await apiClient.get('/test')
-
-      const config = adapter.mock.calls[0][0]
-      expect(config.params).toHaveProperty('timezone')
     })
 
     it('AI 运维读取经过真实客户端拦截器后不附加查询参数', async () => {
@@ -119,14 +101,7 @@ describe('API Client', () => {
         import('@/api/admin/aiOpsControl'),
       ])
       localStorage.setItem('auth_token', 'ai-ops-test-token')
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      const adapter = useAdapter()
       const runId = '00000000-0000-4000-8000-000000000001'
 
       await aiOpsAPI.status()
@@ -156,14 +131,7 @@ describe('API Client', () => {
     it.each(['/admin/ops/overview', '/admin/ops/ai-other/status'])(
       '普通运维 GET %s 仍附加 timezone',
       async (path) => {
-        const adapter = vi.fn().mockResolvedValue({
-          status: 200,
-          data: { code: 0, data: {} },
-          headers: {},
-          config: {},
-          statusText: 'OK',
-        })
-        apiClient.defaults.adapter = adapter
+        const adapter = useAdapter()
 
         await apiClient.get(path)
 
@@ -176,14 +144,7 @@ describe('API Client', () => {
     )
 
     it('AI 运维显式查询参数保留给后端校验，不被客户端删除', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      const adapter = useAdapter()
 
       await apiClient.get('/admin/ops/ai/status?scope=unexpected', {
         params: { timezone: 'UTC', instruction: 'unexpected' },
@@ -197,14 +158,7 @@ describe('API Client', () => {
     })
 
     it('POST 批量统计附加查看者 timezone 参数', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      const adapter = useAdapter()
 
       await apiClient.post('/admin/accounts/today-stats/batch', { account_ids: [1] })
 
@@ -214,14 +168,7 @@ describe('API Client', () => {
     })
 
     it('请求默认带 withCredentials 以支持跨域 cookie', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      const adapter = useAdapter()
 
       await apiClient.post('/auth/oauth/bind-token')
 
@@ -229,105 +176,23 @@ describe('API Client', () => {
       expect(config.withCredentials).toBe(true)
     })
 
-    it('Admin API 在进入管理页面前也带 Admin UI 标记', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+    it.each([
+      ['/', 'get', '/admin/users', '1', undefined],
+      ['/admin/dashboard', 'get', '/groups/available', '1', '1'],
+      ['/', 'get', '/groups/available', undefined, '1'],
+      ['/', 'get', '/auth/me', undefined, '1'],
+      ['/', 'get', '/payment/plans', undefined, '1'],
+      ['/', 'post', '/payment/public/orders/verify', undefined, undefined],
+      ['/admin/dashboard', 'get', '/keys', '1', '1'],
+    ])('页面 %s 上 %s %s 的 Admin/User UI 标记为 %s/%s', async (page, method, url, admin, user) => {
+      window.history.replaceState({}, '', page)
+      const adapter = useAdapter()
 
-      await apiClient.get('/admin/users')
+      await apiClient.request({ method, url })
 
-      const config = adapter.mock.calls[0][0]
-      expect(config.headers.get('X-Admin-UI-Request')).toBe('1')
-    })
-
-    it('管理页面调用共享 API 时带 Admin UI 标记', async () => {
-      window.history.replaceState({}, '', '/admin/dashboard')
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
-
-      await apiClient.get('/groups/available')
-
-      const config = adapter.mock.calls[0][0]
-      expect(config.headers.get('X-Admin-UI-Request')).toBe('1')
-    })
-
-    it('普通用户页面调用共享 API 时不带 Admin UI 标记', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
-
-      await apiClient.get('/groups/available')
-
-      const config = adapter.mock.calls[0][0]
-      expect(config.headers.get('X-Admin-UI-Request')).toBeFalsy()
-    })
-
-    it('用户侧 timing API 自动带 User UI 标记', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
-
-      await apiClient.get('/auth/me')
-
-      const config = adapter.mock.calls[0][0]
-      expect(config.headers.get('X-User-UI-Request')).toBe('1')
-      expect(config.headers.get('X-Admin-UI-Request')).toBeFalsy()
-    })
-
-    it('支付用户 API 带 User UI 标记，公开支付 API 不带', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
-
-      await apiClient.get('/payment/plans')
-      expect(adapter.mock.calls[0][0].headers.get('X-User-UI-Request')).toBe('1')
-
-      await apiClient.post('/payment/public/orders/verify', {})
-      expect(adapter.mock.calls[1][0].headers.get('X-User-UI-Request')).toBeFalsy()
-    })
-
-    it('管理页调用共享 API 时同时带 Admin 与 User UI 标记', async () => {
-      window.history.replaceState({}, '', '/admin/dashboard')
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: {} },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
-
-      await apiClient.get('/keys')
-
-      const config = adapter.mock.calls[0][0]
-      expect(config.headers.get('X-Admin-UI-Request')).toBe('1')
-      expect(config.headers.get('X-User-UI-Request')).toBe('1')
+      const { headers } = adapter.mock.calls[0][0]
+      expect(headers.get('X-Admin-UI-Request') || undefined).toBe(admin)
+      expect(headers.get('X-User-UI-Request') || undefined).toBe(user)
     })
   })
 
@@ -335,28 +200,14 @@ describe('API Client', () => {
 
   describe('响应拦截器', () => {
     it('code=0 时解包 data 字段', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 0, data: { name: 'test' }, message: 'ok' },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      useAdapter({ code: 0, data: { name: 'test' }, message: 'ok' })
 
       const response = await apiClient.get('/test')
       expect(response.data).toEqual({ name: 'test' })
     })
 
     it('code!=0 时拒绝并返回结构化错误', async () => {
-      const adapter = vi.fn().mockResolvedValue({
-        status: 200,
-        data: { code: 1001, message: '参数错误', data: null },
-        headers: {},
-        config: {},
-        statusText: 'OK',
-      })
-      apiClient.defaults.adapter = adapter
+      useAdapter({ code: 1001, message: '参数错误', data: null })
 
       await expect(apiClient.get('/test')).rejects.toEqual(
         expect.objectContaining({

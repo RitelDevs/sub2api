@@ -1,31 +1,31 @@
 <template>
-  <BaseDialog :show="show" :title="t(templateOnly ? 'teams.keys.configTemplate' : 'keys.useKeyModal.title')" width="wide" @close="emit('close')">
+  <BaseDialog :show="show" :title="title" width="wide" @close="emit('close')">
     <div ref="body" tabindex="-1" class="outline-none">
-      <div v-if="show && templateOnly" class="space-y-3">
-        <p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">{{ t('teams.keys.configTemplateHint') }}</p>
+      <div v-if="show && templateOnly" class="grid justify-items-start gap-4">
+        <p>{{ t('teams.keys.configTemplateHint') }}</p>
         <template v-if="platform">
-          <pre class="whitespace-pre-wrap break-all"><code>{{ teamTemplate }}</code></pre>
+          <pre class="code-block w-full whitespace-pre-wrap break-all"><code>{{ teamTemplate }}</code></pre>
           <button type="button" class="btn btn-secondary" @click="copyToClipboard(teamTemplate)">{{ t('common.copy') }}</button>
         </template>
         <p v-else>{{ t('keys.useKeyModal.noGroupDescription') }}</p>
       </div>
       <template v-else-if="show">
-        <div v-if="oneTime" class="mb-4 space-y-2">
-          <p role="status" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">{{ t('teams.keys.oneTimeConfig') }}</p>
+        <div v-if="oneTime" class="card-tone-orange mb-5 grid gap-3 rounded-[26px] px-6 py-5">
+          <p role="status">{{ t('teams.keys.oneTimeConfig') }}</p>
           <div class="flex flex-wrap items-center gap-3">
-            <code class="min-w-0 flex-1 break-all">{{ apiKey }}</code>
-            <button type="button" class="btn btn-secondary" @click="copyToClipboard(apiKey)">{{ t('common.copy') }}</button>
+            <code class="min-w-0 flex-1 basis-60 break-all">{{ apiKey }}</code>
+            <button type="button" class="btn btn-secondary btn-sm" @click="copyToClipboard(apiKey)">{{ t('common.copy') }}</button>
           </div>
         </div>
-        <Panel v-if="Panel" ref="connectionPanel" v-bind="props" />
+        <Panel v-if="Panel" ref="connectionPanel" v-bind="props" :key="keyRecord?.id" />
         <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-3">
-          {{ t('consoleUi.dashboard.loadFailed') }}
+          {{ kc.setupError }}
           <button type="button" class="btn btn-secondary" @click="retry">{{ t('common.retry') }}</button>
         </div>
-        <p v-else role="status">{{ t('common.loading') }}</p>
+        <div v-else role="status" class="grid place-items-center py-16"><LoadingSpinner /><span class="sr-only">{{ t('common.loading') }}</span></div>
       </template>
     </div>
-    <template #footer>
+    <template v-if="$slots['footer-actions'] || templateOnly || oneTime" #footer>
       <div class="flex flex-wrap justify-end gap-3">
         <slot v-if="!templateOnly && !oneTime" name="footer-actions" :selection="connectionPanel?.quickConfigSelection" />
         <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.close') }}</button>
@@ -37,14 +37,18 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { loadKeyConnectionPanel, type KeyConnectionProps } from './keyConnection'
 
 const props = defineProps<KeyConnectionProps & { templateOnly?: boolean; oneTime?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
+const kc = useKeyConnectionCopy()
 const { copyToClipboard } = useClipboard()
+const title = computed(() => props.templateOnly ? t('teams.keys.configTemplate') : props.keyRecord?.name || t('keys.useKeyModal.title'))
 const body = ref<HTMLElement>()
 const Panel = shallowRef<typeof import('./KeyConnectionPanel.vue').default>()
 const connectionPanel = shallowRef<InstanceType<NonNullable<typeof Panel.value>>>()

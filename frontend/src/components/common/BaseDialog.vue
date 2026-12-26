@@ -4,7 +4,6 @@
       <div
         v-if="show"
         class="modal-overlay"
-        v-bind="appearanceAttrs"
         :class="{ 'drawer-overlay': placement === 'right', 'fullscreen-overlay': fullscreen }"
         :style="zIndexStyle"
         :aria-labelledby="dialogId"
@@ -26,7 +25,7 @@
               v-if="showCloseButton"
               type="button"
               @click="emit('close')"
-              class="modal-close -mr-2 inline-flex items-center justify-center rounded-xl p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-700 dark:hover:text-dark-100"
+              class="modal-close"
               :aria-label="t('common.close')"
             >
               <Icon name="x" size="md" />
@@ -35,7 +34,7 @@
 
           <!-- Body -->
           <div ref="modalBodyRef" class="modal-body" :class="bodyClass">
-            <p v-if="description" :id="dialogId + '-description'" class="mb-4 text-sm leading-6 text-gray-600 dark:text-gray-300">{{ description }}</p>
+            <p v-if="description" :id="dialogId + '-description'" class="mb-5 text-ink-muted">{{ description }}</p>
             <slot></slot>
           </div>
 
@@ -59,12 +58,9 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import AppHeading from './AppHeading.vue'
 import { useModalLifecycle, provideModalContext } from '@/composables/overlayLifecycle'
-import { useConsoleOverlayAppearance } from '@/design/console/overlayAppearance'
-import '@/styles/customer-mobile.css'
 
 // 生成唯一ID以避免多个对话框时ID冲突
 const dialogId = `modal-title-${++dialogIdCounter}`
-const appearanceAttrs = useConsoleOverlayAppearance()
 const { t } = useI18n()
 
 // 焦点管理
@@ -166,9 +162,17 @@ watch(() => props.show, async isOpen => {
 </script>
 
 <style scoped>
-.modal-overlay.drawer-overlay { padding: 0; justify-content: flex-end; align-items: stretch; }
+/* 抽屉贴着右边、四角都圆；手机上从底部升起。 */
+.modal-overlay.drawer-overlay { align-items: stretch; justify-content: flex-end; }
 .modal-overlay.fullscreen-overlay { padding: 0; }
-.drawer-content, .modal-fullscreen { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-.modal-content.drawer-content { border-radius: 0; height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0; }
-.modal-enter-from .drawer-content, .modal-leave-to .drawer-content { transform: translateX(100%); }
+.modal-content.drawer-content { height: 100%; max-height: none; margin: 0; }
+.modal-enter-from .drawer-content, .modal-leave-to .drawer-content { transform: translateX(80px); }
+.modal-fullscreen { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+@media (max-width: 767px) {
+  .modal-enter-from .drawer-content, .modal-leave-to .drawer-content { transform: translateY(80px); }
+}
+@media (max-height: 480px) {
+  .modal-header, .modal-footer { padding-block: 8px; }
+  .modal-footer { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
+}
 </style>

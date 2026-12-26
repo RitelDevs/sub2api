@@ -2,18 +2,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  ADMIN_UI_REQUEST_HEADER,
-  USER_UI_REQUEST_HEADER,
   isUserTimingAPIPath,
   shouldMarkAdminUIRequest,
   shouldMarkUserUIRequest,
 } from '@/api/adminUIRequest'
 
 describe('Admin UI request marker', () => {
-  it('uses the stable request header name', () => {
-    expect(ADMIN_UI_REQUEST_HEADER).toBe('X-Admin-UI-Request')
-  })
-
   it.each([
     '/admin',
     '/admin/users',
@@ -42,10 +36,6 @@ describe('Admin UI request marker', () => {
 })
 
 describe('User UI request marker', () => {
-  it('uses the stable request header name', () => {
-    expect(USER_UI_REQUEST_HEADER).toBe('X-User-UI-Request')
-  })
-
   it.each([
     '/auth/me',
     '/auth/revoke-all-sessions',

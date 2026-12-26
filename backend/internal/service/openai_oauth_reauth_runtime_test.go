@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,11 @@ func TestOpenAIOAuthReauthManagedWorkerUsesConfiguredRelease(t *testing.T) {
 			defer func() { s.stopWorker(); http.DefaultTransport = originalTransport }()
 			s.configureWorker(&config.Config{})
 			s.EnsureWorker()
+			if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+				require.Equal(t, "unsupported_platform", s.WorkerStatus().Reason)
+				require.Empty(t, requests)
+				return
+			}
 			select {
 			case got := <-requests:
 				require.Equal(t, "https://api.github.com/repos/"+tt.repository+"/releases/tags/"+tt.release, got)

@@ -15,19 +15,11 @@ describe('table viewport allocation', () => {
     await nextTick()
     expect(wrapper.attributes('style')).toContain('height: 559px')
   })
-  it('uses natural document height on desktop by default', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+  it.each([[1440, false], [390, true]])('uses natural document height by default at %ipx', async (width, mobile) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
     wrapper = mount(TablePageLayout)
     await nextTick()
     expect(wrapper.attributes('style')).toContain('height: auto')
-    expect(wrapper.find('.open-table-container').exists()).toBe(true)
-    expect(wrapper.find('.card').exists()).toBe(false)
-  })
-  it('uses natural document height on phones', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
-    wrapper = mount(TablePageLayout)
-    await nextTick()
-    expect(wrapper.attributes('style')).toContain('height: auto')
-    expect(wrapper.classes()).toContain('mobile-mode')
+    expect(wrapper.classes().includes('mobile-mode')).toBe(mobile)
   })
 })

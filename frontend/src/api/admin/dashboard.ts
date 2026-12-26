@@ -25,22 +25,50 @@ export async function getStats(): Promise<DashboardStats> {
   return data
 }
 
-/**
- * Get real-time metrics
- * @returns Real-time system metrics
- */
-export async function getRealtimeMetrics(): Promise<{
+interface RealtimeValues {
   active_requests: number
+  /** Ops outcomes in the last 60 seconds. Historical stats.rpm averages five minutes. */
   requests_per_minute: number
-  average_response_time: number
-  error_rate: number
-}> {
-  const { data } = await apiClient.get<{
-    active_requests: number
-    requests_per_minute: number
-    average_response_time: number
-    error_rate: number
-  }>('/admin/dashboard/realtime')
+  average_response_time: number // milliseconds
+  error_rate: number // SLA fraction, 0–1
+}
+
+type RealtimeAvailability = 'available' | 'no_data' | 'unavailable'
+
+/** Older servers return only four placeholder numbers. Use readRealtimeMetric for display. */
+export interface DashboardRealtimeMetrics extends RealtimeValues {
+  window_start?: string
+  window_end?: string
+  enabled?: boolean
+  available?: boolean
+  partial?: boolean
+  availability?: Partial<Record<keyof RealtimeValues, RealtimeAvailability>>
+}
+
+type RealtimeReading =
+  | { status: 'available'; value: number }
+  | { status: 'disabled' | 'no_data' | 'unavailable'; value: null }
+
+export function readRealtimeMetric(
+  sample: DashboardRealtimeMetrics | null | undefined,
+  key: keyof RealtimeValues
+): RealtimeReading {
+  const unavailable = { status: 'unavailable', value: null } as const
+  if (sample?.enabled === false) return { status: 'disabled', value: null }
+  if (sample?.enabled !== true || sample.available !== true) return unavailable
+
+  // A partial sample can still have valid readings, including measured zeroes.
+  const status = sample.availability?.[key]
+  if (status === 'no_data') return { status, value: null }
+  const value = sample[key]
+  if (status !== 'available' || !Number.isFinite(value) || value < 0) return unavailable
+  if (key === 'error_rate' && value > 1) return unavailable
+  if ((key === 'active_requests' || key === 'requests_per_minute') && !Number.isSafeInteger(value)) return unavailable
+  return { status, value }
+}
+
+export async function getRealtimeMetrics(): Promise<DashboardRealtimeMetrics> {
+  const { data } = await apiClient.get<DashboardRealtimeMetrics>('/admin/dashboard/realtime')
   return data
 }
 

@@ -19,15 +19,15 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AdminGroup } from '@/types'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import { formatAmount } from '@/utils/consoleDisplay'
-import type { GroupUsage } from './useGroupList'
+import { formatGroupCost, type GroupUsage } from './useGroupList'
 
 const props = defineProps<{ group: AdminGroup, usage?: GroupUsage, loading: boolean }>()
 const { t } = useI18n()
 const subscription = computed(() => props.group.subscription_type === 'subscription')
-const usd = (value?: number) => `$${formatAmount(value ?? 0)}`
+const usd = (value?: number) => formatGroupCost(value) ?? t('common.notAvailable')
 const quotaClass = computed(() => {
-  const ratio = (props.usage?.today_cost ?? 0) / (props.group.daily_limit_usd || Infinity)
+  if (props.loading || !props.usage || !Number.isFinite(props.usage.today_cost) || !props.group.daily_limit_usd) return
+  const ratio = props.usage.today_cost / props.group.daily_limit_usd
   if (ratio >= 1) return 'font-semibold text-[var(--ritel-danger)]'
   if (ratio >= 0.8) return 'font-semibold text-[var(--ritel-gold-deep)]'
   return 'font-medium text-ink'

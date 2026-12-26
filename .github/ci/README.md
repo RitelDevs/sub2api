@@ -4,17 +4,17 @@ GitHub Actions 已永久退出当前发布、合并和验收门禁。以下工�
 
 > 远端 CI 未运行、失败、取消或缺失，都不改变本机验收结论。
 
-当前工作流由 GitHub Actions 在 `on.push.paths` 和 `on.pull_request.paths` 匹配改动文件时启动。前端、后端、安全扫描、部署、Prism 和两套多机验收各自维护路径规则。修改某项检查的依赖时，也要更新所属工作流的触发路径。Anthropic 流验证的官方 SDK 脚本和依赖清单归 `anthropic-stream-integrity.yml`。
+历史工作流曾由 GitHub Actions 在 `on.push.paths` 和 `on.pull_request.paths` 匹配改动文件时启动。前端、后端、安全扫描、部署、Prism 和两套多机验收各自维护路径规则。修改某项检查的依赖时，也要更新所属工作流的触发路径。Anthropic 流验证的官方 SDK 脚本和依赖清单归 `anthropic-stream-integrity.yml`。
 
-后端 `backend-ci.yml` 的 `test` 作业启动 PostgreSQL 和 Redis 服务，并在 runner 上安装原生 `redis-server`，供自行创建 Redis 子进程的测试使用。作业在 `backend` 目录运行一次 `make test-all`。Make 先测试嵌套收款模块，再运行 `go test -tags=unit,integration ./...`。任一阶段失败即返回失败。`golangci-lint` 单独运行。前端由 `frontend-ci.yml` 执行 `make test-frontend`。
+历史后端 `backend-ci.yml` 的 `test` 作业曾启动 PostgreSQL 和 Redis 服务，并在 runner 上安装原生 `redis-server`，供自行创建 Redis 子进程的测试使用。作业在 `backend` 目录运行一次 `make test-all`。Make 先测试嵌套收款模块，再运行 `go test -tags=unit,integration ./...`。任一阶段失败即返回失败。`golangci-lint` 单独运行。前端由 `frontend-ci.yml` 执行 `make test-frontend`。
 
-`CI selection rules` 在 PR 或 `production` 推送涉及 `.github/ci/`、`.github/workflows/`、`backend/Makefile` 时运行，也支持手动执行。在仓库根目录可运行相同检查，需要 Python 3、PyYAML、Git、GNU Make 和 POSIX shell。
+历史 `CI selection rules` 曾在 PR 或 `production` 推送涉及 `.github/ci/`、`.github/workflows/`、`backend/Makefile` 时运行，也支持手动执行。在仓库根目录可运行相同检查，需要 Python 3、PyYAML、Git、GNU Make 和 POSIX shell。
 
-对于同一 PR 的后续提交，选择器查询原 PR 最近 30 次对应工作流，只有相关 Git 文件对象和 job 定义完全一致、且对应 job 确实成功时才复用。production 合并则检查实际父提交的已成功 job。失败、取消、跳过、未完成以及其他 PR/fork 的记录不能复用。未显式 checkout PR head 的旧任务可能测试了另一棵合并树，也不复用；当前两项多机验收采用这一保守限制，只按范围跳过。每次决策在 job summary 记录原因和旧 run/SHA；复用表示旧证据适用于相同输入，不声称新 head 已重新测试。查询失败或取不到旧提交时，受影响检查正常运行。
+历史选择器曾对同一 PR 的后续提交查询原 PR 最近 30 次对应工作流，只有相关 Git 文件对象和 job 定义完全一致、且对应 job 确实成功时才复用。production 合并则检查实际父提交的已成功 job。失败、取消、跳过、未完成以及其他 PR/fork 的记录不能复用。未显式 checkout PR head 的旧任务可能测试了另一棵合并树，也不复用；当前两项多机验收采用这一保守限制，只按范围跳过。每次决策在 job summary 记录原因和旧 run/SHA；复用表示旧证据适用于相同输入，不声称新 head 已重新测试。查询失败或取不到旧提交时，受影响检查正常运行。
 
-手动 `workflow_dispatch`、`v*` tag 以及安全扫描的每周 schedule 强制执行对应工作流的全部检查，不复用旧结果。安全数据库随时间变化，因此每周安全扫描始终保留。选择器仅使用 `contents: read`、`actions: read`，不创建虚假的成功 check。
+历史手动 `workflow_dispatch`、`v*` tag 以及安全扫描的每周 schedule 曾强制执行对应工作流的全部检查，不复用旧结果。安全数据库随时间变化，因此每周安全扫描始终保留。选择器仅使用 `contents: read`、`actions: read`，不创建虚假的成功 check。
 
-2026-12-06 删除 14 份独立 UI 验收工作流、15 个 job，活跃工作流从 151 份减少到 137 份。它们用于组件截图、固定旧版本前后对比或重复前端验收；显式 Vitest 用例已与根 Makefile 的 `FRONTEND_CRITICAL_VITEST` 逐项核对，继续由主前端 CI 执行。浏览器中的布局、交互和旧基线对照改为按需取证，不再随普通 PR 自动运行；取证脚本和测试源码保留。原工作流可从清理前的 production 提交 `acc68be3e3aa885a09dcf200836ed88f04bf9c01` 找回，恢复前核对基线与工具链。主 CI、安全扫描、Release 构建、多机验收和混合后端检查保持原状。
+2026-12-06 删除 14 份独立 UI 验收工作流、15 个 job，活跃工作流从 151 份减少到 137 份。它们用于组件截图、固定旧版本前后对比或重复前端验收；显式 Vitest 用例已与根 Makefile 的 `FRONTEND_CRITICAL_VITEST` 逐项核对，继续由主前端 CI 执行。浏览器中的布局、交互和旧基线对照改为按需取证，不再随普通 PR 自动运行；取证脚本和测试源码保留。原工作流可从清理前的 production 提交 `acc68be3e3aa885a09dcf200836ed88f04bf9c01` 找回，恢复前核对基线与工具链。这些主 CI、安全扫描、Release 构建、多机验收和混合后端检查均保留为历史资料。
 
 专用回归保留功能路径；共享提示 ID、类型登记和通用翻译由主前端检查覆盖，避免一处文案变更触发多个功能的后端/截图验收。历史 feature 分支 push 入口移除，有 PR 时自动按路径运行；需要独立验收可手动触发。
 

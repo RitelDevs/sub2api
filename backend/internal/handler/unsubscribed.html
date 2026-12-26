@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>{{.Title}}</title>
+  <style>
+    :root { color-scheme: light dark; --paper: #fff8f7; --surface: #fcf1f1; --ink: #2d2123; --muted: #6a5a5d; --primary: #84354b; --accent: #ff5a2e; --leaf: #20662c; --tint: #d5efd0; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #191415; --surface: #211c1d; --ink: #f9e3e5; --muted: #c5b1b4; --primary: #ffb9c8; --accent: #ff6b42; --leaf: #b9d3b5; --tint: #30452f; }
+    }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.65 system-ui, sans-serif; }
+    header { padding: clamp(24px, 4vw, 52px); color: var(--primary); }
+    main { margin: 8vh auto 0; padding: 16px; max-width: 510px; }
+    section { padding: clamp(26px, 6vw, 48px); background: var(--surface); border-radius: 36px; }
+    .check { padding: 18px; border-radius: 50%; background: var(--tint); color: var(--leaf); }
+    h1 { font: 750 clamp(28px, 6vw, 40px)/1.25 Georgia, 'Songti SC', serif; margin: 20px 0 12px; }
+    p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+    strong { color: var(--ink); }
+  </style>
+</head>
+<body>
+  <header><svg role="img" aria-label="ritel.si" width="34" viewBox="0 -3.5 12.5 15.5"><path fill="currentColor" d="M0 0H4.5A4.5 4.5 0 0 0 6 3.354V12H0Z"/><circle fill="var(--accent)" cx="9" cy="0" r="3.5"/></svg></header>
+  <main><section>
+    <svg aria-hidden="true" class="check" width="34" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h1>{{.Title}}</h1>
+    <p>{{if eq .Lang "en"}}You have unsubscribed <strong>{{.Email}}</strong> from <strong>{{.Event}}</strong> emails.{{else if eq .Lang "zh-HK"}}<strong>{{.Email}}</strong> 將不再收到 <strong>{{.Event}}</strong> 通知電郵。{{else}}<strong>{{.Email}}</strong> 将不再收到 <strong>{{.Event}}</strong> 通知邮件。{{end}}</p>
+  </section></main>
+</body>
+</html>

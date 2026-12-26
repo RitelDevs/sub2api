@@ -3,6 +3,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -240,5 +241,19 @@ func TestSettingHandler_GetPublicSettings_MatchesInjectionPayload(t *testing.T) 
 			continue
 		}
 		assert.JSONEqf(t, string(injected[key]), string(got), "/api/v1/settings/public disagrees with the injected value of %q", key)
+	}
+}
+
+func TestUnsubscribeReceipt(t *testing.T) {
+	for _, tc := range []struct{ accept, title string }{
+		{"zh-HK,zh;q=0.8", "已取消訂閱電郵"}, {"zh-CN", "已退订邮件"}, {"fr-CA", "Unsubscribed"},
+	} {
+		var body bytes.Buffer
+		err := renderUnsubscribed(&body, tc.accept, service.NotificationEmailUnsubscribeResult{Email: "test@example.invalid", Event: "test <event>"})
+		require.NoError(t, err)
+		assert.Contains(t, body.String(), "<h1>"+tc.title+"</h1>")
+		assert.Contains(t, body.String(), "test@example.invalid")
+		assert.Contains(t, body.String(), "test &lt;event&gt;")
+		assert.NotContains(t, body.String(), "src=")
 	}
 }

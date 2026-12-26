@@ -1,7 +1,9 @@
 package handler
 
 import (
-	"html"
+	"bytes"
+	_ "embed"
+	"html/template"
 	"net/http"
 	"strings"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/text/language"
 )
 
 // SettingHandler 公开设置处理器（无需认证）
@@ -174,8 +177,40 @@ func (h *SettingHandler) UnsubscribeNotificationEmail(c *gin.Context) {
 		response.BadRequest(c, err.Error())
 		return
 	}
-	body := "<!doctype html><html><head><meta charset=\"utf-8\"><title>Unsubscribed</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:32px;\"><h1>Unsubscribed</h1><p>You have unsubscribed <strong>" + html.EscapeString(result.Email) + "</strong> from <strong>" + html.EscapeString(result.Event) + "</strong> emails.</p></body></html>"
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(body))
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	var page bytes.Buffer
+	if err := renderUnsubscribed(&page, c.GetHeader("Accept-Language"), result); err != nil {
+		response.InternalError(c, "could not render confirmation")
+		return
+	}
+	c.Data(http.StatusOK, "text/html; charset=utf-8", page.Bytes())
+}
+
+// The opt-out link may use an API-only origin. The receipt needs no SPA, third-party requests or scripts.
+//
+//go:embed unsubscribed.html
+var unsubscribeHTML string
+
+var unsubscribePage = template.Must(template.New("unsubscribed").Parse(unsubscribeHTML))
+var unsubscribeLanguages = language.NewMatcher([]language.Tag{language.English, language.SimplifiedChinese, language.TraditionalChinese})
+
+func renderUnsubscribed(page *bytes.Buffer, acceptLanguage string, result service.NotificationEmailUnsubscribeResult) error {
+	// Prefer the requested regional variety over a lower-ranked generic zh fallback.
+	index := 0
+	tags, _, _ := language.ParseAcceptLanguage(acceptLanguage)
+	for _, tag := range tags {
+		if _, match, confidence := unsubscribeLanguages.Match(tag); confidence != language.No {
+			index = match
+			break
+		}
+	}
+	locale := [...]struct{ lang, title string }{
+		{"en", "Unsubscribed"}, {"zh-CN", "已退订邮件"}, {"zh-HK", "已取消訂閱電郵"},
+	}[index]
+	return unsubscribePage.Execute(page, struct{ Lang, Title, Email, Event string }{
+		locale.lang, locale.title, result.Email, result.Event,
+	})
 }
 
 func publicLoginAgreementDocumentsToDTO(items []service.LoginAgreementDocument) []dto.LoginAgreementDocument {

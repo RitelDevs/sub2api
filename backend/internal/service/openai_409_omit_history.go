@@ -63,8 +63,15 @@ func (s *OpenAIGatewayService) tryRebuildOpenAI409History(ctx context.Context, c
 		!s.settingService.IsOpenAI409OmitEncryptedHistoryEnabled(ctx) {
 		return ctx, body, false, nil
 	}
+	input := gjson.GetBytes(body, "input")
+	items := input.Array()
+	turn := openAICurrentAgentTurn(items)
 	if r.lookupErr != nil {
-		return ctx, body, false, r.lookupErr
+		var unreadable *OpenAIAgentRecoveryError
+		if !errors.As(r.lookupErr, &unreadable) || unreadable.InternalSubreason() != "agent_payload_unreadable" ||
+			!openAI409CanRebuildInput(body, input, items, turn) {
+			return ctx, body, false, r.lookupErr
+		}
 	}
 	if r.conflict {
 		return ctx, body, false, openAIRecoveryDiagnosticError("owner_conflict", r.diagnostics.subreason, r)
@@ -88,17 +95,13 @@ func (s *OpenAIGatewayService) tryRebuildOpenAI409History(ctx context.Context, c
 	if len(r.items) == 0 && !openAI409HasProviderState(body) {
 		return ctx, body, false, nil
 	}
-	input := gjson.GetBytes(body, "input")
-	items := input.Array()
-	turn := openAICurrentAgentTurn(items)
-	if turn.unreadable {
-		if refusal.Reason == "owner_rate_limited" || refusal.Reason == "owner_overloaded" || len(r.handoffReads) > 0 {
+	if !openAI409CanRebuildInput(body, input, items, turn) {
+		if refusal.Reason == "owner_rate_limited" || refusal.Reason == "owner_overloaded" {
 			return ctx, body, false, cause
 		}
-		missing := initial && refusal.Reason == "owner_unavailable" && r.owner == nil && !r.mixedOwners && len(r.shadowFences) == 0 && !openAI409HasProviderState(body)
-		return ctx, body, false, unreadableAgentPayloadError(r, missing)
-	}
-	if !openAI409CanRebuildInput(body, input, items, turn) {
+		if turn.unreadable {
+			return ctx, body, false, emptyTaskAgentRecoveryError(r)
+		}
 		return ctx, body, false, openAIRecoveryDiagnosticError("readable_intent_missing", "readable_intent_missing", r)
 	}
 	if websocket {
@@ -179,7 +182,10 @@ func (s *OpenAIGatewayService) PrepareOpenAI409ReadableContinuation(ctx context.
 	providerState := openAI409HasProviderState(body)
 	var missing *OpenAIAgentRecoveryError
 	if !providerState && r.owner == nil && !r.mixedOwners && len(r.shadowFences) == 0 && errors.As(r.lookupErr, &missing) && missing.InternalSubreason() == "agent_payload_unreadable" {
-		return ctx, body, false, unreadableAgentPayloadError(r, true)
+		input := gjson.GetBytes(body, "input")
+		if !openAI409CanRebuildInput(body, input, input.Array(), openAICurrentAgentTurn(input.Array())) {
+			return ctx, body, false, emptyTaskAgentRecoveryError(r)
+		}
 	}
 	if len(r.shadowFences) == 0 && !r.mixedOwners && (len(r.items) == 0 || r.owner != nil) && !providerState {
 		return ctx, body, false, nil
@@ -265,10 +271,29 @@ func openAI409CanRebuildInput(body []byte, input gjson.Result, items []gjson.Res
 	if input.Type == gjson.String {
 		return openAI409ReadableText(input)
 	}
-	if turn.unreadable || len(turn.readable) > 0 {
-		return !turn.unreadable
+	if len(turn.readable) > 0 {
+		return true
 	}
+	if turn.unreadable {
+		index, kind, found := openAICurrentUnreadableAgent(items)
+		if found && kind == "MESSAGE" {
+			return true
+		}
+		if found {
+			if openAI409ReadableInputContext(body, items[:index], false) {
+				return true
+			}
+			counts, reason := inspectOpenAIWSCompletedToolInput(items)
+			return reason == "" && counts.pairs > 0
+		}
+		return false
+	}
+	return openAI409ReadableInputContext(body, items, true)
+}
+
+func openAI409ReadableInputContext(body []byte, items []gjson.Result, allowInstructions bool) bool {
 	var latestUser gjson.Result
+	assistantContext := false
 	summaryIntent := false
 	for _, item := range items {
 		kind := item.Get("type").String()
@@ -283,6 +308,13 @@ func openAI409CanRebuildInput(body []byte, input gjson.Result, items []gjson.Res
 				summaryIntent = false
 			}
 		}
+		if kind == "message" || kind == "" {
+			if item.Get("role").String() == "assistant" {
+				status := item.Get("status")
+				completed := !status.Exists() || (status.Type == gjson.String && status.Str == "completed")
+				assistantContext = assistantContext || (completed && item.Get("phase").String() != "commentary" && openAI409ReadableText(item.Get("content")))
+			}
+		}
 		if kind == "agent_message" {
 			summaryIntent = summaryIntent || openAI409ReadableText(item.Get("summary"))
 		}
@@ -292,7 +324,11 @@ func openAI409CanRebuildInput(body []byte, input gjson.Result, items []gjson.Res
 		// user's unrelated task. Opaque agent envelopes do not reset this intent.
 		return openAI409ReadableText(latestUser.Get("content")) || openAI409ReadableText(latestUser.Get("summary")) || summaryIntent
 	}
-	return summaryIntent || openAI409ReadableText(gjson.GetBytes(body, "instructions"))
+	if assistantContext || summaryIntent || (allowInstructions && openAI409ReadableText(gjson.GetBytes(body, "instructions"))) {
+		return true
+	}
+	counts, reason := inspectOpenAIWSCompletedToolInput(items)
+	return reason == "" && counts.pairs > 0
 }
 
 func openAI409EmptyTextPlaceholder(content gjson.Result) bool {

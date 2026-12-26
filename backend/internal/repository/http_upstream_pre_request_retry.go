@@ -65,6 +65,9 @@ func doWithOpenAIPreRequestRetry(client *http.Client, req *http.Request, proxyUR
 		return nil, req.Context().Err()
 	case <-timer.C:
 	}
+	if !service.TakeNestedResponsesRetry(req.Context()) {
+		return resp, err
+	}
 	second := req.Clone(req.Context())
 	if req.Body != nil && req.Body != http.NoBody {
 		body, bodyErr := req.GetBody()

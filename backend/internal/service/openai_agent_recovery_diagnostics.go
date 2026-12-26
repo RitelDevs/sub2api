@@ -116,11 +116,12 @@ func inspectOpenAIWSCompletedToolInput(items []gjson.Result) (openAIRecoveryTool
 type openAIRecoveryShadowStateKey struct{}
 type openAIRecoveryShadowState struct{ lookup, epoch string }
 type openAIRecoveryDiagnostics struct {
-	subreason string
-	owners    openAIRecoveryOwnerCounts
-	tools     openAIRecoveryToolCounts
-	shadow    openAIRecoveryShadowState
-	controls  *OpsRecoveryControls
+	subreason    string
+	hasAgentName bool
+	owners       openAIRecoveryOwnerCounts
+	tools        openAIRecoveryToolCounts
+	shadow       openAIRecoveryShadowState
+	controls     *OpsRecoveryControls
 }
 
 func openAIRecoveryDiagnosticError(reason, detail string, r *openAIAgentRecoveryRequest) error {
@@ -199,6 +200,7 @@ func LogOpenAIAgentRecoveryRefusal(ctx context.Context, recovery *OpenAIAgentRec
 	}
 	logger.FromContext(ctx).Warn("openai.agent_recovery_refused",
 		zap.String("subreason", safeOpenAIRecoverySubreason(d.subreason)),
+		zap.Bool("has_agent_name", d.hasAgentName),
 		zap.String("owner_observation", ownerObservation), zap.String("tool_observation", toolObservation),
 		zap.Int("owner_total", d.owners.total), zap.Int("owner_completed", d.owners.completed),
 		zap.Int("owner_pending", d.owners.pending), zap.Int("owner_failed", d.owners.failed),

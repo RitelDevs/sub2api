@@ -10,9 +10,11 @@ func safeOpenAIRecoverySubreason(value string) string {
 		"owner_delivery_unknown", "owner_route_changed", "owner_record_changed", "owner_lookup_unavailable",
 		"tool_invalid", "tool_incomplete", "tool_duplicate", "tool_unpaired", "tool_history_unsupported",
 		"shadow_record_changed", "shadow_epoch_changed", "shadow_fence_changed", "shadow_fence_invalid",
-		"shadow_store_unavailable", "input_invalid", "input_integrity", "controls_integrity", "readable_intent_missing", "agent_payload_unreadable",
+		"shadow_store_unavailable", "input_invalid", "input_integrity", "controls_integrity", "readable_intent_missing", "agent_payload_unreadable", "empty_task",
 		"http_projection_source", "apikey_projection_source", "oauth_projection_source",
-		"ws_body_unreadable", "ws_readable_source", "ws_projection_integrity", "ws_previous_removed":
+		"ws_body_unreadable", "ws_readable_source", "ws_projection_integrity", "ws_previous_removed",
+		"handoff_record_conflict", "handoff_guard_mismatch", "handoff_item_overflow", "handoff_tool_history_invalid",
+		"handoff_route_mismatch", "handoff_duplicate", "handoff_unresolved", "handoff_route_changed", "handoff_claim_conflict", "handoff_claim_race":
 		return value
 	default:
 		return "unknown"

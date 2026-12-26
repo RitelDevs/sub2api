@@ -24,10 +24,22 @@ func unreadableAgentPayloadError(r *openAIAgentRecoveryRequest, missing bool) er
 	return &OpenAIAgentRecoveryError{Reason: "readable_history_unsupported", diagnostic: &d, missingPayload: missing}
 }
 
+func emptyTaskAgentRecoveryError(r *openAIAgentRecoveryRequest) error {
+	d := openAIRecoveryDiagnostics{}
+	if r != nil {
+		d = r.diagnostics
+	}
+	d.subreason = "empty_task"
+	return &OpenAIAgentRecoveryError{Reason: "readable_intent_missing", diagnostic: &d, missingPayload: true}
+}
+
 // Only the initial lookup can prove an unresolvable current payload. A
 // rejected account or an unavailable store is a separate recovery condition.
 func (e *OpenAIAgentRecoveryError) MissingAgentPayload() bool {
-	return e.missingPayload && e.InternalSubreason() == "agent_payload_unreadable" && e.RetryAt.IsZero()
+	if !e.missingPayload || !e.RetryAt.IsZero() {
+		return false
+	}
+	return e.InternalSubreason() == "agent_payload_unreadable" || e.InternalSubreason() == "empty_task"
 }
 
 func (e *OpenAIAgentRecoveryError) Error() string { return e.ClientMessage() }
@@ -68,6 +80,9 @@ func (e *OpenAIAgentRecoveryError) ClientMessage() string {
 	case "continuation_history_missing":
 		return "The previous response cannot be continued on this connection. Retry with the complete original input and no previous_response_id. The current request was not sent upstream; preserve existing tool results and do not execute tools again."
 	case "readable_intent_missing":
+		if e.InternalSubreason() == "empty_task" {
+			return "The new task has no readable task text or completed context from which a provider conversation can be built. Send the task or a short summary as readable text. No generation or tool was replayed."
+		}
 		return "The current request has no readable task or summary from which a new provider conversation can be built. Continue in this conversation with a brief description of the current task and completed work. Do not repeat completed tools. The opaque contents are unavailable; no generation or tool was replayed."
 	case "readable_history_unsupported":
 		if e.InternalSubreason() == "agent_payload_unreadable" {

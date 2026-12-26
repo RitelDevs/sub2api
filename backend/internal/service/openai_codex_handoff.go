@@ -366,7 +366,7 @@ func (d *openAIAgentRecoveryDelivery) finishHandoffs(ctx context.Context, comple
 	}
 }
 
-func (s *OpenAIGatewayService) lookupCodexHandoff(ctx context.Context, key string) (codexHandoffRead, error) {
+func (s *OpenAIGatewayService) lookupCodexHandoff(ctx context.Context, key string, r *openAIAgentRecoveryRequest) (codexHandoffRead, error) {
 	var read codexHandoffRead
 	pending := false
 	for {
@@ -379,7 +379,7 @@ func (s *OpenAIGatewayService) lookupCodexHandoff(ctx context.Context, key strin
 		case raw == "failed" || (pending && raw == ""):
 			return read, openAIAgentRecoveryError("owner_unavailable")
 		case raw == "conflict":
-			return read, openAIAgentRecoveryError("owner_conflict")
+			return read, openAIRecoveryDiagnosticError("owner_conflict", "handoff_record_conflict", r)
 		case raw == "":
 			return read, nil
 		case !strings.HasPrefix(raw, "pending:"):
@@ -392,7 +392,7 @@ func (s *OpenAIGatewayService) lookupCodexHandoff(ctx context.Context, key strin
 				return read, openAIAgentRecoveryError("store_unavailable")
 			}
 			if guard != proof.Delivery {
-				return read, openAIAgentRecoveryError("owner_conflict")
+				return read, openAIRecoveryDiagnosticError("owner_conflict", "handoff_guard_mismatch", r)
 			}
 			return codexHandoffRead{key: key, raw: raw, proof: proof}, nil
 		}
@@ -412,6 +412,7 @@ func (s *OpenAIGatewayService) resolveCodexHandoffs(ctx context.Context, r *open
 		return
 	}
 	current := openAICurrentAgentTurn(items).unreadable
+	knownHistory := !current && r.httpResponsePointer && r.previousResponseID == "" && r.owner != nil && len(r.completedOwners) == len(r.keys)
 	var reads []codexHandoffRead
 	owner := r.owner
 	missing, unknown := false, false
@@ -423,9 +424,10 @@ func (s *OpenAIGatewayService) resolveCodexHandoffs(ctx context.Context, r *open
 		index++
 		if index >= len(r.keys) {
 			r.conflict = true
+			r.lookupErr = openAIRecoveryDiagnosticError("owner_conflict", "handoff_item_overflow", r)
 			return
 		}
-		if r.agentName != "" && item.Get("internal_chat_message_metadata_passthrough").Exists() {
+		if (r.agentName != "" || (knownHistory && r.known[r.keys[index]])) && item.Get("internal_chat_message_metadata_passthrough").Exists() {
 			clean, err := sjson.Delete(item.Raw, "internal_chat_message_metadata_passthrough")
 			if err == nil {
 				if r.oauthAgentItems == nil {
@@ -451,10 +453,10 @@ func (s *OpenAIGatewayService) resolveCodexHandoffs(ctx context.Context, r *open
 		// call. The existing pointer/account checks still gate that turn.
 		delta := r.previousResponseID != "" && tools.calls == 0 && tools.results > 0
 		if len(reads) >= 64 || tools.invalid+tools.duplicate+tools.incomplete != 0 || (tools.unpaired > 0 && !delta) {
-			r.lookupErr = openAIAgentRecoveryError("owner_conflict")
+			r.lookupErr = openAIRecoveryDiagnosticError("owner_conflict", "handoff_tool_history_invalid", r)
 			return
 		}
-		read, err := s.lookupCodexHandoff(ctx, key)
+		read, err := s.lookupCodexHandoff(ctx, key, r)
 		if err != nil {
 			r.lookupErr = err
 			return
@@ -467,12 +469,12 @@ func (s *OpenAIGatewayService) resolveCodexHandoffs(ctx context.Context, r *open
 		read.item = openAIToolHash(r.items[index])
 		if err != nil || !found || b.accountID <= 0 || b.failed || b.pending != "" || b.conflicted ||
 			(owner != nil && !sameOpenAIAgentRecoveryRoute(*owner, b)) || (read.proof.Item != "" && read.proof.Item != read.item) {
-			r.lookupErr = openAIAgentRecoveryError("owner_conflict")
+			r.lookupErr = openAIRecoveryDiagnosticError("owner_conflict", "handoff_route_mismatch", r)
 			return
 		}
 		for _, prior := range reads {
 			if prior.key == key {
-				r.lookupErr = openAIAgentRecoveryError("owner_conflict")
+				r.lookupErr = openAIRecoveryDiagnosticError("owner_conflict", "handoff_duplicate", r)
 				return
 			}
 		}
@@ -490,7 +492,7 @@ func (s *OpenAIGatewayService) resolveCodexHandoffs(ctx context.Context, r *open
 		return
 	}
 	if unknown || index+1 != len(r.items) {
-		r.lookupErr = openAIAgentRecoveryError("owner_conflict")
+		r.lookupErr = openAIRecoveryDiagnosticError("owner_conflict", "handoff_unresolved", r)
 		return
 	}
 	r.owner = owner
@@ -518,7 +520,7 @@ func (s *OpenAIGatewayService) bindCodexHandoffs(ctx context.Context, r *openAIA
 	for _, read := range r.handoffReads {
 		proof := read.proof
 		if r.owner == nil || proof.Route != encodeOpenAIAgentRecoveryBinding(*r.owner) {
-			return openAIAgentRecoveryError("owner_conflict")
+			return openAIRecoveryDiagnosticError("owner_conflict", "handoff_route_changed", r)
 		}
 		proof.Item = read.item
 		next, _ := json.Marshal(proof)
@@ -530,7 +532,7 @@ func (s *OpenAIGatewayService) bindCodexHandoffs(ctx context.Context, r *openAIA
 			return openAIAgentRecoveryError("store_unavailable")
 		}
 		if !bound {
-			return openAIAgentRecoveryError("owner_conflict")
+			return openAIRecoveryDiagnosticError("owner_conflict", "handoff_claim_conflict", r)
 		}
 	} else if s.cache != nil {
 		return openAIAgentRecoveryError("store_unavailable")
@@ -542,7 +544,7 @@ func (s *OpenAIGatewayService) bindCodexHandoffs(ctx context.Context, r *openAIA
 		for _, claim := range claims {
 			call, record := state.toolProofs[claim.CallKey], state.toolProofs[claim.Key]
 			if !now.Before(call.until) || !now.Before(record.until) || call.raw != claim.Delivery || (record.raw != claim.Before && record.raw != claim.After) {
-				return openAIAgentRecoveryError("owner_conflict")
+				return openAIRecoveryDiagnosticError("owner_conflict", "handoff_claim_race", r)
 			}
 		}
 		for _, claim := range claims {

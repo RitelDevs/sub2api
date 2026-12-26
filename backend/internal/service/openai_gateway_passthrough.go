@@ -436,12 +436,11 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			return nil, err
 		}
 		upstreamStart := time.Now()
-		resp, err = func() (*http.Response, error) {
-			stop := s.startOpenAIHeaderWaitKeepalive(c, reqStream)
-			defer stop()
-			return s.doOpenAIUpstream(upstreamReq, proxyURL, account)
-		}()
+		resp, err = s.dispatchResponsesHTTP(c, upstreamReq, proxyURL, account, reqStream)
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+		if errors.Is(err, ErrOpenAIStreamOutcomeUnknown) {
+			return nil, err
+		}
 		if err != nil {
 			if account.IsCopilotSDKEnabled() {
 				// Replaying a stateful turn after an ambiguous transport error can
@@ -3305,6 +3304,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 			if errText := strings.TrimSpace(err.Error()); errText != "" {
 				msg += ": " + errText
 			}
+			if s.denyReadReplay(c, account, resp, clientDisconnected) {
+				evidence.noReplay = true
+				return resultWithUsage(), s.interruptedResponses(c, account, true, upstreamRequestID, msg)
+			}
 			return resultWithUsage(),
 				s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, msg)
 		}
@@ -3335,6 +3338,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 			zap.String("upstream_request_id", upstreamRequestID),
 		).Info("OpenAI passthrough 上游流在未收到 [DONE] 时结束，疑似断流")
 		if !evidence.noReplay && !openAIStreamClientOutputStarted(c, clientOutputStarted) {
+			if s.denyReadReplay(c, account, resp, clientDisconnected) {
+				evidence.noReplay = true
+				return resultWithUsage(), s.interruptedResponses(c, account, true, upstreamRequestID, "OpenAI stream ended before a terminal event")
+			}
 			return resultWithUsage(),
 				s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, "OpenAI stream ended before a terminal event")
 		}

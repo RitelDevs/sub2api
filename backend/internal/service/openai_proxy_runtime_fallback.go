@@ -189,8 +189,16 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 			return markOpenAIResponseEgress(resp, req, target.proxyID), err
 		}
 	}
+	before := req.ContentLength
+	plain := strings.TrimSpace(req.Header.Get("Content-Encoding")) == ""
+	compressStart := time.Now()
 	if err := applyCodexRequestCompression(req, account); err != nil {
 		return nil, err
+	}
+	if timingTrace != nil {
+		elapsed := time.Since(compressStart)
+		id, leased := observedOpenAIUploadProxy(req, account.ID, target)
+		timingTrace.PrepareUpload(before, plain && req.Header.Get("Content-Encoding") == codexRequestContentEncoding, elapsed, id, leased)
 	}
 	resp, err = s.httpUpstream.Do(req, target.url, account.ID, account.Concurrency)
 	if options, ok := pelicanTestOptionsFromContext(req.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(req.Context()) {
@@ -200,6 +208,23 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 			(resp.Request == nil || !s.codexTicketRequestBound(resp.Request, account))
 	}
 	return markOpenAIResponseEgress(resp, req, target.proxyID), err
+}
+
+// Never use a default ID for a selected request route. Preserve the existing
+// routing/error IDs and let the repository validate the lease as before.
+func observedOpenAIUploadProxy(req *http.Request, accountID int64, target runtimeProxyEgress) (int64, bool) {
+	if route, _ := req.Context().Value(openAIRequestProxyContextKey{}).(*openAIRequestProxyRoute); route != nil {
+		route.mu.Lock()
+		defer route.mu.Unlock()
+		if !route.finished && route.accountID == accountID && target.url != "" && route.proxy == target.url && route.lease != nil && route.lease.ProxyURL == target.url && route.lease.ProxyID > 0 {
+			return route.lease.ProxyID, true
+		}
+		return 0, false
+	}
+	if target.url != "" && target.proxyID > 0 {
+		return target.proxyID, false
+	}
+	return 0, false
 }
 
 // doUpstreamWithProxyFallback executes the upstream request through the account's
@@ -261,6 +286,9 @@ func (s *OpenAIGatewayService) doUpstreamWithProxyFallback(ctx context.Context, 
 		}
 		next, ok := chain.next(ctx, s, account)
 		if !ok {
+			return resp, err
+		}
+		if !TakeNestedResponsesRetry(req.Context()) {
 			return resp, err
 		}
 		retry, cloneErr := cloneUpstreamRequestForRetry(req.Context(), req)

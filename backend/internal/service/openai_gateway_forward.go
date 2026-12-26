@@ -1747,13 +1747,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// retry below can prove this attempt wrote nothing (keepalive comments are
 		// excluded, matching the first-output failover accounting).
 		attemptOutputSizeBefore := OpenAICompactKeepaliveAdjustedWrittenSize(c)
-		resp, err := func() (*http.Response, error) {
-			stop := s.startOpenAIHeaderWaitKeepalive(c, reqStream)
-			defer stop()
-			nativeHTTPAttempts++
-			return s.doOpenAIUpstream(upstreamReq, proxyURL, account)
-		}()
+		nativeHTTPAttempts++
+		resp, err := s.dispatchResponsesHTTP(c, upstreamReq, proxyURL, account, reqStream)
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+		if errors.Is(err, ErrOpenAIStreamOutcomeUnknown) {
+			if headerGuard != nil {
+				headerGuard.close()
+			}
+			return nil, err
+		}
 		var phaseTimeout *openAIHTTPPhaseTimeout
 		if errors.As(err, &phaseTimeout) {
 			if headerGuard != nil {
@@ -1954,6 +1956,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				)
 				failover.QuotaRejectedBeforeExecution = quotaRejected
 				failover.ErrorBodyTruncated = !errorBodyComplete
+				releaseInitialQuotaRejection(c, account, resp.StatusCode, respBody, errorBodyComplete)
 				if toolDecision != "" {
 					failover.Reason = toolDecision
 					failover.RetryableOnSameAccount = false

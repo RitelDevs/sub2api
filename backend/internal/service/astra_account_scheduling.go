@@ -4,6 +4,7 @@ import (
 	"context"
 	"go.uber.org/zap"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -95,14 +96,19 @@ func (s *AccountTestService) syncAstraAccountScheduling(ctx context.Context) {
 // Self-harvesting publishes into the per-account ticket store.
 // Scheduling only reads admission state; it never probes or borrows a ticket.
 func (s *OpenAIGatewayService) ticketPoolSchedulingIncludes(ctx context.Context, account *Account) bool {
-	if s == nil || account == nil || !isOpenAICodexTicketAccount(account) || openAICodexSkipHarvest(account) {
+	if s == nil || account == nil || account.gatewayBorrowPolicyActive() || !isOpenAICodexTicketAccount(account) || openAICodexSkipHarvest(account) {
+		return false
+	}
+	settings := s.cfg.AstraRouting(ctx)
+	if (settings.AutoQuality || settings.AccountScheduling || settings.QualityMode == config.GatewayBorrowAccountQualityMode) && slices.Contains(settings.CookiePool.TargetAccountIDs, account.ID) {
 		return false
 	}
 	scope, err := s.settingService.GetCodexTicketHarvestScope(ctx)
 	return err == nil && scope.includes(account)
 }
 func (s *OpenAIGatewayService) ticketPoolSchedulingReady(account *Account, settings config.AstraRoutingSettings) bool {
-	if account.RequiresFixedEgress() {
+	if account == nil || account.gatewayBorrowPolicyActive() || account.RequireInitialProxy() ||
+		((settings.AutoQuality || settings.AccountScheduling || settings.QualityMode == config.GatewayBorrowAccountQualityMode) && slices.Contains(settings.CookiePool.TargetAccountIDs, account.ID)) {
 		return false
 	}
 	cfg := s.openAICodexTicketConfig()

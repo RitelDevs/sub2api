@@ -109,7 +109,7 @@ async function submit() {
       <fieldset :disabled="busy || submitting" class="grid min-w-0 gap-5">
         <label>
           <span class="input-label">{{ t('companySites.name') }}</span>
-          <input v-model="name" class="input" required maxlength="100" />
+          <input id="site-name" v-model="name" class="input" required maxlength="100" />
         </label>
         <SubsiteLogoField v-model="logo" :label="t('companySites.opening.logoUpload')" />
         <fieldset class="min-w-0">
@@ -119,7 +119,7 @@ async function submit() {
             <div class="mt-3 grid gap-3 sm:grid-cols-2">
               <label class="min-w-0">
                 <span class="input-label">{{ t('companySites.opening.prefix') }}</span>
-                <input v-model="prefix" class="input" required maxlength="63" placeholder="my-site" autocomplete="off" autocapitalize="none" :aria-invalid="!!prefixError" aria-describedby="subsite-prefix-hint" />
+                <input v-model="prefix" name="platform_prefix" class="input" required maxlength="63" placeholder="my-site" autocomplete="off" autocapitalize="none" :aria-invalid="!!prefixError" aria-describedby="subsite-prefix-hint" />
               </label>
               <label class="min-w-0">
                 <span class="input-label">{{ t('companySites.opening.suffix') }}</span>
@@ -134,7 +134,7 @@ async function submit() {
           </template>
           <label v-else-if="mode === 'custom'" class="mt-3 block">
             <span class="sr-only">{{ t('companySites.opening.customDomain') }}</span>
-            <input v-model="customDomain" required class="input" placeholder="ai.example.com" autocomplete="off" autocapitalize="none" />
+            <input v-model="customDomain" name="custom_domain" required class="input" placeholder="ai.example.com" autocomplete="off" autocapitalize="none" />
             <span class="input-hint block">{{ t('companySites.opening.customDomainHint') }}</span>
           </label>
         </fieldset>

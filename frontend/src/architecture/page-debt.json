@@ -18,6 +18,14 @@
     "src/components/account/EditAccountModal.vue": {
       "maxLines": 3515,
       "target": "按供应商拆分账号回填和差异提交，让新建、编辑共享可写字段与序列化规则。"
+    },
+    "src/views/admin/PrioritySchedulingView.vue": {
+      "maxLines": 1970,
+      "target": "v2325 后续拆分配置、候选阅读和粘性状态区域，保持本版调度验收。"
+    },
+    "src/components/layout/AppSidebar.vue": {
+      "maxLines": 1500,
+      "target": "v2325 后续拆分工作区导航与新功能提示，保持本版导航验收。"
     }
   }
 }

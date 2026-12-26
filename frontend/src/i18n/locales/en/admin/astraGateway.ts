@@ -1,73 +1,135 @@
 export default {
   astraGateway: {
-    manualProbeHint: 'Normal ticket reuse probes: two complete short requests without switching tickets confirm this ticket only, not recovered account quality.',
-    manualBorrowDescription: 'Normal mode reuses stored source tickets first and harvests locally when missing. Successful target probes enter the shared ticket store.',
-    manualBorrowSummary: '{sources} source accounts · {targets} target accounts · shared normal harvest store',
-    manualCookieHint: 'Normal business requests only reuse existing routes and do not run or wait for probes. Missing routes use the account configuration. Protected accounts still require validated borrowing quality.',
-    manualAutomaticHint: 'Normal mode prepares tickets and pinned sessions. Probes confirm ticket state only. Accounts protected by quality tasks keep their quality checks even when a normal ticket enters the store.',
-    testPreparing: 'Test started; preparing the route. Upstream connection success is not confirmed yet.',
-    testIncomplete: 'The test stream ended without a complete successful result.',
-    retryAt: 'Next verification: {time}',
-    routeStates: { ready: 'Borrowed route ready now', expired: 'Borrowed route expired', waiting: 'Awaiting route verification', unavailable: 'Borrowed route unavailable', unknown: 'Route status not verified' },
-    routeReadyHint: 'The borrowed route is validated and unexpired. Automatic mode shares Sol / Astra quality qualification; model access and quotas remain separate.',
-    routeUnavailableHint: 'Borrowing remains required. No currently valid route for this account and model has been confirmed.',
-    borrowRequiredDegradedHint: 'This account has confirmed native degradation. Sol / Astra both require a valid borrowed route; see runtime status for availability.',
-    testReasons: {
-      partiallyReady: 'Some account/model pairs have valid borrowed routes; remaining targets will continue verification.',
-      budgetPending: 'This verification round is incomplete; continue in the next round.', explorationCooling: 'Source exploration is cooling down; verification will continue later.',
-      accountUnavailable: 'The account is paused, expired or unavailable and cannot currently borrow a route.', modelMismatch: 'No complete successful result was received, or the upstream response model differs from the tested model.',
-      stateUnknown: 'The latest account state could not be verified. The borrowing test was not sent.',
-      requestFailed: 'The borrowing request did not complete. Check runtime status and retry shortly.', changed: 'Borrowing settings changed. Verify the route again.', testing: 'The borrowed route is verified. Sending the model test and awaiting its complete result.',
-      ticketChanged: 'The target ticket or upstream route changed. Borrowing was not verified.', answerFailed: 'The target answer check failed. The borrowed route is unavailable.',
-      rateLimited: 'Upstream rate limit or quota exhaustion (429) prevented verification.', authFailed: 'Upstream authentication failed (401). Check the target account authorization.',
-      busy: 'Borrowing verification is in progress. Retry shortly.', expired: 'The borrowed route expired. Acquire and verify another route.',
-      notReady: 'Borrowing is not ready for this account and model.', verificationFailed: 'Target verification did not complete. The borrowed route is unavailable.',
-      noSource: 'No validated source route is currently available. Retry shortly.', compactUnsupported: 'The borrowing route does not currently support compact tests.', ticketMissing: 'Upstream returned no usable routing ticket.'
+    manualProbeHint:
+      "Normal ticket reuse probes: two complete short requests without switching tickets confirm this ticket only, not recovered account quality.",
+    manualBorrowDescription:
+      "Normal mode reuses stored source tickets first and harvests locally when missing. Successful target probes enter the shared ticket store.",
+    manualBorrowSummary:
+      "{sources} source accounts · {targets} target accounts · shared normal harvest store",
+    manualCookieHint:
+      "Normal business requests only reuse existing routes and do not run or wait for probes. Missing routes use the account configuration. Protected accounts still require validated borrowing quality.",
+    manualAutomaticHint:
+      "Normal mode prepares tickets and pinned sessions. Probes confirm ticket state only. Accounts protected by quality tasks keep their quality checks even when a normal ticket enters the store.",
+    testPreparing:
+      "Test started; preparing the route. Upstream connection success is not confirmed yet.",
+    testIncomplete:
+      "The test stream ended without a complete successful result.",
+    retryAt: "Next verification: {time}",
+    routeStates: {
+      ready: "Borrowed route ready now",
+      expired: "Borrowed route expired",
+      waiting: "Awaiting route verification",
+      unavailable: "Borrowed route unavailable",
+      unknown: "Route status not verified",
     },
-    probeHint: 'Automatic mode tests only Astra: 21 passes. First checks need three correct answers out of four. Established routes start with one check; a mismatch adds three. Apply the result after testing. Sol shares the quality result for the same valid Cookie.',
-    borrowTitle: 'Gateway borrowing',
-    borrowDescription: 'Acquire a valid source Cookie. Automatic mode checks target quality with Astra and shares the result with Sol.',
-    borrowSummary: '{sources} source accounts · {targets} target accounts · Astra checks also govern Sol',
-    autoQuality: 'Automatic quality borrowing',
-    autoQualityHint: 'Scheduled checks test native Astra only. After testing, apply the result to Sol / Astra together: degradation requires borrowing; recovery removes it. Limits, failures and incomplete checks do not establish recovery. Existing groups stay in place.',
-    autoManagedHint: 'Managed by scheduled quality checks; this panel cannot disable it. An administrator must change the scheduled task configuration and first confirm native quality recovery for protected models. Editing borrowing settings does not clear their protection.',
-    autoModelScope: 'Covers gpt-6-astra and gpt-6.1-sol, including the gpt-6-sol alias.',
-    autoSelectionHint: 'Quality checks manage sources, targets and each target model scope. These selections are read-only. Refresh settings to see the latest targets.',
-    autoAwaitingSources: 'Waiting for quality checks to confirm a source',
-    autoNoTargets: 'No targets currently require borrowing',
-    autoRuntimeHint: 'Sol shares the Astra quality result for the same valid Cookie. Model access, quotas and transport requirements are checked separately. Native recovery requires Astra checks that bypass borrowing.',
-    models: 'Manual borrowing models', chooseModels: 'Select at least one borrowing model.',
-    borrowRequired: 'Borrowing required',
-    borrowRequiredHint: 'Policy requires borrowing for this model; native quality may still be unclassified. This label does not establish native degradation or current route readiness.',
-    expand: 'Configuration and status', collapse: 'Collapse', configuration: 'Borrowing configuration',
-    schedulingLog: 'Last 3 scheduling changes',
-    schedulingLogHint: 'Actual changes only; refreshes every 5 seconds. Cleared on instance restart.',
-    schedulingLogEmpty: 'No scheduling changes yet',
-    schedulingMode: 'Action when unavailable',
-    modeModel: 'Remove / restore selected models',
-    modeAccount: 'Disable / restore account scheduling',
-    modeGroups: 'Automatically join / leave selected groups',
-    schedulingGroups: 'Groups (automatically join when ready; leave when unavailable)',
-    groupsJoined: 'Joined groups',
-    groupsRemoved: 'Left groups',
-    chooseSchedulingGroups: 'Select at least one group',
-    accountScheduling: 'Account pool scheduling',
-    ticketPoolSchedulingHint: 'Applies to accounts in the automatic harvest scope. Normal harvesting and quick reuse share the same ticket store. Valid tickets join selected groups or restore state; missing or expired tickets remove membership or disable state. Model mode checks Astra tickets only. Other groups and manual changes are preserved. Syncs every second without extra probes. Turning this off leaves current state unchanged.',
-    accountSchedulingHint: 'Protected accounts retain quality-task and validated-route requirements. Normal ticket probes do not replace quality decisions or remove protection.',
+    routeReadyHint:
+      "The borrowed route is validated and unexpired. Automatic mode shares Sol / Astra quality qualification; model access and quotas remain separate.",
+    routeUnavailableHint:
+      "Borrowing remains required. No currently valid route for this account and model has been confirmed.",
+    borrowRequiredDegradedHint:
+      "This account has confirmed native degradation. Sol / Astra both require a valid borrowed route; see runtime status for availability.",
+    testReasons: {
+      partiallyReady:
+        "Some account/model pairs have valid borrowed routes; remaining targets will continue verification.",
+      budgetPending:
+        "This verification round is incomplete; continue in the next round.",
+      explorationCooling:
+        "Source exploration is cooling down; verification will continue later.",
+      accountUnavailable:
+        "The account is paused, expired or unavailable and cannot currently borrow a route.",
+      modelMismatch:
+        "No complete successful result was received, or the upstream response model differs from the tested model.",
+      stateUnknown:
+        "The latest account state could not be verified. The borrowing test was not sent.",
+      requestFailed:
+        "The borrowing request did not complete. Check runtime status and retry shortly.",
+      changed: "Borrowing settings changed. Verify the route again.",
+      testing:
+        "The borrowed route is verified. Sending the model test and awaiting its complete result.",
+      ticketChanged:
+        "The target ticket or upstream route changed. Borrowing was not verified.",
+      answerFailed:
+        "The target answer check failed. The borrowed route is unavailable.",
+      rateLimited:
+        "Upstream rate limit or quota exhaustion (429) prevented verification.",
+      authFailed:
+        "Upstream authentication failed (401). Check the target account authorization.",
+      busy: "Borrowing verification is in progress. Retry shortly.",
+      expired: "The borrowed route expired. Acquire and verify another route.",
+      notReady: "Borrowing is not ready for this account and model.",
+      verificationFailed:
+        "Target verification did not complete. The borrowed route is unavailable.",
+      noSource:
+        "No validated source route is currently available. Retry shortly.",
+      compactUnsupported:
+        "The borrowing route does not currently support compact tests.",
+      ticketMissing: "Upstream returned no usable routing ticket.",
+    },
+    probeHint:
+      "Automatic mode tests only Astra: 21 passes. First checks need three correct answers out of four. Established routes start with one check; a mismatch adds three. Apply the result after testing. Sol shares the quality result for the same valid Cookie.",
+    borrowTitle: "Gateway borrowing",
+    borrowDescription:
+      "Acquire a valid source Cookie. Automatic mode checks target quality with Astra and shares the result with Sol.",
+    borrowSummary:
+      "{sources} source accounts · {targets} target accounts · Astra checks also govern Sol",
+    autoQuality: "Automatic quality borrowing",
+    autoQualityHint:
+      "Scheduled checks test native Astra only. After testing, apply the result to Sol / Astra together: degradation requires borrowing; recovery removes it. Limits, failures and incomplete checks do not establish recovery. Existing groups stay in place.",
+    autoManagedHint:
+      "Managed by scheduled quality checks; this panel cannot disable it. An administrator must change the scheduled task configuration and first confirm native quality recovery for protected models. Editing borrowing settings does not clear their protection.",
+    autoModelScope:
+      "Covers gpt-6-astra and gpt-6.1-sol, including the gpt-6-sol alias.",
+    autoSelectionHint:
+      "Quality checks manage sources, targets and each target model scope. These selections are read-only. Refresh settings to see the latest targets.",
+    autoAwaitingSources: "Waiting for quality checks to confirm a source",
+    autoNoTargets: "No targets currently require borrowing",
+    autoRuntimeHint:
+      "Sol shares the Astra quality result for the same valid Cookie. Model access, quotas and transport requirements are checked separately. Native recovery requires Astra checks that bypass borrowing.",
+    models: "Manual borrowing models",
+    chooseModels: "Select at least one borrowing model.",
+    borrowRequired: "Borrowing required",
+    borrowRequiredHint:
+      "Policy requires borrowing for this model; native quality may still be unclassified. This label does not establish native degradation or current route readiness.",
+    expand: "Configuration and status",
+    collapse: "Collapse",
+    configuration: "Borrowing configuration",
+    schedulingLog: "Last 3 scheduling changes",
+    schedulingLogHint:
+      "Actual changes only; refreshes every 5 seconds. Cleared on instance restart.",
+    schedulingLogEmpty: "No scheduling changes yet",
+    schedulingMode: "Action when unavailable",
+    modeModel: "Remove / restore selected models",
+    modeAccount: "Disable / restore account scheduling",
+    modeGroups: "Automatically join / leave selected groups",
+    schedulingGroups:
+      "Groups (automatically join when ready; leave when unavailable)",
+    groupsJoined: "Joined groups",
+    groupsRemoved: "Left groups",
+    chooseSchedulingGroups: "Select at least one group",
+    accountScheduling: "Account pool scheduling",
+    ticketPoolSchedulingHint:
+      "Applies to accounts in the automatic harvest scope. Normal harvesting and quick reuse share the same ticket store. Valid tickets join selected groups or restore state; missing or expired tickets remove membership or disable state. Model mode checks Astra tickets only. Other groups and manual changes are preserved. Syncs every second without extra probes. Turning this off leaves current state unchanged.",
+    accountSchedulingHint:
+      "Protected accounts retain quality-task and validated-route requirements. Normal ticket probes do not replace quality decisions or remove protection.",
     nodeCooldown: "Failed node / host cooldown",
-    nodeCooldownHint: "The 3600-second default is a retry policy, not a measured upstream cache lifetime. Skip failed nodes and nodes known to share that host for the same target. Settings saves preserve cooldowns; process restarts clear them. Stop testing when all nodes are cooling; never fall back to direct access.",
-    nodeCooldownInvalid: "Cooldown must be an integer from 60 to 86400 seconds.",
+    nodeCooldownHint:
+      "The 3600-second default is a retry policy, not a measured upstream cache lifetime. Skip failed nodes and nodes known to share that host for the same target. Settings saves preserve cooldowns; process restarts clear them. Stop testing when all nodes are cooling; never fall back to direct access.",
+    nodeCooldownInvalid:
+      "Cooldown must be an integer from 60 to 86400 seconds.",
     cooldownTitle: "Target hosts in cooldown",
 
     rotateNodes: "Rotate exits to find a usable host",
-    rotateNodesHint: "Use enabled, managed Mihomo nodes allowed by country rules. Validate source and target on the same node, rotate on failure, and keep successful routing until the Cookie expires. Enables IP affinity without changing account proxies. Requires retire-after-use to be off. Attempts are bounded below and consume model quota; a new IP does not guarantee a different or usable host.",
+    rotateNodesHint:
+      "Use enabled, managed Mihomo nodes allowed by country rules. Validate source and target on the same node, rotate on failure, and keep successful routing until the Cookie expires. Enables IP affinity without changing account proxies. Requires retire-after-use to be off. Attempts are bounded below and consume model quota; a new IP does not guarantee a different or usable host.",
     maxNodeAttempts: "Maximum node attempts",
     nodeAttemptsInvalid: "Node attempts must be an integer from 1 to 10.",
 
     ipAffinity: "IP affinity (follow source proxy)",
-    ipAffinityHint: "When enabled, target validation, HTTP requests and new WS sessions use the proxy captured during the selected source route test, including direct access. When disabled, targets use their own proxy. Use a fixed egress or sticky-session proxy; rotating proxies cannot guarantee the same public IP. Save to apply.",
+    ipAffinityHint:
+      "When enabled, target validation, HTTP requests and new WS sessions use the proxy captured during the selected source route test, including direct access. When disabled, targets use their own proxy. Use a fixed egress or sticky-session proxy; rotating proxies cannot guarantee the same public IP. Save to apply.",
     historyTitle: "Gateway host history",
-    historyHint: "Source acquisition and target state probe results persist across restarts and configuration changes. By default, only hosts with a past target pass are shown; account pairs are tracked separately. Past passes do not establish current availability or permanent model capability. Refreshes every 15 seconds.",
+    historyHint:
+      "Source acquisition and target state probe results persist across restarts and configuration changes. By default, only hosts with a past target pass are shown; account pairs are tracked separately. Past passes do not establish current availability or permanent model capability. Refreshes every 15 seconds.",
     historySearch: "Search host, e.g. unified-196",
     historyPassed: "Previously passed target verification",
     historyQuery: "Search / Refresh",
@@ -78,15 +140,19 @@ export default {
     historyLastFailure: "Last failure",
     historyLastResult: "Latest result",
     historySourceOnly: "Source test only",
-    historyEmpty: "No matching records. Recognized hosts are recorded when new tests finish.",
+    historyEmpty:
+      "No matching records. Recognized hosts are recorded when new tests finish.",
     previousPage: "Previous",
     nextPage: "Next",
 
     gatewayInventory: "Observed gateway nodes",
-    gatewayCounts: "Observed gateways: {n} · Repeat hits: {repeats} · Samples without a recognized host: {unknown}",
-    singleGateway: "Only one gateway has been observed; no distinct gateway alternative is known. A new Cookie does not mean a new gateway.",
+    gatewayCounts:
+      "Observed gateways: {n} · Repeat hits: {repeats} · Samples without a recognized host: {unknown}",
+    singleGateway:
+      "Only one gateway has been observed; no distinct gateway alternative is known. A new Cookie does not mean a new gateway.",
     noKnownGateway: "No recognizable gateway name has been observed yet.",
-    gatewayObservationHint: "Grouped by the host claimed in the Cookie; this routing label does not prove the compute node or model capability. History is local to this instance and configuration, capped at 256 gateways. Past passes do not establish current readiness.",
+    gatewayObservationHint:
+      "Grouped by the host claimed in the Cookie; this routing label does not prove the compute node or model capability. History is local to this instance and configuration, capped at 256 gateways. Past passes do not establish current readiness.",
     samples: "Source samples",
     sourceChecks: "Cookie acquired / failed",
     targetChecks: "Target probe passed / failed",
@@ -94,24 +160,40 @@ export default {
     unknownGateway: "Unknown gateway",
 
     automaticStatus: "Automatic setup",
-    automaticHint: 'Borrowing uses the target account credentials and quota. Automatic mode tests only Astra and applies the result to Sol. Required borrowing without a valid route is rejected. Manual pinned WS remains Astra-only.',
-    globalBlocked: "Server-wide WS is disabled. No accounts or settings were changed.",
-    setupCounts: 'Account/model pairs: ready {ready} · pending {pending} · temporarily blocked {blocked}',
-    setupStates: {"partial": "Some borrowed routes are ready; validating remaining targets", "waiting": "Waiting for the next verification round", "queued": "Queued", "running": "Validating", "ready": "Preparation completed", "failed": "Not ready", "disabled": "Disabled"},
-    setupPhases: {"source": "Source Cookie acquisition", "target": "Target borrowing verification", "complete": "Complete"},
+    automaticHint:
+      "Borrowing uses the target account credentials and quota. Automatic mode tests only Astra and applies the result to Sol. Required borrowing without a valid route is rejected. Manual pinned WS remains Astra-only.",
+    globalBlocked:
+      "Server-wide WS is disabled. No accounts or settings were changed.",
+    setupCounts:
+      "Account/model pairs: ready {ready} · pending {pending} · temporarily blocked {blocked}",
+    setupStates: {
+      partial: "Some borrowed routes are ready; validating remaining targets",
+      waiting: "Waiting for the next verification round",
+      queued: "Queued",
+      running: "Validating",
+      ready: "Preparation completed",
+      failed: "Not ready",
+      disabled: "Disabled",
+    },
+    setupPhases: {
+      source: "Source Cookie acquisition",
+      target: "Target borrowing verification",
+      complete: "Complete",
+    },
 
     expected: "Reference",
     actual: "Actual answer",
 
     runtimeTitle: "Runtime status and verification",
-    runtimeHint: 'Refreshes every 5 seconds. Target rows show current route availability by model. Acquisition and verification consume test quota.',
+    runtimeHint:
+      "Refreshes every 5 seconds. Target rows show current route availability by model. Acquisition and verification consume test quota.",
     prepare: "Prepare route",
     testing: "Testing…",
     saveFirst: "Save your settings before testing.",
-    readyTargets: 'Ready target accounts: {n}',
-    readyModels: 'Ready model routes: {n}',
-    probeCounts: 'Correct {correct} / {attempts}',
-    readyRoutes: 'Ready sources: {n}',
+    readyTargets: "Ready target accounts: {n}",
+    readyModels: "Ready model routes: {n}",
+    probeCounts: "Correct {correct} / {attempts}",
+    readyRoutes: "Ready sources: {n}",
     preparing: "Testing source accounts",
     idle: "Waiting for requests",
     account: "Account",
@@ -119,36 +201,127 @@ export default {
     gateway: "Gateway claim",
     remaining: "Time remaining",
     checked: "Last checked",
-    model: 'Model',
-    verifyManualTargetHint: 'Verify the configured borrowing models for this account.',
-    verifyTargetHint: 'Check this account borrowing quality with Astra. Sol shares the result without another Sol test.',
+    model: "Model",
+    verifyManualTargetHint:
+      "Verify the configured borrowing models for this account.",
+    verifyTargetHint:
+      "Check this account borrowing quality with Astra. Sol shares the result without another Sol test.",
     verifyTarget: "Verify target",
     verifyWS: "Verify two WS turns",
     sessions: "Sessions {n}",
     runtimeError: "Could not load runtime status. Retry shortly.",
-    testError: "Test did not complete or is already running. Refresh for details.",
+    testError:
+      "Test did not complete or is already running. Refresh for details.",
     cookieTTL: "Cookie lifetime cap",
     wsTTL: "WS session lifetime cap",
-    ttlInvalid: "Cookie lifetime must be 30–240 seconds; WS must be 60–3600 seconds.",
-    reasons: {"astra_rotation_cooling": "Eligible nodes / hosts are cooling; retry later", "astra_rotation_unavailable": "Managed Mihomo is not running", "astra_rotation_use_once": "Disable retire-after-use before rotating exits", "astra_rotation_no_nodes": "No eligible nodes match the country rules", "astra_rotation_node_unavailable": "The bound node is unavailable; acquire a new route", "astra_rotation_exhausted": "Node attempts exhausted without a usable target route", "target_probe_degraded": "Target verification failed", "target_probe_passed": "Target borrowing verification passed", "target_not_verified": "Target not validated", "target_route_changed": "Upstream reassigned route; revalidation required", "target_probe_unsupported": "Target route does not support the state probe", "target_probe_failed": "Target validation request failed", "target_validation_in_progress": "Target validation in progress", "source_passed_target_failed": "Cookie acquired; target failed", "source_passed_pending_target": "Cookie acquired; target pending", "test_already_running": "Test already running", "setup_cancelled": "Automatic preparation cancelled or timed out", "setup_failed": "Automatic preparation failed", "runtime_unavailable": "Runtime unavailable", "ws_group_membership_changed": "Account group changed; admission rejected the test", "ws_latest_state_unavailable": "Latest account state unavailable", "ws_account_ineligible": "Account is rate limited or cooling down", "ws_admission_denied": "Pre-send admission rejected the account", "ws_test_timeout": "WS test timed out", "ws_test_cancelled": "WS test cancelled", "ws_upstream_failed": "WS connection or upstream response failed", "ws_empty_result": "WS returned no result", "ws_transport_not_selected": "Request did not use WS", "ws_response_model_mismatch": "Upstream model was not Astra", "ws_response_id_missing": "Upstream response ID missing", "manual_review": "Generated; manual review required", "html_missing": "No HTML generated", "test_output_too_large": "Output exceeds size limit", "source_test_failed": "Source Cookie acquisition failed", "configuration_changed": "Settings changed; retry", "not_tested": "Not tested", "qualified": "Ready", "no_qualified_route": "Waiting for a source route", "route_available": "Route available", "route_expired": "Expired; prepared on demand", "response_not_qualified": "Response did not qualify", "routing_cookie_missing": "Routing cookie missing", "routing_cookie_deleted": "Cookie deleted by upstream", "upstream_http_error": "Upstream request failed", "account_unavailable": "Account unavailable", "source_account_unavailable": "Source account unavailable", "astra_not_in_allowlist": "Astra absent from account allowlist", "account_disabled": "Account WSv2 disabled", "account_mode_off": "Account WS mode off", "account_ws_disabled": "Account or global WSv2 disabled", "global_disabled": "Global WS disabled", "global_force_http": "Global force HTTP", "oauth_disabled": "OAuth WS disabled", "feature_disabled": "WSv2 disabled", "ready": "Prerequisites met", "disabled": "Disabled", "success": "Verified", "no_qualified_source_route": "No valid source Cookie acquired", "preparation_in_progress": "Preparation in progress", "source_probe_cooldown": "Source acquisition paused; retry later", "answer_mismatch": "Answer check failed", "upstream_test_failed": "Model test failed", "ws_test_failed": "WS continuation failed"},
-    title: 'Astra Gateway',
-    description: 'Manage shared Sol / Astra borrowing with account quality checks. Scheduled tasks manage sources and targets in automatic mode.',
-    cookieTitle: 'Cookie routing pool',
-    cookieDescription: 'Use routes qualified by source accounts for selected target accounts.',
-    sources: 'Source accounts', targets: 'Target accounts', wsAccounts: 'Participating accounts',
-    wsTitle: 'Pinned WS sessions',
-    wsDescription: 'Start on WebSocket and continue on the same connection with a response ID.',
-    cookieHint: 'Acquire a source Cookie and verify the target. Automatic mode shares the Astra quality result. Required borrowing without a valid route is rejected.',
-    wsHint: 'Saving enables account WSv2, prepares Astra mappings and links the routing pool. Clients must send a stable session identity and an explicit previous_response_id. Sessions are isolated by account, user and thread and last at most one hour. Start a new first turn after a connection fails.',
-    savedState: 'Saved configuration', enabled: 'Enabled', disabled: 'Disabled',
-    save: 'Save configuration', saving: 'Saving…', unsaved: 'Unsaved changes', discard: 'Discard changes',
-    saved: 'Saved. Automatic preparation has started without a restart. See progress below; readiness requires validation. Old routes and continuations are invalidated.',
-    search: 'Search account name or ID', noAccounts: 'No matching OpenAI OAuth accounts',
-    missingAccounts: 'Selected accounts are unavailable. Remove or replace them.',
-    chooseBoth: 'Choose source and target accounts before enabling the routing pool.',
-    overlap: 'Source and target accounts must not overlap.', chooseWS: 'Choose participating accounts before enabling pinned WS sessions.',
-    loadError: 'Could not load settings or accounts. Refresh to retry.', saveError: 'Save failed. Your edits have been kept; try again.',
-    boundary: 'Switches show configuration only, not route availability or restored model capability. Runtime state reflects this instance only. Cookie values are never displayed or persisted. Disabling affects subsequent requests.',
-    manageAccounts: 'Open account management and tests'
-  }
-}
+    ttlInvalid:
+      "Cookie lifetime must be 30–240 seconds; WS must be 60–3600 seconds.",
+    reasons: {
+      astra_rotation_cooling: "Eligible nodes / hosts are cooling; retry later",
+      astra_rotation_unavailable: "Managed Mihomo is not running",
+      astra_rotation_use_once: "Disable retire-after-use before rotating exits",
+      astra_rotation_no_nodes: "No eligible nodes match the country rules",
+      astra_rotation_node_unavailable:
+        "The bound node is unavailable; acquire a new route",
+      astra_rotation_exhausted:
+        "Node attempts exhausted without a usable target route",
+      target_probe_degraded: "Target verification failed",
+      target_probe_passed: "Target borrowing verification passed",
+      target_not_verified: "Target not validated",
+      target_route_changed: "Upstream reassigned route; revalidation required",
+      target_probe_unsupported: "Target route does not support the state probe",
+      target_probe_failed: "Target validation request failed",
+      target_validation_in_progress: "Target validation in progress",
+      source_passed_target_failed: "Cookie acquired; target failed",
+      source_passed_pending_target: "Cookie acquired; target pending",
+      test_already_running: "Test already running",
+      setup_cancelled: "Automatic preparation cancelled or timed out",
+      setup_failed: "Automatic preparation failed",
+      runtime_unavailable: "Runtime unavailable",
+      ws_group_membership_changed:
+        "Account group changed; admission rejected the test",
+      ws_latest_state_unavailable: "Latest account state unavailable",
+      ws_account_ineligible: "Account is rate limited or cooling down",
+      ws_admission_denied: "Pre-send admission rejected the account",
+      ws_test_timeout: "WS test timed out",
+      ws_test_cancelled: "WS test cancelled",
+      ws_upstream_failed: "WS connection or upstream response failed",
+      ws_empty_result: "WS returned no result",
+      ws_transport_not_selected: "Request did not use WS",
+      ws_response_model_mismatch: "Upstream model was not Astra",
+      ws_response_id_missing: "Upstream response ID missing",
+      manual_review: "Generated; manual review required",
+      html_missing: "No HTML generated",
+      test_output_too_large: "Output exceeds size limit",
+      source_test_failed: "Source Cookie acquisition failed",
+      configuration_changed: "Settings changed; retry",
+      not_tested: "Not tested",
+      qualified: "Ready",
+      no_qualified_route: "Waiting for a source route",
+      route_available: "Route available",
+      route_expired: "Expired; prepared on demand",
+      response_not_qualified: "Response did not qualify",
+      routing_cookie_missing: "Routing cookie missing",
+      routing_cookie_deleted: "Cookie deleted by upstream",
+      upstream_http_error: "Upstream request failed",
+      account_unavailable: "Account unavailable",
+      source_account_unavailable: "Source account unavailable",
+      astra_not_in_allowlist: "Astra absent from account allowlist",
+      account_disabled: "Account WSv2 disabled",
+      account_mode_off: "Account WS mode off",
+      account_ws_disabled: "Account or global WSv2 disabled",
+      global_disabled: "Global WS disabled",
+      global_force_http: "Global force HTTP",
+      oauth_disabled: "OAuth WS disabled",
+      feature_disabled: "WSv2 disabled",
+      ready: "Prerequisites met",
+      disabled: "Disabled",
+      success: "Verified",
+      no_qualified_source_route: "No valid source Cookie acquired",
+      preparation_in_progress: "Preparation in progress",
+      source_probe_cooldown: "Source acquisition paused; retry later",
+      answer_mismatch: "Answer check failed",
+      upstream_test_failed: "Model test failed",
+      ws_test_failed: "WS continuation failed",
+    },
+    title: "Astra Gateway",
+    description:
+      "Manage shared Sol / Astra borrowing with account quality checks. Scheduled tasks manage sources and targets in automatic mode.",
+    cookieTitle: "Cookie routing pool",
+    cookieDescription:
+      "Use routes qualified by source accounts for selected target accounts.",
+    sources: "Source accounts",
+    targets: "Target accounts",
+    wsAccounts: "Participating accounts",
+    wsTitle: "Pinned WS sessions",
+    wsDescription:
+      "Start on WebSocket and continue on the same connection with a response ID.",
+    cookieHint:
+      "Acquire a source Cookie and verify the target. Automatic mode shares the Astra quality result. Required borrowing without a valid route is rejected.",
+    wsHint:
+      "Saving enables account WSv2, prepares Astra mappings and links the routing pool. Clients must send a stable session identity and an explicit previous_response_id. Sessions are isolated by account, user and thread and last at most one hour. Start a new first turn after a connection fails.",
+    savedState: "Saved configuration",
+    enabled: "Enabled",
+    disabled: "Disabled",
+    save: "Save configuration",
+    saving: "Saving…",
+    unsaved: "Unsaved changes",
+    discard: "Discard changes",
+    saved:
+      "Saved. Automatic preparation has started without a restart. See progress below; readiness requires validation. Old routes and continuations are invalidated.",
+    search: "Search account name or ID",
+    noAccounts: "No matching OpenAI OAuth accounts",
+    missingAccounts:
+      "Selected accounts are unavailable. Remove or replace them.",
+    chooseBoth:
+      "Choose source and target accounts before enabling the routing pool.",
+    overlap: "Source and target accounts must not overlap.",
+    chooseWS:
+      "Choose participating accounts before enabling pinned WS sessions.",
+    loadError: "Could not load settings or accounts. Refresh to retry.",
+    saveError: "Save failed. Your edits have been kept; try again.",
+    boundary:
+      "Switches show configuration only, not route availability or restored model capability. Runtime state reflects this instance only. Cookie values are never displayed or persisted. Disabling affects subsequent requests.",
+    manageAccounts: "Open account management and tests",
+  },
+};

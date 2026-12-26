@@ -68,13 +68,15 @@ func ProvideUpdateService(cache UpdateCache, githubClient GitHubReleaseClient, b
 }
 
 // ProvideEmailService configures delivery aliases without changing stored identities.
-func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, cfg *config.Config, encryptor SecretEncryptor, sites SubsiteRepository) (*EmailService, error) {
+func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, cfg *config.Config, encryptor SecretEncryptor, sites ...SubsiteRepository) (*EmailService, error) {
 	aliases, err := cfg.EmailDelivery.RecipientAliases()
 	if err != nil {
 		return nil, err
 	}
 	svc := NewEmailService(settingRepo, cache)
-	svc.sites = sites
+	if len(sites) > 0 {
+		svc.sites = sites[0]
+	}
 	svc.recipientDomainAliases = aliases
 	svc.SetSecretEncryptor(encryptor)
 	return svc, nil

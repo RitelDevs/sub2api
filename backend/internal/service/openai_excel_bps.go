@@ -708,6 +708,9 @@ func (s *OpenAIGatewayService) forwardExcelBPS(ctx context.Context, c *gin.Conte
 	if lease != nil {
 		defer lease.Release()
 	}
+	if resp == nil {
+		return fail(502, "basispoints_empty_response", "Excel BPS returned an empty HTTP response")
+	}
 	defer func() {
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()

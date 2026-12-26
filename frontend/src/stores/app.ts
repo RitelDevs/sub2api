@@ -15,6 +15,8 @@ import {
 import { getPublicSettings as fetchPublicSettingsAPI } from '@/api/auth'
 
 export const useAppStore = defineStore('app', () => {
+  const sidebarCollapsed = ref(false)
+  const sidebarScrollTop = ref(0)
   // ==================== State ====================
 
   const mobileOpen = ref<boolean>(false)
@@ -354,6 +356,8 @@ export const useAppStore = defineStore('app', () => {
   // ==================== Return Store API ====================
 
   return {
+    sidebarCollapsed,
+    sidebarScrollTop,
     // State
     mobileOpen,
     loading,
@@ -384,6 +388,7 @@ export const useAppStore = defineStore('app', () => {
 
     // Actions
     toggleMobileSidebar,
+    toggleSidebar: () => { sidebarCollapsed.value = !sidebarCollapsed.value },
     setMobileOpen,
     setLoading,
     showToast,

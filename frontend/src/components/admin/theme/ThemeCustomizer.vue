@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
 }
 /* Dark preview uses light accent on a dark foreground. */
 .dark .site-theme-preview-button {
-  background: var(--ui-primary, rgb(var(--c-primary-400)));
+  background: var(--ui-primary, rgb(var(--ritel-primary-400)));
   color: var(--ui-color-neutral-900, #171717);
 }
 .site-theme-preview-badge {
@@ -304,7 +304,7 @@ onBeforeUnmount(() => {
   color: var(--ui-primary, #171717);
 }
 .dark .site-theme-preview-badge {
-  background: color-mix(in oklab, var(--ui-primary, rgb(var(--c-primary-400))) 16%, transparent);
-  color: var(--ui-primary, rgb(var(--c-primary-400)));
+  background: color-mix(in oklab, var(--ui-primary, rgb(var(--ritel-primary-400))) 16%, transparent);
+  color: var(--ui-primary, rgb(var(--ritel-primary-400)));
 }
 </style>

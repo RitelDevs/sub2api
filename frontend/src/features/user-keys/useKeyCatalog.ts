@@ -18,6 +18,7 @@ function groupOptions(pricing: GroupData) {
       subscriptionType: group.subscription_type,
       rateMultiplier: group.rate_multiplier,
       userRateMultiplier: pricing.rates[group.id] ?? null,
+      alwaysShowRate: true,
       peakRateEnabled: group.peak_rate_enabled,
       peakStart: group.peak_start,
       peakEnd: group.peak_end,

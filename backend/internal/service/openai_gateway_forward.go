@@ -357,6 +357,17 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		(!account.IsExcelBPSEnabledForModel(modelForBPS) || account.excelBPSNativeFallbackReason(body) != "") {
 		return nil, errors.New("bps probe path is unavailable")
 	}
+	if account.IsExcelBPSEnabledForModel(modelForBPS) && !s.excelBPSGloballyEnabled(ctx) {
+		return nil, denyOpenAITurn("basispoints_globally_disabled")
+	}
+	if account.IsExcelBPSEnabledForModel(modelForBPS) {
+		if reason := account.excelBPSNativeFallbackReason(body); reason != "" {
+			if c != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "basispoints_native_fallback_disabled", "message": "Native fallback is disabled for this request"}})
+			}
+			return nil, fmt.Errorf("basispoints_native_fallback_disabled: %s", reason)
+		}
+	}
 	if account.IsExcelBPSEnabledForModel(modelForBPS) && s.excelBPSGloballyEnabled(ctx) {
 		return s.forwardExcelBPS(withOpenAITransportMode(ctx, "bps"), c, account, body, startTime)
 	}
@@ -1738,6 +1749,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			// a failover so the handler switches to a healthy account, and temporarily
 			// unschedule the account on durable faults (e.g. rejected proxy credentials).
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+		}
+		if resp == nil {
+			return nil, fmt.Errorf("upstream returned an empty HTTP response")
 		}
 		if headerGuard != nil {
 			resp.Body = &openAIRequestContextReadCloser{ReadCloser: resp.Body, cleanup: headerGuard.close}

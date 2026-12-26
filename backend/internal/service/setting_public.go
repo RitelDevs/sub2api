@@ -788,28 +788,29 @@ type PublicSettingsInjectionPayload struct {
 	// monitors; fail-closed (absent/false = hidden). Admin UI always shows it.
 	// ChannelMonitorHideUserRanking hides the user ranking tab and /users payload
 	// from non-admin channel-monitor v2 viewers; default false (visible).
-	ChannelMonitorHideUserRanking         bool    `json:"channel_monitor_hide_user_ranking"`
-	ChannelMonitorShowQuota               bool    `json:"channel_monitor_show_quota"`
-	AvailableChannelsEnabled              bool    `json:"available_channels_enabled"`
-	PelicanShowcaseEnabled                bool    `json:"pelican_showcase_enabled"`
-	SubscriptionEnabled                   bool    `json:"subscription_enabled"`
-	APIKeyMultiGroupEnabled               bool    `json:"api_key_multi_group_enabled"`
-	ModelPlazaEnabled                     bool    `json:"model_plaza_enabled"`
-	ModelPlazaRequireAuth                 bool    `json:"model_plaza_require_auth"`
-	PluginManagementEnabled               bool    `json:"plugin_management_enabled"`
-	SupportTicketEnabled                  bool    `json:"support_ticket_enabled"`
-	LotteryEnabled                        bool    `json:"lottery_enabled"`
-	AffiliateEnabled                      bool    `json:"affiliate_enabled"`
-	AffiliateSignupBonus                  float64 `json:"affiliate_signup_bonus"`
-	AffiliateFirstRechargeBonus           float64 `json:"affiliate_first_recharge_bonus"`
-	AffiliateFirstRechargeMinAmount       float64 `json:"affiliate_first_recharge_min_amount"`
-	AgentResellerEnabled                  bool    `json:"agent_reseller_enabled"`
-	RiskControlEnabled                    bool    `json:"risk_control_enabled"`
-	AllowUserViewErrorRequests            bool    `json:"allow_user_view_error_requests"`
-	UsageShowLongContextBadge             bool    `json:"usage_show_long_context_badge"`
-	UsageShowCacheRate                    bool    `json:"usage_show_cache_rate"`
-	UsageShowCacheRateToUsers             bool    `json:"usage_show_cache_rate_to_users"`
-	UsageShowUpstreamResponseModelToUsers bool    `json:"usage_show_upstream_response_model_to_users"`
+	ChannelMonitorHideUserRanking         bool     `json:"channel_monitor_hide_user_ranking"`
+	ChannelMonitorShowQuota               bool     `json:"channel_monitor_show_quota"`
+	SidebarHiddenMenuItems                []string `json:"sidebar_hidden_menu_items"`
+	AvailableChannelsEnabled              bool     `json:"available_channels_enabled"`
+	PelicanShowcaseEnabled                bool     `json:"pelican_showcase_enabled"`
+	SubscriptionEnabled                   bool     `json:"subscription_enabled"`
+	APIKeyMultiGroupEnabled               bool     `json:"api_key_multi_group_enabled"`
+	ModelPlazaEnabled                     bool     `json:"model_plaza_enabled"`
+	ModelPlazaRequireAuth                 bool     `json:"model_plaza_require_auth"`
+	PluginManagementEnabled               bool     `json:"plugin_management_enabled"`
+	SupportTicketEnabled                  bool     `json:"support_ticket_enabled"`
+	LotteryEnabled                        bool     `json:"lottery_enabled"`
+	AffiliateEnabled                      bool     `json:"affiliate_enabled"`
+	AffiliateSignupBonus                  float64  `json:"affiliate_signup_bonus"`
+	AffiliateFirstRechargeBonus           float64  `json:"affiliate_first_recharge_bonus"`
+	AffiliateFirstRechargeMinAmount       float64  `json:"affiliate_first_recharge_min_amount"`
+	AgentResellerEnabled                  bool     `json:"agent_reseller_enabled"`
+	RiskControlEnabled                    bool     `json:"risk_control_enabled"`
+	AllowUserViewErrorRequests            bool     `json:"allow_user_view_error_requests"`
+	UsageShowLongContextBadge             bool     `json:"usage_show_long_context_badge"`
+	UsageShowCacheRate                    bool     `json:"usage_show_cache_rate"`
+	UsageShowCacheRateToUsers             bool     `json:"usage_show_cache_rate_to_users"`
+	UsageShowUpstreamResponseModelToUsers bool     `json:"usage_show_upstream_response_model_to_users"`
 	// Presentation only. ModelPlazaEnabled and ModelPlazaRequireAuth still gate access.
 	ModelPlazaMode string `json:"model_plaza_mode"`
 	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
@@ -932,6 +933,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
 		PublicTransitEnabled:                  settings.PublicTransitEnabled,
 		PublicTransitPageEnabled:              settings.PublicTransitPageEnabled,
+		SidebarHiddenMenuItems:                settings.SidebarHiddenMenuItems,
 	}, nil
 }
 

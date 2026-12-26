@@ -1,31 +1,42 @@
 export default {
   alipayHoldWaiting: "Awaiting refund reconciliation",
-  alipayHoldHint: "This order is awaiting refund reconciliation. Checkout is disabled. Contact an administrator; this page keeps checking the order.",
+  alipayHoldHint:
+    "This order is awaiting refund reconciliation. Checkout is disabled. Contact an administrator; this page keeps checking the order.",
   alipayName: "Alipay hosted checkout",
   alipayFeeRateBps: "Alipay fee (basis points)",
-  alipayFeeRateHelp: "Enter only the explicitly agreed integer basis points, 0–9999. 100 means 1%; 0 explicitly means no fee. Blank disables Alipay; WeChat rates do not apply.",
-  alipayFeeRateInvalid: "Enter an integer string from 0 to 9999, or leave blank to disable Alipay.",
+  alipayFeeRateHelp:
+    "Enter only the explicitly agreed integer basis points, 0–9999. 100 means 1%; 0 explicitly means no fee. Blank disables Alipay; WeChat rates do not apply.",
+  alipayFeeRateInvalid:
+    "Enter an integer string from 0 to 9999, or leave blank to disable Alipay.",
   alipayCredit: "Alipay credit ${amount}",
   alipayCreditLabel: "Credits",
   agreedDeduction: "Fee",
   orderPayable: "Order payable",
-  alipayPickTier: "Enter the CNY payment amount, up to ¥50 per order. Credits and fees follow the confirmed quote.",
+  alipayPickTier:
+    "Enter the CNY payment amount, up to ¥50 per order. Credits and fees follow the confirmed quote.",
   openAlipay: "Open Alipay checkout",
-  alipayWaitingHint: "Click to open checkout, then return here to check your credits. This page keeps checking your payment.",
-  name: 'WeChat Mini Program',
-  productIds: 'Shared product IDs (comma-separated)',
-  sharedProducts: 'Use existing mini-program products. Only this site’s partner orders are credited; no new mini-program entry is needed.',
-  creditConfigHint: 'Fees are 1% for Android and 12% for Apple IAP. Credit is based on the server-verified payment channel.',
-  creditLabel: 'Receive {amount} credits',
-  cashLabel: 'Payment amount (CNY)',
-  pickTier: 'Choose the payment amount and review both Android and iOS credit amounts.',
-  android: 'Android credit',
-  ios: 'iOS credit',
-  androidCredit: 'Android: ${amount}',
-  iosCredit: 'iOS: ${amount}',
-  feeRates: 'Android 1% / iOS 12%',
-  channelRule: 'Credit follows the actual payment channel, regardless of the ordering device. Unverified payments wait for channel confirmation.',
-  scanTitle: 'Scan with WeChat to pay in the mini program',
-  scanHint: 'Review the product and amount in the mini program. This site will confirm payment automatically.',
-  manualRefund: 'Contact the administrator for a refund reconciled with the payment channel.',
-}
+  alipayWaitingHint:
+    "Click to open checkout, then return here to check your credits. This page keeps checking your payment.",
+  name: "WeChat Mini Program",
+  productIds: "Shared product IDs (comma-separated)",
+  sharedProducts:
+    "Use existing mini-program products. Only this site’s partner orders are credited; no new mini-program entry is needed.",
+  creditConfigHint:
+    "Fees are 1% for Android and 12% for Apple IAP. Credit is based on the server-verified payment channel.",
+  creditLabel: "Receive {amount} credits",
+  cashLabel: "Payment amount (CNY)",
+  pickTier:
+    "Choose the payment amount and review both Android and iOS credit amounts.",
+  android: "Android credit",
+  ios: "iOS credit",
+  androidCredit: "Android: ${amount}",
+  iosCredit: "iOS: ${amount}",
+  feeRates: "Android 1% / iOS 12%",
+  channelRule:
+    "Credit follows the actual payment channel, regardless of the ordering device. Unverified payments wait for channel confirmation.",
+  scanTitle: "Scan with WeChat to pay in the mini program",
+  scanHint:
+    "Review the product and amount in the mini program. This site will confirm payment automatically.",
+  manualRefund:
+    "Contact the administrator for a refund reconciled with the payment channel.",
+};

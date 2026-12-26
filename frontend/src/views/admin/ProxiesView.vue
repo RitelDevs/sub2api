@@ -15,7 +15,7 @@
           <Icon name="trash" size="md" />{{ t('admin.proxies.batchDeleteAction') }}
         </button>
       </MoreActions>
-      <button type="button" class="btn btn-primary" data-testid="proxy-create" @click="editor = {}">
+      <button type="button" class="btn btn-primary" data-testid="proxy-create" @click="openCreate">
         <Icon name="plus" size="md" />{{ t('admin.proxies.createProxy') }}
       </button>
     </template>
@@ -26,6 +26,37 @@
           :options="managementTabs.map(tab => ({ value: tab.key, label: t(tab.label) }))" @update:model-value="selectTab" />
       </template>
       <template v-if="isProxyList" #filters>
+        <section v-if="authStore.isAdmin && (ipv6Status || ipv6Error)" class="card-tone-blue mb-3 space-y-2 rounded-[26px] p-4" data-testid="native-ipv6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 class="font-medium">{{ t('admin.proxies.nativeIpv6.title') }}</h2>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.nativeIpv6" :user-id="authStore.user?.id" />
+              <span v-if="ipv6Error" role="alert" class="text-[var(--ritel-danger)]">{{ ipv6Error }}</span>
+              <span v-else-if="!ipv6Status?.configured" class="text-ink-muted">{{ t('admin.proxies.nativeIpv6.notConfigured') }}</span>
+              <template v-else>
+                <code class="break-all text-xs">{{ ipv6Status.prefix }} {{ ipv6Status.interface }}</code>
+                <span class="badge badge-success">{{ t('admin.proxies.nativeIpv6.ready', { count: ipv6Status.ready }) }}</span>
+                <span class="badge badge-gray">{{ t('admin.proxies.nativeIpv6.pending', { count: ipv6Status.pending }) }}</span>
+              </template>
+            </div>
+            <div v-if="ipv6Status?.configured" class="flex flex-wrap items-center gap-3">
+              <label class="flex items-center gap-2">
+                {{ t('admin.proxies.nativeIpv6.autoAssign') }}
+                <Toggle :model-value="ipv6Status.auto_assign" :aria-label="t('admin.proxies.nativeIpv6.autoAssign')"
+                  :disabled="ipv6Busy || (!ipv6Status.available && !ipv6Status.auto_assign)" @update:model-value="saveIpv6Setting" />
+              </label>
+              <button type="button" data-testid="allocate-ipv6" class="btn btn-secondary" :disabled="ipv6Busy || !ipv6Status.available" @click="allocateIpv6">
+                {{ t('admin.proxies.nativeIpv6.allocate') }}
+              </button>
+            </div>
+          </div>
+          <template v-if="ipv6Status?.configured">
+            <p v-if="!ipv6Status.available || ipv6Status.error" role="alert" class="text-[var(--ritel-danger)]">
+              {{ ipv6Status.available ? '' : t('admin.proxies.nativeIpv6.unavailable') }} {{ ipv6Status.error }}
+            </p>
+            <p class="text-xs text-ink-muted">{{ t('admin.proxies.nativeIpv6.hint') }} <span v-if="ipv6Status.static_pool_platform">{{ t('admin.proxies.nativeIpv6.staticPool', { platform: ipv6Status.static_pool_platform }) }}</span></p>
+          </template>
+        </section>
         <section class="card-tone-blue mb-3 space-y-2 rounded-[26px] p-4" data-testid="oauth-pool-management">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -59,15 +90,19 @@
           </div>
           <p v-else-if="notice" role="status" class="text-sm text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
         </section>
+        <div class="flex flex-wrap items-center gap-2 pb-2">
+          <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.proxyExitObservation" :user-id="authStore.user?.id" />
+          <button type="button" class="btn btn-primary sm:hidden" @click="openCreate"><Icon name="plus" size="md" />{{ t('admin.proxies.createProxy') }}</button>
+        </div>
         <div class="filter-controls proxy-filters">
           <div class="w-full sm:w-64">
             <SearchInput v-model="search" :label="t('admin.proxies.searchProxies')" :placeholder="t('admin.proxies.searchProxies')" @search="searchProxies" />
           </div>
           <label class="sm:w-40" data-field-role="filter">
             <span class="sr-only">{{ t('admin.proxies.protocol') }}</span>
-            <select v-model="protocol" class="input" @change="loadProxies">
+            <select v-model="protocol" class="input" :aria-label="t('admin.proxies.allProtocols')" @change="loadProxies">
               <option value="">{{ t('admin.proxies.allProtocols') }}</option>
-              <option v-for="value in protocols" :key="value" :value="value">{{ value.toUpperCase() }}</option>
+              <option v-for="value in filterProtocols" :key="value" :value="value">{{ value === 'ipv6' ? 'IPv6' : value.toUpperCase() }}</option>
             </select>
           </label>
           <label class="sm:w-36" data-field-role="filter">
@@ -128,7 +163,16 @@
               </button>
               <span v-else class="text-sm text-ink-muted">{{ t('admin.groups.accountsCount', { count: 0 }) }}</span>
             </template>
-            <template #cell-address="{ row }"><ProxyAddress :row="row" /></template>
+            <template #cell-address="{ row }">
+              <template v-if="row.protocol === 'ipv6'">
+                <button type="button" class="font-mono text-left text-sm underline-offset-2 hover:underline" title="复制代理 URL"
+                  @click.stop="copyToClipboard(`ipv6://[${row.host}]`, t('admin.proxies.urlCopied'))"
+                  @contextmenu.prevent.stop="copyToClipboard(`ipv6://[${row.host}]`, t('admin.proxies.urlCopied'))">
+                  <code class="code font-mono">ipv6://[{{ row.host }}]</code>
+                </button>
+              </template>
+              <ProxyAddress v-else :row="row" />
+            </template>
             <template #cell-protocol="{ value }">
               <StatusBadge v-if="value" :status="value" :tone="value.startsWith('socks5') ? 'primary' : 'neutral'" :label="value.toUpperCase()" />
               <span v-else>—</span>
@@ -171,7 +215,7 @@
                   <LoadingSpinner v-if="running[item.kind].has(row.id)" size="sm" />
                   <Icon v-else :name="item.icon" size="md" />
                 </button>
-                <button type="button" class="btn btn-ghost btn-icon btn-sm p-0" :title="t('common.edit')" :aria-label="t('common.edit')" @click="editor = { proxy: row }">
+                <button type="button" class="btn btn-ghost btn-icon btn-sm p-0" :title="t('common.edit')" :aria-label="t('common.edit')" @click="openEditor(row)">
                   <Icon name="edit" size="md" /><span class="sr-only">{{ t('common.edit') }}</span>
                 </button>
                 <MoreActions>
@@ -202,7 +246,15 @@
       </template>
     </TablePageLayout>
 
-    <ProxyForm v-if="editor" :key="editor.proxy?.id ?? 'new'" :proxy="editor.proxy" :saving="saving"
+    <div v-if="editor?.proxy?.protocol === 'ipv6'" class="card-tone-blue rounded-[26px] p-4">
+      <form id="edit-proxy-form" @submit.prevent="saveNativeIpv6Proxy">
+        <label class="block"><span class="input-label">{{ t('admin.proxies.name') }}</span><input v-model="nativeEditName" class="input" /></label>
+        <div data-testid="ipv6-locked" class="mt-3"><code class="break-all text-sm">ipv6://[{{ editor.proxy.host }}]</code><p class="input-hint mt-2">{{ t('admin.proxies.nativeIpv6.locked') }}</p></div>
+        <label class="mt-3 block"><span class="input-label">{{ t('admin.proxies.status') }}</span><select v-model="nativeEditStatus" class="input"><option v-for="value in editableStatuses" :key="value" :value="value">{{ t(`admin.accounts.status.${value}`) }}</option></select></label>
+        <button type="submit" class="btn btn-primary mt-4">{{ t('common.update') }}</button>
+      </form>
+    </div>
+    <ProxyForm v-if="editor && editor.proxy?.protocol !== 'ipv6'" :key="editor.proxy?.id ?? 'new'" :proxy="editor.proxy" :saving="saving"
       @close="editor = null" @submit="saveProxy" />
     <ConfirmDialog v-if="prompt" :show="true" :busy="confirmation.busy.value" :title="prompt.title" :message="prompt.message"
       :confirm-text="prompt.confirm" :danger="pending?.kind !== 'export'" @confirm="confirmAction" @cancel="pending = null" />
@@ -240,18 +292,20 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import type { Column } from '@/components/common/types'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import { useConfirmedAction } from '@/composables/useConfirmation'
+import { useClipboard } from '@/composables/useClipboard'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useSwipeSelect } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import type { Proxy } from '@/types'
+import type { NativeIpv6Status, Proxy } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
@@ -262,6 +316,7 @@ import MihomoSettings from './settings/MihomoSettings.vue'
 const { t } = useI18n()
 const app = useAppStore()
 const authStore = useAuthStore()
+const { copyToClipboard } = useClipboard()
 const route = useRoute()
 const router = useRouter()
 const managementTabs = [
@@ -305,6 +360,7 @@ const columns = computed<Column[]>(() => [
   { key: 'actions', label: t('admin.proxies.columns.actions'), width: 228 },
 ])
 const statuses = [...editableStatuses, 'expired'] as const
+const filterProtocols = [...protocols, 'ipv6'] as const
 const statusLabel = (value: Proxy['status']) => t(value === 'expired' ? 'admin.proxies.expired' : `admin.accounts.status.${value}`)
 function expiryLabel(row: Proxy) {
   const { key, params } = proxyExpiryLabelKey(row.expires_at, row.status)
@@ -338,6 +394,56 @@ const list = useInfiniteList<Proxy>({ pageSize, keyOf: row => row.id, fetchPage:
 const { items: proxies, loading } = list
 const selection = useTableSelection({ rows: proxies, getId: row => row.id })
 const { selectedIds, selectedCount } = selection
+const ipv6Status = ref<NativeIpv6Status | null>(null)
+const ipv6Busy = ref(false)
+const ipv6Error = ref('')
+const nativeEditName = ref('')
+const nativeEditStatus = ref<'active' | 'inactive'>('active')
+
+async function loadIpv6Status() {
+  if (!authStore.isAdmin || activeTab.value !== 'proxies' || ipv6Busy.value) return
+  ipv6Busy.value = true
+  try {
+    ipv6Status.value = await adminAPI.proxies.getNativeIpv6Status()
+    ipv6Error.value = ''
+  } catch (error) {
+    ipv6Status.value = null
+    ipv6Error.value = extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.loadFailed'))
+  } finally {
+    ipv6Busy.value = false
+  }
+}
+
+async function saveIpv6Setting(enabled: boolean) {
+  if (!ipv6Status.value?.configured || ipv6Busy.value) return
+  const previous = ipv6Status.value.auto_assign
+  ipv6Status.value = { ...ipv6Status.value, auto_assign: enabled }
+  ipv6Busy.value = true
+  try {
+    ipv6Status.value = await adminAPI.proxies.updateNativeIpv6(enabled)
+    app.showSuccess(t('admin.proxies.nativeIpv6.saved'))
+  } catch (error) {
+    ipv6Status.value = { ...ipv6Status.value, auto_assign: previous }
+    app.showError(extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.saveFailed')))
+  } finally {
+    ipv6Busy.value = false
+  }
+}
+
+async function allocateIpv6() {
+  if (!ipv6Status.value?.available || ipv6Busy.value) return
+  ipv6Busy.value = true
+  try {
+    const proxy = await adminAPI.proxies.allocateNativeIpv6()
+    app.showSuccess(t('admin.proxies.nativeIpv6.allocated', { address: `ipv6://[${proxy.host}]` }))
+  } catch (error) {
+    app.showError(extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.allocateFailed')))
+  } finally {
+    ipv6Busy.value = false
+  }
+  await loadProxies()
+  await loadIpv6Status()
+}
 const proxyTableRef = ref<HTMLElement | null>(null)
 const proxyTable = ref<InstanceType<typeof DataTable> | null>(null)
 useSwipeSelect(proxyTableRef, selection, {
@@ -376,7 +482,10 @@ function loadProxies() {
   return list.reset()
 }
 watch(activeTab, () => {
-  if (isProxyList.value) void loadProxies()
+  if (isProxyList.value) {
+    void loadProxies()
+    void loadIpv6Status()
+  }
   else {
     list.clear()
     selection.clear()
@@ -384,6 +493,18 @@ watch(activeTab, () => {
     poolRows = []
   }
 }, { immediate: true })
+function openEditor(row: Proxy) {
+  nativeEditName.value = row.name
+  nativeEditStatus.value = row.status === 'inactive' ? 'inactive' : 'active'
+  editor.value = { proxy: row }
+}
+function openCreate() {
+  editor.value = {}
+}
+async function saveNativeIpv6Proxy() {
+  if (!editor.value?.proxy) return
+  await saveProxy({ kind: 'update', id: editor.value.proxy.id, data: { name: nativeEditName.value.trim(), status: nativeEditStatus.value } })
+}
 function searchProxies(value: string) {
   if (value === search.value && (query.value.search !== listQuery.search || list.error.value)) void loadProxies()
 }

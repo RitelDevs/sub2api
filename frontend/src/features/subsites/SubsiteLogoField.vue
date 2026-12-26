@@ -22,6 +22,6 @@ const address = computed({
       mode="image" size="sm" :max-size="300 * 1024" :hint="t('companySites.opening.logoHint')"
       class="flex-wrap [&>div:last-child>div]:flex-wrap"
     />
-    <input v-model="address" type="url" class="input mt-3" :aria-label="label" :placeholder="t('companySites.opening.logoUrlPlaceholder')" />
+    <input id="site-logo" v-model="address" type="url" class="input mt-3" :aria-label="label" :placeholder="t('companySites.opening.logoUrlPlaceholder')" />
   </fieldset>
 </template>

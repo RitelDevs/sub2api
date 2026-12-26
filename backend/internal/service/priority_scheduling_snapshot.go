@@ -101,6 +101,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 	if input.config.OAuthQuotaPriority {
 		snapshot.SelectionPolicy = "oauth_quota_priority"
 	}
+	priors := priorityPoolPriors(input.config, input.candidates, h.signals)
 	for _, item := range input.candidates {
 		// Roles describe the observed selection, not a new decision using stale load.
 		role := ""
@@ -114,7 +115,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 			key := priorityRequestAttemptKey(input.request, item.account.ID)
 			item.priorityErrors = s.openaiAccountStats.attempts.snapshot(key, now, input.config.ErrorRateWindowMinutes, input.config.ErrorRatePriorSamples)
 		}
-		score := applyPriorityCandidate(input.config, &item, h.signals[item.account.ID], now)
+		score := applyPriorityCandidate(input.config, &item, h.signals[item.account.ID], now, priors)
 		score.OAuthQuotaRole = role
 		score.ExplorationEligible = item.priorityExploration
 		score.BoundGroups = priorityAccountGroupCount(item.account)
@@ -123,7 +124,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 		score.HistoryStatus = h.accountStatus(item.account.ID)
 		snapshot.Candidates = append(snapshot.Candidates, score)
 	}
-	slices.SortStableFunc(snapshot.Candidates, comparePrioritySnapshotScores)
+	rankPriorityScores(snapshot.Candidates)
 	snapshot.Candidates = snapshot.Candidates[:min(len(snapshot.Candidates), 100)]
 	return snapshot, h
 }
@@ -214,15 +215,12 @@ func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
 
 func rankPriorityScores(scores []PrioritySchedulingScore) {
 	slices.SortStableFunc(scores, comparePrioritySnapshotScores)
-	for len(scores) > 0 {
-		end := 1
-		for end < len(scores) && comparePriorityCohort(scores[0], scores[end]) == 0 {
-			end++
+	for index := range scores {
+		for other := range scores {
+			if index != other && comparePriorityCohort(scores[index], scores[other]) == 0 && scores[index].Priority != scores[other].Priority {
+				scores[index].PriorityTieBreaker = true
+				break
+			}
 		}
-		tied := scores[0].Priority != scores[end-1].Priority
-		for index := range scores[:end] {
-			scores[index].PriorityTieBreaker = tied
-		}
-		scores = scores[end:]
 	}
 }

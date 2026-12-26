@@ -1,5 +1,5 @@
 import { getCurrentScope, onScopeDispose, ref } from 'vue'
-import { useAppStore } from '@/stores/app'
+import { useAppStore } from '@/stores'
 import { i18n } from '@/i18n'
 
 const { t } = i18n.global

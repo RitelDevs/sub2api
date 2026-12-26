@@ -4,6 +4,11 @@
       <RefreshButton :spinning="busy" :disabled="busy || opening?.submitting" @click="load" />
     </template>
 
+    <nav class="mb-4 flex flex-wrap gap-2" aria-label="Subsite navigation">
+      <RouterLink to="/my-sites" class="btn btn-secondary">{{ t('companySites.title') }}</RouterLink>
+      <RouterLink to="/my-sites/pricing" class="btn btn-secondary">{{ t('companySites.groups') }}</RouterLink>
+      <RouterLink to="/my-sites/customers" class="btn btn-secondary">{{ t('companySites.customers') }}</RouterLink>
+    </nav>
     <div class="open-page">
       <p v-if="error" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-5 py-3.5">
         {{ error }}<button v-if="!loaded" type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('common.retry') }}</button>
@@ -235,7 +240,8 @@ const opened = (result: SubsiteOpeningResult) => action(async () => {
 })
 const saveBrand = () => action(async () => {
   if (!site.value) return
-  await subsitesAPI.brand(site.value.id, site.value)
+  const { site_name, site_subtitle, logo_url, contact_url, footer_text } = site.value
+  await subsitesAPI.brand(site.value.id, { site_name, site_subtitle, logo_url, contact_url, footer_text })
   savedName.value = site.value.site_name
   appStore.showSuccess(t('common.saved'))
 })

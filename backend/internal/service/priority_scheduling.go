@@ -424,9 +424,15 @@ func scorePriorityCandidate(c PrioritySchedulingConfig, item openAIAccountCandid
 	if signal.SelectedTTFTMs != nil {
 		selectedLatency = *signal.SelectedTTFTMs
 	}
+	isOAuth := item.account.IsOpenAIOAuth()
 	rate := item.account.CostMultiplier()
 	theoreticalCost := signal.BaseCost * rate
-	out := PrioritySchedulingScore{Rate: &rate, TheoreticalCost: theoreticalCost, AccountID: item.account.ID, AccountName: item.account.Name, Priority: openAIAccountSchedulingPriority(item.account), Concurrency: item.account.Concurrency, LoadFactor: item.account.EffectiveLoadFactor(), Tier: "eligible", Reasons: []string{}, PrioritySchedulingSignal: signal}
+	var ratePointer *float64 = &rate
+	if isOAuth {
+		ratePointer = nil
+		theoreticalCost = 0
+	}
+	out := PrioritySchedulingScore{Rate: ratePointer, TheoreticalCost: theoreticalCost, AccountID: item.account.ID, AccountName: item.account.Name, Priority: openAIAccountSchedulingPriority(item.account), Concurrency: item.account.Concurrency, LoadFactor: item.account.EffectiveLoadFactor(), Tier: "eligible", Reasons: []string{}, PrioritySchedulingSignal: signal}
 	if item.loadInfo != nil {
 		out.Waiting = max(0, item.loadInfo.WaitingCount)
 	}
@@ -452,7 +458,11 @@ func scorePriorityCandidate(c PrioritySchedulingConfig, item openAIAccountCandid
 			out.Reasons = append(out.Reasons, "busy")
 		}
 	}
-	if signal.ProfitSamples >= c.MinSamples && signal.Revenue >= 0 && theoreticalCost >= 0 && signal.Revenue+theoreticalCost > 0 {
+	if isOAuth {
+		out.EconomicsSource = "not_applicable"
+		out.Revenue, out.BaseCost, out.ProfitSamples = 0, 0, 0
+		out.CostScore = 0.5
+	} else if signal.ProfitSamples >= c.MinSamples && signal.Revenue >= 0 && theoreticalCost >= 0 && signal.Revenue+theoreticalCost > 0 {
 		// Round the multiplication before subtracting, matching the displayed
 		// cost even on architectures that fuse multiply/subtract. Decimal money
 		// can still differ by a few ulps at break-even; that is not loss evidence.

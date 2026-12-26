@@ -12,7 +12,6 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
 )
 
 var ErrOpenAIStreamOutcomeUnknown = errors.New("Upstream response interrupted. The outcome is unknown. Do not automatically retry this request.")
@@ -233,33 +232,4 @@ func (s *OpenAIGatewayService) interruptedResponses(c *gin.Context, account *Acc
 	s.handleOpenAIStreamTerminalAccountSideEffects(c, account, nil, message, nil)
 	s.recordOpenAIStreamUpstreamError(c, account, passthrough, requestID, "transport_error", nil, message)
 	return ErrOpenAIStreamOutcomeUnknown
-}
-
-// Defer to the original admission/routing policy only for complete, canonical
-// pre-execution rejections. A rejection after a recovery never refills a slot.
-func releaseInitialQuotaRejection(c *gin.Context, account *Account, status int, body []byte, complete bool) {
-	b := replayFor(c)
-	if b == nil || !complete || status != http.StatusTooManyRequests || !account.IsOpenAIOAuth() || OpenAIHeaderWaitDisconnected(c) || OpenAIStreamSemanticOutputStarted(c) || !replayQuotaRejection(body) {
-		return
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.used == 1 && b.live() {
-		b.used = 0
-		b.authorized = true
-		b.admission = true
-	}
-}
-
-func replayQuotaRejection(body []byte) bool {
-	if !IsOpenAIRouteRateLimitExceededBody(body) && !openAIRebuiltQuotaRejection(body) {
-		return false
-	}
-	detail := gjson.GetBytes(body, "error")
-	for _, field := range []string{"type", "message", "code"} {
-		if v := detail.Get(field); v.Exists() && v.Type != gjson.String {
-			return false
-		}
-	}
-	return true
 }

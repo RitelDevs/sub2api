@@ -1956,7 +1956,6 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				)
 				failover.QuotaRejectedBeforeExecution = quotaRejected
 				failover.ErrorBodyTruncated = !errorBodyComplete
-				releaseInitialQuotaRejection(c, account, resp.StatusCode, respBody, errorBodyComplete)
 				if toolDecision != "" {
 					failover.Reason = toolDecision
 					failover.RetryableOnSameAccount = false

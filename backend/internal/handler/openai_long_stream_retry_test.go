@@ -219,6 +219,7 @@ func TestResponsesLongStreamRetry(t *testing.T) {
 		{name: "ambiguous_429_failover", apiAccount: true, secondAccount: true, steps: []replyAttempt{{prefix: "ambiguous_429"}, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
 		{name: "401_failover", secondAccount: true, steps: []replyAttempt{{prefix: "401"}, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
 		{name: "reset_then_reject_then_success", proof: "ok", steps: []replyAttempt{reset, {prefix: "429"}, success}, wantCalls: 3, wantUsage: 1, wantAnswer: true},
+		{name: "eof_429_eof_stops", proof: "ok", steps: []replyAttempt{reset, {prefix: "429"}, reset, reset, success}, wantCalls: 3, wantUnknown: true},
 		{name: "baseline4", disabled: true, steps: []replyAttempt{reset}, cancelAt: 4, wantCalls: 4},
 		{name: "baseline8", disabled: true, steps: []replyAttempt{reset}, wantCalls: 8},
 		{name: "unknown", steps: []replyAttempt{reset, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},

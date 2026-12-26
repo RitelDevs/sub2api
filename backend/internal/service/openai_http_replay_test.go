@@ -20,7 +20,7 @@ import (
 )
 
 func TestSingleInboundReplay(t *testing.T) {
-	for _, mode := range []string{"nested", "expired", "canceled", "compete", "copy", "quota", "unproved", "ambiguous", "usage", "truncated", "stale", "nested_usage", "nested_tool"} {
+	for _, mode := range []string{"nested", "expired", "canceled", "compete", "copy"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -61,40 +61,36 @@ func TestSingleInboundReplay(t *testing.T) {
 					wg.Wait()
 					require.Equal(t, int32(1), wins.Load())
 				default:
-					a := &Account{Type: AccountTypeOAuth, Platform: PlatformOpenAI}
-					body := []byte(`{"error":{"code":"route_rate_limit_exceeded","type":"rate_limit_error"}}`)
-					if mode == "usage" {
-						body = []byte(`{"error":{"code":"route_rate_limit_exceeded"},"usage":{"output_tokens":1}}`)
-					}
-					if mode == "nested_usage" {
-						body = []byte(`{"error":{"code":"route_rate_limit_exceeded","type":{"usage":{"output_tokens":1}}}}`)
-					}
-					if mode == "nested_tool" {
-						body = []byte(`{"error":{"code":"route_rate_limit_exceeded","message":{"tool_call":true}}}`)
-					}
-					if mode == "ambiguous" {
-						body = []byte(`{"error":{"code":"no"},"error":{"code":"route_rate_limit_exceeded"}}`)
-					}
-					if mode == "unproved" {
-						body = []byte(`{"error":{"type":"rate_limit_error"}}`)
-					}
-					releaseInitialQuotaRejection(c, a, 429, body, mode != "truncated")
-					if mode == "quota" || mode == "stale" {
-						if mode == "stale" {
-							time.Sleep(time.Minute)
-							require.False(t, b.take(false))
-							return
-						}
-						require.True(t, b.take(false))
-						require.True(t, b.grant())
-						require.True(t, b.take(false))
-						releaseInitialQuotaRejection(c, a, 429, body, true)
-					}
+					require.False(t, b.take(false))
 				}
 				require.False(t, b.take(false))
 			})
 		})
 	}
+}
+
+func TestResponsesReplayBudgetReleasesNonStreamAttemptOnce(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	client, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.Request = httptest.NewRequestWithContext(client, "POST", "/v1/responses", nil)
+	BeginResponsesReplayBudget(c, time.Now(), time.Minute)
+	b := replayFor(c)
+
+	// First 200 stream, then a recovery attempt that receives a canonical OAuth 429.
+	require.True(t, b.take(false))
+	require.True(t, b.grant())
+	require.True(t, b.take(false))
+	b.releaseNonStreamAttempt()
+
+	// The 429 releases only its own reservation, preserving the first 200 segment.
+	require.Equal(t, 1, b.used)
+	require.True(t, b.authorized)
+	require.False(t, b.admission)
+
+	// One more 200 stream is allowed. A third 200 stream is rejected.
+	require.True(t, b.take(false))
+	require.False(t, b.take(false))
 }
 
 // Real runtime chain, with two possible fallback hops. Both pre-connection

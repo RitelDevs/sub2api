@@ -1,6 +1,7 @@
 import { createI18n } from 'vue-i18n'
 import { BRAND_NAME } from '@/utils/branding'
 import { createLocaleScopeLoader, type LocaleScope } from './scopes'
+import { normalizeSharedLocale, subscribeSharedPreferences, writeSharedPreferences } from '@/utils/ritelPreferences'
 
 type LocaleCode = 'en' | 'zh' | 'zh-Hant-HK'
 
@@ -31,6 +32,14 @@ function matchLocale(value: string): LocaleCode | null {
 }
 
 function getDefaultLocale(): LocaleCode {
+  let sharedValue: string | null = null
+  try {
+    sharedValue = localStorage.getItem('ritel-language') || localStorage.getItem('sub2api_locale')
+  } catch {
+    // Browser preferences below remain available when storage is blocked.
+  }
+  const shared = normalizeSharedLocale(sharedValue)
+  if (shared) return shared === 'zh-CN' ? 'zh' : shared === 'zh-HK' ? 'zh-Hant-HK' : 'en'
   try {
     const saved = localStorage.getItem(LOCALE_KEY)
     const matched = saved ? matchLocale(saved) : null
@@ -81,6 +90,11 @@ export async function initI18n(scopes: LocaleScope[] = ['core', 'console', 'admi
   const current = getLocale()
   await loadLocaleScopes(scopes, current)
   document.documentElement.setAttribute('lang', current)
+  subscribeSharedPreferences(value => {
+    const shared = normalizeSharedLocale(value.locale)
+    const next = shared === 'zh-CN' ? 'zh' : shared === 'zh-HK' ? 'zh-Hant-HK' : 'en'
+    if (next !== getLocale()) void setLocale(next)
+  })
 }
 
 export async function setLocale(locale: string, signal?: AbortSignal): Promise<boolean> {
@@ -107,7 +121,7 @@ export async function setLocale(locale: string, signal?: AbortSignal): Promise<b
     ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
   ]
   i18n.global.locale.value = locale
-  try { localStorage.setItem(LOCALE_KEY, locale) } catch { /* Keep the choice for this visit. */ }
+  writeSharedPreferences({ locale: locale === 'zh' ? 'zh-CN' : locale === 'zh-Hant-HK' ? 'zh-HK' : 'en' })
   document.documentElement.setAttribute('lang', locale)
   document.title = resolveRouteDocumentTitle(route, BRAND_NAME, customMenuItems, { observer: authStore.isObserver })
   return true

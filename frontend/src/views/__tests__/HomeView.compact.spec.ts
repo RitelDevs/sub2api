@@ -166,7 +166,7 @@ describe('HomeView compact mode', () => {
     expect(wrapper.get('.hero-actions').getComponent(RouterLinkStub).props('to')).toBe('/register')
     expect(wrapper.findAll('.btn-primary')).toHaveLength(1)
     expect(wrapper.findAll('a[href="https://docs.example.test/"]')).toHaveLength(1)
-    expect(wrapper.find('a[href="https://images.ritel.si"]').exists()).toBe(!compact)
+    expect(wrapper.find('a[href="https://visora.ritel.si"]').exists()).toBe(!compact)
     expect(wrapper.get('.hero-text p').text()).toBe('Test subtitle')
     wrapper.unmount()
   })

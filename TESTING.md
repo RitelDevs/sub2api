@@ -24,9 +24,9 @@ Use integration tests when the change affects actual storage, transactions, or
 cross-process behavior. PostgreSQL/Redis tests require a local Docker daemon and
 create disposable fixtures. Never point tests at production.
 
-## CI and release
+## 本机验收与发布
 
-- Frontend CI runs the retained frontend suite once. Backend CI runs
+- 本机运行保留的前端完整套件。后端本机运行
   `make -C backend test-all` once (`unit,integration` together). Path filters
   keep frontend-only changes from starting the backend suite. Untagged Go tests
   are not rerun in separate full unit and integration passes.
@@ -47,3 +47,8 @@ Inspect actual UI interactions when changing them. Reuse previous evidence while
 its code and relevant conditions remain unchanged. Stop after the changed behavior
 and integration points have sufficient evidence; do not rerun whole suites merely
 for reassurance. Historical regression proofs remain recoverable in Git.
+
+
+## 远端 CI 门禁状态
+
+GitHub Actions 不再是验收、合并或发布门禁。发布候选只接受本机测试、构建、真实前后端联调和浏览器记录。历史 workflow、issue 或截图只能用于追溯。

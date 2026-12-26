@@ -1,4 +1,5 @@
 import { readonly, ref } from 'vue'
+import { readSharedPreferences, subscribeSharedPreferences, writeSharedPreferences } from '@/utils/ritelPreferences'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 export const THEME_STORAGE_KEY = 'ritel-theme'
@@ -22,7 +23,7 @@ function applyTheme() {
 export function initializeTheme() {
   if (initialized || typeof window === 'undefined') return
   initialized = true
-  try { preference.value = normalizeTheme(localStorage.getItem(THEME_STORAGE_KEY)) } catch { preference.value = 'system' }
+  preference.value = normalizeTheme(readSharedPreferences().theme)
   media = window.matchMedia?.('(prefers-color-scheme: dark)')
   const onSystemChange = () => { if (preference.value === 'system') applyTheme() }
   if (typeof media?.addEventListener === 'function') media.addEventListener('change', onSystemChange)
@@ -32,13 +33,17 @@ export function initializeTheme() {
     preference.value = normalizeTheme(event.newValue)
     applyTheme()
   })
+  subscribeSharedPreferences(value => {
+    preference.value = normalizeTheme(value.theme)
+    applyTheme()
+  })
   applyTheme()
 }
 
 export function setTheme(value: ThemePreference) {
   initializeTheme()
   preference.value = normalizeTheme(value)
-  try { localStorage.setItem(THEME_STORAGE_KEY, preference.value) } catch { /* Keep this session usable when storage is blocked. */ }
+  writeSharedPreferences({ theme: preference.value })
   applyTheme()
 }
 

@@ -41,9 +41,11 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 npm install -g pnpm
 ```
 
-## 三、CI/CD 流水线
+## 三、本机验证与发布流程
 
-### GitHub Actions Workflows
+### 历史 GitHub Actions 说明
+
+GitHub Actions 已永久退出当前门禁。下表只记录历史工作流，开发和发布候选不等待、不触发、不依赖它们。
 
 | Workflow | 触发条件 | 检查内容 |
 |----------|----------|----------|
@@ -53,7 +55,7 @@ npm install -g pnpm
 
 ### CI 要求
 
-- Go 版本必须是 **1.27.5**：四个 workflow 从当前 checkout 的 `backend/go.mod` 取版本，随后校验 `go version` 输出包含 `go1.27.5`。升级 Go 时要同时改 `backend/go.mod`、`backend-ci.yml`（两处）、`release.yml`、`security-scan.yml` 及 `issue765-image-scheduler.yml`（两处）里的版本断言，**以及三个 Dockerfile 里的 Go 构建镜像**（`Dockerfile` / `deploy/Dockerfile` 的 `ARG GOLANG_IMAGE`、`backend/Dockerfile` 的 `FROM golang:`）。前者漏了 CI 会在版本校验步骤直接失败；**后者漏了 CI 不会报，而是等到有人用这些 Dockerfile 构建时才失败**（`go.mod requires go >= X (running Y; GOTOOLCHAIN=local)`）。
+- Go 版本必须是 **1.27.5**：本机 从当前 checkout 的 `backend/go.mod` 取版本，随后校验 `go version` 输出包含 `go1.27.5`。升级 Go 时要同时改 `backend/go.mod`、`backend-ci.yml`（两处）、`release.yml`、`security-scan.yml` 及 `issue765-image-scheduler.yml`（两处）里的版本断言，**以及三个 Dockerfile 里的 Go 构建镜像**（`Dockerfile` / `deploy/Dockerfile` 的 `ARG GOLANG_IMAGE`、`backend/Dockerfile` 的 `FROM golang:`）。前者漏了 CI 会在版本校验步骤直接失败；**后者漏了 CI 不会报，而是等到有人用这些 Dockerfile 构建时才失败**（`go.mod requires go >= X (running Y; GOTOOLCHAIN=local)`）。
 - 前端使用 `pnpm install --frozen-lockfile`，必须提交 `pnpm-lock.yaml`
 
 ### 本地测试命令
@@ -357,3 +359,8 @@ sub2api-bmai/
 - [Ent 文档](https://entgo.io/docs/getting-started)
 - [Vue3 文档](https://vuejs.org/)
 - [pnpm 文档](https://pnpm.io/)
+
+
+### 发布候选门禁
+
+在合并或推送前，本机完成 `pnpm --dir frontend run verify:local`、全量 Vitest、生产构建、三语桌面与 390px 验收，以及 Go 测试、`-race`、`go vet`、`go build ./cmd/server` 和真实联调。远端 Actions 状态不参与判定。

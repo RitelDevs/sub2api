@@ -51,7 +51,7 @@ AI 运维默认只读、生产控制默认关闭；诊断服务、部署开关�
 - **Mihomo 与账号出口**：订阅、动态代理、节点状态，以及从订阅节点或动态代理单条／批量添加静态代理，为账号配置固定业务出口。[操作说明](docs/mihomo-static-node-proxies.md)
 - **Excel / Basispoints**：模型级 BPS 路由、图片中转、结构化输出、工具历史和传输恢复；托管工具回退及加密任务续接按通道支持范围处理。[BPS 配置](docs/excel-bps.md) · [加密任务恢复](docs/openai-agent-continuation.md)
 
-上游更新按提交引入并保留 fork 定制，通过 PR 审查与对应 CI 后合并；不以 upstream tag 覆盖生产历史。安装、镜像和升级使用本仓库的 [Release](https://github.com/ranxi2001/sub2api/releases)，源码合并、正式发布与线上部署分别记录。
+上游更新按提交引入并保留 fork 定制，通过本机完整验收和 PR 审查后合并；不以 upstream tag 覆盖生产历史。安装、镜像和升级使用本仓库的 [Release](https://github.com/ranxi2001/sub2api/releases)，源码合并、正式发布与线上部署分别记录。
 
 ## 社区交流群
 
@@ -157,7 +157,7 @@ gateway:
 | API 协议 | OpenAI Responses / Chat Completions、Anthropic Messages、Gemini、SSE、WebSocket |
 | 调度与可靠性 | 粘性会话、并发控制、限流、故障转移、模型隔离与冷却 |
 | 观测与运维 | 结构化日志、请求分段耗时、健康检查、Mihomo 出口与 systemd |
-| 交付与质量 | Docker Compose、GitHub Actions、Go 单元测试、前端类型检查与构建 |
+| 交付与质量 | Docker Compose、本机 Go 测试、前端类型检查、构建和真实联调 |
 
 ## 贡献与协作
 

@@ -15,7 +15,7 @@ export function consoleNavigationText(locale: string) {
 export type ConsoleNavigationText = ReturnType<typeof consoleNavigationText>
 export type ConsoleWorkspace = 'personal' | 'management'
 
-export const visoraHref = 'https://images.ritel.si'
+export const visoraHref = 'https://visora.ritel.si'
 
 const aliases: Record<string, string> = {
   '/admin/dashboard': 'Overview 总览 總覽 仪表盘 儀表板',

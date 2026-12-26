@@ -296,6 +296,8 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyOpenAICodexClientVersion:                           "",
 		SettingKeyOpenAICodexClientVersionSynced:                     "",
 		SettingKeyOpenAICodexVersionAutoSyncEnabled:                  "true",
+		SettingKeyReasoningEffortFallbackEnabled:                     "true",
+		SettingKeyReasoningEffortFallbackDefault:                     defaultFallbackEffort,
 		SettingKeyOpenAIRequestTimezoneEnabled:                       "false",
 		SettingKeyOpenAIRequestTimezoneAuto:                          "false",
 		SettingKeyOpenAICodexTicketHarvestProxyURL:                   "",
@@ -955,6 +957,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.SubscriptionEnabled = !isFalseSettingValue(settings[SettingKeySubscriptionEnabled])
 	result.APIKeyGroupQualityRoutingEnabled = settings[SettingKeyAPIKeyGroupQualityRoutingEnabled] == "true"
 	result.APIKeyMultiGroupEnabled = !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled])
+	result.APIKeyGroupFailoverEnabled = settings[SettingKeyAPIKeyGroupFailoverEnabled] == "true"
 
 	// Model plaza feature (default: disabled; strict true)
 	result.ModelPlazaEnabled = settings[SettingKeyModelPlazaEnabled] == "true"
@@ -1037,6 +1040,9 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	} else {
 		result.OpenAICodexVersionAutoSyncEnabled = true
 	}
+	fallback := parseEffortFallbackSettings(settings)
+	result.ReasoningEffortFallbackEnabled = fallback.enabled
+	result.ReasoningEffortFallbackDefault = fallback.effort
 	result.OpenAIRequestTimezoneEnabled = settings[SettingKeyOpenAIRequestTimezoneEnabled] == "true"
 	result.OpenAIRequestTimezoneAuto = settings[SettingKeyOpenAIRequestTimezoneAuto] == "true"
 	if v, ok := settings[SettingKeyOpenAICodexTicketEnabled]; ok && v != "" {
@@ -1172,6 +1178,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.UsageShowCacheRate = settings[SettingKeyUsageShowCacheRate] != "false"                                      // 默认开启
 	result.UsageShowCacheRateToUsers = settings[SettingKeyUsageShowCacheRateToUsers] == "true"                         // 默认不向用户展示
 	result.UsageShowUpstreamResponseModelToUsers = settings[SettingKeyUsageShowUpstreamResponseModelToUsers] == "true" // 默认不向用户展示
+	result.SidebarHiddenMenuItems = parseSidebarHiddenMenuItems(settings[SettingKeySidebarHiddenMenuItems], false)
 	result.SmartOpsHiddenMenuItems = parseSmartOpsHiddenMenuItems(settings[SettingKeySmartOpsHiddenMenuItems])
 	result.RequestCaptureEnabled = settings[SettingKeyRequestCaptureEnabled] == "true"
 	result.RequestCaptureQuotaMiB, _ = strconv.ParseInt(settings[SettingKeyRequestCaptureQuotaMiB], 10, 64)

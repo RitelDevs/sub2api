@@ -64,7 +64,7 @@ describe('locale scope loading', () => {
   it('preserves every catalogue leaf and all public and shared translations in every language', () => {
     for (const [full, core, consoleMessages, admin] of [[en, enCore, enConsole, enAdmin], [zh, zhCore, zhConsole, zhAdmin], [hk, hkCore, hkConsole, hkAdmin]]) {
       const complete = Object.fromEntries(leaves(full))
-      expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin)])).toEqual(complete)
+      expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin), ...leaves(supplier)])).toEqual(complete)
       for (const [key, value] of leaves(core)) expect(complete[key], key).toEqual(value)
       expect(core).not.toHaveProperty('admin')
       expect(core).not.toHaveProperty('payment')

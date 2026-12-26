@@ -43,7 +43,7 @@ interface SmartOpsNavItem { path: string; label: string; noticeId?: string }
 const items = computed((): SmartOpsNavItem[] => [
   { path: '/admin/lottery', label: 'lottery.adminTitle' },
   { path: '/admin/auto-config', label: 'autoConfig.title', noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
-  { path: '/admin/priority-scheduling', label: 'priorityScheduling.title' },
+  { path: '/admin/priority-scheduling', label: 'priorityScheduling.title', noticeId: NEW_FEATURE_NOTICES.prioritySchedulingDashboard },
   ...(authStore.isAdmin ? [{ path: '/admin/qqbot/overview', label: 'qqbot.title', noticeId: NEW_FEATURE_NOTICES.qqCommunity }] : []),
   { path: '/admin/channel-operations', label: 'channelOps.title', noticeId: NEW_FEATURE_NOTICES.matureProviders },
   { path: '/admin/profit-operations', label: 'profitOps.title', noticeId: NEW_FEATURE_NOTICES.providerProfit },

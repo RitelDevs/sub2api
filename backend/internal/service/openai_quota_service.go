@@ -713,7 +713,7 @@ func (s *OpenAIQuotaService) prepareQuotaAccountCall(ctx context.Context, accoun
 	// the Account by hand).
 	if requiredProxy {
 		// Use the current persisted binding checked before token maintenance.
-	} else if account.RequireInitialProxy() {
+	} else if account.RequiresFixedEgress() {
 		var proxyErr error
 		proxyURL, proxyErr = resolveInitialProxy(ctx, account, s.proxyRepo)
 		if proxyErr != nil {

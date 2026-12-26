@@ -1689,7 +1689,7 @@ import AccountUpstreamChannelBinding from './AccountUpstreamChannelBinding.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
-import { type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
+import { type VideoAudioMode, videoAudioSetting, type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -2007,7 +2007,7 @@ const upstreamBillingAutoProbeMode = ref<'enabled' | 'disabled'>('enabled')
 const codexCLIOnlyEnabled = ref(false)
 const codexCLIOnlyAppServerEnabled = ref(false)
 const videoMode = ref<VideoReadMode>('inherit')
-const videoAudio = ref(false)
+const videoAudio = ref<VideoAudioMode>('frames')
 const applyVideoBridge = ref(false)
 const applyVideoAudio = ref(false)
 const showVideoSettings = computed(() => (allOpenAIOAuthOnly.value && props.directVideoEligible
@@ -2482,7 +2482,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
         writeVideoReadMode(ensureExtra(), videoMode.value, true)
       }
     }
-    if (applyVideoAudio.value) ensureExtra().codex_video_read_audio = videoAudio.value
+    if (applyVideoAudio.value) ensureExtra().codex_video_read_audio = videoAudioSetting(videoAudio.value)
   }
 
   if (enableCodexFingerprintMode.value) {
@@ -2864,7 +2864,7 @@ watch(
       applyVideoBridge.value = false
       applyVideoAudio.value = false
       videoMode.value = allOpenAIAPIKey.value ? 'disabled' : 'inherit'
-      videoAudio.value = false
+      videoAudio.value = 'frames'
       enableCodexFingerprintMode.value = false
       codexFingerprintMode.value = 'off'
       enableOpenAICompactMode.value = false

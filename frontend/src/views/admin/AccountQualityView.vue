@@ -1587,7 +1587,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .rule-model, .rule-schedule, .rule-actions { margin-top: 8px; }
 }
 @media (max-width: 1279px) {
-  .quality-workspace { height: auto; min-height: 0; }
   .workspace-columns { grid-template-columns: minmax(0, 1fr); }
   .rules-panel { height: auto; }
   .operations-panel { height: auto; }

@@ -121,7 +121,7 @@
             </button>
           </div>
           <p v-if="detail.aff_quota <= 0" class="mt-3 text-sm text-amber-600 dark:text-amber-400">
-            {{ t('affiliate.transfer.empty') }}
+            {{ detail.aff_quota < 0 ? t('affiliate.transfer.debt', { amount: formatCurrency(-detail.aff_quota) }) : t('affiliate.transfer.empty') }}
           </p>
         </div>
 

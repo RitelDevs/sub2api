@@ -243,6 +243,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyChannelMonitorShowQuota,
 		SettingKeyChannelMonitorHideUserRanking,
 		SettingKeyAvailableChannelsEnabled,
+		SettingKeySidebarHiddenMenuItems,
 		SettingKeyPelicanShowcaseEnabled,
 		SettingKeySubscriptionEnabled,
 		SettingKeyAPIKeyMultiGroupEnabled,
@@ -401,6 +402,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		ChannelMonitorHideUserRanking:        isTrueSettingValue(settings[SettingKeyChannelMonitorHideUserRanking]),
 
 		AvailableChannelsEnabled: settings[SettingKeyAvailableChannelsEnabled] == "true",
+		SidebarHiddenMenuItems:   parseSidebarHiddenMenuItems(settings[SettingKeySidebarHiddenMenuItems], true),
 		PelicanShowcaseEnabled:   settings[SettingKeyPelicanShowcaseEnabled] == "true",
 
 		SubscriptionEnabled:      !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),

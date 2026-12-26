@@ -66,7 +66,7 @@
           <button
             type="button"
             class="btn btn-primary shrink-0"
-            :disabled="!selectedUser || newRate == null || newRate <= 0"
+            :disabled="!selectedUser || !isValidRate(newRate)"
             @click="handleAddLocal"
           >
             {{ t('common.add') }}
@@ -165,7 +165,7 @@
                       <label class="block min-w-0 w-20"><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.billingRate') }}</span><input
                         type="number"
                         step="0.001"
-                        min="0.001"
+                        min="0"
                         autocomplete="off"
                         :value="entry.rate_multiplier ?? ''"
                         :placeholder="String(props.group?.rate_multiplier ?? 1)"
@@ -389,9 +389,12 @@ const selectUser = (user: AdminUser) => {
   searchResults.value = []
 }
 
+const isValidRate = (rate: unknown): rate is number =>
+  typeof rate === 'number' && Number.isFinite(rate) && rate >= 0
+
 // 本地添加（或覆盖已有用户）
 const handleAddLocal = () => {
-  if (!selectedUser.value || newRate.value == null || newRate.value <= 0) return
+  if (!selectedUser.value || !isValidRate(newRate.value)) return
   const user = selectedUser.value
   const idx = localEntries.value.findIndex(e => e.user_id === user.id)
   const entry: LocalEntry = {
@@ -423,7 +426,7 @@ const updateLocalRate = (userId: number, value: string) => {
     return
   }
   const num = parseFloat(value)
-  if (!Number.isFinite(num) || num <= 0) return
+  if (!isValidRate(num)) return
   entry.rate_multiplier = num
 }
 

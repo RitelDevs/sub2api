@@ -35,12 +35,15 @@ import { adminAPI } from '@/api/admin'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AdminUser } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ show: boolean, user: AdminUser | null, operation: 'add' | 'subtract' }>()
-const emit = defineEmits<{ close: []; success: [user: AdminUser] }>(); const { t } = useI18n(); const appStore = useAppStore()
+const emit = defineEmits<{ close: []; success: [user: AdminUser] }>(); const { t } = useI18n(); const appStore = useAppStore(); const auth = useAuthStore()
 
-const submitting = ref(false); const form = reactive({ amount: 0, notes: '' })
-watch(() => props.show, (v) => { if(v) { form.amount = 0; form.notes = '' } })
+const submitting = ref(false); const form = reactive({ amount: 0, notes: '', reverseAffiliateRebate: true })
+watch(() => props.show, (v) => { if(v) { form.amount = 0; form.notes = ''; form.reverseAffiliateRebate = true } })
 
 // 格式化余额：显示完整精度，去除尾部多余的0
 const formatBalance = (value: number) => {
@@ -80,7 +83,7 @@ const handleBalanceSubmit = async () => {
   }
   submitting.value = true
   try {
-    const updatedUser = await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes)
+    const updatedUser = await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes, ...(props.operation === 'subtract' ? [form.reverseAffiliateRebate] : []))
     appStore.showSuccess(t('common.success')); emit('success', updatedUser); emit('close')
   } catch (e: any) {
     console.error('Failed to update balance:', e)

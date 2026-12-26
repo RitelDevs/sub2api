@@ -105,6 +105,8 @@ type VerificationCodeData struct {
 
 // PasswordResetTokenData represents password reset token data
 type PasswordResetTokenData struct {
+	UserID    int64
+	SubsiteID *int64
 	// Token holds the hex-encoded SHA-256 hash of the reset token (never the plaintext).
 	Token     string
 	CreatedAt time.Time
@@ -135,10 +137,11 @@ type SMTPConfig struct {
 
 // EmailService 邮件服务
 type EmailService struct {
+	recipientDomainAliases   map[string]string
+	sites                    SubsiteRepository
 	settingRepo              SettingRepository
 	cache                    EmailCache
 	notificationEmailService *NotificationEmailService
-	recipientDomainAliases   map[string]string
 	secretEncryptor          SecretEncryptor
 	resendHTTPMu             sync.RWMutex
 	resendHTTPTransport      http.RoundTripper
@@ -166,6 +169,33 @@ func (s *EmailService) SetResendHTTPTransport(transport http.RoundTripper) {
 	s.resendHTTPMu.Lock()
 	s.resendHTTPTransport = transport
 	s.resendHTTPMu.Unlock()
+}
+
+// Resolve a customer message at delivery time. Never fall back to the main
+// brand when a customer's site has been suspended or its domain revoked.
+func (s *EmailService) emailContext(ctx context.Context, userID int64) (context.Context, error) {
+	requested, _ := SubsiteTenantFromContext(ctx)
+	if userID == 0 && requested == nil {
+		return ctx, nil
+	}
+	if s.sites == nil {
+		if requested != nil {
+			return nil, ErrSubsiteUnavailable
+		}
+		return ctx, nil
+	}
+	site, err := s.sites.EmailSite(ctx, userID, requested)
+	if err != nil {
+		return nil, err
+	}
+	if site == nil {
+		return ctx, nil
+	}
+	domain, err := NormalizeSubsiteDomain(site.MatchedDomain)
+	if err != nil || domain != site.MatchedDomain || !site.IsActive() {
+		return nil, ErrSubsiteUnavailable
+	}
+	return WithSubsiteTenant(ctx, site), nil
 }
 
 func (s *EmailService) SetNotificationEmailService(notificationEmailService *NotificationEmailService) {
@@ -301,26 +331,28 @@ func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) 
 // SendEmailAlternative preserves both bodies through the selected real provider.
 func (s *EmailService) SendEmailAlternative(ctx context.Context, to, subject, body, plain string) error {
 	if s == nil || s.settingRepo == nil {
-		return emailDefinitelyNotSent(ErrEmailNotConfigured)
+		return ErrEmailNotConfigured
 	}
 	providerSettings, err := s.settingRepo.GetMultiple(ctx, []string{SettingKeyEmailProvider})
 	if err != nil {
-		return emailDefinitelyNotSent(fmt.Errorf("get email provider: %w", err))
+		return fmt.Errorf("get email provider: %w", err)
 	}
 	if normalizeEmailProvider(providerSettings[SettingKeyEmailProvider]) == EmailProviderResend {
 		config, err := s.GetResendConfig(ctx)
 		if err != nil {
-			return emailDefinitelyNotSent(err)
+			return err
 		}
-		to, err = rewriteSMTPRecipientDomain(to, s.recipientDomainAliases)
-		if err != nil {
-			return emailDefinitelyNotSent(err)
+		if site, ok := SubsiteTenantFromContext(ctx); ok {
+			config.FromName = site.SiteName
 		}
 		return s.sendEmailWithResendAlternative(ctx, config, to, subject, body, plain)
 	}
 	config, err := s.GetSMTPConfig(ctx)
 	if err != nil {
-		return emailDefinitelyNotSent(err)
+		return err
+	}
+	if site, ok := SubsiteTenantFromContext(ctx); ok {
+		config.FromName = site.SiteName
 	}
 	return s.sendEmailWithSMTPAlternative(config, to, subject, body, plain)
 }
@@ -419,45 +451,36 @@ func (s *EmailService) SendEmailWithConfig(config *SMTPConfig, to, subject, body
 }
 
 func (s *EmailService) sendEmailWithSMTPAlternative(config *SMTPConfig, to, subject, body, plain string) error {
-	deliveryRecipient, err := rewriteSMTPRecipientDomain(to, s.recipientDomainAliases)
-	if err != nil {
-		return emailDefinitelyNotSent(err)
-	}
 	var message smtpMessage
+	var err error
 	if plain == "" {
-		message, err = buildSMTPMessage(config, deliveryRecipient, subject, body)
+		message, err = buildSMTPMessage(config, to, subject, body)
 	} else {
-		message, err = buildSMTPMessageAlternative(config, deliveryRecipient, subject, body, plain)
+		message, err = buildSMTPMessageAlternative(config, to, subject, body, plain)
 	}
 	if err != nil {
-		return emailDefinitelyNotSent(err)
+		return err
 	}
 
-	return s.sendSMTPMessage(config, message, smtpEndpoints(config))
-}
-
-// sendSMTPMessage retries connection establishment only. Once a session exists,
-// AUTH, envelope and DATA failures never move the message to another endpoint.
-func (s *EmailService) sendSMTPMessage(config *SMTPConfig, message smtpMessage, endpoints []smtpEndpoint) error {
-	client, err := s.connectSMTPEndpoints(config, endpoints)
+	client, err := s.connectSMTP(config)
 	if err != nil {
-		return emailDefinitelyNotSent(err)
+		return err
 	}
 	defer func() { _ = client.Close() }()
 
 	auth := smtp.PlainAuth("", config.Username, config.Password, config.Host)
 	if err = client.Auth(auth); err != nil {
-		return emailDefinitelyNotSent(fmt.Errorf("smtp auth: %w", err))
+		return fmt.Errorf("smtp auth: %w", err)
 	}
 	if err = client.Mail(message.envelopeFrom); err != nil {
-		return emailDefinitelyNotSent(fmt.Errorf("smtp mail: %w", err))
+		return fmt.Errorf("smtp mail: %w", err)
 	}
 	if err = client.Rcpt(message.envelopeTo); err != nil {
-		return emailDefinitelyNotSent(fmt.Errorf("smtp rcpt: %w", err))
+		return fmt.Errorf("smtp rcpt: %w", err)
 	}
 	w, err := client.Data()
 	if err != nil {
-		return emailDefinitelyNotSent(fmt.Errorf("smtp data: %w", err))
+		return fmt.Errorf("smtp data: %w", err)
 	}
 	if _, err = w.Write(message.data); err != nil {
 		return fmt.Errorf("write msg: %w", err)
@@ -483,73 +506,18 @@ func smtpTLSConfig(host string) *tls.Config {
 	}
 }
 
-type smtpEndpoint struct {
-	port     int
-	startTLS bool
-}
-
-// Resend documents both implicit TLS and STARTTLS submission endpoints. Keep the
-// configured endpoint first; use one alternative transport only before AUTH.
-// Other hosts, custom ports and optional-TLS configurations keep their behavior.
-func smtpEndpoints(config *SMTPConfig) []smtpEndpoint {
-	primary := smtpEndpoint{port: config.Port}
-	if !config.UseTLS || !strings.EqualFold(strings.TrimSuffix(config.Host, "."), "smtp.resend.com") {
-		return []smtpEndpoint{primary}
-	}
-	switch config.Port {
-	case 465, 2465:
-		return []smtpEndpoint{primary, {port: 2587, startTLS: true}}
-	case 587, 2587:
-		primary.startTLS = true
-		return []smtpEndpoint{primary, {port: 2465}}
-	default:
-		return []smtpEndpoint{primary}
-	}
-}
-
-// connectSMTP is shared by connection tests and actual sends. Endpoint failover
-// ends as soon as an SMTP session is established; no submitted mail is replayed.
+// connectSMTP 按配置建立 SMTP 会话，发送与测试连接共用此路径，
+// 保证"测试连接成功 ⇔ 实际发信可用"：
+//   - UseTLS=true：先尝试隐式 TLS（465 语义）；若服务器以明文应答
+//     （587/25 等提交端口的 STARTTLS 语义），自动改走"明文连接 + 强制 STARTTLS"。
+//     两种方式都无法建立加密连接时报错，绝不明文继续。
+//   - UseTLS=false：明文连接后若服务器支持 STARTTLS 则机会式升级，
+//     与 smtp.SendMail 的默认行为一致。
 func (s *EmailService) connectSMTP(config *SMTPConfig) (*smtp.Client, error) {
-	return s.connectSMTPEndpoints(config, smtpEndpoints(config))
-}
-
-func (s *EmailService) connectSMTPEndpoints(config *SMTPConfig, endpoints []smtpEndpoint) (*smtp.Client, error) {
-	var errs []error
-	for i, endpoint := range endpoints {
-		client, err := s.connectSMTPEndpoint(config, endpoint)
-		if err == nil {
-			if i > 0 {
-				slog.Warn("SMTP connection used fallback port", "host", config.Host, "primary_port", config.Port, "port", endpoint.port)
-			}
-			return client, nil
-		}
-		errs = append(errs, fmt.Errorf("port %d: %w", endpoint.port, err))
-		if !smtpConnectionFailure(err) {
-			break
-		}
-	}
-	return nil, errors.Join(errs...)
-}
-
-// Switch ports for unavailable transports, not certificate or SMTP policy
-// rejections. The alternative still requires verified TLS for the same host.
-func smtpConnectionFailure(err error) bool {
-	var certificateError *tls.CertificateVerificationError
-	if errors.As(err, &certificateError) {
-		return false
-	}
-	var networkError net.Error
-	return errors.As(err, &networkError) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
-}
-
-func (s *EmailService) connectSMTPEndpoint(config *SMTPConfig, endpoint smtpEndpoint) (*smtp.Client, error) {
-	addr := net.JoinHostPort(config.Host, strconv.Itoa(endpoint.port))
+	addr := fmt.Sprintf("%s:%d", config.Host, config.Port)
 	dialer := &net.Dialer{Timeout: smtpDialTimeout}
 	tlsConfig := smtpTLSConfig(config.Host)
 
-	if endpoint.startTLS {
-		return s.connectSMTPStartTLS(dialer, addr, config.Host, tlsConfig, true)
-	}
 	if config.UseTLS {
 		conn, err := tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
 		if err == nil {
@@ -559,10 +527,11 @@ func (s *EmailService) connectSMTPEndpoint(config *SMTPConfig, endpoint smtpEndp
 		if !errors.As(err, &recordErr) {
 			return nil, fmt.Errorf("tls dial: %w", err)
 		}
-		// Existing generic SMTP compatibility: a plaintext greeting identifies a
-		// STARTTLS submission endpoint, which must then negotiate encryption.
+		// SMTP 服务器先发问候语：明文问候会让 TLS 握手立刻返回
+		// RecordHeaderError，据此可靠判定对端期望 STARTTLS。
 		return s.connectSMTPStartTLS(dialer, addr, config.Host, tlsConfig, true)
 	}
+
 	return s.connectSMTPStartTLS(dialer, addr, config.Host, tlsConfig, false)
 }
 
@@ -634,6 +603,13 @@ func (s *EmailService) sendVerifyCodeFor(ctx context.Context, purpose string, us
 }
 
 func (s *EmailService) sendReservedVerifyCode(ctx context.Context, email, key, siteName, locale string) error {
+	ctx, err := s.emailContext(ctx, 0)
+	if err != nil {
+		return err
+	}
+	if site, ok := SubsiteTenantFromContext(ctx); ok {
+		siteName = site.SiteName
+	}
 	// 检查是否在冷却期内
 	existing, err := s.cache.GetVerificationCode(ctx, key)
 	if err == nil && existing != nil {
@@ -814,10 +790,29 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteNa
 	if _, err := s.reserveEmailCode(ctx, emailRecovery, 0, email, false); err != nil {
 		return err
 	}
-	return s.sendReservedPasswordReset(ctx, email, siteName, resetURL, firstEmailLocale(locale))
+	return s.sendReservedPasswordReset(ctx, email, passwordResetDelivery{siteName: siteName, resetURL: resetURL}, firstEmailLocale(locale))
 }
 
-func (s *EmailService) sendReservedPasswordReset(ctx context.Context, email, siteName, resetURL string, locale string) error {
+type passwordResetDelivery struct {
+	userID    int64
+	subsiteID *int64
+	siteName  string
+	resetURL  string
+}
+
+func (s *EmailService) sendReservedPasswordReset(ctx context.Context, email string, delivery passwordResetDelivery, locale string) error {
+	ctx, err := s.emailContext(ctx, delivery.userID)
+	if err != nil {
+		return err
+	}
+	if delivery.userID > 0 && !int64PointerEqual(delivery.subsiteID, SubsiteIDFromContext(ctx)) {
+		return ErrSubsiteForbidden
+	}
+	siteName, resetURL := delivery.siteName, delivery.resetURL
+	if site, ok := SubsiteTenantFromContext(ctx); ok {
+		siteName = site.SiteName
+		resetURL = "https://" + site.MatchedDomain + "/reset-password"
+	}
 	// Only the SHA-256 hash of the token is stored, so an existing token cannot be
 	// re-sent; always issue a fresh token (the email cooldown bounds resend frequency).
 	token, err := s.GeneratePasswordResetToken()
@@ -825,6 +820,8 @@ func (s *EmailService) sendReservedPasswordReset(ctx context.Context, email, sit
 		return fmt.Errorf("generate token: %w", err)
 	}
 	data := &PasswordResetTokenData{
+		UserID:    delivery.userID,
+		SubsiteID: SubsiteIDFromContext(ctx),
 		Token:     hashPasswordResetToken(token),
 		CreatedAt: time.Now(),
 	}
@@ -868,7 +865,7 @@ func (s *EmailService) sendReservedPasswordReset(ctx context.Context, email, sit
 }
 
 // The queue has already reserved this send. Retain the original delivery cooldown.
-func (s *EmailService) sendQueuedPasswordReset(ctx context.Context, email, siteName, resetURL string, locale string) error {
+func (s *EmailService) sendQueuedPasswordReset(ctx context.Context, email string, delivery passwordResetDelivery, locale string) error {
 	// Check email cooldown to prevent email bombing
 	if s.cache.IsPasswordResetEmailInCooldown(ctx, email) {
 		slog.Info("password reset email skipped due to cooldown")
@@ -876,7 +873,7 @@ func (s *EmailService) sendQueuedPasswordReset(ctx context.Context, email, siteN
 	}
 
 	// Send email using core method
-	if err := s.sendReservedPasswordReset(ctx, email, siteName, resetURL, locale); err != nil {
+	if err := s.sendReservedPasswordReset(ctx, email, delivery, locale); err != nil {
 		return err
 	}
 
@@ -896,17 +893,19 @@ func hashPasswordResetToken(token string) string {
 
 // VerifyPasswordResetToken verifies the password reset token without consuming it
 func (s *EmailService) VerifyPasswordResetToken(ctx context.Context, email, token string) error {
+	_, err := s.verifiedResetToken(ctx, email, token)
+	return err
+}
+
+func (s *EmailService) verifiedResetToken(ctx context.Context, email, token string) (*PasswordResetTokenData, error) {
 	data, err := s.cache.GetPasswordResetToken(ctx, email)
-	if err != nil || data == nil || token == "" {
-		return ErrInvalidResetToken
+	if err != nil || data == nil || token == "" || !int64PointerEqual(data.SubsiteID, SubsiteIDFromContext(ctx)) {
+		return nil, ErrInvalidResetToken
 	}
-
-	// Use constant-time comparison to prevent timing attacks
 	if subtle.ConstantTimeCompare([]byte(data.Token), []byte(hashPasswordResetToken(token))) != 1 {
-		return ErrInvalidResetToken
+		return nil, ErrInvalidResetToken
 	}
-
-	return nil
+	return data, nil
 }
 
 // ConsumePasswordResetToken verifies and deletes the token atomically (one-time use).
@@ -915,6 +914,10 @@ func (s *EmailService) ConsumePasswordResetToken(ctx context.Context, email, tok
 	if err := s.VerifyPasswordResetToken(ctx, email, token); err != nil {
 		return err
 	}
+	return s.consumeVerifiedResetToken(ctx, email, token)
+}
+
+func (s *EmailService) consumeVerifiedResetToken(ctx context.Context, email, token string) error {
 	ok, err := s.cache.ConsumePasswordResetToken(ctx, email, hashPasswordResetToken(token))
 	if err != nil {
 		slog.Error("failed to consume password reset token")

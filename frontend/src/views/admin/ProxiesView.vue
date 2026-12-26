@@ -174,14 +174,14 @@
               v-if="value"
               :class="['badge', value.startsWith('socks5') ? 'badge-primary' : 'badge-gray']"
             >
-              {{ value.toUpperCase() }}
+              {{ value === 'ipv6' ? 'IPv6' : value.toUpperCase() }}
             </span>
             <span v-else class="text-sm text-gray-400">-</span>
           </template>
 
           <template #cell-address="{ row }">
             <div class="flex items-center gap-1.5">
-              <code class="code text-xs">{{ row.host }}:{{ row.port }}</code>
+              <code class="code text-xs">{{ formatProxyAddress(row) }}</code>
               <div class="relative">
                 <button
                   type="button"
@@ -744,7 +744,7 @@
           <label :id="'field-' + fieldLabelScope + '-12'" class="input-label">{{ t('admin.proxies.protocol') }}</label>
           <Select :aria-labelledby="'field-' + fieldLabelScope + '-12'" :aria-label="t('admin.proxies.protocol')" v-model="editForm.protocol" :options="protocolSelectOptions" :disabled="!!editingProxy?.mihomo_node_id" />
         </div>
-        <div class="grid grid-cols-2 gap-4">
+        <div v-if="!editingIpv6" class="grid grid-cols-2 gap-4">
           <div>
             <label :id="'field-' + fieldLabelScope + '-13'" class="input-label">{{ t('admin.proxies.host') }}</label>
             <input :aria-labelledby="'field-' + fieldLabelScope + '-13'" v-model="editForm.host" type="text" required class="input" :disabled="!!editingProxy?.mihomo_node_id" />
@@ -966,7 +966,9 @@ import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import { getAutoConfig, saveOAuthProxyPool } from '@/api/admin/autoConfig'
 import { changeOAuthPool } from '@/utils/oauthProxyPool'
-import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
+import type { NativeIpv6Status, Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult, UpdateProxyRequest } from '@/types'
+import { formatProxyAddress, formatProxyUrl } from '@/utils/proxyUrl'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -980,6 +982,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ImportDataModal from '@/components/admin/proxy/ImportDataModal.vue'
 import ProxyQualityReportDialog from '@/components/admin/proxy/ProxyQualityReportDialog.vue'
 import Select from '@/components/common/Select.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
@@ -1022,7 +1025,56 @@ function selectManagementTab(tab: ManagementTab) {
 }
 const { t } = useI18n()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const { copyToClipboard } = useClipboard()
+
+const ipv6Status = ref<NativeIpv6Status | null>(null)
+const ipv6Busy = ref(false)
+const ipv6Error = ref('')
+
+async function loadIpv6Status() {
+  if (!authStore.isAdmin || activeManagementTab.value !== 'proxies' || ipv6Busy.value) return
+  ipv6Busy.value = true
+  try {
+    ipv6Status.value = await adminAPI.proxies.getNativeIpv6Status()
+    ipv6Error.value = ''
+  } catch (error) {
+    ipv6Status.value = null
+    ipv6Error.value = extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.loadFailed'))
+  } finally {
+    ipv6Busy.value = false
+  }
+}
+
+async function saveIpv6Setting(enabled: boolean) {
+  if (!authStore.isAdmin || !ipv6Status.value?.configured || ipv6Busy.value) return
+  ipv6Busy.value = true
+  try {
+    ipv6Status.value = await adminAPI.proxies.updateNativeIpv6(enabled)
+    appStore.showSuccess(t('admin.proxies.nativeIpv6.saved'))
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.saveFailed')))
+  } finally {
+    ipv6Busy.value = false
+  }
+}
+
+async function allocateIpv6() {
+  if (!authStore.isAdmin || !ipv6Status.value?.available || ipv6Busy.value) return
+  let failed = false
+  ipv6Busy.value = true
+  try {
+    const proxy = await adminAPI.proxies.allocateNativeIpv6()
+    appStore.showSuccess(t('admin.proxies.nativeIpv6.allocated', { address: formatProxyUrl(proxy) }))
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.allocateFailed')))
+    failed = true
+  } finally {
+    ipv6Busy.value = false
+  }
+  // 失败的具体原因（例如服务器没有给网络权限）在状态里
+  await (failed ? loadIpv6Status() : loadProxies())
+}
 
 const columns = computed<Column[]>(() => [
   { key: 'select', label: '', sortable: false },
@@ -1046,7 +1098,8 @@ const protocolOptions = computed(() => [
   { value: 'http', label: 'HTTP' },
   { value: 'https', label: 'HTTPS' },
   { value: 'socks5', label: 'SOCKS5' },
-  { value: 'socks5h', label: 'SOCKS5H' }
+  { value: 'socks5h', label: 'SOCKS5H' },
+  { value: 'ipv6', label: 'IPv6' }
 ])
 
 const statusOptions = computed(() => [
@@ -1274,6 +1327,7 @@ const proxyAccountColumns = computed<Column[]>(() => [
 ])
 const accountsLoading = ref(false)
 const editingProxy = ref<Proxy | null>(null)
+const editingIpv6 = computed(() => editingProxy.value?.protocol === 'ipv6')
 const deletingProxy = ref<Proxy | null>(null)
 const showQualityReportDialog = ref(false)
 const qualityReportProxy = ref<Proxy | null>(null)
@@ -1316,7 +1370,7 @@ const editForm = reactive({
   port: 8080,
   username: '',
   password: '',
-  status: 'active' as 'active' | 'inactive' | 'expired',
+  status: 'active' as 'active' | 'inactive',
   expires_at: '' as string,
   fallback_mode: 'none' as 'none' | 'proxy' | 'direct',
   backup_proxy_id: null as number | null,
@@ -1329,8 +1383,8 @@ const loadBackupProxyOptions = async () => {
 }
 const backupProxyOptions = (excludeId?: number) =>
   allProxiesForBackup.value
-    .filter(p => p.id !== excludeId)
-    .map(p => ({ label: `${p.name} (${p.host}:${p.port})`, value: p.id }))
+    .filter(p => p.id !== excludeId && p.protocol !== 'ipv6')
+    .map(p => ({ label: `${p.name} (${formatProxyAddress(p)})`, value: p.id }))
 
 
 
@@ -1603,40 +1657,36 @@ const handleUpdateProxy = async () => {
     appStore.showError(t('admin.proxies.nameRequired'))
     return
   }
-  if (!editForm.host.trim()) {
+  if (!editingIpv6.value && !editForm.host.trim()) {
     appStore.showError(t('admin.proxies.hostRequired'))
     return
   }
-  if (editForm.port < 1 || editForm.port > 65535) {
+  if (!editingIpv6.value && (editForm.port < 1 || editForm.port > 65535)) {
     appStore.showError(t('admin.proxies.portInvalid'))
     return
   }
 
   submitting.value = true
   try {
-    const updateData: any = {
+    const updateData: UpdateProxyRequest = {
       name: editForm.name.trim(),
-      protocol: editForm.protocol,
-      host: editForm.host.trim(),
-      port: editForm.port,
-      username: editForm.username.trim(),
       status: editForm.status,
-      expires_at: editForm.expires_at ? Math.floor(new Date(editForm.expires_at).getTime() / 1000) : null,
-      fallback_mode: editForm.fallback_mode,
-      backup_proxy_id: editForm.fallback_mode === 'proxy' ? editForm.backup_proxy_id : null,
-      expiry_warn_days: editForm.expiry_warn_days,
     }
-
-    if (editingProxy.value.mihomo_node_id) {
-      delete updateData.protocol
-      delete updateData.host
-      delete updateData.port
-      delete updateData.username
-    }
-
-    // Only include password if user actually modified the field
-    if (editPasswordDirty.value) {
-      updateData.password = editForm.password.trim()
+    if (!editingIpv6.value) {
+      updateData.expires_at = editForm.expires_at ? Math.floor(new Date(editForm.expires_at).getTime() / 1000) : null
+      updateData.fallback_mode = editForm.fallback_mode
+      updateData.backup_proxy_id = editForm.fallback_mode === 'proxy' ? editForm.backup_proxy_id : null
+      updateData.expiry_warn_days = editForm.expiry_warn_days
+      if (!editingProxy.value.mihomo_node_id) {
+        updateData.protocol = editForm.protocol
+        updateData.host = editForm.host.trim()
+        updateData.port = editForm.port
+        updateData.username = editForm.username.trim()
+      }
+      // Only include password if user actually modified the field
+      if (editPasswordDirty.value) {
+        updateData.password = editForm.password.trim()
+      }
     }
 
     await adminAPI.proxies.update(editingProxy.value.id, updateData)
@@ -2153,8 +2203,8 @@ function buildAuthPart(row: any): string {
   return ''
 }
 
-function buildProxyUrl(row: any): string {
-  return `${row.protocol}://${buildAuthPart(row)}${row.host}:${row.port}`
+function buildProxyUrl(row: Proxy): string {
+  return formatProxyUrl(row, buildAuthPart(row))
 }
 
 function getCopyFormats(row: any) {
@@ -2163,11 +2213,13 @@ function getCopyFormats(row: any) {
   const formats = [
     { label: fullUrl, value: fullUrl },
   ]
+  if (row.protocol === 'ipv6') return formats
   if (hasAuth) {
     const withoutProtocol = fullUrl.replace(/^[^:]+:\/\//, '')
     formats.push({ label: withoutProtocol, value: withoutProtocol })
   }
-  formats.push({ label: `${row.host}:${row.port}`, value: `${row.host}:${row.port}` })
+  const address = formatProxyAddress(row)
+  formats.push({ label: address, value: address })
   return formats
 }
 

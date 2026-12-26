@@ -1529,7 +1529,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		// The selection snapshot may have changed since image preflight. Never
 		// switch the frozen body back to the original or send it via passthrough.
-		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite() {
+		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite(account.Platform) {
 			releaseCompositePoolSelection(selection)
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error",
 				"Request route changed during preparation. Please try again later.", streamStarted)

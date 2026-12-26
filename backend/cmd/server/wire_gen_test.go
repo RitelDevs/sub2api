@@ -32,6 +32,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	codexVersionSyncSvc := service.NewOpenAICodexVersionSyncService(nil, nil, nil, time.Second)
 	claudeCodeVersionSyncSvc := service.NewClaudeCodeVersionSyncService(nil, nil, nil, time.Second)
 	proxyExpirySvc := service.NewProxyExpiryService(nil, time.Second)
+	nativeIPv6Svc := service.NewNativeIPv6Service(config.NativeIPv6Config{}, nil, nil)
 	subscriptionExpirySvc := service.NewSubscriptionExpiryService(nil, time.Second)
 	subscriptionOverflowSvc := service.NewSubscriptionOverflowNotificationService(nil, nil)
 	subscriptionOverflowSvc.Start() // Missing dependencies must leave the worker idle.
@@ -69,6 +70,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		codexVersionSyncSvc,
 		claudeCodeVersionSyncSvc,
 		proxyExpirySvc,
+		nativeIPv6Svc,
 		subscriptionExpirySvc,
 		subscriptionOverflowSvc,
 		&service.UsageCleanupService{},

@@ -15,7 +15,7 @@ func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 // doOpenAIUpstream 只在 OpenAI OAuth 能力绑定已启用时把真实请求交给插件。
 // 插件返回标准 http.Response，响应解析、错误映射、SSE 和计费仍由现有核心链处理。
 func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL string, account *Account) (result *http.Response, resultErr error) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		if err := account.ValidateInitialProxy(); err != nil {
 			return nil, err
 		}
@@ -105,6 +105,7 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 		}
 		observeAttempt := s.observePriorityAttempt(request, account)
 		resp, err := s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
+		APIKeyGroupFailoverFromContext(request.Context()).observeUpstreamResult(request.Context(), resp, err)
 		observeAttempt(resp, err)
 		if err == nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && s.excelOAuthReauth != nil {
 			var cache OpenAITokenCache
@@ -179,14 +180,7 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	body []byte,
 ) (result *http.Response, resultErr error) {
 	gateway := s.openaiGatewayService
-	routeGuard := gateway
-	if routeGuard == nil {
-		routeGuard = &OpenAIGatewayService{}
-	}
-	if err := routeGuard.rejectRetiredGatewayRoute(request, account, s.httpUpstream); err != nil {
-		return nil, err
-	}
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		if err := account.ValidateInitialProxy(); err != nil {
 			return nil, err
 		}
@@ -264,7 +258,7 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 			return response, err
 		}
 	}
-	// Account-owned ticket admission and handled plugin requests
+	// Ticket admission (including donor tickets) and handled plugin requests
 	// returned above. Only this native transport may certify an own OAuth 401.
 	if options, ok := pelicanTestOptionsFromContext(request.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(request.Context()) {
 		*options.nativeOAuthTransport = true

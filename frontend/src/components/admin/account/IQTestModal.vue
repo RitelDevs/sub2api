@@ -412,7 +412,10 @@ function selectPromptMode(mode: 'custom' | 'random') {
 const defaultModel = computed(() => props.account?.platform === 'anthropic' ? 'claude-opus-5-5' : 'gpt-6-astra')
 const modelId = ref(defaultModel.value)
 const reasoningEffort = ref('medium')
-const reasoningLevels = ref<string[]>(['low', 'medium', 'high'])
+// The full standard ladder is always selectable: the model's configured
+// supported levels only pick the default, they never restrict the choices
+// (an unconfigured model must not collapse the selector to "none").
+const reasoningLevels = ref<string[]>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 const availableModels = ref<Array<{ id: string; display_name?: string }>>([])
 const modelOptions = computed(() => {
   const models = new Map(availableModels.value.map((model) => [model.id, model.display_name?.trim()]))

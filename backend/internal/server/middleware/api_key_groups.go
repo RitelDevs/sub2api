@@ -145,6 +145,8 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if !toolsRoute && service.IsAPIKeyModelPolicyPath(c.Request.URL.Path) {
 		models = service.APIKeyModelCandidates(key, models)
 	}
+	// Keep multipart uploads unread. Only explicit staging and subsequent
+	// Responses references require a video-capable account.
 	kind := "token"
 	if toolsRoute {
 		kind = service.DeepseekToolsGroupKind
@@ -347,6 +349,10 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return nil, err
 	}
 	SetOpsFallbackAPIKey(c, selected)
+	failover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
+	if failover != nil && failover.Active() {
+		failover.Select(selected)
+	}
 	return selected, nil
 }
 

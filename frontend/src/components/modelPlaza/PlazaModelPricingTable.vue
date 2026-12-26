@@ -424,7 +424,7 @@ const props = defineProps<{
   platform?: string
   /** 分组默认倍率。 */
   rateMultiplier: number
-  /** 用户专属倍率;与默认不同,实付价按此计算并划线展示原倍率。 */
+  /** 用户专属倍率;实付价按此计算，低于参考价时展示划线倍率。 */
   userRateMultiplier?: number | null
   /** 生图独立倍率:true 时图片计费模型的实付倍率取 imageRateMultiplier,不取分组/专属倍率。 */
   imageRateIndependent?: boolean
@@ -494,8 +494,8 @@ function multiplierText(value: PlazaPriceMultiplier): string {
 }
 
 const effectiveRate = computed(() => props.userRateMultiplier ?? props.rateMultiplier)
-const hasCustomRate = computed(
-  () => props.userRateMultiplier != null && props.userRateMultiplier !== props.rateMultiplier
+const hasDiscount = computed(
+  () => hasRateDiscount(props.rateMultiplier, props.userRateMultiplier)
 )
 
 function billingMode(m: PlazaModel): BillingMode {

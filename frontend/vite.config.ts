@@ -102,6 +102,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
+      settingsFields(),
       vue(),
       accountOrigin && {
         name: 'ritel-account-module',

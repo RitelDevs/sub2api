@@ -13,6 +13,8 @@ const PUBLIC_CORE_PATHS = new Set([
 const PERSONAL_PATHS = new Set(['/dashboard', '/keys', '/usage'])
 
 export function resolveRouteLocaleScopes(path: string, authenticated: boolean, administrator: boolean): LocaleScope[] {
+  if (path.startsWith('/supplier')) return ['core', 'supplier']
+  if (path.startsWith('/admin/suppliers')) return ['core', 'admin', 'supplier']
   if (authenticated && administrator) return ['core', 'console', 'admin']
   if (PERSONAL_PATHS.has(path)) return ['core', 'personal']
   // Unknown/new routes default to the console catalogue, preserving future pages.

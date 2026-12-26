@@ -51,7 +51,7 @@ func newRuntimeProxyFallbackChain(primary *Proxy) *runtimeProxyFallbackChain {
 }
 
 func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatewayService, account *Account) (runtimeProxyEgress, bool) {
-	for chain.current != nil && ctx.Err() == nil {
+	for chain.current != nil && !chain.current.IsNativeIPv6() && ctx.Err() == nil {
 		current := chain.current
 		chain.current = nil
 		switch current.FallbackMode {
@@ -66,7 +66,7 @@ func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatew
 			chain.visited[*id] = true
 			chain.hops++
 			p, err := s.proxyRepo.GetByID(ctx, *id)
-			if err != nil || p == nil || p.ID != *id {
+			if err != nil || p == nil || p.IsNativeIPv6() || p.ID != *id {
 				return runtimeProxyEgress{}, false
 			}
 			chain.current = p
@@ -102,7 +102,7 @@ func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatew
 // cycle, or proxyRepo unavailable). The target carries the actual proxy identity
 // for health/error attribution; zero explicitly identifies direct networking.
 func (s *OpenAIGatewayService) resolveRuntimeProxyFallback(ctx context.Context, account *Account) (runtimeProxyEgress, bool) {
-	if account == nil || account.RequireInitialProxy() || account.Proxy == nil {
+	if account == nil || account.RequiresFixedEgress() || account.Proxy == nil {
 		return runtimeProxyEgress{}, false
 	}
 	return newRuntimeProxyFallbackChain(account.Proxy).next(ctx, s, account)
@@ -145,6 +145,7 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 		return nil, err
 	}
 	if req != nil {
+		APIKeyGroupFailoverFromContext(req.Context()).beginUpstreamAttempt()
 		req = req.WithContext(s.withRequestTimezoneEgress(req.Context(), account))
 	}
 	if err := regionalMeterHTTPRequest(req); err != nil {
@@ -183,6 +184,7 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 	if s.pluginManager != nil && !account.OpenAIRequestProxyEnabled() && account.AuthConnectionID == "" && !s.codexTicketRequestBound(req, account) {
 		resp, handled, err := s.pluginManager.RoundTripOpenAIOAuth(req.Context(), req, target.url, account)
 		if handled {
+			APIKeyGroupFailoverFromContext(req.Context()).Close() // opaque plugin execution is not replayable
 			if options, ok := pelicanTestOptionsFromContext(req.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(req.Context()) {
 				*options.nativeOAuthTransport = false
 			}
@@ -193,6 +195,7 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 		return nil, err
 	}
 	resp, err = s.httpUpstream.Do(req, target.url, account.ID, account.Concurrency)
+	APIKeyGroupFailoverFromContext(req.Context()).observeUpstreamResult(req.Context(), resp, err)
 	if options, ok := pelicanTestOptionsFromContext(req.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(req.Context()) {
 		// Fail-open ticket admission may still send natively. Check the final
 		// sent request too: fast admission can install a ticket in the adapter.
@@ -207,7 +210,7 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 // that HTTP never received a connection before another egress may be tried.
 // A response (including its later stream failures) always ends this loop.
 func (s *OpenAIGatewayService) doUpstreamWithProxyFallback(ctx context.Context, req *http.Request, account *Account, primaryProxyURL string) (*http.Response, error) {
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		if err := account.ValidateInitialProxy(); err != nil {
 			return nil, err
 		}

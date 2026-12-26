@@ -288,6 +288,23 @@ func enabledPatrolConfig() StrictQualityPatrolConfig {
 	return cfg
 }
 
+func TestStrictQualityPatrolMissingSetting(t *testing.T) {
+	ctx := context.Background()
+	plans := newPatrolPlanRepo()
+	svc := patrolService(t, plans, nil, nil)
+
+	cfg, err := svc.GetStrictQualityPatrol(ctx)
+	require.NoError(t, err)
+	require.Equal(t, DefaultStrictQualityPatrolConfig(), *cfg)
+
+	// A missing setting must not retire a plan left by an earlier configuration.
+	saved := enabledPatrolConfig()
+	plan, err := plans.Create(ctx, strictPatrolPlan(&saved, 10, 101))
+	require.NoError(t, err)
+	require.NoError(t, svc.SyncStrictQualityPatrol(ctx))
+	require.Contains(t, plans.plans, plan.ID)
+}
+
 func TestSyncStrictQualityPatrolExpandsGroupMembers(t *testing.T) {
 	plans := newPatrolPlanRepo()
 	templates := &patrolTemplateRepo{byGroup: map[int64][]QualityTemplateAccount{

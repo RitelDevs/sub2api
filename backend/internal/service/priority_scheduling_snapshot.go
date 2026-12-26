@@ -132,6 +132,42 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 // candidates first, then latency-limited accounts (recovery or active penalty),
 // and known quality/error/loss risk last. Capacity bands only break ties inside
 // a class.
+func comparePriorityCohort(a, b PrioritySchedulingScore) int {
+	category := func(v PrioritySchedulingScore) int {
+		switch {
+		case slices.Contains(v.Reasons, "quality_below_target") || slices.Contains(v.Reasons, "recent_errors") || slices.Contains(v.Reasons, "historical_loss"):
+			return 2
+		case v.LatencyRecovery || slices.Contains(v.Reasons, "latency_above_target"):
+			return 1
+		default:
+			return 0
+		}
+	}
+	if v := cmp.Compare(category(a), category(b)); v != 0 {
+		return v
+	}
+	if v := cmp.Compare(a.CapacityBand, b.CapacityBand); v != 0 {
+		return v
+	}
+	tier := func(v PrioritySchedulingScore) int {
+		if v.LatencyRecovery {
+			return 0
+		}
+		switch v.Tier {
+		case "eligible":
+			return 2
+		case "insufficient":
+			return 1
+		default:
+			return 0
+		}
+	}
+	if v := cmp.Compare(tier(b), tier(a)); v != 0 {
+		return v
+	}
+	return cmp.Compare(b.Score, a.Score)
+}
+
 func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
 	category := func(v PrioritySchedulingScore) int {
 		switch {
@@ -174,4 +210,19 @@ func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
 		return v
 	}
 	return cmp.Compare(a.AccountID, b.AccountID)
+}
+
+func rankPriorityScores(scores []PrioritySchedulingScore) {
+	slices.SortStableFunc(scores, comparePrioritySnapshotScores)
+	for len(scores) > 0 {
+		end := 1
+		for end < len(scores) && comparePriorityCohort(scores[0], scores[end]) == 0 {
+			end++
+		}
+		tied := scores[0].Priority != scores[end-1].Priority
+		for index := range scores[:end] {
+			scores[index].PriorityTieBreaker = tied
+		}
+		scores = scores[end:]
+	}
 }

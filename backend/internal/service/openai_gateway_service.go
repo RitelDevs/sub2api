@@ -288,9 +288,8 @@ type OpenAIForwardResult struct {
 	// ObservedUsageOnError permits settlement of authoritative usage on a strict
 	// smart session error, without interpreting absent output as non-execution.
 	ObservedUsageOnError bool
-	// WSClientCanceled keeps a user cancellation neutral for account scheduling.
-	WSClientCanceled bool
-	Model            string // 原始模型（用于响应和日志显示）
+	WSClientCanceled     bool
+	Model                string // 原始模型（用于响应和日志显示）
 	// BillingModel is the model used for cost calculation.
 	// When non-empty, CalculateCost uses this instead of Model.
 	// This is set by the Anthropic Messages conversion path where
@@ -584,10 +583,10 @@ type OpenAIGatewayService struct {
 	excelBPSImageAdmission       excelBPSImageAdmission
 	excelBPSAttachments          basispoints.AttachmentCache
 	excelBPSRateLimits           sync.Map // account ID -> BPS-only cooldown deadline
+	excelBPSRuntimeCooldownUntil sync.Map // key: int64(accountID), value: time.Time
 	excelBPSIPPoolMu             sync.Mutex
 	excelBPSIPPoolSyncedAt       time.Time
 	excelBPSModelCooldowns       excelBPSModelCooldowns
-	excelBPSRuntimeCooldownUntil sync.Map // key: int64(accountID), value: time.Time
 	harvestIPPoolMu              sync.Mutex
 	harvestIPPoolExits           []harvestIPPoolExit
 	harvestIPPoolSyncedAt        time.Time
@@ -621,6 +620,7 @@ type OpenAIGatewayService struct {
 	resolver                     *ModelPricingResolver
 	channelService               *ChannelService
 	balanceNotifyService         *BalanceNotifyService
+	effortFallbackCache          effortFallbackCache
 	settingService               *SettingService
 	userPlatformQuotaRepo        UserPlatformQuotaRepository
 	liveAttestation              liveattestation.Provider

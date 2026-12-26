@@ -1728,7 +1728,7 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		Credentials:               filterSchedulerCredentials(account.Credentials),
 		Extra:                     filterSchedulerExtra(account.Extra),
 	}
-	if account.RequireInitialProxy() {
+	if account.RequiresFixedEgress() {
 		metadata.ProxyID = account.ProxyID
 		if account.Proxy != nil {
 			proxy := *account.Proxy
